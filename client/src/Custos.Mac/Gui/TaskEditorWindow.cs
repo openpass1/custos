@@ -593,15 +593,19 @@ internal sealed class AccountPicker
     private readonly EditorContext _context;
     private readonly string _kind;
     private readonly bool _allowNone;
+    private readonly Window _owner;
     private readonly ComboBox _box = new() { Width = 300 };
     private List<Credential> _accounts = [];
 
-    public AccountPicker(EditorContext context, string kind, string? selected, bool allowNone)
+    public AccountPicker(EditorContext context, string kind, string? selected, bool allowNone, Window? owner = null)
     {
         _context = context;
         _kind = kind;
         _allowNone = allowNone;
-        var add = Ui.Tonal("person_add", Strings.ButtonAddAccount, () => { });
+        _owner = owner ?? context.Window;
+        string action = CredentialKinds.IsCloud(kind) ? Strings.CloudConnectButton : Strings.ButtonAddAccount;
+        var add = Ui.Tonal("person_add", action, () => { });
+        add.IsEnabled = context.Monitor.Status.Hello?.IsAdmin == true;
         add.OnClick(AddAsync);
         View = Ui.Horizontal(_box, add);
         Fill(selected);
@@ -640,7 +644,7 @@ internal sealed class AccountPicker
 
     private async Task AddAsync()
     {
-        if (await Dialogs.EditAccount(_context.Window, _context.Monitor, _kind, null) is { } saved)
+        if (await Dialogs.EditAccount(_owner, _context.Monitor, _kind, null) is { } saved)
         {
             // The snapshot with the new account comes a moment later; show it at once.
             _accounts.Add(saved);
@@ -903,6 +907,7 @@ internal sealed class ArchivePage : EditorPage
         _encrypt = Ui.Check(Strings.ArchiveEncrypt, archive.Encrypt);
         _encryptNames = Ui.Check(Strings.ArchiveEncryptNames, archive.EncryptNames);
         var setPassword = Ui.Text(Strings.ArchiveSetPassword, () => { });
+        setPassword.IsEnabled = context.Monitor.Status.Hello?.IsAdmin == true;
         setPassword.OnClick(SetPasswordAsync);
         _verifyRuns = Ui.Number(context.Task.Verify.EveryRuns, 0, 1000);
         _verifyDays = Ui.Number(context.Task.Verify.StoredEveryDays, 0, 3650);
@@ -973,7 +978,8 @@ internal sealed class ArchivePage : EditorPage
 
     private async Task SetPasswordAsync()
     {
-        if (await Dialogs.NewPassword(Context.Window, Strings.ArchivePasswordTitle, Strings.ArchivePasswordChangeNote) is not { } password)
+        if (Context.Monitor.Status.Hello?.IsAdmin != true
+            || await Dialogs.NewPassword(Context.Window, Strings.ArchivePasswordTitle, Strings.ArchivePasswordChangeNote) is not { } password)
         {
             return;
         }

@@ -1,4 +1,3 @@
-using System.Globalization;
 using System.Resources;
 
 namespace Custos.Mac.Gui;
@@ -11,5 +10,5 @@ internal static partial class MacStrings
 {
     private static readonly ResourceManager Resources = new("Custos.Mac.Resources.MacStrings", typeof(MacStrings).Assembly);
 
-    private static string Get(string name) => Resources.GetString(name, CultureInfo.CurrentUICulture) ?? name;
+    private static string Get(string name) => Resources.GetString(name, Custos.Gui.Strings.UiCulture) ?? name;
 }

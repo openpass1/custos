@@ -141,18 +141,27 @@ an update: check it after each update.
 - Passwords of accounts are encrypted with a key kept in the System keychain (item `org.custos.agent`), instead of DPAPI.
 - A network folder (`//server/share` or `\\server\share`) is mounted with the stored account for the run and unmounted
   after it. A USB disk is found by its name under `/Volumes`.
-- The window of the Mac does not set up database servers, Linux servers (custos-helper) and cloud drives yet. Such
-  sources and destinations come with a task imported from Windows or made on the monitoring site; the window shows
-  them and keeps them as they are.
+- The window can connect Google Drive, Yandex Disk and Dropbox from **All settings → Accounts** or while adding a
+  destination. If the build needs your own OAuth application, configure it in the sign-in window. Database and Linux
+  server (custos-helper) sources can be imported or managed in Monitor.
 - Scripts before and after a run are run as root by `/bin/sh` (`.zsh` files by `/bin/zsh`). Shutdown, restart or
   sleep after a run work as on Windows, and the Mac does not fall asleep during a run.
 - 7-Zip comes inside the program (`7z.so`, built from the same pinned 7-Zip sources); there is no 7-Zip update button
   and the site does not update it.
 
-**Updates.** Without a monitoring site the service checks the GitHub releases once a day, as on Windows, and installs
-`custos-macos-<version>.zip` of the same release (`manifest.json` and `Custos.pkg`, checked by SHA-256) with the
-macOS installer. A monitoring site 1.3.0 or newer updates Macs too: on its «Updates» page the packages of macOS
-(`custos-macos-<version>.zip`) have their own block and go only to Macs.
+**Settings.** Change the interface language in **All settings → Look**. The window and its menu reload in the
+selected language. The journal shows the full local date and time. The backup service has its own log language.
+In **All settings → Monitoring server**, paste the Monitor connection line. When connected, the page shows the
+address and key fingerprints. Choose **Change server…** to edit the connection.
+
+**Menu bar.** Administrators can start, stop and restart the service from the CUSTOS icon. macOS asks for
+administrator authorization. The permission to edit tasks does not grant access to service settings or accounts.
+
+**Updates.** For an independent Mac, select **Stable** or **Preview** in **All settings → Updates** and save.
+The service checks GitHub for packages for macOS. It installs the verified package after an administrator chooses
+**Update**. A Mac connected to Monitor receives the macOS package selected on the **Updates** page of Monitor.
+The installer restarts the service and the menu bar app. An open window reopens for the active user when upgrading
+from a version that records this preference. Save any open edits before installing a new version.
 
 **Uninstall.** In Terminal:
 

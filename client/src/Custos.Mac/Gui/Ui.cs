@@ -96,7 +96,7 @@ internal static class Ui
             };
         }
 
-        return new RadioButton { GroupName = group, Content = content, IsChecked = value, Margin = new Thickness(0, 1) };
+        return new RadioButton { Theme = Theme("M3Radio"), GroupName = group, Content = content, IsChecked = value, Margin = new Thickness(0, 1) };
     }
 
     /// <summary>A drop-down of (value, text) pairs.</summary>

@@ -73,9 +73,6 @@
   <data name="KindUsb" xml:space="preserve">
     <value>Внешний диск</value>
   </data>
-  <data name="CloudKept" xml:space="preserve">
-    <value>Назначения в {0} настраиваются в CUSTOS для Windows или на сайте мониторинга. Задание сохраняет это назначение как есть.</value>
-  </data>
   <data name="NetworkPathNote" xml:space="preserve">
     <value>//сервер/папка/подпапка, как в Finder «smb://сервер/папка/подпапка». CUSTOS сам подключает сетевую папку на время запуска и отключает после.</value>
   </data>
@@ -140,7 +137,7 @@
     <value>Логины сетевых папок, серверов и хранилищ. Пароли служба хранит в системной связке ключей этого Mac.</value>
   </data>
   <data name="AllowAllUsersEditHelp" xml:space="preserve">
-    <value>Администраторы этого Mac всегда могут менять задания и настройки. С этой галочкой — любой пользователь, вошедший в систему.</value>
+    <value>Разрешает всем пользователям Mac править задания. Настройки службы и учётные записи доступны администраторам.</value>
   </data>
   <data name="AccountKindSmb" xml:space="preserve">
     <value>Сетевая папка (SMB)</value>
@@ -158,7 +155,7 @@
     <value>Служба хранит его в системной связке ключей; больше не показывается.</value>
   </data>
   <data name="UpdateAsk" xml:space="preserve">
-    <value>Установить CUSTOS {0}? Служба перезапустится примерно на минуту; идущий запуск будет остановлен и продолжен после обновления.</value>
+    <value>Установить CUSTOS {0}? Сохраните открытые изменения. Установщик перезапустит службу резервного копирования и приложение.</value>
   </data>
   <data name="SourceAddFolder" xml:space="preserve">
     <value>Добавить папку…</value>
@@ -260,18 +257,87 @@
     <value>Если снимок не удался:</value>
   </data>
   <data name="ServiceLanguageHelp" xml:space="preserve">
-    <value>Язык журналов запусков и сообщений службы. «Автоматически» — по языку macOS. Само окно программы — на языке пользователя.</value>
+    <value>Язык сообщений службы и журналов запусков. Язык интерфейса задаётся отдельно.</value>
   </data>
   <data name="ProgramPasswordHelp" xml:space="preserve">
     <value>Если он задан, для изменения заданий и настроек и для восстановления нужен он, а не только права. После ввода его не спрашивают 30 минут после последнего изменения или пока окно не закрыто. Задать или убрать его можно и на сайте мониторинга. Он защищает от случайных правок и от посторонних, но не от администратора этого Mac.</value>
   </data>
   <data name="CheckUpdatesHelp" xml:space="preserve">
-    <value>Служба раз в день спрашивает github.com/{0}. Новая версия появляется в окне программы и в строке меню, а устанавливается, только когда администратор нажмёт «Обновить». Пакет сверяется с SHA-256 из выпуска.</value>
+    <value>Служба ежедневно проверяет выпуски на github.com/{0}. Администратор может установить доступный выпуск с этой страницы. Пакет проверяется по SHA-256.</value>
   </data>
   <data name="UsbDisk" xml:space="preserve">
     <value>Внешний диск «{0}»</value>
   </data>
   <data name="Save" xml:space="preserve">
     <value>Сохранить</value>
+  </data>
+  <data name="ChangeMonitor" xml:space="preserve">
+    <value>Сменить сервер…</value>
+  </data>
+  <data name="ChangeMonitorConfirm" xml:space="preserve">
+    <value>Сменить сервер мониторинга с {0} на {1}? Неотправленные отчёты для прежнего сервера будут удалены.</value>
+  </data>
+  <data name="MonitorChanged" xml:space="preserve">
+    <value>Подключение к мониторингу изменилось. Проверьте текущий сервер и повторите действие.</value>
+  </data>
+  <data name="InterfaceLanguage" xml:space="preserve">
+    <value>Язык интерфейса</value>
+  </data>
+  <data name="InterfaceLanguageSaveFailed" xml:space="preserve">
+    <value>Не удалось сохранить язык интерфейса в ваших настройках CUSTOS.</value>
+  </data>
+  <data name="ServiceSettingsReadOnly" xml:space="preserve">
+    <value>Настройки службы могут менять только администраторы.</value>
+  </data>
+  <data name="ImportAccountsAdminOnly" xml:space="preserve">
+    <value>Этот файл добавляет или меняет учётные записи резервного копирования. Его может импортировать администратор.</value>
+  </data>
+  <data name="UpdateChannel" xml:space="preserve">
+    <value>Канал выпусков</value>
+  </data>
+  <data name="UpdateChannelHelp" xml:space="preserve">
+    <value>Стабильный канал включает стабильные выпуски. Предварительный канал включает и предварительные выпуски. CUSTOS проверяет наличие пакетов для Mac.</value>
+  </data>
+  <data name="UpdateStable" xml:space="preserve">
+    <value>Стабильный</value>
+  </data>
+  <data name="UpdatePreview" xml:space="preserve">
+    <value>Предварительный</value>
+  </data>
+  <data name="UpdatePreviewAvailable" xml:space="preserve">
+    <value>последний предварительный выпуск — CUSTOS {0}</value>
+  </data>
+  <data name="UpdateSaveChannel" xml:space="preserve">
+    <value>Сохраните настройки канала выпусков, затем повторите проверку.</value>
+  </data>
+  <data name="ServiceRestart" xml:space="preserve">
+    <value>Перезапустить службу</value>
+  </data>
+  <data name="ServiceRestartConfirm" xml:space="preserve">
+    <value>Перезапустить службу CUSTOS?</value>
+  </data>
+  <data name="ServiceCommandFailed" xml:space="preserve">
+    <value>Не удалось выполнить команду управления службой CUSTOS.</value>
+  </data>
+  <data name="ReconnectAccount" xml:space="preserve">
+    <value>Подключить заново</value>
+  </data>
+  <data name="CloudNeedsApp" xml:space="preserve">
+    <value>Чтобы продолжить вход в {0}, укажите Client ID своего приложения.</value>
+  </data>
+  <data name="CloudNeedsAppSecret" xml:space="preserve">
+    <value>Чтобы продолжить вход в {0}, укажите Client ID и секрет своего приложения.</value>
+  </data>
+  <data name="CloudLoopbackUnavailable" xml:space="preserve">
+    <value>Не удалось открыть локальный порт для входа в Google. Проверьте подключение и откройте это окно заново.</value>
+  </data>
+  <data name="CloudAppTitle" xml:space="preserve">
+    <value>Своё приложение для {0}</value>
+  </data>
+  <data name="CloudSecretRequired" xml:space="preserve">
+    <value>Укажите секрет для указанного Client ID.</value>
+  </data>
+  <data name="CloudPathHelp" xml:space="preserve">
+    <value>Папка внутри папки приложения. Оставьте поле пустым, чтобы сохранить копию в папку приложения.</value>
   </data>
 </root>

@@ -33,6 +33,9 @@ internal sealed partial class MainWindow : Window
         _actions = new MainActions(this, vm);
         DataContext = vm;
         InitializeComponent();
+        ScreenFit.Keep(this);
+        SizeChanged += (_, e) => Toolbar.Classes.Set("compact", e.NewSize.Width < 1130);
+        Toolbar.Classes.Set("compact", Width < 1130);
         BuildHeader();
         ShowCardColumn();
         vm.PropertyChanged += OnViewModelChanged;
@@ -63,6 +66,12 @@ internal sealed partial class MainWindow : Window
         }
 
         base.OnClosing(e);
+    }
+
+    protected override void OnClosed(EventArgs e)
+    {
+        _vm.PropertyChanged -= OnViewModelChanged;
+        base.OnClosed(e);
     }
 
     /// <summary>The column headers of the task list: a click sorts, a second click turns the order round.</summary>
@@ -129,6 +138,7 @@ internal sealed partial class MainWindow : Window
             (Core.Model.Themes.Dark, "dark_mode", Strings.ThemeDark)])
         {
             var item = MenuChoice(theme, "theme", id == _vm.ThemeNow, new Icon { Kind = icon }, text);
+            item.IsEnabled = _vm.CanManageSettings;
             string chosen = id;
             item.Click += (_, _) =>
             {
