@@ -31,12 +31,12 @@ One task can write to several destinations in the same run.
 
 | Component | Runs on | Stable release | Guide |
 |---|---|---|---|
-| Windows agent | Windows 10 and 11, Windows Server 2019, 2022 and 2025 (x64) | [1.5.5](https://github.com/openpass1/custos/releases/tag/client-v1.5.5#assets) · `CUSTOS-Setup-<version>.exe` | [Windows](client/README.md#windows) |
-| Windows legacy | Windows 7 SP1 and 8.1 (32-bit build) | [1.0.2](https://github.com/openpass1/custos/releases/tag/client-legacy-v1.0.2#assets) · `CUSTOS-Legacy-Setup-<version>.exe` | [Legacy edition](client/README.md#edition-for-windows-7-and-81) |
-| macOS agent | macOS 15+ (Apple silicon or Intel) | [1.5.4](https://github.com/openpass1/custos/releases/tag/client-v1.5.4#assets) · `Custos-<version>.pkg` | [macOS](client/README.md#macos) |
-| Linux Desktop | Compatible Debian, Ubuntu, Linux Mint and Fedora desktops (x86_64 or ARM64) | [1.5.3](https://github.com/openpass1/custos/releases/tag/client-v1.5.3#assets) · `.deb` / `.rpm` | [Linux desktop](client/linux/desktop/README.md) |
-| Headless Linux agent | Linux servers with systemd and glibc 2.28+ (x86_64 or ARM64) | [1.5.3](https://github.com/openpass1/custos/releases/tag/client-v1.5.3#assets) · `custos-linux-x64.tar.gz` or `custos-linux-arm64.tar.gz` | [Linux agent](client/README.md#custos-for-linux) |
-| CUSTOS Monitor | Linux with nginx, PHP 8.3+, MariaDB 10.11+ or MySQL 8.0+ | [1.4.5](https://github.com/openpass1/custos/releases/tag/server-v1.4.5#assets) · `custos-server-<version>.zip` | [Install and update](server/INSTALL.en.md) |
+| Windows agent | Windows 10 and 11, Windows Server 2019, 2022 and 2025 (x64) | [1.5.5](https://github.com/openpass1/custos/releases/tag/client-v1.5.5) · `CUSTOS-Setup-<version>.exe` | [Windows](client/README.md#windows) |
+| Windows legacy | Windows 7 SP1 and 8.1 (32-bit build) | [1.0.2](https://github.com/openpass1/custos/releases/tag/client-legacy-v1.0.2) · `CUSTOS-Legacy-Setup-<version>.exe` | [Legacy edition](client/README.md#edition-for-windows-7-and-81) |
+| macOS agent | macOS 15+ (Apple silicon or Intel) | [1.5.4](https://github.com/openpass1/custos/releases/tag/client-v1.5.4) · `Custos-<version>.pkg` | [macOS](client/README.md#macos) |
+| Linux Desktop | Compatible Debian, Ubuntu, Linux Mint and Fedora desktops (x86_64 or ARM64) | [1.5.3](https://github.com/openpass1/custos/releases/tag/client-v1.5.3) · `.deb` / `.rpm` | [Linux desktop](client/linux/desktop/README.md) |
+| Headless Linux agent | Linux servers with systemd and glibc 2.28+ (x86_64 or ARM64) | [1.5.3](https://github.com/openpass1/custos/releases/tag/client-v1.5.3) · `custos-linux-x64.tar.gz` or `custos-linux-arm64.tar.gz` | [Linux agent](client/README.md#custos-for-linux) |
+| CUSTOS Monitor | Linux with nginx, PHP 8.3+, MariaDB 10.11+ or MySQL 8.0+ | [1.4.5](https://github.com/openpass1/custos/releases/tag/server-v1.4.5) · `custos-server-<version>.zip` | [Install and update](server/INSTALL.en.md) |
 
 Choose the installer or archive for your platform under **Assets**. Windows, macOS and Linux share one client
 version sequence. A release contains packages for the platforms updated in it. See all published versions on [Releases](https://github.com/openpass1/custos/releases).

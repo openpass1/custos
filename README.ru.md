@@ -31,12 +31,12 @@
 
 | Компонент | Где работает | Стабильный выпуск | Инструкция |
 |---|---|---|---|
-| Агент для Windows | Windows 10 и 11, Windows Server 2019, 2022 и 2025 (x64) | [1.5.5](https://github.com/openpass1/custos/releases/tag/client-v1.5.5#assets) · `CUSTOS-Setup-<версия>.exe` | [Windows](client/README.ru.md#windows) |
-| Windows legacy | Windows 7 SP1 и 8.1 (32-битная сборка) | [1.0.2](https://github.com/openpass1/custos/releases/tag/client-legacy-v1.0.2#assets) · `CUSTOS-Legacy-Setup-<версия>.exe` | [Версия для старых Windows](client/README.ru.md#версия-для-windows-7-и-81) |
-| Агент для macOS | macOS 15+ (Apple silicon или Intel) | [1.5.4](https://github.com/openpass1/custos/releases/tag/client-v1.5.4#assets) · `Custos-<версия>.pkg` | [macOS](client/README.ru.md#macos) |
-| Linux Desktop | Совместимые версии Debian, Ubuntu, Linux Mint и Fedora (x86_64 или ARM64) | [1.5.3](https://github.com/openpass1/custos/releases/tag/client-v1.5.3#assets) · `.deb` / `.rpm` | [Рабочий стол Linux](client/linux/desktop/README.ru.md) |
-| Агент для Linux-серверов | Linux-серверы с systemd и glibc 2.28+ (x86_64 или ARM64) | [1.5.3](https://github.com/openpass1/custos/releases/tag/client-v1.5.3#assets) · `custos-linux-x64.tar.gz` или `custos-linux-arm64.tar.gz` | [Агент Linux](client/README.ru.md#custos-для-linux) |
-| CUSTOS Monitor | Linux с nginx, PHP 8.3+, MariaDB 10.11+ или MySQL 8.0+ | [1.4.5](https://github.com/openpass1/custos/releases/tag/server-v1.4.5#assets) · `custos-server-<версия>.zip` | [Установка и обновление](server/INSTALL.md) |
+| Агент для Windows | Windows 10 и 11, Windows Server 2019, 2022 и 2025 (x64) | [1.5.5](https://github.com/openpass1/custos/releases/tag/client-v1.5.5) · `CUSTOS-Setup-<версия>.exe` | [Windows](client/README.ru.md#windows) |
+| Windows legacy | Windows 7 SP1 и 8.1 (32-битная сборка) | [1.0.2](https://github.com/openpass1/custos/releases/tag/client-legacy-v1.0.2) · `CUSTOS-Legacy-Setup-<версия>.exe` | [Версия для старых Windows](client/README.ru.md#версия-для-windows-7-и-81) |
+| Агент для macOS | macOS 15+ (Apple silicon или Intel) | [1.5.4](https://github.com/openpass1/custos/releases/tag/client-v1.5.4) · `Custos-<версия>.pkg` | [macOS](client/README.ru.md#macos) |
+| Linux Desktop | Совместимые версии Debian, Ubuntu, Linux Mint и Fedora (x86_64 или ARM64) | [1.5.3](https://github.com/openpass1/custos/releases/tag/client-v1.5.3) · `.deb` / `.rpm` | [Рабочий стол Linux](client/linux/desktop/README.ru.md) |
+| Агент для Linux-серверов | Linux-серверы с systemd и glibc 2.28+ (x86_64 или ARM64) | [1.5.3](https://github.com/openpass1/custos/releases/tag/client-v1.5.3) · `custos-linux-x64.tar.gz` или `custos-linux-arm64.tar.gz` | [Агент Linux](client/README.ru.md#custos-для-linux) |
+| CUSTOS Monitor | Linux с nginx, PHP 8.3+, MariaDB 10.11+ или MySQL 8.0+ | [1.4.5](https://github.com/openpass1/custos/releases/tag/server-v1.4.5) · `custos-server-<версия>.zip` | [Установка и обновление](server/INSTALL.md) |
 
 В разделе **Assets** выберите установщик или архив для своей платформы. У Windows, macOS и Linux общая нумерация
 клиентских выпусков. В каждый выпуск входят пакеты тех платформ, для которых он собран. Все опубликованные версии
