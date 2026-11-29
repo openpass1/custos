@@ -4,6 +4,7 @@ using Custos.Core;
 using Custos.Core.Backup;
 using Custos.Core.Ipc;
 using Custos.Core.Model;
+using Custos.Core.Updates;
 using Custos.Service;
 using Custos.Service.Platform;
 
@@ -25,6 +26,42 @@ public sealed class ServiceTests(ServiceFixture service)
         Assert.Equal(PipeProtocol.Version, service.Hello.Protocol);
         Assert.Equal(CustosInfo.Version, service.Hello.ServiceVersion);
         Assert.Equal(Environment.UserName, service.Hello.User);
+    }
+
+    [Fact]
+    public async Task Preview_channel_and_ten_year_history_round_trip()
+    {
+        service.RequireAdmin();
+        var initial = await GetSnapshot();
+        var updated = new AgentSettings { HistoryRetentionDays = 3650 };
+        try
+        {
+            var saved = await service.RequestAsync(PipeProtocol.Methods.SettingsSave, new SettingsSaveRequest { Settings = updated },
+                IpcJsonContext.Default.SettingsSaveRequest, IpcJsonContext.Default.OkResult);
+            Assert.True(saved.Ok, saved.Message);
+
+            var channel = await SetChannel(ProgramReleases.PreviewChannel);
+            Assert.True(channel.Ok, channel.Message);
+            var snapshot = await GetSnapshot();
+            Assert.Equal(3650, snapshot.Settings.HistoryRetentionDays);
+            Assert.Equal(ProgramReleases.PreviewChannel, snapshot.Settings.ProgramUpdateChannel);
+            Assert.Equal(ProgramReleases.PreviewChannel, snapshot.ProgramUpdate.Channel);
+
+            Assert.False((await SetChannel("invalid")).Ok);
+            Assert.Equal(ProgramReleases.PreviewChannel, (await GetSnapshot()).ProgramUpdate.Channel);
+        }
+        finally
+        {
+            await SetChannel(initial.ProgramUpdate.Channel ?? ProgramReleases.StableChannel);
+            await service.RequestAsync(PipeProtocol.Methods.SettingsSave, new SettingsSaveRequest { Settings = initial.Settings },
+                IpcJsonContext.Default.SettingsSaveRequest, IpcJsonContext.Default.OkResult);
+        }
+
+        Task<AgentSnapshot> GetSnapshot() => service.RequestAsync(PipeProtocol.Methods.Snapshot, EmptyRequest.Instance,
+            IpcJsonContext.Default.EmptyRequest, IpcJsonContext.Default.AgentSnapshot);
+
+        Task<OkResult> SetChannel(string channel) => service.RequestAsync(PipeProtocol.Methods.ProgramChannelSet,
+            new ProgramChannelRequest { Channel = channel }, IpcJsonContext.Default.ProgramChannelRequest, IpcJsonContext.Default.OkResult);
     }
 
     [Fact]

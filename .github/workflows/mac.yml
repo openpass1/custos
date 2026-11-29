@@ -134,6 +134,28 @@ jobs:
           sleep 3
           [ -n "$(window)" ] || { echo "The window closed by itself"; exit 1; }
 
+      - name: Reopen the window after a package update
+        run: |
+          set -euo pipefail
+          if [ "$(stat -f %u /dev/console)" != "$(id -u)" ]; then
+            echo "The runner has no active Aqua console session."
+            exit 0
+          fi
+          state="$HOME/Library/Application Support/CUSTOS/ui.json"
+          jq -e --arg version "$VERSION" '.mac_open_window_version == $version' "$state" > /dev/null
+          # Model the state left by an older version with the window open. Reinstall via the same command as the updater.
+          jq '.mac_open_window_version = "0.5.0"' "$state" > "$state.test"
+          mv "$state.test" "$state"
+          sudo installer -pkg "client/artifacts-mac/Custos-$VERSION.pkg" -target /
+          for i in $(seq 1 30); do
+            if jq -e --arg version "$VERSION" '.mac_open_window_version == $version' "$state" > /dev/null 2>&1; then
+              exit 0
+            fi
+            sleep 1
+          done
+          echo "The launch agent did not restore the open window."
+          exit 1
+
       - name: Remove it with the uninstaller
         run: |
           set -euo pipefail

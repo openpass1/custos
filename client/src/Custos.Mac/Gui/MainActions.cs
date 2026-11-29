@@ -124,11 +124,17 @@ internal sealed class MainActions(MainWindow window, MainViewModel vm)
         }
     }
 
-    public async Task StopAsync() => await Monitor.RunControlAsync(PipeProtocol.Methods.RunStop, vm.SelectedDefinition?.Id);
+    public async Task StopAsync()
+    {
+        if (vm.CanStop && vm.SelectedDefinition is { } task)
+        {
+            await Monitor.RunControlAsync(PipeProtocol.Methods.RunStop, task.Id);
+        }
+    }
 
     public async Task PauseAsync()
     {
-        if (Monitor.Snapshot?.Current is { } current)
+        if (vm.CanPause && Monitor.Snapshot?.Current is { } current)
         {
             await Monitor.RunControlAsync(vm.IsPaused ? PipeProtocol.Methods.RunResume : PipeProtocol.Methods.RunPause, current.TaskId);
         }
@@ -158,7 +164,7 @@ internal sealed class MainActions(MainWindow window, MainViewModel vm)
             return;
         }
 
-        if (!vm.CanEdit)
+        if (!vm.CanManageSettings)
         {
             vm.Snack(MacStrings.ThemeAdminsOnly);
             return;
@@ -177,7 +183,15 @@ internal sealed class MainActions(MainWindow window, MainViewModel vm)
             IpcJsonContext.Default.SettingsSaveRequest, IpcJsonContext.Default.OkResult);
     }
 
-    public async Task SettingsAsync() => await new SettingsWindow(Monitor).ShowDialog(window);
+    public async Task SettingsAsync()
+    {
+        var settings = new SettingsWindow(Monitor);
+        await settings.ShowDialog(window);
+        if (settings.InterfaceLanguageChanged && Avalonia.Application.Current is App app)
+        {
+            app.RefreshInterfaceLanguage();
+        }
+    }
 
     /// <summary>«Импорт заданий из файла»: a file of «Экспорт заданий» (section 9a), all its tasks.</summary>
     public async Task ImportAsync()
@@ -210,7 +224,7 @@ internal sealed class MainActions(MainWindow window, MainViewModel vm)
         }
 
         ExportSecrets? secrets = null;
-        while (file.Secrets is not null && secrets is null)
+        while (vm.CanManageSettings && file.Secrets is not null && secrets is null)
         {
             string? password = await Dialogs.AskText(window, Strings.ExportPasswordTitle, Strings.ExportPasswordAsk, secret: true, note: Strings.ExportPasswordSkipNote);
             if (password is null)
@@ -243,7 +257,7 @@ internal sealed class MainActions(MainWindow window, MainViewModel vm)
 
         // The passwords the file does not have: asked one by one; an empty one leaves the task switched off.
         var typed = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-        foreach (var account in plan.AccountsToAsk(plan.Items))
+        foreach (var account in vm.CanManageSettings ? plan.AccountsToAsk(plan.Items) : [])
         {
             string? secret = await Dialogs.AskText(window, Strings.AccountPassword.TrimEnd(':'),
                 account.Credential.DisplayName + " — " + Strings.Format(Strings.ImportAccountTasks, string.Join(", ", account.TaskNames)), secret: true);
@@ -254,6 +268,12 @@ internal sealed class MainActions(MainWindow window, MainViewModel vm)
         }
 
         var build = plan.Build(plan.Items, typed, new Dictionary<string, string>());
+        if (!vm.CanManageSettings && build.Request.Credentials.Count > 0)
+        {
+            await Dialogs.Show(window, MacStrings.ImportAccountsAdminOnly);
+            return;
+        }
+
         await Monitor.RequestAsync(PipeProtocol.Methods.TasksImport, build.Request, IpcJsonContext.Default.TasksImportRequest, IpcJsonContext.Default.OkResult);
         string text = Strings.Format(Strings.ImportFileDone, build.Request.Tasks.Count);
         if (build.SwitchedOff.Count > 0)
@@ -267,7 +287,7 @@ internal sealed class MainActions(MainWindow window, MainViewModel vm)
     /// <summary>«Экспорт заданий в файл»: all tasks, with the passwords when an export password is given.</summary>
     public async Task ExportAsync()
     {
-        if (!Monitor.CanEdit || Monitor.Snapshot is not { } snapshot || !await Monitor.EnsureUnlockedAsync())
+        if (!vm.CanManageSettings || Monitor.Snapshot is not { } snapshot || !await Monitor.EnsureUnlockedAsync())
         {
             return;
         }

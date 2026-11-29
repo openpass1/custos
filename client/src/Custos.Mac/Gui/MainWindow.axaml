@@ -7,14 +7,15 @@
         x:DataType="p:MainViewModel"
         Title="{x:Static g:Strings.AppTitle}"
         Icon="/Assets/custos.ico"
-        Width="1180" Height="780" MinWidth="820" MinHeight="520"
+        Width="1180" Height="780" MinWidth="620" MinHeight="480"
         WindowStartupLocation="CenterScreen">
 
   <Panel>
     <DockPanel>
 
       <!-- Toolbar: «Создать» as an extended FAB, the rest as icon-over-label items (docs/client-ui.md, 2.1). -->
-      <Grid Name="Toolbar" DockPanel.Dock="Top" Height="56" Margin="10,0,10,0" ColumnDefinitions="Auto,*,Auto">
+      <Grid Name="Toolbar" DockPanel.Dock="Top" Height="56" Margin="10,0,10,0" ColumnDefinitions="*,Auto">
+        <ScrollViewer HorizontalScrollBarVisibility="Hidden" VerticalScrollBarVisibility="Disabled">
         <StackPanel Name="ToolbarStart" Orientation="Horizontal" VerticalAlignment="Center">
           <Panel Name="FabPanel" Margin="0,0,10,0">
           <Border Classes="fabshadow" />
@@ -23,7 +24,7 @@
               <Button Theme="{StaticResource FabPart}" Click="OnCreate" IsEnabled="{Binding CanEdit}" ToolTip.Tip="{x:Static g:Strings.ToolCreate}">
                 <StackPanel Orientation="Horizontal" Spacing="10">
                   <p:Icon Kind="add" />
-                  <TextBlock Text="{x:Static g:Strings.ToolCreate}" FontSize="14" FontWeight="Medium" VerticalAlignment="Center" />
+                  <TextBlock Classes="tool-label" Text="{x:Static g:Strings.ToolCreate}" FontSize="14" FontWeight="Medium" VerticalAlignment="Center" />
                 </StackPanel>
               </Button>
               <Border Width="1" Margin="0,8" Background="{DynamicResource OutlineVariant}" />
@@ -36,7 +37,7 @@
                         <StackPanel Orientation="Horizontal" Spacing="12"><p:Icon Kind="upload_file" /><TextBlock Text="{x:Static g:Strings.ToolImportFile}" VerticalAlignment="Center" /></StackPanel>
                       </Button>
                       <Border Classes="divider" Margin="0,8" />
-                      <Button Theme="{StaticResource MenuItemButton}" Click="OnExport">
+                      <Button Theme="{StaticResource MenuItemButton}" Click="OnExport" IsEnabled="{Binding CanManageSettings}">
                         <StackPanel Orientation="Horizontal" Spacing="12"><p:Icon Kind="download" /><TextBlock Text="{x:Static g:Strings.ToolExportFile}" VerticalAlignment="Center" /></StackPanel>
                       </Button>
                     </StackPanel>
@@ -46,23 +47,25 @@
             </StackPanel>
           </Border>
           </Panel>
-          <p:ToolButton Label="{x:Static g:Strings.ToolEdit}" IconKind="edit" IsEnabled="{Binding CanEdit}" Click="OnEdit" />
-          <p:ToolButton Label="{x:Static g:Strings.ToolClone}" IconKind="content_copy" IsEnabled="{Binding CanEdit}" Click="OnClone" />
-          <p:ToolButton Label="{x:Static g:Strings.ToolDelete}" IconKind="delete" IsEnabled="{Binding CanEdit}" Click="OnDelete" />
-          <p:ToolButton Label="{Binding ToggleText}" IconKind="{Binding ToggleIcon}" IsEnabled="{Binding CanEdit}" Click="OnToggle"
+          <p:ToolButton Label="{x:Static g:Strings.ToolEdit}" IconKind="edit" IsEnabled="{Binding CanEditSelected}" Click="OnEdit" />
+          <p:ToolButton Label="{x:Static g:Strings.ToolClone}" IconKind="content_copy" IsEnabled="{Binding CanEditSelected}" Click="OnClone" />
+          <p:ToolButton Label="{x:Static g:Strings.ToolDelete}" IconKind="delete" IsEnabled="{Binding CanEditSelected}" Click="OnDelete" />
+          <p:ToolButton Label="{Binding ToggleText}" IconKind="{Binding ToggleIcon}" IsEnabled="{Binding CanEditSelected}" Click="OnToggle"
                         ToolTip.Tip="{x:Static g:Strings.ToolEnableHint}" />
           <Border Classes="vsep" />
           <p:ToolButton Classes="go" Label="{x:Static g:Strings.ToolRun}" IconKind="play_arrow" IsEnabled="{Binding CanRun}" Click="OnRun" />
           <p:ToolButton Classes="halt" Label="{x:Static g:Strings.ToolStop}" IconKind="stop" IsEnabled="{Binding CanStop}" Click="OnStop" />
-          <p:ToolButton Label="{x:Static g:Strings.ToolPause}" IconKind="pause" IsEnabled="{Binding CanStop}" Click="OnPause"
+          <p:ToolButton Label="{x:Static g:Strings.ToolPause}" IconKind="pause" IsEnabled="{Binding CanPause}" Click="OnPause"
                         ToolTip.Tip="{x:Static g:Strings.ToolPauseHint}" />
           <Border Classes="vsep" />
           <p:ToolButton Label="{x:Static g:Strings.ToolRestore}" IconKind="settings_backup_restore" IsEnabled="{Binding CanRestore}" Click="OnRestore" />
         </StackPanel>
-        <StackPanel Name="ToolbarEnd" Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
-          <StackPanel Orientation="Horizontal" Spacing="6" Margin="0,0,12,0" VerticalAlignment="Center" IsVisible="{Binding ShowAdminsOnly}">
+        </ScrollViewer>
+        <StackPanel Name="ToolbarEnd" Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+          <StackPanel Orientation="Horizontal" Spacing="6" Margin="0,0,12,0" VerticalAlignment="Center" IsVisible="{Binding ShowAdminsOnly}"
+                      ToolTip.Tip="{x:Static g:Strings.ToolAdminsOnly}">
             <p:Icon Kind="lock" Size="18" Foreground="{DynamicResource OnSurfaceVariant}" />
-            <TextBlock Classes="small var" Text="{x:Static g:Strings.ToolAdminsOnly}" VerticalAlignment="Center" />
+            <TextBlock Classes="small var tool-label" Text="{x:Static g:Strings.ToolAdminsOnly}" VerticalAlignment="Center" />
           </StackPanel>
           <p:ToolToggle Label="{x:Static g:Strings.ToolCard}" IconKind="view_sidebar" IsChecked="{Binding ShowCard}" HotKey="Alt+P"
                         ToolTip.Tip="{x:Static g:Strings.ToolCardHint}" />
@@ -119,9 +122,9 @@
           <RowDefinition Height="8" />
           <RowDefinition Height="230" MinHeight="120" />
         </Grid.RowDefinitions>
-        <Grid Name="Top">
+        <Grid Name="Top" ClipToBounds="True">
           <Grid.ColumnDefinitions>
-            <ColumnDefinition Width="*" MinWidth="340" />
+            <ColumnDefinition Width="*" MinWidth="240" />
             <ColumnDefinition Width="8" />
             <ColumnDefinition Width="350" MinWidth="280" />
           </Grid.ColumnDefinitions>
@@ -151,17 +154,17 @@
                                 <StackPanel Orientation="Horizontal" Spacing="12"><p:Icon Kind="stop" /><TextBlock Text="{x:Static g:Strings.ToolStop}" VerticalAlignment="Center" /></StackPanel>
                               </Button>
                               <Border Classes="divider" Margin="0,8" />
-                              <Button Theme="{StaticResource MenuItemButton}" Tag="edit" Click="OnTaskMenu" IsEnabled="{Binding CanEdit}">
+                              <Button Theme="{StaticResource MenuItemButton}" Tag="edit" Click="OnTaskMenu" IsEnabled="{Binding CanEditSelected}">
                                 <StackPanel Orientation="Horizontal" Spacing="12"><p:Icon Kind="edit" /><TextBlock Text="{x:Static g:Strings.ToolEdit}" VerticalAlignment="Center" /></StackPanel>
                               </Button>
-                              <Button Theme="{StaticResource MenuItemButton}" Tag="clone" Click="OnTaskMenu" IsEnabled="{Binding CanEdit}">
+                              <Button Theme="{StaticResource MenuItemButton}" Tag="clone" Click="OnTaskMenu" IsEnabled="{Binding CanEditSelected}">
                                 <StackPanel Orientation="Horizontal" Spacing="12"><p:Icon Kind="content_copy" /><TextBlock Text="{x:Static g:Strings.ToolClone}" VerticalAlignment="Center" /></StackPanel>
                               </Button>
-                              <Button Theme="{StaticResource MenuItemButton}" Tag="delete" Click="OnTaskMenu" IsEnabled="{Binding CanEdit}">
+                              <Button Theme="{StaticResource MenuItemButton}" Tag="delete" Click="OnTaskMenu" IsEnabled="{Binding CanEditSelected}">
                                 <StackPanel Orientation="Horizontal" Spacing="12"><p:Icon Kind="delete" /><TextBlock Text="{x:Static g:Strings.ToolDelete}" VerticalAlignment="Center" /></StackPanel>
                               </Button>
                               <Border Classes="divider" Margin="0,8" />
-                              <Button Theme="{StaticResource MenuItemButton}" Tag="toggle" Click="OnTaskMenu" IsEnabled="{Binding CanEdit}">
+                              <Button Theme="{StaticResource MenuItemButton}" Tag="toggle" Click="OnTaskMenu" IsEnabled="{Binding CanEditSelected}">
                                 <StackPanel Orientation="Horizontal" Spacing="12"><p:Icon Kind="{Binding ToggleIcon}" /><TextBlock Text="{Binding ToggleText}" VerticalAlignment="Center" /></StackPanel>
                               </Button>
                           </StackPanel>
@@ -292,8 +295,8 @@
               <ListBox Theme="{StaticResource M3List}" ItemsSource="{Binding Log}" IsVisible="{Binding IsLogTab}" Margin="8,4,8,4">
                 <ListBox.ItemTemplate>
                   <DataTemplate x:DataType="p:LogRow">
-                    <Grid Height="22" ColumnDefinitions="150,30,*" Margin="10,0,10,0" Background="Transparent">
-                      <TextBlock Classes="var num" Text="{Binding Time}" VerticalAlignment="Center" FontSize="13.5" />
+                    <Grid Height="22" ColumnDefinitions="178,30,*" Margin="10,0,10,0" Background="Transparent">
+                      <TextBlock Classes="var num" Text="{Binding Time}" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding Time}" VerticalAlignment="Center" FontSize="13.5" />
                       <p:Icon Grid.Column="1" Classes="level" Classes.info="{Binding IsInfo}" Classes.warn="{Binding IsWarn}" Classes.bad="{Binding IsBad}"
                               Kind="{Binding Icon}" VerticalAlignment="Center" HorizontalAlignment="Left" />
                       <TextBlock Grid.Column="2" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" FontSize="13.5">

@@ -12,8 +12,7 @@ namespace Custos.Mac.Gui;
 
 /// <summary>
 /// Adds or changes one destination (section 6.3): a folder of this Mac or of an external disk, a network folder, a
-/// server (SFTP, FTP, FTPS, WebDAV) or an S3 storage. A cloud drive is connected in CUSTOS for Windows or on the
-/// site and is kept here as it is.
+/// server (SFTP, FTP, FTPS, WebDAV), an S3 storage or a cloud drive.
 /// </summary>
 internal sealed class DestinationDialog
 {
@@ -22,7 +21,7 @@ internal sealed class DestinationDialog
     private static readonly string[] Kinds =
     [
         DestinationKinds.Local, DestinationKinds.Unc, DestinationKinds.Usb, DestinationKinds.Sftp, DestinationKinds.Ftp, DestinationKinds.Ftps,
-        DestinationKinds.WebDav, DestinationKinds.S3,
+        DestinationKinds.WebDav, DestinationKinds.S3, DestinationKinds.GDrive, DestinationKinds.YaDisk, DestinationKinds.Dropbox,
     ];
 
     private readonly EditorContext _context;
@@ -60,7 +59,7 @@ internal sealed class DestinationDialog
         _dialog = new DialogWindow(string.IsNullOrEmpty(original.Path) && original.Host is null && original.Bucket is null
             ? Strings.DestinationAddTitle : Strings.DestinationEditTitle, 720);
         _kind = Ui.Choice(Kinds.Select(k => (k, KindTitle(k))), Kinds.Contains(original.Kind) ? original.Kind : DestinationKinds.Local, 320);
-        _path = Ui.TextBox(original.Kind == DestinationKinds.Usb ? original.Path : original.Path);
+        _path = Ui.TextBox(original.Path);
         _usbLabel = Ui.TextBox(original.UsbLabel, "BACKUP");
         _host = Ui.TextBox(original.Host, "backup.example.org");
         _address = Ui.TextBox(original.Kind == DestinationKinds.WebDav ? original.Host : null, "https://cloud.example.org/remote.php/dav/files/backup");
@@ -156,12 +155,6 @@ internal sealed class DestinationDialog
     /// <summary>The changed destination, or null when the dialog was cancelled.</summary>
     public static async Task<TaskDestination?> Show(EditorContext context, TaskDestination destination)
     {
-        if (DestinationKinds.IsCloudDrive(destination.Kind))
-        {
-            await Dialogs.Show(context.Window, Strings.Format(MacStrings.CloudKept, KindTitle(destination.Kind)));
-            return null;
-        }
-
         var dialog = new DestinationDialog(context, destination);
         return await dialog._dialog.ShowDialog<TaskDestination?>(context.Window);
     }
@@ -180,6 +173,8 @@ internal sealed class DestinationDialog
             : string.IsNullOrEmpty(destination.CredentialId) ? Strings.ErrorAccountRequired
             : null,
         DestinationKinds.Unc => SourcesPage.PathProblem(destination.Path, network: true),
+        DestinationKinds.GDrive or DestinationKinds.YaDisk or DestinationKinds.Dropbox =>
+            string.IsNullOrEmpty(destination.CredentialId) ? Strings.ErrorAccountRequired : null,
         _ => string.IsNullOrWhiteSpace(destination.Path) ? Strings.ErrorDestinationFolderRequired : SourcesPage.PathProblem(destination.Path, network: false),
     };
 
@@ -258,6 +253,8 @@ internal sealed class DestinationDialog
             DestinationKinds.Sftp or DestinationKinds.Ftp or DestinationKinds.Ftps => (Strings.DestinationFolderOnServer, Strings.DestinationFolderServerHelp),
             DestinationKinds.WebDav => (Strings.DestinationFolder, Strings.DestinationFolderWebDavHelp),
             DestinationKinds.S3 => (Strings.DestinationFolderInBucket, Strings.DestinationFolderBucketHelp),
+            DestinationKinds.GDrive or DestinationKinds.YaDisk or DestinationKinds.Dropbox =>
+                (Strings.Format(Strings.DestinationFolderInCloud, kind == DestinationKinds.GDrive ? "CUSTOS" : Strings.CloudAppFolder), MacStrings.CloudPathHelp),
             _ => (Strings.DestinationFolder, MacStrings.DestinationLocalHelp),
         };
         _pathLabel.Text = pathLabel.TrimEnd(':', ' ');
@@ -271,7 +268,7 @@ internal sealed class DestinationDialog
             _accountKind = accountKind;
             _account = accountKind is null ? null
                 : new AccountPicker(_context, accountKind, _original.Kind == kind ? _original.CredentialId : null,
-                    allowNone: kind is DestinationKinds.Unc or DestinationKinds.Ftp or DestinationKinds.Ftps or DestinationKinds.WebDav);
+                    allowNone: kind is DestinationKinds.Unc or DestinationKinds.Ftp or DestinationKinds.Ftps or DestinationKinds.WebDav, owner: _dialog);
             _accountHolder.Content = _account?.View;
         }
     }

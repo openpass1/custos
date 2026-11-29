@@ -11,15 +11,12 @@ namespace Custos.Mac.Gui;
 /// </summary>
 internal static class ScreenFit
 {
-    /// <summary>The share of the free height of the screen a window may take.</summary>
-    private const double Share = 0.94;
-
     /// <summary>Before the window is shown over <paramref name="owner"/>: the height it may have on that screen.</summary>
     public static void Limit(Window window, Window owner)
     {
         if ((owner.Screens.ScreenFromWindow(owner) ?? owner.Screens.Primary) is { } screen)
         {
-            Cap(window, screen.WorkingArea.Height / screen.Scaling);
+            Cap(window, screen.WorkingArea.Width / screen.Scaling, screen.WorkingArea.Height / screen.Scaling);
         }
     }
 
@@ -28,29 +25,26 @@ internal static class ScreenFit
     {
         if ((window.Screens.ScreenFromWindow(window) ?? window.Screens.Primary) is { } screen)
         {
-            Cap(window, screen.WorkingArea.Height / screen.Scaling);
+            Cap(window, screen.WorkingArea.Width / screen.Scaling, screen.WorkingArea.Height / screen.Scaling);
         }
 
         // After the layout, when the size of the frame is known.
         Dispatcher.UIThread.Post(() => MoveOnto(window), DispatcherPriority.Background);
     };
 
-    private static void Cap(Window window, double free)
+    private static void Cap(Window window, double width, double height)
     {
-        double max = Math.Floor(free * Share);
-        if (window.MaxHeight > max)
+        double maxHeight = Math.Floor(height * 0.94);
+        double maxWidth = Math.Floor(width);
+        window.MinHeight = Math.Min(window.MinHeight, maxHeight);
+        window.MinWidth = Math.Min(window.MinWidth, maxWidth);
+        window.Height = Math.Min(window.Height, maxHeight);
+        window.Width = Math.Min(window.Width, maxWidth);
+        // Keep auto-sized dialogs within the work area. Resizable windows can grow again on another display.
+        if (window.SizeToContent != SizeToContent.Manual)
         {
-            window.MaxHeight = max;
-        }
-
-        if (window.MinHeight > max)
-        {
-            window.MinHeight = max;
-        }
-
-        if (!double.IsNaN(window.Height) && window.Height > max)
-        {
-            window.Height = max;
+            window.MaxHeight = Math.Min(window.MaxHeight, maxHeight);
+            window.MaxWidth = Math.Min(window.MaxWidth, maxWidth);
         }
     }
 

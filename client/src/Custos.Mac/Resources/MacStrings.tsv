@@ -19,7 +19,6 @@ DemoLocked	the file changed while it was read, taken from the snapshot: Reports/
 KindLocal	Folder on this Mac	Папка на этом Mac
 KindUnc	Network folder (SMB)	Сетевая папка (SMB)
 KindUsb	External disk	Внешний диск
-CloudKept	Destinations on {0} are set up in CUSTOS for Windows or on the monitoring site. The task keeps this destination as it is.	Назначения в {0} настраиваются в CUSTOS для Windows или на сайте мониторинга. Задание сохраняет это назначение как есть.
 NetworkPathNote	//server/share/folder, as in Finder «smb://server/share/folder». CUSTOS connects the share itself for the run and disconnects it afterwards.	//сервер/папка/подпапка, как в Finder «smb://сервер/папка/подпапка». CUSTOS сам подключает сетевую папку на время запуска и отключает после.
 NetworkAccountNote	The account of the server (NAS) the share is on. Without one, the share must allow guests.	Учётная запись сервера (NAS), на котором сетевая папка. Без неё папка должна пускать гостей.
 DestinationUsbHelp	The name of the disk as Finder shows it (its folder in /Volumes). The copy waits if the disk is not connected.	Имя диска, как его показывает Finder (папка в /Volumes). Если диск не подключён, копия ждёт.
@@ -41,13 +40,13 @@ SevenZipProblem	7-Zip cannot be used: {0}	7-Zip недоступен: {0}
 LogRetentionHelp	The journal is in /Library/Application Support/CUSTOS/logs.	Журнал хранится в /Library/Application Support/CUSTOS/logs.
 SettingsAccounts	Accounts	Учётные записи
 SettingsAccountsNote	Logins of network folders, servers and storages. The passwords are kept by the service in the system keychain of this Mac.	Логины сетевых папок, серверов и хранилищ. Пароли служба хранит в системной связке ключей этого Mac.
-AllowAllUsersEditHelp	Administrators of this Mac may always change tasks and settings. With this box, every user who logs in may.	Администраторы этого Mac всегда могут менять задания и настройки. С этой галочкой — любой пользователь, вошедший в систему.
+AllowAllUsersEditHelp	Allow all local users to edit backup tasks. Service settings and accounts are managed by administrators.	Разрешает всем пользователям Mac править задания. Настройки службы и учётные записи доступны администраторам.
 AccountKindSmb	Network folder (SMB)	Сетевая папка (SMB)
 AccountAccessKey	Access key:	Ключ доступа:
 AccountSecretKey	Secret key:	Секретный ключ:
 AccountDomainNote	Only for a Windows domain; empty for a NAS.	Только для домена Windows; для NAS пусто.
 AccountPasswordNote	Kept by the service in the system keychain; never shown again.	Служба хранит его в системной связке ключей; больше не показывается.
-UpdateAsk	Install CUSTOS {0}? The service restarts for a minute; a run in progress is stopped and continued after the update.	Установить CUSTOS {0}? Служба перезапустится примерно на минуту; идущий запуск будет остановлен и продолжен после обновления.
+UpdateAsk	Install CUSTOS {0}? Save any open edits. The installer restarts the backup service and the application.	Установить CUSTOS {0}? Сохраните открытые изменения. Установщик перезапустит службу резервного копирования и приложение.
 SourceAddFolder	Add a folder…	Добавить папку…
 SourceAddFile	Add a file…	Добавить файл…
 SourceAddNetwork	Network folder…	Сетевая папка…
@@ -81,8 +80,32 @@ SnapshotHelp	Before the copy, a snapshot of the startup disk is taken (as Time M
 KeepPermissions	Keep the owner and the permissions of files	Сохранять владельца и права доступа файлов
 KeepPermissionsHelp	For copies without compression: files and folders in the copy get the owner and the permissions of the originals. If a destination does not take them (some network folders), the files are still copied and the run gets a warning.	Для копий без сжатия: файлы и папки в копии получают владельца и права доступа оригиналов. Если назначение их не принимает (некоторые сетевые папки), файлы всё равно копируются, а запуск получает предупреждение.
 SnapshotOnFailure	If the snapshot fails:	Если снимок не удался:
-ServiceLanguageHelp	The language of the run logs and of the messages of the service. «Automatic» follows the language of macOS. The window itself follows the language of the user.	Язык журналов запусков и сообщений службы. «Автоматически» — по языку macOS. Само окно программы — на языке пользователя.
+ServiceLanguageHelp	Language of the service messages and run logs. The interface language is set separately.	Язык сообщений службы и журналов запусков. Язык интерфейса задаётся отдельно.
 ProgramPasswordHelp	When it is set, changing tasks and settings and restoring need it as well as the rights. Once typed, it is not asked again for 30 minutes after the last change, or until the window is closed. It can also be set or removed on the monitoring site. It guards against changes by mistake or by a passer-by, not against an administrator of this Mac.	Если он задан, для изменения заданий и настроек и для восстановления нужен он, а не только права. После ввода его не спрашивают 30 минут после последнего изменения или пока окно не закрыто. Задать или убрать его можно и на сайте мониторинга. Он защищает от случайных правок и от посторонних, но не от администратора этого Mac.
-CheckUpdatesHelp	The service asks github.com/{0} once a day. A new version appears in the program window and in the menu bar; it is installed only when an administrator presses «Update». The package is checked against the SHA-256 of the release.	Служба раз в день спрашивает github.com/{0}. Новая версия появляется в окне программы и в строке меню, а устанавливается, только когда администратор нажмёт «Обновить». Пакет сверяется с SHA-256 из выпуска.
+CheckUpdatesHelp	The service checks github.com/{0} daily. An administrator can install an available release from this page. The package is verified by SHA-256.	Служба ежедневно проверяет выпуски на github.com/{0}. Администратор может установить доступный выпуск с этой страницы. Пакет проверяется по SHA-256.
 UsbDisk	External disk «{0}»	Внешний диск «{0}»
 Save	Save	Сохранить
+
+ChangeMonitor	Change server…	Сменить сервер…
+ChangeMonitorConfirm	Change the monitoring server from {0} to {1}? Reports waiting to be sent to the previous server will be deleted.	Сменить сервер мониторинга с {0} на {1}? Неотправленные отчёты для прежнего сервера будут удалены.
+MonitorChanged	The monitoring connection changed. Check the current server and try again.	Подключение к мониторингу изменилось. Проверьте текущий сервер и повторите действие.
+InterfaceLanguage	Interface language	Язык интерфейса
+InterfaceLanguageSaveFailed	The interface language could not be saved in your CUSTOS settings.	Не удалось сохранить язык интерфейса в ваших настройках CUSTOS.
+ServiceSettingsReadOnly	Only administrators can change service settings.	Настройки службы могут менять только администраторы.
+ImportAccountsAdminOnly	An administrator must import this file because it adds or changes backup accounts.	Этот файл добавляет или меняет учётные записи резервного копирования. Его может импортировать администратор.
+UpdateChannel	Release channel	Канал выпусков
+UpdateChannelHelp	Stable includes published stable releases. Preview also includes pre-releases. CUSTOS checks for packages for this Mac.	Стабильный канал включает стабильные выпуски. Предварительный канал включает и предварительные выпуски. CUSTOS проверяет наличие пакетов для Mac.
+UpdateStable	Stable	Стабильный
+UpdatePreview	Preview	Предварительный
+UpdatePreviewAvailable	latest preview: CUSTOS {0}	последний предварительный выпуск — CUSTOS {0}
+UpdateSaveChannel	Save settings to change the release channel, then check again.	Сохраните настройки канала выпусков, затем повторите проверку.
+ServiceRestart	Restart the service	Перезапустить службу
+ServiceRestartConfirm	Restart the CUSTOS service?	Перезапустить службу CUSTOS?
+ServiceCommandFailed	Could not control the CUSTOS service.	Не удалось выполнить команду управления службой CUSTOS.
+ReconnectAccount	Connect again	Подключить заново
+CloudNeedsApp	Enter the Client ID of your application for {0} to continue signing in.	Чтобы продолжить вход в {0}, укажите Client ID своего приложения.
+CloudNeedsAppSecret	Enter the Client ID and secret of your application for {0} to continue signing in.	Чтобы продолжить вход в {0}, укажите Client ID и секрет своего приложения.
+CloudLoopbackUnavailable	Could not open a local port for the Google sign-in. Check the connection and reopen this dialog.	Не удалось открыть локальный порт для входа в Google. Проверьте подключение и откройте это окно заново.
+CloudAppTitle	Your application for {0}	Своё приложение для {0}
+CloudSecretRequired	Enter the secret that matches the Client ID.	Укажите секрет для указанного Client ID.
+CloudPathHelp	A folder inside the app folder. Leave blank to use the app folder itself.	Папка внутри папки приложения. Оставьте поле пустым, чтобы сохранить копию в папку приложения.

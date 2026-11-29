@@ -16,6 +16,24 @@ How to write it:
 
 The edition for Windows 7 and 8.1 has its own file, [CHANGELOG-legacy.md](CHANGELOG-legacy.md).
 
+## 1.5.4
+
+### Added
+- macOS: Choose stable or preview releases for standalone updates.
+- macOS: Connect Google Drive, Yandex Disk and Dropbox accounts from the client, with setup for your own OAuth application.
+- macOS: Start, stop and restart the backup service from the menu bar.
+
+### Improved
+- macOS: Switch the interface language from All settings without restarting CUSTOS.
+- macOS: Paste the Monitor connection line inside the field and confirm before switching servers.
+- macOS: Reopen a previously visible window after updating from a version that remembers it.
+- macOS: Keep service settings and backup accounts under administrator control when all users can edit tasks.
+
+### Fixed
+- macOS: Show the full local date and time on every journal entry.
+- macOS: Keep actions accessible in narrow windows and centre the selected radio indicator.
+- macOS: Disable task actions with no selection and accept up to 3,650 days of run history.
+
 ## 1.5.3
 
 ### Improved

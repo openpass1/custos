@@ -11,13 +11,14 @@
     <Setter Property="Background" Value="Transparent" />
     <Setter Property="Cursor" Value="Hand" />
     <Setter Property="Width" Value="86" />
+    <Setter Property="ToolTip.Tip" Value="{Binding Label, RelativeSource={RelativeSource Self}}" />
     <Setter Property="Template">
       <ControlTemplate>
         <StackPanel Spacing="2" Background="Transparent" VerticalAlignment="Center">
           <Border Name="ind" Width="48" Height="26" CornerRadius="13" HorizontalAlignment="Center" Background="{TemplateBinding Background}">
             <p:Icon Name="icon" Kind="{TemplateBinding IconKind}" Size="20" HorizontalAlignment="Center" VerticalAlignment="Center" />
           </Border>
-          <TextBlock Text="{TemplateBinding Label}" FontSize="12" FontWeight="Medium" LetterSpacing="0.3" HorizontalAlignment="Center" />
+          <TextBlock Classes="tool-label" Text="{TemplateBinding Label}" FontSize="12" FontWeight="Medium" LetterSpacing="0.3" HorizontalAlignment="Center" />
         </StackPanel>
       </ControlTemplate>
     </Setter>
@@ -45,6 +46,7 @@
     <Setter Property="Background" Value="Transparent" />
     <Setter Property="Cursor" Value="Hand" />
     <Setter Property="Width" Value="86" />
+    <Setter Property="ToolTip.Tip" Value="{Binding Label, RelativeSource={RelativeSource Self}}" />
     <Setter Property="Template">
       <ControlTemplate>
         <StackPanel Spacing="2" Background="Transparent" VerticalAlignment="Center">
@@ -397,6 +399,37 @@
   </ControlTheme>
 
   <!-- A colour of the «Цвет» menu: a round sample (the scheme's main colour on its background) and a check on the one in use. -->
+  <!-- Radio button: an 18 DIP ring with an 8 DIP dot when chosen. -->
+  <ControlTheme x:Key="M3Radio" TargetType="RadioButton">
+    <Setter Property="Foreground" Value="{DynamicResource OnSurface}" />
+    <Setter Property="Background" Value="Transparent" />
+    <Setter Property="Cursor" Value="Hand" />
+    <Setter Property="Template">
+      <ControlTemplate>
+        <Grid ColumnDefinitions="Auto,*" Background="Transparent">
+          <Panel Width="24" Height="24" VerticalAlignment="Center" UseLayoutRounding="False">
+            <Border Name="layer" CornerRadius="12" Background="{TemplateBinding Background}" />
+            <Ellipse Name="ring" Width="18" Height="18" HorizontalAlignment="Center" VerticalAlignment="Center"
+                     Stroke="{DynamicResource OnSurfaceVariant}" StrokeThickness="2" />
+            <Ellipse Name="dot" Width="8" Height="8" HorizontalAlignment="Center" VerticalAlignment="Center"
+                     Fill="{DynamicResource Primary}" IsVisible="False" />
+          </Panel>
+          <ContentPresenter Name="content" Grid.Column="1" Content="{TemplateBinding Content}" ContentTemplate="{TemplateBinding ContentTemplate}"
+                            Margin="6,0,0,0" VerticalAlignment="Center" />
+        </Grid>
+      </ControlTemplate>
+    </Setter>
+    <Style Selector="^:pointerover /template/ Border#layer">
+      <Setter Property="Background" Value="{DynamicResource HoverLayer}" />
+    </Style>
+    <Style Selector="^:checked /template/ Ellipse#ring">
+      <Setter Property="Stroke" Value="{DynamicResource Primary}" />
+    </Style>
+    <Style Selector="^:checked /template/ Ellipse#dot">
+      <Setter Property="IsVisible" Value="True" />
+    </Style>
+  </ControlTheme>
+
   <ControlTheme x:Key="Swatch" TargetType="RadioButton">
     <Setter Property="Foreground" Value="{DynamicResource OnSurface}" />
     <Setter Property="Background" Value="Transparent" />

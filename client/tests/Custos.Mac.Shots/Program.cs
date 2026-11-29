@@ -11,6 +11,7 @@ using Avalonia.VisualTree;
 using Custos.Core.Model;
 using Custos.Gui;
 using Custos.Mac.Gui;
+using Ellipse = Avalonia.Controls.Shapes.Ellipse;
 
 namespace Custos.Mac.Shots;
 
@@ -29,6 +30,8 @@ internal static class Program
     {
         _folder = Path.GetFullPath(args.Length > 0 ? args[0] : "shots");
         Directory.CreateDirectory(_folder);
+        var ui = Directory.CreateTempSubdirectory("custos-mac-shots-");
+        UiState.Folder = ui.FullName;
 
         var russian = CultureInfo.GetCultureInfo("ru-RU");
         CultureInfo.DefaultThreadCurrentCulture = russian;
@@ -37,7 +40,6 @@ internal static class Program
         CultureInfo.CurrentUICulture = russian;
         ProgressLine.FixedPhase = 0.55;
         ProgressModel.FixedNow = DemoData.Now.AddMinutes(4).AddSeconds(31);
-        Describe.FixedToday = DemoData.Now.LocalDateTime.Date;
 
         AppBuilder.Configure<App>()
             .UseSkia()
@@ -59,6 +61,8 @@ internal static class Program
         Step("menu bar", MenuBar);
         Step("buttons", Buttons);
         Step("settings menu", SettingsMenu);
+        Step("compact toolbar and empty selection", CompactToolbar);
+        Step("interface language", InterfaceLanguage);
 
         if (IconData.Missing.Count > 0)
         {
@@ -71,6 +75,7 @@ internal static class Program
         }
 
         Console.WriteLine(Failures.Count == 0 ? "All windows opened." : $"{Failures.Count} failed.");
+        ui.Delete(recursive: true);
         return Failures.Count == 0 ? 0 : 1;
     }
 
@@ -225,6 +230,15 @@ internal static class Program
         restore.Show(main);
         Pump();
         Save(restore, "40-vosstanovlenie");
+        foreach (var radio in restore.GetVisualDescendants().OfType<RadioButton>().Where(b => b.IsChecked == true))
+        {
+            var ring = radio.GetVisualDescendants().OfType<Ellipse>().Single(e => e.Name == "ring");
+            var dot = radio.GetVisualDescendants().OfType<Ellipse>().Single(e => e.Name == "dot");
+            if (!dot.IsVisible || ring.Bounds.Center != dot.Bounds.Center)
+            {
+                Failures.Add("restore: selected radio indicator is off-centre");
+            }
+        }
         restore.Close();
         Close(main);
     }
@@ -348,6 +362,71 @@ internal static class Program
             button.Flyout.Hide();
             Close(main);
         }
+    }
+
+    private static void CompactToolbar()
+    {
+        var main = Open();
+        main.Width = 640;
+        main.ViewModel.SelectedTask = null;
+        Pump();
+        var settings = main.FindControl<ToolButton>("SettingsButton")!;
+        var toolbar = main.FindControl<StackPanel>("ToolbarStart")!;
+        var left = settings.TranslatePoint(default, main) ?? throw new InvalidOperationException("Settings is outside the window.");
+        if (left.X + settings.Bounds.Width > main.ClientSize.Width || !settings.IsEffectivelyVisible)
+        {
+            Failures.Add("compact toolbar: Settings is clipped");
+        }
+
+        var edit = toolbar.Children.OfType<ToolButton>().Single(b => b.Label == Strings.ToolEdit);
+        if (edit.IsEnabled || main.ViewModel.CanRun || main.ViewModel.CanStop || main.ViewModel.CanPause)
+        {
+            Failures.Add("empty selection: task actions are enabled");
+        }
+
+        Close(main);
+    }
+
+    private static void InterfaceLanguage()
+    {
+        var main = Open();
+        var vm = main.ViewModel;
+        var settings = new SettingsWindow(vm.Monitor);
+        settings.Width = 680;
+        settings.Show(main);
+        Pump();
+        var choice = settings.GetVisualDescendants().OfType<ComboBox>().Single(c =>
+            c.Tag is List<string> keys && keys.SequenceEqual(["auto", "en", "ru"]));
+        var left = choice.TranslatePoint(default, settings) ?? throw new InvalidOperationException("Language choice is outside the window.");
+        if (left.X + choice.Bounds.Width > settings.ClientSize.Width - 16)
+        {
+            Failures.Add("compact settings: the interface language choice is clipped");
+        }
+
+        Ui.Select(choice, "en");
+        Click(settings, MacStrings.Save);
+        if (!settings.InterfaceLanguageChanged || UiState.Load().InterfaceLanguage != "en")
+        {
+            Failures.Add("interface language: preference was not saved");
+        }
+
+        App.ApplyLanguage(UiState.Load().InterfaceLanguage);
+        vm.RefreshLanguage();
+        var translated = new MainWindow(vm);
+        translated.Show();
+        Pump();
+        if (translated.FindControl<ToolButton>("SettingsButton")!.Label != "Settings" || vm.Log.Count == 0)
+        {
+            Failures.Add("interface language: text or existing journal missing after refresh");
+        }
+
+        translated.Quitting = true;
+        translated.Close();
+        Close(main);
+        var state = UiState.Load();
+        state.InterfaceLanguage = null;
+        state.Save();
+        App.ApplyLanguage(null);
     }
 
     /// <summary>Presses the button with this text in a window.</summary>

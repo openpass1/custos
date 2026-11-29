@@ -84,6 +84,8 @@ internal sealed class MainViewModel : Observable, IDisposable
             if (Set(ref _selected, value))
             {
                 ShowCardOf();
+                Changed(nameof(CanEditSelected));
+                Changed(nameof(CanPause));
                 Changed(nameof(CanRun));
                 Changed(nameof(CanStop));
                 Changed(nameof(ToggleText));
@@ -187,11 +189,15 @@ internal sealed class MainViewModel : Observable, IDisposable
 
     public bool CanEdit => _demo || _monitor.CanEdit;
 
+    public bool CanEditSelected => CanEdit && _selected is not null;
+
+    public bool CanManageSettings => _demo || (_monitor.IsConnected && _monitor.Status.Hello?.IsAdmin == true);
+
     /// <summary>A lock and «только администраторы» in the toolbar: this user may look but not change.</summary>
     public bool ShowAdminsOnly => IsConnected && !CanEdit;
 
     /// <summary>Restoring writes anywhere on the Mac: administrators only (section 4).</summary>
-    public bool CanRestore => _demo || (_monitor.IsConnected && _monitor.Status.Hello?.IsAdmin == true);
+    public bool CanRestore => CanManageSettings;
 
     /// <summary>«Выключить» for a task that is on, «Включить» for one that is off.</summary>
     public string ToggleText => SelectedDefinition is { Enabled: false } ? Strings.ToolEnable : Strings.ToolDisable;
@@ -201,6 +207,9 @@ internal sealed class MainViewModel : Observable, IDisposable
     public bool CanRun => HasSnapshot && _selected is { State: not RowState.Running and not RowState.Queued };
 
     public bool CanStop => HasSnapshot && _selected is { State: RowState.Running or RowState.Queued };
+
+    public bool CanPause => _monitor.Snapshot?.Current is { Stopping: false } current
+        && _selected is not null && Describe.SameId(current.TaskId, _selected.TaskId);
 
     public string SnackText { get => _snackText; private set => Set(ref _snackText, value); }
 
@@ -284,6 +293,15 @@ internal sealed class MainViewModel : Observable, IDisposable
         _monitor.Dispose();
     }
 
+    public void RefreshLanguage()
+    {
+        ShowStatus();
+        ShowSnapshot();
+        RebuildLog();
+        LoadHistory();
+        Changed(nameof(LogLevelText));
+    }
+
     private void ShowStatus()
     {
         var status = _monitor.Status;
@@ -291,7 +309,7 @@ internal sealed class MainViewModel : Observable, IDisposable
         ServiceOk = demo || status.State == ServiceState.Running;
         ServiceText = demo ? Strings.StateRunning : ServiceMonitor.Describe(status.State);
         UserText = demo ? Strings.Format(Strings.UserWithRights, @"OFFICE\admin", Strings.RightsAdmin)
-            : status.Hello?.User is { } user ? Strings.Format(Strings.UserWithRights, user, _monitor.CanEdit ? Strings.RightsAdmin : Strings.RightsUser)
+            : status.Hello?.User is { } user ? Strings.Format(Strings.UserWithRights, user, status.Hello.IsAdmin ? Strings.RightsAdmin : Strings.RightsUser)
             : string.Empty;
         EmptyText = status.State switch
         {
@@ -301,6 +319,8 @@ internal sealed class MainViewModel : Observable, IDisposable
         };
         Changed(nameof(IsConnected));
         Changed(nameof(CanEdit));
+        Changed(nameof(CanEditSelected));
+        Changed(nameof(CanManageSettings));
         Changed(nameof(ShowAdminsOnly));
         Changed(nameof(CanRestore));
     }
@@ -352,8 +372,11 @@ internal sealed class MainViewModel : Observable, IDisposable
         ApplyTheme();
         Changed(nameof(CanRun));
         Changed(nameof(CanStop));
+        Changed(nameof(CanPause));
         Changed(nameof(IsConnected));
         Changed(nameof(CanEdit));
+        Changed(nameof(CanEditSelected));
+        Changed(nameof(CanManageSettings));
         Changed(nameof(ShowAdminsOnly));
         Changed(nameof(CanRestore));
         Changed(nameof(ToggleText));

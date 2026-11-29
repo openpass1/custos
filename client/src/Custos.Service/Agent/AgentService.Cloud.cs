@@ -45,6 +45,11 @@ internal sealed partial class AgentService
             throw new AgentRequestException(PipeProtocol.Errors.Invalid, Custos.Service.Platform.LinuxStrings.Format(
                 Custos.Service.Platform.LinuxStrings.CliCloudAppMissing, service.Name, service.Kind));
         }
+#elif CUSTOS_MAC
+        if (app is null || (service.NeedsSecret && string.IsNullOrWhiteSpace(app.ClientSecret)))
+        {
+            throw new AgentRequestException(PipeProtocol.Errors.Invalid, Messages.Format(Messages.CloudAppMissing, service.Name));
+        }
 #else
         if (app is null)
         {
@@ -125,7 +130,7 @@ internal sealed partial class AgentService
 
     private static bool HasBuiltInCloudApp(string kind)
     {
-#if CUSTOS_LINUX
+#if CUSTOS_LINUX || CUSTOS_MAC
         return CloudApps.BuiltIn(kind) is { } app
             && (!CloudService.Of(kind).NeedsSecret || !string.IsNullOrWhiteSpace(app.ClientSecret));
 #else

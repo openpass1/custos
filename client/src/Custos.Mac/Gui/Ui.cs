@@ -96,7 +96,7 @@ internal static class Ui
             };
         }
 
-        return new RadioButton { GroupName = group, Content = content, IsChecked = value, Margin = new Thickness(0, 1) };
+        return new RadioButton { Theme = Theme("M3Radio"), GroupName = group, Content = content, IsChecked = value, Margin = new Thickness(0, 1) };
     }
 
     /// <summary>A drop-down of (value, text) pairs.</summary>
@@ -225,6 +225,13 @@ internal static class Ui
             panel.Children.Add(child);
         }
 
+        return panel;
+    }
+
+    public static WrapPanel Actions(params Control[] children)
+    {
+        var panel = new WrapPanel { ItemSpacing = 8, LineSpacing = 4 };
+        panel.Children.AddRange(children);
         return panel;
     }
 
