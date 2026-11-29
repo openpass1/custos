@@ -5,6 +5,7 @@ using Custos.Core.Backup;
 using Custos.Core.Ipc;
 using Custos.Core.Monitor;
 using Custos.Core.Model;
+using Custos.Core.Updates;
 
 namespace Custos.Gui;
 
@@ -1407,6 +1408,9 @@ internal sealed class SettingsForm : DialogForm
     private readonly Button _passwordRemove = new() { Text = Strings.ProgramPasswordRemoveButton, AutoSize = true, MinimumSize = new Size(100, 0), Margin = new Padding(0) };
     private readonly ComboBox _theme = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 260 };
     private readonly CheckBox _checkUpdates = new() { Text = Strings.CheckUpdates, AutoSize = true, Margin = new Padding(0, 6, 0, 0) };
+    private readonly FlowLayoutPanel _channelRow = new() { AutoSize = true, WrapContents = true, Margin = new Padding(0) };
+    private readonly ComboBox _channel = new() { DropDownStyle = ComboBoxStyle.DropDownList, AccessibleName = Strings.UpdateChannel, Width = 180 };
+    private string? _pendingChannel;
     private readonly Label _updatesState = new() { AutoSize = true, Dock = DockStyle.Fill, Margin = new Padding(0, 6, 0, 2) };
     private readonly Button _updatesCheck = new() { Text = Strings.UpdatesCheckNow, AutoSize = true, Margin = new Padding(8, 0, 0, 0) };
     private readonly bool _isAdmin;
@@ -1498,6 +1502,14 @@ internal sealed class SettingsForm : DialogForm
         checkUpdatesHelp.Margin = new Padding(6, 8, 0, 0);
         checkUpdates.Controls.AddRange([_checkUpdates, checkUpdatesHelp]);
         AddWide(checkUpdates);
+        _channel.Items.AddRange([Strings.UpdateStable, Strings.UpdatePreview]);
+        _channelRow.Controls.AddRange([Caption(Strings.UpdateChannel), _channel, Ui.HelpIcon(_toolTip, Strings.UpdateChannelHelp)]);
+        AddWide(_channelRow);
+        _channel.SelectionChangeCommitted += (_, _) =>
+        {
+            _pendingChannel = _channel.SelectedIndex == 1 ? ProgramReleases.PreviewChannel : ProgramReleases.StableChannel;
+            ShowUpdates();
+        };
         var updatesRow = new TableLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, ColumnCount = 2, Margin = new Padding(0) };
         updatesRow.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
         updatesRow.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
@@ -1660,9 +1672,18 @@ internal sealed class SettingsForm : DialogForm
     {
         var update = _monitor.Snapshot?.ProgramUpdate ?? new ProgramUpdateInfo();
         bool site = update.ManagedBySite;
+        bool hasChannel = !site && update.Channel is ProgramReleases.StableChannel or ProgramReleases.PreviewChannel;
+        if (!hasChannel || _pendingChannel == update.Channel)
+        {
+            _pendingChannel = null;
+        }
+
+        _channelRow.Visible = hasChannel;
+        _channel.Enabled = hasChannel && _isAdmin && _monitor.IsConnected && !update.Installing;
+        _channel.SelectedIndex = (_pendingChannel ?? update.Channel) == ProgramReleases.PreviewChannel ? 1 : 0;
         _checkUpdates.Enabled = _canEdit && _isAdmin && !site;
         // Off (or a site decides): a check would show nowhere, so there is nothing to press.
-        _updatesCheck.Enabled = _isAdmin && _monitor.IsConnected && update.Checking;
+        _updatesCheck.Enabled = _isAdmin && _monitor.IsConnected && update.Checking && !update.Installing && _pendingChannel is null;
         _toolTip.SetToolTip(_updatesCheck, _isAdmin ? null : Strings.UpdateAdminOnly);
         _updatesState.ForeColor = update.Error is null || site ? SystemColors.ControlText : Glyphs.WarningText;
         if (site)
@@ -1671,9 +1692,15 @@ internal sealed class SettingsForm : DialogForm
             return;
         }
 
+        if (_pendingChannel is not null)
+        {
+            _updatesState.Text = Strings.UpdateSaveChannel;
+            return;
+        }
+
         string found = update.Error
             ?? (update.Latest is null ? Strings.UpdatesNone
-                : update.Available ? Strings.Format(Strings.UpdatesAvailable, update.Latest)
+                : update.Available ? Strings.Format(Strings.UpdatesAvailable, Strings.ReleaseVersion(update.Latest, update.Prerelease))
                 : Strings.Format(Strings.UpdatesLatest, CustosInfo.Version));
         _updatesState.Text = !update.Checking ? Strings.UpdatesOff
             : update.CheckedAt is { } at ? Strings.Format(Strings.UpdatesLastCheck, Ui.Time(at), found)
@@ -1790,8 +1817,25 @@ internal sealed class SettingsForm : DialogForm
         {
             try
             {
-                await _monitor.RequestAsync(PipeProtocol.Methods.SettingsSave, new SettingsSaveRequest { Settings = settings },
+                var saved = await _monitor.RequestAsync(PipeProtocol.Methods.SettingsSave, new SettingsSaveRequest { Settings = settings },
                     IpcJsonContext.Default.SettingsSaveRequest, IpcJsonContext.Default.OkResult);
+                if (!saved.Ok)
+                {
+                    Ui.ShowWarning(this, saved.Message ?? Strings.ProblemNoAnswer);
+                    return;
+                }
+
+                if (_pendingChannel is { } channel)
+                {
+                    var changed = await _monitor.RequestAsync(PipeProtocol.Methods.ProgramChannelSet, new ProgramChannelRequest { Channel = channel },
+                        IpcJsonContext.Default.ProgramChannelRequest, IpcJsonContext.Default.OkResult);
+                    if (!changed.Ok)
+                    {
+                        Ui.ShowWarning(this, changed.Message ?? Strings.ProblemNoAnswer);
+                        return;
+                    }
+                }
+
                 DialogResult = DialogResult.OK;
             }
             finally

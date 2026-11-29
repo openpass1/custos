@@ -1,3 +1,4 @@
+using System.Globalization;
 using Custos.Core.Agent;
 using Custos.Core.Backup;
 using Custos.Core.Ipc;
@@ -8,6 +9,26 @@ namespace Custos.Gui.Tests;
 /// <summary>The "Log" tab with its filters, the run history a page at a time, and the log of a run.</summary>
 public sealed class JournalTests
 {
+    [Theory]
+    [InlineData("en-US")]
+    [InlineData("ru-RU")]
+    public void Live_entries_keep_their_local_dates_across_midnight(string culture) => Sta.Run(culture, () =>
+    {
+        var midnight = new DateTimeOffset(DateTime.Today.AddDays(1));
+        var before = midnight.AddSeconds(-1);
+        var after = midnight.AddSeconds(1);
+        var lines = new List<LogLine> { new() { Seq = 1, Time = before.ToUniversalTime() } };
+        using var log = new LogView();
+        log.Reset(lines);
+        lines.Add(new LogLine { Seq = 2, Time = after.ToUniversalTime() });
+        lines.Add(new LogLine { Seq = 3 });
+        log.Append([lines[1], lines[2]]);
+
+        Assert.Equal(before.ToString("G", CultureInfo.CurrentCulture), log.Items[0].Text);
+        Assert.Equal(after.ToString("G", CultureInfo.CurrentCulture), log.Items[1].Text);
+        Assert.Empty(log.Items[2].Text);
+    });
+
     [Theory]
     [InlineData("en-US")]
     [InlineData("ru-RU")]

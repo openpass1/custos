@@ -220,6 +220,26 @@ jobs:
           if (-not (Test-Path '\\.\pipe\custos')) { Get-ChildItem '\\.\pipe\' | Where-Object Name -like '*ustos*' | Format-Table Name }
           & $show
 
+      - name: Open the installed x86 WinForms client
+        shell: pwsh
+        run: |
+          $gui = Join-Path ${env:ProgramFiles(x86)} 'CUSTOS\Custos.exe'
+          $errors = Join-Path $env:APPDATA 'CUSTOS\gui-errors.log'
+          $window = Start-Process $gui -PassThru
+          try {
+            for ($i = 0; $i -lt 30; $i++) {
+              Start-Sleep -Seconds 1
+              $window.Refresh()
+              if (Test-Path $errors) { Get-Content $errors -Tail 40; throw 'The WinForms client wrote an error.' }
+              if ($window.HasExited) { throw "The WinForms client exited with code $($window.ExitCode)." }
+              if ($window.MainWindowTitle -eq 'CUSTOS' -and $window.Responding) { break }
+            }
+            if ($window.MainWindowTitle -ne 'CUSTOS' -or -not $window.Responding) { throw 'The CUSTOS window did not open.' }
+          } finally {
+            if (-not $window.HasExited) { $window.Kill() }
+            $window.Dispose()
+          }
+
       - name: Upload the installer
         uses: actions/upload-artifact@v6
         with:
