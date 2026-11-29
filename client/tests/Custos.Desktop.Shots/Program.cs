@@ -9,6 +9,7 @@ using Avalonia.Media.Imaging;
 using Avalonia.Styling;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
+using Custos.Core.Ipc;
 using Custos.Gui;
 
 namespace Custos.Desktop.Shots;
@@ -120,7 +121,8 @@ internal static class Program
 
         bool cobianWorks = CobianImportWorks(cobian);
         File.Delete(cobian);
-        if (!MenuWorks() | !EditorWorks() | !NewTaskWorks() | !SelectionWorks() | !ToolbarWorks(folder) | !ConnectionFormCheck.Run() | !cobianWorks)
+        if (!MenuWorks() | !EditorWorks() | !NewTaskWorks() | !SelectionWorks() | !ToolbarWorks(folder)
+            | !ConnectionFormCheck.Run() | !JournalTimestampsFollowPlatformStyle() | !cobianWorks)
         {
             return 1;
         }
@@ -132,6 +134,19 @@ internal static class Program
         }
 
         return 0;
+    }
+
+    private static bool JournalTimestampsFollowPlatformStyle()
+    {
+        var today = DemoData.Now.ToLocalTime();
+        var yesterday = today.AddDays(-1);
+        var culture = CultureInfo.CurrentCulture;
+        var currentRow = MainViewModel.Row(new LogLine { Time = today });
+        var olderRow = MainViewModel.Row(new LogLine { Time = yesterday });
+        bool works = currentRow.Time == today.ToString(OperatingSystem.IsLinux() ? "G" : "T", culture)
+            && olderRow.Time == yesterday.ToString("G", culture);
+        Console.WriteLine((works ? "OK    " : "FAILED ") + "journal timestamps for today and yesterday");
+        return works;
     }
 
     private enum Tab

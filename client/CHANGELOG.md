@@ -21,6 +21,9 @@ The edition for Windows 7 and 8.1 has its own file, [CHANGELOG-legacy.md](CHANGE
 ### Improved
 - Linux: Use the tray menu to start, stop or restart the backup service.
 
+### Fixed
+- Linux: Show the full date and time on every journal entry, including in windows left open overnight.
+
 ## 1.5.1
 
 ### Added

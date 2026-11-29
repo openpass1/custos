@@ -20,15 +20,15 @@ internal static class Describe
 
     public static string Number(long value) => value.ToString("N0", CultureInfo.CurrentCulture);
 
-    /// <summary>Set by the screenshot run, so that the made-up log of 18.11.2026 counts as today.</summary>
+    /// <summary>Sets the date used by the screenshot run for the compact Windows journal.</summary>
     public static DateTime? FixedToday { get; set; }
 
     public static string LogTime(DateTimeOffset time)
     {
         var local = time.ToLocalTime();
-        return local.Date == (FixedToday ?? DateTime.Today)
-            ? local.ToString("T", CultureInfo.CurrentCulture)
-            : local.ToString("d", CultureInfo.CurrentCulture) + " " + local.ToString("T", CultureInfo.CurrentCulture);
+        // Linux shows the date on every row so it stays visible in windows left open overnight.
+        bool timeOnly = !OperatingSystem.IsLinux() && local.Date == (FixedToday ?? DateTime.Today);
+        return local.ToString(timeOnly ? "T" : "G", CultureInfo.CurrentCulture);
     }
 
     public static string Capitalize(string text) =>
