@@ -585,11 +585,12 @@ does not end up in the public repository.
 
 Connecting is optional: CUSTOS works fully without a server. Connecting needs the connection line. It is copied on the
 site («Settings» → «Connecting agents») and holds the site address, the registration code and the fingerprint of the
-server key: `http://custos.example.lan#K7QHM-2XARV-4NTB6-EWZ3P-LC5DQ#3F2A-91C0-77DE-0B14`. The line is pasted in the
-installer (page «Monitoring server») or later: CUSTOS → «Settings» → «Monitoring server» → field «Connection line» →
-«Connect» (administrator rights are needed). Next to the field there is a «Paste from the clipboard» button. There are
-no separate fields for the address and the code. The fingerprint protects against a substituted server on the first
-connection. After connecting, the settings show the server address; the line itself is not shown again.
+server key: `http://custos.example.lan#K7QHM-2XARV-4NTB6-EWZ3P-LC5DQ#3F2A-91C0-77DE-0B14`.
+Paste the line in the installer or open **All settings → Monitoring server**, use the paste button in the
+connection field, then select **Connect** as an administrator. The fingerprint verifies the server on first
+contact. Once connected, the page shows the address and both key fingerprints. In the standard Windows client,
+choose **Change server…** to enter another address. Confirming the change discards reports queued for the old
+server. Cancelling keeps the connection and its queue.
 
 After connecting, the computer appears on the site under «Machines» as «awaiting approval». Until it is approved, the
 service sends only heartbeats; after approval it sends run reports, progress, a snapshot of its settings and the
@@ -613,12 +614,12 @@ main window and in the settings.
 
 ## New versions from GitHub (without a monitoring server)
 
-A computer without a monitoring server learns about new versions by itself: once a day the service asks the
-[releases on GitHub](https://github.com/openpass1/custos/releases) (the first time a few minutes after it starts). Only
-published releases of the program (`client-vX.Y.Z`) count; drafts and pre-releases are skipped.
+On a standalone Windows machine the service checks GitHub daily, starting a few minutes after it starts.
+An administrator can choose **Stable** (the default) or **Preview** in **All settings → Updates**.
+Preview also offers published pre-releases. Both channels select a release with a package for the installed
+edition. A machine connected to Monitor receives the package selected on its server.
 
-- When a new version is out, a tray notice «CUSTOS X.Y.Z is out» appears once (to administrators only), and the main
-  window shows a line above the task list with an **«Update»** button and a **«What's new»** link (the release page).
+- When an update is available, the main window shows the version, an **Update** button and a link to the release notes.
 - «Update» is for administrators only. The service downloads the package `custos-X.Y.Z.zip` of the same release,
   compares its SHA-256 with the one published on GitHub (the file's digest or `SHA256SUMS.txt`) and installs it the
   same way as an update from the site: it waits for the current task to end, starts `Custos.Updater.exe`, and puts the
@@ -758,9 +759,9 @@ computer itself, with administrator rights:
 **Theme**: «Settings» → «Look» → «Theme»: «As in Windows» (the default, following the colour mode of Windows apps),
 «Light» or «Dark». One for the whole computer; the open windows of CUSTOS are reopened in the new theme.
 
-**Language.** The windows follow the Windows language of the user: Russian on a Russian Windows, English on any other.
-The run logs and the messages of the service have their own setting, «Settings» → «Language of the logs» («Automatic»
-follows the language of Windows).
+**Language.** In the standard Windows client, choose **All settings → Look → Interface language** to use
+English, Russian or the system language for your Windows account. The window and tray menu switch as soon
+as you save. The service has its own log language. Every journal entry shows its full local date and time.
 
 ## Files on the computer
 
@@ -772,7 +773,7 @@ follows the language of Windows).
 | `C:\ProgramData\CUSTOS\config\server.json`, `agent.key` | The monitoring server, its pinned key and the registration code (DPAPI); the agent's own RSA key (DPAPI) |
 | `C:\ProgramData\CUSTOS\updates\` | The 7-Zip installer downloaded by the update button and the new `7z.dll` until the service restarts; update packages from the server or GitHub and the backup of the previous version. Only SYSTEM and Administrators may read the folder |
 | `C:\ProgramData\CUSTOS\config\program-update.json` | The last check of GitHub for a new version of the program (computers without a monitoring server) |
-| `%APPDATA%\CUSTOS\ui.json` | Window size, card, columns of this Windows user |
+| `%APPDATA%\CUSTOS\window.json` (standard), `ui.json` (Legacy) | Window layout and preferences for this Windows user |
 | `%APPDATA%\CUSTOS\last-known.json` | The theme and the tray mode the service gave last, so the interface starts in them before the service answers |
 | `%APPDATA%\CUSTOS\gui-errors.log` | Unexpected errors of the interface, with details |
 | `C:\Program Files\CUSTOS\7z.dll`, `7-Zip-License.txt` | 7-Zip library for 7z archives (x64, GNU LGPL) and its license |
@@ -780,8 +781,9 @@ follows the language of Windows).
 
 The interface starts with Windows only in the tray (`Custos.exe --tray`, set by the installer); started from the
 Start menu or by the installer it also opens its window. A second start only brings the running copy to the front.
-The tray menu also starts and stops the service: it runs `Custos.exe --service-start` (or `--service-stop`) with
-administrator rights, after the Windows UAC prompt.
+Use the tray menu to start, stop or restart the service in the standard edition. Windows asks for administrator
+approval. After an update from GitHub or Monitor, each session with the new client returns to the open window
+or the tray as the user left it. This applies on the first update **from** a version that supports it.
 
 ## Diagnostics
 

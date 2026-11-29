@@ -16,6 +16,21 @@ How to write it:
 
 The edition for Windows 7 and 8.1 has its own file, [CHANGELOG-legacy.md](CHANGELOG-legacy.md).
 
+## 1.5.5
+
+### Added
+- Windows: Choose Stable or Preview for standalone updates.
+- Windows: Restart the backup service from the tray menu.
+
+### Improved
+- Windows: Switch the interface language from All settings and configure your cloud application from the account dialog.
+- Windows: Paste the Monitor connection line in the field and confirm before switching servers.
+- Windows: Restore each open window or tray icon when updating from a version that reports its visibility.
+
+### Fixed
+- Windows: Show the full local date and time on every journal entry.
+- Windows: Keep actions within reach on smaller screens and centre the selected radio indicator.
+
 ## 1.5.4
 
 ### Added
