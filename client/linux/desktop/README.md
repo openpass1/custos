@@ -1,9 +1,9 @@
-# CUSTOS Linux desktop preview
+# CUSTOS Linux Desktop
 
 [По-русски](README.ru.md)
 
-The desktop preview adds a graphical window to the CUSTOS Linux backup service. The service runs scheduled tasks
-with the window closed. CUSTOS Monitor is optional for local backups.
+The desktop package installs the CUSTOS Linux backup service and its graphical window. The service runs
+scheduled tasks with the window closed. CUSTOS Monitor is optional for local backups.
 
 ## Download and install
 

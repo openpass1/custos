@@ -2,7 +2,7 @@
 
 [По-русски](README.ru.md)
 
-[Windows](#windows) · [Windows legacy](#edition-for-windows-7-and-81) · [macOS](#macos) · [Linux desktop](#linux-desktop-preview) · [Linux server](#custos-for-linux)
+[Windows](#windows) · [Windows legacy](#edition-for-windows-7-and-81) · [macOS](#macos) · [Linux Desktop](#linux-desktop) · [Linux server](#custos-for-linux)
 
 ## Windows
 
@@ -200,7 +200,9 @@ program (as a user and as root), draws every window, builds the installer, insta
 service answers and runs a task, opens the window and removes everything with the uninstaller. The run keeps the
 installer, the update package and the pictures of the windows for 14 days.
 
-## Linux desktop preview
+<a name="linux-desktop-preview"></a>
+
+## Linux Desktop
 
 The desktop package installs the Linux agent and adds CUSTOS to the applications menu. Use the `.deb` for compatible
 Debian, Ubuntu and Linux Mint desktops or the `.rpm` for Fedora. Set up and run local backup tasks from the window.
