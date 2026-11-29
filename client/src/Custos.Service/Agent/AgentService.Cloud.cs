@@ -128,15 +128,8 @@ internal sealed partial class AgentService
         BuiltIn = [.. ((string[])[DestinationKinds.GDrive, DestinationKinds.YaDisk, DestinationKinds.Dropbox]).Where(HasBuiltInCloudApp)],
     };
 
-    private static bool HasBuiltInCloudApp(string kind)
-    {
-#if CUSTOS_LINUX || CUSTOS_MAC
-        return CloudApps.BuiltIn(kind) is { } app
-            && (!CloudService.Of(kind).NeedsSecret || !string.IsNullOrWhiteSpace(app.ClientSecret));
-#else
-        return CloudApps.BuiltIn(kind) is not null;
-#endif
-    }
+    private static bool HasBuiltInCloudApp(string kind) =>
+        CloudApps.BuiltIn(kind) is { } app && (!CloudService.Of(kind).NeedsSecret || !string.IsNullOrWhiteSpace(app.ClientSecret));
 
     public OkResult SaveCloudApps(CloudAppsSaveRequest request, string user)
     {

@@ -103,7 +103,7 @@ internal sealed class CloudConnectDialog : FormDialog, IDisposable
     /// <summary>The page of the service, once the service prepared the sign-in.</summary>
     internal string? SignInUrl => _begun?.Url;
 
-    private bool CanConfigureApp => CustosEdition.IsLinux && _monitor.IsConnected && _monitor.Status.Hello?.IsAdmin == true;
+    private bool CanConfigureApp => _monitor.IsConnected && _monitor.Status.Hello?.IsAdmin == true;
 
     public void Dispose()
     {
@@ -151,7 +151,7 @@ internal sealed class CloudConnectDialog : FormDialog, IDisposable
         }
 
         var apps = await GetAppsAsync();
-        if (!_closed && await new CloudAppsDialog(_monitor, apps).ShowAsync(this, _monitor))
+        if (!_closed && await new CloudAppsDialog(_monitor, apps, _kind).ShowAsync(this, _monitor))
         {
             await BeginAsync(null);
         }
@@ -373,12 +373,15 @@ internal sealed class CloudAppsDialog : FormDialog
     private readonly ServiceMonitor _monitor;
     private readonly Dictionary<string, (TextItem Id, TextItem Secret)> _fields = [];
 
-    public CloudAppsDialog(ServiceMonitor monitor, CloudAppsResult current)
+    private readonly string? _kind;
+
+    public CloudAppsDialog(ServiceMonitor monitor, CloudAppsResult current, string? provider = null)
         : base(Strings.CloudAppsTitle, 660, sizable: true)
     {
         _monitor = monitor;
+        _kind = provider;
         Items.Add(new NoteItem(Strings.CloudAppsNote));
-        foreach (string kind in CloudNames.Kinds)
+        foreach (string kind in provider is null ? CloudNames.Kinds : [provider])
         {
             Items.Add(new HeadingItem(CloudNames.Name(kind)));
             Items.Add(new NoteItem(current.BuiltIn.Contains(kind) ? Strings.CloudAppsBuiltIn : Strings.CloudAppsNoBuiltIn));
@@ -394,15 +397,20 @@ internal sealed class CloudAppsDialog : FormDialog
             _fields[kind] = (id, secret);
         }
 
-        Items.Add(new NoteItem(CustosEdition.IsLinux ? DesktopStrings.LinuxCloudSecretNote : Strings.CloudAppsSecretNote));
+        Items.Add(new NoteItem(DesktopStrings.LinuxCloudSecretNote));
     }
 
     /// <summary>The applications as entered.</summary>
-    internal CloudAppsFile Entered()
+    internal CloudAppsFile Entered(CloudAppsFile? others = null)
     {
         CloudApp? Of(string kind)
         {
-            var (id, secret) = _fields[kind];
+            if (!_fields.TryGetValue(kind, out var fields))
+            {
+                return others?.Of(kind);
+            }
+
+            var (id, secret) = fields;
             string clientId = id.Text.Trim();
             string clientSecret = secret.Text.Trim();
             return clientId.Length == 0 ? null : new CloudApp { ClientId = clientId, ClientSecret = clientSecret.Length == 0 ? null : clientSecret };
@@ -413,20 +421,23 @@ internal sealed class CloudAppsDialog : FormDialog
 
     protected override async Task<bool> OkAsync()
     {
-        var apps = Entered();
-        if (apps.Gdrive is { ClientSecret: null })
+        // Older services replace the complete file even if a provider is specified.
+        var others = _kind is null ? null : await _monitor.RequestAsync(PipeProtocol.Methods.CloudAppsGet, EmptyRequest.Instance,
+            IpcJsonContext.Default.EmptyRequest, IpcJsonContext.Default.CloudAppsResult);
+        var apps = Entered(others?.Own);
+        if (_kind is (null or DestinationKinds.GDrive) && apps.Gdrive is { ClientSecret: null })
         {
             ShowError(Strings.ErrorCloudSecretRequired);
             return false;
         }
 
-        if (CustosEdition.IsLinux && apps.Yadisk is { ClientSecret: null })
+        if (_kind is (null or DestinationKinds.YaDisk) && apps.Yadisk is { ClientSecret: null })
         {
             ShowError(DesktopStrings.LinuxCloudYandexSecretRequired);
             return false;
         }
 
-        await _monitor.RequestAsync(PipeProtocol.Methods.CloudAppsSave, new CloudAppsSaveRequest { Apps = apps },
+        await _monitor.RequestAsync(PipeProtocol.Methods.CloudAppsSave, new CloudAppsSaveRequest { Apps = apps, Kind = _kind },
             IpcJsonContext.Default.CloudAppsSaveRequest, IpcJsonContext.Default.OkResult);
         return true;
     }

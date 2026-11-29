@@ -79,7 +79,11 @@ internal static partial class Program
 
         public override bool ControlsSystemService => true;
 
-        public override Task ControlSystemServiceAsync(SystemServiceAction action) => SystemdService.ControlAsync(action);
+        public override async Task<bool> ControlSystemServiceAsync(SystemServiceAction action)
+        {
+            await SystemdService.ControlAsync(action);
+            return true;
+        }
 
         public override string ThemeAuto => DesktopStrings.LinuxThemeAuto;
 

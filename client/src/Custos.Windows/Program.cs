@@ -2,6 +2,7 @@ using System.Runtime.Versioning;
 using Avalonia;
 using Avalonia.Media;
 using Custos.Desktop;
+using Custos.Gui;
 
 [assembly: SupportedOSPlatform("windows")]
 
@@ -25,9 +26,10 @@ internal static class Program
     [STAThread]
     public static int Main(string[] args)
     {
-        if (args is [ServiceControl.StartArgument or ServiceControl.StopArgument])
+        InterfaceLanguage.Apply(UiState.Load().InterfaceLanguage);
+        if (args is [ServiceControl.StartArgument or ServiceControl.StopArgument or ServiceControl.RestartArgument])
         {
-            return ServiceControl.Run(start: args[0] == ServiceControl.StartArgument);
+            return ServiceControl.Run(args[0]);
         }
 
         using var instance = new Mutex(initiallyOwned: false, InstanceMutexName, out bool firstInSession);

@@ -73,7 +73,7 @@ public sealed class ProgramUpdateInfo
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public bool ManagedByPackage { get; set; }
 
-    /// <summary>The selected channel for a Linux agent that checks GitHub directly.</summary>
+    /// <summary>The selected channel for an agent that checks GitHub directly.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? Channel { get; set; }
 

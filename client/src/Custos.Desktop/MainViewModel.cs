@@ -239,13 +239,14 @@ internal sealed class MainViewModel : Observable, IDisposable
 
     private void ShowUpdate(ProgramUpdateInfo? update)
     {
-        UpdateVisible = ShowsSettings && update is { Available: true, ManagedByPackage: false, Latest: not null };
-        if (!UpdateVisible)
+        if (!ShowsSettings || update is not { Available: true, ManagedByPackage: false, ManagedBySite: false, Latest: not null })
         {
+            UpdateVisible = false;
             return;
         }
 
-        UpdateText = Strings.Format(Strings.UpdateBanner, update!.Latest, Core.CustosInfo.Version);
+        UpdateVisible = true;
+        UpdateText = Strings.Format(Strings.UpdateBanner, Describe.UpdateVersion(update), Core.CustosInfo.Version);
         UpdateButton = update.Installing ? Strings.UpdateInstalling : Strings.UpdateInstall;
         CanInstallUpdate = _monitor.Status.Hello?.IsAdmin == true && !update.Installing;
         HasReleasePage = update.PageUrl is not null;
@@ -264,7 +265,7 @@ internal sealed class MainViewModel : Observable, IDisposable
 
     public bool ShowsSettings { get; }
 
-    public bool CanOpenSettings => ShowsSettings && (Core.CustosEdition.IsLinux || IsConnected);
+    public bool CanOpenSettings => ShowsSettings;
 
     public bool ShowsTaskManagement { get; }
 
@@ -506,10 +507,7 @@ internal sealed class MainViewModel : Observable, IDisposable
     private void ShowSnapshot()
     {
         var snapshot = _monitor.Snapshot;
-        if (Core.CustosEdition.IsLinux)
-        {
-            ShowUserRights();
-        }
+        ShowUserRights();
 
         Changed(nameof(HasSnapshot));
         Changed(nameof(TaskCount));
@@ -581,7 +579,7 @@ internal sealed class MainViewModel : Observable, IDisposable
 
         var hello = _monitor.Status.Hello;
         string rights = !_monitor.CanEdit ? Strings.RightsUser
-            : Core.CustosEdition.IsLinux && hello?.IsAdmin != true ? DesktopStrings.LinuxRightsEditTasks
+            : hello?.IsAdmin != true ? DesktopStrings.LinuxRightsEditTasks
             : Strings.RightsAdmin;
         UserText = hello?.User is { } user ? Strings.Format(Strings.UserWithRights, user, rights) : string.Empty;
     }

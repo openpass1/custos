@@ -109,11 +109,38 @@ internal sealed partial class App : Application, IDisposable
         InterfaceLanguage.Apply(model.Ui.InterfaceLanguage);
         model.RefreshLanguage();
         var window = new MainWindow(model);
-        UseMainWindow(desktop, window);
-        window.Show();
-        window.ShowSelection();
+        if (DesktopPlatform.Current.KeepsWindowInTray)
+        {
+            _window = window;
+        }
+        else
+        {
+            UseMainWindow(desktop, window);
+        }
+
+        if (_statusWindow is { } status)
+        {
+            status.Quitting = true;
+            status.Close();
+            _statusWindow = null;
+        }
+
+        if (_powerWindow is { } power)
+        {
+            power.Done = true;
+            power.Close();
+            _powerWindow = null;
+            UpdatePower();
+        }
+
+        if (_mode == TrayModes.Full)
+        {
+            window.Show();
+            window.ShowSelection();
+            window.Activate();
+        }
+
         old.CloseForLanguageChange();
-        window.Activate();
         RelabelTray();
         UpdateTray();
     }
@@ -294,12 +321,8 @@ internal sealed partial class App : Application, IDisposable
         _runAll!.IsVisible = full;
         _stopAll!.IsVisible = full;
         _commandsSeparator!.IsVisible = full;
-        bool systemService = full && window.ViewModel.ShowsSystemServiceActions;
-        bool service = systemService || (full && DesktopPlatform.Current.ControlsService);
-        _serviceStart!.IsVisible = service;
-        _serviceStop!.IsVisible = service;
-        _serviceRestart!.IsVisible = systemService;
-        _serviceSeparator!.IsVisible = service;
+        bool service = full && window.ViewModel.ShowsSystemServiceActions;
+        _serviceStart!.IsVisible = _serviceStop!.IsVisible = _serviceRestart!.IsVisible = _serviceSeparator!.IsVisible = service;
 
         var snapshot = monitor.Snapshot;
         var current = snapshot?.Current;
@@ -352,33 +375,18 @@ internal sealed partial class App : Application, IDisposable
 
     private void UpdateServiceItems()
     {
-        if (DesktopPlatform.Current.ControlsSystemService)
-        {
-            bool available = _window?.ViewModel.CanControlSystemService == true;
-            _serviceStart!.IsEnabled = _serviceStop!.IsEnabled = _serviceRestart!.IsEnabled = available;
-            return;
-        }
-
-        bool? running = DesktopPlatform.Current.ServiceRunning();
-        _serviceStart!.IsEnabled = running == false;
-        _serviceStop!.IsEnabled = running == true;
+        var (start, stop) = DesktopPlatform.Current.ServiceActions();
+        bool enabled = _window?.ViewModel.CanControlSystemService == true;
+        _serviceStart!.IsEnabled = enabled && start;
+        _serviceStop!.IsEnabled = _serviceRestart!.IsEnabled = enabled && stop;
     }
 
     private void ControlServiceFromTray(SystemServiceAction action)
     {
-        var platform = DesktopPlatform.Current;
-        if (platform.ControlsSystemService && _window is { } window && window.ViewModel.CanControlSystemService)
+        if (_window is { } window && window.ViewModel.CanControlSystemService)
         {
             ShowWindow();
             Safe.Run(() => window.Actions.ControlSystemServiceAsync(action), Problem);
-        }
-        else if (platform.ControlsService && action == SystemServiceAction.Start)
-        {
-            platform.ControlService(start: true);
-        }
-        else if (platform.ControlsService && action == SystemServiceAction.Stop)
-        {
-            Safe.Run(StopServiceAsync, Problem);
         }
     }
 
@@ -388,23 +396,6 @@ internal sealed partial class App : Application, IDisposable
         if (!result.Ok)
         {
             Problem(new ServiceUnavailableException(result.Message ?? Strings.NothingQueued));
-        }
-    }
-
-    /// <summary>Asks first: while the service is stopped, nothing runs, not even by the schedule.</summary>
-    private async Task StopServiceAsync()
-    {
-        var monitor = _window!.ViewModel.Monitor;
-        string text = Strings.ServiceStopConfirm;
-        if (monitor.IsConnected && monitor.Snapshot?.Current is { } current)
-        {
-            text += Environment.NewLine + Environment.NewLine + Strings.Format(Strings.ServiceStopRunning, current.TaskName);
-        }
-
-        ShowWindow();
-        if (await Dialogs.Ask(_window, text, Strings.MenuServiceStop))
-        {
-            DesktopPlatform.Current.ControlService(start: false);
         }
     }
 
