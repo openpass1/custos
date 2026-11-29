@@ -1,6 +1,6 @@
 # CUSTOS
 
-Backup agents for Windows, macOS and Linux, with a self-hosted monitoring site. On Windows, CUSTOS is a free replacement for Cobian Backup 11.
+Backup agents for Windows, macOS and Linux, with a self-hosted monitoring site.
 
 [Русская версия](README.ru.md)
 
@@ -113,10 +113,7 @@ Every release has `SHA256SUMS.txt`. On Windows, compare it with the output of
 the files. The Windows files are not code-signed yet: the project has applied for free code signing by SignPath
 Foundation, see the [code signing policy](CODE_SIGNING.md).
 
-## Code signing policy and privacy
-
-The project has applied for free Windows code signing through [SignPath Foundation](https://signpath.org/).
-See the [code signing policy](CODE_SIGNING.md) for the status and signing process.
+## Privacy
 
 CUSTOS has no telemetry and sends nothing to its authors. The only connection that you do not set up yourself is a
 daily question to GitHub about a new version, and it can be turned off: [PRIVACY.md](PRIVACY.md).
