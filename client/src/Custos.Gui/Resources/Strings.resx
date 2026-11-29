@@ -1795,6 +1795,24 @@ The service downloads it from GitHub, checks it and restarts for about a minute.
   <data name="UpdatesCheckNow" xml:space="preserve">
     <value>Check now</value>
   </data>
+  <data name="UpdateChannel" xml:space="preserve">
+    <value>Release channel</value>
+  </data>
+  <data name="UpdateStable" xml:space="preserve">
+    <value>Stable</value>
+  </data>
+  <data name="UpdatePreview" xml:space="preserve">
+    <value>Preview</value>
+  </data>
+  <data name="UpdateChannelHelp" xml:space="preserve">
+    <value>Stable offers published stable releases. Preview also includes pre-releases for this edition of CUSTOS.</value>
+  </data>
+  <data name="UpdateVersionPreview" xml:space="preserve">
+    <value>{0} (preview)</value>
+  </data>
+  <data name="UpdateSaveChannel" xml:space="preserve">
+    <value>Save the release channel before checking for updates.</value>
+  </data>
   <data name="UpdatesNever" xml:space="preserve">
     <value>Not checked yet.</value>
   </data>

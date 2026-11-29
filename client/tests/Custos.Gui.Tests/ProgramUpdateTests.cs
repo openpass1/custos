@@ -1,5 +1,6 @@
 using Custos.Core;
 using Custos.Core.Ipc;
+using Custos.Core.Updates;
 
 namespace Custos.Gui.Tests;
 
@@ -39,8 +40,15 @@ public sealed class ProgramUpdateTests
         Assert.True(install.Visible);
         Assert.False(install.Enabled);
 
+        snapshot.ProgramUpdate.Prerelease = true;
+        snapshot.Version++;
+        monitor.SimulateSnapshot(snapshot);
+        Sta.Pump();
+        Assert.True(Sta.Shows(form, Strings.Format(Strings.UpdateBanner,
+            Strings.Format(Strings.UpdateVersionPreview, "99.0.0"), CustosInfo.Version)));
+
         // Installed (or the setting turned off): the line goes away.
-        var after = Samples.Snapshot(3);
+        var after = Samples.Snapshot(4);
         after.ProgramUpdate = new ProgramUpdateInfo { Checking = true, CheckedAt = DateTimeOffset.Now, Latest = "99.0.0" };
         monitor.SimulateSnapshot(after);
         Sta.Pump();
@@ -56,10 +64,12 @@ public sealed class ProgramUpdateTests
         var snapshot = Samples.Snapshot(2);
         snapshot.ProgramUpdate = new ProgramUpdateInfo
         {
+            Channel = ProgramReleases.PreviewChannel,
             Checking = true,
             CheckedAt = new DateTimeOffset(2026, 11, 14, 9, 0, 0, TimeSpan.Zero),
             Latest = "99.0.0",
             Available = true,
+            Prerelease = true,
         };
         monitor.SimulateSnapshot(snapshot);
         using (var settings = new SettingsForm(monitor))
@@ -70,7 +80,11 @@ public sealed class ProgramUpdateTests
             var check = Assert.Single(Sta.Find<CheckBox>(settings), c => c.Text == Strings.CheckUpdates);
             Assert.True(check.Checked);
             Assert.False(check.Enabled);
-            Assert.True(Sta.ShowsPart(settings, Strings.Format(Strings.UpdatesAvailable, "99.0.0")));
+            var channel = Assert.Single(Sta.Find<ComboBox>(settings), c => c.Items.Contains(Strings.UpdateStable));
+            Assert.True(channel.Visible);
+            Assert.Equal(Strings.UpdatePreview, channel.SelectedItem);
+            Assert.False(channel.Enabled);
+            Assert.True(Sta.ShowsPart(settings, Strings.Format(Strings.UpdatesAvailable, Strings.Format(Strings.UpdateVersionPreview, "99.0.0"))));
             Assert.False(Assert.Single(Sta.Find<Button>(settings), b => b.Text == Strings.UpdatesCheckNow).Enabled);
         }
 
@@ -87,6 +101,7 @@ public sealed class ProgramUpdateTests
             Assert.False(Assert.Single(Sta.Find<CheckBox>(settings), c => c.Text == Strings.CheckUpdates).Checked);
             Assert.True(Sta.Shows(settings, Strings.UpdatesOff));
             Assert.False(Assert.Single(Sta.Find<Button>(settings), b => b.Text == Strings.UpdatesCheckNow).Enabled);
+            Assert.False(Assert.Single(Sta.Find<ComboBox>(settings), c => c.Items.Contains(Strings.UpdateStable)).Visible);
         }
 
         // Connected to a monitoring site: the site decides, GitHub is not asked.
@@ -101,6 +116,7 @@ public sealed class ProgramUpdateTests
 
             Assert.False(Assert.Single(Sta.Find<CheckBox>(settings), c => c.Text == Strings.CheckUpdates).Checked);
             Assert.True(Sta.Shows(settings, Strings.UpdatesManagedBySite));
+            Assert.False(Assert.Single(Sta.Find<ComboBox>(settings), c => c.Items.Contains(Strings.UpdateStable)).Visible);
         }
     });
 }

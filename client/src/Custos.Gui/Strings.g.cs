@@ -1760,6 +1760,24 @@ static partial class Strings
     /// <summary>Check now</summary>
     public static string UpdatesCheckNow => Get(nameof(UpdatesCheckNow));
 
+    /// <summary>Release channel</summary>
+    public static string UpdateChannel => Get(nameof(UpdateChannel));
+
+    /// <summary>Stable</summary>
+    public static string UpdateStable => Get(nameof(UpdateStable));
+
+    /// <summary>Preview</summary>
+    public static string UpdatePreview => Get(nameof(UpdatePreview));
+
+    /// <summary>Stable offers published stable releases. Preview also includes pre-releases for this edition of CUSTOS.</summary>
+    public static string UpdateChannelHelp => Get(nameof(UpdateChannelHelp));
+
+    /// <summary>{0} (preview)</summary>
+    public static string UpdateVersionPreview => Get(nameof(UpdateVersionPreview));
+
+    /// <summary>Save the release channel before checking for updates.</summary>
+    public static string UpdateSaveChannel => Get(nameof(UpdateSaveChannel));
+
     /// <summary>Not checked yet.</summary>
     public static string UpdatesNever => Get(nameof(UpdatesNever));
 

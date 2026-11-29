@@ -18,5 +18,7 @@ internal static partial class Strings
     public static string Format(string format, params object?[] args) =>
         string.Format(CultureInfo.CurrentCulture, format, args);
 
+    public static string ReleaseVersion(string version, bool prerelease) => prerelease ? Format(UpdateVersionPreview, version) : version;
+
     private static string Get(string name) => Resources.GetString(name, UiCulture) ?? name;
 }
