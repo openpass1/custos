@@ -16,13 +16,19 @@ How to write it:
 
 The edition for Windows 7 and 8.1 has its own file, [CHANGELOG-legacy.md](CHANGELOG-legacy.md).
 
+## 1.5.3
+
+### Improved
+- Linux: Reopen the desktop window after subsequent DEB or RPM updates when the updated service connects.
+- Linux: Start, stop and restart the CUSTOS service from the tray menu.
+
+### Fixed
+- Linux: Show the full date and time on every journal entry, including in windows left open overnight.
+
 ## 1.5.2
 
 ### Improved
 - Linux: Use the tray menu to start, stop or restart the backup service.
-
-### Fixed
-- Linux: Show the full date and time on every journal entry, including in windows left open overnight.
 
 ## 1.5.1
 

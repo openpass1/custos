@@ -290,6 +290,9 @@
   <data name="SystemServiceRestart" xml:space="preserve">
     <value>Перезапустить службу</value>
   </data>
+  <data name="UpdateReopenFailed" xml:space="preserve">
+    <value>Не удалось переоткрыть CUSTOS автоматически. Закройте окно и запустите CUSTOS снова.</value>
+  </data>
   <data name="SystemServiceRestartConfirm" xml:space="preserve">
     <value>Перезапустить службу CUSTOS?</value>
   </data>

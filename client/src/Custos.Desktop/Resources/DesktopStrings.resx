@@ -290,6 +290,9 @@ Off: the contents of /srv/data go straight into &lt;backup&gt;/…</value>
   <data name="SystemServiceRestart" xml:space="preserve">
     <value>Restart the service</value>
   </data>
+  <data name="UpdateReopenFailed" xml:space="preserve">
+    <value>Could not reopen CUSTOS automatically. Close this window and start CUSTOS again.</value>
+  </data>
   <data name="SystemServiceRestartConfirm" xml:space="preserve">
     <value>Restart the CUSTOS service?</value>
   </data>

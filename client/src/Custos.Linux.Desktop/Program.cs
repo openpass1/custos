@@ -56,7 +56,13 @@ internal static partial class Program
             .UsePlatformDetect()
             .With(new FontManagerOptions { DefaultFamilyName = Fonts.Roboto })
             .LogToTrace()
-            .StartWithClassicDesktopLifetime(args);
+            .StartWithClassicDesktopLifetime(args, desktop =>
+            {
+                if (!App.Demo)
+                {
+                    PackagedWindowRestart.Watch(desktop);
+                }
+            });
     }
 
     [LibraryImport("libc", EntryPoint = "geteuid")]

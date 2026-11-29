@@ -281,6 +281,9 @@ static partial class DesktopStrings
     /// <summary>Restart the service</summary>
     public static string SystemServiceRestart => Get(nameof(SystemServiceRestart));
 
+    /// <summary>Could not reopen CUSTOS automatically. Close this window and start CUSTOS again.</summary>
+    public static string UpdateReopenFailed => Get(nameof(UpdateReopenFailed));
+
     /// <summary>Restart the CUSTOS service?</summary>
     public static string SystemServiceRestartConfirm => Get(nameof(SystemServiceRestartConfirm));
 
