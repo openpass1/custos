@@ -99,6 +99,7 @@ LinuxEventUnitStop	Stop a systemd unit	Остановить службу systemd
 LinuxEventUnitStart	Start a systemd unit	Запустить службу systemd
 LinuxEventHelp	Enter a systemd unit name such as mariadb.service, or the path to a program or script. The agent runs programs as root.	Укажите имя службы systemd, например mariadb.service, либо путь к программе или скрипту. Агент запускает программы от root.
 SystemServiceRestart	Restart the service	Перезапустить службу
+UpdateReopenFailed	Could not reopen CUSTOS automatically. Close this window and start CUSTOS again.	Не удалось переоткрыть CUSTOS автоматически. Закройте окно и запустите CUSTOS снова.
 SystemServiceRestartConfirm	Restart the CUSTOS service?	Перезапустить службу CUSTOS?
 SystemServiceDone	The CUSTOS service operation completed.	Команда управления службой CUSTOS выполнена.
 SystemServiceFailed	Could not control the CUSTOS service.\n{0}	Не удалось выполнить команду управления службой CUSTOS.\n{0}
