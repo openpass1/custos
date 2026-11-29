@@ -102,16 +102,18 @@ Windows 7 and 8.1 and .NET 6 get no more fixes from Microsoft, so use it only wh
   (Windows 7 offers only TLS 1.0 unless asked; neither knows TLS 1.3).
 - **64-bit Windows.** The 32-bit program reads sources as 64-bit Windows sees them: `C:\Windows\System32` (not
   SysWOW64), `%ProgramFiles%` = `C:\Program Files`, the 64-bit registry, cmd.exe and PowerShell for task scripts.
-- **Updates.** Without a monitoring server it looks for `client-legacy-vX.Y.Z` releases and their
-  `custos-legacy-X.Y.Z.zip`. On the site, packages of this edition are uploaded on the «Updates» page like the standard
-  ones (their own block appears once such a computer is connected) and go only to computers of this edition; a
-  package of one edition is never installed on the other.
+- **Updates.** On a standalone machine, an administrator can select **Stable** (the default) or **Preview**
+  in **Settings → Updates** and press **OK**. Preview includes published pre-releases. Both channels use
+  `client-legacy-vX.Y.Z` releases with a matching `custos-legacy-X.Y.Z.zip`. For managed machines, choose
+  the channel and the Legacy package for distribution on the Monitor **Updates** page.
+- **Journal.** Each entry shows its full local date and time, including seconds, in both the main journal
+  and individual run logs.
 - **Build:** `powershell -ExecutionPolicy Bypass -File .\build.ps1 -Legacy` with the same .NET 10 SDK. It downloads
   the x86 .NET 6 Desktop Runtime and the 32-bit 7-Zip installer (`installer32Url` in `7-zip.json`) and writes
   `artifacts-legacy\installer\CUSTOS-Legacy-Setup-<version>.exe` and `artifacts-legacy\update\custos-legacy-<version>.zip`.
   Tests are not run for this edition (they run on the standard one; the code is the same). In code the edition is
   `-p:CustosLegacy=true` (`CUSTOS_LEGACY`); the missing .NET APIs are in `src/Legacy`. The job `legacy` of
-  `Client build` builds it, installs it on the runner and checks that the 32-bit service starts.
+  `Client build` builds it, installs it on a current Windows runner and starts the 32-bit service and WinForms interface.
 
 ## macOS
 
