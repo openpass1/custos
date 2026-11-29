@@ -223,6 +223,10 @@ jobs:
       - name: Open the installed x86 WinForms client
         shell: pwsh
         run: |
+          # setup-dotnet exports the x64 SDK root. Let the x86 apphost find the installed runtime as it does from Start.
+          Remove-Item Env:DOTNET_ROOT -ErrorAction SilentlyContinue
+          $env:COREHOST_TRACE = '1'
+          $env:COREHOST_TRACEFILE = Join-Path $env:RUNNER_TEMP 'custos-legacy-host.log'
           $gui = Join-Path ${env:ProgramFiles(x86)} 'CUSTOS\Custos.exe'
           $errors = Join-Path $env:APPDATA 'CUSTOS\gui-errors.log'
           $window = Start-Process $gui -PassThru
@@ -235,6 +239,9 @@ jobs:
               if ($window.MainWindowTitle -eq 'CUSTOS' -and $window.Responding) { break }
             }
             if ($window.MainWindowTitle -ne 'CUSTOS' -or -not $window.Responding) { throw 'The CUSTOS window did not open.' }
+          } catch {
+            if (Test-Path $env:COREHOST_TRACEFILE) { Get-Content $env:COREHOST_TRACEFILE -Tail 30 }
+            throw
           } finally {
             if (-not $window.HasExited) { $window.Kill() }
             $window.Dispose()
