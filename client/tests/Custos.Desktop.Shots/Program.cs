@@ -9,6 +9,7 @@ using Avalonia.Media.Imaging;
 using Avalonia.Styling;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
+using Custos.Core.Ipc;
 using Custos.Gui;
 
 namespace Custos.Desktop.Shots;
@@ -38,7 +39,6 @@ internal static class Program
         CultureInfo.CurrentUICulture = russian;
         ProgressLine.FixedPhase = 0.55;
         ProgressModel.FixedNow = DemoData.Now.AddMinutes(4).AddSeconds(31);
-        Describe.FixedToday = DemoData.Now.LocalDateTime.Date;
         DesktopClock.Fixed = DemoData.Now;
         // ui.json of a user of its own: the pictures neither read nor change the one of the computer they are made on.
         UiState.Folder = Path.Combine(Path.GetTempPath(), "custos-shots-" + Environment.ProcessId.ToString(CultureInfo.InvariantCulture));
@@ -120,7 +120,8 @@ internal static class Program
 
         bool cobianWorks = CobianImportWorks(cobian);
         File.Delete(cobian);
-        if (!MenuWorks() | !EditorWorks() | !NewTaskWorks() | !SelectionWorks() | !ToolbarWorks(folder) | !ConnectionFormCheck.Run() | !cobianWorks)
+        if (!MenuWorks() | !EditorWorks() | !NewTaskWorks() | !SelectionWorks() | !ToolbarWorks(folder)
+            | !ConnectionFormCheck.Run() | !JournalShowsFullTimestamps() | !cobianWorks)
         {
             return 1;
         }
@@ -132,6 +133,20 @@ internal static class Program
         }
 
         return 0;
+    }
+
+    private static bool JournalShowsFullTimestamps()
+    {
+        var today = DateTimeOffset.Now;
+        bool works = new[] { today, today.AddDays(-1) }.All(time =>
+        {
+            var local = time.ToLocalTime();
+            var culture = CultureInfo.CurrentCulture;
+            string expected = local.ToString("d", culture) + " " + local.ToString("T", culture);
+            return MainViewModel.Row(new LogLine { Time = time }).Time == expected;
+        });
+        Console.WriteLine((works ? "OK    " : "FAILED ") + "the journal shows dates for today's and yesterday's entries");
+        return works;
     }
 
     private enum Tab
