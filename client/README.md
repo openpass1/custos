@@ -2,7 +2,7 @@
 
 [По-русски](README.ru.md)
 
-[Windows](#windows) · [Windows legacy](#edition-for-windows-7-and-81) · [macOS](#macos) · [Linux agent](#custos-for-linux)
+[Windows](#windows) · [Windows legacy](#edition-for-windows-7-and-81) · [macOS](#macos) · [Linux desktop](#linux-desktop-preview) · [Linux server](#custos-for-linux)
 
 ## Windows
 
@@ -31,6 +31,7 @@ C# / .NET 10 for the current agents, and .NET 6 x86 for legacy Windows. Specific
 | `tests/Custos.Mac.Tests`, `tests/Custos.Mac.Shots` | | Tests of the macOS program (its service started inside the tests and driven over its socket) and pictures of every window |
 | `mac/` | | The macOS installer: `build-mac.sh`, `build-7z.sh`, the launchd jobs, the uninstaller |
 | `src/Custos.Linux`, `linux/` | `custos` | Linux systemd service and command-line client, with x86_64 and ARM64 packages |
+| `src/Custos.Linux.Desktop`, `src/Custos.Desktop`, `linux/desktop/` | `custos-gui` | Avalonia preview that connects to the Linux agent over a local socket |
 | `tests/Custos.Linux.Tests` | | Linux agent and platform tests |
 | `installer/custos.iss` | | Inno Setup script |
 
@@ -101,16 +102,18 @@ Windows 7 and 8.1 and .NET 6 get no more fixes from Microsoft, so use it only wh
   (Windows 7 offers only TLS 1.0 unless asked; neither knows TLS 1.3).
 - **64-bit Windows.** The 32-bit program reads sources as 64-bit Windows sees them: `C:\Windows\System32` (not
   SysWOW64), `%ProgramFiles%` = `C:\Program Files`, the 64-bit registry, cmd.exe and PowerShell for task scripts.
-- **Updates.** Without a monitoring server it looks for `client-legacy-vX.Y.Z` releases and their
-  `custos-legacy-X.Y.Z.zip`. On the site, packages of this edition are uploaded on the «Updates» page like the standard
-  ones (their own block appears once such a computer is connected) and go only to computers of this edition; a
-  package of one edition is never installed on the other.
+- **Updates.** On a standalone machine, an administrator can select **Stable** (the default) or **Preview**
+  in **Settings → Updates** and press **OK**. Preview includes published pre-releases. Both channels use
+  `client-legacy-vX.Y.Z` releases with a matching `custos-legacy-X.Y.Z.zip`. For managed machines, choose
+  the channel and the Legacy package for distribution on the Monitor **Updates** page.
+- **Journal.** Each entry shows its full local date and time, including seconds, in both the main journal
+  and individual run logs.
 - **Build:** `powershell -ExecutionPolicy Bypass -File .\build.ps1 -Legacy` with the same .NET 10 SDK. It downloads
   the x86 .NET 6 Desktop Runtime and the 32-bit 7-Zip installer (`installer32Url` in `7-zip.json`) and writes
   `artifacts-legacy\installer\CUSTOS-Legacy-Setup-<version>.exe` and `artifacts-legacy\update\custos-legacy-<version>.zip`.
   Tests are not run for this edition (they run on the standard one; the code is the same). In code the edition is
   `-p:CustosLegacy=true` (`CUSTOS_LEGACY`); the missing .NET APIs are in `src/Legacy`. The job `legacy` of
-  `Client build` builds it, installs it on the runner and checks that the 32-bit service starts.
+  `Client build` builds it, installs it on a current Windows runner and starts the 32-bit service and WinForms interface.
 
 ## macOS
 
@@ -140,18 +143,27 @@ an update: check it after each update.
 - Passwords of accounts are encrypted with a key kept in the System keychain (item `org.custos.agent`), instead of DPAPI.
 - A network folder (`//server/share` or `\\server\share`) is mounted with the stored account for the run and unmounted
   after it. A USB disk is found by its name under `/Volumes`.
-- The window of the Mac does not set up database servers, Linux servers (custos-helper) and cloud drives yet. Such
-  sources and destinations come with a task imported from Windows or made on the monitoring site; the window shows
-  them and keeps them as they are.
+- The window can connect Google Drive, Yandex Disk and Dropbox from **All settings → Accounts** or while adding a
+  destination. If the build needs your own OAuth application, configure it in the sign-in window. Database and Linux
+  server (custos-helper) sources can be imported or managed in Monitor.
 - Scripts before and after a run are run as root by `/bin/sh` (`.zsh` files by `/bin/zsh`). Shutdown, restart or
   sleep after a run work as on Windows, and the Mac does not fall asleep during a run.
 - 7-Zip comes inside the program (`7z.so`, built from the same pinned 7-Zip sources); there is no 7-Zip update button
   and the site does not update it.
 
-**Updates.** Without a monitoring site the service checks the GitHub releases once a day, as on Windows, and installs
-`custos-macos-<version>.zip` of the same release (`manifest.json` and `Custos.pkg`, checked by SHA-256) with the
-macOS installer. A monitoring site 1.3.0 or newer updates Macs too: on its «Updates» page the packages of macOS
-(`custos-macos-<version>.zip`) have their own block and go only to Macs.
+**Settings.** Change the interface language in **All settings → Look**. The window and its menu reload in the
+selected language. The journal shows the full local date and time. The backup service has its own log language.
+In **All settings → Monitoring server**, paste the Monitor connection line. When connected, the page shows the
+address and key fingerprints. Choose **Change server…** to edit the connection.
+
+**Menu bar.** Administrators can start, stop and restart the service from the CUSTOS icon. macOS asks for
+administrator authorization. The permission to edit tasks does not grant access to service settings or accounts.
+
+**Updates.** For an independent Mac, select **Stable** or **Preview** in **All settings → Updates** and save.
+The service checks GitHub for packages for macOS. It installs the verified package after an administrator chooses
+**Update**. A Mac connected to Monitor receives the macOS package selected on the **Updates** page of Monitor.
+The installer restarts the service and the menu bar app. An open window reopens for the active user when upgrading
+from a version that records this preference. Save any open edits before installing a new version.
 
 **Uninstall.** In Terminal:
 
@@ -188,11 +200,17 @@ program (as a user and as root), draws every window, builds the installer, insta
 service answers and runs a task, opens the window and removes everything with the uninstaller. The run keeps the
 installer, the update package and the pictures of the windows for 14 days.
 
+## Linux desktop preview
+
+The desktop package installs the Linux agent and adds CUSTOS to the applications menu. Use the `.deb` for compatible
+Debian, Ubuntu and Linux Mint desktops or the `.rpm` for Fedora. Set up and run local backup tasks from the window.
+Connecting to Monitor is optional for local backups. See the [desktop guide](linux/desktop/README.md) for downloads,
+installation and setup.
+
 ## CUSTOS for Linux
 
-CUSTOS for Linux is the backup agent of a Linux server: a systemd service without a window, run from a monitoring
-site. It does the same work as the service on Windows (copies and archives, schedules, keeping copies, checks,
-and destinations including cloud drives). Make and change the server's tasks on the monitoring site.
+The Linux agent is a systemd service for backups, archives, schedules, retention and verification. For a headless
+installation, create and edit the server's tasks in CUSTOS Monitor.
 It needs x86_64 or ARM64 (aarch64), glibc 2.28 or newer and systemd: Ubuntu 20.04+, Debian 10+, RHEL, AlmaLinux,
 Rocky and Oracle Linux 8+, openSUSE 15. Alpine and CentOS 7 cannot run it.
 
@@ -276,8 +294,9 @@ in that directory. The agent uses the task's saved account and archive password,
 `sudo custos restore` locally to choose a destination, restore to the original paths, change the overwrite mode, or
 enter a password for this restore.
 
-**Cloud drives.** Connect each account on the Linux server, then select it as a destination in CUSTOS Monitor 1.4.2
-or newer. `custos cloud list` shows the connected accounts and their IDs. To renew access without changing tasks,
+**Cloud drives.** On the desktop, [connect accounts in the CUSTOS window](linux/desktop/README.md#connect-a-cloud-drive).
+On a headless server, connect each account from the terminal, then select it as a destination in CUSTOS Monitor
+1.4.2 or newer. `custos cloud list` shows the connected accounts and their IDs. To renew access without changing tasks,
 pass `--account <id>` to the login command.
 
 ```sh
@@ -568,11 +587,12 @@ does not end up in the public repository.
 
 Connecting is optional: CUSTOS works fully without a server. Connecting needs the connection line. It is copied on the
 site («Settings» → «Connecting agents») and holds the site address, the registration code and the fingerprint of the
-server key: `http://custos.example.lan#K7QHM-2XARV-4NTB6-EWZ3P-LC5DQ#3F2A-91C0-77DE-0B14`. The line is pasted in the
-installer (page «Monitoring server») or later: CUSTOS → «Settings» → «Monitoring server» → field «Connection line» →
-«Connect» (administrator rights are needed). Next to the field there is a «Paste from the clipboard» button. There are
-no separate fields for the address and the code. The fingerprint protects against a substituted server on the first
-connection. After connecting, the settings show the server address; the line itself is not shown again.
+server key: `http://custos.example.lan#K7QHM-2XARV-4NTB6-EWZ3P-LC5DQ#3F2A-91C0-77DE-0B14`.
+Paste the line in the installer or open **All settings → Monitoring server**, use the paste button in the
+connection field, then select **Connect** as an administrator. The fingerprint verifies the server on first
+contact. Once connected, the page shows the address and both key fingerprints. In the standard Windows client,
+choose **Change server…** to enter another address. Confirming the change discards reports queued for the old
+server. Cancelling keeps the connection and its queue.
 
 After connecting, the computer appears on the site under «Machines» as «awaiting approval». Until it is approved, the
 service sends only heartbeats; after approval it sends run reports, progress, a snapshot of its settings and the
@@ -596,12 +616,12 @@ main window and in the settings.
 
 ## New versions from GitHub (without a monitoring server)
 
-A computer without a monitoring server learns about new versions by itself: once a day the service asks the
-[releases on GitHub](https://github.com/openpass1/custos/releases) (the first time a few minutes after it starts). Only
-published releases of the program (`client-vX.Y.Z`) count; drafts and pre-releases are skipped.
+On a standalone Windows machine the service checks GitHub daily, starting a few minutes after it starts.
+An administrator can choose **Stable** (the default) or **Preview** in **All settings → Updates**.
+Preview also offers published pre-releases. Both channels select a release with a package for the installed
+edition. A machine connected to Monitor receives the package selected on its server.
 
-- When a new version is out, a tray notice «CUSTOS X.Y.Z is out» appears once (to administrators only), and the main
-  window shows a line above the task list with an **«Update»** button and a **«What's new»** link (the release page).
+- When an update is available, the main window shows the version, an **Update** button and a link to the release notes.
 - «Update» is for administrators only. The service downloads the package `custos-X.Y.Z.zip` of the same release,
   compares its SHA-256 with the one published on GitHub (the file's digest or `SHA256SUMS.txt`) and installs it the
   same way as an update from the site: it waits for the current task to end, starts `Custos.Updater.exe`, and puts the
@@ -741,9 +761,9 @@ computer itself, with administrator rights:
 **Theme**: «Settings» → «Look» → «Theme»: «As in Windows» (the default, following the colour mode of Windows apps),
 «Light» or «Dark». One for the whole computer; the open windows of CUSTOS are reopened in the new theme.
 
-**Language.** The windows follow the Windows language of the user: Russian on a Russian Windows, English on any other.
-The run logs and the messages of the service have their own setting, «Settings» → «Language of the logs» («Automatic»
-follows the language of Windows).
+**Language.** In the standard Windows client, choose **All settings → Look → Interface language** to use
+English, Russian or the system language for your Windows account. The window and tray menu switch as soon
+as you save. The service has its own log language. Every journal entry shows its full local date and time.
 
 ## Files on the computer
 
@@ -755,7 +775,7 @@ follows the language of Windows).
 | `C:\ProgramData\CUSTOS\config\server.json`, `agent.key` | The monitoring server, its pinned key and the registration code (DPAPI); the agent's own RSA key (DPAPI) |
 | `C:\ProgramData\CUSTOS\updates\` | The 7-Zip installer downloaded by the update button and the new `7z.dll` until the service restarts; update packages from the server or GitHub and the backup of the previous version. Only SYSTEM and Administrators may read the folder |
 | `C:\ProgramData\CUSTOS\config\program-update.json` | The last check of GitHub for a new version of the program (computers without a monitoring server) |
-| `%APPDATA%\CUSTOS\ui.json` | Window size, card, columns of this Windows user |
+| `%APPDATA%\CUSTOS\window.json` (standard), `ui.json` (Legacy) | Window layout and preferences for this Windows user |
 | `%APPDATA%\CUSTOS\last-known.json` | The theme and the tray mode the service gave last, so the interface starts in them before the service answers |
 | `%APPDATA%\CUSTOS\gui-errors.log` | Unexpected errors of the interface, with details |
 | `C:\Program Files\CUSTOS\7z.dll`, `7-Zip-License.txt` | 7-Zip library for 7z archives (x64, GNU LGPL) and its license |
@@ -763,8 +783,9 @@ follows the language of Windows).
 
 The interface starts with Windows only in the tray (`Custos.exe --tray`, set by the installer); started from the
 Start menu or by the installer it also opens its window. A second start only brings the running copy to the front.
-The tray menu also starts and stops the service: it runs `Custos.exe --service-start` (or `--service-stop`) with
-administrator rights, after the Windows UAC prompt.
+Use the tray menu to start, stop or restart the service in the standard edition. Windows asks for administrator
+approval. After an update from GitHub or Monitor, each session with the new client returns to the open window
+or the tray as the user left it. This applies on the first update **from** a version that supports it.
 
 ## Diagnostics
 

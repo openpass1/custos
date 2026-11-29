@@ -26,30 +26,31 @@ final class UpdatesController extends Controller
     public function index(): Response
     {
         $packages = $this->app->packages();
-        $watch = $this->app->updateWatch();
         $agents = array_values(array_filter($this->app->agents()->all(), fn($a) => $a['status'] !== 'pending'));
-        $current = $packages->current();
-        $latestSevenZip = $watch->latestSevenZip();
+        $custosOutdated = [];
+        $custosUpdateAvailable = false;
+        $sevenZipPackages = $packages->all('7zip');
         $settings = $this->app->settings();
         $releases = $this->app->releases();
-        // The editions other than the standard one, each with its section, packages, current version and machines.
-        $editions = [];
-        foreach (Agents::EDITIONS as $kind) {
-            $editionCurrent = $packages->current($kind);
-            $machines = Packages::fitting($kind, $agents);
-            $show = $kind === Agents::LINUX || $packages->inUse($kind);
-            $editions[$kind] = [
-                'on' => $show,
-                'latest' => $releases->latest($kind),
-                'newer' => $show ? $releases->newerClient($kind) : null,
-                'packages' => $packages->all($kind),
-                'current' => $editionCurrent,
-                'machines' => $machines !== [],
-                'outdated' => array_column(Packages::outdated($machines, $editionCurrent['version'] ?? null), null, 'id'),
+        $channel = $releases->channel();
+        $catalog = [];
+        foreach (Releases::PROGRAM_PARTS as $part) {
+            $kind = Releases::kind($part);
+            $current = $packages->current($kind);
+            $stored = $packages->all($kind);
+            $latest = $releases->latest($part);
+            $custosOutdated += array_column(Packages::outdated(Packages::fitting($kind, $agents), $current['version'] ?? null), null, 'id');
+            $custosUpdateAvailable = $custosUpdateAvailable || $current !== null;
+            $catalog[$kind] = [
+                'latest' => $latest,
+                'download' => $latest !== null && ($stored === [] || version_compare($latest['version'], $stored[0]['version'], '>')),
+                'packages' => $stored,
+                'current' => $current,
             ];
         }
         return $this->render('updates/index', [
             'repo' => $releases->repo,
+            'releaseChannel' => $channel,
             'releasesOn' => $releases->checkOn(),
             'releasesCheckedAt' => $settings->get('releases_checked_at'),
             'releasesError' => $settings->get('releases_check_error'),
@@ -57,18 +58,15 @@ final class UpdatesController extends Controller
             'siteNewer' => $releases->newerSite(),
             'siteState' => $this->app->siteUpdate()->state(),
             'cronLastRun' => $settings->get('cron_last_run'),
-            'clientLatest' => $releases->latest('client'),
-            'clientNewer' => $releases->newerClient(),
-            'editions' => $editions,
+            'catalog' => $catalog,
+            'desktopLatest' => $releases->latest('desktop'),
             'section' => 'updates',
-            'agentPackages' => $packages->all('agent'),
-            'sevenZipPackages' => $packages->all('7zip'),
-            'current' => $current,
+            'sevenZipPackages' => $sevenZipPackages,
             'agents' => $agents,
             'groups' => $this->app->groups()->all(),
-            'outdated' => array_column(Packages::outdated(Packages::fitting('agent', $agents), $current['version'] ?? null), null, 'id'),
-            'latestSevenZip' => $latestSevenZip,
-            'sevenZipOutdated' => array_column(Packages::outdated(Packages::fitting('7zip', $agents), $latestSevenZip['version'] ?? null, 'sevenzip_version'), null, 'id'),
+            'custosOutdated' => $custosOutdated,
+            'custosUpdateAvailable' => $custosUpdateAvailable,
+            'sevenZipOutdated' => array_column(Packages::outdated(Packages::fitting('7zip', $agents), $sevenZipPackages[0]['version'] ?? null, 'sevenzip_version'), null, 'id'),
             'github' => json_decode($settings->get('sevenzip_latest'), true),
             'checkedAt' => $settings->get('sevenzip_checked_at'),
             'checkError' => $settings->get('sevenzip_check_error'),
@@ -80,12 +78,15 @@ final class UpdatesController extends Controller
         ], $this->t('updates.title'));
     }
 
-    /** Upload of an agent update package (zip with manifest.json). */
+    /** Upload of an agent ZIP or a 7-Zip installer through the shared file picker. */
     public function upload(): Response
     {
         $file = $this->uploaded('package');
         if ($file === null) {
             return $this->redirect('/updates');
+        }
+        if (file_get_contents($file, false, null, 0, 2) === 'MZ') {
+            return $this->storeSevenZipUpload($file);
         }
         try {
             $package = $this->app->packages()->addAgent($file, $this->user()['login'], $params);
@@ -124,26 +125,28 @@ final class UpdatesController extends Controller
     }
 
     /**
-     * Updates machines: kind agent, legacy, macos or linux (the current version of that edition) or 7zip (the newest installer on
-     * the server); target "selected" (agent_ids[]), "outdated" or "group" (group_id). Only the machines the package
-     * is for are taken (Packages::fits): the other edition's are left out without a word.
+     * Queues the current program package for each chosen edition, or the newest 7-Zip installer on the server.
+     * The specific program kinds are also accepted by older forms. Targets are selected, outdated or group.
      */
     public function install(): Response
     {
-        $kind = in_array($this->post('kind'), ['7zip', ...Packages::PROGRAM_KINDS], true) ? $this->post('kind') : 'agent';
+        $kind = $this->post('kind');
+        if ($kind === 'custos') {
+            return $this->installCustos();
+        }
+        if (!in_array($kind, ['7zip', ...Packages::PROGRAM_KINDS], true)) {
+            return $this->notFound();
+        }
         $packages = $this->app->packages();
         $package = $kind === '7zip' ? $packages->latestSevenZip() : $packages->current($kind);
         if ($package === null) {
             $this->session->flash('error', $this->t($kind === '7zip' ? 'sevenzip.error.none' : 'updates.error.no_current'));
             return $this->redirect('/updates');
         }
-        $all = Packages::fitting($kind, array_values(array_filter($this->app->agents()->all(), fn($a) => $a['status'] === 'approved')));
-        $target = $this->post('target');
-        $agents = match ($target) {
-            'outdated' => Packages::outdated($all, $package['version'], $kind === '7zip' ? 'sevenzip_version' : 'agent_version'),
-            'group' => array_values(array_filter($all, fn($a) => (string) $a['group_id'] === $this->post('group_id') && $this->post('group_id') !== '')),
-            default => array_values(array_filter($all, fn($a) => in_array($a['id'], (array) ($this->request->post['agent_ids'] ?? []), true))),
-        };
+        $agents = Packages::fitting($kind, $this->installTargets());
+        if ($this->post('target') === 'outdated') {
+            $agents = Packages::outdated($agents, $package['version'], $kind === '7zip' ? 'sevenzip_version' : 'agent_version');
+        }
         if ($agents === []) {
             $this->session->flash('error', $this->t($kind === 'agent' ? 'updates.error.no_machines' : "updates.error.no_machines_$kind"));
             return $this->redirect('/updates');
@@ -164,6 +167,71 @@ final class UpdatesController extends Controller
             $result['skipped'] === [] => 'updates.flash.queued',
             default => 'updates.flash.queued_skipped',
         }, $params));
+        return $this->redirect('/updates');
+    }
+
+    /** Applies the server-side target selection before looking up any package. */
+    private function installTargets(): array
+    {
+        $agents = array_values(array_filter($this->app->agents()->all(), fn($a) => $a['status'] === 'approved'));
+        $group = $this->post('group_id');
+        $ids = (array) ($this->request->post['agent_ids'] ?? []);
+        return match ($this->post('target')) {
+            'outdated' => $agents,
+            'group' => $group === '' ? [] : array_values(array_filter($agents, fn($a) => (string) $a['group_id'] === $group)),
+            'selected', '' => array_values(array_filter($agents, fn($a) => in_array($a['id'], $ids, true))),
+            default => [],
+        };
+    }
+
+    /** Resolves the current, signed package separately for each edition, then records each roll-out in the audit log. */
+    private function installCustos(): Response
+    {
+        $agents = $this->installTargets();
+        if ($agents === []) {
+            $this->session->flash('error', $this->t('updates.error.no_machines'));
+            return $this->redirect('/updates');
+        }
+        $packages = $this->app->packages();
+        $outdated = $this->post('target') === 'outdated';
+        [$queued, $current, $unavailable] = $this->app->db()->transaction(function () use ($agents, $packages, $outdated) {
+            $queued = $current = $unavailable = 0;
+            foreach (Packages::PROGRAM_KINDS as $kind) {
+                $targets = Packages::fitting($kind, $agents);
+                if ($targets === []) {
+                    continue;
+                }
+                $package = $packages->current($kind);
+                if ($package === null) {
+                    $unavailable += $outdated ? 0 : count($targets);
+                    continue;
+                }
+                $version = $package['version'];
+                if ($outdated) {
+                    $targets = Packages::outdated($targets, $version);
+                }
+                $result = $packages->install($kind, $version, $targets, $this->user());
+                $queued += count($result['queued']);
+                $current += count($result['skipped']);
+                if ($result['queued'] !== []) {
+                    $this->audit('update.install', 'update', $version, [
+                        'version' => $version,
+                        'edition' => self::edition($kind),
+                        'machines' => implode(', ', array_map(Agents::name(...), $result['queued'])),
+                    ]);
+                }
+            }
+            return [$queued, $current, $unavailable];
+        });
+
+        $messages = [$this->t($queued > 0 ? 'updates.flash.custos_queued' : 'updates.flash.custos_no_updates', ['n' => $queued])];
+        if ($current > 0) {
+            $messages[] = $this->t('updates.flash.custos_skipped_current', ['n' => $current]);
+        }
+        if ($unavailable > 0) {
+            $messages[] = $this->t('updates.flash.custos_skipped_no_package', ['n' => $unavailable]);
+        }
+        $this->session->flash('info', implode(' ', $messages));
         return $this->redirect('/updates');
     }
 
@@ -197,9 +265,11 @@ final class UpdatesController extends Controller
     public function sevenZipUpload(): Response
     {
         $file = $this->uploaded('installer');
-        if ($file === null) {
-            return $this->redirect('/updates');
-        }
+        return $file === null ? $this->redirect('/updates') : $this->storeSevenZipUpload($file);
+    }
+
+    private function storeSevenZipUpload(string $file): Response
+    {
         try {
             $package = $this->app->packages()->addSevenZip($file, trim($this->post('version')), trim($this->post('sha256')), 'upload',
                 $this->user()['login'], $params);
@@ -247,6 +317,20 @@ final class UpdatesController extends Controller
         return $this->redirect('/updates');
     }
 
+    public function releasesChannel(): Response
+    {
+        $channel = $this->post('releases_channel');
+        try {
+            $this->app->releases()->setChannel($channel);
+        } catch (\InvalidArgumentException $e) {
+            $this->session->flash('error', $this->t($e->getMessage()));
+            return $this->redirect('/updates');
+        }
+        $this->audit('settings.update', 'settings', null, ['releases_channel' => $channel]);
+        $this->session->flash('info', $this->t('settings.flash.saved'));
+        return $this->redirect('/updates');
+    }
+
     /**
      * Downloads the newest program release from GitHub as an agent update package (checked and signed): $part client
      * for the standard edition, legacy for the edition for Windows 7 and 8.1, macos and linux for CUSTOS for macOS and Linux.
@@ -256,7 +340,7 @@ final class UpdatesController extends Controller
         @set_time_limit(300);
         try {
             $package = $this->app->releases()->downloadClient($this->user()['login'], $params,
-                in_array($part, Releases::PROGRAM_PARTS, true) ? $part : 'client');
+                in_array($part, Releases::PROGRAM_PARTS, true) ? $part : 'client', $this->post('release_selection'));
         } catch (\InvalidArgumentException $e) {
             $this->session->flash('error', $this->t($e->getMessage(), $params ?? []));
             return $this->redirect('/updates');
@@ -270,7 +354,7 @@ final class UpdatesController extends Controller
     public function siteInstall(): Response
     {
         try {
-            $state = $this->app->siteUpdate()->request($this->user()['login']);
+            $state = $this->app->siteUpdate()->request($this->user()['login'], $this->post('release_selection'));
         } catch (\InvalidArgumentException $e) {
             $this->session->flash('error', $this->t($e->getMessage()));
             return $this->redirect('/updates');

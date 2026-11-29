@@ -605,6 +605,12 @@ SettingsUpdates	Updates	Обновления
 CheckUpdates	Check GitHub for new versions once a day	Проверять новые версии на GitHub раз в день
 CheckUpdatesHelp	The service asks github.com/{0} once a day. A new version appears in the program window and in the tray; it is installed only when an administrator presses «Update». The package is checked against the SHA-256 of the release.	Служба раз в день спрашивает github.com/{0}. Новая версия появляется в окне программы и в трее, а устанавливается, только когда администратор нажмёт «Обновить». Пакет сверяется с SHA-256 из выпуска.
 UpdatesCheckNow	Check now	Проверить сейчас
+UpdateChannel	Release channel	Канал выпусков
+UpdateStable	Stable	Стабильный
+UpdatePreview	Preview	Предварительный
+UpdateChannelHelp	Stable offers published stable releases. Preview also includes pre-releases for this edition of CUSTOS.	Стабильный канал предлагает стабильные выпуски. Предварительный также включает предварительные выпуски для этой редакции CUSTOS.
+UpdateVersionPreview	{0} (preview)	{0} (предварительный выпуск)
+UpdateSaveChannel	Save the release channel before checking for updates.	Сохраните выбранный канал перед проверкой обновлений.
 UpdatesNever	Not checked yet.	Ещё не проверялось.
 UpdatesLastCheck	Checked {0}: {1}	Проверено {0}: {1}
 UpdatesLatest	CUSTOS {0} is the newest version	CUSTOS {0} — последняя версия

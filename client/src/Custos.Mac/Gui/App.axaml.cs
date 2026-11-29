@@ -1,12 +1,16 @@
+using System.Globalization;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Markup.Xaml;
 using Avalonia.Platform;
 using Avalonia.Threading;
+using Custos.Core;
 using Custos.Core.Ipc;
 using Custos.Core.Model;
+using Custos.Core.Text;
 using Custos.Gui;
+using Custos.Service.Platform;
 
 namespace Custos.Mac.Gui;
 
@@ -26,6 +30,10 @@ internal sealed partial class App : Application, IDisposable
     private NativeMenuItem? _runAll;
     private NativeMenuItem? _stopAll;
     private NativeMenuItemSeparator? _commandsSeparator;
+    private NativeMenuItem? _serviceStart;
+    private NativeMenuItem? _serviceStop;
+    private NativeMenuItem? _serviceRestart;
+    private bool _serviceCommandRunning;
     private MenuBarState? _shownState;
 
     /// <summary>The state the icon shows, as the tray icons of Windows.</summary>
@@ -44,12 +52,17 @@ internal sealed partial class App : Application, IDisposable
     /// <summary>Only the icon in the menu bar at the start (<c>--tray</c>: at login, after an update).</summary>
     public static bool StartHidden { get; set; }
 
+    internal static bool IsInstalled => OperatingSystem.IsMacOS() && !Demo
+        && Environment.ProcessPath == Path.Combine(MacPaths.AppBundle, "Contents/MacOS/Custos");
+
     public override void Initialize()
     {
+        var state = UiState.Load();
+        ApplyLanguage(state.InterfaceLanguage);
         AvaloniaXamlLoader.Load(this);
 
         // The colour scheme of this user (Settings → Look), the neutral grey one until another is picked.
-        Palettes.Apply(this, UiState.Load().Color);
+        Palettes.Apply(this, state.Color);
     }
 
     public override void OnFrameworkInitializationCompleted()
@@ -57,7 +70,7 @@ internal sealed partial class App : Application, IDisposable
         if (ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop)
         {
             var window = CreateMainWindow(Demo);
-            _window = window;
+            UseWindow(window);
             var monitor = window.ViewModel.Monitor;
             monitor.AskPassword = () => AskPasswordAsync(monitor);
             monitor.StatusChanged += (_, _) => UpdateMenuBar();
@@ -66,14 +79,14 @@ internal sealed partial class App : Application, IDisposable
             CreateMenuBar();
 
             // ⌘Q and «Завершить» of the Dock: the window must really close then.
-            desktop.ShutdownRequested += (_, _) => window.Quitting = true;
-            window.Closed += (_, _) => MacDock.Show(false);
-            window.PropertyChanged += (_, e) =>
+            desktop.ShutdownRequested += (_, _) =>
             {
-                if (e.Property == Visual.IsVisibleProperty && e.NewValue is false)
+                if (_window is { } current)
                 {
-                    MacDock.Show(false);
+                    current.Quitting = true;
                 }
+
+                RememberWindow(false);
             };
 
             // A click on CUSTOS in the Finder or the Launchpad while it runs only in the menu bar.
@@ -94,9 +107,77 @@ internal sealed partial class App : Application, IDisposable
             {
                 ShowWindow();
             }
+            else
+            {
+                RememberWindow(false);
+            }
         }
 
         base.OnFrameworkInitializationCompleted();
+    }
+
+    internal static void ApplyLanguage(string? language) => Strings.Culture = Messages.Culture = language is "en" or "ru"
+        ? CultureInfo.GetCultureInfo(language) : null;
+
+    public void RefreshInterfaceLanguage()
+    {
+        if (_window is not { } old)
+        {
+            return;
+        }
+
+        ApplyLanguage(UiState.Load().InterfaceLanguage);
+        var model = old.ViewModel;
+        model.RefreshLanguage();
+        var window = new MainWindow(model)
+        {
+            Position = old.Position,
+            Width = old.Width,
+            Height = old.Height,
+            WindowState = old.WindowState,
+            WindowStartupLocation = WindowStartupLocation.Manual,
+        };
+        UseWindow(window);
+        old.Quitting = true;
+        old.Close();
+        ShowWindow();
+        if (_tray is not null)
+        {
+            _tray.Menu = CreateMainMenuBarItems();
+            UpdateMenuBar();
+        }
+    }
+
+    private void UseWindow(MainWindow window)
+    {
+        _window = window;
+        window.PropertyChanged += (_, e) =>
+        {
+            if (_window == window && e.Property == Visual.IsVisibleProperty && e.NewValue is bool visible)
+            {
+                RememberWindow(visible);
+                if (!visible)
+                {
+                    MacDock.Show(false);
+                }
+            }
+        };
+    }
+
+    private static void RememberWindow(bool visible)
+    {
+        if (!IsInstalled)
+        {
+            return;
+        }
+
+        var state = UiState.Load();
+        string? version = visible ? CustosInfo.Version : null;
+        if (state.MacOpenWindowVersion != version)
+        {
+            state.MacOpenWindowVersion = version;
+            state.Save();
+        }
     }
 
     public void Dispose() => _tray?.Dispose();
@@ -148,8 +229,9 @@ internal sealed partial class App : Application, IDisposable
         return new WindowIcon(stream);
     }
 
-    private void CreateMainMenuBarItems(NativeMenu menu)
+    private NativeMenu CreateMainMenuBarItems()
     {
+        var menu = new NativeMenu();
         _status = new NativeMenuItem { Header = Strings.AppTitle, IsEnabled = false };
         _open = new NativeMenuItem { Header = Strings.MenuOpen };
         _open.Click += (_, _) => ShowWindow();
@@ -166,7 +248,24 @@ internal sealed partial class App : Application, IDisposable
         menu.Items.Add(_runAll);
         menu.Items.Add(_stopAll);
         menu.Items.Add(_commandsSeparator);
+        if (MacServiceControl.Available)
+        {
+            _serviceStart = AddServiceCommand(menu, Strings.MenuServiceStart, ServiceOperation.Start);
+            _serviceStop = AddServiceCommand(menu, Strings.MenuServiceStop, ServiceOperation.Stop);
+            _serviceRestart = AddServiceCommand(menu, MacStrings.ServiceRestart, ServiceOperation.Restart);
+            menu.Items.Add(new NativeMenuItemSeparator());
+        }
+
         menu.Items.Add(quit);
+        return menu;
+    }
+
+    private NativeMenuItem AddServiceCommand(NativeMenu menu, string title, ServiceOperation operation)
+    {
+        var item = new NativeMenuItem { Header = title };
+        item.Click += (_, _) => Safe.Run(() => ControlServiceAsync(operation), Problem);
+        menu.Items.Add(item);
+        return item;
     }
 
     private void CreateMenuBar()
@@ -176,9 +275,7 @@ internal sealed partial class App : Application, IDisposable
             _icons[state] = LoadIcon(state.ToString().ToLowerInvariant());
         }
 
-        var menu = new NativeMenu();
-        CreateMainMenuBarItems(menu);
-        _tray = new TrayIcon { Icon = _icons[MenuBarState.Down], ToolTipText = Strings.AppTitle, Menu = menu, IsVisible = true };
+        _tray = new TrayIcon { Icon = _icons[MenuBarState.Down], ToolTipText = Strings.AppTitle, Menu = CreateMainMenuBarItems(), IsVisible = true };
         TrayIcon.SetIcons(this, [_tray]);
     }
 
@@ -221,6 +318,49 @@ internal sealed partial class App : Application, IDisposable
         var current = snapshot?.Current;
         _runAll.IsEnabled = monitor.IsConnected && snapshot?.Tasks.Any(t => t.Enabled) == true;
         _stopAll.IsEnabled = monitor.IsConnected && ((current is not null && !current.Stopping) || snapshot?.Queue.Count > 0);
+
+        if (_serviceStart is not null)
+        {
+            bool allowed = !_serviceCommandRunning && snapshot?.ProgramUpdate?.Installing != true;
+            _serviceStart.IsEnabled = allowed && monitor.Status.State == ServiceState.Unavailable;
+            _serviceStop!.IsEnabled = _serviceRestart!.IsEnabled = allowed && monitor.Status.State == ServiceState.Running;
+        }
+    }
+
+    private async Task ControlServiceAsync(ServiceOperation operation)
+    {
+        if (_window is not { } window || _serviceCommandRunning || window.ViewModel.Monitor.Snapshot?.ProgramUpdate?.Installing == true)
+        {
+            return;
+        }
+
+        _serviceCommandRunning = true;
+        UpdateMenuBar();
+        try
+        {
+            if (operation != ServiceOperation.Start)
+            {
+                ShowWindow();
+                string message = operation == ServiceOperation.Stop ? Strings.ServiceStopConfirm : MacStrings.ServiceRestartConfirm;
+                if (window.ViewModel.Monitor.Snapshot?.Current is { } run)
+                {
+                    message += "\n\n" + Strings.Format(Strings.ServiceStopRunning, run.TaskName);
+                }
+
+                string title = operation == ServiceOperation.Stop ? Strings.MenuServiceStop : MacStrings.ServiceRestart;
+                if (!await Dialogs.Ask(window, message, title) || window.ViewModel.Monitor.Snapshot?.ProgramUpdate?.Installing == true)
+                {
+                    return;
+                }
+            }
+
+            await MacServiceControl.RunAsync(operation);
+        }
+        finally
+        {
+            _serviceCommandRunning = false;
+            UpdateMenuBar();
+        }
     }
 
     private async Task RunAllAsync()
@@ -277,6 +417,7 @@ internal sealed partial class App : Application, IDisposable
 
     private void Quit()
     {
+        RememberWindow(false);
         if (_window is { } window)
         {
             window.Quitting = true;

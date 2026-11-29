@@ -156,6 +156,16 @@ jobs:
           if ($window.HasExited) { & $show; throw "Custos.exe closed by itself, exit code $($window.ExitCode)." }
           if (Test-Path $errors) { & $show; throw 'The window wrote errors.' }
           Write-Host "Custos.exe runs as process $($window.Id), $([math]::Round($window.WorkingSet64 / 1MB)) MB."
+          # The updater asks for this hint from the service session. Verify both visible and tray states.
+          $hint = [Threading.EventWaitHandle]::OpenExisting("Global\CUSTOS.Gui.Visible.$($window.Id)")
+          try {
+            if (-not $hint.WaitOne(0)) { throw 'The open window would restart in the tray after an update.' }
+            if (-not $window.CloseMainWindow()) { throw 'Could not close the window to the tray.' }
+            for ($i = 0; $i -lt 50 -and $hint.WaitOne(0); $i++) { Start-Sleep -Milliseconds 100 }
+            if ($window.HasExited -or $hint.WaitOne(0)) { throw 'Closing the window did not leave it in the tray.' }
+          } finally {
+            $hint.Dispose()
+          }
           Stop-Process -Id $window.Id -Force
 
   # The edition for Windows 7 SP1 and 8.1 (build.ps1 -Legacy: .NET 6, 32-bit). The runner has a newer Windows, so the
@@ -219,6 +229,33 @@ jobs:
           Write-Host "CustosService.exe runs as process $($process.ProcessId): $($process.ExecutablePath)"
           if (-not (Test-Path '\\.\pipe\custos')) { Get-ChildItem '\\.\pipe\' | Where-Object Name -like '*ustos*' | Format-Table Name }
           & $show
+
+      - name: Open the installed x86 WinForms client
+        shell: pwsh
+        run: |
+          # setup-dotnet exports the x64 SDK root. Let the x86 apphost find the installed runtime as it does from Start.
+          Remove-Item Env:DOTNET_ROOT -ErrorAction SilentlyContinue
+          $env:COREHOST_TRACE = '1'
+          $env:COREHOST_TRACEFILE = Join-Path $env:RUNNER_TEMP 'custos-legacy-host.log'
+          $gui = Join-Path ${env:ProgramFiles(x86)} 'CUSTOS\Custos.exe'
+          $errors = Join-Path $env:APPDATA 'CUSTOS\gui-errors.log'
+          $window = Start-Process $gui -PassThru
+          try {
+            for ($i = 0; $i -lt 30; $i++) {
+              Start-Sleep -Seconds 1
+              $window.Refresh()
+              if (Test-Path $errors) { Get-Content $errors -Tail 40; throw 'The WinForms client wrote an error.' }
+              if ($window.HasExited) { throw "The WinForms client exited with code $($window.ExitCode)." }
+              if ($window.MainWindowTitle -eq 'CUSTOS' -and $window.Responding) { break }
+            }
+            if ($window.MainWindowTitle -ne 'CUSTOS' -or -not $window.Responding) { throw 'The CUSTOS window did not open.' }
+          } catch {
+            if (Test-Path $env:COREHOST_TRACEFILE) { Get-Content $env:COREHOST_TRACEFILE -Tail 30 }
+            throw
+          } finally {
+            if (-not $window.HasExited) { $window.Kill() }
+            $window.Dispose()
+          }
 
       - name: Upload the installer
         uses: actions/upload-artifact@v6

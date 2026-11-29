@@ -261,8 +261,9 @@ nginx -T 2>/dev/null | grep client_max_body_size
 
 ✅ The value is at least `10m` (for example `client_max_body_size 64m;`). If the command prints nothing, nginx allows only 1 MB: in the site, **Vhost** tab, inside the `server { ... }` block add the line `client_max_body_size 100m;` and press **Save** (agents need 10 MB; more is needed to upload update packages through the site).
 
-**Connect an agent.** Open **Install** in Monitor (also available from **Machines → Add a machine**). For Windows and
-macOS, copy the connection string into the agent's monitoring settings. For a Linux server, use Monitor 1.4.1 or
+**Connect an agent.** Open **Install** in Monitor (also available from **Machines → Add a machine**). For Windows,
+macOS and [Linux desktop](../client/linux/desktop/README.md#connect-to-custos-monitor), copy the connection string
+into the agent's monitoring settings. For a Linux server, use Monitor 1.4.1 or
 newer, add the `custos-linux-<version>.zip` package under **Updates**, then run the Linux command from **Install** on
 that server. Approve the machine under **Machines**. [Linux agent requirements and commands](../client/README.md#custos-for-linux)
 
@@ -396,6 +397,10 @@ From version 0.4.11 on, the site updates itself: with a button on the site or wi
 1. Open Management → Updates. The "Monitoring site" block shows the installed version and the released one; "What is new" leads to the release page.
 2. Press **Update the site to X.Y.Z** and confirm.
 
+**GitHub release channel** (Monitor 1.4.3+) defaults to **Stable**. Choose **Preview** and save to include GitHub pre-releases in the search for the newest version of Monitor and each client edition. Both channels skip drafts. Switching back to Stable prevents a queued GitHub pre-release update from starting. Client packages already on the server, their current version settings, manual uploads and 7-Zip are managed separately.
+
+In Monitor 1.4.5, **Update packages** shows versions on GitHub, stored on the server and assigned for deployment. Use **Download to server** in the platform row or **Upload a file** above the table. CUSTOS uses a ZIP with `manifest.json`. For a 7-Zip EXE, enter its version. To use another stored CUSTOS version, assign it in the table or in **Stored files**, then use **Update CUSTOS** in **Machines** to send the command. 7-Zip uses the newest stored installer.
+
 ✅ Within a minute cron starts the update. For about a minute the site shows "The site is being updated", then it opens by itself; the new version is shown at the bottom of the page, and the "Monitoring site" block says "The site was updated from … to …".
 
 What happens meanwhile: the site downloads the package and checks its checksum, checks the PHP version, disk space and file permissions, moves the old files to `server/var/update/backup`, puts the new ones in place, applies the database migrations and checks that the new version works. If the migrations change tables, a copy of those tables is taken first. On any error the site puts the old files and tables back by itself and says in the "Monitoring site" block what happened (details under "Steps"). While the site shows the maintenance page, agents are told "being updated" and try again in a minute; their reports are not lost.
@@ -411,7 +416,7 @@ cd ~/htdocs/custos.lan/server
 php8.4 bin/update.php
 ```
 
-The script shows the installed and the new version and asks `Update the site to X.Y.Z? [y/N]`. Answer `y` and press Enter.
+The script uses the same GitHub release channel as the site. It shows the installed and the new version and asks `Update the site to X.Y.Z? [y/N]`. Answer `y` and press Enter.
 
 ✅ At the end: `[ok] The site is updated: … -> …`. The script does the same as the button on the site and puts the old version back by itself on an error, too.
 

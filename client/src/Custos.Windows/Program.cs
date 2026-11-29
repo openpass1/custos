@@ -1,7 +1,10 @@
 using System.Runtime.Versioning;
 using Avalonia;
+using Avalonia.Controls;
 using Avalonia.Media;
 using Custos.Desktop;
+using Custos.Gui;
+using Custos.Updates;
 
 [assembly: SupportedOSPlatform("windows")]
 
@@ -25,9 +28,10 @@ internal static class Program
     [STAThread]
     public static int Main(string[] args)
     {
-        if (args is [ServiceControl.StartArgument or ServiceControl.StopArgument])
+        InterfaceLanguage.Apply(UiState.Load().InterfaceLanguage);
+        if (args is [ServiceControl.StartArgument or ServiceControl.StopArgument or ServiceControl.RestartArgument])
         {
-            return ServiceControl.Run(start: args[0] == ServiceControl.StartArgument);
+            return ServiceControl.Run(args[0]);
         }
 
         using var instance = new Mutex(initiallyOwned: false, InstanceMutexName, out bool firstInSession);
@@ -43,6 +47,25 @@ internal static class Program
         App.StartHidden = args.Contains(TrayArgument, StringComparer.OrdinalIgnoreCase);
         DesktopPlatform.Current = new WindowsPlatform();
         ErrorLog.Install();
+        using var visibility = UpdateWindowSignal.Create();
+        var visibleWindows = new HashSet<Window>();
+        using var subscription = Visual.IsVisibleProperty.Changed.AddClassHandler<Window>((window, _) =>
+        {
+            if (visibility is null || window is not (MainWindow or StatusWindow))
+            {
+                return;
+            }
+
+            if (window.IsVisible)
+            {
+                visibleWindows.Add(window);
+                visibility.Set();
+            }
+            else if (visibleWindows.Remove(window) && visibleWindows.Count == 0)
+            {
+                visibility.Reset();
+            }
+        });
 
         var wait = ThreadPool.RegisterWaitForSingleObject(activate, (_, _) => App.Activate(), null, Timeout.Infinite, executeOnlyOnce: false);
         try

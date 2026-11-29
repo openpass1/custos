@@ -61,7 +61,15 @@ internal sealed class PipeServer(ServiceInfo info, AgentService agent, AgentEven
 
         // A new version of the program runs as SYSTEM.
         PipeProtocol.Methods.ProgramCheck,
+        PipeProtocol.Methods.ProgramChannelSet,
         PipeProtocol.Methods.ProgramUpdate,
+
+#if CUSTOS_MAC
+        PipeProtocol.Methods.SettingsSave,
+        PipeProtocol.Methods.CredentialSave,
+        PipeProtocol.Methods.CredentialDelete,
+        PipeProtocol.Methods.RemoteCreateKey,
+#endif
     ];
 
     private static readonly HashSet<string> AdminMethods =
@@ -70,14 +78,16 @@ internal sealed class PipeServer(ServiceInfo info, AgentService agent, AgentEven
         PipeProtocol.Methods.TaskDelete,
         PipeProtocol.Methods.TasksImport,
         PipeProtocol.Methods.TasksEnable,
-        PipeProtocol.Methods.CredentialSave,
-        PipeProtocol.Methods.CredentialDelete,
         PipeProtocol.Methods.DestinationTest,
         PipeProtocol.Methods.DatabasesFind,
         PipeProtocol.Methods.DatabasesTest,
-        PipeProtocol.Methods.RemoteCreateKey,
         PipeProtocol.Methods.RemoteTest,
+#if !CUSTOS_MAC
+        PipeProtocol.Methods.CredentialSave,
+        PipeProtocol.Methods.CredentialDelete,
+        PipeProtocol.Methods.RemoteCreateKey,
         PipeProtocol.Methods.SettingsSave,
+#endif
     ];
 
     /// <summary>
@@ -377,7 +387,12 @@ internal sealed class PipeServer(ServiceInfo info, AgentService agent, AgentEven
                     : method.StartsWith("cloud.", StringComparison.Ordinal) ? Messages.CloudNotAllowed
                     : method is PipeProtocol.Methods.PasswordSet ? Messages.PasswordNotAllowed
                     : method is PipeProtocol.Methods.TasksExport ? Messages.ExportNotAllowed
-                    : method is PipeProtocol.Methods.ProgramCheck or PipeProtocol.Methods.ProgramUpdate ? Messages.ProgramNotAllowed
+                    : method is PipeProtocol.Methods.ProgramCheck or PipeProtocol.Methods.ProgramChannelSet or PipeProtocol.Methods.ProgramUpdate
+                        ? Messages.ProgramNotAllowed
+#if CUSTOS_MAC
+                    : method is PipeProtocol.Methods.SettingsSave or PipeProtocol.Methods.CredentialSave or PipeProtocol.Methods.CredentialDelete
+                        or PipeProtocol.Methods.RemoteCreateKey ? Messages.NotAllowed
+#endif
                     : AdminOnlyMethods.Contains(method) ? Messages.RestoreNotAllowed
                     : Messages.NotAllowed;
                 response = PipeMessage.Failure(requestId, PipeProtocol.Errors.Forbidden, refusal);
@@ -470,7 +485,7 @@ internal sealed class PipeServer(ServiceInfo info, AgentService agent, AgentEven
             PipeProtocol.Methods.TaskDelete =>
                 Ok(id, agent.DeleteTask(request.GetData(json.TaskRequest).TaskId, user)),
             PipeProtocol.Methods.TasksImport =>
-                Ok(id, agent.Import(request.GetData(json.TasksImportRequest), user, identity.Sid)),
+                Ok(id, Import(identity, request.GetData(json.TasksImportRequest))),
             PipeProtocol.Methods.TasksEnable =>
                 PipeMessage.Success(id, agent.EnableTasks(request.GetData(json.TasksEnableRequest), user), json.TasksEnableResult),
             PipeProtocol.Methods.TasksExport =>
@@ -491,6 +506,8 @@ internal sealed class PipeServer(ServiceInfo info, AgentService agent, AgentEven
                 PipeMessage.Success(id, agent.TestRemote(request.GetData(json.RemoteTestRequest)), json.RemoteTestResult),
             PipeProtocol.Methods.SettingsSave =>
                 Ok(id, agent.SaveSettings(request.GetData(json.SettingsSaveRequest).Settings, user, identity.IsAdmin)),
+            PipeProtocol.Methods.ProgramChannelSet =>
+                Ok(id, agent.SetProgramChannel(request.GetData(json.ProgramChannelRequest).Channel, user)),
             PipeProtocol.Methods.PasswordSet =>
                 Ok(id, agent.SetProgramPassword(request.GetData(json.PasswordRequest).Password, user)),
             PipeProtocol.Methods.RestoreList =>
@@ -522,6 +539,17 @@ internal sealed class PipeServer(ServiceInfo info, AgentService agent, AgentEven
     {
         connection.Password.Close();
         return OkResult.Instance;
+    }
+
+    private OkResult Import(ClientIdentity identity, TasksImportRequest request)
+    {
+#if CUSTOS_MAC
+        if (!identity.IsAdmin && (request.Credentials.Count > 0 || request.CloudApps is not null))
+        {
+            throw new AgentRequestException(PipeProtocol.Errors.Forbidden, Messages.NotAllowed);
+        }
+#endif
+        return agent.Import(request, identity.User, identity.Sid);
     }
 
     private static bool NeedsPassword(string method) =>

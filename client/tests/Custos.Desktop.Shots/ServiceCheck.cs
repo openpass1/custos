@@ -59,6 +59,19 @@ internal static class ServiceCheck
 
             Step("connected as an administrator", vm.CanEdit && vm.CanRestore);
 
+            foreach (string channel in new[] { Core.Updates.ProgramReleases.PreviewChannel, Core.Updates.ProgramReleases.StableChannel })
+            {
+                var settings = new SettingsDialog(vm.Monitor, vm.Ui);
+                var closed = settings.ShowAsync(window, vm.Monitor);
+                var choice = settings.Items.OfType<ChoiceItem>().Single(item => item.Label == DesktopStrings.LinuxUpdateChannel);
+                Step($"standalone service offers {channel}", choice.IsVisible && choice.IsEnabled);
+                choice.Selected = channel == Core.Updates.ProgramReleases.PreviewChannel ? 1 : 0;
+                settings.GetLogicalDescendants().OfType<Button>().Single(button => button.IsDefault)
+                    .RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                Step($"saving {channel} changes the service channel", Await(closed)
+                    && WaitFor(() => vm.Monitor.Snapshot?.ProgramUpdate.Channel == channel));
+            }
+
             // The task to work with: saved straight through the pipe, since the editor of this version does not save.
             // A copy to a local folder takes no time and has no speed limit, so the run is made long by the commands
             // before it: 15 pings of two seconds each, about half a minute, long enough to pause and stop it. The

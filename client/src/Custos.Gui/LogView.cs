@@ -31,7 +31,7 @@ internal sealed class LogView : ListView
         HideSelection = false;
         DoubleBuffered = true;
         HeaderStyle = ColumnHeaderStyle.Nonclickable;
-        Columns.Add(Strings.ColumnTime, 130);
+        Columns.Add(Strings.ColumnTime, 175);
         if (showTask)
         {
             Columns.Add(Strings.ColumnTask, 150);
@@ -185,14 +185,9 @@ internal sealed class LogView : ListView
 
     private ListViewItem MakeItem(LogLine line)
     {
-        string time = string.Empty;
-        if (line.Time != DateTimeOffset.MinValue)
-        {
-            var local = line.Time.ToLocalTime();
-            time = local.Date == DateTime.Today
-                ? local.ToString("T", CultureInfo.CurrentCulture)
-                : local.ToString("d", CultureInfo.CurrentCulture) + " " + local.ToString("T", CultureInfo.CurrentCulture);
-        }
+        string time = line.Time == DateTimeOffset.MinValue
+            ? string.Empty
+            : line.Time.ToLocalTime().ToString("G", CultureInfo.CurrentCulture);
 
         var item = new ListViewItem(_showTask ? [time, line.TaskName ?? string.Empty, line.Text] : [time, line.Text]) { Tag = line };
         switch (line.Level)

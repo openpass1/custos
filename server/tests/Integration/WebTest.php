@@ -63,13 +63,16 @@ final class WebTest extends TestCase
             ]]],
             ['tag_name' => '24.09', 'assets' => []],
         ]));
-        // CUSTOS releases: the site 9.9.0 (a pre-release 9.10.0 is skipped) and the program 1.2.3 (a draft 1.2.4 is
-        // skipped), each with SHA256SUMS.txt; the program package is a real agent update package.
+        // Stable and preview releases for the site and several editions. Linux and Windows have real packages.
         [$code, $output] = self::php(['tools/make-update-package.php', '--version=1.2.3', "--out=$dir/custos-1.2.3.zip"]);
         $this->assertSame(0, $code, $output);
         [$code, $output] = self::php(['tools/make-update-package.php', '--version=1.2.3', '--edition=linux', "--out=$dir/custos-linux-1.2.3.zip"]);
         $this->assertSame(0, $code, $output);
-        file_put_contents("$dir/custos-server-9.9.0.zip", 'not used: the site under test never updates itself');
+        [$code, $output] = self::php(['tools/make-update-package.php', '--version=1.2.5', '--edition=linux', "--out=$dir/custos-linux-1.2.5.zip"]);
+        $this->assertSame(0, $code, $output);
+        foreach (['custos-server-9.9.0.zip', 'custos-server-9.10.0.zip', 'custos-macos-1.2.5.zip', 'custos-legacy-1.0.3.zip', 'custos-9.9.9.zip'] as $file) {
+            file_put_contents("$dir/$file", 'not downloaded by these tests');
+        }
         $sha = fn(string $file) => hash_file('sha256', "$dir/$file");
         $sums = '';
         foreach (['custos-1.2.3.zip', 'custos-linux-1.2.3.zip', 'custos-server-9.9.0.zip'] as $file) {
@@ -79,8 +82,10 @@ final class WebTest extends TestCase
         $asset = fn(string $name, bool $digest = true) => ['name' => $name, 'browser_download_url' => "http://127.0.0.1:$port/$name", 'size' => filesize("$dir/$name")]
             + ($digest ? ['digest' => 'sha256:' . $sha($name)] : []);
         file_put_contents("$dir/custos-releases.json", json_encode([
-            ['tag_name' => 'client-v1.2.4', 'draft' => true, 'assets' => []],
-            ['tag_name' => 'server-v9.10.0', 'prerelease' => true, 'assets' => [$asset('custos-server-9.9.0.zip')]],
+            ['tag_name' => 'client-v9.9.9', 'draft' => true, 'prerelease' => true, 'assets' => [$asset('custos-9.9.9.zip')]],
+            ['tag_name' => 'client-v1.2.5', 'prerelease' => true, 'assets' => [$asset('custos-linux-1.2.5.zip'), $asset('custos-macos-1.2.5.zip')]],
+            ['tag_name' => 'client-legacy-v1.0.3', 'prerelease' => true, 'assets' => [$asset('custos-legacy-1.0.3.zip')]],
+            ['tag_name' => 'server-v9.10.0', 'prerelease' => true, 'assets' => [$asset('custos-server-9.10.0.zip')]],
             ['tag_name' => 'server-v9.9.0', 'html_url' => 'https://github.example/releases/server-v9.9.0', 'published_at' => '2026-11-14T10:00:00Z',
              'assets' => [$asset('custos-server-9.9.0.zip'), $asset('SHA256SUMS.txt', false)]],
             ['tag_name' => 'client-v1.2.3', 'html_url' => 'https://github.example/releases/client-v1.2.3', 'published_at' => '2026-11-14T09:00:00Z',
@@ -561,6 +566,15 @@ final class WebTest extends TestCase
         $this->assertSame(303, $status);
         [, $updates] = $this->http('GET', '/updates');
         $this->assertStringContainsString('Установщик 7-Zip 24.10 сохранён на сервере.', $updates);
+        $installer = TestEnv::dir() . '/7z2409-x64.exe';
+        file_put_contents($installer, "MZ test installer");
+        [$status] = $this->http('POST', '/updates/upload', [
+            '_csrf' => $csrf[1], 'package' => new \CURLFile($installer, 'application/octet-stream'), 'version' => '24.09',
+            'sha256' => hash_file('sha256', $installer),
+        ]);
+        $this->assertSame(303, $status);
+        [, $updates] = $this->http('GET', '/updates');
+        $this->assertStringContainsString('Установщик 7-Zip 24.09 сохранён на сервере.', $updates);
         foreach (['agent', '7zip'] as $kind) {
             $fields = self::withValues(self::formFields($updates, '/updates/install'), ['agent_ids[]' => basename($agentUrl), 'kind' => $kind]);
             [$status] = $this->http('POST', '/updates/install', self::encode($fields));
@@ -603,16 +617,22 @@ final class WebTest extends TestCase
         $this->assertStringNotContainsString('9.10.0', $updates, 'pre-releases are skipped');
         $this->assertStringContainsString('action="/updates/releases/client"', $updates);
         $this->assertStringContainsString('action="/updates/releases/linux"', $updates, 'the first Linux agent needs a package too');
-        $this->assertStringNotContainsString('1.2.4', $updates, 'drafts are skipped');
+        $this->assertStringNotContainsString('9.9.9', $updates, 'drafts are skipped');
+        $this->assertStringContainsString('value="stable" selected', $updates);
 
-        [$status] = $this->post('/updates/releases/client', []);
+        [$status] = $this->post('/updates/releases/client', ['release_selection' => 'stable:1.2.3:stable']);
         $this->assertSame(303, $status);
         [, $updates] = $this->http('GET', '/updates');
         $this->assertStringContainsString('Программа 1.2.3 скачана с GitHub, проверена и подписана.', $updates);
         $this->assertStringNotContainsString('action="/updates/releases/client"', $updates, 'the Windows package is on the server now');
-        $this->assertStringContainsString('Обновить CUSTOS до 1.0.1', $updates, 'a downloaded package does not become current by itself');
+        $document = new \DOMDocument();
+        @$document->loadHTML('<?xml encoding="UTF-8">' . $updates);
+        $catalog = new \DOMXPath($document);
+        $this->assertSame('1.0.1', $catalog->evaluate('string(//tr[@data-package="agent"]/td[3]/strong)'),
+            'a downloaded package does not become current by itself');
+        $this->assertSame('1.2.3, 1.0.1', $catalog->evaluate('string(//tr[@data-package="agent"]/td[2]/span[@class="catalog-versions"])'));
 
-        $this->assertSame(303, $this->post('/updates/releases/linux', [])[0]);
+        $this->assertSame(303, $this->post('/updates/releases/linux', ['release_selection' => 'stable:1.2.3:stable'])[0]);
         [, $updates] = $this->http('GET', '/updates');
         $this->assertStringNotContainsString('action="/updates/releases/linux"', $updates, 'the Linux package is on the server now');
         $this->assertStringContainsString('Будет установлена версия 1.2.3, самая новая на сайте', $this->http('GET', '/install')[1]);
@@ -623,7 +643,7 @@ final class WebTest extends TestCase
         $this->assertStringContainsString('Вышла версия сайта 9.9.0.', $this->http('GET', '/updates')[1]);
 
         // Queued, shown, and taken back before any cron pass could run it.
-        [$status] = $this->post('/updates/site/install', []);
+        [$status] = $this->post('/updates/site/install', ['release_selection' => 'stable:9.9.0:stable']);
         $this->assertSame(303, $status);
         [, $updates] = $this->http('GET', '/updates');
         $this->assertStringContainsString('Обновление до 9.9.0 начнётся в течение минуты.', $updates);
@@ -665,6 +685,51 @@ final class WebTest extends TestCase
             @unlink("$dir/maintenance.json");
         }
         $this->assertSame(200, $this->http('GET', '/updates')[0]);
+    }
+
+    #[Depends('testReleasesFromTheSite')]
+    public function testPreviewReleaseChannel(): void
+    {
+        $this->assertSame(303, $this->post('/updates/releases/channel', ['releases_channel' => 'preview'])[0]);
+        [, $updates] = $this->http('GET', '/updates');
+        $this->assertStringContainsString('value="preview" selected', $updates);
+        $this->assertStringContainsString('preview:9.10.0:preview', $updates);
+        $this->assertStringContainsString('preview:1.2.5:preview', $updates);
+        $this->assertStringContainsString('action="/updates/releases/macos"', $updates);
+        $this->assertStringContainsString('action="/updates/releases/legacy"', $updates);
+        $this->assertStringNotContainsString('9.9.9', $updates, 'drafts stay excluded in Preview');
+
+        $changed = 'Канал или доступный выпуск изменился.';
+        $this->assertSame(303, $this->post('/updates/releases/linux', ['release_selection' => 'stable:1.2.3:stable'])[0]);
+        $this->assertStringContainsString($changed, $this->http('GET', '/updates')[1]);
+        $this->assertSame(303, $this->post('/updates/site/install', [])[0]);
+        $this->assertStringContainsString($changed, $this->http('GET', '/updates')[1]);
+
+        // Cron emits a preview notice, then a later pass disallows the queued preview after the channel changes.
+        [$code, $output] = self::php(['bin/cron.php', '--verbose']);
+        $this->assertSame(0, $code, $output);
+        $this->assertStringContainsString('"site": "9.10.0"', $output);
+        $this->assertSame(303, $this->post('/updates/releases/linux', ['release_selection' => 'preview:1.2.5:preview'])[0]);
+        $this->assertStringContainsString('Программа 1.2.5 для Linux скачана', $this->http('GET', '/updates')[1]);
+        $this->assertSame(303, $this->post('/updates/site/install', ['release_selection' => 'preview:9.10.0:preview'])[0]);
+        $this->assertStringContainsString('Обновление до 9.10.0 ждёт запуска', $this->http('GET', '/updates')[1]);
+        $this->assertSame(303, $this->post('/updates/releases/channel', ['releases_channel' => 'stable'])[0]);
+        [$code, $output] = self::php(['bin/cron.php', '--verbose']);
+        $this->assertSame(0, $code, $output);
+        [, $updates] = $this->http('GET', '/updates');
+        $this->assertStringContainsString('Выбран стабильный канал выпусков GitHub.', $updates);
+        $this->assertStringContainsString('Обновить сайт до 9.9.0', $updates);
+        $this->assertStringNotContainsString('action="/updates/releases/linux"', $updates, 'do not offer a downgrade');
+        $this->assertStringNotContainsString('action="/updates/releases/macos"', $updates);
+        $this->assertStringNotContainsString('action="/updates/releases/legacy"', $updates);
+        $this->assertSame(303, $this->post('/updates/releases/linux', ['release_selection' => 'preview:1.2.5:preview'])[0]);
+        $this->assertStringContainsString($changed, $this->http('GET', '/updates')[1]);
+
+        $notices = $this->db()->all("SELECT params, read_at FROM notices WHERE kind = 'site.update' ORDER BY id");
+        $this->assertSame(['9.9.0', '9.10.0'], array_map(fn(array $row) => json_decode($row['params'], true)['version'], $notices));
+        $this->assertNull($notices[0]['read_at'], 'a stable notice stays unread');
+        $this->assertNotNull($notices[1]['read_at'], 'a preview notice is settled');
+        $this->assertSame(303, $this->post('/updates/linux/1.2.5/delete', [])[0]);
     }
 
     /** Stage 4 through the pages: icons, heat map, charts, storages, CSV, profile (English, dark), Zabbix and the wall. */
@@ -850,7 +915,7 @@ final class WebTest extends TestCase
         [$code, $output] = self::php(['tools/make-update-package.php', '--version=1.0.1', '--edition=legacy', '--out=' . $package]);
         $this->assertSame(0, $code, $output);
         [, $updates] = $this->http('GET', '/updates');
-        $this->assertStringContainsString('CUSTOS для Windows 7 и 8.1', $updates);
+        $this->assertStringContainsString('data-package="legacy"', $updates);
         preg_match('/name="_csrf" value="([0-9a-f]+)"/', $updates, $csrf);
         [$status] = $this->http('POST', '/updates/upload', ['_csrf' => $csrf[1], 'package' => new \CURLFile($package, 'application/zip', 'custos-legacy-1.0.1.zip')]);
         $this->assertSame(303, $status);
@@ -858,7 +923,7 @@ final class WebTest extends TestCase
         [$status] = $this->post('/updates/legacy/1.0.1/current', []);
         $this->assertSame(303, $status);
         [, $updates] = $this->http('GET', '/updates');
-        $this->assertStringContainsString('Обновить CUSTOS для Windows 7 и 8.1 до 1.0.1', $updates);
+        $this->assertStringContainsString('name="kind" value="custos">Обновить CUSTOS</button>', $updates);
         $fields = self::withValues(self::formFields($updates, '/updates/install'), ['agent_ids[]' => $id[1], 'kind' => '7zip']);
         $this->http('POST', '/updates/install', self::encode($fields));
         $this->assertStringContainsString('Ни одной выбранной машине нельзя отправить 7-Zip', $this->http('GET', '/updates')[1]);
@@ -900,7 +965,7 @@ final class WebTest extends TestCase
         [$code, $output] = self::php(['tools/make-update-package.php', '--version=1.0.1', '--edition=macos', '--out=' . $package]);
         $this->assertSame(0, $code, $output);
         [, $updates] = $this->http('GET', '/updates');
-        $this->assertStringContainsString('CUSTOS для macOS', $updates);
+        $this->assertStringContainsString('data-package="macos"', $updates);
         $this->assertStringContainsString('встроен в программу', $updates);
         preg_match('/name="_csrf" value="([0-9a-f]+)"/', $updates, $csrf);
         [$status] = $this->http('POST', '/updates/upload', ['_csrf' => $csrf[1], 'package' => new \CURLFile($package, 'application/zip', 'custos-macos-1.0.1.zip')]);
@@ -909,7 +974,7 @@ final class WebTest extends TestCase
         [$status] = $this->post('/updates/macos/1.0.1/current', []);
         $this->assertSame(303, $status);
         [, $updates] = $this->http('GET', '/updates');
-        $this->assertStringContainsString('Обновить CUSTOS для macOS до 1.0.1', $updates);
+        $this->assertStringContainsString('name="kind" value="custos">Обновить CUSTOS</button>', $updates);
         $fields = self::withValues(self::formFields($updates, '/updates/install'), ['agent_ids[]' => $id[1], 'kind' => '7zip']);
         $this->http('POST', '/updates/install', self::encode($fields));
         $this->assertStringContainsString('Ни одной выбранной машине нельзя отправить 7-Zip', $this->http('GET', '/updates')[1]);
@@ -1222,6 +1287,76 @@ final class WebTest extends TestCase
         $oldList = $this->db()->one('SELECT result_data, restore_obsolete FROM commands WHERE id = ?', [$list['id']]);
         $this->assertSame(1, (int) $oldList['restore_obsolete']);
         $this->assertNotNull($oldList['result_data']);
+    }
+
+    #[Depends('testRestoreBackupFilesFromAnApprovedLinuxTask')]
+    public function testSingleCustosActionUsesTheCurrentPackageForEachTarget(): void
+    {
+        $db = $this->db();
+        $connectionCode = explode('#', $this->connectionString(), 2)[1];
+        $register = function (int $key, string $name, string $edition, string $version) use ($connectionCode): string {
+            $client = new AgentClient(self::$base, TestEnv::agentKey($key));
+            $reply = $client->register($connectionCode, [
+                'hostname' => $name, 'machine_guid' => Crypto::uuid4(), 'os' => $edition, 'agent_version' => $version,
+                'edition' => $edition, 'time_zone' => 'UTC',
+            ]);
+            $this->assertTrue($reply['ok'], $reply['reason']);
+            return $client->agentId;
+        };
+        $expectedCommands = $names = $ids = [];
+        foreach (['agent' => '1.2.3', 'legacy' => '1.0.1', 'macos' => '1.0.1', 'linux' => '1.0.1'] as $kind => $version) {
+            $this->assertSame(303, $this->post("/updates/$kind/$version/current", [])[0]);
+            $name = 'ROLLOUT-' . strtoupper($kind);
+            $id = $register(11 + count($names), $name, $kind === 'agent' ? '' : $kind, '1.0.0');
+            $this->assertSame(303, $this->post("/agents/$id/approve", [])[0]);
+            $names[$kind] = $name;
+            $ids[$kind] = $id;
+            $expectedCommands[$id] = $db->one('SELECT version, sha256, signature FROM agent_updates WHERE kind = ? AND is_current = 1', [$kind]);
+        }
+        $newer = $register(15, 'ROLLOUT-NEWER', 'linux', '2.0.0');
+        $pending = $register(16, 'ROLLOUT-PENDING', 'macos', '1.0.0');
+        $disabled = $register(17, 'ROLLOUT-DISABLED', 'legacy', '1.0.0');
+        $this->assertSame(303, $this->post("/agents/$newer/approve", [])[0]);
+        $db->exec("UPDATE agents SET status = 'disabled' WHERE id = ?", [$disabled]);
+
+        $fixtures = [...array_values($ids), $newer, $pending, $disabled];
+        $placeholders = implode(', ', array_fill(0, count($fixtures), '?'));
+        $queued = fn() => array_map(fn($json) => json_decode($json, true), array_column($db->all(
+            "SELECT agent_id, payload FROM commands WHERE kind = 'update.install' AND status = 'queued' AND agent_id IN ($placeholders) ORDER BY agent_id", $fixtures
+        ), 'payload', 'agent_id'));
+        $clear = fn() => $db->exec("DELETE FROM commands WHERE kind = 'update.install' AND agent_id IN ($placeholders)", $fixtures);
+        $submit = fn(array $target) => $this->post('/updates/install', ['kind' => 'custos'] + $target);
+        $auditStart = $db->value('SELECT MAX(id) FROM audit_log');
+        $this->assertSame(400, $this->http('POST', '/updates/install', ['kind' => 'custos', 'target' => 'outdated'])[0]);
+        $this->assertSame([], $queued());
+
+        $this->assertSame(303, $submit(['target' => 'selected', 'agent_ids' => $fixtures])[0]);
+        ksort($expectedCommands);
+        $this->assertSame($expectedCommands, $queued(), 'the chosen machines receive the signed current package of their own edition');
+        [, $page] = $this->http('GET', '/updates');
+        $this->assertStringContainsString('Обновление CUSTOS поставлено в очередь для машин: 4.', $page);
+        $this->assertStringContainsString('Уже установлена такая же версия или новее: 1.', $page);
+        $audit = $db->all("SELECT object_id, details FROM audit_log WHERE id > ? AND action = 'update.install' ORDER BY id", [$auditStart]);
+        $this->assertSame(['1.2.3', '1.0.1', '1.0.1', '1.0.1'], array_column($audit, 'object_id'));
+        $details = array_map(fn($row) => json_decode($row['details'], true), $audit);
+        $this->assertSame(['standard', 'Windows 7, 8.1', 'macOS', 'Linux'], array_column($details, 'edition'));
+        $this->assertSame(array_values($names), array_column($details, 'machines'));
+        $clear();
+
+        $db->exec("INSERT INTO agent_groups (name, created_at) VALUES ('Rollout group', UTC_TIMESTAMP())");
+        $group = $db->lastInsertId();
+        $db->exec('UPDATE agents SET group_id = ? WHERE id IN (?, ?, ?)', [$group, $ids['agent'], $ids['linux'], $pending]);
+        $db->exec("UPDATE agent_updates SET is_current = 0 WHERE kind = 'linux'");
+        $this->assertSame(303, $submit(['target' => 'group', 'group_id' => (string) $group, 'agent_ids' => $fixtures])[0]);
+        $this->assertSame([$ids['agent']], array_keys($queued()), 'group selection ignores submitted checkboxes and skips an edition with no current package');
+        $this->assertStringContainsString('Нет текущего пакета для редакции машины: 1.', $this->http('GET', '/updates')[1]);
+        $clear();
+
+        $this->assertSame(303, $this->post('/updates/linux/1.0.1/current', [])[0]);
+        $db->exec("UPDATE agents SET agent_version = '' WHERE id = ?", [$ids['agent']]);
+        $this->assertSame(303, $submit(['target' => 'outdated', 'agent_ids' => [$ids['agent']]])[0]);
+        unset($expectedCommands[$ids['agent']]);
+        $this->assertSame($expectedCommands, $queued(), 'outdated uses the current version per edition and requires a known installed version');
     }
 
     /** The connection string of the settings page: the site address, "#" and the registration code. */

@@ -73,9 +73,6 @@
   <data name="KindUsb" xml:space="preserve">
     <value>External disk</value>
   </data>
-  <data name="CloudKept" xml:space="preserve">
-    <value>Destinations on {0} are set up in CUSTOS for Windows or on the monitoring site. The task keeps this destination as it is.</value>
-  </data>
   <data name="NetworkPathNote" xml:space="preserve">
     <value>//server/share/folder, as in Finder «smb://server/share/folder». CUSTOS connects the share itself for the run and disconnects it afterwards.</value>
   </data>
@@ -140,7 +137,7 @@
     <value>Logins of network folders, servers and storages. The passwords are kept by the service in the system keychain of this Mac.</value>
   </data>
   <data name="AllowAllUsersEditHelp" xml:space="preserve">
-    <value>Administrators of this Mac may always change tasks and settings. With this box, every user who logs in may.</value>
+    <value>Allow all local users to edit backup tasks. Service settings and accounts are managed by administrators.</value>
   </data>
   <data name="AccountKindSmb" xml:space="preserve">
     <value>Network folder (SMB)</value>
@@ -158,7 +155,7 @@
     <value>Kept by the service in the system keychain; never shown again.</value>
   </data>
   <data name="UpdateAsk" xml:space="preserve">
-    <value>Install CUSTOS {0}? The service restarts for a minute; a run in progress is stopped and continued after the update.</value>
+    <value>Install CUSTOS {0}? Save any open edits. The installer restarts the backup service and the application.</value>
   </data>
   <data name="SourceAddFolder" xml:space="preserve">
     <value>Add a folder…</value>
@@ -260,18 +257,87 @@
     <value>If the snapshot fails:</value>
   </data>
   <data name="ServiceLanguageHelp" xml:space="preserve">
-    <value>The language of the run logs and of the messages of the service. «Automatic» follows the language of macOS. The window itself follows the language of the user.</value>
+    <value>Language of the service messages and run logs. The interface language is set separately.</value>
   </data>
   <data name="ProgramPasswordHelp" xml:space="preserve">
     <value>When it is set, changing tasks and settings and restoring need it as well as the rights. Once typed, it is not asked again for 30 minutes after the last change, or until the window is closed. It can also be set or removed on the monitoring site. It guards against changes by mistake or by a passer-by, not against an administrator of this Mac.</value>
   </data>
   <data name="CheckUpdatesHelp" xml:space="preserve">
-    <value>The service asks github.com/{0} once a day. A new version appears in the program window and in the menu bar; it is installed only when an administrator presses «Update». The package is checked against the SHA-256 of the release.</value>
+    <value>The service checks github.com/{0} daily. An administrator can install an available release from this page. The package is verified by SHA-256.</value>
   </data>
   <data name="UsbDisk" xml:space="preserve">
     <value>External disk «{0}»</value>
   </data>
   <data name="Save" xml:space="preserve">
     <value>Save</value>
+  </data>
+  <data name="ChangeMonitor" xml:space="preserve">
+    <value>Change server…</value>
+  </data>
+  <data name="ChangeMonitorConfirm" xml:space="preserve">
+    <value>Change the monitoring server from {0} to {1}? Reports waiting to be sent to the previous server will be deleted.</value>
+  </data>
+  <data name="MonitorChanged" xml:space="preserve">
+    <value>The monitoring connection changed. Check the current server and try again.</value>
+  </data>
+  <data name="InterfaceLanguage" xml:space="preserve">
+    <value>Interface language</value>
+  </data>
+  <data name="InterfaceLanguageSaveFailed" xml:space="preserve">
+    <value>The interface language could not be saved in your CUSTOS settings.</value>
+  </data>
+  <data name="ServiceSettingsReadOnly" xml:space="preserve">
+    <value>Only administrators can change service settings.</value>
+  </data>
+  <data name="ImportAccountsAdminOnly" xml:space="preserve">
+    <value>An administrator must import this file because it adds or changes backup accounts.</value>
+  </data>
+  <data name="UpdateChannel" xml:space="preserve">
+    <value>Release channel</value>
+  </data>
+  <data name="UpdateChannelHelp" xml:space="preserve">
+    <value>Stable includes published stable releases. Preview also includes pre-releases. CUSTOS checks for packages for this Mac.</value>
+  </data>
+  <data name="UpdateStable" xml:space="preserve">
+    <value>Stable</value>
+  </data>
+  <data name="UpdatePreview" xml:space="preserve">
+    <value>Preview</value>
+  </data>
+  <data name="UpdatePreviewAvailable" xml:space="preserve">
+    <value>latest preview: CUSTOS {0}</value>
+  </data>
+  <data name="UpdateSaveChannel" xml:space="preserve">
+    <value>Save settings to change the release channel, then check again.</value>
+  </data>
+  <data name="ServiceRestart" xml:space="preserve">
+    <value>Restart the service</value>
+  </data>
+  <data name="ServiceRestartConfirm" xml:space="preserve">
+    <value>Restart the CUSTOS service?</value>
+  </data>
+  <data name="ServiceCommandFailed" xml:space="preserve">
+    <value>Could not control the CUSTOS service.</value>
+  </data>
+  <data name="ReconnectAccount" xml:space="preserve">
+    <value>Connect again</value>
+  </data>
+  <data name="CloudNeedsApp" xml:space="preserve">
+    <value>Enter the Client ID of your application for {0} to continue signing in.</value>
+  </data>
+  <data name="CloudNeedsAppSecret" xml:space="preserve">
+    <value>Enter the Client ID and secret of your application for {0} to continue signing in.</value>
+  </data>
+  <data name="CloudLoopbackUnavailable" xml:space="preserve">
+    <value>Could not open a local port for the Google sign-in. Check the connection and reopen this dialog.</value>
+  </data>
+  <data name="CloudAppTitle" xml:space="preserve">
+    <value>Your application for {0}</value>
+  </data>
+  <data name="CloudSecretRequired" xml:space="preserve">
+    <value>Enter the secret that matches the Client ID.</value>
+  </data>
+  <data name="CloudPathHelp" xml:space="preserve">
+    <value>A folder inside the app folder. Leave blank to use the app folder itself.</value>
   </data>
 </root>

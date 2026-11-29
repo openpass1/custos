@@ -65,9 +65,6 @@ static partial class MacStrings
     /// <summary>External disk</summary>
     public static string KindUsb => Get(nameof(KindUsb));
 
-    /// <summary>Destinations on {0} are set up in CUSTOS for Windows or on the monitoring site. The task keeps this destina...</summary>
-    public static string CloudKept => Get(nameof(CloudKept));
-
     /// <summary>//server/share/folder, as in Finder «smb://server/share/folder». CUSTOS connects the share itself for the r...</summary>
     public static string NetworkPathNote => Get(nameof(NetworkPathNote));
 
@@ -131,7 +128,7 @@ static partial class MacStrings
     /// <summary>Logins of network folders, servers and storages. The passwords are kept by the service in the system keycha...</summary>
     public static string SettingsAccountsNote => Get(nameof(SettingsAccountsNote));
 
-    /// <summary>Administrators of this Mac may always change tasks and settings. With this box, every user who logs in may.</summary>
+    /// <summary>Allow all local users to edit backup tasks. Service settings and accounts are managed by administrators.</summary>
     public static string AllowAllUsersEditHelp => Get(nameof(AllowAllUsersEditHelp));
 
     /// <summary>Network folder (SMB)</summary>
@@ -149,7 +146,7 @@ static partial class MacStrings
     /// <summary>Kept by the service in the system keychain; never shown again.</summary>
     public static string AccountPasswordNote => Get(nameof(AccountPasswordNote));
 
-    /// <summary>Install CUSTOS {0}? The service restarts for a minute; a run in progress is stopped and continued after the...</summary>
+    /// <summary>Install CUSTOS {0}? Save any open edits. The installer restarts the backup service and the application.</summary>
     public static string UpdateAsk => Get(nameof(UpdateAsk));
 
     /// <summary>Add a folder…</summary>
@@ -251,13 +248,13 @@ static partial class MacStrings
     /// <summary>If the snapshot fails:</summary>
     public static string SnapshotOnFailure => Get(nameof(SnapshotOnFailure));
 
-    /// <summary>The language of the run logs and of the messages of the service. «Automatic» follows the language of macOS....</summary>
+    /// <summary>Language of the service messages and run logs. The interface language is set separately.</summary>
     public static string ServiceLanguageHelp => Get(nameof(ServiceLanguageHelp));
 
     /// <summary>When it is set, changing tasks and settings and restoring need it as well as the rights. Once typed, it is ...</summary>
     public static string ProgramPasswordHelp => Get(nameof(ProgramPasswordHelp));
 
-    /// <summary>The service asks github.com/{0} once a day. A new version appears in the program window and in the menu bar...</summary>
+    /// <summary>The service checks github.com/{0} daily. An administrator can install an available release from this page. ...</summary>
     public static string CheckUpdatesHelp => Get(nameof(CheckUpdatesHelp));
 
     /// <summary>External disk «{0}»</summary>
@@ -265,4 +262,73 @@ static partial class MacStrings
 
     /// <summary>Save</summary>
     public static string Save => Get(nameof(Save));
+
+    /// <summary>Change server…</summary>
+    public static string ChangeMonitor => Get(nameof(ChangeMonitor));
+
+    /// <summary>Change the monitoring server from {0} to {1}? Reports waiting to be sent to the previous server will be del...</summary>
+    public static string ChangeMonitorConfirm => Get(nameof(ChangeMonitorConfirm));
+
+    /// <summary>The monitoring connection changed. Check the current server and try again.</summary>
+    public static string MonitorChanged => Get(nameof(MonitorChanged));
+
+    /// <summary>Interface language</summary>
+    public static string InterfaceLanguage => Get(nameof(InterfaceLanguage));
+
+    /// <summary>The interface language could not be saved in your CUSTOS settings.</summary>
+    public static string InterfaceLanguageSaveFailed => Get(nameof(InterfaceLanguageSaveFailed));
+
+    /// <summary>Only administrators can change service settings.</summary>
+    public static string ServiceSettingsReadOnly => Get(nameof(ServiceSettingsReadOnly));
+
+    /// <summary>An administrator must import this file because it adds or changes backup accounts.</summary>
+    public static string ImportAccountsAdminOnly => Get(nameof(ImportAccountsAdminOnly));
+
+    /// <summary>Release channel</summary>
+    public static string UpdateChannel => Get(nameof(UpdateChannel));
+
+    /// <summary>Stable includes published stable releases. Preview also includes pre-releases. CUSTOS checks for packages f...</summary>
+    public static string UpdateChannelHelp => Get(nameof(UpdateChannelHelp));
+
+    /// <summary>Stable</summary>
+    public static string UpdateStable => Get(nameof(UpdateStable));
+
+    /// <summary>Preview</summary>
+    public static string UpdatePreview => Get(nameof(UpdatePreview));
+
+    /// <summary>latest preview: CUSTOS {0}</summary>
+    public static string UpdatePreviewAvailable => Get(nameof(UpdatePreviewAvailable));
+
+    /// <summary>Save settings to change the release channel, then check again.</summary>
+    public static string UpdateSaveChannel => Get(nameof(UpdateSaveChannel));
+
+    /// <summary>Restart the service</summary>
+    public static string ServiceRestart => Get(nameof(ServiceRestart));
+
+    /// <summary>Restart the CUSTOS service?</summary>
+    public static string ServiceRestartConfirm => Get(nameof(ServiceRestartConfirm));
+
+    /// <summary>Could not control the CUSTOS service.</summary>
+    public static string ServiceCommandFailed => Get(nameof(ServiceCommandFailed));
+
+    /// <summary>Connect again</summary>
+    public static string ReconnectAccount => Get(nameof(ReconnectAccount));
+
+    /// <summary>Enter the Client ID of your application for {0} to continue signing in.</summary>
+    public static string CloudNeedsApp => Get(nameof(CloudNeedsApp));
+
+    /// <summary>Enter the Client ID and secret of your application for {0} to continue signing in.</summary>
+    public static string CloudNeedsAppSecret => Get(nameof(CloudNeedsAppSecret));
+
+    /// <summary>Could not open a local port for the Google sign-in. Check the connection and reopen this dialog.</summary>
+    public static string CloudLoopbackUnavailable => Get(nameof(CloudLoopbackUnavailable));
+
+    /// <summary>Your application for {0}</summary>
+    public static string CloudAppTitle => Get(nameof(CloudAppTitle));
+
+    /// <summary>Enter the secret that matches the Client ID.</summary>
+    public static string CloudSecretRequired => Get(nameof(CloudSecretRequired));
+
+    /// <summary>A folder inside the app folder. Leave blank to use the app folder itself.</summary>
+    public static string CloudPathHelp => Get(nameof(CloudPathHelp));
 }

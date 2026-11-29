@@ -20,16 +20,11 @@ internal static class Describe
 
     public static string Number(long value) => value.ToString("N0", CultureInfo.CurrentCulture);
 
-    /// <summary>Set by the screenshot run, so that the made-up log of 18.11.2026 counts as today.</summary>
-    public static DateTime? FixedToday { get; set; }
+    // Keep the date on rows already displayed when the window stays open overnight.
+    public static string LogTime(DateTimeOffset time) => time.ToLocalTime().ToString("G", CultureInfo.CurrentCulture);
 
-    public static string LogTime(DateTimeOffset time)
-    {
-        var local = time.ToLocalTime();
-        return local.Date == (FixedToday ?? DateTime.Today)
-            ? local.ToString("T", CultureInfo.CurrentCulture)
-            : local.ToString("d", CultureInfo.CurrentCulture) + " " + local.ToString("T", CultureInfo.CurrentCulture);
-    }
+    public static string UpdateVersion(ProgramUpdateInfo update) => update.Prerelease
+        ? $"{update.Latest} ({DesktopStrings.LinuxUpdatePreview})" : update.Latest ?? "—";
 
     public static string Capitalize(string text) =>
         text.Length == 0 ? text : char.ToUpper(text[0], CultureInfo.CurrentCulture) + text[1..];

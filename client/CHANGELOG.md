@@ -16,6 +16,79 @@ How to write it:
 
 The edition for Windows 7 and 8.1 has its own file, [CHANGELOG-legacy.md](CHANGELOG-legacy.md).
 
+## 1.5.5
+
+### Added
+- Windows: Choose Stable or Preview for standalone updates.
+- Windows: Restart the backup service from the tray menu.
+
+### Improved
+- Windows: Switch the interface language from All settings and configure your cloud application from the account dialog.
+- Windows: Paste the Monitor connection line in the field and confirm before switching servers.
+- Windows: Restore each open window or tray icon when updating from a version that reports its visibility.
+
+### Fixed
+- Windows: Show the full local date and time on every journal entry.
+- Windows: Keep actions within reach on smaller screens and centre the selected radio indicator.
+
+## 1.5.4
+
+### Added
+- macOS: Choose stable or preview releases for standalone updates.
+- macOS: Connect Google Drive, Yandex Disk and Dropbox accounts from the client, with setup for your own OAuth application.
+- macOS: Start, stop and restart the backup service from the menu bar.
+
+### Improved
+- macOS: Switch the interface language from All settings without restarting CUSTOS.
+- macOS: Paste the Monitor connection line inside the field and confirm before switching servers.
+- macOS: Reopen a previously visible window after updating from a version that remembers it.
+- macOS: Keep service settings and backup accounts under administrator control when all users can edit tasks.
+
+### Fixed
+- macOS: Show the full local date and time on every journal entry.
+- macOS: Keep actions accessible in narrow windows and centre the selected radio indicator.
+- macOS: Disable task actions with no selection and accept up to 3,650 days of run history.
+
+## 1.5.3
+
+### Improved
+- Linux: Reopen the desktop window after subsequent DEB or RPM updates when the updated service connects.
+- Linux: Start, stop and restart the CUSTOS service from the tray menu.
+
+### Fixed
+- Linux: Show the full date and time on every journal entry, including in windows left open overnight.
+
+## 1.5.2
+
+### Improved
+- Linux: Use the tray menu to start, stop or restart the backup service.
+
+## 1.5.1
+
+### Added
+- Linux: Update the desktop application and its packaged service from Monitor using the matching DEB or RPM release.
+
+## 1.5.0
+
+### Added
+- Linux: Install the desktop window and backup service together with a `.deb` or `.rpm` package for x86_64 or ARM64.
+- Linux: Create, edit, clone, switch on or off and delete tasks from the desktop window.
+- Linux: Import and export CUSTOS task files from the desktop window.
+- Linux: Restore files and connect cloud drive accounts from the desktop window.
+- Linux: Start and stop the backup service from the desktop window with system authorization.
+- Linux: Check stable or preview releases and download the desktop package for the installed distribution and architecture.
+- Linux: Check for updates, select a release channel and update a standalone agent with the custos update command.
+
+### Improved
+- Linux: Change the interface language in Settings without closing CUSTOS.
+- Linux: See the connected Monitor and paste a new connection line directly into its field when switching servers.
+- Linux: Configure a Google Drive, Yandex Disk or Dropbox application directly from the sign-in dialog.
+
+### Fixed
+- Linux: Keep Create and Settings accessible on small screens and at high display scaling.
+- Linux: Skip sockets, named pipes and symbolic links to them when backing up local files.
+- Linux: Exclude local backup folders nested inside a source from new backups.
+
 ## 1.4.0
 
 ### Added

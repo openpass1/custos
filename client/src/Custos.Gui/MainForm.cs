@@ -597,15 +597,15 @@ internal sealed class MainForm : Form
     /// <summary>The line «Вышла CUSTOS …» while GitHub has a newer version than this one.</summary>
     private void ShowProgramUpdate(ProgramUpdateInfo? update)
     {
-        bool show = update is { Available: true, Latest: not null };
-        _updateBar.Visible = show;
-        if (!show)
+        if (update is not { Available: true, Latest: { } version })
         {
+            _updateBar.Visible = false;
             return;
         }
 
+        _updateBar.Visible = true;
         bool admin = _monitor.Status.Hello?.IsAdmin == true;
-        _updateText.Text = Strings.Format(Strings.UpdateBanner, update!.Latest, CustosInfo.Version);
+        _updateText.Text = Strings.Format(Strings.UpdateBanner, Strings.ReleaseVersion(version, update.Prerelease), CustosInfo.Version);
         _updateInstall.Text = update.Installing ? Strings.UpdateInstalling : Strings.UpdateInstall;
         _updateInstall.Enabled = admin && !update.Installing;
         _toolTip.SetToolTip(_updateInstall, admin ? null : Strings.UpdateAdminOnly);
@@ -615,8 +615,8 @@ internal sealed class MainForm : Form
     /// <summary>«Обновить»: the service downloads the version from GitHub, checks it and installs it.</summary>
     private void InstallProgramUpdate() => Ui.Run(this, async () =>
     {
-        if (_monitor.Snapshot?.ProgramUpdate is not { Available: true, Latest: { } version }
-            || !Ui.Confirm(this, Strings.Format(Strings.UpdateAsk, version)) || !await _monitor.EnsureUnlockedAsync())
+        if (_monitor.Snapshot?.ProgramUpdate is not { Available: true, Latest: { } version } update
+            || !Ui.Confirm(this, Strings.Format(Strings.UpdateAsk, Strings.ReleaseVersion(version, update.Prerelease))) || !await _monitor.EnsureUnlockedAsync())
         {
             return;
         }

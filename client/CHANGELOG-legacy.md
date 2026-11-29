@@ -15,6 +15,14 @@ How to write it:
 This edition is the program for Windows 10 and 11 built for old Windows; its changes usually repeat
 [CHANGELOG.md](CHANGELOG.md), less what this edition does not have.
 
+## 1.0.2
+
+### Added
+- Choose Stable or Preview for standalone Legacy updates. Preview releases are labelled before installation.
+
+### Fixed
+- Show the full local date and time on each journal entry, including in windows left open overnight.
+
 ## 1.0.1
 
 ### Added

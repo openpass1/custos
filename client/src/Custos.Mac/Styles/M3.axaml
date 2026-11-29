@@ -297,6 +297,16 @@
     <Setter Property="Foreground" Value="{DynamicResource InversePrimary}" />
   </Style>
 
+  <Style Selector="Grid.compact p|ToolButton, Grid.compact p|ToolToggle">
+    <Setter Property="Width" Value="44" />
+  </Style>
+  <Style Selector="Grid.compact p|ToolButton /template/ Border#ind, Grid.compact p|ToolToggle /template/ Border#ind">
+    <Setter Property="Width" Value="40" />
+  </Style>
+  <Style Selector="Grid.compact TextBlock.tool-label, Grid.compact p|ToolButton /template/ TextBlock.tool-label, Grid.compact p|ToolToggle /template/ TextBlock.tool-label">
+    <Setter Property="IsVisible" Value="False" />
+  </Style>
+
   <!-- ===== Forms made in code (editor, settings, dialogs), as compact as the new window of Windows ===== -->
   <Style Selector="TextBlock.pagetitle">
     <Setter Property="FontSize" Value="20" />

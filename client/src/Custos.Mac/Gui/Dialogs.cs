@@ -156,6 +156,16 @@ internal static class Dialogs
     /// </summary>
     public static async Task<Credential?> EditAccount(Window owner, ServiceMonitor monitor, string kind, Credential? existing)
     {
+        if (monitor.Status.Hello?.IsAdmin != true || !await monitor.EnsureUnlockedAsync())
+        {
+            return null;
+        }
+
+        if (CredentialKinds.IsCloud(kind))
+        {
+            return await new CloudConnectWindow(monitor, kind, existing).ShowDialog<Credential?>(owner);
+        }
+
         var dialog = new DialogWindow(existing is null ? Strings.AccountAddTitle : Strings.Format(Strings.AccountEditTitle, existing.DisplayName));
         bool smb = kind == CredentialKinds.Windows;
         var user = Ui.TextBox(existing?.User);

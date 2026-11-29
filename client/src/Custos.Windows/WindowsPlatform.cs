@@ -21,17 +21,16 @@ internal sealed class WindowsPlatform : DesktopPlatform
         return icon;
     }
 
-    public override bool ControlsService => true;
+    public override bool ControlsSystemService => true;
 
-    public override bool? ServiceRunning() => ServiceControl.Query() switch
+    public override (bool Start, bool Stop) ServiceActions() => ServiceControl.Query() switch
     {
-        ServiceControllerStatus.Running => true,
-        ServiceControllerStatus.Stopped => false,
-        _ => null,
+        ServiceControllerStatus.Stopped => (true, false),
+        ServiceControllerStatus.Running => (false, true),
+        _ => (false, false),
     };
 
-    // The copy with administrator rights reports its own errors; the tray icon shows the new state by itself.
-    public override void ControlService(bool start) => ServiceControl.RequestElevated(start);
+    public override Task<bool> ControlSystemServiceAsync(SystemServiceAction action) => ServiceControl.RequestElevatedAsync(action);
 
     /// <summary>The services (not the drivers) as the registry lists them: readable by every user.</summary>
     public override IReadOnlyList<string> ServiceNames()

@@ -9,6 +9,7 @@ using Avalonia.Media.Imaging;
 using Avalonia.Styling;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
+using Custos.Core.Ipc;
 using Custos.Gui;
 
 namespace Custos.Desktop.Shots;
@@ -38,7 +39,6 @@ internal static class Program
         CultureInfo.CurrentUICulture = russian;
         ProgressLine.FixedPhase = 0.55;
         ProgressModel.FixedNow = DemoData.Now.AddMinutes(4).AddSeconds(31);
-        Describe.FixedToday = DemoData.Now.LocalDateTime.Date;
         DesktopClock.Fixed = DemoData.Now;
         // ui.json of a user of its own: the pictures neither read nor change the one of the computer they are made on.
         UiState.Folder = Path.Combine(Path.GetTempPath(), "custos-shots-" + Environment.ProcessId.ToString(CultureInfo.InvariantCulture));
@@ -55,9 +55,15 @@ internal static class Program
         }
 
         Console.WriteLine($"Icons: {IconData.CheckAll()} parse.");
-        if (Environment.GetEnvironmentVariable("CUSTOS_SHOTS_ONLY") == "newtask")
+        string? only = Environment.GetEnvironmentVariable("CUSTOS_SHOTS_ONLY");
+        if (only == "newtask")
         {
             return NewTaskWorks() ? 0 : 1;
+        }
+
+        if (only == "connection")
+        {
+            return ConnectionFormCheck.Run() ? 0 : 1;
         }
 
         Shot(folder, "1-glavnoe-okno-svetloe", "light", "Photos", Tab.Log, card: true);
@@ -88,7 +94,7 @@ internal static class Program
         DialogShot(folder, "20-okno-linux-server-svetloe", "light", c => new RemoteSourceDialog(c, new Custos.Core.Model.TaskSource()), height: 1100);
 
         // The windows opened from the main window.
-        WindowShot(folder, "21-okno-nastroek-svetloe", "light", vm => new SettingsDialog(vm.Monitor), height: 1000);
+        WindowShot(folder, "21-okno-nastroek-svetloe", "light", vm => new SettingsDialog(vm.Monitor, vm.Ui), height: 1000);
         WindowShot(folder, "22-vosstanovlenie-tyomnoe", "dark", vm => Restore(vm), height: 1000);
         WindowShot(folder, "23-zhurnal-zapuska-svetloe", "light", vm => RunLog(vm));
         WindowShot(folder, "24-otschyot-vyklyucheniya-tyomnoe", "dark", vm => new PowerWindow(vm.Monitor, new Custos.Core.Ipc.PowerCountdown
@@ -114,7 +120,8 @@ internal static class Program
 
         bool cobianWorks = CobianImportWorks(cobian);
         File.Delete(cobian);
-        if (!MenuWorks() | !EditorWorks() | !NewTaskWorks() | !SelectionWorks() | !ToolbarWorks(folder) | !cobianWorks)
+        if (!MenuWorks() | !EditorWorks() | !NewTaskWorks() | !SelectionWorks() | !ToolbarWorks(folder)
+            | !OfflineAppearanceWorks() | !UpdateChannelWorks() | !ConnectionFormCheck.Run() | !JournalTimestampsIncludeDate() | !cobianWorks)
         {
             return 1;
         }
@@ -126,6 +133,103 @@ internal static class Program
         }
 
         return 0;
+    }
+
+    private static bool JournalTimestampsIncludeDate()
+    {
+        var midnight = new DateTimeOffset(DateTime.Today);
+        var before = midnight.AddSeconds(-1);
+        var after = midnight.AddSeconds(1);
+        var original = CultureInfo.CurrentCulture;
+        try
+        {
+            foreach (string language in new[] { "ru-RU", "en-US" })
+            {
+                var culture = CultureInfo.CurrentCulture = CultureInfo.GetCultureInfo(language);
+                var previous = MainViewModel.Row(new LogLine { Time = before });
+                var current = MainViewModel.Row(new LogLine { Time = after });
+                if (previous.Time != before.ToString("G", culture) || current.Time != after.ToString("G", culture))
+                {
+                    return false;
+                }
+            }
+        }
+        finally
+        {
+            CultureInfo.CurrentCulture = original;
+        }
+
+        Console.WriteLine("Journal rows retain their local dates across midnight in English and Russian.");
+        return true;
+    }
+
+    private static bool UpdateChannelWorks()
+    {
+        using var model = new MainViewModel(new ServiceMonitor(), demo: true);
+        var state = new AgentSnapshot { Version = 1 };
+        state.ProgramUpdate = new ProgramUpdateInfo
+        {
+            Available = true, Latest = "1.2.3", Channel = Core.Updates.ProgramReleases.PreviewChannel, Prerelease = true,
+        };
+        model.Monitor.SimulateSnapshot(state);
+        var settings = new SettingsDialog(model.Monitor, model.Ui);
+        var choice = settings.Items.OfType<ChoiceItem>().Single(item => item.Label == DesktopStrings.LinuxUpdateChannel);
+        bool preview = choice.IsVisible && choice.Selected == 1 && model.UpdateVisible
+            && model.UpdateText.Contains(DesktopStrings.LinuxUpdatePreview, StringComparison.Ordinal);
+        model.Monitor.SimulateSnapshot(new AgentSnapshot { Version = 2, ProgramUpdate = new ProgramUpdateInfo { ManagedBySite = true } });
+        bool managed = !choice.IsVisible && !choice.IsEnabled && !model.UpdateVisible;
+        settings.Close();
+        Console.WriteLine($"Update channel: Preview labelled={preview}, Monitor-managed={managed}.");
+        return preview && managed;
+    }
+
+    private static bool OfflineAppearanceWorks()
+    {
+        var original = UiState.Load();
+        var window = App.CreateMainWindow(demo: false);
+        window.Show();
+        try
+        {
+            var model = window.ViewModel;
+            var dialog = new SettingsDialog(model.Monitor, model.Ui);
+            var closed = dialog.ShowAsync(window, model.Monitor);
+            Pump();
+            var language = dialog.Items.OfType<ChoiceItem>().Single(item => item.Label == DesktopStrings.InterfaceLanguage);
+            language.Selected = 1;
+            dialog.GetVisualDescendants().OfType<Button>().Single(button => button.IsDefault).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Pump();
+            if (!closed.IsCompletedSuccessfully || !closed.Result || !dialog.LanguageChanged || UiState.Load().InterfaceLanguage != "en")
+            {
+                return false;
+            }
+
+            bool closedOld = false;
+            window.Closed += (_, _) => closedOld = true;
+            InterfaceLanguage.Apply(model.Ui.InterfaceLanguage);
+            model.RefreshLanguage();
+            var replacement = new MainWindow(model);
+            replacement.Show();
+            window.CloseForLanguageChange();
+            Pump();
+            var button = replacement.FindControl<ToolButton>("SettingsButton")!;
+            bool restored = button.Label == "Settings" && model.CanOpenSettings && closedOld;
+            replacement.Quitting = true;
+            replacement.Close();
+            Console.WriteLine($"Language: saves while offline and reopens the window in English with the same session: {restored}.");
+            return restored;
+        }
+        finally
+        {
+            if (window.IsVisible)
+            {
+                window.Quitting = true;
+                window.Close();
+            }
+
+            window.ViewModel.Dispose();
+            original.Save();
+            InterfaceLanguage.Apply(original.InterfaceLanguage);
+        }
     }
 
     private enum Tab
@@ -637,10 +741,7 @@ internal static class Program
         return ok;
     }
 
-    /// <summary>
-    /// Every button of the toolbar fits: the window is not made narrower than that. On a screen of 1024 points the
-    /// window still fits: «Клонировать» and «Восстановить» move into «⋮ Ещё».
-    /// </summary>
+    /// <summary>Window actions remain reachable as its client area shrinks and grows again.</summary>
     private static bool ToolbarWorks(string folder)
     {
         var window = App.CreateMainWindow(demo: true);
@@ -648,31 +749,27 @@ internal static class Program
         vm.ColorChoice = Palettes.Default;
         window.Show();
         vm.Start();
-        Pump();
-        window.Refit();
+        window.WindowState = WindowState.Normal;
+        window.Width = 1180;
         Pump();
         var settings = window.FindControl<Button>("SettingsButton")!;
         bool Inside() => settings.TranslatePoint(new Point(settings.Bounds.Width, 0), window) is { } p && p.X <= window.Bounds.Width + 0.5;
         bool Shown(string name) => window.FindControl<Control>(name)!.IsVisible;
-        double minimum = window.MinWidth;
-        bool full = minimum is > 1000 and < 1200 && Shown("CloneButton") && Shown("RestoreButton") && !Shown("MoreButton") && Inside();
+        bool Wide() => Shown("CloneButton") && Shown("RestoreButton") && !Shown("MoreButton") && Inside();
+        bool full = Wide();
         window.Width = 900;
         Pump();
-        bool kept = window.Bounds.Width >= minimum - 0.5 && Inside();
-
-        window.ScreenWidth = 1024;
-        window.Refit();
-        window.Width = 1024 - 16;
-        Pump();
-        window.Refit();
-        Pump();
-        bool narrow = window.MinWidth <= 1008 && !Shown("CloneButton") && !Shown("RestoreButton") && Shown("MoreButton") && Inside();
+        bool narrow = !Shown("CloneButton") && !Shown("RestoreButton") && Shown("MoreButton") && Inside();
         Save(window, Path.Combine(folder, "13-uzkiy-ekran-svetloe.png"));
-        bool ok = full && kept && narrow;
-        Console.WriteLine(ok ? $"Toolbar: every button fits ({minimum:0} points at least); on a screen of 1024 two go into «Ещё»."
-            : $"Toolbar: full={full} (minimum {minimum:0}), kept={kept}, narrow screen={narrow} (minimum {window.MinWidth:0}).");
+        window.Width = 420;
+        Pump();
+        bool compact = !Shown("StopButton") && Shown("CompactRunItems") && Shown("CompactTaskItems") && Inside();
+        window.Width = 1180;
+        Pump();
+        bool restored = Wide();
         Close(window);
-        return ok;
+        Console.WriteLine($"Toolbar layouts: wide={full}, narrow={narrow}, compact={compact}, wide again={restored}.");
+        return full && narrow && compact && restored;
     }
 
     /// <summary>The window closes for real (the program quits) and its connection goes with it.</summary>

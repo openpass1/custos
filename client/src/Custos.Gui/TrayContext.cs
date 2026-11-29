@@ -305,7 +305,7 @@ internal sealed class TrayContext : ApplicationContext
     /// </summary>
     private void AnnounceUpdate()
     {
-        if (_monitor.Snapshot?.ProgramUpdate is not { Available: true, Latest: { } version }
+        if (_monitor.Snapshot?.ProgramUpdate is not { Available: true, Latest: { } version } update
             || _monitor.Status.Hello?.IsAdmin != true || !_trayIcon.Visible || version == _lastKnown.AnnouncedUpdate)
         {
             return;
@@ -313,7 +313,7 @@ internal sealed class TrayContext : ApplicationContext
 
         _lastKnown.AnnouncedUpdate = version;
         _lastKnown.Save();
-        _trayIcon.ShowBalloonTip(10_000, Strings.Format(Strings.UpdateBalloonTitle, version), Strings.UpdateBalloonText, ToolTipIcon.Info);
+        _trayIcon.ShowBalloonTip(10_000, Strings.Format(Strings.UpdateBalloonTitle, Strings.ReleaseVersion(version, update.Prerelease)), Strings.UpdateBalloonText, ToolTipIcon.Info);
     }
 
     private void UpdatePower()
