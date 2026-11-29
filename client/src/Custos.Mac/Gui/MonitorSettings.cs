@@ -34,7 +34,7 @@ internal sealed class MonitorSettings
         Avalonia.Automation.AutomationProperties.SetName(paste, Strings.ServerPasteTip);
         paste.OnClick(PasteAsync, ShowError);
         _line.InnerRightContent = paste;
-        _lineRow = Ui.Row(Strings.ServerLineLabel, _line, Strings.ServerLineHelp);
+        _lineRow = Ui.Row(Strings.ServerLineLabel, _line, Strings.ServerLineHelp, labelWidth: 160);
 
         var connect = Ui.Tonal("link", Strings.ServerConnectButton, () => { });
         connect.OnClick(() => ChangeAsync(ConnectAsync), ShowError);
@@ -47,8 +47,8 @@ internal sealed class MonitorSettings
         var cancel = Ui.Text(Strings.ButtonCancel, Clear);
         _reset = Ui.Outlined(Strings.ServerResetButton, () => { });
         _reset.OnClick(() => ChangeAsync(ResetAsync), ShowError);
-        _editorActions = Ui.Horizontal(connect, cancel);
-        View = Ui.Page(Ui.Title(Strings.SettingsServer), _state, _details, Ui.Horizontal(_change, _reset),
+        _editorActions = Ui.Actions(connect, cancel);
+        View = Ui.Page(Ui.Title(Strings.SettingsServer), _state, _details, Ui.Actions(_change, _reset),
             _lineRow, _editorActions, allowRemoteEdit, _adminOnly, _error);
         monitor.StatusChanged += OnChanged;
         monitor.SnapshotChanged += OnChanged;

@@ -171,8 +171,6 @@ jobs:
         env:
           CUSTOS_REQUIRE_7Z: '1'
           VERSION: ${{ needs.check.outputs.version }}
-          CUSTOS_GDRIVE_CLIENT_ID: ${{ github.event_name == 'workflow_dispatch' && vars.CUSTOS_GDRIVE_CLIENT_ID || '' }}
-          CUSTOS_GDRIVE_CLIENT_SECRET: ${{ github.event_name == 'workflow_dispatch' && secrets.CUSTOS_GDRIVE_CLIENT_SECRET || '' }}
           # Built-in cloud drive applications, as in the "Client build" workflow: without them the released program
           # cannot connect Google Drive, Yandex Disk or Dropbox.
           CUSTOS_GDRIVE_CLIENT_ID: ${{ github.event_name == 'workflow_dispatch' && vars.CUSTOS_GDRIVE_CLIENT_ID || '' }}
@@ -263,6 +261,8 @@ jobs:
       - name: Build the installer and the update package
         env:
           VERSION: ${{ needs.check.outputs.version }}
+          CUSTOS_GDRIVE_CLIENT_ID: ${{ github.event_name == 'workflow_dispatch' && vars.CUSTOS_GDRIVE_CLIENT_ID || '' }}
+          CUSTOS_GDRIVE_CLIENT_SECRET: ${{ github.event_name == 'workflow_dispatch' && secrets.CUSTOS_GDRIVE_CLIENT_SECRET || '' }}
         run: |
           set -euo pipefail
           bash client/mac/build-mac.sh "$VERSION" client/artifacts-mac

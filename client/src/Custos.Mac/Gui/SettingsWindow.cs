@@ -21,6 +21,8 @@ namespace Custos.Mac.Gui;
 internal sealed class SettingsWindow : Window
 {
     private static readonly string[] Languages = ["auto", "ru", "en"];
+    private const double ChoiceWidth = 215;
+    private const double LabelWidth = 160;
 
     private readonly ServiceMonitor _monitor;
     private readonly bool _isAdmin;
@@ -65,16 +67,16 @@ internal sealed class SettingsWindow : Window
         WindowStartupLocation = WindowStartupLocation.CenterOwner;
         ScreenFit.Keep(this);
 
-        _theme = Ui.Choice([(Themes.Auto, MacStrings.ThemeAuto), (Themes.Light, Strings.ThemeLight), (Themes.Dark, Strings.ThemeDark)], settings.Theme);
+        _theme = Ui.Choice([(Themes.Auto, MacStrings.ThemeAuto), (Themes.Light, Strings.ThemeLight), (Themes.Dark, Strings.ThemeDark)], settings.Theme, ChoiceWidth);
         // The colour belongs to this user, not to the service: it is kept in ui.json and changes as soon as it is picked.
-        _color = Ui.Choice(Palettes.Ids.Select(id => (id, Palettes.Title(id))), Palettes.Current);
+        _color = Ui.Choice(Palettes.Ids.Select(id => (id, Palettes.Title(id))), Palettes.Current, ChoiceWidth);
         _color.SelectionChanged += (_, _) => Palettes.Choose(Ui.Read(_color));
-        _interfaceLanguage = Ui.Choice([("auto", Strings.LanguageAuto), ("en", "English"), ("ru", "Русский")], UiState.Load().InterfaceLanguage);
+        _interfaceLanguage = Ui.Choice([("auto", Strings.LanguageAuto), ("en", "English"), ("ru", "Русский")], UiState.Load().InterfaceLanguage, ChoiceWidth);
         _language = Ui.Choice([("auto", Strings.LanguageAuto), ("ru", Strings.LanguageRussian), ("en", Strings.LanguageEnglish)],
-            Languages.Contains(settings.Language) ? settings.Language : "auto");
+            Languages.Contains(settings.Language) ? settings.Language : "auto", ChoiceWidth);
         _logDays = Ui.Number(settings.LogRetentionDays, 1, 3650);
         _historyDays = Ui.Number(settings.HistoryRetentionDays, 1, 3650);
-        _logLevel = Ui.Choice([(LogLevels.Summary, Strings.LogLevelSummary), (LogLevels.Files, Strings.LogLevelFiles)], settings.DefaultLogLevel, 320);
+        _logLevel = Ui.Choice([(LogLevels.Summary, Strings.LogLevelSummary), (LogLevels.Files, Strings.LogLevelFiles)], settings.DefaultLogLevel, ChoiceWidth);
         _checkUpdates = Ui.Check(Strings.CheckUpdates, settings.CheckUpdates);
         _allowAll = Ui.Check(Strings.AllowAllUsersEdit, settings.AllowAllUsersEdit);
 
@@ -105,10 +107,10 @@ internal sealed class SettingsWindow : Window
         {
             (Strings.SettingsLook, "palette", Ui.Page(
                 Ui.Title(Strings.SettingsLook),
-                Ui.Row(Strings.ThemeLabel, _theme, MacStrings.ThemeHelp),
-                Ui.Row(MacStrings.ColorLabel, _color, MacStrings.ColorHelp),
-                Ui.Row(MacStrings.InterfaceLanguage, _interfaceLanguage),
-                Ui.Row(Strings.ServiceLanguage, _language, MacStrings.ServiceLanguageHelp))),
+                Ui.Row(Strings.ThemeLabel, _theme, MacStrings.ThemeHelp, LabelWidth),
+                Ui.Row(MacStrings.ColorLabel, _color, MacStrings.ColorHelp, LabelWidth),
+                Ui.Row(MacStrings.InterfaceLanguage, _interfaceLanguage, labelWidth: LabelWidth),
+                Ui.Row(Strings.ServiceLanguage, _language, MacStrings.ServiceLanguageHelp, LabelWidth))),
             (Strings.SettingsServer, "cloud", server.View),
             (Strings.SettingsUpdates, "update", Ui.Page(
                 Ui.Title(Strings.SettingsUpdates),
@@ -116,24 +118,26 @@ internal sealed class SettingsWindow : Window
                 _channelRow,
                 _checkHelp,
                 _updateState,
-                Ui.Horizontal(_checkNow, _updateNow),
+                Ui.Actions(_checkNow, _updateNow),
                 Ui.Heading(Strings.Settings7Zip),
                 Ui.Note(sevenZip))),
             (Strings.SettingsLogs, "receipt_long", Ui.Page(
                 Ui.Title(Strings.SettingsLogs),
-                Ui.Row(Strings.LogRetention, _logDays, MacStrings.LogRetentionHelp, 260),
-                Ui.Row(Strings.HistoryRetention, _historyDays, Strings.HistoryRetentionHelp, 260),
-                Ui.Row(Strings.DefaultLogLevel, _logLevel, Strings.DefaultLogLevelHelp, 260))),
+                Ui.Row(Strings.LogRetention, _logDays, MacStrings.LogRetentionHelp, LabelWidth),
+                Ui.Row(Strings.HistoryRetention, _historyDays, Strings.HistoryRetentionHelp, LabelWidth),
+                Ui.Row(Strings.DefaultLogLevel, _logLevel, Strings.DefaultLogLevelHelp, LabelWidth))),
             (MacStrings.SettingsAccounts, "key", Ui.Page(
                 Ui.Title(Strings.SettingsAccounts),
                 Ui.Note(MacStrings.SettingsAccountsNote),
                 _accounts,
-                Ui.Horizontal(addAccount, _editAccount, _deleteAccount))),
+                Ui.Actions(addAccount, _editAccount, _deleteAccount))),
             (Strings.SettingsRights, "shield", Ui.Page(
                 Ui.Title(Strings.SettingsRights),
                 _allowAll,
                 Ui.Note(MacStrings.AllowAllUsersEditHelp),
-                Ui.Row(Strings.ProgramPasswordLabel, Ui.Horizontal(_passwordState, setPassword, removePassword), MacStrings.ProgramPasswordHelp),
+                Ui.Heading(Strings.ProgramPasswordLabel.TrimEnd(':', ' ')),
+                Ui.Note(MacStrings.ProgramPasswordHelp),
+                Ui.Actions(_passwordState, setPassword, removePassword),
                 Ui.Note(_isAdmin ? string.Empty : Strings.SettingsRightsAdminOnly))),
         };
 

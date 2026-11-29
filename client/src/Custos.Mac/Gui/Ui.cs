@@ -228,6 +228,13 @@ internal static class Ui
         return panel;
     }
 
+    public static WrapPanel Actions(params Control[] children)
+    {
+        var panel = new WrapPanel { ItemSpacing = 8, LineSpacing = 4 };
+        panel.Children.AddRange(children);
+        return panel;
+    }
+
     public static StackPanel Stack(params Control[] children)
     {
         var panel = new StackPanel { Spacing = 6 };

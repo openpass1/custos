@@ -392,10 +392,17 @@ internal static class Program
         var main = Open();
         var vm = main.ViewModel;
         var settings = new SettingsWindow(vm.Monitor);
+        settings.Width = 680;
         settings.Show(main);
         Pump();
         var choice = settings.GetVisualDescendants().OfType<ComboBox>().Single(c =>
             c.Tag is List<string> keys && keys.SequenceEqual(["auto", "en", "ru"]));
+        var left = choice.TranslatePoint(default, settings) ?? throw new InvalidOperationException("Language choice is outside the window.");
+        if (left.X + choice.Bounds.Width > settings.ClientSize.Width - 16)
+        {
+            Failures.Add("compact settings: the interface language choice is clipped");
+        }
+
         Ui.Select(choice, "en");
         Click(settings, MacStrings.Save);
         if (!settings.InterfaceLanguageChanged || UiState.Load().InterfaceLanguage != "en")
