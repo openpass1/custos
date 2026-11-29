@@ -11,7 +11,7 @@ Backup agents for Windows, macOS and Linux, with a self-hosted monitoring site. 
 [![License: GPL-3.0](https://img.shields.io/badge/license-GPL--3.0-blue)](LICENSE)
 
 The agents make backups on each machine. CUSTOS Monitor shows their progress in one place, sends alerts and lets you
-manage tasks remotely. Set up backups locally on Windows, macOS or with the Linux desktop preview. On a headless Linux
+manage tasks remotely. Set up backups locally on Windows, macOS or Linux Desktop. On a headless Linux
 server, use Monitor to configure backup tasks.
 
 ## Backup destinations
@@ -21,26 +21,28 @@ server, use Monitor to configure backup tasks.
 - **Object storage** includes Amazon S3 and compatible services such as MinIO. [Object Lock](client/README.md#s3-rights-of-the-key-and-protection-from-deletion-object-lock)
   can protect backups against deletion on buckets that support it.
 - **[Cloud drives](client/README.md#cloud-drives-google-drive-yandex-disk-dropbox)** include Google Drive, Yandex Disk
-  and Dropbox for ZIP archives or backups without compression. Connect accounts in the standard Windows edition
-  or on Linux starting with the [1.4.0 preview](https://github.com/openpass1/custos/releases/tag/client-v1.4.0).
-  On Linux, configure cloud destinations in Monitor 1.4.2 or later. The [macOS 1.2.0 preview](client/README.md#macos)
-  keeps cloud destinations in imported tasks. Its settings lack cloud account setup.
+  and Dropbox for ZIP archives or backups without compression. Connect an account in the standard Windows client,
+  on [macOS](client/README.md#macos) or in [Linux Desktop](client/linux/desktop/README.md#connect-a-cloud-drive).
+  On a headless Linux server, connect the account from the terminal, then select it in a task in Monitor.
 
 One task can write to several destinations in the same run.
 
 ## Choose what to install
 
-| Component | Runs on | Download | Guide |
+| Component | Runs on | Stable release | Guide |
 |---|---|---|---|
-| Windows agent | Windows 10 and 11, Windows Server 2019, 2022 and 2025 (x64) | [Releases](https://github.com/openpass1/custos/releases) · `CUSTOS-Setup-<version>.exe` | [Windows](client/README.md#windows) |
-| Windows legacy | Windows 7 SP1 and 8.1 (32-bit build) | [Preview release](https://github.com/openpass1/custos/releases/tag/client-legacy-v1.0.1) · `CUSTOS-Legacy-Setup-<version>.exe` | [Legacy edition](client/README.md#edition-for-windows-7-and-81) |
-| macOS agent | macOS 15+ (Apple silicon or Intel) | [Preview release](https://github.com/openpass1/custos/releases/tag/client-v1.2.0) · `Custos-<version>.pkg` | [macOS](client/README.md#macos) |
-| Linux desktop preview | Compatible Debian, Ubuntu, Linux Mint and Fedora desktops (x86_64 or ARM64) | [Releases](https://github.com/openpass1/custos/releases) · `.deb` / `.rpm`, [test builds](https://github.com/openpass1/custos/actions/workflows/linux-desktop-preview.yml) | [Linux desktop](client/linux/desktop/README.md) |
-| Headless Linux agent | Linux servers with systemd and glibc 2.28+ (x86_64 or ARM64) | [Releases](https://github.com/openpass1/custos/releases) · `custos-linux-x64.tar.gz` or `custos-linux-arm64.tar.gz` | [Linux agent](client/README.md#custos-for-linux) |
-| CUSTOS Monitor | Linux with nginx, PHP 8.3+, MariaDB 10.11+ or MySQL 8.0+ | [Releases](https://github.com/openpass1/custos/releases) · `custos-server-<version>.zip` | [Install and update](server/INSTALL.en.md) |
+| Windows agent | Windows 10 and 11, Windows Server 2019, 2022 and 2025 (x64) | [1.5.5](https://github.com/openpass1/custos/releases/tag/client-v1.5.5#assets) · `CUSTOS-Setup-<version>.exe` | [Windows](client/README.md#windows) |
+| Windows legacy | Windows 7 SP1 and 8.1 (32-bit build) | [1.0.2](https://github.com/openpass1/custos/releases/tag/client-legacy-v1.0.2#assets) · `CUSTOS-Legacy-Setup-<version>.exe` | [Legacy edition](client/README.md#edition-for-windows-7-and-81) |
+| macOS agent | macOS 15+ (Apple silicon or Intel) | [1.5.4](https://github.com/openpass1/custos/releases/tag/client-v1.5.4#assets) · `Custos-<version>.pkg` | [macOS](client/README.md#macos) |
+| Linux Desktop | Compatible Debian, Ubuntu, Linux Mint and Fedora desktops (x86_64 or ARM64) | [1.5.3](https://github.com/openpass1/custos/releases/tag/client-v1.5.3#assets) · `.deb` / `.rpm` | [Linux desktop](client/linux/desktop/README.md) |
+| Headless Linux agent | Linux servers with systemd and glibc 2.28+ (x86_64 or ARM64) | [1.5.3](https://github.com/openpass1/custos/releases/tag/client-v1.5.3#assets) · `custos-linux-x64.tar.gz` or `custos-linux-arm64.tar.gz` | [Linux agent](client/README.md#custos-for-linux) |
+| CUSTOS Monitor | Linux with nginx, PHP 8.3+, MariaDB 10.11+ or MySQL 8.0+ | [1.4.5](https://github.com/openpass1/custos/releases/tag/server-v1.4.5#assets) · `custos-server-<version>.zip` | [Install and update](server/INSTALL.en.md) |
 
-In a release, open **Assets** and choose the installer or archive for your platform. The agent update ZIPs are for
-the **Updates** page in Monitor. You can download previews manually or select the **Preview** GitHub release channel in Monitor 1.4.3 or later.
+Choose the installer or archive for your platform under **Assets**. Windows, macOS and Linux share one client
+version sequence. A release contains packages for the platforms updated in it. See all published versions on [Releases](https://github.com/openpass1/custos/releases).
+
+ZIP packages such as `custos-linux-<version>.zip` are for the **Updates** page in Monitor. To include pre-releases
+in checks, select the **Preview** release channel in Monitor.
 
 The [custos-helper](helper/README.md) script is a separate tool that lets a CUSTOS agent read files and database dumps
 from a Linux server over SSH.
@@ -48,11 +50,12 @@ from a Linux server over SSH.
 ## Quick start
 
 - **Windows:** run the installer and [set up your first backup](client/README.md#windows). To connect to Monitor,
-  copy the connection string from its **Install** page, then paste it under **Settings → Monitoring server** in the
-  program. Approve the machine in Monitor under **Machines**.
+  copy the connection string from its **Install** page, then paste it under
+  **Settings → All settings… → Monitoring server**. Approve the machine in Monitor under **Machines**.
 - **Windows legacy and macOS:** use the platform guides in the table for the system requirements and installation steps.
-- **Linux desktop:** [install the `.deb` or `.rpm`](client/linux/desktop/README.md), open **CUSTOS** from the
-  applications menu and create a backup task. You can connect to Monitor from the settings menu.
+- **Linux Desktop.** [Install the `.deb` or `.rpm`](client/linux/desktop/README.md#download-and-install).
+  The package installs the backup service and the window. Open **CUSTOS** from the applications menu to create a task.
+  To connect to Monitor, use **Settings → All settings… → Monitoring server**.
 - **Linux server:** with CUSTOS Monitor 1.4.1 or newer, add the `custos-linux-<version>.zip` package on **Updates**,
   copy the Linux command from **Install**, run it on the Linux machine and approve the machine under **Machines**.
   [Linux installation and commands](client/README.md#custos-for-linux)

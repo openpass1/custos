@@ -11,8 +11,8 @@
 [![Лицензия: GPL-3.0](https://img.shields.io/badge/license-GPL--3.0-blue)](LICENSE)
 
 Агенты делают резервные копии на каждой машине. CUSTOS Monitor показывает ход копирования в одном месте, предупреждает
-о проблемах и позволяет управлять заданиями удалённо. На Windows, macOS и в предварительной версии для рабочего
-стола Linux задания можно настроить локально. На Linux-сервере без графического интерфейса задания настраиваются в Monitor.
+о проблемах и позволяет управлять заданиями удалённо. На Windows, macOS и в Linux Desktop задания можно настроить
+локально. На Linux-сервере без графического интерфейса задания настраиваются в Monitor.
 
 ## Куда сохранять резервные копии
 
@@ -21,27 +21,29 @@
 - **Объектные хранилища** — Amazon S3 и совместимые сервисы, например MinIO. В бакетах с поддержкой
   [Object Lock](client/README.ru.md#s3-права-ключа-и-защита-от-удаления-object-lock) можно защитить копии от удаления.
 - **[Облачные диски](client/README.ru.md#облачные-диски-google-drive-яндекс-диск-dropbox)** — Google Диск, Яндекс Диск
-  и Dropbox для ZIP-архивов или копий без сжатия. Подключение аккаунтов доступно в обычной версии для Windows и
-  на Linux начиная с [предварительного выпуска 1.4.0](https://github.com/openpass1/custos/releases/tag/client-v1.4.0).
-  На Linux облачные назначения настраиваются в Monitor 1.4.2 или новее. [Предварительная версия для macOS 1.2.0](client/README.ru.md#macos)
-  сохраняет облачные назначения при импорте заданий. В её настройках нет подключения облачных аккаунтов.
+  и Dropbox для ZIP-архивов или копий без сжатия. Аккаунт можно подключить в основном клиенте для Windows,
+  на [macOS](client/README.ru.md#macos) и в [Linux Desktop](client/linux/desktop/README.ru.md#подключение-облачного-диска).
+  На Linux-сервере без графического интерфейса подключите аккаунт из терминала и выберите его в задании в Monitor.
 
-Одно задание может писать копии в несколько мест за один запуск.
+За один запуск задание может сохранить копии в несколько хранилищ.
 
 ## Что установить
 
-| Компонент | Где работает | Скачать | Инструкция |
+| Компонент | Где работает | Стабильный выпуск | Инструкция |
 |---|---|---|---|
-| Агент для Windows | Windows 10 и 11, Windows Server 2019, 2022 и 2025 (x64) | [Выпуски](https://github.com/openpass1/custos/releases) · `CUSTOS-Setup-<версия>.exe` | [Windows](client/README.ru.md#windows) |
-| Windows legacy | Windows 7 SP1 и 8.1 (32-битная сборка) | [Предварительный выпуск](https://github.com/openpass1/custos/releases/tag/client-legacy-v1.0.1) · `CUSTOS-Legacy-Setup-<версия>.exe` | [Версия для старых Windows](client/README.ru.md#версия-для-windows-7-и-81) |
-| Агент для macOS | macOS 15+ (Apple silicon или Intel) | [Предварительный выпуск](https://github.com/openpass1/custos/releases/tag/client-v1.2.0) · `Custos-<версия>.pkg` | [macOS](client/README.ru.md#macos) |
-| Предварительная версия для рабочего стола Linux | Совместимые версии Debian, Ubuntu, Linux Mint и Fedora (x86_64 или ARM64) | [Выпуски](https://github.com/openpass1/custos/releases) · `.deb` / `.rpm`, [сборки для тестирования](https://github.com/openpass1/custos/actions/workflows/linux-desktop-preview.yml) | [Рабочий стол Linux](client/linux/desktop/README.ru.md) |
-| Агент для Linux-серверов | Linux-серверы с systemd и glibc 2.28+ (x86_64 или ARM64) | [Выпуски](https://github.com/openpass1/custos/releases) · `custos-linux-x64.tar.gz` или `custos-linux-arm64.tar.gz` | [Агент Linux](client/README.ru.md#custos-для-linux) |
-| CUSTOS Monitor | Linux с nginx, PHP 8.3+, MariaDB 10.11+ или MySQL 8.0+ | [Выпуски](https://github.com/openpass1/custos/releases) · `custos-server-<версия>.zip` | [Установка и обновление](server/INSTALL.md) |
+| Агент для Windows | Windows 10 и 11, Windows Server 2019, 2022 и 2025 (x64) | [1.5.5](https://github.com/openpass1/custos/releases/tag/client-v1.5.5#assets) · `CUSTOS-Setup-<версия>.exe` | [Windows](client/README.ru.md#windows) |
+| Windows legacy | Windows 7 SP1 и 8.1 (32-битная сборка) | [1.0.2](https://github.com/openpass1/custos/releases/tag/client-legacy-v1.0.2#assets) · `CUSTOS-Legacy-Setup-<версия>.exe` | [Версия для старых Windows](client/README.ru.md#версия-для-windows-7-и-81) |
+| Агент для macOS | macOS 15+ (Apple silicon или Intel) | [1.5.4](https://github.com/openpass1/custos/releases/tag/client-v1.5.4#assets) · `Custos-<версия>.pkg` | [macOS](client/README.ru.md#macos) |
+| Linux Desktop | Совместимые версии Debian, Ubuntu, Linux Mint и Fedora (x86_64 или ARM64) | [1.5.3](https://github.com/openpass1/custos/releases/tag/client-v1.5.3#assets) · `.deb` / `.rpm` | [Рабочий стол Linux](client/linux/desktop/README.ru.md) |
+| Агент для Linux-серверов | Linux-серверы с systemd и glibc 2.28+ (x86_64 или ARM64) | [1.5.3](https://github.com/openpass1/custos/releases/tag/client-v1.5.3#assets) · `custos-linux-x64.tar.gz` или `custos-linux-arm64.tar.gz` | [Агент Linux](client/README.ru.md#custos-для-linux) |
+| CUSTOS Monitor | Linux с nginx, PHP 8.3+, MariaDB 10.11+ или MySQL 8.0+ | [1.4.5](https://github.com/openpass1/custos/releases/tag/server-v1.4.5#assets) · `custos-server-<версия>.zip` | [Установка и обновление](server/INSTALL.md) |
 
-Откройте **Assets** в нужном выпуске и выберите установщик или архив для своей платформы. ZIP-пакеты обновления агентов
-предназначены для раздела **«Обновления»** в Monitor. Предварительные выпуски можно скачать вручную или выбрать
-**предварительный** канал выпусков GitHub в Monitor 1.4.3 и новее.
+В разделе **Assets** выберите установщик или архив для своей платформы. У Windows, macOS и Linux общая нумерация
+клиентских выпусков. В каждый выпуск входят пакеты тех платформ, для которых он собран. Все опубликованные версии
+доступны на странице [Releases](https://github.com/openpass1/custos/releases).
+
+ZIP-пакеты, например `custos-linux-<версия>.zip`, загружаются в раздел **«Обновления»** в Monitor. Чтобы Monitor
+проверял и предварительные выпуски, выберите **предварительный** канал.
 
 Скрипт [custos-helper](helper/README.md) позволяет агенту CUSTOS читать файлы и дампы баз на Linux-сервере по SSH.
 
@@ -49,10 +51,11 @@
 
 - **Windows.** Запустите установщик и [настройте первое задание](client/README.ru.md#windows). Чтобы подключиться к
   Monitor, скопируйте строку подключения со страницы **«Установка»** и вставьте в программе в разделе
-  **«Настройки» → «Сервер мониторинга»**. Подтвердите машину в Monitor в разделе **«Машины»**.
+  **«Настройки» → «Все настройки…» → «Сервер мониторинга»**. Подтвердите машину в Monitor в разделе **«Машины»**.
 - **Windows legacy и macOS.** Системные требования и шаги установки описаны в инструкциях из таблицы.
-- **Рабочий стол Linux.** [Установите `.deb` или `.rpm`](client/linux/desktop/README.ru.md), откройте **CUSTOS**
-  из меню приложений и создайте задание. К Monitor можно подключиться из меню настроек.
+- **Linux Desktop.** [Установите `.deb` или `.rpm`](client/linux/desktop/README.ru.md#скачивание-и-установка).
+  Пакет установит службу и графическое окно. Откройте **CUSTOS** из меню приложений и создайте задание. Для подключения
+  к Monitor откройте **«Настройки» → «Все настройки…» → «Сервер мониторинга»**.
 - **Linux-сервер.** В CUSTOS Monitor 1.4.1 или новее добавьте пакет `custos-linux-<версия>.zip` в
   **«Обновлениях»**, скопируйте команду для Linux со страницы **«Установка»**, запустите её на Linux-машине и
   подтвердите машину в разделе **«Машины»**. [Установка Linux-агента и команды](client/README.ru.md#custos-для-linux)
