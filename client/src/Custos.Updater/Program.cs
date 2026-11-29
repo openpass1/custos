@@ -4,6 +4,7 @@ using System.Reflection;
 using System.Runtime.Versioning;
 using System.Text;
 using System.Text.Json;
+using Custos.Updates;
 
 namespace Custos.Updater;
 
@@ -13,7 +14,7 @@ namespace Custos.Updater;
 /// <code>Custos.Updater.exe --install &lt;unpacked&gt; --target &lt;program folder&gt; --result &lt;json&gt; --service CustosService --from 0.3.1 --to 0.3.2</code>
 /// It stops the service and the program windows, keeps the old files, copies the new ones, starts the service and
 /// checks that it keeps running; if anything fails, it puts the old files back and starts the old service. The
-/// windows are opened again (in the tray) in the sessions where they were. The result goes to the JSON file, which the
+/// interfaces return to the window or the tray in the sessions where they were running. The result goes to the JSON file, which the
 /// service reads at its start and reports to the server; the details go to C:\ProgramData\CUSTOS\logs\updater.log.
 /// </summary>
 [SupportedOSPlatform("windows")]
@@ -62,10 +63,9 @@ internal static class Program
 
     private static bool Update(Options options, UpdateLog log)
     {
-        var sessions = GuiSessions(options.Target, log);
         log.Write("Stopping the service " + options.Service);
         ServiceManager.Stop(options.Service, StopTimeout, log);
-        StopGui(options.Target, log);
+        var sessions = StopGui(options.Target, log);
 
         string backup = Path.Combine(DataFolder, "updates", "backup-" + Safe(options.From));
         log.Write("Keeping the old files in " + backup);
@@ -177,30 +177,19 @@ internal static class Program
 
     // ---- The program windows -----------------------------------------------------------------------------------
 
-    /// <summary>The sessions where Custos.exe of this folder runs: it is started there again after the update.</summary>
-    private static HashSet<int> GuiSessions(string target, UpdateLog log)
+    /// <summary>Remember the visible window or tray in each session as its interface is stopped.</summary>
+    private static Dictionary<int, bool> StopGui(string target, UpdateLog log)
     {
-        var sessions = new HashSet<int>();
-        foreach (var process in GuiProcesses(target))
-        {
-            using (process)
-            {
-                sessions.Add(process.SessionId);
-            }
-        }
-
-        log.Write(sessions.Count == 0 ? "No program windows open" : "Program windows open in sessions " + string.Join(", ", sessions));
-        return sessions;
-    }
-
-    private static void StopGui(string target, UpdateLog log)
-    {
+        var sessions = new Dictionary<int, bool>();
         foreach (var process in GuiProcesses(target))
         {
             using (process)
             {
                 try
                 {
+                    int session = process.SessionId;
+                    bool visible = UpdateWindowSignal.IsVisible(process.Id);
+                    sessions[session] = sessions.GetValueOrDefault(session) || visible;
                     process.Kill();
                     process.WaitForExit(10_000);
                 }
@@ -210,6 +199,8 @@ internal static class Program
                 }
             }
         }
+
+        return sessions;
     }
 
     private static List<Process> GuiProcesses(string target)
@@ -241,15 +232,15 @@ internal static class Program
         return found;
     }
 
-    private static void StartGui(string target, HashSet<int> sessions, UpdateLog log)
+    private static void StartGui(string target, Dictionary<int, bool> sessions, UpdateLog log)
     {
         string gui = Path.Combine(target, GuiFile);
-        foreach (int session in sessions)
+        foreach (var (session, visible) in sessions)
         {
             try
             {
-                Sessions.StartAsUser(session, gui, "--tray", target);
-                log.Write($"Custos.exe started again in session {session}");
+                Sessions.StartAsUser(session, gui, visible ? "" : "--tray", target);
+                log.Write($"Custos.exe started again in session {session} (window visible: {visible})");
             }
             catch (System.ComponentModel.Win32Exception ex)
             {

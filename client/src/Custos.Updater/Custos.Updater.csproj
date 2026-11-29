@@ -14,4 +14,8 @@
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
   </PropertyGroup>
 
+  <ItemGroup>
+    <Compile Include="..\Custos.Windows\UpdateWindowSignal.cs" Link="UpdateWindowSignal.cs" />
+  </ItemGroup>
+
 </Project>

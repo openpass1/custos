@@ -156,6 +156,16 @@ jobs:
           if ($window.HasExited) { & $show; throw "Custos.exe closed by itself, exit code $($window.ExitCode)." }
           if (Test-Path $errors) { & $show; throw 'The window wrote errors.' }
           Write-Host "Custos.exe runs as process $($window.Id), $([math]::Round($window.WorkingSet64 / 1MB)) MB."
+          # The updater asks for this hint from the service session. Verify both visible and tray states.
+          $hint = [Threading.EventWaitHandle]::OpenExisting("Global\CUSTOS.Gui.Visible.$($window.Id)")
+          try {
+            if (-not $hint.WaitOne(0)) { throw 'The open window would restart in the tray after an update.' }
+            if (-not $window.CloseMainWindow()) { throw 'Could not close the window to the tray.' }
+            for ($i = 0; $i -lt 50 -and $hint.WaitOne(0); $i++) { Start-Sleep -Milliseconds 100 }
+            if ($window.HasExited -or $hint.WaitOne(0)) { throw 'Closing the window did not leave it in the tray.' }
+          } finally {
+            $hint.Dispose()
+          }
           Stop-Process -Id $window.Id -Force
 
   # The edition for Windows 7 SP1 and 8.1 (build.ps1 -Legacy: .NET 6, 32-bit). The runner has a newer Windows, so the
