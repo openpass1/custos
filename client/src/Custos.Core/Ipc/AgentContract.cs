@@ -99,7 +99,7 @@ public sealed class ProgramUpdateInfo
     public bool Installing { get; set; }
 }
 
-/// <summary>Changes the release channel of a standalone Linux agent.</summary>
+/// <summary>Changes the release channel of a standalone agent.</summary>
 public sealed class ProgramChannelRequest
 {
     public string Channel { get; set; } = string.Empty;

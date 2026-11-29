@@ -77,7 +77,7 @@ public sealed class AgentSettings
     /// with a site, the site decides about updates.</summary>
     public bool CheckUpdates { get; set; } = true;
 
-    /// <summary>Release channel for the standalone Linux agent. Null selects stable releases.</summary>
+    /// <summary>Release channel for the standalone agent. Null selects stable releases.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? ProgramUpdateChannel { get; set; }
 

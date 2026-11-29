@@ -1715,7 +1715,7 @@ is missing on the new server gets the number of the old one. To see what a tar h
     <value>The update channel changed. Check for updates again.</value>
   </data>
   <data name="ProgramInvalidUpdateChannel" xml:space="preserve">
-    <value>The stable and preview channels are available for a standalone Linux agent.</value>
+    <value>The stable and preview channels are available for a standalone agent.</value>
   </data>
   <data name="ProgramNothingNewer" xml:space="preserve">
     <value>There is no newer version of CUSTOS on GitHub than {0}.</value>

@@ -36,14 +36,11 @@ internal sealed partial class AgentService
     /// <summary>The daily check is on: the setting says so and no monitoring site is connected.</summary>
     private bool ProgramChecking => !ProgramManagedByPackage && _config.GetSettings().CheckUpdates && !ServerConfigured;
 
-    private static bool SupportsProgramChannel => CustosEdition.IsLinux || CustosEdition.IsMac;
-
-    private string ProgramChannel => SupportsProgramChannel
-        ? ProgramReleases.NormalizeChannel(_config.GetSettings().ProgramUpdateChannel) : ProgramReleases.StableChannel;
+    private string ProgramChannel => ProgramReleases.NormalizeChannel(_config.GetSettings().ProgramUpdateChannel);
 
     public OkResult SetProgramChannel(string channel, string user)
     {
-        if (!SupportsProgramChannel || channel is not (ProgramReleases.StableChannel or ProgramReleases.PreviewChannel))
+        if (channel is not (ProgramReleases.StableChannel or ProgramReleases.PreviewChannel))
         {
             return ProgramRefused(Messages.ProgramInvalidUpdateChannel);
         }
@@ -89,7 +86,7 @@ internal sealed partial class AgentService
             Checking = checking,
             ManagedBySite = ServerConfigured && !ProgramManagedByPackage,
             ManagedByPackage = ProgramManagedByPackage,
-            Channel = SupportsProgramChannel && !ServerConfigured && !ProgramManagedByPackage ? channel : null,
+            Channel = !ServerConfigured && !ProgramManagedByPackage ? channel : null,
             Prerelease = latest?.Prerelease == true,
             CheckedAt = state.CheckedAt,
             Latest = latest?.Version,
@@ -188,7 +185,7 @@ internal sealed partial class AgentService
                 var previous = _programState.ForChannel(channel);
                 var state = new ProgramCheckState
                 {
-                    Channel = SupportsProgramChannel ? channel : null,
+                    Channel = channel,
                     CheckedAt = DateTimeOffset.UtcNow,
 
                     // Without an answer the last known release stays: the button still works when GitHub answers again.

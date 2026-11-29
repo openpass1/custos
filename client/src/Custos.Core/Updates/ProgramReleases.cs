@@ -84,7 +84,7 @@ public static class ProgramReleases
     public const int MaxSumsBytes = 64 * 1024;
 
     /// <summary>The releases of the repository, newest first. Drafts are not listed to anyone but the owner.</summary>
-    public static Uri ApiUrl => new($"https://api.github.com/repos/{CustosInfo.GitHubRepository}/releases?per_page=30");
+    public static Uri ApiUrl => new($"https://api.github.com/repos/{CustosInfo.GitHubRepository}/releases?per_page=100");
 
     private static string ReleasesPrefix => $"https://github.com/{CustosInfo.GitHubRepository}/releases/";
 
@@ -97,9 +97,7 @@ public static class ProgramReleases
         timeout.CancelAfter(TimeSpan.FromSeconds(timeoutSeconds));
         try
         {
-            Uri url = CustosEdition.IsLinux || assetName is not null
-                ? new Uri($"https://api.github.com/repos/{CustosInfo.GitHubRepository}/releases?per_page=100") : ApiUrl;
-            using var request = new HttpRequestMessage(HttpMethod.Get, url);
+            using var request = new HttpRequestMessage(HttpMethod.Get, ApiUrl);
             request.Headers.Accept.ParseAdd("application/vnd.github+json");
             request.Headers.UserAgent.ParseAdd("CUSTOS");
             using var response = await http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, timeout.Token).ConfigureAwait(false);

@@ -1694,7 +1694,7 @@ static partial class Messages
     /// <summary>The update channel changed. Check for updates again.</summary>
     public static string ProgramUpdateChannelChanged => Get(nameof(ProgramUpdateChannelChanged));
 
-    /// <summary>The stable and preview channels are available for a standalone Linux agent.</summary>
+    /// <summary>The stable and preview channels are available for a standalone agent.</summary>
     public static string ProgramInvalidUpdateChannel => Get(nameof(ProgramInvalidUpdateChannel));
 
     /// <summary>There is no newer version of CUSTOS on GitHub than {0}.</summary>
