@@ -20,9 +20,16 @@ internal static class Describe
 
     public static string Number(long value) => value.ToString("N0", CultureInfo.CurrentCulture);
 
-    // Rows keep their formatted timestamp while the journal is open, including across midnight.
-    public static string LogTime(DateTimeOffset time) =>
-        time.ToLocalTime().ToString("G", CultureInfo.CurrentCulture);
+    /// <summary>Sets the date used by the screenshot run for the compact Windows journal.</summary>
+    public static DateTime? FixedToday { get; set; }
+
+    public static string LogTime(DateTimeOffset time)
+    {
+        var local = time.ToLocalTime();
+        // Linux shows the date on every row so it stays visible in windows left open overnight.
+        bool timeOnly = !OperatingSystem.IsLinux() && local.Date == (FixedToday ?? DateTime.Today);
+        return local.ToString(timeOnly ? "T" : "G", CultureInfo.CurrentCulture);
+    }
 
     public static string Capitalize(string text) =>
         text.Length == 0 ? text : char.ToUpper(text[0], CultureInfo.CurrentCulture) + text[1..];

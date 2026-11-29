@@ -39,6 +39,7 @@ internal static class Program
         CultureInfo.CurrentUICulture = russian;
         ProgressLine.FixedPhase = 0.55;
         ProgressModel.FixedNow = DemoData.Now.AddMinutes(4).AddSeconds(31);
+        Describe.FixedToday = DemoData.Now.LocalDateTime.Date;
         DesktopClock.Fixed = DemoData.Now;
         // ui.json of a user of its own: the pictures neither read nor change the one of the computer they are made on.
         UiState.Folder = Path.Combine(Path.GetTempPath(), "custos-shots-" + Environment.ProcessId.ToString(CultureInfo.InvariantCulture));
@@ -121,7 +122,7 @@ internal static class Program
         bool cobianWorks = CobianImportWorks(cobian);
         File.Delete(cobian);
         if (!MenuWorks() | !EditorWorks() | !NewTaskWorks() | !SelectionWorks() | !ToolbarWorks(folder)
-            | !ConnectionFormCheck.Run() | !JournalShowsFullTimestamps() | !cobianWorks)
+            | !ConnectionFormCheck.Run() | !JournalTimestampsFollowPlatformStyle() | !cobianWorks)
         {
             return 1;
         }
@@ -135,17 +136,16 @@ internal static class Program
         return 0;
     }
 
-    private static bool JournalShowsFullTimestamps()
+    private static bool JournalTimestampsFollowPlatformStyle()
     {
-        var today = DateTimeOffset.Now;
-        bool works = new[] { today, today.AddDays(-1) }.All(time =>
-        {
-            var local = time.ToLocalTime();
-            var culture = CultureInfo.CurrentCulture;
-            string expected = local.ToString("d", culture) + " " + local.ToString("T", culture);
-            return MainViewModel.Row(new LogLine { Time = time }).Time == expected;
-        });
-        Console.WriteLine((works ? "OK    " : "FAILED ") + "the journal shows dates for today's and yesterday's entries");
+        var today = DemoData.Now.ToLocalTime();
+        var yesterday = today.AddDays(-1);
+        var culture = CultureInfo.CurrentCulture;
+        var currentRow = MainViewModel.Row(new LogLine { Time = today });
+        var olderRow = MainViewModel.Row(new LogLine { Time = yesterday });
+        bool works = currentRow.Time == today.ToString(OperatingSystem.IsLinux() ? "G" : "T", culture)
+            && olderRow.Time == yesterday.ToString("G", culture);
+        Console.WriteLine((works ? "OK    " : "FAILED ") + "journal timestamps for today and yesterday");
         return works;
     }
 
