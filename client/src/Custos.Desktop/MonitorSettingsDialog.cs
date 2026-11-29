@@ -16,7 +16,6 @@ internal sealed class MonitorSettingsSection
     private readonly FormDialog _owner;
     private readonly ServiceMonitor _monitor;
     private readonly Action<string?> _showError;
-    private readonly bool _linux = CustosEdition.IsLinux;
     private readonly NoteItem _state = new(string.Empty);
     private readonly NoteItem _details = new(string.Empty);
     private readonly NoteItem _administrators = new(Strings.ServerAdminOnly);
@@ -78,12 +77,12 @@ internal sealed class MonitorSettingsSection
     {
         var server = _monitor.IsConnected ? _monitor.Snapshot?.Server : null;
         bool configured = server?.ServerUrl is { Length: > 0 };
-        bool showEditor = !_linux || !configured || _changingServer;
+        bool showEditor = !configured || _changingServer;
         bool canChange = CanChange;
         _line.IsVisible = _editorActions.IsVisible = showEditor;
         _line.ReadOnly = !canChange;
         _line.IsActionEnabled = _connect.IsEnabled = canChange;
-        _changeServer.IsVisible = _linux && configured && !_changingServer;
+        _changeServer.IsVisible = configured && !_changingServer;
         _changeServer.IsEnabled = canChange;
         _reset.IsVisible = configured && showEditor;
         _reset.IsEnabled = canChange;
@@ -105,7 +104,7 @@ internal sealed class MonitorSettingsSection
         }
 
         bool normal = server.State is ServerLinkStates.Approved or ServerLinkStates.Off or ServerLinkStates.Pending or ServerLinkStates.Connecting;
-        if (!_linux && server.Detail is { } detail)
+        if (!CustosEdition.IsLinux && server.Detail is { } detail)
         {
             status = status.TrimEnd('.') + ": " + detail;
         }
@@ -202,14 +201,14 @@ internal sealed class MonitorSettingsSection
 
         if (!RegistrationCode.TrySplitConnection(line, out string url, out string code)
             || !MonitorClient.IsValidServerUrl(url, out string normalized) || RegistrationCode.TryParse(code, out _) is null
-            || (_linux && new Uri(normalized).UserInfo.Length != 0))
+            || new Uri(normalized).UserInfo.Length != 0)
         {
             _line.Error = Strings.Format(Strings.ServerLineBad, Example);
             return;
         }
 
         string? current = _monitor.Snapshot?.Server.ServerUrl;
-        if (_linux && current is not null && !MonitorClient.HaveSameServerUrl(current, normalized)
+        if (current is not null && !MonitorClient.HaveSameServerUrl(current, normalized)
             && !await Dialogs.Ask(_owner, Strings.Format(DesktopStrings.MonitorSwitchConfirm, DisplayUrl(current) ?? "—", DisplayUrl(normalized)),
                 Strings.ServerConnectButton, Strings.ButtonCancel))
         {

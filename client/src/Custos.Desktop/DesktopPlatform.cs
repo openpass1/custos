@@ -51,21 +51,12 @@ internal class DesktopPlatform
     /// <summary>The name of the theme that follows the system: «Как в Windows».</summary>
     public virtual string ThemeAuto => Strings.ThemeAuto;
 
-    /// <summary>The tray menu has «Запустить службу» and «Остановить службу» (Windows: with administrator rights).</summary>
-    public virtual bool ControlsService => false;
-
-    /// <summary>The window and tray can request service operations through Linux systemd authorization.</summary>
+    /// <summary>The tray can request service operations with the operating system's authorization.</summary>
     public virtual bool ControlsSystemService => false;
 
-    public virtual Task ControlSystemServiceAsync(SystemServiceAction action) => throw new NotSupportedException();
+    public virtual (bool Start, bool Stop) ServiceActions() => (true, true);
 
-    /// <summary>What the system says about the service: true = running, false = stopped, null = in between or unknown.</summary>
-    public virtual bool? ServiceRunning() => null;
-
-    /// <summary>Starts or stops the service the way the system allows it (the UAC prompt of Windows).</summary>
-    public virtual void ControlService(bool start)
-    {
-    }
+    public virtual Task<bool> ControlSystemServiceAsync(SystemServiceAction action) => throw new NotSupportedException();
 
     /// <summary>The names of the services of this computer, for an event that stops or starts one.</summary>
     public virtual IReadOnlyList<string> ServiceNames() => [];

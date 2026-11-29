@@ -52,11 +52,8 @@ internal sealed partial class EditorWindow : Window
     {
         base.OnOpened(e);
         TitleBar.Paint(this);
-        if (CustosEdition.IsLinux)
-        {
-            SizeChanged += (_, _) => FitPageLayout();
-            FitPageLayout();
-        }
+        SizeChanged += (_, _) => FitPageLayout();
+        FitPageLayout();
     }
 
     private void FitPageLayout()

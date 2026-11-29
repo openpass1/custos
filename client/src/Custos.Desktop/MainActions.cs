@@ -42,8 +42,10 @@ internal sealed class MainActions(MainWindow window, MainViewModel vm)
                 }
             }
 
-            await DesktopPlatform.Current.ControlSystemServiceAsync(action);
-            vm.Snack(DesktopStrings.SystemServiceDone);
+            if (await DesktopPlatform.Current.ControlSystemServiceAsync(action))
+            {
+                vm.Snack(DesktopStrings.SystemServiceDone);
+            }
         }
         finally
         {
@@ -485,8 +487,8 @@ internal sealed class MainActions(MainWindow window, MainViewModel vm)
     /// <summary>«Обновить»: the service downloads the version from GitHub, checks it and installs it.</summary>
     public async Task InstallUpdateAsync()
     {
-        if (!vm.ShowsSettings || Monitor.Snapshot?.ProgramUpdate is not { Available: true, ManagedByPackage: false, Latest: { } version }
-            || !await Dialogs.Ask(window, Strings.Format(Strings.UpdateAsk, version), Strings.UpdateInstall, Strings.ButtonCancel)
+        if (!vm.ShowsSettings || Monitor.Snapshot?.ProgramUpdate is not { Available: true, ManagedByPackage: false, ManagedBySite: false, Latest: not null } update
+            || !await Dialogs.Ask(window, Strings.Format(Strings.UpdateAsk, Describe.UpdateVersion(update)), Strings.UpdateInstall, Strings.ButtonCancel)
             || !await Monitor.EnsureUnlockedAsync())
         {
             return;
@@ -505,11 +507,6 @@ internal sealed class MainActions(MainWindow window, MainViewModel vm)
             return;
         }
 
-        if (!CustosEdition.IsLinux && Monitor.CanEdit && !await Monitor.EnsureUnlockedAsync())
-        {
-            return;
-        }
-
         var dialog = new SettingsDialog(Monitor, vm.Ui);
         if (await dialog.ShowAsync(window, Monitor) && dialog.LanguageChanged && Application.Current is App app)
         {
@@ -520,10 +517,7 @@ internal sealed class MainActions(MainWindow window, MainViewModel vm)
     private async Task OpenEditorAsync(EditorModel model)
     {
         var editor = new EditorWindow(model);
-        if (Core.CustosEdition.IsLinux)
-        {
-            ScreenFit.Limit(editor, window);
-        }
+        ScreenFit.Limit(editor, window);
 
         await editor.ShowDialog(window);
         if (editor.Saved is not { } saved)

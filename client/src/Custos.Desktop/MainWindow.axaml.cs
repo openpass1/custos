@@ -19,10 +19,10 @@ namespace Custos.Desktop;
 /// <summary>The main window: toolbar, task list, card, the tabs under them and the status bar (docs/client-ui.md).</summary>
 internal sealed partial class MainWindow : Window
 {
-    private const double LinuxMinWidth = 360;
-    private const double LinuxMinHeight = 320;
-    private const double LinuxMinCardWidth = 160;
-    private const double LinuxMinTabsHeight = 104;
+    private const double MinimumWindowWidth = 360;
+    private const double MinimumWindowHeight = 320;
+    private const double MinCardWidth = 160;
+    private const double MinTabsHeight = 104;
 
     private readonly MainViewModel _vm;
     private readonly MainActions _actions;
@@ -31,8 +31,7 @@ internal sealed partial class MainWindow : Window
     private bool _selecting;
     private bool _replacingForLanguage;
     private bool _fitting;
-    private bool _compactToolbar;
-    private (PixelRect WorkArea, double Scale)? _linuxScreen;
+    private (PixelRect WorkArea, double Scale)? _screenGeometry;
 
     /// <summary>Only for the XAML previewer of an IDE; the program uses <see cref="MainWindow(MainViewModel)"/>.</summary>
     public MainWindow()
@@ -46,18 +45,25 @@ internal sealed partial class MainWindow : Window
         _actions = new MainActions(this, vm);
         DataContext = vm;
         InitializeComponent();
-        if (CustosEdition.IsLinux)
+        MinWidth = MinimumWindowWidth;
+        MinHeight = MinimumWindowHeight;
+        Top.ColumnDefinitions[0].MinWidth = 160;
+        Body.RowDefinitions[0].MinHeight = 114;
+        Body.RowDefinitions[2].MinHeight = MinTabsHeight;
+
+        Toolbar.SizeChanged += (_, _) => FitToolbar();
+        ToolbarEnd.SizeChanged += (_, _) => FitToolbar();
+        PositionChanged += (_, _) => FitScreen(bringIntoView: false);
+        ScalingChanged += OnScreenChanged;
+        Screens.Changed += OnScreenChanged;
+        PropertyChanged += (_, e) =>
         {
-            MinWidth = LinuxMinWidth;
-            MinHeight = LinuxMinHeight;
-            Top.ColumnDefinitions[0].MinWidth = 160;
-            Body.RowDefinitions[0].MinHeight = 114;
-            Body.RowDefinitions[2].MinHeight = LinuxMinTabsHeight;
-        }
-        else if (!vm.ShowsManagement)
-        {
-            MinWidth = 640;
-        }
+            if (e.Property == WindowStateProperty && WindowState == WindowState.Normal)
+            {
+                Dispatcher.UIThread.Post(() => FitScreen(refit: true), DispatcherPriority.Background);
+            }
+        };
+        Body.SizeChanged += (_, _) => FitContent();
 
         RestoreLayout();
         BuildHeader();
@@ -77,12 +83,6 @@ internal sealed partial class MainWindow : Window
     /// <summary>What the buttons do; the tests press them through here as well.</summary>
     public MainActions Actions => _actions;
 
-    /// <summary>The width of the screen at 100 % scale for the tests, which have no screen; null = the real one.</summary>
-    internal double? ScreenWidth { get; set; }
-
-    /// <summary>Lays the toolbar out again for the width of the window and of the screen.</summary>
-    internal void Refit() => FitToolbar();
-
     /// <summary>Set when the program quits: then the window really closes.</summary>
     public bool Quitting { get; set; }
 
@@ -90,34 +90,13 @@ internal sealed partial class MainWindow : Window
     {
         base.OnOpened(e);
         TitleBar.Paint(this);
-        Toolbar.SizeChanged += (_, _) => FitToolbar();
-        ToolbarEnd.SizeChanged += (_, _) => FitToolbar();
-        PositionChanged += (_, _) => FitToolbar();
-        if (CustosEdition.IsLinux)
-        {
-            PositionChanged += (_, _) => FitLinuxScreen(bringIntoView: false);
-            ScalingChanged += OnLinuxScreenChanged;
-            Screens.Changed += OnLinuxScreenChanged;
-            PropertyChanged += (_, e) =>
-            {
-                if (e.Property == WindowStateProperty && WindowState == WindowState.Normal)
-                {
-                    Dispatcher.UIThread.Post(() => FitLinuxScreen(refit: true), DispatcherPriority.Background);
-                }
-            };
-            Body.SizeChanged += (_, _) => FitLinuxContent();
-            FitLinuxScreen();
-            FitLinuxContent();
-        }
+        FitScreen();
+        FitContent();
 
         FitToolbar();
     }
 
-    /// <summary>
-    /// Every button of the toolbar fits: the window cannot be made narrower than that. On a screen narrower than the
-    /// whole toolbar (1024×768, a notebook at 125 %) «Клонировать» and «Восстановить» move into «⋮ Ещё» and the margins
-    /// get smaller, so the window still fits on the screen.
-    /// </summary>
+    /// <summary>Move actions into the overflow menu as the available window width decreases.</summary>
     private void FitToolbar()
     {
         if ((!_vm.ShowsTaskManagement && !_vm.ShowsRestore) || _fitting || !IsVisible)
@@ -128,41 +107,7 @@ internal sealed partial class MainWindow : Window
         _fitting = true;
         try
         {
-            if (CustosEdition.IsLinux)
-            {
-                FitLinuxToolbar();
-                return;
-            }
-
-            static double WidthOf(Control c) => double.IsNaN(c.Width) ? c.Bounds.Width : c.Width;
-            double moved = (_vm.ShowsTaskManagement ? WidthOf(CloneButton) : 0) + (_vm.ShowsRestore ? WidthOf(RestoreButton) : 0);
-            double more = WidthOf(MoreButton);
-            const double FullMargins = 14 + 12 + 14 + 6;
-            const double CompactMargins = 8 + 8 + 8 + 4;
-
-            // What the toolbar takes with every button out, whichever way it is shown now.
-            double start = ToolbarStart.DesiredSize.Width - FabPanel.Margin.Right;
-            double startFull = _compactToolbar ? start - more + moved : start;
-            double end = ToolbarEnd.DesiredSize.Width;
-            double full = startFull + end + FullMargins;
-            double compact = startFull - moved + more + end + CompactMargins;
-
-            var screen = Screens.ScreenFromWindow(this) ?? Screens.Primary;
-            double room = ScreenWidth ?? (screen is null ? double.PositiveInfinity : screen.WorkingArea.Width / screen.Scaling);
-            room -= 16;
-            double minimum = full <= room ? full : Math.Min(compact, Math.Max(room, 640));
-            MinWidth = Math.Ceiling(minimum);
-
-            bool narrow = Bounds.Width < full - 0.5;
-            if (narrow != _compactToolbar)
-            {
-                _compactToolbar = narrow;
-                CloneButton.IsVisible = !narrow && _vm.ShowsTaskManagement;
-                RestoreButton.IsVisible = !narrow && _vm.ShowsRestore;
-                MoreButton.IsVisible = narrow;
-                Toolbar.Margin = narrow ? new Thickness(8, 4, 8, 4) : new Thickness(14, 4, 12, 4);
-                FabPanel.Margin = new Thickness(0, 0, narrow ? 8 : 14, 0);
-            }
+            ArrangeToolbar();
         }
         finally
         {
@@ -170,7 +115,7 @@ internal sealed partial class MainWindow : Window
         }
     }
 
-    private void FitLinuxToolbar()
+    private void ArrangeToolbar()
     {
         const double separatorWidth = 13;
         double action = SettingsButton.Width;
@@ -197,9 +142,9 @@ internal sealed partial class MainWindow : Window
         CompactRunItems.IsVisible = !showPrimaryActions;
     }
 
-    private void OnLinuxScreenChanged(object? sender, EventArgs e) => FitLinuxScreen();
+    private void OnScreenChanged(object? sender, EventArgs e) => FitScreen();
 
-    private void FitLinuxScreen(bool bringIntoView = true, bool refit = false)
+    private void FitScreen(bool bringIntoView = true, bool refit = false)
     {
         if (!IsVisible || (Screens.ScreenFromWindow(this) ?? Screens.Primary) is not { } screen)
         {
@@ -207,10 +152,10 @@ internal sealed partial class MainWindow : Window
         }
 
         var geometry = (screen.WorkingArea, screen.Scaling);
-        if (geometry != _linuxScreen || refit)
+        if (geometry != _screenGeometry || refit)
         {
-            _linuxScreen = geometry;
-            ScreenFit.FitLinuxMain(this, screen, LinuxMinWidth, LinuxMinHeight);
+            _screenGeometry = geometry;
+            ScreenFit.FitMain(this, screen, MinimumWindowWidth, MinimumWindowHeight);
             double menuHeight = Math.Max(100, Math.Floor(screen.WorkingArea.Height / screen.Scaling) - 80);
             MoreMenuScroll.MaxHeight = SettingsMenuScroll.MaxHeight = menuHeight;
         }
@@ -221,12 +166,12 @@ internal sealed partial class MainWindow : Window
         }
     }
 
-    private void FitLinuxContent()
+    private void FitContent()
     {
         var rows = Body.RowDefinitions;
-        rows[2].MaxHeight = Math.Max(LinuxMinTabsHeight, Body.Bounds.Height - rows[0].MinHeight - rows[1].ActualHeight);
+        rows[2].MaxHeight = Math.Max(MinTabsHeight, Body.Bounds.Height - rows[0].MinHeight - rows[1].ActualHeight);
         var columns = Top.ColumnDefinitions;
-        columns[2].MaxWidth = Math.Max(LinuxMinCardWidth, Body.Bounds.Width * 0.46);
+        columns[2].MaxWidth = Math.Max(MinCardWidth, Body.Bounds.Width * 0.46);
 
         double width = ClientSize.Width;
         bool compact = width < 780;
@@ -251,7 +196,7 @@ internal sealed partial class MainWindow : Window
         {
             SaveLayout();
         }
-        if (!Quitting && DesktopPlatform.Current.KeepsWindowInTray)
+        if (!_replacingForLanguage && !Quitting && DesktopPlatform.Current.KeepsWindowInTray)
         {
             e.Cancel = true;
             Hide();
@@ -269,10 +214,7 @@ internal sealed partial class MainWindow : Window
 
     protected override void OnClosed(EventArgs e)
     {
-        if (CustosEdition.IsLinux)
-        {
-            Screens.Changed -= OnLinuxScreenChanged;
-        }
+        Screens.Changed -= OnScreenChanged;
 
         _vm.PropertyChanged -= OnViewModelChanged;
         _vm.SelectionRestored -= OnSelectionRestored;
@@ -283,22 +225,7 @@ internal sealed partial class MainWindow : Window
     private void RestoreLayout()
     {
         var ui = _vm.Ui;
-        if (CustosEdition.IsLinux)
-        {
-            RestoreLinuxBounds(ui);
-        }
-        else if (ui.Width is >= 640 and <= 10000 && ui.Height is >= 520 and <= 10000)
-        {
-            Width = ui.Width.Value;
-            Height = ui.Height.Value;
-        }
-
-        if (!CustosEdition.IsLinux && ui.Left is { } left && ui.Top is { } top
-            && Screens.All.Any(s => s.WorkingArea.Contains(new PixelPoint(left + 40, top + 20))))
-        {
-            WindowStartupLocation = WindowStartupLocation.Manual;
-            Position = new PixelPoint(left, top);
-        }
+        RestoreBounds(ui);
 
         if (ui.Maximized)
         {
@@ -306,12 +233,12 @@ internal sealed partial class MainWindow : Window
         }
 
         _vm.ShowCard = ui.CardVisible;
-        if (ui.CardWidth is { } cardWidth && cardWidth >= (CustosEdition.IsLinux ? LinuxMinCardWidth : 280) && cardWidth <= 2000)
+        if (ui.CardWidth is { } cardWidth && cardWidth >= MinCardWidth && cardWidth <= 2000)
         {
             _cardWidth = new GridLength(ui.CardWidth.Value);
         }
 
-        if (ui.TabsHeight is { } tabsHeight && tabsHeight >= (CustosEdition.IsLinux ? LinuxMinTabsHeight : 120) && tabsHeight <= 2000)
+        if (ui.TabsHeight is { } tabsHeight && tabsHeight >= MinTabsHeight && tabsHeight <= 2000)
         {
             Body.RowDefinitions[2].Height = new GridLength(ui.TabsHeight.Value);
         }
@@ -323,18 +250,18 @@ internal sealed partial class MainWindow : Window
         _vm.IsLogTab = ui.BottomTab is not (1 or 2);
     }
 
-    private void RestoreLinuxBounds(UiState ui)
+    private void RestoreBounds(UiState ui)
     {
         bool savedWidth = ui.Width is > 0 and <= 10000;
         bool savedHeight = ui.Height is > 0 and <= 10000;
         if (savedWidth)
         {
-            Width = Math.Max(LinuxMinWidth, ui.Width.GetValueOrDefault());
+            Width = Math.Max(MinimumWindowWidth, ui.Width.GetValueOrDefault());
         }
 
         if (savedHeight)
         {
-            Height = Math.Max(LinuxMinHeight, ui.Height.GetValueOrDefault());
+            Height = Math.Max(MinimumWindowHeight, ui.Height.GetValueOrDefault());
         }
 
         Screen? screen = null;
@@ -352,10 +279,10 @@ internal sealed partial class MainWindow : Window
 
         if ((screen ?? Screens.ScreenFromWindow(this) ?? Screens.Primary) is { } startScreen)
         {
-            bool fits = ScreenFit.FitLinuxMain(this, startScreen, LinuxMinWidth, LinuxMinHeight);
+            bool fits = ScreenFit.FitMain(this, startScreen, MinimumWindowWidth, MinimumWindowHeight);
             if (saved is { } position)
             {
-                Position = ScreenFit.ClampLinuxMainPosition(this, position, startScreen);
+                Position = ScreenFit.ClampMainPosition(this, position, startScreen);
             }
 
             if (!fits && !savedWidth && !savedHeight)
@@ -373,8 +300,8 @@ internal sealed partial class MainWindow : Window
         {
             ui.Left = Position.X;
             ui.Top = Position.Y;
-            ui.Width = (int)Math.Round(CustosEdition.IsLinux ? ClientSize.Width : Width);
-            ui.Height = (int)Math.Round(CustosEdition.IsLinux ? ClientSize.Height : Height);
+            ui.Width = (int)Math.Round(ClientSize.Width);
+            ui.Height = (int)Math.Round(ClientSize.Height);
         }
 
         ui.CardVisible = _vm.ShowCard;
@@ -429,7 +356,7 @@ internal sealed partial class MainWindow : Window
 
     private void OnViewModelChanged(object? sender, PropertyChangedEventArgs e)
     {
-        if (CustosEdition.IsLinux && e.PropertyName == nameof(MainViewModel.ShowAdminsOnly))
+        if (e.PropertyName == nameof(MainViewModel.ShowAdminsOnly))
         {
             FitToolbar();
         }
@@ -519,7 +446,7 @@ internal sealed partial class MainWindow : Window
         if (_vm.ShowCard)
         {
             columns[1].Width = new GridLength(14);
-            columns[2].MinWidth = CustosEdition.IsLinux ? LinuxMinCardWidth : 280;
+            columns[2].MinWidth = MinCardWidth;
             columns[2].Width = _cardWidth;
         }
         else

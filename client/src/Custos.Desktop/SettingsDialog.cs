@@ -19,8 +19,8 @@ internal sealed class SettingsDialog : FormDialog
     private static readonly string[] TrayModeValues = [TrayModes.Full, TrayModes.Status, TrayModes.Hidden];
 
     private readonly ServiceMonitor _monitor;
-    private readonly UiState? _ui;
-    private readonly ChoiceItem? _interfaceLanguage;
+    private readonly UiState _ui;
+    private readonly ChoiceItem _interfaceLanguage;
     private AgentSettings _initialSettings;
     private readonly bool _canEdit;
     private readonly bool _isAdmin;
@@ -50,11 +50,11 @@ internal sealed class SettingsDialog : FormDialog
     private readonly ChoiceItem _priority = new(L(Strings.CopyPriority), [Strings.PriorityLow, Strings.PriorityNormal], 0, 300) { Help = Strings.CopyPriorityHelp };
     private readonly ChoiceItem _language = new(L(Strings.ServiceLanguage), [Strings.LanguageAuto, Strings.LanguageRussian, Strings.LanguageEnglish], 0, 300)
     {
-        Help = CustosEdition.IsLinux ? DesktopStrings.LinuxServiceLanguageHelp : Strings.ServiceLanguageHelp,
+        Help = DesktopStrings.LinuxServiceLanguageHelp,
     };
 
     private readonly CheckItem _checkUpdates = new(Strings.CheckUpdates, description: Strings.Format(Strings.CheckUpdatesHelp, CustosInfo.GitHubRepository));
-    private readonly ChoiceItem? _agentChannel;
+    private readonly ChoiceItem _agentChannel;
     private string _initialAgentChannel = ProgramReleases.StableChannel;
     private readonly LinuxPackageUpdates? _packageUpdates;
     private readonly HeadingItem? _agentUpdatesHeading;
@@ -67,9 +67,8 @@ internal sealed class SettingsDialog : FormDialog
     private readonly CardsItem _accounts = new(Strings.AccountNotUsed);
     private readonly ButtonItem _addAccount;
     private readonly List<ButtonItem> _connectCloud = [];
-    private CloudAppsResult? _cloudAppsResult;
 
-    public SettingsDialog(ServiceMonitor monitor, UiState? ui = null)
+    public SettingsDialog(ServiceMonitor monitor, UiState ui)
         : base(Strings.SettingsTitle, 760, sizable: true)
     {
         _monitor = monitor;
@@ -79,12 +78,9 @@ internal sealed class SettingsDialog : FormDialog
         bool connected = monitor.IsConnected;
         var failed = (Action<Exception>)(ex => ShowError(ex.Message));
 
-        if (_linux && ui is not null)
-        {
-            _interfaceLanguage = InterfaceLanguage.Choice(ui.InterfaceLanguage);
-            Items.Add(new HeadingItem(Strings.SettingsLook));
-            Items.Add(_interfaceLanguage);
-        }
+        _interfaceLanguage = InterfaceLanguage.Choice(ui.InterfaceLanguage);
+        Items.Add(new HeadingItem(Strings.SettingsLook));
+        Items.Add(_interfaceLanguage);
 
         _ = new MonitorSettingsSection(this, monitor, ShowError);
         Items.Add(_allowRemoteEdit);
@@ -123,13 +119,10 @@ internal sealed class SettingsDialog : FormDialog
             Items.Add(_agentUpdatesHeading);
         }
         Items.Add(_checkUpdates);
-        if (_linux)
-        {
-            _initialAgentChannel = ProgramReleases.NormalizeChannel(monitor.Snapshot?.Settings.ProgramUpdateChannel);
-            _agentChannel = LinuxPackageUpdates.ChannelChoice(_initialAgentChannel);
-            _agentChannel.OnChange = ShowUpdates;
-            Items.Add(_agentChannel);
-        }
+        _initialAgentChannel = ProgramReleases.NormalizeChannel(monitor.Snapshot?.Settings.ProgramUpdateChannel);
+        _agentChannel = LinuxPackageUpdates.ChannelChoice(_initialAgentChannel);
+        _agentChannel.OnChange = ShowUpdates;
+        Items.Add(_agentChannel);
         Items.Add(_updatesState);
         Items.Add(_updatesCheck);
 
@@ -178,7 +171,7 @@ internal sealed class SettingsDialog : FormDialog
         Items.Add(new RowItem([.. accountButtons]));
         if (!_canEdit)
         {
-            Items.Add(new NoteItem(_interfaceLanguage is null ? Strings.SettingsReadOnly : DesktopStrings.LinuxServiceSettingsReadOnly));
+            Items.Add(new NoteItem(DesktopStrings.LinuxServiceSettingsReadOnly));
         }
 
         var settings = _initialSettings = monitor.Snapshot?.Settings ?? new AgentSettings();
@@ -218,8 +211,6 @@ internal sealed class SettingsDialog : FormDialog
             }
         };
 
-        OkButton.IsVisible = _canEdit || _interfaceLanguage is not null;
-        CancelButton.Content = OkButton.IsVisible ? Strings.ButtonCancel : Strings.ButtonClose;
         ShowAll();
         _monitor.SnapshotChanged += OnSnapshotChanged;
         Closed += (_, _) => _monitor.SnapshotChanged -= OnSnapshotChanged;
@@ -233,11 +224,6 @@ internal sealed class SettingsDialog : FormDialog
 
     protected override async Task<bool> OkAsync()
     {
-        if (_interfaceLanguage is null || _ui is null)
-        {
-            return await SaveAgentSettingsAsync() && await SaveAgentChannelAsync();
-        }
-
         if ((_canEdit && HasAgentChanges() && !await SaveAgentSettingsAsync()) || !await SaveAgentChannelAsync())
         {
             return false;
@@ -269,6 +255,7 @@ internal sealed class SettingsDialog : FormDialog
     }
 
     private string SelectedLogLevel => _logLevel.Selected == 1 ? LogLevels.Files : LogLevels.Summary;
+    private string SelectedTrayMode => TrayModeValues[Math.Max(0, _trayMode.Selected)];
     private string SelectedPriority => _priority.Selected == 1 ? "normal" : "low";
     private string SelectedLogLanguage => Languages[Math.Max(0, _language.Selected)];
 
@@ -276,16 +263,17 @@ internal sealed class SettingsDialog : FormDialog
         || SelectedLogLevel != _initialSettings.DefaultLogLevel || _retention.Value != _initialSettings.LogRetentionDays
         || _historyRetention.Value != _initialSettings.HistoryRetentionDays || SelectedPriority != _initialSettings.ProcessPriority
         || SelectedLogLanguage != _initialSettings.Language || _allowAll.On != _initialSettings.AllowAllUsersEdit
+        || (!_linux && SelectedTrayMode != _initialSettings.TrayMode)
         || _allowRemoteEdit.On != _initialSettings.AllowRemoteEdit || (_checkUpdates.IsEnabled && _checkUpdates.On != _initialSettings.CheckUpdates);
 
     private async Task<bool> SaveAgentChannelAsync()
     {
-        if (_agentChannel is not { IsEnabled: true } choice)
+        if (!_agentChannel.IsEnabled)
         {
             return true;
         }
 
-        string channel = LinuxPackageUpdates.SelectedChannel(choice);
+        string channel = LinuxPackageUpdates.SelectedChannel(_agentChannel);
         if (channel == _initialAgentChannel)
         {
             return true;
@@ -333,7 +321,7 @@ internal sealed class SettingsDialog : FormDialog
         settings.Language = Edited(SelectedLogLanguage, _initialSettings.Language, current.Language);
         if (!_linux)
         {
-            settings.TrayMode = TrayModeValues[Math.Max(0, _trayMode.Selected)];
+            settings.TrayMode = Edited(SelectedTrayMode, _initialSettings.TrayMode, current.TrayMode);
         }
 
         settings.AllowAllUsersEdit = Edited(_allowAll.On, _initialSettings.AllowAllUsersEdit, current.AllowAllUsersEdit);
@@ -355,8 +343,8 @@ internal sealed class SettingsDialog : FormDialog
         return result.Ok;
     }
 
-    private T Edited<T>(T selected, T initial, T current) =>
-        _interfaceLanguage is not null && EqualityComparer<T>.Default.Equals(selected, initial) ? current : selected;
+    private static T Edited<T>(T selected, T initial, T current) =>
+        EqualityComparer<T>.Default.Equals(selected, initial) ? current : selected;
 
     private static string L(string label) => label.TrimEnd(':', ' ');
 
@@ -397,13 +385,19 @@ internal sealed class SettingsDialog : FormDialog
             _agentUpdatesHeading.IsVisible = !update.ManagedByPackage;
         }
 
-        bool pendingChannel = false;
-        if (_agentChannel is not null)
+        if (update.Channel is { } current && current != _initialAgentChannel)
         {
-            _agentChannel.IsVisible = update.Channel is not null;
-            _agentChannel.IsEnabled = update.Channel is not null && _canEdit && _isAdmin && !update.Installing;
-            pendingChannel = _agentChannel.IsEnabled && LinuxPackageUpdates.SelectedChannel(_agentChannel) != update.Channel;
+            if (LinuxPackageUpdates.SelectedChannel(_agentChannel) == _initialAgentChannel)
+            {
+                _agentChannel.Load(current == ProgramReleases.PreviewChannel ? 1 : 0);
+            }
+
+            _initialAgentChannel = current;
         }
+
+        _agentChannel.IsVisible = update.Channel is not null && !site && !update.ManagedByPackage;
+        _agentChannel.IsEnabled = _agentChannel.IsVisible && _canEdit && _isAdmin && !update.Installing;
+        bool pendingChannel = _agentChannel.IsEnabled && LinuxPackageUpdates.SelectedChannel(_agentChannel) != update.Channel;
 
         if (update.ManagedByPackage)
         {
@@ -604,25 +598,25 @@ internal sealed class SettingsDialog : FormDialog
     /// <summary>Which services this version has an application for; only administrators may ask.</summary>
     private async Task LoadCloudAppsAsync()
     {
-        _cloudAppsResult = await _monitor.RequestAsync(PipeProtocol.Methods.CloudAppsGet, EmptyRequest.Instance,
-            IpcJsonContext.Default.EmptyRequest, IpcJsonContext.Default.CloudAppsResult);
-        var builtIn = _cloudAppsResult.BuiltIn;
+        var apps = await GetCloudAppsAsync();
+        var builtIn = apps.BuiltIn;
         string names = builtIn.Count == 0 ? Strings.SettingsCloudNone : string.Join(", ", CloudNames.Kinds.Where(builtIn.Contains).Select(CloudNames.Name));
         _cloudApps.Show(Strings.Format(Strings.SettingsCloudBuiltIn, names), Tone.Plain);
         _cloudOwn.IsEnabled = true;
     }
 
+    private Task<CloudAppsResult> GetCloudAppsAsync() =>
+        _monitor.RequestAsync(PipeProtocol.Methods.CloudAppsGet, EmptyRequest.Instance,
+            IpcJsonContext.Default.EmptyRequest, IpcJsonContext.Default.CloudAppsResult);
+
     private async Task EditCloudAppsAsync()
     {
-        if (_cloudAppsResult is not { } current)
+        if (!_isAdmin || !await _monitor.EnsureUnlockedAsync())
         {
             return;
         }
 
-        var dialog = new CloudAppsDialog(_monitor, current);
-        if (await dialog.ShowAsync(this, _monitor))
-        {
-            current.Own = dialog.Entered();
-        }
+        var dialog = new CloudAppsDialog(_monitor, await GetCloudAppsAsync());
+        await dialog.ShowAsync(this, _monitor);
     }
 }

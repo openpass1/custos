@@ -3,19 +3,20 @@ using System.Diagnostics;
 using System.Runtime.InteropServices;
 using System.ServiceProcess;
 using Custos.Core;
+using Custos.Desktop;
 using Custos.Gui;
 
 namespace Custos.Windows;
 
 /// <summary>
-/// «Запустить службу» and «Остановить службу» of the tray menu, as in Custos.exe. Only administrators may start or
-/// stop a Windows service, so the program starts a second copy of itself with administrator rights (the Windows UAC
-/// prompt). That copy does nothing else: it starts or stops the service, waits for it, says so if it failed, and quits.
+/// Runs service start, stop and restart from the tray. A helper copy handles each operation with one UAC prompt,
+/// waits for the service to reach its requested state and reports Windows errors to the user.
 /// </summary>
 internal static partial class ServiceControl
 {
     public const string StartArgument = "--service-start";
     public const string StopArgument = "--service-stop";
+    public const string RestartArgument = "--service-restart";
 
     /// <summary>The user said "No" to the UAC prompt.</summary>
     private const int ErrorCancelled = 1223;
@@ -43,15 +44,21 @@ internal static partial class ServiceControl
         }
     }
 
-    /// <summary>Starts the copy with administrator rights; false when the user refused the UAC prompt.</summary>
-    public static bool RequestElevated(bool start)
+    /// <summary>Runs the elevated helper and returns whether it completed the requested operation.</summary>
+    public static async Task<bool> RequestElevatedAsync(SystemServiceAction action)
     {
         if (Environment.ProcessPath is not { } path)
         {
             return false;
         }
 
-        var info = new ProcessStartInfo(path, start ? StartArgument : StopArgument)
+        var info = new ProcessStartInfo(path, action switch
+        {
+            SystemServiceAction.Start => StartArgument,
+            SystemServiceAction.Stop => StopArgument,
+            SystemServiceAction.Restart => RestartArgument,
+            _ => throw new ArgumentOutOfRangeException(nameof(action)),
+        })
         {
             UseShellExecute = true,
             Verb = "runas",
@@ -59,7 +66,13 @@ internal static partial class ServiceControl
         try
         {
             using var process = Process.Start(info);
-            return true;
+            if (process is null)
+            {
+                return false;
+            }
+
+            await process.WaitForExitAsync().ConfigureAwait(false);
+            return process.ExitCode == 0;
         }
         catch (Win32Exception ex) when (ex.NativeErrorCode == ErrorCancelled)
         {
@@ -68,21 +81,12 @@ internal static partial class ServiceControl
     }
 
     /// <summary>The copy with administrator rights: starts or stops the service and waits for it. Returns the exit code.</summary>
-    public static int Run(bool start)
+    public static int Run(string command)
     {
         try
         {
             using var service = new ServiceController(CustosInfo.ServiceName);
-            if (start)
-            {
-                if (service.Status is not (ServiceControllerStatus.Running or ServiceControllerStatus.StartPending))
-                {
-                    service.Start();
-                }
-
-                service.WaitForStatus(ServiceControllerStatus.Running, WaitLimit);
-            }
-            else
+            if (command is StopArgument or RestartArgument)
             {
                 if (service.Status is not (ServiceControllerStatus.Stopped or ServiceControllerStatus.StopPending))
                 {
@@ -92,13 +96,25 @@ internal static partial class ServiceControl
                 service.WaitForStatus(ServiceControllerStatus.Stopped, WaitLimit);
             }
 
+            if (command is StartArgument or RestartArgument)
+            {
+                service.Refresh();
+                if (service.Status is not (ServiceControllerStatus.Running or ServiceControllerStatus.StartPending))
+                {
+                    service.Start();
+                }
+
+                service.WaitForStatus(ServiceControllerStatus.Running, WaitLimit);
+            }
+
             return 0;
         }
         catch (Exception ex) when (ex is InvalidOperationException or Win32Exception or System.ServiceProcess.TimeoutException)
         {
             // InvalidOperationException wraps the Windows error ("The service did not respond…") in InnerException.
             string reason = ex.InnerException?.Message ?? ex.Message;
-            _ = MessageBox(IntPtr.Zero, Strings.Format(start ? Strings.ServiceStartFailed : Strings.ServiceStopFailed, reason), Strings.AppTitle, MessageBoxError);
+            _ = MessageBox(IntPtr.Zero, Strings.Format(command == StartArgument ? Strings.ServiceStartFailed
+                : command == StopArgument ? Strings.ServiceStopFailed : DesktopStrings.SystemServiceFailed, reason), Strings.AppTitle, MessageBoxError);
             return 1;
         }
     }
