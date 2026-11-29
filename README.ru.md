@@ -1,6 +1,6 @@
 # CUSTOS
 
-Агенты резервного копирования для Windows, macOS и Linux с мониторингом на своём сервере. В Windows CUSTOS — бесплатная замена Cobian Backup 11.
+Агенты резервного копирования для Windows, macOS и Linux с мониторингом на своём сервере.
 
 [English version](README.md)
 
