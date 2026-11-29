@@ -44,12 +44,15 @@ A desktop panel with tray support can display the CUSTOS icon while the window i
 the `custos-desktop` package. On a machine running 1.5.0 or an earlier preview, install the first compatible DEB or RPM
 locally. Later upgrades use the normal Monitor workflow.
 
-1. In Monitor **Updates**, download the Linux update ZIP from a newer release that includes Linux Desktop. Mark that Linux version as current.
-2. Select the machine in **Updates → Machines** and choose the CUSTOS update action. The machine needs HTTPS access to
+1. Under **Updates → Update packages**, download the shared ZIP from a release that includes Linux Desktop using
+   the **Linux agent** row. Assign it for deployment and confirm that the **Linux Desktop** row shows that version.
+2. Select the machine under **Machines** and choose **Update CUSTOS**. The machine needs HTTPS access to
    GitHub Releases to fetch its DEB or RPM. The selected Linux ZIP supplies the expected file size and SHA-256.
 3. Check the command result and the reported agent version in Monitor. Reopen the window once when upgrading from
    versions 1.5.1 or 1.5.2. From 1.5.3 onward, a running window reopens in the same user session after the updated
    package service connects. If a dialog is open, CUSTOS waits for you to close it.
+
+[Deploying packages in Monitor](../../../server/INSTALL.en.md#deploy-client-updates)
 
 If the desktop window uses a separately installed agent in `/opt/custos`, the Monitor command updates that agent.
 Use the desktop package installer to update the window on that machine.

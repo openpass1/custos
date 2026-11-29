@@ -62,9 +62,9 @@ from a Linux server over SSH.
 - **Monitor:** follow the guide for [CloudPanel](server/INSTALL.en.md) or [plain Debian or Ubuntu](server/INSTALL.en.md#debian-and-ubuntu-one-command).
   The [update section](server/INSTALL.en.md#updating) covers the web UI and offline upgrades.
 
-<img src="docs/screenshots/ru/client-main-window.png" alt="CUSTOS for Windows: the main window with the task list and the card of the selected task (Russian interface)">
+<img src="docs/screenshots/en/client-main-window.png" alt="CUSTOS for Windows: the main window with the task list and the card of the selected task">
 
-<img src="docs/screenshots/en/site-dashboard.png" alt="CUSTOS Monitor: dashboard with seven computers, an open problem, two copies in progress and the results of the last 30 days">
+<img src="docs/screenshots/en/site-dashboard.png" alt="CUSTOS Monitor in dark mode with the Manage sidebar, backup progress and 30-day results">
 
 ## CUSTOS for Windows
 
@@ -100,6 +100,8 @@ from a Linux server over SSH.
 |---|---|
 | Agent guides | [Windows](client/README.md#windows), [legacy](client/README.md#edition-for-windows-7-and-81), [macOS](client/README.md#macos), [Linux desktop](client/linux/desktop/README.md), [Linux server](client/README.md#custos-for-linux). Backups, destinations, updates, task migration and development. |
 | [server/INSTALL.en.md](server/INSTALL.en.md), [server/INSTALL.md](server/INSTALL.md) | Installing and updating the site on CloudPanel or plain nginx, Telegram, e-mail, Zabbix |
+| [Recover or move Monitor](server/RECOVERY.en.md) | Restore the database, server keys, configuration and access for existing agents |
+| [Release CUSTOS](docs/RELEASING.md) | Build and publish Windows, macOS, Linux, Legacy and Monitor releases |
 | [server/README.md](server/README.md) | How the site is built, tests, the fake agent |
 | [helper/README.md](helper/README.md) | Using custos-helper to read backups over SSH (in Russian) |
 | [docs/](docs/) | Specifications (in Russian) and the [protocol](docs/protocol.md) between the program and the site |

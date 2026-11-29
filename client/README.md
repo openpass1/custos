@@ -13,6 +13,15 @@ includes Windows and run it as an administrator. For Windows 7 SP1 and 8.1, see 
 In the main window, create a task, add a source and a destination, then choose a schedule. Save the task, run it once
 and check the result. [Connect to CUSTOS Monitor](#monitoring-server) if you want to manage the machine remotely.
 
+### Test your first restore on Windows
+
+1. Back up a small folder and confirm the run completed under **Run history**.
+2. As an administrator, choose **Restore**, then **Backups of the task**. Select the task and choose **Find backups**.
+   Enter the archive password in the search dialog if the backup needs one.
+3. Pick a backup date. Under **Restore to**, choose **Another folder** and specify an empty folder outside the
+   source and backup storage. Leave **Skip it** selected for existing files and choose **Restore**.
+4. Check the result in the restore dialog. Open several restored files and compare them with the originals.
+
 ## Projects
 
 C# / .NET 10 for the current agents, and .NET 6 x86 for legacy Windows. Specification:
@@ -499,8 +508,8 @@ on the drive: on Google it is the folder «CUSTOS» that the program creates its
 invisible to it), on Yandex and Dropbox it is the app folder («Apps/…»). Archives, grandfather-father-son retention,
 checks and restore work as they do with a folder.
 
-- **Connecting an account.** «Settings» → «Cloud drives» → «Connect a cloud drive…», or «Connect…» in the destination
-  window. Administrator rights are needed: the account lets the service (SYSTEM) into somebody's cloud. The program
+- **Connecting an account.** In the standard Windows client, go to **Settings → All settings… → Accounts for network folders, servers and cloud
+  drives**, then select the provider. You can also use **Connect…** in the destination dialog. Administrator rights are needed: the account lets the service (SYSTEM) into somebody's cloud. The program
   opens the sign-in page of the service in the browser; after sign-in and consent the browser returns to the program
   by itself. If the browser is open on another computer or could not return, copy the code from the service's page
   (or the address from the browser's address bar) into «Code or address» and press «Connect». CUSTOS never sees or
@@ -525,13 +534,11 @@ checks and restore work as they do with a folder.
 
 ### CUSTOS applications at the services
 
-To sign in to a cloud, the service must have an application registered. CUSTOS releases and builds from GitHub
-Actions carry the project owner's application for Google Drive only. For Yandex Disk and Dropbox register your own
-application with the steps below: it is free and takes a few minutes. You can have your own application for Google
-too, and you need one if you build CUSTOS yourself. Enter it in «Settings» → «Cloud drives» → «Own applications…»
-(on this computer only; tasks and connected accounts do not change, and an account is connected again with
-«Connect again…»).
-The names of the items on the services' sites change over time; the idea stays the same.
+Cloud sign-in requires an application registered with the provider. The **Cloud drives** section lists the
+applications included in your build. If the provider you need is missing, register your own application using
+the steps below. In Windows, enter the values under **Settings → All settings… → Cloud drives → Own applications…**
+or select **Own applications…** in the sign-in dialog. To use a different application with an existing account,
+select **Connect again…** for that account.
 
 **Google Drive** (https://console.cloud.google.com):
 
@@ -588,9 +595,9 @@ does not end up in the public repository.
 ## Monitoring server
 
 Connecting is optional: CUSTOS works fully without a server. Connecting needs the connection line. It is copied on the
-site («Settings» → «Connecting agents») and holds the site address, the registration code and the fingerprint of the
-server key: `http://custos.example.lan#K7QHM-2XARV-4NTB6-EWZ3P-LC5DQ#3F2A-91C0-77DE-0B14`.
-Paste the line in the installer or open **All settings → Monitoring server**, use the paste button in the
+**Install** page in CUSTOS Monitor, also available from **Machines → Add a machine**. The line contains the site
+address, the registration code and the server key fingerprint: `http://custos.example.lan#K7QHM-2XARV-4NTB6-EWZ3P-LC5DQ#3F2A-91C0-77DE-0B14`.
+Paste the line in the installer or open **Settings → All settings… → Monitoring server**, use the paste button in the
 connection field, then select **Connect** as an administrator. The fingerprint verifies the server on first
 contact. Once connected, the page shows the address and both key fingerprints. In the standard Windows client,
 choose **Change server…** to enter another address. Confirming the change discards reports queued for the old
@@ -628,7 +635,7 @@ edition. A machine connected to Monitor receives the package selected on its ser
   compares its SHA-256 with the one published on GitHub (the file's digest or `SHA256SUMS.txt`) and installs it the
   same way as an update from the site: it waits for the current task to end, starts `Custos.Updater.exe`, and puts the
   previous version back if the new one fails. A package that does not match the sum is deleted and not installed.
-- **Settings → «Updates» → «Check GitHub for new versions once a day»** (on by default) and the «Check now» button. The
+- **Settings → All settings… → Updates → Check GitHub for new versions once a day** (on by default) and the «Check now» button. The
   same place shows when the last check was and what it found. With the box unticked the service never asks GitHub.
 - **A computer connected to a monitoring server never asks GitHub**, even with the box ticked: the site installs its
   updates.
@@ -779,7 +786,8 @@ as you save. The service has its own log language. Every journal entry shows its
 | `C:\ProgramData\CUSTOS\config\program-update.json` | The last check of GitHub for a new version of the program (computers without a monitoring server) |
 | `%APPDATA%\CUSTOS\window.json` (standard), `ui.json` (Legacy) | Window layout and preferences for this Windows user |
 | `%APPDATA%\CUSTOS\last-known.json` | The theme and the tray mode the service gave last, so the interface starts in them before the service answers |
-| `%APPDATA%\CUSTOS\gui-errors.log` | Unexpected errors of the interface, with details |
+| `%APPDATA%\CUSTOS\desktop-errors.log` | Unexpected errors of the standard Windows window |
+| `%APPDATA%\CUSTOS\gui-errors.log` | Unexpected errors of the Legacy window |
 | `C:\Program Files\CUSTOS\7z.dll`, `7-Zip-License.txt` | 7-Zip library for 7z archives (x64, GNU LGPL) and its license |
 | `C:\Program Files\CUSTOS\THIRD-PARTY-NOTICES.txt` | Licenses of the other libraries CUSTOS ships with (SSH.NET, BouncyCastle, SharpZipLib, Serilog, SQLite …) |
 
@@ -801,6 +809,9 @@ or the tray as the user left it. This applies on the first update **from** a ver
   3003/3004 7-Zip updated / update failed, 1100/1101 monitoring server lost for 5 minutes / back, 4000/4001 update
   installed / failed (from the server or GitHub), 9000 unexpected error (details in the log file). Full list in
   section 6.10 of the specification.
+- For a connection failure, take the full local date and time from the daily journal or events 1100 and 1101.
+  Look for `/api/v1/agent/heartbeat` from the machine's IP in the site's nginx access log for the same interval,
+  accounting for the server's time zone. Its path is set in the site's nginx virtual host.
 - To watch the service live, stop it and start it in an administrator console:
   `sc.exe stop CustosService`, then `& "C:\Program Files\CUSTOS\CustosService.exe"` (Ctrl+C to stop), then
   `sc.exe start CustosService`.

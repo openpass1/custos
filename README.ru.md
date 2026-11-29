@@ -64,7 +64,7 @@ ZIP-пакеты, например `custos-linux-<версия>.zip`, загру
 
 <img src="docs/screenshots/ru/client-main-window.png" alt="CUSTOS для Windows: главное окно со списком заданий и карточкой выбранного задания">
 
-<img src="docs/screenshots/ru/site-dashboard.png" alt="CUSTOS Monitor: главная страница с семью компьютерами, открытой проблемой, двумя идущими копиями и результатами за 30 дней">
+<img src="docs/screenshots/ru/site-dashboard.png" alt="CUSTOS Monitor в тёмной теме с меню управления, ходом копирования и результатами за 30 дней">
 
 ## CUSTOS для Windows
 
@@ -103,6 +103,8 @@ ZIP-пакеты, например `custos-linux-<версия>.zip`, загру
 |---|---|
 | Руководства агентов | [Windows](client/README.ru.md#windows), [legacy](client/README.ru.md#версия-для-windows-7-и-81), [macOS](client/README.ru.md#macos), [Рабочий стол Linux](client/linux/desktop/README.ru.md), [Linux-сервер](client/README.ru.md#custos-для-linux). Резервное копирование, места хранения, обновления, перенос заданий и разработка. |
 | [server/INSTALL.md](server/INSTALL.md), [server/INSTALL.en.md](server/INSTALL.en.md) | Установка и обновление сайта на CloudPanel или на чистом nginx, Telegram, почта, Zabbix |
+| [Восстановление и перенос Monitor](server/RECOVERY.md) | Восстановление базы, настроек, ключей и связи с агентами |
+| [Как выпустить CUSTOS](docs/RELEASING.ru.md) | Сборка и публикация Windows, macOS, Linux, Legacy и Monitor |
 | [server/README.md](server/README.md) | Устройство сайта, тесты, имитатор агента (на английском) |
 | [helper/README.md](helper/README.md) | Как забирать данные через custos-helper по SSH |
 | [docs/](docs/) | Технические задания и [протокол](docs/protocol.md) между программой и сайтом |
