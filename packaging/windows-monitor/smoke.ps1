@@ -2,6 +2,7 @@ param([Parameter(Mandatory)][string]$Installer)
 $ErrorActionPreference = 'Stop'
 $app = "$env:ProgramFiles\CUSTOS Monitor"
 $php = "$app\php\php.exe"
+$env:PHPRC = "$app\php\php.ini"
 $env:OPENSSL_CONF = "$app\php\extras\ssl\openssl.cnf"
 function Install($file) {
     $result = Start-Process $file -ArgumentList '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART' -Wait -PassThru

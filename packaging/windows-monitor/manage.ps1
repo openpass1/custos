@@ -1,5 +1,5 @@
 # Windows PowerShell 5.1. Run by the Monitor installer; the scheduled Cron action runs as LocalService.
-param([ValidateSet('Install','Stop','Remove','Cron')][string]$Action, [string]$Language = 'en')
+param([Parameter(Mandatory)][ValidateSet('Install','Stop','Remove','Cron')][string]$Action, [string]$Language = 'en')
 $ErrorActionPreference = 'Stop'
 $app = $PSScriptRoot
 $state = "$app\data"
@@ -7,6 +7,7 @@ $dbService = 'CustosMonitorDB'
 $webService = 'CustosMonitorWeb'
 $taskName = 'CUSTOS Monitor maintenance'
 $php = "$app\php\php.exe"
+$env:PHPRC = "$app\php\php.ini"
 $env:OPENSSL_CONF = "$app\php\extras\ssl\openssl.cnf"
 $env:PATH = "$app\php;$env:SystemRoot\System32;$env:SystemRoot"
 if ($Action -eq 'Cron') {
@@ -15,8 +16,14 @@ if ($Action -eq 'Cron') {
 }
 
 function Run([string]$file, [string[]]$arguments) {
-    & $file @arguments
-    if ($LASTEXITCODE -ne 0) { throw "$(Split-Path $file -Leaf) exited with $LASTEXITCODE" }
+    # Native programs also use stderr for success messages (notably httpd -t).
+    $ErrorActionPreference = 'Continue'
+    $output = & $file @arguments 2>&1
+    if ($LASTEXITCODE -ne 0) {
+        $message = ($output | Select-Object -Last 8) -join [Environment]::NewLine
+        if ($rootPassword) { $message = $message.Replace($rootPassword, '[redacted]') }
+        throw "$(Split-Path $file -Leaf) exited with ${LASTEXITCODE}: $message"
+    }
 }
 function Write-Text($path, $value) {
     [IO.File]::WriteAllText($path, $value, (New-Object Text.UTF8Encoding($false)))

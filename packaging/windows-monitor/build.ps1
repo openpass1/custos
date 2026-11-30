@@ -24,6 +24,7 @@ try {
     $apache = Download 'https://www.apachelounge.com/download/VS18/binaries/httpd-2.4.71-261112-Win64-VS18.zip' 'apache.zip' '44961A929DFF16B767B3ADBCEA55760A942A00239B2891DC55806BE34029E1FC'
     Expand-Bundle $apache "$work/apache"
     Move-Item "$work/apache/Apache24" "$stage/apache"
+    Get-ChildItem "$work/apache" -File | Copy-Item -Destination "$stage/apache" -Force
 
     $phpFile = 'php-8.5.13-Win32-vs17-x64.zip'
     $phpHash = '792FE1553895EE98F9BC3C9D50C539910F7D0066676A6523207CA91429D4D475'

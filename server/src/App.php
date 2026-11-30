@@ -251,7 +251,11 @@ final class App
     /** Updates of the site itself, as the site queues them. */
     public function siteUpdate(): SiteUpdate
     {
-        return $this->services[SiteUpdate::class] ??= new SiteUpdate($this->releases(), $this->config->varDir());
+        return $this->services[SiteUpdate::class] ??= new SiteUpdate(
+            $this->releases(),
+            $this->config->varDir(),
+            (bool) $this->config->get('installer_managed', false),
+        );
     }
 
     /**

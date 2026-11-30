@@ -2,6 +2,8 @@
 AppId={{6FA92506-0EC8-4BBE-BC28-8BAB28D5AD19}
 AppName=CUSTOS Monitor
 AppVersion={#MonitorVersion}
+VersionInfoVersion={#MonitorVersion}
+AppPublisher=CUSTOS
 DefaultDirName={autopf}\CUSTOS Monitor
 DisableDirPage=yes
 DefaultGroupName=CUSTOS Monitor
@@ -33,8 +35,8 @@ ru.BadPassword=Введите одинаковый пароль длиной н�
 en.Failed=Monitor setup could not finish. See the monitor-setup.log file in the application folder.
 ru.Failed=Установку Monitor завершить не удалось. Подробности в файле monitor-setup.log в папке программы.
 
-en.Lan=Allow computers on the local network to connect
-ru.Lan=Разрешить подключение компьютерам локальной сети
+en.Lan=Allow computers on the local network to connect over HTTP
+ru.Lan=Разрешить подключение по HTTP из локальной сети
 
 [Tasks]
 Name: "lan"; Description: "{cm:Lan}"; Flags: unchecked
