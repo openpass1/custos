@@ -165,6 +165,23 @@
     <Setter Property="Track" Value="{DynamicResource Shade}" />
   </Style>
 
+  <Style Selector="p|Ring.measuring">
+    <Style.Animations>
+      <Animation Duration="0:0:1" IterationCount="Infinite">
+        <KeyFrame Cue="0%"><Setter Property="RotateTransform.Angle" Value="0" /></KeyFrame>
+        <KeyFrame Cue="100%"><Setter Property="RotateTransform.Angle" Value="360" /></KeyFrame>
+      </Animation>
+    </Style.Animations>
+  </Style>
+
+  <Style Selector="Border.archive-estimate">
+    <Setter Property="Background" Value="{DynamicResource SecondaryContainer}" />
+    <Setter Property="TextElement.Foreground" Value="{DynamicResource OnSecondaryContainer}" />
+    <Setter Property="CornerRadius" Value="8" />
+    <Setter Property="Padding" Value="12,8" />
+    <Setter Property="HorizontalAlignment" Value="Left" />
+  </Style>
+
   <!-- Task card. -->
   <Style Selector="Border.lead">
     <Setter Property="Width" Value="32" />
