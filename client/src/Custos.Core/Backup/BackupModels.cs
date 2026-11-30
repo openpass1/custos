@@ -49,7 +49,8 @@ public sealed class BackupResult
 
     public long SourceBytes { get; set; }
 
-    public long? PlannedInputBytes { get; set; }
+    /// <summary>Logical size of the file sources after filters, before choosing changes or dumping databases.</summary>
+    public long? SourceVolumeBytes { get; set; }
 
     public long FilesProcessed { get; set; }
 

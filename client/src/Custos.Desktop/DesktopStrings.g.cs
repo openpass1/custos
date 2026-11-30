@@ -305,15 +305,6 @@ static partial class DesktopStrings
     /// <summary>The service operation could not be confirmed in time. Check the service status before retrying.</summary>
     public static string SystemServiceTimeout => Get(nameof(SystemServiceTimeout));
 
-    /// <summary>Estimated data to copy before compression, based on a comparable previous run.</summary>
-    public static string TaskInputEstimateHelp => Get(nameof(TaskInputEstimateHelp));
-
-    /// <summary>To copy {0}</summary>
-    public static string CardInputEstimate => Get(nameof(CardInputEstimate));
-
-    /// <summary>No estimate yet</summary>
-    public static string CardInputEstimateUnavailable => Get(nameof(CardInputEstimateUnavailable));
-
     /// <summary>Copy entry</summary>
     public static string LogCopyLine => Get(nameof(LogCopyLine));
 
@@ -352,4 +343,28 @@ static partial class DesktopStrings
 
     /// <summary>The estimate uses the 7-Zip formula for the selected level, dictionary and threads. Auto uses the standard ...</summary>
     public static string ArchiveMemoryHelp => Get(nameof(ArchiveMemoryHelp));
+
+    /// <summary>Size</summary>
+    public static string ColumnSourceVolume => Get(nameof(ColumnSourceVolume));
+
+    /// <summary>Source files · {0}</summary>
+    public static string CardSourceVolume => Get(nameof(CardSourceVolume));
+
+    /// <summary>Total size of the source files included by the task filters.</summary>
+    public static string SourceVolumeHelp => Get(nameof(SourceVolumeHelp));
+
+    /// <summary>Measuring source files…</summary>
+    public static string SourceVolumeChecking => Get(nameof(SourceVolumeChecking));
+
+    /// <summary>Measuring… {0}</summary>
+    public static string SourceVolumeCheckingBytes => Get(nameof(SourceVolumeCheckingBytes));
+
+    /// <summary>Waiting to measure</summary>
+    public static string SourceVolumeQueued => Get(nameof(SourceVolumeQueued));
+
+    /// <summary>Size is unavailable</summary>
+    public static string SourceVolumeUnavailable => Get(nameof(SourceVolumeUnavailable));
+
+    /// <summary>Copy selected entries</summary>
+    public static string LogCopySelected => Get(nameof(LogCopySelected));
 }

@@ -1,5 +1,9 @@
+using Avalonia.Controls;
+using Custos.Core;
 using Custos.Core.Agent;
 using Custos.Core.Ipc;
+using Custos.Core.Text;
+using Custos.Gui;
 
 namespace Custos.Desktop;
 
@@ -71,7 +75,7 @@ internal sealed class TaskRow : StateItem
     private string _lastRun = string.Empty;
     private string _result = string.Empty;
     private string _nextRun = string.Empty;
-    private string? _estimate;
+    private SourceVolumeInfo? _sourceVolume;
     private double _percent;
 
     public required string TaskId { get; init; }
@@ -88,19 +92,47 @@ internal sealed class TaskRow : StateItem
 
     public string NextRun { get => _nextRun; set => Set(ref _nextRun, value); }
 
-    public string? Estimate
+    public static bool ShowsSourceVolume => CustosEdition.Wire is null;
+
+    public static double TableMinWidth => ShowsSourceVolume ? 1046 : 930;
+
+    public static ColumnDefinitions TableColumns =>
+        new(ShowsSourceVolume ? "160,116,130,170,150,200,*" : "160,0,130,170,150,200,*");
+
+    public SourceVolumeInfo? SourceVolume
     {
-        get => _estimate;
+        get => _sourceVolume;
         set
         {
-            if (Set(ref _estimate, value))
+            if (Set(ref _sourceVolume, value))
             {
-                Changed(nameof(HasEstimate));
+                Changed(nameof(VolumeText));
+                Changed(nameof(VolumeHelp));
+                Changed(nameof(IsMeasuringVolume));
             }
         }
     }
 
-    public bool HasEstimate => Estimate is not null;
+    public bool IsMeasuringVolume => SourceVolume?.Checking == true;
+
+    public string VolumeText => SourceVolume?.Bytes is { } bytes
+        ? (IsMeasuringVolume ? string.Empty : "≈ ") + Sizes.Format(bytes)
+        : "—";
+
+    public string VolumeHelp => SourceVolume switch
+    {
+        { Checking: true } => DesktopStrings.SourceVolumeChecking,
+        { Queued: true } => DesktopStrings.SourceVolumeQueued,
+        { Bytes: not null } => DesktopStrings.SourceVolumeHelp,
+        _ => DesktopStrings.SourceVolumeUnavailable,
+    };
+
+    public string VolumeCardText => SourceVolume switch
+    {
+        { Bytes: not null, Checking: true } => Strings.Format(DesktopStrings.SourceVolumeCheckingBytes, VolumeText),
+        { Bytes: not null } => VolumeText,
+        _ => VolumeHelp,
+    };
 
     public double Percent { get => _percent; set => Set(ref _percent, value); }
 
@@ -116,7 +148,7 @@ internal sealed class TaskRow : StateItem
         LastRun = other.LastRun;
         Result = other.Result;
         NextRun = other.NextRun;
-        Estimate = other.Estimate;
+        SourceVolume = other.SourceVolume;
         Percent = other.Percent;
         State = other.State;
         LastRunTime = other.LastRunTime;

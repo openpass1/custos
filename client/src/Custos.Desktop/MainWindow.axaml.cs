@@ -321,11 +321,18 @@ internal sealed partial class MainWindow : Window
     /// <summary>The column headers of the task list: a click sorts, a second click turns the order round.</summary>
     private void BuildHeader()
     {
-        string[] titles = [Strings.ColumnTask, Strings.ColumnType, Strings.ColumnSchedule, Strings.ColumnLastRun, Strings.ColumnResult, Strings.ColumnNextRun];
+        string[] titles = [Strings.ColumnTask, Strings.ColumnType, Strings.ColumnSchedule, Strings.ColumnLastRun, Strings.ColumnResult,
+            Strings.ColumnNextRun, DesktopStrings.ColumnSourceVolume];
         var theme = this.FindResource("HeaderButton") as ControlTheme;
         for (int i = 0; i < titles.Length; i++)
         {
             int column = i;
+            bool volume = column == titles.Length - 1;
+            if (volume && !TaskRow.ShowsSourceVolume)
+            {
+                break;
+            }
+
             var arrow = new Icon { Size = 18, Kind = "arrow_upward", IsVisible = false, VerticalAlignment = VerticalAlignment.Center };
             var text = new TextBlock { Text = titles[i], VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis };
             var button = new Button
@@ -338,7 +345,7 @@ internal sealed partial class MainWindow : Window
                 _vm.SortBy(column);
                 ShowSort();
             };
-            Grid.SetColumn(button, i);
+            Grid.SetColumn(button, volume ? 1 : i == 0 ? 0 : i + 1);
             Header.Children.Add(button);
             _sortArrows.Add(arrow);
         }

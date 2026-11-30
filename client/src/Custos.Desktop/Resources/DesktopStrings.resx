@@ -315,15 +315,6 @@ Off: the contents of /srv/data go straight into &lt;backup&gt;/…</value>
   <data name="SystemServiceTimeout" xml:space="preserve">
     <value>The service operation could not be confirmed in time. Check the service status before retrying.</value>
   </data>
-  <data name="TaskInputEstimateHelp" xml:space="preserve">
-    <value>Estimated data to copy before compression, based on a comparable previous run.</value>
-  </data>
-  <data name="CardInputEstimate" xml:space="preserve">
-    <value>To copy {0}</value>
-  </data>
-  <data name="CardInputEstimateUnavailable" xml:space="preserve">
-    <value>No estimate yet</value>
-  </data>
   <data name="LogCopyLine" xml:space="preserve">
     <value>Copy entry</value>
   </data>
@@ -362,5 +353,29 @@ Off: the contents of /srv/data go straight into &lt;backup&gt;/…</value>
   </data>
   <data name="ArchiveMemoryHelp" xml:space="preserve">
     <value>The estimate uses the 7-Zip formula for the selected level, dictionary and threads. Auto uses the standard dictionary for the level and caps the thread count at the number of available physical cores. At run time, CUSTOS also checks available memory. It can lower the thread count or the dictionary size when those settings are on Auto.</value>
+  </data>
+  <data name="ColumnSourceVolume" xml:space="preserve">
+    <value>Size</value>
+  </data>
+  <data name="CardSourceVolume" xml:space="preserve">
+    <value>Source files · {0}</value>
+  </data>
+  <data name="SourceVolumeHelp" xml:space="preserve">
+    <value>Total size of the source files included by the task filters.</value>
+  </data>
+  <data name="SourceVolumeChecking" xml:space="preserve">
+    <value>Measuring source files…</value>
+  </data>
+  <data name="SourceVolumeCheckingBytes" xml:space="preserve">
+    <value>Measuring… {0}</value>
+  </data>
+  <data name="SourceVolumeQueued" xml:space="preserve">
+    <value>Waiting to measure</value>
+  </data>
+  <data name="SourceVolumeUnavailable" xml:space="preserve">
+    <value>Size is unavailable</value>
+  </data>
+  <data name="LogCopySelected" xml:space="preserve">
+    <value>Copy selected entries</value>
   </data>
 </root>

@@ -127,7 +127,7 @@ public sealed class ArchiveBackupTests : IDisposable
 
         Assert.Equal(RunStatuses.Success, second.Status);
         Assert.Equal(BackupTypes.Incremental, second.BackupType);
-        Assert.Equal(7, second.PlannedInputBytes);
+        Assert.Equal(11, second.SourceVolumeBytes);
         Assert.Equal(11, second.SourceBytes);
         var sets = SetCatalog.Scan(destination, task.Id, Access());
         Assert.Equal(2, sets.Count);

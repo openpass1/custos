@@ -1004,6 +1004,14 @@ internal sealed class InfoItem(string icon, string title, string? detail = null)
 
     public string Icon { get; } = icon;
 
+    public bool HasIcon => Icon.Length > 0;
+
+    public HorizontalAlignment Align { get; init; } = HorizontalAlignment.Stretch;
+
+    public string? Help { get; init; }
+
+    public bool HasHelp => Help is not null;
+
     public string Title
     {
         get => _title;

@@ -34,7 +34,6 @@ public sealed class AgentDatabaseTests : IDisposable
         Assert.Equal("Set 1", state.FullSetName);
         Assert.Equal(Start, state.FullAt);
         Assert.Equal(1, state.RunsSinceFull);
-        Assert.Equal(state, _database.GetBackupStates()["task"]);
 
         var last = _database.LoadFileState("task", baseFull: false);
         Assert.Equal(new FileStamp(3, 30), Assert.Single(last).Value);
@@ -73,7 +72,7 @@ public sealed class AgentDatabaseTests : IDisposable
     public void History_keeps_runs_newest_first()
     {
         var full = Record("run-1", "task", Start, RunStatuses.Success);
-        full.PlannedInputBytes = 13;
+        full.SourceVolumeBytes = 13;
         _database.SaveRun(full);
         _database.SaveRun(Record("run-2", "task", Start.AddDays(1), RunStatuses.Error));
         _database.SaveRun(Record("run-3", "other", Start, RunStatuses.Warning));
@@ -86,8 +85,8 @@ public sealed class AgentDatabaseTests : IDisposable
 
         Assert.Equal("run-2", _database.GetLastRuns()["task"].RunId);
         Assert.Equal("run-1", _database.GetLastSuccessfulRuns()["task"].RunId);
-        Assert.Equal(13, history[1].PlannedInputBytes);
-        Assert.Null(history[0].PlannedInputBytes);
+        Assert.Equal(13, history[1].SourceVolumeBytes);
+        Assert.Null(history[0].SourceVolumeBytes);
         Assert.Equal("run-3", _database.GetLastSuccessfulRuns()["other"].RunId);
     }
 
@@ -191,6 +190,36 @@ public sealed class AgentDatabaseTests : IDisposable
         Assert.Equal(["new-run", "old-run"], history.Select(r => r.RunId));
         Assert.Equal("crm", Assert.Single(history[0].Databases).Name);
         Assert.Empty(history[1].Databases);
+    }
+
+    [Fact]
+    public void Upgrading_the_preview_keeps_history_and_distinguishes_the_full_source_volume()
+    {
+        var old = Record("preview", "task", Start, RunStatuses.Success);
+        old.SourceBytes = 100;
+        _database.SaveRun(old);
+        string path = _temp.Combine("db", "custos.db");
+        using (var connection = new SqliteConnection($"Data Source={path};Pooling=False"))
+        {
+            connection.Open();
+            using var command = connection.CreateCommand();
+            command.CommandText = """
+                ALTER TABLE runs DROP COLUMN source_volume_bytes;
+                UPDATE runs SET planned_input_bytes = 12 WHERE run_id = 'preview';
+                PRAGMA user_version = 6;
+                """;
+            command.ExecuteNonQuery();
+        }
+
+        // A new service process opens the preview database with a fresh connection after installation.
+        SqliteConnection.ClearAllPools();
+        var upgraded = new AgentDatabase(path);
+        var previous = Assert.Single(upgraded.GetHistory("task", 10));
+        Assert.Equal(100, previous.SourceBytes);
+        Assert.Null(previous.SourceVolumeBytes);
+        previous.SourceVolumeBytes = 117;
+        upgraded.SaveRun(previous);
+        Assert.Equal(117, Assert.Single(upgraded.GetHistory("task", 10)).SourceVolumeBytes);
     }
 
     private static RunRecord Record(string runId, string taskId, DateTimeOffset startedAt, string? status) => new()

@@ -97,6 +97,9 @@ internal static class ServiceCheck
             var saved = Await(vm.Monitor.RequestAsync(PipeProtocol.Methods.TaskSave, new TaskSaveRequest { Task = task },
                 IpcJsonContext.Default.TaskSaveRequest, IpcJsonContext.Default.TaskSaveResult)).Task;
             Step("the task is in the list", WaitFor(() => Row(vm, saved.Id) is not null));
+            long firstSize = new FileInfo(Path.Combine(source, "note.txt")).Length;
+            Step("the service measures a new task before its first backup", WaitFor(() => Row(vm, saved.Id)?.SourceVolume is
+                { Checking: false, Bytes: var size } && size == firstSize));
             var list = window.FindControl<ListBox>("TaskList")!;
             Click(list, vm, saved.Id);
 
@@ -143,13 +146,17 @@ internal static class ServiceCheck
 
             var quick = Definition(vm, saved.Id)!.Clone();
             quick.Events.Pre.Clear();
+            File.AppendAllText(Path.Combine(source, "note.txt"), " test");
             Await(vm.Monitor.RequestAsync(PipeProtocol.Methods.TaskSave, new TaskSaveRequest { Task = quick, BaseRevision = quick.Revision },
                 IpcJsonContext.Default.TaskSaveRequest, IpcJsonContext.Default.TaskSaveResult));
-            Press(window, "RunButton");
             long sourceBytes = new FileInfo(Path.Combine(source, "note.txt")).Length;
-            Step("the service publishes the amount of source data after the first full backup", WaitFor(() =>
-                vm.Monitor.Snapshot?.States.FirstOrDefault(s => s.TaskId == saved.Id)?.NextInputBytes == sourceBytes
-                && Row(vm, saved.Id)?.HasEstimate == true));
+            Step("saving again refreshes the source size", WaitFor(() => Row(vm, saved.Id)?.SourceVolume is
+                { Checking: false, Bytes: var size } && size == sourceBytes));
+            File.AppendAllText(Path.Combine(source, "note.txt"), " again");
+            sourceBytes = new FileInfo(Path.Combine(source, "note.txt")).Length;
+            Press(window, "RunButton");
+            Step("the completed backup refreshes the full source size", WaitFor(() => Row(vm, saved.Id)?.SourceVolume is
+                { Checking: false, Bytes: var size } && size == sourceBytes));
             Step("«Копировать всё» reads the entire run log with a view filter active", CopiesFilteredRunLog(window, vm.Monitor, saved));
 
             // «Удалить» for both, through the question.

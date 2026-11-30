@@ -348,13 +348,15 @@
     </DataTemplate>
 
     <DataTemplate DataType="p:InfoItem">
-      <Border Classes="info" Margin="{Binding Offset}">
-        <Grid ColumnDefinitions="Auto,*">
-          <p:Icon Kind="{Binding Icon}" Size="18" VerticalAlignment="Top" />
-          <StackPanel Grid.Column="1" Margin="10,0,0,0" Spacing="2">
+      <Border Classes="info" Margin="{Binding Offset}" HorizontalAlignment="{Binding Align}">
+        <Grid ColumnDefinitions="Auto,*,Auto">
+          <p:Icon Kind="{Binding Icon}" IsVisible="{Binding HasIcon}" Size="18" VerticalAlignment="Top" Margin="0,0,10,0" />
+          <StackPanel Grid.Column="1" Spacing="2">
             <SelectableTextBlock Text="{Binding Title}" FontWeight="Medium" TextWrapping="Wrap" />
             <SelectableTextBlock Text="{Binding Detail}" IsVisible="{Binding HasDetail}" TextWrapping="Wrap" FontSize="12.5" />
           </StackPanel>
+          <p:Icon Grid.Column="2" Kind="help" IsVisible="{Binding HasHelp}" Size="18" VerticalAlignment="Center"
+                  Margin="8,0,0,0" ToolTip.Tip="{Binding Help}" ToolTip.ShowDelay="200" />
         </Grid>
       </Border>
     </DataTemplate>

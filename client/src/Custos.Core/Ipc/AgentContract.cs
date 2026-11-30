@@ -203,13 +203,15 @@ public sealed class TaskState
     /// <summary>The next schedule slot, or null for a manual or disabled task.</summary>
     public DateTimeOffset? NextRun { get; set; }
 
-    /// <summary>Estimated bytes to copy on the next run, before compression.</summary>
-    public long? NextInputBytes { get; set; }
+    /// <summary>Logical size of the file sources, including progress while the service measures them.</summary>
+    public SourceVolumeInfo? SourceVolume { get; set; }
 
     public bool Queued { get; set; }
 
     public bool Running { get; set; }
 }
+
+public sealed record SourceVolumeInfo(long? Bytes, bool Checking = false, bool Queued = false);
 
 /// <summary>A run waiting in the queue.</summary>
 public sealed class QueuedRun

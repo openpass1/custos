@@ -63,25 +63,4 @@ public sealed class SevenZipCompressionTests
         memory.AvailablePageFile = 12 * 1024 * (ulong)MiB;
         Assert.Equal((2 * 1024 - 256) * MiB, memory.CompressionBudget());
     }
-
-    [Fact]
-    public void Estimate_uses_the_filtered_input_for_the_expected_type_and_expires_on_edit()
-    {
-        var start = new DateTimeOffset(2026, 11, 28, 12, 0, 0, TimeSpan.Zero);
-        var task = new TaskDefinition { BackupType = BackupTypes.Incremental };
-        var run = new RunRecord
-        {
-            RunId = "run", TaskId = task.Id, TaskName = task.Name, BackupType = BackupTypes.Incremental,
-            Trigger = RunTriggers.Manual, StartedAt = start, Status = RunStatuses.Success, PlannedInputBytes = 11, SourceBytes = 321, BytesWritten = 2,
-        };
-        var state = TaskBackupState.Empty with { FullRunId = "full", FullAt = start.AddDays(-1), RunsSinceFull = 1 };
-        var next = start.AddDays(1);
-        Assert.Equal(11, BackupEngine.EstimateInputBytes(task, state, run, next, TimeZoneInfo.Utc));
-
-        task.ForceFull.EveryRuns = 2;
-        Assert.Equal(321, BackupEngine.EstimateInputBytes(task, state, run, next, TimeZoneInfo.Utc));
-
-        task.UpdatedAt = start.AddMinutes(1);
-        Assert.Null(BackupEngine.EstimateInputBytes(task, state, run, next, TimeZoneInfo.Utc));
-    }
 }

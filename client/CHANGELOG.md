@@ -16,6 +16,22 @@ How to write it:
 
 The edition for Windows 7 and 8.1 has its own file, [CHANGELOG-legacy.md](CHANGELOG-legacy.md).
 
+## 1.5.6
+
+### Added
+- Windows: See the total size of filtered source files in the task list and card, measured in the background.
+- Windows: Set the 7z dictionary and thread count, and see an estimate of compression memory.
+- Windows: Enable Debug diagnostics for backup runs in the program settings.
+
+### Improved
+- Windows: Select and copy several journal entries, or copy the entire log from run history.
+- Windows: Start new tasks with the Full backup type selected.
+- Windows: Fit automatic 7z compression settings to physical cores and available memory.
+
+### Fixed
+- Windows: Show a clear message in the regular run log when 7z compression cannot get enough memory.
+- Windows: Record a 7-Zip run stopped by the user as cancelled.
+
 ## 1.5.5
 
 ### Added

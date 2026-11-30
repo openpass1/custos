@@ -82,9 +82,20 @@ internal sealed partial class AgentService(ServiceInfo info, AgentEvents events,
         await Task.Yield();
         _stopping = stoppingToken;
         Thread? runner = null;
+        Task sourceVolumes = Task.CompletedTask;
         try
         {
             Start();
+            if (SourceVolumesEnabled)
+            {
+                foreach (var task in _config.GetTasks())
+                {
+                    SourceVolumeTaskChanged(task, null);
+                }
+
+                sourceVolumes = MeasureSourceVolumesAsync(stoppingToken);
+            }
+
             runner = new Thread(RunnerLoop) { Name = "CUSTOS runs", IsBackground = true };
             runner.Start();
             _ = FlushLogLoopAsync(stoppingToken);
@@ -120,6 +131,7 @@ internal sealed partial class AgentService(ServiceInfo info, AgentEvents events,
         {
             _ready.TrySetResult();
             StopRuns(runner);
+            await sourceVolumes.WaitAsync(TimeSpan.FromSeconds(2), CancellationToken.None).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
             await _linkLoop.WaitAsync(TimeSpan.FromSeconds(10), CancellationToken.None).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
             _journal.Dispose();
         }
@@ -135,8 +147,6 @@ internal sealed partial class AgentService(ServiceInfo info, AgentEvents events,
         var tasks = _config.GetTasks();
         var lastRuns = TryDatabase(db => db.GetLastRuns()) ?? [];
         var lastSuccess = TryDatabase(db => db.GetLastSuccessfulRuns()) ?? [];
-        bool desktopEstimates = OperatingSystem.IsWindows() && !CustosEdition.IsLegacy;
-        var backupStates = desktopEstimates && tasks.Count > 0 ? TryDatabase(db => db.GetBackupStates()) : null;
         var priorities = Priorities(tasks);
         var queue = _queue.Snapshot(id => priorities.TryGetValue(id, out int p) ? p : null);
         var now = DateTimeOffset.UtcNow;
@@ -170,18 +180,18 @@ internal sealed partial class AgentService(ServiceInfo info, AgentEvents events,
                 .. tasks.Select(t =>
                 {
                     var success = lastSuccess.GetValueOrDefault(t.Id);
+                    var last = lastRuns.GetValueOrDefault(t.Id);
                     var next = SlotPlanner.NextRun(t, slots.TryGetValue(t.Id, out var slot) ? slot : null, now, zone);
                     bool queued = queue.Any(q => SameId(q.TaskId, t.Id));
                     return new TaskState
                     {
                         TaskId = t.Id,
-                        LastRun = lastRuns.GetValueOrDefault(t.Id),
+                        LastRun = last,
                         LastSuccess = success,
                         NextRun = next,
                         Queued = queued,
                         Running = current is not null && SameId(current.Task.Id, t.Id),
-                        NextInputBytes = backupStates is null ? null : BackupEngine.EstimateInputBytes(t,
-                            backupStates.GetValueOrDefault(t.Id, TaskBackupState.Empty), success, queued ? now : next ?? now, zone),
+                        SourceVolume = DescribeSourceVolume(t, last, success),
                     };
                 }),
             ],
@@ -190,7 +200,7 @@ internal sealed partial class AgentService(ServiceInfo info, AgentEvents events,
             Problems = [.. problems, .. _config.Problems],
             SevenZipVersion = _platform?.Archives.SevenZipVersion,
             SevenZipProblem = _sevenZipProblem,
-            SevenZipPhysicalCores = desktopEstimates ? WindowsBackupResources.PhysicalCores : null,
+            SevenZipPhysicalCores = OperatingSystem.IsWindows() && !CustosEdition.IsLegacy ? WindowsBackupResources.PhysicalCores : null,
             Power = power,
             Server = _link?.Describe() ?? new ServerLinkInfo(),
             ProgramUpdate = DescribeProgramUpdate(),
@@ -1150,6 +1160,7 @@ internal sealed partial class AgentService(ServiceInfo info, AgentEvents events,
                         _current = null;
                     }
 
+                    WakeSourceVolumes();
                     PublishSnapshot();
                 }
                 finally
@@ -1202,6 +1213,7 @@ internal sealed partial class AgentService(ServiceInfo info, AgentEvents events,
         lock (_lock)
         {
             _current = active;
+            _sourceVolumeCancel?.Cancel();
         }
 
         PublishSnapshot();
@@ -1263,7 +1275,7 @@ internal sealed partial class AgentService(ServiceInfo info, AgentEvents events,
         record.Status = result.Status;
         record.SourceFiles = result.SourceFiles;
         record.SourceBytes = result.SourceBytes;
-        record.PlannedInputBytes = result.PlannedInputBytes;
+        record.SourceVolumeBytes = result.SourceVolumeBytes;
         record.FilesProcessed = result.FilesProcessed;
         record.BytesWritten = result.BytesWritten;
         record.Errors = result.Errors;
@@ -1288,6 +1300,7 @@ internal sealed partial class AgentService(ServiceInfo info, AgentEvents events,
         }, Messages.Format(Messages.RunFinished, task.Name, Words.Status(result.Status), result.FilesProcessed,
             Sizes.Format(result.BytesWritten), Sizes.FormatDuration(finishedAt - startedAt)));
         AfterRun(task);
+        RecordSourceVolume(task, result.SourceVolumeBytes);
         ReportRunFinish(record, result, file.Path);
         ReportToEventLog(task, result);
         NotePowerAction(task, result);
@@ -1297,6 +1310,7 @@ internal sealed partial class AgentService(ServiceInfo info, AgentEvents events,
             _current = null;
         }
 
+        WakeSourceVolumes();
         PublishSnapshot();
     }
 

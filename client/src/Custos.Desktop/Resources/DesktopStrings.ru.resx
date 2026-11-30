@@ -315,15 +315,6 @@
   <data name="SystemServiceTimeout" xml:space="preserve">
     <value>Не удалось вовремя подтвердить выполнение команды. Проверьте состояние службы перед повтором.</value>
   </data>
-  <data name="TaskInputEstimateHelp" xml:space="preserve">
-    <value>Оценка объёма данных до сжатия по предыдущему сопоставимому запуску.</value>
-  </data>
-  <data name="CardInputEstimate" xml:space="preserve">
-    <value>К копированию {0}</value>
-  </data>
-  <data name="CardInputEstimateUnavailable" xml:space="preserve">
-    <value>Оценка пока недоступна</value>
-  </data>
   <data name="LogCopyLine" xml:space="preserve">
     <value>Копировать запись</value>
   </data>
@@ -362,5 +353,29 @@
   </data>
   <data name="ArchiveMemoryHelp" xml:space="preserve">
     <value>Оценка рассчитана по формуле 7-Zip для выбранного уровня, словаря и числа потоков. Для «Авто» берётся штатный словарь уровня а число потоков ограничено числом доступных физических ядер. Перед записью архива CUSTOS проверяет доступную память и может уменьшить число потоков или размер словаря, если для них выбрано «Авто».</value>
+  </data>
+  <data name="ColumnSourceVolume" xml:space="preserve">
+    <value>Объём</value>
+  </data>
+  <data name="CardSourceVolume" xml:space="preserve">
+    <value>Объём источников · {0}</value>
+  </data>
+  <data name="SourceVolumeHelp" xml:space="preserve">
+    <value>Полный объём файлов в источниках с учётом фильтров задания.</value>
+  </data>
+  <data name="SourceVolumeChecking" xml:space="preserve">
+    <value>Идёт подсчёт объёма источников…</value>
+  </data>
+  <data name="SourceVolumeCheckingBytes" xml:space="preserve">
+    <value>Подсчёт… {0}</value>
+  </data>
+  <data name="SourceVolumeQueued" xml:space="preserve">
+    <value>Ожидает подсчёта</value>
+  </data>
+  <data name="SourceVolumeUnavailable" xml:space="preserve">
+    <value>Объём пока недоступен</value>
+  </data>
+  <data name="LogCopySelected" xml:space="preserve">
+    <value>Копировать выделенное</value>
   </data>
 </root>

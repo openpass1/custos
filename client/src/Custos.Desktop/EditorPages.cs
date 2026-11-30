@@ -1,5 +1,6 @@
 using System.Collections.ObjectModel;
 using System.Globalization;
+using Avalonia.Layout;
 using Custos.Core;
 using Custos.Core.Archives.SevenZip;
 using Custos.Core.Backup;
@@ -1147,8 +1148,7 @@ internal sealed class ArchivePage : EditorPage
     private readonly ChoiceItem _level;
     private readonly ChoiceItem _dictionary;
     private readonly ChoiceItem _threads;
-    private readonly LabelItem _memory;
-    private readonly RowItem _memoryRow;
+    private readonly InfoItem _memory;
     private int? _physicalCores;
     private readonly CheckItem _split = new(Strings.ArchiveSplit.TrimEnd(), on: false, description: Strings.ArchiveSplitHelp) { Inline = true };
     private readonly ChoiceItem _volume = new(null, [Strings.ArchiveVolume700, Strings.ArchiveVolumeFat32, Strings.ArchiveVolumeDvd, Strings.ArchiveVolumeCustom], 0, 240)
@@ -1183,7 +1183,7 @@ internal sealed class ArchivePage : EditorPage
         _dictionary = new ChoiceItem(DesktopStrings.ArchiveDictionary,
             [DesktopStrings.ArchiveAuto, .. DictionarySizes.Skip(1).Select(size => Sizes.Format(size))], 0, 235);
         _threads = new ChoiceItem(DesktopStrings.ArchiveThreads, [DesktopStrings.ArchiveAuto], 0, 235);
-        _memory = new LabelItem(string.Empty) { Help = DesktopStrings.ArchiveMemoryHelp };
+        _memory = new InfoItem(string.Empty, string.Empty) { Align = HorizontalAlignment.Left, Help = DesktopStrings.ArchiveMemoryHelp };
         _setPassword = ButtonItem.Of("key", Strings.ArchiveSetPassword.TrimEnd('…', '.') + "…", () => Safe.Run(SetPasswordAsync), ButtonLook.Outlined);
 
         Heading(Strings.ArchiveFormat);
@@ -1197,7 +1197,7 @@ internal sealed class ArchivePage : EditorPage
         Add(_level);
         Add(_dictionary);
         Add(_threads);
-        _memoryRow = Add(new RowItem(_memory));
+        Add(_memory);
         _volumes = Add(new RowItem(_split, _volume, _volumeMb, _volumeUnit));
         _splitNote = new NoteItem(Strings.ArchiveSplitHelp);
 
@@ -1328,11 +1328,11 @@ internal sealed class ArchivePage : EditorPage
     private void UpdateCompression()
     {
         bool visible = CustosEdition.Wire is null && _sevenZip.On && !Context.IsMirror && _level.Selected > 0;
-        _dictionary.IsVisible = _threads.IsVisible = _memoryRow.IsVisible = visible;
+        _dictionary.IsVisible = _threads.IsVisible = _memory.IsVisible = visible;
         if (visible)
         {
             long bytes = SevenZipCompression.Estimate(_level.Selected, SelectedDictionary, SelectedThreads, _physicalCores ?? 1);
-            _memory.Text = Strings.Format(DesktopStrings.ArchiveMemoryEstimate, Sizes.Format(bytes));
+            _memory.Title = Strings.Format(DesktopStrings.ArchiveMemoryEstimate, Sizes.Format(bytes));
         }
     }
 

@@ -15,8 +15,7 @@ namespace Custos.Core.Storage;
 /// </summary>
 public sealed class AgentDatabase : IFileStateStore
 {
-    private const int SchemaVersion = 6;
-    private const string BackupStateColumns = "full_run_id, full_set_name, full_at, runs_since_full, runs_since_verify, stored_checked_at, compression_ratio, last_run_id";
+    private const int SchemaVersion = 7;
 
     /// <summary>Most reports kept for the monitoring server; the oldest go first (A.11).</summary>
     public const int MaxReports = 10_000;
@@ -43,35 +42,24 @@ public sealed class AgentDatabase : IFileStateStore
     public TaskBackupState GetBackupState(string taskId)
     {
         using var connection = Open();
-        using var command = Command(connection, $"SELECT task_id, {BackupStateColumns} FROM task_state WHERE task_id = $task");
+        using var command = Command(connection, "SELECT full_run_id, full_set_name, full_at, runs_since_full, runs_since_verify, stored_checked_at, compression_ratio, last_run_id FROM task_state WHERE task_id = $task");
         command.Parameters.AddWithValue("$task", taskId);
         using var reader = command.ExecuteReader();
-        return reader.Read() ? ReadBackupState(reader) : TaskBackupState.Empty;
-    }
-
-    public Dictionary<string, TaskBackupState> GetBackupStates()
-    {
-        var states = new Dictionary<string, TaskBackupState>(StringComparer.OrdinalIgnoreCase);
-        using var connection = Open();
-        using var command = Command(connection, $"SELECT task_id, {BackupStateColumns} FROM task_state");
-        using var reader = command.ExecuteReader();
-        while (reader.Read())
+        if (!reader.Read())
         {
-            states.Add(reader.GetString(0), ReadBackupState(reader));
+            return TaskBackupState.Empty;
         }
 
-        return states;
+        return new TaskBackupState(
+            reader.IsDBNull(0) ? null : reader.GetString(0),
+            reader.IsDBNull(1) ? null : reader.GetString(1),
+            reader.IsDBNull(2) ? null : ParseTime(reader.GetString(2)),
+            reader.IsDBNull(3) ? 0 : reader.GetInt32(3),
+            reader.IsDBNull(4) ? 0 : reader.GetInt32(4),
+            reader.IsDBNull(5) ? null : ParseTime(reader.GetString(5)),
+            reader.IsDBNull(6) ? null : reader.GetDouble(6),
+            reader.IsDBNull(7) ? null : reader.GetString(7));
     }
-
-    private static TaskBackupState ReadBackupState(SqliteDataReader reader) => new(
-        reader.IsDBNull(1) ? null : reader.GetString(1),
-        reader.IsDBNull(2) ? null : reader.GetString(2),
-        reader.IsDBNull(3) ? null : ParseTime(reader.GetString(3)),
-        reader.IsDBNull(4) ? 0 : reader.GetInt32(4),
-        reader.IsDBNull(5) ? 0 : reader.GetInt32(5),
-        reader.IsDBNull(6) ? null : ParseTime(reader.GetString(6)),
-        reader.IsDBNull(7) ? null : reader.GetDouble(7),
-        reader.IsDBNull(8) ? null : reader.GetString(8));
 
     public Dictionary<string, FileStamp> LoadFileState(string taskId, bool baseFull)
     {
@@ -213,9 +201,9 @@ public sealed class AgentDatabase : IFileStateStore
         using var command = Command(connection, """
             INSERT OR REPLACE INTO runs (run_id, task_id, task_name, backup_type, trigger, scheduled_for, requested_by,
                 started_at, finished_at, status, source_files, source_bytes, files_processed, bytes_written, errors,
-                warnings, error_message, set_name, destinations, databases, remote, verify, planned_input_bytes)
+                warnings, error_message, set_name, destinations, databases, remote, verify, source_volume_bytes)
             VALUES ($run, $task, $name, $type, $trigger, $scheduled, $by, $started, $finished, $status, $sfiles, $sbytes,
-                $files, $bytes, $errors, $warnings, $message, $set, $destinations, $databases, $remote, $verify, $plannedBytes)
+                $files, $bytes, $errors, $warnings, $message, $set, $destinations, $databases, $remote, $verify, $sourceVolume)
             """);
         var p = command.Parameters;
         p.AddWithValue("$run", run.RunId);
@@ -240,7 +228,7 @@ public sealed class AgentDatabase : IFileStateStore
         p.AddWithValue("$databases", run.Databases.Count == 0 ? DBNull.Value : JsonSerializer.Serialize(run.Databases, StorageJsonContext.Default.ListDatabaseResult));
         p.AddWithValue("$remote", run.Remote is null ? DBNull.Value : JsonSerializer.Serialize(run.Remote, StorageJsonContext.Default.RemoteResult));
         p.AddWithValue("$verify", run.Verify is null ? DBNull.Value : JsonSerializer.Serialize(run.Verify, StorageJsonContext.Default.RunVerify));
-        p.AddWithValue("$plannedBytes", (object?)run.PlannedInputBytes ?? DBNull.Value);
+        p.AddWithValue("$sourceVolume", (object?)run.SourceVolumeBytes ?? DBNull.Value);
         command.ExecuteNonQuery();
     }
 
@@ -424,7 +412,7 @@ public sealed class AgentDatabase : IFileStateStore
     private const string RunColumns = """
         SELECT run_id, task_id, task_name, backup_type, trigger, scheduled_for, requested_by, started_at, finished_at,
             status, source_files, source_bytes, files_processed, bytes_written, errors, warnings, error_message, set_name,
-            destinations, databases, remote, verify, planned_input_bytes
+            destinations, databases, remote, verify, source_volume_bytes
         FROM runs
         """;
 
@@ -469,7 +457,7 @@ public sealed class AgentDatabase : IFileStateStore
                 Databases = reader.IsDBNull(19) ? [] : JsonSerializer.Deserialize(reader.GetString(19), StorageJsonContext.Default.ListDatabaseResult) ?? [],
                 Remote = reader.IsDBNull(20) ? null : JsonSerializer.Deserialize(reader.GetString(20), StorageJsonContext.Default.RemoteResult),
                 Verify = reader.IsDBNull(21) ? null : JsonSerializer.Deserialize(reader.GetString(21), StorageJsonContext.Default.RunVerify),
-                PlannedInputBytes = reader.IsDBNull(22) ? null : reader.GetInt64(22),
+                SourceVolumeBytes = reader.IsDBNull(22) ? null : reader.GetInt64(22),
             });
         }
 
@@ -538,7 +526,14 @@ public sealed class AgentDatabase : IFileStateStore
 
         if (version is >= 1 and < 6)
         {
+            // Column used by the 0.5.204 preview.
             using var alter = Command(connection, "ALTER TABLE runs ADD COLUMN planned_input_bytes INTEGER;", transaction);
+            alter.ExecuteNonQuery();
+        }
+
+        if (version is >= 1 and < 7)
+        {
+            using var alter = Command(connection, "ALTER TABLE runs ADD COLUMN source_volume_bytes INTEGER;", transaction);
             alter.ExecuteNonQuery();
         }
 
@@ -591,7 +586,8 @@ public sealed class AgentDatabase : IFileStateStore
                 databases TEXT,
                 remote TEXT,
                 verify TEXT,
-                planned_input_bytes INTEGER
+                planned_input_bytes INTEGER,
+                source_volume_bytes INTEGER
             );
 
             CREATE INDEX IF NOT EXISTS runs_by_task ON runs (task_id, started_at);

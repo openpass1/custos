@@ -33,9 +33,9 @@ public sealed class RunRecord
 
     public long SourceBytes { get; set; }
 
-    /// <summary>Uncompressed bytes selected for a completed plan, including database dumps. Unknown for older runs.</summary>
+    /// <summary>Logical size of the file sources after filters. Unknown when the sources could not be read completely.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
-    public long? PlannedInputBytes { get; set; }
+    public long? SourceVolumeBytes { get; set; }
 
     public long FilesProcessed { get; set; }
 
