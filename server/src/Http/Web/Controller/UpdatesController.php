@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Custos\Http\Web\Controller;
 
 use Custos\Domain\Agents;
+use Custos\Domain\Installers;
 use Custos\Domain\Packages;
 use Custos\Domain\Releases;
 use Custos\Http\Response;
@@ -59,6 +60,7 @@ final class UpdatesController extends Controller
             'siteState' => $this->app->siteUpdate()->state(),
             'cronLastRun' => $settings->get('cron_last_run'),
             'catalog' => $catalog,
+            'savedInstallers' => $this->app->installers()->saved(),
             'desktopLatest' => $releases->latest('desktop'),
             'section' => 'updates',
             'sevenZipPackages' => $sevenZipPackages,
@@ -83,6 +85,21 @@ final class UpdatesController extends Controller
     {
         $file = $this->uploaded('package');
         if ($file === null) {
+            return $this->redirect('/updates');
+        }
+        $name = (string) ($this->request->files['package']['name'] ?? '');
+        if (Installers::identify($name) !== null) {
+            try {
+                $this->app->installers()->save($name, $file);
+                $this->audit('installer.save', 'update', $name);
+                $this->session->flash('info', $this->t('install.saved', ['name' => $name]));
+            } catch (\InvalidArgumentException $e) {
+                $this->session->flash('error', $this->t($e->getMessage()));
+            }
+            return $this->redirect('/updates');
+        }
+        if (preg_match('/^CUSTOS-(?:Legacy-)?Setup-/i', $name)) {
+            $this->session->flash('error', $this->t('install.error.format'));
             return $this->redirect('/updates');
         }
         if (file_get_contents($file, false, null, 0, 2) === 'MZ') {
@@ -347,6 +364,47 @@ final class UpdatesController extends Controller
         }
         $this->audit('update.download', 'update', $package['version'], ['version' => $package['version'], 'edition' => self::edition($package['kind']), 'sha256' => $package['sha256']]);
         $this->session->flash('info', $this->t($package['kind'] === 'agent' ? 'releases.flash.client_stored' : "releases.flash.{$package['kind']}_stored", ['version' => $package['version']]));
+        if ($this->post('include_installers') === '1') {
+            $this->saveInstallers($part === 'linux' ? 'desktop' : $part, $this->post('release_selection'));
+        }
+        return $this->redirect('/updates');
+    }
+
+    public function installerDownload(string $part): Response
+    {
+        $this->saveInstallers($part, $this->post('release_selection'));
+        return $this->redirect('/updates');
+    }
+
+    private function saveInstallers(string $part, string $selection): void
+    {
+        @set_time_limit(600);
+        $params = [];
+        try {
+            $saved = [];
+            foreach ($this->app->releases()->downloadInstallers($this->app->installers(), $part, $selection, $params) as $name) {
+                $this->audit('installer.save', 'update', $name);
+                $saved[] = $name;
+            }
+            $this->session->flash('info', $saved === [] ? $this->t('connect.already_saved')
+                : $this->t('install.saved', ['name' => implode(', ', $saved)]));
+        } catch (\InvalidArgumentException $e) {
+            $this->session->flash('error', $this->t($e->getMessage(), $params));
+        }
+    }
+
+    public function installerDelete(): Response
+    {
+        $name = $this->post('file');
+        if ($this->app->installers()->path($name) === null) {
+            return $this->notFound();
+        }
+        try {
+            $this->app->installers()->delete($name);
+            $this->audit('installer.delete', 'update', $name);
+        } catch (\InvalidArgumentException $e) {
+            $this->session->flash('error', $this->t($e->getMessage()));
+        }
         return $this->redirect('/updates');
     }
 

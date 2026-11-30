@@ -12,6 +12,18 @@ How to write it:
 
 `.github/release-notes.sh` prints the text of a release and checks these rules; CI runs it on every change.
 
+## 1.4.6
+
+### Added
+- Save Windows, macOS and Linux Desktop installers on Monitor and download them from the Connect page, including on offline networks.
+
+### Improved
+- Connect desktop clients with a shared connection string or open the separate command for headless Linux servers.
+- Start a task template with a full backup and one empty source and destination ready to fill in.
+
+### Fixed
+- Keep field labels, add buttons and hints readable in the template editor, including on narrow screens.
+
 ## 1.4.5
 
 ### Improved

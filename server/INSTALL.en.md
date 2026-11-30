@@ -261,10 +261,10 @@ nginx -T 2>/dev/null | grep client_max_body_size
 
 ✅ The value is at least `10m` (for example `client_max_body_size 64m;`). If the command prints nothing, nginx allows only 1 MB: in the site, **Vhost** tab, inside the `server { ... }` block add the line `client_max_body_size 100m;` and press **Save** (agents need 10 MB; more is needed to upload update packages through the site).
 
-**Connect an agent.** Open **Install** in Monitor (also available from **Machines → Add a machine**). For Windows,
+**Connect an agent.** Open **Connect** or choose **Machines → Add a machine**. In Monitor 1.4.5 and earlier the page is called **Install**. For Windows,
 macOS and [Linux desktop](../client/linux/desktop/README.md#connect-to-custos-monitor), copy the connection string
 into the agent's monitoring settings. For a Linux server, use Monitor 1.4.1 or
-newer, add the `custos-linux-<version>.zip` package under **Updates**, then run the Linux command from **Install** on
+newer, add the `custos-linux-<version>.zip` package under **Updates**, then run the command from the **Headless Linux server** tab on
 that server. Approve the machine under **Machines**. [Linux agent requirements and commands](../client/README.md#custos-for-linux)
 
 ---
@@ -451,7 +451,13 @@ Downloading a package, assigning it for deployment and sending the update comman
 `custos-linux-<version>.zip` from a release that includes Linux Desktop packages. Check that the same version
 appears **For deployment** in the **Linux Desktop** row. Select the machine and choose **Update CUSTOS**.
 The client downloads the matching DEB or RPM over HTTPS from GitHub Releases and verifies it against the metadata
-in the ZIP. **Install manually** in the **Linux Desktop** row opens the release for manual installation.
+in the ZIP.
+
+**First installation.** In Monitor 1.4.6 and later, keep **Include installers** checked when saving a release, or
+choose **Save installers on Monitor** if you already have the update ZIP. For an offline Monitor, use **Upload file**
+with the original EXE, PKG, DEB or RPM filename. **Connect → Desktop client** offers the newest locally saved
+installer for each format and architecture. Use **Saved files** to remove individual installers. Saving or deleting
+an installer does not change the update ZIP assigned to registered machines.
 
 If the machine cannot reach GitHub, install the downloaded DEB/RPM locally. An upgrade from 1.5.0 or earlier
 also requires an initial local installation. For a service installed separately from an archive, this Monitor

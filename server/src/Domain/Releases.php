@@ -191,8 +191,12 @@ final class Releases
             $escaped = preg_quote($version, '/');
             $zip = $sums = null;
             $installers = [];
+            $installerDigests = [];
             foreach ((array) ($release['assets'] ?? []) as $asset) {
                 $name = (string) ($asset['name'] ?? '');
+                if ($name === 'SHA256SUMS.txt') {
+                    $sums = $asset;
+                }
                 if ($desktop) {
                     if (!empty($asset['browser_download_url']) && preg_match(
                         "/^custos-desktop(?:_{$escaped}_(?:amd64|arm64)\\.deb|-{$escaped}-1\\.(?:x86_64|aarch64)\\.rpm)$/D", $name
@@ -201,10 +205,11 @@ final class Releases
                     }
                 } elseif ($name === $zipName) {
                     $zip = $asset;
-                } elseif ($name === 'SHA256SUMS.txt') {
-                    $sums = $asset;
                 } elseif (preg_match('/\.(exe|pkg)$/', $name) && !empty($asset['browser_download_url'])) {
                     $installers[$name] = (string) $asset['browser_download_url'];
+                }
+                if (isset($installers[$name]) && preg_match('/^sha256:([0-9a-f]{64})$/iD', (string) ($asset['digest'] ?? ''), $hash)) {
+                    $installerDigests[$name] = strtolower($hash[1]);
                 }
             }
             if ($desktop ? $installers === [] : empty($zip['browser_download_url'])) {
@@ -223,6 +228,7 @@ final class Releases
                 'sha256' => preg_match('/^sha256:([0-9a-f]{64})$/i', $digest, $d) ? strtolower($d[1]) : null,
                 'sums_url' => $sums !== null && !empty($sums['browser_download_url']) ? (string) $sums['browser_download_url'] : null,
                 'installers' => $installers,
+                'installer_sha256' => $installerDigests,
             ];
         }
         return $best;
@@ -335,6 +341,77 @@ final class Releases
         } finally {
             @unlink($tmp);
         }
+    }
+
+    /**
+     * Yield each newly saved filename so a partial transfer is audited and can be retried.
+     * @return \Generator<int, string>
+     */
+    public function downloadInstallers(Installers $store, string $part, string $selection, array &$params): \Generator
+    {
+        $release = $this->latest($part);
+        $this->checkSelection($selection, $release);
+        // A release cached before installer digests were recorded may have neither digests nor a sums file.
+        if (!isset($release['installer_sha256']) && empty($release['sums_url'])) {
+            if (!$this->check(time())) {
+                $params = ['name' => $release['tag'] ?? $release['version'], 'error' => $this->settings->get('releases_check_error')];
+                throw new \InvalidArgumentException('releases.error.download');
+            }
+            $release = $this->latest($part);
+            $this->checkSelection($selection, $release);
+        }
+        $offered = self::installerNames($part, $release);
+        if ($offered === []) {
+            throw new \InvalidArgumentException('releases.error.not_checked');
+        }
+        foreach ($offered as $name) {
+            $params = ['name' => $name];
+            $expected = $this->expectedSha256([
+                'zip_name' => $name, 'sha256' => $release['installer_sha256'][$name] ?? null,
+                'sums_url' => $release['sums_url'] ?? null,
+            ], $params);
+            if ($expected === []) {
+                throw new \InvalidArgumentException('releases.error.no_checksum');
+            }
+            $path = $store->path($name);
+            if ($path !== null && array_diff($expected, [hash_file('sha256', $path)]) === []) {
+                continue;
+            }
+            $temp = tmpfile();
+            if ($temp === false) {
+                throw new \InvalidArgumentException('install.error.write');
+            }
+            try {
+                [$status, , $error] = ($this->http)($release['installers'][$name], 512 * 1024 * 1024, $temp);
+                if ($status !== 200 || !fflush($temp)) {
+                    $params['error'] = $error !== '' ? $error : "HTTP $status";
+                    throw new \InvalidArgumentException('releases.error.download');
+                }
+                $path = stream_get_meta_data($temp)['uri'];
+                if (array_diff($expected, [hash_file('sha256', $path)]) !== []) {
+                    throw new \InvalidArgumentException('releases.error.checksum');
+                }
+                if (!empty($release['prerelease']) && !$this->allowsPreview()) {
+                    throw new \InvalidArgumentException('releases.error.selection_changed');
+                }
+                $store->save($name, $path);
+                yield $name;
+            } finally {
+                fclose($temp);
+            }
+        }
+    }
+
+    public static function installerNames(string $part, ?array $release): array
+    {
+        $names = [];
+        foreach (Installers::PARTS[$part] ?? [] as $variant) {
+            $name = sprintf(Installers::FILES[$variant], $release['version'] ?? '');
+            if (!empty($release['installers'][$name]) && Installers::identify($name) !== null) {
+                $names[] = $name;
+            }
+        }
+        return $names;
     }
 
     /** The kind of agent packages of a program part: agent for client, the edition for the others. */

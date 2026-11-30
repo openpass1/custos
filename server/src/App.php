@@ -12,6 +12,7 @@ use Custos\Domain\Commands;
 use Custos\Domain\ConfigSnapshots;
 use Custos\Domain\Groups;
 use Custos\Domain\Install;
+use Custos\Domain\Installers;
 use Custos\Domain\Integrations;
 use Custos\Domain\Maintenance;
 use Custos\Domain\Monitor;
@@ -47,7 +48,7 @@ use Custos\Infra\Updater;
  */
 final class App
 {
-    public const VERSION = '1.4.5';
+    public const VERSION = '1.4.6';
     /** Interface languages: lang/<code>.php. */
     public const LANGUAGES = ['ru', 'en'];
     public const DEFAULT_LANGUAGE = 'ru';
@@ -231,6 +232,11 @@ final class App
         return $this->services[UpdateWatch::class] ??= new UpdateWatch(
             $this->db(), $this->settings(), $this->packages(), $this->notices(), $this->githubApi(), $this->userAgent(), $this->http()
         );
+    }
+
+    public function installers(): Installers
+    {
+        return $this->services[Installers::class] ??= new Installers($this->config->varDir() . '/packages/installers');
     }
 
     /** CUSTOS releases on GitHub: the site and the program (config "update_repo" names another repository, a fork). */

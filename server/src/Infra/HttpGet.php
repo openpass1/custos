@@ -14,10 +14,14 @@ final class HttpGet
     {
     }
 
-    /** @return array{0: int, 1: string, 2: string} HTTP status (0 when there was no answer), body, curl error */
-    public function __invoke(string $url, int $limit): array
+    /**
+     * @param resource|null $output Write large assets directly to this stream.
+     * @return array{0: int, 1: string, 2: string} HTTP status, body (empty for a stream), curl error
+     */
+    public function __invoke(string $url, int $limit, $output = null): array
     {
         $body = '';
+        $received = 0;
         $curl = curl_init($url);
         curl_setopt_array($curl, [
             CURLOPT_FOLLOWLOCATION => true,
@@ -25,9 +29,13 @@ final class HttpGet
             CURLOPT_CONNECTTIMEOUT => 10,
             CURLOPT_TIMEOUT => 120,
             CURLOPT_HTTPHEADER => ['Accept: application/vnd.github+json', 'User-Agent: ' . $this->userAgent],
-            CURLOPT_WRITEFUNCTION => function ($curl, string $chunk) use (&$body, $limit): int {
-                if (strlen($body) + strlen($chunk) > $limit) {
+            CURLOPT_WRITEFUNCTION => function ($curl, string $chunk) use (&$body, &$received, $limit, $output): int {
+                $received += strlen($chunk);
+                if ($received > $limit) {
                     return 0;
+                }
+                if ($output !== null) {
+                    return (int) fwrite($output, $chunk);
                 }
                 $body .= $chunk;
                 return strlen($chunk);

@@ -226,7 +226,7 @@ It needs x86_64 or ARM64 (aarch64), glibc 2.28 or newer and systemd: Ubuntu 20.0
 Rocky and Oracle Linux 8+, openSUSE 15. Alpine and CentOS 7 cannot run it.
 
 **Install from Monitor** (1.4.1 or newer recommended). First download or upload the Linux update package under
-**Updates**. Then open **Install** (or **Machines** → **Add a machine**), copy the command for Linux and run it on the
+**Updates**. Then open **Connect** (or **Machines** → **Add a machine**), copy the command for Linux and run it on the
 Linux machine:
 
 ```sh
@@ -243,7 +243,7 @@ allowed for agents. The packages the program needs
 
 **Install from a GitHub release archive.** Download `custos-linux-x64.tar.gz` or `custos-linux-arm64.tar.gz` and
 `SHA256SUMS.txt` from the same [release](https://github.com/openpass1/custos/releases). In the download directory,
-check the archive, extract its installer and give it the connection string copied from **Install** in Monitor.
+check the archive, extract its installer and give it the connection string copied from **Connect** in Monitor.
 For ARM64, change the archive name in the first line.
 
 ```sh
@@ -595,7 +595,7 @@ does not end up in the public repository.
 ## Monitoring server
 
 Connecting is optional: CUSTOS works fully without a server. Connecting needs the connection line. It is copied on the
-**Install** page in CUSTOS Monitor, also available from **Machines → Add a machine**. The line contains the site
+**Connect** page in CUSTOS Monitor, also available from **Machines → Add a machine**. The line contains the site
 address, the registration code and the server key fingerprint: `http://custos.example.lan#K7QHM-2XARV-4NTB6-EWZ3P-LC5DQ#3F2A-91C0-77DE-0B14`.
 Paste the line in the installer or open **Settings → All settings… → Monitoring server**, use the paste button in the
 connection field, then select **Connect** as an administrator. The fingerprint verifies the server on first

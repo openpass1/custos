@@ -50,14 +50,14 @@ from a Linux server over SSH.
 ## Quick start
 
 - **Windows:** run the installer and [set up your first backup](client/README.md#windows). To connect to Monitor,
-  copy the connection string from its **Install** page, then paste it under
+  copy the connection string from its **Connect** page, then paste it under
   **Settings → All settings… → Monitoring server**. Approve the machine in Monitor under **Machines**.
 - **Windows legacy and macOS:** use the platform guides in the table for the system requirements and installation steps.
 - **Linux Desktop.** [Install the `.deb` or `.rpm`](client/linux/desktop/README.md#download-and-install).
   The package installs the backup service and the window. Open **CUSTOS** from the applications menu to create a task.
   To connect to Monitor, use **Settings → All settings… → Monitoring server**.
 - **Linux server:** with CUSTOS Monitor 1.4.1 or newer, add the `custos-linux-<version>.zip` package on **Updates**,
-  copy the Linux command from **Install**, run it on the Linux machine and approve the machine under **Machines**.
+  copy the Linux command from **Connect**, run it on the Linux machine and approve the machine under **Machines**.
   [Linux installation and commands](client/README.md#custos-for-linux)
 - **Monitor:** follow the guide for [CloudPanel](server/INSTALL.en.md) or [plain Debian or Ubuntu](server/INSTALL.en.md#debian-and-ubuntu-one-command).
   The [update section](server/INSTALL.en.md#updating) covers the web UI and offline upgrades.
