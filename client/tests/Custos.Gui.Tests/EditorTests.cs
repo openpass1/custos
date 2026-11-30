@@ -1,4 +1,5 @@
 using System.Globalization;
+using Custos.Core.Archives.SevenZip;
 using Custos.Core.Backup;
 using Custos.Core.Model;
 using Custos.Core.Text;
@@ -487,10 +488,51 @@ public sealed class EditorTests
     });
 
     [Fact]
+    public void Seven_zip_updates_the_estimate_and_keeps_manual_settings() => Sta.Run("en-US", () =>
+    {
+        const int dictionaryBytes = 16 * 1024 * 1024;
+        var task = Samples.Office();
+        task.Archive = new ArchiveOptions { Format = ArchiveFormats.SevenZip, Level = 5, SevenZipDictionaryBytes = dictionaryBytes, SevenZipThreads = 2 };
+        using var monitor = Samples.Monitor();
+        var snapshot = Samples.Snapshot(2);
+        snapshot.SevenZipPhysicalCores = 6;
+        monitor.SimulateSnapshot(snapshot);
+        using var editor = new TaskEditorForm(monitor, task, isNew: false);
+        editor.Show();
+        var page = editor.Pages[5];
+        editor.SelectPage(page);
+        Sta.Pump();
+
+        string estimate = Sizes.Format(SevenZipCompression.Estimate(5, dictionaryBytes, 2, 6));
+        Assert.True(Sta.Shows(page, Strings.Format(Strings.ArchiveMemoryEstimate, estimate)));
+        var manual = editor.Collect(out var problem)!.Archive;
+        Assert.Null(problem);
+        Assert.Equal(dictionaryBytes, manual.SevenZipDictionaryBytes);
+        Assert.Equal(2, manual.SevenZipThreads);
+
+        var threads = Assert.Single(Sta.Find<ComboBox>(page), combo => combo.Items.Contains(Strings.Format(Strings.ArchiveAutoCores, 6)));
+        threads.SelectedIndex = 0;
+        var dictionary = Assert.Single(Sta.Find<ComboBox>(page), combo => combo.Items.Contains(Sizes.Format(dictionaryBytes)));
+        dictionary.SelectedIndex = 0;
+        estimate = Sizes.Format(SevenZipCompression.Estimate(5, null, null, 6));
+        Assert.True(Sta.Shows(page, Strings.Format(Strings.ArchiveMemoryEstimate, estimate)));
+        var auto = editor.Collect(out problem)!.Archive;
+        Assert.Null(problem);
+        Assert.Null(auto.SevenZipDictionaryBytes);
+        Assert.Null(auto.SevenZipThreads);
+
+        Sta.Find<RadioButton>(page).Single(radio => radio.Text == Strings.ArchiveZip).Checked = true;
+        Assert.False(threads.Visible);
+        Assert.False(dictionary.Visible);
+    });
+
+    [Fact]
     public void A_new_task_is_not_accepted_without_sources() => Sta.Run("en-US", () =>
     {
         using var monitor = Samples.Monitor();
-        using var editor = new TaskEditorForm(monitor, TaskEditorForm.NewTask(monitor.Snapshot), isNew: true);
+        var task = TaskEditorForm.NewTask(monitor.Snapshot);
+        Assert.Equal(BackupTypes.Full, task.BackupType);
+        using var editor = new TaskEditorForm(monitor, task, isNew: true);
         editor.Show();
         Sta.Pump();
 

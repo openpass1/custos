@@ -2806,4 +2806,67 @@ static partial class Strings
 
     /// <summary>You have 7-Zip {0}; the newest is {1}.</summary>
     public static string SevenZipAskUpdateLegacy => Get(nameof(SevenZipAskUpdateLegacy));
+
+    /// <summary>Copy entry</summary>
+    public static string LogCopyLine => Get(nameof(LogCopyLine));
+
+    /// <summary>Copy selected entries</summary>
+    public static string LogCopySelected => Get(nameof(LogCopySelected));
+
+    /// <summary>Clipboard is unavailable.</summary>
+    public static string LogCopyUnavailable => Get(nameof(LogCopyUnavailable));
+
+    /// <summary>Copy all</summary>
+    public static string RunLogCopyAll => Get(nameof(RunLogCopyAll));
+
+    /// <summary>Copies the entire run log, including entries hidden by filters or the display limit.</summary>
+    public static string RunLogCopyAllHelp => Get(nameof(RunLogCopyAllHelp));
+
+    /// <summary>Could not read the entire run log.</summary>
+    public static string RunLogCopyIncomplete => Get(nameof(RunLogCopyIncomplete));
+
+    /// <summary>The run log is too large for the clipboard. Open the log file to read it.</summary>
+    public static string RunLogCopyTooLarge => Get(nameof(RunLogCopyTooLarge));
+
+    /// <summary>Run log copied</summary>
+    public static string RunLogCopied => Get(nameof(RunLogCopied));
+
+    /// <summary>Auto</summary>
+    public static string ArchiveAuto => Get(nameof(ArchiveAuto));
+
+    /// <summary>Auto (physical cores: {0})</summary>
+    public static string ArchiveAutoCores => Get(nameof(ArchiveAutoCores));
+
+    /// <summary>Dictionary size</summary>
+    public static string ArchiveDictionary => Get(nameof(ArchiveDictionary));
+
+    /// <summary>Compression threads</summary>
+    public static string ArchiveThreads => Get(nameof(ArchiveThreads));
+
+    /// <summary>Compression memory ≈ {0}</summary>
+    public static string ArchiveMemoryEstimate => Get(nameof(ArchiveMemoryEstimate));
+
+    /// <summary>The estimate uses the 32-bit 7-Zip formula for the selected level, dictionary and threads. Auto uses the st...</summary>
+    public static string ArchiveMemoryHelp => Get(nameof(ArchiveMemoryHelp));
+
+    /// <summary>Size</summary>
+    public static string ColumnSourceVolume => Get(nameof(ColumnSourceVolume));
+
+    /// <summary>Source size</summary>
+    public static string CardSourceVolume => Get(nameof(CardSourceVolume));
+
+    /// <summary>Total size of the source files included by the task filters.</summary>
+    public static string SourceVolumeHelp => Get(nameof(SourceVolumeHelp));
+
+    /// <summary>Measuring source files…</summary>
+    public static string SourceVolumeChecking => Get(nameof(SourceVolumeChecking));
+
+    /// <summary>Measuring… {0}</summary>
+    public static string SourceVolumeCheckingBytes => Get(nameof(SourceVolumeCheckingBytes));
+
+    /// <summary>Waiting to measure</summary>
+    public static string SourceVolumeQueued => Get(nameof(SourceVolumeQueued));
+
+    /// <summary>Size is unavailable</summary>
+    public static string SourceVolumeUnavailable => Get(nameof(SourceVolumeUnavailable));
 }
