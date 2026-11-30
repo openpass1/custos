@@ -73,6 +73,9 @@ final class WebTest extends TestCase
         foreach (['custos-server-9.9.0.zip', 'custos-server-9.10.0.zip', 'custos-macos-1.2.5.zip', 'custos-legacy-1.0.3.zip', 'custos-9.9.9.zip'] as $file) {
             file_put_contents("$dir/$file", 'not downloaded by these tests');
         }
+        file_put_contents("$dir/CUSTOS-Setup-1.2.3.exe", 'MZ desktop installer');
+        file_put_contents("$dir/custos-desktop_1.2.3_arm64.deb", "!<arch>\narm installer");
+        file_put_contents("$dir/custos-desktop_1.2.3_amd64.deb", "!<arch>\nlinux installer");
         $sha = fn(string $file) => hash_file('sha256', "$dir/$file");
         $sums = '';
         foreach (['custos-1.2.3.zip', 'custos-linux-1.2.3.zip', 'custos-server-9.9.0.zip'] as $file) {
@@ -89,7 +92,8 @@ final class WebTest extends TestCase
             ['tag_name' => 'server-v9.9.0', 'html_url' => 'https://github.example/releases/server-v9.9.0', 'published_at' => '2026-11-14T10:00:00Z',
              'assets' => [$asset('custos-server-9.9.0.zip'), $asset('SHA256SUMS.txt', false)]],
             ['tag_name' => 'client-v1.2.3', 'html_url' => 'https://github.example/releases/client-v1.2.3', 'published_at' => '2026-11-14T09:00:00Z',
-             'assets' => [$asset('custos-1.2.3.zip'), $asset('custos-linux-1.2.3.zip'), $asset('SHA256SUMS.txt', false)]],
+             'assets' => [$asset('custos-1.2.3.zip'), $asset('custos-linux-1.2.3.zip'), $asset('CUSTOS-Setup-1.2.3.exe'),
+                          $asset('custos-desktop_1.2.3_amd64.deb'), $asset('custos-desktop_1.2.3_arm64.deb'), $asset('SHA256SUMS.txt', false)]],
         ]));
         file_put_contents("$dir/router.php", <<<'PHP'
             <?php
@@ -104,7 +108,7 @@ final class WebTest extends TestCase
                 readfile(__DIR__ . '/custos-releases.json');
                 return;
             }
-            if (preg_match('#^/(custos-(?:(?:server|linux)-)?[0-9.]+\.zip|SHA256SUMS\.txt)$#', $path, $m)) {
+            if (preg_match('#^/(custos-(?:(?:server|linux)-)?[0-9.]+\.zip|CUSTOS-Setup-1\.2\.3\.exe|custos-desktop_1\.2\.3_(?:amd64|arm64)\.deb|SHA256SUMS\.txt)$#', $path, $m)) {
                 header('Content-Type: application/octet-stream');
                 readfile(__DIR__ . '/' . $m[1]);
                 return;
@@ -531,6 +535,11 @@ final class WebTest extends TestCase
         $this->assertMatchesRegularExpression('/name="history_retention_days"[^>]*value="400"/', $settings);
 
         // A template from the task, applied to the machine: a second task appears there.
+        [, $blank] = $this->http('GET', '/templates/new');
+        $blankForm = self::formFields($blank, '/templates/new');
+        $this->assertContains(['backup_type', 'full'], $blankForm);
+        $this->assertContains(['sources[0][path]', ''], $blankForm);
+        $this->assertContains(['destinations[0][path]', ''], $blankForm);
         [$status, $editor] = $this->http('GET', '/templates/new?agent=' . basename($agentUrl) . '&task=' . basename($taskUrl));
         $this->assertSame(200, $status);
         // The timer field of a daily task is hidden; with 0 (below its min) the browser refused to send the form.
@@ -635,7 +644,7 @@ final class WebTest extends TestCase
         $this->assertSame(303, $this->post('/updates/releases/linux', ['release_selection' => 'stable:1.2.3:stable'])[0]);
         [, $updates] = $this->http('GET', '/updates');
         $this->assertStringNotContainsString('action="/updates/releases/linux"', $updates, 'the Linux package is on the server now');
-        $this->assertStringContainsString('Будет установлена версия 1.2.3, самая новая на сайте', $this->http('GET', '/install')[1]);
+        $this->assertStringContainsString('Будет установлена версия 1.2.3, самая новая на сайте', $this->http('GET', '/install?tab=linux')[1]);
         $this->assertSame(303, $this->post('/updates/linux/1.2.3/delete', [])[0]);
 
         [$status] = $this->post('/updates/releases/check', []);
@@ -998,24 +1007,16 @@ final class WebTest extends TestCase
         [$status, $install] = $this->http('GET', '/install');
         $this->assertSame(200, $status);
         $this->assertStringContainsString('data-nav="install" class="nav-item active"', $install);
-        $this->assertSame(1, preg_match("~id=\"install-curl\"[^>]*value=\"curl -fsSL &#039;(http://custos\.test/install/linux/([0-9a-f]{32}))&#039; \| sudo bash\"~", $install, $m), 'the curl command');
-        [, $scriptUrl, $token] = $m;
-        $this->assertStringContainsString("wget -qO- &#039;$scriptUrl&#039; | sudo bash", $install);
-        $this->assertStringContainsString('На сайте ещё нет CUSTOS для Linux', $install);
-        $this->assertStringContainsString('value="' . htmlspecialchars($this->connectionString()) . '"', $install, 'the connection string for Windows and macOS');
+        $this->assertStringContainsString('value="' . htmlspecialchars($this->connectionString()) . '"', $install);
+        $this->assertStringContainsString('Linux Desktop', $install);
+        $this->assertStringNotContainsString('id="install-curl"', $install);
         $this->assertStringContainsString('href="/install"', $this->http('GET', '/agents')[1], 'Machines: Add a machine');
-
-        // Each installer comes from the newest release of its own system: here the newest client-v carries only the Mac files.
+        $headless = $this->http('GET', '/install?tab=linux')[1];
+        $this->assertStringContainsString('На сайте ещё нет CUSTOS для Linux', $headless);
+        $this->assertStringNotContainsString('id="install-curl"', $headless, 'a missing package has a recovery action instead of a dead command');
         $settings = new Settings($this->db());
-        $settings->set('release_client', (string) json_encode(['version' => '2.4.0', 'installers' => [
-            'CUSTOS-Setup-2.4.0.exe' => 'https://example.test/CUSTOS-Setup-2.4.0.exe', 'Custos-2.4.0.pkg' => 'https://example.test/Custos-2.4.0.pkg']]));
-        $settings->set('release_macos', (string) json_encode(['version' => '2.5.0', 'installers' => [
-            'Custos-2.5.0.pkg' => 'https://example.test/Custos-2.5.0.pkg']]));
-        $links = $this->http('GET', '/install')[1];
-        $this->assertStringContainsString('href="https://example.test/CUSTOS-Setup-2.4.0.exe"', $links, 'Windows: from its own newest release');
-        $this->assertStringContainsString('href="https://example.test/Custos-2.5.0.pkg"', $links, 'macOS: from the newest release with the Mac files');
-        $this->assertStringNotContainsString('Custos-2.4.0.pkg', $links);
-        $this->db()->exec("DELETE FROM settings WHERE name IN ('release_client', 'release_macos')");
+        $token = \Custos\Domain\Install::token($settings->get('registration_key'));
+        $scriptUrl = "http://custos.test/install/linux/$token";
         $path = "/install/linux/$token";
 
         // No login, no session: the script says there is nothing to install yet.
@@ -1038,7 +1039,10 @@ final class WebTest extends TestCase
         [$status] = $this->http('POST', '/updates/upload', ['_csrf' => $csrf[1], 'package' => new \CURLFile($package, 'application/zip', 'custos-linux-1.0.1.zip')]);
         $this->assertSame(303, $status);
         $this->assertStringContainsString('Пакет 1.0.1 для Linux загружен.', $this->http('GET', '/updates')[1]);
-        $this->assertStringContainsString('Будет установлена версия 1.0.1, самая новая на сайте', $this->http('GET', '/install')[1]);
+        $headless = $this->http('GET', '/install?tab=linux')[1];
+        $this->assertStringContainsString("curl -fsSL &#039;$scriptUrl&#039; | sudo bash", $headless);
+        $this->assertStringContainsString("wget -qO- &#039;$scriptUrl&#039; | sudo bash", $headless);
+        $this->assertStringContainsString('Будет установлена версия 1.0.1, самая новая на сайте', $this->http('GET', '/install?tab=linux')[1]);
 
         [$status, $script] = $curl($path);
         $this->assertSame(200, $status);
@@ -1099,7 +1103,7 @@ final class WebTest extends TestCase
 
         // Current: the page says so. The Linux server registers, is approved and sends its snapshots.
         $this->assertSame(303, $this->post('/updates/linux/1.0.1/current', [])[0]);
-        $this->assertStringContainsString('Будет установлена версия 1.0.1, текущая для Linux', $this->http('GET', '/install')[1]);
+        $this->assertStringContainsString('Будет установлена версия 1.0.1, текущая для Linux', $this->http('GET', '/install?tab=linux')[1]);
         [$exit, $output] = $this->fakeAgent(['--name=WEB-SRV', '--linux', '--connect=' . $this->connectionString(), '--result=success', '--skip-schedule']);
         $this->assertSame(0, $exit, $output);
         [, $agents] = $this->http('GET', '/agents');
@@ -1147,7 +1151,7 @@ final class WebTest extends TestCase
         // A new registration key: the old command stops working, the page shows a new one.
         $this->assertSame(303, $this->post('/settings/registration-key', [])[0]);
         $this->assertSame(404, $curl($path)[0]);
-        $this->assertSame(1, preg_match('#/install/linux/([0-9a-f]{32})#', $this->http('GET', '/install')[1], $m));
+        $this->assertSame(1, preg_match('#/install/linux/([0-9a-f]{32})#', $this->http('GET', '/install?tab=linux')[1], $m));
         $this->assertNotSame($token, $m[1]);
         $this->assertSame(200, $curl("/install/linux/{$m[1]}")[0]);
     }
@@ -1369,6 +1373,45 @@ final class WebTest extends TestCase
     private function fakeAgent(array $args): array
     {
         return self::php(['tools/fake-agent.php', '--url=' . self::$base, '--once', '--name=WEB-PC', '--state=' . TestEnv::dir() . '/fake-agents', ...$args]);
+    }
+
+    #[Depends('testSingleCustosActionUsesTheCurrentPackageForEachTarget')]
+    public function testLocalDesktopInstallers(): void
+    {
+        $this->post('/updates/releases/channel', ['releases_channel' => 'stable']);
+        $this->post('/updates/releases/check', []);
+        $selection = ['release_selection' => 'stable:1.2.3:stable'];
+        $exe = 'CUSTOS-Setup-1.2.3.exe';
+        $deb = 'custos-desktop_1.2.3_amd64.deb';
+        $this->assertSame(404, $this->http('GET', "/install/files/$exe")[0]);
+        $this->post('/updates/installers/client', ['release_selection' => 'stale']);
+        $this->assertSame(404, $this->http('GET', "/install/files/$exe")[0]);
+        $this->post('/updates/releases/client', $selection + ['include_installers' => '1']);
+        $arm = 'custos-desktop_1.2.3_arm64.deb';
+        $armFixture = TestEnv::dir() . '/telegram/' . $arm;
+        $good = file_get_contents($armFixture);
+        file_put_contents($armFixture, 'truncated');
+        $this->post('/updates/installers/desktop', $selection);
+        $this->assertSame(404, $this->http('GET', "/install/files/$arm")[0]);
+        $this->assertSame(200, $this->http('GET', "/install/files/$deb")[0], 'the first verified download is still available');
+        file_put_contents($armFixture, $good);
+        $this->post('/updates/installers/desktop', $selection);
+        $this->assertSame($good, $this->http('GET', "/install/files/$arm")[1]);
+        $this->assertSame('MZ desktop installer', $this->http('GET', "/install/files/$exe")[1]);
+        $this->assertSame("!<arch>\nlinux installer", $this->http('GET', "/install/files/$deb")[1]);
+        $this->assertStringContainsString("/install/files/$deb", $this->http('GET', '/install')[1]);
+        $this->assertSame(303, $this->anonymous('GET', "/install/files/$deb")[0]);
+        $this->post('/updates/installers/desktop', $selection);
+        $this->post('/updates/installers/delete', ['file' => $deb]);
+        $this->assertSame(404, $this->http('GET', "/install/files/$deb")[0]);
+        $fixture = TestEnv::dir() . '/telegram/' . $deb;
+        $bytes = file_get_contents($fixture);
+        file_put_contents($fixture, 'corrupt');
+        $this->post('/updates/installers/desktop', $selection);
+        $this->assertSame(404, $this->http('GET', "/install/files/$deb")[0], 'failed checksum publishes nothing');
+        file_put_contents($fixture, $bytes);
+        $this->post('/updates/installers/desktop', $selection);
+        $this->assertSame($bytes, $this->http('GET', "/install/files/$deb")[1]);
     }
 
     /** POST with the CSRF token of the current session. */

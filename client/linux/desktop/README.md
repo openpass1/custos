@@ -122,7 +122,7 @@ desktop's PolicyKit dialog. In a desktop environment without a tray, manage `cus
 
 ## Connect to CUSTOS Monitor
 
-In CUSTOS, go to **Settings → All settings… → Monitoring server**. Copy the connection string from **Install** in
+In CUSTOS, go to **Settings → All settings… → Monitoring server**. Copy the connection string from **Connect** in
 Monitor. In the connection field, use **Paste from the clipboard**, then choose **Connect**. Monitor 1.4.2 shows
 the connection string under **Windows and macOS**. Once the machine registers, compare its key fingerprint with
 the one shown in Monitor and approve it under **Machines**.

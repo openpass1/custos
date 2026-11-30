@@ -30,6 +30,9 @@ final class TemplatesController extends Controller
     public function create(): Response
     {
         $task = TaskForm::defaults();
+        $task['backup_type'] = 'full';
+        $task['sources'] = [['kind' => 'folder', 'path' => '', 'recursive' => true]];
+        $task['destinations'] = [['kind' => 'local', 'path' => '']];
         $credentials = [];
         $agentId = $this->query('agent');
         if ($agentId !== '') {

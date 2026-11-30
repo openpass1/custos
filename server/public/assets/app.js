@@ -842,7 +842,7 @@ document.addEventListener('change', (event) => {
     const fields = form.querySelector('[data-installer-fields]');
     const sync = () => {
         const file = form.elements.package.files[0];
-        const installer = file?.name.toLowerCase().endsWith('.exe') ?? false;
+        const installer = !!file && /\.exe$/i.test(file.name) && !/^CUSTOS-(?:Legacy-)?Setup-/i.test(file.name);
         fields.hidden = !installer;
         form.elements.version.disabled = !installer;
         form.elements.version.required = installer;

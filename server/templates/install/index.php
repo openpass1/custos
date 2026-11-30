@@ -1,76 +1,85 @@
 <?php
-/**
- * How to add a machine (InstallController): one command for a Linux server, the installers for Windows and macOS
- * with the connection line.
- *
- * @var ?array{curl: string, wget: string} $commands the install commands for Linux, null without key or site address
- * @var ?string $connection the connection line (A.3), null without key or site address
- * @var string $connectionProblem the message key that says why there is neither
- * @var ?array $package the package for Linux the command installs @var bool $packageCurrent whether it is the current one
- * @var list<string> $archives the processors the package has the program for
- * @var string $releasesPage @var ?array $windows @var ?array $mac @var ?array $legacy [version, file, address, prerelease]
- */
+use Custos\Domain\Installers;
+
 $copy = fn(string $id, string $value, int $size = 72): string => '<span class="copy-row">'
     . '<input type="text" id="' . e($id) . '" class="mono" value="' . e($value) . '" readonly size="' . $size . '" spellcheck="false">'
     . '<button type="button" class="secondary" data-copy="' . e($id) . '" data-copied="' . e(t('common.copied')) . '">'
     . icon('copy') . e(t('common.copy')) . '</button></span>';
-$preview = fn(?array $installer) => empty($installer[3]) ? '' : ' ' . badge('warning', t('releases.channel.preview'));
-$download = fn(?array $installer, string $fallback): string => $installer === null
-    ? '<a class="button-link" href="' . e($fallback) . '" target="_blank" rel="noopener">' . icon('download') . e(t('install.github')) . '</a>'
-    : '<a class="button-link" href="' . e($installer[2]) . '" rel="noopener">' . icon('download') . e($installer[1]) . '</a>' . $preview($installer);
 ?>
 <h1><?= e(t('install.title')) ?></h1>
-<p class="hint"><?= e(t('install.hint')) ?></p>
-
+<nav class="tabs connect-tabs" aria-label="<?= e(t('install.title')) ?>">
+    <?php foreach (['desktop' => 'desktop', 'linux' => 'server'] as $tab => $icon): ?>
+        <?php $active = ($tab === 'linux') === $linux; ?>
+        <a href="<?= e(url('/install', $tab === 'linux' ? ['tab' => 'linux'] : [])) ?>"<?= $active ? ' class="active" aria-current="page"' : '' ?>>
+            <?= icon($icon) ?><?= e(t('connect.tab.' . $tab)) ?>
+        </a>
+    <?php endforeach ?>
+</nav>
+<?php if ($linux): ?>
 <section class="panel" id="linux">
-    <h2><?= e(t('install.linux')) ?></h2>
-    <?php if ($commands === null): ?>
-        <div class="alert alert-warn"><?= e(t('install.no_command', ['why' => t($connectionProblem)])) ?></div>
+    <h2><?= e(t('connect.headless')) ?></h2>
+    <?php if ($package === null): ?>
+        <p><?= e(t('install.linux.no_package')) ?></p>
+        <a class="button-link" href="<?= e(url('/updates')) ?>#package-catalog-title"><?= e(t('install.linux.to_updates')) ?></a>
+    <?php elseif ($commands === null): ?>
+        <p class="alert alert-warn"><?= e(t('install.no_command', ['why' => t($connectionProblem)])) ?></p>
     <?php else: ?>
-        <?php if ($package === null): ?>
-            <div class="alert alert-warn"><?= e(t('install.linux.no_package')) ?>
-                <a href="<?= e(url('/updates')) ?>"><?= e(t('install.linux.to_updates')) ?></a></div>
-        <?php endif ?>
         <p><?= e(t('install.linux.run')) ?></p>
         <?= $copy('install-curl', $commands['curl'], 90) ?>
-        <p class="note gap-top"><?= e(t('install.linux.wget')) ?></p>
-        <?= $copy('install-wget', $commands['wget'], 90) ?>
-        <?php if ($package !== null): ?>
-            <p class="note gap-top"><?= e(t($packageCurrent ? 'install.linux.version' : 'install.linux.version_newest', [
-                'version' => $package['version'], 'arch' => implode(', ', $archives) ?: '—'])) ?>
-                <a href="<?= e(url('/updates')) ?>"><?= e(t('nav.updates')) ?></a></p>
-        <?php endif ?>
-        <ol class="steps">
-            <li><?= e(t('install.linux.step.root')) ?></li>
-            <li><?= e(t('install.linux.step.reach')) ?></li>
-            <li><?= e(t('install.linux.step.approve')) ?> <a href="<?= e(url('/agents')) ?>"><?= e(t('nav.agents')) ?></a></li>
-            <li><?= e(t('install.linux.step.tasks')) ?></li>
-        </ol>
-        <p class="note"><?= e(t('install.linux.systems')) ?></p>
-        <p class="note"><?= e(t('install.linux.key')) ?> <a href="<?= e(url('/settings')) ?>"><?= e(t('nav.settings')) ?></a></p>
+        <details class="connect-details"><summary><?= e(t('connect.wget')) ?></summary>
+            <?= $copy('install-wget', $commands['wget'], 90) ?>
+        </details>
+        <p class="hint"><?= e(t($packageCurrent ? 'install.linux.version' : 'install.linux.version_newest', [
+            'version' => $package['version'], 'arch' => implode(', ', $archives) ?: '—'])) ?>
+            <a href="<?= e(url('/updates')) ?>#package-catalog-title"><?= e(t('connect.manage')) ?></a></p>
+        <details><summary><?= e(t('connect.requirements')) ?></summary>
+            <p><?= e(t('install.linux.step.root')) ?> <?= e(t('install.linux.step.reach')) ?></p>
+            <p><?= e(t('install.linux.systems')) ?></p>
+            <p><?= e(t('install.linux.key')) ?> <a href="<?= e(url('/settings')) ?>"><?= e(t('nav.settings')) ?></a></p>
+        </details>
     <?php endif ?>
 </section>
-
+<?php else: ?>
 <section class="panel" id="desktop">
-    <h2><?= e(t('install.desktop')) ?></h2>
-    <p><?= e(t('install.desktop.connection')) ?></p>
+    <h2><?= e(t('settings.connection')) ?></h2>
+    <p><?= e(t('connect.paste')) ?></p>
     <?php if ($connection === null): ?>
-        <div class="alert alert-warn"><?= e(t($connectionProblem)) ?></div>
+        <div class="alert alert-warn"><?= e(t($connectionProblem)) ?> <a href="<?= e(url('/settings')) ?>"><?= e(t('nav.settings')) ?></a></div>
     <?php else: ?>
         <?= $copy('connection-string', $connection) ?>
     <?php endif ?>
-
-    <h3><?= e(t('install.windows')) ?></h3>
-    <p class="note"><?= e(t('install.windows.hint')) ?></p>
-    <div class="buttons"><?= $download($windows, $releasesPage) ?></div>
-    <p class="note gap-top"><?= e(t('install.legacy')) ?>
-        <a href="<?= e($legacy === null ? $releasesPage : $legacy[2]) ?>" rel="noopener"><?= e($legacy === null ? t('install.github') : $legacy[1]) ?></a><?= $preview($legacy) ?></p>
-
-    <h3><?= e(t('install.mac')) ?></h3>
-    <p class="note"><?= e(t('install.mac.hint')) ?></p>
-    <div class="buttons"><?= $download($mac, $releasesPage) ?></div>
-
-    <?php if ($windows === null || $mac === null): ?>
-        <p class="note gap-top"><?= e(t('install.github.hint')) ?></p>
-    <?php endif ?>
 </section>
+<section class="panel" id="clients">
+    <div class="connect-head"><h2><?= e(t('connect.download')) ?></h2>
+        <a href="<?= e(url('/updates')) ?>#package-catalog-title"><?= e(t('connect.manage')) ?> <?= icon('forward') ?></a></div>
+    <p class="hint"><?= e(t('connect.local')) ?></p>
+    <div class="connect-platforms">
+        <?php foreach (['Windows' => ['windows', 'legacy'], 'macOS' => ['macos'], 'Linux Desktop' => Installers::PARTS['desktop']] as $platform => $variants): ?>
+            <section class="connect-platform" data-scope>
+                <h3><?= e($platform) ?></h3>
+                <?php $available = array_values(array_filter($variants, fn($v) => isset($saved[$v])));
+                      $default = $available[0] ?? $variants[0]; ?>
+                <?php if (count($variants) > 1): ?>
+                    <select name="variant" aria-label="<?= e($platform) ?>">
+                        <?php foreach ($variants as $variant): ?><option value="<?= e($variant) ?>"<?= selected($default, $variant) ?>><?= e(t('connect.' . $variant)) ?></option><?php endforeach ?>
+                    </select>
+                <?php else: ?><p><?= e(t('connect.' . $variants[0])) ?></p><?php endif ?>
+                <?php foreach ($variants as $variant): ?>
+                    <div<?= count($variants) === 1 ? '' : ' data-show-if="variant=' . e($variant) . '"' ?>>
+                        <?php if (isset($saved[$variant])): ?>
+                            <?php $file = $saved[$variant]; ?>
+                            <p class="note"><?= e(t('connect.version', ['version' => $file['version']])) ?></p>
+                            <a class="button-link" href="<?= e(url('/install/files/' . $file['name'])) ?>">
+                                <?= icon('download') ?><?= e(t('connect.get', ['format' => strtoupper(pathinfo($file['name'], PATHINFO_EXTENSION))])) ?></a>
+                            <?php if ($variant === 'macos'): ?><p class="note connect-permission"><?= e(t('connect.mac_access')) ?></p><?php endif ?>
+                        <?php else: ?>
+                            <p class="note"><?= e(t('connect.missing', ['variant' => t('connect.' . $variant)])) ?></p>
+                            <a href="<?= e(url('/updates')) ?>#package-catalog-title"><?= e(t('install.linux.to_updates')) ?></a>
+                        <?php endif ?>
+                    </div>
+                <?php endforeach ?>
+            </section>
+        <?php endforeach ?>
+    </div>
+</section>
+<?php endif ?>

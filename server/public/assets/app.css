@@ -903,6 +903,20 @@ form.stack label.check, form.stack label .check { flex-direction: row; }
 .copy-row { display: inline-flex; flex-wrap: wrap; gap: 8px; max-width: 100%; }
 .copy-row input { max-width: 100%; min-width: 0; }
 .copy-row + .note { margin-top: 6px; }
+.connect-tabs a { gap: 8px; white-space: normal; max-width: 62%; text-align: center; }
+.connect-tabs .icon { width: 18px; height: 18px; }
+.connect-head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: 8px; margin-bottom: 8px; }
+.connect-head h2 { margin: 0; }
+.connect-platforms { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr)); gap: 12px; }
+.connect-platform { display: grid; align-content: start; gap: 12px; min-width: 0; padding: 20px; border-radius: 16px; background: var(--item-bg); }
+.connect-platform h3, .connect-platform p { margin: 0; }
+.connect-platform select, .connect-platform > p { min-height: 44px; max-width: 100%; }
+.connect-platform > p { display: flex; align-items: center; }
+.connect-platform .note { margin-bottom: 8px; }
+.connect-platform .connect-permission { margin: 12px 0 0; }
+.connect-details { margin: 16px 0; }
+.connect-details summary { margin-bottom: 8px; }
+.catalog-action form:has([name="include_installers"]) { display: grid; gap: 8px; justify-items: start; }
 /* The steps after a command (page Install). */
 ol.steps { margin: 16px 0 12px; padding-left: 22px; }
 ol.steps li { margin: 4px 0; }
@@ -1268,6 +1282,9 @@ fieldset.editor .panel label.check, fieldset.editor label.check { display: inlin
 fieldset.editor .panel label.block { margin-top: 12px; }
 fieldset.editor .panel > label { max-width: 520px; margin-bottom: 16px; }
 fieldset.editor :is(input[type="text"], input[type="password"], input[type="number"], select) { max-width: 100%; }
+fieldset.editor [data-add-row] + .note { margin-top: 12px; }
+fieldset.editor details.fold[open] > summary + .row-fields { padding-top: 8px; }
+fieldset.editor .row-fields > label { min-width: 0; max-width: 100%; }
 fieldset[disabled] .remove, fieldset[disabled] [data-add-row] { display: none; }
 .row-fields { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 16px; margin-bottom: 16px; }
 .row-fields label { color: var(--md-on-surface-variant); font-size: 12px; line-height: 16px; }
@@ -1287,7 +1304,7 @@ label.choice input { margin-top: 1px; }
 .choice-cards label.choice small { color: var(--md-on-surface-variant); font-size: 12px; line-height: 16px; }
 .choice-cards label.choice:has(input:checked) small { color: inherit; opacity: .85; }
 /* Days of a monthly schedule: 1–30 like a calendar page, "last day of the month" across the last row. */
-fieldset.editor .month-days { display: grid; grid-template-columns: repeat(7, 40px); gap: 4px; margin: 4px 0 8px; }
+fieldset.editor .month-days { display: grid; grid-template-columns: repeat(7, minmax(0, 40px)); gap: 4px; margin: 4px 0 8px; }
 fieldset.editor .month-days label.day { position: relative; display: block; margin: 0; }
 fieldset.editor .month-days label.day.last { grid-column: 1 / -1; }
 fieldset.editor .month-days input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
