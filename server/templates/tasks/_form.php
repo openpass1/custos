@@ -432,6 +432,23 @@ foreach ($errors as $error) {
                 <datalist id="split-sizes"><option value="700"></option><option value="4095"></option><option value="4400"></option></datalist>
             </label>
         </div>
+        <div data-show-if="archive[format]=7z&archive[level]!=0"<?= $format === '7z' && ($archive['level'] ?? 5) > 0 ? '' : ' hidden' ?>>
+            <div class="row-fields">
+                <label><?= e(t('task_form.archive.seven_zip_dictionary')) ?>
+                    <select name="archive[seven_zip_dictionary_bytes]" aria-describedby="seven-zip-auto-hint">
+                        <option value=""><?= e(t('task_form.archive.seven_zip_auto')) ?></option>
+                        <?php foreach (TaskForm::sevenZipDictionarySizes() as $dictionary): ?>
+                            <option value="<?= $dictionary ?>"<?= selected($dictionary, $archive['seven_zip_dictionary_bytes'] ?? '') ?>><?= e(fmt_bytes($dictionary)) ?></option>
+                        <?php endforeach ?>
+                    </select>
+                </label>
+                <label><?= e(t('task_form.archive.seven_zip_threads')) ?>
+                    <input type="number" name="archive[seven_zip_threads]" value="<?= e($archive['seven_zip_threads'] ?? '') ?>" min="1" max="<?= TaskForm::MAX_SEVEN_ZIP_THREADS ?>"
+                           placeholder="<?= e(t('task_form.archive.seven_zip_auto')) ?>" class="short" aria-describedby="seven-zip-auto-hint">
+                </label>
+            </div>
+            <p class="note" id="seven-zip-auto-hint"><?= e(t('task_form.archive.seven_zip_auto_hint')) ?></p>
+        </div>
         <div data-show-if="archive[format]=zip|7z">
             <label class="check"><input type="checkbox" name="archive[encrypt]" value="1"<?= checked((bool) ($archive['encrypt'] ?? false)) ?>> <?= e(t('task_form.archive.encrypt')) ?></label>
             <label class="check" data-show-if="archive[format]=7z&archive[encrypt]=1"><input type="checkbox" name="archive[encrypt_names]" value="1"<?= checked((bool) ($archive['encrypt_names'] ?? false)) ?>> <?= e(t('task_form.archive.encrypt_names')) ?></label>
