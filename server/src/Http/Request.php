@@ -114,7 +114,8 @@ final class Request
     public static function basePath(string $scriptName): string
     {
         $script = str_replace('\\', '/', $scriptName);
-        return str_ends_with($script, '/index.php') ? rtrim(dirname($script), '/.') : '';
+        $frontController = '/index.php';
+        return str_ends_with($script, $frontController) ? rtrim(substr($script, 0, -strlen($frontController)), '/.') : '';
     }
 
     public function path(): string

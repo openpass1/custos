@@ -18,6 +18,9 @@ if ($argv[2] === 'agent') {
     echo (int) $app->db()->value('SELECT COUNT(*) FROM agents WHERE hostname = ? AND agent_version = ?', [getenv('COMPUTERNAME'), '1.6.0']);
     exit;
 }
+if (Custos\Http\Request::basePath('/index.php') !== '' || Custos\Http\Request::basePath('/monitor/index.php') !== '/monitor') {
+    throw new RuntimeException('Invalid base path for Windows web sessions');
+}
 if (!$app->siteUpdate()->installerManaged) {
     exit(1);
 }
