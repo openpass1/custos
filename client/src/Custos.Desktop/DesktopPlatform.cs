@@ -1,4 +1,5 @@
 using Avalonia.Controls;
+using Custos.Core;
 using Custos.Gui;
 
 namespace Custos.Desktop;
@@ -44,6 +45,8 @@ internal class DesktopPlatform
     public virtual bool SupportsRestore => SupportsManagement;
 
     public virtual bool SupportsCloudAccounts => SupportsManagement;
+
+    public virtual bool SupportsBackupControls => CustosEdition.Wire is null;
 
     /// <summary>The icon of the tray for a state; null = no icon at all.</summary>
     public virtual WindowIcon? TrayIcon(TrayState state) => null;

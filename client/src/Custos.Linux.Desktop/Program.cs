@@ -137,5 +137,7 @@ internal static partial class Program
         public override bool SupportsRestore => true;
 
         public override bool SupportsCloudAccounts => true;
+
+        public override bool SupportsBackupControls => true;
     }
 }
