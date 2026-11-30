@@ -34,8 +34,15 @@ try {
     $env:CUSTOS_ADMIN_PASSWORD = $null
     Check runtime
     Wait-Health
-    $login = Invoke-WebRequest 'http://127.0.0.1:8088/login'
-    if ($login.Content -notmatch 'type="password"') { throw 'Missing login form' }
+    $base = 'http://127.0.0.1:8088'
+    $login = Invoke-WebRequest "$base/login" -SessionVariable browser
+    if ($login.Content -notmatch 'name="_csrf" value="([^"]+)"') { throw 'Missing login form' }
+    $form = @{_csrf=$Matches[1]; login='admin'; password=$env:SMOKE_ADMIN_PASSWORD}
+    Invoke-WebRequest "$base/login" -WebSession $browser -Method Post -Body $form | Out-Null
+    $updates = Invoke-WebRequest "$base/updates" -WebSession $browser
+    if ($updates.Content -notmatch 'Windows installer' -or $updates.Content -match 'action="[^"]*/updates/site/upload"') {
+        throw 'Authenticated updates page did not show the Windows installation instructions'
+    }
     $connection = Check connection
     $url, $code = $connection -split '#', 2
     Stop-Service CustosService
@@ -56,5 +63,6 @@ try {
     if (!(Test-Path "$app\data\keys\server.key")) { throw 'Uninstall removed the Monitor key' }
 } catch {
     Get-Content "$app\monitor-setup.log","$app\data\var\apache\error.log","$app\data\var\php-error.log" -Tail 15 -ErrorAction SilentlyContinue | Out-Host
+    Get-ChildItem "$app\data\db\*.err" -ErrorAction SilentlyContinue | Get-Content -Tail 12
     throw
 }

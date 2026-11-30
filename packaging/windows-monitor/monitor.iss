@@ -41,7 +41,7 @@ en.Lan=Allow computers on the local network to connect over HTTP
 ru.Lan=Разрешить подключение по HTTP из локальной сети
 
 [Tasks]
-Name: "lan"; Description: "{cm:Lan}"; Flags: unchecked
+Name: "lan"; Description: "{cm:Lan}"; Flags: unchecked; Check: FirstInstall
 
 [Files]
 Source: "{#Stage}\VC_redist.x64.exe"; Flags: dontcopy
@@ -69,6 +69,11 @@ function SetEnvironmentVariable(Name, Value: String): Boolean;
 function Installed: Boolean;
 begin
   Result := FileExists(ExpandConstant('{app}\data\installed'));
+end;
+
+function FirstInstall: Boolean;
+begin
+  Result := not Installed;
 end;
 
 procedure InitializeWizard;

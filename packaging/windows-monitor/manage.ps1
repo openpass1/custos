@@ -1,5 +1,5 @@
-# Windows PowerShell 5.1. Run by the Monitor installer; the scheduled Cron action runs as LocalService.
-param([Parameter(Mandatory)][ValidateSet('Install','Stop','Remove','Cron')][string]$Action, [string]$Language = 'en')
+# Windows PowerShell 5.1. Run by the Monitor installer.
+param([Parameter(Mandatory)][ValidateSet('Install','Stop','Remove')][string]$Action, [string]$Language = 'en')
 $ErrorActionPreference = 'Stop'
 $app = $PSScriptRoot
 $state = "$app\data"
@@ -10,11 +10,6 @@ $php = "$app\php\php.exe"
 $env:PHPRC = "$app\php\php.ini"
 $env:OPENSSL_CONF = "$app\php\extras\ssl\openssl.cnf"
 $env:PATH = "$app\php;$env:SystemRoot\System32;$env:SystemRoot"
-if ($Action -eq 'Cron') {
-    & $php "$app\site\bin\cron.php"
-    exit $LASTEXITCODE
-}
-
 function Run([string]$file, [string[]]$arguments) {
     # Native programs also use stderr for success messages (notably httpd -t).
     $ErrorActionPreference = 'Continue'
@@ -184,12 +179,12 @@ max_connections=30
     if (!(Get-Service $webService -ErrorAction SilentlyContinue)) {
         Run "$app\apache\bin\httpd.exe" @('-k','install','-n',$webService,'-f',"$app\httpd.conf")
     }
-    Run sc.exe @('config',$webService,'obj=',$localAccount,'depend=',$dbService)
+    Run sc.exe @('config',$webService,'obj=','NT AUTHORITY\LocalService','depend=',$dbService)
     $registry = "HKLM:\SYSTEM\CurrentControlSet\Services\$webService"
     New-ItemProperty $registry -Name Environment -PropertyType MultiString -Value @("OPENSSL_CONF=$env:OPENSSL_CONF","PATH=$env:PATH") -Force | Out-Null
     Start-Service $webService
 
-    $actionSpec = New-ScheduledTaskAction -Execute "$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe" -Argument ('-NoProfile -NonInteractive -ExecutionPolicy Bypass -File "' + $PSCommandPath + '" -Action Cron')
+    $actionSpec = New-ScheduledTaskAction -Execute $php -WorkingDirectory "$app\site" -Argument ('-c "' + $app + '\php\php.ini" "' + $app + '\site\bin\cron.php"')
     $trigger = New-ScheduledTaskTrigger -Once -At (Get-Date).AddSeconds(5) -RepetitionInterval (New-TimeSpan -Minutes 1)
     $principal = New-ScheduledTaskPrincipal -UserId $localAccount -LogonType ServiceAccount
     $options = New-ScheduledTaskSettingsSet -StartWhenAvailable -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -MultipleInstances IgnoreNew
