@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.Threading.Channels;
 using Custos.Core;
 using Custos.Core.Backup;
+using Custos.Core.Destinations;
 using Custos.Core.Ipc;
 using Custos.Core.Model;
 
@@ -20,7 +21,7 @@ internal sealed partial class AgentService
     private SourceVolumeWork? _sourceVolumeCurrent;
     private CancellationTokenSource? _sourceVolumeCancel;
 
-    private static bool SourceVolumesEnabled => OperatingSystem.IsWindows() && !CustosEdition.IsLegacy;
+    private bool SourceVolumesEnabled => _platform?.SupportsSourceVolume == true;
 
     private sealed class SourceVolumeWork(TaskDefinition task, SourceVolumeInfo info)
     {
@@ -214,6 +215,7 @@ internal sealed partial class AgentService
         var task = work.Task;
         var variables = PathVariables.For(Platform, task, DateTime.Now);
         var filter = new FileFilter(task.Filters);
+        var excluded = CustosEdition.IsLinux ? LocalDestinationRoots(task, variables) : [];
         long total = 0;
         var update = Stopwatch.StartNew();
         foreach (var source in task.Sources)
@@ -229,8 +231,14 @@ internal sealed partial class AgentService
             using var session = Platform.OpenSession(BackupEngine.IsNetworkPath(path) ? source.CredentialId : null);
             var expanded = new TaskSource { Path = path, Recursive = source.Recursive };
             bool complete = true;
-            bool found = session.Run(() => SourceScanner.Measure(expanded, session.LocalPath(path), filter,
-                AddFile, (_, _) => complete = false, cancellationToken, Platform.SkipFolder, Platform.IsRegularSourceFile));
+            bool found = session.Run(() =>
+            {
+                string readRoot = session.LocalPath(path);
+                string? canonical = excluded.Count == 0 ? null : Platform.CanonicalLocalPath(Path.GetFullPath(readRoot));
+                return SourceScanner.Measure(expanded, readRoot, filter, AddFile, (_, _) => complete = false,
+                    cancellationToken, Platform.SkipFolder, Platform.IsRegularSourceFile,
+                    (read, _) => canonical is not null && excluded.Contains(Path.Combine(canonical, Path.GetRelativePath(readRoot, read))));
+            });
             if (!found || !complete)
             {
                 return null;
@@ -255,5 +263,38 @@ internal sealed partial class AgentService
 
             update.Restart();
         }
+    }
+
+    // On Linux the backup's walk avoids a local destination placed below a source.
+    private HashSet<string> LocalDestinationRoots(TaskDefinition task, PathVariables variables)
+    {
+        var roots = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var destination in task.Destinations.Where(d => d.Kind is DestinationKinds.Local or DestinationKinds.Usb))
+        {
+            string path = variables.Expand(destination.Path, out string? problem);
+            if (problem is not null)
+            {
+                continue;
+            }
+
+            try
+            {
+                string root = DestinationStores.ResolveRoot(Platform, new TaskDestination
+                {
+                    Kind = destination.Kind,
+                    Path = path,
+                    UsbLabel = destination.UsbLabel,
+                });
+                root = Path.TrimEndingDirectorySeparator(Path.GetFullPath(root));
+                roots.Add(root);
+                roots.Add(Path.TrimEndingDirectorySeparator(Platform.CanonicalLocalPath(root)));
+            }
+            catch (Exception ex) when (ex is BackupException or IOException or UnauthorizedAccessException or ArgumentException)
+            {
+                // An unavailable destination does not prevent measuring the sources.
+            }
+        }
+
+        return roots;
     }
 }

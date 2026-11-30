@@ -89,13 +89,10 @@ public static partial class WindowsBackupResources
         public ulong AvailableVirtual;
         public ulong AvailableExtendedVirtual;
 
-        public readonly long CompressionBudget()
-        {
-            const long MiB = 1024 * 1024;
-            long available = (long)Math.Min(long.MaxValue, Math.Min(AvailableVirtual, Math.Min(AvailablePhysical, AvailablePageFile)));
-            long reserve = Math.Clamp(available / 8, 256 * MiB, 1024 * MiB);
-            return Math.Max(0, available - reserve);
-        }
+        public readonly CompressionMemory ToCompressionMemory() => new(
+            (long)Math.Min(long.MaxValue, AvailablePhysical),
+            (long)Math.Min(long.MaxValue, AvailablePageFile),
+            (long)Math.Min(long.MaxValue, AvailableVirtual));
     }
 
 #if CUSTOS_LEGACY
