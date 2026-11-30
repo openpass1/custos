@@ -1,0 +1,59 @@
+param([Parameter(Mandatory)][string]$Installer)
+$ErrorActionPreference = 'Stop'
+$app = "$env:ProgramFiles\CUSTOS Monitor"
+$php = "$app\php\php.exe"
+$env:OPENSSL_CONF = "$app\php\extras\ssl\openssl.cnf"
+function Install($file) {
+    $result = Start-Process $file -ArgumentList '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART' -Wait -PassThru
+    if ($result.ExitCode -ne 0) { throw "Setup failed: $($result.ExitCode)" }
+}
+function Check($action) {
+    $result = & $php "$PSScriptRoot\smoke-check.php" "$app\site" $action
+    if ($LASTEXITCODE -ne 0) { throw "Check failed: $action" }
+    return $result
+}
+function Wait-Health {
+    for ($i = 0; $i -lt 35; $i++) {
+        try {
+            if ((Invoke-RestMethod 'http://127.0.0.1:8088/api/health' -TimeoutSec 4).status -eq 'ok') { return }
+        } catch { }
+        Start-Sleep 2
+    }
+    throw 'Monitor did not report healthy database and scheduled maintenance'
+}
+try {
+    $client = "$env:TEMP\CUSTOS-Setup-1.6.0.exe"
+    curl.exe --fail --silent --show-error --location --retry 3 'https://github.com/openpass1/custos/releases/download/client-v1.6.0/CUSTOS-Setup-1.6.0.exe' -o $client
+    if ($LASTEXITCODE -ne 0 -or (Get-FileHash $client).Hash -ne '58ddeba99a4fb64434a3e88af4e2cd5da410bbef560913f92a135f7a0bc6a676') { throw 'Client download failed' }
+    Install $client
+
+    $env:SMOKE_ADMIN_PASSWORD = [guid]::NewGuid().ToString()
+    $env:CUSTOS_ADMIN_PASSWORD = $env:SMOKE_ADMIN_PASSWORD
+    Install $Installer
+    $env:CUSTOS_ADMIN_PASSWORD = $null
+    Check runtime
+    Wait-Health
+    $login = Invoke-WebRequest 'http://127.0.0.1:8088/login'
+    if ($login.Content -notmatch 'type="password"') { throw 'Missing login form' }
+    $connection = Check connection
+    $url, $code = $connection -split '#', 2
+    Stop-Service CustosService
+    @{server_url=$url; registration_code=$code} | ConvertTo-Json | Set-Content "$env:ProgramData\CUSTOS\config\server-setup.json"
+    Start-Service CustosService
+    for ($i = 0; $i -lt 30 -and (Check agent) -ne '1'; $i++) { Start-Sleep 2 }
+    if ((Check agent) -ne '1') { throw 'The Windows client did not register' }
+
+    Install $Installer
+    Wait-Health
+    Check runtime
+    if ((Check connection) -ne $connection -or (Check agent) -ne '1') { throw 'Upgrade lost server identity or agent registration' }
+    $uninstall = (Get-ChildItem "$app\unins*.exe" | Select-Object -First 1).FullName
+    Install $uninstall
+    if ((Get-Service CustosService).Status -ne 'Running') { throw 'Uninstall affected the Windows client' }
+    if (Get-Service CustosMonitorWeb,CustosMonitorDB -ErrorAction SilentlyContinue) { throw 'Monitor services still registered' }
+    if (Get-ScheduledTask -TaskName 'CUSTOS Monitor maintenance' -ErrorAction SilentlyContinue) { throw 'Maintenance task still registered' }
+    if (!(Test-Path "$app\data\keys\server.key")) { throw 'Uninstall removed the Monitor key' }
+} catch {
+    Get-Content "$app\monitor-setup.log","$app\data\var\apache\error.log","$app\data\var\php-error.log" -Tail 15 -ErrorAction SilentlyContinue | Out-Host
+    throw
+}

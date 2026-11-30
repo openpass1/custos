@@ -33,16 +33,7 @@ try {
 
     $mariaBase = 'https://archive.mariadb.org/mariadb-11.8.10/winx64-packages'
     $mariaFile = 'mariadb-11.8.10-winx64.zip'
-    $sums = (Invoke-WebRequest "$mariaBase/sha256sums.txt" -UseBasicParsing).Content
-    if ($sums -is [byte[]]) { $sums = [Text.Encoding]::ASCII.GetString($sums) }
-    if ($sums -notmatch "(?im)^([a-f0-9]{64})\s+\*?$([regex]::Escape($mariaFile))\s*$") { Write-Host ($sums.Substring(0, [Math]::Min(900, $sums.Length)))
-        $release = Invoke-RestMethod 'https://downloads.mariadb.org/rest-api/mariadb/11.8.10/'
-        $entry = $release.release_data.'11.8.10'.files | Where-Object file_name -eq $mariaFile
-        if (!$entry.checksum.sha256) { throw "No vendor checksum for ${mariaFile}: $($entry | ConvertTo-Json -Depth 4)" }
-        $mariaHash = $entry.checksum.sha256
-    } else { $mariaHash = $Matches[1] }
-    $maria = Download "$mariaBase/$mariaFile" $mariaFile $mariaHash
-    Write-Host "MariaDB SHA-256: $mariaHash"
+    $maria = Download "$mariaBase/$mariaFile" $mariaFile '05d04b46763ea3dc9111bfc82dc061e0a158c682a73d31ba34b13f2653c88d17'
     Expand-Bundle $maria "$work/maria"
     Move-Item "$work/maria/mariadb-11.8.10-winx64" "$stage/mariadb"
     Get-ChildItem "$stage/mariadb" -Recurse -Filter *.pdb | Remove-Item -Force
