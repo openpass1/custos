@@ -494,7 +494,12 @@ final class WebTest extends TestCase
         [$status, $editor] = $this->http('GET', "$taskUrl/edit");
         $this->assertSame(200, $status);
         $form = self::formFields($editor, "$taskUrl/edit");
-        [$status, $page] = $this->http('POST', "$taskUrl/edit", self::encode(self::withValues($form, ['name' => 'Documents and photos'])));
+        $this->assertContains(['archive[seven_zip_dictionary_bytes]', ''], $form);
+        $this->assertContains(['archive[seven_zip_threads]', ''], $form);
+        [$status, $page] = $this->http('POST', "$taskUrl/edit", self::encode(self::withValues($form, [
+            'name' => 'Documents and photos', 'archive[format]' => '7z',
+            'archive[seven_zip_dictionary_bytes]' => '33554432', 'archive[seven_zip_threads]' => '4',
+        ])));
         $this->assertSame(303, $status, $page);
         [, $page] = $this->http('GET', $taskUrl);
         $this->assertStringContainsString('Изменение сохранено и ждёт доставки агенту.', $page);
@@ -544,7 +549,10 @@ final class WebTest extends TestCase
         $this->assertSame(200, $status);
         // The timer field of a daily task is hidden; with 0 (below its min) the browser refused to send the form.
         $this->assertMatchesRegularExpression('/name="schedule\[interval_minutes\]" value="60"/', $editor);
-        $fields = self::withValues(self::formFields($editor, '/templates/new'), ['name' => 'Office documents']);
+        $form = self::formFields($editor, '/templates/new');
+        $this->assertContains(['archive[seven_zip_dictionary_bytes]', '33554432'], $form);
+        $this->assertContains(['archive[seven_zip_threads]', '4'], $form);
+        $fields = self::withValues($form, ['name' => 'Office documents', 'archive[seven_zip_threads]' => '2']);
         [$status, , $headers] = $this->http('POST', '/templates/new', self::encode($fields));
         $this->assertSame(303, $status);
         $templateUrl = parse_url($headers['location'], PHP_URL_PATH);
@@ -603,6 +611,11 @@ final class WebTest extends TestCase
             $this->http('GET', '/updates')[1]);
         [, $page] = $this->http('GET', $agentUrl);
         $this->assertStringContainsString('Office documents', $page, 'the task made from the template');
+        $this->assertSame(1, preg_match('#href="(' . $agentUrl . '/tasks/[0-9a-f-]{36})"><strong>Office documents</strong>#', $page, $m));
+        $appliedEdit = $m[1] . '/edit';
+        $form = self::formFields($this->http('GET', $appliedEdit)[1], $appliedEdit);
+        $this->assertContains(['archive[seven_zip_dictionary_bytes]', '33554432'], $form);
+        $this->assertContains(['archive[seven_zip_threads]', '2'], $form);
         $this->assertStringContainsString('24.10', $page);
         $versions = json_decode($this->http('GET', '/dashboard/live')[1], true)['parts']['versions'];
         $this->assertStringContainsString('1.0.1', $versions);

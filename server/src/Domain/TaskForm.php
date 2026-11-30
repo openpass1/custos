@@ -39,6 +39,7 @@ final class TaskForm
     public const SEEKABLE = ['local', 'unc', 'usb', 'sftp'];
     public const HOST_KINDS = ['ftp', 'ftps', 'sftp', 'webdav'];
     public const ARCHIVE_FORMATS = ['none', 'zip', '7z'];
+    public const MAX_SEVEN_ZIP_THREADS = 256;
     public const RETENTION_MODES = ['count', 'age', 'gfs', 'none'];
     public const SCHEDULE_TYPES = ['daily', 'weekly', 'monthly', 'interval', 'manual'];
     public const EVENT_KINDS = ['run', 'service_stop', 'service_start'];
@@ -490,6 +491,12 @@ final class TaskForm
         ]);
     }
 
+    /** @return list<int> LZMA2 dictionary sizes from 4 KiB to 1 GiB, as accepted by the client. */
+    public static function sevenZipDictionarySizes(): array
+    {
+        return array_map(static fn(int $bits): int => 1 << $bits, range(12, 30));
+    }
+
     private function archive(array $base, array $post, array $destinations): array
     {
         $format = $this->choice($post, 'format', self::ARCHIVE_FORMATS);
@@ -506,6 +513,9 @@ final class TaskForm
             'encrypt' => $encrypt,
             'encrypt_names' => $format === '7z' && $encrypt && self::bool($post, 'encrypt_names'),
         ]);
+        if ($format === '7z' && $archive['level'] > 0) {
+            $archive = $this->sevenZipOptions($archive, $post);
+        }
         $archive['password_credential_id'] = $base['password_credential_id'] ?? null;
         $choice = self::str($post, 'password_credential');
         $password = self::str($post, 'password');
@@ -525,6 +535,33 @@ final class TaskForm
         }
         if ($encrypt && ($archive['password_credential_id'] ?? null) === null && $choice !== 'new') {
             $this->error('task_form.error.archive_password');
+        }
+        return $archive;
+    }
+
+    private function sevenZipOptions(array $archive, array $post): array
+    {
+        // An older form may omit these controls. A submitted blank selects Auto, which the client serializes by omitting the field.
+        foreach (['seven_zip_dictionary_bytes', 'seven_zip_threads'] as $key) {
+            if (!array_key_exists($key, $post)) {
+                continue;
+            }
+            $raw = $post[$key];
+            if (is_string($raw) && trim($raw) === '') {
+                unset($archive[$key]);
+                continue;
+            }
+            $value = is_string($raw) ? filter_var($raw, FILTER_VALIDATE_INT) : false;
+            if ($key === 'seven_zip_dictionary_bytes') {
+                if (!in_array($value, self::sevenZipDictionarySizes(), true)) {
+                    $this->error('task_form.error.seven_zip_dictionary');
+                    continue;
+                }
+            } elseif ($value === false || $value < 1 || $value > self::MAX_SEVEN_ZIP_THREADS) {
+                $this->error('task_form.error.range', ['field' => ['key' => 'task_form.archive.seven_zip_threads'], 'min' => 1, 'max' => self::MAX_SEVEN_ZIP_THREADS]);
+                continue;
+            }
+            $archive[$key] = $value;
         }
         return $archive;
     }

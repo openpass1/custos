@@ -98,6 +98,60 @@ final class TaskFormTest extends TestCase
         $this->assertSame([], array_diff(TaskForm::credentialRefs($form->task()), [self::CRED]));
     }
 
+    public function testSevenZipOptionsKeepManualValuesUntilSetToAuto(): void
+    {
+        $task = $this->task();
+        $task['archive']['format'] = '7z';
+        $post = self::formFor($task);
+        $options = ['seven_zip_dictionary_bytes' => 33_554_432, 'seven_zip_threads' => 4];
+        $archive = TaskForm::parse($task, $post, $this->credentials())->task()['archive'];
+        $this->assertSame([], array_intersect_key($archive, $options), 'a task without tuning stays automatic');
+
+        $post['archive'] += array_map('strval', $options);
+        $form = TaskForm::parse($task, $post, $this->credentials());
+        $this->assertSame([], $form->errors);
+        $task = $form->task();
+        $this->assertSame($options, array_intersect_key($task['archive'], $options));
+        $this->assertSame($task['archive'], TaskForm::parse($task, self::formFor($task), $this->credentials())->task()['archive'],
+            'a form opened before these controls existed keeps the settings');
+
+        $post['archive'] = array_replace($post['archive'], array_fill_keys(array_keys($options), ''));
+        foreach ([['zip', '5'], ['none', '5'], ['7z', '0']] as [$format, $level]) {
+            $post['archive']['format'] = $format;
+            $post['archive']['level'] = $level;
+            $form = TaskForm::parse($task, $post, $this->credentials());
+            $this->assertSame([], $form->errors);
+            $this->assertSame($options, array_intersect_key($form->task()['archive'], $options), 'hidden values do not replace saved tuning');
+        }
+
+        $post['archive']['level'] = '5';
+        $form = TaskForm::parse($task, $post, $this->credentials(), template: true);
+        $this->assertSame([], $form->errors);
+        $this->assertSame([], array_intersect_key($form->task()['archive'], $options), 'Auto clears the overrides');
+    }
+
+    public function testSevenZipOptionsUseTheClientsLimits(): void
+    {
+        $task = $this->task();
+        $post = self::formFor($task);
+        $post['archive']['format'] = '7z';
+        foreach ([[4096, 1], [1_073_741_824, 256]] as [$dictionary, $threads]) {
+            $post['archive']['seven_zip_dictionary_bytes'] = (string) $dictionary;
+            $post['archive']['seven_zip_threads'] = (string) $threads;
+            $form = TaskForm::parse($task, $post, $this->credentials(), template: true);
+            $this->assertSame([], $form->errors);
+            $this->assertSame($dictionary, $form->task()['archive']['seven_zip_dictionary_bytes']);
+            $this->assertSame($threads, $form->task()['archive']['seven_zip_threads']);
+        }
+
+        foreach ([['2048', '0'], ['6144', '257'], ['2147483648', '2.5'], [['4096'], ['4']]] as [$dictionary, $threads]) {
+            $post['archive']['seven_zip_dictionary_bytes'] = $dictionary;
+            $post['archive']['seven_zip_threads'] = $threads;
+            $form = TaskForm::parse($task, $post, $this->credentials());
+            $this->assertSame(['task_form.error.seven_zip_dictionary', 'task_form.error.range'], array_column($form->errors, 'key'));
+        }
+    }
+
     public function testUnknownSourceKindIsKeptAsItWas(): void
     {
         $task = $this->task();
