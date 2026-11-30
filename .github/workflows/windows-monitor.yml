@@ -1,0 +1,33 @@
+name: Windows Monitor installer
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - 'packaging/windows-monitor/**'
+      - '.github/workflows/windows-monitor.yml'
+permissions:
+  contents: read
+jobs:
+  installer:
+    runs-on: windows-2022
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v6
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.5'
+          extensions: curl, mbstring, openssl, pdo_mysql
+          tools: composer:v2
+          coverage: none
+      - name: Install locked Monitor dependencies
+        working-directory: server
+        run: composer install --no-dev --optimize-autoloader --no-interaction
+      - name: Build offline installer
+        run: ./packaging/windows-monitor/build.ps1 -Output dist
+      - name: Install, connect an agent, upgrade and uninstall
+        run: ./packaging/windows-monitor/smoke.ps1 -Installer (Get-ChildItem dist/*.exe).FullName
+      - uses: actions/upload-artifact@v7
+        with:
+          path: dist/*.exe
+          archive: false
+          if-no-files-found: error
