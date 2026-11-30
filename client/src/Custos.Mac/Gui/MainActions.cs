@@ -20,7 +20,7 @@ internal sealed class MainActions(MainWindow window, MainViewModel vm)
             return;
         }
 
-        var task = new TaskDefinition { Name = UniqueName(Strings.NewTaskName) };
+        var task = new TaskDefinition { Name = UniqueName(Strings.NewTaskName), BackupType = BackupTypes.Full };
         var editor = new TaskEditorWindow(Monitor, task, isNew: true);
         await editor.ShowDialog(window);
         if (editor.Saved is { } saved)

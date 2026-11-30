@@ -126,6 +126,17 @@
     <Setter Property="ItemContainerTheme" Value="{StaticResource M3ListItem}" />
   </ControlTheme>
 
+  <DataTemplate x:Key="LogLineTemplate" x:DataType="p:LogRow">
+    <Grid Height="22" ColumnDefinitions="178,30,*" Margin="10,0,10,0" Background="Transparent">
+      <TextBlock Classes="var num" Text="{Binding Time}" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding Time}" VerticalAlignment="Center" FontSize="13.5" />
+      <p:Icon Grid.Column="1" Classes="level" Classes.info="{Binding IsInfo}" Classes.warn="{Binding IsWarn}" Classes.bad="{Binding IsBad}"
+              Kind="{Binding Icon}" VerticalAlignment="Center" HorizontalAlignment="Left" />
+      <TextBlock Grid.Column="2" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" FontSize="13.5" ToolTip.Tip="{Binding Text}">
+        <Run Text="{Binding Task}" FontWeight="Medium" /><Run Text="{Binding Text}" />
+      </TextBlock>
+    </Grid>
+  </DataTemplate>
+
   <!-- Secondary tab with an icon: a line under the open one. -->
   <ControlTheme x:Key="TabButton" TargetType="RadioButton">
     <Setter Property="Foreground" Value="{DynamicResource OnSurfaceVariant}" />

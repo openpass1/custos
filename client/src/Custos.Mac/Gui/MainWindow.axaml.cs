@@ -37,6 +37,7 @@ internal sealed partial class MainWindow : Window
         SizeChanged += (_, e) => Toolbar.Classes.Set("compact", e.NewSize.Width < 1130);
         Toolbar.Classes.Set("compact", Width < 1130);
         BuildHeader();
+        LogClipboard.Attach(Journal, ShowProblem);
         ShowCardColumn();
         vm.PropertyChanged += OnViewModelChanged;
         // The menu is made when it opens: the colour may have changed in the settings window meanwhile.
@@ -77,7 +78,7 @@ internal sealed partial class MainWindow : Window
     /// <summary>The column headers of the task list: a click sorts, a second click turns the order round.</summary>
     private void BuildHeader()
     {
-        string[] titles = [Strings.ColumnTask, Strings.ColumnType, Strings.ColumnSchedule, Strings.ColumnLastRun, Strings.ColumnResult, Strings.ColumnNextRun];
+        string[] titles = [Strings.ColumnTask, MacStrings.ColumnSourceVolume, Strings.ColumnType, Strings.ColumnSchedule, Strings.ColumnLastRun, Strings.ColumnResult, Strings.ColumnNextRun];
         var theme = this.FindResource("HeaderButton") as ControlTheme;
         for (int i = 0; i < titles.Length; i++)
         {

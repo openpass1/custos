@@ -489,6 +489,7 @@ internal sealed class MainViewModel : Observable, IDisposable
         {
             TaskId = task.Id,
             Name = task.Name,
+            SourceVolume = state?.SourceVolume,
             Type = Words.BackupType(task.BackupType),
             Schedule = TaskDescriber.ScheduleWithCatchUp(task.Schedule),
             LastRun = current is not null ? MacStrings.Now : Describe.Time(last?.StartedAt),
@@ -506,11 +507,12 @@ internal sealed class MainViewModel : Observable, IDisposable
         var names = StringComparer.Create(System.Globalization.CultureInfo.CurrentCulture, ignoreCase: true);
         Comparison<TaskRow> compare = _sortColumn switch
         {
-            1 => (a, b) => names.Compare(a.Type, b.Type),
-            2 => (a, b) => names.Compare(a.Schedule, b.Schedule),
-            3 => (a, b) => Nullable.Compare(a.LastRunTime, b.LastRunTime),
-            4 => (a, b) => a.State.CompareTo(b.State) is var c && c != 0 ? c : names.Compare(a.Result, b.Result),
-            5 => (a, b) => (a.NextRunTime, b.NextRunTime) switch
+            1 => (a, b) => Nullable.Compare(a.SourceVolume?.Bytes, b.SourceVolume?.Bytes),
+            2 => (a, b) => names.Compare(a.Type, b.Type),
+            3 => (a, b) => names.Compare(a.Schedule, b.Schedule),
+            4 => (a, b) => Nullable.Compare(a.LastRunTime, b.LastRunTime),
+            5 => (a, b) => a.State.CompareTo(b.State) is var c && c != 0 ? c : names.Compare(a.Result, b.Result),
+            6 => (a, b) => (a.NextRunTime, b.NextRunTime) switch
             {
                 (null, null) => 0,
                 (null, _) => 1,
@@ -544,7 +546,11 @@ internal sealed class MainViewModel : Observable, IDisposable
         }
 
         var state = snapshot.States.FirstOrDefault(s => Describe.SameId(s.TaskId, task.Id));
-        var rows = new List<CardRow> { new(Strings.CardSources, Describe.Sources(task)) };
+        var rows = new List<CardRow>
+        {
+            new(Strings.CardSources, Describe.Sources(task)),
+            new(MacStrings.CardSourceVolume, _selected!.VolumeCardText),
+        };
         if (Describe.Databases(task) is { } databases)
         {
             rows.Add(new(Strings.CardDatabases, databases));
@@ -622,7 +628,7 @@ internal sealed class MainViewModel : Observable, IDisposable
         {
             if (Shown(lines[i]))
             {
-                Log.Add(Row(lines[i]));
+                Log.Add(new LogRow(lines[i]));
             }
         }
 
@@ -635,7 +641,7 @@ internal sealed class MainViewModel : Observable, IDisposable
         {
             if (Shown(line))
             {
-                Log.Insert(0, Row(line));
+                Log.Insert(0, new LogRow(line));
             }
         }
 
@@ -650,16 +656,6 @@ internal sealed class MainViewModel : Observable, IDisposable
     private bool Shown(LogLine line) =>
         LogFilterLevels.Matches(LogLevel, line.Level)
         && (!LogSelectedOnly || _selected is null || Describe.SameId(line.TaskId, _selected.TaskId));
-
-    private static LogRow Row(LogLine line) => new()
-    {
-        Seq = line.Seq,
-        Time = line.Time == DateTimeOffset.MinValue ? string.Empty : Describe.LogTime(line.Time),
-        Level = line.Level,
-        TaskId = line.TaskId,
-        Task = string.IsNullOrEmpty(line.TaskName) ? string.Empty : line.TaskName + ": ",
-        Text = line.Text,
-    };
 
     private async void LoadHistory()
     {
