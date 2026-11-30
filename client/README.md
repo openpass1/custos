@@ -804,6 +804,9 @@ or the tray as the user left it. This applies on the first update **from** a ver
 - The «Log» tab shows the last 2000 lines of all tasks and filters them by level, by the selected tasks and by text; the
   same lines go to `logs\journal\YYYY-MM-DD.log`. The full log of a run (with every file at «Every file» detail) opens
   with a double click on the run in «Run history».
+- Administrators can enable **Backup diagnostics (Debug)** under **Settings → All settings… → Logs and copying**.
+  New run logs include stage timings, data volumes, destinations, memory use and error codes. Archive runs also
+  report 7-Zip call results and details of failed writes. Connected agents share run logs with Monitor as usual.
 - Windows event log "Application", source `CUSTOS`: 1000 service started, 1001 service stopped,
   2000-2005 runs, 2006-2008 shutdown or sleep after a run (done, cancelled, failed), 3002 7z.dll missing or unusable,
   3003/3004 7-Zip updated / update failed, 1100/1101 monitoring server lost for 5 minutes / back, 4000/4001 update

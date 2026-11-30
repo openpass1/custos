@@ -79,13 +79,36 @@ public static class SourceScanner
         Func<string, bool>? isRegularFile = null,
         Func<string, string, bool>? excludeFolder = null)
     {
+        var files = new List<ScannedFile>();
+        var folders = new List<string>();
+        var (found, isFile, unreadable) = Walk(source, readRoot, filter,
+            (info, relative, original) => files.Add(Describe(index, relative, original, info)),
+            folders.Add, onProblem, skipFolder, onSkipped, isRegularFile, excludeFolder, cancellationToken);
+        files.Sort((a, b) => PathNames.Comparer.Compare(a.RelativePath, b.RelativePath));
+        folders.Sort(PathNames.Comparer);
+        return new SourceScan { Found = found, IsFile = isFile, Files = files, Folders = folders, UnreadableFolders = unreadable };
+    }
+
+    /// <summary>Reads source sizes using the backup's filters without keeping a file list or opening file contents.</summary>
+    public static bool Measure(TaskSource source, string readRoot, FileFilter filter, Action<long> addBytes,
+        Action<string, string> onProblem, CancellationToken cancellationToken,
+        Func<string, string?>? skipFolder = null, Func<string, bool>? isRegularFile = null)
+    {
+        ArgumentNullException.ThrowIfNull(addBytes);
+        return Walk(source, readRoot, filter, (info, _, _) => addBytes(info.Length), null, onProblem,
+            skipFolder, null, isRegularFile, null, cancellationToken).Found;
+    }
+
+    private static (bool Found, bool IsFile, int Unreadable) Walk(TaskSource source, string readRoot, FileFilter filter,
+        Action<FileInfo, string, string> addFile, Action<string>? addFolder, Action<string, string> onProblem,
+        Func<string, string?>? skipFolder, Action<string, string>? onSkipped,
+        Func<string, bool>? isRegularFile, Func<string, string, bool>? excludeFolder, CancellationToken cancellationToken)
+    {
         ArgumentNullException.ThrowIfNull(source);
         ArgumentNullException.ThrowIfNull(readRoot);
         ArgumentNullException.ThrowIfNull(filter);
         ArgumentNullException.ThrowIfNull(onProblem);
-
-        var files = new List<ScannedFile>();
-        var folders = new List<string>();
+        cancellationToken.ThrowIfCancellationRequested();
         string originalRoot = TrimSeparator(source.Path);
 
         if (File.Exists(readRoot))
@@ -96,13 +119,13 @@ public static class SourceScanner
             }
 
             var info = new FileInfo(readRoot);
-            files.Add(Describe(index, info.Name, originalRoot, info));
-            return new SourceScan { Found = true, IsFile = true, Files = files, Folders = folders, UnreadableFolders = 0 };
+            addFile(info, info.Name, originalRoot);
+            return (true, true, 0);
         }
 
         if (!Directory.Exists(readRoot))
         {
-            return new SourceScan { Found = false, IsFile = false, Files = files, Folders = folders, UnreadableFolders = 0 };
+            return (false, false, 0);
         }
 
         int unreadable = 0;
@@ -112,19 +135,11 @@ public static class SourceScanner
         {
             cancellationToken.ThrowIfCancellationRequested();
             var (readDir, relativeDir) = pending.Pop();
-            List<FileSystemInfo> entries;
-            try
-            {
-                entries = [.. new DirectoryInfo(readDir).EnumerateFileSystemInfos("*", OneLevel)];
-            }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Security.SecurityException)
+            foreach (var entry in Entries(readDir, ex =>
             {
                 unreadable++;
                 onProblem(Combine(originalRoot, relativeDir), ex.Message);
-                continue;
-            }
-
-            foreach (var entry in entries)
+            }, cancellationToken))
             {
                 string relative = relativeDir.Length == 0 ? entry.Name : Path.Combine(relativeDir, entry.Name);
                 string original = Combine(originalRoot, relative);
@@ -157,7 +172,7 @@ public static class SourceScanner
                         continue;
                     }
 
-                    folders.Add(relative);
+                    addFolder?.Invoke(relative);
                     pending.Push((entry.FullName, relative));
                 }
                 else if (filter.IncludesFile(entry.Name, relative, original, attributes))
@@ -166,7 +181,7 @@ public static class SourceScanner
                     {
                         if (isRegularFile?.Invoke(entry.FullName) != false)
                         {
-                            files.Add(Describe(index, relative, original, (FileInfo)entry));
+                            addFile((FileInfo)entry, relative, original);
                         }
                     }
                     catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Security.SecurityException)
@@ -177,9 +192,52 @@ public static class SourceScanner
             }
         }
 
-        files.Sort((a, b) => PathNames.Comparer.Compare(a.RelativePath, b.RelativePath));
-        folders.Sort(PathNames.Comparer);
-        return new SourceScan { Found = true, IsFile = false, Files = files, Folders = folders, UnreadableFolders = unreadable };
+        return (true, false, unreadable);
+    }
+
+    private static IEnumerable<FileSystemInfo> Entries(string path, Action<Exception> onProblem, CancellationToken cancellationToken)
+    {
+        IEnumerator<FileSystemInfo>? entries = null;
+        try
+        {
+            entries = new DirectoryInfo(path).EnumerateFileSystemInfos("*", OneLevel).GetEnumerator();
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Security.SecurityException)
+        {
+            onProblem(ex);
+        }
+
+        if (entries is null)
+        {
+            yield break;
+        }
+
+        using (entries)
+        {
+            while (true)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                FileSystemInfo? entry = null;
+                try
+                {
+                    if (entries.MoveNext())
+                    {
+                        entry = entries.Current;
+                    }
+                }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Security.SecurityException)
+                {
+                    onProblem(ex);
+                }
+
+                if (entry is null)
+                {
+                    yield break;
+                }
+
+                yield return entry;
+            }
+        }
     }
 
     /// <summary>Name the source gets inside a set when the top folder is kept: <c>D:\Data</c> → <c>Data</c>,

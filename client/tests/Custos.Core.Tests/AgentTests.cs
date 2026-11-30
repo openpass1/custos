@@ -195,13 +195,15 @@ public sealed class ConfigStoreTests : IDisposable
         Assert.Equal(180, _store.GetSettings().LogRetentionDays);
         Assert.Equal(365, _store.GetSettings().HistoryRetentionDays);
 
-        _store.SaveSettings(new AgentSettings { LogRetentionDays = 30, HistoryRetentionDays = 730, DefaultLogLevel = LogLevels.Files });
+        Assert.False(_store.GetSettings().DebugLogging);
+        _store.SaveSettings(new AgentSettings { LogRetentionDays = 30, HistoryRetentionDays = 730, DefaultLogLevel = LogLevels.Files, DebugLogging = true });
 
         var reloaded = new ConfigStore(_temp.Combine("config"), new ReversingProtector());
         reloaded.Load();
         Assert.Equal(30, reloaded.GetSettings().LogRetentionDays);
         Assert.Equal(730, reloaded.GetSettings().HistoryRetentionDays);
         Assert.Equal(LogLevels.Files, reloaded.GetSettings().DefaultLogLevel);
+        Assert.True(reloaded.GetSettings().DebugLogging);
     }
 
     [Fact]

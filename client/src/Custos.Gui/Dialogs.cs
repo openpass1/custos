@@ -1401,6 +1401,7 @@ internal sealed class SettingsForm : DialogForm
     private readonly Button _serverReset = new() { Text = Strings.ServerResetButton, AutoSize = true, Margin = new Padding(8, 3, 0, 3) };
     private readonly Label _serverKeys = new() { AutoSize = true, Dock = DockStyle.Fill, ForeColor = SystemColors.GrayText, Margin = new Padding(0, 4, 0, 2) };
     private readonly CheckBox _allowRemoteEdit = new() { Text = Strings.AllowRemoteEdit, AutoSize = true, Margin = new Padding(0, 6, 0, 0) };
+    private readonly CheckBox _debugLogging = new() { AutoSize = true };
     private readonly CheckBox _allowAll = new() { Text = Strings.AllowAllUsersEdit, AutoSize = true, Margin = new Padding(0, 6, 0, 0) };
     private readonly ComboBox _trayMode = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 260 };
     private readonly Label _passwordState = new() { AutoSize = true, Margin = new Padding(0, 6, 8, 0) };
@@ -1479,6 +1480,8 @@ internal sealed class SettingsForm : DialogForm
 
         AddWide(heading);
         AddRow(Strings.DefaultLogLevel, _logLevel, Ui.HelpIcon(_toolTip, Strings.DefaultLogLevelHelp));
+        _debugLogging.AccessibleName = Strings.DebugLogging;
+        AddRow(Strings.DebugLogging, _debugLogging, Ui.HelpIcon(_toolTip, Strings.DebugLoggingHelp));
         AddRow(Strings.LogRetention, _retention, Ui.HelpIcon(_toolTip, Strings.LogRetentionHelp));
         AddRow(Strings.HistoryRetention, _historyRetention, Ui.HelpIcon(_toolTip, Strings.HistoryRetentionHelp));
         AddRow(Strings.CopyPriority, _priority, Ui.HelpIcon(_toolTip, Strings.CopyPriorityHelp));
@@ -1581,6 +1584,7 @@ internal sealed class SettingsForm : DialogForm
 
         var settings = monitor.Snapshot?.Settings ?? new AgentSettings();
         _logLevel.SelectedIndex = settings.DefaultLogLevel == LogLevels.Files ? 1 : 0;
+        _debugLogging.Checked = settings.DebugLogging;
         _retention.Value = Math.Clamp(settings.LogRetentionDays, 1, 3650);
         _historyRetention.Value = Math.Clamp(settings.HistoryRetentionDays, 1, 3650);
         _priority.SelectedIndex = settings.ProcessPriority == "normal" ? 1 : 0;
@@ -1601,7 +1605,7 @@ internal sealed class SettingsForm : DialogForm
         }
 
         // The rights stay with the administrators even when everybody may change tasks (the service keeps them so).
-        foreach (var control in new Control[] { _allowRemoteEdit, _allowAll, _trayMode })
+        foreach (var control in new Control[] { _allowRemoteEdit, _allowAll, _trayMode, _debugLogging })
         {
             control.Enabled = _canEdit && _isAdmin;
         }
@@ -1803,6 +1807,7 @@ internal sealed class SettingsForm : DialogForm
         var settings = System.Text.Json.JsonSerializer.Deserialize(System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(current, json), json)!;
 
         settings.DefaultLogLevel = _logLevel.SelectedIndex == 1 ? LogLevels.Files : LogLevels.Summary;
+        settings.DebugLogging = _debugLogging.Checked;
         settings.LogRetentionDays = (int)_retention.Value;
         settings.HistoryRetentionDays = (int)_historyRetention.Value;
         settings.ProcessPriority = _priority.SelectedIndex == 1 ? "normal" : "low";

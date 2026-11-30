@@ -1,5 +1,9 @@
 using System.Collections.ObjectModel;
 using System.Globalization;
+using Avalonia.Layout;
+using Custos.Core;
+using Custos.Core.Archives.SevenZip;
+using Custos.Core.Backup;
 using Custos.Core.Model;
 using Custos.Core.Scheduling;
 using Custos.Core.Text;
@@ -1127,11 +1131,12 @@ internal sealed class ArchivePage : EditorPage
 {
     // Volume sizes in MB as 7-Zip offers them: CD, the FAT32 limit, DVD.
     private static readonly int[] VolumePresets = [700, 4095, 4480];
+    private static readonly int[] DictionarySizes = [0, .. Enumerable.Range(12, 19).Select(bits => 1 << bits)];
 
     private ArchiveFields _loadedFields;
 
     private readonly record struct ArchiveFields(string Format, int Level, bool Split, int Volume, string Size,
-        bool Encrypt, bool EncryptNames, string? PasswordId);
+        bool Encrypt, bool EncryptNames, string? PasswordId, int Dictionary, int Threads);
 
     private readonly NoteItem _mirrorNote;
     private readonly RadioGroup _formats = new();
@@ -1141,6 +1146,10 @@ internal sealed class ArchivePage : EditorPage
     private readonly NoteItem _sevenZipProblem;
     private readonly NoteItem _sevenZipStream;
     private readonly ChoiceItem _level;
+    private readonly ChoiceItem _dictionary;
+    private readonly ChoiceItem _threads;
+    private readonly InfoItem _memory;
+    private int? _physicalCores;
     private readonly CheckItem _split = new(Strings.ArchiveSplit.TrimEnd(), on: false, description: Strings.ArchiveSplitHelp) { Inline = true };
     private readonly ChoiceItem _volume = new(null, [Strings.ArchiveVolume700, Strings.ArchiveVolumeFat32, Strings.ArchiveVolumeDvd, Strings.ArchiveVolumeCustom], 0, 240)
     {
@@ -1171,6 +1180,10 @@ internal sealed class ArchivePage : EditorPage
             9 => Strings.ArchiveLevel9,
             _ => level.ToString(CultureInfo.CurrentCulture),
         })], 5, 260) { Help = Lines(Strings.ArchiveLevelHelp) };
+        _dictionary = new ChoiceItem(DesktopStrings.ArchiveDictionary,
+            [DesktopStrings.ArchiveAuto, .. DictionarySizes.Skip(1).Select(size => Sizes.Format(size))], 0, 235);
+        _threads = new ChoiceItem(DesktopStrings.ArchiveThreads, [DesktopStrings.ArchiveAuto], 0, 235);
+        _memory = new InfoItem(string.Empty, string.Empty) { Align = HorizontalAlignment.Left, Help = DesktopStrings.ArchiveMemoryHelp };
         _setPassword = ButtonItem.Of("key", Strings.ArchiveSetPassword.TrimEnd('…', '.') + "…", () => Safe.Run(SetPasswordAsync), ButtonLook.Outlined);
 
         Heading(Strings.ArchiveFormat);
@@ -1182,6 +1195,9 @@ internal sealed class ArchivePage : EditorPage
         _sevenZipProblem = Note(string.Empty, Tone.Caution, 52, visible: false);
         _sevenZipStream = Note(string.Empty, Tone.Caution, 52, visible: false);
         Add(_level);
+        Add(_dictionary);
+        Add(_threads);
+        Add(_memory);
         _volumes = Add(new RowItem(_split, _volume, _volumeMb, _volumeUnit));
         _splitNote = new NoteItem(Strings.ArchiveSplitHelp);
 
@@ -1202,6 +1218,9 @@ internal sealed class ArchivePage : EditorPage
         _split.OnChange = UpdateControls;
         _encrypt.OnChange = UpdateControls;
         _volume.OnChange = UpdateControls;
+        _level.OnChange = UpdateCompression;
+        _dictionary.OnChange = UpdateCompression;
+        _threads.OnChange = UpdateCompression;
         Context.ShapeChanged += (_, _) => UpdateControls();
 
         // A cloud drive added to a task that keeps plain files: ZIP is the default there (section 6.3).
@@ -1231,6 +1250,16 @@ internal sealed class ArchivePage : EditorPage
             _ => _none,
         }).Load();
         _level.Load(Math.Clamp(archive.Level, 0, 9));
+        _physicalCores = Context.Monitor.Snapshot?.SevenZipPhysicalCores ?? WindowsBackupResources.PhysicalCores;
+        int manualThreads = Math.Clamp(archive.SevenZipThreads.GetValueOrDefault(), 0, SevenZipCompression.MaxThreads);
+        int choices = Math.Min(SevenZipCompression.MaxThreads, Math.Max(Environment.ProcessorCount, manualThreads));
+        _threads.Options =
+        [
+            _physicalCores is { } cores ? Strings.Format(DesktopStrings.ArchiveAutoCores, cores) : DesktopStrings.ArchiveAuto,
+            .. Enumerable.Range(1, choices).Select(n => n.ToString(CultureInfo.CurrentCulture)),
+        ];
+        _threads.Load(manualThreads);
+        _dictionary.Load(Math.Max(0, Array.IndexOf(DictionarySizes, archive.SevenZipDictionaryBytes.GetValueOrDefault())));
         _split.Load(archive.SplitMb > 0);
         int preset = Array.IndexOf(VolumePresets, archive.SplitMb);
         _volume.Load(archive.SplitMb <= 0 ? 0 : preset >= 0 ? preset : VolumePresets.Length);
@@ -1265,6 +1294,11 @@ internal sealed class ArchivePage : EditorPage
             archive.Encrypt = packed && _encrypt.On;
             archive.EncryptNames = archive.Encrypt && _sevenZip.On && _encryptNames.On;
             archive.PasswordCredentialId = archive.Encrypt ? _passwordId : archive.PasswordCredentialId;
+            if (CustosEdition.Wire is null && archive.Format == ArchiveFormats.SevenZip)
+            {
+                archive.SevenZipDictionaryBytes = SelectedDictionary;
+                archive.SevenZipThreads = SelectedThreads;
+            }
         }
         task.Verify.EveryRuns = _verifyRuns.Value;
         task.Verify.StoredEveryDays = _verifyDays.Value;
@@ -1285,7 +1319,22 @@ internal sealed class ArchivePage : EditorPage
     private string SelectedFormat => _zip.On ? ArchiveFormats.Zip : _sevenZip.On ? ArchiveFormats.SevenZip : ArchiveFormats.None;
 
     private ArchiveFields ReadFields() => new(SelectedFormat, _level.Selected, _split.On, _volume.Selected, _volumeMb.Text,
-        _encrypt.On, _encryptNames.On, _passwordId);
+        _encrypt.On, _encryptNames.On, _passwordId, _dictionary.Selected, _threads.Selected);
+
+    private int? SelectedDictionary => _dictionary.Selected > 0 ? DictionarySizes[_dictionary.Selected] : null;
+
+    private int? SelectedThreads => _threads.Selected > 0 ? _threads.Selected : null;
+
+    private void UpdateCompression()
+    {
+        bool visible = CustosEdition.Wire is null && _sevenZip.On && !Context.IsMirror && _level.Selected > 0;
+        _dictionary.IsVisible = _threads.IsVisible = _memory.IsVisible = visible;
+        if (visible)
+        {
+            long bytes = SevenZipCompression.Estimate(_level.Selected, SelectedDictionary, SelectedThreads, _physicalCores ?? 1);
+            _memory.Title = Strings.Format(DesktopStrings.ArchiveMemoryEstimate, Sizes.Format(bytes));
+        }
+    }
 
     private void UpdateControls()
     {
@@ -1311,6 +1360,7 @@ internal sealed class ArchivePage : EditorPage
         _encrypt.IsEnabled = packed;
         _setPassword.IsEnabled = packed && _encrypt.On;
         _encryptNames.IsEnabled = _sevenZip.On && _encrypt.On && packed;
+        UpdateCompression();
     }
 
     /// <summary>A password is stored for the task, or was just set in this editor.</summary>

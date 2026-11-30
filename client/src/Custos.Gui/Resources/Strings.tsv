@@ -413,6 +413,8 @@ SettingsTitle	CUSTOS settings	Настройки CUSTOS
 SettingsLogs	Logs and copying	Журналы и копирование
 DefaultLogLevel	Log detail:	Детальность журнала:
 DefaultLogLevelHelp	«Totals and errors»: what each run did, and every problem. «Every file»: also the list of copied files in the log of the run (it does not go to the window: open the run on the «Run history» tab); handy to find out what went into a backup, but the logs grow large. A task can choose its own detail.	«Итоги и ошибки» — что сделал каждый запуск и все проблемы. «Каждый файл» — ещё и список скопированных файлов в журнале запуска (в окно он не выводится, откройте запуск на вкладке «История запусков»): удобно, чтобы выяснить, что попало в копию, но журналы становятся большими. В задании можно выбрать свою детальность.
+DebugLogging	Backup diagnostics (Debug)	Диагностика копирования (Debug)
+DebugLoggingHelp	New runs log timings, sizes, memory use and error codes under Run history. If Monitor is connected, it can receive this log.	Для новых запусков записывает этапы, объёмы, расход памяти и коды ошибок. Записи доступны в «Истории запусков» и могут быть отправлены подключённому Monitor.
 LogRetention	Keep logs, days:	Хранить журналы, дней:
 LogRetentionHelp	The log files in C:\ProgramData\CUSTOS\logs: the journal of every day, the log of every run and the service log.	Файлы журналов в C:\ProgramData\CUSTOS\logs: журнал каждого дня, журнал каждого запуска и журнал службы.
 HistoryRetention	Keep run history, days:	Хранить историю запусков, дней:

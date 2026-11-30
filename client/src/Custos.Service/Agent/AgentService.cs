@@ -82,9 +82,20 @@ internal sealed partial class AgentService(ServiceInfo info, AgentEvents events,
         await Task.Yield();
         _stopping = stoppingToken;
         Thread? runner = null;
+        Task sourceVolumes = Task.CompletedTask;
         try
         {
             Start();
+            if (SourceVolumesEnabled)
+            {
+                foreach (var task in _config.GetTasks())
+                {
+                    SourceVolumeTaskChanged(task, null);
+                }
+
+                sourceVolumes = MeasureSourceVolumesAsync(stoppingToken);
+            }
+
             runner = new Thread(RunnerLoop) { Name = "CUSTOS runs", IsBackground = true };
             runner.Start();
             _ = FlushLogLoopAsync(stoppingToken);
@@ -120,6 +131,7 @@ internal sealed partial class AgentService(ServiceInfo info, AgentEvents events,
         {
             _ready.TrySetResult();
             StopRuns(runner);
+            await sourceVolumes.WaitAsync(TimeSpan.FromSeconds(2), CancellationToken.None).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
             await _linkLoop.WaitAsync(TimeSpan.FromSeconds(10), CancellationToken.None).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
             _journal.Dispose();
         }
@@ -165,14 +177,22 @@ internal sealed partial class AgentService(ServiceInfo info, AgentEvents events,
             Settings = settings,
             States =
             [
-                .. tasks.Select(t => new TaskState
+                .. tasks.Select(t =>
                 {
-                    TaskId = t.Id,
-                    LastRun = lastRuns.GetValueOrDefault(t.Id),
-                    LastSuccess = lastSuccess.GetValueOrDefault(t.Id),
-                    NextRun = SlotPlanner.NextRun(t, slots.TryGetValue(t.Id, out var slot) ? slot : null, now, zone),
-                    Queued = queue.Any(q => SameId(q.TaskId, t.Id)),
-                    Running = current is not null && SameId(current.Task.Id, t.Id),
+                    var success = lastSuccess.GetValueOrDefault(t.Id);
+                    var last = lastRuns.GetValueOrDefault(t.Id);
+                    var next = SlotPlanner.NextRun(t, slots.TryGetValue(t.Id, out var slot) ? slot : null, now, zone);
+                    bool queued = queue.Any(q => SameId(q.TaskId, t.Id));
+                    return new TaskState
+                    {
+                        TaskId = t.Id,
+                        LastRun = last,
+                        LastSuccess = success,
+                        NextRun = next,
+                        Queued = queued,
+                        Running = current is not null && SameId(current.Task.Id, t.Id),
+                        SourceVolume = DescribeSourceVolume(t, last, success),
+                    };
                 }),
             ],
             Queue = queue,
@@ -180,6 +200,7 @@ internal sealed partial class AgentService(ServiceInfo info, AgentEvents events,
             Problems = [.. problems, .. _config.Problems],
             SevenZipVersion = _platform?.Archives.SevenZipVersion,
             SevenZipProblem = _sevenZipProblem,
+            SevenZipPhysicalCores = OperatingSystem.IsWindows() && !CustosEdition.IsLegacy ? WindowsBackupResources.PhysicalCores : null,
             Power = power,
             Server = _link?.Describe() ?? new ServerLinkInfo(),
             ProgramUpdate = DescribeProgramUpdate(),
@@ -218,6 +239,11 @@ internal sealed partial class AgentService(ServiceInfo info, AgentEvents events,
             throw new AgentRequestException(PipeProtocol.Errors.Invalid, Messages.Format(Messages.MonitorPayloadMissing, "run_id"));
         }
 
+        if (request.Offset is < 0)
+        {
+            throw new AgentRequestException(PipeProtocol.Errors.Invalid, Messages.Format(Messages.MonitorPayloadMissing, "offset"));
+        }
+
         string? path = RunLogFile.Find(DataFolders.RunLogs, request.RunId);
         if (path is null)
         {
@@ -227,6 +253,16 @@ internal sealed partial class AgentService(ServiceInfo info, AgentEvents events,
         var filter = new LogFilter(LogFilterLevels.IsKnown(request.Level) ? request.Level : LogFilterLevels.All, request.Search);
         try
         {
+            if (request.Offset is { } offset)
+            {
+                using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+                long length = stream.Length;
+                stream.Position = Math.Min(offset, length);
+                var bytes = new byte[Math.Min(length - stream.Position, RunLogResult.MaxCopyChunkBytes)];
+                stream.ReadExactly(bytes);
+                return new RunLogResult { Found = true, RetentionDays = retention, LogBytes = bytes, FileLength = length };
+            }
+
             var excerpt = LogText.Read(path, filter.Matches, RunLogResult.MaxLines);
             return new RunLogResult
             {
@@ -620,6 +656,7 @@ internal sealed partial class AgentService(ServiceInfo info, AgentEvents events,
             settings.TrayMode = current.TrayMode;
             settings.AllowRemoteEdit = current.AllowRemoteEdit;
             settings.CheckUpdates = current.CheckUpdates;
+            settings.DebugLogging = current.DebugLogging;
         }
 
         try
@@ -1123,6 +1160,7 @@ internal sealed partial class AgentService(ServiceInfo info, AgentEvents events,
                         _current = null;
                     }
 
+                    WakeSourceVolumes();
                     PublishSnapshot();
                 }
                 finally
@@ -1175,6 +1213,7 @@ internal sealed partial class AgentService(ServiceInfo info, AgentEvents events,
         lock (_lock)
         {
             _current = active;
+            _sourceVolumeCancel?.Cancel();
         }
 
         PublishSnapshot();
@@ -1195,6 +1234,7 @@ internal sealed partial class AgentService(ServiceInfo info, AgentEvents events,
                 ScheduledFor = queued.ScheduledFor,
                 StartedAt = startedAt,
                 LogEveryFile = level == LogLevels.Files,
+                DebugLogging = settings.DebugLogging,
                 TimeZone = TimeZoneInfo.Local,
                 LowPriority = low,
                 DumpBytesHint = dumpBytesHint,
@@ -1214,9 +1254,19 @@ internal sealed partial class AgentService(ServiceInfo info, AgentEvents events,
             SetPriority(low: false);
         }
 
-        if (result.Status == RunStatuses.Aborted && _stopping.IsCancellationRequested)
+        if (result.Status == RunStatuses.Aborted)
         {
-            result.ErrorMessage ??= Messages.ServiceStopping;
+            bool serviceStopping = _stopping.IsCancellationRequested;
+            if (serviceStopping)
+            {
+                result.ErrorMessage ??= Messages.ServiceStopping;
+            }
+
+            if (settings.DebugLogging)
+            {
+                string reason = serviceStopping ? "service_stopping" : active.Stopping ? "stop_requested" : "unspecified";
+                log.Write(RunLogLevel.Debug, $"Cancellation: reason={reason}");
+            }
         }
 
         var finishedAt = DateTimeOffset.UtcNow;
@@ -1225,6 +1275,7 @@ internal sealed partial class AgentService(ServiceInfo info, AgentEvents events,
         record.Status = result.Status;
         record.SourceFiles = result.SourceFiles;
         record.SourceBytes = result.SourceBytes;
+        record.SourceVolumeBytes = result.SourceVolumeBytes;
         record.FilesProcessed = result.FilesProcessed;
         record.BytesWritten = result.BytesWritten;
         record.Errors = result.Errors;
@@ -1249,6 +1300,7 @@ internal sealed partial class AgentService(ServiceInfo info, AgentEvents events,
         }, Messages.Format(Messages.RunFinished, task.Name, Words.Status(result.Status), result.FilesProcessed,
             Sizes.Format(result.BytesWritten), Sizes.FormatDuration(finishedAt - startedAt)));
         AfterRun(task);
+        RecordSourceVolume(task, result.SourceVolumeBytes);
         ReportRunFinish(record, result, file.Path);
         ReportToEventLog(task, result);
         NotePowerAction(task, result);
@@ -1258,6 +1310,7 @@ internal sealed partial class AgentService(ServiceInfo info, AgentEvents events,
             _current = null;
         }
 
+        WakeSourceVolumes();
         PublishSnapshot();
     }
 
@@ -1459,14 +1512,14 @@ internal sealed partial class AgentService(ServiceInfo info, AgentEvents events,
     /// <summary>Where the engine's lines go: the run's file and the live log.</summary>
     /// <summary>
     /// The log of a run: every line goes to its file; the window and the journal of the day get all but the details
-    /// (a line for every file, retries), so that one run with "every file" does not push the rest out.
+    /// (per-file details and debug telemetry), so that one verbose run does not push the rest out.
     /// </summary>
     private sealed class RunLog(AgentService agent, RunLogFile file, string? taskId, string? taskName, string runId) : IRunLog
     {
         public void Write(RunLogLevel level, string message)
         {
             file.Write(level, message);
-            if (level != RunLogLevel.Detail)
+            if (level is not (RunLogLevel.Detail or RunLogLevel.Debug))
             {
                 agent._liveLog.Add(LogLineLevels.From(level), message, taskId, runId, taskName);
             }

@@ -2,6 +2,7 @@ using Avalonia.Controls;
 using Avalonia.Interactivity;
 using Avalonia.Platform.Storage;
 using Avalonia.Threading;
+using Custos.Core;
 using Custos.Core.Agent;
 using Custos.Core.Ipc;
 using Custos.Core.Model;
@@ -24,6 +25,7 @@ internal sealed partial class RunLogWindow : Window
     private string? _path;
     private int _request;
     private bool _opened;
+    private bool _copying;
 
     /// <summary>Only for the XAML previewer of an IDE.</summary>
     public RunLogWindow()
@@ -45,6 +47,8 @@ internal sealed partial class RunLogWindow : Window
         _monitor = monitor;
         _run = run;
         InitializeComponent();
+        CopyAll.IsVisible = CustosEdition.Wire is null;
+        LogClipboard.Attach(Lines, ex => Status.Text = ex.Message);
         Title = Strings.Format(Strings.RunLogTitle, run.TaskName, Describe.Time(run.StartedAt));
         Level.SelectionChanged += (_, _) => Reload();
         Search.TextChanged += (_, _) =>
@@ -66,7 +70,11 @@ internal sealed partial class RunLogWindow : Window
         };
         ScreenFit.Keep(this);
         ActualThemeVariantChanged += (_, _) => TitleBar.Paint(this);
-        Closed += (_, _) => _typing.Stop();
+        Closed += (_, _) =>
+        {
+            _opened = false;
+            _typing.Stop();
+        };
     }
 
     /// <summary>«Показывать» without the colon of the old forms.</summary>
@@ -77,6 +85,7 @@ internal sealed partial class RunLogWindow : Window
     {
         _path = result.Found ? result.Path : null;
         ShowFile.IsEnabled = _path is not null;
+        CopyAll.IsEnabled = !_copying && _path is not null && _monitor is not null;
         Lines.ItemsSource = result.Lines.Select(MainViewModel.Row).ToList();
         Status.Text = !result.Found ? Strings.Format(Strings.RunLogGone, result.RetentionDays)
             : result.Matched > result.Lines.Count
@@ -87,6 +96,65 @@ internal sealed partial class RunLogWindow : Window
     private void OnRefresh(object? sender, RoutedEventArgs e) => Reload();
 
     private void OnClose(object? sender, RoutedEventArgs e) => Close();
+
+    private void OnCopyAll(object? sender, RoutedEventArgs e) => Safe.Run(CopyAllAsync, ex => Status.Text = ex.Message);
+
+    private async Task CopyAllAsync()
+    {
+        if (_monitor is null || _copying)
+        {
+            return;
+        }
+
+        _copying = true;
+        CopyAll.IsEnabled = false;
+        try
+        {
+            using var log = new MemoryStream();
+            long? length = null;
+            while (_opened && (length is null || log.Length < length))
+            {
+                var chunk = await _monitor.RequestAsync(PipeProtocol.Methods.RunLog,
+                    new RunLogRequest { RunId = _run.RunId, Offset = log.Length },
+                    IpcJsonContext.Default.RunLogRequest, IpcJsonContext.Default.RunLogResult, ReadTimeout);
+                if (!chunk.Found)
+                {
+                    throw new IOException(Strings.Format(Strings.RunLogGone, chunk.RetentionDays));
+                }
+
+                length ??= chunk.FileLength;
+                if (length is null || chunk.FileLength < length || chunk.LogBytes is null
+                    || (chunk.LogBytes.Length == 0 && log.Length < length))
+                {
+                    throw new IOException(DesktopStrings.RunLogCopyIncomplete);
+                }
+
+                if (length > Array.MaxLength)
+                {
+                    throw new IOException(DesktopStrings.RunLogCopyTooLarge);
+                }
+
+                log.Write(chunk.LogBytes, 0, (int)Math.Min(chunk.LogBytes.Length, length.Value - log.Length));
+            }
+
+            if (_opened)
+            {
+                log.Position = 0;
+                using var reader = new StreamReader(log);
+                await LogClipboard.CopyAsync(this, await reader.ReadToEndAsync());
+                Status.Text = DesktopStrings.RunLogCopied;
+            }
+        }
+        catch (OutOfMemoryException)
+        {
+            Status.Text = DesktopStrings.RunLogCopyTooLarge;
+        }
+        finally
+        {
+            _copying = false;
+            CopyAll.IsEnabled = _path is not null;
+        }
+    }
 
     private void OnShowFile(object? sender, RoutedEventArgs e)
     {

@@ -1230,6 +1230,12 @@ Off: the files go straight into the destination folder and are updated there at 
   <data name="DefaultLogLevelHelp" xml:space="preserve">
     <value>«Totals and errors»: what each run did, and every problem. «Every file»: also the list of copied files in the log of the run (it does not go to the window: open the run on the «Run history» tab); handy to find out what went into a backup, but the logs grow large. A task can choose its own detail.</value>
   </data>
+  <data name="DebugLogging" xml:space="preserve">
+    <value>Backup diagnostics (Debug)</value>
+  </data>
+  <data name="DebugLoggingHelp" xml:space="preserve">
+    <value>New runs log timings, sizes, memory use and error codes under Run history. If Monitor is connected, it can receive this log.</value>
+  </data>
   <data name="LogRetention" xml:space="preserve">
     <value>Keep logs, days:</value>
   </data>

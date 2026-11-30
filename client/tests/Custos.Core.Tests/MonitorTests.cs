@@ -441,6 +441,7 @@ public sealed class ServerConfigTests : IDisposable
             ["history_retention_days"] = 400,
             ["server_url"] = "https://evil.example.lan",
             ["allow_remote_edit"] = false,
+            ["debug_logging"] = true,
         }, TestJson.Default.JsonNode);
 
         var changed = _store.UpdateSettingsFromServer(changes);
@@ -453,6 +454,7 @@ public sealed class ServerConfigTests : IDisposable
         Assert.Equal(400, _store.GetSettings().HistoryRetentionDays);
         Assert.Equal("https://custos.example.lan", _store.GetSettings().ServerUrl);
         Assert.True(_store.GetSettings().AllowRemoteEdit);
+        Assert.False(_store.GetSettings().DebugLogging);
         Assert.True(_store.ConfigRevision > revision);
 
         var badHash = JsonSerializer.SerializeToElement(new JsonObject { ["program_password_hash"] = "plain-password" }, TestJson.Default.JsonNode);

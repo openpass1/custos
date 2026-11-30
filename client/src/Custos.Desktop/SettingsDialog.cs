@@ -42,6 +42,7 @@ internal sealed class SettingsDialog : FormDialog
         Help = Strings.DefaultLogLevelHelp,
     };
 
+    private readonly CheckItem _debugLogging = new(Strings.DebugLogging, description: Strings.DebugLoggingHelp);
     private readonly NumberItem _retention = new(L(Strings.LogRetention), 30, 1, 3650, 120)
     {
         Help = CustosEdition.IsLinux ? DesktopStrings.LinuxLogRetentionHelp : Strings.LogRetentionHelp,
@@ -104,6 +105,7 @@ internal sealed class SettingsDialog : FormDialog
 
         Items.Add(new HeadingItem(Strings.SettingsLogs));
         Items.Add(_logLevel);
+        Items.Add(_debugLogging);
         Items.Add(_retention);
         Items.Add(_historyRetention);
         Items.Add(_priority);
@@ -176,6 +178,7 @@ internal sealed class SettingsDialog : FormDialog
 
         var settings = _initialSettings = monitor.Snapshot?.Settings ?? new AgentSettings();
         _logLevel.Load(settings.DefaultLogLevel == LogLevels.Files ? 1 : 0);
+        _debugLogging.Load(settings.DebugLogging);
         _retention.Value = Math.Clamp(settings.LogRetentionDays, 1, 3650);
         _historyRetention.Value = Math.Clamp(settings.HistoryRetentionDays, 1, 3650);
         _priority.Load(settings.ProcessPriority == "normal" ? 1 : 0);
@@ -190,7 +193,7 @@ internal sealed class SettingsDialog : FormDialog
         }
 
         // The rights stay with the administrators even when everybody may change tasks (the service keeps them so).
-        foreach (var item in new FormItem[] { _allowRemoteEdit, _allowAll, _trayMode })
+        foreach (var item in new FormItem[] { _allowRemoteEdit, _allowAll, _trayMode, _debugLogging })
         {
             item.IsEnabled = _canEdit && _isAdmin;
         }
@@ -263,6 +266,7 @@ internal sealed class SettingsDialog : FormDialog
         || SelectedLogLevel != _initialSettings.DefaultLogLevel || _retention.Value != _initialSettings.LogRetentionDays
         || _historyRetention.Value != _initialSettings.HistoryRetentionDays || SelectedPriority != _initialSettings.ProcessPriority
         || SelectedLogLanguage != _initialSettings.Language || _allowAll.On != _initialSettings.AllowAllUsersEdit
+        || (_isAdmin && _debugLogging.On != _initialSettings.DebugLogging)
         || (!_linux && SelectedTrayMode != _initialSettings.TrayMode)
         || _allowRemoteEdit.On != _initialSettings.AllowRemoteEdit || (_checkUpdates.IsEnabled && _checkUpdates.On != _initialSettings.CheckUpdates);
 
@@ -315,6 +319,7 @@ internal sealed class SettingsDialog : FormDialog
         var json = IpcJsonContext.Default.AgentSettings;
         var settings = System.Text.Json.JsonSerializer.Deserialize(System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(current, json), json)!;
         settings.DefaultLogLevel = Edited(SelectedLogLevel, _initialSettings.DefaultLogLevel, current.DefaultLogLevel);
+        settings.DebugLogging = Edited(_debugLogging.On, _initialSettings.DebugLogging, current.DebugLogging);
         settings.LogRetentionDays = Edited(_retention.Value, _initialSettings.LogRetentionDays, current.LogRetentionDays);
         settings.HistoryRetentionDays = Edited(_historyRetention.Value, _initialSettings.HistoryRetentionDays, current.HistoryRetentionDays);
         settings.ProcessPriority = Edited(SelectedPriority, _initialSettings.ProcessPriority, current.ProcessPriority);

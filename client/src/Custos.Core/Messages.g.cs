@@ -1954,4 +1954,19 @@ static partial class Messages
 
     /// <summary>The installer of macOS did not install the update: {0}</summary>
     public static string MacUpdateFailed => Get(nameof(MacUpdateFailed));
+
+    /// <summary>Choose Auto or a thread count from 1 to {0} for 7z.</summary>
+    public static string ConfigSevenZipThreads => Get(nameof(ConfigSevenZipThreads));
+
+    /// <summary>Choose Auto or a power-of-two dictionary from 4 KiB to 1 GiB for 7z.</summary>
+    public static string ConfigSevenZipDictionary => Get(nameof(ConfigSevenZipDictionary));
+
+    /// <summary>There is too little available memory to start 7z compression at level {0}. Free up memory, then run the tas...</summary>
+    public static string SevenZipPreflightMemory => Get(nameof(SevenZipPreflightMemory));
+
+    /// <summary>There is too little available memory to start 7z compression at level {0} with these settings. Free up memo...</summary>
+    public static string SevenZipPreflightMemoryManual => Get(nameof(SevenZipPreflightMemoryManual));
+
+    /// <summary>7-Zip ran out of memory during compression (0x8007000E). Free up memory or select a smaller dictionary or f...</summary>
+    public static string SevenZipEncodingMemory => Get(nameof(SevenZipEncodingMemory));
 }

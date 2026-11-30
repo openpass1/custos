@@ -158,6 +158,7 @@ internal sealed partial class AgentService : IMonitorHost
     /// <summary>A change of the configuration here or by a command: noted for the next snapshot (A.6).</summary>
     private void NoteConfigChange(TaskDefinition? saved = null, string? deletedTaskId = null)
     {
+        SourceVolumeTaskChanged(saved, deletedTaskId);
         if (!ServerConfigured || _linkStore is null)
         {
             return;

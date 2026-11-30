@@ -68,6 +68,10 @@ public sealed class AgentSettings
     /// <summary><see cref="LogLevels.Summary"/> or <see cref="LogLevels.Files"/>.</summary>
     public string DefaultLogLevel { get; set; } = LogLevels.Summary;
 
+    /// <summary>Write diagnostics to the log of each new backup run.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool DebugLogging { get; set; }
+
     /// <summary>"low" or "normal".</summary>
     public string ProcessPriority { get; set; } = "low";
 

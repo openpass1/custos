@@ -1,9 +1,13 @@
 using System.Diagnostics;
 using Avalonia.Controls;
+using Avalonia.Input.Platform;
 using Avalonia.Interactivity;
 using Avalonia.LogicalTree;
 using Avalonia.Styling;
 using Avalonia.Threading;
+using Custos.Core;
+using Custos.Core.Agent;
+using Custos.Core.Backup;
 using Custos.Core.Ipc;
 using Custos.Core.Model;
 using Custos.Gui;
@@ -93,6 +97,9 @@ internal static class ServiceCheck
             var saved = Await(vm.Monitor.RequestAsync(PipeProtocol.Methods.TaskSave, new TaskSaveRequest { Task = task },
                 IpcJsonContext.Default.TaskSaveRequest, IpcJsonContext.Default.TaskSaveResult)).Task;
             Step("the task is in the list", WaitFor(() => Row(vm, saved.Id) is not null));
+            long firstSize = new FileInfo(Path.Combine(source, "note.txt")).Length;
+            Step("the service measures a new task before its first backup", WaitFor(() => Row(vm, saved.Id)?.SourceVolume is
+                { Checking: false, Bytes: var size } && size == firstSize));
             var list = window.FindControl<ListBox>("TaskList")!;
             Click(list, vm, saved.Id);
 
@@ -137,6 +144,21 @@ internal static class ServiceCheck
             Step("«Остановить» stops it", WaitFor(() => vm.Monitor.Snapshot?.Current is null
                 && vm.Monitor.Snapshot?.States.FirstOrDefault(s => s.TaskId == saved.Id)?.LastRun?.Status == RunStatuses.Aborted));
 
+            var quick = Definition(vm, saved.Id)!.Clone();
+            quick.Events.Pre.Clear();
+            File.AppendAllText(Path.Combine(source, "note.txt"), " test");
+            Await(vm.Monitor.RequestAsync(PipeProtocol.Methods.TaskSave, new TaskSaveRequest { Task = quick, BaseRevision = quick.Revision },
+                IpcJsonContext.Default.TaskSaveRequest, IpcJsonContext.Default.TaskSaveResult));
+            long sourceBytes = new FileInfo(Path.Combine(source, "note.txt")).Length;
+            Step("saving again refreshes the source size", WaitFor(() => Row(vm, saved.Id)?.SourceVolume is
+                { Checking: false, Bytes: var size } && size == sourceBytes));
+            File.AppendAllText(Path.Combine(source, "note.txt"), " again");
+            sourceBytes = new FileInfo(Path.Combine(source, "note.txt")).Length;
+            Press(window, "RunButton");
+            Step("the completed backup refreshes the full source size", WaitFor(() => Row(vm, saved.Id)?.SourceVolume is
+                { Checking: false, Bytes: var size } && size == sourceBytes));
+            Step("«Копировать всё» reads the entire run log with a view filter active", CopiesFilteredRunLog(window, vm.Monitor, saved));
+
             // «Удалить» for both, through the question.
             list.Selection.Select(vm.Tasks.IndexOf(Row(vm, cloneId)!));
             Pump();
@@ -170,6 +192,49 @@ internal static class ServiceCheck
     }
 
     private static TaskRow? Row(MainViewModel vm, string id) => vm.Tasks.FirstOrDefault(r => r.TaskId == id);
+
+    private static bool CopiesFilteredRunLog(Window owner, ServiceMonitor monitor, TaskDefinition task)
+    {
+        var run = new RunRecord
+        {
+            RunId = Guid.NewGuid().ToString(), TaskId = task.Id, TaskName = task.Name, BackupType = BackupTypes.Full,
+            Trigger = RunTriggers.Manual, StartedAt = DateTimeOffset.Now,
+        };
+        string path;
+        using (var file = RunLogFile.Create(Path.Combine(CustosInfo.LogsDirectory, "runs"), run.TaskName, run.RunId, run.StartedAt))
+        {
+            file.Write(RunLogLevel.Info, "Первая запись");
+            for (int i = 0; i < RunLogResult.MaxLines; i++)
+            {
+                file.Write(RunLogLevel.Detail, "Путь к файлу для проверки журнала");
+            }
+
+            file.Write(RunLogLevel.Error, "Последняя запись");
+            path = file.Path;
+        }
+
+        var dialog = new RunLogWindow(monitor, run);
+        try
+        {
+            dialog.Show(owner);
+            dialog.FindControl<ComboBox>("Level")!.SelectedIndex = 2;
+            var lines = dialog.FindControl<ListBox>("Lines")!;
+            var copy = dialog.FindControl<Button>("CopyAll")!;
+            if (!WaitFor(() => copy.IsEnabled && lines.Items.Count == 1))
+            {
+                return false;
+            }
+
+            copy.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            return WaitFor(() => dialog.FindControl<TextBlock>("Status")!.Text == DesktopStrings.RunLogCopied)
+                && Await(dialog.Clipboard!.TryGetTextAsync()) == File.ReadAllText(path);
+        }
+        finally
+        {
+            dialog.Close();
+            File.Delete(path);
+        }
+    }
 
     /// <summary>A click on a row of the list without Ctrl: that task alone is selected.</summary>
     private static void Click(ListBox list, MainViewModel vm, string id)

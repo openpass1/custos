@@ -201,6 +201,7 @@ internal sealed class LogView : ListView
                 item.ForeColor = Glyphs.ErrorText;
                 break;
             case LogLineLevels.Detail:
+            case LogLineLevels.Debug:
                 item.ForeColor = SystemColors.GrayText;
                 break;
         }

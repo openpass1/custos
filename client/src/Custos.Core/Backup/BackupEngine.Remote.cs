@@ -143,10 +143,12 @@ public sealed partial class BackupEngine
         PlanRemoteDatabases(run, info, source);
 
         Phase(BackupPhases.Scan);
+        bool completeListing;
         try
         {
             var (entries, warnings) = remote.Helper.Manifest(run.Cancellation);
             remote.Listing = entries;
+            completeListing = string.IsNullOrWhiteSpace(warnings);
             WarnLines(run, warnings);
         }
         catch (Exception ex) when (ex is HelperException or SshFailedException or IOException)
@@ -168,6 +170,11 @@ public sealed partial class BackupEngine
                 remote.Planned.Add(entry.Key);
                 run.BytesToCopy += entry.IsFile ? entry.Size : 0;
             }
+        }
+
+        if (completeListing)
+        {
+            run.Result.SourceVolumeBytes = run.Result.SourceBytes;
         }
 
         remote.FilesChanged = last?.Remote is { } changedSince

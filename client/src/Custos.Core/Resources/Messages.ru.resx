@@ -1975,4 +1975,19 @@
   <data name="MacUpdateFailed" xml:space="preserve">
     <value>Установщик macOS не установил обновление: {0}</value>
   </data>
+  <data name="ConfigSevenZipThreads" xml:space="preserve">
+    <value>Для 7z выберите «Авто» или число потоков от 1 до {0}.</value>
+  </data>
+  <data name="ConfigSevenZipDictionary" xml:space="preserve">
+    <value>Для словаря 7z выберите «Авто» или размер от 4 КиБ до 1 ГиБ, равный степени двойки.</value>
+  </data>
+  <data name="SevenZipPreflightMemory" xml:space="preserve">
+    <value>Для сжатия 7z на уровне {0} сейчас недостаточно памяти. Освободите память и запустите задание снова.</value>
+  </data>
+  <data name="SevenZipPreflightMemoryManual" xml:space="preserve">
+    <value>Для сжатия 7z на уровне {0} с этими настройками сейчас недостаточно памяти. Освободите память или выберите «Авто» для словаря и потоков, затем запустите задание снова.</value>
+  </data>
+  <data name="SevenZipEncodingMemory" xml:space="preserve">
+    <value>7-Zip не хватило памяти во время сжатия (0x8007000E). Освободите память или уменьшите словарь либо число потоков и запустите задание снова.</value>
+  </data>
 </root>

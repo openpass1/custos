@@ -55,7 +55,7 @@ public sealed class MultiTargetStream : Stream
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {
-                Fail(target, ex);
+                Fail(target, ex, nameof(Write), _position, buffer.Length);
             }
         }
 
@@ -86,7 +86,7 @@ public sealed class MultiTargetStream : Stream
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {
-                Fail(target, ex);
+                Fail(target, ex, nameof(Seek), _position, position);
             }
         }
 
@@ -105,7 +105,7 @@ public sealed class MultiTargetStream : Stream
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {
-                Fail(target, ex);
+                Fail(target, ex, nameof(SetLength), _position, value);
             }
         }
 
@@ -123,7 +123,7 @@ public sealed class MultiTargetStream : Stream
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {
-                Fail(target, ex);
+                Fail(target, ex, nameof(Flush), _position, null);
             }
         }
 
@@ -132,10 +132,11 @@ public sealed class MultiTargetStream : Stream
 
     public override int Read(byte[] buffer, int offset, int count) => throw new NotSupportedException();
 
-    private void Fail(StreamTarget target, Exception ex)
+    private void Fail(StreamTarget target, Exception ex, string operation, long offset, long? argument)
     {
         target.Failed = true;
         target.Error = ex;
+        target.FailedRequest = (operation, offset, argument);
         _onFailure(target, ex);
     }
 
@@ -159,6 +160,8 @@ public sealed class StreamTarget(object owner, Stream stream)
     public bool Failed { get; internal set; }
 
     public Exception? Error { get; internal set; }
+
+    internal (string Operation, long Offset, long? Argument) FailedRequest { get; set; }
 }
 
 /// <summary>Every destination of a <see cref="MultiTargetStream"/> has failed; there is no point packing further.</summary>

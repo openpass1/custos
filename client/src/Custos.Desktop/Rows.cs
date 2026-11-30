@@ -1,3 +1,10 @@
+using Avalonia.Controls;
+using Custos.Core;
+using Custos.Core.Agent;
+using Custos.Core.Ipc;
+using Custos.Core.Text;
+using Custos.Gui;
+
 namespace Custos.Desktop;
 
 /// <summary>A label of a state: icon name and the class that colours it (ok, warn, bad, run).</summary>
@@ -68,6 +75,7 @@ internal sealed class TaskRow : StateItem
     private string _lastRun = string.Empty;
     private string _result = string.Empty;
     private string _nextRun = string.Empty;
+    private SourceVolumeInfo? _sourceVolume;
     private double _percent;
 
     public required string TaskId { get; init; }
@@ -84,6 +92,48 @@ internal sealed class TaskRow : StateItem
 
     public string NextRun { get => _nextRun; set => Set(ref _nextRun, value); }
 
+    public static bool ShowsSourceVolume => CustosEdition.Wire is null;
+
+    public static double TableMinWidth => ShowsSourceVolume ? 1046 : 930;
+
+    public static ColumnDefinitions TableColumns =>
+        new(ShowsSourceVolume ? "160,116,130,170,150,200,*" : "160,0,130,170,150,200,*");
+
+    public SourceVolumeInfo? SourceVolume
+    {
+        get => _sourceVolume;
+        set
+        {
+            if (Set(ref _sourceVolume, value))
+            {
+                Changed(nameof(VolumeText));
+                Changed(nameof(VolumeHelp));
+                Changed(nameof(IsMeasuringVolume));
+            }
+        }
+    }
+
+    public bool IsMeasuringVolume => SourceVolume?.Checking == true;
+
+    public string VolumeText => SourceVolume?.Bytes is { } bytes
+        ? (IsMeasuringVolume ? string.Empty : "≈ ") + Sizes.Format(bytes)
+        : "—";
+
+    public string VolumeHelp => SourceVolume switch
+    {
+        { Checking: true } => DesktopStrings.SourceVolumeChecking,
+        { Queued: true } => DesktopStrings.SourceVolumeQueued,
+        { Bytes: not null } => DesktopStrings.SourceVolumeHelp,
+        _ => DesktopStrings.SourceVolumeUnavailable,
+    };
+
+    public string VolumeCardText => SourceVolume switch
+    {
+        { Bytes: not null, Checking: true } => Strings.Format(DesktopStrings.SourceVolumeCheckingBytes, VolumeText),
+        { Bytes: not null } => VolumeText,
+        _ => VolumeHelp,
+    };
+
     public double Percent { get => _percent; set => Set(ref _percent, value); }
 
     public DateTimeOffset? LastRunTime { get; set; }
@@ -98,6 +148,7 @@ internal sealed class TaskRow : StateItem
         LastRun = other.LastRun;
         Result = other.Result;
         NextRun = other.NextRun;
+        SourceVolume = other.SourceVolume;
         Percent = other.Percent;
         State = other.State;
         LastRunTime = other.LastRunTime;
@@ -106,7 +157,10 @@ internal sealed class TaskRow : StateItem
 }
 
 /// <summary>A line of the card: «Источники — D:\Photos».</summary>
-internal sealed record CardRow(string Key, string Value, bool Accent = false);
+internal sealed record CardRow(string? Key, string Value, bool Accent = false)
+{
+    public bool HasKey => Key is not null;
+}
 
 /// <summary>The card of the selected task.</summary>
 internal sealed class CardModel : StateItem
@@ -138,26 +192,28 @@ internal sealed class CardModel : StateItem
 }
 
 /// <summary>A line of the journal.</summary>
-internal sealed class LogRow
+internal sealed class LogRow(LogLine line)
 {
-    public required long Seq { get; init; }
+    public long Seq => line.Seq;
 
-    public required string Time { get; init; }
+    public string Time { get; } = line.Time == DateTimeOffset.MinValue ? string.Empty : Describe.LogTime(line.Time);
 
-    public required string Level { get; init; }
+    public string Level => line.Level;
 
-    public string? TaskId { get; init; }
+    public string? TaskId => line.TaskId;
 
     /// <summary>"Photos: " before the text, or empty for the lines of the service itself.</summary>
-    public required string Task { get; init; }
+    public string Task => string.IsNullOrEmpty(line.TaskName) ? string.Empty : line.TaskName + ": ";
 
-    public required string Text { get; init; }
+    public string Text => line.Text;
+
+    public string CopyText() => line.Time == DateTimeOffset.MinValue ? line.Text : LogText.Format(line.Time, Level, line.TaskName, Text);
 
     public string Icon => Level switch
     {
         Core.Ipc.LogLineLevels.Error => "error",
         Core.Ipc.LogLineLevels.Warning => "warning",
-        Core.Ipc.LogLineLevels.Detail => "radio_button_unchecked",
+        Core.Ipc.LogLineLevels.Detail or Core.Ipc.LogLineLevels.Debug => "radio_button_unchecked",
         _ => "info",
     };
 

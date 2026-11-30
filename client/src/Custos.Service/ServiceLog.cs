@@ -206,4 +206,7 @@ internal static partial class ServiceLog
 
     [LoggerMessage(EventId = 4004, Level = LogLevel.Error, Message = "The daily check of GitHub for a new version failed")]
     public static partial void ProgramCheckCrashed(ILogger logger, Exception exception);
+
+    [LoggerMessage(Level = LogLevel.Debug, Message = "Could not measure the source volume for {TaskId}")]
+    public static partial void SourceVolumeFailed(ILogger logger, Exception exception, string taskId);
 }

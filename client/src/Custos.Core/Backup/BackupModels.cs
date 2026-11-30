@@ -19,6 +19,8 @@ public sealed class BackupRequest
     /// <summary>Write a log line for every copied file (<see cref="LogLevels.Files"/>).</summary>
     public bool LogEveryFile { get; init; }
 
+    public bool DebugLogging { get; init; }
+
     /// <summary>Time zone for set names and for "full copy on Sunday".</summary>
     public TimeZoneInfo TimeZone { get; init; } = TimeZoneInfo.Local;
 
@@ -46,6 +48,9 @@ public sealed class BackupResult
     public long SourceFiles { get; set; }
 
     public long SourceBytes { get; set; }
+
+    /// <summary>Logical size of the file sources after filters, before choosing changes or dumping databases.</summary>
+    public long? SourceVolumeBytes { get; set; }
 
     public long FilesProcessed { get; set; }
 
@@ -234,4 +239,5 @@ public enum RunLogLevel
     Info,
     Warning,
     Error,
+    Debug,
 }

@@ -3,6 +3,8 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Headless;
+using Avalonia.Input;
+using Avalonia.Input.Platform;
 using Avalonia.Interactivity;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
@@ -10,6 +12,8 @@ using Avalonia.Styling;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using Custos.Core.Ipc;
+using Custos.Core.Model;
+using Custos.Core.Text;
 using Custos.Gui;
 
 namespace Custos.Desktop.Shots;
@@ -121,7 +125,8 @@ internal static class Program
         bool cobianWorks = CobianImportWorks(cobian);
         File.Delete(cobian);
         if (!MenuWorks() | !EditorWorks() | !NewTaskWorks() | !SelectionWorks() | !ToolbarWorks(folder)
-            | !OfflineAppearanceWorks() | !UpdateChannelWorks() | !ConnectionFormCheck.Run() | !JournalTimestampsIncludeDate() | !cobianWorks)
+            | !OfflineAppearanceWorks() | !UpdateChannelWorks() | !JournalTimestampsIncludeDate()
+            | !BackupControlsWork() | !ConnectionFormCheck.Run() | !cobianWorks)
         {
             return 1;
         }
@@ -161,6 +166,72 @@ internal static class Program
 
         Console.WriteLine("Journal rows retain their local dates across midnight in English and Russian.");
         return true;
+    }
+
+    private static bool BackupControlsWork()
+    {
+        var window = App.CreateMainWindow(demo: true);
+        var vm = window.ViewModel;
+        window.Show();
+        vm.Start();
+        var snapshot = DemoData.Snapshot();
+        snapshot.Version += 10;
+        snapshot.SevenZipPhysicalCores = 4;
+        var state = snapshot.States.First(s => s.TaskId == snapshot.Tasks[0].Id);
+        const long sourceVolume = 11L * 1024 * 1024 * 1024;
+        state.SourceVolume = new SourceVolumeInfo(sourceVolume, Checking: true);
+        vm.Monitor.SimulateSnapshot(snapshot);
+        vm.SelectedTask = vm.Tasks.First(t => t.TaskId == state.TaskId);
+        Pump();
+
+        string estimate = Sizes.Format(sourceVolume);
+        bool volume = vm.SelectedTask.VolumeText == estimate && vm.SelectedTask.IsMeasuringVolume
+            && vm.Card?.Rows[1].Value == Strings.Format(DesktopStrings.CardSourceVolume,
+                Strings.Format(DesktopStrings.SourceVolumeCheckingBytes, estimate));
+
+        var task = new TaskDefinition { Name = "Archive check", BackupType = BackupTypes.Differential, Archive = new() { Format = ArchiveFormats.SevenZip } };
+        var model = new EditorModel(vm.Monitor, task, isNew: false, demo: true);
+        var archive = model.Pages.OfType<ArchivePage>().Single();
+        var threads = archive.Items.OfType<ChoiceItem>().Single(field => field.Label == DesktopStrings.ArchiveThreads);
+        var dictionary = archive.Items.OfType<ChoiceItem>().Single(field => field.Label == DesktopStrings.ArchiveDictionary);
+        var memory = archive.Items.OfType<InfoItem>().Single(item => item.Help == DesktopStrings.ArchiveMemoryHelp);
+        var schedule = model.Pages.OfType<SchedulePage>().Single().Items.OfType<InfoItem>().Single();
+        string before = memory.Title;
+        bool coreCount = threads.Options[0] == Strings.Format(DesktopStrings.ArchiveAutoCores, 4);
+        threads.Selected = 1;
+        dictionary.Selected = 1;
+        bool memoryChanges = memory.Title != before && schedule.HasIcon && archive.SaveTo(task) is null
+            && task.Archive.SevenZipThreads == 1 && task.Archive.SevenZipDictionaryBytes == 4 * 1024
+            && task.BackupType == BackupTypes.Differential;
+
+        var journal = window.FindControl<ListBox>("Journal")!;
+        vm.IsLogTab = true;
+        Pump();
+        var logItems = journal.GetVisualDescendants().OfType<ListBoxItem>()
+            .Where(item => item.DataContext is LogRow && item.IsEffectivelyVisible).Take(3).ToArray();
+        var points = logItems.Select(item => item.TranslatePoint(new Point(10, item.Bounds.Height / 2), window)!.Value).ToArray();
+        ClickLogRow(points[0], MouseButton.Left, RawInputModifiers.None);
+        ClickLogRow(points[2], MouseButton.Left, RawInputModifiers.Shift);
+        ClickLogRow(points[1], MouseButton.Right, RawInputModifiers.None);
+        Pump();
+        bool rightClick = journal.SelectedItems?.Count == logItems.Length;
+        journal.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.C, KeyModifiers = KeyModifiers.Control });
+        Pump();
+        var copied = window.Clipboard!.TryGetTextAsync();
+        Pump();
+        bool clipboard = copied.IsCompletedSuccessfully
+            && copied.Result == string.Join(Environment.NewLine, logItems.Select(item => ((LogRow)item.DataContext!).CopyText()));
+
+        Console.WriteLine($"Backup controls: volume={volume}, physical cores={coreCount}, memory changes={memoryChanges}, journal context={rightClick}, clipboard={clipboard}.");
+        Close(window);
+        return volume && coreCount && memoryChanges && rightClick && clipboard;
+
+        void ClickLogRow(Point point, MouseButton button, RawInputModifiers modifiers)
+        {
+            window.MouseDown(point, button, modifiers);
+            window.MouseUp(point, button, modifiers);
+            Pump();
+        }
     }
 
     private static bool UpdateChannelWorks()
@@ -597,7 +668,7 @@ internal static class Program
         window.Show();
         vm.Start();
         Pump();
-        var model = new EditorModel(vm.Monitor, new Custos.Core.Model.TaskDefinition { Name = Strings.NewTaskName }, isNew: true, demo: true);
+        var model = new EditorModel(vm.Monitor, EditorModel.NewTask(vm.Monitor.Snapshot), isNew: true, demo: true);
         var editor = new EditorWindow(model);
         editor.Show(window);
         Pump();
@@ -614,9 +685,10 @@ internal static class Program
         Click(editor, Strings.DestinationAddTitle);
         bool destination = AddWithOk<DestinationDialog>(editor, folder + "-copies", out string destinationNote);
 
-        bool ok = source && destination;
+        bool full = model.Collect()?.BackupType == BackupTypes.Full;
+        bool ok = source && destination && full;
         Console.WriteLine(ok ? "New task: a local source folder and a local destination folder are added with «ОК»."
-            : $"New task: source={sourceNote}, destination={destinationNote}.");
+            : $"New task: source={sourceNote}, destination={destinationNote}, full={full}.");
         editor.Close();
         Close(window);
         return ok;

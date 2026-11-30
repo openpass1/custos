@@ -1,3 +1,4 @@
+using System.Globalization;
 #if CUSTOS_LEGACY
 using System.Runtime.InteropServices;
 #else
@@ -41,19 +42,19 @@ public sealed partial class SevenZipWriter(SevenZipLibrary library) : IArchiveWr
         }
 
         var errors = new CallbackErrors();
+        options.DebugLog?.Invoke($"7-Zip CreateObject: version={library.Version}, items={items.Count}");
         var archive = library.CreateWriter();
         try
         {
             SetProperties(archive, options);
             var callback = new UpdateCallback(items, options.Password, errors, cancellationToken);
             var outStream = new OutStreamAdapter(output, errors, cancellationToken);
+            options.DebugLog?.Invoke($"7-Zip UpdateItems: begin");
             int hr = archive.UpdateItems(outStream, (uint)items.Count, callback);
+            options.DebugLog?.Invoke($"7-Zip UpdateItems: HRESULT={SevenZipLibrary.Hresult(hr)}, callback_exception={errors.HasError}, cancel_requested={cancellationToken.IsCancellationRequested}");
             callback.CloseCurrent();
             errors.ThrowIfAny();
-            if (hr != SevenZipConst.S_OK)
-            {
-                throw new ArchiveException(Messages.Format(Messages.SevenZipWriteFailed, SevenZipLibrary.Hresult(hr)));
-            }
+            CheckUpdateResult(hr, cancellationToken);
         }
         finally
         {
@@ -61,7 +62,26 @@ public sealed partial class SevenZipWriter(SevenZipLibrary library) : IArchiveWr
         }
     }
 
-    private static unsafe void SetProperties(IOutArchive archive, ArchiveWriteOptions options)
+    internal static void CheckUpdateResult(int result, CancellationToken cancellationToken)
+    {
+        // SetCompleted can return E_ABORT directly, leaving no exception captured by the callbacks.
+        if (result == SevenZipConst.E_ABORT)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+        }
+
+        if (result == SevenZipConst.E_OUTOFMEMORY)
+        {
+            throw new ArchiveException(Messages.SevenZipEncodingMemory);
+        }
+
+        if (result != SevenZipConst.S_OK)
+        {
+            throw new ArchiveException(Messages.Format(Messages.SevenZipWriteFailed, SevenZipLibrary.Hresult(result)));
+        }
+    }
+
+    private unsafe void SetProperties(IOutArchive archive, ArchiveWriteOptions options)
     {
         var settings = new List<(string Name, Action<IntPtr> Set)>
         {
@@ -71,7 +91,28 @@ public sealed partial class SevenZipWriter(SevenZipLibrary library) : IArchiveWr
         };
         if (options.Level > 0)
         {
-            settings.Add(("0", p => Props.SetString(p, Lzma2)));
+            if (options.Compression is { } plan)
+            {
+                string method = FormattableString.Invariant($"{Lzma2}:d={plan.DictionaryBytes}b");
+                settings.Add(("0", p => Props.SetString(p, method)));
+                if (plan.AutomaticThreads && plan.BudgetBytes is { } budget
+                    && Version.TryParse(library.Version, out var version) && version >= new Version(26, 6))
+                {
+                    // The d-prefix lets 7-Zip lower this ceiling when checking memuse. A numeric mt forces it.
+                    string ceiling = FormattableString.Invariant($"d{plan.Threads}");
+                    string limit = budget.ToString(CultureInfo.InvariantCulture);
+                    settings.Add(("mt", p => Props.SetString(p, ceiling)));
+                    settings.Add(("memuse", p => Props.SetString(p, limit)));
+                }
+                else
+                {
+                    settings.Add(("mt", p => Props.SetUInt32(p, (uint)plan.Threads)));
+                }
+            }
+            else
+            {
+                settings.Add(("0", p => Props.SetString(p, Lzma2)));
+            }
         }
 
         if (options.Password is not null && options.EncryptNames)
@@ -96,10 +137,8 @@ public sealed partial class SevenZipWriter(SevenZipLibrary library) : IArchiveWr
                 }
 
                 int hr = setter.SetProperties((IntPtr)namePointer, (IntPtr)values, (uint)count);
-                if (hr != SevenZipConst.S_OK)
-                {
-                    throw new ArchiveException(Messages.Format(Messages.SevenZipWriteFailed, SevenZipLibrary.Hresult(hr)));
-                }
+                options.DebugLog?.Invoke($"7-Zip SetProperties: HRESULT={SevenZipLibrary.Hresult(hr)}, method={(options.Level == 0 ? "Copy" : Lzma2)}, level={options.Level}, dictionary_bytes={options.Compression?.DictionaryBytes}, thread_limit={options.Compression?.Threads}, memory_budget_bytes={options.Compression?.BudgetBytes}");
+                CheckUpdateResult(hr, CancellationToken.None);
             }
         }
         finally

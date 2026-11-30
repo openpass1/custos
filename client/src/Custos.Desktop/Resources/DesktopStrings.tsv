@@ -107,3 +107,24 @@ SystemServiceExitCode	systemctl exited with code {0}.	systemctl завершил
 SystemServiceCustomSocket	Service controls require the standard CUSTOS socket. Manage an agent on a custom socket separately.	Для управления службой нужен стандартный сокет CUSTOS. Управляйте агентом с другим сокетом отдельно.
 SystemServiceUnavailable	This system does not provide systemctl. Install and manage the CUSTOS service on a systemd host.	В этой системе нет systemctl. Для установки и управления службой CUSTOS нужна система с systemd.
 SystemServiceTimeout	The service operation could not be confirmed in time. Check the service status before retrying.	Не удалось вовремя подтвердить выполнение команды. Проверьте состояние службы перед повтором.
+LogCopyLine	Copy entry	Копировать запись
+LogCopyUnavailable	Clipboard is unavailable.	Буфер обмена недоступен.
+RunLogCopyAll	Copy all	Копировать всё
+RunLogCopyAllHelp	Copies the entire run log, including entries hidden by filters or the display limit.	Копирует весь журнал запуска, включая записи, скрытые фильтрами или ограничением числа строк.
+RunLogCopyIncomplete	Could not read the entire run log.	Не удалось прочитать журнал запуска целиком.
+RunLogCopyTooLarge	The run log is too large for the clipboard. Open the log file to read it.	Журнал запуска слишком большой для буфера обмена. Его можно открыть из папки с журналами.
+RunLogCopied	Run log copied	Журнал запуска скопирован
+ArchiveAuto	Auto	Авто
+ArchiveAutoCores	Auto (physical cores: {0})	Авто (физ. ядер: {0})
+ArchiveDictionary	Dictionary size	Размер словаря
+ArchiveThreads	Compression threads	Потоки сжатия
+ArchiveMemoryEstimate	Compression memory ≈ {0}	ОЗУ для сжатия ≈ {0}
+ArchiveMemoryHelp	The estimate uses the 7-Zip formula for the selected level, dictionary and threads. Auto uses the standard dictionary for the level and caps the thread count at the number of available physical cores. At run time, CUSTOS also checks available memory. It can lower the thread count or the dictionary size when those settings are on Auto.	Оценка рассчитана по формуле 7-Zip для выбранного уровня, словаря и числа потоков. Для «Авто» берётся штатный словарь уровня а число потоков ограничено числом доступных физических ядер. Перед записью архива CUSTOS проверяет доступную память и может уменьшить число потоков или размер словаря, если для них выбрано «Авто».
+ColumnSourceVolume	Size	Объём
+CardSourceVolume	Source files · {0}	Объём источников · {0}
+SourceVolumeHelp	Total size of the source files included by the task filters.	Полный объём файлов в источниках с учётом фильтров задания.
+SourceVolumeChecking	Measuring source files…	Идёт подсчёт объёма источников…
+SourceVolumeCheckingBytes	Measuring… {0}	Подсчёт… {0}
+SourceVolumeQueued	Waiting to measure	Ожидает подсчёта
+SourceVolumeUnavailable	Size is unavailable	Объём пока недоступен
+LogCopySelected	Copy selected entries	Копировать выделенное

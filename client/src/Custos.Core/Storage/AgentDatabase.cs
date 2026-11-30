@@ -15,7 +15,7 @@ namespace Custos.Core.Storage;
 /// </summary>
 public sealed class AgentDatabase : IFileStateStore
 {
-    private const int SchemaVersion = 5;
+    private const int SchemaVersion = 7;
 
     /// <summary>Most reports kept for the monitoring server; the oldest go first (A.11).</summary>
     public const int MaxReports = 10_000;
@@ -201,9 +201,9 @@ public sealed class AgentDatabase : IFileStateStore
         using var command = Command(connection, """
             INSERT OR REPLACE INTO runs (run_id, task_id, task_name, backup_type, trigger, scheduled_for, requested_by,
                 started_at, finished_at, status, source_files, source_bytes, files_processed, bytes_written, errors,
-                warnings, error_message, set_name, destinations, databases, remote, verify)
+                warnings, error_message, set_name, destinations, databases, remote, verify, source_volume_bytes)
             VALUES ($run, $task, $name, $type, $trigger, $scheduled, $by, $started, $finished, $status, $sfiles, $sbytes,
-                $files, $bytes, $errors, $warnings, $message, $set, $destinations, $databases, $remote, $verify)
+                $files, $bytes, $errors, $warnings, $message, $set, $destinations, $databases, $remote, $verify, $sourceVolume)
             """);
         var p = command.Parameters;
         p.AddWithValue("$run", run.RunId);
@@ -228,6 +228,7 @@ public sealed class AgentDatabase : IFileStateStore
         p.AddWithValue("$databases", run.Databases.Count == 0 ? DBNull.Value : JsonSerializer.Serialize(run.Databases, StorageJsonContext.Default.ListDatabaseResult));
         p.AddWithValue("$remote", run.Remote is null ? DBNull.Value : JsonSerializer.Serialize(run.Remote, StorageJsonContext.Default.RemoteResult));
         p.AddWithValue("$verify", run.Verify is null ? DBNull.Value : JsonSerializer.Serialize(run.Verify, StorageJsonContext.Default.RunVerify));
+        p.AddWithValue("$sourceVolume", (object?)run.SourceVolumeBytes ?? DBNull.Value);
         command.ExecuteNonQuery();
     }
 
@@ -411,7 +412,7 @@ public sealed class AgentDatabase : IFileStateStore
     private const string RunColumns = """
         SELECT run_id, task_id, task_name, backup_type, trigger, scheduled_for, requested_by, started_at, finished_at,
             status, source_files, source_bytes, files_processed, bytes_written, errors, warnings, error_message, set_name,
-            destinations, databases, remote, verify
+            destinations, databases, remote, verify, source_volume_bytes
         FROM runs
         """;
 
@@ -456,6 +457,7 @@ public sealed class AgentDatabase : IFileStateStore
                 Databases = reader.IsDBNull(19) ? [] : JsonSerializer.Deserialize(reader.GetString(19), StorageJsonContext.Default.ListDatabaseResult) ?? [],
                 Remote = reader.IsDBNull(20) ? null : JsonSerializer.Deserialize(reader.GetString(20), StorageJsonContext.Default.RemoteResult),
                 Verify = reader.IsDBNull(21) ? null : JsonSerializer.Deserialize(reader.GetString(21), StorageJsonContext.Default.RunVerify),
+                SourceVolumeBytes = reader.IsDBNull(22) ? null : reader.GetInt64(22),
             });
         }
 
@@ -522,6 +524,19 @@ public sealed class AgentDatabase : IFileStateStore
             alter.ExecuteNonQuery();
         }
 
+        if (version is >= 1 and < 6)
+        {
+            // Column used by the 0.5.204 preview.
+            using var alter = Command(connection, "ALTER TABLE runs ADD COLUMN planned_input_bytes INTEGER;", transaction);
+            alter.ExecuteNonQuery();
+        }
+
+        if (version is >= 1 and < 7)
+        {
+            using var alter = Command(connection, "ALTER TABLE runs ADD COLUMN source_volume_bytes INTEGER;", transaction);
+            alter.ExecuteNonQuery();
+        }
+
         // Paths of files compare as the file systems of the edition do (PathNames): two names that differ only in case
         // are two rows on Linux. The table is made once, in a new database.
         string pathCollation = CustosEdition.IsLinux ? "BINARY" : "NOCASE";
@@ -570,7 +585,9 @@ public sealed class AgentDatabase : IFileStateStore
                 destinations TEXT,
                 databases TEXT,
                 remote TEXT,
-                verify TEXT
+                verify TEXT,
+                planned_input_bytes INTEGER,
+                source_volume_bytes INTEGER
             );
 
             CREATE INDEX IF NOT EXISTS runs_by_task ON runs (task_id, started_at);

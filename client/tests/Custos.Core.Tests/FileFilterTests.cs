@@ -75,4 +75,28 @@ public sealed class FileFilterTests
 
         Assert.Equal(expected, SourceScanner.TopFolderName(source));
     }
+
+    [Fact]
+    public void Measuring_sources_reports_filtered_bytes_without_waiting_for_the_walk_to_finish()
+    {
+        using var temp = new TempFolder();
+        temp.WriteFile("source/a.txt", "a", DateTime.UtcNow);
+        temp.WriteFile("source/nested/b.txt", "bb", DateTime.UtcNow);
+        temp.WriteFile("source/c.tmp", "exclude", DateTime.UtcNow);
+        string path = temp.Combine("source");
+        var source = new TaskSource { Path = path };
+        var filter = new FileFilter(new TaskFilters { Exclude = ["*.tmp"] });
+        var sizes = new List<long>();
+        Assert.True(SourceScanner.Measure(source, path, filter, sizes.Add, (_, error) => Assert.Fail(error), TestContext.Current.CancellationToken));
+        Assert.Equal([1L, 2L], sizes);
+
+        using var cancel = new CancellationTokenSource();
+        int visited = 0;
+        Assert.Throws<OperationCanceledException>(() => SourceScanner.Measure(source, path, filter, _ =>
+        {
+            visited++;
+            cancel.Cancel();
+        }, (_, error) => Assert.Fail(error), cancel.Token));
+        Assert.Equal(1, visited);
+    }
 }

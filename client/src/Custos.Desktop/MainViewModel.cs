@@ -695,6 +695,7 @@ internal sealed class MainViewModel : Observable, IDisposable
         {
             TaskId = task.Id,
             Name = task.Name,
+            SourceVolume = state?.SourceVolume,
             Type = Words.BackupType(task.BackupType),
             Schedule = TaskDescriber.ScheduleWithCatchUp(task.Schedule),
             LastRun = current is not null ? DesktopStrings.Now : Describe.Time(last?.StartedAt),
@@ -723,6 +724,8 @@ internal sealed class MainViewModel : Observable, IDisposable
                 (_, null) => -1,
                 var (x, y) => x!.Value.CompareTo(y!.Value),
             },
+            6 => (a, b) => Nullable.Compare(a.IsMeasuringVolume ? null : a.SourceVolume?.Bytes,
+                b.IsMeasuringVolume ? null : b.SourceVolume?.Bytes),
             _ => (a, b) => 0,
         };
         var list = rows.ToList();
@@ -751,6 +754,11 @@ internal sealed class MainViewModel : Observable, IDisposable
 
         var state = snapshot.States.FirstOrDefault(s => Describe.SameId(s.TaskId, task.Id));
         var rows = new List<CardRow> { new(Strings.CardSources, Describe.Sources(task)) };
+        if (TaskRow.ShowsSourceVolume && task.Sources.Count > 0)
+        {
+            rows.Add(new(null, Strings.Format(DesktopStrings.CardSourceVolume, _selected!.VolumeCardText)));
+        }
+
         if (Describe.Databases(task) is { } databases)
         {
             rows.Add(new(Strings.CardDatabases, databases));
@@ -857,15 +865,8 @@ internal sealed class MainViewModel : Observable, IDisposable
         LogFilterLevels.Matches(LogLevel, line.Level)
         && (!LogSelectedOnly || _selected is null || Describe.SameId(line.TaskId, _selected.TaskId));
 
-    internal static LogRow Row(LogLine line) => new()
-    {
-        Seq = line.Seq,
-        Time = line.Time == DateTimeOffset.MinValue ? string.Empty : Describe.LogTime(line.Time),
-        Level = line.Level,
-        TaskId = line.TaskId,
-        Task = string.IsNullOrEmpty(line.TaskName) ? string.Empty : line.TaskName + ": ",
-        Text = line.Text,
-    };
+    internal static LogRow Row(LogLine line) => new(line);
+
 
     private async void LoadHistory(bool force = false)
     {
