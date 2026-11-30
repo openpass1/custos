@@ -119,6 +119,7 @@ Listen ${bind}:$port
 LoadModule mpm_winnt_module modules/mod_mpm_winnt.so
 LoadModule authz_core_module modules/mod_authz_core.so
 LoadModule dir_module modules/mod_dir.so
+LoadModule rewrite_module modules/mod_rewrite.so
 LoadModule mime_module modules/mod_mime.so
 LoadModule php_module "$path/php/php8apache2_4.dll"
 PHPIniDir "$path/php"
@@ -138,7 +139,10 @@ DocumentRoot "$path/site/public"
     Options -Indexes +FollowSymLinks
     AllowOverride None
     Require all granted
-    FallbackResource /index.php
+    RewriteEngine On
+    RewriteCond %{REQUEST_FILENAME} !-f
+    RewriteCond %{REQUEST_FILENAME} !-d
+    RewriteRule ^ index.php [END]
     <FilesMatch "\.php$">
         SetHandler application/x-httpd-php
     </FilesMatch>

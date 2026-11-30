@@ -39,9 +39,14 @@ try {
     Wait-Health
     $base = 'http://127.0.0.1:8088'
     $login = Invoke-WebRequest "$base/login" -SessionVariable browser
-    if ($login.Content -notmatch 'name="_csrf" value="([^"]+)"') { throw 'Missing login form' }
-    $form = @{_csrf=$Matches[1]; login='admin'; password=$env:SMOKE_ADMIN_PASSWORD}
-    Invoke-WebRequest "$base/login" -WebSession $browser -Method Post -Body $form | Out-Null
+    $pattern = 'name="_csrf" value="([a-f0-9]{64})"'
+    $token = [regex]::Match($login.Content, $pattern).Groups[1].Value
+    if (!$token) { throw 'Missing login form token' }
+    if (!$browser.Cookies.GetCookies($base)['CUSTOSSID']) { throw 'Login response did not establish the session cookie' }
+    $again = Invoke-WebRequest "$base/login" -WebSession $browser
+    if ([regex]::Match($again.Content, $pattern).Groups[1].Value -ne $token) { throw 'Session did not persist across two login page requests' }
+    $form = @{_csrf=$token; login='admin'; password=$env:SMOKE_ADMIN_PASSWORD}
+    Invoke-WebRequest "$base/login" -WebSession $browser -Method Post -ContentType 'application/x-www-form-urlencoded' -Body $form | Out-Null
     $updates = Invoke-WebRequest "$base/updates" -WebSession $browser
     if ($updates.Content -notmatch 'Windows installer' -or $updates.Content -match 'action="[^"]*/updates/site/upload"') {
         throw 'Authenticated updates page did not show the Windows installation instructions'
