@@ -50,17 +50,28 @@ public sealed partial class SevenZipWriter(SevenZipLibrary library) : IArchiveWr
             var outStream = new OutStreamAdapter(output, errors, cancellationToken);
             options.DebugLog?.Invoke($"7-Zip UpdateItems: begin");
             int hr = archive.UpdateItems(outStream, (uint)items.Count, callback);
-            options.DebugLog?.Invoke($"7-Zip UpdateItems: HRESULT={SevenZipLibrary.Hresult(hr)}, callback_exception={errors.HasError}");
+            options.DebugLog?.Invoke($"7-Zip UpdateItems: HRESULT={SevenZipLibrary.Hresult(hr)}, callback_exception={errors.HasError}, cancel_requested={cancellationToken.IsCancellationRequested}");
             callback.CloseCurrent();
             errors.ThrowIfAny();
-            if (hr != SevenZipConst.S_OK)
-            {
-                throw new ArchiveException(Messages.Format(Messages.SevenZipWriteFailed, SevenZipLibrary.Hresult(hr)));
-            }
+            CheckUpdateResult(hr, cancellationToken);
         }
         finally
         {
             SevenZipLibrary.Release(archive);
+        }
+    }
+
+    internal static void CheckUpdateResult(int result, CancellationToken cancellationToken)
+    {
+        // SetCompleted can return E_ABORT directly, leaving no exception captured by the callbacks.
+        if (result == SevenZipConst.E_ABORT)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+        }
+
+        if (result != SevenZipConst.S_OK)
+        {
+            throw new ArchiveException(Messages.Format(Messages.SevenZipWriteFailed, SevenZipLibrary.Hresult(result)));
         }
     }
 

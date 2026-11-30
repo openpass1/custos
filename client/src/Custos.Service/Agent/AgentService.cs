@@ -1216,9 +1216,19 @@ internal sealed partial class AgentService(ServiceInfo info, AgentEvents events,
             SetPriority(low: false);
         }
 
-        if (result.Status == RunStatuses.Aborted && _stopping.IsCancellationRequested)
+        if (result.Status == RunStatuses.Aborted)
         {
-            result.ErrorMessage ??= Messages.ServiceStopping;
+            bool serviceStopping = _stopping.IsCancellationRequested;
+            if (serviceStopping)
+            {
+                result.ErrorMessage ??= Messages.ServiceStopping;
+            }
+
+            if (settings.DebugLogging)
+            {
+                string reason = serviceStopping ? "service_stopping" : active.Stopping ? "stop_requested" : "unspecified";
+                log.Write(RunLogLevel.Debug, $"Cancellation: reason={reason}");
+            }
         }
 
         var finishedAt = DateTimeOffset.UtcNow;

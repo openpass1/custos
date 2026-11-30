@@ -1,6 +1,7 @@
 using System.Security.Cryptography;
 using System.Text;
 using Custos.Core.Archives;
+using Custos.Core.Archives.SevenZip;
 using Custos.Core.Backup;
 using Custos.Core.Model;
 
@@ -280,10 +281,24 @@ public sealed class ArchiveBackupTests : IDisposable
     }
 
     [Fact]
-    public void A_cancelled_archive_run_leaves_no_partial_files()
+    public void SevenZip_abort_is_a_cancellation_only_when_the_client_requested_stop()
     {
+        using var stop = new CancellationTokenSource();
+
+        Assert.Throws<ArchiveException>(() => SevenZipWriter.CheckUpdateResult(SevenZipConst.E_ABORT, stop.Token));
+        stop.Cancel();
+        Assert.Throws<OperationCanceledException>(() => SevenZipWriter.CheckUpdateResult(SevenZipConst.E_ABORT, stop.Token));
+        Assert.Throws<ArchiveException>(() => SevenZipWriter.CheckUpdateResult(SevenZipConst.E_OUTOFMEMORY, stop.Token));
+    }
+
+    [Theory]
+    [InlineData(ArchiveFormats.Zip)]
+    [InlineData(ArchiveFormats.SevenZip)]
+    public void A_cancelled_archive_run_leaves_no_partial_files(string format)
+    {
+        SevenZipCheck.SkipUnlessAvailable(format);
         string destination = _temp.Combine("Backup");
-        var task = NewTask(ArchiveFormats.Zip, BackupTypes.Full, destination);
+        var task = NewTask(format, BackupTypes.Full, destination);
         using var cancellation = new CancellationTokenSource();
         var engine = new BackupEngine(_platform, _store, _log, p =>
         {
