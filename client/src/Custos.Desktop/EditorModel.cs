@@ -91,11 +91,12 @@ internal sealed class EditorModel : Observable
     public static TaskDefinition NewTask(AgentSnapshot? snapshot)
     {
         var task = new TaskDefinition { Name = Strings.NewTaskName };
-        if (Core.CustosEdition.Wire is null)
+        if (DesktopPlatform.Current.SupportsBackupControls)
         {
             task.BackupType = BackupTypes.Full;
         }
-        else if (Core.CustosEdition.IsLinux)
+
+        if (Core.CustosEdition.IsLinux)
         {
             // Match Monitor's Linux defaults on volumes that do not support snapshots.
             task.Vss.OnFailure = VssFailureActions.Continue;

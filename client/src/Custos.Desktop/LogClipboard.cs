@@ -2,7 +2,6 @@ using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Input.Platform;
 using Avalonia.VisualTree;
-using Custos.Core;
 
 namespace Custos.Desktop;
 
@@ -10,7 +9,7 @@ internal static class LogClipboard
 {
     public static void Attach(ListBox list, Action<Exception> failed)
     {
-        if (CustosEdition.Wire is not null)
+        if (!DesktopPlatform.Current.SupportsBackupControls)
         {
             return;
         }
