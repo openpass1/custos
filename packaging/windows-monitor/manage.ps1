@@ -88,11 +88,15 @@ try {
     # Only the site account and scheduled maintenance read the application DB password.
     Run icacls.exe @($settingsFile,'/grant:r','*S-1-5-19:R')
     foreach ($dir in 'var','keys') { Run icacls.exe @("$state\$dir",'/grant:r','*S-1-5-19:(OI)(CI)M') }
-    $certs = foreach ($cert in Get-ChildItem Cert:\LocalMachine\Root) {
-        "-----BEGIN CERTIFICATE-----"
-        [Convert]::ToBase64String($cert.RawData, 'InsertLineBreaks')
-        "-----END CERTIFICATE-----"
-    }
+    $roots = New-Object Security.Cryptography.X509Certificates.X509Store('Root', 'LocalMachine')
+    $roots.Open('ReadOnly')
+    try {
+        $certs = foreach ($cert in $roots.Certificates) {
+            "-----BEGIN CERTIFICATE-----"
+            [Convert]::ToBase64String($cert.RawData, 'InsertLineBreaks')
+            "-----END CERTIFICATE-----"
+        }
+    } finally { $roots.Close() }
     Write-Text "$app\php\ca.pem" ($certs -join "`r`n")
     Write-Text "$app\php\php.ini" @"
 extension_dir="$path/php/ext"

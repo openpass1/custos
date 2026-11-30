@@ -15,6 +15,8 @@ Compression=lzma2/fast
 SolidCompression=yes
 OutputBaseFilename=CUSTOS-Monitor-Setup-{#MonitorVersion}-x64
 UninstallDisplayName=CUSTOS Monitor
+SetupIconFile=..\..\client\src\Custos.Gui\Resources\custos.ico
+UninstallDisplayIcon={app}\site\public\favicon.ico
 CloseApplications=no
 
 [Languages]
@@ -58,6 +60,8 @@ Name: "{group}\CUSTOS Monitor"; Filename: "{app}\Monitor.url"
 [Code]
 var
   Account: TInputQueryWizardPage;
+  SetupFailed: Boolean;
+  WasInstalled: Boolean;
 
 function SetEnvironmentVariable(Name, Value: String): Boolean;
   external 'SetEnvironmentVariableW@kernel32.dll stdcall';
@@ -95,7 +99,8 @@ var
   Password: String;
 begin
   Result := '';
-  if not Installed then begin
+  WasInstalled := Installed;
+  if not WasInstalled then begin
     if WizardSilent then Password := GetEnv('CUSTOS_ADMIN_PASSWORD') else Password := Account.Values[0];
     if (Length(Password) < 8) or ((not WizardSilent) and (Password <> Account.Values[1])) then begin
       Result := CustomMessage('BadPassword');
@@ -121,8 +126,17 @@ begin
     else SetEnvironmentVariable('CUSTOS_MONITOR_LAN', '0');
     Ok := Manage('Install');
     SetEnvironmentVariable('CUSTOS_ADMIN_PASSWORD', '');
-    if not Ok then RaiseException(CustomMessage('Failed'));
+    if not Ok then begin
+      SetupFailed := True;
+      if not WasInstalled then Manage('Remove');
+      RaiseException(CustomMessage('Failed'));
+    end;
   end;
+end;
+
+function GetCustomSetupExitCode: Integer;
+begin
+  if SetupFailed then Result := 1 else Result := 0;
 end;
 
 procedure CurUninstallStepChanged(Step: TUninstallStep);
