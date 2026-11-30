@@ -16,7 +16,7 @@ How to write it:
 
 The edition for Windows 7 and 8.1 has its own file, [CHANGELOG-legacy.md](CHANGELOG-legacy.md).
 
-## 1.5.6
+## 1.6.0
 
 ### Added
 - Windows: See the total size of filtered source files in the task list and card, measured in the background.
