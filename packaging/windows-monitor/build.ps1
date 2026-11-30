@@ -38,7 +38,7 @@ try {
     if ($sums -notmatch "(?im)^([a-f0-9]{64})\s+\*?$([regex]::Escape($mariaFile))\s*$") { Write-Host ($sums.Substring(0, [Math]::Min(900, $sums.Length)))
         $release = Invoke-RestMethod 'https://downloads.mariadb.org/rest-api/mariadb/11.8.10/'
         $entry = $release.release_data.'11.8.10'.files | Where-Object file_name -eq $mariaFile
-        if (!$entry.checksum.sha256) { throw "No vendor checksum for $mariaFile: $($entry | ConvertTo-Json -Depth 4)" }
+        if (!$entry.checksum.sha256) { throw "No vendor checksum for ${mariaFile}: $($entry | ConvertTo-Json -Depth 4)" }
         $mariaHash = $entry.checksum.sha256
     } else { $mariaHash = $Matches[1] }
     $maria = Download "$mariaBase/$mariaFile" $mariaFile $mariaHash
