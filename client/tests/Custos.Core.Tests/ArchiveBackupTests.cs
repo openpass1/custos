@@ -300,6 +300,54 @@ public sealed class ArchiveBackupTests : IDisposable
         Assert.Empty(Directory.GetFiles(destination));
     }
 
+    [Theory]
+    [InlineData(ArchiveFormats.Zip)]
+    [InlineData(ArchiveFormats.SevenZip)]
+    public void Debug_is_opt_in_and_reports_archive_stages_without_secrets(string format)
+    {
+        SevenZipCheck.SkipUnlessAvailable(format);
+        var task = NewTask(format, BackupTypes.Full, _temp.Combine("Backup"));
+        task.Archive.Encrypt = true;
+        task.Archive.PasswordCredentialId = "pw";
+
+        Assert.Equal(RunStatuses.Success, Run(task, Start).Status);
+        Assert.DoesNotContain(_log.Lines, line => line.Level == RunLogLevel.Debug);
+
+        var engine = new BackupEngine(_platform, _store, _log);
+        using var gate = new PauseGate();
+        var result = engine.Run(Request(task, Start.AddHours(1), "debug-run", debug: true), gate, TestContext.Current.CancellationToken);
+        Assert.Equal(RunStatuses.Success, result.Status);
+
+        var debug = _log.Lines.Where(line => line.Level == RunLogLevel.Debug).Select(line => line.Message).ToArray();
+        Assert.Contains(debug, text => text.Contains("Memory (before_encoding", StringComparison.Ordinal));
+        Assert.Contains(debug, text => text.Contains("planned_bytes=9", StringComparison.Ordinal));
+        Assert.Contains(debug, text => text.Contains("Stage publish_archive", StringComparison.Ordinal));
+        Assert.Contains(debug, text => text.Contains("status=success", StringComparison.Ordinal));
+        Assert.DoesNotContain(debug, text => text.Contains(Password, StringComparison.Ordinal) || text.Contains(_source, StringComparison.Ordinal));
+        if (format == ArchiveFormats.SevenZip)
+        {
+            Assert.Contains(debug, text => text.Contains("7-Zip UpdateItems: HRESULT=0x00000000", StringComparison.Ordinal));
+        }
+    }
+
+    [Fact]
+    public void A_failed_archive_write_reports_its_operation_and_offset()
+    {
+        var target = new StreamTarget(new object(), new FailingOutput());
+        using var output = new MultiTargetStream([target], (_, _) => { });
+        output.Seek(32, SeekOrigin.Begin);
+
+        Assert.Throws<AllTargetsFailedException>(() => output.Write(new byte[64]));
+
+        Assert.Equal(("Write", 32L, (long?)64), target.FailedRequest);
+        Assert.Equal(unchecked((int)0x800705AA), target.Error?.HResult);
+    }
+
+    private sealed class FailingOutput : MemoryStream
+    {
+        public override void Write(ReadOnlySpan<byte> buffer) => throw new IOException("Write failed", unchecked((int)0x800705AA));
+    }
+
     private TaskDefinition NewTask(string format, string type, params string[] destinations) => new()
     {
         Name = "Docs",
@@ -320,7 +368,7 @@ public sealed class ArchiveBackupTests : IDisposable
         return engine.Run(Request(task, startedAt, runId ?? Guid.NewGuid().ToString()), gate, TestContext.Current.CancellationToken);
     }
 
-    private static BackupRequest Request(TaskDefinition task, DateTimeOffset startedAt, string runId) => new()
+    private static BackupRequest Request(TaskDefinition task, DateTimeOffset startedAt, string runId, bool debug = false) => new()
     {
         Task = task,
         RunId = runId,
@@ -328,6 +376,7 @@ public sealed class ArchiveBackupTests : IDisposable
         StartedAt = startedAt,
         TimeZone = TimeZoneInfo.Utc,
         LogEveryFile = true,
+        DebugLogging = debug,
     };
 
     /// <summary>Every file of an archive set as text, by path.</summary>

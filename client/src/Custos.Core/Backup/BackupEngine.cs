@@ -1,5 +1,7 @@
 using System.Diagnostics;
+using System.Globalization;
 using System.Security.Cryptography;
+using System.Runtime.InteropServices;
 using Custos.Core.Archives;
 using Custos.Core.Destinations;
 using Custos.Core.Model;
@@ -42,6 +44,7 @@ public sealed partial class BackupEngine
     private readonly Lock _sync = new();
     private TimeSpan _lastProgress = TimeSpan.MinValue;
     private bool _lowIo;
+    private BackupDiagnostics? _diagnostics;
 
     public BackupEngine(IBackupPlatform platform, IFileStateStore store, IRunLog log, Action<BackupProgress>? onProgress = null)
     {
@@ -58,6 +61,9 @@ public sealed partial class BackupEngine
         ArgumentNullException.ThrowIfNull(pause);
         var run = new RunContext(request, pause, cancellationToken);
         _lowIo = request.LowPriority;
+        _diagnostics = request.DebugLogging ? new BackupDiagnostics(_log) : null;
+        _diagnostics?.Write($"Run: client={CustosInfo.Version}, os={RuntimeInformation.OSDescription}, process={RuntimeInformation.ProcessArchitecture}, logical_processors={Environment.ProcessorCount}, type={request.Task.BackupType}, trigger={request.Trigger}, sources={request.Task.Sources.Count}, destinations={request.Task.Destinations.Count}, database_servers={request.Task.DbServers.Count}, low_io_priority={request.LowPriority}");
+        _diagnostics?.Memory("start");
         using (_platform.KeepAwake(Messages.Format(Messages.KeepAwakeReason, request.Task.Name)))
         {
             try
@@ -71,14 +77,17 @@ public sealed partial class BackupEngine
             }
             catch (BackupException ex)
             {
+                _diagnostics?.Error("backup", ex);
                 Fail(run, ex.Message);
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {
+                _diagnostics?.Error("backup", ex);
                 Fail(run, ex.Message);
             }
             finally
             {
+                _diagnostics?.Stage("cleanup");
                 Cleanup(run);
             }
 
@@ -87,6 +96,8 @@ public sealed partial class BackupEngine
         }
 
         FinishResult(run);
+        _diagnostics?.Stage("finished");
+        _diagnostics?.Write($"Result: status={run.Result.Status}, files_processed={run.Result.FilesProcessed}, input_bytes_stored={run.StoredBytes}, output_bytes_finalized={run.Result.BytesWritten}, warnings={run.Result.Warnings}, errors={run.Result.Errors}");
         return run.Result;
     }
 
@@ -104,12 +115,14 @@ public sealed partial class BackupEngine
             PrepareArchive(run);
         }
 
+        _diagnostics?.Stage("prepare_destinations");
         PrepareTargets(run);
         if (run.ActiveTargets.Count == 0)
         {
             throw new BackupException(run.Result.ErrorMessage ?? Messages.NoDestinationAvailable);
         }
 
+        _diagnostics?.Stage("plan");
         DecideBackupType(run);
         _progress.BackupType = run.BackupType;
         run.Result.BackupType = run.BackupType;
@@ -132,6 +145,7 @@ public sealed partial class BackupEngine
             SelectFiles(run);
         }
 
+        _diagnostics?.Write($"Plan: selected_type={run.BackupType}, source_files={run.Result.SourceFiles}, source_bytes={run.Result.SourceBytes}, planned_bytes={run.BytesToCopy}, active_destinations={run.ActiveTargets.Count}, source_errors={run.SourceErrors}");
         if (run.ToCopy.Count == 0 && run.BackupType is not (BackupTypes.Full or BackupTypes.Mirror) && !DumpsToTake(run).Any()
             && run.Remote is not { Planned.Count: > 0 })
         {
@@ -140,6 +154,7 @@ public sealed partial class BackupEngine
             return;
         }
 
+        _diagnostics?.Stage("check_space");
         CheckFreeSpace(run);
         if (run.ActiveTargets.Count == 0)
         {
@@ -148,6 +163,7 @@ public sealed partial class BackupEngine
 
         Phase(BackupPhases.Copy);
         run.VerifyNew = VerifyDue(run);
+        _diagnostics?.Write($"Copy: format={task.Archive.Format}, verify_new={run.VerifyNew}, snapshot_requested={task.Vss.Enabled}");
         if (IsArchive(task))
         {
             WriteArchive(run);
@@ -185,6 +201,7 @@ public sealed partial class BackupEngine
             return;
         }
 
+        _diagnostics?.Stage("commit");
         Commit(run);
         ApplyRetention(run);
         RemoveLeftovers(run);
@@ -623,7 +640,9 @@ public sealed partial class BackupEngine
         foreach (var target in run.ActiveTargets)
         {
             // A server that does not tell how much room it has is not checked (section 6.3).
-            if (FreeSpace(target) is { } available && available < needed)
+            long? free = FreeSpace(target);
+            _diagnostics?.Write($"Destination {run.Targets.IndexOf(target) + 1}: kind={target.Destination.Kind}, seekable={target.Store.CanSeek}, worm={target.Store.Worm is not null}, free_bytes={free?.ToString(CultureInfo.InvariantCulture) ?? "unknown"}, estimated_bytes={needed}");
+            if (free is { } available && available < needed)
             {
                 run.Result.OutOfSpace = true;
                 FailTarget(run, target, Messages.Format(Messages.NotEnoughSpace, target.Label, Sizes.Format(needed), Sizes.Format(available)));
@@ -903,6 +922,7 @@ public sealed partial class BackupEngine
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {
+                _diagnostics?.Error("open_file_output", ex);
                 FailTarget(run, target, Messages.Format(Messages.DestinationWriteFailed, target.Label, ex.Message));
             }
         }
@@ -923,6 +943,7 @@ public sealed partial class BackupEngine
             {
                 outputs.RemoveAt(i);
                 Abandon(output);
+                _diagnostics?.Error("write_file", ex);
                 FailTarget(run, output.Target, Messages.Format(Messages.DestinationWriteFailed, output.Target.Label, ex.Message));
             }
         }
@@ -1395,6 +1416,7 @@ public sealed partial class BackupEngine
             target.Progress.Error = message;
             run.Result.ErrorMessage ??= message;
             _log.Write(RunLogLevel.Error, message);
+            _diagnostics?.Write($"Destination failed: index={run.Targets.IndexOf(target) + 1}, kind={target.Destination.Kind}, completed={target.Completed}");
             Report(force: true);
         }
     }
@@ -1469,13 +1491,14 @@ public sealed partial class BackupEngine
 
     private void Phase(string phase)
     {
+        _diagnostics?.Stage(phase);
         _progress.Phase = phase;
         Report(force: true);
     }
 
     private void Report(bool force)
     {
-        if (_onProgress is null)
+        if (_onProgress is null && _diagnostics is null)
         {
             return;
         }
@@ -1492,7 +1515,8 @@ public sealed partial class BackupEngine
             _progress.SpeedBps = _speed.BytesPerSecond;
             long remaining = Math.Max(0, _progress.BytesTotal - _progress.BytesDone);
             _progress.EtaS = _progress.SpeedBps > 0 && _progress.Phase == BackupPhases.Copy ? remaining / _progress.SpeedBps : null;
-            _onProgress(_progress.Copy());
+            _diagnostics?.Sample(_progress);
+            _onProgress?.Invoke(_progress.Copy());
         }
     }
 

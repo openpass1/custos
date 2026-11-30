@@ -620,6 +620,7 @@ internal sealed partial class AgentService(ServiceInfo info, AgentEvents events,
             settings.TrayMode = current.TrayMode;
             settings.AllowRemoteEdit = current.AllowRemoteEdit;
             settings.CheckUpdates = current.CheckUpdates;
+            settings.DebugLogging = current.DebugLogging;
         }
 
         try
@@ -1195,6 +1196,7 @@ internal sealed partial class AgentService(ServiceInfo info, AgentEvents events,
                 ScheduledFor = queued.ScheduledFor,
                 StartedAt = startedAt,
                 LogEveryFile = level == LogLevels.Files,
+                DebugLogging = settings.DebugLogging,
                 TimeZone = TimeZoneInfo.Local,
                 LowPriority = low,
                 DumpBytesHint = dumpBytesHint,
@@ -1459,14 +1461,14 @@ internal sealed partial class AgentService(ServiceInfo info, AgentEvents events,
     /// <summary>Where the engine's lines go: the run's file and the live log.</summary>
     /// <summary>
     /// The log of a run: every line goes to its file; the window and the journal of the day get all but the details
-    /// (a line for every file, retries), so that one run with "every file" does not push the rest out.
+    /// (per-file details and debug telemetry), so that one verbose run does not push the rest out.
     /// </summary>
     private sealed class RunLog(AgentService agent, RunLogFile file, string? taskId, string? taskName, string runId) : IRunLog
     {
         public void Write(RunLogLevel level, string message)
         {
             file.Write(level, message);
-            if (level != RunLogLevel.Detail)
+            if (level is not (RunLogLevel.Detail or RunLogLevel.Debug))
             {
                 agent._liveLog.Add(LogLineLevels.From(level), message, taskId, runId, taskName);
             }

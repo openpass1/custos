@@ -41,13 +41,16 @@ public sealed partial class SevenZipWriter(SevenZipLibrary library) : IArchiveWr
         }
 
         var errors = new CallbackErrors();
+        options.DebugLog?.Invoke($"7-Zip CreateObject: version={library.Version}, items={items.Count}");
         var archive = library.CreateWriter();
         try
         {
             SetProperties(archive, options);
             var callback = new UpdateCallback(items, options.Password, errors, cancellationToken);
             var outStream = new OutStreamAdapter(output, errors, cancellationToken);
+            options.DebugLog?.Invoke($"7-Zip UpdateItems: begin");
             int hr = archive.UpdateItems(outStream, (uint)items.Count, callback);
+            options.DebugLog?.Invoke($"7-Zip UpdateItems: HRESULT={SevenZipLibrary.Hresult(hr)}, callback_exception={errors.HasError}");
             callback.CloseCurrent();
             errors.ThrowIfAny();
             if (hr != SevenZipConst.S_OK)
@@ -96,6 +99,7 @@ public sealed partial class SevenZipWriter(SevenZipLibrary library) : IArchiveWr
                 }
 
                 int hr = setter.SetProperties((IntPtr)namePointer, (IntPtr)values, (uint)count);
+                options.DebugLog?.Invoke($"7-Zip SetProperties: HRESULT={SevenZipLibrary.Hresult(hr)}, method={(options.Level == 0 ? "Copy" : Lzma2)}, level={options.Level}, dictionary=auto, threads=auto, memory_limit=auto");
                 if (hr != SevenZipConst.S_OK)
                 {
                     throw new ArchiveException(Messages.Format(Messages.SevenZipWriteFailed, SevenZipLibrary.Hresult(hr)));

@@ -85,6 +85,7 @@ public sealed partial class BackupEngine
         var startedLocal = TimeZoneInfo.ConvertTime(run.Request.StartedAt, run.Request.TimeZone).DateTime;
         run.SetName = UniqueAcrossTargets(run, SetNaming.Expand(task.Layout.NameTemplate, task.Name, startedLocal, _platform.ComputerName, run.BackupType));
 
+        _diagnostics?.Stage("open_archive_outputs");
         var outputs = new List<StreamTarget>();
         foreach (var target in run.ActiveTargets)
         {
@@ -100,12 +101,14 @@ public sealed partial class BackupEngine
                 Stream stream = volumeSize > 0
                     ? new VolumeStream(volumeSize, n => CreatePart(target, string.Concat(first, ".", n.ToString("000", CultureInfo.InvariantCulture)), mode), n => ReopenPart(target, n))
                     : CreatePart(target, first, mode);
+                _diagnostics?.Write($"Archive output: destination={run.Targets.IndexOf(target) + 1}, kind={target.Destination.Kind}, mode={mode}, volume_bytes={volumeSize}");
                 target.Output = stream;
                 target.Progress.State = DestinationStates.Writing;
                 outputs.Add(new StreamTarget(target, stream));
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {
+                _diagnostics?.Error("open_archive_output", ex);
                 FailTarget(run, target, Messages.Format(Messages.DestinationWriteFailed, target.Label, ex.Message));
             }
         }
@@ -120,19 +123,27 @@ public sealed partial class BackupEngine
             Level = Math.Clamp(options.Level, 0, 9),
             Password = run.Access!.Password,
             EncryptNames = sevenZip && options.EncryptNames,
+            DebugLog = _diagnostics is { } diagnostics ? diagnostics.Write : null,
         };
         using (var output = new MultiTargetStream(outputs, (failed, ex) =>
         {
             var target = (Target)failed.Owner;
+            var (operation, offset, argument) = failed.FailedRequest;
+            _diagnostics?.Write($"Archive output failed: destination={run.Targets.IndexOf(target) + 1}, kind={target.Destination.Kind}, operation={operation}, offset={offset}, argument={argument}, input_bytes_read={_progress.BytesDone}, input_bytes_processed={run.StoredBytes}");
+            _diagnostics?.Error(operation, ex);
             CloseOutput(target, abandon: true);
             FailTarget(run, target, Messages.Format(Messages.DestinationWriteFailed, target.Label, ex.Message));
         }))
         {
             try
             {
+                _diagnostics?.Stage("encode_archive");
+                _diagnostics?.Memory("before_encoding");
                 run.Writer!.Write(ArchiveItems(run), output, writeOptions, run.Cancellation);
+                _diagnostics?.Stage("flush_archive");
                 output.Flush();
                 run.ArchiveBytes = output.Length;
+                _diagnostics?.Write($"Archive stream complete: input_bytes_stored={run.StoredBytes}, output_bytes={run.ArchiveBytes}");
             }
             catch (AllTargetsFailedException)
             {
@@ -141,10 +152,12 @@ public sealed partial class BackupEngine
             }
             catch (ArchiveException ex)
             {
+                _diagnostics?.Write($"Archive encoder stopped: input_bytes_read={_progress.BytesDone}, input_bytes_processed={run.StoredBytes}, output_bytes={output.Length}");
                 throw new BackupException(ex.Message, ex);
             }
         }
 
+        _diagnostics?.Stage("close_archive_outputs");
         foreach (var target in run.ActiveTargets)
         {
             try
@@ -154,6 +167,7 @@ public sealed partial class BackupEngine
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {
+                _diagnostics?.Error("close_archive_output", ex);
                 FailTarget(run, target, Messages.Format(Messages.DestinationWriteFailed, target.Label, ex.Message));
             }
         }
@@ -180,6 +194,7 @@ public sealed partial class BackupEngine
                     VerifyNewArchive(run, target);
                 }
 
+                _diagnostics?.Stage("publish_archive");
                 // The last volume first: until the first one has its name, the others are no archive to anybody.
                 for (int i = target.Writers.Count - 1; i >= 0; i--)
                 {
@@ -203,10 +218,12 @@ public sealed partial class BackupEngine
             }
             catch (BackupException ex)
             {
+                _diagnostics?.Error("verify_archive", ex);
                 FailTarget(run, target, ex.Message);
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {
+                _diagnostics?.Error("finish_archive", ex);
                 FailTarget(run, target, Messages.Format(Messages.DestinationWriteFailed, target.Label, ex.Message));
             }
         }

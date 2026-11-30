@@ -21,6 +21,7 @@ public static class LogText
         LogLineLevels.Error => 'E',
         LogLineLevels.Warning => 'W',
         LogLineLevels.Detail => 'D',
+        LogLineLevels.Debug => 'B',
         _ => 'I',
     };
 
@@ -29,6 +30,7 @@ public static class LogText
         'E' => LogLineLevels.Error,
         'W' => LogLineLevels.Warning,
         'D' => LogLineLevels.Detail,
+        'B' => LogLineLevels.Debug,
         _ => LogLineLevels.Info,
     };
 

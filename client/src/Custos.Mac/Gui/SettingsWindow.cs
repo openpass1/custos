@@ -36,6 +36,7 @@ internal sealed class SettingsWindow : Window
     private readonly NumericUpDown _logDays;
     private readonly NumericUpDown _historyDays;
     private readonly ComboBox _logLevel;
+    private readonly CheckBox _debugLogging;
     private readonly CheckBox _checkUpdates;
     private readonly CheckBox _allowAll;
     private readonly CheckBox _allowRemoteEdit;
@@ -77,6 +78,7 @@ internal sealed class SettingsWindow : Window
         _logDays = Ui.Number(settings.LogRetentionDays, 1, 3650);
         _historyDays = Ui.Number(settings.HistoryRetentionDays, 1, 3650);
         _logLevel = Ui.Choice([(LogLevels.Summary, Strings.LogLevelSummary), (LogLevels.Files, Strings.LogLevelFiles)], settings.DefaultLogLevel, ChoiceWidth);
+        _debugLogging = Ui.Check(Strings.DebugLogging, settings.DebugLogging);
         _checkUpdates = Ui.Check(Strings.CheckUpdates, settings.CheckUpdates);
         _allowAll = Ui.Check(Strings.AllowAllUsersEdit, settings.AllowAllUsersEdit);
 
@@ -125,7 +127,9 @@ internal sealed class SettingsWindow : Window
                 Ui.Title(Strings.SettingsLogs),
                 Ui.Row(Strings.LogRetention, _logDays, MacStrings.LogRetentionHelp, LabelWidth),
                 Ui.Row(Strings.HistoryRetention, _historyDays, Strings.HistoryRetentionHelp, LabelWidth),
-                Ui.Row(Strings.DefaultLogLevel, _logLevel, Strings.DefaultLogLevelHelp, LabelWidth))),
+                Ui.Row(Strings.DefaultLogLevel, _logLevel, Strings.DefaultLogLevelHelp, LabelWidth),
+                _debugLogging,
+                Ui.Note(Strings.DebugLoggingHelp))),
             (MacStrings.SettingsAccounts, "key", Ui.Page(
                 Ui.Title(Strings.SettingsAccounts),
                 Ui.Note(MacStrings.SettingsAccountsNote),
@@ -184,7 +188,7 @@ internal sealed class SettingsWindow : Window
         Content = dock;
         nav.SelectedIndex = 0;
 
-        foreach (var control in new Control[] { _theme, _language, _logDays, _historyDays, _logLevel, _allowAll, _allowRemoteEdit,
+        foreach (var control in new Control[] { _theme, _language, _logDays, _historyDays, _logLevel, _debugLogging, _allowAll, _allowRemoteEdit,
             setPassword, removePassword, addAccount })
         {
             control.IsEnabled = _isAdmin;
@@ -322,11 +326,13 @@ internal sealed class SettingsWindow : Window
         settings.LogRetentionDays = Edited(Ui.Read(_logDays), _initialSettings.LogRetentionDays, current.LogRetentionDays);
         settings.HistoryRetentionDays = Edited(Ui.Read(_historyDays), _initialSettings.HistoryRetentionDays, current.HistoryRetentionDays);
         settings.DefaultLogLevel = Edited(Ui.Read(_logLevel), _initialSettings.DefaultLogLevel, current.DefaultLogLevel);
+        settings.DebugLogging = Edited(Ui.Read(_debugLogging), _initialSettings.DebugLogging, current.DebugLogging);
         settings.CheckUpdates = Edited(Ui.Read(_checkUpdates), _initialSettings.CheckUpdates, current.CheckUpdates);
         settings.AllowAllUsersEdit = Edited(Ui.Read(_allowAll), _initialSettings.AllowAllUsersEdit, current.AllowAllUsersEdit);
         settings.AllowRemoteEdit = Edited(Ui.Read(_allowRemoteEdit), _initialSettings.AllowRemoteEdit, current.AllowRemoteEdit);
         if (settings.Theme != current.Theme || settings.Language != current.Language || settings.LogRetentionDays != current.LogRetentionDays
             || settings.HistoryRetentionDays != current.HistoryRetentionDays || settings.DefaultLogLevel != current.DefaultLogLevel
+            || settings.DebugLogging != current.DebugLogging
             || settings.CheckUpdates != current.CheckUpdates || settings.AllowAllUsersEdit != current.AllowAllUsersEdit
             || settings.AllowRemoteEdit != current.AllowRemoteEdit)
         {

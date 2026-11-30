@@ -282,6 +282,7 @@ public sealed class LogLine
 public static class LogLineLevels
 {
     public const string Detail = "detail";
+    public const string Debug = "debug";
     public const string Info = "info";
     public const string Warning = "warning";
     public const string Error = "error";
@@ -289,6 +290,7 @@ public static class LogLineLevels
     public static string From(RunLogLevel level) => level switch
     {
         RunLogLevel.Detail => Detail,
+        RunLogLevel.Debug => Debug,
         RunLogLevel.Warning => Warning,
         RunLogLevel.Error => Error,
         _ => Info,

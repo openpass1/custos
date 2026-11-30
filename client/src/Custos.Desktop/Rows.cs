@@ -157,7 +157,7 @@ internal sealed class LogRow
     {
         Core.Ipc.LogLineLevels.Error => "error",
         Core.Ipc.LogLineLevels.Warning => "warning",
-        Core.Ipc.LogLineLevels.Detail => "radio_button_unchecked",
+        Core.Ipc.LogLineLevels.Detail or Core.Ipc.LogLineLevels.Debug => "radio_button_unchecked",
         _ => "info",
     };
 

@@ -1202,6 +1202,12 @@ static partial class Strings
     /// <summary>«Totals and errors»: what each run did, and every problem. «Every file»: also the list of copied files in t...</summary>
     public static string DefaultLogLevelHelp => Get(nameof(DefaultLogLevelHelp));
 
+    /// <summary>Backup diagnostics (Debug)</summary>
+    public static string DebugLogging => Get(nameof(DebugLogging));
+
+    /// <summary>New runs log timings, sizes, memory use and error codes under Run history. If Monitor is connected, it can ...</summary>
+    public static string DebugLoggingHelp => Get(nameof(DebugLoggingHelp));
+
     /// <summary>Keep logs, days:</summary>
     public static string LogRetention => Get(nameof(LogRetention));
 

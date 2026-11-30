@@ -74,6 +74,7 @@ internal static class RunLogWindow
         {
             LogLineLevels.Error => "ERR",
             LogLineLevels.Warning => "WRN",
+            LogLineLevels.Debug => "DBG",
             LogLineLevels.Detail => "   ",
             _ => "   ",
         };

@@ -68,6 +68,7 @@ public sealed class LogFilesTests : IDisposable
         {
             file.Write(RunLogLevel.Info, "Started");
             file.Write(RunLogLevel.Warning, "Locked");
+            file.Write(RunLogLevel.Debug, "Stage copy");
             path = file.Path;
         }
 
@@ -81,8 +82,9 @@ public sealed class LogFilesTests : IDisposable
         // The BOM lets Notepad show any language; the lines are those of the log.
         Assert.Equal(Encoding.UTF8.Preamble.ToArray(), File.ReadAllBytes(path).Take(3));
         var excerpt = LogText.Read(path, _ => true, 100);
-        Assert.Equal(["Started", "Locked"], excerpt.Lines.Select(l => l.Text));
+        Assert.Equal(["Started", "Locked", "Stage copy"], excerpt.Lines.Select(l => l.Text));
         Assert.Equal(LogLineLevels.Warning, excerpt.Lines[1].Level);
+        Assert.Equal(LogLineLevels.Debug, excerpt.Lines[2].Level);
     }
 
     [Fact]
