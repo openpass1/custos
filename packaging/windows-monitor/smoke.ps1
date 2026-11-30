@@ -4,8 +4,8 @@ $app = "$env:ProgramFiles\CUSTOS Monitor"
 $php = "$app\php\php.exe"
 $env:PHPRC = "$app\php\php.ini"
 $env:OPENSSL_CONF = "$app\php\extras\ssl\openssl.cnf"
-function Install($file) {
-    $result = Start-Process $file -ArgumentList '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART' -Wait -PassThru
+function Install($file, $extra = '') {
+    $result = Start-Process $file -ArgumentList "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART $extra" -Wait -PassThru
     if ($result.ExitCode -ne 0) { throw "Setup failed: $($result.ExitCode)" }
 }
 function Check($action) {
@@ -21,6 +21,9 @@ function Wait-Health {
         Start-Sleep 2
     }
     throw 'Monitor did not report healthy database and scheduled maintenance'
+}
+if (!$env:RUNNER_TEMP -or (Test-Path $app) -or (Get-Service CustosService -ErrorAction SilentlyContinue)) {
+    throw 'This installation test requires a clean CI runner.'
 }
 try {
     $client = "$env:TEMP\CUSTOS-Setup-1.6.0.exe"
@@ -61,6 +64,21 @@ try {
     if (Get-Service CustosMonitorWeb,CustosMonitorDB -ErrorAction SilentlyContinue) { throw 'Monitor services still registered' }
     if (Get-ScheduledTask -TaskName 'CUSTOS Monitor maintenance' -ErrorAction SilentlyContinue) { throw 'Maintenance task still registered' }
     if (!(Test-Path "$app\data\keys\server.key")) { throw 'Uninstall removed the Monitor key' }
+
+    # Exercise the other first-install choice on the same disposable runner.
+    Move-Item "$app\data" "$env:RUNNER_TEMP\monitor-local-data"
+    $env:CUSTOS_ADMIN_PASSWORD = $env:SMOKE_ADMIN_PASSWORD
+    Install $Installer '/TASKS=lan'
+    $env:CUSTOS_ADMIN_PASSWORD = $null
+    Wait-Health
+    $address = "http://" + $env:COMPUTERNAME + ":8088"
+    if (!(Check connection).StartsWith("$address#")) { throw 'Incorrect LAN connection string' }
+    $health = Invoke-RestMethod "$address/api/health" -NoProxy
+    $rule = Get-NetFirewallRule -Name 'CustosMonitorPrivate'
+    if ($health.status -ne 'ok' -or $rule.Enabled -ne 'True' -or
+        (Get-NetTCPConnection -LocalPort 33317 -State Listen).LocalAddress -ne '127.0.0.1') { throw 'Incorrect LAN listeners or firewall rule' }
+    Install $uninstall
+    if (Get-NetFirewallRule -Name 'CustosMonitorPrivate' -ErrorAction SilentlyContinue) { throw 'Uninstall left the firewall rule' }
 } catch {
     Get-Content "$app\monitor-setup.log","$app\data\var\apache\error.log","$app\data\var\php-error.log" -Tail 15 -ErrorAction SilentlyContinue | Out-Host
     Get-ChildItem "$app\data\db\*.err" -ErrorAction SilentlyContinue | Get-Content -Tail 12
