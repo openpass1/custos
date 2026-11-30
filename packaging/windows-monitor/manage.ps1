@@ -101,9 +101,11 @@ extension=openssl
 extension=pdo_mysql
 extension=zip
 date.timezone=UTC
+output_buffering=4096
 display_errors=Off
 log_errors=On
 error_log="$path/data/var/php-error.log"
+session.save_path="$path/data/var/sessions"
 sys_temp_dir="$path/data/var/tmp"
 upload_tmp_dir="$path/data/var/tmp"
 openssl.cafile="$path/php/ca.pem"
@@ -185,7 +187,7 @@ max_connections=30
     }
     Run sc.exe @('config',$webService,'obj=','NT AUTHORITY\LocalService','depend=',$dbService)
     $registry = "HKLM:\SYSTEM\CurrentControlSet\Services\$webService"
-    New-ItemProperty $registry -Name Environment -PropertyType MultiString -Value @("OPENSSL_CONF=$env:OPENSSL_CONF","PATH=$env:PATH") -Force | Out-Null
+    New-ItemProperty $registry -Name Environment -PropertyType MultiString -Value @("OPENSSL_CONF=$env:OPENSSL_CONF","PHPRC=$env:PHPRC","PATH=$env:PATH") -Force | Out-Null
     Start-Service $webService
 
     $actionSpec = New-ScheduledTaskAction -Execute $php -WorkingDirectory "$app\site" -Argument ('-c "' + $app + '\php\php.ini" "' + $app + '\site\bin\cron.php"')

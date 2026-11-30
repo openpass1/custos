@@ -42,7 +42,29 @@ try {
     $pattern = 'name="_csrf" value="([a-f0-9]{64})"'
     $token = [regex]::Match($login.Content, $pattern).Groups[1].Value
     if (!$token) { throw 'Missing login form token' }
-    if (!$browser.Cookies.GetCookies($base)['CUSTOSSID']) { throw 'Login response did not establish the session cookie' }
+    if (!$browser.Cookies.GetCookies($base)['CUSTOSSID']) {
+        $cookie = $login.Headers['Set-Cookie'] -replace '(?<=^|,)[^;]+=[^;]+','[cookie]'
+        Write-Host "Set-Cookie received: $([bool]$cookie); jar count: $($browser.Cookies.Count)"
+        # Probe the same PHP SAPI only on this temporary loopback-only CI installation.
+        $probe = "$app\site\public\ci-session.php"
+        try {
+            @'
+<?php
+$root = dirname(__DIR__);
+require $root.'/vendor/autoload.php';
+$app = Custos\App::boot($root);
+$request = Custos\Http\Request::fromGlobals();
+Custos\Http\Web\Session::start($app, $request);
+header('Content-Type: application/json');
+echo json_encode(['ini'=>php_ini_loaded_file(), 'handler'=>session_module_name(), 'path'=>session_save_path(),
+    'writable'=>is_writable(session_save_path()), 'name'=>session_name(), 'status'=>session_status(),
+    'cookie_setting'=>ini_get('session.use_cookies'), 'cookie_path'=>session_get_cookie_params()['path'],
+    'file_count'=>count(glob(session_save_path().'/sess_*') ?: []), 'error'=>(error_get_last()['type'] ?? null)]);
+'@ | Set-Content $probe -Encoding ascii
+            Invoke-RestMethod "$base/ci-session.php" | ConvertTo-Json | Write-Host
+        } finally { Remove-Item $probe -ErrorAction SilentlyContinue }
+        throw 'Login response did not establish the session cookie'
+    }
     $again = Invoke-WebRequest "$base/login" -WebSession $browser
     if ([regex]::Match($again.Content, $pattern).Groups[1].Value -ne $token) { throw 'Session did not persist across two login page requests' }
     $form = @{_csrf=$token; login='admin'; password=$env:SMOKE_ADMIN_PASSWORD}
