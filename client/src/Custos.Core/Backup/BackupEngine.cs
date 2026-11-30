@@ -351,30 +351,8 @@ public sealed partial class BackupEngine
             return;
         }
 
-        var local = TimeZoneInfo.ConvertTime(run.Request.StartedAt, run.Request.TimeZone).DateTime;
-        bool fullToday = run.State.FullAt is { } fullAt && TimeZoneInfo.ConvertTime(fullAt, run.Request.TimeZone).Date == local.Date;
-        string? reason = null;
-        if (run.State.FullRunId is null)
-        {
-            reason = Messages.FullBecauseFirst;
-        }
-        else if (task.ForceFull.EveryRuns > 0 && run.State.RunsSinceFull + 1 >= task.ForceFull.EveryRuns)
-        {
-            reason = Messages.Format(Messages.FullBecauseEveryRuns, task.ForceFull.EveryRuns);
-        }
-        else if (task.ForceFull.Weekday is { } weekday && Scheduling.ScheduleCalculator.IsoWeekday(local) == weekday && !fullToday)
-        {
-            reason = Messages.FullBecauseWeekday;
-        }
-        else if (task.ForceFull.MonthDay is { } monthDay && !fullToday && Scheduling.ScheduleCalculator.IsMonthDay(monthDay, local))
-        {
-            reason = Messages.FullBecauseMonthDay;
-        }
-        else if (GfsWantsFull(run, local))
-        {
-            reason = Messages.FullBecauseGfsWeek;
-        }
-        else
+        string? reason = ScheduledFullReason(task, run.State, run.Request.StartedAt, run.Request.TimeZone);
+        if (reason is null)
         {
             foreach (var target in run.ActiveTargets)
             {
@@ -401,17 +379,65 @@ public sealed partial class BackupEngine
         }
     }
 
-    /// <summary>
-    /// Grandfather-father-son keeps only full sets for weeks and months (section 6.6), so in this mode the first run of
-    /// every week (ISO, local time) is full: the last full backup was made in an earlier week.
-    /// </summary>
-    private static bool GfsWantsFull(RunContext run, DateTime local)
+    private static string? ScheduledFullReason(TaskDefinition task, TaskBackupState state, DateTimeOffset at, TimeZoneInfo zone)
     {
-        var task = run.Task;
+        var local = TimeZoneInfo.ConvertTime(at, zone).DateTime;
+        DateTime? full = state.FullAt is { } fullAt ? TimeZoneInfo.ConvertTime(fullAt, zone).DateTime : null;
+        bool fullToday = full?.Date == local.Date;
+        if (state.FullRunId is null)
+        {
+            return Messages.FullBecauseFirst;
+        }
+
+        if (task.ForceFull.EveryRuns > 0 && state.RunsSinceFull + 1 >= task.ForceFull.EveryRuns)
+        {
+            return Messages.Format(Messages.FullBecauseEveryRuns, task.ForceFull.EveryRuns);
+        }
+
+        if (task.ForceFull.Weekday is { } weekday && Scheduling.ScheduleCalculator.IsoWeekday(local) == weekday && !fullToday)
+        {
+            return Messages.FullBecauseWeekday;
+        }
+
+        if (task.ForceFull.MonthDay is { } monthDay && !fullToday && Scheduling.ScheduleCalculator.IsMonthDay(monthDay, local))
+        {
+            return Messages.FullBecauseMonthDay;
+        }
+
+        // GFS keeps full sets for weeks and months. The first run of the ISO week is full.
         return task.Retention.Mode == RetentionModes.Gfs
             && (SeparateSets(task) || IsArchive(task))
-            && run.State.FullAt is { } fullAt
-            && SetCatalog.IsoWeek(TimeZoneInfo.ConvertTime(fullAt, run.Request.TimeZone).DateTime) != SetCatalog.IsoWeek(local);
+            && full is { } previous
+            && SetCatalog.IsoWeek(previous) != SetCatalog.IsoWeek(local)
+            ? Messages.FullBecauseGfsWeek
+            : null;
+    }
+
+    /// <summary>Estimates the next plan from the most recent comparable run. Destination chains are checked at run time.</summary>
+    public static long? EstimateInputBytes(TaskDefinition task, TaskBackupState state, RunRecord? last, DateTimeOffset at, TimeZoneInfo zone)
+    {
+        ArgumentNullException.ThrowIfNull(task);
+        if (last is null || last.StartedAt < task.UpdatedAt || !RunStatuses.IsSuccessful(last.Status))
+        {
+            return null;
+        }
+
+        string type = task.BackupType;
+        if (type is BackupTypes.Incremental or BackupTypes.Differential && ScheduledFullReason(task, state, at, zone) is not null)
+        {
+            type = BackupTypes.Full;
+        }
+
+        if (last.BackupType == type && last.PlannedInputBytes is { } plannedBytes)
+        {
+            return plannedBytes;
+        }
+
+        // A successful file scan counted all matching source bytes, even in a run that copied only changes.
+        // Older clients did not record the plan. Their total still provides a full-copy estimate.
+        return type == BackupTypes.Full && (last.PlannedInputBytes.HasValue || last.Status == RunStatuses.Success)
+            ? last.SourceBytes
+            : null;
     }
 
     private void CreateSnapshots(RunContext run)
@@ -1356,6 +1382,11 @@ public sealed partial class BackupEngine
 
         result.SetName = run.SetName;
         FinishDatabases(run);
+        if (RunStatuses.IsSuccessful(result.Status) && run.UnreadableFolders == 0 && result.Databases.All(d => d.Ok))
+        {
+            result.PlannedInputBytes = run.BytesToCopy + result.Databases.Sum(d => d.Bytes);
+        }
+
         foreach (var target in run.Targets)
         {
             result.Destinations.Add(new DestinationResult

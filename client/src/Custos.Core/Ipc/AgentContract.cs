@@ -43,6 +43,9 @@ public sealed class AgentSnapshot
     /// <summary>Why 7z.dll cannot be used (tasks with 7z fail); null when it works.</summary>
     public string? SevenZipProblem { get; set; }
 
+    /// <summary>Physical cores available to the agent, when reported by the operating system.</summary>
+    public int? SevenZipPhysicalCores { get; set; }
+
     /// <summary>The computer is about to shut down, restart or sleep (section 6.9); every session shows a countdown.</summary>
     public PowerCountdown? Power { get; set; }
 
@@ -200,6 +203,9 @@ public sealed class TaskState
     /// <summary>The next schedule slot, or null for a manual or disabled task.</summary>
     public DateTimeOffset? NextRun { get; set; }
 
+    /// <summary>Estimated bytes to copy on the next run, before compression.</summary>
+    public long? NextInputBytes { get; set; }
+
     public bool Queued { get; set; }
 
     public bool Running { get; set; }
@@ -343,12 +349,16 @@ public sealed class RunLogRequest
 
     /// <summary>Only lines with this text.</summary>
     public string? Search { get; set; }
+
+    /// <summary>Copy the raw log starting at this byte offset, ignoring the view filters.</summary>
+    public long? Offset { get; set; }
 }
 
 /// <summary>The log file of a run: the lines that match, the last <see cref="MaxLines"/> of them.</summary>
 public sealed class RunLogResult
 {
     public const int MaxLines = 10000;
+    public const int MaxCopyChunkBytes = 256 * 1024;
 
     /// <summary>False when the file is gone: deleted after the retention period, or never written.</summary>
     public bool Found { get; set; }
@@ -365,6 +375,10 @@ public sealed class RunLogResult
 
     /// <summary>How many days logs are kept, to tell why a file is gone.</summary>
     public int RetentionDays { get; set; }
+
+    public byte[]? LogBytes { get; set; }
+
+    public long? FileLength { get; set; }
 }
 
 public sealed class LogResult

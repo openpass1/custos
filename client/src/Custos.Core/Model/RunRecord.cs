@@ -1,3 +1,5 @@
+using System.Text.Json.Serialization;
+
 namespace Custos.Core.Model;
 
 /// <summary>One run of a task, as kept in the local history (section 6.10) and reported to the server (A.5).</summary>
@@ -30,6 +32,10 @@ public sealed class RunRecord
     public long SourceFiles { get; set; }
 
     public long SourceBytes { get; set; }
+
+    /// <summary>Uncompressed bytes selected for a completed plan, including database dumps. Unknown for older runs.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public long? PlannedInputBytes { get; set; }
 
     public long FilesProcessed { get; set; }
 

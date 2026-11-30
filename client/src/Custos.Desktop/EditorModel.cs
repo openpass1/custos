@@ -91,9 +91,20 @@ internal sealed class EditorModel : Observable
     public static TaskDefinition NewTask(AgentSnapshot? snapshot)
     {
         var task = new TaskDefinition { Name = Strings.NewTaskName };
+        if (Core.CustosEdition.Wire is null)
+        {
+            task.BackupType = BackupTypes.Full;
+        }
+        else if (Core.CustosEdition.IsLinux)
+        {
+            // Match Monitor's Linux defaults on volumes that do not support snapshots.
+            task.Vss.OnFailure = VssFailureActions.Continue;
+            task.Filters.Exclude = ["*.tmp", "*.swp"];
+        }
+
         for (int i = 2; snapshot?.Tasks.Any(t => string.Equals(t.Name, task.Name, StringComparison.OrdinalIgnoreCase)) == true; i++)
         {
-            task.Name = $"{Strings.NewTaskName} {i}";
+            task.Name = string.Create(System.Globalization.CultureInfo.CurrentCulture, $"{Strings.NewTaskName} {i}");
         }
 
         return task;

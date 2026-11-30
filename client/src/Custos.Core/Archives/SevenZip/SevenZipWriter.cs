@@ -1,3 +1,4 @@
+using System.Globalization;
 #if CUSTOS_LEGACY
 using System.Runtime.InteropServices;
 #else
@@ -69,13 +70,18 @@ public sealed partial class SevenZipWriter(SevenZipLibrary library) : IArchiveWr
             cancellationToken.ThrowIfCancellationRequested();
         }
 
+        if (result == SevenZipConst.E_OUTOFMEMORY)
+        {
+            throw new ArchiveException(Messages.SevenZipEncodingMemory);
+        }
+
         if (result != SevenZipConst.S_OK)
         {
             throw new ArchiveException(Messages.Format(Messages.SevenZipWriteFailed, SevenZipLibrary.Hresult(result)));
         }
     }
 
-    private static unsafe void SetProperties(IOutArchive archive, ArchiveWriteOptions options)
+    private unsafe void SetProperties(IOutArchive archive, ArchiveWriteOptions options)
     {
         var settings = new List<(string Name, Action<IntPtr> Set)>
         {
@@ -85,7 +91,28 @@ public sealed partial class SevenZipWriter(SevenZipLibrary library) : IArchiveWr
         };
         if (options.Level > 0)
         {
-            settings.Add(("0", p => Props.SetString(p, Lzma2)));
+            if (options.Compression is { } plan)
+            {
+                string method = FormattableString.Invariant($"{Lzma2}:d={plan.DictionaryBytes}b");
+                settings.Add(("0", p => Props.SetString(p, method)));
+                if (plan.AutomaticThreads && plan.BudgetBytes is { } budget
+                    && Version.TryParse(library.Version, out var version) && version >= new Version(26, 6))
+                {
+                    // The d-prefix lets 7-Zip lower this ceiling when checking memuse. A numeric mt forces it.
+                    string ceiling = FormattableString.Invariant($"d{plan.Threads}");
+                    string limit = budget.ToString(CultureInfo.InvariantCulture);
+                    settings.Add(("mt", p => Props.SetString(p, ceiling)));
+                    settings.Add(("memuse", p => Props.SetString(p, limit)));
+                }
+                else
+                {
+                    settings.Add(("mt", p => Props.SetUInt32(p, (uint)plan.Threads)));
+                }
+            }
+            else
+            {
+                settings.Add(("0", p => Props.SetString(p, Lzma2)));
+            }
         }
 
         if (options.Password is not null && options.EncryptNames)
@@ -110,11 +137,8 @@ public sealed partial class SevenZipWriter(SevenZipLibrary library) : IArchiveWr
                 }
 
                 int hr = setter.SetProperties((IntPtr)namePointer, (IntPtr)values, (uint)count);
-                options.DebugLog?.Invoke($"7-Zip SetProperties: HRESULT={SevenZipLibrary.Hresult(hr)}, method={(options.Level == 0 ? "Copy" : Lzma2)}, level={options.Level}, dictionary=auto, threads=auto, memory_limit=auto");
-                if (hr != SevenZipConst.S_OK)
-                {
-                    throw new ArchiveException(Messages.Format(Messages.SevenZipWriteFailed, SevenZipLibrary.Hresult(hr)));
-                }
+                options.DebugLog?.Invoke($"7-Zip SetProperties: HRESULT={SevenZipLibrary.Hresult(hr)}, method={(options.Level == 0 ? "Copy" : Lzma2)}, level={options.Level}, dictionary_bytes={options.Compression?.DictionaryBytes}, thread_limit={options.Compression?.Threads}, memory_budget_bytes={options.Compression?.BudgetBytes}");
+                CheckUpdateResult(hr, CancellationToken.None);
             }
         }
         finally

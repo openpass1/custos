@@ -135,6 +135,8 @@ internal sealed partial class AgentService(ServiceInfo info, AgentEvents events,
         var tasks = _config.GetTasks();
         var lastRuns = TryDatabase(db => db.GetLastRuns()) ?? [];
         var lastSuccess = TryDatabase(db => db.GetLastSuccessfulRuns()) ?? [];
+        bool desktopEstimates = OperatingSystem.IsWindows() && !CustosEdition.IsLegacy;
+        var backupStates = desktopEstimates && tasks.Count > 0 ? TryDatabase(db => db.GetBackupStates()) : null;
         var priorities = Priorities(tasks);
         var queue = _queue.Snapshot(id => priorities.TryGetValue(id, out int p) ? p : null);
         var now = DateTimeOffset.UtcNow;
@@ -165,14 +167,22 @@ internal sealed partial class AgentService(ServiceInfo info, AgentEvents events,
             Settings = settings,
             States =
             [
-                .. tasks.Select(t => new TaskState
+                .. tasks.Select(t =>
                 {
-                    TaskId = t.Id,
-                    LastRun = lastRuns.GetValueOrDefault(t.Id),
-                    LastSuccess = lastSuccess.GetValueOrDefault(t.Id),
-                    NextRun = SlotPlanner.NextRun(t, slots.TryGetValue(t.Id, out var slot) ? slot : null, now, zone),
-                    Queued = queue.Any(q => SameId(q.TaskId, t.Id)),
-                    Running = current is not null && SameId(current.Task.Id, t.Id),
+                    var success = lastSuccess.GetValueOrDefault(t.Id);
+                    var next = SlotPlanner.NextRun(t, slots.TryGetValue(t.Id, out var slot) ? slot : null, now, zone);
+                    bool queued = queue.Any(q => SameId(q.TaskId, t.Id));
+                    return new TaskState
+                    {
+                        TaskId = t.Id,
+                        LastRun = lastRuns.GetValueOrDefault(t.Id),
+                        LastSuccess = success,
+                        NextRun = next,
+                        Queued = queued,
+                        Running = current is not null && SameId(current.Task.Id, t.Id),
+                        NextInputBytes = backupStates is null ? null : BackupEngine.EstimateInputBytes(t,
+                            backupStates.GetValueOrDefault(t.Id, TaskBackupState.Empty), success, queued ? now : next ?? now, zone),
+                    };
                 }),
             ],
             Queue = queue,
@@ -180,6 +190,7 @@ internal sealed partial class AgentService(ServiceInfo info, AgentEvents events,
             Problems = [.. problems, .. _config.Problems],
             SevenZipVersion = _platform?.Archives.SevenZipVersion,
             SevenZipProblem = _sevenZipProblem,
+            SevenZipPhysicalCores = desktopEstimates ? WindowsBackupResources.PhysicalCores : null,
             Power = power,
             Server = _link?.Describe() ?? new ServerLinkInfo(),
             ProgramUpdate = DescribeProgramUpdate(),
@@ -218,6 +229,11 @@ internal sealed partial class AgentService(ServiceInfo info, AgentEvents events,
             throw new AgentRequestException(PipeProtocol.Errors.Invalid, Messages.Format(Messages.MonitorPayloadMissing, "run_id"));
         }
 
+        if (request.Offset is < 0)
+        {
+            throw new AgentRequestException(PipeProtocol.Errors.Invalid, Messages.Format(Messages.MonitorPayloadMissing, "offset"));
+        }
+
         string? path = RunLogFile.Find(DataFolders.RunLogs, request.RunId);
         if (path is null)
         {
@@ -227,6 +243,16 @@ internal sealed partial class AgentService(ServiceInfo info, AgentEvents events,
         var filter = new LogFilter(LogFilterLevels.IsKnown(request.Level) ? request.Level : LogFilterLevels.All, request.Search);
         try
         {
+            if (request.Offset is { } offset)
+            {
+                using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+                long length = stream.Length;
+                stream.Position = Math.Min(offset, length);
+                var bytes = new byte[Math.Min(length - stream.Position, RunLogResult.MaxCopyChunkBytes)];
+                stream.ReadExactly(bytes);
+                return new RunLogResult { Found = true, RetentionDays = retention, LogBytes = bytes, FileLength = length };
+            }
+
             var excerpt = LogText.Read(path, filter.Matches, RunLogResult.MaxLines);
             return new RunLogResult
             {
@@ -1237,6 +1263,7 @@ internal sealed partial class AgentService(ServiceInfo info, AgentEvents events,
         record.Status = result.Status;
         record.SourceFiles = result.SourceFiles;
         record.SourceBytes = result.SourceBytes;
+        record.PlannedInputBytes = result.PlannedInputBytes;
         record.FilesProcessed = result.FilesProcessed;
         record.BytesWritten = result.BytesWritten;
         record.Errors = result.Errors;

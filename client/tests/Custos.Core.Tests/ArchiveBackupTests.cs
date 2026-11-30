@@ -127,6 +127,8 @@ public sealed class ArchiveBackupTests : IDisposable
 
         Assert.Equal(RunStatuses.Success, second.Status);
         Assert.Equal(BackupTypes.Incremental, second.BackupType);
+        Assert.Equal(7, second.PlannedInputBytes);
+        Assert.Equal(11, second.SourceBytes);
         var sets = SetCatalog.Scan(destination, task.Id, Access());
         Assert.Equal(2, sets.Count);
         Assert.Equal("run-1", sets[1].Header.ParentFullRunId);
@@ -288,7 +290,30 @@ public sealed class ArchiveBackupTests : IDisposable
         Assert.Throws<ArchiveException>(() => SevenZipWriter.CheckUpdateResult(SevenZipConst.E_ABORT, stop.Token));
         stop.Cancel();
         Assert.Throws<OperationCanceledException>(() => SevenZipWriter.CheckUpdateResult(SevenZipConst.E_ABORT, stop.Token));
-        Assert.Throws<ArchiveException>(() => SevenZipWriter.CheckUpdateResult(SevenZipConst.E_OUTOFMEMORY, stop.Token));
+        var memory = Assert.Throws<ArchiveException>(() => SevenZipWriter.CheckUpdateResult(SevenZipConst.E_OUTOFMEMORY, stop.Token));
+        Assert.Equal(Messages.SevenZipEncodingMemory, memory.Message);
+    }
+
+    [Fact]
+    public void SevenZip_accepts_a_dictionary_and_an_automatic_thread_ceiling()
+    {
+        SevenZipCheck.SkipUnlessAvailable(ArchiveFormats.SevenZip);
+        var library = SevenZipLibrary.Load(Environment.GetEnvironmentVariable("CUSTOS_7Z_DLL")!);
+        const int dictionary = 4 * 1024;
+        var plan = SevenZipCompression.Fit(new ArchiveOptions { Level = 7, SevenZipDictionaryBytes = dictionary }, 4, 64 * 1024 * 1024);
+        Assert.NotNull(plan);
+        byte[] data = new byte[80 * 1024];
+        new Random(101).NextBytes(data);
+        using var archive = new MemoryStream();
+        new SevenZipWriter(library).Write([new ArchiveItem { Path = "sample.bin", Size = data.Length, Open = () => new MemoryStream(data) }],
+            archive, new ArchiveWriteOptions { Level = 7, Compression = plan }, TestContext.Current.CancellationToken);
+        archive.Position = 0;
+        using var reader = _platform.Archives.OpenReader(ArchiveFormats.SevenZip, archive, null);
+        var entry = Assert.Single(reader.Entries);
+        Assert.Equal("LZMA2:12", entry.Method);
+        using var extracted = new MemoryStream();
+        reader.Extract([entry.Index], _ => extracted, (_, outcome) => Assert.Equal(ExtractOutcome.Ok, outcome), TestContext.Current.CancellationToken);
+        Assert.Equal(data, extracted.ToArray());
     }
 
     [Theory]

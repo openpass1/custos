@@ -1975,4 +1975,19 @@ is missing on the new server gets the number of the old one. To see what a tar h
   <data name="MacUpdateFailed" xml:space="preserve">
     <value>The installer of macOS did not install the update: {0}</value>
   </data>
+  <data name="ConfigSevenZipThreads" xml:space="preserve">
+    <value>Choose Auto or a thread count from 1 to {0} for 7z.</value>
+  </data>
+  <data name="ConfigSevenZipDictionary" xml:space="preserve">
+    <value>Choose Auto or a power-of-two dictionary from 4 KiB to 1 GiB for 7z.</value>
+  </data>
+  <data name="SevenZipPreflightMemory" xml:space="preserve">
+    <value>There is too little available memory to start 7z compression at level {0}. Free up memory, then run the task again.</value>
+  </data>
+  <data name="SevenZipPreflightMemoryManual" xml:space="preserve">
+    <value>There is too little available memory to start 7z compression at level {0} with these settings. Free up memory, or use Auto for the dictionary and threads, then run the task again.</value>
+  </data>
+  <data name="SevenZipEncodingMemory" xml:space="preserve">
+    <value>7-Zip ran out of memory during compression (0x8007000E). Free up memory or select a smaller dictionary or fewer threads, then run the task again.</value>
+  </data>
 </root>

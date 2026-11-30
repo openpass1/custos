@@ -363,6 +363,14 @@ public sealed class ArchiveOptions
 
     public int Level { get; set; } = 5;
 
+    /// <summary>LZMA2 dictionary in bytes. Null uses the dictionary of the selected level.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public int? SevenZipDictionaryBytes { get; set; }
+
+    /// <summary>LZMA2 compression threads. Null lets the agent choose.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public int? SevenZipThreads { get; set; }
+
     public int SplitMb { get; set; }
 
     public bool Encrypt { get; set; }

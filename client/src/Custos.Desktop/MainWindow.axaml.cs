@@ -45,6 +45,7 @@ internal sealed partial class MainWindow : Window
         _actions = new MainActions(this, vm);
         DataContext = vm;
         InitializeComponent();
+        LogClipboard.Attach(Journal, ShowProblem);
         MinWidth = MinimumWindowWidth;
         MinHeight = MinimumWindowHeight;
         Top.ColumnDefinitions[0].MinWidth = 160;

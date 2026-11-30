@@ -34,6 +34,7 @@ public sealed class AgentDatabaseTests : IDisposable
         Assert.Equal("Set 1", state.FullSetName);
         Assert.Equal(Start, state.FullAt);
         Assert.Equal(1, state.RunsSinceFull);
+        Assert.Equal(state, _database.GetBackupStates()["task"]);
 
         var last = _database.LoadFileState("task", baseFull: false);
         Assert.Equal(new FileStamp(3, 30), Assert.Single(last).Value);
@@ -71,7 +72,9 @@ public sealed class AgentDatabaseTests : IDisposable
     [Fact]
     public void History_keeps_runs_newest_first()
     {
-        _database.SaveRun(Record("run-1", "task", Start, RunStatuses.Success));
+        var full = Record("run-1", "task", Start, RunStatuses.Success);
+        full.PlannedInputBytes = 13;
+        _database.SaveRun(full);
         _database.SaveRun(Record("run-2", "task", Start.AddDays(1), RunStatuses.Error));
         _database.SaveRun(Record("run-3", "other", Start, RunStatuses.Warning));
 
@@ -83,6 +86,8 @@ public sealed class AgentDatabaseTests : IDisposable
 
         Assert.Equal("run-2", _database.GetLastRuns()["task"].RunId);
         Assert.Equal("run-1", _database.GetLastSuccessfulRuns()["task"].RunId);
+        Assert.Equal(13, history[1].PlannedInputBytes);
+        Assert.Null(history[0].PlannedInputBytes);
         Assert.Equal("run-3", _database.GetLastSuccessfulRuns()["other"].RunId);
     }
 

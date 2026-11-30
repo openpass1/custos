@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Security.Cryptography;
 using Custos.Core.Archives;
+using Custos.Core.Archives.SevenZip;
 using Custos.Core.Destinations;
 using Custos.Core.Model;
 using Custos.Core.Text;
@@ -85,6 +86,10 @@ public sealed partial class BackupEngine
         var startedLocal = TimeZoneInfo.ConvertTime(run.Request.StartedAt, run.Request.TimeZone).DateTime;
         run.SetName = UniqueAcrossTargets(run, SetNaming.Expand(task.Layout.NameTemplate, task.Name, startedLocal, _platform.ComputerName, run.BackupType));
 
+        var compression = sevenZip && options.Level > 0 && OperatingSystem.IsWindows() && !CustosEdition.IsLegacy
+            ? PlanSevenZip(options)
+            : null;
+
         _diagnostics?.Stage("open_archive_outputs");
         var outputs = new List<StreamTarget>();
         foreach (var target in run.ActiveTargets)
@@ -123,6 +128,7 @@ public sealed partial class BackupEngine
             Level = Math.Clamp(options.Level, 0, 9),
             Password = run.Access!.Password,
             EncryptNames = sevenZip && options.EncryptNames,
+            Compression = compression,
             DebugLog = _diagnostics is { } diagnostics ? diagnostics.Write : null,
         };
         using (var output = new MultiTargetStream(outputs, (failed, ex) =>
@@ -179,6 +185,25 @@ public sealed partial class BackupEngine
         }
 
         FinishArchives(run);
+    }
+
+    private SevenZipPlan PlanSevenZip(ArchiveOptions options)
+    {
+        _diagnostics?.Stage("plan_compression");
+        var memory = WindowsBackupResources.ReadMemory();
+        long? budget = memory?.CompressionBudget();
+        int? cores = WindowsBackupResources.PhysicalCores;
+        var plan = SevenZipCompression.Fit(options, cores ?? 1, budget);
+        _diagnostics?.Write($"7-Zip memory plan: physical_cores={cores}, physical_available_bytes={memory?.AvailablePhysical}, commit_available_bytes={memory?.AvailablePageFile}, budget_bytes={budget}, requested_dictionary_bytes={options.SevenZipDictionaryBytes}, requested_threads={options.SevenZipThreads}, dictionary_bytes={plan?.DictionaryBytes}, thread_limit={plan?.Threads}, estimated_bytes={plan?.EstimatedBytes}");
+        if (plan is not null)
+        {
+            return plan;
+        }
+
+        string message = options.SevenZipDictionaryBytes.HasValue || options.SevenZipThreads.HasValue
+            ? Messages.SevenZipPreflightMemoryManual
+            : Messages.SevenZipPreflightMemory;
+        throw new BackupException(Messages.Format(message, Math.Clamp(options.Level, 1, 9)));
     }
 
     /// <summary>Verifies (if due) and renames the archive in every destination that is still fine.</summary>

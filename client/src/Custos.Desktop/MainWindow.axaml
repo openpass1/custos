@@ -232,12 +232,15 @@
                       </ListBox.ContextFlyout>
                       <ListBox.ItemTemplate>
                         <DataTemplate x:DataType="p:TaskRow">
-                          <Grid Height="30" ColumnDefinitions="160,130,170,150,200,*" Background="Transparent">
+                          <Grid MinHeight="30" ColumnDefinitions="160,130,170,150,200,*" Background="Transparent">
                             <Grid ColumnDefinitions="Auto,*" Margin="12,0">
                               <p:Icon Classes="state" Classes.ok="{Binding IsOk}" Classes.warn="{Binding IsWarn}" Classes.bad="{Binding IsBad}"
                                       Classes.run="{Binding IsRun}" Classes.none="{Binding IsNone}" Kind="{Binding StateIcon}" VerticalAlignment="Center" />
-                              <TextBlock Grid.Column="1" Margin="12,0,0,0" Text="{Binding Name}" FontWeight="Medium" VerticalAlignment="Center"
-                                         TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding Name}" />
+                              <StackPanel Grid.Column="1" Margin="12,3,0,3" VerticalAlignment="Center">
+                                <TextBlock Text="{Binding Name}" FontWeight="Medium" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding Name}" />
+                                <TextBlock Classes="small var" Text="{Binding Estimate}" IsVisible="{Binding HasEstimate}"
+                                           TextTrimming="CharacterEllipsis" ToolTip.Tip="{x:Static p:DesktopStrings.TaskInputEstimateHelp}" />
+                              </StackPanel>
                             </Grid>
                             <TextBlock Grid.Column="1" Classes="cell" Text="{Binding Type}" />
                             <TextBlock Grid.Column="2" Classes="cell" Text="{Binding Schedule}" ToolTip.Tip="{Binding Schedule}" />
@@ -298,7 +301,7 @@
                       <DataTemplate x:DataType="p:CardRow">
                         <Border Classes="divider" Padding="0,4,0,4">
                           <StackPanel>
-                            <TextBlock Classes="key" Text="{Binding Key}" />
+                            <TextBlock Classes="key" Text="{Binding Key}" IsVisible="{Binding HasKey}" />
                             <TextBlock Classes="value" Classes.accent="{Binding Accent}" Text="{Binding Value}" />
                           </StackPanel>
                         </Border>
@@ -352,7 +355,7 @@
             </Border>
             <Panel>
               <!-- Journal: newest first -->
-              <ListBox Theme="{StaticResource M3List}" ItemsSource="{Binding Log}" IsVisible="{Binding IsLogTab}" Margin="8,4,8,4">
+              <ListBox Name="Journal" Theme="{StaticResource M3List}" ItemsSource="{Binding Log}" IsVisible="{Binding IsLogTab}" Margin="8,4,8,4">
                 <ListBox.ItemTemplate>
                   <DataTemplate x:DataType="p:LogRow">
                     <Grid Height="22" ColumnDefinitions="150,30,*" Margin="10,0,10,0" Background="Transparent">

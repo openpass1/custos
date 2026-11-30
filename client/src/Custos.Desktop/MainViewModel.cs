@@ -695,6 +695,7 @@ internal sealed class MainViewModel : Observable, IDisposable
         {
             TaskId = task.Id,
             Name = task.Name,
+            Estimate = state?.NextInputBytes is { } bytes ? InputEstimate(bytes) : null,
             Type = Words.BackupType(task.BackupType),
             Schedule = TaskDescriber.ScheduleWithCatchUp(task.Schedule),
             LastRun = current is not null ? DesktopStrings.Now : Describe.Time(last?.StartedAt),
@@ -751,6 +752,13 @@ internal sealed class MainViewModel : Observable, IDisposable
 
         var state = snapshot.States.FirstOrDefault(s => Describe.SameId(s.TaskId, task.Id));
         var rows = new List<CardRow> { new(Strings.CardSources, Describe.Sources(task)) };
+        if (Core.CustosEdition.Wire is null)
+        {
+            rows.Add(new(null, state?.NextInputBytes is { } bytes
+                ? Strings.Format(DesktopStrings.CardInputEstimate, InputEstimate(bytes))
+                : DesktopStrings.CardInputEstimateUnavailable));
+        }
+
         if (Describe.Databases(task) is { } databases)
         {
             rows.Add(new(Strings.CardDatabases, databases));
@@ -857,15 +865,9 @@ internal sealed class MainViewModel : Observable, IDisposable
         LogFilterLevels.Matches(LogLevel, line.Level)
         && (!LogSelectedOnly || _selected is null || Describe.SameId(line.TaskId, _selected.TaskId));
 
-    internal static LogRow Row(LogLine line) => new()
-    {
-        Seq = line.Seq,
-        Time = line.Time == DateTimeOffset.MinValue ? string.Empty : Describe.LogTime(line.Time),
-        Level = line.Level,
-        TaskId = line.TaskId,
-        Task = string.IsNullOrEmpty(line.TaskName) ? string.Empty : line.TaskName + ": ",
-        Text = line.Text,
-    };
+    internal static LogRow Row(LogLine line) => new(line);
+
+    private static string InputEstimate(long bytes) => "≈ " + Sizes.Format(bytes);
 
     private async void LoadHistory(bool force = false)
     {

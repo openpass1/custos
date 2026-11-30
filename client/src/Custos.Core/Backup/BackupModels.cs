@@ -49,6 +49,8 @@ public sealed class BackupResult
 
     public long SourceBytes { get; set; }
 
+    public long? PlannedInputBytes { get; set; }
+
     public long FilesProcessed { get; set; }
 
     public long BytesWritten { get; set; }

@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization.Metadata;
+using Custos.Core.Archives.SevenZip;
 using Custos.Core.Json;
 using Custos.Core.Model;
 using Custos.Core.Remote;
@@ -640,6 +641,16 @@ public sealed partial class ConfigStore
         if (task.BackupType == BackupTypes.Mirror && task.Archive.Format != ArchiveFormats.None)
         {
             throw new ConfigException(Messages.MirrorNeedsPlainFiles);
+        }
+
+        if (task.Archive.SevenZipThreads is < 1 or > SevenZipCompression.MaxThreads)
+        {
+            throw new ConfigException(Messages.Format(Messages.ConfigSevenZipThreads, SevenZipCompression.MaxThreads));
+        }
+
+        if (task.Archive.SevenZipDictionaryBytes is { } dictionary && !SevenZipCompression.IsDictionarySize(dictionary))
+        {
+            throw new ConfigException(Messages.ConfigSevenZipDictionary);
         }
 
         foreach (var destination in task.Destinations.Where(d => DestinationKinds.IsCloudDrive(d.Kind)))

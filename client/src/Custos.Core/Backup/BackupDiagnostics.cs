@@ -1,12 +1,11 @@
 using System.ComponentModel;
 using System.Diagnostics;
 using System.Globalization;
-using System.Runtime.InteropServices;
 
 namespace Custos.Core.Backup;
 
 /// <summary>Opt-in diagnostics for one run. Progress samples are bounded and carry no paths or credentials.</summary>
-internal sealed partial class BackupDiagnostics(IRunLog log)
+internal sealed class BackupDiagnostics(IRunLog log)
 {
     private static readonly TimeSpan SampleInterval = TimeSpan.FromSeconds(30);
     private readonly Stopwatch _clock = Stopwatch.StartNew();
@@ -66,37 +65,9 @@ internal sealed partial class BackupDiagnostics(IRunLog log)
             Write($"Process memory unavailable: exception={ex.GetType().Name}, hresult=0x{ex.HResult:X8}");
         }
 
-        if (OperatingSystem.IsWindows())
+        if (WindowsBackupResources.ReadMemory() is { } memory)
         {
-            var memory = new MemoryStatus { Length = (uint)Marshal.SizeOf<MemoryStatus>() };
-            if (GlobalMemoryStatusEx(ref memory))
-            {
-                Write($"Windows memory ({when}, bytes): physical_available={memory.AvailablePhysical}/{memory.TotalPhysical}, commit_available={memory.AvailablePageFile}, process_commit_limit={memory.TotalPageFile}, virtual_available={memory.AvailableVirtual}");
-            }
+            Write($"Windows memory ({when}, bytes): physical_available={memory.AvailablePhysical}/{memory.TotalPhysical}, commit_available={memory.AvailablePageFile}, process_commit_limit={memory.TotalPageFile}, virtual_available={memory.AvailableVirtual}");
         }
     }
-
-    [StructLayout(LayoutKind.Sequential)]
-    private struct MemoryStatus
-    {
-        public uint Length;
-        public uint Load;
-        public ulong TotalPhysical;
-        public ulong AvailablePhysical;
-        public ulong TotalPageFile;
-        public ulong AvailablePageFile;
-        public ulong TotalVirtual;
-        public ulong AvailableVirtual;
-        public ulong AvailableExtendedVirtual;
-    }
-
-#if CUSTOS_LEGACY
-    [DllImport("kernel32.dll", ExactSpelling = true)]
-    [return: MarshalAs(UnmanagedType.Bool)]
-    private static extern bool GlobalMemoryStatusEx(ref MemoryStatus status);
-#else
-    [LibraryImport("kernel32.dll")]
-    [return: MarshalAs(UnmanagedType.Bool)]
-    private static partial bool GlobalMemoryStatusEx(ref MemoryStatus status);
-#endif
 }

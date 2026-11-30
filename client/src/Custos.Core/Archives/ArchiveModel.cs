@@ -45,6 +45,8 @@ public sealed class ArchiveWriteOptions
     /// <summary>7z only: encrypt the list of names too, so nothing can be seen without the password.</summary>
     public bool EncryptNames { get; init; }
 
+    internal SevenZip.SevenZipPlan? Compression { get; init; }
+
     internal Action<FormattableString>? DebugLog { get; init; }
 }
 

@@ -61,15 +61,7 @@ internal sealed class MainActions(MainWindow window, MainViewModel vm)
             return;
         }
 
-        var task = new TaskDefinition { Name = vm.UniqueName(Strings.NewTaskName) };
-        if (Core.CustosEdition.IsLinux)
-        {
-            // Match Monitor's Linux defaults on volumes that do not support snapshots.
-            task.Vss.OnFailure = VssFailureActions.Continue;
-            task.Filters.Exclude = ["*.tmp", "*.swp"];
-        }
-
-        await OpenEditorAsync(new EditorModel(Monitor, task, isNew: true, vm.IsDemo));
+        await OpenEditorAsync(new EditorModel(Monitor, EditorModel.NewTask(Monitor.Snapshot), isNew: true, vm.IsDemo));
     }
 
     public async Task EditAsync()

@@ -28,15 +28,17 @@
         </StackPanel>
       </Button>
     </Grid>
-    <Grid DockPanel.Dock="Bottom" ColumnDefinitions="*,Auto,Auto" Margin="0,12,0,0">
+    <Grid DockPanel.Dock="Bottom" ColumnDefinitions="*,Auto,Auto,Auto" Margin="0,12,0,0">
       <TextBlock Name="Status" Classes="small var" TextWrapping="Wrap" VerticalAlignment="Center" Margin="0,0,16,0" />
-      <Button Name="ShowFile" Grid.Column="1" Theme="{StaticResource OutlinedButton}" Click="OnShowFile" IsEnabled="False" Margin="0,0,8,0">
+      <Button Name="CopyAll" Grid.Column="1" Theme="{StaticResource OutlinedButton}" Click="OnCopyAll" IsEnabled="False" Margin="0,0,8,0"
+              Content="{x:Static p:DesktopStrings.RunLogCopyAll}" ToolTip.Tip="{x:Static p:DesktopStrings.RunLogCopyAllHelp}" />
+      <Button Name="ShowFile" Grid.Column="2" Theme="{StaticResource OutlinedButton}" Click="OnShowFile" IsEnabled="False" Margin="0,0,8,0">
         <StackPanel Orientation="Horizontal" Spacing="8">
           <p:Icon Kind="folder_open" Size="18" VerticalAlignment="Center" />
           <TextBlock Text="{x:Static g:Strings.RunLogShowFile}" VerticalAlignment="Center" />
         </StackPanel>
       </Button>
-      <Button Grid.Column="2" Theme="{StaticResource FilledButton}" Content="{x:Static g:Strings.ButtonClose}" Click="OnClose" IsCancel="True" />
+      <Button Grid.Column="3" Theme="{StaticResource FilledButton}" Content="{x:Static g:Strings.ButtonClose}" Click="OnClose" IsCancel="True" />
     </Grid>
     <Border Classes="pane" Padding="4">
       <Panel>

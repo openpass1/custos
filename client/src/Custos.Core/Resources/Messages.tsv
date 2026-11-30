@@ -671,3 +671,8 @@ LinuxSnapshotPartialAbort	Not every volume of the sources got a snapshot. {0} Th
 FolderSkippedMount	Folder {0} skipped: {1}.	Папка {0} пропущена: {1}.
 SevenZipMacBundled	On macOS and Linux 7-Zip comes inside CUSTOS and is updated together with the program.	В macOS и Linux 7-Zip входит в CUSTOS и обновляется вместе с программой.
 MacUpdateFailed	The installer of macOS did not install the update: {0}	Установщик macOS не установил обновление: {0}
+ConfigSevenZipThreads	Choose Auto or a thread count from 1 to {0} for 7z.	Для 7z выберите «Авто» или число потоков от 1 до {0}.
+ConfigSevenZipDictionary	Choose Auto or a power-of-two dictionary from 4 KiB to 1 GiB for 7z.	Для словаря 7z выберите «Авто» или размер от 4 КиБ до 1 ГиБ, равный степени двойки.
+SevenZipPreflightMemory	There is too little available memory to start 7z compression at level {0}. Free up memory, then run the task again.	Для сжатия 7z на уровне {0} сейчас недостаточно памяти. Освободите память и запустите задание снова.
+SevenZipPreflightMemoryManual	There is too little available memory to start 7z compression at level {0} with these settings. Free up memory, or use Auto for the dictionary and threads, then run the task again.	Для сжатия 7z на уровне {0} с этими настройками сейчас недостаточно памяти. Освободите память или выберите «Авто» для словаря и потоков, затем запустите задание снова.
+SevenZipEncodingMemory	7-Zip ran out of memory during compression (0x8007000E). Free up memory or select a smaller dictionary or fewer threads, then run the task again.	7-Zip не хватило памяти во время сжатия (0x8007000E). Освободите память или уменьшите словарь либо число потоков и запустите задание снова.
