@@ -86,6 +86,18 @@ internal sealed class TaskCard : UserControl
         AddDetail(Strings.CardSources, task.Sources.Count == 0 ? Strings.CardNone
             : string.Join(Environment.NewLine, task.Sources.Select(s => s.Kind == SourceKinds.Ssh ? s.Path + " (" + RemoteSourceDialog.PresetTitle(s.Preset) + ")"
                 : s.Recursive ? s.Path : Strings.Format(Strings.CardNotRecursive, s.Path))));
+        if (task.Sources.Count > 0)
+        {
+            var volume = state?.SourceVolume;
+            string coverage = volume switch
+            {
+                { Bytes: not null, Checking: true } => Strings.Format(Strings.SourceVolumeCheckingBytes, TaskStates.SourceVolumeText(volume)),
+                { Bytes: not null } => TaskStates.SourceVolumeText(volume),
+                _ => TaskStates.SourceVolumeHint(volume),
+            };
+            AddDetail(Strings.CardSourceVolume, coverage);
+        }
+
         if (task.DbServers.Count > 0)
         {
             AddDetail(Strings.CardDatabases, string.Join(Environment.NewLine,

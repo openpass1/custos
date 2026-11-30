@@ -164,6 +164,39 @@ public sealed class MainFormTests
     });
 
     [Fact]
+    public void The_source_size_is_a_separate_column_and_updates_the_card() => Sta.Run("ru-RU", () =>
+    {
+        using var monitor = Samples.Monitor();
+        using var form = new MainForm(monitor);
+        form.Show();
+        Sta.Pump();
+        var list = Assert.Single(Sta.Find<TaskListView>(form));
+        var card = Assert.Single(Sta.Find<TaskCard>(form));
+        list.SelectTask(Samples.OfficeId);
+
+        var snapshot = Samples.Snapshot(2);
+        var state = snapshot.States.Single(s => s.TaskId == Samples.OfficeId);
+        const long bytes = 123456789;
+        state.SourceVolume = new SourceVolumeInfo(bytes, Checking: true);
+        monitor.SimulateSnapshot(snapshot);
+        Sta.Pump();
+
+        string size = Sizes.Format(bytes);
+        Assert.Equal(Strings.ColumnSourceVolume, list.Columns[1].Text);
+        Assert.EndsWith(size, Assert.Single(list.SelectedItems.Cast<ListViewItem>()).SubItems[1].Text, StringComparison.Ordinal);
+        Assert.True(Sta.Shows(card, Strings.CardSourceVolume));
+        Assert.True(Sta.Shows(card, Strings.Format(Strings.SourceVolumeCheckingBytes, size)));
+
+        snapshot = Samples.Snapshot(3);
+        snapshot.States.Single(s => s.TaskId == Samples.OfficeId).SourceVolume = new SourceVolumeInfo(bytes);
+        monitor.SimulateSnapshot(snapshot);
+        Sta.Pump();
+
+        Assert.Equal("≈ " + size, Assert.Single(list.SelectedItems.Cast<ListViewItem>()).SubItems[1].Text);
+        Assert.True(Sta.Shows(card, "≈ " + size));
+    });
+
+    [Fact]
     public void The_card_is_switched_off_and_on_and_the_window_remembers_it() => Sta.Run("en-US", () =>
     {
         using var monitor = Samples.Monitor();
@@ -175,18 +208,18 @@ public sealed class MainFormTests
             list.SelectTask(Samples.OfficeId);
             Sta.Pump();
 
-            // Next to the card the list keeps all six columns (it scrolls sideways when they do not fit).
-            Assert.Equal(6, list.Columns.Count);
-            list.Columns[2].Width = list.LogicalToDeviceUnits(300);
+            // Next to the card the list keeps its columns (it scrolls sideways when they do not fit).
+            Assert.Equal(7, list.Columns.Count);
+            Assert.Single(list.Columns.Cast<ColumnHeader>(), column => column.Text == Strings.ColumnSchedule).Width = list.LogicalToDeviceUnits(300);
 
             CardButton(form).PerformClick();
             Sta.Pump();
-            Assert.Equal(6, list.Columns.Count);
+            Assert.Equal(7, list.Columns.Count);
             Assert.Equal(Samples.OfficeId, list.SelectedTaskId);
 
             CardButton(form).PerformClick();
             Sta.Pump();
-            Assert.Equal(6, list.Columns.Count);
+            Assert.Equal(7, list.Columns.Count);
             Assert.InRange(list.GetColumnWidths()["Schedule"], 299, 301);
             Assert.Equal(Samples.OfficeId, list.SelectedTaskId);
             Assert.True(Sta.Shows(Assert.Single(Sta.Find<TaskCard>(form)), "Office documents"));
@@ -204,7 +237,7 @@ public sealed class MainFormTests
         again.Show();
         Sta.Pump();
         var columns = Assert.Single(Sta.Find<TaskListView>(again));
-        Assert.Equal(6, columns.Columns.Count);
+        Assert.Equal(7, columns.Columns.Count);
         Assert.InRange(columns.GetColumnWidths()["Schedule"], 299, 301);
         Assert.False(CardButton(again).Checked);
     });

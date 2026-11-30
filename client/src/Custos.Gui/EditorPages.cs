@@ -1,5 +1,7 @@
 using System.ComponentModel;
 using System.Globalization;
+using Custos.Core.Archives.SevenZip;
+using Custos.Core.Backup;
 using Custos.Core.Ipc;
 using Custos.Core.Model;
 using Custos.Core.Scheduling;
@@ -1023,8 +1025,11 @@ internal sealed class SchedulePage : EditorPage
         AddWide(_grid);
         AddWide(_catchUp, Strings.ScheduleCatchUpHelp);
         AddHeading(Strings.SchedulePreview);
-        AddWide(_preview);
-        AddWide(_upcoming);
+        var preview = InformationPanel();
+        preview.Dock = DockStyle.Fill;
+        preview.Controls.Add(_preview);
+        preview.Controls.Add(_upcoming);
+        AddWide(preview);
         AddNote(Strings.ScheduleTimeZoneNote);
 
         _type.SelectedIndexChanged += (_, _) =>
@@ -1193,6 +1198,7 @@ internal sealed class ArchivePage : EditorPage
 {
     // Volume sizes in MB as 7-Zip offers them: CD, the FAT32 limit, DVD.
     private static readonly int[] VolumePresets = [700, 4095, 4480];
+    private static readonly int[] DictionarySizes = [0, .. Enumerable.Range(12, 19).Select(bits => 1 << bits)];
 
     private readonly RadioButton _none = new() { Text = Strings.ArchiveNone, AutoSize = true };
     private readonly RadioButton _zip = new() { Text = Strings.ArchiveZip, AutoSize = true };
@@ -1201,6 +1207,10 @@ internal sealed class ArchivePage : EditorPage
     private readonly Label _sevenZipStream = new() { AutoSize = true, Dock = DockStyle.Fill, ForeColor = Glyphs.WarningText, Margin = new Padding(18, 0, 0, 6), Visible = false };
     private readonly Label _mirrorNote = new() { Text = Strings.ArchiveMirrorNote, AutoSize = true, Dock = DockStyle.Fill, ForeColor = Glyphs.WarningText, Margin = new Padding(0, 0, 0, 6), Visible = false };
     private readonly ComboBox _level = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 300 };
+    private readonly ComboBox _dictionary = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 200 };
+    private readonly ComboBox _threads = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 200 };
+    private readonly Label _memory = new() { AutoSize = true, Anchor = AnchorStyles.Left, Margin = new Padding(0, 3, 0, 3) };
+    private readonly TableLayoutPanel _compression = new() { AutoSize = true, ColumnCount = 2, Margin = new Padding(0) };
     private readonly CheckBox _split = new() { Text = Strings.ArchiveSplit, AutoSize = true };
     private readonly ComboBox _volume = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 200 };
     private readonly NumericUpDown _volumeMb = new() { Minimum = 1, Maximum = 1_000_000, Value = 1024, Width = 90 };
@@ -1213,6 +1223,7 @@ internal sealed class ArchivePage : EditorPage
     private string? _passwordId;
     private bool _passwordSaved;
     private string _taskName = string.Empty;
+    private int? _physicalCores;
 
     public ArchivePage(EditorContext context)
         : base(context, Strings.PageArchive, Glyph.Box)
@@ -1230,6 +1241,7 @@ internal sealed class ArchivePage : EditorPage
         }
 
         _volume.Items.AddRange([Strings.ArchiveVolume700, Strings.ArchiveVolumeFat32, Strings.ArchiveVolumeDvd, Strings.ArchiveVolumeCustom]);
+        _dictionary.Items.AddRange([Strings.ArchiveAuto, .. DictionarySizes.Skip(1).Select(size => Sizes.Format(size))]);
 
         AddHeading(Strings.ArchiveFormat);
         AddWide(_mirrorNote);
@@ -1240,6 +1252,17 @@ internal sealed class ArchivePage : EditorPage
         AddWide(_sevenZipStream);
         AddNote(Strings.ArchiveOpenAnywhere);
         AddRow(Strings.ArchiveLevel, _level, Strings.ArchiveLevelHelp);
+
+        _compression.Controls.Add(new Label { Text = Strings.ArchiveDictionary, AutoSize = true, Anchor = AnchorStyles.Left });
+        _compression.Controls.Add(_dictionary);
+        _compression.Controls.Add(new Label { Text = Strings.ArchiveThreads, AutoSize = true, Anchor = AnchorStyles.Left });
+        _compression.Controls.Add(_threads);
+        var memory = InformationPanel(columns: 2);
+        memory.Controls.Add(_memory);
+        memory.Controls.Add(Ui.HelpIcon(ToolTip, Strings.ArchiveMemoryHelp));
+        _compression.Controls.Add(memory);
+        _compression.SetColumnSpan(memory, 2);
+        AddWide(_compression);
 
         var volumes = new FlowLayoutPanel { AutoSize = true, WrapContents = false, Margin = new Padding(0) };
         volumes.Controls.AddRange([_split, _volume, _volumeMb, new Label { Text = Strings.ArchiveMb, AutoSize = true, Margin = new Padding(4, 8, 0, 0) }]);
@@ -1270,6 +1293,9 @@ internal sealed class ArchivePage : EditorPage
         }
 
         _volume.SelectedIndexChanged += (_, _) => UpdateControls();
+        _level.SelectedIndexChanged += (_, _) => UpdateCompression();
+        _dictionary.SelectedIndexChanged += (_, _) => UpdateCompression();
+        _threads.SelectedIndexChanged += (_, _) => UpdateCompression();
         _setPassword.Click += (_, _) => SetPassword();
         Context.ShapeChanged += (_, _) => UpdateControls();
 
@@ -1298,6 +1324,16 @@ internal sealed class ArchivePage : EditorPage
         _zip.Checked = archive.Format == ArchiveFormats.Zip;
         _sevenZip.Checked = archive.Format == ArchiveFormats.SevenZip;
         _level.SelectedIndex = Math.Clamp(archive.Level, 0, 9);
+        _physicalCores = Context.Monitor.Snapshot?.SevenZipPhysicalCores ?? WindowsBackupResources.PhysicalCores;
+        int manualThreads = Math.Clamp(archive.SevenZipThreads.GetValueOrDefault(), 0, SevenZipCompression.MaxThreads);
+        int threadChoices = Math.Min(SevenZipCompression.MaxThreads, Math.Max(Environment.ProcessorCount, manualThreads));
+        _threads.Items.Clear();
+        _threads.Items.AddRange([
+            _physicalCores is { } cores ? Strings.Format(Strings.ArchiveAutoCores, cores) : Strings.ArchiveAuto,
+            .. Enumerable.Range(1, threadChoices).Select(value => value.ToString(CultureInfo.CurrentCulture)),
+        ]);
+        _threads.SelectedIndex = manualThreads;
+        _dictionary.SelectedIndex = Math.Max(0, Array.IndexOf(DictionarySizes, archive.SevenZipDictionaryBytes.GetValueOrDefault()));
         _split.Checked = archive.SplitMb > 0;
         int preset = Array.IndexOf(VolumePresets, archive.SplitMb);
         _volume.SelectedIndex = archive.SplitMb <= 0 ? 0 : preset >= 0 ? preset : VolumePresets.Length;
@@ -1316,6 +1352,12 @@ internal sealed class ArchivePage : EditorPage
         var archive = task.Archive;
         archive.Format = Context.IsMirror ? ArchiveFormats.None : SelectedFormat;
         archive.Level = Math.Max(0, _level.SelectedIndex);
+        if (archive.Format == ArchiveFormats.SevenZip)
+        {
+            archive.SevenZipDictionaryBytes = SelectedDictionary;
+            archive.SevenZipThreads = SelectedThreads;
+        }
+
         archive.SplitMb = _sevenZip.Checked && _split.Checked
             ? _volume.SelectedIndex < VolumePresets.Length ? VolumePresets[Math.Max(0, _volume.SelectedIndex)] : (int)_volumeMb.Value
             : 0;
@@ -1341,6 +1383,21 @@ internal sealed class ArchivePage : EditorPage
 
     private string SelectedFormat => _zip.Checked ? ArchiveFormats.Zip : _sevenZip.Checked ? ArchiveFormats.SevenZip : ArchiveFormats.None;
 
+    private int? SelectedDictionary => _dictionary.SelectedIndex > 0 ? DictionarySizes[_dictionary.SelectedIndex] : null;
+
+    private int? SelectedThreads => _threads.SelectedIndex > 0 ? _threads.SelectedIndex : null;
+
+    private void UpdateCompression()
+    {
+        bool visible = _sevenZip.Checked && !Context.IsMirror && _level.SelectedIndex > 0;
+        _compression.Visible = visible;
+        if (visible)
+        {
+            long memory = SevenZipCompression.Estimate(_level.SelectedIndex, SelectedDictionary, SelectedThreads, _physicalCores ?? 1);
+            _memory.Text = Strings.Format(Strings.ArchiveMemoryEstimate, Sizes.Format(memory));
+        }
+    }
+
     private void UpdateControls()
     {
         // A mirror keeps plain files: the format is "none" whatever is ticked.
@@ -1364,6 +1421,7 @@ internal sealed class ArchivePage : EditorPage
         _setPassword.Enabled = packed && _encrypt.Checked;
         _passwordState.Visible = packed && _encrypt.Checked;
         _encryptNames.Enabled = _sevenZip.Checked && _encrypt.Checked && packed;
+        UpdateCompression();
     }
 
     /// <summary>A password is stored for the task, or was just set in this editor.</summary>
