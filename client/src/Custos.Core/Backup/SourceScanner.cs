@@ -92,11 +92,12 @@ public static class SourceScanner
     /// <summary>Reads source sizes using the backup's filters without keeping a file list or opening file contents.</summary>
     public static bool Measure(TaskSource source, string readRoot, FileFilter filter, Action<long> addBytes,
         Action<string, string> onProblem, CancellationToken cancellationToken,
-        Func<string, string?>? skipFolder = null, Func<string, bool>? isRegularFile = null)
+        Func<string, string?>? skipFolder = null, Func<string, bool>? isRegularFile = null,
+        Func<string, string, bool>? excludeFolder = null)
     {
         ArgumentNullException.ThrowIfNull(addBytes);
         return Walk(source, readRoot, filter, (info, _, _) => addBytes(info.Length), null, onProblem,
-            skipFolder, null, isRegularFile, null, cancellationToken).Found;
+            skipFolder, null, isRegularFile, excludeFolder, cancellationToken).Found;
     }
 
     private static (bool Found, bool IsFile, int Unreadable) Walk(TaskSource source, string readRoot, FileFilter filter,

@@ -15,6 +15,16 @@ public interface IBackupPlatform
     /// <summary>Name of this computer, for <c>{computer}</c> and the manifests.</summary>
     string ComputerName { get; }
 
+    /// <summary>Whether this agent measures file sources in the background for its desktop client.</summary>
+    bool SupportsSourceVolume => false;
+
+    /// <summary>Whether the agent selects LZMA2 settings from platform memory and processor limits.</summary>
+    bool SupportsAdaptiveCompression => false;
+
+    int? CompressionPhysicalCores => null;
+
+    CompressionMemory? ReadCompressionMemory() => null;
+
     /// <summary>
     /// Opens a network logon for a stored credential (section 6.3). With a null id the service's own account is used.
     /// </summary>
@@ -220,6 +230,14 @@ public sealed class NoSnapshots : ISnapshotSet
 public class LocalBackupPlatform : IBackupPlatform
 {
     private IArchiveProvider? _archives;
+
+    public virtual bool SupportsSourceVolume => OperatingSystem.IsWindows() && !CustosEdition.IsLegacy;
+
+    public virtual bool SupportsAdaptiveCompression => OperatingSystem.IsWindows() && !CustosEdition.IsLegacy;
+
+    public virtual int? CompressionPhysicalCores => SupportsAdaptiveCompression ? WindowsBackupResources.PhysicalCores : null;
+
+    public virtual CompressionMemory? ReadCompressionMemory() => WindowsBackupResources.ReadMemory()?.ToCompressionMemory();
 
     /// <summary>7z.dll (7z.so on macOS) next to the program; the variable CUSTOS_7Z_DLL can point elsewhere (tests,
     /// development).</summary>

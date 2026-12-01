@@ -2,7 +2,7 @@ using Custos.Core.Model;
 
 namespace Custos.Core.Archives.SevenZip;
 
-/// <summary>Memory estimates for the LZMA2 settings of 7-Zip 26.06, on 64-bit clients.</summary>
+/// <summary>Memory estimates for the LZMA2 settings of 7-Zip 26.06.</summary>
 public static class SevenZipCompression
 {
     public const int MaxThreads = 256;
@@ -50,8 +50,9 @@ public static class SevenZipCompression
             return dictionary;
         }
 
-        // CMethodProps::Get_Lzma_DicSize and LzmaEncProps_Normalize, with 64-bit size_t.
-        int bits = level <= 4 ? Math.Max(level, 1) * 2 + 16 : Math.Min(level, 8) + 20;
+        // CMethodProps::Get_Lzma_DicSize and LzmaEncProps_Normalize use the width of size_t.
+        int largestDefault = Environment.Is64BitProcess ? 8 : 6;
+        int bits = level <= 4 ? Math.Max(level, 1) * 2 + 16 : Math.Min(level, largestDefault) + 20;
         return 1 << bits;
     }
 

@@ -1,3 +1,5 @@
+using System.Runtime.InteropServices;
+using System.Text;
 using Custos.Core.Agent;
 using Custos.Core.Ipc;
 using Custos.Core.Model;
@@ -19,12 +21,15 @@ internal sealed class RunLogForm : Form
     private readonly ComboBox _level = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 190, Margin = new Padding(3, 3, 12, 3) };
     private readonly TextBox _search = new() { PlaceholderText = Strings.LogSearch, Width = 240, Margin = new Padding(3, 3, 12, 3) };
     private readonly Button _refresh = new() { Text = Strings.RunLogRefresh, AutoSize = true, Margin = new Padding(3, 2, 3, 2) };
+    private readonly Button _copyAll = new() { Text = Strings.RunLogCopyAll, AutoSize = true, Enabled = false, Margin = new Padding(3, 2, 3, 2) };
     private readonly Label _status = new() { AutoSize = true, Anchor = AnchorStyles.Left, ForeColor = SystemColors.GrayText, Margin = new Padding(0, 6, 8, 6) };
     private readonly Button _showFile = new() { Text = Strings.RunLogShowFile, AutoSize = true, MinimumSize = new Size(110, 0), Enabled = false };
     private readonly Button _close = new() { Text = Strings.ButtonClose, AutoSize = true, MinimumSize = new Size(88, 0), DialogResult = DialogResult.Cancel };
     private readonly System.Windows.Forms.Timer _typing = new() { Interval = 400 };
+    private readonly ToolTip _tips = new();
     private string? _path;
     private int _request;
+    private bool _copying;
 
     public RunLogForm(ServiceMonitor monitor, RunRecord run)
     {
@@ -45,7 +50,8 @@ internal sealed class RunLogForm : Form
         _level.Items.AddRange([Strings.LogShowAll, Strings.LogShowProblems, Strings.LogShowErrors]);
         _level.SelectedIndex = 0;
         var bar = new FlowLayoutPanel { Dock = DockStyle.Top, AutoSize = true, WrapContents = true, Padding = new Padding(9, 8, 9, 2) };
-        bar.Controls.AddRange([new Label { Text = Strings.JournalShow, AutoSize = true, Margin = new Padding(3, 7, 0, 3) }, _level, _search, _refresh]);
+        bar.Controls.AddRange([new Label { Text = Strings.JournalShow, AutoSize = true, Margin = new Padding(3, 7, 0, 3) }, _level, _search, _refresh, _copyAll]);
+        _tips.SetToolTip(_copyAll, Strings.RunLogCopyAllHelp);
 
         var bottom = new TableLayoutPanel { Dock = DockStyle.Bottom, AutoSize = true, ColumnCount = 3, Padding = new Padding(12, 6, 12, 12) };
         bottom.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
@@ -67,6 +73,7 @@ internal sealed class RunLogForm : Form
 
         _level.SelectedIndexChanged += (_, _) => Reload();
         _refresh.Click += (_, _) => Reload();
+        _copyAll.Click += (_, _) => Ui.Run(this, CopyAllAsync);
         _search.TextChanged += (_, _) =>
         {
             _typing.Stop();
@@ -102,6 +109,7 @@ internal sealed class RunLogForm : Form
         if (disposing)
         {
             _typing.Dispose();
+            _tips.Dispose();
         }
 
         base.Dispose(disposing);
@@ -112,11 +120,98 @@ internal sealed class RunLogForm : Form
     {
         _path = result.Found ? result.Path : null;
         _showFile.Enabled = _path is not null;
+        _copyAll.Enabled = _path is not null && !_copying;
         Log.Reset(result.Lines);
         _status.Text = !result.Found ? Strings.Format(Strings.RunLogGone, result.RetentionDays)
             : result.Matched > result.Lines.Count ? Strings.Format(Strings.RunLogTruncated, Ui.Number(result.Total), Ui.Number(result.Matched), Ui.Number(result.Lines.Count))
             : Strings.Format(Strings.RunLogCount, Ui.Number(result.Total), Ui.Number(result.Lines.Count));
     }
+
+    private async Task CopyAllAsync()
+    {
+        _copying = true;
+        _copyAll.Enabled = false;
+        try
+        {
+            long offset = 0;
+            long? length = null;
+            var text = new StringBuilder();
+            var decoder = Encoding.UTF8.GetDecoder();
+            var chars = new char[Encoding.UTF8.GetMaxCharCount(RunLogResult.MaxCopyChunkBytes)];
+            bool atStart = true;
+            do
+            {
+                var chunk = await RequestLogAsync(new RunLogRequest { RunId = _run.RunId, Offset = offset });
+                if (!Visible)
+                {
+                    return;
+                }
+
+                if (!chunk.Found)
+                {
+                    throw new IOException(Strings.Format(Strings.RunLogGone, chunk.RetentionDays));
+                }
+
+                if (chunk.FileLength is not { } currentLength || currentLength < 0 || currentLength < length
+                    || chunk.LogBytes is null || (chunk.LogBytes.Length == 0 && offset < currentLength))
+                {
+                    throw new IOException(Strings.RunLogCopyIncomplete);
+                }
+
+                length ??= currentLength;
+                if (length > Array.MaxLength)
+                {
+                    throw new IOException(Strings.RunLogCopyTooLarge);
+                }
+
+                int bytes = (int)Math.Min(chunk.LogBytes.Length, length.Value - offset);
+                offset += bytes;
+                int count = decoder.GetChars(chunk.LogBytes.AsSpan(0, bytes), chars, flush: offset == length);
+                if (count > 0)
+                {
+                    int start = atStart && chars[0] == '\uFEFF' ? 1 : 0;
+                    text.Append(chars, start, count - start);
+                    atStart = false;
+                }
+            }
+            while (offset < length);
+
+            if (text.Length != 0)
+            {
+                Clipboard.SetText(text.ToString());
+            }
+            else
+            {
+                Clipboard.Clear();
+            }
+
+            _status.Text = Strings.RunLogCopied;
+        }
+        catch (OutOfMemoryException)
+        {
+            _status.Text = Strings.RunLogCopyTooLarge;
+        }
+        catch (ExternalException)
+        {
+            _status.Text = Strings.LogCopyUnavailable;
+        }
+        catch (Exception ex) when (ex is IOException or ServiceUnavailableException)
+        {
+            _status.Text = ex.Message;
+        }
+        finally
+        {
+            _copying = false;
+            if (!IsDisposed)
+            {
+                _copyAll.Enabled = _path is not null;
+            }
+        }
+    }
+
+    private Task<RunLogResult> RequestLogAsync(RunLogRequest request) =>
+        _monitor.RequestAsync(PipeProtocol.Methods.RunLog, request,
+            IpcJsonContext.Default.RunLogRequest, IpcJsonContext.Default.RunLogResult, ReadTimeout);
 
     private void Reload()
     {
@@ -132,8 +227,7 @@ internal sealed class RunLogForm : Form
         {
             try
             {
-                var result = await _monitor.RequestAsync(PipeProtocol.Methods.RunLog, ask,
-                    IpcJsonContext.Default.RunLogRequest, IpcJsonContext.Default.RunLogResult, ReadTimeout);
+                var result = await RequestLogAsync(ask);
                 if (request == _request && !IsDisposed)
                 {
                     ShowResult(result);

@@ -967,3 +967,26 @@ KindNotInLegacy	{0} (not in the edition for Windows 7)	{0} (нет в верси
 DestinationNotInLegacy	CUSTOS for Windows 7 and 8.1 cannot write to cloud drives. The task writes nothing there and reports an error for it.	CUSTOS для Windows 7 и 8.1 не умеет записывать на облачные диски. Задание ничего туда не пишет и сообщает об ошибке.
 Settings7ZipNoteLegacy	The button looks at the official 7-Zip releases on GitHub only when pressed, and updates only after you agree. By hand: stop the CUSTOS service, replace 7z.dll in the CUSTOS program folder with the one from the 32-bit 7-Zip (7zXXXX.exe, without -x64), start the service.	Кнопка смотрит официальные выпуски 7-Zip на GitHub, только когда её нажимают, и обновляет только с вашего согласия. Вручную: остановите службу CUSTOS, замените 7z.dll в папке программы CUSTOS файлом из 32-битного 7-Zip (7zXXXX.exe, без -x64), запустите службу.
 SevenZipAskUpdateLegacy	You have 7-Zip {0}; the newest is {1}.\n\nUpdate now? The service downloads the 32-bit installer from the official 7-Zip page on GitHub, checks its SHA-256, takes 7z.dll from it, tests it and only then replaces the old file (kept as 7z.dll.old). Tasks wait meanwhile; it takes about a minute.	У вас 7-Zip {0}, последняя версия {1}.\n\nОбновить сейчас? Служба скачает 32-битный установщик с официальной страницы 7-Zip на GitHub, проверит его SHA-256, возьмёт из него 7z.dll, проверит его в работе и только потом заменит старый файл (он сохранится как 7z.dll.old). Задания на это время ждут; это около минуты.
+
+# Backup estimates and journal copy in the legacy editor.
+LogCopyLine	Copy entry	Копировать запись
+LogCopySelected	Copy selected entries	Копировать выделенное
+LogCopyUnavailable	Clipboard is unavailable.	Буфер обмена недоступен.
+RunLogCopyAll	Copy all	Копировать всё
+RunLogCopyAllHelp	Copies the entire run log, including entries hidden by filters or the display limit.	Копирует весь журнал запуска, включая записи, скрытые фильтрами или ограничением числа строк.
+RunLogCopyIncomplete	Could not read the entire run log.	Не удалось прочитать журнал запуска целиком.
+RunLogCopyTooLarge	The run log is too large for the clipboard. Open the log file to read it.	Журнал запуска слишком большой для буфера обмена. Его можно открыть из папки с журналами.
+RunLogCopied	Run log copied	Журнал запуска скопирован
+ArchiveAuto	Auto	Авто
+ArchiveAutoCores	Auto (physical cores: {0})	Авто (физ. ядер: {0})
+ArchiveDictionary	Dictionary size	Размер словаря
+ArchiveThreads	Compression threads	Потоки сжатия
+ArchiveMemoryEstimate	Compression memory ≈ {0}	ОЗУ для сжатия ≈ {0}
+ArchiveMemoryHelp	The estimate uses the 32-bit 7-Zip formula for the selected level, dictionary and threads. Auto uses the standard dictionary for the level and caps the thread count at the number of available physical cores. At run time, CUSTOS also checks available memory. It can lower the thread count or the dictionary size when those settings are on Auto.	Оценка рассчитана по формуле 32-битного 7-Zip для выбранного уровня, словаря и числа потоков. Для «Авто» берётся штатный словарь уровня, а число потоков ограничено числом доступных физических ядер. Перед записью архива CUSTOS проверяет доступную память и может уменьшить число потоков или размер словаря, если для них выбрано «Авто».
+ColumnSourceVolume	Size	Объём
+CardSourceVolume	Source size	Объём источников
+SourceVolumeHelp	Total size of the source files included by the task filters.	Полный объём файлов в источниках с учётом фильтров задания.
+SourceVolumeChecking	Measuring source files…	Идёт подсчёт объёма источников…
+SourceVolumeCheckingBytes	Measuring… {0}	Подсчёт… {0}
+SourceVolumeQueued	Waiting to measure	Ожидает подсчёта
+SourceVolumeUnavailable	Size is unavailable	Объём пока недоступен

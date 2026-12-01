@@ -33,6 +33,16 @@ internal sealed class LinuxBackupPlatform(ConfigStore config, ShadowCopies shado
 
     public override IArchiveProvider Archives => _archives;
 
+#if CUSTOS_PACKAGE_MANAGED
+    public override bool SupportsSourceVolume => true;
+#endif
+
+    public override bool SupportsAdaptiveCompression => true;
+
+    public override int? CompressionPhysicalCores => LinuxBackupResources.PhysicalCores;
+
+    public override CompressionMemory? ReadCompressionMemory() => LinuxBackupResources.ReadCompressionMemory();
+
     public override string GetArchivePassword(string credentialId)
     {
         var credential = config.GetCredential(credentialId);

@@ -10,6 +10,29 @@ namespace Custos.Gui.Tests;
 public sealed class JournalTests
 {
     [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void The_log_copies_the_selected_rows_in_display_order(bool showTask) => Sta.Run("ru-RU", () =>
+    {
+        var time = new DateTimeOffset(2026, 11, 27, 0, 0, 0, TimeSpan.Zero);
+        string message = new('я', 1200);
+        using var log = new LogView(showTask);
+        _ = log.Handle;
+        log.Reset([
+            new() { Seq = 1, Time = time, Level = LogLineLevels.Warning, TaskName = "Office", Text = message },
+            new() { Seq = 2, Time = time, Text = "unselected" },
+            new() { Seq = 3, Time = time.AddSeconds(5), Level = LogLineLevels.Error, Text = "failed" },
+        ]);
+        log.Items[2].Selected = true;
+        log.Items[0].Selected = true;
+
+        Assert.True(log.MultiSelect);
+        Assert.Equal(string.Join(Environment.NewLine,
+            LogText.Format(time, LogLineLevels.Warning, "Office", message),
+            LogText.Format(time.AddSeconds(5), LogLineLevels.Error, null, "failed")), log.SelectedText());
+    });
+
+    [Theory]
     [InlineData("en-US")]
     [InlineData("ru-RU")]
     public void Live_entries_keep_their_local_dates_across_midnight(string culture) => Sta.Run(culture, () =>
@@ -211,14 +234,18 @@ public sealed class JournalTests
         Assert.Equal(nameof(StateIcon.Warning), form.Log.Items[2].ImageKey);
         Assert.Equal(Strings.Format(Strings.RunLogCount, Ui.Number(3), Ui.Number(3)), form.StatusText);
         Assert.True(Assert.Single(Sta.Find<Button>(form), b => b.Text == Strings.RunLogShowFile).Enabled);
+        var copyAll = Assert.Single(Sta.Find<Button>(form), b => b.Text == Strings.RunLogCopyAll);
+        Assert.True(copyAll.Enabled);
 
         form.ShowResult(new RunLogResult { Found = true, Path = "x", Total = 150000, Matched = 20000, Lines = [new LogLine { Text = "last" }] });
         Assert.Equal(Strings.Format(Strings.RunLogTruncated, Ui.Number(150000), Ui.Number(20000), Ui.Number(1)), form.StatusText);
+        Assert.True(copyAll.Enabled);
 
         form.ShowResult(new RunLogResult { Found = false, RetentionDays = 180 });
         Assert.Empty(form.Log.Items);
         Assert.Equal(Strings.Format(Strings.RunLogGone, 180), form.StatusText);
         Assert.False(Assert.Single(Sta.Find<Button>(form), b => b.Text == Strings.RunLogShowFile).Enabled);
+        Assert.False(copyAll.Enabled);
     });
 
     [Theory]

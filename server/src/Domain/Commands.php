@@ -18,7 +18,7 @@ final class Commands
     public const FINAL = ['done', 'failed', 'rejected', 'expired', 'cancelled'];
 
     /** Commands the agent refuses when "allow the server to change tasks" is off on the machine (A.4). */
-    public const EDITS = ['task.upsert', 'task.delete', 'task.enable', 'task.disable', 'settings.update'];
+    public const EDITS = ['task.upsert', 'task.schedule', 'task.delete', 'task.enable', 'task.disable', 'settings.update'];
 
     private const HOUR = 3600;
     private const DAY = 86400;
@@ -32,6 +32,7 @@ final class Commands
         'task.enable' => 7 * self::DAY,
         'task.disable' => 7 * self::DAY,
         'task.upsert' => 7 * self::DAY,
+        'task.schedule' => 7 * self::DAY,
         'task.delete' => 7 * self::DAY,
         'settings.update' => 7 * self::DAY,
         'log.fetch' => self::DAY,
@@ -203,13 +204,16 @@ final class Commands
      *
      * @return list<array{id: string, kind: string, payload: object, expires_at: string}>
      */
-    public function deliver(string $agentId, bool $remoteRestore = false): array
+    public function deliver(string $agentId, bool $remoteRestore = false, bool $scheduleEdit = false): array
     {
-        return $this->db->transaction(function () use ($agentId, $remoteRestore) {
+        return $this->db->transaction(function () use ($agentId, $remoteRestore, $scheduleEdit) {
             $rows = $this->db->all(
                 "SELECT id, kind, payload, expires_at FROM commands
                  WHERE agent_id = ? AND status = 'queued' AND expires_at > ? AND restore_obsolete = 0"
-                 . ($remoteRestore ? '' : " AND kind NOT LIKE 'restore.%'") . ' ORDER BY created_at, id FOR UPDATE',
+                 . ($remoteRestore ? '' : " AND kind NOT LIKE 'restore.%'")
+                 . ($scheduleEdit ? " AND (schedule_after IS NULL OR EXISTS (SELECT 1 FROM commands previous
+                        WHERE previous.id = commands.schedule_after AND previous.agent_id = commands.agent_id AND previous.status = 'done'))"
+                     : " AND kind <> 'task.schedule'") . ' ORDER BY created_at, id FOR UPDATE',
                 [$agentId, Time::now()]
             );
             $now = Time::now();
@@ -251,6 +255,10 @@ final class Commands
             [$status, $message, $data === null ? null : json_encode($data, self::JSON_FLAGS), Time::now(), strtolower($commandId)]
         );
         if ($changed !== 0 && $status !== 'done') {
+            if ($command['kind'] === 'task.schedule') {
+                $this->db->exec("UPDATE commands SET status='cancelled', result_at=?
+                    WHERE schedule_after=? AND agent_id=? AND status='queued'", [Time::now(), strtolower($commandId), $agentId]);
+            }
             $taskId = $command['task_id'] ?? ($payload['task_id'] ?? null);
             $this->notices->add('command.failed', $agentId, is_string($taskId) ? $taskId : null,
                 ['kind' => $command['kind'], 'status' => $status, 'message' => (string) $message]);

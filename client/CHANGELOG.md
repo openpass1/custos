@@ -16,6 +16,18 @@ How to write it:
 
 The edition for Windows 7 and 8.1 has its own file, [CHANGELOG-legacy.md](CHANGELOG-legacy.md).
 
+## 1.6.1
+
+### Added
+- macOS and Linux Desktop: See the total size of filtered source files in the task list and card, measured in the background.
+- macOS and Linux Desktop: Set the 7-Zip dictionary size and thread count, and see an estimate of compression memory.
+
+### Improved
+- macOS and Linux Desktop: Select and copy multiple entries in the journal and run log, or copy the entire run log.
+- macOS and Linux Desktop: Start new tasks with the Full backup type selected.
+- macOS: Fit automatic 7-Zip settings to physical cores, available memory, and system memory pressure.
+- Linux: Fit automatic 7-Zip settings to CPU and memory limits for both desktop and headless backups.
+
 ## 1.6.0
 
 ### Added

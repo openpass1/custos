@@ -54,6 +54,8 @@ public sealed class RegisterBody
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public bool? RemoteRestore { get; set; } = CustosEdition.IsLinux ? true : null;
 
+    public bool ScheduleEdit { get; set; } = true;
+
     public required string TimeZone { get; set; }
 
     public required string PublicKey { get; set; }
@@ -86,6 +88,8 @@ public sealed class HeartbeatBody
 
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public bool? RemoteRestore { get; set; } = CustosEdition.IsLinux ? true : null;
+
+    public bool ScheduleEdit { get; set; } = true;
 
     public string? SevenzipVersion { get; set; }
 
@@ -159,6 +163,7 @@ public static class CommandKinds
     public const string TaskEnable = "task.enable";
     public const string TaskDisable = "task.disable";
     public const string TaskUpsert = "task.upsert";
+    public const string TaskSchedule = "task.schedule";
     public const string TaskDelete = "task.delete";
     public const string SettingsUpdate = "settings.update";
     public const string LogFetch = "log.fetch";
@@ -175,7 +180,7 @@ public static class CommandKinds
     /// <summary>Commands refused when «Allow the server to change tasks» is off (A.4).</summary>
     public static readonly IReadOnlySet<string> Edits = new HashSet<string>(StringComparer.Ordinal)
     {
-        TaskUpsert, TaskDelete, TaskEnable, TaskDisable, SettingsUpdate, RestoreList, RestoreStart, RestoreStatus, RestoreStop,
+        TaskUpsert, TaskSchedule, TaskDelete, TaskEnable, TaskDisable, SettingsUpdate, RestoreList, RestoreStart, RestoreStatus, RestoreStop,
     };
 }
 

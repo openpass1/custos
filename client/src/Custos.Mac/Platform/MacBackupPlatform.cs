@@ -25,6 +25,14 @@ internal sealed class MacBackupPlatform(ConfigStore config, ShadowCopies shadows
 
     public override IArchiveProvider Archives => _archives;
 
+    public override bool SupportsSourceVolume => true;
+
+    public override bool SupportsAdaptiveCompression => true;
+
+    public override int? CompressionPhysicalCores => MacCompressionResources.PhysicalCores;
+
+    public override CompressionMemory? ReadCompressionMemory() => MacCompressionResources.ReadMemory();
+
     public override string ComputerName => MacComputerName.Value;
 
     private static readonly Lazy<string> MacComputerName = new(() =>

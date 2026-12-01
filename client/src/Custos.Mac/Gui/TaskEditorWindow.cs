@@ -4,10 +4,12 @@ using Avalonia.Controls;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Platform.Storage;
+using Custos.Core.Archives.SevenZip;
 using Custos.Core.Ipc;
 using Custos.Core.Model;
 using Custos.Core.Text;
 using Custos.Gui;
+using Custos.Service.Platform;
 
 namespace Custos.Mac.Gui;
 
@@ -883,6 +885,11 @@ internal sealed class ArchivePage : EditorPage
     private readonly RadioButton _zip;
     private readonly RadioButton _sevenZip;
     private readonly ComboBox _level;
+    private readonly ComboBox _dictionary;
+    private readonly ComboBox _threads;
+    private readonly int? _physicalCores;
+    private readonly StackPanel _compression;
+    private readonly TextBlock _estimate = new() { VerticalAlignment = VerticalAlignment.Center, TextWrapping = TextWrapping.Wrap };
     private readonly NumericUpDown _split;
     private readonly CheckBox _encrypt;
     private readonly CheckBox _encryptNames;
@@ -901,8 +908,33 @@ internal sealed class ArchivePage : EditorPage
         _none = Ui.Radio("format", Strings.ArchiveNone, archive.Format == ArchiveFormats.None);
         _zip = Ui.Radio("format", Strings.ArchiveZip, archive.Format == ArchiveFormats.Zip, MacStrings.ArchiveZipHelp);
         _sevenZip = Ui.Radio("format", Strings.ArchiveSevenZip, archive.Format == ArchiveFormats.SevenZip, Strings.ArchiveSevenZipHelp);
-        _level = Ui.Choice([("0", Strings.ArchiveLevel0), ("1", Strings.ArchiveLevel1), ("3", "3"), ("5", Strings.ArchiveLevel5), ("7", "7"), ("9", Strings.ArchiveLevel9)],
-            archive.Level.ToString(CultureInfo.InvariantCulture));
+        _level = Ui.Choice(Enumerable.Range(0, 10).Select(level => (Value(level), level switch
+        {
+            0 => Strings.ArchiveLevel0,
+            1 => Strings.ArchiveLevel1,
+            5 => Strings.ArchiveLevel5,
+            9 => Strings.ArchiveLevel9,
+            _ => level.ToString(CultureInfo.CurrentCulture),
+        })), Value(Math.Clamp(archive.Level, 0, 9)));
+        _physicalCores = context.Monitor.Snapshot?.SevenZipPhysicalCores ?? MacCompressionResources.PhysicalCores;
+        int manualThreads = Math.Clamp(archive.SevenZipThreads.GetValueOrDefault(), 0, SevenZipCompression.MaxThreads);
+        int maxThreads = Math.Min(SevenZipCompression.MaxThreads, Math.Max(Environment.ProcessorCount, manualThreads));
+        string autoThreads = _physicalCores is { } cores ? Strings.Format(MacStrings.ArchiveAutoCores, cores) : MacStrings.ArchiveAuto;
+        _threads = Ui.Choice([(Value(0), autoThreads), .. Enumerable.Range(1, maxThreads)
+            .Select(threads => (Value(threads), threads.ToString(CultureInfo.CurrentCulture)))], Value(manualThreads));
+        _dictionary = Ui.Choice([(Value(0), MacStrings.ArchiveAuto), .. DictionaryChoices()], Value(archive.SevenZipDictionaryBytes.GetValueOrDefault()));
+        var help = Ui.Help(MacStrings.ArchiveMemoryHelp);
+        help.VerticalAlignment = VerticalAlignment.Center;
+        help.Margin = new Thickness(0);
+        var estimate = new Border
+        {
+            Classes = { "archive-estimate" },
+            Child = Ui.Horizontal(_estimate, help),
+        };
+        _compression = Ui.Stack(Ui.Row(MacStrings.ArchiveDictionary, _dictionary), Ui.Row(MacStrings.ArchiveThreads, _threads), estimate);
+        _level.SelectionChanged += (_, _) => UpdateCompression();
+        _dictionary.SelectionChanged += (_, _) => UpdateCompression();
+        _threads.SelectionChanged += (_, _) => UpdateCompression();
         _split = Ui.Number(archive.SplitMb, 0, 1_000_000);
         _encrypt = Ui.Check(Strings.ArchiveEncrypt, archive.Encrypt);
         _encryptNames = Ui.Check(Strings.ArchiveEncryptNames, archive.EncryptNames);
@@ -920,6 +952,7 @@ internal sealed class ArchivePage : EditorPage
         context.TypeChanged += (_, _) => ShowRows();
         _options = Ui.Stack(
             Ui.Row(Strings.ArchiveLevel, _level, Strings.ArchiveLevelHelp),
+            _compression,
             Ui.Row(Strings.ArchiveSplit, Ui.Horizontal(_split, new TextBlock { Text = Strings.ArchiveMb }), Strings.ArchiveSplitHelp),
             Ui.Heading(Strings.ArchiveEncryption),
             _encrypt,
@@ -956,7 +989,13 @@ internal sealed class ArchivePage : EditorPage
     {
         var archive = task.Archive;
         archive.Format = Context.BackupType == BackupTypes.Mirror ? ArchiveFormats.None : Format;
-        archive.Level = int.Parse(Ui.Read(_level), CultureInfo.InvariantCulture);
+        archive.Level = ReadNumber(_level);
+        if (archive.Format == ArchiveFormats.SevenZip)
+        {
+            archive.SevenZipDictionaryBytes = ReadOptional(_dictionary);
+            archive.SevenZipThreads = ReadOptional(_threads);
+        }
+
         archive.SplitMb = Format == ArchiveFormats.SevenZip ? Ui.Read(_split) : 0;
         archive.Encrypt = archive.Format != ArchiveFormats.None && Ui.Read(_encrypt);
         archive.EncryptNames = archive.Format == ArchiveFormats.SevenZip && archive.Encrypt && Ui.Read(_encryptNames);
@@ -973,8 +1012,35 @@ internal sealed class ArchivePage : EditorPage
         _options.IsVisible = !mirror && Format != ArchiveFormats.None;
         _split.IsEnabled = Format == ArchiveFormats.SevenZip;
         _encryptNames.IsEnabled = Format == ArchiveFormats.SevenZip && Ui.Read(_encrypt);
+        UpdateCompression();
         _passwordState.Text = _passwordId is null ? Strings.ArchivePasswordNotSet : Strings.ArchivePasswordSet;
     }
+
+    private void UpdateCompression()
+    {
+        int level = ReadNumber(_level);
+        _compression.IsVisible = Format == ArchiveFormats.SevenZip && Context.BackupType != BackupTypes.Mirror && level > 0;
+        if (_compression.IsVisible)
+        {
+            long bytes = SevenZipCompression.Estimate(level, ReadOptional(_dictionary), ReadOptional(_threads), _physicalCores ?? 1);
+            _estimate.Text = Strings.Format(MacStrings.ArchiveMemoryEstimate, Sizes.Format(bytes));
+        }
+    }
+
+    private static IEnumerable<(string Value, string Text)> DictionaryChoices()
+    {
+        for (long bytes = SevenZipCompression.MinDictionaryBytes; bytes <= SevenZipCompression.MaxDictionaryBytes; bytes *= 2)
+        {
+            yield return (Value((int)bytes), Sizes.Format(bytes));
+        }
+    }
+
+    private static string Value(int value) => value.ToString(CultureInfo.InvariantCulture);
+
+    private static int ReadNumber(ComboBox box) =>
+        int.TryParse(Ui.Read(box), NumberStyles.None, CultureInfo.InvariantCulture, out int value) ? value : 0;
+
+    private static int? ReadOptional(ComboBox box) => ReadNumber(box) is var value && value > 0 ? value : null;
 
     private async Task SetPasswordAsync()
     {

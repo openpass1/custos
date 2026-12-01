@@ -2883,4 +2883,67 @@ Keep the export password: without it the passwords in the file cannot be read.</
 
 Update now? The service downloads the 32-bit installer from the official 7-Zip page on GitHub, checks its SHA-256, takes 7z.dll from it, tests it and only then replaces the old file (kept as 7z.dll.old). Tasks wait meanwhile; it takes about a minute.</value>
   </data>
+  <data name="LogCopyLine" xml:space="preserve">
+    <value>Copy entry</value>
+  </data>
+  <data name="LogCopySelected" xml:space="preserve">
+    <value>Copy selected entries</value>
+  </data>
+  <data name="LogCopyUnavailable" xml:space="preserve">
+    <value>Clipboard is unavailable.</value>
+  </data>
+  <data name="RunLogCopyAll" xml:space="preserve">
+    <value>Copy all</value>
+  </data>
+  <data name="RunLogCopyAllHelp" xml:space="preserve">
+    <value>Copies the entire run log, including entries hidden by filters or the display limit.</value>
+  </data>
+  <data name="RunLogCopyIncomplete" xml:space="preserve">
+    <value>Could not read the entire run log.</value>
+  </data>
+  <data name="RunLogCopyTooLarge" xml:space="preserve">
+    <value>The run log is too large for the clipboard. Open the log file to read it.</value>
+  </data>
+  <data name="RunLogCopied" xml:space="preserve">
+    <value>Run log copied</value>
+  </data>
+  <data name="ArchiveAuto" xml:space="preserve">
+    <value>Auto</value>
+  </data>
+  <data name="ArchiveAutoCores" xml:space="preserve">
+    <value>Auto (physical cores: {0})</value>
+  </data>
+  <data name="ArchiveDictionary" xml:space="preserve">
+    <value>Dictionary size</value>
+  </data>
+  <data name="ArchiveThreads" xml:space="preserve">
+    <value>Compression threads</value>
+  </data>
+  <data name="ArchiveMemoryEstimate" xml:space="preserve">
+    <value>Compression memory ≈ {0}</value>
+  </data>
+  <data name="ArchiveMemoryHelp" xml:space="preserve">
+    <value>The estimate uses the 32-bit 7-Zip formula for the selected level, dictionary and threads. Auto uses the standard dictionary for the level and caps the thread count at the number of available physical cores. At run time, CUSTOS also checks available memory. It can lower the thread count or the dictionary size when those settings are on Auto.</value>
+  </data>
+  <data name="ColumnSourceVolume" xml:space="preserve">
+    <value>Size</value>
+  </data>
+  <data name="CardSourceVolume" xml:space="preserve">
+    <value>Source size</value>
+  </data>
+  <data name="SourceVolumeHelp" xml:space="preserve">
+    <value>Total size of the source files included by the task filters.</value>
+  </data>
+  <data name="SourceVolumeChecking" xml:space="preserve">
+    <value>Measuring source files…</value>
+  </data>
+  <data name="SourceVolumeCheckingBytes" xml:space="preserve">
+    <value>Measuring… {0}</value>
+  </data>
+  <data name="SourceVolumeQueued" xml:space="preserve">
+    <value>Waiting to measure</value>
+  </data>
+  <data name="SourceVolumeUnavailable" xml:space="preserve">
+    <value>Size is unavailable</value>
+  </data>
 </root>

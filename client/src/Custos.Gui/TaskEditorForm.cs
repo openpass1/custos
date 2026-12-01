@@ -121,7 +121,7 @@ internal sealed class TaskEditorForm : Form
     /// <summary>A new task with the defaults of appendix A.9 and a name not used yet.</summary>
     public static TaskDefinition NewTask(AgentSnapshot? snapshot)
     {
-        var task = new TaskDefinition { Name = Strings.NewTaskName };
+        var task = new TaskDefinition { Name = Strings.NewTaskName, BackupType = BackupTypes.Full };
         for (int i = 2; snapshot?.Tasks.Any(t => string.Equals(t.Name, task.Name, StringComparison.OrdinalIgnoreCase)) == true; i++)
         {
             task.Name = $"{Strings.NewTaskName} {i}";
@@ -558,6 +558,15 @@ internal abstract class EditorPage : UserControl
     protected EditorContext Context { get; }
 
     protected ToolTip ToolTip => Context.ToolTip;
+
+    protected static TableLayoutPanel InformationPanel(int columns = 1) => new()
+    {
+        AutoSize = true,
+        ColumnCount = columns,
+        BackColor = SystemColors.ControlLight,
+        Padding = new Padding(8, 4, 8, 4),
+        Margin = new Padding(0, 4, 0, 6),
+    };
 
     public abstract void LoadFrom(TaskDefinition task);
 

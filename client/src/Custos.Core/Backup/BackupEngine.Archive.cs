@@ -86,7 +86,7 @@ public sealed partial class BackupEngine
         var startedLocal = TimeZoneInfo.ConvertTime(run.Request.StartedAt, run.Request.TimeZone).DateTime;
         run.SetName = UniqueAcrossTargets(run, SetNaming.Expand(task.Layout.NameTemplate, task.Name, startedLocal, _platform.ComputerName, run.BackupType));
 
-        var compression = sevenZip && options.Level > 0 && OperatingSystem.IsWindows() && !CustosEdition.IsLegacy
+        var compression = sevenZip && options.Level > 0 && _platform.SupportsAdaptiveCompression
             ? PlanSevenZip(options)
             : null;
 
@@ -190,11 +190,11 @@ public sealed partial class BackupEngine
     private SevenZipPlan PlanSevenZip(ArchiveOptions options)
     {
         _diagnostics?.Stage("plan_compression");
-        var memory = WindowsBackupResources.ReadMemory();
+        var memory = _platform.ReadCompressionMemory();
         long? budget = memory?.CompressionBudget();
-        int? cores = WindowsBackupResources.PhysicalCores;
+        int? cores = _platform.CompressionPhysicalCores;
         var plan = SevenZipCompression.Fit(options, cores ?? 1, budget);
-        _diagnostics?.Write($"7-Zip memory plan: physical_cores={cores}, physical_available_bytes={memory?.AvailablePhysical}, commit_available_bytes={memory?.AvailablePageFile}, budget_bytes={budget}, requested_dictionary_bytes={options.SevenZipDictionaryBytes}, requested_threads={options.SevenZipThreads}, dictionary_bytes={plan?.DictionaryBytes}, thread_limit={plan?.Threads}, estimated_bytes={plan?.EstimatedBytes}");
+        _diagnostics?.Write($"7-Zip memory plan: physical_cores={cores}, physical_available_bytes={memory?.AvailablePhysicalBytes}, commit_available_bytes={memory?.AvailableCommitBytes}, virtual_available_bytes={memory?.AvailableVirtualBytes}, process_limit_available_bytes={memory?.AvailableLimitBytes}, budget_bytes={budget}, requested_dictionary_bytes={options.SevenZipDictionaryBytes}, requested_threads={options.SevenZipThreads}, dictionary_bytes={plan?.DictionaryBytes}, thread_limit={plan?.Threads}, estimated_bytes={plan?.EstimatedBytes}");
         if (plan is not null)
         {
             return plan;
