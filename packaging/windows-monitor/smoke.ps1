@@ -54,6 +54,31 @@ try {
     if ($updates.Content -notmatch 'Windows installer' -or $updates.Content -match 'action="[^"]*/updates/site/upload"') {
         throw 'Authenticated updates page did not show the Windows installation instructions'
     }
+    $taskKey = Check analytics-fixture
+    $calendar = Invoke-WebRequest "$base/analytics" -WebSession $browser
+    $planner = Invoke-WebRequest "$base/analytics?view=planner" -WebSession $browser
+    if ($calendar.Content -notmatch 'class="analytics-month"' -or
+        $planner.Content -notmatch 'data-page-size' -or
+        $planner.Content -notmatch 'value="50"' -or $planner.Content -notmatch 'value="all"') {
+        throw 'Monitor Setup did not serve the calendar and planner'
+    }
+    $asset = [regex]::Match($planner.Content, 'src="(/assets/storage-planner\.js[^"]*)"').Groups[1].Value
+    if (!$asset) { throw 'Planner script reference is missing' }
+    $script = Invoke-WebRequest "$base$asset" -WebSession $browser
+    if ($script.Content -notmatch 'data-planner') { throw 'Apache did not serve the planner script' }
+    $group = [regex]::Match($planner.Content, 'data-group="([^"]+)"').Groups[1].Value
+    $draft = @{}
+    $draft[$taskKey] = @{times=@('02:00'); revision=1}
+    $previewForm = @{
+        _csrf=[regex]::Match($planner.Content, $pattern).Groups[1].Value
+        group=$group; from='23:00'; to='07:00'; draft=($draft | ConvertTo-Json -Compress -Depth 4); targets='[]'
+    }
+    $preview = Invoke-RestMethod "$base/analytics/plan/preview" -WebSession $browser -Method Post `
+        -ContentType 'application/x-www-form-urlencoded' -Body $previewForm
+    if ($preview.changes.$taskKey.times[0] -ne '02:00' -or @($preview.issues.PSObject.Properties).Count -ne 0) {
+        throw 'The packaged planner could not validate a start time'
+    }
+
     $connection = Check connection
     $url, $code = $connection -split '#', 2
     Stop-Service CustosService

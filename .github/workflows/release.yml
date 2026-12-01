@@ -18,8 +18,9 @@ name: Release
 # GitHub by client/linux/build-linux.sh. Include the Linux desktop packages on those runners unless Linux desktop is
 # unchecked. The Monitor update ZIP describes the desktop packages and leaves them as separate release files.
 #
-# A pull request that changes this file or release-notes.sh builds every part with a test version and publishes
-# nothing. The changelogs themselves are checked by changelog.yml.
+# A Monitor release includes the Linux site package and the offline Windows installer from the same commit.
+# On pull requests this workflow builds test packages without publishing. Windows Setup is tested by windows-monitor.yml.
+# The changelogs themselves are checked by changelog.yml.
 on:
   workflow_dispatch:
     inputs:
@@ -452,8 +453,15 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
+  server-windows:
+    needs: check
+    if: github.event_name == 'workflow_dispatch' && needs.check.outputs.server == 'true'
+    uses: ./.github/workflows/windows-monitor.yml
+    with:
+      artifact_name: release-server-windows
+
   publish:
-    needs: [check, client, legacy, macos, linux-package, server]
+    needs: [check, client, legacy, macos, linux-package, server, server-windows]
     if: >-
       always() && github.event_name == 'workflow_dispatch' && needs.check.result == 'success' &&
       (needs.client.result == 'success' || needs.macos.result == 'success' || needs.linux-package.result == 'success' ||
@@ -462,7 +470,7 @@ jobs:
       (needs.check.outputs.macos != 'true' || needs.macos.result == 'success') &&
       (needs.check.outputs.linux != 'true' || needs.linux-package.result == 'success') &&
       (needs.check.outputs.legacy != 'true' || needs.legacy.result == 'success') &&
-      (needs.check.outputs.server != 'true' || needs.server.result == 'success')
+      (needs.check.outputs.server != 'true' || (needs.server.result == 'success' && needs.server-windows.result == 'success'))
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -485,6 +493,14 @@ jobs:
         run: |
           set -euo pipefail
           cd out
+          if [ "$PART" = server ]; then
+            for file in "custos-server-$VERSION.zip" "CUSTOS-Monitor-Setup-$VERSION-x64.exe" install.sh; do
+              if [ ! -s "$file" ]; then
+                echo "::error::Missing Monitor release file: $file"
+                exit 1
+              fi
+            done
+          fi
           sha256sum -- * > SHA256SUMS.txt
           cat SHA256SUMS.txt
           # The changes of this version, then one line of links. English only: the guides have the Russian.
@@ -518,7 +534,7 @@ jobs:
               links="**Install:** [guide]($blob/client/README.md#edition-for-windows-7-and-81) · **All changes:** [CHANGELOG]($blob/client/CHANGELOG-legacy.md)" ;;
             server)
               title="CUSTOS Monitor $VERSION"
-              links="**Install:** [Quick start]($blob/README.md#quick-start) · **Update:** [guide]($blob/server/INSTALL.en.md#updating) · **All changes:** [CHANGELOG]($blob/server/CHANGELOG.md)" ;;
+              links="**Install:** [Linux]($blob/server/INSTALL.en.md) · [Windows]($blob/packaging/windows-monitor/README.md) · **All changes:** [CHANGELOG]($blob/server/CHANGELOG.md)" ;;
           esac
           printf '\n%s · **Checksums:** `SHA256SUMS.txt`\n' "$links" >> ../notes.md
           cat ../notes.md

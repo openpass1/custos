@@ -1,6 +1,12 @@
 name: Windows Monitor installer
 on:
   workflow_dispatch:
+  workflow_call:
+    inputs:
+      artifact_name:
+        description: 'Artifact for the joint Monitor release'
+        type: string
+        required: true
   pull_request:
     paths:
       - 'packaging/windows-monitor/**'
@@ -27,7 +33,15 @@ jobs:
       - name: Install, connect an agent, upgrade and uninstall
         run: ./packaging/windows-monitor/smoke.ps1 -Installer (Get-ChildItem dist/*.exe).FullName
       - uses: actions/upload-artifact@v7
+        if: inputs.artifact_name == ''
         with:
           path: dist/*.exe
           archive: false
           if-no-files-found: error
+      - uses: actions/upload-artifact@v7
+        if: inputs.artifact_name != ''
+        with:
+          name: ${{ inputs.artifact_name }}
+          path: dist/*.exe
+          if-no-files-found: error
+          retention-days: 7

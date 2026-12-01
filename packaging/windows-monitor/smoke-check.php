@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 use Custos\App;
 use Custos\Domain\RegistrationKey;
+use Custos\Infra\Crypto;
+use Custos\Infra\Time;
 
 $site = $argv[1];
 require $site . '/vendor/autoload.php';
@@ -16,6 +18,25 @@ if ($argv[2] === 'connection') {
 }
 if ($argv[2] === 'agent') {
     echo (int) $app->db()->value('SELECT COUNT(*) FROM agents WHERE hostname = ? AND agent_version = ?', [getenv('COMPUTERNAME'), '1.6.0']);
+    exit;
+}
+if ($argv[2] === 'analytics-fixture') {
+    // A reported task with a previous run gives the installed planner a duration to work with.
+    $agent = Crypto::uuid4();
+    $task = Crypto::uuid4();
+    $now = time();
+    $data = ['backup_type' => 'full', 'schedule' => ['type' => 'daily', 'times' => ['01:00']],
+        'destinations' => [['id' => Crypto::uuid4(), 'kind' => 'unc', 'path' => '//smoke-nas/backups']]];
+    $db = $app->db();
+    $db->exec("INSERT INTO agents (id,status,hostname,time_zone,machine_guid,public_key,key_sha256,key_fingerprint,first_seen_at)
+        VALUES (?,'approved','Analytics test agent',?,?,'test',?,'test',?)",
+        [$agent, $app->config->timezone(), $agent, hash('sha256', $agent), Time::db($now)]);
+    $db->exec("INSERT INTO tasks (agent_id,id,revision,name,enabled,data,first_seen_at)
+        VALUES (?,?,1,'Night backup',1,?,?)", [$agent, $task, json_encode($data, JSON_THROW_ON_ERROR), Time::db($now)]);
+    $db->exec("INSERT INTO runs (id,agent_id,task_id,task_revision,backup_type,started_at,finished_at,duration_s,status,received_at)
+        VALUES (?,?,?,1,'full',?,?,180,'success',?)",
+        [Crypto::uuid4(), $agent, $task, Time::db($now - 360), Time::db($now - 180), Time::db($now)]);
+    echo $agent . '/' . $task;
     exit;
 }
 if (Custos\Http\Request::basePath('/index.php') !== '' || Custos\Http\Request::basePath('/monitor/index.php') !== '/monitor') {

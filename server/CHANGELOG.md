@@ -15,6 +15,7 @@ How to write it:
 ## 1.5.0
 
 ### Added
+- Install CUSTOS Monitor on Windows 10 and 11 with one offline x64 installer.
 - See actual runs, 90-day forecasts and overlaps on shared storage in one load calendar.
 - Arrange and apply backup start times across machines, with a configurable window and an Undo action.
 - Compare run durations and source sizes, review verified backup dates and track when backups finish past the window.
