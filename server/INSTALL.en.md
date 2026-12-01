@@ -444,6 +444,14 @@ The script uses the same GitHub release channel as the site. It shows the instal
 - **Return to the previous version** (the one installed before the last update): `php8.4 bin/update.php --rollback`. If the update changed database tables, the script lists them and warns that what was written to them after the update is lost.
 - **The site keeps showing "The site is being updated".** Wait 2 minutes: if the update was interrupted (for example, the server was restarted), cron puts the old version back by itself. If the page stays, run `php8.4 bin/update.php --check` in the `server` folder and send what it prints.
 
+**If you already extracted the archive over an existing installation.** Update the database schema after replacing the files. As the site user, open the site's `server` directory and run:
+
+```bash
+php8.4 bin/migrate.php
+```
+
+Use the PHP version selected for the site in CloudPanel. The script applies pending migrations. For example, an upgrade from 1.5.0 to 1.5.1 prints `Applied migration 016_problem_views.sql`. A second run prints `Database schema is up to date`. Once the command succeeds, open the home page.
+
 For a version older than 0.4.11, see the [upgrade history](UPGRADE-HISTORY.en.md). See the [changelog](CHANGELOG.md) for changes in published versions.
 
 ### Deploy client updates
