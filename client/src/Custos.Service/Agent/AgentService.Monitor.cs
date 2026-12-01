@@ -303,6 +303,7 @@ internal sealed partial class AgentService : IMonitorHost
         CommandKinds.TaskEnable => Sync(() => RemoteEnable(command, enabled: true)),
         CommandKinds.TaskDisable => Sync(() => RemoteEnable(command, enabled: false)),
         CommandKinds.TaskUpsert => Sync(() => RemoteUpsert(command)),
+        CommandKinds.TaskSchedule => Sync(() => RemoteSchedule(command)),
         CommandKinds.TaskDelete => Sync(() => RemoteDelete(command)),
         CommandKinds.SettingsUpdate => Sync(() => RemoteSettings(command)),
         CommandKinds.LogFetch => SendLogAsync(command, cancellationToken),
@@ -411,6 +412,66 @@ internal sealed partial class AgentService : IMonitorHost
         }
 
         Log(LogLineLevels.Info, Messages.Format(enabled ? Messages.MonitorTaskEnabled : Messages.MonitorTaskDisabled, change.Saved.Name), change.Saved.Id);
+        NoteConfigChange(change.Saved);
+        PublishSnapshot();
+        _scheduleWake.Release();
+        return CommandOutcome.Done();
+    }
+
+    private CommandOutcome RemoteSchedule(MonitorCommand command)
+    {
+        var payload = command.Payload;
+        if (payload.ValueKind != JsonValueKind.Object
+            || Text(payload, "task_id") is not { } id
+            || !payload.TryGetProperty("base_revision", out var revision) || !revision.TryGetInt32(out int expected)
+            || !payload.TryGetProperty("times", out var times) || times.ValueKind != JsonValueKind.Array)
+        {
+            return CommandOutcome.Failed(Messages.Format(Messages.MonitorPayloadMissing, "task_id, base_revision, times"));
+        }
+
+        var task = _config.GetTask(id);
+        if (task is null)
+        {
+            return CommandOutcome.Failed(Messages.ConfigTaskGone);
+        }
+
+        if (task.Revision != expected)
+        {
+            return CommandOutcome.Failed("schedule_revision_conflict");
+        }
+
+        var newTimes = new List<string>();
+        foreach (var time in times.EnumerateArray())
+        {
+            if (time.ValueKind != JsonValueKind.String
+                || !TimeSpan.TryParseExact(time.GetString(), @"hh\:mm", System.Globalization.CultureInfo.InvariantCulture, out _))
+            {
+                return CommandOutcome.Failed(Messages.Format(Messages.MonitorPayloadMissing, "times"));
+            }
+            newTimes.Add(time.GetString()!);
+        }
+        if (newTimes.Count != task.Schedule.Times.Count || newTimes.Distinct(StringComparer.Ordinal).Count() != newTimes.Count)
+        {
+            return CommandOutcome.Failed(Messages.Format(Messages.MonitorPayloadMissing, "times"));
+        }
+
+        task.Schedule.Times = newTimes;
+        TaskChange change;
+        string by = Text(payload, "login") ?? ServerUser;
+        try
+        {
+            change = _config.SaveTask(task, expected, "server:" + by, DateTimeOffset.UtcNow);
+        }
+        catch (ConfigException ex)
+        {
+            return CommandOutcome.Failed(ex.IsConflict ? "schedule_revision_conflict" : ex.Message);
+        }
+
+        if (change.ScheduleReset)
+        {
+            SetLastSlot(id, DateTimeOffset.UtcNow);
+        }
+        Log(LogLineLevels.Info, Messages.Format(Messages.MonitorTaskChanged, change.Saved.Name, by), id);
         NoteConfigChange(change.Saved);
         PublishSnapshot();
         _scheduleWake.Release();

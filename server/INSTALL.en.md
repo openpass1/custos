@@ -269,6 +269,18 @@ that server. Approve the machine under **Machines**. [Linux agent requirements a
 
 ---
 
+### Shared storage load
+
+Under **Analytics → Load calendar**, choose a storage and a date. The calendar shows reports from the last 30 days and a 90-day forecast. Each bar covers the whole run, from preparation through verification. The calendar flags overlaps, gaps of up to 10 minutes, and runs past the end of the window. Set the window on the calendar or in the planner.
+
+If machines reach a NAS by hostname, IP address or a Linux mount, open **Group destinations** and give those destinations the same group name.
+
+In **Schedule planner**, select the machines and click **Arrange selected**. The arrow beside a machine or start time finds a new time for that row. You can also drag a bar or enter a start time. Monitor checks upcoming dates across every destination for that task, including monthly schedules and windows that cross midnight. Tasks with no duration history have limited estimates.
+
+Click **Apply changes** and review the old and new start times. Applying a change requires a client that supports schedule edits and allows editing from Monitor. A client with a newer version of the task rejects the command. You can undo the latest batch from the notification or the list of recent schedule changes.
+
+**Duration** compares slower runs with source size and concurrent tasks. **Backup verification** shows the age of the newest verified copy.
+
 ## Part 9. Telegram and email notifications (optional)
 
 Messages are sent only about problems: a task ended with an error, or missed a start while the machine was on. One message per problem, no repeats.

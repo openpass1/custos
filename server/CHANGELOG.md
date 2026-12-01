@@ -12,6 +12,13 @@ How to write it:
 
 `.github/release-notes.sh` prints the text of a release and checks these rules; CI runs it on every change.
 
+## 1.5.0
+
+### Added
+- See actual runs, 90-day forecasts and overlaps on shared storage in one load calendar.
+- Arrange and apply backup start times across machines, with a configurable window and an Undo action.
+- Compare run durations and source sizes, review verified backup dates and track when backups finish past the window.
+
 ## 1.4.6
 
 ### Added

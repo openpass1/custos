@@ -20,6 +20,8 @@ use Custos\Http\Web\Controller\ProblemsController;
 use Custos\Http\Web\Controller\RemoteRestoreController;
 use Custos\Http\Web\Controller\ProfileController;
 use Custos\Http\Web\Controller\RunsController;
+use Custos\Http\Web\Controller\StorageAnalyticsController;
+use Custos\Http\Web\Controller\StoragePlanningController;
 use Custos\Http\Web\Controller\SearchController;
 use Custos\Http\Web\Controller\SettingsController;
 use Custos\Http\Web\Controller\TasksController;
@@ -104,6 +106,12 @@ final class Web
         ['GET', '#^/problems$#', ProblemsController::class, 'index', 'user'],
         ['GET', '#^/notices$#', NoticesController::class, 'index', 'user'],
         ['POST', '#^/notices/read$#', NoticesController::class, 'read', 'user'],
+        ['GET', '#^/analytics$#', StorageAnalyticsController::class, 'index', 'user'],
+        ['POST', '#^/analytics/settings$#', StorageAnalyticsController::class, 'settings', 'user'],
+        ['POST', '#^/analytics/plan/preview$#', StoragePlanningController::class, 'preview', 'user'],
+        ['POST', '#^/analytics/plan/apply$#', StoragePlanningController::class, 'apply', 'user'],
+        ['POST', '#^/analytics/plan/undo$#', StoragePlanningController::class, 'undo', 'user'],
+        ['GET', '#^/analytics/plan/status$#', StoragePlanningController::class, 'status', 'live'],
         ['GET', '#^/runs$#', RunsController::class, 'index', 'user'],
         ['GET', '#^/runs/export$#', RunsController::class, 'export', 'user'],
         ['GET', '#^/runs/' . self::ID . '$#', RunsController::class, 'show', 'user'],
