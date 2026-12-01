@@ -7,6 +7,7 @@ namespace Custos\Http\Web\Controller;
 use Custos\Domain\Schedule;
 use Custos\Domain\StorageAnalytics;
 use Custos\Domain\StorageLocation;
+use Custos\Domain\StoragePlanner;
 use Custos\Domain\StorageSchedule;
 use Custos\Http\Response;
 use Custos\Http\Web\Controller;
@@ -15,28 +16,28 @@ use DateTimeZone;
 
 final class StorageAnalyticsController extends Controller
 {
-    private const VIEWS = ['forecast', 'history', 'duration', 'protection', 'night'];
+    private const VIEWS = ['calendar', 'planner', 'duration', 'protection'];
 
     public function index(): Response
     {
         $now = time();
         $zone = new DateTimeZone($this->app->config->timezone());
         $today = (new DateTimeImmutable('@' . $now))->setTimezone($zone)->setTime(0, 0);
-        $until = $today->modify('+7 days')->getTimestamp();
+        $first = $today->modify('-30 days');
+        $last = $today->modify('+' . (StoragePlanner::DAYS - 1) . ' days');
         $mode = $this->query('view');
-        $mode = in_array($mode, self::VIEWS, true) ? $mode : 'forecast';
-        $deadline = $this->app->settings()->get('analytics_deadline');
+        $mode = in_array($mode, self::VIEWS, true) ? $mode : 'calendar';
+        [$from, $to] = StoragePlanningController::window($this->app);
         $analytics = new StorageAnalytics($this->app->db(), $now);
         $history = ['groups' => [], 'unmapped' => 0];
         $events = $protection = [];
-        if ($mode === 'forecast') {
-            $events = $analytics->forecast($until);
+        if (in_array($mode, ['calendar', 'duration'], true)) {
+            $history = $analytics->history($first->modify('-1 day')->getTimestamp());
+        }
+        if ($mode === 'calendar') {
+            $events = $analytics->forecast($last->modify('+2 days')->getTimestamp());
         } elseif ($mode === 'protection') {
             $protection = $analytics->protection();
-        } else {
-            // Include the evening before the earliest report date.
-            $history = $analytics->history($today->modify('-31 days')->getTimestamp());
-            $events = $history['groups'];
         }
         asort($analytics->groups, SORT_NATURAL | SORT_FLAG_CASE);
         $group = $this->query('group');
@@ -49,66 +50,125 @@ final class StorageAnalyticsController extends Controller
                 }
             }
         }
-        $rows = $events[$group] ?? [];
-        $first = $mode === 'forecast' ? $today : $today->modify('-29 days');
-        $last = $mode === 'forecast' ? $today->modify('+6 days') : $today;
         $date = $this->query('date');
         $day = DateTimeImmutable::createFromFormat('!Y-m-d', $date, $zone);
         if (!$day || $day->format('Y-m-d') !== $date || $day < $first || $day > $last) {
             $day = $today;
         }
-        $start = $day->getTimestamp();
-        $end = $day->modify('+1 day')->getTimestamp();
-        $timeline = $pairs = $choices = [];
-        $selected = $suggestion = null;
-        if ($mode === 'forecast' || $mode === 'history') {
-            $from = $mode === 'forecast' ? $now : $first->getTimestamp();
-            $to = $mode === 'forecast' ? $until : $now + 1;
-            foreach ($rows as $event) {
-                if ($event['start'] < min($end, $to) && ($event['end'] ?? $event['start']) >= max($start, $from)) {
-                    $timeline[] = $event;
+        $dates = $detail = [];
+        if ($mode === 'calendar') {
+            $rows = array_values($history['groups'][$group] ?? []);
+            foreach ($events[$group] ?? [] as $event) {
+                if ($event['start'] >= $now) {
+                    $rows[] = $event;
                 }
             }
-            usort($timeline, fn($a, $b) => $a['start'] <=> $b['start']);
-            $pairs = StorageSchedule::conflicts($rows, $from, $to, 101);
+            usort($rows, fn($a, $b) => $a['start'] <=> $b['start']);
+            $month = $day->modify('first day of this month');
+            for ($cursor = $month; $cursor < $month->modify('+1 month'); $cursor = $cursor->modify('+1 day')) {
+                $id = $cursor->format('Y-m-d');
+                $dates[$id] = $cursor >= $first && $cursor <= $last
+                    ? $this->calendarDay($cursor, $rows, $from, $to) : null;
+            }
+            $detail = $dates[$day->format('Y-m-d')];
         }
-        if ($mode === 'forecast') {
-            foreach ($analytics->tasks as $task) {
+
+        $machines = [];
+        $pending = $mode === 'planner' ? StoragePlanningController::pending($this->app->db()) : [];
+        if ($mode === 'planner') {
+            foreach ($analytics->tasks as $key => $task) {
                 if (!$task['enabled'] || !in_array($group, $task['groups'], true) || !Schedule::hasSlots($task['schedule'])) {
                     continue;
                 }
-                foreach ((array) $task['schedule']['times'] as $time) {
-                    if (!is_string($time)) {
-                        continue;
-                    }
-                    $choices[$task['key'] . '@' . $time] = ['task' => $task, 'slot' => $time];
+                $times = array_values(array_filter($task['schedule']['times'], StoragePlanner::validTime(...)));
+                if ($times !== $task['schedule']['times'] || count($times) !== count(array_unique($times))) {
+                    continue;
                 }
-            }
-            $selected = $choices[$this->query('plan')] ?? null;
-            if ($selected !== null) {
-                $suggestion = $analytics->suggest($selected['task'], $selected['slot'], $events, $until, $this->query('at') ?: null);
+                $id = $task['agent'];
+                $machines[$id] ??= ['id' => $id, 'name' => $task['machine'], 'tasks' => []];
+                $agentZone = new DateTimeZone($task['zone']);
+                $machines[$id]['tasks'][] = [
+                    'key' => $key, 'name' => $task['name'], 'times' => $times, 'revision' => $task['revision'],
+                    'zone' => $task['zone'], 'offset' => ($zone->getOffset($today) - $agentZone->getOffset($today)) / 60,
+                    'rule' => $this->scheduleLabel($task['schedule']),
+                    'duration' => $analytics->duration($task), 'editable' => $task['editable'], 'pending' => isset($pending[$key]),
+                ];
             }
         }
         return $this->render('analytics/index', [
             'section' => 'analytics', 'views' => self::VIEWS, 'mode' => $mode, 'group' => $group, 'analytics' => $analytics,
-            'day' => $day, 'first' => $first, 'last' => $last, 'start' => $start, 'end' => $end, 'zone' => $zone->getName(),
-            'timeline' => $timeline, 'pairs' => $pairs, 'choices' => $choices, 'selected' => $selected, 'suggestion' => $suggestion,
-            'requested' => $this->query('at'), 'unmapped' => $history['unmapped'], 'coverage' => $protection[$group] ?? [], 'deadline' => $deadline,
-            'nights' => $mode === 'night' ? StorageAnalytics::nights($rows, $zone, $deadline, $now) : [],
-            'slow' => $mode === 'duration' ? $analytics->slowRuns($rows) : [],
+            'day' => $day, 'first' => $first, 'last' => $last, 'zone' => $zone->getName(), 'from' => $from, 'to' => $to,
+            'dates' => $dates, 'detail' => $detail, 'machines' => array_values($machines), 'now' => $now,
+            'unmapped' => $history['unmapped'], 'coverage' => $protection[$group] ?? [],
+            'slow' => $mode === 'duration' ? $analytics->slowRuns($history['groups'][$group] ?? []) : [],
+            'horizon' => StoragePlanner::DAYS,
+            'scripts' => $mode === 'planner' ? ['storage-planner.js'] : [],
         ], $this->t('nav.analytics'));
+    }
+
+    private function scheduleLabel(array $schedule): string
+    {
+        $type = $schedule['type'];
+        $days = $type === 'monthly'
+            ? array_map(fn($day) => $day === -1 ? $this->t('schedule.last_day') : (string) $day, (array) ($schedule['days_of_month'] ?? []))
+            : array_map(fn($day) => $this->t('weekday.' . $day), (array) ($schedule['days_of_week'] ?? []));
+        if ($type === 'daily' && count($days) === 7) {
+            $days = [];
+        }
+        return trim($this->t('schedule.' . $type, ['days' => implode(', ', $days), 'times' => '']), ' ,')
+            . ($type === 'daily' && $days ? ' · ' . implode(', ', $days) : '');
+    }
+
+    private function calendarDay(DateTimeImmutable $day, array $rows, string $from, string $to): array
+    {
+        $time = static function (DateTimeImmutable $date, string $at): int {
+            [$hours, $minutes] = array_map('intval', explode(':', $at));
+            return Schedule::toUtc($date->format('Y-m-d'), $hours * 60 + $minutes, $date->getTimezone());
+        };
+        $next = $day->modify('+1 day');
+        $start = $time($day, $from);
+        $end = $time($next, $from);
+        $closing = $time($to < $from ? $next : $day, $to);
+        $timeline = $near = [];
+        $last = null;
+        $late = 0;
+        foreach ($rows as $event) {
+            if ($event['start'] >= $end) {
+                break;
+            }
+            $finish = $event['end'] ?? $event['start'];
+            if ($finish + StorageSchedule::MARGIN < $start) {
+                continue;
+            }
+            $near[] = $event;
+            if ($finish < $start) {
+                continue;
+            }
+            $timeline[] = $event;
+            if ($event['start'] < $closing && $event['end'] !== null && ($last === null || $event['end'] > $last['end'])) {
+                $last = $event;
+            }
+            $late += (int) ($event['start'] < $closing && $event['end'] !== null && $finish > $closing);
+        }
+        return compact('start', 'end', 'closing', 'timeline', 'last', 'late') + [
+            'pairs' => StorageSchedule::conflicts($near, $start, $end, 101),
+        ];
     }
 
     public function settings(): Response
     {
-        if ($this->post('change') === 'deadline') {
-            $deadline = $this->post('deadline');
-            if (!preg_match('/^(0[0-9]|1[01]):[0-5][0-9]$/D', $deadline)) {
-                return Response::text($this->t('analytics.deadline.valid'), 422);
+        if ($this->post('change') === 'window') {
+            $from = $this->post('from');
+            $to = $this->post('to');
+            if (!StoragePlanner::validTime($from) || !StoragePlanner::validTime($to) || $from === $to) {
+                return Response::text($this->t('analytics.window.invalid'), 422);
             }
-            $this->app->settings()->set('analytics_deadline', $deadline);
-            $this->audit('analytics.deadline', details: ['deadline' => $deadline]);
-            return $this->redirect('/analytics', ['view' => 'night', 'group' => $this->post('group')]);
+            $this->app->db()->transaction(function () use ($from, $to) {
+                $this->app->settings()->set('analytics_start', $from);
+                $this->app->settings()->set('analytics_deadline', $to);
+                $this->audit('analytics.window', details: ['from' => $from, 'to' => $to]);
+            });
+            return $this->redirect('/analytics', ['view' => $this->post('view'), 'group' => $this->post('group'), 'date' => $this->post('date')]);
         }
         $key = $this->post('key');
         $name = trim($this->post('alias'));

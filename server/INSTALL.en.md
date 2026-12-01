@@ -271,11 +271,15 @@ that server. Approve the machine under **Machines**. [Linux agent requirements a
 
 ### Shared storage load
 
-In **Analytics**, choose a storage and a date. **Forecast** shows fixed schedules for the coming week. **Load history** shows actual runs over the past 30 days. Each bar covers the whole run, including preparation and verification. For concurrent runs or gaps of up to 10 minutes, the table lists both machines, tasks and the length of the overlap or gap.
+Under **Analytics → Load calendar**, choose a storage and a date. The calendar shows reports from the last 30 days and a 90-day forecast. Each bar covers the whole run, from preparation through verification. The calendar flags overlaps, gaps of up to 10 minutes, and runs past the end of the window. Set the window on the calendar or in the planner.
 
-If machines reach a NAS by hostname, IP address or a Linux mount, open **Group destinations** and give those destinations the same group name. Under **Find a start time**, select a scheduled start. Leave the time blank to find the nearest alternative or enter a time to try. Monitor checks the week across all destinations for the task. To apply the result, open the task editor and save the schedule.
+If machines reach a NAS by hostname, IP address or a Linux mount, open **Group destinations** and give those destinations the same group name.
 
-**Duration** compares slower runs with source size and concurrent tasks. **Backup verification** shows the age of the newest verified copy. In **Overnight window**, set a morning deadline and see which task finished last on each storage.
+In **Schedule planner**, select the machines and click **Arrange selected**. The arrow beside a machine or start time finds a new time for that row. You can also drag a bar or enter a start time. Monitor checks upcoming dates across every destination for that task, including monthly schedules and windows that cross midnight. Tasks with no duration history have limited estimates.
+
+Click **Apply changes** and review the old and new start times. Applying a change requires a client that supports schedule edits and allows editing from Monitor. A client with a newer version of the task rejects the command. You can undo the latest batch from the notification or the list of recent schedule changes.
+
+**Duration** compares slower runs with source size and concurrent tasks. **Backup verification** shows the age of the newest verified copy.
 
 ## Part 9. Telegram and email notifications (optional)
 

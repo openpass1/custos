@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace Custos\Tests\Integration;
 
+use Custos\App;
+use Custos\Domain\Input;
 use Custos\Domain\StorageAnalytics;
 use Custos\Domain\StorageLocation;
 use Custos\Domain\StorageSchedule;
@@ -15,12 +17,14 @@ use PHPUnit\Framework\TestCase;
 
 final class StorageAnalyticsTest extends TestCase
 {
+    private App $app;
     private Db $db;
     private int $now;
 
     protected function setUp(): void
     {
-        $this->db = TestEnv::app($this)->db();
+        $this->app = TestEnv::app($this);
+        $this->db = $this->app->db();
         $this->now = Time::unix('2026-12-01 00:00:00');
     }
 
@@ -94,6 +98,51 @@ final class StorageAnalyticsTest extends TestCase
         $nights = StorageAnalytics::nights($history, new \DateTimeZone('UTC'), '07:00', $this->now);
         $this->assertTrue($nights['2026-11-30']['late']);
         $this->assertSame($last, $nights['2026-11-30']['run']['run']);
+    }
+
+    public function testMonthEndMoveChecksDailyRunsAndKeepsUnselectedMachinesFixed(): void
+    {
+        $dest = ['kind' => 'unc', 'id' => Crypto::uuid4(), 'path' => '//nas/docs'];
+        $first = $this->task('Daily', 'UTC', '01:00', [$dest]);
+        $second = $this->task('Month-end', 'Europe/Moscow', '04:10', [$dest]);
+        $data = ['destinations' => [$dest], 'backup_type' => 'full', 'schedule' => [
+            'type' => 'monthly', 'times' => ['04:10'], 'days_of_month' => [-1],
+        ]];
+        $this->db->exec('UPDATE tasks SET data=? WHERE agent_id=? AND id=?', [json_encode($data), ...$second]);
+        $this->recordRun($first, [$dest], $this->now - 86400, 900);
+        $this->recordRun($second, [$dest], $this->now - 86400, 900);
+        $analytics = new StorageAnalytics($this->db, $this->now);
+        $key = implode('/', $second);
+        $zone = new \DateTimeZone('UTC');
+        $plan = $analytics->planner($zone, '22:00', '06:00')->fit([], [[$key, 0]]);
+        $this->assertSame([$key => ['04:30']], (array) $plan['changes']);
+        $this->assertSame([], (array) $plan['issues']);
+        $this->assertSame([], $analytics->planner($zone, '22:00', '06:00')->validate((array) $plan['changes']));
+        $this->assertSame('conflict', $analytics->planner($zone, '22:00', '06:00')->validate([$key => ['04:25']])[$key]['reason']);
+        $tight = $analytics->planner($zone, '01:00', '01:15')->fit([], [[$key, 0]]);
+        $this->assertArrayHasKey($key, (array) $tight['issues']);
+    }
+
+    public function testGuardedUndoWaitsForSuccessfulDeliveryAcknowledgement(): void
+    {
+        [$agent, $task] = $this->task('Client', 'UTC', '01:00', []);
+        $commands = $this->app->commands();
+        $original = $commands->queue($agent, 'task.schedule', ['task_id' => $task, 'base_revision' => 1, 'times' => ['02:00']], null);
+        $this->assertSame([], $commands->deliver($agent), 'old clients cannot receive guarded edits');
+        $this->assertSame([$original], array_column($commands->deliver($agent, false, true), 'id'));
+        $undo = $commands->queue($agent, 'task.schedule', ['task_id' => $task, 'base_revision' => 2, 'times' => ['01:00']], null);
+        $this->db->exec('UPDATE commands SET schedule_after=? WHERE id=?', [$original, $undo]);
+        $this->assertSame([], $commands->deliver($agent, false, true));
+        $commands->result($agent, $original, new Input(['status' => 'done']));
+        $this->assertSame([$undo], array_column($commands->deliver($agent, false, true), 'id'));
+        $rejected = $commands->queue($agent, 'task.schedule', ['task_id' => $task, 'base_revision' => 3, 'times' => ['02:00']], null);
+        $commands->deliver($agent, false, true);
+        $inverse = $commands->queue($agent, 'task.schedule', ['task_id' => $task, 'base_revision' => 4, 'times' => ['01:00']], null);
+        $this->db->exec('UPDATE commands SET schedule_after=? WHERE id=?', [$rejected, $inverse]);
+        $commands->result($agent, $rejected, new Input(['status' => 'failed', 'message' => 'schedule_revision_conflict']));
+        $this->assertSame('cancelled', $commands->find($inverse)['status']);
+        $this->assertSame([], $commands->deliver($agent, false, true));
+
     }
 
     public function testHistoricalRunKeepsItsStorageAfterEditAndAliasesCombineMounts(): void

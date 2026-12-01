@@ -27,7 +27,9 @@ final class DashboardController extends Controller
         $now = time();
         $conflict = (new StorageAnalytics($this->app->db(), $now))->nextConflict($now + 86400);
         if ($conflict !== null) {
-            $conflict['date'] = (new \DateTimeImmutable('@' . $conflict['time']))->setTimezone(new \DateTimeZone($this->app->config->timezone()))->format('Y-m-d');
+            $local = (new \DateTimeImmutable('@' . $conflict['time']))->setTimezone(new \DateTimeZone($this->app->config->timezone()));
+            [$from] = StoragePlanningController::window($this->app);
+            $conflict['date'] = ($local->format('H:i') < $from ? $local->modify('-1 day') : $local)->format('Y-m-d');
         }
         return $this->render('dashboard/index', [
             'section' => 'dashboard',

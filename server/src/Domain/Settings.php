@@ -12,6 +12,7 @@ use Custos\Infra\Db;
 final class Settings
 {
     public const DEFAULTS = [
+        'analytics_start' => '23:00',
         'analytics_deadline' => '07:00',
         'server_name' => 'CUSTOS',
         // Interface language for users who have not chosen one, and the language of Telegram and e-mail messages.

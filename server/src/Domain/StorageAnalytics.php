@@ -24,7 +24,7 @@ final class StorageAnalytics
     public function __construct(private readonly Db $db, private readonly int $now)
     {
         $this->aliases = array_column($db->all('SELECT * FROM storage_aliases'), 'group_name', 'location_key');
-        foreach ($db->all("SELECT t.agent_id,t.id,t.revision,t.data,t.enabled,t.name, a.hostname, a.display_name, a.time_zone FROM tasks t JOIN agents a ON a.id=t.agent_id
+        foreach ($db->all("SELECT t.agent_id,t.id,t.revision,t.data,t.enabled,t.name, a.hostname, a.display_name, a.time_zone, a.schedule_edit, a.allow_remote_edit FROM tasks t JOIN agents a ON a.id=t.agent_id
                           WHERE a.status='approved' AND t.deleted=0 ORDER BY a.hostname, t.name") as $row) {
             $data = json_decode($row['data'], true) ?: [];
             $key = $row['agent_id'] . '/' . $row['id'];
@@ -37,7 +37,8 @@ final class StorageAnalytics
                 $zone = 'UTC';
             }
             $this->tasks[$key] = ['key' => $key, 'agent' => $row['agent_id'], 'id' => $row['id'], 'name' => $row['name'],
-                'machine' => $machine, 'zone' => $zone, 'type' => is_string($data['backup_type'] ?? null) ? $data['backup_type'] : '', 'enabled' => (bool) $row['enabled'],
+                'machine' => $machine, 'revision' => (int) $row['revision'],
+                'editable' => (bool) $row['schedule_edit'] && !TaskEdits::remoteEditOff($row), 'zone' => $zone, 'type' => is_string($data['backup_type'] ?? null) ? $data['backup_type'] : '', 'enabled' => (bool) $row['enabled'],
                 'schedule' => (array) ($data['schedule'] ?? []), 'force' => (array) ($data['force_full'] ?? []), 'destinations' => $destinations,
                 'groups' => array_values(array_unique(array_column($destinations, 'group')))];
             foreach ($destinations as $dest) {
@@ -112,6 +113,19 @@ final class StorageAnalytics
             }
         }
         return $events;
+    }
+
+    public function planner(DateTimeZone $zone, string $from, string $to): StoragePlanner
+    {
+        $this->loadSamples();
+        return new StoragePlanner($this->tasks, $this->samples, $this->now, $zone, $from, $to);
+    }
+
+    public function duration(array $task): ?int
+    {
+        $this->loadSamples();
+        $types = $this->samples[$task['key']] ?? [];
+        return isset($types[$task['type']]) ? max(array_column($types, 'duration')) : null;
     }
 
     public function nextConflict(int $until): ?array

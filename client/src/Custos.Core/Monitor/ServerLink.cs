@@ -101,7 +101,7 @@ public sealed class ServerLink : IDisposable
     private static readonly HashSet<string> KnownCommands = new(StringComparer.Ordinal)
     {
         CommandKinds.TaskRun, CommandKinds.TaskStop, CommandKinds.TaskPause, CommandKinds.TaskResume, CommandKinds.TaskEnable,
-        CommandKinds.TaskDisable, CommandKinds.TaskUpsert, CommandKinds.TaskDelete, CommandKinds.SettingsUpdate,
+        CommandKinds.TaskDisable, CommandKinds.TaskUpsert, CommandKinds.TaskSchedule, CommandKinds.TaskDelete, CommandKinds.SettingsUpdate,
         CommandKinds.LogFetch, CommandKinds.InventoryRefresh, CommandKinds.UpdateInstall, CommandKinds.SevenZipUpdate,
         CommandKinds.RestoreList, CommandKinds.RestoreStart, CommandKinds.RestoreStatus, CommandKinds.RestoreStop,
     };

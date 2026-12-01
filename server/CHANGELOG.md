@@ -15,8 +15,9 @@ How to write it:
 ## 1.5.0
 
 ### Added
-- See overlapping backups on shared storage, compare actual runs with the week ahead and preview a different start time.
-- Compare run durations and source sizes, review verified backup dates and track overnight completion against a morning deadline.
+- See actual runs, 90-day forecasts and overlaps on shared storage in one load calendar.
+- Arrange and apply backup start times across machines, with a configurable window and an Undo action.
+- Compare run durations and source sizes, review verified backup dates and track when backups finish past the window.
 
 ## 1.4.6
 
