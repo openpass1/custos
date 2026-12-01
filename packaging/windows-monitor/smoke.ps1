@@ -75,8 +75,8 @@ try {
     }
     $preview = Invoke-RestMethod "$base/analytics/plan/preview" -WebSession $browser -Method Post `
         -ContentType 'application/x-www-form-urlencoded' -Body $previewForm
-    if ($preview.changes.$taskKey.times[0] -ne '02:00' -or @($preview.issues.PSObject.Properties).Count -ne 0) {
-        throw 'The packaged planner could not validate a start time'
+    if (($preview.changes.$taskKey -join ',') -ne '02:00' -or @($preview.issues.PSObject.Properties).Count -ne 0) {
+        throw "The packaged planner could not validate a start time: $($preview | ConvertTo-Json -Compress -Depth 4)"
     }
 
     $connection = Check connection

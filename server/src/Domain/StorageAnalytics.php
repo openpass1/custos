@@ -174,7 +174,8 @@ final class StorageAnalytics
         $unmapped = [];
         foreach ($rows as $row) {
             $key = $row['agent_id'] . '/' . $row['task_id'];
-            $location = $this->versions[$key][$row['task_revision']][$row['destination_id']] ?? null;
+            $location = $row['task_revision'] !== null && $row['destination_id'] !== null
+                ? ($this->versions[$key][$row['task_revision']][$row['destination_id']] ?? null) : null;
             if ($location === null) {
                 $unmapped[$row['id']] = true;
                 continue;
