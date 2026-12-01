@@ -16,7 +16,7 @@ How to write it:
 
 The edition for Windows 7 and 8.1 has its own file, [CHANGELOG-legacy.md](CHANGELOG-legacy.md).
 
-## 1.7.0
+## 1.6.2
 
 ### Added
 - Apply start times from the CUSTOS Monitor schedule planner while keeping newer task edits on the client.
