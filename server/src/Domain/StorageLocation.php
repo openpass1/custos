@@ -49,7 +49,16 @@ final class StorageLocation
         }
         $group = hash('sha256', $scope . "\0" . $device);
         $location = hash('sha256', implode("\0", [$group, $kind, (string) ($dest['port'] ?? ''), $addressPath, $path]));
-        return ['key' => $location, 'group' => $group, 'label' => $label, 'path' => $path];
+        // A mount's path alone cannot identify the remote host. Keep it machine-scoped until grouped explicitly.
+        $mount = $kind === 'local' && preg_match('~^/(?:mnt|net)/[^/]+(?:/|$)~', $path, $parts);
+        if ($mount) {
+            $root = rtrim($parts[0], '/');
+            $group = hash('sha256', $agent . "\0" . $root);
+            $label = $machine . ' · ' . $root;
+        }
+        $folder = $scope === 'host' || $kind === 'unc' || $mount;
+        return ['key' => $location, 'group' => $group, 'label' => $label, 'path' => $path,
+            'folder' => $folder, 'shared' => $folder || $kind === 's3' || in_array($kind, TaskForm::CLOUD_KINDS, true)];
     }
 
     public static function aliasGroup(string $name): string

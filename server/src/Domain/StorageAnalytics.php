@@ -12,6 +12,8 @@ use DateTimeZone;
 /** Read-only projections of task definitions and agent reports, shared by the dashboard and the analytics page. */
 final class StorageAnalytics
 {
+    public const ALL = 'all';
+
     private array $aliases;
     public array $tasks = [];
     public array $locations = [];
@@ -40,10 +42,15 @@ final class StorageAnalytics
                 'machine' => $machine, 'revision' => (int) $row['revision'],
                 'editable' => (bool) $row['schedule_edit'] && !TaskEdits::remoteEditOff($row), 'zone' => $zone, 'type' => is_string($data['backup_type'] ?? null) ? $data['backup_type'] : '', 'enabled' => (bool) $row['enabled'],
                 'schedule' => (array) ($data['schedule'] ?? []), 'force' => (array) ($data['force_full'] ?? []), 'destinations' => $destinations,
-                'groups' => array_values(array_unique(array_column($destinations, 'group')))];
+                'verification' => ($data['verify']['every_runs'] ?? 0) > 0 || ($data['verify']['stored_every_days'] ?? 0) > 0,
+                'groups' => array_values(array_unique(array_column(array_filter($destinations, fn($d) => $d['shared']), 'group')))];
             foreach ($destinations as $dest) {
-                $this->locations[$dest['key']] = $dest;
-                $this->groups[$dest['group']] = $dest['label'];
+                if ($dest['folder']) {
+                    $this->locations[$dest['key']] = $dest;
+                }
+                if ($dest['shared']) {
+                    $this->groups[$dest['group']] = $dest['label'];
+                }
             }
         }
     }
@@ -86,7 +93,7 @@ final class StorageAnalytics
             $loc = StorageLocation::identify($dest, $agent, $machine);
             $loc['default'] = $loc['label'];
             $loc['default_group'] = $loc['group'];
-            $loc['alias'] = $this->aliases[$loc['key']] ?? '';
+            $loc['alias'] = $loc['folder'] ? ($this->aliases[$loc['key']] ?? '') : '';
             if ($loc['alias'] !== '') {
                 $loc['group'] = StorageLocation::aliasGroup($loc['alias']);
                 $loc['label'] = $loc['alias'];
@@ -180,6 +187,9 @@ final class StorageAnalytics
                 $unmapped[$row['id']] = true;
                 continue;
             }
+            if (!$location['shared']) {
+                continue;
+            }
             $this->groups[$location['group']] = $location['label'];
             $events[$location['group']][$row['id']] = ['task' => $key, 'run' => $row['id'],
                 'caption' => Agents::name($row) . ' · ' . ($row['name'] ?: $row['task_id']),
@@ -223,9 +233,12 @@ final class StorageAnalytics
         }
         $result = [];
         foreach ($this->tasks as $task) {
-            foreach ($task['destinations'] as $id => $dest) {
+            if (!$task['verification']) {
+                continue;
+            }
+            foreach ($task['destinations'] ?: [null] as $id => $dest) {
                 $key = $task['key'] . '/' . $id;
-                $result[$dest['group']][] = ['task' => $task['key'], 'dest' => $dest, 'success' => $success[$key] ?? null,
+                $result[$task['key']][] = ['task' => $task['key'], 'dest' => $dest, 'success' => $success[$key] ?? null,
                     'verified_copy' => $checks[$key]['verified_copy_at'] ?? null, 'verified' => $checks[$key]['verified_at'] ?? null,
                     'bad' => isset($checks[$key]) ? (int) $checks[$key]['bad'] : null];
             }
@@ -246,6 +259,28 @@ final class StorageAnalytics
         return ($this->versions[$key][$row['task_revision']][$id]['key'] ?? null) === $current['key'] ? $key . '/' . $id : null;
     }
 
+    /** Combine storage views without counting a multi-destination run or forecast slot twice. */
+    public static function eventsFor(array $groups, string $selected): array
+    {
+        if ($selected !== self::ALL) {
+            return $groups[$selected] ?? [];
+        }
+        $events = [];
+        foreach ($groups as $group => $rows) {
+            foreach ($rows as $row) {
+                $id = $row['run'] ?? ($row['task'] . '@' . $row['start']);
+                $events[$id] ??= $row;
+                $events[$id]['groups'][] = $group;
+            }
+        }
+        return $events;
+    }
+
+    public static function usesGroup(array $task, string $group): bool
+    {
+        return $group === self::ALL ? (bool) $task['groups'] : in_array($group, $task['groups'], true);
+    }
+
     public function slowRuns(array $events): array
     {
         $this->loadSamples();
@@ -264,7 +299,8 @@ final class StorageAnalytics
                 $run = $events[$latest['id']];
                 $concurrent = [];
                 foreach ($events as $other) {
-                    if ($other['task'] !== $run['task'] && $other['start'] < $run['end'] && $other['end'] > $run['start']) {
+                    if ($other['task'] !== $run['task'] && $other['start'] < $run['end'] && $other['end'] > $run['start']
+                        && (!isset($run['groups']) || array_intersect($run['groups'], $other['groups']))) {
                         $concurrent[$other['task']] = true;
                     }
                 }

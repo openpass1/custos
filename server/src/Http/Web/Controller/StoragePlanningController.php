@@ -23,7 +23,7 @@ final class StoragePlanningController extends Controller
     {
         $from = $app->settings()->get('analytics_start');
         $to = $app->settings()->get('analytics_deadline');
-        return StoragePlanner::validTime($from) && StoragePlanner::validTime($to) && $from !== $to ? [$from, $to] : ['23:00', '07:00'];
+        return StoragePlanner::validTime($from) && StoragePlanner::validTime($to) ? [$from, $to] : ['23:00', '07:00'];
     }
 
     /** Active edits and acknowledged schedules whose new revision has not been reported yet. */
@@ -54,14 +54,14 @@ final class StoragePlanningController extends Controller
         $to = $this->post('to');
         $draft = json_decode($this->post('draft'), true);
         $targets = json_decode($this->post('targets'), true);
-        if (!StoragePlanner::validTime($from) || !StoragePlanner::validTime($to) || $from === $to
+        if (!StoragePlanner::validTime($from) || !StoragePlanner::validTime($to)
             || !is_array($draft) || !is_array($targets) || !array_is_list($targets)) {
             return $this->error('invalid', 422);
         }
 
         $db = $this->app->db();
         $analytics = new StorageAnalytics($db, time());
-        if (!isset($analytics->groups[$group])) {
+        if ($group !== StorageAnalytics::ALL && !isset($analytics->groups[$group])) {
             return $this->error('invalid', 422);
         }
         $pending = self::pending($db);
@@ -222,7 +222,7 @@ final class StoragePlanningController extends Controller
 
     private function belongs(?array $task, string $group): bool
     {
-        if ($task === null || !$task['enabled'] || !in_array($group, $task['groups'], true) || !Schedule::hasSlots($task['schedule'])) {
+        if ($task === null || !$task['enabled'] || !StorageAnalytics::usesGroup($task, $group) || !Schedule::hasSlots($task['schedule'])) {
             return false;
         }
         $times = $task['schedule']['times'];

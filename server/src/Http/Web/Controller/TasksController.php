@@ -150,7 +150,7 @@ final class TasksController extends Controller
         $this->app->commands()->queue($agent['id'], $kind, ['task_id' => $task['id']], $this->user());
         $this->audit('command', 'agent', $agent['id'], ['name' => Agents::name($agent), 'command' => $kind, 'task' => $task['name']]);
         $this->session->flash('info', $this->t('commands.flash.queued', ['command' => $this->t('command.' . $kind), 'task' => $task['name']]));
-        return $this->redirect($this->post('back') === 'agent' ? '/agents/' . $agent['id'] : $back);
+        return $this->redirect($action === 'delete' || $this->post('back') === 'agent' ? '/agents/' . $agent['id'] : $back);
     }
 
     public function edit(string $agentId, string $taskId): Response

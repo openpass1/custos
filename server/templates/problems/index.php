@@ -15,6 +15,9 @@ $record = static function (array $p, bool $isOpen) use ($time): string {
         <div class="problem-record-main">
             <?= badge($isOpen ? $p['kind'] : 'closed', t('problem.kind.' . $p['kind'])) ?>
             <p class="problem-record-message"><?= e(problem_text($p)) ?></p>
+            <form method="post" action="<?= e(url('/problems/' . $p['id'] . '/delete')) ?>" data-confirm="<?= e(t('problems.delete.confirm')) ?>">
+                <?= csrf_field() ?><button type="submit" class="link danger-link"><?= e(t('problems.delete')) ?></button>
+            </form>
         </div>
         <dl class="problem-record-facts">
             <div>

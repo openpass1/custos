@@ -9,12 +9,11 @@
     const machines = JSON.parse(root.dataset.machines);
     const tasks = new Map(machines.flatMap(machine => machine.tasks.map(task => [task.key, task])));
     const selected = new Set(machines.map(machine => machine.id));
-    const expanded = new Set(machines.slice(0, 1).map(machine => machine.id));
+    const expanded = new Set(machines.map(machine => machine.id));
     const windowForm = document.getElementById('analytics-window');
     const dialog = get('confirm');
     const feedback = get('feedback');
     const list = get('machines-list');
-    const day = 1440;
     let page = 0;
     let draft = {};
     let issues = {};
@@ -25,17 +24,12 @@
     let toastTimer;
     let pollTimer;
 
-    const minutes = value => Number(value.slice(0, 2)) * 60 + Number(value.slice(3, 5));
-    const wrap = value => (value % day + day) % day;
-    const clock = value => {
-        value = wrap(value);
-        return String(Math.floor(value / 60)).padStart(2, '0') + ':' + String(value % 60).padStart(2, '0');
-    };
+    const clockPattern = '(?:[01][0-9]|2[0-3]):[0-5][0-9]';
     const current = task => draft[task.key] ?? task.times;
     const changed = () => Object.keys(draft);
     const caption = (machine, task) => machine.name + ' · ' + task.name;
     const windowValues = () => [windowForm.elements.from.value, windowForm.elements.to.value];
-    const validWindow = () => windowValues().every(Boolean) && windowValues()[0] !== windowValues()[1];
+    const validWindow = () => windowForm.checkValidity();
 
     function el(name, content, className) {
         const node = document.createElement(name);
@@ -123,88 +117,32 @@
         preview([], focus);
     }
 
-    function scale() {
-        const [from, to] = windowValues();
-        const start = from ? minutes(from) : 0;
-        const span = to ? wrap(minutes(to) - start) || day : day;
-        const project = minute => {
-            const offset = wrap(minute - start);
-            return offset > span && day - offset < offset - span ? offset - day : offset;
-        };
-        let left = 0;
-        let right = span;
-        for (const task of tasks.values()) {
-            for (const time of current(task)) {
-                const x = project(minutes(time) + task.offset);
-                left = Math.min(left, x);
-                right = Math.max(right, x + Math.ceil((task.duration ?? 0) / 60));
-            }
-        }
-        return {start, span, left, right, length: right - left, project};
-    }
-
-    function drawBar(bar, x, duration, axis) {
-        bar.style.left = 100 * (x - axis.left) / axis.length + '%';
-        bar.style.width = 100 * Math.max(0, Math.min(duration, axis.right - x)) / axis.length + '%';
-    }
-
-    function lane(machine, task, at, index, axis) {
-        const track = el('div', null, 'analytics-track');
-        const window = el('span', null, 'analytics-track-window');
-        drawBar(window, 0, axis.span, axis);
-        track.append(window);
-        const start = axis.project(minutes(at) + task.offset);
-        const duration = Math.ceil((task.duration ?? 0) / 60);
-        const id = 'schedule-' + task.key.replace('/', '-') + '-' + index;
-        const label = caption(machine, task) + ' · ' + at + ' · ' + task.zone;
-        const input = el('input');
-        input.type = 'time';
+    function timeField(machine, task, at, index) {
+        const input = el('input', null, 'clock-input');
+        input.type = 'text';
+        input.required = true;
+        input.maxLength = 5;
+        input.pattern = clockPattern;
+        input.placeholder = 'HH:MM';
         input.value = at;
+        input.id = 'schedule-' + task.key.replace('/', '-') + '-' + index;
+        const label = caption(machine, task) + ' · ' + task.zone;
         input.setAttribute('aria-label', text('start') + ' · ' + label);
-        input.id = id + '-time';
         input.disabled = busy || task.pending || !selected.has(machine.id);
-        input.addEventListener('change', () => move(task, index, input.value, input.id));
-        const bar = button('', label, () => {}, input.disabled, 'analytics-bar');
-        bar.id = id;
-        bar.classList.toggle('has-issue', !!issues[task.key]);
-        drawBar(bar, start, duration, axis);
-        track.append(bar);
-        let drag;
-        bar.addEventListener('pointerdown', event => {
-            if (event.button !== 0) return;
-            drag = {x: event.clientX, width: track.getBoundingClientRect().width, time: at};
-            bar.setPointerCapture(event.pointerId);
+        input.addEventListener('change', () => {
+            if (input.reportValidity()) move(task, index, input.value, input.id);
+            else input.value = current(task)[index];
         });
-        bar.addEventListener('pointermove', event => {
-            if (!drag || Math.abs(event.clientX - drag.x) < 3) return;
-            const x = start + (event.clientX - drag.x) * axis.length / drag.width;
-            const delta = Math.round((axis.start + x - task.offset) / 5) * 5 + task.offset - axis.start;
-            const constrained = Math.max(axis.left, Math.min(axis.right - duration, delta));
-            drawBar(bar, constrained, duration, axis);
-            input.value = drag.time = clock(axis.start + constrained - task.offset);
+        input.addEventListener('keydown', event => {
+            if (event.key === 'Enter' && input.reportValidity()) input.blur();
         });
-        bar.addEventListener('pointerup', () => {
-            if (drag) move(task, index, drag.time, id);
-            drag = null;
-        });
-        bar.addEventListener('pointercancel', () => {
-            drag = null;
-            drawBar(bar, start, duration, axis);
-            input.value = at;
-        });
-        bar.addEventListener('keydown', event => {
-            if (!['ArrowLeft', 'ArrowRight'].includes(event.key)) return;
-            event.preventDefault();
-            move(task, index, clock(minutes(at) + (event.key === 'ArrowLeft' ? -5 : 5)), id);
-        });
-        const row = el('div', null, 'analytics-plan-lane');
         const controls = el('div', null, 'analytics-lane-controls');
-        controls.append(button('→', text('auto_slot') + ' · ' + label, () => preview([slotsFor(task)[index]], id), input.disabled), input);
-        row.append(controls, track);
-        return row;
+        controls.append(button('→', text('auto_slot') + ' · ' + label,
+            () => preview([slotsFor(task)[index]], input.id), input.disabled), input);
+        return controls;
     }
 
-    function machineRow(machine, axis) {
+    function machineRow(machine) {
         const group = el('section', null, 'analytics-machine');
         const header = el('div', null, 'analytics-machine-row');
         const label = el('label');
@@ -237,29 +175,17 @@
             preview(slots);
         }, busy || !check.checked || !slots.length), label, el('span', text('machine', {n: machine.tasks.length}), 'hint'), toggle);
         group.append(header);
-        if (!open) {
-            const overview = el('div', null, 'analytics-track analytics-machine-track');
-            for (const task of machine.tasks) {
-                for (const at of current(task)) {
-                    const bar = el('span', null, 'analytics-bar');
-                    drawBar(bar, axis.project(minutes(at) + task.offset), Math.ceil((task.duration ?? 0) / 60), axis);
-                    bar.classList.toggle('has-issue', !!issues[task.key]);
-                    overview.append(bar);
-                }
-            }
-            overview.setAttribute('aria-hidden', 'true');
-            group.append(overview);
-            return group;
-        }
-
+        if (!open) return group;
         for (const task of machine.tasks) {
             const item = el('div', null, 'analytics-plan-task');
-            item.append(el('strong', task.name));
+            const info = el('div');
+            info.append(el('strong', task.name));
             const notes = [task.rule, task.zone, task.duration === null ? text('duration') : text('minutes', {n: Math.ceil(task.duration / 60)})];
             if (task.pending) notes.push(text('pending'));
             if (!task.editable) notes.push(text('unsupported'));
-            item.append(el('div', notes.join(' · '), 'hint'));
-            for (const [index, at] of current(task).entries()) item.append(lane(machine, task, at, index, axis));
+            info.append(el('div', notes.join(' · '), 'hint'));
+            item.append(info);
+            for (const [index, at] of current(task).entries()) item.append(timeField(machine, task, at, index));
             group.append(item);
         }
         return group;
@@ -307,10 +233,10 @@
         get('all').indeterminate = selected.size > 0 && selected.size < machines.length;
         get('all').disabled = busy || !machines.length;
         get('selected').textContent = text('selected', {n: selected.size, total: machines.length});
-        const axis = scale();
-        get('scale').replaceChildren(...Array.from({length: 5}, (_, i) =>
-            el('span', clock(axis.start + axis.left + Math.round(i * axis.length / 4)))));
-        list.replaceChildren(...visible.map(machine => machineRow(machine, axis)));
+        const toggleAll = get('toggle-all');
+        toggleAll.disabled = !machines.length;
+        toggleAll.textContent = text(expanded.size ? 'collapse_all' : 'expand_all');
+        list.replaceChildren(...visible.map(machineRow));
         if (!visible.length) list.append(el('p', text(machines.length ? 'no_results' : 'empty'), 'empty'));
         displaySummary();
     }
@@ -420,6 +346,11 @@
         }
     }
 
+    get('toggle-all').addEventListener('click', () => {
+        if (expanded.size) expanded.clear();
+        else machines.forEach(machine => expanded.add(machine.id));
+        render();
+    });
     get('bulk').addEventListener('click', () => preview(machines.filter(machine => selected.has(machine.id)).flatMap(machine => machine.tasks.flatMap(slotsFor))));
     get('all').addEventListener('change', event => {
         selected.clear();

@@ -271,15 +271,15 @@ that server. Approve the machine under **Machines**. [Linux agent requirements a
 
 ### Shared storage load
 
-Under **Analytics → Load calendar**, choose a storage and a date. The calendar shows reports from the last 30 days and a 90-day forecast. Each bar covers the whole run, from preparation through verification. The calendar flags overlaps, gaps of up to 10 minutes, and runs past the end of the window. Set the window on the calendar or in the planner.
+Under **Analytics → Load calendar**, choose a date. All shared storage is selected by default. The storage filter above the tabs also applies to the planner and duration report. The calendar shows reports from the last 30 days and a 90-day forecast. Each bar covers the whole run, from preparation through verification. The calendar flags overlaps, gaps of up to 10 minutes, and runs past the end of the window. Drag the window sliders or enter times to the minute. Matching start and end times mean all day.
 
-If machines reach a NAS by hostname, IP address or a Linux mount, open **Group destinations** and give those destinations the same group name.
+If machines reach a NAS by hostname, IP address or a Linux mount, open **Analytics → Settings → Group destinations** and give those destinations the same group name.
 
-In **Schedule planner**, select the machines and click **Arrange selected**. The arrow beside a machine or start time finds a new time for that row. You can also drag a bar or enter a start time. Monitor checks upcoming dates across every destination for that task, including monthly schedules and windows that cross midnight. Tasks with no duration history have limited estimates.
+In **Schedule planner**, select the machines and click **Arrange selected**. The arrow beside a machine or start time finds a new time for that row. You can enter a start time directly in the task row. Monitor checks upcoming dates across every destination for that task, including monthly schedules and windows that cross midnight. Tasks with no duration history have limited estimates.
 
 Click **Apply changes** and review the old and new start times. Applying a change requires a client that supports schedule edits and allows editing from Monitor. A client with a newer version of the task rejects the command. You can undo the latest batch from the notification or the list of recent schedule changes.
 
-**Duration** compares slower runs with source size and concurrent tasks. **Backup verification** shows the age of the newest verified copy.
+**Duration** compares slower runs with source size and concurrent tasks. **Backup verification** lists tasks that verify new or stored copies, including those with local destinations.
 
 ## Part 9. Telegram and email notifications (optional)
 
@@ -466,7 +466,7 @@ The client downloads the matching DEB or RPM over HTTPS from GitHub Releases and
 in the ZIP.
 
 **First installation.** In Monitor 1.4.6 and later, keep **Include installers** checked when saving a release, or
-choose **Save installers on Monitor** if you already have the update ZIP. For an offline Monitor, use **Upload file**
+choose **Download to server** if you already have the update ZIP. For an offline Monitor, use **Upload file**
 with the original EXE, PKG, DEB or RPM filename. **Connect → Desktop client** offers the newest locally saved
 installer for each format and architecture. Use **Saved files** to remove individual installers. Saving or deleting
 an installer does not change the update ZIP assigned to registered machines.

@@ -103,6 +103,7 @@ final class Web
         ['GET', '#^/groups$#', GroupsController::class, 'index', 'user'],
         ['POST', '#^/groups$#', GroupsController::class, 'create', 'user'],
         ['POST', '#^/groups/(\d+)/(rename|delete)$#', GroupsController::class, 'action', 'user'],
+        ['POST', '#^/problems/([0-9]+)/delete$#', ProblemsController::class, 'delete', 'user'],
         ['GET', '#^/problems$#', ProblemsController::class, 'index', 'user'],
         ['GET', '#^/notices$#', NoticesController::class, 'index', 'user'],
         ['POST', '#^/notices/read$#', NoticesController::class, 'read', 'user'],

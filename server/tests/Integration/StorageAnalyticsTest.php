@@ -34,7 +34,7 @@ final class StorageAnalyticsTest extends TestCase
         $id = Crypto::uuid4();
         $this->db->exec("INSERT INTO agents (id,status,hostname,time_zone,machine_guid,public_key,key_sha256,key_fingerprint,first_seen_at)
             VALUES (?,'approved',?,?,?,'key',?,'fingerprint',?)", [$agent, $host, $zone, $agent, hash('sha256', $agent), Time::db($this->now - 90 * 86400)]);
-        $data = ['destinations' => $destinations, 'backup_type' => 'full', 'schedule' => ['type' => 'daily', 'times' => [$slot]]];
+        $data = ['verify' => ['stored_every_days' => 7], 'destinations' => $destinations, 'backup_type' => 'full', 'schedule' => ['type' => 'daily', 'times' => [$slot]]];
         $this->db->exec('INSERT INTO tasks (agent_id,id,revision,name,enabled,data,first_seen_at) VALUES (?,?,1,?,1,?,?)',
             [$agent, $id, $host, json_encode($data), Time::db($this->now - 90 * 86400)]);
         $this->db->exec("INSERT INTO task_versions (agent_id,task_id,revision,data,source,received_at) VALUES (?,?,1,?,'local',?)",
@@ -90,7 +90,7 @@ final class StorageAnalyticsTest extends TestCase
         $this->assertSame($slow, $regression['run']['run']);
         $this->assertSame(1200, $regression['typical']);
         $this->assertSame(1, $regression['others']);
-        $coverage = $analytics->protection()[$group];
+        $coverage = $analytics->protection()[implode('/', $first)];
         $row = array_values(array_filter($coverage, fn($r) => $r['verified'] !== null))[0];
         $this->assertSame(Time::db($start + 8 * 3600 + 30), $row['success'], 'one destination succeeded during a warning run');
         $this->assertSame(Time::db($start), $row['verified']);
@@ -121,6 +121,33 @@ final class StorageAnalyticsTest extends TestCase
         $this->assertSame('conflict', $analytics->planner($zone, '22:00', '06:00')->validate([$key => ['04:25']])[$key]['reason']);
         $tight = $analytics->planner($zone, '01:00', '01:15')->fit([], [[$key, 0]]);
         $this->assertArrayHasKey($key, (array) $tight['issues']);
+    }
+
+    public function testAllStorageDeduplicatesRunsAndOnlyComparesSharedResources(): void
+    {
+        $nasA = ['id' => Crypto::uuid4(), 'kind' => 'unc', 'path' => '//a/share'];
+        $nasB = ['id' => Crypto::uuid4(), 'kind' => 'unc', 'path' => '//b/share'];
+        $local = ['id' => Crypto::uuid4(), 'kind' => 'local', 'path' => '/home/work'];
+        $first = $this->task('First', 'UTC', '01:00', [$nasA]);
+        $second = $this->task('Second', 'UTC', '01:00', [$nasB]);
+        $both = $this->task('Both', 'UTC', '01:00', [$nasA, $nasB]);
+        $localTask = $this->task('Local', 'UTC', '01:00', [$local]);
+        $this->db->exec("UPDATE tasks SET data=JSON_REMOVE(data,'$.verify') WHERE agent_id=?", [$second[0]]);
+        $analytics = new StorageAnalytics($this->db, $this->now);
+        $this->assertCount(2, $analytics->groups);
+        $this->assertCount(2, $analytics->locations);
+        $this->assertArrayHasKey(implode('/', $localTask), $analytics->protection());
+        $this->assertArrayNotHasKey(implode('/', $second), $analytics->protection());
+        $day = $this->now + 86400;
+        $events = StorageAnalytics::eventsFor($analytics->forecast($day), StorageAnalytics::ALL);
+        $this->assertCount(3, $events);
+        $pairs = StorageSchedule::conflicts($events, $this->now, $day);
+        $this->assertCount(2, $pairs);
+        foreach ($pairs as $pair) {
+            $this->assertContains(implode('/', $both), [$pair['a']['task'], $pair['b']['task']]);
+        }
+        $this->assertTrue(StorageAnalytics::usesGroup($analytics->tasks[implode('/', $first)], StorageAnalytics::ALL));
+        $this->assertFalse(StorageAnalytics::usesGroup($analytics->tasks[implode('/', $localTask)], StorageAnalytics::ALL));
     }
 
     public function testGuardedUndoWaitsForSuccessfulDeliveryAcknowledgement(): void
@@ -154,13 +181,13 @@ final class StorageAnalyticsTest extends TestCase
         $linux = $this->task('Linux', 'UTC', '01:00', [$mount]);
         $dest['path'] = '//new/share';
         $this->db->exec('UPDATE tasks SET revision=2,data=? WHERE agent_id=? AND id=?',
-            [json_encode(['destinations' => [$dest]]), ...$machine]);
+            [json_encode(['verify' => ['every_runs' => 1], 'destinations' => [$dest]]), ...$machine]);
         foreach ([[$machine[0], $dest], [$linux[0], $mount]] as [$agent,$location]) {
             $this->db->exec("INSERT INTO storage_aliases VALUES (?,'Shared NAS')", [StorageLocation::identify($location, $agent, '')['key']]);
         }
         $analytics = new StorageAnalytics($this->db, $this->now);
         $this->assertSame(['Shared NAS'], array_values($analytics->groups));
-        $this->assertNull($analytics->protection()[StorageLocation::aliasGroup('Shared NAS')][0]['success']);
+        $this->assertNull($analytics->protection()[implode('/', $machine)][0]['success']);
         $history = $analytics->history($this->now - 86400);
         $this->assertSame(0, $history['unmapped']);
         $old = array_search('old', $analytics->groups, true);

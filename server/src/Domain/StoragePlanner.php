@@ -62,6 +62,9 @@ final class StoragePlanner
 
     private function contains(int $start, int $end): bool
     {
+        if ($this->from === $this->to) {
+            return true; // Full-day window.
+        }
         $local = (new DateTimeImmutable('@' . $start))->setTimezone($this->zone);
         $day = $local->setTime(0, 0);
         if ($local->format('H:i') < $this->from && $this->to < $this->from) {
@@ -305,7 +308,7 @@ final class StoragePlanner
     {
         $agentZone = new DateTimeZone($this->tasks[$key]['zone']);
         $localStart = (new DateTimeImmutable('@' . $this->windowStart($this->day)))->setTimezone($agentZone)->format('H:i');
-        $span = (self::minutes($this->to) - self::minutes($this->from) + 1440) % 1440;
+        $span = (self::minutes($this->to) - self::minutes($this->from) + 1440) % 1440 ?: 1440;
         $minute = self::minutes($old);
         $start = self::minutes($localStart);
         // Include both offsets if either zone changes clocks during the interval.
