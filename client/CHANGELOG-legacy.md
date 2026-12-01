@@ -15,6 +15,17 @@ How to write it:
 This edition is the program for Windows 10 and 11 built for old Windows; its changes usually repeat
 [CHANGELOG.md](CHANGELOG.md), less what this edition does not have.
 
+## 1.1.0
+
+### Added
+- See the estimated size of source files in the task list and card. The estimate runs in the background.
+- Set the 7-Zip dictionary size and thread count, or leave them on Auto. See the estimated memory use.
+
+### Improved
+- Create new tasks with Full backup selected by default.
+- Select and copy multiple entries in the journal and run log, or copy the entire run log.
+- Fit automatic 7-Zip settings to available memory and the 32-bit process limit.
+
 ## 1.0.2
 
 ### Added
