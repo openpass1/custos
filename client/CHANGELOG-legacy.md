@@ -15,6 +15,14 @@ How to write it:
 This edition is the program for Windows 10 and 11 built for old Windows; its changes usually repeat
 [CHANGELOG.md](CHANGELOG.md), less what this edition does not have.
 
+## 1.2.0
+
+### Added
+- Apply start times from the CUSTOS Monitor schedule planner while keeping newer task edits on the client.
+
+### Improved
+- See an amber server indicator when Monitor disables this machine or the connection needs attention.
+
 ## 1.1.0
 
 ### Added

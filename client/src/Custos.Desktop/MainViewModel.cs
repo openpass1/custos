@@ -5,7 +5,6 @@ using Avalonia.Threading;
 using Custos.Core.Agent;
 using Custos.Core.Ipc;
 using Custos.Core.Model;
-using Custos.Core.Monitor;
 using Custos.Core.Text;
 using Custos.Gui;
 
@@ -38,8 +37,7 @@ internal sealed class MainViewModel : Observable, IDisposable
     private string _serviceText = string.Empty;
     private bool _serviceOk;
     private bool _systemServiceBusy;
-    private string _serverText = string.Empty;
-    private string _serverIcon = "cloud_off";
+    private MonitorStatus _serverStatus = MonitorStatus.From(null);
     private string _userText = string.Empty;
     private string _emptyText = string.Empty;
     private string _snackText = string.Empty;
@@ -211,9 +209,7 @@ internal sealed class MainViewModel : Observable, IDisposable
 
     public bool ServiceOk { get => _serviceOk; private set => Set(ref _serviceOk, value); }
 
-    public string ServerText { get => _serverText; private set => Set(ref _serverText, value); }
-
-    public string ServerIcon { get => _serverIcon; private set => Set(ref _serverIcon, value); }
+    public MonitorStatus ServerStatus { get => _serverStatus; private set => Set(ref _serverStatus, value); }
 
     public string UserText { get => _userText; private set => Set(ref _userText, value); }
 
@@ -517,7 +513,7 @@ internal sealed class MainViewModel : Observable, IDisposable
             SelectedTask = null;
             Card = null;
             Progress.Show(null, null);
-            ShowServer(null);
+            ServerStatus = MonitorStatus.From(null);
             ShowCommands();
             return;
         }
@@ -557,7 +553,7 @@ internal sealed class MainViewModel : Observable, IDisposable
         }
 
         ShowCardOf();
-        ShowServer(snapshot.Server);
+        ServerStatus = MonitorStatus.From(snapshot.Server);
         ShowUpdate(snapshot.ProgramUpdate);
         ShowProgress();
         ApplyTheme();
@@ -620,22 +616,6 @@ internal sealed class MainViewModel : Observable, IDisposable
                 _card.ShowProgress = false;
             }
         }
-    }
-
-    private void ShowServer(ServerLinkInfo? server)
-    {
-        string host = server?.ServerHost ?? string.Empty;
-        (ServerText, ServerIcon) = server?.State switch
-        {
-            null or ServerLinkStates.Off => (Strings.ServerNotConnected, "cloud_off"),
-            ServerLinkStates.Approved => (Strings.Format(Strings.ServerOnline, host), "cloud_done"),
-            ServerLinkStates.Pending => (Strings.Format(Strings.ServerPending, host), "cloud_sync"),
-            ServerLinkStates.Disabled => (Strings.Format(Strings.ServerDisabled, host), "cloud_off"),
-            ServerLinkStates.Connecting => (Strings.Format(Strings.ServerConnecting, host), "cloud_sync"),
-            ServerLinkStates.Offline => (Strings.Format(Strings.ServerOffline,
-                server.OfflineSince is { } since ? Math.Max(0, (int)(DateTimeOffset.UtcNow - since).TotalMinutes) : 0), "cloud_off"),
-            _ => (Strings.Format(Strings.ServerProblem, host, ServerLink.StateText(server.State).TrimEnd('.')), "cloud_off"),
-        };
     }
 
     private void ApplyColor()

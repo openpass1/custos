@@ -154,8 +154,13 @@
           <TextBlock Classes="small var" Text="{Binding ServiceText}" />
         </StackPanel>
         <Grid Grid.Column="1" ColumnDefinitions="Auto,*" ColumnSpacing="6" VerticalAlignment="Center" Margin="0,0,20,0">
-          <p:Icon Kind="{Binding ServerIcon}" Size="16" Foreground="{DynamicResource OnSurfaceVariant}" />
-          <TextBlock Grid.Column="1" Classes="small var" Text="{Binding ServerText}" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding ServerText}" />
+          <StackPanel Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">
+            <Ellipse Name="ServerIndicator" Classes="dot" Classes.ok="{Binding ServerStatus.Online}"
+                     Classes.warn="{Binding ServerStatus.Warning}" IsVisible="{Binding ServerStatus.IndicatorVisible}"
+                     VerticalAlignment="Center" />
+            <p:Icon Kind="{Binding ServerStatus.Icon}" Size="16" Foreground="{DynamicResource Outline}" />
+          </StackPanel>
+          <TextBlock Grid.Column="1" Classes="small var" Text="{Binding ServerStatus.Text}" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding ServerStatus.Text}" />
         </Grid>
         <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center" IsVisible="{Binding UserText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}">
           <p:Icon Kind="person" Size="16" Foreground="{DynamicResource OnSurfaceVariant}" />

@@ -31,6 +31,7 @@
   <!-- The connection to the service, the texts and the remembered look are the ones of Custos.exe, shared as files. -->
   <ItemGroup>
     <Compile Include="..\Custos.Gui\ServiceMonitor.cs" Link="Shared\ServiceMonitor.cs" />
+    <Compile Include="..\Custos.Gui\MonitorStatus.cs" Link="Shared\MonitorStatus.cs" />
     <Compile Include="..\Custos.Gui\UiState.cs" Link="Shared\UiState.cs" />
     <Compile Include="..\Custos.Gui\Strings.cs" Link="Shared\Strings.cs" />
     <Compile Include="..\Custos.Gui\Strings.g.cs" Link="Shared\Strings.g.cs" />

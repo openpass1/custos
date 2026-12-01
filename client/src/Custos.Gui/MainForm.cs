@@ -2,7 +2,6 @@ using System.Drawing.Drawing2D;
 using Custos.Core;
 using Custos.Core.Ipc;
 using Custos.Core.Model;
-using Custos.Core.Monitor;
 using Custos.Core.Text;
 
 namespace Custos.Gui;
@@ -660,32 +659,22 @@ internal sealed class MainForm : Form
     /// <summary>The connection to the monitoring server in the status bar (docs/client-ui.md).</summary>
     private void ShowServer(ServerLinkInfo? server)
     {
-        string host = server?.ServerHost ?? string.Empty;
-        (string text, Image? image) = server?.State switch
-        {
-            null or ServerLinkStates.Off => (Strings.ServerNotConnected, _emptyDot),
-            ServerLinkStates.Approved => (Strings.Format(Strings.ServerOnline, host), _greenDot),
-            ServerLinkStates.Pending => (Strings.Format(Strings.ServerPending, host), _greyDot),
-            ServerLinkStates.Disabled => (Strings.Format(Strings.ServerDisabled, host), _greyDot),
-            ServerLinkStates.Connecting => (Strings.Format(Strings.ServerConnecting, host), _greyDot),
-            ServerLinkStates.Offline => (Offline(server), _amberDot),
-            _ => (Strings.Format(Strings.ServerProblem, host, ServerLink.StateText(server.State).TrimEnd('.')), _amberDot),
-        };
-        _serverStatus.Text = text;
-        _serverStatus.Image = image;
-        _serverStatus.ToolTipText = server?.Detail;
-    }
-
-    private static string Offline(ServerLinkInfo server)
-    {
-        int minutes = server.OfflineSince is { } since ? Math.Max(0, (int)(DateTimeOffset.UtcNow - since).TotalMinutes) : 0;
-        string text = Strings.Format(Strings.ServerOffline, minutes);
-        if (server.Waiting > 0)
+        var status = MonitorStatus.From(server);
+        string text = status.Text;
+        if (server is { State: ServerLinkStates.Offline, Waiting: > 0 })
         {
             text += " — " + Strings.Format(Sizes.Plural(server.Waiting, Strings.ServerReportsOne, Strings.ServerReportsFew, Strings.ServerReportsMany), server.Waiting);
         }
 
-        return text;
+        _serverStatus.Text = text;
+        _serverStatus.Image = status switch
+        {
+            { Online: true } => _greenDot,
+            { Warning: true } => _amberDot,
+            _ when server is null or { State: ServerLinkStates.Off } => _emptyDot,
+            _ => _greyDot,
+        };
+        _serverStatus.ToolTipText = server?.Detail;
     }
 
     private void OnSelectionChanged()

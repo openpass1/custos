@@ -16,6 +16,14 @@ How to write it:
 
 The edition for Windows 7 and 8.1 has its own file, [CHANGELOG-legacy.md](CHANGELOG-legacy.md).
 
+## 1.7.0
+
+### Added
+- Apply start times from the CUSTOS Monitor schedule planner while keeping newer task edits on the client.
+
+### Improved
+- Desktop: See a green indicator when Monitor is online, an amber indicator when it needs attention, or a muted cloud when unconfigured.
+
 ## 1.6.1
 
 ### Added
