@@ -1469,3 +1469,11 @@ li.problem.arrived, .progress-item.arrived { animation: slide-in .35s var(--ease
     button.busy::after { content: "…"; width: auto; height: auto; border: 0; }
     a.heat:hover { transform: none; }
 }
+
+.analytics-tabs { flex-wrap: wrap; }
+.analytics-filters label, .analytics-filters select { max-width: 100%; min-width: 0; overflow-wrap: anywhere; }
+.analytics-scale, .analytics-caption { display: flex; justify-content: space-between; gap: .5rem; }
+.analytics-caption { align-items: baseline; flex-wrap: wrap; overflow-wrap: anywhere; }
+.analytics-scale, .analytics-caption span { color: var(--md-on-surface-variant); font-size: .85rem; font-variant-numeric: tabular-nums; }
+.analytics-slot { margin-top: .75rem; }
+.analytics-slot svg { display: block; width: 100%; height: .5rem; margin-top: .25rem; border-radius: .25rem; background: var(--md-surface-container-highest); fill: var(--md-primary); }

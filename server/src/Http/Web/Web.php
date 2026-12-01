@@ -20,6 +20,7 @@ use Custos\Http\Web\Controller\ProblemsController;
 use Custos\Http\Web\Controller\RemoteRestoreController;
 use Custos\Http\Web\Controller\ProfileController;
 use Custos\Http\Web\Controller\RunsController;
+use Custos\Http\Web\Controller\StorageAnalyticsController;
 use Custos\Http\Web\Controller\SearchController;
 use Custos\Http\Web\Controller\SettingsController;
 use Custos\Http\Web\Controller\TasksController;
@@ -104,6 +105,8 @@ final class Web
         ['GET', '#^/problems$#', ProblemsController::class, 'index', 'user'],
         ['GET', '#^/notices$#', NoticesController::class, 'index', 'user'],
         ['POST', '#^/notices/read$#', NoticesController::class, 'read', 'user'],
+        ['GET', '#^/analytics$#', StorageAnalyticsController::class, 'index', 'user'],
+        ['POST', '#^/analytics/settings$#', StorageAnalyticsController::class, 'settings', 'user'],
         ['GET', '#^/runs$#', RunsController::class, 'index', 'user'],
         ['GET', '#^/runs/export$#', RunsController::class, 'export', 'user'],
         ['GET', '#^/runs/' . self::ID . '$#', RunsController::class, 'show', 'user'],

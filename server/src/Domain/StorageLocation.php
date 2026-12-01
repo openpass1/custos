@@ -1,0 +1,72 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Custos\Domain;
+
+/** Identity of a configured destination and its default contention group. No network lookups. */
+final class StorageLocation
+{
+    public static function identify(array $dest, string $agent, string $machine): array
+    {
+        $kind = (string) ($dest['kind'] ?? 'local');
+        $path = rtrim(str_replace('\\', '/', trim((string) ($dest['path'] ?? ''))), '/');
+        $scope = $agent;
+        $device = $path;
+        $label = $machine . ' · ' . ($path ?: '/');
+        $addressPath = '';
+        if (preg_match('~^//([^/]+)(/.*)?$~', $path, $match)) {
+            $scope = 'host';
+            $device = self::host($match[1]);
+            $path = mb_strtolower($match[2] ?? '');
+            $label = $device;
+        } elseif (in_array($kind, TaskForm::HOST_KINDS, true)) {
+            $scope = 'host';
+            $address = (string) ($dest['host'] ?? '');
+            $device = self::host($address);
+            $addressPath = self::addressPath($address);
+            $label = $device;
+        } elseif ($kind === 's3') {
+            $scope = 's3';
+            $addressPath = self::addressPath((string) ($dest['endpoint'] ?? ''));
+            $device = (self::host((string) ($dest['endpoint'] ?? '')) ?: 's3.amazonaws.com') . '/' . ($dest['bucket'] ?? '');
+            $label = $device;
+        } elseif (in_array($kind, TaskForm::CLOUD_KINDS, true)) {
+            $device = $kind . '/' . ($dest['credential_id'] ?? $dest['id'] ?? '');
+            $label = $machine . ' · ' . $kind;
+        } elseif ($kind === 'usb') {
+            $device = 'usb/' . ($dest['usb_label'] ?? '');
+            $label = $machine . ' · ' . ($dest['usb_label'] ?? 'USB');
+        } elseif (preg_match('~^[a-z]:~i', $path)) {
+            $path = mb_strtolower($path);
+            $device = substr($path, 0, 2);
+            $label = $machine . ' · ' . strtoupper($device);
+        }
+        if ($scope === 'host' && $device === '') {
+            $scope = $agent;
+            $device = $dest['id'] ?? $path;
+            $label = $machine . ' · ' . $kind;
+        }
+        $group = hash('sha256', $scope . "\0" . $device);
+        $location = hash('sha256', implode("\0", [$group, $kind, (string) ($dest['port'] ?? ''), $addressPath, $path]));
+        return ['key' => $location, 'group' => $group, 'label' => $label, 'path' => $path];
+    }
+
+    public static function aliasGroup(string $name): string
+    {
+        return hash('sha256', 'alias/' . mb_strtolower($name));
+    }
+
+    /** Credentials and URL queries never enter the location caption. */
+    private static function addressPath(string $address): string
+    {
+        $url = str_contains($address, '://') ? $address : '//' . $address;
+        return (string) parse_url($url, PHP_URL_PORT) . '/' . (string) parse_url($url, PHP_URL_PATH);
+    }
+
+    private static function host(string $address): string
+    {
+        $url = str_contains($address, '://') ? $address : '//' . $address;
+        return strtolower(rtrim((string) parse_url($url, PHP_URL_HOST), '.'));
+    }
+}

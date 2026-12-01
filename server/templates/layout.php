@@ -13,7 +13,7 @@ $app = $view->app;
 $serverName = $app->settings()->get('server_name');
 $counts = $user === null ? [] : $app->navCounts();
 $unread = $user === null ? 0 : $app->notices()->unreadCount();
-$nav = ['dashboard' => '/', 'agents' => '/agents', 'problems' => '/problems', 'runs' => '/runs', 'install' => '/install',
+$nav = ['dashboard' => '/', 'agents' => '/agents', 'problems' => '/problems', 'runs' => '/runs', 'analytics' => '/analytics', 'install' => '/install',
         'templates' => '/templates', 'updates' => '/updates', 'users' => '/users', 'audit' => '/audit', 'settings' => '/settings'];
 $theme = $view->theme();
 $color = $view->color();
@@ -27,7 +27,7 @@ $navLink = function (string $key, string $class) use ($nav, $section, $counts, $
         . ($counts[$key] === 0 ? ' hidden' : '') . '>' . $counts[$key] . '</span>' : '';
     // Both forms of the icon are in the page and app.css shows the one that fits: a click on a section marks it open
     // at once (app.js), before the answer of the server comes.
-    $icons = (in_array($key, $filled, true) ? icon('nav-' . $key . '-fill', 'icon-fill') : '') . icon('nav-' . $key, 'icon-line');
+    $icons = (in_array($key, $filled, true) ? icon('nav-' . $key . '-fill', 'icon-fill') : '') . icon($key === 'analytics' ? 'chart' : 'nav-' . $key, 'icon-line');
     return '<a href="' . e(url($nav[$key])) . '" data-nav="' . e($key) . '" class="' . e($class . ($active ? ' active' : '')) . '"'
         . ($active ? ' aria-current="page"' : '') . '>'
         . '<span class="nav-icon">' . $icons . $count . '</span><span class="nav-label">' . e(t('nav.' . $key)) . '</span></a>';
@@ -162,10 +162,10 @@ $initial = $user === null ? '' : mb_strtoupper(mb_substr((string) $user['login']
 <?php /* Phone: the main sections at the bottom, the rest behind "More". */ ?>
 <nav class="bottom-nav" aria-label="<?= e(t('nav.menu')) ?>">
     <?php foreach (['dashboard', 'agents', 'problems', 'runs'] as $key): ?><?= $navLink($key, 'bar-item') ?><?php endforeach ?>
-    <details class="dropdown bar-more<?= in_array($section, $rare, true) ? ' active' : '' ?>">
+    <details class="dropdown bar-more<?= in_array($section, ['analytics', ...$rare], true) ? ' active' : '' ?>">
         <summary class="bar-item"><span class="nav-icon"><?= icon('menu') ?></span><span class="nav-label"><?= e(t('common.more')) ?></span></summary>
         <div class="dropdown-menu">
-            <?php foreach ($rare as $key): ?><?= $navLink($key, 'menu-item') ?><?php endforeach ?>
+            <?php foreach (['analytics', ...$rare] as $key): ?><?= $navLink($key, 'menu-item') ?><?php endforeach ?>
         </div>
     </details>
 </nav>

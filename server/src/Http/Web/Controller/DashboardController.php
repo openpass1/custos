@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Custos\Http\Web\Controller;
 
 use Custos\Domain\Agents;
+use Custos\Domain\StorageAnalytics;
 use Custos\Http\Response;
 use Custos\Http\Web\Controller;
 use Custos\Infra\Time;
@@ -23,10 +24,16 @@ final class DashboardController extends Controller
 
     public function index(): Response
     {
+        $now = time();
+        $conflict = (new StorageAnalytics($this->app->db(), $now))->nextConflict($now + 86400);
+        if ($conflict !== null) {
+            $conflict['date'] = (new \DateTimeImmutable('@' . $conflict['time']))->setTimezone(new \DateTimeZone($this->app->config->timezone()))->format('Y-m-d');
+        }
         return $this->render('dashboard/index', [
             'section' => 'dashboard',
             'parts' => $this->parts(),
             'refresh' => self::REFRESH_S,
+            'storageConflict' => $conflict,
             'heatmap' => $this->app->analytics()->heatmap(time(), $this->app->config->timezone()),
         ], $this->t('dashboard.title'));
     }

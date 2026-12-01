@@ -780,6 +780,22 @@ final class WebTest extends TestCase
         $this->assertStringContainsString('href="/runs?agent=' . $task['agent_id'] . '&amp;from=' . gmdate('Y-m-d') . '&amp;to=' . gmdate('Y-m-d') . '"', $home,
             'a cell of today leads to the runs of that day');
 
+        $this->assertSame(303, $this->anonymous('GET', '/analytics')[0]);
+        foreach (['forecast', 'history', 'duration', 'protection', 'night'] as $mode) {
+            [$status, $report] = $this->http('GET', '/analytics?view=' . $mode);
+            $this->assertSame(200, $status, $mode);
+            $this->assertStringContainsString('Аналитика', $report);
+            $this->assertStringContainsString('name="group"', $report);
+        }
+        $this->assertSame(400, $this->http('POST', '/analytics/settings', ['change' => 'deadline', 'deadline' => '06:00'])[0]);
+        $this->assertSame(422, $this->post('/analytics/settings', ['change' => 'deadline', 'deadline' => '25:00'])[0]);
+        $this->assertSame(303, $this->post('/analytics/settings', ['change' => 'deadline', 'deadline' => '06:45'])[0]);
+        $this->assertStringContainsString('value="06:45"', $this->http('GET', '/analytics?view=night')[1]);
+        $this->assertSame(1, preg_match('/name="key" value="([a-f0-9]{64})"/', $report, $location));
+        $this->assertSame(303, $this->post('/analytics/settings', ['change' => 'alias', 'key' => $location[1], 'alias' => 'NAS <1>'])[0]);
+        $this->assertStringContainsString('NAS &lt;1&gt;', $this->http('GET', '/analytics')[1]);
+        $this->post('/analytics/settings', ['change' => 'alias', 'key' => $location[1], 'alias' => '']);
+
         [, $page] = $this->http('GET', $taskUrl);
         $this->assertStringContainsString('src="/assets/vendor/chart.umd.min.js', $page);
         $this->assertSame(1, preg_match('#<script type="application/json" id="task-chart-data">(.*?)</script>#s', $page, $m));
