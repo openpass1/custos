@@ -2883,4 +2883,67 @@ for f in /etc/ssh/ssh_host_*_key.pub; do ssh-keygen -lf "$f"; done
 
 Обновить сейчас? Служба скачает 32-битный установщик с официальной страницы 7-Zip на GitHub, проверит его SHA-256, возьмёт из него 7z.dll, проверит его в работе и только потом заменит старый файл (он сохранится как 7z.dll.old). Задания на это время ждут; это около минуты.</value>
   </data>
+  <data name="LogCopyLine" xml:space="preserve">
+    <value>Копировать запись</value>
+  </data>
+  <data name="LogCopySelected" xml:space="preserve">
+    <value>Копировать выделенное</value>
+  </data>
+  <data name="LogCopyUnavailable" xml:space="preserve">
+    <value>Буфер обмена недоступен.</value>
+  </data>
+  <data name="RunLogCopyAll" xml:space="preserve">
+    <value>Копировать всё</value>
+  </data>
+  <data name="RunLogCopyAllHelp" xml:space="preserve">
+    <value>Копирует весь журнал запуска, включая записи, скрытые фильтрами или ограничением числа строк.</value>
+  </data>
+  <data name="RunLogCopyIncomplete" xml:space="preserve">
+    <value>Не удалось прочитать журнал запуска целиком.</value>
+  </data>
+  <data name="RunLogCopyTooLarge" xml:space="preserve">
+    <value>Журнал запуска слишком большой для буфера обмена. Его можно открыть из папки с журналами.</value>
+  </data>
+  <data name="RunLogCopied" xml:space="preserve">
+    <value>Журнал запуска скопирован</value>
+  </data>
+  <data name="ArchiveAuto" xml:space="preserve">
+    <value>Авто</value>
+  </data>
+  <data name="ArchiveAutoCores" xml:space="preserve">
+    <value>Авто (физ. ядер: {0})</value>
+  </data>
+  <data name="ArchiveDictionary" xml:space="preserve">
+    <value>Размер словаря</value>
+  </data>
+  <data name="ArchiveThreads" xml:space="preserve">
+    <value>Потоки сжатия</value>
+  </data>
+  <data name="ArchiveMemoryEstimate" xml:space="preserve">
+    <value>ОЗУ для сжатия ≈ {0}</value>
+  </data>
+  <data name="ArchiveMemoryHelp" xml:space="preserve">
+    <value>Оценка рассчитана по формуле 32-битного 7-Zip для выбранного уровня, словаря и числа потоков. Для «Авто» берётся штатный словарь уровня, а число потоков ограничено числом доступных физических ядер. Перед записью архива CUSTOS проверяет доступную память и может уменьшить число потоков или размер словаря, если для них выбрано «Авто».</value>
+  </data>
+  <data name="ColumnSourceVolume" xml:space="preserve">
+    <value>Объём</value>
+  </data>
+  <data name="CardSourceVolume" xml:space="preserve">
+    <value>Объём источников</value>
+  </data>
+  <data name="SourceVolumeHelp" xml:space="preserve">
+    <value>Полный объём файлов в источниках с учётом фильтров задания.</value>
+  </data>
+  <data name="SourceVolumeChecking" xml:space="preserve">
+    <value>Идёт подсчёт объёма источников…</value>
+  </data>
+  <data name="SourceVolumeCheckingBytes" xml:space="preserve">
+    <value>Подсчёт… {0}</value>
+  </data>
+  <data name="SourceVolumeQueued" xml:space="preserve">
+    <value>Ожидает подсчёта</value>
+  </data>
+  <data name="SourceVolumeUnavailable" xml:space="preserve">
+    <value>Объём пока недоступен</value>
+  </data>
 </root>

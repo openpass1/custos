@@ -92,7 +92,7 @@ internal sealed class TaskRow : StateItem
 
     public string NextRun { get => _nextRun; set => Set(ref _nextRun, value); }
 
-    public static bool ShowsSourceVolume => CustosEdition.Wire is null;
+    public static bool ShowsSourceVolume => DesktopPlatform.Current.SupportsBackupControls;
 
     public static double TableMinWidth => ShowsSourceVolume ? 1046 : 930;
 

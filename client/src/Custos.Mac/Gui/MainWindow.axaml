@@ -138,9 +138,9 @@
               </StackPanel>
               <Panel>
                 <ScrollViewer HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled" Margin="8,0,8,6" IsVisible="{Binding HasSnapshot}">
-                  <DockPanel MinWidth="930">
+                  <DockPanel MinWidth="1046">
                     <Border DockPanel.Dock="Top" Classes="divider" Height="28" Margin="0,0,0,2">
-                      <Grid Name="Header" ColumnDefinitions="160,130,170,150,200,*" />
+                      <Grid Name="Header" ColumnDefinitions="160,116,130,170,150,200,*" />
                     </Border>
                     <ListBox Name="TaskList" Theme="{StaticResource M3List}" ItemsSource="{Binding Tasks}" SelectedItem="{Binding SelectedTask}" DoubleTapped="OnTaskDoubleTapped">
                       <!-- A right click: what the toolbar does with the selected task, as in the new window of Windows. -->
@@ -172,17 +172,21 @@
                       </ListBox.ContextFlyout>
                       <ListBox.ItemTemplate>
                         <DataTemplate x:DataType="p:TaskRow">
-                          <Grid Height="30" ColumnDefinitions="160,130,170,150,200,*" Background="Transparent">
+                          <Grid Height="30" ColumnDefinitions="160,116,130,170,150,200,*" Background="Transparent">
                             <Grid ColumnDefinitions="Auto,*" Margin="12,0">
                               <p:Icon Classes="state" Classes.ok="{Binding IsOk}" Classes.warn="{Binding IsWarn}" Classes.bad="{Binding IsBad}"
                                       Classes.run="{Binding IsRun}" Classes.none="{Binding IsNone}" Kind="{Binding StateIcon}" VerticalAlignment="Center" />
                               <TextBlock Grid.Column="1" Margin="12,0,0,0" Text="{Binding Name}" FontWeight="Medium" VerticalAlignment="Center"
                                          TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding Name}" />
                             </Grid>
-                            <TextBlock Grid.Column="1" Classes="cell" Text="{Binding Type}" />
-                            <TextBlock Grid.Column="2" Classes="cell" Text="{Binding Schedule}" ToolTip.Tip="{Binding Schedule}" />
-                            <TextBlock Grid.Column="3" Classes="cell" Text="{Binding LastRun}" />
-                            <Border Grid.Column="4" Classes="st" Margin="12,0,0,0" Classes.ok="{Binding IsOk}" Classes.warn="{Binding IsWarn}"
+                            <StackPanel Grid.Column="1" Orientation="Horizontal" Margin="12,0,4,0" Spacing="5" ToolTip.Tip="{Binding VolumeHelp}" VerticalAlignment="Center">
+                              <p:Ring Classes.measuring="{Binding IsMeasuringVolume}" Value="30" IsVisible="{Binding IsMeasuringVolume}" VerticalAlignment="Center" />
+                              <TextBlock Classes="num" Text="{Binding VolumeText}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+                            </StackPanel>
+                            <TextBlock Grid.Column="2" Classes="cell" Text="{Binding Type}" />
+                            <TextBlock Grid.Column="3" Classes="cell" Text="{Binding Schedule}" ToolTip.Tip="{Binding Schedule}" />
+                            <TextBlock Grid.Column="4" Classes="cell" Text="{Binding LastRun}" />
+                            <Border Grid.Column="5" Classes="st" Margin="12,0,0,0" Classes.ok="{Binding IsOk}" Classes.warn="{Binding IsWarn}"
                                     Classes.bad="{Binding IsBad}" Classes.run="{Binding IsRun}" Classes.none="{Binding IsNone}">
                               <StackPanel Orientation="Horizontal" Spacing="6">
                                 <p:Ring Value="{Binding Percent}" IsVisible="{Binding IsRunning}" VerticalAlignment="Center" />
@@ -190,7 +194,7 @@
                                 <TextBlock Text="{Binding Result}" />
                               </StackPanel>
                             </Border>
-                            <TextBlock Grid.Column="5" Classes="cell" Text="{Binding NextRun}" />
+                            <TextBlock Grid.Column="6" Classes="cell" Text="{Binding NextRun}" />
                           </Grid>
                         </DataTemplate>
                       </ListBox.ItemTemplate>
@@ -292,20 +296,8 @@
             </Border>
             <Panel>
               <!-- Journal: newest first -->
-              <ListBox Theme="{StaticResource M3List}" ItemsSource="{Binding Log}" IsVisible="{Binding IsLogTab}" Margin="8,4,8,4">
-                <ListBox.ItemTemplate>
-                  <DataTemplate x:DataType="p:LogRow">
-                    <Grid Height="22" ColumnDefinitions="178,30,*" Margin="10,0,10,0" Background="Transparent">
-                      <TextBlock Classes="var num" Text="{Binding Time}" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding Time}" VerticalAlignment="Center" FontSize="13.5" />
-                      <p:Icon Grid.Column="1" Classes="level" Classes.info="{Binding IsInfo}" Classes.warn="{Binding IsWarn}" Classes.bad="{Binding IsBad}"
-                              Kind="{Binding Icon}" VerticalAlignment="Center" HorizontalAlignment="Left" />
-                      <TextBlock Grid.Column="2" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" FontSize="13.5">
-                        <Run Text="{Binding Task}" FontWeight="Medium" /><Run Text="{Binding Text}" />
-                      </TextBlock>
-                    </Grid>
-                  </DataTemplate>
-                </ListBox.ItemTemplate>
-              </ListBox>
+              <ListBox Name="Journal" Theme="{StaticResource M3List}" ItemsSource="{Binding Log}" IsVisible="{Binding IsLogTab}" Margin="8,4,8,4"
+                       ItemTemplate="{StaticResource LogLineTemplate}" />
 
               <!-- History of the selected task -->
               <DockPanel IsVisible="{Binding IsHistoryTab}" Margin="8,0,8,4">

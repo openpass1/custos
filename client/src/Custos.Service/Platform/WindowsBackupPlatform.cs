@@ -27,6 +27,10 @@ internal sealed class WindowsBackupPlatform(ConfigStore config, ShadowCopies sha
 
     public override IArchiveProvider Archives => _archives;
 
+    public override bool SupportsSourceVolume => true;
+
+    public override bool SupportsAdaptiveCompression => true;
+
     public override string GetArchivePassword(string credentialId)
     {
         var credential = config.GetCredential(credentialId);

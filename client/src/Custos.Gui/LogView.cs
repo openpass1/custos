@@ -1,5 +1,6 @@
 using System.Globalization;
-using System.Text;
+using System.Runtime.InteropServices;
+using Custos.Core.Agent;
 using Custos.Core.Backup;
 using Custos.Core.Ipc;
 using Custos.Core.Model;
@@ -14,9 +15,11 @@ namespace Custos.Gui;
 internal sealed class LogView : ListView
 {
     private readonly ContextMenuStrip _menu = new();
+    private readonly ToolStripMenuItem _copy = new();
     private readonly bool _showTask;
     private IList<LogLine> _source = [];
     private Func<LogLine, bool> _filter = _ => true;
+    private ListViewItem[]? _contextSelection;
 
     public LogView()
         : this(showTask: true)
@@ -28,6 +31,7 @@ internal sealed class LogView : ListView
         _showTask = showTask;
         View = View.Details;
         FullRowSelect = true;
+        MultiSelect = true;
         HideSelection = false;
         DoubleBuffered = true;
         HeaderStyle = ColumnHeaderStyle.Nonclickable;
@@ -39,8 +43,15 @@ internal sealed class LogView : ListView
 
         Columns.Add(Strings.ColumnMessage, 900);
 
-        _menu.Items.Add(Strings.MenuCopy, null, (_, _) => CopySelected());
+        _copy.Click += (_, _) => CopySelected();
+        _menu.Items.Add(_copy);
         _menu.Items.Add(Strings.MenuSelectAll, null, (_, _) => SelectAll());
+        _menu.Opening += (_, _) =>
+        {
+            RestoreContextSelection();
+            _copy.Text = SelectedItems.Count > 1 ? Strings.LogCopySelected : Strings.LogCopyLine;
+            _copy.Enabled = SelectedItems.Count > 0;
+        };
         ContextMenuStrip = _menu;
     }
 
@@ -94,14 +105,57 @@ internal sealed class LogView : ListView
         {
             CopySelected();
             e.Handled = true;
+            e.SuppressKeyPress = true;
         }
         else if (e.Control && e.KeyCode == Keys.A)
         {
             SelectAll();
             e.Handled = true;
+            e.SuppressKeyPress = true;
         }
 
         base.OnKeyDown(e);
+    }
+
+    protected override void WndProc(ref Message m)
+    {
+        const int rightButtonDown = 0x0204;
+        if (m.Msg != rightButtonDown)
+        {
+            base.WndProc(ref m);
+            return;
+        }
+
+        var position = m.LParam.ToInt32();
+        if (HitTest(unchecked((short)position), unchecked((short)(position >> 16))).Item is { } item)
+        {
+            // The native control may open the menu inside this message, after changing the selection.
+            _contextSelection = item.Selected ? [.. SelectedItems.Cast<ListViewItem>()] : [item];
+        }
+
+        try
+        {
+            base.WndProc(ref m);
+            RestoreContextSelection();
+        }
+        finally
+        {
+            _contextSelection = null;
+        }
+    }
+
+    private void RestoreContextSelection()
+    {
+        if (_contextSelection is not { } selection || SelectedItems.Cast<ListViewItem>().SequenceEqual(selection))
+        {
+            return;
+        }
+
+        SelectedItems.Clear();
+        foreach (var selected in selection)
+        {
+            selected.Selected = true;
+        }
     }
 
     protected override void Dispose(bool disposing)
@@ -141,6 +195,14 @@ internal sealed class LogView : ListView
         EndUpdate();
     }
 
+    internal string SelectedText() => string.Join(Environment.NewLine,
+        SelectedItems.Cast<ListViewItem>()
+            .OrderBy(item => item.Index)
+            .Select(item => (LogLine)item.Tag!)
+            .Select(line => line.Time == DateTimeOffset.MinValue
+                ? line.Text
+                : LogText.Format(line.Time, line.Level, line.TaskName, line.Text)));
+
     private void CopySelected()
     {
         if (SelectedItems.Count == 0)
@@ -148,24 +210,17 @@ internal sealed class LogView : ListView
             return;
         }
 
-        var text = new StringBuilder();
-        foreach (ListViewItem item in SelectedItems)
-        {
-            for (int i = 0; i < item.SubItems.Count; i++)
-            {
-                text.Append(i == 0 ? string.Empty : "\t").Append(item.SubItems[i].Text);
-            }
-
-            text.AppendLine();
-        }
-
         try
         {
-            Clipboard.SetText(text.ToString());
+            string text = SelectedText();
+            if (text.Length != 0)
+            {
+                Clipboard.SetText(text);
+            }
         }
-        catch (System.Runtime.InteropServices.ExternalException)
+        catch (ExternalException)
         {
-            // Another program holds the clipboard.
+            Ui.ShowError(FindForm(), Strings.LogCopyUnavailable);
         }
     }
 

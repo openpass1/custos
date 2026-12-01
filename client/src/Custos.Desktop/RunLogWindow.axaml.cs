@@ -47,7 +47,7 @@ internal sealed partial class RunLogWindow : Window
         _monitor = monitor;
         _run = run;
         InitializeComponent();
-        CopyAll.IsVisible = CustosEdition.Wire is null;
+        CopyAll.IsVisible = DesktopPlatform.Current.SupportsBackupControls;
         LogClipboard.Attach(Lines, ex => Status.Text = ex.Message);
         Title = Strings.Format(Strings.RunLogTitle, run.TaskName, Describe.Time(run.StartedAt));
         Level.SelectionChanged += (_, _) => Reload();

@@ -1294,7 +1294,7 @@ internal sealed class ArchivePage : EditorPage
             archive.Encrypt = packed && _encrypt.On;
             archive.EncryptNames = archive.Encrypt && _sevenZip.On && _encryptNames.On;
             archive.PasswordCredentialId = archive.Encrypt ? _passwordId : archive.PasswordCredentialId;
-            if (CustosEdition.Wire is null && archive.Format == ArchiveFormats.SevenZip)
+            if (DesktopPlatform.Current.SupportsBackupControls && archive.Format == ArchiveFormats.SevenZip)
             {
                 archive.SevenZipDictionaryBytes = SelectedDictionary;
                 archive.SevenZipThreads = SelectedThreads;
@@ -1327,7 +1327,7 @@ internal sealed class ArchivePage : EditorPage
 
     private void UpdateCompression()
     {
-        bool visible = CustosEdition.Wire is null && _sevenZip.On && !Context.IsMirror && _level.Selected > 0;
+        bool visible = DesktopPlatform.Current.SupportsBackupControls && _sevenZip.On && !Context.IsMirror && _level.Selected > 0;
         _dictionary.IsVisible = _threads.IsVisible = _memory.IsVisible = visible;
         if (visible)
         {

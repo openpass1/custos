@@ -57,10 +57,20 @@ public sealed class SevenZipCompressionTests
             AvailablePageFile = 2 * 1024 * (ulong)MiB,
             AvailableVirtual = 16 * 1024 * (ulong)MiB,
         };
-        Assert.Equal((2 * 1024 - 256) * MiB, memory.CompressionBudget());
+        Assert.Equal((2 * 1024 - 256) * MiB, memory.ToCompressionMemory().CompressionBudget());
 
         memory.AvailablePhysical = 2 * 1024 * (ulong)MiB;
         memory.AvailablePageFile = 12 * 1024 * (ulong)MiB;
-        Assert.Equal((2 * 1024 - 256) * MiB, memory.CompressionBudget());
+        Assert.Equal((2 * 1024 - 256) * MiB, memory.ToCompressionMemory().CompressionBudget());
+    }
+
+    [Fact]
+    public void A_small_process_limit_leaves_headroom_for_the_encoder_and_other_work()
+    {
+        const long limit = 128 * MiB;
+        var resources = new CompressionMemory(16 * 1024 * MiB, AvailableLimitBytes: limit);
+        long budget = resources.CompressionBudget();
+        Assert.InRange(budget, 64 * MiB, limit - 1);
+        Assert.Equal(0, (resources with { AvailableLimitBytes = 0 }).CompressionBudget());
     }
 }

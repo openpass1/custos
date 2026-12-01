@@ -1,15 +1,19 @@
 using Avalonia;
 using Avalonia.Controls;
-using Avalonia.Media;
+using Avalonia.Controls.Templates;
+using Avalonia.Input;
+using Avalonia.Threading;
 using Custos.Core.Agent;
 using Custos.Core.Ipc;
 using Custos.Gui;
 
 namespace Custos.Mac.Gui;
 
-/// <summary>The log of one run (a double click in «История запусков»): its lines, filtered by level and text.</summary>
+/// <summary>The log of one run, opened from its row in the history.</summary>
 internal static class RunLogWindow
 {
+    private static readonly TimeSpan ReadTimeout = TimeSpan.FromMinutes(2);
+
     public static async Task ShowAsync(Window owner, ServiceMonitor monitor, string runId, string taskName, DateTimeOffset started)
     {
         var window = new Window
@@ -17,24 +21,36 @@ internal static class RunLogWindow
             Title = Strings.Format(Strings.RunLogTitle, taskName, Describe.Time(started)),
             Width = 1000,
             Height = 640,
+            MinWidth = 720,
+            MinHeight = 360,
             WindowStartupLocation = WindowStartupLocation.CenterOwner,
         };
+        ScreenFit.Keep(window);
         var level = Ui.Choice([(LogFilterLevels.All, Strings.LogShowAll), (LogFilterLevels.Problems, Strings.LogShowProblems),
-            (LogFilterLevels.Errors, Strings.LogShowErrors)], LogFilterLevels.All, 240);
-        var search = Ui.TextBox(null, Strings.LogSearch, 260);
-        var text = new SelectableTextBlock { FontFamily = new FontFamily("Menlo, monospace"), FontSize = 12.5, TextWrapping = TextWrapping.NoWrap };
-        var note = Ui.Note(string.Empty);
-        var refresh = Ui.Outlined(Strings.RunLogRefresh, () => { });
-        refresh.OnClick(LoadAsync, ex => note.Text = ex.Message);
-        level.SelectionChanged += (_, _) => Safe.Run(LoadAsync, ex => note.Text = ex.Message);
-        search.KeyUp += (_, e) =>
+            (LogFilterLevels.Errors, Strings.LogShowErrors)], LogFilterLevels.All, 190);
+        var search = Ui.TextBox(null, Strings.LogSearch, 200);
+        var lines = new ListBox
         {
-            if (e.Key == Avalonia.Input.Key.Enter)
-            {
-                Safe.Run(LoadAsync, ex => note.Text = ex.Message);
-            }
+            Theme = Ui.Theme("M3List"),
+            Margin = new Thickness(4),
         };
-        var top = Ui.Horizontal(level, search, refresh);
+        if (Application.Current?.TryFindResource("LogLineTemplate", out object? template) == true)
+        {
+            lines.ItemTemplate = template as IDataTemplate;
+        }
+
+        bool opened = false;
+        bool found = false;
+        bool copying = false;
+        string? path = null;
+        int request = 0;
+        var note = Ui.Note(string.Empty);
+        LogClipboard.Attach(lines, ex => Publish(ex.Message));
+        var copyAll = Ui.Outlined(MacStrings.RunLogCopyAll, () => { });
+        copyAll.IsEnabled = false;
+        copyAll.OnClick(CopyAllAsync, ex => Publish(ex.Message));
+        ToolTip.SetTip(copyAll, MacStrings.RunLogCopyAllHelp);
+        var top = Ui.Horizontal(level, search, Ui.Outlined(Strings.RunLogRefresh, Reload), copyAll);
         top.Margin = new Thickness(16, 12);
         note.Margin = new Thickness(16, 0, 16, 8);
         var dock = new DockPanel();
@@ -42,41 +58,151 @@ internal static class RunLogWindow
         DockPanel.SetDock(note, Dock.Bottom);
         dock.Children.Add(top);
         dock.Children.Add(note);
-        dock.Children.Add(new Border
-        {
-            Classes = { "pane" },
-            Margin = new Thickness(12, 0, 12, 8),
-            Child = new ScrollViewer { Content = text, Padding = new Thickness(12), HorizontalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Auto },
-        });
+        dock.Children.Add(new Border { Classes = { "pane" }, Margin = new Thickness(12, 0, 12, 8), Child = lines });
         window.Content = dock;
-        window.Opened += (_, _) => Safe.Run(LoadAsync, ex => note.Text = ex.Message);
+
+        var typing = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(400) };
+        window.Opened += (_, _) =>
+        {
+            opened = true;
+            Reload();
+        };
+        window.Closed += (_, _) =>
+        {
+            opened = false;
+            typing.Stop();
+        };
+        level.SelectionChanged += (_, _) => Reload();
+        search.TextChanged += (_, _) =>
+        {
+            typing.Stop();
+            typing.Start();
+        };
+        search.KeyDown += (_, e) =>
+        {
+            if (e.Key == Key.Enter)
+            {
+                typing.Stop();
+                Reload();
+            }
+        };
+        typing.Tick += (_, _) =>
+        {
+            typing.Stop();
+            Reload();
+        };
         await window.ShowDialog(owner);
 
-        async Task LoadAsync()
+        void Publish(string status)
         {
-            var result = await monitor.RequestAsync(PipeProtocol.Methods.RunLog,
-                new RunLogRequest { RunId = runId, Level = Ui.Read(level), Search = string.IsNullOrWhiteSpace(search.Text) ? null : search.Text.Trim() },
-                IpcJsonContext.Default.RunLogRequest, IpcJsonContext.Default.RunLogResult, TimeSpan.FromMinutes(1));
-            if (!result.Found)
+            if (opened)
             {
-                text.Text = string.Empty;
-                note.Text = Strings.Format(Strings.RunLogGone, result.RetentionDays);
+                note.Text = path is null ? status : status + "  ·  " + path;
+            }
+        }
+
+        void Reload()
+        {
+            if (!opened)
+            {
                 return;
             }
 
-            text.Text = string.Join('\n', result.Lines.Select(l => $"{l.Time.ToLocalTime():HH:mm:ss}  {Level(l.Level)}  {l.Text}"));
-            note.Text = (result.Matched > result.Lines.Count
-                ? Strings.Format(Strings.RunLogTruncated, result.Total, result.Matched, result.Lines.Count)
-                : Strings.Format(Strings.RunLogCount, result.Total, result.Lines.Count)) + (result.Path is { } path ? "  ·  " + path : string.Empty);
+            int current = ++request;
+            var ask = new RunLogRequest
+            {
+                RunId = runId,
+                Level = Ui.Read(level),
+                Search = string.IsNullOrWhiteSpace(search.Text) ? null : search.Text.Trim(),
+            };
+            Safe.Run(async () =>
+            {
+                var result = await ReadAsync(ask);
+                if (!opened || current != request)
+                {
+                    return;
+                }
+
+                found = result.Found;
+                path = found ? result.Path : null;
+                copyAll.IsEnabled = found && !copying;
+                lines.ItemsSource = result.Lines.Select(line => new LogRow(line)).ToList();
+                var status = !found ? Strings.Format(Strings.RunLogGone, result.RetentionDays)
+                    : result.Matched > result.Lines.Count
+                        ? Strings.Format(Strings.RunLogTruncated, Describe.Number(result.Total), Describe.Number(result.Matched), Describe.Number(result.Lines.Count))
+                        : Strings.Format(Strings.RunLogCount, Describe.Number(result.Total), Describe.Number(result.Lines.Count));
+                Publish(status);
+            }, ex =>
+            {
+                if (current == request)
+                {
+                    Publish(ex.Message);
+                }
+            });
         }
 
-        static string Level(string level) => level switch
+        async Task CopyAllAsync()
         {
-            LogLineLevels.Error => "ERR",
-            LogLineLevels.Warning => "WRN",
-            LogLineLevels.Debug => "DBG",
-            LogLineLevels.Detail => "   ",
-            _ => "   ",
-        };
+            if (!found || copying)
+            {
+                return;
+            }
+
+            copying = true;
+            copyAll.IsEnabled = false;
+            try
+            {
+                using var log = new MemoryStream();
+                long? length = null;
+                while (opened && (length is null || log.Length < length))
+                {
+                    var chunk = await ReadAsync(new RunLogRequest { RunId = runId, Offset = log.Length });
+                    if (!chunk.Found)
+                    {
+                        found = false;
+                        path = null;
+                        throw new IOException(Strings.Format(Strings.RunLogGone, chunk.RetentionDays));
+                    }
+
+                    length ??= chunk.FileLength;
+                    if (length is null || chunk.FileLength < length || chunk.LogBytes is null
+                        || (chunk.LogBytes.Length == 0 && log.Length < length))
+                    {
+                        throw new IOException(MacStrings.RunLogCopyIncomplete);
+                    }
+
+                    if (length > Array.MaxLength)
+                    {
+                        throw new IOException(MacStrings.RunLogCopyTooLarge);
+                    }
+
+                    log.Write(chunk.LogBytes, 0, (int)Math.Min(chunk.LogBytes.Length, length.Value - log.Length));
+                }
+
+                if (opened)
+                {
+                    log.Position = 0;
+                    using var reader = new StreamReader(log);
+                    string text = await reader.ReadToEndAsync();
+                    if (opened)
+                    {
+                        await LogClipboard.CopyAsync(window, text);
+                        Publish(MacStrings.RunLogCopied);
+                    }
+                }
+            }
+            catch (OutOfMemoryException)
+            {
+                Publish(MacStrings.RunLogCopyTooLarge);
+            }
+            finally
+            {
+                copyAll.IsEnabled = found;
+                copying = false;
+            }
+        }
+
+        Task<RunLogResult> ReadAsync(RunLogRequest ask) => monitor.RequestAsync(PipeProtocol.Methods.RunLog,
+            ask, IpcJsonContext.Default.RunLogRequest, IpcJsonContext.Default.RunLogResult, ReadTimeout);
     }
 }
