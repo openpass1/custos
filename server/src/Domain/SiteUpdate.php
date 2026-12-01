@@ -19,6 +19,7 @@ final class SiteUpdate
     public function __construct(
         private readonly Releases $releases,
         private readonly string $varDir,
+        public readonly bool $installerManaged = false,
     ) {
     }
 
@@ -40,6 +41,9 @@ final class SiteUpdate
      */
     public function request(string $login, ?string $selection = null): array
     {
+        if ($this->installerManaged) {
+            throw new \InvalidArgumentException('site.installer_managed');
+        }
         $release = $this->releases->newerSite();
         $this->releases->checkSelection($selection, $release);
         if ($release === null) {
@@ -61,6 +65,9 @@ final class SiteUpdate
     public function upload(string $file, string $login, ?array &$params = null): array
     {
         $params = [];
+        if ($this->installerManaged) {
+            throw new \InvalidArgumentException('site.installer_managed');
+        }
         if ($this->busy()) {
             throw new \InvalidArgumentException('site.error.busy');
         }

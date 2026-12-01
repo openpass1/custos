@@ -7,7 +7,7 @@
  * @var array<string, array> $waitingSevenZip @var int $uploadLimit
  * @var string $repo @var bool $releasesOn @var string $releasesCheckedAt @var string $releasesError @var ?array $siteLatest
  * @var string $releaseChannel
- * @var ?array $siteNewer @var ?array $siteState @var string $cronLastRun
+ * @var bool $siteInstallerManaged @var ?array $siteNewer @var ?array $siteState @var string $cronLastRun
  */
 use Custos\Domain\Agents;
 use Custos\Domain\Packages;
@@ -31,7 +31,7 @@ $cronAge = $cronLastRun === '' ? null : time() - (int) strtotime($cronLastRun . 
 
 <section class="panel updates-panel">
     <h2><?= e(t('site.title')) ?></h2>
-    <p class="hint"><?= e(t('site.hint')) ?></p>
+    <p class="hint"><?= e(t($siteInstallerManaged ? 'site.installer_managed' : 'site.hint')) ?></p>
     <form method="post" action="<?= e(url('/updates/releases/channel')) ?>" class="stack">
         <?= csrf_field() ?>
         <label><?= e(t('releases.channel')) ?>
@@ -107,7 +107,7 @@ $cronAge = $cronLastRun === '' ? null : time() - (int) strtotime($cronLastRun . 
     <?php endif ?>
 
     <div class="buttons wrap-actions">
-        <?php if ($siteNewer !== null && !$siteBusy): ?>
+        <?php if (!$siteInstallerManaged && $siteNewer !== null && !$siteBusy): ?>
             <form method="post" action="<?= e(url('/updates/site/install')) ?>" data-confirm="<?= e(t('site.confirm.install', ['version' => $siteNewer['version']])) ?>">
                 <?= csrf_field() ?><input type="hidden" name="release_selection" value="<?= $selection($siteNewer) ?>">
                 <button type="submit"><?= e(t('site.action.install', ['version' => $siteNewer['version']])) ?></button>
@@ -125,7 +125,7 @@ $cronAge = $cronLastRun === '' ? null : time() - (int) strtotime($cronLastRun . 
     <p class="note"><?= e($releasesOn ? t('releases.check.on', ['repo' => $repo]) : t('releases.check.off')) ?></p>
     </div>
 
-    <?php if (!$siteBusy): ?>
+    <?php if (!$siteInstallerManaged && !$siteBusy): ?>
     <details>
         <summary><?= e(t('site.upload')) ?></summary>
         <form method="post" action="<?= e(url('/updates/site/upload')) ?>" enctype="multipart/form-data" class="stack"

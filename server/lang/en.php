@@ -1190,6 +1190,7 @@ return [
     'client.github.stored' => 'a package of this version or newer is already on the server',
     'client.action.download' => 'Download {version} to the server',
     'site.title' => 'Monitoring site',
+    'site.installer_managed' => 'To update CUSTOS Monitor, run the new Windows installer. It keeps the database, keys and registered machines.',
     'site.hint' => 'The site updates itself: it downloads the release from GitHub, checks its checksum, keeps the old files and puts them back on any error. Settings, server keys and data stay as they are.',
     'site.installed' => 'Installed',
     'site.latest' => 'Latest release',

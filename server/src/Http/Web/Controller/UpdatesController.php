@@ -57,6 +57,7 @@ final class UpdatesController extends Controller
             'releasesError' => $settings->get('releases_check_error'),
             'siteLatest' => $releases->latest('server'),
             'siteNewer' => $releases->newerSite(),
+            'siteInstallerManaged' => $this->app->siteUpdate()->installerManaged,
             'siteState' => $this->app->siteUpdate()->state(),
             'cronLastRun' => $settings->get('cron_last_run'),
             'catalog' => $catalog,

@@ -11,6 +11,21 @@ here=$(cd "$(dirname "$0")" && pwd)
 # shellcheck disable=SC1091
 . /etc/os-release
 echo "== $PRETTY_NAME, $(getconf GNU_LIBC_VERSION)"
+# Ubuntu 20.04 containers in Actions could not reach the public mirrors on port 80. Use HTTPS
+# with the runner's CA bundle. Both mirrors carry signed Ubuntu package indexes.
+if [ "$ID" = ubuntu ] && [ -r /run/custos-ci-ca.crt ]; then
+  cat > /etc/apt/apt.conf.d/99-custos-ci <<'APT'
+Acquire::https::CaInfo "/run/custos-ci-ca.crt";
+Acquire::https::Timeout "15";
+Acquire::Retries "2";
+APT
+  sed -Ei 's#http://(archive|security)\.ubuntu\.com/ubuntu#https://azure.archive.ubuntu.com/ubuntu#g' /etc/apt/sources.list
+  if ! apt-get -o APT::Update::Error-Mode=any update -qq; then
+    echo "Azure mirror unavailable, trying the Ubuntu archive over HTTPS"
+    sed -i 's#https://azure.archive.ubuntu.com/ubuntu#https://archive.ubuntu.com/ubuntu#g' /etc/apt/sources.list
+    apt-get -o APT::Update::Error-Mode=any update -qq
+  fi
+fi
 if ! bash "$here/install.sh" --packages-only; then
   # What the package manager offers for ICU, to see why none was found.
   if command -v zypper > /dev/null; then zypper -n search -t package libicu || true; fi
