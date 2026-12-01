@@ -6,7 +6,6 @@ namespace Custos\Http\Web\Controller;
 
 use Custos\Domain\Schedule;
 use Custos\Domain\StorageAnalytics;
-use Custos\Domain\StorageLocation;
 use Custos\Domain\StoragePlanner;
 use Custos\Domain\StorageSchedule;
 use Custos\Http\Response;
@@ -16,7 +15,7 @@ use DateTimeZone;
 
 final class StorageAnalyticsController extends Controller
 {
-    private const VIEWS = ['calendar', 'planner', 'duration', 'protection'];
+    private const VIEWS = ['calendar', 'planner', 'duration', 'protection', 'settings'];
 
     public function index(): Response
     {
@@ -31,6 +30,7 @@ final class StorageAnalyticsController extends Controller
         $analytics = new StorageAnalytics($this->app->db(), $now);
         $history = ['groups' => [], 'unmapped' => 0];
         $events = $protection = [];
+        $currentGroups = $analytics->groups;
         if (in_array($mode, ['calendar', 'duration'], true)) {
             $history = $analytics->history($first->modify('-1 day')->getTimestamp());
         }
@@ -40,16 +40,18 @@ final class StorageAnalyticsController extends Controller
             $protection = $analytics->protection();
         }
         asort($analytics->groups, SORT_NATURAL | SORT_FLAG_CASE);
-        $group = $this->query('group');
-        if (!isset($analytics->groups[$group])) {
-            $group = (string) array_key_first($analytics->groups);
-            foreach ($analytics->groups as $id => $label) {
-                if (!empty($events[$id]) || !empty($protection[$id])) {
-                    $group = $id;
-                    break;
-                }
+        $selection = $_SESSION['analytics_storage'] ?? [];
+        $group = $this->query('group') ?: ($selection['id'] ?? StorageAnalytics::ALL);
+        if ($group !== StorageAnalytics::ALL && !isset($analytics->groups[$group])) {
+            // A historical destination can have no current tasks in the planner.
+            if (!empty($selection['historical']) && ($selection['id'] ?? '') === $group && !in_array($mode, ['calendar', 'duration'], true)) {
+                $analytics->groups[$group] = $selection['label'];
+            } else {
+                $group = StorageAnalytics::ALL;
             }
         }
+        $_SESSION['analytics_storage'] = ['id' => $group, 'label' => $analytics->groups[$group] ?? '',
+            'historical' => $group !== StorageAnalytics::ALL && !isset($currentGroups[$group])];
         $date = $this->query('date');
         $day = DateTimeImmutable::createFromFormat('!Y-m-d', $date, $zone);
         if (!$day || $day->format('Y-m-d') !== $date || $day < $first || $day > $last) {
@@ -57,8 +59,8 @@ final class StorageAnalyticsController extends Controller
         }
         $dates = $detail = [];
         if ($mode === 'calendar') {
-            $rows = array_values($history['groups'][$group] ?? []);
-            foreach ($events[$group] ?? [] as $event) {
+            $rows = array_values(StorageAnalytics::eventsFor($history['groups'], $group));
+            foreach (StorageAnalytics::eventsFor($events, $group) as $event) {
                 if ($event['start'] >= $now) {
                     $rows[] = $event;
                 }
@@ -77,7 +79,7 @@ final class StorageAnalyticsController extends Controller
         $pending = $mode === 'planner' ? StoragePlanningController::pending($this->app->db()) : [];
         if ($mode === 'planner') {
             foreach ($analytics->tasks as $key => $task) {
-                if (!$task['enabled'] || !in_array($group, $task['groups'], true) || !Schedule::hasSlots($task['schedule'])) {
+                if (!$task['enabled'] || !StorageAnalytics::usesGroup($task, $group) || !Schedule::hasSlots($task['schedule'])) {
                     continue;
                 }
                 $times = array_values(array_filter($task['schedule']['times'], StoragePlanner::validTime(...)));
@@ -86,10 +88,9 @@ final class StorageAnalyticsController extends Controller
                 }
                 $id = $task['agent'];
                 $machines[$id] ??= ['id' => $id, 'name' => $task['machine'], 'tasks' => []];
-                $agentZone = new DateTimeZone($task['zone']);
                 $machines[$id]['tasks'][] = [
                     'key' => $key, 'name' => $task['name'], 'times' => $times, 'revision' => $task['revision'],
-                    'zone' => $task['zone'], 'offset' => ($zone->getOffset($today) - $agentZone->getOffset($today)) / 60,
+                    'zone' => $task['zone'],
                     'rule' => $this->scheduleLabel($task['schedule']),
                     'duration' => $analytics->duration($task), 'editable' => $task['editable'], 'pending' => isset($pending[$key]),
                 ];
@@ -99,10 +100,10 @@ final class StorageAnalyticsController extends Controller
             'section' => 'analytics', 'views' => self::VIEWS, 'mode' => $mode, 'group' => $group, 'analytics' => $analytics,
             'day' => $day, 'first' => $first, 'last' => $last, 'zone' => $zone->getName(), 'from' => $from, 'to' => $to,
             'dates' => $dates, 'detail' => $detail, 'machines' => array_values($machines), 'now' => $now,
-            'unmapped' => $history['unmapped'], 'coverage' => $protection[$group] ?? [],
-            'slow' => $mode === 'duration' ? $analytics->slowRuns($history['groups'][$group] ?? []) : [],
+            'unmapped' => $history['unmapped'], 'coverage' => $protection,
+            'slow' => $mode === 'duration' ? $analytics->slowRuns(StorageAnalytics::eventsFor($history['groups'], $group)) : [],
             'horizon' => StoragePlanner::DAYS,
-            'scripts' => $mode === 'planner' ? ['storage-planner.js'] : [],
+            'scripts' => $mode === 'planner' ? ['storage-window.js', 'storage-planner.js'] : ['storage-window.js'],
         ], $this->t('nav.analytics'));
     }
 
@@ -128,7 +129,7 @@ final class StorageAnalyticsController extends Controller
         $next = $day->modify('+1 day');
         $start = $time($day, $from);
         $end = $time($next, $from);
-        $closing = $time($to < $from ? $next : $day, $to);
+        $closing = $time($to <= $from ? $next : $day, $to);
         $timeline = $near = [];
         $last = null;
         $late = 0;
@@ -148,7 +149,7 @@ final class StorageAnalyticsController extends Controller
             if ($event['start'] < $closing && $event['end'] !== null && ($last === null || $event['end'] > $last['end'])) {
                 $last = $event;
             }
-            $late += (int) ($event['start'] < $closing && $event['end'] !== null && $finish > $closing);
+            $late += (int) ($from !== $to && $event['start'] < $closing && $event['end'] !== null && $finish > $closing);
         }
         return compact('start', 'end', 'closing', 'timeline', 'last', 'late') + [
             'pairs' => StorageSchedule::conflicts($near, $start, $end, 101),
@@ -160,7 +161,7 @@ final class StorageAnalyticsController extends Controller
         if ($this->post('change') === 'window') {
             $from = $this->post('from');
             $to = $this->post('to');
-            if (!StoragePlanner::validTime($from) || !StoragePlanner::validTime($to) || $from === $to) {
+            if (!StoragePlanner::validTime($from) || !StoragePlanner::validTime($to)) {
                 return Response::text($this->t('analytics.window.invalid'), 422);
             }
             $this->app->db()->transaction(function () use ($from, $to) {
@@ -185,6 +186,6 @@ final class StorageAnalyticsController extends Controller
             $this->app->db()->exec('INSERT INTO storage_aliases (location_key, group_name) VALUES (?,?) ON DUPLICATE KEY UPDATE group_name=?', [$key,$name,$name]);
         }
         $this->audit('analytics.alias', details: ['location' => $key, 'name' => $name]);
-        return $this->redirect('/analytics', ['group' => $name === '' ? $analytics->locations[$key]['default_group'] : StorageLocation::aliasGroup($name)]);
+        return $this->redirect('/analytics', ['view' => 'settings']);
     }
 }

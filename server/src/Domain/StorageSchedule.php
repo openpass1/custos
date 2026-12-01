@@ -73,7 +73,8 @@ final class StorageSchedule
                     unset($active[$i]);
                     continue;
                 }
-                if ($a['task'] === $b['task'] || min($end + self::MARGIN, ($b['end'] ?? $b['start']) + self::MARGIN) < $from) {
+                if ($a['task'] === $b['task'] || (isset($a['groups']) && !array_intersect($a['groups'], $b['groups']))
+                    || min($end + self::MARGIN, ($b['end'] ?? $b['start']) + self::MARGIN) < $from) {
                     continue;
                 }
                 $seconds = min($end, $b['end'] ?? $b['start']) - $b['start'];

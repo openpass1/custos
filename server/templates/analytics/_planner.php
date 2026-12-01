@@ -2,7 +2,7 @@
 $words = ['selected', 'range', 'no_results', 'invalid', 'request', 'placed', 'changes', 'unsupported', 'pending', 'empty',
     'duration', 'window', 'conflict', 'duplicate', 'no_dates', 'problems', 'cancelled', 'failed', 'rejected', 'expired',
     'done', 'queued', 'delivered', 'undo_done', 'undo_queued', 'revision_conflict', 'saved', 'start', 'machine',
-    'auto_machine', 'auto_slot', 'collapse', 'expand', 'minutes', 'last', 'undone', 'busy', 'stale'];
+    'auto_machine', 'auto_slot', 'collapse_all', 'expand_all', 'collapse', 'expand', 'minutes', 'last', 'undone', 'busy', 'stale'];
 $messages = [];
 foreach ($words as $word) {
     $messages[$word] = t('analytics.plan.' . $word);
@@ -22,7 +22,7 @@ $json = static fn(mixed $value) => e(json_encode($value, JSON_INVALID_UTF8_SUBST
         <label class="analytics-machine-search"><?= e(t('analytics.plan.search')) ?> <input type="search" data-search></label>
     </div>
     <div class="analytics-plan-grid">
-        <div class="analytics-scale analytics-plan-scale" data-scale aria-hidden="true"></div>
+        <div class="analytics-toggle-row"><button type="button" class="link" data-toggle-all></button></div>
         <div data-machines-list></div>
     </div>
     <div class="analytics-actions analytics-pagination">

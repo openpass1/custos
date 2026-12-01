@@ -402,6 +402,20 @@ final class WebTest extends TestCase
         $this->assertSame(200, $status);
         $this->assertStringContainsString('Documents', $problems);
 
+        $this->assertStringContainsString('data-nav-count="problems" hidden>0', $problems);
+        $db = Db::connect(TestEnv::db());
+        $id = $db->value('SELECT id FROM problems WHERE closed_at IS NULL LIMIT 1');
+        $db->exec('UPDATE problems SET occurrences=occurrences+1 WHERE id=?', [$id]);
+        $this->assertStringContainsString('data-nav-count="problems">1', $this->http('GET', '/')[1]);
+        $this->assertSame(400, $this->http('POST', "/problems/$id/delete", [])[0]);
+        $this->assertSame(200, $this->http('GET', '/problems')[0]);
+
+        $db->exec("INSERT INTO problems (agent_id,task_id,kind,opened_at,last_at,closed_at,closed_by)
+            VALUES (?,?,'error',NOW(),NOW(),NOW(),'run')", [$agentId,$taskId]);
+        $closedId = $db->value('SELECT LAST_INSERT_ID()');
+        $this->assertSame(303, $this->post("/problems/$closedId/delete", [])[0]);
+        $this->assertNull($db->value('SELECT id FROM problems WHERE id=?', [$closedId]));
+        $this->assertSame(1, (int) $db->value("SELECT COUNT(*) FROM audit_log WHERE action='problem.delete'"));
         // The bell: one notice, then all of them.
         [, $notices] = $this->http('GET', '/notices');
         $this->assertStringContainsString('ждёт подтверждения', $notices);
@@ -781,11 +795,13 @@ final class WebTest extends TestCase
             'a cell of today leads to the runs of that day');
 
         $this->assertSame(303, $this->anonymous('GET', '/analytics')[0]);
-        foreach (['calendar', 'planner', 'duration', 'protection'] as $mode) {
+        foreach (['calendar', 'planner', 'duration', 'protection', 'settings'] as $mode) {
             [$status, $report] = $this->http('GET', '/analytics?view=' . $mode);
             $this->assertSame(200, $status, $mode);
             $this->assertStringContainsString('Аналитика', $report);
-            $this->assertStringContainsString('name="group"', $report);
+            $this->assertSame(in_array($mode, ['calendar', 'planner', 'duration'], true),
+                str_contains($report, '<select name="group" data-autosubmit>'));
+            $this->assertSame($mode === 'settings', str_contains($report, 'name="alias"'));
         }
         $this->assertSame(400, $this->http('POST', '/analytics/settings', ['change' => 'window', 'from' => '23:00', 'to' => '06:00'])[0]);
         $this->assertSame(422, $this->post('/analytics/settings', ['change' => 'window', 'from' => '23:00', 'to' => '25:00'])[0]);

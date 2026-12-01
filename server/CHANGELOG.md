@@ -12,6 +12,17 @@ How to write it:
 
 `.github/release-notes.sh` prints the text of a release and checks these rules; CI runs it on every change.
 
+## 1.5.1
+
+### Improved
+- View all shared storage in one calendar with daily run, overlap and overrun indicators. Filter all load reports with one selection.
+- Set any backup window with sliders or exact times. Edit start times in compact, expanded machine rows.
+- Review every task with verification enabled and manage network folder groups in Analytics settings.
+- Clear your Problems badge by viewing new failures and delete individual problem records after confirmation.
+
+### Fixed
+- Return to the machine after queuing a task deletion and use the same server download label for Linux Desktop installers.
+
 ## 1.5.0
 
 ### Added

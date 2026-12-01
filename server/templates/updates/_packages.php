@@ -121,7 +121,7 @@ $assign = function (string $kind, string $version): void {
                     <?php if ($missing !== [] && !$row['download'] && $kind !== 'linux'): ?>
                         <form method="post" action="<?= e(url('/updates/installers/' . $mediaPart)) ?>">
                             <?= csrf_field() ?><input type="hidden" name="release_selection" value="<?= $selection($mediaRelease) ?>">
-                            <button type="submit" class="secondary"><?= e(t('connect.fetch')) ?></button>
+                            <button type="submit" class="secondary"><?= e(t('catalog.download')) ?></button>
                         </form>
                     <?php endif ?>
                     <?php if ($kind === 'desktop'): ?><a href="<?= e(url('/install')) ?>#clients"><?= e(t('connect.download')) ?></a><?php endif ?>

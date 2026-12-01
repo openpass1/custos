@@ -11,7 +11,7 @@
 $view = \Custos\Http\Web\View::$current;
 $app = $view->app;
 $serverName = $app->settings()->get('server_name');
-$counts = $user === null ? [] : $app->navCounts();
+$counts = $user === null ? [] : $app->navCounts((int) $user['id']);
 $unread = $user === null ? 0 : $app->notices()->unreadCount();
 $nav = ['dashboard' => '/', 'agents' => '/agents', 'problems' => '/problems', 'runs' => '/runs', 'analytics' => '/analytics', 'install' => '/install',
         'templates' => '/templates', 'updates' => '/updates', 'users' => '/users', 'audit' => '/audit', 'settings' => '/settings'];

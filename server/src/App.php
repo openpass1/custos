@@ -48,7 +48,7 @@ use Custos\Infra\Updater;
  */
 final class App
 {
-    public const VERSION = '1.5.0';
+    public const VERSION = '1.5.1';
     /** Interface languages: lang/<code>.php. */
     public const LANGUAGES = ['ru', 'en'];
     public const DEFAULT_LANGUAGE = 'ru';
@@ -308,12 +308,13 @@ final class App
     }
 
     /** Statuses of all machines and tasks right now (or of one machine). */
-    /** @return array{agents: int, problems: int} counters of the menu: machines waiting for approval, open problems */
-    public function navCounts(): array
+    /** @return array{agents: int, problems: int} counters of the menu: machines waiting for approval, unseen open problems */
+    public function navCounts(int $userId): array
     {
         return [
             'agents' => (int) $this->db()->value("SELECT COUNT(*) FROM agents WHERE status = 'pending'"),
-            'problems' => (int) $this->db()->value('SELECT COUNT(*) FROM problems WHERE closed_at IS NULL'),
+            'problems' => (int) $this->db()->value('SELECT COUNT(*) FROM problems p LEFT JOIN problem_views v ON v.problem_id=p.id AND v.user_id=?
+                WHERE p.closed_at IS NULL AND (v.occurrences IS NULL OR v.occurrences < p.occurrences)', [$userId]),
         ];
     }
 
