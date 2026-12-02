@@ -2,6 +2,7 @@ using System.Globalization;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
+using Ellipse = Avalonia.Controls.Shapes.Ellipse;
 using Avalonia.Headless;
 using Avalonia.Input;
 using Avalonia.Input.Platform;
@@ -126,7 +127,7 @@ internal static class Program
         File.Delete(cobian);
         if (!MenuWorks() | !EditorWorks() | !NewTaskWorks() | !SelectionWorks() | !ToolbarWorks(folder)
             | !OfflineAppearanceWorks() | !UpdateChannelWorks() | !JournalTimestampsIncludeDate()
-            | !BackupControlsWork() | !ConnectionFormCheck.Run() | !cobianWorks)
+            | !MonitorIndicatorWorks() | !BackupControlsWork() | !ConnectionFormCheck.Run() | !cobianWorks)
         {
             return 1;
         }
@@ -166,6 +167,54 @@ internal static class Program
 
         Console.WriteLine("Journal rows retain their local dates across midnight in English and Russian.");
         return true;
+    }
+
+    private static bool MonitorIndicatorWorks()
+    {
+        var window = App.CreateMainWindow(demo: true);
+        var model = window.ViewModel;
+        var snapshot = DemoData.Snapshot();
+        var indicator = window.FindControl<Ellipse>("ServerIndicator")!;
+        window.Show();
+        try
+        {
+            foreach (string theme in new[] { "light", "dark" })
+            {
+                model.SetDemoTheme(theme);
+                foreach (var expected in new (string State, string Icon, string Tone)[]
+                {
+                    (ServerLinkStates.Approved, "cloud_done", "ok"),
+                    (ServerLinkStates.Offline, "cloud_off", "warn"),
+                    (ServerLinkStates.Approved, "cloud_done", "ok"),
+                    (ServerLinkStates.Pending, "cloud_sync", ""),
+                    (ServerLinkStates.Connecting, "cloud_sync", ""),
+                    (ServerLinkStates.Disabled, "cloud_off", "warn"),
+                    (ServerLinkStates.Off, "cloud_off", ""),
+                })
+                {
+                    snapshot.Version++;
+                    snapshot.Server = new ServerLinkInfo { State = expected.State, ServerHost = "monitor.example.org" };
+                    model.Monitor.SimulateSnapshot(snapshot);
+                    Pump();
+                    if (model.ServerStatus.Icon != expected.Icon || indicator.IsVisible != (expected.Tone.Length > 0)
+                        || indicator.Classes.Contains("ok") != (expected.Tone == "ok")
+                        || indicator.Classes.Contains("warn") != (expected.Tone == "warn"))
+                    {
+                        Console.Error.WriteLine($"Monitor indicator: unexpected state for {expected.State} in {theme} mode.");
+                        return false;
+                    }
+                }
+            }
+
+            Console.WriteLine("Monitor indicator follows connection changes in light and dark themes.");
+            return true;
+        }
+        finally
+        {
+            window.Quitting = true;
+            window.Close();
+            model.Dispose();
+        }
     }
 
     private static bool BackupControlsWork()

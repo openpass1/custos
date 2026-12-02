@@ -48,6 +48,7 @@
     <Compile Include="..\Custos.Gui\Strings.cs" Link="Gui\Shared\Strings.cs" />
     <Compile Include="..\Custos.Gui\Strings.g.cs" Link="Gui\Shared\Strings.g.cs" />
     <Compile Include="..\Custos.Gui\ServiceMonitor.cs" Link="Gui\Shared\ServiceMonitor.cs" />
+    <Compile Include="..\Custos.Gui\MonitorStatus.cs" Link="Gui\Shared\MonitorStatus.cs" />
     <Compile Include="..\Custos.Gui\UiState.cs" Link="Gui\Shared\UiState.cs" />
     <EmbeddedResource Include="..\Custos.Gui\Resources\Strings.resx" Link="Gui\Shared\Strings.resx" LogicalName="Custos.Gui.Resources.Strings.resources" />
     <EmbeddedResource Include="..\Custos.Gui\Resources\Strings.ru.resx" Link="Gui\Shared\Strings.ru.resx" LogicalName="Custos.Gui.Resources.Strings.ru.resources" WithCulture="true" Culture="ru" />
