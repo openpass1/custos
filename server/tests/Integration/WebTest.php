@@ -798,20 +798,27 @@ final class WebTest extends TestCase
         foreach (['calendar', 'planner', 'duration', 'protection', 'settings'] as $mode) {
             [$status, $report] = $this->http('GET', '/analytics?view=' . $mode);
             $this->assertSame(200, $status, $mode);
-            $this->assertStringContainsString('Аналитика', $report);
+            $this->assertStringContainsString('Оптимизация', $report);
             $this->assertSame(in_array($mode, ['calendar', 'planner', 'duration'], true),
                 str_contains($report, '<select name="group" data-autosubmit>'));
-            $this->assertSame($mode === 'settings', str_contains($report, 'name="alias"'));
+            $this->assertStringNotContainsString('name="alias"', $report, 'one host needs no manual grouping');
+            $this->assertSame($mode === 'settings', str_contains($report, 'История изменений расписаний'));
         }
         $this->assertSame(400, $this->http('POST', '/analytics/settings', ['change' => 'window', 'from' => '23:00', 'to' => '06:00'])[0]);
         $this->assertSame(422, $this->post('/analytics/settings', ['change' => 'window', 'from' => '23:00', 'to' => '25:00'])[0]);
         $this->assertSame(303, $this->post('/analytics/settings', ['change' => 'window', 'from' => '23:00', 'to' => '06:45'])[0]);
         $this->assertStringContainsString('value="06:45"', $this->http('GET', '/analytics?view=calendar')[1]);
+        $original = $db->value('SELECT data FROM tasks WHERE agent_id=? AND id=?', [$task['agent_id'], $task['id']]);
+        $data = json_decode($original, true);
+        $data['destinations'][] = ['id' => Crypto::uuid4(), 'kind' => 'unc', 'path' => '//nas-alias/share'];
+        $db->exec('UPDATE tasks SET data=? WHERE agent_id=? AND id=?', [json_encode($data), $task['agent_id'], $task['id']]);
+        [, $report] = $this->http('GET', '/analytics?view=settings');
         $this->assertSame(1, preg_match('/name="key" value="([a-f0-9]{64})"/', $report, $location));
         $this->assertSame(303, $this->post('/analytics/settings', ['change' => 'alias', 'key' => $location[1], 'alias' => 'NAS <1>'])[0]);
         $this->assertStringContainsString('NAS &lt;1&gt;', $this->http('GET', '/analytics')[1]);
         $this->post('/analytics/settings', ['change' => 'alias', 'key' => $location[1], 'alias' => '']);
 
+        $db->exec('UPDATE tasks SET data=? WHERE agent_id=? AND id=?', [$original, $task['agent_id'], $task['id']]);
         [, $page] = $this->http('GET', $taskUrl);
         $this->assertStringContainsString('src="/assets/vendor/chart.umd.min.js', $page);
         $this->assertSame(1, preg_match('#<script type="application/json" id="task-chart-data">(.*?)</script>#s', $page, $m));
@@ -1457,6 +1464,44 @@ final class WebTest extends TestCase
         file_put_contents($fixture, $bytes);
         $this->post('/updates/installers/desktop', $selection);
         $this->assertSame($bytes, $this->http('GET', "/install/files/$deb")[1]);
+    }
+
+    #[Depends('testLogin')]
+    public function testScheduleHistoryRestoresBulkChangesWithRevisionGuards(): void
+    {
+        $db = Db::connect(TestEnv::db());
+        $draft = [];
+        foreach (['north','south'] as $name) {
+            $agent = Crypto::uuid4();
+            $id = Crypto::uuid4();
+            $db->exec("INSERT INTO agents (id,status,hostname,time_zone,machine_guid,public_key,key_sha256,key_fingerprint,first_seen_at,schedule_edit,allow_remote_edit)
+                VALUES (?,'approved',?,'UTC',?,'key',?,'fp',NOW(),1,1)", [$agent,$name,$agent,hash('sha256', $agent)]);
+            $data = ['backup_type' => 'full', 'schedule' => ['type' => 'daily', 'times' => ['01:00']], 'destinations' => [
+                ['id' => Crypto::uuid4(), 'kind' => 'unc', 'path' => "//$name/docs"],
+            ]];
+            $db->exec("INSERT INTO tasks (agent_id,id,revision,name,enabled,data,first_seen_at) VALUES (?,?,1,?,1,?,NOW())",
+                [$agent,$id,$name,json_encode($data)]);
+            $db->exec("INSERT INTO runs (id,agent_id,task_id,task_revision,backup_type,started_at,finished_at,duration_s,status,received_at)
+                VALUES (?,?,?,1,'full',UTC_TIMESTAMP()-INTERVAL 1 MINUTE,UTC_TIMESTAMP(),60,'success',UTC_TIMESTAMP())", [Crypto::uuid4(),$agent,$id]);
+            $draft[$agent . '/' . $id] = ['revision' => 1, 'times' => ['03:00']];
+        }
+        [$status, $response] = $this->post('/analytics/plan/apply', ['group' => 'all', 'from' => '00:00', 'to' => '00:00',
+            'draft' => json_encode($draft), 'targets' => '[]']);
+        $this->assertSame(200, $status, $response);
+        $batch = json_decode($response, true)['batch'];
+        $this->assertSame(['bulk'], $db->column('SELECT scope_id FROM schedule_change_history'));
+        [, $page] = $this->http('GET', '/analytics?view=settings');
+        $this->assertStringContainsString($batch, $page);
+        $this->assertSame(1, preg_match('/name="revision" value="([a-f0-9]{64})"/', $page, $match));
+        $fields = ['scope' => 'bulk', 'batch' => $batch, 'revision' => $match[1]];
+        $db->exec('UPDATE tasks SET revision=2 WHERE agent_id=? AND id=?', [$agent,$id]);
+        $this->assertSame(303, $this->post('/analytics/plan/restore', $fields)[0]);
+        $this->assertSame(2, (int) $db->value("SELECT COUNT(*) FROM commands WHERE kind='task.schedule' AND status='queued'"));
+        [, $page] = $this->http('GET', '/analytics?view=settings');
+        $this->assertSame(1, preg_match('/name="revision" value="([a-f0-9]{64})"/', $page, $match));
+        $fields['revision'] = $match[1];
+        $this->assertSame(303, $this->post('/analytics/plan/restore', $fields)[0]);
+        $this->assertSame(2, (int) $db->value("SELECT COUNT(*) FROM commands WHERE kind='task.schedule' AND status='cancelled'"));
     }
 
     /** POST with the CSRF token of the current session. */

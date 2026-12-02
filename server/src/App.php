@@ -48,7 +48,7 @@ use Custos\Infra\Updater;
  */
 final class App
 {
-    public const VERSION = '1.5.1';
+    public const VERSION = '1.5.2';
     /** Interface languages: lang/<code>.php. */
     public const LANGUAGES = ['ru', 'en'];
     public const DEFAULT_LANGUAGE = 'ru';

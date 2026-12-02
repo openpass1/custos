@@ -12,6 +12,18 @@ How to write it:
 
 `.github/release-notes.sh` prints the text of a release and checks these rules; CI runs it on every change.
 
+## 1.5.2
+
+### Added
+- Restore previous backup start times from Optimization settings. Keep three changes per machine and three bulk changes.
+
+### Improved
+- Drag task start times on a 24-hour ruler with a live time label in the renamed Optimization section.
+- Group network storage by host or mount. Folders on the same host share one settings entry.
+
+### Fixed
+- Highlight complete rows in backup verification and update packages, including the first column.
+
 ## 1.5.1
 
 ### Improved
