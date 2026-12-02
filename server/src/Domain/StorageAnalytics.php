@@ -15,6 +15,7 @@ final class StorageAnalytics
     public const ALL = 'all';
 
     private array $aliases;
+    private array $hostAliases = [];
     public array $tasks = [];
     public array $locations = [];
     public array $groups = [];
@@ -26,13 +27,18 @@ final class StorageAnalytics
     public function __construct(private readonly Db $db, private readonly int $now)
     {
         $this->aliases = array_column($db->all('SELECT * FROM storage_aliases'), 'group_name', 'location_key');
+        $legacy = [];
         foreach ($db->all("SELECT t.agent_id,t.id,t.revision,t.data,t.enabled,t.name, a.hostname, a.display_name, a.time_zone, a.schedule_edit, a.allow_remote_edit FROM tasks t JOIN agents a ON a.id=t.agent_id
                           WHERE a.status='approved' AND t.deleted=0 ORDER BY a.hostname, t.name") as $row) {
             $data = json_decode($row['data'], true) ?: [];
             $key = $row['agent_id'] . '/' . $row['id'];
             $machine = Agents::name($row);
-            $destinations = $this->destinations($data, $row['agent_id'], $machine);
-            $this->versions[$key][$row['revision']] = $destinations;
+            $destinations = $this->destinations($data, $row['agent_id'], $machine, false);
+            foreach ($destinations as $dest) {
+                if ($dest['folder'] && $dest['alias'] !== '') {
+                    $legacy[$dest['default_group']][$dest['alias']] = true;
+                }
+            }
             try {
                 $zone = (new DateTimeZone($row['time_zone'] ?: 'UTC'))->getName();
             } catch (\Exception) {
@@ -43,16 +49,40 @@ final class StorageAnalytics
                 'editable' => (bool) $row['schedule_edit'] && !TaskEdits::remoteEditOff($row), 'zone' => $zone, 'type' => is_string($data['backup_type'] ?? null) ? $data['backup_type'] : '', 'enabled' => (bool) $row['enabled'],
                 'schedule' => (array) ($data['schedule'] ?? []), 'force' => (array) ($data['force_full'] ?? []), 'destinations' => $destinations,
                 'verification' => ($data['verify']['every_runs'] ?? 0) > 0 || ($data['verify']['stored_every_days'] ?? 0) > 0,
-                'groups' => array_values(array_unique(array_column(array_filter($destinations, fn($d) => $d['shared']), 'group')))];
-            foreach ($destinations as $dest) {
+                'groups' => []];
+        }
+        // Older versions saved aliases per folder. A single unambiguous name carries over to the whole host.
+        foreach ($legacy as $host => $names) {
+            $this->hostAliases[$host] = count($names) === 1 ? (string) array_key_first($names) : '';
+        }
+        foreach ($this->tasks as $key => &$task) {
+            foreach ($task['destinations'] as $id => $dest) {
+                $dest = $this->groupLocation($dest);
+                $task['destinations'][$id] = $dest;
                 if ($dest['folder']) {
-                    $this->locations[$dest['key']] = $dest;
+                    $this->locations[$dest['default_group']] = $dest;
                 }
                 if ($dest['shared']) {
                     $this->groups[$dest['group']] = $dest['label'];
+                    $task['groups'][$dest['group']] = $dest['group'];
                 }
             }
+            $task['groups'] = array_values($task['groups']);
+            $this->versions[$key][$task['revision']] = $task['destinations'];
         }
+        uasort($this->locations, fn($a, $b) => strnatcasecmp($a['default'], $b['default']));
+    }
+
+    private function groupLocation(array $loc): array
+    {
+        if ($loc['folder']) {
+            $loc['alias'] = $this->aliases[$loc['default_group']] ?? $this->hostAliases[$loc['default_group']] ?? $loc['alias'];
+            if ($loc['alias'] !== '') {
+                $loc['group'] = StorageLocation::aliasGroup($loc['alias']);
+                $loc['label'] = $loc['alias'];
+            }
+        }
+        return $loc;
     }
 
     private function loadSamples(): void
@@ -83,7 +113,7 @@ final class StorageAnalytics
         }
     }
 
-    private function destinations(array $data, string $agent, string $machine): array
+    private function destinations(array $data, string $agent, string $machine, bool $group = true): array
     {
         $result = [];
         foreach ((array) ($data['destinations'] ?? []) as $dest) {
@@ -94,11 +124,7 @@ final class StorageAnalytics
             $loc['default'] = $loc['label'];
             $loc['default_group'] = $loc['group'];
             $loc['alias'] = $loc['folder'] ? ($this->aliases[$loc['key']] ?? '') : '';
-            if ($loc['alias'] !== '') {
-                $loc['group'] = StorageLocation::aliasGroup($loc['alias']);
-                $loc['label'] = $loc['alias'];
-            }
-            $result[$dest['id']] = $loc;
+            $result[$dest['id']] = $group ? $this->groupLocation($loc) : $loc;
         }
         return $result;
     }

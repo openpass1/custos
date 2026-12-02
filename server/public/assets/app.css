@@ -674,7 +674,8 @@ tbody > tr:last-child > td, tbody > tr:last-child > th { border-bottom: 0; }
 td.num, th.num { text-align: right; white-space: nowrap; }
 td.actions > form, td.actions > span { display: inline-block; vertical-align: middle; margin: 2px 6px 2px 0; }
 table:not(.heatmap):not(.diff) tbody td { transition: background-color .15s var(--ease); }
-table:not(.heatmap):not(.diff) tbody tr:not(.warn-row):not(.bad-row):not(.unread):not(.selected-row):hover > td {
+table:not(.heatmap):not(.diff):not(.verification-table):not(.package-catalog) tbody tr:not(.warn-row):not(.bad-row):not(.unread):not(.selected-row):hover > td,
+:is(.verification-table, .package-catalog) tbody tr:is(:hover, :focus-within) {
     background: color-mix(in srgb, var(--md-on-surface) 5%, transparent); }
 table.row-links tbody tr { cursor: pointer; }
 tr.warn-row td { background: var(--md-warn-container); background: color-mix(in srgb, var(--md-warn-container) 50%, transparent); }
@@ -1537,9 +1538,45 @@ li.problem.arrived, .progress-item.arrived { animation: slide-in .35s var(--ease
 .analytics-machine-row input { margin: 0; }
 .analytics-machine-row .secondary, .analytics-lane-controls .secondary { min-height: 32px; min-width: 32px; padding: 0 .45rem; }
 .analytics-machine-row button:last-child { margin-inline-start: auto; }
-.analytics-plan-task { display: flex; align-items: center; flex-wrap: wrap; gap: .4rem .8rem; padding: .35rem 0 .35rem 1rem; overflow-wrap: anywhere; }
-.analytics-plan-task > div:first-child { flex: 1 1 15rem; min-width: 0; }
-.analytics-lane-controls { display: flex; align-items: center; gap: .35rem; }
+.analytics-plan-grid { --task-col: minmax(9rem, 26%); --clock-col: 7.7rem; }
+.analytics-plan-task, .plan-ruler { display: grid; grid-template-columns: var(--task-col) minmax(0, 1fr);
+    gap: .15rem 1rem; align-items: center; padding: .2rem .5rem; }
+.plan-task-name { grid-column: 1; grid-row: 1; position: relative; justify-self: start; overflow-wrap: anywhere; }
+.plan-tooltip, .plan-time { position: absolute; z-index: 4; padding: .3rem .6rem; border-radius: 6px;
+    background: var(--md-inverse-surface); color: var(--md-inverse-on-surface); box-shadow: var(--sh1);
+    line-height: 1.35; font-size: .78rem; font-weight: 400; pointer-events: none; }
+.plan-tooltip { bottom: 100%; left: 0; width: max-content; max-width: min(17rem, 75vw); }
+.plan-task-name:not(:hover):not(:focus) .plan-tooltip, .plan-lane:not(.dragging):not(:focus-within):not(:hover) .plan-time { visibility: hidden; }
+.plan-start, .plan-ruler { font-variant-numeric: tabular-nums; }
+.plan-start { grid-column: 2; display: grid; grid-template-columns: minmax(0,1fr) var(--clock-col); gap: .75rem; align-items: center; }
+.plan-hours { position: relative; grid-column: 2; margin: 0 calc(var(--clock-col) + .75rem + 6px) 0 6px;
+    height: 1rem; color: var(--md-on-surface-variant); font-size: .72rem; }
+.plan-hours span { position: absolute; transform: translateX(-50%); }
+.plan-hours span:first-child { left: 0; transform: none; }
+.plan-hours span:nth-child(2) { left: 25%; }
+.plan-hours span:nth-child(3) { left: 50%; }
+.plan-hours span:nth-child(4) { left: 75%; }
+.plan-hours span:last-child { right: 0; transform: none; }
+.plan-lane { padding: 0 6px; min-width: 0; }
+.plan-rail { position: relative; height: 24px; display: flex; align-items: center; }
+.plan-rail::before { content: ''; width: 100%; height: 10px; border-radius: 4px; background-color: var(--md-surface-container-highest);
+    background-image: repeating-linear-gradient(to right, var(--md-outline-variant) 0 1px, transparent 1px calc(100% / 24)); }
+.plan-interval { position: absolute; left: var(--start); min-width: 2px; height: 8px; border-radius: 4px; background: var(--md-primary); }
+.plan-interval.continuation { left: 0; min-width: 0; }
+.plan-rail::after { content: ''; position: absolute; left: var(--start); transform: translateX(-50%); height: 16px; width: 6px;
+    border-radius: 3px; background: var(--md-primary); pointer-events: none; }
+.plan-time { bottom: 100%; left: clamp(1.6rem, var(--start), calc(100% - 1.6rem)); transform: translateX(-50%); }
+.analytics-planner .plan-slider { position: absolute; inset: 0; width: 100%; height: 100%; min-height: 0;
+    margin: 0; padding: 0; opacity: 0; cursor: grab; touch-action: pan-y; }
+.plan-rail:has(:focus-visible) { outline: 2px solid var(--md-primary); outline-offset: 2px; border-radius: 4px; }
+.plan-lane.dragging .plan-slider { cursor: grabbing; }
+.plan-lane:has(:disabled) { opacity: .5; }
+.analytics-lane-controls { display: flex; justify-content: flex-end; align-items: center; gap: .35rem; }
+@media (max-width: 760px) {
+    .analytics-plan-task, .plan-ruler { grid-template-columns: minmax(0, 1fr); }
+    .plan-start, .plan-hours { grid-column: 1; }
+    .plan-task-name { font-size: .9rem; }
+}
 .analytics-toggle-row { display: flex; justify-content: flex-end; }
 .analytics-pagination { justify-content: flex-end; }
 .analytics-pagination select { width: auto; }
@@ -1559,3 +1596,22 @@ li.problem.arrived, .progress-item.arrived { animation: slide-in .35s var(--ease
     .calendar-date, .calendar-disabled { min-height: 40px; }
     .analytics-plan-task { padding-inline-start: .5rem; }
 }
+
+.verification-surface { border: 1px solid var(--md-outline-variant); border-radius: 12px; background: var(--md-surface-container-lowest); }
+.verification-table :is(td, th) { vertical-align: middle; }
+.verification-table tbody th { white-space: normal; }
+.verification-table thead th { background: var(--md-surface-container); }
+.verification-table tbody tr + tr > * { border-top: 1px solid var(--md-outline-variant); }
+.verification-table .secondary-line { display: block; font-size: .8rem; color: var(--md-on-surface-variant); }
+.verification-table .check-count { display: inline-block; min-width: 2em; text-align: center; border-radius: 1em;
+    background: var(--md-surface-container-high); color: var(--md-on-surface-variant); }
+.verification-table .check-count.failed { background: var(--md-error-container); color: var(--md-on-error-container); }
+.verification-table .verified-date { color: var(--md-ok); }
+.history-batch { padding: .7rem 0; border-top: 1px solid var(--md-outline-variant); }
+.history-batch summary { cursor: pointer; overflow-wrap: anywhere; }
+.history-batch .analytics-actions { justify-content: space-between; }
+.history-batch .hint, .history-current { display: block; }
+.history-batch details { min-width: 0; flex: 1 1 14rem; }
+.history-batch li { margin-block: .35rem; }
+
+body:has(.history-batch) #confirm-text { white-space: pre-line; max-height: 45vh; overflow-y: auto; }

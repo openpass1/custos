@@ -271,13 +271,13 @@ that server. Approve the machine under **Machines**. [Linux agent requirements a
 
 ### Shared storage load
 
-Under **Analytics → Load calendar**, choose a date. All shared storage is selected by default. The storage filter above the tabs also applies to the planner and duration report. The calendar shows reports from the last 30 days and a 90-day forecast. Each bar covers the whole run, from preparation through verification. The calendar flags overlaps, gaps of up to 10 minutes, and runs past the end of the window. Drag the window sliders or enter times to the minute. Matching start and end times mean all day.
+Under **Optimization → Load calendar**, choose a date. All shared storage is selected by default. The storage filter above the tabs also applies to the planner and duration report. The calendar shows reports from the last 30 days and a 90-day forecast. Each bar covers the whole run, from preparation through verification. The calendar flags overlaps, gaps of up to 10 minutes, and runs past the end of the window. Drag the window sliders or enter times to the minute. Matching start and end times mean all day.
 
-If machines reach a NAS by hostname, IP address or a Linux mount, open **Analytics → Settings → Group destinations** and give those destinations the same group name.
+If machines reach a NAS by hostname, IP address or a Linux mount, open **Optimization → Settings → Group destinations** and give those destinations the same group name. All folders at one address already share a group.
 
-In **Schedule planner**, select the machines and click **Arrange selected**. The arrow beside a machine or start time finds a new time for that row. You can enter a start time directly in the task row. Monitor checks upcoming dates across every destination for that task, including monthly schedules and windows that cross midnight. Tasks with no duration history have limited estimates.
+In **Schedule planner**, select the machines and click **Arrange selected**. The arrow beside a machine or start time finds a new time for that row. Drag the marker on the 24-hour ruler or enter an exact start in the task row. The ruler uses the machine’s local time. Hover or focus the task name to see its schedule, time zone and duration. Monitor checks upcoming dates across every destination for that task, including monthly schedules and windows that cross midnight. Tasks with no duration history have limited estimates.
 
-Click **Apply changes** and review the old and new start times. Applying a change requires a client that supports schedule edits and allows editing from Monitor. A client with a newer version of the task rejects the command. You can undo the latest batch from the notification or the list of recent schedule changes.
+Click **Apply changes** and review the old and new start times. Applying a change requires a client that supports schedule edits and allows editing from Monitor. A client with a newer version of the task rejects the command. Undo the latest change from the notification. **Optimization → Settings → Schedule change history** keeps the last three changes per machine and three bulk changes. Expand a change, review its times and select **Restore** to return to the start times before that change. Each task shows its command status.
 
 **Duration** compares slower runs with source size and concurrent tasks. **Backup verification** lists tasks that verify new or stored copies, including those with local destinations.
 

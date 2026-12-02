@@ -70,6 +70,7 @@ final class StorageAnalyticsTest extends TestCase
             [...$first, $docs['id'], Time::db($start - 86400), Time::db($start), Time::db($start)]);
         $analytics = new StorageAnalytics($this->db, $this->now);
         $this->assertCount(1, $analytics->groups);
+        $this->assertCount(1, $analytics->locations, 'shares on the same host have a single settings row');
         $group = array_key_first($analytics->groups);
         $week = $this->now + 7 * 86400;
         $forecast = $analytics->forecast($week);
@@ -170,6 +171,18 @@ final class StorageAnalyticsTest extends TestCase
         $this->assertSame('cancelled', $commands->find($inverse)['status']);
         $this->assertSame([], $commands->deliver($agent, false, true));
 
+    }
+
+    public function testHostAliasAppliesToSiblingFoldersAndCanClearALegacyAlias(): void
+    {
+        $docs = ['id' => Crypto::uuid4(), 'kind' => 'unc', 'path' => '//nas/docs'];
+        $photos = ['id' => Crypto::uuid4(), 'kind' => 'unc', 'path' => '//NAS/photos'];
+        [$agent] = $this->task('Client', 'UTC', '01:00', [$docs, $photos]);
+        $loc = StorageLocation::identify($docs, $agent, '');
+        $this->db->exec("INSERT INTO storage_aliases VALUES (?,'Vault')", [$loc['key']]);
+        $this->assertSame(['Vault'], array_values((new StorageAnalytics($this->db, $this->now))->groups));
+        $this->db->exec("INSERT INTO storage_aliases VALUES (?,'')", [$loc['group']]);
+        $this->assertSame(['nas'], array_values((new StorageAnalytics($this->db, $this->now))->groups));
     }
 
     public function testHistoricalRunKeepsItsStorageAfterEditAndAliasesCombineMounts(): void

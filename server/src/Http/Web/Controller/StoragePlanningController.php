@@ -7,6 +7,7 @@ namespace Custos\Http\Web\Controller;
 use Custos\App;
 use Custos\Domain\Commands;
 use Custos\Domain\Schedule;
+use Custos\Domain\ScheduleHistory;
 use Custos\Domain\StorageAnalytics;
 use Custos\Domain\StoragePlanner;
 use Custos\Domain\TaskEdits;
@@ -27,13 +28,15 @@ final class StoragePlanningController extends Controller
     }
 
     /** Active edits and acknowledged schedules whose new revision has not been reported yet. */
-    public static function pending(Db $db): array
+    public static function pending(Db $db, array $exclude = []): array
     {
         $rows = $db->all("SELECT c.agent_id,c.task_id FROM commands c JOIN tasks t ON t.agent_id=c.agent_id AND t.id=c.task_id
-            WHERE (c.kind IN ('task.upsert','task.schedule','task.delete','task.enable','task.disable')
+            WHERE ((c.kind IN ('task.upsert','task.schedule','task.delete','task.enable','task.disable')
                 AND c.status IN ('queued','delivered') AND c.expires_at>?)
             OR (c.kind IN ('task.schedule','task.upsert') AND c.status='done'
-                AND t.revision<=CAST(JSON_VALUE(c.payload,'$.base_revision') AS UNSIGNED))", [Time::now()]);
+                AND t.revision<=CAST(JSON_VALUE(c.payload,'$.base_revision') AS UNSIGNED)))"
+            . ($exclude ? ' AND c.id NOT IN (' . implode(',', array_fill(0, count($exclude), '?')) . ')' : ''),
+            [Time::now(), ...$exclude]);
         return array_fill_keys(array_map(fn($row) => $row['agent_id'] . '/' . $row['task_id'], $rows), true);
     }
 
@@ -109,7 +112,11 @@ final class StoragePlanningController extends Controller
         ksort($changes);
         $user = $this->user();
         $batch = Crypto::uuid4();
-        $entries = $db->transaction(function () use ($db, $changes, $analytics, $user, $batch) {
+        $agents = array_unique(array_map(fn($key) => $analytics->tasks[$key]['agent'], array_keys($changes)));
+        $scope = count($agents) === 1 ? reset($agents) : 'bulk';
+        $record = $db->transaction(function () use ($db, $changes, $analytics, $user, $batch, $scope) {
+            $history = new ScheduleHistory($db);
+            $versions = $history->lock($scope);
             foreach ($changes as $key => $_) {
                 $task = $analytics->tasks[$key];
                 $current = $db->one('SELECT t.revision,t.enabled,t.deleted,a.status,a.schedule_edit,a.allow_remote_edit
@@ -130,16 +137,19 @@ final class StoragePlanningController extends Controller
                 $entries[$key] = [
                     'id' => $this->queue($task['agent'], $task['id'], $task['revision'], $times, $user),
                     'agent' => $task['agent'], 'task' => $task['id'], 'revision' => $task['revision'],
-                    'old' => $old, 'new' => $times, 'caption' => $task['machine'] . ' · ' . $task['name'],
+                    'old' => $old, 'new' => $times, 'machine' => $task['machine'],
+                    'rule' => array_diff_key($task['schedule'], ['times' => true]), 'caption' => $task['machine'] . ' · ' . $task['name'],
                 ];
                 $this->audit('analytics.schedule.apply', 'agent', $task['agent'], ['batch' => $batch, 'task' => $task['name'], 'old' => $old, 'new' => $times]);
             }
-            return $entries;
+            $record = ['id' => $batch, 'scope' => $scope, 'created' => Time::now(), 'author' => $user['login'], 'entries' => $entries];
+            $history->save($scope, [$batch => $record] + $versions);
+            return $record;
         });
-        if ($entries === null) {
+        if ($record === null) {
             return $this->error('stale', 409);
         }
-        $_SESSION['analytics_schedule'] = ['id' => $batch, 'entries' => $entries];
+        $_SESSION['analytics_schedule'] = $record;
         return $this->status();
     }
 
@@ -149,31 +159,105 @@ final class StoragePlanningController extends Controller
         if ($batch === null || $batch['id'] !== $this->post('batch')) {
             return $this->error('stale', 409);
         }
-        if (empty($batch['undone'])) {
-            $db = $this->app->db();
-            $user = $this->user();
-            $batch['entries'] = $db->transaction(function () use ($batch, $db, $user) {
-                $entries = $batch['entries'];
-                foreach ($entries as &$entry) {
-                    $original = $db->one('SELECT agent_id,status,delivered_at FROM commands WHERE id=? FOR UPDATE', [$entry['id']]);
-                    if ($original === null || $original['agent_id'] !== $entry['agent']) {
-                        continue;
-                    }
-                    if ($original['status'] === 'queued') {
-                        $this->app->commands()->cancel($entry['agent'], $entry['id']);
-                    } elseif (in_array($original['status'], ['delivered', 'done', 'expired'], true) && $original['delivered_at'] !== null) {
-                        $entry['undo'] = $this->queue($entry['agent'], $entry['task'], $entry['revision'] + 1, $entry['old'], $user);
-                        // An inverse edit can only go out after the original is acknowledged successfully.
-                        $db->exec('UPDATE commands SET schedule_after=? WHERE id=?', [$entry['id'], $entry['undo']]);
-                    }
-                    $this->audit('analytics.schedule.undo', 'agent', $entry['agent'], ['batch' => $batch['id'], 'task' => $entry['caption']]);
-                }
-                return $entries;
-            });
-            $batch['undone'] = true;
-            $_SESSION['analytics_schedule'] = $batch;
+        try {
+            $_SESSION['analytics_schedule'] = $this->restoreBatch($batch['scope'] ?? '', $batch['id'], null, $batch);
+        } catch (\DomainException) {
+            return $this->error('stale', 409);
         }
         return $this->status();
+    }
+
+    public function restore(): Response
+    {
+        try {
+            $_SESSION['analytics_schedule'] = $this->restoreBatch($this->post('scope'), $this->post('batch'), $this->post('revision'));
+            $this->session->flash('info', $this->t('analytics.history.accepted'));
+        } catch (\DomainException) {
+            $this->session->flash('error', $this->t('analytics.history.conflict'));
+        }
+        return $this->redirect('/analytics', ['view' => 'settings']);
+    }
+
+    /** The immediate Undo can also withdraw in-flight edits. Historical restores use the revisions reviewed in Settings. */
+    private function restoreBatch(string $scope, string $id, ?string $token, ?array $sessionBatch = null): array
+    {
+        $db = $this->app->db();
+        $user = $this->user();
+        return $db->transaction(function () use ($db, $scope, $id, $token, $sessionBatch, $user) {
+            $history = new ScheduleHistory($db);
+            // Old sessions and batches rotated out of history still support the immediate Undo.
+            $versions = $scope === '' ? [] : $history->batches($scope, true);
+            $batch = $versions[$id] ?? $sessionBatch ?? throw new \DomainException();
+            if ($token === null && !empty($batch['undone'])) {
+                return $batch;
+            }
+            $locked = [];
+            foreach ($batch['entries'] as $key => $entry) {
+                $locked[$key] = $db->one('SELECT t.revision,t.data,t.enabled,t.deleted,a.status,a.allow_remote_edit,a.schedule_edit
+                    FROM tasks t JOIN agents a ON a.id=t.agent_id WHERE t.agent_id=? AND t.id=? FOR UPDATE', [$entry['agent'], $entry['task']]);
+            }
+            $revisions = array_map(fn($task) => (int) ($task['revision'] ?? 0), $locked);
+            if ($token !== null && !hash_equals(ScheduleHistory::revisionToken($revisions), $token)) {
+                throw new \DomainException();
+            }
+            $pending = self::pending($db, array_values(array_column($batch['entries'], 'id')));
+            foreach ($batch['entries'] as $key => $entry) {
+                $batch['entries'][$key] = $this->restoreEntry($entry, $locked[$key], isset($pending[$key]), $token === null, $user);
+                $this->audit('analytics.schedule.undo', 'agent', $entry['agent'], ['batch' => $id, 'task' => $entry['caption']]);
+            }
+            $batch['undone'] = true;
+            if (isset($versions[$id])) {
+                $versions[$id] = $batch;
+                $history->save($scope, $versions);
+            }
+            return $batch;
+        });
+    }
+
+    private function restoreEntry(array $entry, ?array $task, bool $pending, bool $immediate, array $user): array
+    {
+        $db = $this->app->db();
+        $original = $db->one('SELECT status,delivered_at FROM commands WHERE id=? AND agent_id=? FOR UPDATE', [$entry['id'], $entry['agent']]);
+        $state = $original['status'] ?? '';
+        if ($state === 'queued') {
+            $this->app->commands()->cancel($entry['agent'], $entry['id']);
+            return $entry;
+        }
+        $revision = (int) ($task['revision'] ?? 0);
+        if (isset($entry['undo'])) {
+            $inverse = $db->one('SELECT status,expires_at FROM commands WHERE id=? FOR UPDATE', [$entry['undo']]);
+            if ($inverse && ((in_array($inverse['status'], ['queued', 'delivered'], true) && $inverse['expires_at'] > Time::now())
+                || ($inverse['status'] === 'done' && $revision < ($entry['undo_revision'] ?? $entry['revision'] + 2)))) {
+                return $entry;
+            }
+        }
+        if ($task === null || $task['deleted'] || $pending) {
+            throw new \DomainException();
+        }
+        $schedule = json_decode($task['data'], true)['schedule'] ?? [];
+        $originalRevision = $entry['revision'] + 1;
+        $matchesOriginal = $revision === $originalRevision && ($schedule['times'] ?? null) === $entry['new'];
+        $awaiting = ($original['delivered_at'] ?? null) !== null && in_array($state, ['delivered', 'done', 'expired'], true)
+            && ($revision === $entry['revision'] || ($state !== 'done' && $matchesOriginal));
+        if (!$awaiting && ($schedule['times'] ?? null) === $entry['old']) {
+            $entry['unchanged'] = true;
+            unset($entry['undo'], $entry['undo_revision']);
+            return $entry;
+        }
+        if (!$task['enabled'] || $task['status'] !== 'approved' || !$task['schedule_edit'] || TaskEdits::remoteEditOff($task)
+            || !Schedule::hasSlots($schedule) || count($schedule['times']) !== count($entry['old'])
+            || (isset($entry['rule']) && array_diff_key($schedule, ['times' => true]) != $entry['rule'])
+            || ($immediate && !$awaiting && ($state !== 'done' || !$matchesOriginal))) {
+            throw new \DomainException();
+        }
+        $base = $awaiting ? $originalRevision : $revision;
+        unset($entry['unchanged']);
+        $entry['undo'] = $this->queue($entry['agent'], $entry['task'], $base, $entry['old'], $user);
+        $entry['undo_revision'] = $base + 1;
+        if ($awaiting) {
+            $db->exec('UPDATE commands SET schedule_after=? WHERE id=?', [$entry['id'], $entry['undo']]);
+        }
+        return $entry;
     }
 
     public function status(): Response
@@ -181,6 +265,10 @@ final class StoragePlanningController extends Controller
         $batch = $_SESSION['analytics_schedule'] ?? null;
         if ($batch === null) {
             return Response::json(200, ['batch' => null]);
+        }
+        if (isset($batch['scope'])) {
+            $versions = (new ScheduleHistory($this->app->db()))->batches($batch['scope']);
+            $batch = $versions[$batch['id']] ?? $batch;
         }
         $ids = array_column($batch['entries'], 'id');
         $ids = array_merge($ids, array_column($batch['entries'], 'undo'));
@@ -196,10 +284,13 @@ final class StoragePlanningController extends Controller
             if (in_array($state, ['queued', 'delivered'], true) && Time::unix($command['expires_at']) <= time()) {
                 $state = 'expired';
             }
-            if (isset($entry['undo']) && in_array($original['status'] ?? '', ['failed', 'rejected', 'cancelled'], true)) {
+            if (isset($entry['undo']) && !isset($entry['undo_revision']) && in_array($original['status'] ?? '', ['failed', 'rejected', 'cancelled'], true)) {
                 $state = 'cancelled';
             }
-            $expected = $entry['revision'] + (isset($entry['undo']) ? 2 : 1);
+            $expected = $entry['undo_revision'] ?? ($entry['revision'] + (isset($entry['undo']) ? 2 : 1));
+            if (!empty($entry['unchanged'])) {
+                $state = 'done';
+            }
             $entries[$key] = [
                 'caption' => $entry['caption'], 'state' => $state,
                 'message' => $command['result_message'] ?? null,

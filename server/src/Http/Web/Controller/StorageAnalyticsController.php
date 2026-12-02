@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Custos\Http\Web\Controller;
 
 use Custos\Domain\Schedule;
+use Custos\Domain\ScheduleHistory;
 use Custos\Domain\StorageAnalytics;
 use Custos\Domain\StoragePlanner;
 use Custos\Domain\StorageSchedule;
@@ -100,6 +101,7 @@ final class StorageAnalyticsController extends Controller
             'section' => 'analytics', 'views' => self::VIEWS, 'mode' => $mode, 'group' => $group, 'analytics' => $analytics,
             'day' => $day, 'first' => $first, 'last' => $last, 'zone' => $zone->getName(), 'from' => $from, 'to' => $to,
             'dates' => $dates, 'detail' => $detail, 'machines' => array_values($machines), 'now' => $now,
+            'batches' => $mode === 'settings' ? (new ScheduleHistory($this->app->db()))->recent() : [],
             'unmapped' => $history['unmapped'], 'coverage' => $protection,
             'slow' => $mode === 'duration' ? $analytics->slowRuns(StorageAnalytics::eventsFor($history['groups'], $group)) : [],
             'horizon' => StoragePlanner::DAYS,
@@ -180,11 +182,8 @@ final class StorageAnalyticsController extends Controller
         if (!isset($analytics->locations[$key])) {
             return $this->notFound();
         }
-        if ($name === '') {
-            $this->app->db()->exec('DELETE FROM storage_aliases WHERE location_key=?', [$key]);
-        } else {
-            $this->app->db()->exec('INSERT INTO storage_aliases (location_key, group_name) VALUES (?,?) ON DUPLICATE KEY UPDATE group_name=?', [$key,$name,$name]);
-        }
+        // A blank host override also clears any legacy per-folder aliases.
+        $this->app->db()->exec('INSERT INTO storage_aliases (location_key, group_name) VALUES (?,?) ON DUPLICATE KEY UPDATE group_name=?', [$key,$name,$name]);
         $this->audit('analytics.alias', details: ['location' => $key, 'name' => $name]);
         return $this->redirect('/analytics', ['view' => 'settings']);
     }

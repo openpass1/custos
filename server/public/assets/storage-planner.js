@@ -117,6 +117,76 @@
         preview([], focus);
     }
 
+    const minutesOf = time => Number(time.slice(0, 2)) * 60 + Number(time.slice(3));
+    const clock = minute => [Math.floor(minute / 60), minute % 60].map(n => String(n).padStart(2, '0')).join(':');
+
+    function timeline(input, task, index) {
+        const lane = el('div', null, 'plan-lane');
+        const rail = el('div', null, 'plan-rail');
+        const duration = Math.min(1440, Math.ceil(task.duration / 60));
+        const marker = el('span', null, 'plan-interval');
+        const wrap = el('span', null, 'plan-interval continuation');
+        const bubble = el('span', null, 'plan-time');
+        bubble.setAttribute('aria-hidden', 'true');
+        const slider = el('input', null, 'plan-slider');
+        slider.type = 'range';
+        slider.min = '0';
+        slider.max = '1439';
+        slider.step = '1';
+        slider.id = input.id + '-slider';
+        slider.disabled = input.disabled;
+        slider.setAttribute('aria-label', input.getAttribute('aria-label'));
+        const paint = minute => {
+            slider.value = minute;
+            input.value = bubble.textContent = clock(minute);
+            slider.setAttribute('aria-valuetext', input.value);
+            rail.style.setProperty('--start', (minute / 1440 * 100) + '%');
+            marker.style.width = (Math.min(duration, 1440 - minute) / 1440 * 100) + '%';
+            wrap.style.width = (Math.max(0, minute + duration - 1440) / 1440 * 100) + '%';
+        };
+        paint(minutesOf(input.value));
+        slider.addEventListener('input', () => paint(Number(slider.value)));
+        slider.addEventListener('change', () => move(task, index, input.value, slider.id));
+        // Grab anywhere in the duration bar without jumping its start to the pointer.
+        let drag = null;
+        const pointedMinute = event => {
+            const rect = rail.getBoundingClientRect();
+            return Math.round((event.clientX - rect.left) * 1440 / rect.width);
+        };
+        slider.addEventListener('pointerdown', event => {
+            if (event.button !== 0 || drag) return;
+            event.preventDefault();
+            slider.focus({preventScroll: true});
+            const start = Number(slider.value);
+            const pointer = Math.min(1439, Math.max(0, pointedMinute(event)));
+            const offset = (pointer - start + 1440) % 1440;
+            drag = {id: event.pointerId, origin: start, offset: offset < duration ? offset : 0};
+            slider.setPointerCapture(event.pointerId);
+            lane.classList.add('dragging');
+            if (!drag.offset) paint(pointer);
+        });
+        slider.addEventListener('pointermove', event => {
+            if (drag?.id !== event.pointerId) return;
+            const pointer = Math.min(1439, Math.max(0, pointedMinute(event)));
+            paint((pointer - drag.offset + 1440) % 1440);
+        });
+        slider.addEventListener('lostpointercapture', () => {
+            if (drag) paint(drag.origin);
+            drag = null;
+            lane.classList.remove('dragging');
+        });
+        slider.addEventListener('pointerup', event => {
+            if (drag?.id !== event.pointerId) return;
+            drag = null;
+            lane.classList.remove('dragging');
+            slider.releasePointerCapture(event.pointerId);
+            move(task, index, input.value, slider.id);
+        });
+        rail.append(marker, wrap, bubble, slider);
+        lane.append(rail);
+        return lane;
+    }
+
     function timeField(machine, task, at, index) {
         const input = el('input', null, 'clock-input');
         input.type = 'text';
@@ -139,7 +209,9 @@
         const controls = el('div', null, 'analytics-lane-controls');
         controls.append(button('→', text('auto_slot') + ' · ' + label,
             () => preview([slotsFor(task)[index]], input.id), input.disabled), input);
-        return controls;
+        const line = el('div', null, 'plan-start');
+        line.append(timeline(input, task, index), controls);
+        return line;
     }
 
     function machineRow(machine) {
@@ -176,14 +248,21 @@
         }, busy || !check.checked || !slots.length), label, el('span', text('machine', {n: machine.tasks.length}), 'hint'), toggle);
         group.append(header);
         if (!open) return group;
+        const ruler = el('div', null, 'plan-ruler');
+        const hours = el('div', null, 'plan-hours');
+        for (const hour of ['00', '06', '12', '18', '24']) hours.append(el('span', hour));
+        ruler.append(hours);
+        group.append(ruler);
         for (const task of machine.tasks) {
             const item = el('div', null, 'analytics-plan-task');
-            const info = el('div');
-            info.append(el('strong', task.name));
-            const notes = [task.rule, task.zone, task.duration === null ? text('duration') : text('minutes', {n: Math.ceil(task.duration / 60)})];
-            if (task.pending) notes.push(text('pending'));
-            if (!task.editable) notes.push(text('unsupported'));
-            info.append(el('div', notes.join(' · '), 'hint'));
+            const info = el('strong', task.name, 'plan-task-name');
+            const tip = el('span', [task.rule, task.zone, task.duration === null ? text('duration')
+                : text('minutes', {n: Math.ceil(task.duration / 60)})].join(' · '), 'plan-tooltip');
+            tip.id = 'tip-' + task.key.replace('/', '-');
+            tip.setAttribute('role', 'tooltip');
+            info.tabIndex = 0;
+            info.setAttribute('aria-describedby', tip.id);
+            info.append(tip);
             item.append(info);
             for (const [index, at] of current(task).entries()) item.append(timeField(machine, task, at, index));
             group.append(item);

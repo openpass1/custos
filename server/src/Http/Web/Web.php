@@ -111,6 +111,7 @@ final class Web
         ['POST', '#^/analytics/settings$#', StorageAnalyticsController::class, 'settings', 'user'],
         ['POST', '#^/analytics/plan/preview$#', StoragePlanningController::class, 'preview', 'user'],
         ['POST', '#^/analytics/plan/apply$#', StoragePlanningController::class, 'apply', 'user'],
+        ['POST', '#^/analytics/plan/restore$#', StoragePlanningController::class, 'restore', 'user'],
         ['POST', '#^/analytics/plan/undo$#', StoragePlanningController::class, 'undo', 'user'],
         ['GET', '#^/analytics/plan/status$#', StoragePlanningController::class, 'status', 'live'],
         ['GET', '#^/runs$#', RunsController::class, 'index', 'user'],

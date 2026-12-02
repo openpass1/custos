@@ -56,28 +56,38 @@ $link = static function (array $event) use ($taskPath, $caption): string {
 <section class="panel"><h2><?= e(t('analytics.copies')) ?></h2>
     <p class="hint"><?= e(t('analytics.copies.hint')) ?></p>
     <?php if (!$coverage): ?><p><?= e(t('analytics.copies.empty')) ?></p><?php else: ?>
-    <div class="table-wrap"><table><thead><tr>
-        <?php foreach (['task','destination','last.success','verified.copy','last.check','bad'] as $col): ?><th><?= e(t('analytics.' . $col)) ?></th><?php endforeach ?>
-    </tr></thead><tbody><?php foreach ($coverage as $task => $rows): foreach ($rows as $i => $row): ?>
-        <tr><?php if ($i === 0): ?><th scope="rowgroup" rowspan="<?= count($rows) ?>"><a href="<?= e(url($taskPath($task))) ?>"><?= e($caption($task)) ?></a></th><?php endif ?>
-        <td><?= e($row['dest'] ? $row['dest']['default'] . ' · ' . $row['dest']['path'] : '—') ?></td>
-        <?php foreach (['success','verified_copy','verified'] as $field): ?><td><?= e($row[$field] ? fmt_time($row[$field]) : t('analytics.no.report')) ?>
-        <?php if ($row[$field]): ?><div class="hint"><?= e(fmt_ago($row[$field])) ?></div><?php endif ?></td><?php endforeach ?>
-        <td><?= e($row['bad'] ?? '—') ?></td></tr>
+    <div class="table-wrap verification-surface"><table class="verification-table"><thead><tr>
+        <?php foreach (['task','destination','last.success','verified.copy','last.check','bad'] as $col): ?><th scope="col"><?= e(t('analytics.' . $col)) ?></th><?php endforeach ?>
+    </tr></thead><tbody><?php foreach ($coverage as $task => $rows): foreach ($rows as $row): ?>
+        <tr><th scope="row"><a href="<?= e(url($taskPath($task))) ?>"><?= e($analytics->tasks[$task]['name']) ?></a>
+            <span class="secondary-line"><?= e($analytics->tasks[$task]['machine']) ?></span></th>
+        <td><?= e($row['dest']['default'] ?? '—') ?>
+            <?php if (!empty($row['dest']['path']) && !str_ends_with($row['dest']['default'], ' · ' . $row['dest']['path'])): ?>
+            <span class="secondary-line"><?= e($row['dest']['path']) ?></span><?php endif ?>
+        </td>
+        <?php foreach (['success','verified_copy','verified'] as $field): ?><td>
+            <?php if ($row[$field]): ?><span<?= $field === 'verified_copy' ? ' class="verified-date"' : '' ?>><?= e(fmt_time($row[$field])) ?></span>
+                <span class="secondary-line"><?= e(fmt_ago($row[$field])) ?></span>
+            <?php else: ?><span class="secondary-line"><?= e(t('analytics.no.report')) ?></span><?php endif ?>
+        </td><?php endforeach ?>
+        <td><span class="check-count<?= ($row['bad'] ?? 0) > 0 ? ' failed' : '' ?>"><?= e($row['bad'] ?? '—') ?></span></td></tr>
     <?php endforeach; endforeach ?></tbody></table></div><?php endif ?>
 </section>
 <?php endif ?>
 <?php if ($unmapped): ?><p class="hint"><?= e(t('analytics.unmapped', ['n' => $unmapped])) ?></p><?php endif ?>
 <?php if ($mode === 'settings'): ?>
+<?php require __DIR__ . '/_history.php' ?>
 <section class="panel"><h2><?= e(t('analytics.groups')) ?></h2>
     <p><?= e(t('analytics.groups.hint')) ?></p>
     <?php if (!$analytics->locations): ?><p class="empty"><?= e(t('analytics.groups.empty')) ?></p><?php endif ?>
-    <?php foreach ($analytics->locations as $loc): ?>
+    <?php if (count($analytics->locations) === 1 && reset($analytics->locations)['alias'] === ''): ?>
+        <p><?= e(t('analytics.groups.single', ['host' => reset($analytics->locations)['default']])) ?></p>
+    <?php else: foreach ($analytics->locations as $key => $loc): ?>
     <form class="filters analytics-filters" method="post" action="<?= e(url('/analytics/settings')) ?>">
-        <?= csrf_field() ?><input type="hidden" name="change" value="alias"><input type="hidden" name="key" value="<?= e($loc['key']) ?>">
-        <label><?= e($loc['default'] . ' · ' . $loc['path']) ?><input type="text" name="alias" maxlength="120" value="<?= e($loc['alias']) ?>" placeholder="<?= e(t('analytics.group.name')) ?>"></label>
+        <?= csrf_field() ?><input type="hidden" name="change" value="alias"><input type="hidden" name="key" value="<?= e($key) ?>">
+        <label><?= e($loc['default']) ?><input type="text" name="alias" maxlength="120" value="<?= e($loc['alias']) ?>" placeholder="<?= e(t('analytics.group.name')) ?>"></label>
         <button class="secondary"><?= e(t('common.save')) ?></button>
     </form>
-    <?php endforeach ?>
+    <?php endforeach; endif ?>
 </section>
 <?php endif ?>
