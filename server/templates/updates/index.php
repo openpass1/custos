@@ -51,7 +51,7 @@ $cronAge = $cronLastRun === '' ? null : time() - (int) strtotime($cronLastRun . 
         <dt><?= e(t('site.latest')) ?></dt>
         <dd><?php if ($siteLatest !== null): ?>
                 <strong><?= e($siteLatest['version']) ?></strong> <?= $preview($siteLatest) ?>
-                <?php if ($siteNewer !== null): ?><?= badge('warning', t('site.newer')) ?><?php else: ?><span class="note"><?= e(t('site.up_to_date')) ?></span><?php endif ?>
+                <?php if ($siteNewer !== null): ?><?= badge('warning', t('site.newer')) ?><?php elseif ($releasesError === ''): ?><span class="note"><?= e(t('site.up_to_date')) ?></span><?php endif ?>
                 <span class="note"><?= e($published($siteLatest)) ?></span>
                 <?php if (($siteLatest['url'] ?? '') !== ''): ?> · <a href="<?= e($siteLatest['url']) ?>" target="_blank" rel="noopener noreferrer"><?= e(t('releases.notes')) ?></a><?php endif ?>
             <?php else: ?><?= e(t('site.latest.none')) ?><?php endif ?></dd>

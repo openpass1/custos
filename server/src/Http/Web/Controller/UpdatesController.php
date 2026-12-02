@@ -314,7 +314,8 @@ final class UpdatesController extends Controller
     public function releasesCheck(): Response
     {
         $releases = $this->app->releases();
-        if (!$releases->check(time())) {
+        $releases->check(time());
+        if ($this->app->settings()->get('releases_check_error') !== '') {
             $this->session->flash('error', $this->t('releases.flash.check_failed', ['error' => $this->app->settings()->get('releases_check_error')]));
             return $this->redirect('/updates');
         }

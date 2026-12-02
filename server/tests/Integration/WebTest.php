@@ -70,7 +70,7 @@ final class WebTest extends TestCase
         $this->assertSame(0, $code, $output);
         [$code, $output] = self::php(['tools/make-update-package.php', '--version=1.2.5', '--edition=linux', "--out=$dir/custos-linux-1.2.5.zip"]);
         $this->assertSame(0, $code, $output);
-        foreach (['custos-server-9.9.0.zip', 'custos-server-9.10.0.zip', 'custos-macos-1.2.5.zip', 'custos-legacy-1.0.3.zip', 'custos-9.9.9.zip'] as $file) {
+        foreach (['custos-server-9.8.0.zip', 'custos-server-9.9.0.zip', 'custos-server-9.10.0.zip', 'custos-macos-1.2.5.zip', 'custos-legacy-1.0.3.zip', 'custos-9.9.9.zip'] as $file) {
             file_put_contents("$dir/$file", 'not downloaded by these tests');
         }
         file_put_contents("$dir/CUSTOS-Setup-1.2.3.exe", 'MZ desktop installer');
@@ -84,13 +84,19 @@ final class WebTest extends TestCase
         file_put_contents("$dir/SHA256SUMS.txt", $sums);
         $asset = fn(string $name, bool $digest = true) => ['name' => $name, 'browser_download_url' => "http://127.0.0.1:$port/$name", 'size' => filesize("$dir/$name")]
             + ($digest ? ['digest' => 'sha256:' . $sha($name)] : []);
+        // The list lags behind both published Monitor tags. The normal Check and Install buttons must still work.
+        file_put_contents("$dir/server-v9.9.0.json", json_encode([
+            'tag_name' => 'server-v9.9.0', 'html_url' => 'https://github.example/releases/server-v9.9.0', 'published_at' => '2026-11-14T10:00:00Z',
+            'assets' => [$asset('custos-server-9.9.0.zip'), $asset('SHA256SUMS.txt', false)],
+        ]));
+        file_put_contents("$dir/server-v9.10.0.json", json_encode([
+            'tag_name' => 'server-v9.10.0', 'prerelease' => true, 'assets' => [$asset('custos-server-9.10.0.zip')],
+        ]));
         file_put_contents("$dir/custos-releases.json", json_encode([
             ['tag_name' => 'client-v9.9.9', 'draft' => true, 'prerelease' => true, 'assets' => [$asset('custos-9.9.9.zip')]],
             ['tag_name' => 'client-v1.2.5', 'prerelease' => true, 'assets' => [$asset('custos-linux-1.2.5.zip'), $asset('custos-macos-1.2.5.zip')]],
             ['tag_name' => 'client-legacy-v1.0.3', 'prerelease' => true, 'assets' => [$asset('custos-legacy-1.0.3.zip')]],
-            ['tag_name' => 'server-v9.10.0', 'prerelease' => true, 'assets' => [$asset('custos-server-9.10.0.zip')]],
-            ['tag_name' => 'server-v9.9.0', 'html_url' => 'https://github.example/releases/server-v9.9.0', 'published_at' => '2026-11-14T10:00:00Z',
-             'assets' => [$asset('custos-server-9.9.0.zip'), $asset('SHA256SUMS.txt', false)]],
+            ['tag_name' => 'server-v9.8.0', 'assets' => [$asset('custos-server-9.8.0.zip')]],
             ['tag_name' => 'client-v1.2.3', 'html_url' => 'https://github.example/releases/client-v1.2.3', 'published_at' => '2026-11-14T09:00:00Z',
              'assets' => [$asset('custos-1.2.3.zip'), $asset('custos-linux-1.2.3.zip'), $asset('CUSTOS-Setup-1.2.3.exe'),
                           $asset('custos-desktop_1.2.3_amd64.deb'), $asset('custos-desktop_1.2.3_arm64.deb'), $asset('SHA256SUMS.txt', false)]],
@@ -101,6 +107,16 @@ final class WebTest extends TestCase
             if ($path === '/repos/ip7z/7zip/releases' || $path === '/7z2410-x64.exe') {
                 header('Content-Type: ' . ($path === '/7z2410-x64.exe' ? 'application/octet-stream' : 'application/json'));
                 readfile(__DIR__ . ($path === '/7z2410-x64.exe' ? $path : '/releases.json'));
+                return;
+            }
+            if ($path === '/repos/openpass1/custos/git/matching-refs/tags/server-v') {
+                header('Content-Type: application/json');
+                echo '[{"ref":"refs/tags/server-v9.9.0"},{"ref":"refs/tags/server-v9.10.0"}]';
+                return;
+            }
+            if (preg_match('#^/repos/openpass1/custos/releases/tags/(server-v9\.(?:9|10)\.0)$#D', $path, $m)) {
+                header('Content-Type: application/json');
+                readfile(__DIR__ . '/' . $m[1] . '.json');
                 return;
             }
             if ($path === '/repos/openpass1/custos/releases') {

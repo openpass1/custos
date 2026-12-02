@@ -8,8 +8,8 @@ use Custos\App;
 use Custos\Infra\Time;
 
 /**
- * Releases of CUSTOS on GitHub (section 8). Once a day one request reads the list of releases of the repository and
- * remembers the newest published one of each part, chosen by version number by its tag prefix (never GitHub's
+ * Releases of CUSTOS on GitHub (section 8). The checker reads the list of releases of the repository and
+ * cross-checks Monitor tags and remembers the newest published one of each part, chosen by version number by its tag prefix (never GitHub's
  * "latest" mark, which mixes the parts):
  *   server  tag server-vX.Y.Z, package custos-server-X.Y.Z.zip: the site updates itself from it (SiteUpdate);
  *   client  tag client-vX.Y.Z, package custos-X.Y.Z.zip: the agent update package (A.10), which the site downloads
@@ -64,7 +64,8 @@ final class Releases
         if ($this->checkOn()) {
             $last = $this->settings->get('releases_checked_at');
             if ($last === '' || Time::unix($last) <= $now - self::CHECK_EVERY_S) {
-                $stats['check'] = $this->check($now) ? 'ok' : 'failed';
+                $this->check($now);
+                $stats['check'] = $this->settings->get('releases_check_error') === '' ? 'ok' : 'failed';
             }
         }
         foreach (self::PARTS as $part) {
@@ -130,35 +131,78 @@ final class Releases
     public function check(int $now): bool
     {
         $this->settings->set('releases_checked_at', Time::db($now));
-        [$status, $body, $error] = ($this->http)($this->apiUrl . '/repos/' . $this->repo . '/releases?per_page=50', 4 * 1024 * 1024);
+        $base = $this->apiUrl . '/repos/' . $this->repo;
+        [$status, $body, $error] = ($this->http)($base . '/releases?per_page=50', 4 * 1024 * 1024);
         $releases = json_decode($body, true);
         if ($status !== 200 || !is_array($releases) || !str_starts_with(ltrim($body), '[')) {
             $this->settings->set('releases_check_error', $error !== '' ? $error : "HTTP $status");
             return false;
         }
+        $verified = [];
+        $siteError = $this->checkServerTags($base, self::pick($releases, 'server'), $verified);
+        if ($verified !== []) {
+            $releases = array_merge(array_filter($releases,
+                static fn($release) => !isset($verified[$release['tag_name'] ?? ''])), array_values($verified));
+        }
         $preview = array_filter($releases, static fn($release) => is_array($release) && !empty($release['prerelease']));
         $tags = array_column($releases, 'tag_name');
         foreach ([...self::PARTS, 'desktop'] as $part) {
-            $this->rememberStable('release_' . $part, self::pick($releases, $part), $tags);
-            $candidate = self::pick($preview, $part, true);
-            $this->settings->set('release_' . $part . '_preview', $candidate === null ? '' : $this->encode($candidate));
+            $incomplete = $part === 'server' && $siteError !== '';
+            $this->remember('release_' . $part, self::pick($releases, $part), $tags, true, $incomplete);
+            $this->remember('release_' . $part . '_preview', self::pick($preview, $part, true), $tags, false, $incomplete);
         }
         $this->settings->set('releases_channels_checked', '1');
-        $this->settings->set('releases_check_error', '');
+        $this->settings->set('releases_check_error', $siteError);
         return true;
     }
 
-    private function rememberStable(string $key, ?array $release, array $tags): void
+    /** The release list can omit a published release even when both its Git ref and its release by tag are visible. */
+    private function checkServerTags(string $base, ?array $listed, array &$verified): string
     {
-        if ($release !== null) {
-            $this->settings->set($key, $this->encode($release));
-            return;
+        [$status, $body, $error] = ($this->http)("$base/git/matching-refs/tags/server-v", 4 * 1024 * 1024);
+        $refs = json_decode($body, true);
+        if ($status !== 200 || !is_array($refs) || !str_starts_with(ltrim($body), '[')) {
+            return 'Git refs: ' . ($error ?: ($status === 200 ? 'invalid response' : "HTTP $status"));
         }
-        // Keep a release absent from the list as before. Drop a cached tag that is now ineligible for this cache.
-        $cached = $this->cached($key);
-        if (isset($cached['tag']) && in_array($cached['tag'], $tags, true)) {
-            $this->settings->set($key, '');
+        $versions = [];
+        foreach ($refs as $ref) {
+            if (preg_match('~^refs/tags/server-v(\d+\.\d+\.\d+)$~D', (string) ($ref['ref'] ?? ''), $match)
+                && ($listed === null || version_compare($match[1], $listed['version'], '>'))) {
+                $versions[] = $match[1];
+            }
         }
+        usort($versions, static fn($a, $b) => version_compare($b, $a));
+        foreach ($versions as $version) {
+            $tag = 'server-v' . $version;
+            [$status, $body, $error] = ($this->http)("$base/releases/tags/$tag", 4 * 1024 * 1024);
+            if ($status === 404) {
+                // A Git tag alone is not a published release. Mark it ineligible even if the list still contains it.
+                $verified[$tag] = ['tag_name' => $tag];
+                continue;
+            }
+            $release = json_decode($body, true);
+            if ($status !== 200 || ($release['tag_name'] ?? null) !== $tag) {
+                return "$tag: " . ($error ?: ($status === 200 ? 'invalid response' : "HTTP $status"));
+            }
+            $verified[$tag] = $release;
+            if (self::pick([$release], 'server') !== null) {
+                break; // All higher versions have been resolved, including any previews.
+            }
+        }
+        return '';
+    }
+
+    private function remember(string $key, ?array $release, array $tags, bool $stable, bool $incomplete): void
+    {
+        // Keep a stable release that fell off the page. A partial lookup also cannot disprove a newer cached version.
+        if ($incomplete || ($stable && $release === null)) {
+            $cached = $this->cached($key);
+            if ($cached !== null && !in_array($cached['tag'] ?? '', $tags, true)
+                && ($release === null || version_compare($cached['version'], $release['version'], '>'))) {
+                return;
+            }
+        }
+        $this->settings->set($key, $release === null ? '' : $this->encode($release));
     }
 
     private function encode(array $release): string
