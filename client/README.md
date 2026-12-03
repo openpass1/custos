@@ -82,7 +82,7 @@ the same script starts the servers on a development machine and prints the `CUST
 MinIO no longer publishes programs or images, so the job builds the server from its source with Go at a fixed version
 and keeps the result in the Actions cache.
 
-For development: `dotnet build Custos.sln` and `dotnet test Custos.sln`. The solution also builds on Linux and macOS
+For development: `dotnet build Custos.sln` and `dotnet test --solution Custos.sln`. The solution also builds on Linux and macOS
 (tests that need Windows are skipped there, and the window tests are not run).
 
 The window tests open windows on the desktop for a moment; a test that waits longer than a minute (a message box

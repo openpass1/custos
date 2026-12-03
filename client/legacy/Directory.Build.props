@@ -1,0 +1,6 @@
+<Project>
+  <PropertyGroup>
+    <CustosLegacy>true</CustosLegacy>
+  </PropertyGroup>
+  <Import Project="../Directory.Build.props" />
+</Project>

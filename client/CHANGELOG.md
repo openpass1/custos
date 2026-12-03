@@ -16,6 +16,11 @@ How to write it:
 
 The edition for Windows 7 and 8.1 has its own file, [CHANGELOG-legacy.md](CHANGELOG-legacy.md).
 
+## 1.6.3
+
+### Fixed
+- Prevent excessive memory allocation when an SFTP server reports invalid entry counts during a backup.
+
 ## 1.6.2
 
 ### Added

@@ -83,7 +83,7 @@ WebDAV по http и https, MinIO с Object Lock ([`tools/ci-destinations.sh`](to
 готовые программы и образы, поэтому задание собирает сервер из исходников Go закреплённой версии и хранит результат в
 кэше Actions.
 
-Для разработки: `dotnet build Custos.sln` и `dotnet test Custos.sln`. Решение собирается и на Linux и macOS (тесты,
+Для разработки: `dotnet build Custos.sln` и `dotnet test --solution Custos.sln`. Решение собирается и на Linux и macOS (тесты,
 которым нужна Windows, там пропускаются, тесты окон не запускаются).
 
 Тесты окон на мгновение открывают окна на рабочем столе; тест, который ждёт дольше минуты (окно сообщения, которое

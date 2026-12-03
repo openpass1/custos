@@ -13,19 +13,19 @@ Component                         Version     License       Copyright
   FileProviders, Primitives …), Microsoft.Data.Sqlite, System.Management, System.CodeDom,
   System.Diagnostics.EventLog, System.ServiceProcess.ServiceController,
   System.Security.Cryptography.ProtectedData
-                                  10.0.x      MIT           (c) .NET Foundation and Contributors
-SSH.NET                           2026.0.0    MIT           Copyright (c) Renci 2010-2026
+                                  8.x–11.x    MIT           (c) .NET Foundation and Contributors
+SSH.NET                           2026.0.1    MIT           Copyright (c) Renci 2010-2026
 BouncyCastle.Cryptography         2.7.0       MIT           Copyright (c) 2000-2026 The Legion of the Bouncy Castle Inc.
                                                             (https://www.bouncycastle.org)
 SharpZipLib                       1.4.2       MIT           Copyright (c) 2000-2022 SharpZipLib Contributors
 FluentFTP                         55.1.0      MIT           Copyright (c) 2015 Robin Rodricks and FluentFTP Contributors
 AWS SDK for .NET (AWSSDK.S3, AWSSDK.Core, AWSSDK.Extensions.Numerics)
-                                  4.1.0       Apache-2.0    Copyright Amazon.com, Inc. or its affiliates
+                                  4.1.x       Apache-2.0    Copyright Amazon.com, Inc. or its affiliates
 Serilog, Serilog.Extensions.Hosting, Serilog.Extensions.Logging, Serilog.Sinks.Console,
   Serilog.Sinks.EventLog, Serilog.Sinks.File
-                                  4.x–10.x    Apache-2.0    Copyright (c) Serilog Contributors
-SQLitePCLRaw (core, bundle_e_sqlite3, provider.e_sqlite3, lib.e_sqlite3)
-                                  2.1.13      Apache-2.0    Copyright 2014-2024 SourceGear, LLC
+                                  4.x–11.x    Apache-2.0    Copyright (c) Serilog Contributors
+SQLitePCLRaw (core, bundle_e_sqlite3, config.e_sqlite3, provider.e_sqlite3, lib.e_sqlite3)
+                                  2.1.x–3.0.x Apache-2.0    Copyright 2014-2024 SourceGear, LLC
 SQLite (e_sqlite3.dll)            3.x         Public domain  https://www.sqlite.org/copyright.html
 
 Where to find them: https://github.com/dotnet/runtime, https://github.com/sshnet/SSH.NET,
