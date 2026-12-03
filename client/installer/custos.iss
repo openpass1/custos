@@ -91,8 +91,8 @@ ru.NeedsUcrt=В Windows нет универсальной библиотеки C
 en.StandardIsBetter=This is CUSTOS for Windows 7 and 8.1: 32-bit, on .NET 6, without cloud drives. On this Windows the standard CUSTOS works better: 64-bit, on a supported .NET, with every feature.%n%nInstall the edition for Windows 7 and 8.1 anyway?
 ru.StandardIsBetter=Это CUSTOS для Windows 7 и 8.1: 32-битный, на .NET 6, без облачных дисков. В этой Windows лучше работает обычный CUSTOS: 64-битный, на поддерживаемой .NET, со всеми возможностями.%n%nВсё равно установить версию для Windows 7 и 8.1?
 #else
-en.UnsupportedRuntime=CUSTOS could not start its bundled .NET 11 runtime. The standard edition requires an x86-64-v2 compatible processor (including SSE4.2 and POPCNT).
-ru.UnsupportedRuntime=Не удалось запустить встроенную среду .NET 11. Для обычной версии нужен процессор с поддержкой x86-64-v2 (включая SSE4.2 и POPCNT).
+en.UnsupportedRuntime=CUSTOS could not start its bundled .NET 11 runtime. The standard edition requires an x86-64-v2 compatible processor (including SSE4.2 and POPCNT).%n%nOn Windows 10 with an older x64 CPU, run CUSTOS-Legacy-Setup manually and choose Yes when asked to install the x86 Legacy edition.
+ru.UnsupportedRuntime=Не удалось запустить встроенную среду .NET 11. Для обычной версии нужен процессор с поддержкой x86-64-v2 (включая SSE4.2 и POPCNT).%n%nНа Windows 10 со старым процессором x64 запустите CUSTOS-Legacy-Setup вручную и ответьте «Да» на вопрос об установке 32-разрядной версии Legacy.
 #endif
 en.ServiceFailed=The CUSTOS service did not start (code %1).%n%nSee the log files in %2 and the Windows "Application" event log, source CUSTOS.
 ru.ServiceFailed=Служба CUSTOS не запустилась (код %1).%n%nПодробности в журналах в папке %2 и в журнале Windows «Приложение», источник CUSTOS.

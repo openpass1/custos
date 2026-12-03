@@ -10,6 +10,11 @@ Download `CUSTOS-Setup-<version>.exe` from a [release](https://github.com/openpa
 includes Windows and run it as an administrator. For Windows 7 SP1 and 8.1, see the
 [legacy edition](#edition-for-windows-7-and-81).
 
+On **Windows 10** with an x64 CPU below x86-64-v2, install the x86 Legacy edition manually. Download
+`CUSTOS-Legacy-Setup-<version>.exe` from a `client-legacy-v…` release, run it as administrator and choose
+**Yes** when it asks whether to install the edition for Windows 7 and 8.1 anyway. Its available features
+and update packages are listed in the [Legacy guide](#edition-for-windows-7-and-81).
+
 In the main window, create a task, add a source and a destination, then choose a schedule. Save the task, run it once
 and check the result. [Connect to CUSTOS Monitor](#monitoring-server) if you want to manage the machine remotely.
 
