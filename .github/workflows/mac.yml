@@ -63,7 +63,7 @@ jobs:
         env:
           CUSTOS_7Z_DLL: ${{ github.workspace }}/client/artifacts-mac/7z/7z.so
           CUSTOS_REQUIRE_7Z: '1'
-        run: dotnet test tests/Custos.Core.Tests -c Release
+        run: dotnet test --project tests/Custos.Core.Tests/Custos.Core.Tests.csproj -c Release
 
       - name: Test the Mac program as a user
         working-directory: client
@@ -72,14 +72,14 @@ jobs:
         run: |
           dotnet build tests/Custos.Mac.Tests -c Release
           cp artifacts-mac/7z/7z.so tests/Custos.Mac.Tests/bin/Release/net10.0/
-          dotnet test tests/Custos.Mac.Tests -c Release --no-build
+          dotnet test --project tests/Custos.Mac.Tests/Custos.Mac.Tests.csproj -c Release --no-build
 
       # As root the service uses the System keychain and makes APFS snapshots, as it does when launchd starts it.
       - name: Test the Mac program as root
         working-directory: client
         env:
           CUSTOS_REQUIRE_7Z: '1'
-        run: sudo -E env "PATH=$PATH" "DOTNET_ROOT=${DOTNET_ROOT:-}" dotnet test tests/Custos.Mac.Tests -c Release --no-build
+        run: sudo -E env "PATH=$PATH" "DOTNET_ROOT=${DOTNET_ROOT:-}" dotnet test --project tests/Custos.Mac.Tests/Custos.Mac.Tests.csproj -c Release --no-build
 
       - name: Draw the windows
         working-directory: client
@@ -116,7 +116,7 @@ jobs:
         run: |
           set -euo pipefail
           # The tests of the Mac program against the installed service instead of one of their own.
-          CUSTOS_INSTALLED_SERVICE=1 CUSTOS_EXPECTED_VERSION="$VERSION" dotnet test tests/Custos.Mac.Tests -c Release --no-build --filter "FullyQualifiedName~InstalledServiceTests"
+          CUSTOS_INSTALLED_SERVICE=1 CUSTOS_EXPECTED_VERSION="$VERSION" dotnet test --project tests/Custos.Mac.Tests/Custos.Mac.Tests.csproj -c Release --no-build --filter "FullyQualifiedName~InstalledServiceTests"
 
       - name: Open the window on the screen of this Mac
         run: |

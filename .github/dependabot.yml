@@ -1,11 +1,28 @@
-# Monthly check for new versions of the client's NuGet packages, all in one pull request.
 version: 2
 updates:
+  # Common runtime packages also ship in Legacy. Its x86 installer is tested on every client PR.
   - package-ecosystem: nuget
     directory: /client
+    exclude-paths: ["legacy/**"]
     schedule:
       interval: monthly
     groups:
-      nuget:
-        patterns: ['*']
-    open-pull-requests-limit: 2
+      test-tools:
+        patterns: ["Microsoft.NET.Test.Sdk", "xunit*"]
+      client-servicing:
+        update-types: [minor, patch]
+        patterns: ["*"]
+    # Major runtime changes outside the test group get individual PRs.
+    open-pull-requests-limit: 5
+
+  # Only the edition-specific pins are visible from this .NET 6 project.
+  - package-ecosystem: nuget
+    directory: /client/legacy
+    schedule:
+      interval: monthly
+    ignore:
+      - dependency-name: "*"
+        update-types: ["version-update:semver-major"]
+    groups:
+      legacy-servicing:
+        patterns: ["*"]

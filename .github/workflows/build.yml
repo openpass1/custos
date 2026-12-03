@@ -230,6 +230,14 @@ jobs:
           if (-not (Test-Path '\\.\pipe\custos')) { Get-ChildItem '\\.\pipe\' | Where-Object Name -like '*ustos*' | Format-Table Name }
           & $show
 
+      - name: Check SQLite, credential protection and service access under x86 .NET 6
+        working-directory: client
+        shell: pwsh
+        run: |
+          dotnet build legacy/Custos.Legacy.DependencyCheck.csproj -c Release -o "$env:RUNNER_TEMP/legacy-check"
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          & "${env:ProgramFiles(x86)}/dotnet/dotnet.exe" "$env:RUNNER_TEMP/legacy-check/Custos.Legacy.DependencyCheck.dll"
+
       - name: Open the installed x86 WinForms client
         shell: pwsh
         run: |
@@ -334,7 +342,7 @@ jobs:
         working-directory: client
         env:
           CUSTOS_REQUIRE_DATABASES: '1'
-        run: dotnet test tests/Custos.Core.Tests -c Release --filter "FullyQualifiedName~Database"
+        run: dotnet test --project tests/Custos.Core.Tests/Custos.Core.Tests.csproj -c Release --filter "FullyQualifiedName~Database"
 
   # A Linux server over real SSH (CUSTOS-remote-pull.md): custos-helper installed with the block of the wizard, full and
   # incremental sets, restore into tars. The server is the test image of custos-helper (client/tools/ci-remote.sh).
@@ -355,7 +363,7 @@ jobs:
         working-directory: client
         env:
           CUSTOS_REQUIRE_SSH: '1'
-        run: dotnet test tests/Custos.Core.Tests -c Release --filter "FullyQualifiedName~RealRemote"
+        run: dotnet test --project tests/Custos.Core.Tests/Custos.Core.Tests.csproj -c Release --filter "FullyQualifiedName~RealRemote"
 
   # Remote destinations of stage 4 (section 6.3 of CUSTOS-client.md) against real servers on the runner: OpenSSH,
   # vsftpd with and without TLS, Apache WebDAV over http and https, and MinIO with Object Lock
@@ -389,7 +397,7 @@ jobs:
         working-directory: client
         env:
           CUSTOS_REQUIRE_DESTINATIONS: '1'
-        run: dotnet test tests/Custos.Core.Tests -c Release --filter "FullyQualifiedName~DestinationStoreTests|FullyQualifiedName~RealDestinationTests"
+        run: dotnet test --project tests/Custos.Core.Tests/Custos.Core.Tests.csproj -c Release --filter "FullyQualifiedName~DestinationStoreTests|FullyQualifiedName~RealDestinationTests"
 
   # The protocol against a real CUSTOS Monitor (server/): registration, approval, the configuration snapshot, run
   # reports with a log, progress, the inventory and a command (RealMonitorTests). The server runs on PHP's own web
@@ -429,4 +437,4 @@ jobs:
         working-directory: client
         env:
           CUSTOS_REQUIRE_MONITOR: '1'
-        run: dotnet test tests/Custos.Core.Tests -c Release --filter "FullyQualifiedName~RealMonitor"
+        run: dotnet test --project tests/Custos.Core.Tests/Custos.Core.Tests.csproj -c Release --filter "FullyQualifiedName~RealMonitor"

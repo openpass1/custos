@@ -424,7 +424,10 @@ New-Item -ItemType Directory -Path $PublishDir | Out-Null
 $solution = Join-Path $Root 'Custos.sln'
 if (-not $SkipTests) {
     Write-Step 'Running the tests'
-    Invoke-Native 'dotnet' @('test', $solution, '-c', $Configuration, "-p:Version=$Version")
+    Push-Location $Root
+    try {
+        Invoke-Native 'dotnet' @('test', '--solution', $solution, '-c', $Configuration, "-p:Version=$Version")
+    } finally { Pop-Location }
 }
 
 Write-Step 'Publishing the programs'

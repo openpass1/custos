@@ -15,6 +15,11 @@ How to write it:
 This edition is the program for Windows 10 and 11 built for old Windows; its changes usually repeat
 [CHANGELOG.md](CHANGELOG.md), less what this edition does not have.
 
+## 1.1.2
+
+### Fixed
+- Prevent excessive memory allocation when an SFTP server reports invalid entry counts during a backup.
+
 ## 1.1.1
 
 ### Added
