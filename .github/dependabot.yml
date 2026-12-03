@@ -2,7 +2,8 @@ version: 2
 updates:
   # Common runtime packages also ship in Legacy. Its x86 installer is tested on every client PR.
   - package-ecosystem: nuget
-    directory: /client
+    # The Windows solution does not include the macOS and Linux apps or all desktop projects.
+    directories: ["/client", "/client/src/Custos.*", "/client/tests/Custos.*"]
     exclude-paths: ["legacy/**"]
     schedule:
       interval: monthly
