@@ -75,9 +75,10 @@ internal static class Program
         }
 
         CopyTree(options.Target, backup, null, log);
+        var addedFiles = new List<string>();
         try
         {
-            CopyTree(options.Staging, options.Target, KeepNewer, log);
+            CopyTree(options.Staging, options.Target, KeepNewer, log, addedFiles);
             WriteResult(options, ok: true, rolledBack: false, null, log);
             log.Write("Starting the new service");
             ServiceManager.Start(options.Service, StartTimeout);
@@ -101,6 +102,12 @@ internal static class Program
 #pragma warning restore CA1031
             {
                 log.Write("Stopping the new service: " + stopProblem.Message);
+            }
+
+            // The previous framework-dependent app must not pick up a partially installed app-local runtime.
+            foreach (string file in addedFiles)
+            {
+                File.Delete(file);
             }
 
             CopyTree(backup, options.Target, null, log);
@@ -147,7 +154,7 @@ internal static class Program
     }
 
     /// <summary>Copies every file of <paramref name="from"/> into <paramref name="to"/>, overwriting; a locked file is tried again.</summary>
-    private static void CopyTree(string from, string to, Func<string, string, string, UpdateLog, bool>? filter, UpdateLog log)
+    private static void CopyTree(string from, string to, Func<string, string, string, UpdateLog, bool>? filter, UpdateLog log, List<string>? addedFiles = null)
     {
         foreach (string file in Directory.EnumerateFiles(from, "*", SearchOption.AllDirectories))
         {
@@ -156,6 +163,11 @@ internal static class Program
             if (filter is not null && !filter(relative, file, target, log))
             {
                 continue;
+            }
+
+            if (addedFiles is not null && !File.Exists(target))
+            {
+                addedFiles.Add(target);
             }
 
             Directory.CreateDirectory(Path.GetDirectoryName(target)!);

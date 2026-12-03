@@ -19,6 +19,8 @@ The edition for Windows 7 and 8.1 has its own file, [CHANGELOG-legacy.md](CHANGE
 ## 1.6.4
 
 ### Improved
+- Run the standard agents on .NET 11. Intel and AMD machines require x86-64-v2, including SSE4.2 and POPCNT.
+- Windows: Include the runtime in the standard installer and update ZIP for offline upgrades.
 - Update the desktop interface to Avalonia 12.2.1, with improvements to rendering and text handling.
 - Update the S3 SDK used by backup destinations.
 

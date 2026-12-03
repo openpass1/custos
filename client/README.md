@@ -24,7 +24,11 @@ and check the result. [Connect to CUSTOS Monitor](#monitoring-server) if you wan
 
 ## Projects
 
-C# / .NET 10 for the current agents, and .NET 6 x86 for legacy Windows. Specification:
+The current agents use C# 15 and .NET 11. On Intel and AMD, the standard builds require x86-64-v2, including
+SSE4.1, SSE4.2 and POPCNT. Expose that CPU level to virtual machines before updating. Linux ARM64 and Apple silicon
+use native ARM64 builds. The legacy Windows edition uses .NET 6 x86. [Runtime requirements](https://learn.microsoft.com/dotnet/core/whats-new/dotnet-11/runtime#updated-minimum-hardware-requirements).
+
+Specification:
 [`docs/CUSTOS-client.md`](../docs/CUSTOS-client.md), interface design: [`docs/client-ui.md`](../docs/client-ui.md) (both in Russian).
 
 | Project | Output | What it is |
@@ -46,7 +50,7 @@ C# / .NET 10 for the current agents, and .NET 6 x86 for legacy Windows. Specific
 
 ## Build
 
-Needs Windows x64 with the [.NET 10 SDK](https://dotnet.microsoft.com/download/dotnet/10.0) and
+Needs Windows x64 with the [.NET 11 SDK](https://dotnet.microsoft.com/download/dotnet/11.0) and
 [Inno Setup 6.3+](https://jrsoftware.org/isdl.php). 7-Zip need not be installed (see below).
 
 ```powershell
@@ -58,8 +62,9 @@ The installer appears in `artifacts\installer\CUSTOS-Setup-<version>.exe`, the u
 server in `artifacts\update\custos-<version>.zip` (the program files and `manifest.json` with the SHA-256 of each).
 Options: `-SkipTests`, `-SkipInstaller`, `-Version 0.4.1`, `-TestUpdateVersion 0.4.1.1` (also builds the same code
 with a higher version into `artifacts\update-test\custos-0.4.1.1-test.zip`, to try an update from the server on a
-machine installed from this very build), `-RefreshRuntime`. The first build downloads the .NET Desktop Runtime
-installer (about 60 MB) into `installer\redist`; it is bundled into setup.exe so that target machines need no internet.
+machine installed from this very build). The standard installer and update ZIP include the runtime, so existing
+clients can upgrade from .NET 10 offline. Rebuild and deploy CUSTOS to deliver .NET runtime servicing updates.
+Use `-RefreshRuntime` with `-Legacy` to refresh its bundled Desktop Runtime installer.
 
 `7z.dll` always comes from the 7-Zip build pinned in [`installer/7-zip.json`](installer/7-zip.json) (version, links and
 SHA-256 of the official x64 installer and `7zr.exe` from [github.com/ip7z/7zip](https://github.com/ip7z/7zip/releases)).
@@ -98,8 +103,7 @@ A separate build of the same code for old computers: **.NET 6, 32-bit (x86)**, f
 «CUSTOS for Windows 7 and 8.1»: `CUSTOS-Legacy-Setup-<version>.exe`) and updated only when something serious breaks.
 Windows 7 and 8.1 and .NET 6 get no more fixes from Microsoft, so use it only where Windows cannot be upgraded.
 
-- **Setup.** The installer carries the x86 .NET 6 Desktop Runtime and installs it when missing, like the standard
-  one does with .NET 10. It refuses Windows 8 (8.0, needs the free update to 8.1), and Windows 7 without the updates
+- **Setup.** The installer carries the x86 .NET 6 Desktop Runtime and installs it when missing. It refuses Windows 8 (8.0, needs the free update to 8.1), and Windows 7 without the updates
   .NET 6 needs: KB3063858 and the Universal C Runtime (KB2999226 or the Visual C++ 2015-2019 Redistributable x86). On
   Windows 10 and later it suggests the standard CUSTOS instead.
 - **Not in this edition:** cloud drives (Google Drive, Yandex Disk, Dropbox: their sign-in needs a current browser),
@@ -117,7 +121,7 @@ Windows 7 and 8.1 and .NET 6 get no more fixes from Microsoft, so use it only wh
   the channel and the Legacy package for distribution on the Monitor **Updates** page.
 - **Journal.** Each entry shows its full local date and time, including seconds, in both the main journal
   and individual run logs.
-- **Build:** `powershell -ExecutionPolicy Bypass -File .\build.ps1 -Legacy` with the same .NET 10 SDK. It downloads
+- **Build:** `powershell -ExecutionPolicy Bypass -File .\build.ps1 -Legacy` with the same .NET 11 SDK. It downloads
   the x86 .NET 6 Desktop Runtime and the 32-bit 7-Zip installer (`installer32Url` in `7-zip.json`) and writes
   `artifacts-legacy\installer\CUSTOS-Legacy-Setup-<version>.exe` and `artifacts-legacy\update\custos-legacy-<version>.zip`.
   Tests are not run for this edition (they run on the standard one; the code is the same). In code the edition is
@@ -194,7 +198,7 @@ The copies already made are never touched.
 | `/var/run/custos.sock` | The connection between the window and the service |
 | `~/Library/Application Support/CUSTOS/` | Window size, card and columns of this user |
 
-**Build** (on a Mac with Apple silicon or Intel, the [.NET 10 SDK](https://dotnet.microsoft.com/download/dotnet/10.0) and the
+**Build** (on a Mac with Apple silicon or Intel, the [.NET 11 SDK](https://dotnet.microsoft.com/download/dotnet/11.0) and the
 command line tools of Xcode: `xcode-select --install`):
 
 ```sh
@@ -222,7 +226,7 @@ installation and setup.
 
 The Linux agent is a systemd service for backups, archives, schedules, retention and verification. For a headless
 installation, create and edit the server's tasks in CUSTOS Monitor.
-It needs x86_64 or ARM64 (aarch64), glibc 2.28 or newer and systemd: Ubuntu 20.04+, Debian 10+, RHEL, AlmaLinux,
+It needs x86-64-v2 or ARM64 (aarch64), glibc 2.28 or newer and systemd: Ubuntu 20.04+, Debian 10+, RHEL, AlmaLinux,
 Rocky and Oracle Linux 8+, openSUSE 15. Alpine and CentOS 7 cannot run it.
 
 **Install from Monitor** (1.4.1 or newer recommended). First download or upload the Linux update package under
@@ -348,7 +352,7 @@ if the new one does not start. Running the install command again also updates; s
 | `/var/log/custos` | The logs |
 | `/run/custos.sock` | The connection between the commands and the service |
 
-**Build** (on Linux with the [.NET 10 SDK](https://dotnet.microsoft.com/download/dotnet/10.0) and Docker, on an x86_64
+**Build** (on Linux with the [.NET 11 SDK](https://dotnet.microsoft.com/download/dotnet/11.0) and Docker, on an x86_64
 machine for x64 and an ARM machine for arm64):
 
 ```sh

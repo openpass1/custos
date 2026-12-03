@@ -7,6 +7,9 @@ follow the list. 7-Zip (7z.dll) comes with its own license in 7-Zip-License.txt.
 (Avalonia, SkiaSharp, HarfBuzzSharp, the Roboto font) are listed in THIRD-PARTY-NOTICES-AVALONIA.txt and
 Roboto-LICENSE.txt; the edition for Windows 7 and 8.1 has the Windows Forms window and none of them.
 
+The standard Windows installer and update ZIP include the .NET runtime under DOTNET-LICENSE.txt and
+DOTNET-THIRD-PARTY-NOTICES.txt.
+
 Component                         Version     License       Copyright
 --------------------------------  ----------  ------------  ----------------------------------------------------
 .NET libraries: Microsoft.Extensions.* (Hosting, Configuration, DependencyInjection, Logging, Options,

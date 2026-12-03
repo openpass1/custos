@@ -1,5 +1,5 @@
 #!/bin/bash
-# Builds CUSTOS for Linux (servers, x64 and arm64, glibc 2.28 and newer) with the .NET 10 SDK.
+# Builds CUSTOS for Linux (servers, x64 and arm64, glibc 2.28 and newer) with the .NET 11 SDK.
 #
 #   bash client/linux/build-linux.sh <version> <x64|arm64> [<output folder>]
 #       custos-linux-<arch>.tar.gz: the program for one processor, as it lies in /opt/custos (the program with its own

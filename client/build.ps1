@@ -3,9 +3,8 @@
     Builds CUSTOS for Windows: runs the tests, publishes the programs and makes the installer.
 
 .DESCRIPTION
-    Needs: .NET 10 SDK, Inno Setup 6.3 or newer. The .NET Desktop Runtime installer that goes inside setup.exe is
-    downloaded once from Microsoft into installer\redist and reused after that (put the file there by hand on a
-    machine without internet).
+    Needs: .NET 11 SDK, Inno Setup 6.3 or newer. The standard installer and update ZIP include the .NET runtime. The legacy
+    installer downloads its .NET 6 Desktop Runtime once into installer\redist.
 
     7z.dll comes from the exact 7-Zip build named in installer\7-zip.json, never from the 7-Zip installed on this
     machine: its x64 installer and 7zr.exe are downloaded once from github.com/ip7z/7zip into
@@ -31,7 +30,7 @@
     The legacy edition for Windows 7 SP1 and 8.1 (-Legacy, CustosEdition.cs): the same programs for .NET 6, 32-bit,
     with the 32-bit .NET 6 Desktop Runtime inside setup.exe and 7z.dll from the 32-bit 7-Zip of the same pin. Its
     results go to artifacts-legacy\ under their own names: CUSTOS-Legacy-Setup-<version>.exe and
-    custos-legacy-<version>.zip, whose manifest.json says "edition": "legacy" (A.10). The tests are built for .NET 10
+    custos-legacy-<version>.zip, whose manifest.json says "edition": "legacy" (A.10). The tests are built for .NET 11
     and run on the standard edition only, so -Legacy skips them.
 
     Code signing (optional): set CUSTOS_SIGN_PFX (path to a .pfx) and CUSTOS_SIGN_PASSWORD. Without them the
@@ -58,7 +57,7 @@ param(
 
     [switch] $SkipInstaller,
 
-    # Download the newest .NET Desktop Runtime (10, or 6 with -Legacy) even if one is already in installer\redist.
+    # Download the newest .NET 6 Desktop Runtime with -Legacy even if one is already in installer\redist.
     [switch] $RefreshRuntime,
 
     # Also build the programs with this version (higher than -Version, for example 0.3.15.1) into an update package
@@ -86,7 +85,6 @@ if ($Legacy) {
 }
 else {
     $Artifacts = Join-Path $Root 'artifacts'
-    $RuntimeMajor = '10'
     $Platform = 'x64'
     $PeMachine = 0x8664
     $PackagePrefix = 'custos-'
@@ -314,9 +312,12 @@ function Publish-Programs([string] $ProgramVersion, [string] $Folder, [string] $
     foreach ($program in $Programs) {
         $project = Join-Path $Root "src\$program\$program.csproj"
         $out = Join-Path $staging $program
-        $arguments = @('publish', $project, '-c', $Configuration, '-r', "win-$Platform", '--self-contained', 'false',
+        $arguments = @('publish', $project, '-c', $Configuration, '-r', "win-$Platform", '--self-contained', (-not $Legacy).ToString().ToLowerInvariant(),
             "-p:Version=$ProgramVersion", '-o', $out)
         if ($Legacy) { $arguments += '-p:CustosLegacy=true' }
+        elseif ($program -eq 'Custos.Updater') {
+            $arguments += @('-p:PublishSingleFile=true', '-p:IncludeNativeLibrariesForSelfExtract=true')
+        }
         Invoke-Native 'dotnet' $arguments
         Merge-Published $out $Folder
     }
@@ -379,10 +380,10 @@ function New-UpdatePackage([string] $PackageVersion, [string] $Folder, [string] 
 
 Write-Step 'Checking the tools'
 $dotnet = Get-Command 'dotnet' -ErrorAction SilentlyContinue
-if (-not $dotnet) { Stop-Build '.NET SDK not found. Install the .NET 10 SDK x64: https://dotnet.microsoft.com/download/dotnet/10.0' }
+if (-not $dotnet) { Stop-Build '.NET SDK not found. Install the .NET 11 SDK x64: https://dotnet.microsoft.com/download/dotnet/11.0' }
 $sdks = & dotnet --list-sdks
-if (-not ($sdks | Where-Object { $_ -match '^10\.' })) { Stop-Build ".NET 10 SDK not found (installed: $($sdks -join '; ')). Install it from https://dotnet.microsoft.com/download/dotnet/10.0" }
-Write-Host "dotnet: $(($sdks | Where-Object { $_ -match '^10\.' } | Select-Object -Last 1))"
+if (-not ($sdks | Where-Object { $_ -match '^11\.' })) { Stop-Build ".NET 11 SDK not found (installed: $($sdks -join '; ')). Install it from https://dotnet.microsoft.com/download/dotnet/11.0" }
+Write-Host "dotnet: $(($sdks | Where-Object { $_ -match '^11\.' } | Select-Object -Last 1))"
 
 $iscc = $null
 if (-not $SkipInstaller) {
@@ -404,7 +405,7 @@ Write-Host "Version: $Version"
 if ($Legacy) {
     Write-Host 'Edition: legacy (Windows 7 SP1 and 8.1, .NET 6, 32-bit)'
     if (-not $SkipTests) {
-        Write-Host 'The tests are built for .NET 10 and run on the standard edition: skipped.'
+        Write-Host 'The tests are built for .NET 11 and run on the standard edition: skipped.'
         $SkipTests = $true
     }
 }
@@ -444,14 +445,14 @@ if ($TestUpdateVersion) {
 }
 
 if (-not $SkipInstaller) {
-    Write-Step 'Getting the .NET Desktop Runtime for the installer'
-    $runtime = Get-DesktopRuntime
-
     Write-Step 'Building the installer'
     $script = Join-Path $Root 'installer\custos.iss'
     $arguments = @("/DAppVersion=$Version", "/DFileVersion=$fileVersion", "/DPublishDir=$PublishDir",
-        "/DOutputDir=$InstallerOutDir", "/DRuntimeInstaller=$runtime")
-    if ($Legacy) { $arguments += '/DLegacy' }
+        "/DOutputDir=$InstallerOutDir")
+    if ($Legacy) {
+        $runtime = Get-DesktopRuntime
+        $arguments += @('/DLegacy', "/DRuntimeInstaller=$runtime")
+    }
     Invoke-Native $iscc ($arguments + $script)
     $setup = Join-Path $InstallerOutDir "$SetupPrefix$Version.exe"
     Invoke-Sign @($setup)

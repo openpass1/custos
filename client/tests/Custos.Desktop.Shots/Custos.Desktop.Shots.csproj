@@ -6,7 +6,7 @@
     the folder for the pictures as its only argument.
   -->
   <PropertyGroup>
-    <TargetFramework>net10.0</TargetFramework>
+    <TargetFramework>net11.0</TargetFramework>
     <OutputType>Exe</OutputType>
     <AssemblyName>CustosDesktopShots</AssemblyName>
     <RootNamespace>Custos.Desktop.Shots</RootNamespace>
