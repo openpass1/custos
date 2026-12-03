@@ -16,6 +16,12 @@ How to write it:
 
 The edition for Windows 7 and 8.1 has its own file, [CHANGELOG-legacy.md](CHANGELOG-legacy.md).
 
+## 1.6.4
+
+### Improved
+- Update the desktop interface to Avalonia 12.2.1, with improvements to rendering and text handling.
+- Update the S3 SDK used by backup destinations.
+
 ## 1.6.3
 
 ### Fixed
