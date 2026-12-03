@@ -60,6 +60,11 @@ internal sealed partial class AgentService
           finish false '"the package could not be unpacked"' false
           exit 0
         fi
+        if ! "$new/custos" version >>"$log" 2>&1; then
+          rm -rf "$new"
+          finish false '"the new program cannot run on this system"' false
+          exit 0
+        fi
         systemctl stop "$unit" >>"$log" 2>&1
         if ! mv "$program" "$old" || ! mv "$new" "$program"; then
           [ -d "$program" ] || mv "$old" "$program"

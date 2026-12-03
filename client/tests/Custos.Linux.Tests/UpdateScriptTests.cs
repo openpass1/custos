@@ -55,6 +55,22 @@ public sealed class UpdateScriptTests
         Assert.Empty(place.Calls());
     }
 
+    [Fact]
+    public void An_incompatible_runtime_leaves_the_running_agent_in_place()
+    {
+        var place = new Place(staysUp: true);
+        place.Package(canStart: false);
+
+        var result = place.Run();
+
+        Assert.False(result.Ok);
+        Assert.False(result.RolledBack);
+        Assert.Contains("cannot run", result.Message, StringComparison.Ordinal);
+        Assert.Contains("old", File.ReadAllText(Path.Combine(place.Program, "custos")), StringComparison.Ordinal);
+        Assert.False(Directory.Exists(place.Program + ".new"));
+        Assert.Empty(place.Calls());
+    }
+
     /// <summary>A program folder with version "old" of the program, the stand-ins and the files of the script.</summary>
     private sealed class Place
     {
@@ -90,10 +106,14 @@ public sealed class UpdateScriptTests
         private string CallsFile => Path.Combine(_root, "systemctl.txt");
 
         /// <summary>The archive of version "new", as build-linux.sh makes it: the program and its unit at the top.</summary>
-        public void Package()
+        public void Package(bool canStart = true)
         {
             string folder = Path.Combine(_root, "package");
             WriteProgram(folder, "new");
+            if (!canStart)
+            {
+                Executable(Path.Combine(folder, "custos"), "#!/bin/sh\nexit 132\n");
+            }
             Disks.Run("tar", "-czf", Archive, "-C", folder, ".");
         }
 
