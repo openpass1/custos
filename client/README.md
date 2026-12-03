@@ -24,8 +24,9 @@ and check the result. [Connect to CUSTOS Monitor](#monitoring-server) if you wan
 
 ## Projects
 
-The current agents use C# 15 and .NET 11. On Intel and AMD, the standard builds require x86-64-v2, including
-SSE4.1, SSE4.2 and POPCNT. Expose that CPU level to virtual machines before updating. Linux ARM64 and Apple silicon
+Starting with 1.7.0, the standard agents use C# 15 and .NET 11. On Intel and AMD, the standard builds require x86-64-v2, including
+SSE4.1, SSE4.2 and POPCNT. Intel Core 2 and AMD K8 and Family 10h processors fall below this baseline.
+Expose the full x86-64-v2 feature set to virtual machines before updating. Linux ARM64 and Apple silicon
 use native ARM64 builds. The legacy Windows edition uses .NET 6 x86. [Runtime requirements](https://learn.microsoft.com/dotnet/core/whats-new/dotnet-11/runtime#updated-minimum-hardware-requirements).
 
 Specification:
