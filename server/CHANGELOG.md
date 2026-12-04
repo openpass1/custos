@@ -12,6 +12,11 @@ How to write it:
 
 `.github/release-notes.sh` prints the text of a release and checks these rules; CI runs it on every change.
 
+## 1.5.3
+
+### Fixed
+- Open the Windows Monitor installer without an error before the administrator password page.
+
 ## 1.5.2
 
 ### Added

@@ -68,7 +68,8 @@ function SetEnvironmentVariable(Name, Value: String): Boolean;
 
 function Installed: Boolean;
 begin
-  Result := FileExists(ExpandConstant('{app}\data\installed'));
+  // The account page can open before Inno Setup initializes {app}.
+  Result := FileExists(AddBackslash(WizardDirValue) + 'data\installed');
 end;
 
 function FirstInstall: Boolean;
@@ -85,7 +86,8 @@ end;
 
 function ShouldSkipPage(PageID: Integer): Boolean;
 begin
-  Result := (PageID = Account.ID) and Installed;
+  Result := False;
+  if PageID = Account.ID then Result := Installed;
 end;
 
 function Manage(Action: String): Boolean;

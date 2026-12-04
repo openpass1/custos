@@ -5,8 +5,19 @@ $php = "$app\php\php.exe"
 $env:PHPRC = "$app\php\php.ini"
 $env:OPENSSL_CONF = "$app\php\extras\ssl\openssl.cnf"
 function Install($file, $extra = '') {
-    $result = Start-Process $file -ArgumentList "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART $extra" -Wait -PassThru
-    if ($result.ExitCode -ne 0) { throw "Setup failed: $($result.ExitCode)" }
+    $setupLog = Join-Path $env:RUNNER_TEMP ("custos-setup-{0}.log" -f [guid]::NewGuid())
+    $arguments = '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /LOG="{0}" {1}' -f $setupLog, $extra
+    $result = Start-Process $file -ArgumentList $arguments -Wait -PassThru
+    if (!(Test-Path -LiteralPath $setupLog -PathType Leaf)) {
+        throw "Setup did not write its log: $file (exit code $($result.ExitCode))"
+    }
+    # Inno can continue and exit successfully after an exception when message boxes are suppressed.
+    $exception = Select-String -LiteralPath $setupLog -Pattern 'Exception message:' -SimpleMatch -Context 1,3
+    if ($result.ExitCode -ne 0 -or $exception) {
+        $exception | Out-Host
+        Get-Content -LiteralPath $setupLog -Tail 40 | Out-Host
+        throw "Setup failed: $file (exit code $($result.ExitCode), log $setupLog)"
+    }
 }
 function Check($action) {
     $result = & $php "$PSScriptRoot\smoke-check.php" "$app\site" $action
