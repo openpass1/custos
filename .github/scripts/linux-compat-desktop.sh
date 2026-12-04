@@ -142,31 +142,38 @@ case "$family" in
     ;;
   zypper)
     zypper --non-interactive install --no-recommends xorg-x11-server-Xvfb xdotool ImageMagick \
-      dbus-1 shadow dejavu-fonts util-linux
+      dbus-1-daemon shadow dejavu-fonts util-linux
     ;;
   pacman)
     pacman -S --noconfirm --needed xorg-server-xvfb xdotool imagemagick dbus shadow ttf-dejavu util-linux
     ;;
 esac
-command -v dbus-run-session
+for probe in Xvfb xdotool runuser dbus-run-session; do
+  command -v "$probe" >/dev/null || fail "The X11 test needs $probe, which is not on PATH."
+done
 useradd -m "$desktop_user"
 install -d -m 700 -o "$desktop_user" "$work/runtime"
 
-stage 'start Xvfb'
-Xvfb -displayfd 3 -screen 0 1440x960x24 -nolisten tcp 3>"$work/display" >"$results/desktop-xvfb.log" 2>&1 &
-xvfb_pid=$!
-for attempt in {1..100}; do
-  kill -0 "$xvfb_pid" || fail "Xvfb exited. See desktop-xvfb.log."
-  [ ! -s "$work/display" ] || break
-  sleep 0.1
-done
-test -s "$work/display" || fail "Xvfb did not provide a display."
-export DISPLAY=":$(cat "$work/display")"
-xdotool getdisplaygeometry
+start_display() {
+  local log=$1 display_file="$work/$1.display"
+  stage 'start Xvfb'
+  Xvfb -displayfd 3 -screen 0 1440x960x24 -nolisten tcp 3>"$display_file" >"$results/$log" 2>&1 &
+  xvfb_pid=$!
+  for attempt in {1..100}; do
+    kill -0 "$xvfb_pid" || fail "Xvfb exited. See $log."
+    [ ! -s "$display_file" ] || break
+    sleep 0.1
+  done
+  test -s "$display_file" || fail "Xvfb did not provide a display."
+  DISPLAY=":$(cat "$display_file")"
+  export DISPLAY
+  xdotool getdisplaygeometry
+}
 
-capture_window() {
-  local screenshot=$1 log=$2 window= colors
-  shift 2
+launch_window() {
+  local log=$1
+  shift
+  window=
   runuser -u "$desktop_user" -- env XDG_RUNTIME_DIR="$work/runtime" LIBGL_ALWAYS_SOFTWARE=1 \
     dbus-run-session -- "$gui" "$@" >"$results/$log" 2>&1 &
   gui_pid=$!
@@ -178,6 +185,10 @@ capture_window() {
   done
   test -n "$window" || fail "The CUSTOS window did not appear. See $log."
   xdotool getwindowgeometry "$window"
+}
+
+capture_window() {
+  local screenshot=$1 colors
   # Let the first rendered frame reach the X server before capturing it.
   sleep 1
   if command -v magick >/dev/null; then
@@ -190,12 +201,17 @@ capture_window() {
   [ "$colors" -gt 1 ] || fail "The CUSTOS window screenshot has no visible content."
 }
 
+start_display desktop-xvfb.log
 stage 'launch demo'
-capture_window desktop.png desktop-gui.log --demo
+launch_window desktop-gui.log --demo
+capture_window desktop.png
 stop_process "$gui_pid"
 gui_pid=
 
 if [ "${CUSTOS_COMPAT_GUI_AGENT:-0}" = 1 ]; then
+  # Closing the display also removes any windows left by the demo session.
+  stop_process "$xvfb_pid"
+  xvfb_pid=
   stage 'start agent'
   export CUSTOS_DATA_DIR="$work/data"
   export CUSTOS_SOCKET="$work/custos.sock"
@@ -210,8 +226,9 @@ if [ "${CUSTOS_COMPAT_GUI_AGENT:-0}" = 1 ]; then
   test -S "$CUSTOS_SOCKET" || fail "The service socket did not appear."
   timeout 30 "$agent" status
 
+  start_display desktop-connected-xvfb.log
   stage 'launch with agent'
-  capture_window desktop-connected.png desktop-connected-gui.log
+  launch_window desktop-connected-gui.log
   for attempt in {1..50}; do
     if grep -F 'Interface connected:' "$results/desktop-agent.log" | grep -F "user $desktop_user," >/dev/null; then
       break
@@ -219,6 +236,10 @@ if [ "${CUSTOS_COMPAT_GUI_AGENT:-0}" = 1 ]; then
     sleep 0.2
   done
   grep -F 'Interface connected:' "$results/desktop-agent.log" | grep -F "user $desktop_user,"
+  capture_window desktop-connected.png
+  if cmp -s "$results/desktop.png" "$results/desktop-connected.png"; then
+    fail "The demo and connected screenshots are identical."
+  fi
 fi
 
 stage passed
