@@ -3,9 +3,15 @@
 declare(strict_types=1);
 
 use Custos\App;
+use Custos\Domain\Packages;
 use Custos\Domain\RegistrationKey;
+use Custos\Domain\Releases;
 use Custos\Infra\Crypto;
 use Custos\Infra\Time;
+
+const CLIENT_VERSION = '1.7.1';
+const CLIENT_ZIP_SHA = 'b81e13778b231910b30a6e6bfdf074e2b74772afe6216fa8d9208fda56cb78b8';
+const CLIENT_EXE_SHA = '0b0f1fc117905d05c8eb5861ce8df6a7c1cac64e6738eaa6070e3b1a7822a66e';
 
 $site = $argv[1];
 require $site . '/vendor/autoload.php';
@@ -18,6 +24,37 @@ if ($argv[2] === 'connection') {
 }
 if ($argv[2] === 'agent') {
     echo (int) $app->db()->value('SELECT COUNT(*) FROM agents WHERE hostname = ? AND agent_version = ?', [getenv('COMPUTERNAME'), '1.6.0']);
+    exit;
+}
+if ($argv[2] === 'pin-client-release') {
+    // Keep the large Windows update from this specific release offered even after a newer version is published.
+    $tag = 'client-v' . CLIENT_VERSION;
+    $base = "https://github.com/openpass1/custos/releases/download/$tag/";
+    $assets = [['name' => 'SHA256SUMS.txt', 'browser_download_url' => $base . 'SHA256SUMS.txt']];
+    foreach (['custos-' . CLIENT_VERSION . '.zip' => CLIENT_ZIP_SHA, 'CUSTOS-Setup-' . CLIENT_VERSION . '.exe' => CLIENT_EXE_SHA] as $name => $sha) {
+        $assets[] = ['name' => $name, 'browser_download_url' => $base . $name, 'digest' => 'sha256:' . $sha];
+    }
+    $release = Releases::pick([['tag_name' => $tag, 'assets' => $assets]], 'client');
+    $app->settings()->set('releases_check', '0');
+    $app->settings()->set('release_client', json_encode($release, JSON_THROW_ON_ERROR));
+    echo Releases::selection(Releases::STABLE, $release);
+    exit;
+}
+if ($argv[2] === 'check-client-download') {
+    $packages = $app->packages();
+    $zip = $packages->file('agent', CLIENT_VERSION);
+    $row = $packages->find('agent', CLIENT_VERSION);
+    if ($zip === null || hash_file('sha256', $zip) !== CLIENT_ZIP_SHA || $row['sha256'] !== CLIENT_ZIP_SHA) {
+        throw new RuntimeException('The Windows update ZIP was not stored with the published checksum');
+    }
+    $key = Crypto::loadPublicKey($app->keys()->publicPem());
+    if ($key === null || !Crypto::verify(Packages::signedString('agent', CLIENT_VERSION, CLIENT_ZIP_SHA), $row['signature'], $key)) {
+        throw new RuntimeException('The Windows update signature does not match the Monitor public key');
+    }
+    $exe = $app->installers()->path('CUSTOS-Setup-' . CLIENT_VERSION . '.exe');
+    if ($exe === null || hash_file('sha256', $exe) !== CLIENT_EXE_SHA) {
+        throw new RuntimeException('The checked Windows installer was not saved');
+    }
     exit;
 }
 if ($argv[2] === 'analytics-fixture') {

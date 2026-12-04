@@ -198,7 +198,13 @@ max_connections=30
     if ($cfg.lan -and !(Get-NetFirewallRule -Name 'CustosMonitorPrivate' -ErrorAction SilentlyContinue)) {
         New-NetFirewallRule -Name 'CustosMonitorPrivate' -DisplayName 'CUSTOS Monitor' -Direction Inbound -Action Allow -Protocol TCP -LocalPort $port -RemoteAddress LocalSubnet -Profile Private,Domain | Out-Null
     }
-    Write-Text "$app\Monitor.url" ("[InternetShortcut]`r`nURL=" + $cfg.url)
+    $shortcut = @(
+        '[InternetShortcut]'
+        "URL=$($cfg.url)"
+        "IconFile=$app\monitor.ico"
+        'IconIndex=0'
+    )
+    Set-Content -LiteralPath "$app\Monitor.url" -Value $shortcut -Encoding Unicode
     Write-Text "$state\installed" 'CUSTOS Monitor'
 } catch {
     $message = $_.Exception.Message

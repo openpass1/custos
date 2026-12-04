@@ -357,8 +357,10 @@ final class UpdatesController extends Controller
     {
         @set_time_limit(300);
         try {
-            $package = $this->app->releases()->downloadClient($this->user()['login'], $params,
-                in_array($part, Releases::PROGRAM_PARTS, true) ? $part : 'client', $this->post('release_selection'));
+            $package = $this->session->withoutLock(function () use ($part, &$params): array {
+                return $this->app->releases()->downloadClient($this->user()['login'], $params,
+                    in_array($part, Releases::PROGRAM_PARTS, true) ? $part : 'client', $this->post('release_selection'));
+            });
         } catch (\InvalidArgumentException $e) {
             $this->session->flash('error', $this->t($e->getMessage(), $params ?? []));
             return $this->redirect('/updates');
@@ -382,11 +384,14 @@ final class UpdatesController extends Controller
         @set_time_limit(600);
         $params = [];
         try {
-            $saved = [];
-            foreach ($this->app->releases()->downloadInstallers($this->app->installers(), $part, $selection, $params) as $name) {
-                $this->audit('installer.save', 'update', $name);
-                $saved[] = $name;
-            }
+            $saved = $this->session->withoutLock(function () use ($part, $selection, &$params): array {
+                $saved = [];
+                foreach ($this->app->releases()->downloadInstallers($this->app->installers(), $part, $selection, $params) as $name) {
+                    $this->audit('installer.save', 'update', $name);
+                    $saved[] = $name;
+                }
+                return $saved;
+            });
             $this->session->flash('info', $saved === [] ? $this->t('connect.already_saved')
                 : $this->t('install.saved', ['name' => implode(', ', $saved)]));
         } catch (\InvalidArgumentException $e) {

@@ -15,8 +15,8 @@ Compression=lzma2/fast
 SolidCompression=yes
 OutputBaseFilename=CUSTOS-Monitor-Setup-{#MonitorVersion}-x64
 UninstallDisplayName=CUSTOS Monitor
-SetupIconFile=..\..\client\src\Custos.Gui\Resources\custos.ico
-UninstallDisplayIcon={app}\site\public\favicon.ico
+SetupIconFile=monitor.ico
+UninstallDisplayIcon={app}\monitor.ico
 CloseApplications=no
 
 [Languages]
@@ -49,13 +49,14 @@ Source: "{#Stage}\apache\*"; DestDir: "{app}\apache"; Flags: ignoreversion recur
 Source: "{#Stage}\php\*"; DestDir: "{app}\php"; Flags: ignoreversion recursesubdirs
 Source: "{#Stage}\mariadb\*"; DestDir: "{app}\mariadb"; Flags: ignoreversion recursesubdirs
 Source: "{#Stage}\site\*"; DestDir: "{app}\site"; Flags: ignoreversion recursesubdirs
+Source: "monitor.ico"; DestDir: "{app}"; Flags: ignoreversion
 Source: "manage.ps1"; DestDir: "{app}"; Flags: ignoreversion
 Source: "provision.php"; DestDir: "{app}"; Flags: ignoreversion
 Source: "config.php"; DestDir: "{app}\site\config"; Flags: ignoreversion
 Source: "README.md"; DestDir: "{app}"; Flags: ignoreversion
 
 [Icons]
-Name: "{group}\CUSTOS Monitor"; Filename: "{app}\Monitor.url"
+Name: "{group}\CUSTOS Monitor"; Filename: "{app}\Monitor.url"; IconFilename: "{app}\monitor.ico"
 
 [Code]
 var
