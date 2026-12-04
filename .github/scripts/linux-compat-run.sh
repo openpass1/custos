@@ -23,6 +23,12 @@ APT
                           'deb https://archive.debian.org/debian-security buster/updates main' > /etc/apt/sources.list
             rm -f /etc/apt/sources.list.d/debian.sources
             printf '%s\n' 'Acquire::Check-Valid-Until "false";' >> /etc/apt/apt.conf.d/99-custos-ci
+        elif [[ "$ID" == debian && "$VERSION_ID" == 11 ]]; then
+            # This baseline uses the signed 11.11 archive. The retired security mirror
+            # can still advertise files that it no longer serves.
+            printf '%s\n' 'deb https://deb.debian.org/debian bullseye main' > /etc/apt/sources.list
+            rm -f /etc/apt/sources.list.d/debian.sources
+            echo 'Using the signed Debian 11.11 baseline repository.'
         fi
     fi
     shift
@@ -45,7 +51,7 @@ if ! docker pull "$IMAGE" 2>&1 | tee "$REPORT/pull.log"; then
     write_row
     exit 1
 fi
-docker image inspect --format '{{.Id}} {{join .RepoDigests " "}}' "$IMAGE" >> "$REPORT/image"
+docker image inspect --format '{{.Id}} {{json .RepoDigests}}' "$IMAGE" >> "$REPORT/image"
 
 run_case() {
     local test=$1 folder=$2 status stage
