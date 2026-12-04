@@ -40,17 +40,24 @@ jobs:
               x64) deb=amd64; rpm=x86_64 ;;
               arm64) deb=arm64; rpm=aarch64 ;;
             esac
+            mkdir "$arch"
             for file in "custos-linux-$arch.tar.gz" "custos-desktop_${VERSION}_$deb.deb" \
                         "custos-desktop-$VERSION-1.$rpm.rpm" "custos-linux-desktop-$VERSION-$arch.tar.gz"; do
-              curl --retry 3 --fail --silent --show-error --location "$url/$file" --output "$file"
+              curl --retry 3 --fail --silent --show-error --location "$url/$file" --output "$arch/$file"
               awk -v file="$file" '$2 == file { print; found++ } END { if (found != 1) exit 1 }' SHA256SUMS.txt |
-                sha256sum --strict --check
+                (cd "$arch" && sha256sum --strict --check)
             done
           done
       - uses: actions/upload-artifact@v6
         with:
-          name: verified-linux-release
-          path: release/
+          name: verified-linux-release-x64
+          path: release/x64/
+          compression-level: 0
+          retention-days: 2
+      - uses: actions/upload-artifact@v6
+        with:
+          name: verified-linux-release-arm64
+          path: release/arm64/
           compression-level: 0
           retention-days: 2
 
@@ -143,7 +150,7 @@ jobs:
           persist-credentials: false
       - uses: actions/download-artifact@v7
         with:
-          name: verified-linux-release
+          name: verified-linux-release-${{ matrix.arch }}
           path: ${{ runner.temp }}/linux-compat-release
       - name: Test the agent and desktop window
         env:
