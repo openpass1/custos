@@ -30,6 +30,10 @@ public sealed class TasksFile
 
     public List<TaskDefinition> Tasks { get; set; } = [];
 
+    /// <summary>Keeps new, literal wildcard masks out of the one-time repair for old Cobian imports.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool CobianMasksRepaired { get; set; }
+
     [JsonExtensionData]
     public Dictionary<string, JsonElement>? ExtensionData { get; set; }
 }

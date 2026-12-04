@@ -40,6 +40,45 @@ public sealed class ConfigStoreTests : IDisposable
     }
 
     [Fact]
+    public void Previously_imported_cobian_masks_are_repaired_when_tasks_are_loaded()
+    {
+        string unset = "0," + new string('0', 64);
+        string dated = "*.wav,0," + new string('1', 64);
+        string literal = "literal.txt," + unset;
+        File.WriteAllText(_temp.Combine("config", ConfigStore.TasksFileName),
+            $$"""
+            {
+              "tasks": [
+                {
+                  "name": "Office backup",
+                  "revision": 8,
+                  "filters": {
+                    "include": ["report,*.txt,{{unset}}"],
+                    "exclude": ["*.mp3,{{unset}}", "*.tmp", "{{dated}}", "{{literal}}"],
+                    "exclude_dirs": ["cache?,{{unset}}"]
+                  }
+                }
+              ]
+            }
+            """);
+
+        _store.Load();
+
+        var task = Assert.Single(_store.GetTasks());
+        Assert.Equal(8, task.Revision);
+        bool repairsCobian = !CustosEdition.IsMac && !CustosEdition.IsLinux;
+        Assert.Equal([repairsCobian ? "report,*.txt" : $"report,*.txt,{unset}"], task.Filters.Include);
+        Assert.Equal([repairsCobian ? "*.mp3" : $"*.mp3,{unset}", "*.tmp", dated, literal], task.Filters.Exclude);
+        Assert.Equal([repairsCobian ? "cache?" : $"cache?,{unset}"], task.Filters.ExcludeDirs);
+
+        string newLiteralMask = $"report-*.txt,{unset}";
+        task.Filters.Exclude.Add(newLiteralMask);
+        _store.SaveTask(task, task.Revision, "local:a", Now);
+        _store.Load();
+        Assert.Contains(newLiteralMask, Assert.Single(_store.GetTasks()).Filters.Exclude);
+    }
+
+    [Fact]
     public void Saving_over_a_newer_revision_is_a_conflict()
     {
         var task = _store.SaveTask(new TaskDefinition { Name = "Docs" }, null, "local:a", Now).Saved;

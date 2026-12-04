@@ -76,7 +76,7 @@ internal static class ServiceCheck
                     && WaitFor(() => vm.Monitor.Snapshot?.ProgramUpdate.Channel == channel));
             }
 
-            // The task to work with: saved straight through the pipe, since the editor of this version does not save.
+            // Seed the task through the pipe before exercising the window and editor.
             // A copy to a local folder takes no time and has no speed limit, so the run is made long by the commands
             // before it: 15 pings of two seconds each, about half a minute, long enough to pause and stop it. The
             // service waits between them while paused and ends the one running when stopped.
@@ -154,10 +154,34 @@ internal static class ServiceCheck
                 { Checking: false, Bytes: var size } && size == sourceBytes));
             File.AppendAllText(Path.Combine(source, "note.txt"), " again");
             sourceBytes = new FileInfo(Path.Combine(source, "note.txt")).Length;
+            string cache = Directory.CreateDirectory(Path.Combine(source, "Cache")).FullName;
+            File.WriteAllText(Path.Combine(source, "secret.txt"), "exclude by name");
+            File.WriteAllText(Path.Combine(source, "other.csv"), "outside the include list");
+            File.WriteAllText(Path.Combine(cache, "copy.txt"), "inside an excluded folder");
+            long unfilteredBytes = Directory.EnumerateFiles(source, "*", SearchOption.AllDirectories).Sum(path => new FileInfo(path).Length);
             Press(window, "RunButton");
             Step("the completed backup refreshes the full source size", WaitFor(() => Row(vm, saved.Id)?.SourceVolume is
-                { Checking: false, Bytes: var size } && size == sourceBytes));
+                { Checking: false, Queued: false, Bytes: var size } && size == unfilteredBytes));
             Step("«Копировать всё» reads the entire run log with a view filter active", CopiesFilteredRunLog(window, vm.Monitor, saved));
+
+            Await(vm.Monitor.RequestAsync(PipeProtocol.Methods.TasksEnable, new TasksEnableRequest { TaskIds = [cloneId], Enabled = true },
+                IpcJsonContext.Default.TasksEnableRequest, IpcJsonContext.Default.TasksEnableResult));
+            Await(vm.Monitor.RequestAsync(PipeProtocol.Methods.TaskRun, new TaskRequest { TaskId = cloneId },
+                IpcJsonContext.Default.TaskRequest, IpcJsonContext.Default.OkResult));
+            Step("the copy holds the source measurement queue during editing", WaitFor(() => vm.Monitor.Snapshot?.Current?.TaskId == cloneId));
+
+            var editor = new EditorModel(vm.Monitor, Definition(vm, saved.Id)!, isNew: false);
+            var filterFields = editor.Pages.OfType<SourcesPage>().Single().Items.OfType<TextItem>().ToList();
+            filterFields.Single(field => field.Label == Strings.FilterInclude.TrimEnd(':', ' ')).Text = "*.txt";
+            filterFields.Single(field => field.Label == Strings.FilterExclude.TrimEnd(':', ' ')).Text = "secret.txt";
+            filterFields.Single(field => field.Label == Strings.FilterExcludeDirs.TrimEnd(':', ' ')).Text = "Cache";
+            Step("the previous size is cleared while the new filters wait to be measured", Await(editor.SaveAsync())
+                && WaitFor(() => Row(vm, saved.Id)?.SourceVolume is { Queued: true, Bytes: null }));
+
+            Await(vm.Monitor.RequestAsync(PipeProtocol.Methods.RunStop, new RunControlRequest { TaskId = cloneId },
+                IpcJsonContext.Default.RunControlRequest, IpcJsonContext.Default.OkResult));
+            Step("source size shows the filtered total without another backup", WaitFor(() => Row(vm, saved.Id)?.SourceVolume is
+                { Checking: false, Queued: false, Bytes: var size } && size == sourceBytes));
 
             // «Удалить» for both, through the question.
             list.Selection.Select(vm.Tasks.IndexOf(Row(vm, cloneId)!));

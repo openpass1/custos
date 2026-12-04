@@ -66,6 +66,31 @@ public sealed class BackupEngineTests : IDisposable
     }
 
     [Fact]
+    public void Folder_size_and_backup_count_only_files_allowed_by_the_task_filters()
+    {
+        _temp.WriteFile("Data/sub/private.txt", "excluded by name", Modified);
+        _temp.WriteFile("Data/sub/ignored.csv", "outside the include list", Modified);
+        _temp.WriteFile("Data/sub/cache/c.txt", "inside an excluded folder", Modified);
+        string destination = _temp.Combine("Backup");
+        var task = NewTask(BackupTypes.Full, destination);
+        task.Filters.Include = ["*.txt"];
+        task.Filters.Exclude = [@"sub\private.txt"];
+        task.Filters.ExcludeDirs = ["cache"];
+
+        long measured = 0;
+        Assert.True(SourceScanner.Measure(task.Sources[0], _source, new FileFilter(task.Filters), bytes => measured += bytes,
+            (_, error) => Assert.Fail(error), TestContext.Current.CancellationToken));
+
+        var result = Run(task, Start);
+
+        Assert.Equal(RunStatuses.Success, result.Status);
+        Assert.Equal(9L, measured);
+        Assert.Equal(measured, result.SourceVolumeBytes);
+        var (_, files) = ReadManifest(Path.Combine(destination, result.SetName!));
+        Assert.Equal(["a.txt", "b.txt"], files.Select(f => Path.GetFileName(f.Path)).Order(StringComparer.Ordinal));
+    }
+
+    [Fact]
     public void Incremental_copies_only_what_changed_since_the_last_copy()
     {
         string destination = _temp.Combine("Backup");
