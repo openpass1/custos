@@ -1,6 +1,10 @@
 # Installing CUSTOS Monitor on CloudPanel, step by step
 
-Русская версия: [INSTALL.md](INSTALL.md). On a clean Debian 12/13 or Ubuntu 24.04/26.04 server without a panel, one command installs everything, the script `install.sh`: see [Without CloudPanel](#without-cloudpanel) at the end.
+[Русская версия](INSTALL.md)
+
+On Windows 10 or 11 x64, download `CUSTOS-Monitor-Setup-<version>-x64.exe` from the **CUSTOS Monitor** release. Setup works offline. To connect agents from other computers, select local-network access in the installer. [Install and upgrade Monitor on Windows](https://github.com/openpass1/custos/blob/main/packaging/windows-monitor/README.md)
+
+On a clean Debian 12/13 or Ubuntu 24.04/26.04 server, use the [installer for systems without CloudPanel](#without-cloudpanel). For CloudPanel, follow the steps below.
 
 Do the steps in order. Each step says what you should see afterwards. If you see something else, look at [If something goes wrong](#if-something-goes-wrong) at the end.
 
@@ -25,7 +29,7 @@ Two rules:
 
 **Step 1.** Open the releases page: https://github.com/openpass1/custos/releases. Find the latest **CUSTOS Monitor** release (not "CUSTOS for Windows"), open **Assets** and download `custos-server-X.Y.Z.zip`, where X.Y.Z is the version.
 
-✅ A file such as `custos-server-1.0.0.zip` is downloaded. Do not unpack it on your computer.
+✅ A file such as `custos-server-1.5.2.zip` is downloaded. Do not unpack it on your computer.
 
 > A test build that is not released yet (for example, to check a fix): **Actions** → **Server** on the left → the top run with a green check mark → at the bottom, in **Artifacts**, `custos-server`. It downloads as `custos-server.zip`; the commands below work for it too. Such builds are kept for 14 days.
 
@@ -153,7 +157,7 @@ The script asks three questions:
 [ok] Database 10.11.x-MariaDB
 [ok] Applied migration 001_init.sql
 ...
-[ok] Applied migration 004_analytics.sql
+[ok] Applied migration 017_schedule_history.sql
 [ok] Folder /home/custos/htdocs/custos.lan/server/var is ready
 [ok] Created the server key pair in /home/custos/htdocs/custos.lan/server/config/keys
 Login of the first administrator: admin
@@ -173,7 +177,7 @@ Add a cron job that runs every minute:
   * * * * * /usr/bin/php8.4 /home/custos/htdocs/custos.lan/server/bin/cron.php
 ```
 
-Every line starts with `[ok]`. The **Connection string** is the server address and the registration code together. You paste it into the CUSTOS program on a machine. You do not have to write it down: it is always on the site under Settings.
+The **Connection string** contains the server address and registration code. Paste it into the monitoring settings on the agent. Later, you can copy it again from **Connect**.
 
 If a line starts with `[error]`, fix what it says and run `php8.4 bin/install.php --language=en` again. Running it again breaks nothing.
 
@@ -210,7 +214,7 @@ If "Needs attention" shows a red message about cron, wait a minute and reload th
 
 The fake agent behaves like a real agent: it registers and sends tasks and runs. The commands run over SSH as in part 4, in the folder `~/htdocs/custos.lan/server`.
 
-**Step 14.** Take the connection string on the site: Settings, field "Connection string", button "Copy". Paste it into the command between the single quotes:
+**Step 14.** Open **Connect → Desktop client** and copy the connection string. Paste it into the command between the single quotes:
 
 ```bash
 php8.4 tools/fake-agent.php --connect='PASTE-STRING-HERE' --once
@@ -261,29 +265,41 @@ nginx -T 2>/dev/null | grep client_max_body_size
 
 ✅ The value is at least `10m` (for example `client_max_body_size 64m;`). If the command prints nothing, nginx allows only 1 MB: in the site, **Vhost** tab, inside the `server { ... }` block add the line `client_max_body_size 100m;` and press **Save** (agents need 10 MB; more is needed to upload update packages through the site).
 
-**Connect an agent.** Open **Connect** or choose **Machines → Add a machine**. In Monitor 1.4.5 and earlier the page is called **Install**. For Windows,
-macOS and [Linux desktop](../client/linux/desktop/README.md#connect-to-custos-monitor), copy the connection string
-into the agent's monitoring settings. For a Linux server, use Monitor 1.4.1 or
-newer, add the `custos-linux-<version>.zip` package under **Updates**, then run the command from the **Headless Linux server** tab on
-that server. Approve the machine under **Machines**. [Linux agent requirements and commands](../client/README.md#custos-for-linux)
+**Connect an agent.** Open **Connect** or choose **Machines → Add a machine**. Under **Desktop client**, copy the
+connection string for Windows, macOS or [Linux Desktop](../client/linux/desktop/README.md#connect-to-custos-monitor).
+Paste it into the monitoring settings on the agent. For a headless Linux server, save the
+`custos-linux-<version>.zip` package under **Updates**, then run the command from **Headless Linux server** on
+the server. Approve the machine under **Machines**. [Linux agent requirements and commands](../client/README.md#custos-for-linux)
+
+**Set up the same task on several machines.** Open **Templates → New template**. The editor starts with a full backup, one empty source and one empty destination. Fill in the paths and schedule, save the template, then apply it to a group or to selected machines.
 
 ---
 
 ### Shared storage load
 
-Under **Optimization → Load calendar**, choose a date. All shared storage is selected by default. The storage filter above the tabs also applies to the planner and duration report. The calendar shows reports from the last 30 days and a 90-day forecast. Each bar covers the whole run, from preparation through verification. The calendar flags overlaps, gaps of up to 10 minutes, and runs past the end of the window. Drag the window sliders or enter times to the minute. Matching start and end times mean all day.
+Open **Optimization**. The **Storage** filter defaults to **All storage**. Select a destination, such as your NAS. The selection carries over between **Load calendar**, **Schedule planner** and **Duration**.
 
-If machines reach a NAS by hostname, IP address or a Linux mount, open **Optimization → Settings → Group destinations** and give those destinations the same group name. All folders at one address already share a group.
+**Load calendar.** The calendar shows reported runs for the past 30 days and a 90-day forecast starting today. Day indicators flag runs, overlaps or gaps of up to 10 minutes on shared storage, and runs past the end of the backup window. Select a date to see the runs on a timeline in Monitor's time zone. Each bar spans the whole run, from preparation through verification. The forecast estimates duration from the median of up to seven recent successful runs of the same backup type in the past 90 days. If there is no estimate, only the start is shown. Under **Backup window**, drag the sliders or enter hours and minutes, then select **Save**. The window can cross midnight. Matching start and end times mean all day.
 
-In **Schedule planner**, select the machines and click **Arrange selected**. The arrow beside a machine or start time finds a new time for that row. Drag the marker on the 24-hour ruler or enter an exact start in the task row. The ruler uses the machine’s local time. Hover or focus the task name to see its schedule, time zone and duration. Monitor checks upcoming dates across every destination for that task, including monthly schedules and windows that cross midnight. Tasks with no duration history have limited estimates.
+**Schedule planner.** You can change start times for enabled tasks that run on a daily, weekly or monthly schedule. Manual and interval tasks have no fixed start time. To send changes, approve the machine in Monitor and enable **Allow the server to change tasks** in the agent settings. The command requires standard agent 1.6.2 or later, or Windows Legacy 1.1.1 or later.
 
-Click **Apply changes** and review the old and new start times. Applying a change requires a client that supports schedule edits and allows editing from Monitor. A client with a newer version of the task rejects the command. Undo the latest change from the notification. **Optimization → Settings → Schedule change history** keeps the last three changes per machine and three bulk changes. Expand a change, review its times and select **Restore** to return to the start times before that change. Each task shows its command status.
+1. Select the machines and choose **Arrange selected**. The arrow beside a machine arranges its tasks. The arrow beside a single start arranges just that start. To set a time yourself, expand the machine and drag the marker on its 24-hour ruler or enter the exact time. The ruler uses the machine's local time. Hover over the task name or focus it to see its schedule, time zone and estimated duration.
+2. Review the draft. Monitor checks the next 90 days against the backup window, other runs on the machine and the shared storage used by the task. If the duration is unknown or the run does not fit, the planner shows the reason below the list. Choose **Reset draft** to start over.
+3. Select **Apply changes**, compare the old and new times and confirm. The days and frequency stay the same. Check the command status for each task. If someone has since edited the task on the machine, the agent keeps that edit.
 
-**Duration** compares slower runs with source size and concurrent tasks. **Backup verification** lists tasks that verify new or stored copies, including those with local destinations.
+For the latest change, choose **Undo changes** in the notification or under **Latest schedule changes** in the planner. Monitor cancels commands still in the queue and sends a reverse command for edits already applied. Later, open **Settings → Schedule change history**. It keeps the last three changes for each machine and the last three bulk changes. Expand an entry, compare the current and previous times, choose **Restore** and confirm. If a schedule has changed since you opened the page or another command is still pending, refresh the page and check the schedules before retrying.
+
+**Duration.** Find tasks whose latest successful run took at least 25% and five minutes longer than usual. The comparison needs at least three previous successful runs of the same backup type. The report shows the source sizes and the number of other tasks running at the same time.
+
+**Backup verification.** This tab lists every task that verifies new or stored copies, including local destinations. For each destination, check the last successful write, the creation date of the newest verified copy, the date of the last successful verification and how many copies failed verification. **No report** means Monitor has no data for that field.
+
+**Settings → Group destinations.** Network folders on the same host are already grouped. If machines reach one NAS by hostname, IP address or a mount, assign those entries the same group name and save each entry. The calendar and planner will then account for them as one NAS.
 
 ## Part 9. Telegram and email notifications (optional)
 
-Messages are sent only about problems: a task ended with an error, or missed a start while the machine was on. One message per problem, no repeats.
+Monitor sends one message when a problem opens. Causes include a failed task, a scheduled run missed while the machine was on, a storage destination projected to fill up, or a Linux volume without space for a snapshot.
+
+Open **Problems** to see the machine, task, dates and notification status. Viewing the page clears the unread count for your account. Another occurrence will appear in the count again. When a task runs successfully or with warnings after a failure, Monitor moves its failure record to **Closed**. To delete an individual record for all users, select **Delete** and confirm. A new failure will create a new record.
 
 **Telegram.**
 
@@ -411,6 +427,8 @@ separately under **For deployment**.
 
 ### Update Monitor itself
 
+**Monitor on Windows.** Run the new EXE as an administrator. Setup keeps the database, settings, server keys and machine registrations. [Upgrade on Windows](https://github.com/openpass1/custos/blob/main/packaging/windows-monitor/README.md)
+
 **From the site.** Once a day the site looks at the CUSTOS releases on GitHub, and the bell tells about a new version.
 
 1. Open Management → Updates. The "Monitoring site" block shows the installed version and the released one; "What is new" leads to the release page.
@@ -463,7 +481,7 @@ Downloading a package, assigning it for deployment and sending the update comman
 1. In the platform row, use **Download to server**, or open **Upload a file** and choose the client ZIP
    containing `manifest.json`. Get the package from a release that includes files for the platform.
 2. If the version is not yet assigned, select **Assign <version>** in the table or under **Stored files**. Check the **For deployment** column.
-3. Under **Machines**, choose all outdated machines, selected machines or a group, then select **Update CUSTOS**.
+3. Under **Machines**, choose all outdated machines, individual machines or a group, then select **Update CUSTOS**. Checking a machine in the table switches the target to the selected machines.
    Monitor picks the assigned package for each edition. It skips machines already on that version or a newer
    one. Check the command result and the reported version in the machine table.
 
@@ -473,15 +491,15 @@ appears **For deployment** in the **Linux Desktop** row. Select the machine and 
 The client downloads the matching DEB or RPM over HTTPS from GitHub Releases and verifies it against the metadata
 in the ZIP.
 
-**First installation.** In Monitor 1.4.6 and later, keep **Include installers** checked when saving a release, or
-choose **Download to server** if you already have the update ZIP. For an offline Monitor, use **Upload file**
-with the original EXE, PKG, DEB or RPM filename. **Connect → Desktop client** offers the newest locally saved
-installer for each format and architecture. Use **Saved files** to remove individual installers. Saving or deleting
-an installer does not change the update ZIP assigned to registered machines.
-
 If the machine cannot reach GitHub, install the downloaded DEB/RPM locally. An upgrade from 1.5.0 or earlier
 also requires an initial local installation. For a service installed separately from an archive, this Monitor
 command updates only the service. [Linux Desktop guide](../client/linux/desktop/README.md#update-or-remove-the-package)
+
+**First installation.** In Monitor 1.4.6 and later, keep **Include installers** checked when saving a release, or
+choose **Download to server** if you already have the update ZIP. For an offline Monitor, use **Upload a file**
+with the original EXE, PKG, DEB or RPM filename. **Connect → Desktop client** offers the newest locally saved
+installer for each format and architecture. Use **Stored files → Client installers** to remove individual installers. Saving or deleting
+an installer does not change the update ZIP assigned to registered machines.
 
 **7-Zip.** To upload manually, choose the EXE installer and enter its version. **Update 7-Zip** deploys the
 newest stored installer to machines running the standard Windows client.
@@ -491,7 +509,7 @@ newest stored installer to machines running the standard Windows client.
 - the `custos` database;
 - `server/config/config.php`;
 - `server/config/keys/`: the server key. If it is lost, every agent stops trusting the server and has to register again.
-- `server/var/packages/`: optional, update packages can be uploaded again.
+- `server/var/packages/` if you want to keep update packages and client installers for offline use.
 
 Keep a record of the site URL and the nginx and cron configuration. For HTTPS, keep a valid certificate and key or arrange to issue a new certificate for the same name.
 
@@ -513,9 +531,9 @@ The script asks for the site address (it suggests `http://server-IP`) and the lo
 ✅ At the end, a block `CUSTOS Monitor is installed`: the site address, the connection string for the program, where the files are. The site is in `/var/www/custos/server`, the database password is in `config/config.php`.
 
 - Running it again is safe: settings, keys, the database and users stay.
-- Updating: with "Update the site to …" under Updates, or `sudo bash install.sh --update`. The script downloads the newest release, checks its SHA-256 and installs it with `bin/update.php`, like the button of the site: if anything fails, the old version comes back by itself. Without access to GitHub: `sudo bash install.sh --update --package=custos-server-1.0.1.zip`.
+- Updating: with "Update the site to …" under Updates, or `sudo bash install.sh --update`. The script downloads the newest release, checks its SHA-256 and installs it with `bin/update.php`, like the button of the site: if anything fails, the old version comes back by itself. Without access to GitHub: `sudo bash install.sh --update --package=custos-server-1.5.2.zip`.
 - HTTPS: if the site has a public name that points to this server, add `--https`. The Let's Encrypt certificate renews by itself.
-- If the server cannot reach GitHub, download the package (step 1), put it next to the script and run `sudo bash install.sh --package=custos-server-1.0.0.zip` (with the name of your file).
+- If the server cannot reach GitHub, download the package (step 1), put it next to the script and run `sudo bash install.sh --package=custos-server-1.5.2.zip` (with the name of your file).
 - All options: `bash install.sh --help`.
 
 Then check the site and the agent as in parts 6 and 7 (steps 13–17). Run the commands there as the site user (`su - custos`, then `cd /var/www/custos/server`) and type the PHP version the script named in the line `[ok] PHP 8.x`.
@@ -616,7 +634,7 @@ systemctl reload nginx
 
 ✅ `nginx -t` says `syntax is ok` and `test is successful`.
 
-**Step N6. Package and installation.** Download the package (step 1) and upload it to `/home/custos/` (WinSCP with protocol SFTP, or `scp custos-server-1.0.0.zip root@server-address:/home/custos/` with the name of your file). Then, **as the site user**:
+**Step N6. Package and installation.** Download the package (step 1) and upload it to `/home/custos/` (WinSCP with protocol SFTP, or `scp custos-server-1.5.2.zip root@server-address:/home/custos/` with the name of your file). Then, **as the site user**:
 
 ```bash
 chown custos:custos /home/custos/custos-server*.zip

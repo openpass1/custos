@@ -9,8 +9,8 @@
 # downloaded from the newest release of CUSTOS on GitHub. Settings, the database and the logs (/var/lib/custos,
 # /var/log/custos) are kept when the program is installed again.
 #
-# Needs: x86_64 or aarch64, glibc 2.28 or newer (Ubuntu 20.04+, Debian 10+, RHEL/AlmaLinux/Rocky/Oracle 8+,
-# openSUSE 15+), systemd. Installs libicu (languages for .NET), OpenSSL (the connection to the site) and cifs-utils
+# Needs: x86-64-v2 or ARM64, glibc 2.28 or newer, and systemd. For Ubuntu 22.04+, Debian 12+,
+# RHEL/AlmaLinux/Rocky/Oracle Linux 8+ and openSUSE Leap 15.6 or 16. Installs libicu, OpenSSL and cifs-utils
 # (network folders) when they are missing. --packages-only installs those and stops (CI checks it in containers).
 set -euo pipefail
 
@@ -33,7 +33,7 @@ while [ $# -gt 0 ]; do
     --archive) archive=${2:?}; shift 2 ;;
     --url) url=${2:?}; shift 2 ;;
     --packages-only) packages_only=true; shift ;;
-    -h|--help) sed -n '2,16p' "$0"; exit 0 ;;
+    -h|--help) sed -n '2,14p' "$0"; exit 0 ;;
     -*) fail "unknown option $1" "неизвестный параметр $1" ;;
     *) line=$1; shift ;;
   esac

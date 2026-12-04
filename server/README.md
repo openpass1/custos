@@ -2,8 +2,9 @@
 
 The monitoring server for CUSTOS backup agents: PHP 8.3+ without a framework, MariaDB 10.11+ (or MySQL 8.0+),
 nginx with PHP-FPM. The specification is `docs/CUSTOS-monitor.md`, the agent protocol is `docs/protocol.md`.
-Installation on CloudPanel or plain nginx is described in [INSTALL.md](INSTALL.md) (Russian) and
-[INSTALL.en.md](INSTALL.en.md) (English).
+For CloudPanel or plain nginx, see [INSTALL.md](INSTALL.md) (Russian) or [INSTALL.en.md](INSTALL.en.md) (English).
+On Windows 10 or 11 x64, use the [offline Monitor installer](https://github.com/openpass1/custos/blob/main/packaging/windows-monitor/README.md).
+For the Optimization calendar, schedule planner and backup verification, see the [operator guide](INSTALL.en.md#shared-storage-load).
 
 Stage 1 is done: login, users, CSRF, login rate limiting, IP allow-lists, audit log, server keys, the whole agent
 API with signed requests and responses, machine approval, the machine page, run history and run logs.
