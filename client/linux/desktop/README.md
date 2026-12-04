@@ -7,32 +7,39 @@ scheduled tasks with the window closed. CUSTOS Monitor is optional for local bac
 
 ## Download and install
 
-Open **Assets** in a [GitHub release](https://github.com/openpass1/custos/releases) that includes Linux desktop and
-choose the package for your distribution and processor. Both packages use systemd for the backup service and X11
-for the window. Wayland sessions need XWayland.
+Choose the package for your distribution and processor under **Assets** in a release with Linux Desktop. The
+service uses systemd. The window uses X11 and needs XWayland in a Wayland session.
+[CUSTOS 1.7.0 release](https://github.com/openpass1/custos/releases/tag/client-v1.7.0) ·
+[All releases](https://github.com/openpass1/custos/releases)
 
 | Distribution | 64-bit Intel or AMD | 64-bit ARM |
 | --- | --- | --- |
-| Debian 12/13, Ubuntu 22.04/24.04/26.04 and compatible Linux Mint | `custos-desktop_<version>_amd64.deb` | `custos-desktop_<version>_arm64.deb` |
-| Fedora 44 | `custos-desktop-<version>-1.x86_64.rpm` | `custos-desktop-<version>-1.aarch64.rpm` |
+| Debian 12+, Ubuntu 22.04+ | `custos-desktop_<version>_amd64.deb` | `custos-desktop_<version>_arm64.deb` |
+| Linux Mint 22 | `custos-desktop_<version>_amd64.deb` | — |
+| Fedora 44 and 45 | `custos-desktop-<version>-1.x86_64.rpm` | `custos-desktop-<version>-1.aarch64.rpm` |
+| Rocky Linux 9 | `custos-desktop-<version>-1.x86_64.rpm` | — |
 
-The x64 packages require an x86-64-v2 CPU, including SSE4.1, SSE4.2 and POPCNT. ARM64 uses its own native build.
+The x64 builds require an x86-64-v2 CPU, including SSE4.1, SSE4.2 and POPCNT. ARM64 uses its own native build.
+
+On Monitor 1.4.6 and later, an administrator can save the installer under **Updates**. Download the saved package
+under **Connect → Desktop client → Linux Desktop**.
+[Saving installers on Monitor](../../../server/INSTALL.en.md#deploy-client-updates)
 
 For a test build, sign in to GitHub and open a successful
 [Linux desktop preview run](https://github.com/openpass1/custos/actions/workflows/linux-desktop-preview.yml) for
 the desired revision. Under **Artifacts**, download `custos-linux-desktop-preview-deb-amd64` or
 `custos-linux-desktop-preview-deb-arm64` for Debian-based systems, or `custos-linux-desktop-preview-rpm-x86_64` or
-`custos-linux-desktop-preview-rpm-aarch64` for Fedora. Extract the package from the ZIP.
+`custos-linux-desktop-preview-rpm-aarch64` for RPM-based systems. Extract the package from the ZIP.
 
 A manual **Linux desktop preview** workflow run can include the project's Google Drive app when it is configured in
 the repository. With a pull request build, set up your own app for each cloud drive you use.
 
-Open the package in your graphical package installer and select **Install**. In a terminal, run the command for
-your distribution from the download folder, using the actual filename.
+Open the package in your graphical package installer and select **Install**. These terminal examples use the x64
+files from 1.7.0. Use the filename you downloaded.
 
 ```sh
-sudo apt install ./filename.deb  # Debian, Ubuntu, Linux Mint
-sudo dnf install ./filename.rpm  # Fedora
+sudo apt install ./custos-desktop_1.7.0_amd64.deb  # Debian, Ubuntu, Linux Mint
+sudo dnf install ./custos-desktop-1.7.0-1.x86_64.rpm  # Fedora, Rocky Linux
 ```
 
 Open **CUSTOS** from the applications menu as your own user. On a fresh installation the package starts the
@@ -91,7 +98,7 @@ If you previously ran `add-menu-entry.sh` from a standalone archive, remove the 
 
 1. Open CUSTOS from a Linux administrator account in the `sudo` or `wheel` group and choose **Create**.
 2. Enter a name. Add the folder containing your files under **Sources**. Under **Destinations**, choose a separate
-   backup folder outside the source.
+   backup folder outside the source. New tasks have **Full** selected as the backup type.
 3. Choose **Save**, select the task in the main window and choose **Run**. Check the result under **Run history**.
 
 New Linux tasks request a filesystem snapshot by default. If the volume cannot be snapshotted, as with some live
@@ -110,6 +117,16 @@ To back up a hosting server, choose **Linux server…** under **Sources**. Use *
 folders, exclusions and database engine. Follow the [SSH source guide](../../README.md#linux-servers-custos-helper-over-ssh)
 to configure `custos-helper` on the server.
 
+The **Size** column and the task card show the total size of source files included by the task filters. CUSTOS
+measures it in the background.
+
+For 7-Zip, select **7z (LZMA2)** under **Compression and checks**. Set **Dictionary size** and **Compression threads**
+and check the estimated memory use. With **Auto**, the agent can lower the dictionary size or thread count based on
+the memory available when the backup runs. [Archives in the client guide](../../README.md#archives)
+
+In the **Log** tab or a run's log, select one or more entries and press **Ctrl+C**. In **Run history**, open a run's log
+and choose **Copy all** to include entries hidden by filters or the display limit.
+
 ## Window and service settings
 
 To change the window language, open **Settings → All settings… → Look → Interface language**. Choose a language
@@ -124,10 +141,13 @@ desktop's PolicyKit dialog. In a desktop environment without a tray, manage `cus
 
 ## Connect to CUSTOS Monitor
 
-In CUSTOS, go to **Settings → All settings… → Monitoring server**. Copy the connection string from **Connect** in
-Monitor. In the connection field, use **Paste from the clipboard**, then choose **Connect**. Monitor 1.4.2 shows
-the connection string under **Windows and macOS**. Once the machine registers, compare its key fingerprint with
-the one shown in Monitor and approve it under **Machines**.
+In Monitor, open **Connect → Desktop client** and copy the **Connection string**. In CUSTOS, go to
+**Settings → All settings… → Monitoring server**, use **Paste from the clipboard** in the connection field, then
+choose **Connect**. After registration, compare the key fingerprint displayed in CUSTOS with the one in Monitor and
+approve the machine under **Machines**. [Monitoring server in the client guide](../../README.md#monitoring-server)
+
+The status bar shows a green dot when Monitor is online, an amber dot when the connection needs attention and a
+muted cloud when Monitor is unconfigured. While connecting or awaiting approval, read the status next to the cloud.
 
 If the agent is already connected, **Monitoring server** shows the current address and key fingerprints. Choose
 **Change server…** to enter a new connection string. CUSTOS asks for confirmation before switching to a different
@@ -159,7 +179,7 @@ If the Linux agent is already installed, use the standalone `custos-linux-deskto
 root, use the .NET 11 SDK and GNU `tar`. Choose a version and use `arm64` in place of `x64` if needed.
 
 ```sh
-version=1.5.0
+version=1.7.0
 bash client/linux/build-desktop.sh x64 client/artifacts-linux/desktop "$version"
 tar -xzf "client/artifacts-linux/desktop/custos-linux-desktop-$version-x64.tar.gz"
 "./custos-linux-desktop-$version-x64/custos-gui"
@@ -171,6 +191,10 @@ extracted files together. It connects to the agent at `/var/run/custos.sock` and
 run a test agent on a different socket, set `CUSTOS_SOCKET` to its trusted absolute path before opening the window.
 
 Run `custos-gui --demo` to open the window with sample data when testing without an agent.
+
+On Arch Linux and openSUSE Leap 16 x64, the 1.7.0 compatibility run opened the standalone window under Xvfb and
+connected it to the agent from the matching Linux archive.
+[Compatibility run](https://github.com/openpass1/custos/actions/runs/47294042632)
 
 For a launcher in your application menu, run `./add-menu-entry.sh` from the extracted folder. It registers
 the extracted copy for your user. Run it again if you move the folder. To remove the entry, delete
@@ -190,8 +214,15 @@ draft release and its `SHA256SUMS.txt` before publishing.
 
 ## Compatibility checks
 
+The 1.7.0 container tests used Xvfb and ran the window as a regular user.
+[GitHub Actions run and screenshots](https://github.com/openpass1/custos/actions/runs/47294042632)
+
 | Environment | Check |
 | --- | --- |
+| Debian 12 x64 | 1.7.0 `.deb`, window and agent connection. |
+| Linux Mint 22 x64, community container image | 1.7.0 `.deb`, window and agent connection. |
+| Fedora 45 x64 and ARM64 | 1.7.0 `.rpm`, window and agent connection. |
+| Rocky Linux 9 x64 | 1.7.0 `.rpm`, window and agent connection. |
 | Debian 13 amd64, Wayland (Weston 14.0.2 and XWayland 24.1.6) | Upgraded from the 1.4 preview, kept service data and enablement, opened 1.5.0 from the installed launcher and connected to the running service as a desktop user. |
 | Ubuntu 24.04, x64 and ARM64 | The **Linux desktop preview** workflow exercises `.deb` installation, reinstallation, removal and coexistence with a preinstalled agent. |
-| Fedora 44 container, x86_64 and aarch64 | The workflow checks RPM installation, the launcher and binaries, and package removal. |
+| Fedora 44 x64 and ARM64 containers | The **Linux desktop preview** workflow checked RPM installation, the launcher and binaries, and package removal. |

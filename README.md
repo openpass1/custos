@@ -31,12 +31,16 @@ One task can write to several destinations in the same run.
 
 | Component | Runs on | Stable release | Guide |
 |---|---|---|---|
-| Windows agent | Windows 10 and 11, Windows Server 2019, 2022 and 2025 (x64) | [1.5.5](https://github.com/openpass1/custos/releases/tag/client-v1.5.5) · `CUSTOS-Setup-<version>.exe` | [Windows](client/README.md#windows) |
-| Windows legacy | Windows 7 SP1 and 8.1 (32-bit build) | [1.0.2](https://github.com/openpass1/custos/releases/tag/client-legacy-v1.0.2) · `CUSTOS-Legacy-Setup-<version>.exe` | [Legacy edition](client/README.md#edition-for-windows-7-and-81) |
-| macOS agent | macOS 15+ (Apple silicon or Intel) | [1.5.4](https://github.com/openpass1/custos/releases/tag/client-v1.5.4) · `Custos-<version>.pkg` | [macOS](client/README.md#macos) |
-| Linux Desktop | Compatible Debian, Ubuntu, Linux Mint and Fedora desktops (x86_64 or ARM64) | [1.5.3](https://github.com/openpass1/custos/releases/tag/client-v1.5.3) · `.deb` / `.rpm` | [Linux desktop](client/linux/desktop/README.md) |
-| Headless Linux agent | Linux servers with systemd and glibc 2.28+ (x86_64 or ARM64) | [1.5.3](https://github.com/openpass1/custos/releases/tag/client-v1.5.3) · `custos-linux-x64.tar.gz` or `custos-linux-arm64.tar.gz` | [Linux agent](client/README.md#custos-for-linux) |
-| CUSTOS Monitor | Linux with nginx, PHP 8.3+, MariaDB 10.11+ or MySQL 8.0+ | [1.4.5](https://github.com/openpass1/custos/releases/tag/server-v1.4.5) · `custos-server-<version>.zip` | [Install and update](server/INSTALL.en.md) |
+| Windows agent | Windows 10 and 11, Windows Server 2019, 2022 and 2025 (x64) | [1.7.0](https://github.com/openpass1/custos/releases/tag/client-v1.7.0) · `CUSTOS-Setup-<version>.exe` | [Windows](client/README.md#windows) |
+| Windows Legacy | Windows 7 SP1 and 8.1 (32-bit build) | [1.1.2](https://github.com/openpass1/custos/releases/tag/client-legacy-v1.1.2) · `CUSTOS-Legacy-Setup-<version>.exe` | [Legacy edition](client/README.md#edition-for-windows-7-and-81) |
+| macOS agent | macOS 15+ (Apple silicon or Intel) | [1.7.0](https://github.com/openpass1/custos/releases/tag/client-v1.7.0) · `Custos-<version>.pkg` | [macOS](client/README.md#macos) |
+| Linux Desktop | Ubuntu 22.04+, Debian 12+, Linux Mint 22, Fedora 44/45 or Rocky Linux 9. See the guide for architectures. | [1.7.0](https://github.com/openpass1/custos/releases/tag/client-v1.7.0) · `.deb` / `.rpm` | [Linux Desktop](client/linux/desktop/README.md) |
+| Headless Linux agent | Ubuntu 22.04+, Debian 12+ and compatible Linux servers with systemd (x64 or ARM64) | [1.7.0](https://github.com/openpass1/custos/releases/tag/client-v1.7.0) · `custos-linux-x64.tar.gz` or `custos-linux-arm64.tar.gz` | [Linux agent](client/README.md#custos-for-linux) |
+| CUSTOS Monitor for Linux | nginx, PHP 8.3+, MariaDB 10.11+ or MySQL 8.0+ | [1.5.2](https://github.com/openpass1/custos/releases/tag/server-v1.5.2) · `custos-server-<version>.zip` | [Install and update](server/INSTALL.en.md) |
+| CUSTOS Monitor for Windows | Windows 10 and 11 (x64) | [1.5.2](https://github.com/openpass1/custos/releases/tag/server-v1.5.2) · `CUSTOS-Monitor-Setup-<version>-x64.exe` | [Offline installer](packaging/windows-monitor/README.md) |
+
+Standard clients ship with .NET 11. Their x64 builds require **x86-64-v2**, including SSE4.2 and POPCNT.
+On an older Windows PC you can choose the separate Windows Legacy installer.
 
 Choose the installer or archive for your platform under **Assets**. Windows, macOS and Linux share one client
 version sequence. A release contains packages for the platforms updated in it. See all published versions on [Releases](https://github.com/openpass1/custos/releases).
@@ -56,15 +60,20 @@ from a Linux server over SSH.
 - **Linux Desktop.** [Install the `.deb` or `.rpm`](client/linux/desktop/README.md#download-and-install).
   The package installs the backup service and the window. Open **CUSTOS** from the applications menu to create a task.
   To connect to Monitor, use **Settings → All settings… → Monitoring server**.
-- **Linux server:** with CUSTOS Monitor 1.4.1 or newer, add the `custos-linux-<version>.zip` package on **Updates**,
+- **Linux server.** In Monitor, save the `custos-linux-<version>.zip` package on **Updates**,
   copy the Linux command from **Connect**, run it on the Linux machine and approve the machine under **Machines**.
   [Linux installation and commands](client/README.md#custos-for-linux)
-- **Monitor:** follow the guide for [CloudPanel](server/INSTALL.en.md) or [plain Debian or Ubuntu](server/INSTALL.en.md#debian-and-ubuntu-one-command).
+- **Monitor on Linux.** Follow the guide for [CloudPanel](server/INSTALL.en.md) or [plain Debian or Ubuntu](server/INSTALL.en.md#debian-and-ubuntu-one-command).
   The [update section](server/INSTALL.en.md#updating) covers the web UI and offline upgrades.
+- **Monitor on Windows.** Run the [offline installer](packaging/windows-monitor/README.md) to set up Monitor with its
+  bundled web server and database.
 
 <img src="docs/screenshots/en/client-main-window.png" alt="CUSTOS for Windows: the main window with the task list and the card of the selected task">
 
 <img src="docs/screenshots/en/site-dashboard.png" alt="CUSTOS Monitor in dark mode with the Manage sidebar, backup progress and 30-day results">
+
+Desktop clients show the size of the selected source files, estimate 7-Zip compression memory, and let you copy
+several journal entries or the full log of a run. [Task settings and logs](client/README.md#task-settings-and-logs)
 
 ## CUSTOS for Windows
 
@@ -89,8 +98,11 @@ from a Linux server over SSH.
 - Notices not only failed backups but also the ones that never happened: a disabled task, a hung service, a computer
   that was switched off.
 - Dashboard with live progress, a 30-day heat map, run history with logs, free space of the storages with a forecast.
+- **Optimization** shows actual runs and a 90-day forecast for shared storage. See overlaps, compare durations and
+  review verification results. Plan new start times and restore previous schedules from change history.
 - Alerts in Telegram and by e-mail, a Zabbix template, a wall screen for a TV.
 - Remote control: run and stop tasks, edit them, apply templates to groups of computers, update the program and 7-Zip.
+- Keep desktop installers on Monitor for download from **Connect** on networks without access to GitHub.
 - A computer is approved on the site by its key fingerprint; every request and answer is signed.
 - Search of machines and tasks; Russian and English, light and dark theme, works on a phone.
 
@@ -99,7 +111,7 @@ from a Linux server over SSH.
 | Document | What is in it |
 |---|---|
 | Agent guides | [Windows](client/README.md#windows), [legacy](client/README.md#edition-for-windows-7-and-81), [macOS](client/README.md#macos), [Linux desktop](client/linux/desktop/README.md), [Linux server](client/README.md#custos-for-linux). Backups, destinations, updates, task migration and development. |
-| [server/INSTALL.en.md](server/INSTALL.en.md), [server/INSTALL.md](server/INSTALL.md) | Installing and updating the site on CloudPanel or plain nginx, Telegram, e-mail, Zabbix |
+| Monitor setup and operation | [Linux setup](server/INSTALL.en.md), [Windows setup](packaging/windows-monitor/README.md), [Optimization](server/INSTALL.en.md#shared-storage-load), alerts and site updates |
 | [Recover or move Monitor](server/RECOVERY.en.md) | Restore the database, server keys, configuration and access for existing agents |
 | [Release CUSTOS](docs/RELEASING.md) | Build and publish Windows, macOS, Linux, Legacy and Monitor releases |
 | [server/README.md](server/README.md) | How the site is built, tests, the fake agent |

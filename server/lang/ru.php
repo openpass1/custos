@@ -1708,7 +1708,7 @@ return [
     'install.linux.version_newest' => 'Будет установлена версия {version}, самая новая на сайте: текущая для Linux не выбрана (процессоры: {arch}).',
     'install.linux.step.root' => 'Команду выполняют от root или от пользователя с правом sudo.',
     'install.linux.step.reach' => 'Сервер должен открывать адрес этого сайта, а его IP-адрес должен входить в сети, разрешённые для агентов (если список задан в настройках).',
-    'install.linux.systems' => 'Подходит для Ubuntu 20.04 и новее, Debian 10 и новее, RHEL, AlmaLinux, Rocky и Oracle Linux 8 и новее, openSUSE 15, на процессорах x86_64 и aarch64, с systemd. Недостающие пакеты (libicu, OpenSSL, cifs-utils) команда ставит сама. Повторный запуск обновляет программу, задания и настройки сохраняются.',
+    'install.linux.systems' => 'Подходит для Ubuntu 22.04 и новее, Debian 12 и новее, RHEL, AlmaLinux, Rocky Linux и Oracle Linux 8 и новее, а также openSUSE Leap 15.6 или 16. Агенту нужен systemd и процессор x86-64-v2 или ARM64. Команда устанавливает недостающие пакеты (libicu, OpenSSL, cifs-utils). Повторный запуск обновляет программу с сохранением заданий и настроек.',
     'install.linux.key' => 'В адресе команды стоит метка ключа регистрации. После смены ключа старые команды перестают работать, а здесь появляется новая.',
     'agents.action.add' => 'Добавить машину',
     'storage.reported' => 'данные на {time} ({ago})',

@@ -1707,7 +1707,7 @@ return [
     'install.linux.version_newest' => 'It installs version {version}, the newest on the site: no current one for Linux is chosen (processors: {arch}).',
     'install.linux.step.root' => 'Run the command as root or as a user who may use sudo.',
     'install.linux.step.reach' => 'The server must reach the address of this site, and its IP address must be in the networks allowed for agents (when the settings list them).',
-    'install.linux.systems' => 'For Ubuntu 20.04 and newer, Debian 10 and newer, RHEL, AlmaLinux, Rocky and Oracle Linux 8 and newer, openSUSE 15, on x86_64 and aarch64 processors, with systemd. The command installs the packages that are missing (libicu, OpenSSL, cifs-utils) itself. Running it again updates the program; tasks and settings stay.',
+    'install.linux.systems' => 'For Ubuntu 22.04 and newer, Debian 12 and newer, RHEL, AlmaLinux, Rocky Linux and Oracle Linux 8 and newer, and openSUSE Leap 15.6 or 16. The agent requires systemd and an x86-64-v2 or ARM64 processor. The command installs missing packages (libicu, OpenSSL, cifs-utils). Run it again to update while keeping tasks and settings.',
     'install.linux.key' => 'The address in the command carries a mark of the registration key. After a new key the old commands stop working and a new one shows here.',
     'agents.action.add' => 'Add a machine',
     'storage.reported' => 'data as of {time} ({ago})',
