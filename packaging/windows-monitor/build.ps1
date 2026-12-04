@@ -10,7 +10,7 @@ $Output = (Resolve-Path $Output).Path
 function Download($url, $name, $sha256) {
     $file = Join-Path $work $name
     Write-Host "Downloading $name from $url"
-    curl.exe --fail --location --silent --show-error --connect-timeout 15 --speed-limit 1024 --speed-time 30 --max-time 180 --retry 2 --retry-max-time 240 --output $file $url
+    curl.exe --fail --location --silent --show-error --connect-timeout 15 --speed-limit 1024 --speed-time 30 --retry 3 --output $file $url
     if ($LASTEXITCODE -ne 0) { throw "Download failed: $url" }
     $actual = (Get-FileHash $file -Algorithm SHA256).Hash
     if ($actual -ne $sha256) { throw "SHA-256 mismatch for $name ($actual)" }
