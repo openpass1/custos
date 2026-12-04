@@ -53,9 +53,8 @@ apt_install() {
 
 stage install
 case "$family" in
-  apt) apt-get update -qq ;;
   zypper) zypper --non-interactive --gpg-auto-import-keys refresh ;;
-  dnf|pacman) ;;
+  apt|dnf|pacman) ;;
   *) fail "Unknown package manager family $family." ;;
 esac
 
@@ -63,7 +62,10 @@ gui=/usr/bin/custos-gui
 agent=/usr/bin/custos
 case "$kind:$family" in
   deb:apt)
-    apt_install "$asset/custos-desktop_${version}_$deb_arch.deb"
+    deb="$asset/custos-desktop_${version}_$deb_arch.deb"
+    dpkg-deb --field "$deb" Depends
+    apt-get update -qq
+    apt_install "$deb"
     test "$(dpkg-query -W -f='${db:Status-Status} ${Version} ${Architecture}' custos-desktop)" = "installed $version $deb_arch"
     ;;
   rpm:dnf|rpm:zypper)
@@ -79,6 +81,7 @@ case "$kind:$family" in
     # The standalone archive has no system package metadata. Install its native runtime dependencies.
     case "$family" in
       apt)
+        apt-get update -qq
         icu=$(apt-cache pkgnames libicu | awk '/^libicu[0-9]+$/' | sort -V | tail -1)
         ssl=$(apt-cache pkgnames libssl | awk '/^libssl(1\.1|3|3t64)$/' | sort -V | tail -1)
         test -n "$icu" && test -n "$ssl" || fail "No ICU or OpenSSL package is available."
@@ -93,8 +96,8 @@ case "$kind:$family" in
         icu=$(zypper --non-interactive -q search -t package libicu | awk -F'|' '{gsub(/ /, "", $2); print $2}' \
           | awk '/^libicu[0-9_]+$/' | sort -V | tail -1)
         test -n "$icu" || fail "No ICU package is available."
-        zypper --non-interactive install --no-recommends tar gzip "$icu" libopenssl3 libstdc++6 libgssapi_krb5-2 \
-          libz1 libX11-6 libX11-xcb1 libICE6 libSM6 fontconfig libXext6 libXrandr2 libXi6 libxkbcommon0
+        zypper --non-interactive install --no-recommends tar gzip "$icu" libopenssl3 libstdc++6 \
+          'libgssapi_krb5.so.2()(64bit)' libz1 libX11-6 libX11-xcb1 libICE6 libSM6 fontconfig libXext6 libXrandr2 libXi6 libxkbcommon0
         ;;
       pacman)
         pacman -Syu --noconfirm --needed tar gzip icu openssl gcc-libs krb5 zlib libx11 libice libsm fontconfig \
@@ -115,7 +118,9 @@ esac
 
 stage binaries
 test -x "$gui"
-test "$("$gui" --version)" = "$version"
+gui_version=$("$gui" --version)
+printf 'Desktop version %s\n' "$gui_version"
+test "$gui_version" = "$version"
 if [ "$kind" != archive ]; then
   test -x "$agent"
   test "$("$agent" version)" = "$version"
@@ -125,7 +130,7 @@ fi
 
 stage 'X11 tools'
 case "$family" in
-  apt) apt_install --no-install-recommends xvfb xdotool imagemagick dbus passwd fonts-dejavu-core ;;
+  apt) apt_install --no-install-recommends xvfb xdotool imagemagick dbus passwd fonts-dejavu-core util-linux ;;
   dnf)
     # Rocky's EPEL repository supplies the display probe tools. CUSTOS was installed before adding it.
     . /etc/os-release
@@ -160,7 +165,7 @@ export DISPLAY=":$(cat "$work/display")"
 xdotool getdisplaygeometry
 
 capture_window() {
-  local screenshot=$1 log=$2 window=
+  local screenshot=$1 log=$2 window= colors
   shift 2
   runuser -u "$desktop_user" -- env XDG_RUNTIME_DIR="$work/runtime" LIBGL_ALWAYS_SOFTWARE=1 \
     dbus-run-session -- "$gui" "$@" >"$results/$log" 2>&1 &
@@ -177,10 +182,12 @@ capture_window() {
   sleep 1
   if command -v magick >/dev/null; then
     magick import -window "$window" "$results/$screenshot"
+    colors=$(magick identify -format '%k' "$results/$screenshot")
   else
     import -window "$window" "$results/$screenshot"
+    colors=$(identify -format '%k' "$results/$screenshot")
   fi
-  test -s "$results/$screenshot"
+  [ "$colors" -gt 1 ] || fail "The CUSTOS window screenshot has no visible content."
 }
 
 stage 'launch demo'

@@ -40,6 +40,7 @@ printf '%s\n' "$IMAGE" > "$REPORT/image"
 agent_result='Not run'
 package_result='Not run'
 archive_result='Not run'
+connect_gui=0
 write_row() {
     printf '| %s | %s | %s | %s | %s |\n' \
         "$DISTRO" "$ARCH" "$agent_result" "$package_result" "$archive_result" > "$REPORT/row.md"
@@ -57,7 +58,7 @@ run_case() {
     local test=$1 folder=$2 status stage
     shift 2
     mkdir -p "$REPORT/$folder"
-    if docker run --rm --init \
+    if docker run --rm --init --env "CUSTOS_COMPAT_GUI_AGENT=$connect_gui" \
         --mount "type=bind,src=$PWD,dst=/source,readonly" \
         --mount "type=bind,src=$RELEASE,dst=/release,readonly" \
         --mount "type=bind,src=$REPORT/$folder,dst=/results" \
@@ -76,6 +77,7 @@ run_case() {
 
 run_case agent agent "$VERSION" "$ARCH"
 agent_result=$result
+if [[ "$agent_result" == PASS ]]; then connect_gui=1; fi
 write_row
 
 if [[ "$PACKAGE" != archive ]]; then

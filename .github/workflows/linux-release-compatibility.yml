@@ -191,7 +191,7 @@ jobs:
             shopt -s nullglob
             for row in results/*/row.md; do cat "$row"; done
             echo
-            echo 'Desktop passes require an actual CUSTOS window under Xvfb. The agent runs as a process in each distribution container. The host kernel, systemd boot, and physical CPU compatibility are outside this run.'
+            echo 'Desktop passes require an actual CUSTOS window under Xvfb. When the separate agent test passes, the window must also connect to the running agent. The containers share the runner kernel and run the agent directly, without systemd boot.'
             echo
             echo 'Each distribution artifact includes the last test step, logs, and a screenshot when the window opens.'
-          } >> "$GITHUB_STEP_SUMMARY"
+          } | tee -a "$GITHUB_STEP_SUMMARY"
