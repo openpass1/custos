@@ -16,6 +16,12 @@ How to write it:
 
 The edition for Windows 7 and 8.1 has its own file, [CHANGELOG-legacy.md](CHANGELOG-legacy.md).
 
+## 1.7.1
+
+### Fixed
+- Windows: Import Cobian Backup file masks correctly and repair masks in previously imported tasks.
+- Windows: Refresh the source size after changing filters and count only files selected for backup.
+
 ## 1.7.0
 
 ### Improved

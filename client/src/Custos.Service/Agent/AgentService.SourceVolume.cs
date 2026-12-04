@@ -29,6 +29,9 @@ internal sealed partial class AgentService
         public SourceVolumeInfo Info { get; set; } = info;
     }
 
+    private static bool CanMeasureSourceVolume(TaskDefinition task) =>
+        task.Sources.Count > 0 && task.Sources.All(s => s.Kind is SourceKinds.Folder or SourceKinds.File or SourceKinds.Unc);
+
     private void SourceVolumeTaskChanged(TaskDefinition? saved, string? deletedTaskId)
     {
         if (!SourceVolumesEnabled || (saved is null && deletedTaskId is null))
@@ -49,7 +52,7 @@ internal sealed partial class AgentService
                     return;
                 }
 
-                if (saved.Sources.Count > 0 && saved.Sources.All(s => s.Kind is SourceKinds.Folder or SourceKinds.File or SourceKinds.Unc))
+                if (CanMeasureSourceVolume(saved))
                 {
                     _sourceVolumes[saved.Id] = new SourceVolumeWork(saved, new SourceVolumeInfo(null, Queued: true));
                 }
@@ -79,16 +82,28 @@ internal sealed partial class AgentService
             return null;
         }
 
-        long? history = VolumeFromHistory(task, lastRun) ?? VolumeFromHistory(task, lastSuccess);
+        SourceVolumeInfo? volume = null;
         lock (_lock)
         {
             if (_sourceVolumes.TryGetValue(task.Id, out var work) && work.Task.Revision == task.Revision)
             {
-                return work.Info.Queued && work.Info.Bytes is null ? work.Info with { Bytes = history } : work.Info;
+                volume = work.Info;
             }
         }
 
-        return history is { } bytes ? new SourceVolumeInfo(bytes) : null;
+        if (OperatingSystem.IsWindows() && CanMeasureSourceVolume(task))
+        {
+            // A snapshot can see a save before its scan is queued. Run history has no revision proving it used these filters.
+            return volume ?? new SourceVolumeInfo(null, Queued: true);
+        }
+
+        if (volume is not null && (!volume.Queued || volume.Bytes is not null))
+        {
+            return volume;
+        }
+
+        long? history = VolumeFromHistory(task, lastRun) ?? VolumeFromHistory(task, lastSuccess);
+        return volume is not null ? volume with { Bytes = history } : history is { } bytes ? new SourceVolumeInfo(bytes) : null;
     }
 
     private static long? VolumeFromHistory(TaskDefinition task, RunRecord? run)

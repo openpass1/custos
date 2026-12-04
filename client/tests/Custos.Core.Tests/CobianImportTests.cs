@@ -1,4 +1,5 @@
 using System.Text;
+using Custos.Core.Backup;
 using Custos.Core.Cobian;
 using Custos.Core.Model;
 
@@ -148,6 +149,60 @@ public sealed class CobianImportTests
         Assert.Equal(text, CobianListParser.Decode([.. Encoding.UTF8.GetPreamble(), .. Encoding.UTF8.GetBytes(text)]));
         Assert.Equal(text, CobianListParser.Decode(Encoding.UTF8.GetBytes(text)));
         Assert.Equal(text, CobianListParser.Decode(Encoding.Unicode.GetBytes(text)));
+    }
+
+    [Fact]
+    public void Filter_records_import_the_mask_without_the_zero_metadata_fields()
+    {
+        string zeroBits = new('0', 64);
+        string list = $$"""
+            {11//
+            Source="1,C:\Example"
+            Destination="1,D:\Copies"
+            Exclusions="3,*.audio,0,{{zeroBits}}","1,""C:\Example\Old, drafts"",0,{{zeroBits}}","3,*.AUDIO,0,{{zeroBits}}"
+            Inclusions="3,doc,*.*,0,{{zeroBits}}","3,*.audio,0,{{zeroBits}}"
+            //11}
+            """;
+        byte[] bytes = [.. Encoding.Unicode.GetPreamble(), .. Encoding.Unicode.GetBytes(list)];
+        var result = CobianImporter.Convert(CobianListParser.Parse(CobianListParser.Decode(bytes)));
+        var imported = Assert.Single(result.Tasks);
+        var filters = imported.Task.Filters;
+
+        Assert.Single(filters.Exclude, mask => mask.Equals("*.audio", StringComparison.OrdinalIgnoreCase));
+        Assert.Contains(@"C:\Example\Old, drafts", filters.Exclude);
+        Assert.Equal([@"C:\Example\Old, drafts"], filters.ExcludeDirs);
+        Assert.Equal(["doc,*.*", "*.audio"], filters.Include);
+        Assert.DoesNotContain(filters.Exclude, mask => mask.Contains(zeroBits, StringComparison.Ordinal));
+        Assert.DoesNotContain(imported.Warnings, warning => warning.Argument?.Contains(zeroBits, StringComparison.Ordinal) == true);
+
+        var filter = new FileFilter(filters);
+        Assert.False(filter.IncludesFile("sample.audio", "sample.audio", @"C:\Example\sample.audio", FileAttributes.Normal));
+        Assert.True(filter.IncludesFile("doc,01.txt", "doc,01.txt", @"C:\Example\doc,01.txt", FileAttributes.Normal));
+        Assert.False(filter.IncludesFile("other.txt", "other.txt", @"C:\Example\other.txt", FileAttributes.Normal));
+        Assert.False(filter.IncludesFolder("Old, drafts", "Old, drafts", @"C:\Example\Old, drafts", FileAttributes.Directory));
+    }
+
+    [Fact]
+    public void Plain_masks_and_nonzero_conditions_are_not_broadened()
+    {
+        string zeroBits = new('0', 64);
+        string nonzeroBits = Bits(EveningTime);
+        string list = $$"""
+            {11//
+            Exclusions="*.name,with comma","3,*.dated,0,{{nonzeroBits}}","3,*.sized,17,{{zeroBits}}","3,*.short,0,0000","*.literal,0,{{zeroBits}}","0,C:\Example\one.txt"
+            //11}
+            """;
+
+        var filters = Assert.Single(CobianImporter.Convert(CobianListParser.Parse(list)).Tasks).Task.Filters;
+        Assert.Contains("*.name,with comma", filters.Exclude);
+        Assert.Contains(@"C:\Example\one.txt", filters.Exclude);
+        Assert.Contains($"*.literal,0,{zeroBits}", filters.Exclude);
+        Assert.Contains($"*.sized,17,{zeroBits}", filters.Exclude);
+        Assert.Contains($"*.dated,0,{nonzeroBits}", filters.Exclude);
+        Assert.Contains("*.short,0,0000", filters.Exclude);
+        Assert.DoesNotContain("*.sized", filters.Exclude);
+        Assert.DoesNotContain("*.dated", filters.Exclude);
+        Assert.DoesNotContain("*.short", filters.Exclude);
     }
 
     [Fact]

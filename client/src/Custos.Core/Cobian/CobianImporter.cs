@@ -523,8 +523,9 @@ public static partial class CobianImporter
     private static List<string> ReadMasks(string? value)
     {
         var result = new List<string>();
-        foreach (var (_, mask) in ReadPathList(value))
+        foreach (var (type, entry) in ReadPathList(value))
         {
+            string mask = type is not null && CobianListParser.TryReadUnconditionalMask(entry, out string decoded) ? decoded : entry;
             if (mask.Length > 0 && !result.Contains(mask, StringComparer.OrdinalIgnoreCase))
             {
                 result.Add(mask);

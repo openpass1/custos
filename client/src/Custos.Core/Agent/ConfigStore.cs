@@ -3,6 +3,7 @@ using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization.Metadata;
 using Custos.Core.Archives.SevenZip;
+using Custos.Core.Cobian;
 using Custos.Core.Json;
 using Custos.Core.Model;
 using Custos.Core.Remote;
@@ -114,10 +115,19 @@ public sealed partial class ConfigStore
             _tasks = Read(TasksFileName, ConfigJsonContext.Default.TasksFile) ?? new TasksFile();
             _settings = Read(SettingsFileName, ConfigJsonContext.Default.AgentSettings) ?? new AgentSettings();
             _credentials = Read(CredentialsFileName, ConfigJsonContext.Default.CredentialsFile) ?? new CredentialsFile();
+            bool repairCobianMasks = !_tasks.CobianMasksRepaired && !CustosEdition.IsMac && !CustosEdition.IsLinux;
             foreach (var task in _tasks.Tasks)
             {
                 Normalize(task);
+                if (repairCobianMasks)
+                {
+                    RepairImportedMasks(task.Filters.Include);
+                    RepairImportedMasks(task.Filters.Exclude);
+                    RepairImportedMasks(task.Filters.ExcludeDirs);
+                }
             }
+
+            _tasks.CobianMasksRepaired |= repairCobianMasks;
         }
     }
 
@@ -852,6 +862,24 @@ public sealed partial class ConfigStore
         }
     }
 
+    private static void RepairImportedMasks(List<string>? masks)
+    {
+        if (masks is null)
+        {
+            return;
+        }
+
+        // Existing tasks have no import marker. Limit the repair to the old Cobian suffix on wildcard masks.
+        for (int i = 0; i < masks.Count; i++)
+        {
+            if (masks[i] is { } stored && CobianListParser.TryReadUnconditionalMask(stored, out string mask)
+                && (mask.Contains('*', StringComparison.Ordinal) || mask.Contains('?', StringComparison.Ordinal)))
+            {
+                masks[i] = mask;
+            }
+        }
+    }
+
     private static void UniqueIds<T>(List<T> items, Func<T, string> get, Action<T, string> set)
     {
         var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -882,7 +910,13 @@ public sealed partial class ConfigStore
 
     private void WriteTasks(List<TaskDefinition> tasks)
     {
-        var file = new TasksFile { ConfigRevision = _tasks.ConfigRevision + 1, Tasks = tasks, ExtensionData = _tasks.ExtensionData };
+        var file = new TasksFile
+        {
+            ConfigRevision = _tasks.ConfigRevision + 1,
+            Tasks = tasks,
+            CobianMasksRepaired = _tasks.CobianMasksRepaired,
+            ExtensionData = _tasks.ExtensionData,
+        };
         WriteJson(TasksFileName, file, ConfigJsonContext.Default.TasksFile);
         _tasks = file;
     }
