@@ -2,11 +2,26 @@ param([Parameter(Mandatory)][string]$Installer)
 $ErrorActionPreference = 'Stop'
 $app = "$env:ProgramFiles\CUSTOS Monitor"
 $php = "$app\php\php.exe"
+$monitorIcon = "$app\monitor.ico"
+$monitorShortcut = "$app\Monitor.url"
+$monitorMenuLink = Join-Path ([Environment]::GetFolderPath('CommonPrograms')) 'CUSTOS Monitor\CUSTOS Monitor.lnk'
+$monitorUninstallKey = 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\{6FA92506-0EC8-4BBE-BC28-8BAB28D5AD19}_is1'
 $env:PHPRC = "$app\php\php.ini"
 $env:OPENSSL_CONF = "$app\php\extras\ssl\openssl.cnf"
 function Install($file, $extra = '') {
-    $result = Start-Process $file -ArgumentList "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART $extra" -Wait -PassThru
-    if ($result.ExitCode -ne 0) { throw "Setup failed: $($result.ExitCode)" }
+    $setupLog = Join-Path $env:RUNNER_TEMP ("custos-setup-{0}.log" -f [guid]::NewGuid())
+    $arguments = '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /LOG="{0}" {1}' -f $setupLog, $extra
+    $result = Start-Process $file -ArgumentList $arguments -Wait -PassThru
+    if (!(Test-Path -LiteralPath $setupLog -PathType Leaf)) {
+        throw "Setup did not write its log: $file (exit code $($result.ExitCode))"
+    }
+    # Inno can continue and exit successfully after an exception when message boxes are suppressed.
+    $exception = Select-String -LiteralPath $setupLog -Pattern 'Exception message:' -SimpleMatch -Context 1,3
+    if ($result.ExitCode -ne 0 -or $exception) {
+        $exception | Out-Host
+        Get-Content -LiteralPath $setupLog -Tail 40 | Out-Host
+        throw "Setup failed: $file (exit code $($result.ExitCode), log $setupLog)"
+    }
 }
 function Check($action) {
     $result = & $php "$PSScriptRoot\smoke-check.php" "$app\site" $action
@@ -21,6 +36,31 @@ function Wait-Health {
         Start-Sleep 2
     }
     throw 'Monitor did not report healthy database and scheduled maintenance'
+}
+function Check-MonitorIcons($url) {
+    $hash = (Get-FileHash -LiteralPath $monitorIcon).Hash
+    if ($hash -ne (Get-FileHash -LiteralPath "$PSScriptRoot\monitor.ico").Hash -or
+        $hash -eq (Get-FileHash -LiteralPath "$PSScriptRoot\..\..\client\src\Custos.Gui\Resources\custos.ico").Hash) {
+        throw 'Setup did not install the distinct Monitor icon'
+    }
+    if (!(Test-Path -LiteralPath $monitorMenuLink -PathType Leaf)) { throw 'Monitor Start Menu shortcut is missing' }
+    $link = (New-Object -ComObject WScript.Shell).CreateShortcut($monitorMenuLink)
+    if ($link.TargetPath -ne $monitorShortcut -or $link.IconLocation -notmatch ('^{0},\s*0$' -f [regex]::Escape($monitorIcon))) {
+        throw 'Monitor Start Menu shortcut has an incorrect target or icon'
+    }
+    $shortcut = Get-Content -LiteralPath $monitorShortcut
+    if ($shortcut -notcontains '[InternetShortcut]' -or $shortcut -notcontains "URL=$url" -or
+        $shortcut -notcontains "IconFile=$monitorIcon" -or $shortcut -notcontains 'IconIndex=0') {
+        throw 'Monitor URL shortcut has an incorrect address or icon'
+    }
+    if ((Get-ItemPropertyValue -LiteralPath $monitorUninstallKey -Name DisplayIcon) -ne $monitorIcon) {
+        throw 'Monitor uninstall entry has an incorrect icon'
+    }
+}
+function Check-MonitorIconsRemoved {
+    foreach ($path in $monitorIcon,$monitorShortcut,$monitorMenuLink,$monitorUninstallKey) {
+        if (Test-Path -LiteralPath $path) { throw "Uninstall left Monitor icon or shortcut state at $path" }
+    }
 }
 if (!$env:RUNNER_TEMP -or (Test-Path $app) -or (Get-Service CustosService -ErrorAction SilentlyContinue)) {
     throw 'This installation test requires a clean CI runner.'
@@ -38,6 +78,7 @@ try {
     Check runtime
     Wait-Health
     $base = 'http://127.0.0.1:8088'
+    Check-MonitorIcons $base
     $login = Invoke-WebRequest "$base/login" -SessionVariable browser
     $pattern = 'name="_csrf" value="([a-f0-9]{64})"'
     $token = [regex]::Match($login.Content, $pattern).Groups[1].Value
@@ -54,6 +95,15 @@ try {
     if ($updates.Content -notmatch 'Windows installer' -or $updates.Content -match 'action="[^"]*/updates/site/upload"') {
         throw 'Authenticated updates page did not show the Windows installation instructions'
     }
+    $selection = Check pin-client-release
+    $updates = Invoke-WebRequest "$base/updates" -WebSession $browser
+    if (!$updates.Content.Contains('action="/updates/releases/client"') -or !$updates.Content.Contains("value=`"$selection`"")) {
+        throw 'The Updates page did not offer the pinned Windows client'
+    }
+    $packageForm = @{_csrf=[regex]::Match($updates.Content, $pattern).Groups[1].Value; release_selection=$selection; include_installers='1'}
+    Invoke-WebRequest "$base/updates/releases/client" -WebSession $browser -Method Post -Body $packageForm -TimeoutSec 300 | Out-Null
+    Check check-client-download
+
     $taskKey = Check analytics-fixture
     $calendar = Invoke-WebRequest "$base/analytics" -WebSession $browser
     $planner = Invoke-WebRequest "$base/analytics?view=planner" -WebSession $browser
@@ -90,9 +140,11 @@ try {
     Install $Installer
     Wait-Health
     Check runtime
+    Check-MonitorIcons $base
     if ((Check connection) -ne $connection -or (Check agent) -ne '1') { throw 'Upgrade lost server identity or agent registration' }
     $uninstall = (Get-ChildItem "$app\unins*.exe" | Select-Object -First 1).FullName
     Install $uninstall
+    Check-MonitorIconsRemoved
     if ((Get-Service CustosService).Status -ne 'Running') { throw 'Uninstall affected the Windows client' }
     if (Get-Service CustosMonitorWeb,CustosMonitorDB -ErrorAction SilentlyContinue) { throw 'Monitor services still registered' }
     if (Get-ScheduledTask -TaskName 'CUSTOS Monitor maintenance' -ErrorAction SilentlyContinue) { throw 'Maintenance task still registered' }
@@ -105,12 +157,14 @@ try {
     $env:CUSTOS_ADMIN_PASSWORD = $null
     Wait-Health
     $address = "http://" + $env:COMPUTERNAME + ":8088"
+    Check-MonitorIcons $address
     if (!(Check connection).StartsWith("$address#")) { throw 'Incorrect LAN connection string' }
     $health = Invoke-RestMethod "$address/api/health" -NoProxy
     $rule = Get-NetFirewallRule -Name 'CustosMonitorPrivate'
     if ($health.status -ne 'ok' -or $rule.Enabled -ne 'True' -or
         (Get-NetTCPConnection -LocalPort 33317 -State Listen).LocalAddress -ne '127.0.0.1') { throw 'Incorrect LAN listeners or firewall rule' }
     Install $uninstall
+    Check-MonitorIconsRemoved
     if (Get-NetFirewallRule -Name 'CustosMonitorPrivate' -ErrorAction SilentlyContinue) { throw 'Uninstall left the firewall rule' }
 } catch {
     Get-Content "$app\monitor-setup.log","$app\data\var\apache\error.log","$app\data\var\php-error.log" -Tail 15 -ErrorAction SilentlyContinue | Out-Host

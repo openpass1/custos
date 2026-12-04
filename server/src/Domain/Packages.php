@@ -178,12 +178,21 @@ final class Packages
         if ($kind === Agents::LINUX && Install::archiveSums(['manifest' => $json]) === []) {
             throw new \InvalidArgumentException('updates.error.linux_archive');
         }
-        if ($this->find($kind, $version) !== null) {
-            $params = ['version' => $version];
-            throw new \InvalidArgumentException($kind === 'agent' ? 'updates.error.exists' : "updates.error.exists_$kind");
+        // A download can finish while another request is saving the same version.
+        $lock = hash('sha256', 'custos-package:' . $this->db->value('SELECT DATABASE()') . ":$kind:$version");
+        if ((int) $this->db->value('SELECT GET_LOCK(?, 10)', [$lock]) !== 1) {
+            throw new \InvalidArgumentException('updates.error.package_busy');
         }
-        $fileName = $kind === 'agent' ? "custos-$version.zip" : "custos-$kind-$version.zip";
-        return $this->store($kind, $version, $tmpFile, $fileName, $json, 'upload', $login);
+        try {
+            if ($this->find($kind, $version) !== null) {
+                $params = ['version' => $version];
+                throw new \InvalidArgumentException($kind === 'agent' ? 'updates.error.exists' : "updates.error.exists_$kind");
+            }
+            $fileName = $kind === 'agent' ? "custos-$version.zip" : "custos-$kind-$version.zip";
+            return $this->store($kind, $version, $tmpFile, $fileName, $json, 'upload', $login);
+        } finally {
+            $this->db->value('SELECT RELEASE_LOCK(?)', [$lock]);
+        }
     }
 
     /**

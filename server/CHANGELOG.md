@@ -12,6 +12,15 @@ How to write it:
 
 `.github/release-notes.sh` prints the text of a release and checks these rules; CI runs it on every change.
 
+## 1.5.3
+
+### Improved
+- Give the installed Windows Monitor and its Start menu shortcut their own icon.
+
+### Fixed
+- Open the Windows Monitor installer without an error before the administrator password page.
+- Download client updates directly to disk and keep other Monitor tabs responsive during the download.
+
 ## 1.5.2
 
 ### Added

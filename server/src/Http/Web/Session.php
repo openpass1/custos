@@ -119,6 +119,18 @@ final class Session
         return isset($_SESSION['csrf']) && hash_equals($_SESSION['csrf'], $token);
     }
 
+    /** Let other tabs use this session during a long operation, then reload it before saving notices. */
+    public function withoutLock(callable $operation): mixed
+    {
+        session_write_close();
+        try {
+            return $operation();
+        } finally {
+            // A concurrent login or logout can change the browser cookie while this request is running.
+            session_start(['use_cookies' => 0, 'cache_limiter' => '']);
+        }
+    }
+
     /** @param 'info'|'error' $type */
     public function flash(string $type, string $message): void
     {

@@ -307,25 +307,28 @@ final class Releases
             return $existing;
         }
         $params = ['name' => $release['zip_name']];
-        [$status, $body, $error] = ($this->http)($release['zip_url'], self::MAX_CLIENT_BYTES);
-        if ($status !== 200 || $body === '') {
-            $params['error'] = $error !== '' ? $error : "HTTP $status";
-            throw new \InvalidArgumentException('releases.error.download');
+        $temp = tmpfile();
+        if ($temp === false) {
+            throw new \InvalidArgumentException('releases.error.temp_file');
         }
-        $expected = $this->expectedSha256($release, $params);
-        if ($expected === []) {
-            throw new \InvalidArgumentException('releases.error.no_checksum');
-        }
-        $actual = hash('sha256', $body);
-        foreach ($expected as $sha) {
-            if (!hash_equals($sha, $actual)) {
+        try {
+            [$status, , $error] = ($this->http)($release['zip_url'], self::MAX_CLIENT_BYTES, $temp);
+            if ($status !== 200 || !ftell($temp)) {
+                $params['error'] = $error !== '' ? $error : "HTTP $status";
+                throw new \InvalidArgumentException('releases.error.download');
+            }
+            $expected = $this->expectedSha256($release, $params);
+            if ($expected === []) {
+                throw new \InvalidArgumentException('releases.error.no_checksum');
+            }
+            $tmp = stream_get_meta_data($temp)['uri'];
+            $actual = fflush($temp) ? hash_file('sha256', $tmp) : false;
+            if ($actual === false) {
+                throw new \InvalidArgumentException('releases.error.temp_file');
+            }
+            if (array_diff($expected, [$actual]) !== []) {
                 throw new \InvalidArgumentException('releases.error.checksum');
             }
-        }
-        $tmp = tempnam(sys_get_temp_dir(), 'custos-client');
-        try {
-            file_put_contents($tmp, $body);
-            unset($body);
             if (!empty($release['prerelease']) && !$this->allowsPreview()) {
                 throw new \InvalidArgumentException('releases.error.selection_changed');
             }
@@ -339,7 +342,7 @@ final class Releases
             $this->notices->settleKinds(["$part.release"]);
             return $package;
         } finally {
-            @unlink($tmp);
+            fclose($temp);
         }
     }
 
