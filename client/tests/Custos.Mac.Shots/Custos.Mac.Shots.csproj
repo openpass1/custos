@@ -6,7 +6,7 @@
     makes it end with an error. Run by .github/workflows/mac.yml with the folder for the pictures as its only argument.
   -->
   <PropertyGroup>
-    <TargetFramework>net10.0</TargetFramework>
+    <TargetFramework>net11.0</TargetFramework>
     <OutputType>Exe</OutputType>
     <AssemblyName>CustosMacShots</AssemblyName>
     <RootNamespace>Custos.Mac.Shots</RootNamespace>

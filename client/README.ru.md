@@ -10,6 +10,11 @@
 пакет для Windows, и запустите установщик от имени администратора. Для Windows 7 SP1 и 8.1 есть
 [отдельная сборка](#версия-для-windows-7-и-81).
 
+Если на **Windows 10** процессор x64 не поддерживает x86-64-v2, установите 32-разрядную версию Legacy вручную.
+Скачайте `CUSTOS-Legacy-Setup-<версия>.exe` из выпуска `client-legacy-v…`, запустите от имени администратора
+и ответьте **«Да»** на вопрос «Всё равно установить версию для Windows 7 и 8.1?». Доступные функции и пакеты
+обновления перечислены в [описании Legacy](#версия-для-windows-7-и-81).
+
 В главном окне создайте задание, добавьте источник и место хранения, затем выберите расписание. Сохраните задание,
 запустите его один раз и проверьте результат. Чтобы управлять машиной удалённо,
 [подключите её к CUSTOS Monitor](#сервер-мониторинга).
@@ -25,7 +30,13 @@
 
 ## Проекты
 
-C# / .NET 10 для современных агентов, .NET 6 x86 для старых Windows. Техническое задание:
+Начиная с 1.7.0, обычные агенты используют C# 15 и .NET 11. На Intel и AMD нужен процессор уровня x86-64-v2, включая SSE4.1,
+SSE4.2 и POPCNT. Процессоры Intel Core 2, AMD K8 и AMD Family 10h не поддерживают весь этот набор.
+Перед обновлением виртуальной машины проверьте, что гипервизор предоставляет ей полный набор x86-64-v2.
+Для Linux ARM64 и Apple silicon есть собственные сборки ARM64. На старых Windows используется .NET 6 x86.
+[Требования .NET к процессору](https://learn.microsoft.com/dotnet/core/whats-new/dotnet-11/runtime#updated-minimum-hardware-requirements).
+
+Техническое задание:
 [`docs/CUSTOS-client.md`](../docs/CUSTOS-client.md), устройство интерфейса: [`docs/client-ui.md`](../docs/client-ui.md).
 
 | Проект | Что получается | Что это |
@@ -47,7 +58,7 @@ C# / .NET 10 для современных агентов, .NET 6 x86 для с�
 
 ## Сборка
 
-Нужна Windows x64 с [.NET 10 SDK](https://dotnet.microsoft.com/download/dotnet/10.0) и
+Нужна Windows x64 с [.NET 11 SDK](https://dotnet.microsoft.com/download/dotnet/11.0) и
 [Inno Setup 6.3+](https://jrsoftware.org/isdl.php). Ставить 7-Zip не нужно (см. ниже).
 
 ```powershell
@@ -59,8 +70,9 @@ powershell -ExecutionPolicy Bypass -File .\build.ps1
 `artifacts\update\custos-<версия>.zip` (файлы программы и `manifest.json` с SHA-256 каждого). Параметры: `-SkipTests`,
 `-SkipInstaller`, `-Version 0.4.1`, `-TestUpdateVersion 0.4.1.1` (дополнительно собирает тот же код с большей версией в
 `artifacts\update-test\custos-0.4.1.1-test.zip`, чтобы проверить обновление с сервера на машине, поставленной из этой
-же сборки), `-RefreshRuntime`. Первая сборка скачивает установщик .NET Desktop Runtime (около 60 МБ) в
-`installer\redist`; он входит в setup.exe, поэтому компьютерам, куда ставят CUSTOS, интернет не нужен.
+же сборки). Среда выполнения входит в обычный установщик и ZIP обновления. Переход с .NET 10 работает без
+доступа к интернету. Для установки исправлений среды выполнения пересоберите и обновите CUSTOS. Параметр
+`-RefreshRuntime` обновляет установщик среды выполнения для сборки с `-Legacy`.
 
 `7z.dll` всегда берётся из сборки 7-Zip, закреплённой в [`installer/7-zip.json`](installer/7-zip.json) (версия, ссылки и
 SHA-256 официального 64-битного установщика и `7zr.exe` с [github.com/ip7z/7zip](https://github.com/ip7z/7zip/releases)).
@@ -99,8 +111,7 @@ WebDAV по http и https, MinIO с Object Lock ([`tools/ci-destinations.sh`](to
 «CUSTOS for Windows 7 and 8.1»: `CUSTOS-Legacy-Setup-<версия>.exe`) и обновляется только при серьёзных поломках.
 Windows 7, 8.1 и .NET 6 Microsoft больше не исправляет, поэтому ставьте её только там, где Windows обновить нельзя.
 
-- **Установка.** Установщик содержит .NET 6 Desktop Runtime x86 и ставит его, если его нет, как обычный делает с
-  .NET 10. Он отказывается ставиться в Windows 8 (8.0, нужно бесплатное обновление до 8.1) и в Windows 7 без
+- **Установка.** Установщик содержит .NET 6 Desktop Runtime x86 и ставит его, если его нет. Он отказывается ставиться в Windows 8 (8.0, нужно бесплатное обновление до 8.1) и в Windows 7 без
   обновлений, без которых .NET 6 не работает: KB3063858 и Universal C Runtime (KB2999226 или Visual C++ 2015-2019
   Redistributable x86). В Windows 10 и новее он предлагает поставить обычный CUSTOS.
 - **Чего нет в этой версии:** облачных дисков (Google Диск, Яндекс Диск, Dropbox: для входа в них нужен современный
@@ -118,7 +129,7 @@ Windows 7, 8.1 и .NET 6 Microsoft больше не исправляет, по�
   Для машин под управлением Monitor канал и пакет Legacy для раздачи выбираются на странице **Обновления** сайта.
 - **Журнал.** Каждая строка в основном журнале и в журнале отдельного запуска показывает полную местную дату
   и время с секундами.
-- **Сборка:** `powershell -ExecutionPolicy Bypass -File .\build.ps1 -Legacy` тем же .NET 10 SDK. Она скачивает
+- **Сборка:** `powershell -ExecutionPolicy Bypass -File .\build.ps1 -Legacy` тем же .NET 11 SDK. Она скачивает
   .NET 6 Desktop Runtime x86 и 32-битный установщик 7-Zip (`installer32Url` в `7-zip.json`) и пишет
   `artifacts-legacy\installer\CUSTOS-Legacy-Setup-<версия>.exe` и `artifacts-legacy\update\custos-legacy-<версия>.zip`.
   Тесты для этой версии не запускаются (они идут на обычной, код тот же). В коде версия задаётся
@@ -196,7 +207,7 @@ sudo /Applications/Custos.app/Contents/Resources/uninstall.sh --all    # и за
 | `/var/run/custos.sock` | Связь окна со службой |
 | `~/Library/Application Support/CUSTOS/` | Размер окна, карточка и столбцы этого пользователя |
 
-**Сборка** (на Mac с процессором Apple или Intel, [.NET 10 SDK](https://dotnet.microsoft.com/download/dotnet/10.0) и инструментами
+**Сборка** (на Mac с процессором Apple или Intel, [.NET 11 SDK](https://dotnet.microsoft.com/download/dotnet/11.0) и инструментами
 командной строки Xcode: `xcode-select --install`):
 
 ```sh
@@ -224,7 +235,7 @@ Debian, Ubuntu и Linux Mint нужен `.deb`, для Fedora — `.rpm`. Из �
 
 Агент Linux работает как служба systemd, создаёт и проверяет резервные копии, запускает задания по расписанию и
 применяет правила хранения. На сервере без графического интерфейса задания создаются и меняются в CUSTOS Monitor. Нужны
-x86_64 или ARM64 (aarch64), glibc 2.28 или новее и systemd: Ubuntu 20.04+, Debian 10+, RHEL, AlmaLinux, Rocky и
+x86-64-v2 или ARM64 (aarch64), glibc 2.28 или новее и systemd: Ubuntu 20.04+, Debian 10+, RHEL, AlmaLinux, Rocky и
 Oracle Linux 8+, openSUSE 15. На Alpine и CentOS 7 программа не работает.
 
 **Установка из Monitor** (рекомендуется версия 1.4.1 или новее). Сначала скачайте или загрузите пакет обновления агента
@@ -346,7 +357,7 @@ sudo custos cloud list
 | `/var/log/custos` | Журналы |
 | `/run/custos.sock` | Связь между командами и службой |
 
-**Сборка** (на Linux с [.NET 10 SDK](https://dotnet.microsoft.com/download/dotnet/10.0) и Docker; x64 на машине
+**Сборка** (на Linux с [.NET 11 SDK](https://dotnet.microsoft.com/download/dotnet/11.0) и Docker; x64 на машине
 x86_64, arm64 на машине ARM):
 
 ```sh

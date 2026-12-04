@@ -7,7 +7,7 @@
     is src/Custos.Windows (Custos.exe of the standard edition); CUSTOS for macOS moves onto it later.
   -->
   <PropertyGroup>
-    <TargetFramework>net10.0</TargetFramework>
+    <TargetFramework>net11.0</TargetFramework>
     <RootNamespace>Custos.Desktop</RootNamespace>
     <AssemblyName>Custos.Desktop</AssemblyName>
     <AvaloniaUseCompiledBindingsByDefault>true</AvaloniaUseCompiledBindingsByDefault>

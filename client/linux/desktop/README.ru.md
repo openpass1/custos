@@ -16,6 +16,8 @@
 | Debian 12/13, Ubuntu 22.04/24.04/26.04 и совместимые версии Linux Mint | `custos-desktop_<версия>_amd64.deb` | `custos-desktop_<версия>_arm64.deb` |
 | Fedora 44 | `custos-desktop-<версия>-1.x86_64.rpm` | `custos-desktop-<версия>-1.aarch64.rpm` |
 
+Для пакетов x64 нужен процессор уровня x86-64-v2, включая SSE4.1, SSE4.2 и POPCNT. Для ARM64 есть собственная сборка.
+
 Чтобы скачать сборку для тестирования, войдите в GitHub и откройте успешный
 [запуск Linux desktop preview](https://github.com/openpass1/custos/actions/workflows/linux-desktop-preview.yml)
 для нужной версии. В разделе **Artifacts** скачайте `custos-linux-desktop-preview-deb-amd64` или
@@ -156,7 +158,7 @@ Google Диска и Яндекс Диска нужны Client ID и секре�
 
 Если агент Linux уже установлен, скачайте `custos-linux-desktop-<версия>-x64.tar.gz` или
 `custos-linux-desktop-<версия>-arm64.tar.gz` из выпуска с версией для рабочего стола. Для сборки из корня
-репозитория нужны .NET 10 SDK и GNU `tar`. Укажите нужную версию и при необходимости замените `x64` на `arm64`.
+репозитория нужны .NET 11 SDK и GNU `tar`. Укажите нужную версию и при необходимости замените `x64` на `arm64`.
 
 ```sh
 version=1.5.0

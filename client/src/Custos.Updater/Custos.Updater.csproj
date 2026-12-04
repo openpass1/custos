@@ -18,4 +18,15 @@
     <Compile Include="..\Custos.Windows\UpdateWindowSignal.cs" Link="UpdateWindowSignal.cs" />
   </ItemGroup>
 
+  <!-- Older Windows services validate and copy all four Custos.Updater files into an isolated folder.
+       The bundled executable can start there even if only the previous shared runtime is installed. -->
+  <Target Name="PublishUpdaterCompanions" AfterTargets="Publish" Condition="'$(PublishSingleFile)' == 'true'">
+    <ItemGroup>
+      <CoreRuntimePack Include="@(ResolvedRuntimePack)" Condition="'%(ResolvedRuntimePack.FrameworkName)' == 'Microsoft.NETCore.App'" />
+    </ItemGroup>
+    <Copy SourceFiles="@(CoreRuntimePack->'%(PackageDirectory)/LICENSE.TXT')" DestinationFiles="$(PublishDir)/DOTNET-LICENSE.txt" />
+    <Copy SourceFiles="@(CoreRuntimePack->'%(PackageDirectory)/THIRD-PARTY-NOTICES.TXT')" DestinationFiles="$(PublishDir)/DOTNET-THIRD-PARTY-NOTICES.txt" />
+    <Copy SourceFiles="$(TargetPath);$(ProjectDepsFilePath);$(ProjectRuntimeConfigFilePath)" DestinationFolder="$(PublishDir)" />
+  </Target>
+
 </Project>

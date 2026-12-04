@@ -1,7 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
   <!-- Shared library: protocol, models and code used by the service, the interface and the updater.
-       Targets plain net10.0 so that its tests also run outside Windows; Windows-only code is marked
+       Targets plain net11.0 so that its tests also run outside Windows; Windows-only code is marked
        with [SupportedOSPlatform("windows")]. -->
   <PropertyGroup>
     <TargetFramework>$(CustosTargetFramework)</TargetFramework>
@@ -24,7 +24,7 @@
     <PackageReference Include="AWSSDK.S3" />
   </ItemGroup>
 
-  <!-- Legacy edition (.NET 6, Directory.Build.props): what .NET 10 has built in and .NET 6 lacks. -->
+  <!-- Legacy edition (.NET 6, Directory.Build.props): what .NET 11 has built in and .NET 6 lacks. -->
   <ItemGroup Condition="'$(CustosLegacy)' == 'true'">
     <PackageReference Include="System.Text.Json" />
     <PackageReference Include="Microsoft.Bcl.TimeProvider" />

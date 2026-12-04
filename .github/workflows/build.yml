@@ -40,7 +40,7 @@ jobs:
 
       - uses: actions/setup-dotnet@v5
         with:
-          dotnet-version: '10.0.x'
+          dotnet-version: '11.0.x'
 
       - name: Install Inno Setup if missing
         shell: pwsh
@@ -69,6 +69,27 @@ jobs:
           CUSTOS_YADISK_CLIENT_SECRET: ${{ secrets.CUSTOS_YADISK_CLIENT_SECRET }}
           CUSTOS_DROPBOX_CLIENT_ID: ${{ vars.CUSTOS_DROPBOX_CLIENT_ID }}
         run: .\build.ps1 -Configuration Release -Version 0.5.${{ github.run_number }} -TestUpdateVersion 0.5.${{ github.run_number }}.1
+
+      - name: Check that the previous service can start the staged updater
+        shell: pwsh
+        run: |
+          $version = '0.5.${{ github.run_number }}'
+          $package = [IO.Compression.ZipFile]::OpenRead("$PWD/client/artifacts/update/custos-$version.zip")
+          $probe = New-Item -ItemType Directory -Path "$env:RUNNER_TEMP/staged-updater"
+          try {
+            foreach ($name in 'Custos.Updater.exe', 'Custos.Updater.dll', 'Custos.Updater.runtimeconfig.json', 'Custos.Updater.deps.json') {
+              [IO.Compression.ZipFileExtensions]::ExtractToFile($package.GetEntry($name), (Join-Path $probe $name))
+            }
+            foreach ($app in 'Custos', 'CustosService') {
+              $reader = [IO.StreamReader]::new($package.GetEntry("$app.runtimeconfig.json").Open())
+              try { $config = $reader.ReadToEnd() | ConvertFrom-Json } finally { $reader.Dispose() }
+              if (-not ($config.runtimeOptions.includedFrameworks | Where-Object { $_.name -eq 'Microsoft.NETCore.App' -and $_.version -like '11.*' })) {
+                throw "$app does not carry its .NET 11 runtime."
+              }
+            }
+          } finally { $package.Dispose() }
+          $result = & "$probe/Custos.Updater.exe" --version
+          if ($LASTEXITCODE -ne 0 -or $result -ne "Custos.Updater $version") { throw "Staged updater returned '$result'." }
 
       - name: Upload the installer
         uses: actions/upload-artifact@v6
@@ -180,7 +201,7 @@ jobs:
 
       - uses: actions/setup-dotnet@v5
         with:
-          dotnet-version: '10.0.x'
+          dotnet-version: '11.0.x'
 
       - name: Install Inno Setup if missing
         shell: pwsh
@@ -329,7 +350,7 @@ jobs:
 
       - uses: actions/setup-dotnet@v5
         with:
-          dotnet-version: '10.0.x'
+          dotnet-version: '11.0.x'
 
       - name: Prepare the servers and the folders of their programs
         env:
@@ -354,7 +375,7 @@ jobs:
 
       - uses: actions/setup-dotnet@v5
         with:
-          dotnet-version: '10.0.x'
+          dotnet-version: '11.0.x'
 
       - name: Start the Linux server
         run: bash client/tools/ci-remote.sh
@@ -380,7 +401,7 @@ jobs:
 
       - uses: actions/setup-dotnet@v5
         with:
-          dotnet-version: '10.0.x'
+          dotnet-version: '11.0.x'
 
       - name: Keep the built S3 server between runs
         uses: actions/cache@v5
@@ -421,7 +442,7 @@ jobs:
 
       - uses: actions/setup-dotnet@v5
         with:
-          dotnet-version: '10.0.x'
+          dotnet-version: '11.0.x'
 
       - uses: shivammathur/setup-php@v2
         with:

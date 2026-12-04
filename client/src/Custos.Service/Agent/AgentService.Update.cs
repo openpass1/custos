@@ -515,7 +515,7 @@ internal sealed partial class AgentService
             return Messages.Format(Messages.MonitorPackageProtocol, manifest.MinProtocol);
         }
 
-        // The editions are different programs (.NET 10 x64, .NET 6 x86, the program of macOS): none installs another's package.
+        // The editions are different programs (.NET 11 x64, .NET 6 x86, the program of macOS): none installs another's package.
         if (!string.Equals(manifest.Edition, CustosEdition.Wire, StringComparison.Ordinal))
         {
             return CustosEdition.PackageOfOtherEdition(manifest.Edition);

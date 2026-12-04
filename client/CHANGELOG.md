@@ -16,6 +16,12 @@ How to write it:
 
 The edition for Windows 7 and 8.1 has its own file, [CHANGELOG-legacy.md](CHANGELOG-legacy.md).
 
+## 1.7.0
+
+### Improved
+- Run the standard agents on .NET 11. Intel and AMD machines require x86-64-v2, including SSE4.2 and POPCNT.
+- Windows: Include the runtime in the standard installer and update ZIP for offline upgrades.
+
 ## 1.6.4
 
 ### Improved

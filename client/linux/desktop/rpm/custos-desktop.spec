@@ -40,6 +40,7 @@ sed -i 's|^ExecStart=/usr/lib/custos-desktop/|ExecStart=/usr/libexec/custos-desk
 
 %pre
 %include %{SOURCE1}
+check_runtime_cpu
 if [ "$1" -eq 1 ]; then
   for path in "$unit_path" /usr/bin/custos /usr/bin/custos-gui; do
     if path_exists "$path"; then

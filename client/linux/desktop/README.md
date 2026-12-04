@@ -16,6 +16,8 @@ for the window. Wayland sessions need XWayland.
 | Debian 12/13, Ubuntu 22.04/24.04/26.04 and compatible Linux Mint | `custos-desktop_<version>_amd64.deb` | `custos-desktop_<version>_arm64.deb` |
 | Fedora 44 | `custos-desktop-<version>-1.x86_64.rpm` | `custos-desktop-<version>-1.aarch64.rpm` |
 
+The x64 packages require an x86-64-v2 CPU, including SSE4.1, SSE4.2 and POPCNT. ARM64 uses its own native build.
+
 For a test build, sign in to GitHub and open a successful
 [Linux desktop preview run](https://github.com/openpass1/custos/actions/workflows/linux-desktop-preview.yml) for
 the desired revision. Under **Artifacts**, download `custos-linux-desktop-preview-deb-amd64` or
@@ -154,7 +156,7 @@ client secret. Dropbox requires a client ID. See the
 
 If the Linux agent is already installed, use the standalone `custos-linux-desktop-<version>-x64.tar.gz` or
 `custos-linux-desktop-<version>-arm64.tar.gz` from a desktop release. To build and open the archive from the repository
-root, use the .NET 10 SDK and GNU `tar`. Choose a version and use `arm64` in place of `x64` if needed.
+root, use the .NET 11 SDK and GNU `tar`. Choose a version and use `arm64` in place of `x64` if needed.
 
 ```sh
 version=1.5.0
