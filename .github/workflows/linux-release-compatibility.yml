@@ -1,0 +1,197 @@
+name: Linux release compatibility
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Published CUSTOS client version
+        default: '1.7.0'
+        type: string
+  pull_request:
+    paths:
+      - '.github/workflows/linux-release-compatibility.yml'
+      - '.github/scripts/linux-compat-*.sh'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: linux-release-compatibility-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  release:
+    name: Verify published release files
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    env:
+      VERSION: ${{ inputs.version || '1.7.0' }}
+    steps:
+      - name: Download agent, desktop packages and window archives
+        run: |
+          set -euo pipefail
+          [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          url="https://github.com/${{ github.repository }}/releases/download/client-v$VERSION"
+          mkdir release
+          cd release
+          curl --retry 3 --fail --silent --show-error --location "$url/SHA256SUMS.txt" --output SHA256SUMS.txt
+          for arch in x64 arm64; do
+            case "$arch" in
+              x64) deb=amd64; rpm=x86_64 ;;
+              arm64) deb=arm64; rpm=aarch64 ;;
+            esac
+            mkdir "$arch"
+            for file in "custos-linux-$arch.tar.gz" "custos-desktop_${VERSION}_$deb.deb" \
+                        "custos-desktop-$VERSION-1.$rpm.rpm" "custos-linux-desktop-$VERSION-$arch.tar.gz"; do
+              curl --retry 3 --fail --silent --show-error --location "$url/$file" --output "$arch/$file"
+              awk -v file="$file" '$2 == file { print; found++ } END { if (found != 1) exit 1 }' SHA256SUMS.txt |
+                (cd "$arch" && sha256sum --strict --check)
+            done
+          done
+      - uses: actions/upload-artifact@v6
+        with:
+          name: verified-linux-release-x64
+          path: release/x64/
+          compression-level: 0
+          retention-days: 2
+      - uses: actions/upload-artifact@v6
+        with:
+          name: verified-linux-release-arm64
+          path: release/arm64/
+          compression-level: 0
+          retention-days: 2
+
+  test:
+    name: ${{ matrix.label }} (${{ matrix.arch }})
+    needs: release
+    runs-on: ${{ matrix.runner || 'ubuntu-24.04' }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - id: ubuntu-18
+            label: Ubuntu 18.04
+            image: ubuntu:18.04
+            arch: x64
+            manager: apt
+            package: deb
+          - id: ubuntu-20
+            label: Ubuntu 20.04
+            image: ubuntu:20.04
+            arch: x64
+            manager: apt
+            package: deb
+          - id: debian-10
+            label: Debian 10
+            image: debian:10
+            arch: x64
+            manager: apt
+            package: deb
+          - id: debian-11
+            label: Debian 11
+            image: debian:11
+            arch: x64
+            manager: apt
+            package: deb
+          - id: debian-12
+            label: Debian 12
+            image: debian:12
+            arch: x64
+            manager: apt
+            package: deb
+          - id: fedora-45
+            label: Fedora 45
+            image: fedora:45
+            arch: x64
+            manager: dnf
+            package: rpm
+          - id: fedora-45-arm
+            label: Fedora 45
+            image: fedora:45
+            arch: arm64
+            runner: ubuntu-24.04-arm
+            manager: dnf
+            package: rpm
+          - id: rocky-9
+            label: Rocky Linux 9
+            image: rockylinux/rockylinux:9
+            arch: x64
+            manager: dnf
+            package: rpm
+          - id: suse-16
+            label: openSUSE Leap 16
+            image: opensuse/leap:16.0
+            arch: x64
+            manager: zypper
+            package: archive
+          - id: arch
+            label: Arch Linux
+            image: archlinux:base
+            arch: x64
+            manager: pacman
+            package: archive
+          - id: mint-22
+            label: Linux Mint 22 (community image)
+            image: linuxmintd/mint22-amd64@sha256:34ff53d1dca48a73486c3051425306421278225ae02b6d5066a3c940183cae1f
+            arch: x64
+            manager: apt
+            package: deb
+    env:
+      VERSION: ${{ inputs.version || '1.7.0' }}
+      IMAGE: ${{ matrix.image }}
+      DISTRO: ${{ matrix.label }}
+      ARCH: ${{ matrix.arch }}
+      MANAGER: ${{ matrix.manager }}
+      PACKAGE: ${{ matrix.package }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v7
+        with:
+          name: verified-linux-release-${{ matrix.arch }}
+          path: ${{ runner.temp }}/linux-compat-release
+      - name: Test the agent and desktop window
+        env:
+          RELEASE: ${{ runner.temp }}/linux-compat-release
+          REPORT: ${{ runner.temp }}/linux-compat-report
+        run: bash .github/scripts/linux-compat-run.sh
+      - uses: actions/upload-artifact@v6
+        if: always()
+        with:
+          name: compatibility-${{ matrix.id }}
+          path: ${{ runner.temp }}/linux-compat-report/
+          if-no-files-found: warn
+          retention-days: 14
+
+  report:
+    name: Compatibility results
+    needs: [release, test]
+    if: always()
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/download-artifact@v7
+        continue-on-error: true
+        with:
+          pattern: compatibility-*
+          path: results
+      - name: Summarize distribution results
+        env:
+          VERSION: ${{ inputs.version || '1.7.0' }}
+          RELEASE_RESULT: ${{ needs.release.result }}
+          MATRIX_RESULT: ${{ needs.test.result }}
+        run: |
+          {
+            echo "## CUSTOS $VERSION on Linux"
+            echo "Release assets: $RELEASE_RESULT. Matrix jobs: $MATRIX_RESULT."
+            echo
+            echo '| Distribution | Architecture | Agent | Desktop package | Desktop window archive |'
+            echo '| --- | --- | --- | --- | --- |'
+            shopt -s nullglob
+            for row in results/*/row.md; do cat "$row"; done
+            echo
+            echo 'Desktop passes require an actual CUSTOS window under Xvfb. When the separate agent test passes, the window must also connect to the running agent. The containers share the runner kernel and run the agent directly, without systemd boot.'
+            echo
+            echo 'Each distribution artifact includes the last test step, logs, and a screenshot when the window opens.'
+          } | tee -a "$GITHUB_STEP_SUMMARY"
