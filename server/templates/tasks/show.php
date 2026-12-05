@@ -104,6 +104,8 @@ $command = function (string $action, string $class, string $iconName, ?string $c
             <?php $item = ['agent' => $agent, 'task' => $task, 'progress' => $progress]; include __DIR__ . '/../agents/_progress.php'; ?>
         </section>
     <?php endif ?>
+
+    <?php include __DIR__ . '/_path-check.php' ?>
 </div>
 
 <?php if (empty($task['new'])): ?>

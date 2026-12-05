@@ -20,6 +20,7 @@ This edition is the program for Windows 10 and 11 built for old Windows; its cha
 ### Added
 - Test task paths before a backup and read the complete report from the task card.
 - Optionally shorten incompatible paths in file backups and restore their original names from the backup.
+- Report path check results to CUSTOS Monitor for the current task settings.
 
 ### Improved
 - Add multiple files or folders as sources in a single selection.

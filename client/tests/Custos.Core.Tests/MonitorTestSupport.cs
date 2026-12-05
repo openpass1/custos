@@ -221,6 +221,8 @@ internal sealed class FakeMonitorHost : IMonitorHost
 
     public long ConfigRevision { get; set; } = 1;
 
+    public List<HeartbeatTaskPathCheck>? TaskPathChecks { get; set; }
+
     public int InventoryRequests { get; private set; }
 
     public int Snapshots { get; private set; }
@@ -247,6 +249,7 @@ internal sealed class FakeMonitorHost : IMonitorHost
         AgentVersion = "0.3.0",
         SevenzipVersion = "24.09",
         ConfigRevision = ConfigRevision,
+        TaskPathChecks = TaskPathChecks,
         TimeZone = "UTC",
         ServiceStartedAt = new DateTimeOffset(2026, 11, 12, 8, 0, 0, TimeSpan.Zero),
     };

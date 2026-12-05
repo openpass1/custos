@@ -456,6 +456,66 @@ final class WebTest extends TestCase
         }
     }
 
+    #[Depends('testAgentRegistersAndIsApproved')]
+    public function testPathChecksFollowTheTaskRevisionAndEditingRights(): void
+    {
+        $db = $this->db();
+        $row = $db->one("SELECT t.agent_id, t.id, t.revision, t.data, a.task_path_checks, a.allow_remote_edit, a.last_heartbeat_at
+            FROM tasks t JOIN agents a ON a.id = t.agent_id WHERE a.status = 'approved' AND t.enabled = 1 AND t.deleted = 0 LIMIT 1");
+        $this->assertNotNull($row);
+        $url = "/agents/{$row['agent_id']}/tasks/{$row['id']}";
+        $page = function () use ($url): string {
+            [$status, $html] = $this->http('GET', $url, null, ['X-Custos-Live: 1']);
+            $this->assertSame(200, $status);
+            return $html;
+        };
+        $report = ['task_id' => $row['id'], 'task_revision' => (int) $row['revision'], 'checked_at' => '2025-01-02T03:04:05Z',
+            'issues' => 7, 'unresolved_issues' => 2, 'incomplete' => false, 'check_failed' => false];
+        $publish = fn(array $reports) => $db->exec('UPDATE agents SET task_path_checks = ? WHERE id = ?', [json_encode($reports), $row['agent_id']]);
+        try {
+            $def = json_decode($row['data'], true);
+            $def['sources'] = [['kind' => 'folder', 'path' => '/files']];
+            $def['destinations'] = [['kind' => 'local', 'path' => '/backups']];
+            $def['backup_type'] = 'full';
+            $def['archive']['format'] = 'none';
+            $def['layout']['shorten_incompatible_paths'] = true;
+            $db->exec('UPDATE tasks SET data = ? WHERE agent_id = ? AND id = ?', [json_encode($def), $row['agent_id'], $row['id']]);
+            $db->exec("UPDATE agents SET task_path_checks = NULL, allow_remote_edit = 1, last_heartbeat_at = '2025-01-02 05:00:00' WHERE id = ?", [$row['agent_id']]);
+            $this->assertStringContainsString('Клиент пока не передавал', $page());
+            $publish([$report]);
+            $html = $page();
+            $this->assertStringContainsString('Обнаружено конфликтов</dt><dd>7</dd>', $html);
+            $this->assertStringContainsString('Будут сокращены</dt><dd>5</dd>', $html);
+            $this->assertStringContainsString('Требуют изменений</dt><dd>2</dd>', $html);
+            $this->assertStringContainsString('Машина не на связи', $html);
+            $this->assertStringContainsString('/edit#task-destinations', $html);
+
+            $db->exec('UPDATE agents SET allow_remote_edit = 0 WHERE id = ?', [$row['agent_id']]);
+            $this->assertStringNotContainsString('/edit#task-destinations', $page());
+            $report['unresolved_issues'] = 0;
+            $publish([$report]);
+            $this->assertStringContainsString('Все конфликты учтены сокращением', $page());
+            $report['issues'] = 0;
+            $publish([$report]);
+            $this->assertStringContainsString('Конфликтов не найдено', $page());
+            $report['incomplete'] = true;
+            $publish([$report]);
+            $this->assertStringContainsString('Проверка неполная', $page());
+            $report['check_failed'] = true;
+            $publish([$report]);
+            $this->assertStringContainsString('Ошибка при проверке', $page());
+            $report['task_revision']++;
+            $publish([$report]);
+            $html = $page();
+            $this->assertStringContainsString('Ожидаем результат проверки версии', $html);
+            $this->assertStringNotContainsString('Ошибка при проверке', $html);
+        } finally {
+            $db->exec('UPDATE tasks SET data = ? WHERE agent_id = ? AND id = ?', [$row['data'], $row['agent_id'], $row['id']]);
+            $db->exec('UPDATE agents SET task_path_checks = ?, allow_remote_edit = ?, last_heartbeat_at = ? WHERE id = ?',
+                [$row['task_path_checks'], $row['allow_remote_edit'], $row['last_heartbeat_at'], $row['agent_id']]);
+        }
+    }
+
     #[Depends('testDashboardProblemsAndGroups')]
     public function testNotificationsAndCron(): void
     {
@@ -522,6 +582,7 @@ final class WebTest extends TestCase
         [, $page] = $this->http('GET', $taskUrl);
         $this->assertStringContainsString('Изменение сохранено и ждёт доставки агенту.', $page);
         $this->assertStringContainsString('ещё не подтверждено агентом', $page);
+        $this->assertStringContainsString('Ожидаем подтверждения новых настроек задания', $page);
         [$status, $page] = $this->http('POST', "$taskUrl/edit", self::encode(self::withValues($form, ['schedule[times]' => '25:00'])));
         $this->assertSame(422, $status, 'a wrong time is refused like the client refuses it');
         $this->assertStringContainsString('25:00', $page);

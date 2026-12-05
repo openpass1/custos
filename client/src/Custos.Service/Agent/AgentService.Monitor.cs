@@ -243,22 +243,51 @@ internal sealed partial class AgentService : IMonitorHost
     HeartbeatBody IMonitorHost.DescribeState()
     {
         ActiveRun? current;
+        long configRevision;
+        List<HeartbeatTaskPathCheck>? checks;
         lock (_lock)
         {
             current = _current;
+            (configRevision, checks) = HeartbeatPathChecks();
         }
 
         return new HeartbeatBody
         {
             AgentVersion = info.Version,
             SevenzipVersion = _platform?.Archives.SevenZipVersion,
-            ConfigRevision = _config.ConfigRevision,
+            ConfigRevision = configRevision,
             TimeZone = MachineInfo.TimeZone(),
             ServiceStartedAt = info.StartedAt,
             State = current is null ? HeartbeatStates.Idle : current.Pause.IsPaused ? HeartbeatStates.Paused : HeartbeatStates.Running,
             Running = current is null ? null : new HeartbeatRun { RunId = current.RunId, TaskId = current.Task.Id, PausedAt = current.Pause.PausedAt },
             Queue = [.. _queue.Snapshot(_ => null).Select(q => q.TaskId)],
+            TaskPathChecks = checks,
         };
+    }
+
+    // Called with _lock held. A local save can update the config before its new scan reaches the queue.
+    private (long ConfigRevision, List<HeartbeatTaskPathCheck>? Checks) HeartbeatPathChecks()
+    {
+        if (!SourceVolumesEnabled)
+        {
+            return (_config.ConfigRevision, null);
+        }
+
+        var (configRevision, tasks) = _config.GetTaskRevisions();
+        var checks = new List<HeartbeatTaskPathCheck>();
+        foreach (var (id, revision) in tasks)
+        {
+            if (revision < 1 || !_sourceVolumes.TryGetValue(id, out var work) || work.Task.Revision != revision
+                || work.Info is not { Queued: false, Checking: false, PathCheck: { } check }
+                || !Guid.TryParseExact(id, "D", out var taskId))
+            {
+                continue;
+            }
+
+            checks.Add(new HeartbeatTaskPathCheck(taskId, revision, check.CheckedAt, check.Issues,
+                check.UnresolvedIssues, check.Incomplete, check.CheckFailed));
+        }
+        return (configRevision, checks);
     }
 
     byte[] IMonitorHost.BuildConfigSnapshot(LinkState notes) => _config.BuildSnapshot(notes);

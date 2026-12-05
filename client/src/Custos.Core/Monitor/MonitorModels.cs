@@ -105,7 +105,14 @@ public sealed class HeartbeatBody
     public HeartbeatRun? Running { get; set; }
 
     public List<string> Queue { get; set; } = [];
+
+    /// <summary>Completed checks of the currently saved tasks. Absent when the agent does not support checks.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public List<HeartbeatTaskPathCheck>? TaskPathChecks { get; set; }
 }
+
+public sealed record HeartbeatTaskPathCheck(Guid TaskId, int TaskRevision, DateTimeOffset CheckedAt, long Issues,
+    long UnresolvedIssues, bool Incomplete, bool CheckFailed);
 
 public static class HeartbeatStates
 {

@@ -124,6 +124,52 @@ final class AgentApiTest extends TestCase
         $this->assertNull($withoutCloud($old), 'new registrations can advertise support before their first heartbeat');
     }
 
+    public function testPathChecksFollowTheReportingAgentAndCurrentTaskRevision(): void
+    {
+        $client = $this->approved(1);
+        $replacement = $this->registered(2);
+        $id = Crypto::uuid4();
+        $task = ['agent_id' => $client->agentId, 'id' => $id, 'revision' => '3'];
+        $row = [
+            'task_id' => strtoupper($id), 'task_revision' => 3, 'checked_at' => '2026-10-12T08:03:04.991+03:00',
+            'issues' => 5, 'unresolved_issues' => 2, 'incomplete' => true, 'check_failed' => false,
+        ];
+        $agents = $this->app->agents();
+        $this->assertNull($agents->find($client->agentId)['task_path_checks']);
+        $send = fn(AgentClient $from, array $fields) => $from->call('POST', 'agent/heartbeat', $this->heartbeat($fields));
+        $this->assertOk($send($client, ['task_path_checks' => [$row + ['filename' => 'private-filename.pdf']]]));
+        $agent = $agents->find($client->agentId);
+        $stored = $agent['task_path_checks'];
+        $this->assertStringNotContainsString('private-filename', $stored);
+        $expected = ['task_id' => $id, 'checked_at' => '2026-10-12 05:03:04'] + $row;
+        $this->assertEquals($expected, Agents::pathCheck($agent, $task));
+        $this->assertNull(Agents::pathCheck($agent, ['revision' => 4] + $task));
+        $this->assertNull(Agents::pathCheck($agent, ['agent_id' => $replacement->agentId] + $task));
+        $this->assertNull(Agents::pathCheck(['task_path_checks' => '{broken'] + $agent, $task));
+        $this->assertNull(Agents::pathCheck(['task_path_checks' => json_encode([['task_id' => $id]])] + $agent, $task));
+
+        foreach ([
+            'unexpected', ['wrong' => $row], [$row, ['task_id' => $id] + $row], [['task_id' => 'foreign-id'] + $row],
+            [['task_revision' => 0] + $row], [['issues' => -1] + $row], [['unresolved_issues' => 6] + $row],
+            [['incomplete' => 0] + $row], [['check_failed' => null] + $row], [['checked_at' => 'yesterday'] + $row],
+        ] as $invalid) {
+            $this->assertSame(400, $send($client, ['task_path_checks' => $invalid])->status);
+            $this->assertSame($stored, $agents->find($client->agentId)['task_path_checks']);
+        }
+
+        // A reinstalled machine retains the task history but reports under a new key.
+        $this->assertOk($send($replacement, ['task_path_checks' => []]));
+        $agents->replace($replacement->agentId);
+        $newAgent = $agents->find($replacement->agentId);
+        $this->assertSame('[]', $newAgent['task_path_checks']);
+        $this->assertNull(Agents::pathCheck($newAgent, ['agent_id' => $replacement->agentId] + $task));
+        foreach ([['task_path_checks' => []], ['task_path_checks' => null], []] as $empty) {
+            $this->assertOk($send($replacement, ['task_path_checks' => [$row]]));
+            $this->assertOk($send($replacement, $empty));
+            $this->assertSame(isset($empty['task_path_checks']) ? '[]' : null, $agents->find($replacement->agentId)['task_path_checks']);
+        }
+    }
+
     public function testReportsAreStored(): void
     {
         $client = $this->approved(1);

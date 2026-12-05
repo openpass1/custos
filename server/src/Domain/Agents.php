@@ -95,14 +95,14 @@ final class Agents
     /**
      * Stores what the heartbeat says (A.4).
      *
-     * @param array{agent_version: string, edition?: string, cloud_destinations?: bool, remote_restore?: bool, schedule_edit?: bool, time_zone: string, service_started_at: ?string, state: string, running: ?array, queue: list<string>, sevenzip_version?: ?string} $hb
+     * @param array{agent_version: string, edition?: string, cloud_destinations?: bool, remote_restore?: bool, schedule_edit?: bool, task_path_checks?: ?list<array>, time_zone: string, service_started_at: ?string, state: string, running: ?array, queue: list<string>, sevenzip_version?: ?string} $hb
      */
     public function heartbeat(string $id, array $hb, string $ip, string $status): void
     {
         $this->monitor->presence($id, $status, time());
         $this->db->exec(
             'UPDATE agents SET last_heartbeat_at = ?, last_ip = ?, agent_version = ?, edition = ?, cloud_destinations = ?, remote_restore = ?,
-                               schedule_edit = ?, sevenzip_version = ?, time_zone = ?, service_started_at = ?, state = ?, running = ?, queue = ?
+                               schedule_edit = ?, sevenzip_version = ?, time_zone = ?, service_started_at = ?, state = ?, running = ?, queue = ?, task_path_checks = ?
              WHERE id = ?',
             [
                 Time::now(), $ip, $hb['agent_version'], $hb['edition'] ?? '', self::isLinux($hb) && ($hb['cloud_destinations'] ?? false),
@@ -111,12 +111,78 @@ final class Agents
                 $hb['service_started_at'], $hb['state'],
                 $hb['running'] === null ? null : json_encode($hb['running'], JSON_UNESCAPED_SLASHES),
                 json_encode($hb['queue'], JSON_UNESCAPED_SLASHES),
+                isset($hb['task_path_checks']) ? json_encode($hb['task_path_checks'], JSON_THROW_ON_ERROR) : null,
                 $id,
             ]
         );
         if ($hb['state'] === 'idle') {
             $this->db->exec('DELETE FROM run_progress WHERE agent_id = ?', [$id]);
         }
+    }
+
+    /** A.4 sends a whole snapshot each time. Only these summary fields belong on the server. */
+    public static function readPathChecks(Input $in): ?array
+    {
+        if (!$in->has('task_path_checks')) {
+            return null;
+        }
+        $reports = [];
+        foreach ($in->objects('task_path_checks') as $i => $item) {
+            $report = self::pathSummary($item);
+            $id = $report['task_id'];
+            if (isset($reports[$id])) {
+                throw new InvalidInput("task_path_checks[$i].task_id is listed twice");
+            }
+            $report['checked_at'] = Time::iso($report['checked_at']);
+            $reports[$id] = $report;
+        }
+        return array_values($reports);
+    }
+
+    /** Returns the result for this machine and current task revision, with checked_at in UTC database time. */
+    public static function pathCheck(array $agent, array $task): ?array
+    {
+        if (!isset($agent['id'], $task['agent_id'], $task['id'], $task['revision'])
+            || $agent['id'] !== $task['agent_id'] || !is_string($agent['task_path_checks'] ?? null)) {
+            return null;
+        }
+        $reports = json_decode($agent['task_path_checks'], false, 8);
+        if (!is_array($reports)) {
+            return null;
+        }
+        $match = null;
+        foreach ($reports as $row) {
+            if (!is_object($row) || ($row->task_id ?? null) !== $task['id']) {
+                continue;
+            }
+            if ($match !== null) {
+                return null;
+            }
+            try {
+                $match = self::pathSummary(new Input((array) $row));
+            } catch (InvalidInput) {
+                return null;
+            }
+        }
+        return $match !== null && (string) $match['task_revision'] === (string) $task['revision'] ? $match : null;
+    }
+
+    private static function pathSummary(Input $item): array
+    {
+        $issues = $item->int('issues');
+        $unresolved = $item->int('unresolved_issues');
+        if ($unresolved > $issues) {
+            throw new InvalidInput('task_path_checks.unresolved_issues must not exceed issues');
+        }
+        return [
+            'task_id' => $item->uuid('task_id'),
+            'task_revision' => $item->int('task_revision', min: 1),
+            'checked_at' => $item->time('checked_at'),
+            'issues' => $issues,
+            'unresolved_issues' => $unresolved,
+            'incomplete' => $item->bool('incomplete'),
+            'check_failed' => $item->bool('check_failed'),
+        ];
     }
 
     /** Whether the machine runs the edition for Windows 7 and 8.1: no cloud drives, no 7-Zip update from the site. */
@@ -193,13 +259,13 @@ final class Agents
                 "UPDATE agents SET id = ?, status = 'approved', approved_at = ?, reregistration_of = NULL,
                         hostname = ?, machine_guid = ?, public_key = ?, key_sha256 = ?, key_fingerprint = ?, os = ?,
                         agent_version = ?, edition = ?, cloud_destinations = ?, remote_restore = ?, schedule_edit = ?, time_zone = ?, last_ip = ?, last_heartbeat_at = ?,
-                        service_started_at = ?, state = ?, running = ?, queue = ?, config_revision = NULL
+                        service_started_at = ?, state = ?, running = ?, queue = ?, task_path_checks = ?, config_revision = NULL
                  WHERE id = ?",
                 [
                     $newId, Time::now(), $new['hostname'], $new['machine_guid'], $new['public_key'], $new['key_sha256'],
                     $new['key_fingerprint'], $new['os'], $new['agent_version'], $new['edition'], $new['cloud_destinations'], $new['remote_restore'], $new['schedule_edit'],
                     $new['time_zone'], $new['last_ip'],
-                    $new['last_heartbeat_at'], $new['service_started_at'], $new['state'], $new['running'], $new['queue'],
+                    $new['last_heartbeat_at'], $new['service_started_at'], $new['state'], $new['running'], $new['queue'], $new['task_path_checks'],
                     $oldId,
                 ]
             );

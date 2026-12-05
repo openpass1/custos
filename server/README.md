@@ -6,6 +6,10 @@ For CloudPanel or plain nginx, see [INSTALL.md](INSTALL.md) (Russian) or [INSTAL
 On Windows 10 or 11 x64, use the [offline Monitor installer](https://github.com/openpass1/custos/blob/main/packaging/windows-monitor/README.md).
 For the Optimization calendar, schedule planner and backup verification, see the [operator guide](INSTALL.en.md#shared-storage-load).
 
+Open the task editor to configure path shortening for supported plain file backups. The task page shows the current
+path check once the agent reports it, including unresolved conflicts and incomplete checks. Monitor 1.5.4 can set
+shortening on clients starting with 1.7.2. Path check reports require client 1.7.3 or Windows Legacy 1.1.3.
+
 Stage 1 is done: login, users, CSRF, login rate limiting, IP allow-lists, audit log, server keys, the whole agent
 API with signed requests and responses, machine approval, the machine page, run history and run logs.
 
