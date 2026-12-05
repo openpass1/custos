@@ -67,7 +67,7 @@ $initial = $user === null ? '' : mb_strtoupper(mb_substr((string) $user['login']
 <body class="<?= $user === null ? 'no-user' : 'with-rail' ?>" data-icons="<?= e(asset('icons.svg')) ?>">
 <?php if ($user !== null): ?>
 <nav class="rail" aria-label="<?= e(t('nav.menu')) ?>">
-    <a class="brand" href="<?= e(url('/')) ?>" title="<?= e($serverName) ?>"><span class="brand-mark"><img src="<?= e(url('/favicon.svg')) ?>" alt="" width="24" height="24"></span><span class="brand-name"><?= e($serverName) ?></span></a>
+    <a class="brand" href="<?= e(url('/')) ?>" title="<?= e($serverName) ?>"><span class="brand-mark"><img src="<?= e($brandIconUrl) ?>" alt="" width="24" height="24"></span><span class="brand-name"><?= e($serverName) ?></span></a>
     <?php foreach (array_keys($nav) as $key): ?>
         <?php if ($key === $rare[0]): ?><div class="nav-head"><?= e(t('nav.more')) ?></div><?php endif ?>
         <?= $navLink($key, 'nav-item') ?>
@@ -76,7 +76,7 @@ $initial = $user === null ? '' : mb_strtoupper(mb_substr((string) $user['login']
 <?php endif ?>
 <div class="frame">
 <header class="top">
-    <a class="brand top-brand" href="<?= e(url('/')) ?>"><span class="brand-mark"><img src="<?= e(url('/favicon.svg')) ?>" alt="" width="22" height="22"></span><span class="brand-name"><?= e($serverName) ?></span></a>
+    <a class="brand top-brand" href="<?= e(url('/')) ?>"><span class="brand-mark"><img src="<?= e($brandIconUrl) ?>" alt="" width="22" height="22"></span><span class="brand-name"><?= e($serverName) ?></span></a>
     <?php if ($user !== null): ?>
         <?php /* Search of machines and tasks: the field shows matches as one types (app.js); Enter opens the full list. */ ?>
         <form class="search" method="get" action="<?= e(url('/search')) ?>" role="search" data-search="<?= e(url('/search/suggest')) ?>">

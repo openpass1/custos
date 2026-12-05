@@ -16,9 +16,11 @@ How to write it:
 
 ### Added
 - Download a newer Windows Monitor installer directly from the Updates page.
+- Show the wall overview alone or rotate it through all machine pages at a configurable interval.
 
 ### Improved
-- Use the CUSTOS shield with a machine management badge for the Windows installer, installed app and Start menu.
+- Use the CUSTOS shield with a machine management badge in the web panel and Windows installer, app and Start menu.
+- Show open problems, run outcomes for the past 24 hours and storage forecasts on the wall overview.
 
 ### Fixed
 - Open the Windows Monitor installer without an error before the administrator password page.

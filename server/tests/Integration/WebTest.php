@@ -846,7 +846,7 @@ final class WebTest extends TestCase
 
         [$status, $home] = $this->http('GET', '/');
         $this->assertSame(200, $status);
-        $this->assertStringContainsString('<link rel="icon" href="/favicon.svg"', $home);
+        $this->assertMatchesRegularExpression('~<link rel="icon" href="/favicon\.svg\?v=[0-9a-f]{12}"~', $home);
         $this->assertStringContainsString('class="heatmap"', $home);
         $this->assertStringContainsString('Результаты за 30 дней', $home);
         $this->assertStringContainsString('href="/runs?agent=' . $task['agent_id'] . '&amp;from=' . gmdate('Y-m-d') . '&amp;to=' . gmdate('Y-m-d') . '"', $home,
