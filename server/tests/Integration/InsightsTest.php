@@ -169,6 +169,43 @@ final class InsightsTest extends TestCase
         $this->assertStringContainsString('/login', (string) $site->header('Location'));
     }
 
+    public function testWallCountsCompletedRunsSeparatelyFromCurrentIncidentsAndConnectivity(): void
+    {
+        $now = time();
+        $this->finishedRun('error', $now - 26 * 3600);
+        $this->finishedRun('success', $now - 900);
+        $this->finishedRun('success', $now - 800);
+        $this->finishedRun('warning', $now - 700);
+        $this->finishedRun('aborted', $now - 600);
+        $this->finishedRun('error', $now - 500);
+        $this->db()->exec('UPDATE agents SET last_heartbeat_at = ? WHERE id = ?', [Time::db($now - 3600), $this->agentId]);
+
+        $token = ['token' => $this->app->settings()->get('wall_token')];
+        $board = $this->json('/wall/live', $token)['parts']['board'];
+        $this->assertStringContainsString('data-mode="overview_fleet"', $board);
+        $this->assertStringContainsString('data-seconds="10"', $board);
+        $this->assertStringContainsString('data-wall-machine="' . $this->agentId . '"', $board);
+        $this->assertStringContainsString('data-incidents="1"', $board, 'an offline agent is not a second open problem');
+        foreach (['ok' => 2, 'warning' => 1, 'error' => 1, 'cancelled' => 1] as $status => $n) {
+            $this->assertMatchesRegularExpression('/data-wall-result="' . $status . '"[^>]*data-count="' . $n . '"/', $board);
+        }
+
+        $this->app->settings()->set('wall_display_mode', 'overview');
+        $this->app->settings()->set('wall_interval_seconds', '35');
+        $board = $this->json('/wall/live', $token)['parts']['board'];
+        $this->assertStringContainsString('data-mode="overview"', $board);
+        $this->assertStringContainsString('data-seconds="35"', $board);
+        $this->assertStringNotContainsString('data-wall-fleet', $board);
+        $this->assertStringContainsString('PC-01', $board, 'its incident is still on the overview');
+
+        $this->app->settings()->set('wall_display_mode', 'overview_fleet');
+        $this->app->agents()->setDisabled($this->agentId, true);
+        $board = $this->json('/wall/live', $token)['parts']['board'];
+        $this->assertStringContainsString($this->app->lang()->get('wall.no_machines'), $board);
+        $this->assertStringNotContainsString('data-wall-machine="' . $this->agentId . '"', $board);
+        $this->assertStringNotContainsString('PC-01', $board);
+    }
+
     public function testHeatMapTakesTheWorstResultOfADay(): void
     {
         $now = time();
@@ -259,6 +296,32 @@ final class InsightsTest extends TestCase
         $summary = $storage->summary();
         $this->assertSame(self::DEST, $summary['least']['destination_id'], 'the removed destination with 1 byte free does not count');
         $this->assertSame(5, (int) $summary['soonest']['days_left']);
+    }
+
+    public function testWallShowsTheSmallestRemainingCapacityAndTheFastestFillingDestination(): void
+    {
+        $now = time();
+        $token = ['token' => $this->app->settings()->get('wall_token')];
+        $cold = Crypto::uuid4();
+        $task = $this->app->board()->task($this->agentId, $this->taskId)['def'];
+        $task['destinations'][] = ['id' => $cold, 'kind' => 'unc', 'path' => '//cold-store/archive'];
+        $this->db()->exec('UPDATE tasks SET data = ? WHERE agent_id = ? AND id = ?', [
+            json_encode($task, JSON_THROW_ON_ERROR), $this->agentId, $this->taskId,
+        ]);
+        $this->fillingHistory($now);
+        $this->db()->exec("INSERT INTO storage_space (agent_id, task_id, destination_id, kind, path, total_bytes, free_bytes, recorded_at)
+                           VALUES (?, ?, ?, 'unc', '//cold-store/archive', 10000000000, 104857600, ?)",
+            [$this->agentId, $this->taskId, $cold, Time::db($now)]);
+        $this->app->storage()->recalculate($now);
+        $summary = $this->app->storage()->summary();
+        $this->assertSame($cold, $summary['least']['destination_id']);
+        $this->assertSame(self::DEST, $summary['soonest']['destination_id']);
+        $this->assertNotNull($summary['soonest']['recorded_at']);
+
+        $board = $this->json('/wall/live', $token)['parts']['board'];
+        $this->assertStringContainsString('cold-store', $board);
+        $this->assertStringContainsString('nas', $board);
+        $this->assertStringContainsString($this->app->lang()->get('forecast.days', ['n' => $summary['soonest']['days_left']]), $board);
     }
 
     public function testFillingStorageOpensOneSpaceProblem(): void

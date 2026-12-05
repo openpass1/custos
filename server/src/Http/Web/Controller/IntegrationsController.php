@@ -16,7 +16,7 @@ final class IntegrationsController extends Controller
 
     public function index(): Response
     {
-        return $this->form($this->app->settings()->get('ip_allow_integrations'), null);
+        return $this->form();
     }
 
     public function save(): Response
@@ -31,6 +31,35 @@ final class IntegrationsController extends Controller
             $settings->set('ip_allow_integrations', $list);
             $this->audit('settings.update', 'settings', null, ['ip_allow_integrations' => $list]);
         }
+        $this->session->flash('info', $this->t('settings.flash.saved'));
+        return $this->redirect('/settings/integrations');
+    }
+
+    public function saveWallDisplay(): Response
+    {
+        $mode = $this->post('wall_display_mode');
+        $interval = trim($this->post('wall_interval_seconds'));
+        $errors = [];
+        if (!in_array($mode, ['overview', 'overview_fleet'], true)) {
+            $errors['mode'] = $this->t('integrations.wall.mode.error');
+        }
+        if (!ctype_digit($interval) || (int) $interval < 5 || (int) $interval > 300) {
+            $errors['interval'] = $this->t('settings.error.range', ['min' => 5, 'max' => 300]);
+        }
+        if ($errors !== []) {
+            return $this->form(status: 422, mode: $mode, interval: $interval, wallErrors: $errors);
+        }
+        $this->app->db()->transaction(function () use ($mode, $interval) {
+            $settings = $this->app->settings();
+            $values = ['wall_display_mode' => $mode, 'wall_interval_seconds' => (string) (int) $interval];
+            if ($settings->get('wall_display_mode') === $mode && $settings->get('wall_interval_seconds') === $values['wall_interval_seconds']) {
+                return;
+            }
+            foreach ($values as $name => $value) {
+                $settings->set($name, $value);
+            }
+            $this->audit('settings.update', 'settings', null, $values);
+        });
         $this->session->flash('info', $this->t('settings.flash.saved'));
         return $this->redirect('/settings/integrations');
     }
@@ -56,7 +85,8 @@ final class IntegrationsController extends Controller
         return Response::file($file, 'application/yaml; charset=utf-8', 'custos_template.yaml');
     }
 
-    private function form(string $list, ?string $error, int $status = 200): Response
+    private function form(?string $list = null, ?string $error = null, int $status = 200,
+                          ?string $mode = null, ?string $interval = null, array $wallErrors = []): Response
     {
         $settings = $this->app->settings();
         $this->app->integrations()->ensureTokens();
@@ -66,11 +96,14 @@ final class IntegrationsController extends Controller
         }
         return $this->render('settings/integrations', [
             'section' => 'settings',
-            'list' => $list,
+            'list' => $list ?? $settings->get('ip_allow_integrations'),
             'error' => $error,
             'base' => rtrim($base, '/'),
             'zabbixToken' => $settings->get('zabbix_token'),
             'wallToken' => $settings->get('wall_token'),
+            'wallMode' => $mode ?? $settings->get('wall_display_mode'),
+            'wallInterval' => $interval ?? $settings->get('wall_interval_seconds'),
+            'wallErrors' => $wallErrors,
             'myIp' => $this->request->ip,
             'cronLast' => $settings->get('cron_last_run'),
         ], $this->t('integrations.title'), $status);

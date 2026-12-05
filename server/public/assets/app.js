@@ -778,6 +778,115 @@ document.addEventListener('change', (event) => {
     });
 })();
 
+// The wall screen changes slides on its own clock. Each live response can replace the cards without changing that clock.
+(() => {
+    const board = document.querySelector('body.wall [data-part="board"]');
+    if (!board) {
+        return;
+    }
+
+    let view = null;
+    let page = -1; // The overview comes before the first fleet page.
+    let capacity = 1;
+    let anchor = null;
+    let duration = 0;
+    let timer = 0;
+
+    const present = (previousStart = page * capacity) => {
+        if (!view) {
+            return;
+        }
+        const { overview, fleet, grid, cards, indicator } = view;
+        const onFleet = page >= 0;
+        overview.hidden = onFleet;
+        fleet.hidden = !onFleet;
+        if (!onFleet) {
+            return;
+        }
+
+        // Measure below the heading without cards temporarily causing a vertical scrollbar during refresh or resize.
+        grid.classList.add('wall-grid-measuring');
+        const style = getComputedStyle(grid);
+        const columnGap = parseFloat(style.columnGap) || 0;
+        const rowGap = parseFloat(style.rowGap) || 0;
+        const cardWidth = parseFloat(style.getPropertyValue('--wall-card-width'));
+        const cardHeight = parseFloat(style.gridAutoRows);
+        const bounds = grid.getBoundingClientRect();
+        const bottomPadding = parseFloat(getComputedStyle(document.body).paddingBottom) || 0;
+        const height = document.documentElement.clientHeight - (bounds.top + window.scrollY) - bottomPadding;
+        grid.classList.remove('wall-grid-measuring');
+        const columns = Math.max(1, Math.floor((bounds.width + columnGap) / (cardWidth + columnGap)) || 1);
+        const rows = Math.max(1, Math.floor((height + rowGap) / (cardHeight + rowGap)) || 1);
+        grid.style.setProperty('--wall-columns', columns);
+        capacity = columns * rows;
+
+        const anchoredIndex = cards.findIndex((card) => card.dataset.wallMachine === anchor);
+        const index = anchoredIndex < 0 ? Math.min(previousStart, cards.length - 1) : anchoredIndex;
+        page = Math.floor(index / capacity);
+        const start = page * capacity;
+        anchor = cards[index].dataset.wallMachine;
+        cards.forEach((card, i) => { card.hidden = i < start || i >= start + capacity; });
+        if (indicator) {
+            const template = indicator.dataset.template || '{current} / {total}';
+            indicator.textContent = template.replace('{current}', page + 1).replace('{total}', Math.ceil(cards.length / capacity));
+        }
+    };
+
+    const schedule = () => {
+        clearTimeout(timer);
+        if (duration > 0) {
+            timer = setTimeout(advance, duration);
+        }
+    };
+    const advance = () => {
+        if (page + 1 >= Math.ceil(view.cards.length / capacity)) {
+            page = -1;
+            anchor = null;
+        } else {
+            page++;
+            anchor = view.cards[page * capacity].dataset.wallMachine;
+        }
+        present();
+        schedule();
+    };
+
+    const sync = () => {
+        const deck = board.querySelector('[data-wall-deck]');
+        const overview = deck?.querySelector('[data-wall-overview]');
+        const fleet = deck?.querySelector('[data-wall-fleet]');
+        const grid = fleet?.querySelector('[data-wall-grid]');
+        const cards = grid ? [...grid.querySelectorAll('[data-wall-machine]')] : [];
+        const previousDuration = duration;
+        const previousStart = page * capacity;
+        const previousCards = page < 0 ? [] : view.cards.slice(previousStart, previousStart + capacity);
+        const seconds = Number(deck?.dataset.seconds);
+        const validSeconds = Number.isInteger(seconds) && seconds >= 5 && seconds <= 300;
+        view = overview && fleet && grid ? { overview, fleet, grid, cards, indicator: fleet.querySelector('[data-wall-page]') } : null;
+        duration = view && deck.dataset.mode === 'overview_fleet' && cards.length > 0 ? (validSeconds ? seconds : 10) * 1000 : 0;
+        if (duration === 0) {
+            page = -1;
+            anchor = null;
+        } else if (page >= 0 && !cards.some((card) => card.dataset.wallMachine === anchor)) {
+            const ids = new Set(cards.map((card) => card.dataset.wallMachine));
+            // A removed anchor can leave other cards from its page; keep one of them visible if possible.
+            anchor = previousCards.find((card) => ids.has(card.dataset.wallMachine))?.dataset.wallMachine ?? null;
+        }
+        present(previousStart);
+        if (duration !== previousDuration) {
+            schedule();
+        }
+    };
+
+    window.addEventListener('resize', () => present());
+    const header = board.parentElement.querySelector('.wall-head');
+    if (header && typeof ResizeObserver !== 'undefined') {
+        // At narrow widths the offline message may add a line while the card data stays the same.
+        new ResizeObserver(() => present()).observe(header);
+    }
+    document.addEventListener('custos:parts', sync);
+    sync();
+})();
+
 // The machine update picker starts with outdated machines. Checking a machine narrows the scope until the
 // administrator explicitly chooses a different one. Live updates leave a touched picker in place as usual.
 (() => {
