@@ -236,6 +236,18 @@ public sealed partial class BackupEngine
         {
             run.Cancellation.ThrowIfCancellationRequested();
             string location = target.Store.Combine(set.Location, file.PhysicalPath ?? file.Path);
+            if (file.PhysicalPath is not null && target.Store is LocalStore local)
+            {
+                try
+                {
+                    local.Session.Run(() => SetManifest.CheckLocalPath(set.Location, location));
+                }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                {
+                    return Messages.Format(Messages.VerifyFileProblem, file.Path, ex.Message);
+                }
+            }
+
             if (file.IsDirectory)
             {
                 if (!target.Store.FolderExists(location))

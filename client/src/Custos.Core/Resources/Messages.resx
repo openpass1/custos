@@ -885,7 +885,7 @@
     <value>{0}: the previous in-place backup was interrupted. Complete another backup before restoring.</value>
   </data>
   <data name="RestorePathLink" xml:space="preserve">
-    <value>The restore path passes through a link or junction at {0}. Choose an empty restore folder.</value>
+    <value>The mapped path passes through a link or junction at {0}.</value>
   </data>
   <data name="RestoreNoPlace" xml:space="preserve">
     <value>{0}: no source of the set fits this path; restore it into a folder instead.</value>
@@ -2018,7 +2018,7 @@ is missing on the new server gets the number of the old one. To see what a tar h
     <value>Individual names in the remote archive are not tested as destination paths.</value>
   </data>
   <data name="PathCheckOtherStore" xml:space="preserve">
-    <value>File-system length limits do not apply to this destination. Path compatibility was not tested.</value>
+    <value>Name and path limits were not tested for this destination type.</value>
   </data>
   <data name="PathCheckDatabase" xml:space="preserve">
     <value>Dump names and sizes are established during backup.</value>
@@ -2115,5 +2115,11 @@ is missing on the new server gets the number of the old one. To see what a tar h
   </data>
   <data name="CopyPathProbeFailed" xml:space="preserve">
     <value>Could not confirm the path limits of {0}: {1}. The backup will use the available limits.</value>
+  </data>
+  <data name="PathCheckStorageTimeout" xml:space="preserve">
+    <value>The destination took over 30 seconds to respond. Its paths remain unconfirmed.</value>
+  </data>
+  <data name="PathCheckStorageBusy" xml:space="preserve">
+    <value>The service is waiting for earlier storage probes. Repeat the test when the destination is available.</value>
   </data>
 </root>

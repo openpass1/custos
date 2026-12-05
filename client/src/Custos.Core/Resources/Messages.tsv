@@ -295,7 +295,7 @@ RestoreNotInChain	{0} is in no set of the chain and was not restored.	{0} нет
 RestorePathConflict	Multiple files would restore to {0}. Choose a restore folder that preserves their distinct names.	Несколько файлов восстановились бы по одному пути {0}. Выберите папку восстановления, поддерживающую разные имена.
 RestorePathLimit	{0}: the restore destination cannot accept the original path ({1}). Choose a shorter restore root or a volume that supports the original names.	{0}: место восстановления не принимает исходный путь ({1}). Выберите более короткий корень или том, поддерживающий исходные имена.
 IncompleteMappedCopy	{0}: the previous in-place backup was interrupted. Complete another backup before restoring.	{0}: запись в общую папку была прервана. Завершите новый запуск перед восстановлением.
-RestorePathLink	The restore path passes through a link or junction at {0}. Choose an empty restore folder.	В пути восстановления есть ссылка или точка соединения {0}. Выберите пустую папку восстановления.
+RestorePathLink	The mapped path passes through a link or junction at {0}.	Путь проходит через ссылку или точку соединения {0}.
 RestoreNoPlace	{0}: no source of the set fits this path; restore it into a folder instead.	{0}: путь не подходит ни к одному источнику набора; восстановите в отдельную папку.
 RestoreSkipped	Skipped, already there: {0}	Пропущен, уже есть: {0}
 RestoreFileFailed	Not restored: {0}: {1}	Не восстановлен {0}: {1}
@@ -685,7 +685,7 @@ SevenZipPreflightMemoryManual	There is too little available memory to start 7z c
 SevenZipEncodingMemory	7-Zip ran out of memory during compression (0x8007000E). Free up memory or select a smaller dictionary or fewer threads, then run the task again.	7-Zip не хватило памяти во время сжатия (0x8007000E). Освободите память или уменьшите словарь либо число потоков и запустите задание снова.
 PathCheckUnsupported	Task path testing is available in the Windows desktop edition.	Проверка путей задания доступна в основном клиенте Windows.
 PathCheckRemoteFiles	Individual names in the remote archive are not tested as destination paths.	Имена внутри удалённого архива не проверяются как пути назначения.
-PathCheckOtherStore	File-system length limits do not apply to this destination. Path compatibility was not tested.	Правила длины файловых путей к этому назначению неприменимы. Совместимость путей не проверялась.
+PathCheckOtherStore	Name and path limits were not tested for this destination type.	Для этого типа назначения проверка длины имён и путей не выполнялась.
 PathCheckDatabase	Dump names and sizes are established during backup.	Имена и размеры дампов определяются при резервном копировании.
 PathCheckIssue	{0} → {1}. {2}	{0} → {1}. {2}
 PathCheckPreview	Possible stored path: {0}.	Возможный путь в копии: {0}.
@@ -718,3 +718,5 @@ FullBecausePathFormat	A full backup starts a new chain because the path shorteni
 PathProbeInconclusive	Could not confirm all path limits. {0}	Часть ограничений пути не удалось подтвердить. {0}
 CopyPathCannotRepresent	The backup manifest cannot safely represent the path {0}. Rename it or choose another backup format.	Невозможно безопасно записать путь {0} в манифест. Переименуйте его или выберите другой формат копии.
 CopyPathProbeFailed	Could not confirm the path limits of {0}: {1}. The backup will use the available limits.	Не удалось подтвердить ограничения путей для {0}: {1}. Копирование продолжится с известными ограничениями.
+PathCheckStorageTimeout	The destination took over 30 seconds to respond. Its paths remain unconfirmed.	Назначение не ответило за 30 секунд. Совместимость его путей пока не установлена.
+PathCheckStorageBusy	The service is waiting for earlier storage probes. Repeat the test when the destination is available.	Служба ожидает завершения предыдущих проверок хранилищ. Повторите тест, когда назначение станет доступно.

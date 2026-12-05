@@ -64,7 +64,7 @@ internal sealed partial class AgentService
         return new OkResult { Ok = true };
     }
 
-    private void SourceVolumeTaskChanged(TaskDefinition? saved, string? deletedTaskId, bool probe = true)
+    private void SourceVolumeTaskChanged(TaskDefinition? saved, string? deletedTaskId, bool probe = true, bool credentialsChanged = false)
     {
         if (!SourceVolumesEnabled || (saved is null && deletedTaskId is null))
         {
@@ -83,7 +83,7 @@ internal sealed partial class AgentService
             }
             else if (saved is not null && _config.GetTask(saved.Id)?.Revision == saved.Revision)
             {
-                if (_sourceVolumes.TryGetValue(saved.Id, out var previous) && previous.Task.Revision == saved.Revision)
+                if (!credentialsChanged && _sourceVolumes.TryGetValue(saved.Id, out var previous) && previous.Task.Revision == saved.Revision)
                 {
                     return;
                 }
@@ -109,6 +109,33 @@ internal sealed partial class AgentService
         }
 
         WakeSourceVolumes();
+    }
+
+    private void RecheckCredentials(IEnumerable<string> changed)
+    {
+        if (!TestsFilePaths)
+        {
+            return;
+        }
+
+        var ids = changed.ToHashSet(StringComparer.OrdinalIgnoreCase);
+        if (ids.Count == 0)
+        {
+            return;
+        }
+
+        foreach (string id in ids)
+        {
+            LocalStore.ForgetPathProfiles(id);
+        }
+
+        foreach (var task in _config.GetTasks().Where(task =>
+            task.Sources.Any(s => s.CredentialId is { } id && ids.Contains(id)) ||
+            task.Destinations.Any(d => d.CredentialId is { } id && ids.Contains(id)) ||
+            task.DbServers.Any(db => db.CredentialId is { } id && ids.Contains(id))))
+        {
+            SourceVolumeTaskChanged(task, null, credentialsChanged: true);
+        }
     }
 
     private SourceVolumeInfo? DescribeSourceVolume(TaskDefinition task, RunRecord? lastRun, RunRecord? lastSuccess)

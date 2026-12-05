@@ -120,12 +120,65 @@ public sealed class MappedFileBackupTests : IDisposable
         var task = Task(nas, native);
         task.Layout.ShortenIncompatiblePaths = false;
         Limits(nas, new(MaxComponentUtf8: 64));
-        _temp.WriteFile("source/" + new string('ю', 49) + ".log", "data", Start.UtcDateTime);
+        _temp.WriteFile("source/" + new string('ю', 49) + ".doc", "data", Start.UtcDateTime);
         var result = Run(task, 0);
         Assert.Equal(RunStatuses.Error, result.Status);
         Assert.Empty(SetCatalog.Scan(nas, task.Id));
         Assert.Single(SetCatalog.Scan(native, task.Id));
         Assert.Null(_state.GetBackupState(task.Id).FullRunId);
+    }
+
+    [Fact]
+    public void Tight_total_budget_does_not_shorten_a_path_to_fit_a_staging_suffix()
+    {
+        string nas = _temp.Combine("nas");
+        var task = Task(nas);
+        task.Layout.ShortenIncompatiblePaths = false;
+        string folder = new('d', 46);
+        string file = folder + "/legal.txt";
+        _temp.WriteFile("source/" + file, "plain", Start.UtcDateTime);
+        int cap = Path.Combine(nas, "set", folder, BackupEngine.TemporaryNameExample).Length;
+        Limits(nas, new(MaxPathUtf16: cap));
+        var result = Run(task, 0);
+        Assert.True(result.Status == RunStatuses.Success, result.ErrorMessage);
+        Assert.Equal("plain", File.ReadAllText(Path.Combine(nas, "set", file)));
+    }
+
+    [Fact]
+    public void A_deletion_and_a_new_empty_folder_are_restorable_without_changed_file_bytes()
+    {
+        string nas = _temp.Combine("nas");
+        var task = Task(nas);
+        Limits(nas, new(MaxComponentUtf8: 64));
+        string old = _temp.WriteFile("source/removed", "data", Start.UtcDateTime);
+        Assert.Equal(RunStatuses.Success, Run(task, 0).Status);
+        File.Delete(old);
+        string folder = new('я', 45);
+        Directory.CreateDirectory(_temp.Combine("source", folder));
+        var update = Run(task, 1);
+        Assert.Equal(RunStatuses.Success, update.Status);
+        Assert.False(update.NothingToDo);
+        Assert.Equal(0, update.FilesProcessed);
+        string restored = _temp.Combine("recovered");
+        Assert.Equal(RunStatuses.Success, Restore(SetCatalog.Scan(nas, task.Id), restored).Status);
+        Assert.True(Directory.Exists(Path.Combine(restored, folder)));
+        Assert.False(File.Exists(Path.Combine(restored, "removed")));
+        Assert.True(Run(task, 2).NothingToDo);
+    }
+
+    [Fact]
+    public void A_file_created_after_alias_planning_is_not_replaced()
+    {
+        string final = _temp.Combine("short~alias.pdf");
+        using var store = new LocalStore(_temp.Path);
+        using (var writer = store.BeginWrite(final, BackupEngine.TempSuffix))
+        {
+            writer.Stream.Write("backup"u8);
+            File.WriteAllText(final, "someone else");
+            Assert.Throws<IOException>(() => store.CommitMapped(writer, final, replace: false));
+        }
+        Assert.Equal("someone else", File.ReadAllText(final));
+        Assert.Single(Directory.GetFiles(_temp.Path));
     }
 
     private TaskDefinition Task(params string[] destinations) => new()

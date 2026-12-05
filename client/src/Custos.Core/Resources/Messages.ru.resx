@@ -885,7 +885,7 @@
     <value>{0}: запись в общую папку была прервана. Завершите новый запуск перед восстановлением.</value>
   </data>
   <data name="RestorePathLink" xml:space="preserve">
-    <value>В пути восстановления есть ссылка или точка соединения {0}. Выберите пустую папку восстановления.</value>
+    <value>Путь проходит через ссылку или точку соединения {0}.</value>
   </data>
   <data name="RestoreNoPlace" xml:space="preserve">
     <value>{0}: путь не подходит ни к одному источнику набора; восстановите в отдельную папку.</value>
@@ -2018,7 +2018,7 @@
     <value>Имена внутри удалённого архива не проверяются как пути назначения.</value>
   </data>
   <data name="PathCheckOtherStore" xml:space="preserve">
-    <value>Правила длины файловых путей к этому назначению неприменимы. Совместимость путей не проверялась.</value>
+    <value>Для этого типа назначения проверка длины имён и путей не выполнялась.</value>
   </data>
   <data name="PathCheckDatabase" xml:space="preserve">
     <value>Имена и размеры дампов определяются при резервном копировании.</value>
@@ -2115,5 +2115,11 @@
   </data>
   <data name="CopyPathProbeFailed" xml:space="preserve">
     <value>Не удалось подтвердить ограничения путей для {0}: {1}. Копирование продолжится с известными ограничениями.</value>
+  </data>
+  <data name="PathCheckStorageTimeout" xml:space="preserve">
+    <value>Назначение не ответило за 30 секунд. Совместимость его путей пока не установлена.</value>
+  </data>
+  <data name="PathCheckStorageBusy" xml:space="preserve">
+    <value>Служба ожидает завершения предыдущих проверок хранилищ. Повторите тест, когда назначение станет доступно.</value>
   </data>
 </root>

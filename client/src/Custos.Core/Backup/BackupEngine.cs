@@ -702,7 +702,7 @@ public sealed partial class BackupEngine
                         _log.Write(RunLogLevel.Info, Messages.Format(Messages.FolderRenameRefused, target.Label));
                     }
 
-                    if (renames && target.PathLimits?.Problem(target.Root, target.SetName + SetCatalog.PartialSuffix) is not null)
+                    if (renames && target.PathLimits is { } limits && !FilePathMap.StageUnderPartialName(limits, target.Root, target.SetName))
                     {
                         // This storage accepts the final name only. The unfinished marker already supports in-place sets.
                         renames = false;
@@ -1026,13 +1026,20 @@ public sealed partial class BackupEngine
                 output.Writer.Close();
                 try
                 {
-                    output.Writer.Commit();
+                    if (output.Target.PathMap?.IsMapped(targetPath) == true)
+                    {
+                        ((LocalStore)store).CommitMapped(output.Writer, final, output.Target.PathMap.AlreadyOwned(targetPath));
+                    }
+                    else
+                    {
+                        output.Writer.Commit();
+                    }
                 }
                 catch (IOException ex) when (CanRetryLength(output.Target, ex))
                 {
                     final = OverflowPath(output.Target, targetPath, isDirectory: false);
                     CreateFolder(output.Target, store.Parent(final)!);
-                    store.MoveFile(output.Writer.ReadPath, final);
+                    ((LocalStore)store).CommitMapped(output.Writer, final, output.Target.PathMap!.AlreadyOwned(targetPath));
                 }
                 store.SetFileTimes(final, file.CreationUtc, file.LastWriteUtc, file.Attributes);
                 if (security is not null)

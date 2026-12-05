@@ -872,7 +872,7 @@ static partial class Messages
     /// <summary>{0}: the previous in-place backup was interrupted. Complete another backup before restoring.</summary>
     public static string IncompleteMappedCopy => Get(nameof(IncompleteMappedCopy));
 
-    /// <summary>The restore path passes through a link or junction at {0}. Choose an empty restore folder.</summary>
+    /// <summary>The mapped path passes through a link or junction at {0}.</summary>
     public static string RestorePathLink => Get(nameof(RestorePathLink));
 
     /// <summary>{0}: no source of the set fits this path; restore it into a folder instead.</summary>
@@ -1997,7 +1997,7 @@ static partial class Messages
     /// <summary>Individual names in the remote archive are not tested as destination paths.</summary>
     public static string PathCheckRemoteFiles => Get(nameof(PathCheckRemoteFiles));
 
-    /// <summary>File-system length limits do not apply to this destination. Path compatibility was not tested.</summary>
+    /// <summary>Name and path limits were not tested for this destination type.</summary>
     public static string PathCheckOtherStore => Get(nameof(PathCheckOtherStore));
 
     /// <summary>Dump names and sizes are established during backup.</summary>
@@ -2095,4 +2095,10 @@ static partial class Messages
 
     /// <summary>Could not confirm the path limits of {0}: {1}. The backup will use the available limits.</summary>
     public static string CopyPathProbeFailed => Get(nameof(CopyPathProbeFailed));
+
+    /// <summary>The destination took over 30 seconds to respond. Its paths remain unconfirmed.</summary>
+    public static string PathCheckStorageTimeout => Get(nameof(PathCheckStorageTimeout));
+
+    /// <summary>The service is waiting for earlier storage probes. Repeat the test when the destination is available.</summary>
+    public static string PathCheckStorageBusy => Get(nameof(PathCheckStorageBusy));
 }

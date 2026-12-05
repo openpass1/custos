@@ -63,6 +63,20 @@ public sealed class MappedSetRestoreTests : IDisposable
     }
 
     [Fact]
+    public void A_physical_alias_cannot_read_through_a_link_to_another_folder()
+    {
+        Assert.SkipWhen(OperatingSystem.IsWindows(), "Creating a directory symlink needs special privileges on Windows.");
+        var file = new ManifestFile("original.pdf", 4, _date, true, Hash("full")) { PhysicalPath = "link/file.pdf" };
+        var set = Write("one", BackupTypes.Full, [file]);
+        _temp.WriteFile("elsewhere/file.pdf", "full", _date);
+        Directory.CreateSymbolicLink(_temp.Combine("one", "link"), _temp.Combine("elsewhere"));
+
+        var result = Restore([set], set, _temp.Combine("output"));
+        Assert.Equal(RunStatuses.Error, result.Status);
+        Assert.False(File.Exists(_temp.Combine("output", "original.pdf")));
+    }
+
+    [Fact]
     public void Changed_format_discriminator_makes_the_set_unrecognizable_to_version_one_readers()
     {
         var set = Write("one", BackupTypes.Full, []);
@@ -154,8 +168,7 @@ public sealed class MappedSetRestoreTests : IDisposable
 
     private StoredSet Write(string name, string type, List<ManifestFile> files, bool inPlace = false, int version = SetManifestHeader.MappedPathsVersion)
     {
-        string folder = _temp.Combine(name);
-        Directory.CreateDirectory(folder);
+        string folder = Directory.CreateDirectory(_temp.Combine(name)).FullName;
         string manifest = Path.Combine(folder, SetManifest.FileName);
         var header = new SetManifestHeader
         {

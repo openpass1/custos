@@ -242,7 +242,7 @@ public sealed partial class RestoreEngine(IRunLog log, Action<RestoreProgress>? 
             {
                 request.WriteSession.Run(() =>
                 {
-                    CheckMappedDestination(root, directory);
+                    SetManifest.CheckLocalPath(root, directory);
                     Directory.CreateDirectory(directory);
                 });
             }
@@ -384,14 +384,20 @@ public sealed partial class RestoreEngine(IRunLog log, Action<RestoreProgress>? 
                 path = ArchivePaths.ToZip(path);
             }
 
-            using var input = store.OpenRead(store.Combine(set.Location, path));
+            string location = store.Combine(set.Location, path);
+            if (planned.File.PhysicalPath is not null && store is LocalStore local)
+            {
+                local.Session.Run(() => SetManifest.CheckLocalPath(set.Location, location));
+            }
+
+            using var input = store.OpenRead(location);
             readingBackup = false;
             if (planned.CheckedRoot is { } root)
             {
-                request.WriteSession.Run(() => CheckMappedDestination(root, planned.Destination));
+                request.WriteSession.Run(() => SetManifest.CheckLocalPath(root, planned.Destination));
             }
 
-            output = Output.Create(request.WriteSession, planned.Destination);
+            output = Output.Create(request.WriteSession, planned);
             var buffer = new byte[BufferSize];
             int read;
             while ((read = input.Read(buffer, 0, buffer.Length)) > 0)
@@ -422,42 +428,6 @@ public sealed partial class RestoreEngine(IRunLog log, Action<RestoreProgress>? 
         mapped && (error is PathTooLongException || (error.HResult & 0xFFFF) is 123 or 206)
             ? Messages.Format(Messages.RestorePathLimit, destination, error.Message)
             : Messages.Format(Messages.RestoreFileFailed, destination, error.Message);
-
-    // Honor the selected restore root even if its existing tree contains a junction to a different location.
-    private static void CheckMappedDestination(string root, string destination)
-    {
-        string relative = Path.GetRelativePath(root, destination);
-        if (relative == ".")
-        {
-            return;
-        }
-
-        if (!SafeSourcePath(relative))
-        {
-            throw new IOException(Messages.Format(Messages.RestoreNoPlace, destination));
-        }
-
-        string current = root;
-        foreach (string part in relative.Split(Path.DirectorySeparatorChar))
-        {
-            current = Path.Combine(current, part);
-            try
-            {
-                if ((File.GetAttributes(current) & FileAttributes.ReparsePoint) != 0)
-                {
-                    throw new IOException(Messages.Format(Messages.RestorePathLink, current));
-                }
-            }
-            catch (FileNotFoundException)
-            {
-                return;
-            }
-            catch (DirectoryNotFoundException)
-            {
-                return;
-            }
-        }
-    }
 
     private void RestoreFromArchive(RestoreRequest request, StoredSet set, List<Planned> todo, RestoreResult result, CancellationToken cancellationToken)
     {
@@ -503,7 +473,7 @@ public sealed partial class RestoreEngine(IRunLog log, Action<RestoreProgress>? 
                     Report(force: false);
                     try
                     {
-                        var output = Output.Create(request.WriteSession, planned.Destination);
+                        var output = Output.Create(request.WriteSession, planned);
                         output.Written = count =>
                         {
                             _progress.BytesDone += count;
@@ -768,12 +738,13 @@ public sealed partial class RestoreEngine(IRunLog log, Action<RestoreProgress>? 
             set => throw new NotSupportedException();
         }
 
-        public static Output Create(INetworkSession session, string destination)
+        public static Output Create(INetworkSession session, Planned planned)
         {
             var stream = session.Run(() =>
             {
-                Directory.CreateDirectory(Path.GetDirectoryName(destination)!);
-                return TemporaryCopyFile.Open(destination, BackupEngine.TempSuffix, FileAccess.Write, BufferSize);
+                Directory.CreateDirectory(Path.GetDirectoryName(planned.Destination)!);
+                return TemporaryCopyFile.Open(planned.Destination, BackupEngine.TempSuffix, FileAccess.Write, BufferSize,
+                    mappedRestore: planned.CheckedRoot is not null);
             });
             return new Output(stream, stream.Name);
         }

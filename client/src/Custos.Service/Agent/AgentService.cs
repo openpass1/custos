@@ -509,6 +509,7 @@ internal sealed partial class AgentService(ServiceInfo info, AgentEvents events,
             throw Refused(ex);
         }
 
+        RecheckCredentials(request.Credentials.Select(c => c.Credential.Id));
         foreach (var credential in request.Credentials)
         {
             Core.Cloud.OAuthTokens.Forget(credential.Credential.Id);
@@ -613,6 +614,7 @@ internal sealed partial class AgentService(ServiceInfo info, AgentEvents events,
         try
         {
             var saved = _config.SaveCredential(input.Credential, input.Password);
+            RecheckCredentials([saved.Id]);
             NoteConfigChange();
             PublishSnapshot();
             return saved;
@@ -633,6 +635,7 @@ internal sealed partial class AgentService(ServiceInfo info, AgentEvents events,
             }
 
             Core.Cloud.OAuthTokens.Forget(credentialId);
+            RecheckCredentials([credentialId]);
         }
         catch (ConfigException ex)
         {

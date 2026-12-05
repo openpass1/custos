@@ -282,10 +282,12 @@ public abstract class StoreWriter : IDisposable
     public virtual Stream Reopen() => throw new NotSupportedException();
 
     /// <summary>Closes the file and gives it its name.</summary>
-    public void Commit()
+    public void Commit() => CommitWith(CommitCore);
+
+    internal void CommitWith(Action publish)
     {
         Close();
-        CommitCore();
+        publish();
         _finished = true;
     }
 

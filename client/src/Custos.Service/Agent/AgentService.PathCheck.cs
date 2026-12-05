@@ -40,29 +40,17 @@ internal sealed partial class AgentService
                     continue;
                 }
 
-                if (!DestinationKinds.IsFileSystem(destination.Kind))
+                var inspected = InspectDestination(destination, work, token);
+                if (inspected is null)
                 {
-                    if (work.Manual)
-                    {
-                        using var other = Platform.OpenStore(destination);
-                        other.Cancellation = token;
-                        other.CheckReady();
-                        if (!destination.ProtectsFiles)
-                        {
-                            other.Probe();
-                        }
-                    }
-
                     check.Unavailable(label, Messages.PathCheckOtherStore);
-                    continue;
                 }
-
-                using var store = (LocalStore)Platform.OpenStore(destination);
-                store.CheckReady();
-                var profile = store.GetPathLimits(probe: work.Probe, refresh: work.Manual, token);
-                check.AddDestination(label, store, profile, setName, now);
+                else
+                {
+                    check.AddDestination(label, inspected, setName, now);
+                }
             }
-            catch (Exception ex) when (ex is BackupException or IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
+            catch (Exception ex) when (ex is BackupException or IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException or Custos.Core.Agent.ConfigException or System.ComponentModel.Win32Exception)
             {
                 check.Unavailable(label, ex.Message);
             }
@@ -99,6 +87,71 @@ internal sealed partial class AgentService
         }
     }
 
+    private sealed record InspectedDestination(string Root, bool MayStage, DestinationPathProfile Profile, IReadOnlySet<string> TakenNames);
+
+    // A native SMB call may keep waiting inside Windows even after cancellation. Let the volume scan carry on
+    // after a bounded wait, and cap the number of such workers so importing many tasks cannot exhaust threads.
+    private static readonly SemaphoreSlim PathProbeSlots = new(2);
+    private static readonly TimeSpan DestinationTimeout = TimeSpan.FromSeconds(30);
+
+    private InspectedDestination? InspectDestination(TaskDestination destination, SourceVolumeWork work, CancellationToken token)
+    {
+        if (!work.Manual && !DestinationKinds.IsFileSystem(destination.Kind))
+        {
+            return null;
+        }
+
+        if (!PathProbeSlots.Wait(0, token))
+        {
+            throw new IOException(Messages.PathCheckStorageBusy);
+        }
+
+        var cancel = CancellationTokenSource.CreateLinkedTokenSource(token);
+        var probe = Task.Run(() =>
+        {
+            using var store = Platform.OpenStore(destination);
+            store.Cancellation = cancel.Token;
+            store.CheckReady();
+            if (store is not LocalStore local)
+            {
+                if (work.Manual && !destination.ProtectsFiles)
+                {
+                    store.Probe();
+                }
+
+                return null;
+            }
+
+            var profile = local.GetPathLimits(probe: work.Probe, refresh: work.Manual, cancel.Token);
+            cancel.Token.ThrowIfCancellationRequested();
+            var needsSetName = work.Task.BackupType != BackupTypes.Mirror && (work.Task.Layout.SeparateFolders || work.Task.Archive.Format != ArchiveFormats.None);
+            IReadOnlySet<string> taken = needsSetName ? SetNaming.TakenNames(local, local.Root) : new HashSet<string>();
+            // The final run also asks whether it may rename a set. Avoid an extra pair of writes for each
+            // imported task that uses the same cached destination. The staged path covers both lengths.
+            bool mayStage = local.Worm is null;
+            return new InspectedDestination(local.Root, mayStage, profile, taken);
+        });
+
+        try
+        {
+            return probe.WaitAsync(DestinationTimeout, token).GetAwaiter().GetResult();
+        }
+        catch (TimeoutException)
+        {
+            cancel.Cancel();
+            throw new IOException(Messages.PathCheckStorageTimeout);
+        }
+        finally
+        {
+            _ = probe.ContinueWith(done =>
+            {
+                _ = done.Exception;
+                cancel.Dispose();
+                PathProbeSlots.Release();
+            }, CancellationToken.None, TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
+        }
+    }
+
     /// <summary>One metadata walk feeds all targets. Only the first details are held in memory or sent in live events.</summary>
     private sealed class TaskPathCheck : IDisposable
     {
@@ -118,9 +171,11 @@ internal sealed partial class AgentService
             _task = task;
             // Do not use any caller-supplied path segments. Retain at most the latest complete report per task.
             _finalPath = ReportFile(task.Id);
-            _temporaryPath = _finalPath + "." + Guid.NewGuid().ToString("N") + ".tmp";
+            _temporaryPath = _finalPath + ".tmp";
             try
             {
+                // Checks are serialized. Recover the previous unfinished report after a service crash.
+                File.Delete(_temporaryPath);
                 var stream = new FileStream(_temporaryPath, FileMode.CreateNew, FileAccess.Write, FileShare.Read);
                 _ownsTemporary = true;
                 _writer = new StreamWriter(stream, new UTF8Encoding(true));
@@ -142,13 +197,16 @@ internal sealed partial class AgentService
         {
             try
             {
-                File.Delete(ReportFile(taskId));
+                string path = ReportFile(taskId);
+                File.Delete(path);
+                File.Delete(path + ".tmp");
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
         }
 
-        public void AddDestination(string label, LocalStore store, DestinationPathProfile profile, string setName, DateTime now)
+        public void AddDestination(string label, InspectedDestination store, string setName, DateTime now)
         {
+            var profile = store.Profile;
             bool mirror = _task.BackupType == BackupTypes.Mirror;
             var target = new TargetCheck(label, store.Root, profile.Limits);
             _targets.Add(target);
@@ -158,7 +216,7 @@ internal sealed partial class AgentService
             {
                 string ext = _task.Archive.Format == ArchiveFormats.SevenZip ? ".7z" : ".zip";
                 string volume = _task.Archive.Format == ArchiveFormats.SevenZip && _task.Archive.SplitMb > 0 ? ".001" : string.Empty;
-                string archive = SetNaming.MakeUnique(SetNaming.TakenNames(store, store.Root), setName) + ext + volume;
+                string archive = SetNaming.MakeUnique(store.TakenNames, setName) + ext + volume;
                 CheckServiceName(target, archive);
                 CheckServiceName(target, archive + SetCatalog.PartialSuffix);
                 target.CheckSources = false;
@@ -170,8 +228,7 @@ internal sealed partial class AgentService
                 string folder;
                 try
                 {
-                    var taken = SetNaming.TakenNames(store, store.Root);
-                    folder = FilePathMap.UniqueSetName(profile.Limits, store.Root, setName, _task.Layout.ShortenIncompatiblePaths, taken);
+                    folder = FilePathMap.UniqueSetName(profile.Limits, store.Root, setName, _task.Layout.ShortenIncompatiblePaths, store.TakenNames);
                 }
                 catch (IOException ex)
                 {
@@ -181,7 +238,7 @@ internal sealed partial class AgentService
                 }
                 // The writer omits staging when its extra suffix would hit a limit.
                 string stage = folder + SetCatalog.PartialSuffix;
-                string selected = store.Worm is null && profile.Limits.Problem(store.Root, stage) is null ? stage : folder;
+                string selected = store.MayStage && FilePathMap.StageUnderPartialName(profile.Limits, store.Root, folder) ? stage : folder;
                 CheckServiceName(target, selected);
                 target.Root = Path.Combine(store.Root, selected);
             }
@@ -250,6 +307,11 @@ internal sealed partial class AgentService
         {
             ++target.Issues;
             ++_result.Issues;
+            if (_task.Layout.ShortenIncompatiblePaths && proposed is null)
+            {
+                _result.Incomplete = true;
+            }
+
             string line = Messages.Format(Messages.PathCheckIssue, path, target.Label, reason);
             if (!string.IsNullOrEmpty(proposed))
             {
@@ -349,7 +411,8 @@ internal sealed partial class AgentService
                 }
 
                 string summary = Messages.Format(_result.Incomplete ? Messages.PathCheckPartial : Messages.PathCheckFinished, _result.Issues);
-                log(_result.Incomplete || _result.Issues > 0 ? LogLineLevels.Warning : LogLineLevels.Info, summary);
+                bool warning = _result.Incomplete || (_result.Issues > 0 && !_task.Layout.ShortenIncompatiblePaths);
+                log(warning ? LogLineLevels.Warning : LogLineLevels.Info, summary);
             }
 
             return _result;

@@ -38,6 +38,11 @@ public sealed partial class BackupEngine
         }
 
         var header = target.SharedManifest;
+        if (run.Task.Layout.ShortenIncompatiblePaths && (header is null && target.Store.FileExists(target.Store.Combine(target.Root, SetManifest.FileName))
+            || header is not null && !string.Equals(header.TaskId, run.Task.Id, StringComparison.OrdinalIgnoreCase)))
+        {
+            throw new IOException(Messages.Format(Messages.CopyPathCollision, SetManifest.FileName));
+        }
         var marker = UnfinishedMarker.TryRead(target.Store, target.Root);
         if (marker?.State == UnfinishedMarker.MappedInPlaceWriting)
         {
@@ -107,7 +112,14 @@ public sealed partial class BackupEngine
                 {
                     return true;
                 }
-                previous = SetCatalog.ReadManifest(latest, null, target.Store).Files;
+                try
+                {
+                    previous = SetCatalog.ReadManifest(latest, null, target.Store).Files;
+                }
+                catch (InvalidDataException ex)
+                {
+                    throw new IOException(ex.Message, ex);
+                }
             }
             int count = 0;
             foreach (var entry in previous)

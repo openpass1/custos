@@ -36,6 +36,15 @@ public sealed class WindowsPathLimitTests
     }
 
     [Fact]
+    public void A_server_counting_code_points_does_not_get_a_utf16_limit_from_BMP_samples()
+    {
+        var boundary = WindowsPathProbe.MeasureBoundary(255,
+            (bytes, width) => WindowsPathProbe.Name(bytes, width).EnumerateRunes().Count() <= 143);
+        Assert.Null(boundary.Utf16);
+        Assert.Null(boundary.Utf8);
+    }
+
+    [Fact]
     public void An_accepted_sample_or_failed_unicode_control_is_not_a_measured_limit()
     {
         var all = WindowsPathProbe.MeasureBoundary(255, (_, _) => true);

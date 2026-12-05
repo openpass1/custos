@@ -233,7 +233,7 @@ internal static class WindowsPathProbe
         return (null, null);
     }
 
-    // width=1,2,3 generates three different legal names with exactly the requested UTF-8 byte length.
+    // Each alphabet generates legal names with exactly the requested UTF-8 byte length.
     // Agreement across alphabets at adjacent accepted/rejected lengths distinguishes bytes from UTF-16 units.
     internal static Boundary MeasureBoundary(int ceiling, Func<int, int, bool> fits)
     {
@@ -249,7 +249,15 @@ internal static class WindowsPathProbe
         int doubled = PrefixLength + (ascii - PrefixLength) * 2;
         if (fits(doubled, 2))
         {
-            if (!fits(ascii + 1, 1) && !fits(doubled + 2, 2))
+            // A supplementary character counts as two UTF-16 units. Check both sides of the
+            // boundary so a server counting Unicode code points is not mistaken for UTF-16.
+            static int AstralBytes(int units)
+            {
+                int extra = units - PrefixLength;
+                return PrefixLength + extra / 2 * 4 + extra % 2;
+            }
+            if (!fits(ascii + 1, 1) && !fits(doubled + 2, 2)
+                && fits(AstralBytes(ascii), 4) && !fits(AstralBytes(ascii + 1), 4))
             {
                 units = ascii;
             }
@@ -257,7 +265,8 @@ internal static class WindowsPathProbe
         else
         {
             int end = Largest(shortest, doubled - 1, n => fits(n, 2));
-            if (fits(end, 3) && !fits(end + 1, 3) && !fits(end + 1, 2))
+            if (fits(end, 3) && !fits(end + 1, 3) && !fits(end + 1, 2)
+                && fits(end, 4) && !fits(end + 1, 4))
             {
                 bytes = end;
             }
@@ -290,8 +299,15 @@ internal static class WindowsPathProbe
     {
         string prefix = DestinationStore.ProbePrefix + Guid.NewGuid().ToString("N")[..8];
         int remaining = bytes - prefix.Length;
-        return prefix + new string(width == 1 ? 'x' : width == 2 ? 'ж' : '界', remaining / width)
-            + new string('x', remaining % width);
+        string letters = width switch
+        {
+            1 => new string('x', remaining),
+            2 => new string('ж', remaining / 2),
+            3 => new string('界', remaining / 3),
+            4 => string.Concat(Enumerable.Repeat("🙂", remaining / 4)),
+            _ => throw new ArgumentOutOfRangeException(nameof(width)),
+        };
+        return prefix + letters + new string('x', remaining % width);
     }
 
     private static bool IsLengthError(IOException ex) => ex is PathTooLongException

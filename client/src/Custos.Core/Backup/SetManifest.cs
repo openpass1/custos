@@ -846,6 +846,42 @@ public static class SetManifest
         return Archives.ArchivePaths.ToZip(path).Split('/').All(part => !part.EndsWith(' ') && !part.EndsWith('.'));
     }
 
+    /// <summary>A mapped relative name cannot redirect I/O through a link in an existing local tree.</summary>
+    internal static void CheckLocalPath(string root, string location)
+    {
+        string relative = Path.GetRelativePath(root, location);
+        if (relative == ".")
+        {
+            return;
+        }
+
+        if (!IsSafeMappedPath(relative))
+        {
+            throw new IOException(Messages.Format(Messages.RestoreNoPlace, location));
+        }
+
+        string current = root;
+        foreach (string part in relative.Split(Path.DirectorySeparatorChar))
+        {
+            current = Path.Combine(current, part);
+            try
+            {
+                if ((File.GetAttributes(current) & FileAttributes.ReparsePoint) != 0)
+                {
+                    throw new IOException(Messages.Format(Messages.RestorePathLink, current));
+                }
+            }
+            catch (FileNotFoundException)
+            {
+                return;
+            }
+            catch (DirectoryNotFoundException)
+            {
+                return;
+            }
+        }
+    }
+
     private static void WriteNullable(Utf8JsonWriter writer, string name, string? value)
     {
         if (value is null)

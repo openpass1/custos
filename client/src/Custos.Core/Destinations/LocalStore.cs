@@ -276,6 +276,23 @@ public sealed partial class LocalStore : DestinationStore
 
     internal void MoveFileWithoutReplacing(string source, string target) => _session.Run(() => File.Move(source, target));
 
+    /// <summary>A new generated alias is published exclusively. Another process can still create an unrelated
+    /// file with that name after our plan and before the rename.</summary>
+    internal void CommitMapped(StoreWriter writer, string path, bool replace)
+    {
+        writer.CommitWith(() =>
+        {
+            if (replace)
+            {
+                MoveFile(writer.ReadPath, path);
+            }
+            else
+            {
+                _session.Run(() => File.Move(writer.ReadPath, path));
+            }
+        });
+    }
+
     public override void MoveFile(string source, string target) => _session.Run(() =>
     {
         FileAttributes? held = TryGetAttributes(target);

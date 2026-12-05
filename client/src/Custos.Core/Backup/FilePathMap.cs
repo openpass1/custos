@@ -95,6 +95,15 @@ public sealed class FilePathMap
             ?? throw new IOException(Messages.Format(Messages.CopyPathNoRoom, expanded, absoluteRoot));
     }
 
+    /// <summary>A tight total path budget applies to descendants too. The in-place marker keeps the final
+    /// directory name short during the entire transfer on such destinations.</summary>
+    public static bool StageUnderPartialName(FilePathLimits limits, string root, string setName)
+    {
+        ArgumentNullException.ThrowIfNull(limits);
+        return limits.MaxPathUtf8 is null && limits.MaxPathUtf16 is not < 32767 &&
+            limits.Problem(root, setName + SetCatalog.PartialSuffix) is null;
+    }
+
     public static string UniqueSetName(FilePathLimits limits, string root, string requested, bool adapt, IReadOnlySet<string> taken)
     {
         for (int i = 1; ; i++)
@@ -111,6 +120,9 @@ public sealed class FilePathMap
     public string Resolve(string logical) => _mapped.GetValueOrDefault(logical, logical);
 
     internal bool IsMapped(string logical) => _mapped.ContainsKey(logical);
+
+    internal bool AlreadyOwned(string logical) =>
+        _previous.TryGetValue(logical, out string? previous) && Names.Equals(Resolve(logical), previous);
 
     // Used only after a filesystem rejects an actual operation with a confirmed length error.
     internal string Overflow(string logical, bool folder)
