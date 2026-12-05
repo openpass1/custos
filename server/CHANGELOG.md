@@ -18,7 +18,7 @@ How to write it:
 - Download a newer Windows Monitor installer directly from the Updates page.
 
 ### Improved
-- Give the installed Windows Monitor and its Start menu shortcut their own icon.
+- Use the CUSTOS shield with a machine management badge for the Windows installer, installed app and Start menu.
 
 ### Fixed
 - Open the Windows Monitor installer without an error before the administrator password page.
