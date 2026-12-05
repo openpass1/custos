@@ -7,7 +7,7 @@
  * @var array<string, array> $waitingSevenZip @var int $uploadLimit
  * @var string $repo @var bool $releasesOn @var string $releasesCheckedAt @var string $releasesError @var ?array $siteLatest
  * @var string $releaseChannel
- * @var bool $siteInstallerManaged @var ?array $siteNewer @var ?array $siteState @var string $cronLastRun
+ * @var bool $siteInstallerManaged @var ?string $siteInstallerUrl @var ?array $siteNewer @var ?array $siteState @var string $cronLastRun
  */
 use Custos\Domain\Agents;
 use Custos\Domain\Packages;
@@ -107,7 +107,9 @@ $cronAge = $cronLastRun === '' ? null : time() - (int) strtotime($cronLastRun . 
     <?php endif ?>
 
     <div class="buttons wrap-actions">
-        <?php if (!$siteInstallerManaged && $siteNewer !== null && !$siteBusy): ?>
+        <?php if ($siteInstallerManaged && $siteInstallerUrl !== null): ?>
+            <a class="button-link primary" href="<?= e($siteInstallerUrl) ?>"><?= icon('download') ?><?= e(t('site.action.download_installer', ['version' => $siteNewer['version']])) ?></a>
+        <?php elseif (!$siteInstallerManaged && $siteNewer !== null && !$siteBusy): ?>
             <form method="post" action="<?= e(url('/updates/site/install')) ?>" data-confirm="<?= e(t('site.confirm.install', ['version' => $siteNewer['version']])) ?>">
                 <?= csrf_field() ?><input type="hidden" name="release_selection" value="<?= $selection($siteNewer) ?>">
                 <button type="submit"><?= e(t('site.action.install', ['version' => $siteNewer['version']])) ?></button>

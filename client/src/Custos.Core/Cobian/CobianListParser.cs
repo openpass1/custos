@@ -189,6 +189,28 @@ public static class CobianListParser
         return items;
     }
 
+    // A plain Cobian 11 filter is a typed record with two trailing fields set to zero.
+    // ReadPathList has already removed the type and the outer CommaText quoting.
+    private static readonly string UnconditionalFilterSuffix = ",0," + new string('0', 64);
+
+    internal static bool TryReadUnconditionalMask(string value, out string mask)
+    {
+        mask = value;
+        if (!value.EndsWith(UnconditionalFilterSuffix, StringComparison.Ordinal))
+        {
+            return false;
+        }
+
+        mask = value[..^UnconditionalFilterSuffix.Length].Trim();
+        if (mask.Length >= 2 && mask[0] == '"' && mask[^1] == '"')
+        {
+            // The mask itself can be a quoted field within the already unquoted record.
+            mask = mask[1..^1].Replace("\"\"", "\"", StringComparison.Ordinal);
+        }
+
+        return true;
+    }
+
     /// <summary>
     /// Decodes Cobian's <c>Date/Time</c>: 64 characters '0' and '1', the bits of a Delphi <c>TDateTime</c> (a double
     /// counting days from 30.12.1899). Returns null if the text is not such a value.

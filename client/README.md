@@ -10,6 +10,11 @@ Download `CUSTOS-Setup-<version>.exe` from a [release](https://github.com/openpa
 includes Windows and run it as an administrator. For Windows 7 SP1 and 8.1, see the
 [legacy edition](#edition-for-windows-7-and-81).
 
+On **Windows 10** with an x64 CPU below x86-64-v2, install the x86 Legacy edition manually. Download
+`CUSTOS-Legacy-Setup-<version>.exe` from a `client-legacy-v…` release, run it as administrator and choose
+**Yes** when it asks whether to install the edition for Windows 7 and 8.1 anyway. Its available features
+and update packages are listed in the [Legacy guide](#edition-for-windows-7-and-81).
+
 In the main window, create a task, add a source and a destination, then choose a schedule. Save the task, run it once
 and check the result. [Connect to CUSTOS Monitor](#monitoring-server) if you want to manage the machine remotely.
 
@@ -22,9 +27,54 @@ and check the result. [Connect to CUSTOS Monitor](#monitoring-server) if you wan
    source and backup storage. Leave **Skip it** selected for existing files and choose **Restore**.
 4. Check the result in the restore dialog. Open several restored files and compare them with the originals.
 
+## Task settings and logs
+
+### Hardware requirements
+
+Starting with 1.7.0, the standard clients use .NET 11. Their x64 builds require x86-64-v2, including SSE4.1, SSE4.2
+and POPCNT. Intel Core 2 and AMD K8 and Family 10h processors fall below this baseline.
+Expose the full x86-64-v2 feature set to virtual machines before updating. Linux ARM64 and Apple silicon
+use native ARM64 builds. The legacy Windows edition uses .NET 6 x86.
+[.NET hardware requirements](https://learn.microsoft.com/dotnet/core/whats-new/dotnet-11/runtime#updated-minimum-hardware-requirements).
+
+### Backup type and source size
+
+New tasks in the desktop window start with **Full** selected under **Backup type**. Cloning a task or importing a
+CUSTOS task file preserves the original backup type.
+
+The **Size** column and the task card show the total size of source files after filters. CUSTOS measures accessible
+files and folders in the background when the service starts and when you save a task. A backup can refresh the size
+from its own scan, including for a server read over SSH. The total excludes database dumps and includes the full
+file selection even for incremental or differential tasks. On Linux, the service installed with the Desktop package
+provides this estimate.
+
+### 7-Zip compression
+
+Under **Compression and checks**, select **7z** and a compression level above zero to see **Dictionary size**,
+**Compression threads** and the **Compression memory** estimate. **Auto** starts with the standard dictionary for
+the selected level and caps threads at the number of available physical cores.
+
+Before writing the archive, the service checks available RAM and can reduce automatic settings to fit. Windows also
+checks available commit, Linux accounts for the service's cgroup memory limits, and macOS accounts for system memory
+pressure. The Legacy edition also accounts for its 32-bit process limit. CUSTOS keeps manually chosen values and
+reports insufficient memory in the run log if the settings cannot fit.
+
+### Copy and diagnose a run
+
+In **Log** or in a run log, use Shift to select a range and Ctrl (Command on macOS) to select individual entries.
+Copy them with the context menu or Ctrl+C (Command+C on macOS). Open a run log by double-clicking its row in
+**Run history**. **Copy all** includes entries hidden by the current filter or display limit.
+
+Administrators can enable **Backup diagnostics (Debug)** in **Logs and copying** under **Settings**. In the standard
+desktop clients, open **All settings…** first. New run logs include stage timings, file and data volumes, destination
+details, memory use and error codes. For 7z they also show the compression plan and the results of 7-Zip calls.
+Connected agents can send the log to Monitor.
+
 ## Projects
 
-C# / .NET 10 for the current agents, and .NET 6 x86 for legacy Windows. Specification:
+The standard clients use C# 15.
+
+Specification:
 [`docs/CUSTOS-client.md`](../docs/CUSTOS-client.md), interface design: [`docs/client-ui.md`](../docs/client-ui.md) (both in Russian).
 
 | Project | Output | What it is |
@@ -40,13 +90,13 @@ C# / .NET 10 for the current agents, and .NET 6 x86 for legacy Windows. Specific
 | `tests/Custos.Mac.Tests`, `tests/Custos.Mac.Shots` | | Tests of the macOS program (its service started inside the tests and driven over its socket) and pictures of every window |
 | `mac/` | | The macOS installer: `build-mac.sh`, `build-7z.sh`, the launchd jobs, the uninstaller |
 | `src/Custos.Linux`, `linux/` | `custos` | Linux systemd service and command-line client, with x86_64 and ARM64 packages |
-| `src/Custos.Linux.Desktop`, `src/Custos.Desktop`, `linux/desktop/` | `custos-gui` | Avalonia preview that connects to the Linux agent over a local socket |
+| `src/Custos.Linux.Desktop`, `src/Custos.Desktop`, `linux/desktop/` | `custos-gui` | Avalonia window that connects to the Linux agent over a local socket |
 | `tests/Custos.Linux.Tests` | | Linux agent and platform tests |
 | `installer/custos.iss` | | Inno Setup script |
 
 ## Build
 
-Needs Windows x64 with the [.NET 10 SDK](https://dotnet.microsoft.com/download/dotnet/10.0) and
+Needs Windows x64 with the [.NET 11 SDK](https://dotnet.microsoft.com/download/dotnet/11.0) and
 [Inno Setup 6.3+](https://jrsoftware.org/isdl.php). 7-Zip need not be installed (see below).
 
 ```powershell
@@ -58,8 +108,9 @@ The installer appears in `artifacts\installer\CUSTOS-Setup-<version>.exe`, the u
 server in `artifacts\update\custos-<version>.zip` (the program files and `manifest.json` with the SHA-256 of each).
 Options: `-SkipTests`, `-SkipInstaller`, `-Version 0.4.1`, `-TestUpdateVersion 0.4.1.1` (also builds the same code
 with a higher version into `artifacts\update-test\custos-0.4.1.1-test.zip`, to try an update from the server on a
-machine installed from this very build), `-RefreshRuntime`. The first build downloads the .NET Desktop Runtime
-installer (about 60 MB) into `installer\redist`; it is bundled into setup.exe so that target machines need no internet.
+machine installed from this very build). The standard installer and update ZIP include the runtime, so existing
+clients can upgrade from .NET 10 offline. Rebuild and deploy CUSTOS to deliver .NET runtime servicing updates.
+Use `-RefreshRuntime` with `-Legacy` to refresh its bundled Desktop Runtime installer.
 
 `7z.dll` always comes from the 7-Zip build pinned in [`installer/7-zip.json`](installer/7-zip.json) (version, links and
 SHA-256 of the official x64 installer and `7zr.exe` from [github.com/ip7z/7zip](https://github.com/ip7z/7zip/releases)).
@@ -82,7 +133,7 @@ the same script starts the servers on a development machine and prints the `CUST
 MinIO no longer publishes programs or images, so the job builds the server from its source with Go at a fixed version
 and keeps the result in the Actions cache.
 
-For development: `dotnet build Custos.sln` and `dotnet test Custos.sln`. The solution also builds on Linux and macOS
+For development: `dotnet build Custos.sln` and `dotnet test --solution Custos.sln`. The solution also builds on Linux and macOS
 (tests that need Windows are skipped there, and the window tests are not run).
 
 The window tests open windows on the desktop for a moment; a test that waits longer than a minute (a message box
@@ -98,8 +149,7 @@ A separate build of the same code for old computers: **.NET 6, 32-bit (x86)**, f
 «CUSTOS for Windows 7 and 8.1»: `CUSTOS-Legacy-Setup-<version>.exe`) and updated only when something serious breaks.
 Windows 7 and 8.1 and .NET 6 get no more fixes from Microsoft, so use it only where Windows cannot be upgraded.
 
-- **Setup.** The installer carries the x86 .NET 6 Desktop Runtime and installs it when missing, like the standard
-  one does with .NET 10. It refuses Windows 8 (8.0, needs the free update to 8.1), and Windows 7 without the updates
+- **Setup.** The installer carries the x86 .NET 6 Desktop Runtime and installs it when missing. It refuses Windows 8 (8.0, needs the free update to 8.1), and Windows 7 without the updates
   .NET 6 needs: KB3063858 and the Universal C Runtime (KB2999226 or the Visual C++ 2015-2019 Redistributable x86). On
   Windows 10 and later it suggests the standard CUSTOS instead.
 - **Not in this edition:** cloud drives (Google Drive, Yandex Disk, Dropbox: their sign-in needs a current browser),
@@ -117,7 +167,7 @@ Windows 7 and 8.1 and .NET 6 get no more fixes from Microsoft, so use it only wh
   the channel and the Legacy package for distribution on the Monitor **Updates** page.
 - **Journal.** Each entry shows its full local date and time, including seconds, in both the main journal
   and individual run logs.
-- **Build:** `powershell -ExecutionPolicy Bypass -File .\build.ps1 -Legacy` with the same .NET 10 SDK. It downloads
+- **Build:** `powershell -ExecutionPolicy Bypass -File .\build.ps1 -Legacy` with the same .NET 11 SDK. It downloads
   the x86 .NET 6 Desktop Runtime and the 32-bit 7-Zip installer (`installer32Url` in `7-zip.json`) and writes
   `artifacts-legacy\installer\CUSTOS-Legacy-Setup-<version>.exe` and `artifacts-legacy\update\custos-legacy-<version>.zip`.
   Tests are not run for this edition (they run on the standard one; the code is the same). In code the edition is
@@ -194,11 +244,11 @@ The copies already made are never touched.
 | `/var/run/custos.sock` | The connection between the window and the service |
 | `~/Library/Application Support/CUSTOS/` | Window size, card and columns of this user |
 
-**Build** (on a Mac with Apple silicon or Intel, the [.NET 10 SDK](https://dotnet.microsoft.com/download/dotnet/10.0) and the
+**Build** (on a Mac with Apple silicon or Intel, the [.NET 11 SDK](https://dotnet.microsoft.com/download/dotnet/11.0) and the
 command line tools of Xcode: `xcode-select --install`):
 
 ```sh
-bash client/mac/build-mac.sh 1.0.1
+bash client/mac/build-mac.sh 1.7.0
 ```
 
 The installer appears in `client/artifacts-mac/Custos-<version>.pkg`, the update package in
@@ -213,19 +263,19 @@ installer, the update package and the pictures of the windows for 14 days.
 
 ## Linux Desktop
 
-The desktop package installs the Linux agent and adds CUSTOS to the applications menu. Use the `.deb` for compatible
-Debian, Ubuntu and Linux Mint desktops or the `.rpm` for Fedora. Set up and run local backup tasks from the window.
-Connecting to Monitor is optional for local backups. See the [desktop guide](linux/desktop/README.md) for downloads,
-installation and setup.
+The desktop package installs the Linux agent and adds CUSTOS to the applications menu. Use the `.deb` on
+Ubuntu 22.04 or newer, Debian 12 or newer, or a compatible Linux Mint release. Use the `.rpm` on Fedora or Rocky Linux.
+Set up and run local backup tasks from the window. Connecting to Monitor is optional for local backups. See the
+[desktop guide](linux/desktop/README.md) for downloads, installation and setup.
 
 ## CUSTOS for Linux
 
 The Linux agent is a systemd service for backups, archives, schedules, retention and verification. For a headless
 installation, create and edit the server's tasks in CUSTOS Monitor.
-It needs x86_64 or ARM64 (aarch64), glibc 2.28 or newer and systemd: Ubuntu 20.04+, Debian 10+, RHEL, AlmaLinux,
-Rocky and Oracle Linux 8+, openSUSE 15. Alpine and CentOS 7 cannot run it.
+Use Ubuntu 22.04 or newer, Debian 12 or newer, version 8 or newer of RHEL, AlmaLinux, Rocky Linux or Oracle Linux,
+or openSUSE Leap 15.6 or 16. The agent requires systemd and glibc, and ships for x86-64-v2 and ARM64 (aarch64).
 
-**Install from Monitor** (1.4.1 or newer recommended). First download or upload the Linux update package under
+**Install from Monitor.** First download or upload the Linux update package under
 **Updates**. Then open **Connect** (or **Machines** → **Add a machine**), copy the command for Linux and run it on the
 Linux machine:
 
@@ -294,8 +344,8 @@ restores to the selected date and leaves existing files alone by default. Use `-
 locations. `--dumps-to /srv/dumps` puts saved database dumps in a separate folder. Use `custos restore help` for encrypted
 archives and the exit codes. `start` shows progress until the restore finishes. Ctrl+C requests cancellation of that restore.
 
-**Restore from the monitoring site.** With Linux client 1.4.0+ and CUSTOS Monitor 1.4.2+, open an existing task on
-an approved Linux machine. Choose **More** → **Restore backup files** → **Find available backups**, then select a backup
+**Restore from the monitoring site.** In CUSTOS Monitor, open an existing task on an approved Linux machine.
+Choose **More** → **Restore backup files** → **Find available backups**, then select a backup
 set and choose **Restore**. The agent must allow the site to change tasks. Use **Request status** to get the current
 progress or result and **Stop restore** to request cancellation.
 
@@ -306,8 +356,8 @@ in that directory. The agent uses the task's saved account and archive password,
 enter a password for this restore.
 
 **Cloud drives.** On the desktop, [connect accounts in the CUSTOS window](linux/desktop/README.md#connect-a-cloud-drive).
-On a headless server, connect each account from the terminal, then select it as a destination in CUSTOS Monitor
-1.4.2 or newer. `custos cloud list` shows the connected accounts and their IDs. To renew access without changing tasks,
+On a headless server, connect each account from the terminal, then select it as a destination in CUSTOS Monitor.
+`custos cloud list` shows the connected accounts and their IDs. To renew access without changing tasks,
 pass `--account <id>` to the login command.
 
 ```sh
@@ -330,9 +380,11 @@ application, follow the [registration steps](#custos-applications-at-the-service
 with `sudo custos cloud app gdrive` (or `yadisk` or `dropbox`). Google Drive and Yandex Disk require the app secret.
 The terminal hides the code and secret as you type. The service keeps the account tokens on the Linux server.
 
-**Updates.** On the site, **Updates** has a section for CUSTOS for Linux: the package `custos-linux-<version>.zip`
-(both processors in one) goes only to Linux machines. The service replaces the program itself and puts the old one back
-if the new one does not start. Running the install command again also updates; settings, tasks and logs stay.
+**Updates.** For a Monitor-managed agent, use the `custos-linux-<version>.zip` package in **Updates**. The service
+rolls back the update if the new version fails to start. For a standalone agent, run `custos update channel` to see
+its channel. To change it, run `sudo custos update channel stable` or `sudo custos update channel preview`. Use
+`sudo custos update check` to check for a release and `sudo custos update install` to install it. Running the install
+command again also updates the agent. Updates retain settings, tasks and logs.
 
 **Uninstall:** `sudo /opt/custos/uninstall.sh` removes the program and keeps the settings, the database and the logs;
 `--purge` removes them too. The copies already made are never touched.
@@ -348,15 +400,15 @@ if the new one does not start. Running the install command again also updates; s
 | `/var/log/custos` | The logs |
 | `/run/custos.sock` | The connection between the commands and the service |
 
-**Build** (on Linux with the [.NET 10 SDK](https://dotnet.microsoft.com/download/dotnet/10.0) and Docker, on an x86_64
+**Build** (on Linux with the [.NET 11 SDK](https://dotnet.microsoft.com/download/dotnet/11.0) and Docker, on an x86_64
 machine for x64 and an ARM machine for arm64):
 
 ```sh
-bash client/linux/build-linux.sh 1.0.1 x64          # client/artifacts-linux/custos-linux-x64.tar.gz
-bash client/linux/build-linux.sh package 1.0.1      # custos-linux-1.0.1.zip from both archives
+bash client/linux/build-linux.sh 1.7.0 x64          # client/artifacts-linux/custos-linux-x64.tar.gz
+bash client/linux/build-linux.sh package 1.7.0      # custos-linux-1.7.0.zip from both archives
 ```
 
-`7z.so` and SQLite are built in AlmaLinux 8 (Docker), so that glibc 2.28 is enough. GitHub Actions does the same for
+`7z.so` and SQLite are built in AlmaLinux 8 (Docker) against glibc 2.28. GitHub Actions does the same for
 every change under `client/` (workflow `Linux agent`): on an x86_64 and an ARM machine it runs the tests (as root too,
 with LVM, btrfs and XFS on loop disks), installs the program with `install.sh`, tests the installed service and removes
 it; then it starts the program on other distributions in containers and makes the update package.
@@ -606,11 +658,14 @@ server. Cancelling keeps the connection and its queue.
 After connecting, the computer appears on the site under «Machines» as «awaiting approval». Until it is approved, the
 service sends only heartbeats; after approval it sends run reports, progress, a snapshot of its settings and the
 inventory of backups (every 6 hours). If the server cannot be reached, the reports wait in a queue (`custos.db`, up to
-10,000) and go out in order when the connection is back. The state of the connection is shown in the status bar of the
-main window and in the settings.
+10,000) and go out in order when the connection is back. The standard desktop status bar shows a green indicator
+for an approved machine in contact, an amber indicator when the connection needs attention, or a muted cloud when
+Monitor is unconfigured. The settings show the address and last contact.
 
-- **«Allow the server to change tasks»** (in the settings, on by default): without it the server can start and stop
-  tasks, ask for logs and install updates, but cannot change tasks and settings.
+- **Allow the server to change tasks** in **Monitoring server** is on by default. It controls remote edits to tasks,
+  accounts and settings, including new start times from **Optimization → Schedule planner** in Monitor. To apply
+  start times, use a standard client 1.6.2 or newer or Legacy 1.1.1 or newer. The client keeps any newer task edits.
+  Remote starts, stops, log requests and updates remain available with this permission off.
 - **Update from the server:** the package `custos-<version>.zip` from a build is uploaded to the site («Updates») and
   installed on the chosen computers. The service checks the server's signature and the SHA-256, waits for the current
   task to end and starts `Custos.Updater.exe`: it stops the service, replaces the files (the previous ones are kept in
@@ -804,9 +859,7 @@ or the tray as the user left it. This applies on the first update **from** a ver
 - The «Log» tab shows the last 2000 lines of all tasks and filters them by level, by the selected tasks and by text; the
   same lines go to `logs\journal\YYYY-MM-DD.log`. The full log of a run (with every file at «Every file» detail) opens
   with a double click on the run in «Run history».
-- Administrators can enable **Backup diagnostics (Debug)** under **Settings → All settings… → Logs and copying**.
-  New run logs include stage timings, data volumes, destinations, memory use and error codes. Archive runs also
-  report 7-Zip call results and details of failed writes. Connected agents share run logs with Monitor as usual.
+- To collect and copy diagnostics for a backup, see [Copy and diagnose a run](#copy-and-diagnose-a-run).
 - Windows event log "Application", source `CUSTOS`: 1000 service started, 1001 service stopped,
   2000-2005 runs, 2006-2008 shutdown or sleep after a run (done, cancelled, failed), 3002 7z.dll missing or unusable,
   3003/3004 7-Zip updated / update failed, 1100/1101 monitoring server lost for 5 minutes / back, 4000/4001 update

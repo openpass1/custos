@@ -7,7 +7,7 @@ namespace Custos.Core;
 /// <summary>
 /// Which edition of CUSTOS this is (client/Directory.Build.props):
 /// <list type="bullet">
-/// <item>standard: .NET 10, 64-bit, Windows 10 / Server 2019 and later;</item>
+/// <item>standard: .NET 11, 64-bit, Windows 10 / Server 2019 and later;</item>
 /// <item>legacy: .NET 6, 32-bit, Windows 7 SP1 and 8.1 (built with <c>-p:CustosLegacy=true</c>). It is released as
 /// is and updated only in emergencies, so what may not work on those Windows is switched off here instead of being
 /// left half-working: cloud drives (their sign-in needs a current browser), the dark theme (Windows 7 has none),

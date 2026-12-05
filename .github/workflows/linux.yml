@@ -49,7 +49,7 @@ jobs:
 
       - uses: actions/setup-dotnet@v5
         with:
-          dotnet-version: '10.0.x'
+          dotnet-version: '11.0.x'
 
       - name: Tools for the tests of snapshots
         run: |
@@ -65,7 +65,7 @@ jobs:
         env:
           CUSTOS_7Z_DLL: ${{ github.workspace }}/client/artifacts-linux/native-x64/7z.so
           CUSTOS_REQUIRE_7Z: '1'
-        run: dotnet test tests/Custos.Core.Tests -c Release
+        run: dotnet test --project tests/Custos.Core.Tests/Custos.Core.Tests.csproj -c Release
 
       - name: Test the agent as a user
         working-directory: client
@@ -73,8 +73,8 @@ jobs:
           CUSTOS_REQUIRE_7Z: '1'
         run: |
           dotnet build tests/Custos.Linux.Tests -c Release
-          cp artifacts-linux/native-${{ matrix.arch }}/7z.so tests/Custos.Linux.Tests/bin/Release/net10.0/
-          dotnet test tests/Custos.Linux.Tests -c Release --no-build
+          cp artifacts-linux/native-${{ matrix.arch }}/7z.so tests/Custos.Linux.Tests/bin/Release/net11.0/
+          dotnet test --project tests/Custos.Linux.Tests/Custos.Linux.Tests.csproj -c Release --no-build
 
       # As root the service mounts, and makes snapshots of volumes on loop disks: these tests must not be skipped here.
       - name: Test the agent as root
@@ -82,7 +82,7 @@ jobs:
         env:
           CUSTOS_REQUIRE_7Z: '1'
           CUSTOS_REQUIRE_SNAPSHOTS: '1'
-        run: sudo -E env "PATH=$PATH" "DOTNET_ROOT=${DOTNET_ROOT:-}" dotnet test tests/Custos.Linux.Tests -c Release --no-build
+        run: sudo -E env "PATH=$PATH" "DOTNET_ROOT=${DOTNET_ROOT:-}" dotnet test --project tests/Custos.Linux.Tests/Custos.Linux.Tests.csproj -c Release --no-build
 
       - name: Build the archive of the program
         run: bash client/linux/build-linux.sh "$VERSION" ${{ matrix.arch }} client/artifacts-linux
@@ -106,7 +106,7 @@ jobs:
           CUSTOS_REQUIRE_SNAPSHOTS: '1'
         run: |
           sudo -E env "PATH=$PATH" "DOTNET_ROOT=${DOTNET_ROOT:-}" CUSTOS_INSTALLED_SERVICE=1 CUSTOS_EXPECTED_VERSION="$VERSION" \
-            dotnet test tests/Custos.Linux.Tests -c Release --no-build --filter "FullyQualifiedName~ServiceTests|FullyQualifiedName~SnapshotTests"
+            dotnet test --project tests/Custos.Linux.Tests/Custos.Linux.Tests.csproj -c Release --no-build --filter "FullyQualifiedName~ServiceTests|FullyQualifiedName~SnapshotTests"
 
       - name: The log of the service
         if: always()

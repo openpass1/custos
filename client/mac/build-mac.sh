@@ -1,5 +1,5 @@
 #!/bin/bash
-# Builds CUSTOS for macOS (Apple silicon and Intel, macOS 15 and newer) on a Mac with the .NET 10 SDK and the command
+# Builds CUSTOS for macOS (Apple silicon and Intel, macOS 15 and newer) on a Mac with the .NET 11 SDK and the command
 # line tools of Xcode:
 #   - Custos.app: the program, published for osx-arm64 and for osx-x64, each with its own .NET, 7z.so and the icon;
 #   - Custos-<version>.pkg: one installer for both (the program of this Mac's processor, the launchd jobs of the

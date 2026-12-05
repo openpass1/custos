@@ -2,6 +2,17 @@
 # CUSTOS for macOS, before the files are replaced: stops the service and closes the windows and menu bar icons of
 # the users (they come back after the installation). Also run when an update installs itself: the update script
 # is not stopped with the service (AbandonProcessGroup in org.custos.agent.plist).
+# The previous updater invokes this package's preinstall. Reject an incompatible Intel VM before bootout.
+if [ "$(/usr/sbin/sysctl -n hw.optional.arm64 2>/dev/null)" != 1 ]; then
+  flags=$(/usr/sbin/sysctl -n machdep.cpu.features machdep.cpu.extfeatures | /usr/bin/tr '\n' ' ')
+  for flag in CX16 LAHF POPCNT SSE3 SSSE3 SSE4.1 SSE4.2; do
+    case " $flags " in
+      *" $flag "*) ;;
+      *) echo "CUSTOS on Intel requires x86-64-v2. Missing CPU feature: $flag." >&2; exit 1 ;;
+    esac
+  done
+fi
+
 label=org.custos.agent
 if /bin/launchctl print "system/$label" > /dev/null 2>&1; then
   /bin/launchctl bootout "system/$label" 2> /dev/null || /bin/launchctl bootout system "/Library/LaunchDaemons/$label.plist" 2> /dev/null

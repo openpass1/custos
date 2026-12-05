@@ -49,6 +49,12 @@ final class UpdatesController extends Controller
                 'current' => $current,
             ];
         }
+        $siteNewer = $releases->newerSite();
+        $installerName = 'CUSTOS-Monitor-Setup-' . ($siteNewer['version'] ?? '') . '-x64.exe';
+        $installerUrl = $siteNewer['installers'][$installerName] ?? null;
+        if (!is_string($installerUrl) || !in_array(parse_url($installerUrl, PHP_URL_SCHEME), ['http', 'https'], true)) {
+            $installerUrl = null;
+        }
         return $this->render('updates/index', [
             'repo' => $releases->repo,
             'releaseChannel' => $channel,
@@ -56,7 +62,8 @@ final class UpdatesController extends Controller
             'releasesCheckedAt' => $settings->get('releases_checked_at'),
             'releasesError' => $settings->get('releases_check_error'),
             'siteLatest' => $releases->latest('server'),
-            'siteNewer' => $releases->newerSite(),
+            'siteNewer' => $siteNewer,
+            'siteInstallerUrl' => $installerUrl,
             'siteInstallerManaged' => $this->app->siteUpdate()->installerManaged,
             'siteState' => $this->app->siteUpdate()->state(),
             'cronLastRun' => $settings->get('cron_last_run'),
@@ -358,8 +365,10 @@ final class UpdatesController extends Controller
     {
         @set_time_limit(300);
         try {
-            $package = $this->app->releases()->downloadClient($this->user()['login'], $params,
-                in_array($part, Releases::PROGRAM_PARTS, true) ? $part : 'client', $this->post('release_selection'));
+            $package = $this->session->withoutLock(function () use ($part, &$params): array {
+                return $this->app->releases()->downloadClient($this->user()['login'], $params,
+                    in_array($part, Releases::PROGRAM_PARTS, true) ? $part : 'client', $this->post('release_selection'));
+            });
         } catch (\InvalidArgumentException $e) {
             $this->session->flash('error', $this->t($e->getMessage(), $params ?? []));
             return $this->redirect('/updates');
@@ -383,11 +392,14 @@ final class UpdatesController extends Controller
         @set_time_limit(600);
         $params = [];
         try {
-            $saved = [];
-            foreach ($this->app->releases()->downloadInstallers($this->app->installers(), $part, $selection, $params) as $name) {
-                $this->audit('installer.save', 'update', $name);
-                $saved[] = $name;
-            }
+            $saved = $this->session->withoutLock(function () use ($part, $selection, &$params): array {
+                $saved = [];
+                foreach ($this->app->releases()->downloadInstallers($this->app->installers(), $part, $selection, $params) as $name) {
+                    $this->audit('installer.save', 'update', $name);
+                    $saved[] = $name;
+                }
+                return $saved;
+            });
             $this->session->flash('info', $saved === [] ? $this->t('connect.already_saved')
                 : $this->t('install.saved', ['name' => implode(', ', $saved)]));
         } catch (\InvalidArgumentException $e) {

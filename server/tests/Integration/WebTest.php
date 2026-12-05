@@ -153,19 +153,7 @@ final class WebTest extends TestCase
         $this->assertSame(0, $code, $output);
         $this->assertStringContainsString('up to date', $output);
 
-        $port = self::freePort();
-        self::$base = "http://127.0.0.1:$port";
-        $root = dirname(__DIR__, 2);
-        self::$server = proc_open(
-            [PHP_BINARY, '-S', "127.0.0.1:$port", '-t', "$root/public", "$root/public/index.php"],
-            [0 => ['pipe', 'r'], 1 => ['file', '/dev/null', 'w'], 2 => ['file', '/dev/null', 'w']],
-            $pipes,
-            $root,
-            ['CUSTOS_CONFIG' => self::$config, 'no_proxy' => '127.0.0.1', 'NO_PROXY' => '127.0.0.1'] + getenv()
-        );
-        for ($i = 0; $i < 50 && @fsockopen('127.0.0.1', $port) === false; $i++) {
-            usleep(100000);
-        }
+        [self::$server, self::$base] = self::startWebServer(self::$config);
         self::$cookies = TestEnv::dir() . '/cookies.txt';
         @unlink(self::$cookies);
         [$status, , $headers] = $this->http('GET', '/agents');
@@ -737,6 +725,60 @@ final class WebTest extends TestCase
             @unlink("$dir/maintenance.json");
         }
         $this->assertSame(200, $this->http('GET', '/updates')[0]);
+    }
+
+    #[Depends('testReleasesFromTheSite')]
+    public function testWindowsMonitorDownloadsTheMatchingInstaller(): void
+    {
+        $settings = new Settings($this->db());
+        $original = $settings->get('release_server');
+        $release = json_decode($original, true, flags: JSON_THROW_ON_ERROR);
+        $this->assertSame('9.9.0', $release['version']);
+        $name = 'CUSTOS-Monitor-Setup-9.9.0-x64.exe';
+        $url = "https://downloads.example.test/$name?token=fixture&source=github";
+        $release['installers'] = [
+            'CUSTOS-Monitor-Setup-9.8.0-x64.exe' => 'https://downloads.example.test/wrong-version.exe',
+            'CUSTOS-Monitor-Setup-9.9.0-arm64.exe' => 'https://downloads.example.test/wrong-architecture.exe',
+            $name => $url,
+        ];
+
+        $managedConfig = TestEnv::dir() . '/config-windows.php';
+        $config = ['installer_managed' => true] + (require self::$config);
+        file_put_contents($managedConfig, '<?php return ' . var_export($config, true) . ';');
+        $originalBase = self::$base;
+        [$server, self::$base] = self::startWebServer($managedConfig);
+        try {
+            $settings->set('release_server', json_encode($release, JSON_THROW_ON_ERROR));
+            [$status, $page] = $this->http('GET', '/updates');
+            $this->assertSame(200, $status);
+            $document = new \DOMDocument();
+            @$document->loadHTML('<?xml encoding="UTF-8">' . $page);
+            $links = (new \DOMXPath($document))->query('//a[@class="button-link primary" and normalize-space(.)="Скачать установщик 9.9.0"]');
+            $this->assertCount(1, $links);
+            $this->assertSame($url, $links->item(0)->getAttribute('href'));
+            $this->assertStringNotContainsString('action="/updates/site/install"', $page);
+
+            unset($release['installers'][$name]);
+            $settings->set('release_server', json_encode($release, JSON_THROW_ON_ERROR));
+            [$status, $page] = $this->http('GET', '/updates');
+            $this->assertSame(200, $status);
+            $this->assertStringNotContainsString('Скачать установщик 9.9.0', $page);
+            $this->assertStringNotContainsString('https://downloads.example.test/', $page);
+
+            $version = \Custos\App::VERSION;
+            $release['version'] = $version;
+            $release['installers'] = ["CUSTOS-Monitor-Setup-$version-x64.exe" => 'https://downloads.example.test/current.exe'];
+            $settings->set('release_server', json_encode($release, JSON_THROW_ON_ERROR));
+            [$status, $page] = $this->http('GET', '/updates');
+            $this->assertSame(200, $status);
+            $this->assertStringNotContainsString("Скачать установщик $version", $page);
+            $this->assertStringNotContainsString('https://downloads.example.test/current.exe', $page);
+        } finally {
+            self::$base = $originalBase;
+            $settings->set('release_server', $original);
+            proc_terminate($server);
+            proc_close($server);
+        }
     }
 
     #[Depends('testReleasesFromTheSite')]
@@ -1646,6 +1688,26 @@ final class WebTest extends TestCase
     private function db(): Db
     {
         return Db::connect(TestEnv::db());
+    }
+
+    /** @return array{resource, string} Web server process and listening URL. */
+    private static function startWebServer(string $config): array
+    {
+        $port = self::freePort();
+        $root = dirname(__DIR__, 2);
+        $server = proc_open(
+            [PHP_BINARY, '-S', "127.0.0.1:$port", '-t', "$root/public", "$root/public/index.php"],
+            [0 => ['pipe', 'r'], 1 => ['file', '/dev/null', 'w'], 2 => ['file', '/dev/null', 'w']],
+            $pipes,
+            $root,
+            ['CUSTOS_CONFIG' => $config, 'no_proxy' => '127.0.0.1', 'NO_PROXY' => '127.0.0.1'] + getenv()
+        );
+        self::assertIsResource($server);
+        fclose($pipes[0]);
+        for ($i = 0; $i < 50 && @fsockopen('127.0.0.1', $port) === false; $i++) {
+            usleep(100000);
+        }
+        return [$server, "http://127.0.0.1:$port"];
     }
 
     private static function freePort(): int

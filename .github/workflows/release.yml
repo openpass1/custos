@@ -155,7 +155,7 @@ jobs:
 
       - uses: actions/setup-dotnet@v5
         with:
-          dotnet-version: '10.0.x'
+          dotnet-version: '11.0.x'
 
       - name: Install Inno Setup if missing
         shell: pwsh
@@ -211,7 +211,7 @@ jobs:
 
       - uses: actions/setup-dotnet@v5
         with:
-          dotnet-version: '10.0.x'
+          dotnet-version: '11.0.x'
 
       - name: Install Inno Setup if missing
         shell: pwsh
@@ -257,7 +257,7 @@ jobs:
 
       - uses: actions/setup-dotnet@v5
         with:
-          dotnet-version: '10.0.x'
+          dotnet-version: '11.0.x'
 
       - name: Build the installer and the update package
         env:
@@ -302,7 +302,7 @@ jobs:
 
       - uses: actions/setup-dotnet@v5
         with:
-          dotnet-version: '10.0.x'
+          dotnet-version: '11.0.x'
 
       - name: Build the native Linux libraries
         run: bash client/linux/build-native-linux.sh client/artifacts-linux/native-${{ matrix.arch }}

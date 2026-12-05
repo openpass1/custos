@@ -3,7 +3,7 @@
 ;
 ; Legacy (build.ps1 -Legacy): the edition for Windows 7 SP1 and 8.1 (CustosEdition.cs). A 32-bit program for .NET 6,
 ; so Setup runs in 32-bit mode everywhere and installs into Program Files (x86) on 64-bit Windows; the 32-bit .NET 6
-; Desktop Runtime goes inside instead of .NET 10. The same AppId and service: one CUSTOS per computer.
+; Desktop Runtime goes inside. The same AppId and service: one CUSTOS per computer.
 
 #if VER < EncodeVer(6, 3, 0)
   #error Inno Setup 6.3 or newer is required
@@ -26,7 +26,6 @@
   #define RuntimeName ".NET 6 Desktop Runtime"
   #define SetupBaseName "CUSTOS-Legacy-Setup-"
 #else
-  #define RuntimeName ".NET 10 Desktop Runtime"
   #define SetupBaseName "CUSTOS-Setup-"
 #endif
 
@@ -80,9 +79,9 @@ Name: "ru"; MessagesFile: "compiler:Languages\Russian.isl"; InfoBeforeFile: "pri
 [CustomMessages]
 en.LaunchGui=Start the CUSTOS interface
 ru.LaunchGui=Запустить интерфейс CUSTOS
+#ifdef Legacy
 en.RuntimeFailed=Installing the {#RuntimeName} failed (code %1). CUSTOS cannot run without it.
 ru.RuntimeFailed=Не удалось установить {#RuntimeName} (код %1). Без него CUSTOS не работает.
-#ifdef Legacy
 en.NeedsWindows81=This CUSTOS does not run on Windows 8: .NET 6 needs Windows 8.1. Update Windows 8 to 8.1 (a free update from Microsoft) and run the setup again.
 ru.NeedsWindows81=Эта версия CUSTOS не работает в Windows 8: для .NET 6 нужна Windows 8.1. Обновите Windows 8 до 8.1 (бесплатное обновление от Microsoft) и запустите установку снова.
 en.NeedsKb3063858=Windows 7 lacks the update KB3063858 that .NET 6 needs. Install it (https://support.microsoft.com/help/3063858) or all the Windows updates, restart the computer and run the setup again.
@@ -91,6 +90,9 @@ en.NeedsUcrt=Windows lacks the Universal C Runtime that .NET 6 needs. Install th
 ru.NeedsUcrt=В Windows нет универсальной библиотеки C (Universal C Runtime), без которой .NET 6 не работает. Установите обновление KB2999226 (https://support.microsoft.com/help/2999226) или Microsoft Visual C++ 2015-2019 Redistributable x86, перезагрузите компьютер и запустите установку снова.
 en.StandardIsBetter=This is CUSTOS for Windows 7 and 8.1: 32-bit, on .NET 6, without cloud drives. On this Windows the standard CUSTOS works better: 64-bit, on a supported .NET, with every feature.%n%nInstall the edition for Windows 7 and 8.1 anyway?
 ru.StandardIsBetter=Это CUSTOS для Windows 7 и 8.1: 32-битный, на .NET 6, без облачных дисков. В этой Windows лучше работает обычный CUSTOS: 64-битный, на поддерживаемой .NET, со всеми возможностями.%n%nВсё равно установить версию для Windows 7 и 8.1?
+#else
+en.UnsupportedRuntime=CUSTOS could not start its bundled .NET 11 runtime. The standard edition requires an x86-64-v2 compatible processor (including SSE4.2 and POPCNT).%n%nOn Windows 10 with an older x64 CPU, run CUSTOS-Legacy-Setup manually and choose Yes when asked to install the x86 Legacy edition.
+ru.UnsupportedRuntime=Не удалось запустить встроенную среду .NET 11. Для обычной версии нужен процессор с поддержкой x86-64-v2 (включая SSE4.2 и POPCNT).%n%nНа Windows 10 со старым процессором x64 запустите CUSTOS-Legacy-Setup вручную и ответьте «Да» на вопрос об установке 32-разрядной версии Legacy.
 #endif
 en.ServiceFailed=The CUSTOS service did not start (code %1).%n%nSee the log files in %2 and the Windows "Application" event log, source CUSTOS.
 ru.ServiceFailed=Служба CUSTOS не запустилась (код %1).%n%nПодробности в журналах в папке %2 и в журнале Windows «Приложение», источник CUSTOS.
@@ -110,6 +112,10 @@ en.RemoveData=Also delete the CUSTOS settings, logs and database in %1?%n%nThe b
 ru.RemoveData=Удалить также настройки, журналы и базу CUSTOS в папке %1?%n%nСами резервные копии не удаляются никогда.
 
 [Files]
+#ifndef Legacy
+; Place the runtime probe first in the solid archive. Setup reuses the same source for the installed updater.
+Source: "{#PublishDir}\Custos.Updater.exe"; DestDir: "{tmp}"; DestName: "custos-runtime-probe.exe"; Flags: dontcopy
+#endif
 Source: "{#PublishDir}\*"; Excludes: "7z.dll"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 ; 7z.dll has its own entry without ignoreversion: Setup compares the file versions, so a newer 7z.dll that an
 ; administrator put in by hand stays (section 10.2). An older one is replaced, the same version is left alone.
@@ -185,12 +191,8 @@ function IsDesktopRuntimeInstalled: Boolean;
 var
   FindRec: TFindRec;
 begin
-#ifdef Legacy
   { The 32-bit runtime: Program Files (x86)\dotnet on 64-bit Windows, Program Files\dotnet on 32-bit Windows. }
   Result := FindFirst(ExpandConstant('{commonpf32}\dotnet\shared\Microsoft.WindowsDesktop.App\6.*'), FindRec);
-#else
-  Result := FindFirst(ExpandConstant('{commonpf64}\dotnet\shared\Microsoft.WindowsDesktop.App\10.*'), FindRec);
-#endif
   if Result then
     FindClose(FindRec);
 end;
@@ -259,6 +261,14 @@ end;
 function PrepareToInstall(var NeedsRestart: Boolean): String;
 begin
   Result := '';
+#ifndef Legacy
+  ExtractTemporaryFile('custos-runtime-probe.exe');
+  if RunHidden(ExpandConstant('{tmp}\custos-runtime-probe.exe'), '--version') <> 0 then
+  begin
+    Result := CustomMessage('UnsupportedRuntime');
+    Exit;
+  end;
+#endif
   StopServiceAndInterfaces;
 #ifdef RuntimeInstaller
   if not IsDesktopRuntimeInstalled then

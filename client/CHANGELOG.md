@@ -16,6 +16,29 @@ How to write it:
 
 The edition for Windows 7 and 8.1 has its own file, [CHANGELOG-legacy.md](CHANGELOG-legacy.md).
 
+## 1.7.1
+
+### Fixed
+- Windows: Import Cobian Backup file masks correctly and repair masks in previously imported tasks.
+- Windows: Refresh the source size after changing filters and count only files selected for backup.
+
+## 1.7.0
+
+### Improved
+- Run the standard agents on .NET 11. Intel and AMD machines require x86-64-v2, including SSE4.2 and POPCNT.
+- Windows: Include the runtime in the standard installer and update ZIP for offline upgrades.
+
+## 1.6.4
+
+### Improved
+- Update the desktop interface to Avalonia 12.2.1, with improvements to rendering and text handling.
+- Update the S3 SDK used by backup destinations.
+
+## 1.6.3
+
+### Fixed
+- Prevent excessive memory allocation when an SFTP server reports invalid entry counts during a backup.
+
 ## 1.6.2
 
 ### Added

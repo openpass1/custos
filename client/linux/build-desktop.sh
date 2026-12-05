@@ -1,5 +1,5 @@
 #!/bin/bash
-# Builds the standalone Linux desktop archive with the .NET 10 SDK.
+# Builds the standalone Linux desktop archive with the .NET 11 SDK.
 # Usage: bash client/linux/build-desktop.sh [x64|arm64] [output folder] [version]
 set -euo pipefail
 

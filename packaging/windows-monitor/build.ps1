@@ -9,13 +9,15 @@ $Output = (Resolve-Path $Output).Path
 
 function Download($url, $name, $sha256) {
     $file = Join-Path $work $name
-    curl.exe --fail --location --silent --show-error --retry 3 --output $file $url
+    Write-Host "Downloading $name from $url"
+    curl.exe --fail --location --silent --show-error --connect-timeout 15 --speed-limit 1024 --speed-time 30 --retry 3 --output $file $url
     if ($LASTEXITCODE -ne 0) { throw "Download failed: $url" }
     $actual = (Get-FileHash $file -Algorithm SHA256).Hash
     if ($actual -ne $sha256) { throw "SHA-256 mismatch for $name ($actual)" }
     return $file
 }
 function Expand-Bundle($file, $destination) {
+    Write-Host "Extracting $(Split-Path $file -Leaf)"
     & 7z x '-bso0' '-bsp0' "-o$destination" $file | Out-Host
     if ($LASTEXITCODE -ne 0) { throw "Extraction failed: $file" }
 }
@@ -50,6 +52,7 @@ try {
     $version = [regex]::Match((Get-Content "$site/src/App.php" -Raw), "const VERSION = '([0-9.]+)'").Groups[1].Value
     if (!$version) { throw 'Missing Monitor version' }
     $compiler = Join-Path ${env:ProgramFiles(x86)} 'Inno Setup 6/ISCC.exe'
+    Write-Host "Compiling the Monitor $version installer"
     & $compiler "/DStage=$stage" "/DMonitorVersion=$version" "/O$Output" "$PSScriptRoot/monitor.iss"
     if ($LASTEXITCODE -ne 0) { throw 'ISCC failed' }
 } finally {

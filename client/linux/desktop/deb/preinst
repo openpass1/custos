@@ -1,3 +1,5 @@
+case "$1" in install|upgrade) check_runtime_cpu ;; esac
+
 # Do not overwrite a vendor unit or binary left by an independent installation.
 if [ "$1" = install ]; then
   for path in "$unit_path" "/lib/systemd/system/$unit" /usr/bin/custos /usr/bin/custos-gui; do

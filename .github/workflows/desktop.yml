@@ -54,17 +54,16 @@ jobs:
 
       - uses: actions/setup-dotnet@v5
         with:
-          dotnet-version: '10.0.x'
+          dotnet-version: '11.0.x'
 
       - name: Draw the window into pictures and check its menus
         working-directory: client
         run: dotnet run -c Release --project tests/Custos.Desktop.Shots -- "$GITHUB_WORKSPACE/out/screenshots"
 
-      # Framework-dependent: uses the .NET 10 that the CUSTOS installer has already put on the computer.
       - name: Publish the window for Windows
         working-directory: client
         run: >-
-          dotnet publish src/Custos.Windows -c Release -r win-x64 --self-contained false
+          dotnet publish src/Custos.Windows -c Release -r win-x64 --self-contained true
           -p:Version=0.6.${{ github.run_number }} -o "$GITHUB_WORKSPACE/out/custos-window"
 
       - name: Upload the window
@@ -113,7 +112,7 @@ jobs:
 
       - uses: actions/setup-dotnet@v5
         with:
-          dotnet-version: '10.0.x'
+          dotnet-version: '11.0.x'
 
       - uses: actions/download-artifact@v7
         with:
