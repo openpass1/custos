@@ -68,6 +68,8 @@ internal sealed class MainActions(MainWindow window, MainViewModel vm)
 
     public Task ConfigurePathsAsync() => EditAsync(Strings.PageDestinations);
 
+    public Task ConfigureArchiveAsync() => EditAsync(Strings.PageArchive);
+
     private async Task EditAsync(string? page)
     {
         if (vm.SelectedDefinition is not { } task)

@@ -221,7 +221,11 @@ public sealed class PathCheckInfo
 {
     public DateTimeOffset CheckedAt { get; set; }
     public long Issues { get; set; }
+    /// <summary>Confirmed conflicts for which shortening cannot produce a usable path.</summary>
+    public long UnresolvedIssues { get; set; }
     public bool Incomplete { get; set; }
+    /// <summary>A check encountered an error, as opposed to a destination with unknown limits.</summary>
+    public bool CheckFailed { get; set; }
     public List<string> Destinations { get; set; } = [];
     public string? ReportPath { get; set; }
 }

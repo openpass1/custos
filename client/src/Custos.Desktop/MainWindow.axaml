@@ -325,6 +325,7 @@
                       <Button Theme="{StaticResource TextButton}" Content="{x:Static p:DesktopStrings.PathCheckJournal}" Click="OnPathJournal" />
                       <Button Theme="{StaticResource TextButton}" Content="{x:Static p:DesktopStrings.PathCheckReport}" IsVisible="{Binding HasPathReport}" Click="OnPathReport" />
                       <Button Theme="{StaticResource TextButton}" Content="{x:Static p:DesktopStrings.PathCheckFix}" IsVisible="{Binding ShowPathSettings}" Click="OnPathSettings" />
+                      <Button Theme="{StaticResource TextButton}" Content="{x:Static p:DesktopStrings.PathCheckArchive}" IsVisible="{Binding ShowArchiveSettings}" Click="OnPathArchive" />
                     </WrapPanel>
                   </StackPanel>
                   <ItemsControl ItemsSource="{Binding Rows}" Margin="0,6,0,0">

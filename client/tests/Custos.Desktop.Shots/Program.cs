@@ -181,31 +181,66 @@ internal static class Program
             var task = snapshot.Tasks.First(t => t.Name == "Accounting");
             task.Archive.Format = ArchiveFormats.None;
             var state = snapshot.States.First(s => s.TaskId == task.Id);
-            state.SourceVolume = new SourceVolumeInfo(9000)
+            var check = new PathCheckInfo
             {
-                PathCheck = new PathCheckInfo
-                {
-                    CheckedAt = DemoData.Now, Issues = 2, Incomplete = true,
-                    Destinations = [new string('x', 8192), "multi\nline", "NAS A", "NAS B", "NAS C"],
-                    ReportPath = "path-check.txt",
-                },
+                CheckedAt = DemoData.Now, Issues = 2, Incomplete = true,
+                Destinations = [new string('x', 8192), "multi\nline", "NAS A", "NAS B", "NAS C"],
+                ReportPath = "path-check.txt",
             };
-            snapshot.Version++;
-            vm.Monitor.SimulateSnapshot(snapshot);
+            state.SourceVolume = new SourceVolumeInfo(9000) { PathCheck = check };
+            void Refresh()
+            {
+                snapshot.Version++;
+                vm.Monitor.SimulateSnapshot(snapshot);
+                Pump();
+            }
+
+            Refresh();
             vm.SelectedTask = vm.Tasks.First(t => t.TaskId == task.Id);
+            vm.ShowCard = true;
             Pump();
-            bool offersFix = vm.Card is { NeedsAttention: true, ShowPathSettings: true, HasPathReport: true }
+            bool offersFix = vm.Card is { HasPathCheck: true, NeedsAttention: true, ShowPathSettings: true, ShowArchiveSettings: true, HasPathReport: true }
                 && vm.Card.PathCheckDetails == string.Join(Environment.NewLine, DesktopStrings.PathCheckLimited, "NAS A", "NAS B");
 
-            // Imported mirror settings may retain the optional flag. Mirrors must still show an actionable warning.
-            task.BackupType = BackupTypes.Mirror;
-            task.Layout.ShortenIncompatiblePaths = true;
-            snapshot.Version++;
-            vm.Monitor.SimulateSnapshot(snapshot);
+            Click(window, DesktopStrings.PathCheckArchive);
+            var editor = window.OwnedWindows.OfType<EditorWindow>().FirstOrDefault();
+            bool archiveLink = editor?.Model.Page is ArchivePage && task.Archive.Format == ArchiveFormats.None;
+            editor?.Close();
             Pump();
-            bool mirror = vm.Card is { NeedsAttention: true, ShowPathSettings: false } && vm.Card.PathCheckHelp == DesktopStrings.PathCheckMirrorHelp;
-            Console.WriteLine($"Path check: offers settings={offersFix}, exact mirror warning={mirror}.");
-            return offersFix && mirror;
+
+            task.Layout.ShortenIncompatiblePaths = true;
+            Refresh();
+            bool shortened = vm.Card is { HasPathCheck: false, NeedsAttention: false };
+            check.UnresolvedIssues = 1;
+            Refresh();
+            bool rootConflict = vm.Card is { HasPathCheck: true, NeedsAttention: true, ShowPathSettings: false, ShowArchiveSettings: false }
+                && vm.Card.PathCheckSummary == Strings.Format(DesktopStrings.PathCheckIssues, Describe.Number(1), Describe.Time(check.CheckedAt));
+
+            task.Layout.ShortenIncompatiblePaths = false;
+            task.Archive.Format = ArchiveFormats.Zip;
+            check.Issues = check.UnresolvedIssues = 0;
+            Refresh();
+            bool archiveClean = vm.Card is { HasPathCheck: false, NeedsAttention: false };
+            check.Issues = check.UnresolvedIssues = 1;
+            Refresh();
+            bool archiveName = vm.Card is { HasPathCheck: true, NeedsAttention: true, ShowArchiveSettings: false }
+                && vm.Card.PathCheckHelp == DesktopStrings.PathCheckArchiveHelp;
+            check.Issues = check.UnresolvedIssues = 0;
+            check.CheckFailed = true;
+            Refresh();
+            bool scanFailure = vm.Card is { HasPathCheck: true, NeedsAttention: true };
+
+            // An imported mirror may retain the optional flag; its paths must still match exactly.
+            task.BackupType = BackupTypes.Mirror;
+            task.Archive.Format = ArchiveFormats.None;
+            task.Layout.ShortenIncompatiblePaths = true;
+            check.CheckFailed = false;
+            check.Issues = check.UnresolvedIssues = 1;
+            Refresh();
+            bool mirror = vm.Card is { HasPathCheck: true, NeedsAttention: true, ShowPathSettings: false, ShowArchiveSettings: false }
+                && vm.Card.PathCheckHelp == DesktopStrings.PathCheckMirrorHelp;
+            Console.WriteLine($"Path check: offers settings={offersFix}, archive link={archiveLink}, shortened={shortened}, unresolved={rootConflict}, archive clean={archiveClean}, archive conflict={archiveName}, scan failure={scanFailure}, mirror={mirror}.");
+            return offersFix && archiveLink && shortened && rootConflict && archiveClean && archiveName && scanFailure && mirror;
         }
         finally
         {

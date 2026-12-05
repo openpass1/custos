@@ -34,6 +34,34 @@ public sealed class ArchiveBackupTests : IDisposable
     [Theory]
     [InlineData(ArchiveFormats.Zip)]
     [InlineData(ArchiveFormats.SevenZip)]
+    public void Archives_preserve_long_unicode_names_and_nested_paths(string format)
+    {
+        SevenZipCheck.SkipUnlessAvailable(format);
+        string name = new string('я', 150) + ".pdf";
+        string folder = string.Join('/', Enumerable.Repeat("Long nested backup directory", 12));
+        string relative = folder + "/" + name;
+        Assert.True(Encoding.UTF8.GetByteCount(name) > 255);
+        Assert.True(relative.Length > 260);
+
+        byte[] content = "document"u8.ToArray();
+        using var archive = new MemoryStream();
+        _platform.Archives.CreateWriter(format).Write(
+            [new ArchiveItem { Path = relative, Size = content.Length, Open = () => new MemoryStream(content) }],
+            archive, new ArchiveWriteOptions { Level = 0 }, TestContext.Current.CancellationToken);
+
+        archive.Position = 0;
+        using var reader = _platform.Archives.OpenReader(format, archive, null);
+        var entry = Assert.Single(reader.Entries);
+        Assert.Equal(ArchivePaths.ToWindows(relative), entry.Path);
+        using var extracted = new MemoryStream();
+        reader.Extract([entry.Index], _ => extracted, (_, outcome) => Assert.Equal(ExtractOutcome.Ok, outcome),
+            TestContext.Current.CancellationToken);
+        Assert.Equal(content, extracted.ToArray());
+    }
+
+    [Theory]
+    [InlineData(ArchiveFormats.Zip)]
+    [InlineData(ArchiveFormats.SevenZip)]
     public void A_full_copy_is_one_archive_with_the_manifest_inside(string format)
     {
         SevenZipCheck.SkipUnlessAvailable(format);

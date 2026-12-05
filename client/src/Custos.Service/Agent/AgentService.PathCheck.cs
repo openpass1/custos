@@ -43,7 +43,7 @@ internal sealed partial class AgentService
                 var inspected = InspectDestination(destination, work, token);
                 if (inspected is null)
                 {
-                    check.Unavailable(label, Messages.PathCheckOtherStore);
+                    check.Unavailable(label, Messages.PathCheckOtherStore, failed: false);
                 }
                 else
                 {
@@ -83,7 +83,7 @@ internal sealed partial class AgentService
             }
 
             // The final dump paths and sizes are known only after the actual run.
-            check.Unavailable(label, Messages.PathCheckDatabase);
+            check.Unavailable(label, Messages.PathCheckDatabase, failed: false);
         }
     }
 
@@ -212,6 +212,7 @@ internal sealed partial class AgentService
             _targets.Add(target);
             _result.Incomplete |= !profile.WriteTested || profile.HasUnconfirmedLimits;
             string? cleanupWarning = profile.CleanupWarning;
+            _result.CheckFailed |= profile.NameProbeInterrupted || cleanupWarning is not null;
             target.Details = string.Join(" ", profile.Details.Where(detail => detail != cleanupWarning));
             if (cleanupWarning is not null)
             {
@@ -312,9 +313,9 @@ internal sealed partial class AgentService
         {
             ++target.Issues;
             ++_result.Issues;
-            if (_task.Layout.ShortenIncompatiblePaths && proposed is null)
+            if (proposed is null)
             {
-                _result.Incomplete = true;
+                ++_result.UnresolvedIssues;
             }
 
             string line = Messages.Format(Messages.PathCheckIssue, path, target.Label, reason);
@@ -327,16 +328,17 @@ internal sealed partial class AgentService
             Detail(line, canAdapt ? LogLineLevels.Info : LogLineLevels.Warning);
         }
 
-        public void Unavailable(string label, string reason)
+        public void Unavailable(string label, string reason, bool failed = true)
         {
             _result.Incomplete = true;
+            _result.CheckFailed |= failed;
             string line = $"{label} · {reason}";
             if (_result.Destinations.Count < JournalExamples)
             {
                 _result.Destinations.Add(line);
             }
 
-            Detail(line);
+            Detail(line, failed ? LogLineLevels.Warning : LogLineLevels.Info);
         }
 
         private void Detail(string line, string level = LogLineLevels.Warning)
@@ -404,6 +406,7 @@ internal sealed partial class AgentService
             if (_missingReport)
             {
                 _result.Incomplete = true;
+                _result.CheckFailed = true;
                 _result.Destinations.Add(Messages.PathCheckReportFailed);
                 log(LogLineLevels.Warning, Messages.PathCheckReportFailed);
             }
@@ -416,7 +419,8 @@ internal sealed partial class AgentService
                 }
 
                 string summary = Messages.Format(_result.Incomplete ? Messages.PathCheckPartial : Messages.PathCheckFinished, _result.Issues);
-                bool warning = _result.Incomplete || (_result.Issues > 0 && !_task.Layout.ShortenIncompatiblePaths);
+                bool warning = _result.CheckFailed || _result.UnresolvedIssues > 0
+                    || (_result.Issues > 0 && !_task.Layout.ShortenIncompatiblePaths);
                 log(warning ? LogLineLevels.Warning : LogLineLevels.Info, summary);
             }
 

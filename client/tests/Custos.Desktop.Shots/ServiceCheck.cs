@@ -10,6 +10,7 @@ using Custos.Core.Agent;
 using Custos.Core.Backup;
 using Custos.Core.Ipc;
 using Custos.Core.Model;
+using Custos.Core.Text;
 using Custos.Gui;
 
 namespace Custos.Desktop.Shots;
@@ -147,9 +148,16 @@ internal static class ServiceCheck
             Press(window, "PauseButton");
             Step("«Продолжить» goes on", WaitFor(() => vm.Monitor.Snapshot?.Current is { } run && !vm.IsPaused));
 
+            vm.IsHistoryTab = true;
+            string? runningId = vm.Monitor.Snapshot?.Current?.RunId;
+            Step("the open history shows the unfinished run", WaitFor(() =>
+                vm.History.FirstOrDefault()?.Run is { Status: null, FinishedAt: null } active && active.RunId == runningId));
             Press(window, "StopButton");
             Step("«Остановить» stops it", WaitFor(() => vm.Monitor.Snapshot?.Current is null
                 && vm.Monitor.Snapshot?.States.FirstOrDefault(s => s.TaskId == saved.Id)?.LastRun?.Status == RunStatuses.Aborted));
+            Step("the same history row now shows the cancelled run without reopening the tab", WaitFor(() =>
+                vm.History.FirstOrDefault() is { Run.Status: RunStatuses.Aborted, Run.FinishedAt: not null } row
+                && row.Run.RunId == runningId && row.Result == Words.Status(RunStatuses.Aborted) && row.Duration != "—"));
 
             var quick = Definition(vm, saved.Id)!.Clone();
             quick.Events.Pre.Clear();
@@ -169,6 +177,9 @@ internal static class ServiceCheck
             Press(window, "RunButton");
             Step("the completed backup refreshes the full source size", WaitFor(() => Row(vm, saved.Id)?.SourceVolume is
                 { Checking: false, Queued: false, Bytes: var size } && size == unfilteredBytes));
+            Step("the open history receives the successful run and its file count", WaitFor(() =>
+                vm.History.FirstOrDefault()?.Run is { Status: RunStatuses.Success, FinishedAt: not null, FilesProcessed: > 0 } completed
+                && completed.RunId != runningId));
             Step("«Копировать всё» reads the entire run log with a view filter active", CopiesFilteredRunLog(window, vm.Monitor, saved));
 
             Await(vm.Monitor.RequestAsync(PipeProtocol.Methods.TasksEnable, new TasksEnableRequest { TaskIds = [cloneId], Enabled = true },
@@ -202,7 +213,7 @@ internal static class ServiceCheck
                     IpcJsonContext.Default.TaskSaveRequest, IpcJsonContext.Default.TaskSaveResult));
                 Step("a failed destination still gives the filtered source size and a report that identifies the destination", WaitFor(() =>
                     Row(vm, saved.Id)?.SourceVolume is { Checking: false, Queued: false, Bytes: var measured,
-                        PathCheck: { Incomplete: true, ReportPath: { } report } } && measured == sourceBytes && File.Exists(report) &&
+                        PathCheck: { Incomplete: true, CheckFailed: true, ReportPath: { } report } } && measured == sourceBytes && File.Exists(report) &&
                     File.ReadAllText(report).Contains(unusable, StringComparison.Ordinal) && File.ReadAllText(unusable) == "original"));
             }
 

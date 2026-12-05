@@ -405,9 +405,6 @@
   <data name="PathCheckIncomplete" xml:space="preserve">
     <value>Проверка не завершена · {0}</value>
   </data>
-  <data name="PathCheckAdapted" xml:space="preserve">
-    <value>Путей для сокращения: {0} · {1}</value>
-  </data>
   <data name="PathCheckJournal" xml:space="preserve">
     <value>Показать в журнале</value>
   </data>
@@ -420,6 +417,15 @@
   <data name="PathCheckFix" xml:space="preserve">
     <value>Настроить сокращение</value>
   </data>
+  <data name="PathCheckArchive" xml:space="preserve">
+    <value>Использовать архив</value>
+  </data>
+  <data name="PathCheckArchiveHelp" xml:space="preserve">
+    <value>Сократите имя архива или выберите более короткий путь назначения.</value>
+  </data>
+  <data name="PathCheckShorteningHelp" xml:space="preserve">
+    <value>Некоторые пути не помещаются даже после сокращения. Откройте отчёт или выберите более короткий путь назначения.</value>
+  </data>
   <data name="PathCheckLimited" xml:space="preserve">
     <value>Часть проверок выполнить не удалось.</value>
   </data>
@@ -427,7 +433,7 @@
     <value>В зеркале сохраняются исходные имена. Сократите путь в источнике или выберите назначение, которое его поддерживает.</value>
   </data>
   <data name="PathCheckHelp" xml:space="preserve">
-    <value>Можно переименовать файлы или папки, выбрать более короткий путь назначения или сохранять копии в архив.</value>
+    <value>Можно переименовать файлы или папки либо выбрать более короткий путь назначения.</value>
   </data>
   <data name="PathCheckReadOnly" xml:space="preserve">
     <value>Проверено чтение из {0}. Проверка записи пропущена.</value>

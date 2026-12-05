@@ -395,9 +395,6 @@ static partial class DesktopStrings
     /// <summary>Check incomplete · {0}</summary>
     public static string PathCheckIncomplete => Get(nameof(PathCheckIncomplete));
 
-    /// <summary>Paths requiring shortening: {0} · {1}</summary>
-    public static string PathCheckAdapted => Get(nameof(PathCheckAdapted));
-
     /// <summary>Show in journal</summary>
     public static string PathCheckJournal => Get(nameof(PathCheckJournal));
 
@@ -410,13 +407,22 @@ static partial class DesktopStrings
     /// <summary>Configure shortening</summary>
     public static string PathCheckFix => Get(nameof(PathCheckFix));
 
+    /// <summary>Use an archive</summary>
+    public static string PathCheckArchive => Get(nameof(PathCheckArchive));
+
+    /// <summary>Shorten the archive name or select a shorter destination path.</summary>
+    public static string PathCheckArchiveHelp => Get(nameof(PathCheckArchiveHelp));
+
+    /// <summary>Some paths still exceed the destination limits after shortening. Review the report or choose a shorter dest...</summary>
+    public static string PathCheckShorteningHelp => Get(nameof(PathCheckShorteningHelp));
+
     /// <summary>Some checks could not be completed.</summary>
     public static string PathCheckLimited => Get(nameof(PathCheckLimited));
 
     /// <summary>A mirror uses the original paths. Shorten the path at the source or choose a destination that supports it.</summary>
     public static string PathCheckMirrorHelp => Get(nameof(PathCheckMirrorHelp));
 
-    /// <summary>You can rename the affected files or folders, select a shorter destination, or back up to an archive.</summary>
+    /// <summary>You can rename the affected files or folders, or select a shorter destination path.</summary>
     public static string PathCheckHelp => Get(nameof(PathCheckHelp));
 
     /// <summary>Read access checked for {0}. The write test was skipped.</summary>

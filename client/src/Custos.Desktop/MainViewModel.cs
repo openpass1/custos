@@ -33,6 +33,7 @@ internal sealed class MainViewModel : Observable, IDisposable
     private string _logCount = string.Empty;
     private string _historyNote = string.Empty;
     private string? _historyTaskId;
+    private (string? RunId, string? Status, DateTimeOffset? FinishedAt)? _historyRunSeen;
     private int _historyGeneration;
     private string _serviceText = string.Empty;
     private bool _serviceOk;
@@ -171,7 +172,7 @@ internal sealed class MainViewModel : Observable, IDisposable
         {
             if (Set(ref _isHistoryTab, value) && value)
             {
-                LoadHistory();
+                LoadHistory(force: true);
             }
         }
     }
@@ -481,6 +482,7 @@ internal sealed class MainViewModel : Observable, IDisposable
 
     public void Dispose()
     {
+        _historyGeneration++;
         _clock.Stop();
         _snackTimer.Stop();
         _monitor.Dispose();
@@ -571,11 +573,7 @@ internal sealed class MainViewModel : Observable, IDisposable
         ShowProgress();
         ApplyTheme();
         ShowCommands();
-        if (_selected is not null && snapshot.States.FirstOrDefault(s => Describe.SameId(s.TaskId, _selected.TaskId)) is { LastRun.RunId: { } lastRun }
-            && _historyRunSeen != lastRun)
-        {
-            LoadHistory();
-        }
+        LoadHistory();
     }
 
     private void ShowUserRights()
@@ -592,8 +590,6 @@ internal sealed class MainViewModel : Observable, IDisposable
             : Strings.RightsAdmin;
         UserText = hello?.User is { } user ? Strings.Format(Strings.UserWithRights, user, rights) : string.Empty;
     }
-
-    private string? _historyRunSeen;
 
     private void ShowProgress()
     {
@@ -817,7 +813,8 @@ internal sealed class MainViewModel : Observable, IDisposable
             Error = _selected!.State == RowState.Running ? null : error,
             PathCheck = ShowsTaskTest ? state?.SourceVolume?.PathCheck : null,
             IsMirror = task.BackupType == BackupTypes.Mirror,
-            ShortensPaths = task.Layout.ShortenIncompatiblePaths && task.BackupType != BackupTypes.Mirror,
+            UsesArchive = task.BackupType != BackupTypes.Mirror && task.Archive.Format is ArchiveFormats.Zip or ArchiveFormats.SevenZip,
+            ShortensPaths = task.Layout.ShortenIncompatiblePaths && task.BackupType != BackupTypes.Mirror && task.Archive.Format == ArchiveFormats.None,
             CanConfigurePaths = CanEdit && !task.Layout.ShortenIncompatiblePaths && task.BackupType != BackupTypes.Mirror
                 && task.Archive.Format == ArchiveFormats.None && task.Sources.Any(source => source.Kind != SourceKinds.Ssh)
                 && task.Destinations.Any(destination => DestinationKinds.IsFileSystem(destination.Kind)),
@@ -869,23 +866,37 @@ internal sealed class MainViewModel : Observable, IDisposable
 
     private async void LoadHistory(bool force = false)
     {
-        if (!force && !_isHistoryTab && _historyTaskId == _selected?.TaskId)
+        var task = _selected;
+        if (!Describe.SameId(_historyTaskId, task?.TaskId))
         {
-            return;
+            _historyGeneration++;
+            _historyTaskId = task?.TaskId;
+            _historyRunSeen = null;
+            History.Clear();
+            HistoryNote = string.Empty;
         }
 
-        int generation = ++_historyGeneration;
-        var task = _selected;
-        _historyTaskId = task?.TaskId;
-        History.Clear();
         if (task is null)
         {
             HistoryNote = Strings.HistorySelectTask;
             return;
         }
 
-        _historyRunSeen = _monitor.Snapshot?.States.FirstOrDefault(s => Describe.SameId(s.TaskId, task.TaskId))?.LastRun?.RunId;
-        HistoryNote = string.Empty;
+        if (!_isHistoryTab)
+        {
+            return;
+        }
+
+        // The service saves the run twice with the same ID: first unfinished, then with its final result and counts.
+        var last = _monitor.Snapshot?.States.FirstOrDefault(s => Describe.SameId(s.TaskId, task.TaskId))?.LastRun;
+        var runState = (last?.RunId, last?.Status, last?.FinishedAt);
+        if (!force && _historyRunSeen == runState)
+        {
+            return;
+        }
+
+        _historyRunSeen = runState;
+        int generation = ++_historyGeneration;
         try
         {
             var result = _demo
@@ -897,6 +908,7 @@ internal sealed class MainViewModel : Observable, IDisposable
                 return;
             }
 
+            History.Clear();
             foreach (var run in result.Runs)
             {
                 History.Add(DescribeRun(run));
@@ -908,6 +920,7 @@ internal sealed class MainViewModel : Observable, IDisposable
         {
             if (generation == _historyGeneration)
             {
+                _historyRunSeen = null;
                 HistoryNote = ex.Message;
             }
         }

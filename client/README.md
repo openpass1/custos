@@ -59,6 +59,8 @@ See the journal and text report for details, including checks limited by WORM or
 If a NAS rejects long names, enable **Shorten incompatible names and paths in the copy** under destinations.
 For file backups to a disk, USB drive or network share, CUSTOS records the original and stored names in the set
 manifest. Keep the manifest with the files. Restore returns the original names when the chosen volume supports them.
+Choose **Use an archive** in the warning to open compression settings. ZIP and 7z keep the source paths inside the
+archive. The backup destination must accept the archive name, and the restore volume must accept the extracted paths.
 For a first test, use a separate destination folder, restore to an empty folder and compare the files.
 Both mirror modes preserve the original paths. If a path conflict is reported, shorten the destination root,
 rename the source item or create a separate file or archive backup task.

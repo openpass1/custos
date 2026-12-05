@@ -138,13 +138,15 @@ PathCheckTitle	Destination path check	Проверка путей назначе
 PathCheckClean	Paths checked · {0}	Пути проверены · {0}
 PathCheckIssues	Incompatible paths: {0} · {1}	Несовместимых путей: {0} · {1}
 PathCheckIncomplete	Check incomplete · {0}	Проверка не завершена · {0}
-PathCheckAdapted	Paths requiring shortening: {0} · {1}	Путей для сокращения: {0} · {1}
 PathCheckJournal	Show in journal	Показать в журнале
 PathCheckReport	Open full report	Открыть полный отчёт
 PathCheckReportUnavailable	The report could not be opened. Test the task again to generate a new report.	Не удалось открыть отчёт. Повторите тест задания, чтобы создать новый отчёт.
 PathCheckFix	Configure shortening	Настроить сокращение
+PathCheckArchive	Use an archive	Использовать архив
+PathCheckArchiveHelp	Shorten the archive name or select a shorter destination path.	Сократите имя архива или выберите более короткий путь назначения.
+PathCheckShorteningHelp	Some paths still exceed the destination limits after shortening. Review the report or choose a shorter destination path.	Некоторые пути не помещаются даже после сокращения. Откройте отчёт или выберите более короткий путь назначения.
 PathCheckLimited	Some checks could not be completed.	Часть проверок выполнить не удалось.
 PathCheckMirrorHelp	A mirror uses the original paths. Shorten the path at the source or choose a destination that supports it.	В зеркале сохраняются исходные имена. Сократите путь в источнике или выберите назначение, которое его поддерживает.
-PathCheckHelp	You can rename the affected files or folders, select a shorter destination, or back up to an archive.	Можно переименовать файлы или папки, выбрать более короткий путь назначения или сохранять копии в архив.
+PathCheckHelp	You can rename the affected files or folders, or select a shorter destination path.	Можно переименовать файлы или папки либо выбрать более короткий путь назначения.
 PathCheckReadOnly	Read access checked for {0}. The write test was skipped.	Проверено чтение из {0}. Проверка записи пропущена.
 SourceMultiSelectHint	Use Ctrl or Shift to select several items in the browse window.	В окне выбора можно выделить несколько элементов с помощью Ctrl или Shift.

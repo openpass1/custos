@@ -556,6 +556,8 @@ internal sealed partial class MainWindow : Window
 
     private void OnTest(object? sender, RoutedEventArgs e) => ToolbarAction(sender, _actions.TestAsync);
 
+    private void OnPathArchive(object? sender, RoutedEventArgs e) => Safe.Run(_actions.ConfigureArchiveAsync, ShowProblem);
+
     private void OnPathSettings(object? sender, RoutedEventArgs e) => Safe.Run(_actions.ConfigurePathsAsync, ShowProblem);
 
     private void OnPathJournal(object? sender, RoutedEventArgs e) => _vm.ShowSelectedJournal();

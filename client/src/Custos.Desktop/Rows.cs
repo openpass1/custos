@@ -188,29 +188,33 @@ internal sealed class CardModel : StateItem
 
     public bool IsMirror { get; init; }
 
-    public bool HasPathCheck => PathCheck is not null;
+    public bool UsesArchive { get; init; }
 
-    public bool NeedsAttention => PathCheck is { Incomplete: true } || (PathCheck is { Issues: > 0 } && !ShortensPaths);
+    private bool HandlesSourcePaths => ShortensPaths || UsesArchive;
 
-    public bool ShowPathSettings => CanConfigurePaths && PathCheck is { Issues: > 0 };
+    private long PathIssues => (HandlesSourcePaths ? PathCheck?.UnresolvedIssues : PathCheck?.Issues) ?? 0;
+
+    private bool CheckIncomplete => PathCheck is { } check && (check.CheckFailed || (!HandlesSourcePaths && check.Incomplete));
+
+    public bool HasPathCheck => PathCheck is not null && (!HandlesSourcePaths || NeedsAttention);
+
+    public bool NeedsAttention => PathIssues > 0 || CheckIncomplete;
+
+    public bool ShowPathSettings => CanConfigurePaths && PathCheck is { } check && check.Issues > check.UnresolvedIssues;
+
+    public bool ShowArchiveSettings => CanConfigurePaths && PathIssues > 0;
 
     public bool HasPathReport => !string.IsNullOrEmpty(PathCheck?.ReportPath);
 
-    public string PathCheckSummary => PathCheck switch
-    {
-        { Issues: > 0 } check => Strings.Format(ShortensPaths ? DesktopStrings.PathCheckAdapted : DesktopStrings.PathCheckIssues,
-            Describe.Number(check.Issues), Describe.Time(check.CheckedAt)),
-        { } check => Strings.Format(check.Incomplete ? DesktopStrings.PathCheckIncomplete : DesktopStrings.PathCheckClean,
-            Describe.Time(check.CheckedAt)),
-        _ => string.Empty,
-    };
+    public string PathCheckSummary => PathCheck is not { } check ? string.Empty
+        : PathIssues > 0 ? Strings.Format(DesktopStrings.PathCheckIssues, Describe.Number(PathIssues), Describe.Time(check.CheckedAt))
+        : Strings.Format(CheckIncomplete ? DesktopStrings.PathCheckIncomplete : DesktopStrings.PathCheckClean, Describe.Time(check.CheckedAt));
 
-    public string? PathCheckHelp => PathCheck switch
-    {
-        { Issues: > 0 } when IsMirror => DesktopStrings.PathCheckMirrorHelp,
-        { Issues: > 0 } when !ShortensPaths => DesktopStrings.PathCheckHelp,
-        _ => null,
-    };
+    public string? PathCheckHelp => PathIssues == 0 ? null
+        : IsMirror ? DesktopStrings.PathCheckMirrorHelp
+        : UsesArchive ? DesktopStrings.PathCheckArchiveHelp
+        : ShortensPaths ? DesktopStrings.PathCheckShorteningHelp
+        : DesktopStrings.PathCheckHelp;
 
     public bool HasPathCheckHelp => PathCheckHelp is not null;
 
@@ -226,7 +230,7 @@ internal sealed class CardModel : StateItem
             // A destination can return a full diagnostic, including the path used by a probe.
             // Keep the card readable. The task journal and report hold the complete results.
             var lines = check.Destinations.Where(line => line.Length is > 0 and <= 96 && !line.Any(char.IsControl)).Take(2);
-            if (check.Incomplete && check.Issues > 0)
+            if (CheckIncomplete && PathIssues > 0)
             {
                 lines = lines.Prepend(DesktopStrings.PathCheckLimited);
             }

@@ -405,9 +405,6 @@ Off: the contents of /srv/data go straight into &lt;backup&gt;/…</value>
   <data name="PathCheckIncomplete" xml:space="preserve">
     <value>Check incomplete · {0}</value>
   </data>
-  <data name="PathCheckAdapted" xml:space="preserve">
-    <value>Paths requiring shortening: {0} · {1}</value>
-  </data>
   <data name="PathCheckJournal" xml:space="preserve">
     <value>Show in journal</value>
   </data>
@@ -420,6 +417,15 @@ Off: the contents of /srv/data go straight into &lt;backup&gt;/…</value>
   <data name="PathCheckFix" xml:space="preserve">
     <value>Configure shortening</value>
   </data>
+  <data name="PathCheckArchive" xml:space="preserve">
+    <value>Use an archive</value>
+  </data>
+  <data name="PathCheckArchiveHelp" xml:space="preserve">
+    <value>Shorten the archive name or select a shorter destination path.</value>
+  </data>
+  <data name="PathCheckShorteningHelp" xml:space="preserve">
+    <value>Some paths still exceed the destination limits after shortening. Review the report or choose a shorter destination path.</value>
+  </data>
   <data name="PathCheckLimited" xml:space="preserve">
     <value>Some checks could not be completed.</value>
   </data>
@@ -427,7 +433,7 @@ Off: the contents of /srv/data go straight into &lt;backup&gt;/…</value>
     <value>A mirror uses the original paths. Shorten the path at the source or choose a destination that supports it.</value>
   </data>
   <data name="PathCheckHelp" xml:space="preserve">
-    <value>You can rename the affected files or folders, select a shorter destination, or back up to an archive.</value>
+    <value>You can rename the affected files or folders, or select a shorter destination path.</value>
   </data>
   <data name="PathCheckReadOnly" xml:space="preserve">
     <value>Read access checked for {0}. The write test was skipped.</value>

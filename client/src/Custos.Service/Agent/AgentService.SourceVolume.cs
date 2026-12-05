@@ -327,7 +327,7 @@ internal sealed partial class AgentService
             string path = variables.Expand(source.Path, out string? problem);
             if (source.Kind is not (SourceKinds.File or SourceKinds.Folder or SourceKinds.Unc))
             {
-                check?.Unavailable(source.Host ?? path, Messages.PathCheckRemoteFiles);
+                check?.Unavailable(source.Host ?? path, Messages.PathCheckRemoteFiles, failed: false);
                 complete = false;
                 continue;
             }

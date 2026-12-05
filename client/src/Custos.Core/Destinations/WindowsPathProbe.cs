@@ -54,6 +54,7 @@ internal static class WindowsPathProbe
         var names = new Boundary(0, null, null);
         string? ownedDirectory = null;
         string? cleanupWarning = null;
+        bool interrupted = false;
         try
         {
             int ceiling = Math.Min(declared.MaxComponentUtf16 ?? 255, 255);
@@ -82,10 +83,12 @@ internal static class WindowsPathProbe
         catch (Exception ex) when (ex is UnauthorizedAccessException or IOException)
         {
             // Keep the measurements already established at the root if the optional second check fails.
+            interrupted = true;
             details.Add(Messages.Format(Messages.PathProbeInconclusive, SystemReason(ex)));
         }
         catch (ProbeBudgetExceededException)
         {
+            interrupted = true;
             details.Add(Messages.PathProbeTimedOut);
         }
         finally
@@ -124,7 +127,11 @@ internal static class WindowsPathProbe
         {
             details.Add(cleanupWarning);
         }
-        return new DestinationPathProfile(limits, [.. details], true, true) { CleanupWarning = cleanupWarning };
+        return new DestinationPathProfile(limits, [.. details], true, true)
+        {
+            NameProbeInterrupted = interrupted,
+            CleanupWarning = cleanupWarning,
+        };
 
         bool Fits(string parent, int size, int width)
         {
