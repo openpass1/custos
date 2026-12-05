@@ -318,7 +318,8 @@
                       <p:Icon Kind="warning" Classes="level warn" IsVisible="{Binding NeedsAttention}" Margin="0,0,6,0" />
                       <TextBlock Grid.Column="1" Classes="value" Text="{Binding PathCheckSummary}" TextWrapping="Wrap" />
                     </Grid>
-                    <TextBlock Classes="small var" Text="{Binding PathCheckDetails}" TextWrapping="Wrap" />
+                    <TextBlock Classes="small var" Text="{Binding PathCheckDetails}" IsVisible="{Binding HasPathCheckDetails}"
+                               TextWrapping="Wrap" MaxLines="3" TextTrimming="CharacterEllipsis" />
                     <TextBlock Classes="small" Text="{Binding PathCheckHelp}" IsVisible="{Binding HasPathCheckHelp}" TextWrapping="Wrap" />
                     <WrapPanel>
                       <Button Theme="{StaticResource TextButton}" Content="{x:Static p:DesktopStrings.PathCheckJournal}" Click="OnPathJournal" />

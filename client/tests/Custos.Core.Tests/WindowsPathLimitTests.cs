@@ -57,24 +57,67 @@ public sealed class WindowsPathLimitTests
     }
 
     [Theory]
-    [InlineData(0, 0)]
-    [InlineData(4095, 0)]
-    [InlineData(0, 1640)]
-    public void The_deep_test_distinguishes_full_path_units_from_component_limits(int byteLimit, int unitLimit)
+    [InlineData(false)]
+    [InlineData(true)]
+    public void The_name_probe_uses_at_most_one_shallow_directory_and_keeps_confirmed_limits(bool leaveForeignFile)
     {
-        const int component = 255;
-        static bool Descend(string _) => true;
-        bool Fits(string parent, int n, int width)
+        // This integration case exercises the native Linux byte and Windows UTF-16 boundaries.
+        // APFS can count Unicode code points and is covered by the independent sample tests above.
+        if (!OperatingSystem.IsWindows() && !OperatingSystem.IsLinux())
         {
-            string name = WindowsPathProbe.Name(n, width);
-            string full = Path.Combine(parent, name);
-            return Encoding.UTF8.GetByteCount(name) <= component
-                && (byteLimit == 0 || Encoding.UTF8.GetByteCount(full) <= byteLimit)
-                && (unitLimit == 0 || full.Length <= unitLimit);
+            return;
         }
-        var measured = WindowsPathProbe.MeasureDepth("общее", new(component, null, component), Fits, Descend);
-        Assert.Equal(byteLimit == 0 ? null : (int?)byteLimit, measured.Bytes);
-        Assert.Equal(unitLimit == 0 ? null : (int?)unitLimit, measured.Units);
+
+        using var root = new TempFolder();
+        string? created = null;
+        void CreateChild(string path)
+        {
+            Assert.Null(created);
+            Assert.Equal(root.Path, Path.GetDirectoryName(path));
+            created = path;
+            Directory.CreateDirectory(path);
+            if (leaveForeignFile)
+            {
+                File.WriteAllText(Path.Combine(path, "already-occupied"), "keep");
+            }
+        }
+        var declared = new FilePathLimits(MaxComponentUtf16: 255, MaxPathUtf16: 32767);
+        var profile = WindowsPathProbe.Measure(root.Path, declared, CreateChild, [], TestContext.Current.CancellationToken);
+        Assert.True(profile.WriteTested);
+        Assert.True(profile.HasUnconfirmedLimits);
+        Assert.Contains(Messages.PathProbeServerPathUnknown, profile.Details);
+        Assert.DoesNotContain(Messages.PathProbeUnknown, profile.Details);
+        Assert.Equal(declared.MaxPathUtf16, profile.Limits.MaxPathUtf16);
+        Assert.Null(profile.Limits.MaxPathUtf8);
+        Assert.NotNull(created);
+        if (OperatingSystem.IsLinux())
+        {
+            Assert.Equal(255, profile.Limits.MaxComponentUtf8);
+        }
+
+        if (leaveForeignFile)
+        {
+            Assert.Equal("keep", File.ReadAllText(Path.Combine(created, "already-occupied")));
+            Assert.NotNull(profile.CleanupWarning);
+            Assert.Contains(Path.GetFileName(created), profile.CleanupWarning, StringComparison.Ordinal);
+            Assert.DoesNotContain(root.Path, profile.CleanupWarning, StringComparison.Ordinal);
+            Assert.Single(profile.Details, text => text == profile.CleanupWarning);
+        }
+        else
+        {
+            Assert.Null(profile.CleanupWarning);
+            Assert.Empty(Directory.GetFileSystemEntries(root.Path));
+        }
+    }
+
+    [Fact]
+    public void A_native_error_with_a_long_path_reports_the_reason_without_repeating_the_path()
+    {
+        string objectPath = "sample" + new string('x', 4090);
+        var error = new IOException($"Invalid name: '{objectPath}'", unchecked((int)0x8007007B));
+        string summary = WindowsPathProbe.SystemReason(error);
+        Assert.DoesNotContain(objectPath, summary, StringComparison.Ordinal);
+        Assert.InRange(summary.Length, 1, 200);
     }
 
     [Fact]
@@ -121,7 +164,7 @@ public sealed class WindowsPathLimitTests
     }
 
     [Fact]
-    public void Full_probe_of_a_filesystem_destination_cleans_its_deep_tree()
+    public void Full_probe_of_a_filesystem_destination_cleans_its_trial_objects()
     {
         if (!OperatingSystem.IsWindows() || CustosEdition.IsLegacy)
         {

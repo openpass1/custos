@@ -804,12 +804,14 @@ internal sealed partial class AgentService(ServiceInfo info, AgentEvents events,
             store.CheckReady();
             List<string> details;
             bool writeSkipped = false;
+            bool cleanupFailed = false;
             if (TestsFilePaths && store is LocalStore local)
             {
                 var profileLimits = local.GetPathLimits(probe: true, refresh: true, _stopping);
                 writeSkipped = !profileLimits.WriteTested;
+                cleanupFailed = profileLimits.CleanupWarning is not null;
                 details = [.. profileLimits.Details];
-                if (!writeSkipped || local.Worm is not null)
+                if (!cleanupFailed && (!writeSkipped || local.Worm is not null))
                 {
                     details.AddRange(local.Describe());
                 }
@@ -827,6 +829,7 @@ internal sealed partial class AgentService(ServiceInfo info, AgentEvents events,
                 FreeBytes = store.GetSpace(store.Root).FreeBytes,
                 Fingerprint = (store as RemoteStore)?.SeenFingerprint,
                 WriteTestSkipped = writeSkipped,
+                ProbeCleanupFailed = cleanupFailed,
                 Details = details,
             };
         }

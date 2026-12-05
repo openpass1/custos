@@ -211,7 +211,12 @@ internal sealed partial class AgentService
             var target = new TargetCheck(label, store.Root, profile.Limits);
             _targets.Add(target);
             _result.Incomplete |= !profile.WriteTested || profile.HasUnconfirmedLimits;
-            target.Details = string.Join(" ", profile.Details);
+            string? cleanupWarning = profile.CleanupWarning;
+            target.Details = string.Join(" ", profile.Details.Where(detail => detail != cleanupWarning));
+            if (cleanupWarning is not null)
+            {
+                Detail($"{label} · {cleanupWarning}");
+            }
             if (_task.Archive.Format != ArchiveFormats.None)
             {
                 string ext = _task.Archive.Format == ArchiveFormats.SevenZip ? ".7z" : ".zip";

@@ -2045,12 +2045,6 @@ static partial class Messages
     /// <summary>An ASCII name of {0} characters was accepted. The byte limit is unknown.</summary>
     public static string PathProbeAcceptedName => Get(nameof(PathProbeAcceptedName));
 
-    /// <summary>Tested full path limit at this location: {0} UTF-8 bytes.</summary>
-    public static string PathProbeMeasuredPathBytes => Get(nameof(PathProbeMeasuredPathBytes));
-
-    /// <summary>Tested full path limit at this location: {0} UTF-16 code units.</summary>
-    public static string PathProbeMeasuredPathUnits => Get(nameof(PathProbeMeasuredPathUnits));
-
     /// <summary>The server's full path limit is unknown.</summary>
     public static string PathProbeServerPathUnknown => Get(nameof(PathProbeServerPathUnknown));
 
@@ -2101,4 +2095,10 @@ static partial class Messages
 
     /// <summary>The service is waiting for earlier storage probes. Repeat the test when the destination is available.</summary>
     public static string PathCheckStorageBusy => Get(nameof(PathCheckStorageBusy));
+
+    /// <summary>I/O error (0x{0:X8}).</summary>
+    public static string PathProbeIoError => Get(nameof(PathProbeIoError));
+
+    /// <summary>Could not complete the access test with file “{0}”. {1}</summary>
+    public static string PathProbeControlFailed => Get(nameof(PathProbeControlFailed));
 }

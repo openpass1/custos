@@ -183,14 +183,19 @@ internal static class Program
             var state = snapshot.States.First(s => s.TaskId == task.Id);
             state.SourceVolume = new SourceVolumeInfo(9000)
             {
-                PathCheck = new PathCheckInfo { CheckedAt = DemoData.Now, Issues = 2, Incomplete = true, Destinations = ["NAS"] },
+                PathCheck = new PathCheckInfo
+                {
+                    CheckedAt = DemoData.Now, Issues = 2, Incomplete = true,
+                    Destinations = [new string('x', 8192), "multi\nline", "NAS A", "NAS B", "NAS C"],
+                    ReportPath = "path-check.txt",
+                },
             };
             snapshot.Version++;
             vm.Monitor.SimulateSnapshot(snapshot);
             vm.SelectedTask = vm.Tasks.First(t => t.TaskId == task.Id);
             Pump();
-            bool offersFix = vm.Card is { NeedsAttention: true, ShowPathSettings: true }
-                && vm.Card.PathCheckDetails.Contains(DesktopStrings.PathCheckLimited, StringComparison.Ordinal);
+            bool offersFix = vm.Card is { NeedsAttention: true, ShowPathSettings: true, HasPathReport: true }
+                && vm.Card.PathCheckDetails == string.Join(Environment.NewLine, DesktopStrings.PathCheckLimited, "NAS A", "NAS B");
 
             // Imported mirror settings may retain the optional flag. Mirrors must still show an actionable warning.
             task.BackupType = BackupTypes.Mirror;

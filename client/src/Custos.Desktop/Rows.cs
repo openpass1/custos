@@ -214,10 +214,28 @@ internal sealed class CardModel : StateItem
 
     public bool HasPathCheckHelp => PathCheckHelp is not null;
 
-    public string PathCheckDetails => PathCheck is { } check
-        ? string.Join(Environment.NewLine, check.Incomplete && check.Issues > 0
-            ? check.Destinations.Prepend(DesktopStrings.PathCheckLimited) : check.Destinations)
-        : string.Empty;
+    public string PathCheckDetails
+    {
+        get
+        {
+            if (PathCheck is not { } check)
+            {
+                return string.Empty;
+            }
+
+            // A destination can return a full diagnostic, including the path used by a probe.
+            // Keep the card readable. The task journal and report hold the complete results.
+            var lines = check.Destinations.Where(line => line.Length is > 0 and <= 96 && !line.Any(char.IsControl)).Take(2);
+            if (check.Incomplete && check.Issues > 0)
+            {
+                lines = lines.Prepend(DesktopStrings.PathCheckLimited);
+            }
+
+            return string.Join(Environment.NewLine, lines);
+        }
+    }
+
+    public bool HasPathCheckDetails => PathCheckDetails.Length > 0;
 
     public required IReadOnlyList<CardRow> Rows { get; init; }
 

@@ -1,6 +1,5 @@
+using System.ComponentModel;
 using System.Diagnostics;
-using System.Runtime.Versioning;
-using System.Text;
 
 namespace Custos.Core.Destinations;
 
@@ -17,149 +16,121 @@ internal static class WindowsPathProbe
         token.ThrowIfCancellationRequested();
         string trial = Path.Combine(root, DestinationStore.ProbePrefix + Guid.NewGuid().ToString("N"));
         string renamed = trial + ".ok";
-        string owned = trial;
-        using var stream = new FileStream(trial, FileMode.CreateNew, FileAccess.Write, FileShare.None);
+        string? owned = null;
         try
         {
-            stream.WriteByte(67);
-            stream.Dispose();
+            using (var stream = new FileStream(trial, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+            {
+                owned = trial;
+                stream.WriteByte(67);
+            }
             File.Move(trial, renamed);
             owned = renamed;
             using var input = File.OpenRead(renamed);
             if (input.ReadByte() != 67)
             {
-                throw new IOException(Messages.PathProbeReadFailed);
+                throw new StoreException(Messages.PathProbeReadFailed);
             }
+        }
+        catch (Exception ex) when (ex is UnauthorizedAccessException || ex is IOException and not StoreException)
+        {
+            throw new StoreException(Messages.Format(Messages.PathProbeControlFailed, Path.GetFileName(owned ?? trial), SystemReason(ex)), ex);
         }
         finally
         {
-            stream.Dispose();
-            DeleteOwned(owned, false);
+            if (owned is not null)
+            {
+                DeleteOwned(owned, false, Path.GetFileName(owned));
+            }
         }
     }
 
-    [SupportedOSPlatform("windows")]
-    internal static FilePathLimits Measure(string root, FilePathLimits declared, bool deep, List<string> details, CancellationToken token)
+    /// <summary>Measures names at the actual destination. An optional short sibling directory distinguishes
+    /// a component limit from a full path limit at the root. Never build a trial tree to exhaust a server path.</summary>
+    internal static DestinationPathProfile Measure(string root, FilePathLimits declared, Action<string>? createExclusiveDirectory,
+        List<string> details, CancellationToken token)
     {
         var clock = Stopwatch.StartNew();
-        var limits = declared;
-        var folders = new Stack<string>();
-        var report = new List<string>();
-        bool cleanupFailed = false;
+        var names = new Boundary(0, null, null);
+        string? ownedDirectory = null;
+        string? cleanupWarning = null;
         try
         {
             int ceiling = Math.Min(declared.MaxComponentUtf16 ?? 255, 255);
-            if (ceiling < Shortest)
+            names = MeasureBoundary(ceiling, (n, width) => Fits(root, n, width));
+            if (createExclusiveDirectory is not null && (names.Utf8.HasValue || names.Utf16.HasValue))
             {
-                details.Add(Messages.PathProbeUnknown);
-                return limits;
-            }
-
-            var names = MeasureBoundary(ceiling, (n, width) => Fits(root, n, width));
-            // A deep root might allow only short files because the full path, not the component, is at its limit.
-            // Check the same boundary one directory further down before declaring a component limit.
-            string child = Path.Combine(root, DestinationStore.ProbePrefix + Guid.NewGuid().ToString("N"));
-            if (deep && CanMakeDirectory(child))
-            {
-                folders.Push(child);
-                if (names.Utf8 is int b && (Fits(child, b + 1, 2) || !Fits(child, b, 2)))
+                CheckTime();
+                string child = Path.Combine(root, DestinationStore.ProbePrefix + Guid.NewGuid().ToString("N"));
+                createExclusiveDirectory(child);
+                ownedDirectory = child;
+                if (names.Utf8 is int bytes && (Fits(child, bytes + 1, 2) || !Fits(child, bytes, 2)))
                 {
                     names = names with { Utf8 = null };
                 }
-                if (names.Utf16 is int u && (Fits(child, u + 1, 1) || !Fits(child, u, 1)))
+                if (names.Utf16 is int units && (Fits(child, units + 1, 1) || !Fits(child, units, 1)))
                 {
                     names = names with { Utf16 = null };
                 }
             }
-
-            if (names.Utf8 is int bytes)
-            {
-                limits = limits with { MaxComponentUtf8 = bytes };
-                report.Add(Messages.Format(Messages.PathProbeMeasuredNameBytes, bytes));
-            }
-            if (names.Utf16 is int units)
-            {
-                limits = limits with { MaxComponentUtf16 = Math.Min(units, limits.MaxComponentUtf16 ?? int.MaxValue) };
-                report.Add(Messages.Format(Messages.PathProbeMeasuredNameUnits, units));
-            }
-            if (names.AsciiAccepted > 0 && names.Utf8 is null && names.Utf16 is null)
-            {
-                report.Add(Messages.Format(Messages.PathProbeAcceptedName, names.AsciiAccepted));
-            }
-
-            if (deep && folders.Count != 0)
-            {
-                var depth = MeasureDepth(folders.Peek(), names, Fits, path =>
-                {
-                    if (!CanMakeDirectory(path))
-                    {
-                        return false;
-                    }
-                    folders.Push(path);
-                    return true;
-                });
-                if (depth.Bytes is int pathBytes)
-                {
-                    limits = limits with { MaxPathUtf8 = pathBytes };
-                    report.Add(Messages.Format(Messages.PathProbeMeasuredPathBytes, pathBytes));
-                }
-                if (depth.Units is int pathUnits)
-                {
-                    limits = limits with { MaxPathUtf16 = pathUnits };
-                    report.Add(Messages.Format(Messages.PathProbeMeasuredPathUnits, pathUnits));
-                }
-            }
-            if (limits.MaxPathUtf8 is null && limits.MaxPathUtf16 == declared.MaxPathUtf16)
-            {
-                report.Add(Messages.PathProbeServerPathUnknown);
-            }
-
-            bool CanMakeDirectory(string path)
-            {
-                CheckTime();
-                try
-                {
-                    WindowsFileVolume.CreateExclusiveDirectory(path);
-                    return true;
-                }
-                catch (IOException ex) when (IsLengthError(ex))
-                {
-                    return false;
-                }
-            }
         }
-        catch (StoreException)
+        catch (ProbeCleanupException ex)
         {
-            // The exact file which could not be removed matters. Trying to remove its enclosing
-            // directory would replace that diagnostic with a less useful directory-not-empty error.
-            cleanupFailed = true;
-            throw;
+            // The file is identified in the warning. Do not mask it by trying to remove its nonempty parent.
+            cleanupWarning = ex.Message;
         }
         catch (Exception ex) when (ex is UnauthorizedAccessException or IOException)
         {
-            // The short write already succeeded. An inconclusive length test must not turn a quota, connection,
-            // directory-create permission or protocol error into a limit on the user's actual backup.
-            report.Add(Messages.Format(Messages.PathProbeInconclusive, ex.Message));
+            // Keep the measurements already established at the root if the optional second check fails.
+            details.Add(Messages.Format(Messages.PathProbeInconclusive, SystemReason(ex)));
         }
         catch (ProbeBudgetExceededException)
         {
-            report.Add(Messages.PathProbeTimedOut);
+            details.Add(Messages.PathProbeTimedOut);
         }
         finally
         {
-            // Non-recursive removal: never remove somebody else's file, even inside a new probe directory.
-            while (!cleanupFailed && folders.Count != 0)
+            if (ownedDirectory is not null && cleanupWarning is null)
             {
-                DeleteOwned(folders.Pop(), true);
+                try
+                {
+                    DeleteOwned(ownedDirectory, true, Path.GetFileName(ownedDirectory));
+                }
+                catch (ProbeCleanupException ex) when (!token.IsCancellationRequested)
+                {
+                    cleanupWarning = ex.Message;
+                }
             }
         }
-        details.AddRange(report);
-        return limits;
+
+        var limits = declared;
+        if (names.Utf8 is int byteLimit)
+        {
+            limits = limits with { MaxComponentUtf8 = byteLimit };
+            details.Add(Messages.Format(Messages.PathProbeMeasuredNameBytes, byteLimit));
+        }
+        if (names.Utf16 is int unitLimit)
+        {
+            limits = limits with { MaxComponentUtf16 = Math.Min(unitLimit, limits.MaxComponentUtf16 ?? int.MaxValue) };
+            details.Add(Messages.Format(Messages.PathProbeMeasuredNameUnits, unitLimit));
+        }
+        if (names.Utf8 is null && names.Utf16 is null)
+        {
+            details.Add(names.AsciiAccepted > 0
+                ? Messages.Format(Messages.PathProbeAcceptedName, names.AsciiAccepted) : Messages.PathProbeUnknown);
+        }
+        details.Add(Messages.PathProbeServerPathUnknown);
+        if (cleanupWarning is not null)
+        {
+            details.Add(cleanupWarning);
+        }
+        return new DestinationPathProfile(limits, [.. details], true, true) { CleanupWarning = cleanupWarning };
 
         bool Fits(string parent, int size, int width)
         {
             CheckTime();
-            string path = Path.Combine(parent, Name(size, width));
+            string name = Name(size, width);
+            string path = Path.Combine(parent, name);
             FileStream file;
             try
             {
@@ -175,7 +146,11 @@ internal static class WindowsPathProbe
             }
             finally
             {
-                DeleteOwned(path, false);
+                // All samples start with a unique, short identifier. The rest is generated padding.
+                // A short identifier relative to the selected destination locates even the longest sample.
+                string sample = name[..PrefixLength] + "…";
+                string location = parent == root ? sample : Path.Combine(Path.GetFileName(parent), sample);
+                DeleteOwned(path, false, location);
             }
             return true;
         }
@@ -188,49 +163,6 @@ internal static class WindowsPathProbe
                 throw new ProbeBudgetExceededException();
             }
         }
-    }
-
-    // First establish the name limit in a shallow directory. Then advance by less than one leaf per step
-    // so the last existing parent still has room for short, known-good controls in all three alphabets.
-    internal static (int? Bytes, int? Units) MeasureDepth(string parent, Boundary names,
-        Func<string, int, int, bool> fits, Func<string, bool> descend)
-    {
-        int leaf = Math.Min(210, names.AsciiAccepted - 1);
-        if (names.Utf8 is int byteBudget)
-        {
-            // Even the longest two-byte sample used by MeasureBoundary must fit as a component.
-            leaf = Math.Min(leaf, (byteBudget + PrefixLength) / 2);
-        }
-        int step = Math.Min(leaf * 3 / 4, leaf - Shortest - 1);
-        if (step < Shortest)
-        {
-            return (null, null);
-        }
-
-        for (int level = 0; level < 64 && parent.Length < 4800; level++)
-        {
-            if (!fits(parent, leaf, 1))
-            {
-                var boundary = MeasureBoundary(leaf, (n, width) => fits(parent, n, width));
-                if (boundary.Utf8 is int bytes && bytes == boundary.AsciiAccepted)
-                {
-                    return (Encoding.UTF8.GetByteCount(parent) + 1 + bytes, null);
-                }
-                if (boundary.Utf16 is int units)
-                {
-                    return (null, parent.Length + 1 + units);
-                }
-                break;
-            }
-            string next = Path.Combine(parent, Name(step, 1));
-            if (!descend(next))
-            {
-                break;
-            }
-            parent = next;
-        }
-        // This is a bounded test. Success at the deepest trial never implies a fixed total limit.
-        return (null, null);
     }
 
     // Each alphabet generates legal names with exactly the requested UTF-8 byte length.
@@ -314,7 +246,7 @@ internal static class WindowsPathProbe
         || ex.HResult == unchecked((int)0x800700CE) // ERROR_FILENAME_EXCED_RANGE
         || ex.HResult == unchecked((int)0x8007007B); // ERROR_INVALID_NAME, only on these controlled legal samples
 
-    private static void DeleteOwned(string path, bool directory)
+    private static void DeleteOwned(string path, bool directory, string relativeLabel)
     {
         try
         {
@@ -329,9 +261,16 @@ internal static class WindowsPathProbe
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            throw new StoreException(Messages.Format(Messages.PathProbeCleanupFailed, path, ex.Message), ex);
+            throw new ProbeCleanupException(Messages.Format(Messages.PathProbeCleanupFailed, relativeLabel, SystemReason(ex)), ex);
         }
     }
 
+    // A native IO exception often includes the complete path in its message. Report only the
+    // actionable native cause; the surrounding diagnostic already identifies the probe object.
+    internal static string SystemReason(Exception error) => ((uint)error.HResult >> 16) == 0x8007
+        ? new Win32Exception(error.HResult & 0xffff).Message
+        : Messages.Format(Messages.PathProbeIoError, error.HResult);
+
+    private sealed class ProbeCleanupException(string message, Exception cause) : StoreException(message, cause);
     private sealed class ProbeBudgetExceededException : Exception;
 }

@@ -578,6 +578,8 @@ public sealed class DestinationTestResult
 {
     public bool WriteTestSkipped { get; set; }
 
+    public bool ProbeCleanupFailed { get; set; }
+
     public bool Ok { get; set; }
 
     /// <summary>The folder that was tried (for USB: on the disk found).</summary>

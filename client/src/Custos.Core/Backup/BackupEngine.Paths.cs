@@ -11,12 +11,11 @@ public sealed partial class BackupEngine
         {
             try
             {
-                return _platform.ProbeFilePathLimits(store, run.Cancellation);
+                return _platform.ProbeFilePathLimits(store, Warn, run.Cancellation);
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {
-                run.Result.Warnings++;
-                _log.Write(RunLogLevel.Warning, Messages.Format(Messages.CopyPathProbeFailed, target.Label, ex.Message));
+                Warn(ex.Message);
             }
         }
         try
@@ -27,6 +26,12 @@ public sealed partial class BackupEngine
         {
             _log.Write(RunLogLevel.Detail, Messages.Format(Messages.CopyPathProbeFailed, target.Label, ex.Message));
             return new FilePathLimits();
+        }
+
+        void Warn(string message)
+        {
+            run.Result.Warnings++;
+            _log.Write(RunLogLevel.Warning, Messages.Format(Messages.CopyPathProbeFailed, target.Label, message));
         }
     }
 

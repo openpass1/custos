@@ -2065,12 +2065,6 @@
   <data name="PathProbeAcceptedName" xml:space="preserve">
     <value>Принято имя из {0} символов ASCII. Точный предел в байтах неизвестен.</value>
   </data>
-  <data name="PathProbeMeasuredPathBytes" xml:space="preserve">
-    <value>Проверенный предел полного пути для этой папки — {0} байт в UTF-8.</value>
-  </data>
-  <data name="PathProbeMeasuredPathUnits" xml:space="preserve">
-    <value>Проверенный предел полного пути для этой папки — {0} ед. UTF-16.</value>
-  </data>
   <data name="PathProbeServerPathUnknown" xml:space="preserve">
     <value>Точный предел полного пути на сервере неизвестен.</value>
   </data>
@@ -2121,5 +2115,11 @@
   </data>
   <data name="PathCheckStorageBusy" xml:space="preserve">
     <value>Служба ожидает завершения предыдущих проверок хранилищ. Повторите тест, когда назначение станет доступно.</value>
+  </data>
+  <data name="PathProbeIoError" xml:space="preserve">
+    <value>Ошибка ввода-вывода (0x{0:X8}).</value>
+  </data>
+  <data name="PathProbeControlFailed" xml:space="preserve">
+    <value>Не удалось завершить проверку доступа с файлом «{0}». {1}</value>
   </data>
 </root>

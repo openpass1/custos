@@ -61,4 +61,8 @@ public sealed record FilePathLimits(int? MaxComponentUtf16 = null, int? MaxCompo
 }
 
 /// <summary>Result of a metadata query and any permitted, successful write tests.</summary>
-public sealed record DestinationPathProfile(FilePathLimits Limits, string[] Details, bool WriteTested, bool HasUnconfirmedLimits);
+public sealed record DestinationPathProfile(FilePathLimits Limits, string[] Details, bool WriteTested, bool HasUnconfirmedLimits)
+{
+    /// <summary>A diagnostic object remained after testing. Confirmed name bounds are still usable.</summary>
+    public string? CleanupWarning { get; init; }
+}

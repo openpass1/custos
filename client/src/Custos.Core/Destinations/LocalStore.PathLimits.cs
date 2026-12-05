@@ -110,10 +110,9 @@ public sealed partial class LocalStore
             Directory.CreateDirectory(root);
             WindowsPathProbe.CheckWrite(root, cancellationToken);
             details.Add(Messages.PathProbeWriteOk);
-            var result = network ? WindowsPathProbe.Measure(root, declared, Worm is null, details, cancellationToken) : declared;
-            bool incomplete = result.MaxComponentUtf16 is null && result.MaxComponentUtf8 is null
-                || network && result.MaxPathUtf8 is null && result.MaxPathUtf16 == declared.MaxPathUtf16;
-            var profile = new DestinationPathProfile(result, [.. details], true, incomplete);
+            var profile = network
+                ? WindowsPathProbe.Measure(root, declared, Worm is null ? WindowsFileVolume.CreateExclusiveDirectory : null, details, cancellationToken)
+                : new DestinationPathProfile(declared, [.. details], true, volume.ComponentLimit is null);
             if (cacheable)
             {
                 if (PathProfiles.Count >= 512)

@@ -701,8 +701,6 @@ PathLimitVolumeName	The volume reports up to {0} UTF-16 code units per name.	П�
 PathProbeMeasuredNameBytes	Tested name limit on this destination: {0} UTF-8 bytes.	Проверенный предел имени в этом назначении — {0} байт в UTF-8.
 PathProbeMeasuredNameUnits	Tested name limit on this destination: {0} UTF-16 code units.	Проверенный предел имени в этом назначении — {0} ед. UTF-16.
 PathProbeAcceptedName	An ASCII name of {0} characters was accepted. The byte limit is unknown.	Принято имя из {0} символов ASCII. Точный предел в байтах неизвестен.
-PathProbeMeasuredPathBytes	Tested full path limit at this location: {0} UTF-8 bytes.	Проверенный предел полного пути для этой папки — {0} байт в UTF-8.
-PathProbeMeasuredPathUnits	Tested full path limit at this location: {0} UTF-16 code units.	Проверенный предел полного пути для этой папки — {0} ед. UTF-16.
 PathProbeServerPathUnknown	The server's full path limit is unknown.	Точный предел полного пути на сервере неизвестен.
 PathProbeUnknown	Path limits at this location have not been verified.	Ограничения путей в этой папке пока не проверены.
 PathProbeWormReadOnly	Directory access checked. Write tests skipped because WORM may lock files immediately.	Доступ к каталогу проверен. Проверка записи пропущена, так как WORM может заблокировать файл сразу.
@@ -720,3 +718,5 @@ CopyPathCannotRepresent	The backup manifest cannot safely represent the path {0}
 CopyPathProbeFailed	Could not confirm the path limits of {0}: {1}. The backup will use the available limits.	Не удалось подтвердить ограничения путей для {0}: {1}. Копирование продолжится с известными ограничениями.
 PathCheckStorageTimeout	The destination took over 30 seconds to respond. Its paths remain unconfirmed.	Назначение не ответило за 30 секунд. Совместимость его путей пока не установлена.
 PathCheckStorageBusy	The service is waiting for earlier storage probes. Repeat the test when the destination is available.	Служба ожидает завершения предыдущих проверок хранилищ. Повторите тест, когда назначение станет доступно.
+PathProbeIoError	I/O error (0x{0:X8}).	Ошибка ввода-вывода (0x{0:X8}).
+PathProbeControlFailed	Could not complete the access test with file “{0}”. {1}	Не удалось завершить проверку доступа с файлом «{0}». {1}

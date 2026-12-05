@@ -55,7 +55,7 @@ public interface IBackupPlatform
     /// <summary>Confirmed plain-file destination limits, or null when this edition does not check file names.</summary>
     Destinations.FilePathLimits? GetFilePathLimits(Destinations.LocalStore store, CancellationToken cancellationToken) => null;
 
-    Destinations.FilePathLimits? ProbeFilePathLimits(Destinations.LocalStore store, CancellationToken cancellationToken) =>
+    Destinations.FilePathLimits? ProbeFilePathLimits(Destinations.LocalStore store, Action<string> warn, CancellationToken cancellationToken) =>
         GetFilePathLimits(store, cancellationToken);
 
     /// <summary>Login and secret of an <c>ftp</c>, <c>sftp</c>, <c>s3</c> or <c>webdav</c> credential (section 6.3).</summary>
@@ -339,8 +339,21 @@ public class LocalBackupPlatform : IBackupPlatform
     public virtual Destinations.FilePathLimits? GetFilePathLimits(Destinations.LocalStore store, CancellationToken cancellationToken) =>
         store.KnownPathLimits ?? (OperatingSystem.IsWindows() && !CustosEdition.IsLegacy ? store.GetPathLimits(cancellationToken: cancellationToken).Limits : null);
 
-    public virtual Destinations.FilePathLimits? ProbeFilePathLimits(Destinations.LocalStore store, CancellationToken cancellationToken) =>
-        OperatingSystem.IsWindows() && !CustosEdition.IsLegacy ? store.GetPathLimits(probe: true, cancellationToken: cancellationToken).Limits : GetFilePathLimits(store, cancellationToken);
+    public virtual Destinations.FilePathLimits? ProbeFilePathLimits(Destinations.LocalStore store, Action<string> warn, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(warn);
+        if (!OperatingSystem.IsWindows() || CustosEdition.IsLegacy)
+        {
+            return GetFilePathLimits(store, cancellationToken);
+        }
+
+        var profile = store.GetPathLimits(probe: true, cancellationToken: cancellationToken);
+        if (profile.CleanupWarning is { } warning)
+        {
+            warn(warning);
+        }
+        return profile.Limits;
+    }
 
     public virtual Destinations.DestinationStore OpenStore(TaskDestination destination, INetworkSession? session = null) =>
         Destinations.DestinationStores.Open(this, destination, session);

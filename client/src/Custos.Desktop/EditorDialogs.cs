@@ -689,7 +689,7 @@ internal sealed class DestinationDialog : FormDialog
             : DestinationKinds.IsFileSystem(Kind) ? Strings.Format(Strings.TestOk, result.Folder, "?")
             : Strings.Format(Strings.TestOkRemote, result.Folder);
         _testResult.Show(result.Details.Count == 0 ? text : text + Environment.NewLine + string.Join(Environment.NewLine, result.Details),
-            !result.Ok ? Tone.Error : result.WriteTestSkipped ? Tone.Caution : Tone.Ok);
+            !result.Ok ? Tone.Error : result.WriteTestSkipped || result.ProbeCleanupFailed ? Tone.Caution : Tone.Ok);
     }
 
     /// <summary>Shows what the server showed and asks whether to trust it; a changed key is a warning.</summary>

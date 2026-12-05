@@ -53,7 +53,8 @@ provides this estimate.
 Select a task and choose **Test** in the toolbar or the task's context menu. The task card shows the result for each
 destination. Choose **Show in journal** for details. When a task is saved, the service also checks the paths of files
 selected by its filters during the source size scan. Use **Check access** in the destination editor to test a share.
-If the share is offline or WORM prevents a write probe, the result identifies which checks could be completed.
+SMB name limits are checked with small test files. The NAS's full path limit can remain unknown.
+See the journal and text report for details, including checks limited by WORM or an unavailable share.
 
 If a NAS rejects long names, enable **Shorten incompatible names and paths in the copy** under destinations.
 For file backups to a disk, USB drive or network share, CUSTOS records the original and stored names in the set

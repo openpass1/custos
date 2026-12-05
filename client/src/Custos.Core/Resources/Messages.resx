@@ -2065,12 +2065,6 @@ is missing on the new server gets the number of the old one. To see what a tar h
   <data name="PathProbeAcceptedName" xml:space="preserve">
     <value>An ASCII name of {0} characters was accepted. The byte limit is unknown.</value>
   </data>
-  <data name="PathProbeMeasuredPathBytes" xml:space="preserve">
-    <value>Tested full path limit at this location: {0} UTF-8 bytes.</value>
-  </data>
-  <data name="PathProbeMeasuredPathUnits" xml:space="preserve">
-    <value>Tested full path limit at this location: {0} UTF-16 code units.</value>
-  </data>
   <data name="PathProbeServerPathUnknown" xml:space="preserve">
     <value>The server's full path limit is unknown.</value>
   </data>
@@ -2121,5 +2115,11 @@ is missing on the new server gets the number of the old one. To see what a tar h
   </data>
   <data name="PathCheckStorageBusy" xml:space="preserve">
     <value>The service is waiting for earlier storage probes. Repeat the test when the destination is available.</value>
+  </data>
+  <data name="PathProbeIoError" xml:space="preserve">
+    <value>I/O error (0x{0:X8}).</value>
+  </data>
+  <data name="PathProbeControlFailed" xml:space="preserve">
+    <value>Could not complete the access test with file “{0}”. {1}</value>
   </data>
 </root>
