@@ -214,28 +214,29 @@ internal static class Program
         var model = window.ViewModel;
         var snapshot = DemoData.Snapshot();
         var indicator = window.FindControl<Ellipse>("ServerIndicator")!;
+        var icon = window.FindControl<Icon>("ServerStatusIcon")!;
         window.Show();
         try
         {
             foreach (string theme in new[] { "light", "dark" })
             {
                 model.SetDemoTheme(theme);
-                foreach (var expected in new (string State, string Icon, string Tone)[]
+                foreach (var expected in new (string State, string Tone)[]
                 {
-                    (ServerLinkStates.Approved, "cloud_done", "ok"),
-                    (ServerLinkStates.Offline, "cloud_off", "warn"),
-                    (ServerLinkStates.Approved, "cloud_done", "ok"),
-                    (ServerLinkStates.Pending, "cloud_sync", ""),
-                    (ServerLinkStates.Connecting, "cloud_sync", ""),
-                    (ServerLinkStates.Disabled, "cloud_off", "warn"),
-                    (ServerLinkStates.Off, "cloud_off", ""),
+                    (ServerLinkStates.Approved, "ok"),
+                    (ServerLinkStates.Offline, "warn"),
+                    (ServerLinkStates.Approved, "ok"),
+                    (ServerLinkStates.Pending, ""),
+                    (ServerLinkStates.Connecting, ""),
+                    (ServerLinkStates.Disabled, "warn"),
+                    (ServerLinkStates.Off, ""),
                 })
                 {
                     snapshot.Version++;
                     snapshot.Server = new ServerLinkInfo { State = expected.State, ServerHost = "monitor.example.org" };
                     model.Monitor.SimulateSnapshot(snapshot);
                     Pump();
-                    if (model.ServerStatus.Icon != expected.Icon || indicator.IsVisible != (expected.Tone.Length > 0)
+                    if (icon.IsVisible || indicator.IsVisible != (expected.Tone.Length > 0)
                         || indicator.Classes.Contains("ok") != (expected.Tone == "ok")
                         || indicator.Classes.Contains("warn") != (expected.Tone == "warn"))
                     {
@@ -767,6 +768,10 @@ internal static class Program
         Pump();
         Click(editor, Strings.SourceAddTitle);
         bool source = AddWithOk<SourceDialog>(editor, folder, out string sourceNote);
+        var folders = new[] { Path.Combine(folder, "2024"), Path.Combine(folder, "2025") };
+        var files = new[] { Path.Combine(folder, "July; notes.txt"), Path.Combine(folder, "August.txt") };
+        bool severalFolders = AddPickedSources(editor, Strings.SourceFolder, folders);
+        bool severalFiles = AddPickedSources(editor, Strings.SourceFile, files);
 
         model.Open(Strings.PageDestinations);
         Pump();
@@ -778,12 +783,36 @@ internal static class Program
         shorten.On = true;
         var task = model.Collect();
         bool full = task?.BackupType == BackupTypes.Full;
-        bool ok = source && destination && full && optIn && task!.Layout.ShortenIncompatiblePaths;
-        Console.WriteLine(ok ? "New task: a local source folder and a local destination folder are added with «ОК»."
-            : $"New task: source={sourceNote}, destination={destinationNote}, full={full}.");
+        bool complete = task is not null && task.Sources.Select(s => s.Path).SequenceEqual(new[] { folder }.Concat(folders).Concat(files))
+            && task.Sources.Select(s => s.Id).Distinct().Count() == 5 && task.Sources[0].Recursive
+            && task.Sources.Skip(1).Take(2).All(s => s.Kind == SourceKinds.Folder && !s.Recursive)
+            && task.Sources.Skip(3).All(s => s.Kind == SourceKinds.File && s.Recursive);
+        bool ok = source && severalFolders && severalFiles && destination && full && optIn && task!.Layout.ShortenIncompatiblePaths && complete;
+        Console.WriteLine(ok ? "New task: single source, folder and file multi-selection, cancellation and individual source IDs checked."
+            : $"New task: source={sourceNote}, multi-folder={severalFolders}, multi-file={severalFiles}, saved={complete}, destination={destinationNote}, full={full}.");
         editor.Close();
         Close(window);
         return ok;
+    }
+
+    private static bool AddPickedSources(EditorWindow editor, string kind, string[] paths)
+    {
+        Click(editor, Strings.SourceAddTitle);
+        if (editor.OwnedWindows.OfType<SourceDialog>().FirstOrDefault() is not { } dialog)
+        {
+            return false;
+        }
+
+        dialog.Items.OfType<RowItem>().SelectMany(r => r.Items).OfType<RadioItem>().Single(r => r.Title == kind).On = true;
+        dialog.Items.OfType<CheckItem>().Single().On = false;
+        dialog.SetPickedPaths(paths);
+        dialog.SetPickedPaths([]); // cancelling a second picker must keep the original selection
+        Pump();
+        var field = dialog.Items.OfType<TextItem>().Single();
+        bool preview = field.Multiline && field.Text == string.Join(Environment.NewLine, paths);
+        Click(dialog, Strings.ButtonOk);
+        Pump();
+        return preview && !dialog.IsVisible;
     }
 
     /// <summary>Types the path into the first field of the open window of <typeparamref name="T"/>, presses «ОК» and

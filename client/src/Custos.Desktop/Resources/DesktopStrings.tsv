@@ -147,3 +147,4 @@ PathCheckLimited	Some checks could not be completed.	Часть проверок
 PathCheckMirrorHelp	A mirror uses the original paths. Shorten the path at the source or choose a destination that supports it.	В зеркале сохраняются исходные имена. Сократите путь в источнике или выберите назначение, которое его поддерживает.
 PathCheckHelp	You can rename the affected files or folders, select a shorter destination, or back up to an archive.	Можно переименовать файлы или папки, выбрать более короткий путь назначения или сохранять копии в архив.
 PathCheckReadOnly	Read access checked for {0}. The write test was skipped.	Проверено чтение из {0}. Проверка записи пропущена.
+SourceMultiSelectHint	Use Ctrl or Shift to select several items in the browse window.	В окне выбора можно выделить несколько элементов с помощью Ctrl или Shift.

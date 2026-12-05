@@ -22,6 +22,10 @@ The edition for Windows 7 and 8.1 has its own file, [CHANGELOG-legacy.md](CHANGE
 - Windows: Test a task and review files whose names or paths exceed a destination's limits.
 - Windows: Optionally shorten incompatible paths in file backups and restore their original names from the backup.
 
+### Improved
+- Windows: Add multiple files or folders as sources in a single selection.
+- Windows: Show the Monitor connection status with an indicator and text.
+
 ### Fixed
 - Windows: Stage individual files under short unique names so a temporary suffix does not push a valid name over the limit.
 

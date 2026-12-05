@@ -168,20 +168,33 @@ internal abstract class FormDialog : Window
     /// <summary>A folder picked in the dialog of the system, starting at <paramref name="start"/> when it exists.</summary>
     public static async Task<string?> PickFolderAsync(Window owner, string title, string? start = null)
     {
-        var options = new FolderPickerOpenOptions { Title = title, AllowMultiple = false };
+        var folders = await PickFoldersAsync(owner, title, start, multiple: false);
+        return folders.Count > 0 ? folders[0] : null;
+    }
+
+    protected static async Task<IReadOnlyList<string>> PickFoldersAsync(Window owner, string title, string? start, bool multiple)
+    {
+        var options = new FolderPickerOpenOptions { Title = title, AllowMultiple = multiple };
         if (!string.IsNullOrWhiteSpace(start) && Directory.Exists(start))
         {
             options.SuggestedStartLocation = await owner.StorageProvider.TryGetFolderFromPathAsync(start);
         }
 
         var folders = await owner.StorageProvider.OpenFolderPickerAsync(options);
-        return folders.Count > 0 ? folders[0].TryGetLocalPath() : null;
+        return [.. folders.Select(folder => folder.TryGetLocalPath()).OfType<string>()];
     }
 
     /// <summary>A file picked in the dialog of the system.</summary>
     public static async Task<string?> PickFileAsync(Window owner, string title, string? start = null, IReadOnlyList<FilePickerFileType>? types = null)
     {
-        var options = new FilePickerOpenOptions { Title = title, AllowMultiple = false, FileTypeFilter = types };
+        var files = await PickFilesAsync(owner, title, start, multiple: false, types);
+        return files.Count > 0 ? files[0] : null;
+    }
+
+    protected static async Task<IReadOnlyList<string>> PickFilesAsync(Window owner, string title, string? start, bool multiple,
+        IReadOnlyList<FilePickerFileType>? types = null)
+    {
+        var options = new FilePickerOpenOptions { Title = title, AllowMultiple = multiple, FileTypeFilter = types };
         string? folder = string.IsNullOrWhiteSpace(start) ? null : File.Exists(start) ? Path.GetDirectoryName(start) : Directory.Exists(start) ? start : null;
         if (folder is not null)
         {
@@ -189,7 +202,7 @@ internal abstract class FormDialog : Window
         }
 
         var files = await owner.StorageProvider.OpenFilePickerAsync(options);
-        return files.Count > 0 ? files[0].TryGetLocalPath() : null;
+        return [.. files.Select(file => file.TryGetLocalPath()).OfType<string>()];
     }
 
     /// <summary>Where to save a file, picked in the dialog of the system; null if the user cancelled.</summary>

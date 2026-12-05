@@ -421,4 +421,7 @@ static partial class DesktopStrings
 
     /// <summary>Read access checked for {0}. The write test was skipped.</summary>
     public static string PathCheckReadOnly => Get(nameof(PathCheckReadOnly));
+
+    /// <summary>Use Ctrl or Shift to select several items in the browse window.</summary>
+    public static string SourceMultiSelectHint => Get(nameof(SourceMultiSelectHint));
 }

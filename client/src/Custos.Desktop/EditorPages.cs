@@ -488,10 +488,10 @@ internal sealed class SourcesPage : EditorPage
 
     private async Task AddSourceAsync()
     {
-        var dialog = new SourceDialog(Context, new TaskSource());
+        var dialog = new SourceDialog(Context, new TaskSource(), allowMultiple: CustosEdition.Wire is null);
         if (await dialog.ShowAsync(Context.Owner))
         {
-            _sources.Add(dialog.Source);
+            _sources.AddRange(dialog.Sources);
             Fill();
         }
     }
@@ -518,7 +518,7 @@ internal sealed class SourcesPage : EditorPage
         var dialog = new SourceDialog(Context, _sources[index]);
         if (await dialog.ShowAsync(Context.Owner))
         {
-            _sources[index] = dialog.Source;
+            _sources[index] = dialog.Sources.Single();
             Fill();
         }
     }

@@ -432,4 +432,7 @@ Off: the contents of /srv/data go straight into &lt;backup&gt;/…</value>
   <data name="PathCheckReadOnly" xml:space="preserve">
     <value>Read access checked for {0}. The write test was skipped.</value>
   </data>
+  <data name="SourceMultiSelectHint" xml:space="preserve">
+    <value>Use Ctrl or Shift to select several items in the browse window.</value>
+  </data>
 </root>

@@ -432,4 +432,7 @@
   <data name="PathCheckReadOnly" xml:space="preserve">
     <value>Проверено чтение из {0}. Проверка записи пропущена.</value>
   </data>
+  <data name="SourceMultiSelectHint" xml:space="preserve">
+    <value>В окне выбора можно выделить несколько элементов с помощью Ctrl или Shift.</value>
+  </data>
 </root>

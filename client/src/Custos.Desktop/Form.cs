@@ -268,7 +268,19 @@ internal sealed class TextItem(string? label, string text = "", double width = d
         set => Set(ref _readOnly, value);
     }
 
-    public bool Multiline { get; init; }
+    public bool Multiline
+    {
+        get;
+        set
+        {
+            if (Set(ref field, value))
+            {
+                Changed(nameof(Height));
+                Changed(nameof(Wrap));
+                Changed(nameof(HorizontalScrollbar));
+            }
+        }
+    }
 
     /// <summary>The height of a field of several lines.</summary>
     public double Lines { get; init; } = 4;
