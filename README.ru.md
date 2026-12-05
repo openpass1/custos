@@ -1,18 +1,18 @@
 # CUSTOS
 
-Агенты резервного копирования для Windows, macOS и Linux с мониторингом на своём сервере.
+Резервное копирование для Windows, macOS и Linux. CUSTOS Monitor — панель управления, которую вы размещаете на своём сервере.
 
 [English version](README.md)
 
 [![Выпуски клиента](https://img.shields.io/github/v/release/openpass1/custos?filter=client-v*&label=Client%20releases)](https://github.com/openpass1/custos/releases)
-[![Сайт мониторинга](https://img.shields.io/github/v/release/openpass1/custos?filter=server-v*&label=Monitor)](https://github.com/openpass1/custos/releases)
+[![Версия CUSTOS Monitor](https://img.shields.io/github/v/release/openpass1/custos?filter=server-v*&label=Monitor)](https://github.com/openpass1/custos/releases)
 [![Client build](https://github.com/openpass1/custos/actions/workflows/build.yml/badge.svg)](https://github.com/openpass1/custos/actions/workflows/build.yml)
 [![Server](https://github.com/openpass1/custos/actions/workflows/server.yml/badge.svg)](https://github.com/openpass1/custos/actions/workflows/server.yml)
 [![Лицензия: GPL-3.0](https://img.shields.io/badge/license-GPL--3.0-blue)](LICENSE)
 
-Агенты делают резервные копии на каждой машине. CUSTOS Monitor показывает ход копирования в одном месте, предупреждает
-о проблемах и позволяет управлять заданиями удалённо. На Windows, macOS и в Linux Desktop задания можно настроить
-локально. На Linux-сервере без графического интерфейса задания настраиваются в Monitor.
+Агенты делают резервные копии на каждой машине. В CUSTOS Monitor можно менять расписания, запускать задания
+и разбирать ошибки на подключённых машинах. Панель предупреждает о проблемах. На Windows, macOS и в Linux Desktop
+задания можно настроить и локально. Для Linux-сервера без графического интерфейса задания настраивают в Monitor.
 
 ## Куда сохранять резервные копии
 
@@ -102,7 +102,9 @@ ZIP-пакеты, например `custos-linux-<версия>.zip`, загру
   хранилищах с прогнозом.
 - **Оптимизация** показывает фактические запуски на общих хранилищах и прогноз на 90 дней. В ней можно увидеть
   пересечения, сравнить длительность, посмотреть результаты проверок копий, подобрать время старта и вернуть расписание из истории.
-- Уведомления в Telegram и на почту, шаблон для Zabbix, экран для телевизора.
+- **Настенный экран** показывает проблемы и состояние машин на отдельном дисплее или телевизоре. Данные обновляются
+  каждые 30 секунд. [Как открыть настенный экран](server/INSTALL.md#настенный-экран)
+- Уведомления в Telegram и на почту, шаблон для Zabbix.
 - Удалённое управление: запуск и остановка заданий, их редактирование, шаблоны для групп компьютеров, обновление
   программы и 7-Zip.
 - Хранение установщиков графических клиентов на Monitor. Их можно скачать из раздела **«Подключение»** в сети без

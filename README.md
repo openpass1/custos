@@ -1,6 +1,6 @@
 # CUSTOS
 
-Backup agents for Windows, macOS and Linux, with a self-hosted monitoring site.
+Backup agents for Windows, macOS and Linux with CUSTOS Monitor, a self-hosted backup control panel.
 
 [Русская версия](README.ru.md)
 
@@ -10,9 +10,9 @@ Backup agents for Windows, macOS and Linux, with a self-hosted monitoring site.
 [![Server](https://github.com/openpass1/custos/actions/workflows/server.yml/badge.svg)](https://github.com/openpass1/custos/actions/workflows/server.yml)
 [![License: GPL-3.0](https://img.shields.io/badge/license-GPL--3.0-blue)](LICENSE)
 
-The agents make backups on each machine. CUSTOS Monitor shows their progress in one place, sends alerts and lets you
-manage tasks remotely. Set up backups locally on Windows, macOS or Linux Desktop. On a headless Linux
-server, use Monitor to configure backup tasks.
+The agents make backups on each machine. In CUSTOS Monitor you can change schedules, start tasks and investigate
+errors across machines. The panel alerts you to problems. On Windows, macOS or Linux Desktop, you can also set up
+tasks locally. For a headless Linux server, configure its tasks in Monitor.
 
 ## Backup destinations
 
@@ -100,7 +100,9 @@ several journal entries or the full log of a run. [Task settings and logs](clien
 - Dashboard with live progress, a 30-day heat map, run history with logs, free space of the storages with a forecast.
 - **Optimization** shows actual runs and a 90-day forecast for shared storage. See overlaps, compare durations and
   review verification results. Plan new start times and restore previous schedules from change history.
-- Alerts in Telegram and by e-mail, a Zabbix template, a wall screen for a TV.
+- The **Wall screen** shows problems and machine status on a dedicated display or TV. It refreshes every 30 seconds.
+  [Open the wall screen](server/INSTALL.en.md#wall-screen)
+- Telegram and email alerts, and a Zabbix template.
 - Remote control: run and stop tasks, edit them, apply templates to groups of computers, update the program and 7-Zip.
 - Keep desktop installers on Monitor for download from **Connect** on networks without access to GitHub.
 - A computer is approved on the site by its key fingerprint; every request and answer is signed.
