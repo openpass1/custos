@@ -31,13 +31,13 @@ One task can write to several destinations in the same run.
 
 | Component | Runs on | Stable release | Guide |
 |---|---|---|---|
-| Windows agent | Windows 10 and 11, Windows Server 2019, 2022 and 2025 (x64) | [1.7.0](https://github.com/openpass1/custos/releases/tag/client-v1.7.0) · `CUSTOS-Setup-<version>.exe` | [Windows](client/README.md#windows) |
-| Windows Legacy | Windows 7 SP1 and 8.1 (32-bit build) | [1.1.2](https://github.com/openpass1/custos/releases/tag/client-legacy-v1.1.2) · `CUSTOS-Legacy-Setup-<version>.exe` | [Legacy edition](client/README.md#edition-for-windows-7-and-81) |
-| macOS agent | macOS 15+ (Apple silicon or Intel) | [1.7.0](https://github.com/openpass1/custos/releases/tag/client-v1.7.0) · `Custos-<version>.pkg` | [macOS](client/README.md#macos) |
-| Linux Desktop | Ubuntu 22.04+, Debian 12+, Linux Mint 22, Fedora 44/45 or Rocky Linux 9. See the guide for architectures. | [1.7.0](https://github.com/openpass1/custos/releases/tag/client-v1.7.0) · `.deb` / `.rpm` | [Linux Desktop](client/linux/desktop/README.md) |
-| Headless Linux agent | Ubuntu 22.04+, Debian 12+ and compatible Linux servers with systemd (x64 or ARM64) | [1.7.0](https://github.com/openpass1/custos/releases/tag/client-v1.7.0) · `custos-linux-x64.tar.gz` or `custos-linux-arm64.tar.gz` | [Linux agent](client/README.md#custos-for-linux) |
-| CUSTOS Monitor for Linux | nginx, PHP 8.3+, MariaDB 10.11+ or MySQL 8.0+ | [1.5.2](https://github.com/openpass1/custos/releases/tag/server-v1.5.2) · `custos-server-<version>.zip` | [Install and update](server/INSTALL.en.md) |
-| CUSTOS Monitor for Windows | Windows 10 and 11 (x64) | [1.5.2](https://github.com/openpass1/custos/releases/tag/server-v1.5.2) · `CUSTOS-Monitor-Setup-<version>-x64.exe` | [Offline installer](packaging/windows-monitor/README.md) |
+| Windows agent | Windows 10 and 11, Windows Server 2019, 2022 and 2025 (x64) | <!-- release:windows-x64 -->[1.7.0](https://github.com/openpass1/custos/releases/tag/client-v1.7.0)<!-- /release --> · `CUSTOS-Setup-<version>.exe` | [Windows](client/README.md#windows) |
+| Windows Legacy | Windows 7 SP1 and 8.1 (32-bit build) | <!-- release:windows-legacy -->[1.1.2](https://github.com/openpass1/custos/releases/tag/client-legacy-v1.1.2)<!-- /release --> · `CUSTOS-Legacy-Setup-<version>.exe` | [Legacy edition](client/README.md#edition-for-windows-7-and-81) |
+| macOS agent | macOS 15+ (Apple silicon or Intel) | <!-- release:macos-universal -->[1.7.0](https://github.com/openpass1/custos/releases/tag/client-v1.7.0)<!-- /release --> · `Custos-<version>.pkg` | [macOS](client/README.md#macos) |
+| Linux Desktop | Ubuntu 22.04+, Debian 12+, Linux Mint 22, Fedora 44/45 or Rocky Linux 9. See the guide for architectures. | <!-- release:linux-desktop -->[1.7.0](https://github.com/openpass1/custos/releases/tag/client-v1.7.0)<!-- /release --> · `.deb` / `.rpm` | [Linux Desktop](client/linux/desktop/README.md) |
+| Headless Linux agent | Ubuntu 22.04+, Debian 12+ and compatible Linux servers with systemd (x64 or ARM64) | <!-- release:linux-headless -->[1.7.0](https://github.com/openpass1/custos/releases/tag/client-v1.7.0)<!-- /release --> · `custos-linux-x64.tar.gz` or `custos-linux-arm64.tar.gz` | [Linux agent](client/README.md#custos-for-linux) |
+| CUSTOS Monitor for Linux | nginx, PHP 8.3+, MariaDB 10.11+ or MySQL 8.0+ | <!-- release:monitor-linux -->[1.5.2](https://github.com/openpass1/custos/releases/tag/server-v1.5.2)<!-- /release --> · `custos-server-<version>.zip` | [Install and update](server/INSTALL.en.md) |
+| CUSTOS Monitor for Windows | Windows 10 and 11 (x64) | <!-- release:monitor-windows -->[1.5.2](https://github.com/openpass1/custos/releases/tag/server-v1.5.2)<!-- /release --> · `CUSTOS-Monitor-Setup-<version>-x64.exe` | [Offline installer](packaging/windows-monitor/README.md) |
 
 Standard clients ship with .NET 11. Their x64 builds require **x86-64-v2**, including SSE4.2 and POPCNT.
 On an older Windows PC you can choose the separate Windows Legacy installer.

@@ -1,0 +1,307 @@
+{
+  "schemaVersion": 1,
+  "releasesUrl": "https://github.com/openpass1/custos/releases",
+  "groups": [
+    {
+      "id": "windows",
+      "label": {
+        "ru": "Windows",
+        "en": "Windows"
+      },
+      "variants": [
+        {
+          "id": "windows-x64",
+          "label": {
+            "ru": "Windows x64",
+            "en": "Windows x64"
+          },
+          "version": "1.7.0",
+          "tag": "client-v1.7.0",
+          "releaseUrl": "https://github.com/openpass1/custos/releases/tag/client-v1.7.0",
+          "checksumsUrl": "https://github.com/openpass1/custos/releases/download/client-v1.7.0/SHA256SUMS.txt",
+          "publishedAt": "2026-12-04T06:31:24Z",
+          "guideUrl": "https://github.com/openpass1/custos/blob/client-v1.7.0/client/README.md#windows",
+          "guides": {
+            "ru": "https://github.com/openpass1/custos/blob/client-v1.7.0/client/README.ru.md#windows",
+            "en": "https://github.com/openpass1/custos/blob/client-v1.7.0/client/README.md#windows"
+          },
+          "files": [
+            {
+              "id": "windows-x64-exe",
+              "label": {
+                "ru": "Windows x64 · EXE",
+                "en": "Windows x64 · EXE"
+              },
+              "name": "CUSTOS-Setup-1.7.0.exe",
+              "url": "https://github.com/openpass1/custos/releases/download/client-v1.7.0/CUSTOS-Setup-1.7.0.exe",
+              "sha256": "2134a8a0958affaf22fe3db04b8e2cb0d3a9ee5cb92e6b103307646566891d3e",
+              "size": 70096522
+            }
+          ]
+        },
+        {
+          "id": "windows-legacy",
+          "label": {
+            "ru": "Windows Legacy x86",
+            "en": "Windows Legacy x86"
+          },
+          "version": "1.1.2",
+          "tag": "client-legacy-v1.1.2",
+          "releaseUrl": "https://github.com/openpass1/custos/releases/tag/client-legacy-v1.1.2",
+          "checksumsUrl": "https://github.com/openpass1/custos/releases/download/client-legacy-v1.1.2/SHA256SUMS.txt",
+          "publishedAt": "2026-12-03T12:22:33Z",
+          "guideUrl": "https://github.com/openpass1/custos/blob/client-legacy-v1.1.2/client/README.md#edition-for-windows-7-and-81",
+          "guides": {
+            "ru": "https://github.com/openpass1/custos/blob/client-legacy-v1.1.2/client/README.ru.md#версия-для-windows-7-и-81",
+            "en": "https://github.com/openpass1/custos/blob/client-legacy-v1.1.2/client/README.md#edition-for-windows-7-and-81"
+          },
+          "files": [
+            {
+              "id": "windows-legacy-exe",
+              "label": {
+                "ru": "Windows 7 SP1 / 8.1 · EXE",
+                "en": "Windows 7 SP1 / 8.1 · EXE"
+              },
+              "name": "CUSTOS-Legacy-Setup-1.1.2.exe",
+              "url": "https://github.com/openpass1/custos/releases/download/client-legacy-v1.1.2/CUSTOS-Legacy-Setup-1.1.2.exe",
+              "sha256": "e9515ac1a6332483a8d0e8f6d583c6204860b08186d18a028e339ecf53ef162c",
+              "size": 60551713
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "macos",
+      "label": {
+        "ru": "macOS",
+        "en": "macOS"
+      },
+      "variants": [
+        {
+          "id": "macos-universal",
+          "label": {
+            "ru": "macOS 15+",
+            "en": "macOS 15+"
+          },
+          "version": "1.7.0",
+          "tag": "client-v1.7.0",
+          "releaseUrl": "https://github.com/openpass1/custos/releases/tag/client-v1.7.0",
+          "checksumsUrl": "https://github.com/openpass1/custos/releases/download/client-v1.7.0/SHA256SUMS.txt",
+          "publishedAt": "2026-12-04T06:31:24Z",
+          "guideUrl": "https://github.com/openpass1/custos/blob/client-v1.7.0/client/README.md#macos",
+          "guides": {
+            "ru": "https://github.com/openpass1/custos/blob/client-v1.7.0/client/README.ru.md#macos",
+            "en": "https://github.com/openpass1/custos/blob/client-v1.7.0/client/README.md#macos"
+          },
+          "files": [
+            {
+              "id": "macos-pkg",
+              "label": {
+                "ru": "Apple silicon и Intel · PKG",
+                "en": "Apple silicon & Intel · PKG"
+              },
+              "name": "Custos-1.7.0.pkg",
+              "url": "https://github.com/openpass1/custos/releases/download/client-v1.7.0/Custos-1.7.0.pkg",
+              "sha256": "2e0d27dc0908b635631e6d6fc217afb38fb842f923e173b0d9d84fc77c53307f",
+              "size": 109965237
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "linux",
+      "label": {
+        "ru": "Linux",
+        "en": "Linux"
+      },
+      "variants": [
+        {
+          "id": "linux-desktop",
+          "label": {
+            "ru": "Linux Desktop",
+            "en": "Linux Desktop"
+          },
+          "version": "1.7.0",
+          "tag": "client-v1.7.0",
+          "releaseUrl": "https://github.com/openpass1/custos/releases/tag/client-v1.7.0",
+          "checksumsUrl": "https://github.com/openpass1/custos/releases/download/client-v1.7.0/SHA256SUMS.txt",
+          "publishedAt": "2026-12-04T06:31:24Z",
+          "guideUrl": "https://github.com/openpass1/custos/blob/client-v1.7.0/client/linux/desktop/README.md",
+          "guides": {
+            "ru": "https://github.com/openpass1/custos/blob/client-v1.7.0/client/linux/desktop/README.ru.md",
+            "en": "https://github.com/openpass1/custos/blob/client-v1.7.0/client/linux/desktop/README.md"
+          },
+          "files": [
+            {
+              "id": "linux-deb-x64",
+              "label": {
+                "ru": "DEB · x64",
+                "en": "DEB · x64"
+              },
+              "name": "custos-desktop_1.7.0_amd64.deb",
+              "url": "https://github.com/openpass1/custos/releases/download/client-v1.7.0/custos-desktop_1.7.0_amd64.deb",
+              "sha256": "842bf92d889affee6899c9c6371b9cf44224aa5aa2d7e3ecc7dd2a2bcb2a50b6",
+              "size": 76288326
+            },
+            {
+              "id": "linux-deb-arm64",
+              "label": {
+                "ru": "DEB · ARM64",
+                "en": "DEB · ARM64"
+              },
+              "name": "custos-desktop_1.7.0_arm64.deb",
+              "url": "https://github.com/openpass1/custos/releases/download/client-v1.7.0/custos-desktop_1.7.0_arm64.deb",
+              "sha256": "d1ed730fd65aba94e8181297a200bde2d890132f2e11bea24bff05ab49d0e11c",
+              "size": 71339246
+            },
+            {
+              "id": "linux-rpm-x64",
+              "label": {
+                "ru": "RPM · x64",
+                "en": "RPM · x64"
+              },
+              "name": "custos-desktop-1.7.0-1.x86_64.rpm",
+              "url": "https://github.com/openpass1/custos/releases/download/client-v1.7.0/custos-desktop-1.7.0-1.x86_64.rpm",
+              "sha256": "a98783cfcb3cfe7cfbe85d59903a93654b497fb71eb40bf684cc0da6ccc13dd3",
+              "size": 93569643
+            },
+            {
+              "id": "linux-rpm-arm64",
+              "label": {
+                "ru": "RPM · ARM64",
+                "en": "RPM · ARM64"
+              },
+              "name": "custos-desktop-1.7.0-1.aarch64.rpm",
+              "url": "https://github.com/openpass1/custos/releases/download/client-v1.7.0/custos-desktop-1.7.0-1.aarch64.rpm",
+              "sha256": "3cbef67946a71908cb9aab8e32102774879da2c841d9563f0dde672aa7ad5df0",
+              "size": 89167693
+            }
+          ]
+        },
+        {
+          "id": "linux-headless",
+          "label": {
+            "ru": "Linux без интерфейса",
+            "en": "Linux headless"
+          },
+          "version": "1.7.0",
+          "tag": "client-v1.7.0",
+          "releaseUrl": "https://github.com/openpass1/custos/releases/tag/client-v1.7.0",
+          "checksumsUrl": "https://github.com/openpass1/custos/releases/download/client-v1.7.0/SHA256SUMS.txt",
+          "publishedAt": "2026-12-04T06:31:24Z",
+          "guideUrl": "https://github.com/openpass1/custos/blob/client-v1.7.0/client/README.md#custos-for-linux",
+          "guides": {
+            "ru": "https://github.com/openpass1/custos/blob/client-v1.7.0/client/README.ru.md#custos-для-linux",
+            "en": "https://github.com/openpass1/custos/blob/client-v1.7.0/client/README.md#custos-for-linux"
+          },
+          "files": [
+            {
+              "id": "linux-headless-x64",
+              "label": {
+                "ru": "TAR.GZ · x64",
+                "en": "TAR.GZ · x64"
+              },
+              "name": "custos-linux-x64.tar.gz",
+              "url": "https://github.com/openpass1/custos/releases/download/client-v1.7.0/custos-linux-x64.tar.gz",
+              "sha256": "964ad4fb370f849b7ba82548ea1658b8132d45fc766d8e46ff70c069d9925233",
+              "size": 41617438
+            },
+            {
+              "id": "linux-headless-arm64",
+              "label": {
+                "ru": "TAR.GZ · ARM64",
+                "en": "TAR.GZ · ARM64"
+              },
+              "name": "custos-linux-arm64.tar.gz",
+              "url": "https://github.com/openpass1/custos/releases/download/client-v1.7.0/custos-linux-arm64.tar.gz",
+              "sha256": "68c394c2510d919fec2c07281922d2fdcd388939a237013bf767694d8dc1b341",
+              "size": 39544170
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "monitor",
+      "label": {
+        "ru": "CUSTOS Monitor",
+        "en": "CUSTOS Monitor"
+      },
+      "variants": [
+        {
+          "id": "monitor-windows",
+          "label": {
+            "ru": "Monitor для Windows",
+            "en": "Monitor for Windows"
+          },
+          "version": "1.5.2",
+          "tag": "server-v1.5.2",
+          "releaseUrl": "https://github.com/openpass1/custos/releases/tag/server-v1.5.2",
+          "checksumsUrl": "https://github.com/openpass1/custos/releases/download/server-v1.5.2/SHA256SUMS.txt",
+          "publishedAt": "2026-12-02T18:05:19Z",
+          "guideUrl": "https://github.com/openpass1/custos/blob/server-v1.5.2/packaging/windows-monitor/README.md",
+          "guides": {
+            "ru": "https://github.com/openpass1/custos/blob/server-v1.5.2/packaging/windows-monitor/README.md#установка",
+            "en": "https://github.com/openpass1/custos/blob/server-v1.5.2/packaging/windows-monitor/README.md"
+          },
+          "files": [
+            {
+              "id": "monitor-windows-exe",
+              "label": {
+                "ru": "Windows x64 · EXE",
+                "en": "Windows x64 · EXE"
+              },
+              "name": "CUSTOS-Monitor-Setup-1.5.2-x64.exe",
+              "url": "https://github.com/openpass1/custos/releases/download/server-v1.5.2/CUSTOS-Monitor-Setup-1.5.2-x64.exe",
+              "sha256": "81419f130f716c30c9c9bea06760ed637b404ab5714bb1cf81aa7f80f8c3b034",
+              "size": 122393202
+            }
+          ]
+        },
+        {
+          "id": "monitor-linux",
+          "label": {
+            "ru": "Monitor для Linux",
+            "en": "Monitor for Linux"
+          },
+          "version": "1.5.2",
+          "tag": "server-v1.5.2",
+          "releaseUrl": "https://github.com/openpass1/custos/releases/tag/server-v1.5.2",
+          "checksumsUrl": "https://github.com/openpass1/custos/releases/download/server-v1.5.2/SHA256SUMS.txt",
+          "publishedAt": "2026-12-02T18:05:19Z",
+          "guideUrl": "https://github.com/openpass1/custos/blob/server-v1.5.2/server/INSTALL.en.md",
+          "guides": {
+            "ru": "https://github.com/openpass1/custos/blob/server-v1.5.2/server/INSTALL.md",
+            "en": "https://github.com/openpass1/custos/blob/server-v1.5.2/server/INSTALL.en.md"
+          },
+          "files": [
+            {
+              "id": "monitor-linux-script",
+              "label": {
+                "ru": "Установщик · SH",
+                "en": "Installer · SH"
+              },
+              "name": "install.sh",
+              "url": "https://github.com/openpass1/custos/releases/download/server-v1.5.2/install.sh",
+              "sha256": "11557412fb32d30987c459d9f3b9c40d8cc2417b4d6ca2b2a75af6ae6bde3500",
+              "size": 27276
+            },
+            {
+              "id": "monitor-linux-zip",
+              "label": {
+                "ru": "Ручная установка · ZIP",
+                "en": "Manual installation · ZIP"
+              },
+              "name": "custos-server-1.5.2.zip",
+              "url": "https://github.com/openpass1/custos/releases/download/server-v1.5.2/custos-server-1.5.2.zip",
+              "sha256": "b39083f087c09f8c4d571c769180e0c37e0594ae0647f0f772cf45268fc2cf82",
+              "size": 979185
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,77 @@
+name: Sync release versions
+
+on:
+  release:
+    types: [published, released, edited, unpublished, deleted]
+  schedule:
+    - cron: '17 * * * *'
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/release-catalog.yml'
+      - 'tools/*release*.py'
+      - 'docs/download-catalog.json'
+      - 'README.md'
+      - 'README.ru.md'
+  pull_request:
+    paths:
+      - '.github/workflows/release-catalog.yml'
+      - 'tools/*release*.py'
+      - 'docs/download-catalog.json'
+      - 'README.md'
+      - 'README.ru.md'
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - run: |
+          python3 -m unittest discover -s tools -p 'test_release_*.py'
+          python3 tools/release_catalog.py --check
+
+  refresh:
+    if: github.event_name != 'pull_request' && (github.event_name != 'workflow_dispatch' || github.ref == 'refs/heads/main')
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    concurrency:
+      group: release-catalog-main
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: main
+      - name: Refresh the catalog and both README tables
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          for attempt in 1 2 3; do
+            git fetch --no-tags origin main
+            git reset --hard FETCH_HEAD
+            python3 -m unittest discover -s tools -p 'test_release_*.py'
+            python3 tools/release_catalog.py --event-file "$GITHUB_EVENT_PATH"
+            python3 tools/release_catalog.py --check
+            git add README.md README.ru.md docs/download-catalog.json
+            if git diff --cached --quiet; then
+              echo 'Published release versions are already current.'
+              exit 0
+            fi
+            git commit -m 'Refresh published CUSTOS releases'
+            if git push origin HEAD:refs/heads/main; then
+              exit 0
+            fi
+            sleep "$attempt"
+          done
+          exit 1
