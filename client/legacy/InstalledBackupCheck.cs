@@ -70,7 +70,13 @@ internal static class InstalledBackupCheck
                 return history.Runs.SingleOrDefault(r => r.FinishedAt is not null);
             }, cancel);
             if (run.Status != RunStatuses.Success)
-                throw new InvalidOperationException($"Legacy backup {run.RunId}: {run.Status}, {run.ErrorMessage}.");
+            {
+                var journal = await client.RequestAsync(PipeProtocol.Methods.RunLog, new RunLogRequest { RunId = run.RunId },
+                    Json.RunLogRequest, Json.RunLogResult, cancel);
+                foreach (var line in journal.Lines)
+                    Console.Error.WriteLine($"{line.Level}: {line.Text}");
+                throw new InvalidOperationException($"Legacy backup {run.RunId}: {run.Status}, {run.Warnings} warning(s), {run.Errors} error(s). {run.ErrorMessage}");
+            }
 
             var list = await client.RequestAsync(PipeProtocol.Methods.RestoreList, new RestoreListRequest { TaskId = task.Id }, Json.RestoreListRequest, Json.RestoreListResult, cancel);
             var set = list.Sets.Single(s => s.Header.RunId == run.RunId);
