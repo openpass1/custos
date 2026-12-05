@@ -7,7 +7,7 @@
  * @var array<string, array> $waitingSevenZip @var int $uploadLimit
  * @var string $repo @var bool $releasesOn @var string $releasesCheckedAt @var string $releasesError @var ?array $siteLatest
  * @var string $releaseChannel
- * @var bool $siteInstallerManaged @var ?array $siteNewer @var ?array $siteState @var string $cronLastRun
+ * @var bool $siteInstallerManaged @var ?string $siteInstallerUrl @var ?array $siteNewer @var ?array $siteState @var string $cronLastRun
  */
 use Custos\Domain\Agents;
 use Custos\Domain\Packages;
@@ -51,7 +51,7 @@ $cronAge = $cronLastRun === '' ? null : time() - (int) strtotime($cronLastRun . 
         <dt><?= e(t('site.latest')) ?></dt>
         <dd><?php if ($siteLatest !== null): ?>
                 <strong><?= e($siteLatest['version']) ?></strong> <?= $preview($siteLatest) ?>
-                <?php if ($siteNewer !== null): ?><?= badge('warning', t('site.newer')) ?><?php else: ?><span class="note"><?= e(t('site.up_to_date')) ?></span><?php endif ?>
+                <?php if ($siteNewer !== null): ?><?= badge('warning', t('site.newer')) ?><?php elseif ($releasesError === ''): ?><span class="note"><?= e(t('site.up_to_date')) ?></span><?php endif ?>
                 <span class="note"><?= e($published($siteLatest)) ?></span>
                 <?php if (($siteLatest['url'] ?? '') !== ''): ?> · <a href="<?= e($siteLatest['url']) ?>" target="_blank" rel="noopener noreferrer"><?= e(t('releases.notes')) ?></a><?php endif ?>
             <?php else: ?><?= e(t('site.latest.none')) ?><?php endif ?></dd>
@@ -107,7 +107,9 @@ $cronAge = $cronLastRun === '' ? null : time() - (int) strtotime($cronLastRun . 
     <?php endif ?>
 
     <div class="buttons wrap-actions">
-        <?php if (!$siteInstallerManaged && $siteNewer !== null && !$siteBusy): ?>
+        <?php if ($siteInstallerManaged && $siteInstallerUrl !== null): ?>
+            <a class="button-link primary" href="<?= e($siteInstallerUrl) ?>"><?= icon('download') ?><?= e(t('site.action.download_installer', ['version' => $siteNewer['version']])) ?></a>
+        <?php elseif (!$siteInstallerManaged && $siteNewer !== null && !$siteBusy): ?>
             <form method="post" action="<?= e(url('/updates/site/install')) ?>" data-confirm="<?= e(t('site.confirm.install', ['version' => $siteNewer['version']])) ?>">
                 <?= csrf_field() ?><input type="hidden" name="release_selection" value="<?= $selection($siteNewer) ?>">
                 <button type="submit"><?= e(t('site.action.install', ['version' => $siteNewer['version']])) ?></button>

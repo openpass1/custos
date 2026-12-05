@@ -14,12 +14,16 @@ How to write it:
 
 ## 1.5.3
 
+### Added
+- Download a newer Windows Monitor installer directly from the Updates page.
+
 ### Improved
 - Give the installed Windows Monitor and its Start menu shortcut their own icon.
 
 ### Fixed
 - Open the Windows Monitor installer without an error before the administrator password page.
 - Download client updates directly to disk and keep other Monitor tabs responsive during the download.
+- Find published Monitor updates by tag when GitHub omits them from the release list.
 
 ## 1.5.2
 

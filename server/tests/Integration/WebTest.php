@@ -70,7 +70,7 @@ final class WebTest extends TestCase
         $this->assertSame(0, $code, $output);
         [$code, $output] = self::php(['tools/make-update-package.php', '--version=1.2.5', '--edition=linux', "--out=$dir/custos-linux-1.2.5.zip"]);
         $this->assertSame(0, $code, $output);
-        foreach (['custos-server-9.9.0.zip', 'custos-server-9.10.0.zip', 'custos-macos-1.2.5.zip', 'custos-legacy-1.0.3.zip', 'custos-9.9.9.zip'] as $file) {
+        foreach (['custos-server-9.8.0.zip', 'custos-server-9.9.0.zip', 'custos-server-9.10.0.zip', 'custos-macos-1.2.5.zip', 'custos-legacy-1.0.3.zip', 'custos-9.9.9.zip'] as $file) {
             file_put_contents("$dir/$file", 'not downloaded by these tests');
         }
         file_put_contents("$dir/CUSTOS-Setup-1.2.3.exe", 'MZ desktop installer');
@@ -84,13 +84,19 @@ final class WebTest extends TestCase
         file_put_contents("$dir/SHA256SUMS.txt", $sums);
         $asset = fn(string $name, bool $digest = true) => ['name' => $name, 'browser_download_url' => "http://127.0.0.1:$port/$name", 'size' => filesize("$dir/$name")]
             + ($digest ? ['digest' => 'sha256:' . $sha($name)] : []);
+        // The list lags behind both published Monitor tags. The normal Check and Install buttons must still work.
+        file_put_contents("$dir/server-v9.9.0.json", json_encode([
+            'tag_name' => 'server-v9.9.0', 'html_url' => 'https://github.example/releases/server-v9.9.0', 'published_at' => '2026-11-14T10:00:00Z',
+            'assets' => [$asset('custos-server-9.9.0.zip'), $asset('SHA256SUMS.txt', false)],
+        ]));
+        file_put_contents("$dir/server-v9.10.0.json", json_encode([
+            'tag_name' => 'server-v9.10.0', 'prerelease' => true, 'assets' => [$asset('custos-server-9.10.0.zip')],
+        ]));
         file_put_contents("$dir/custos-releases.json", json_encode([
             ['tag_name' => 'client-v9.9.9', 'draft' => true, 'prerelease' => true, 'assets' => [$asset('custos-9.9.9.zip')]],
             ['tag_name' => 'client-v1.2.5', 'prerelease' => true, 'assets' => [$asset('custos-linux-1.2.5.zip'), $asset('custos-macos-1.2.5.zip')]],
             ['tag_name' => 'client-legacy-v1.0.3', 'prerelease' => true, 'assets' => [$asset('custos-legacy-1.0.3.zip')]],
-            ['tag_name' => 'server-v9.10.0', 'prerelease' => true, 'assets' => [$asset('custos-server-9.10.0.zip')]],
-            ['tag_name' => 'server-v9.9.0', 'html_url' => 'https://github.example/releases/server-v9.9.0', 'published_at' => '2026-11-14T10:00:00Z',
-             'assets' => [$asset('custos-server-9.9.0.zip'), $asset('SHA256SUMS.txt', false)]],
+            ['tag_name' => 'server-v9.8.0', 'assets' => [$asset('custos-server-9.8.0.zip')]],
             ['tag_name' => 'client-v1.2.3', 'html_url' => 'https://github.example/releases/client-v1.2.3', 'published_at' => '2026-11-14T09:00:00Z',
              'assets' => [$asset('custos-1.2.3.zip'), $asset('custos-linux-1.2.3.zip'), $asset('CUSTOS-Setup-1.2.3.exe'),
                           $asset('custos-desktop_1.2.3_amd64.deb'), $asset('custos-desktop_1.2.3_arm64.deb'), $asset('SHA256SUMS.txt', false)]],
@@ -101,6 +107,16 @@ final class WebTest extends TestCase
             if ($path === '/repos/ip7z/7zip/releases' || $path === '/7z2410-x64.exe') {
                 header('Content-Type: ' . ($path === '/7z2410-x64.exe' ? 'application/octet-stream' : 'application/json'));
                 readfile(__DIR__ . ($path === '/7z2410-x64.exe' ? $path : '/releases.json'));
+                return;
+            }
+            if ($path === '/repos/openpass1/custos/git/matching-refs/tags/server-v') {
+                header('Content-Type: application/json');
+                echo '[{"ref":"refs/tags/server-v9.9.0"},{"ref":"refs/tags/server-v9.10.0"}]';
+                return;
+            }
+            if (preg_match('#^/repos/openpass1/custos/releases/tags/(server-v9\.(?:9|10)\.0)$#D', $path, $m)) {
+                header('Content-Type: application/json');
+                readfile(__DIR__ . '/' . $m[1] . '.json');
                 return;
             }
             if ($path === '/repos/openpass1/custos/releases') {
@@ -137,19 +153,7 @@ final class WebTest extends TestCase
         $this->assertSame(0, $code, $output);
         $this->assertStringContainsString('up to date', $output);
 
-        $port = self::freePort();
-        self::$base = "http://127.0.0.1:$port";
-        $root = dirname(__DIR__, 2);
-        self::$server = proc_open(
-            [PHP_BINARY, '-S', "127.0.0.1:$port", '-t', "$root/public", "$root/public/index.php"],
-            [0 => ['pipe', 'r'], 1 => ['file', '/dev/null', 'w'], 2 => ['file', '/dev/null', 'w']],
-            $pipes,
-            $root,
-            ['CUSTOS_CONFIG' => self::$config, 'no_proxy' => '127.0.0.1', 'NO_PROXY' => '127.0.0.1'] + getenv()
-        );
-        for ($i = 0; $i < 50 && @fsockopen('127.0.0.1', $port) === false; $i++) {
-            usleep(100000);
-        }
+        [self::$server, self::$base] = self::startWebServer(self::$config);
         self::$cookies = TestEnv::dir() . '/cookies.txt';
         @unlink(self::$cookies);
         [$status, , $headers] = $this->http('GET', '/agents');
@@ -721,6 +725,60 @@ final class WebTest extends TestCase
             @unlink("$dir/maintenance.json");
         }
         $this->assertSame(200, $this->http('GET', '/updates')[0]);
+    }
+
+    #[Depends('testReleasesFromTheSite')]
+    public function testWindowsMonitorDownloadsTheMatchingInstaller(): void
+    {
+        $settings = new Settings($this->db());
+        $original = $settings->get('release_server');
+        $release = json_decode($original, true, flags: JSON_THROW_ON_ERROR);
+        $this->assertSame('9.9.0', $release['version']);
+        $name = 'CUSTOS-Monitor-Setup-9.9.0-x64.exe';
+        $url = "https://downloads.example.test/$name?token=fixture&source=github";
+        $release['installers'] = [
+            'CUSTOS-Monitor-Setup-9.8.0-x64.exe' => 'https://downloads.example.test/wrong-version.exe',
+            'CUSTOS-Monitor-Setup-9.9.0-arm64.exe' => 'https://downloads.example.test/wrong-architecture.exe',
+            $name => $url,
+        ];
+
+        $managedConfig = TestEnv::dir() . '/config-windows.php';
+        $config = ['installer_managed' => true] + (require self::$config);
+        file_put_contents($managedConfig, '<?php return ' . var_export($config, true) . ';');
+        $originalBase = self::$base;
+        [$server, self::$base] = self::startWebServer($managedConfig);
+        try {
+            $settings->set('release_server', json_encode($release, JSON_THROW_ON_ERROR));
+            [$status, $page] = $this->http('GET', '/updates');
+            $this->assertSame(200, $status);
+            $document = new \DOMDocument();
+            @$document->loadHTML('<?xml encoding="UTF-8">' . $page);
+            $links = (new \DOMXPath($document))->query('//a[@class="button-link primary" and normalize-space(.)="Скачать установщик 9.9.0"]');
+            $this->assertCount(1, $links);
+            $this->assertSame($url, $links->item(0)->getAttribute('href'));
+            $this->assertStringNotContainsString('action="/updates/site/install"', $page);
+
+            unset($release['installers'][$name]);
+            $settings->set('release_server', json_encode($release, JSON_THROW_ON_ERROR));
+            [$status, $page] = $this->http('GET', '/updates');
+            $this->assertSame(200, $status);
+            $this->assertStringNotContainsString('Скачать установщик 9.9.0', $page);
+            $this->assertStringNotContainsString('https://downloads.example.test/', $page);
+
+            $version = \Custos\App::VERSION;
+            $release['version'] = $version;
+            $release['installers'] = ["CUSTOS-Monitor-Setup-$version-x64.exe" => 'https://downloads.example.test/current.exe'];
+            $settings->set('release_server', json_encode($release, JSON_THROW_ON_ERROR));
+            [$status, $page] = $this->http('GET', '/updates');
+            $this->assertSame(200, $status);
+            $this->assertStringNotContainsString("Скачать установщик $version", $page);
+            $this->assertStringNotContainsString('https://downloads.example.test/current.exe', $page);
+        } finally {
+            self::$base = $originalBase;
+            $settings->set('release_server', $original);
+            proc_terminate($server);
+            proc_close($server);
+        }
     }
 
     #[Depends('testReleasesFromTheSite')]
@@ -1630,6 +1688,26 @@ final class WebTest extends TestCase
     private function db(): Db
     {
         return Db::connect(TestEnv::db());
+    }
+
+    /** @return array{resource, string} Web server process and listening URL. */
+    private static function startWebServer(string $config): array
+    {
+        $port = self::freePort();
+        $root = dirname(__DIR__, 2);
+        $server = proc_open(
+            [PHP_BINARY, '-S', "127.0.0.1:$port", '-t', "$root/public", "$root/public/index.php"],
+            [0 => ['pipe', 'r'], 1 => ['file', '/dev/null', 'w'], 2 => ['file', '/dev/null', 'w']],
+            $pipes,
+            $root,
+            ['CUSTOS_CONFIG' => $config, 'no_proxy' => '127.0.0.1', 'NO_PROXY' => '127.0.0.1'] + getenv()
+        );
+        self::assertIsResource($server);
+        fclose($pipes[0]);
+        for ($i = 0; $i < 50 && @fsockopen('127.0.0.1', $port) === false; $i++) {
+            usleep(100000);
+        }
+        return [$server, "http://127.0.0.1:$port"];
     }
 
     private static function freePort(): int

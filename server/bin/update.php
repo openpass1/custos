@@ -139,6 +139,13 @@ if (isset($options['package'])) {
         Cli::fail('Cannot read the releases: ' . $app->settings()->get('releases_check_error')
             . '. Download custos-server-X.Y.Z.zip from the Releases page by hand and run: php bin/update.php --package=FILE');
     }
+    $error = $app->settings()->get('releases_check_error');
+    if ($error !== '') {
+        if ($releases->newerSite() === null) {
+            Cli::fail('Could not confirm the newest Monitor release: ' . $error);
+        }
+        Cli::warn('Could not check every Monitor tag: ' . $error);
+    }
     $latest = $releases->latest('server');
     if ($latest === null) {
         Cli::warn('No site release found in the selected channel. Nothing to do.');

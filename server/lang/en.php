@@ -1226,6 +1226,7 @@ return [
     'site.newer' => 'newer',
     'site.up_to_date' => 'no newer version in the selected channel',
     'site.action.install' => 'Update the site to {version}',
+    'site.action.download_installer' => 'Download installer {version}',
     'site.action.cancel' => 'Cancel',
     'site.confirm.install' => 'Update the site to {version}? For about a minute the site shows "The site is being updated"; machines wait and send their data later. The old files are kept, and on an error the site puts them back by itself.',
     'site.upload' => 'Update from a file (a server without internet)',

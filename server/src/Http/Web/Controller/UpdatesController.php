@@ -49,6 +49,12 @@ final class UpdatesController extends Controller
                 'current' => $current,
             ];
         }
+        $siteNewer = $releases->newerSite();
+        $installerName = 'CUSTOS-Monitor-Setup-' . ($siteNewer['version'] ?? '') . '-x64.exe';
+        $installerUrl = $siteNewer['installers'][$installerName] ?? null;
+        if (!is_string($installerUrl) || !in_array(parse_url($installerUrl, PHP_URL_SCHEME), ['http', 'https'], true)) {
+            $installerUrl = null;
+        }
         return $this->render('updates/index', [
             'repo' => $releases->repo,
             'releaseChannel' => $channel,
@@ -56,7 +62,8 @@ final class UpdatesController extends Controller
             'releasesCheckedAt' => $settings->get('releases_checked_at'),
             'releasesError' => $settings->get('releases_check_error'),
             'siteLatest' => $releases->latest('server'),
-            'siteNewer' => $releases->newerSite(),
+            'siteNewer' => $siteNewer,
+            'siteInstallerUrl' => $installerUrl,
             'siteInstallerManaged' => $this->app->siteUpdate()->installerManaged,
             'siteState' => $this->app->siteUpdate()->state(),
             'cronLastRun' => $settings->get('cron_last_run'),
@@ -314,7 +321,8 @@ final class UpdatesController extends Controller
     public function releasesCheck(): Response
     {
         $releases = $this->app->releases();
-        if (!$releases->check(time())) {
+        $releases->check(time());
+        if ($this->app->settings()->get('releases_check_error') !== '') {
             $this->session->flash('error', $this->t('releases.flash.check_failed', ['error' => $this->app->settings()->get('releases_check_error')]));
             return $this->redirect('/updates');
         }
