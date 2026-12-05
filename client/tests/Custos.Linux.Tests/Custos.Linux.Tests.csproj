@@ -26,6 +26,7 @@
   </ItemGroup>
 
   <ItemGroup>
+    <Compile Include="..\fixtures\UnixFileBackupTests.cs" Link="UnixFileBackupTests.cs" />
     <Using Include="Xunit" />
   </ItemGroup>
 

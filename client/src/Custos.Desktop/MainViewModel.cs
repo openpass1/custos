@@ -289,7 +289,7 @@ internal sealed class MainViewModel : Observable, IDisposable
     /// <summary>«Изменение — только для администраторов» next to the toolbar.</summary>
     public bool ShowAdminsOnly => ShowsTaskManagement && IsConnected && !CanEdit;
 
-    public bool ShowsTaskTest => ShowsTaskManagement && Core.CustosEdition.Wire is null;
+    public bool ShowsTaskTest => ShowsTaskManagement && DesktopPlatform.Current.SupportsBackupControls;
 
     public bool CanTest => ShowsTaskTest && !_demo && CanEdit && _selection.Count == 1;
 

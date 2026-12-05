@@ -9,7 +9,7 @@ internal static class TemporaryCopyFile
     {
         // A mapped set may have been carried to another OS. Its reader also needs to restore legal long names
         // and must never use a real sibling named "<original>.custos-partial" as scratch space.
-        if ((!mappedRestore && CustosEdition.Wire is not null) || suffix != BackupEngine.TempSuffix)
+        if ((!mappedRestore && CustosEdition.IsLegacy) || suffix != BackupEngine.TempSuffix)
         {
             return new FileStream(destination + suffix, FileMode.Create, access, FileShare.None, bufferSize);
         }

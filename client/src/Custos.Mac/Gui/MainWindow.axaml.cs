@@ -7,6 +7,7 @@ using Avalonia.Layout;
 using Avalonia.LogicalTree;
 using Avalonia.Input;
 using Avalonia.Media;
+using Avalonia.Platform.Storage;
 using Avalonia.Styling;
 using Custos.Core;
 using Custos.Gui;
@@ -34,8 +35,8 @@ internal sealed partial class MainWindow : Window
         DataContext = vm;
         InitializeComponent();
         ScreenFit.Keep(this);
-        SizeChanged += (_, e) => Toolbar.Classes.Set("compact", e.NewSize.Width < 1130);
-        Toolbar.Classes.Set("compact", Width < 1130);
+        SizeChanged += (_, e) => Toolbar.Classes.Set("compact", e.NewSize.Width < 1200);
+        Toolbar.Classes.Set("compact", Width < 1200);
         BuildHeader();
         LogClipboard.Attach(Journal, ShowProblem);
         ShowCardColumn();
@@ -199,6 +200,7 @@ internal sealed partial class MainWindow : Window
         {
             "run" => _actions.RunAsync,
             "stop" => _actions.StopAsync,
+            "test" => _actions.TestAsync,
             "edit" => _actions.EditAsync,
             "clone" => _actions.CloneAsync,
             "delete" => _actions.DeleteAsync,
@@ -246,6 +248,27 @@ internal sealed partial class MainWindow : Window
     private void OnDelete(object? sender, RoutedEventArgs e) => Safe.Run(_actions.DeleteAsync, ShowProblem);
 
     private void OnToggle(object? sender, RoutedEventArgs e) => Safe.Run(_actions.ToggleAsync, ShowProblem);
+
+    private void OnTest(object? sender, RoutedEventArgs e) => Safe.Run(_actions.TestAsync, ShowProblem);
+
+    private void OnPathArchive(object? sender, RoutedEventArgs e) => Safe.Run(_actions.ConfigureArchiveAsync, ShowProblem);
+
+    private void OnPathSettings(object? sender, RoutedEventArgs e) => Safe.Run(_actions.ConfigurePathsAsync, ShowProblem);
+
+    private void OnPathJournal(object? sender, RoutedEventArgs e) => _vm.ShowSelectedJournal();
+
+    private void OnPathReport(object? sender, RoutedEventArgs e) => Safe.Run(async () =>
+    {
+        if (_vm.Card?.PathCheck?.ReportPath is { } path && Path.IsPathFullyQualified(path)
+            && string.Equals(Path.GetExtension(path), ".txt", StringComparison.OrdinalIgnoreCase)
+            && await StorageProvider.TryGetFileFromPathAsync(path) is { } report
+            && await Launcher.LaunchFileAsync(report))
+        {
+            return;
+        }
+
+        await Dialogs.Show(this, MacStrings.PathCheckReportUnavailable);
+    }, ShowProblem);
 
     private void OnRun(object? sender, RoutedEventArgs e) => Safe.Run(_actions.RunAsync, ShowProblem);
 

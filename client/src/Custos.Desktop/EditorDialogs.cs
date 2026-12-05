@@ -20,6 +20,8 @@ internal sealed class SourceDialog : FormDialog
     private readonly TextItem _path;
     private readonly CheckItem _recursive = new(Strings.SourceRecursive);
     private readonly AccountPicker _account;
+    private string? _pickedText;
+    private string[] _pickedPaths = [];
 
     public SourceDialog(EditorContext context, TaskSource source, bool allowMultiple = false)
         : base(source.Path.Length == 0 ? Strings.SourceAddTitle : Strings.SourceEditTitle, 680)
@@ -55,7 +57,14 @@ internal sealed class SourceDialog : FormDialog
             SourceKinds.Unc => _network,
             _ => _folder,
         }).Load();
-        _path.Load(source.Path);
+        if (CustosEdition.IsLinux && source.Path.Length > 0 && !_network.On)
+        {
+            SetPickedPaths([source.Path]);
+        }
+        else
+        {
+            _path.Load(source.Path);
+        }
         _recursive.Load(source.Recursive);
         _account.SelectedId = source.CredentialId;
         UpdateFields();
@@ -111,12 +120,17 @@ internal sealed class SourceDialog : FormDialog
 
     private string[] EnteredPaths()
     {
+        if (_pickedText is not null && string.Equals(_path.Text, _pickedText, StringComparison.Ordinal))
+        {
+            return _pickedPaths;
+        }
+
         if (!_path.Multiline)
         {
             return _path.Value.Length == 0 ? [] : [_path.Value];
         }
 
-        // Windows file names may contain semicolons and commas, but never a line break.
+        // The text box accepts one manually edited path per line. Native picker results are kept verbatim.
         return [.. _path.Text.Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
             .Select(line => line.Trim('"').Trim()).Where(line => line.Length > 0).Distinct(StringComparer.Ordinal)];
     }
@@ -161,8 +175,14 @@ internal sealed class SourceDialog : FormDialog
     {
         if (paths.Count > 0)
         {
-            _path.Multiline = _allowMultiple && paths.Count > 1;
-            _path.Text = _path.Multiline ? string.Join(Environment.NewLine, paths) : paths[0];
+            _pickedPaths = _allowMultiple ? [.. paths.Distinct(StringComparer.Ordinal)] : [paths[0]];
+            _path.Multiline = _pickedPaths.Length > 1;
+            // Unix filenames may contain line breaks. Render these literally escaped for review, then use the
+            // picker results themselves so selecting one name cannot turn it into several source paths.
+            _path.ReadOnly = _pickedPaths.Any(path => path.Contains('\r') || path.Contains('\n'));
+            _pickedText = string.Join(Environment.NewLine,
+                _pickedPaths.Select(path => path.Replace("\r", "\\r", StringComparison.Ordinal).Replace("\n", "\\n", StringComparison.Ordinal)));
+            _path.Text = _pickedText;
         }
     }
 }

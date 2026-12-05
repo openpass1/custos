@@ -1,0 +1,69 @@
+using System.Diagnostics;
+using Custos.Core.Backup;
+using Custos.Core.Model;
+
+namespace Custos.Core.Tests;
+
+public sealed class UnixPathPreflightTests
+{
+    [Fact]
+    public void Spelling_collisions_are_found_after_the_index_spills_and_distinct_homonyms_are_not_lost()
+    {
+        using var index = new PathCollisionIndex(StringComparer.OrdinalIgnoreCase);
+        for (int i = 0; i < 16500; i++)
+        {
+            string path = $"folder/item-{i}";
+            Assert.Null(index.Check(path, "/source/" + path, false));
+        }
+
+        Assert.Equal("/source/folder/item-16499", index.Check("folder/ITEM-16499", "/second/ITEM-16499", false)?.Original);
+        Assert.Equal("/source/folder/item-1", index.Check("folder/item-1", "/second/item-1", false)?.Original);
+        Assert.Null(index.Check("dir", "/first/dir", true));
+        Assert.Null(index.Check("dir", "/second/dir", true));
+        Assert.Equal("/first/dir", index.Check("DIR", "/second/DIR", true)?.Original);
+    }
+
+    [Fact]
+    public void A_raw_unix_name_never_opens_its_replacement_character_neighbor_twice()
+    {
+        if (!OperatingSystem.IsLinux())
+        {
+            return;
+        }
+
+        using var temp = new TempFolder();
+        string root = temp.Combine("source");
+        Directory.CreateDirectory(root);
+        File.WriteAllText(Path.Combine(root, "bad-\uFFFD"), "readable");
+        Shell("name=$(printf 'bad-\\377'); printf raw > \"$1/$name\"", root);
+        try
+        {
+            var issues = new List<string>();
+            var scan = SourceScanner.Scan(new TaskSource { Path = root }, 0, root, new FileFilter(new TaskFilters()),
+                (path, _) => issues.Add(path), TestContext.Current.CancellationToken);
+            Assert.Equal(8, Assert.Single(scan.Files).Size);
+            Assert.Single(issues);
+            Assert.Equal(1, scan.UnreadableFolders);
+
+            File.Delete(Path.Combine(root, "bad-\uFFFD"));
+            long volume = 0;
+            issues.Clear();
+            SourceScanner.Measure(new TaskSource { Path = root }, root, new FileFilter(new TaskFilters()), size => volume += size,
+                (path, _) => issues.Add(path), TestContext.Current.CancellationToken);
+            Assert.Single(issues);
+            Assert.Equal(0, volume);
+        }
+        finally
+        {
+            Shell("name=$(printf 'bad-\\377'); rm -f -- \"$1/$name\"", root);
+        }
+    }
+
+    private static void Shell(string script, string directory)
+    {
+        using var process = Process.Start(new ProcessStartInfo("/bin/sh", ["-c", script, "sh", directory]));
+        Assert.NotNull(process);
+        process.WaitForExit();
+        Assert.Equal(0, process.ExitCode);
+    }
+}

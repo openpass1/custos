@@ -31,6 +31,7 @@ internal static partial class Commands
                 "status" => await StatusAsync().ConfigureAwait(false),
                 "snapshots" => await SnapshotsAsync().ConfigureAwait(false),
                 "run" => await RunTaskAsync(rest).ConfigureAwait(false),
+                "test" => await TestTaskAsync(rest).ConfigureAwait(false),
                 "stop" => await StopAsync(rest).ConfigureAwait(false),
                 "log" => await LogAsync(rest).ConfigureAwait(false),
                 "restore" => await RestoreAsync(rest).ConfigureAwait(false),
@@ -420,13 +421,16 @@ internal static partial class Commands
             }
         }
 
-        public Task<AgentSnapshot> SnapshotAsync() =>
-            RequestAsync(PipeProtocol.Methods.Snapshot, EmptyRequest.Instance, IpcJsonContext.Default.EmptyRequest, IpcJsonContext.Default.AgentSnapshot);
+        public Task<AgentSnapshot> SnapshotAsync(CancellationToken cancellationToken = default) =>
+            RequestAsync(PipeProtocol.Methods.Snapshot, EmptyRequest.Instance, IpcJsonContext.Default.EmptyRequest,
+                IpcJsonContext.Default.AgentSnapshot, cancellationToken: cancellationToken);
 
         /// <summary>A task by its id or name (the name in any case); null if none.</summary>
-        public async Task<TaskDefinition?> FindTaskAsync(string text)
+        public async Task<TaskDefinition?> FindTaskAsync(string text) => FindTask(await SnapshotAsync().ConfigureAwait(false), text);
+
+        public static TaskDefinition? FindTask(AgentSnapshot snapshot, string text)
         {
-            var tasks = (await SnapshotAsync().ConfigureAwait(false)).Tasks;
+            var tasks = snapshot.Tasks;
             return tasks.FirstOrDefault(t => string.Equals(t.Id, text, StringComparison.OrdinalIgnoreCase))
                 ?? tasks.FirstOrDefault(t => string.Equals(t.Name, text, StringComparison.Ordinal))
                 ?? tasks.FirstOrDefault(t => string.Equals(t.Name, text, StringComparison.OrdinalIgnoreCase));

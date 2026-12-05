@@ -19,13 +19,30 @@ public static class DestinationStores
         {
             case DestinationKinds.Local:
             case DestinationKinds.Usb:
-                return new LocalStore(ResolveRoot(platform, destination), destination.Kind, platform, session) { Worm = WormSettings.Of(destination) };
+                string localRoot = ResolveRoot(platform, destination, out string? usbRoot);
+                return new LocalStore(localRoot, destination.Kind, platform, session)
+                {
+                    ExpectedVolumeRoot = usbRoot,
+                    Worm = WormSettings.Of(destination),
+                };
             case DestinationKinds.Unc:
                 string root = ResolveRoot(platform, destination);
                 bool owns = session is null;
                 var network = session ?? platform.OpenSession(destination.CredentialId);
+                string? expectedNetworkRoot = null;
                 try
                 {
+                    // The Unix session mounts a configured UNC under a private per-session directory.
+                    // Remember that mount point, so a vanished nested mount cannot fall back to another volume.
+                    if (!OperatingSystem.IsWindows() && BackupEngine.IsNetworkPath(root))
+                    {
+                        string[] parts = root.TrimStart('\\', '/').Split(['\\', '/'], 3, StringSplitOptions.RemoveEmptyEntries);
+                        if (parts.Length < 2)
+                        {
+                            throw new BackupException(Messages.Format(Messages.PathNotAbsolute, root));
+                        }
+                        expectedNetworkRoot = network.LocalPath("//" + parts[0] + "/" + parts[1]);
+                    }
                     root = network.LocalPath(root);
                 }
                 catch
@@ -42,6 +59,8 @@ public static class DestinationStores
                 {
                     Limiter = limiter,
                     CredentialId = destination.CredentialId,
+                    NetworkLocation = destination.Path,
+                    ExpectedVolumeRoot = expectedNetworkRoot,
                     Worm = WormSettings.Of(destination),
                 };
             case DestinationKinds.Sftp:
@@ -66,8 +85,11 @@ public static class DestinationStores
 
     /// <summary>The folder of a local destination: its path, or for a USB disk the folder on the disk with that label.</summary>
     /// <exception cref="BackupException">The disk is not connected or the path is not absolute.</exception>
-    public static string ResolveRoot(IBackupPlatform platform, TaskDestination destination)
+    public static string ResolveRoot(IBackupPlatform platform, TaskDestination destination) => ResolveRoot(platform, destination, out _);
+
+    private static string ResolveRoot(IBackupPlatform platform, TaskDestination destination, out string? volumeRoot)
     {
+        volumeRoot = null;
         ArgumentNullException.ThrowIfNull(platform);
         ArgumentNullException.ThrowIfNull(destination);
         if (destination.Kind == DestinationKinds.Usb)
@@ -75,10 +97,12 @@ public static class DestinationStores
             string label = destination.UsbLabel ?? string.Empty;
             string volume = platform.FindVolumeByLabel(label)
                 ?? throw new BackupException(Messages.Format(Messages.UsbDiskNotFound, label));
+            volumeRoot = volume;
             return Path.Combine(volume, DestinationKinds.UsbFolder(destination.Path));
         }
 
-        if (string.IsNullOrWhiteSpace(destination.Path) || !Path.IsPathFullyQualified(destination.Path))
+        if (string.IsNullOrWhiteSpace(destination.Path)
+            || !(Path.IsPathFullyQualified(destination.Path) || destination.Kind == DestinationKinds.Unc && BackupEngine.IsNetworkPath(destination.Path)))
         {
             throw new BackupException(Messages.Format(Messages.PathNotAbsolute, destination.Path));
         }

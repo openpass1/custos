@@ -5,17 +5,50 @@ using Custos.Core.Destinations;
 
 namespace Custos.Core.Backup;
 
-/// <summary>Assigns each logical name a unique Windows file or folder in one plain backup set.</summary>
+/// <summary>Assigns each logical name a unique physical file or folder in one plain backup set.</summary>
 public sealed class FilePathMap
 {
-    private static readonly StringComparer Names = StringComparer.OrdinalIgnoreCase;
+    public static bool IsUnix => CustosEdition.IsLinux || CustosEdition.IsMac;
+
+    /// <summary>Archive members are interpreted using both POSIX and Windows separators by ZIP/7z and restore.</summary>
+    public static bool PortableMember(string relativePath)
+    {
+        ArgumentNullException.ThrowIfNull(relativePath);
+        return !relativePath.Contains('\\', StringComparison.Ordinal) && Archives.ArchivePaths.IsSafeRelative(relativePath);
+    }
+
+    internal sealed class DestinationSpellingConflict(string path) : IOException(Messages.Format(Messages.CopyPathCollision, path));
+
+    // Identity of source entries is independent of the destination's rules.
+    private static StringComparer Names => PathNames.Comparer;
+
+    /// <summary>Unknown equivalences are treated as collisions until a destination can distinguish the names.</summary>
+    public static IEqualityComparer<string> DestinationNames(FilePathLimits limits)
+    {
+        ArgumentNullException.ThrowIfNull(limits);
+        if (!IsUnix && limits.CaseSensitive is null && limits.NormalizationSensitive is null)
+        {
+            return StringComparer.OrdinalIgnoreCase;
+        }
+        var comparison = limits.CaseSensitive == true ? StringComparer.Ordinal : StringComparer.OrdinalIgnoreCase;
+        return limits.NormalizationSensitive == true ? comparison : new CanonicalNames(comparison);
+    }
+
+    private sealed class CanonicalNames(StringComparer spelling) : IEqualityComparer<string>
+    {
+        public bool Equals(string? left, string? right) => ReferenceEquals(left, right) ||
+            left is not null && right is not null && spelling.Equals(left.Normalize(), right.Normalize());
+
+        public int GetHashCode(string value) => spelling.GetHashCode(value.Normalize());
+    }
     private readonly FilePathLimits _limits;
     private readonly string _root;
     private readonly bool _adapt;
     private readonly Func<string, bool>? _exists;
     private readonly Dictionary<string, bool> _entries = new(Names);
     private readonly Dictionary<string, string> _mapped = new(Names);
-    private readonly Dictionary<string, string> _owners = new(Names);
+    private readonly Dictionary<string, string> _owners;
+    private readonly HashSet<string> _reservedSpellings;
     private readonly Dictionary<string, string> _previous = new(Names);
     private string? _overflow;
 
@@ -26,20 +59,27 @@ public sealed class FilePathMap
         _root = root;
         _adapt = adapt;
         _exists = exists;
+        var physicalNames = DestinationNames(limits);
+        _owners = new(physicalNames);
+        _reservedSpellings = new(physicalNames);
         // A shared (in-place) destination may already contain our aliases, as well as unrelated user files.
         foreach (var file in previous ?? [])
         {
             if (file.PhysicalPath is { } physical)
             {
                 _previous.Add(file.Path, physical);
-                _owners.Add(physical, file.Path);
+            }
+            string location = file.PhysicalPath ?? file.Path;
+            if (!_owners.TryAdd(location, file.Path))
+            {
+                throw new DestinationSpellingConflict(location);
             }
         }
 
         foreach (var (path, folder) in entries)
         {
             cancellation.ThrowIfCancellationRequested();
-            if (adapt && !SetManifest.IsSafeMappedPath(path))
+            if ((adapt || IsUnix) && !SetManifest.IsSafeMappedPath(path, IsUnix))
             {
                 throw new IOException(Messages.Format(Messages.CopyPathCannotRepresent, path));
             }
@@ -61,6 +101,8 @@ public sealed class FilePathMap
                 throw new IOException(Messages.Format(Messages.CopyPathCollision, path));
             }
         }
+
+        _reservedSpellings.UnionWith(_entries.Keys);
 
         // All original sibling names are reserved before picking the first alias. Parents sort before descendants.
         foreach (string logical in _entries.Keys.OrderBy(p => p, Names))
@@ -119,6 +161,8 @@ public sealed class FilePathMap
 
     public string Resolve(string logical) => _mapped.GetValueOrDefault(logical, logical);
 
+    internal bool CanAdapt => _adapt;
+
     internal bool IsMapped(string logical) => _mapped.ContainsKey(logical);
 
     internal bool AlreadyOwned(string logical) =>
@@ -155,11 +199,16 @@ public sealed class FilePathMap
 
         if (!_adapt)
         {
-            throw new IOException(reason ?? Messages.Format(Messages.CopyPathCollision, logical));
+            if (reason is null)
+            {
+                throw new DestinationSpellingConflict(logical);
+            }
+            throw new IOException(reason);
         }
 
         // A long component gets a readable alias in its own folder; keep the extension whenever it fits.
-        if (ComponentTooLong(name) || reason is null || Reserved(natural))
+        if (ComponentTooLong(name) || reason is null || Reserved(natural) ||
+            (_limits.UsesWindowsNames == true && !FilePathLimits.IsWindowsCompatibleName(name)))
         {
             string? shortened = Alias(parent, logicalParent, logical, name, folder, preserveStem: true);
             if (shortened is not null)
@@ -212,7 +261,7 @@ public sealed class FilePathMap
     {
         int slash = relative.IndexOfAny([Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar]);
         string first = slash == -1 ? relative : relative[..slash];
-        return Names.Equals(first, SetManifest.FileName) || Names.Equals(first, UnfinishedMarker.FileName) ||
+        return first.Equals(SetManifest.FileName, StringComparison.OrdinalIgnoreCase) || first.Equals(UnfinishedMarker.FileName, StringComparison.OrdinalIgnoreCase) ||
             first.StartsWith(DestinationStore.ProbePrefix, StringComparison.OrdinalIgnoreCase);
     }
 
@@ -221,7 +270,7 @@ public sealed class FilePathMap
         for (int i = 0; i < 256; i++)
         {
             string name = i == 0 ? "_custos-long" : "_custos-long-" + i.ToString(CultureInfo.InvariantCulture);
-            if (!_entries.ContainsKey(name) && !_owners.ContainsKey(name) && _exists?.Invoke(name) != true && _limits.Problem(_root, name) is null)
+            if (!_reservedSpellings.Contains(name) && !_owners.ContainsKey(name) && _exists?.Invoke(name) != true && _limits.Problem(_root, name) is null)
             {
                 _owners.Add(name, string.Empty);
                 return name;
@@ -232,6 +281,11 @@ public sealed class FilePathMap
 
     private string? Alias(string parent, string? logicalParent, string logical, string name, bool folder, bool preserveStem)
     {
+        // POSIX sources can contain Win32 punctuation and DOS device names. Keep the readable portion where possible.
+        if (_limits.UsesWindowsNames == true && !FilePathLimits.IsWindowsCompatibleName(name))
+        {
+            name = SetNaming.CleanName(name).TrimEnd(' ', '.');
+        }
         string extension = folder ? string.Empty : Path.GetExtension(name);
         string stem = name[..(name.Length - extension.Length)];
         // Including the full logical path distinguishes files and folders whose physical ancestors coincide.
@@ -272,7 +326,7 @@ public sealed class FilePathMap
             }
             string candidate = stem[..keep] + suffix + extension;
             string relative = Path.Combine(parent, candidate);
-            if ((logicalParent is null || !_entries.ContainsKey(Path.Combine(logicalParent, candidate))) && Available(relative, logical, checkDisk: true))
+            if ((logicalParent is null || !_reservedSpellings.Contains(Path.Combine(logicalParent, candidate))) && Available(relative, logical, checkDisk: true))
             {
                 return relative;
             }

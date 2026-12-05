@@ -887,6 +887,9 @@
   <data name="RestorePathLink" xml:space="preserve">
     <value>Путь проходит через ссылку или точку соединения {0}.</value>
   </data>
+  <data name="RestoreNeedsMountedPath" xml:space="preserve">
+    <value>Смонтируйте {0} и выберите локальную точку монтирования как папку восстановления.</value>
+  </data>
   <data name="RestoreNoPlace" xml:space="preserve">
     <value>{0}: путь не подходит ни к одному источнику набора; восстановите в отдельную папку.</value>
   </data>
@@ -2012,7 +2015,7 @@
     <value>7-Zip не хватило памяти во время сжатия (0x8007000E). Освободите память или уменьшите словарь либо число потоков и запустите задание снова.</value>
   </data>
   <data name="PathCheckUnsupported" xml:space="preserve">
-    <value>Проверка путей задания доступна в основном клиенте Windows.</value>
+    <value>Это издание не поддерживает проверку путей задания.</value>
   </data>
   <data name="PathCheckRemoteFiles" xml:space="preserve">
     <value>Имена внутри удалённого архива не проверяются как пути назначения.</value>
@@ -2121,5 +2124,26 @@
   </data>
   <data name="PathProbeControlFailed" xml:space="preserve">
     <value>Не удалось завершить проверку доступа с файлом «{0}». {1}</value>
+  </data>
+  <data name="SourceNameAmbiguous" xml:space="preserve">
+    <value>Исходное имя Unix нельзя однозначно открыть по его отображаемому написанию. Объект пропущен.</value>
+  </data>
+  <data name="PathNameInvalidOnTarget" xml:space="preserve">
+    <value>Имя «{0}» недопустимо в этом назначении.</value>
+  </data>
+  <data name="PathCheckClash" xml:space="preserve">
+    <value>В назначении это имя и {0} могут указывать на один объект.</value>
+  </data>
+  <data name="PathLimitVolumeNameBytes" xml:space="preserve">
+    <value>По сведениям тома, длина имени до {0} байт в UTF-8.</value>
+  </data>
+  <data name="PathMountMissing" xml:space="preserve">
+    <value>Ожидаемая файловая система не смонтирована в «{0}».</value>
+  </data>
+  <data name="FullBecauseUnixNames" xml:space="preserve">
+    <value>Полная копия начнёт новую цепочку, чтобы сохранить исходные имена и пути Unix.</value>
+  </data>
+  <data name="CopyPathArchiveCannotRepresent" xml:space="preserve">
+    <value>Архив ZIP/7z не может сохранить этот путь Unix: {0}. Выберите копирование отдельных файлов или переименуйте объект источника.</value>
   </data>
 </root>

@@ -1,5 +1,5 @@
 using System.Collections.Concurrent;
-using System.Runtime.Versioning;
+using System.Globalization;
 using Custos.Core.Model;
 
 namespace Custos.Core.Destinations;
@@ -8,8 +8,10 @@ public sealed partial class LocalStore
 {
     internal FilePathLimits? KnownPathLimits { get; set; }
     internal string? CredentialId { get; init; }
+    internal string? NetworkLocation { get; init; }
+    internal string? ExpectedVolumeRoot { get; init; }
 
-    private sealed record ProfileKey(string Root, string Volume, uint? Serial, string? Account, string? Credential, long CredentialRevision, WormSettings? Protection);
+    private sealed record ProfileKey(string Root, string? Volume, string? Account, string? Credential, long CredentialRevision, WormSettings? Protection);
     private sealed record CachedProfile(DateTimeOffset Until, DestinationPathProfile Profile, string? Error = null);
     private static readonly ConcurrentDictionary<ProfileKey, CachedProfile> PathProfiles = new();
     private static readonly SemaphoreSlim[] ProfileLocks = Enumerable.Range(0, 32).Select(_ => new SemaphoreSlim(1)).ToArray();
@@ -37,30 +39,76 @@ public sealed partial class LocalStore
         {
             return new(known, [], true, false);
         }
-        if (!OperatingSystem.IsWindows() || CustosEdition.IsLegacy)
+        if (CustosEdition.IsLegacy)
         {
             return new(new(), [], false, true);
         }
-        return WindowsSessionLimits(probe, refresh, cancellationToken);
+        return _session.Run(() => ReadPathLimits(probe, refresh, cancellationToken));
     }
 
-    [SupportedOSPlatform("windows")]
-    private DestinationPathProfile WindowsSessionLimits(bool probe, bool refresh, CancellationToken cancellationToken) =>
-        _session.Run(() => WindowsPathLimits(probe, refresh, cancellationToken));
+    /// <summary>A disconnected NAS or removable disk must not redirect either a probe or a backup onto a local disk.</summary>
+    public override void CheckReady()
+    {
+        if ((OperatingSystem.IsLinux() || OperatingSystem.IsMacOS()) && !string.IsNullOrEmpty(Root))
+        {
+            _session.Run(() => ReadUnixVolume(Path.TrimEndingDirectorySeparator(Path.GetFullPath(Root))));
+        }
+    }
 
-    [SupportedOSPlatform("windows")]
-    private DestinationPathProfile WindowsPathLimits(bool probe, bool refresh, CancellationToken cancellationToken)
+    private UnixFileVolume.Volume ReadUnixVolume(string root)
+    {
+        var volume = UnixFileVolume.Read(root, _platform as IUnixDestinationMounts);
+        UnixMountGuard.Check(root, volume.CanonicalPath, volume.Mount, Kind, ExpectedVolumeRoot);
+        return volume;
+    }
+
+    private DestinationPathProfile ReadPathLimits(bool probe, bool refresh, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
         string root = Path.TrimEndingDirectorySeparator(Path.GetFullPath(Root));
-        var volume = WindowsFileVolume.Read(root);
-        bool network = volume.Network || Kind == DestinationKinds.Unc;
-        var declared = new FilePathLimits(MaxComponentUtf16: volume.ComponentLimit, MaxPathUtf16: 32767);
-        long revision = CredentialId is { } id ? CredentialRevisions.GetValueOrDefault(id) : 0;
-        var key = new ProfileKey(root, volume.Root, volume.Serial, Account, CredentialId, revision, Worm);
+        FilePathLimits declared;
+        bool network;
+        bool measureNames;
+        string? identity;
+        Action<string>? makeTrialFolder = null;
+        if (OperatingSystem.IsWindows())
+        {
+            var volume = WindowsFileVolume.Read(root);
+            network = volume.Network || Kind == DestinationKinds.Unc;
+            declared = new FilePathLimits(MaxComponentUtf16: volume.ComponentLimit, MaxPathUtf16: 32767)
+            {
+                CaseSensitive = false, NormalizationSensitive = true, UsesWindowsNames = true,
+            };
+            identity = volume.Serial is { } serial ? volume.Root + "|" + serial.ToString(CultureInfo.InvariantCulture)
+                : Kind == DestinationKinds.Usb ? null : volume.Root;
+            measureNames = network;
+            if (Worm is null)
+            {
+                makeTrialFolder = WindowsFileVolume.CreateExclusiveDirectory;
+            }
+        }
+        else if (OperatingSystem.IsLinux() || OperatingSystem.IsMacOS())
+        {
+            var volume = ReadUnixVolume(root);
+            network = volume.Mount.Network;
+            declared = volume.Limits;
+            identity = volume.Mount.Identity is { } id ? volume.Mount.FileSystem + "|" + id : null;
+            measureNames = volume.MeasureNames;
+            if (Worm is null)
+            {
+                makeTrialFolder = UnixFileVolume.CreateExclusiveDirectory;
+            }
+        }
+        else
+        {
+            return new(new(), [], false, true);
+        }
+
+        long revision = CredentialId is { } credential ? CredentialRevisions.GetValueOrDefault(credential) : 0;
+        var key = new ProfileKey(NetworkLocation ?? root, identity, Account, CredentialId, revision, Worm);
         var gate = ProfileLocks[(uint)key.GetHashCode() % (uint)ProfileLocks.Length];
-        // Never reuse a result on an unidentified USB disk. The same drive letter may be another disk.
-        bool cacheable = Kind != DestinationKinds.Usb || volume.Serial.HasValue;
+        // An unidentified volume must never inherit another disk's limits at the same mount or drive letter.
+        bool cacheable = identity is not null;
         gate.Wait(cancellationToken);
         try
         {
@@ -78,9 +126,13 @@ public sealed partial class LocalStore
             }
 
             var details = new List<string>();
-            if (volume.ComponentLimit is int units)
+            if (declared.MaxComponentUtf16 is int units)
             {
                 details.Add(Messages.Format(Messages.PathLimitVolumeName, units));
+            }
+            if (declared.MaxComponentUtf8 is int bytes)
+            {
+                details.Add(Messages.Format(Messages.PathLimitVolumeNameBytes, bytes));
             }
             if (Worm is { LockHours: <= 0 })
             {
@@ -100,19 +152,23 @@ public sealed partial class LocalStore
             }
             if (!probe)
             {
-                if (network || volume.ComponentLimit is null)
+                if (network || measureNames)
                 {
                     details.Add(Messages.PathProbeUnknown);
                 }
-                return new(declared, [.. details], false, network || volume.ComponentLimit is null);
+                return new(declared, [.. details], false, network || measureNames);
             }
 
             Directory.CreateDirectory(root);
-            WindowsPathProbe.CheckWrite(root, cancellationToken);
+            FilePathProbe.CheckWrite(root, cancellationToken);
             details.Add(Messages.PathProbeWriteOk);
-            var profile = network
-                ? WindowsPathProbe.Measure(root, declared, Worm is null ? WindowsFileVolume.CreateExclusiveDirectory : null, details, cancellationToken)
-                : new DestinationPathProfile(declared, [.. details], true, volume.ComponentLimit is null);
+            var profile = measureNames ? FilePathProbe.Measure(root, declared, makeTrialFolder, details, cancellationToken, network)
+                : new DestinationPathProfile(declared, [.. details], true, false);
+            if (!OperatingSystem.IsWindows() && Worm is null && profile.CleanupWarning is null
+                && (declared.CaseSensitive is null || declared.NormalizationSensitive is null))
+            {
+                profile = FilePathProbe.MeasureComparison(root, profile, cancellationToken);
+            }
             if (cacheable)
             {
                 if (PathProfiles.Count >= 512)

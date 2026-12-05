@@ -59,6 +59,13 @@ public sealed partial class LocalStore : DestinationStore
 
     public override string Combine(string folder, string relative) => Path.Combine(folder, Local(relative));
 
+    public override string CombineUnixPath(string folder, string relative)
+    {
+        bool windows = OperatingSystem.IsWindows();
+        ValidateUnixPath(relative, windows);
+        return windows ? Combine(folder, relative) : Path.Combine(folder, relative);
+    }
+
     public override string? Parent(string path) => Path.GetDirectoryName(path);
 
     public override string Name(string path) => Path.GetFileName(path);

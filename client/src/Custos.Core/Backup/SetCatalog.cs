@@ -121,7 +121,7 @@ public static partial class SetCatalog
         var entries = store.List(root);
         if (mirror && entries.Any(e => !e.IsFolder && IsManifest(e.Name))
             && TryReadHeader(store, store.Combine(root, SetManifest.FileName)) is { } own
-            && (own.BackupType == BackupTypes.Mirror || own.InPlace || (own.FormatVersion == SetManifestHeader.MappedPathsVersion
+            && (own.BackupType == BackupTypes.Mirror || own.InPlace || (own.IsMappedPaths
                 && !root.TrimEnd('/', '\\').EndsWith(PartialSuffix, StringComparison.OrdinalIgnoreCase)))
             && (taskId is null || string.Equals(own.TaskId, taskId, StringComparison.OrdinalIgnoreCase))
             && !UnfinishedMarker.HasInterruptedMappedWrite(store, root, own))
@@ -278,7 +278,7 @@ public static partial class SetCatalog
         using var reader = (ReferenceEquals(archives.Store, store) ? archives : archives.WithStore(store)).Open(set);
         using var manifest = ExtractManifest(reader) ?? throw new InvalidDataException(Messages.Format(Messages.ManifestMissing, set.Location));
         var parsed = SetManifest.ReadHeader(manifest);
-        if (parsed.FormatVersion == SetManifestHeader.MappedPathsVersion)
+        if (parsed.IsMappedPaths)
         {
             throw new InvalidDataException("A mapped-path set must be a folder.");
         }

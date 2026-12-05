@@ -336,13 +336,15 @@ public class LocalBackupPlatform : IBackupPlatform
         }
     }
 
+    private static bool CanCheckFilePaths => !CustosEdition.IsLegacy && (OperatingSystem.IsWindows() || FilePathMap.IsUnix);
+
     public virtual Destinations.FilePathLimits? GetFilePathLimits(Destinations.LocalStore store, CancellationToken cancellationToken) =>
-        store.KnownPathLimits ?? (OperatingSystem.IsWindows() && !CustosEdition.IsLegacy ? store.GetPathLimits(cancellationToken: cancellationToken).Limits : null);
+        store.KnownPathLimits ?? (CanCheckFilePaths ? store.GetPathLimits(cancellationToken: cancellationToken).Limits : null);
 
     public virtual Destinations.FilePathLimits? ProbeFilePathLimits(Destinations.LocalStore store, Action<string> warn, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(warn);
-        if (!OperatingSystem.IsWindows() || CustosEdition.IsLegacy)
+        if (!CanCheckFilePaths)
         {
             return GetFilePathLimits(store, cancellationToken);
         }

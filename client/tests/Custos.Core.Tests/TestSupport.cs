@@ -1,3 +1,4 @@
+using Custos.Core.Destinations;
 using Custos.Core.Archives;
 using Custos.Core.Backup;
 using Custos.Core.Databases;
@@ -58,9 +59,22 @@ internal sealed class TestLog : IRunLog
 }
 
 /// <summary>The local platform with a fixed computer name, USB disks by label and a settable free space.</summary>
-internal sealed class TestPlatform : LocalBackupPlatform
+internal sealed class TestPlatform : LocalBackupPlatform, IUnixDestinationMounts
 {
     public Dictionary<string, string> Volumes { get; } = new(StringComparer.OrdinalIgnoreCase);
+
+    public UnixDestinationMount? FindDestinationMount(string canonicalDirectory)
+    {
+        foreach (var (label, root) in Volumes)
+        {
+            string point = UnixFileVolume.RealPath(root);
+            if (UnixFileVolume.Below(canonicalDirectory, point))
+            {
+                return new(point, "ext4", label, false);
+            }
+        }
+        return null;
+    }
 
     public long? FreeSpace { get; set; }
 

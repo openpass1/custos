@@ -88,6 +88,35 @@ public abstract class DestinationStore : IDisposable
     /// <summary><paramref name="relative"/> (with "\" or "/" between its parts) below <paramref name="folder"/>.</summary>
     public abstract string Combine(string folder, string relative);
 
+    /// <summary>A path from a Unix manifest, where only slash separates components.</summary>
+    public virtual string CombineUnixPath(string folder, string relative)
+    {
+        ValidateUnixPath(relative, windows: false);
+        if (relative.Contains('\\', StringComparison.Ordinal))
+        {
+            throw new StoreException(Messages.Format(Messages.CopyPathCannotRepresent, relative));
+        }
+
+        return Combine(folder, relative);
+    }
+
+    protected static void ValidateUnixPath(string relative, bool windows)
+    {
+        ArgumentNullException.ThrowIfNull(relative);
+        if (relative.Length == 0)
+        {
+            return;
+        }
+
+        foreach (string part in relative.Split('/'))
+        {
+            if (part is "" or "." or ".." || part.Contains('\0') || (windows && !FilePathLimits.IsWindowsCompatibleName(part)))
+            {
+                throw new StoreException(Messages.Format(Messages.CopyPathCannotRepresent, relative));
+            }
+        }
+    }
+
     /// <summary>The folder a path lies in; null for the top.</summary>
     public abstract string? Parent(string path);
 
@@ -160,7 +189,7 @@ public abstract class DestinationStore : IDisposable
 
     /// <summary>
     /// Starts writing a file. It appears under its name only with <see cref="StoreWriter.Commit"/>: until then it is
-    /// kept as <c>name + tempSuffix</c>, or not shown at all (an S3 upload in parts).
+    /// kept under a temporary name, or not shown at all (an S3 upload in parts).
     /// </summary>
     /// <param name="mode">How the caller writes; <see cref="StoreWriteMode.Seekable"/> only where <see cref="CanSeek"/>.</param>
     public abstract StoreWriter BeginWrite(string path, string tempSuffix, StoreWriteMode mode = StoreWriteMode.Blocks);

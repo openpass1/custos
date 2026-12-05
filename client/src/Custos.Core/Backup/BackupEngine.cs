@@ -150,6 +150,7 @@ public sealed partial class BackupEngine
                 run.Result.SourceVolumeBytes = run.Result.SourceBytes;
             }
 
+            SelectUnixPathFormat(run);
             SelectFiles(run);
             CheckMirrorPaths(run);
         }
@@ -315,8 +316,16 @@ public sealed partial class BackupEngine
                     CheckLinuxDestinationRoot(run.Task, target.Root);
                 }
 
-                store.CreateFolder(target.Root);
-                store.CheckReady();
+                if (FilePathMap.IsUnix && store is LocalStore)
+                {
+                    store.CheckReady(); // A disconnected mount may leave an ordinary directory on the system disk.
+                    store.CreateFolder(target.Root);
+                }
+                else
+                {
+                    store.CreateFolder(target.Root);
+                    store.CheckReady();
+                }
                 if (store is LocalStore local && !IsArchive(run.Task) && !IsRemote(run.Task) && run.Task.BackupType != BackupTypes.Mirror)
                 {
                     target.PathLimits = LimitsForBackup(run, target, local);
@@ -402,7 +411,7 @@ public sealed partial class BackupEngine
                     ? target.Sets.Find(s => string.Equals(s.Header.RunId, run.State.FullRunId, StringComparison.OrdinalIgnoreCase))?.Header
                     : target.SharedManifest;
                 if (parent is not null && target.PathLimits is not null &&
-                    ((parent.FormatVersion == SetManifestHeader.MappedPathsVersion) != task.Layout.ShortenIncompatiblePaths || target.SharedNeedsFull))
+                    (!FilePathMap.IsUnix && (parent.FormatVersion == SetManifestHeader.MappedPathsVersion) != task.Layout.ShortenIncompatiblePaths || target.SharedNeedsFull))
                 {
                     reason = Messages.FullBecausePathFormat;
                     break;
@@ -522,7 +531,7 @@ public sealed partial class BackupEngine
         var filter = new FileFilter(run.Task.Filters);
         var excluded = CustosEdition.IsLinux ? run.Targets.Where(target => target.Root.Length != 0 && target.Store is LocalStore)
             .SelectMany(target => new[] { NormalizeLocalPath(target.Root), CanonicalLocalPath(target.Root) }).ToHashSet(PathNames.Comparer) : [];
-        var usedTargets = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var usedTargets = new HashSet<string>(!IsArchive(run.Task) && FilePathMap.IsUnix ? PathNames.Comparer : StringComparer.OrdinalIgnoreCase);
         if (HasDatabases(run.Task))
         {
             // The dumps have this folder of the set; a source folder of that name becomes «db (2)».
@@ -722,7 +731,7 @@ public sealed partial class BackupEngine
                     target.SetFolder = target.Root;
                     target.WriteFolder = target.Root;
                     PlanOutputPaths(run, target);
-                    if (target.MappedFormat || target.SharedManifest?.InPlace == true)
+                    if (run.BackupType != BackupTypes.Mirror && (target.MappedFormat || target.SharedManifest?.InPlace == true))
                     {
                         UnfinishedMarker.Write(store, target.Root, new UnfinishedMarker.Info(task.Id, run.Request.RunId,
                             UnfinishedMarker.MappedInPlaceWriting, run.Request.StartedAt));
@@ -742,7 +751,7 @@ public sealed partial class BackupEngine
                         {
                             try
                             {
-                                CreateFolder(target, store.Combine(target.WriteFolder, target.Physical(folder)));
+                                CreateFolder(target, target.CombinePhysical(target.WriteFolder, folder));
                             }
                             catch (IOException ex) when (CanRetryLength(target, ex))
                             {
@@ -774,7 +783,7 @@ public sealed partial class BackupEngine
         var sources = run.Sources.Where(s => s.Scan is { Found: true }).ToList();
         var places = sources.Any(s => !s.Scan!.IsFile && s.Target.Length == 0)
             ? [(Folder: target.Root, Below: true)]
-            : sources.Select(s => s.Scan!.IsFile ? (Folder: target.Root, Below: false) : (Folder: store.Combine(target.Root, s.Target), Below: true)).Distinct().ToList();
+            : sources.Select(s => s.Scan!.IsFile ? (Folder: target.Root, Below: false) : (Folder: target.CombinePhysical(target.Root, s.Target), Below: true)).Distinct().ToList();
         try
         {
             foreach (var (folder, below) in places)
@@ -958,7 +967,7 @@ public sealed partial class BackupEngine
             var store = target.Store;
             try
             {
-                string final = store.Combine(target.WriteFolder, target.Physical(targetPath));
+                string final = target.CombinePhysical(target.WriteFolder, targetPath);
                 try
                 {
                     outputs.Add(Open(final));
@@ -1124,8 +1133,8 @@ public sealed partial class BackupEngine
             var header = BuildHeader(run, target.SetName, finished, status);
             if (target.MappedFormat)
             {
-                header.FormatVersion = SetManifestHeader.MappedPathsVersion;
-                header.InPlace = !SeparateSets(run.Task);
+                header.FormatVersion = SetManifestHeader.MappedVersionForPlatform;
+                header.InPlace = !SeparateSets(run.Task) && run.BackupType != BackupTypes.Mirror;
             }
             if (files is not null)
             {
@@ -1148,7 +1157,7 @@ public sealed partial class BackupEngine
                     writer.Commit();
                 }
 
-                if (SeparateSets(run.Task) || target.MappedFormat || target.SharedManifest?.InPlace == true)
+                if (SeparateSets(run.Task) || (run.BackupType != BackupTypes.Mirror && (target.MappedFormat || target.SharedManifest?.InPlace == true)))
                 {
                     UnfinishedMarker.TryRemove(store, target.WriteFolder);
                 }
@@ -1788,6 +1797,9 @@ public sealed partial class BackupEngine
         public bool SharedNeedsFull { get; set; }
         public int AdaptedFiles { get; set; }
         public string Physical(string logical) => PathMap?.Resolve(logical) ?? logical;
+        public string CombineNative(string root, string relative) => FilePathMap.IsUnix && Store is LocalStore
+            ? Store.CombineUnixPath(root, relative) : Store.Combine(root, relative);
+        public string CombinePhysical(string root, string logical) => CombineNative(root, Physical(logical));
 
         public HashSet<string> CreatedFolders { get; } = new(PathNames.Comparer);
 

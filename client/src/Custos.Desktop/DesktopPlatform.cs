@@ -46,7 +46,7 @@ internal class DesktopPlatform
 
     public virtual bool SupportsCloudAccounts => SupportsManagement;
 
-    public virtual bool SupportsBackupControls => CustosEdition.Wire is null;
+    public virtual bool SupportsBackupControls => !CustosEdition.IsLegacy;
 
     /// <summary>The icon of the tray for a state; null = no icon at all.</summary>
     public virtual WindowIcon? TrayIcon(TrayState state) => null;

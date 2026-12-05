@@ -13,9 +13,9 @@ public sealed class WindowsPathLimitTests
     [InlineData(300)]
     public void The_byte_limit_is_confirmed_by_two_alphabets(int budget)
     {
-        var boundary = WindowsPathProbe.MeasureBoundary(255, (bytes, width) =>
+        var boundary = FilePathProbe.MeasureBoundary(255, (bytes, width) =>
         {
-            string name = WindowsPathProbe.Name(bytes, width);
+            string name = FilePathProbe.Name(bytes, width);
             Assert.Equal(bytes, Encoding.UTF8.GetByteCount(name));
             return bytes <= budget && name.Length <= 255;
         });
@@ -29,8 +29,8 @@ public sealed class WindowsPathLimitTests
     [InlineData(255)]
     public void A_limit_in_code_units_is_not_reported_as_bytes(int budget)
     {
-        var boundary = WindowsPathProbe.MeasureBoundary(255,
-            (bytes, width) => WindowsPathProbe.Name(bytes, width).Length <= budget);
+        var boundary = FilePathProbe.MeasureBoundary(255,
+            (bytes, width) => FilePathProbe.Name(bytes, width).Length <= budget);
         Assert.Null(boundary.Utf8);
         Assert.Equal(budget, boundary.Utf16);
     }
@@ -38,8 +38,8 @@ public sealed class WindowsPathLimitTests
     [Fact]
     public void A_server_counting_code_points_does_not_get_a_utf16_limit_from_BMP_samples()
     {
-        var boundary = WindowsPathProbe.MeasureBoundary(255,
-            (bytes, width) => WindowsPathProbe.Name(bytes, width).EnumerateRunes().Count() <= 143);
+        var boundary = FilePathProbe.MeasureBoundary(255,
+            (bytes, width) => FilePathProbe.Name(bytes, width).EnumerateRunes().Count() <= 143);
         Assert.Null(boundary.Utf16);
         Assert.Null(boundary.Utf8);
     }
@@ -47,11 +47,11 @@ public sealed class WindowsPathLimitTests
     [Fact]
     public void An_accepted_sample_or_failed_unicode_control_is_not_a_measured_limit()
     {
-        var all = WindowsPathProbe.MeasureBoundary(255, (_, _) => true);
+        var all = FilePathProbe.MeasureBoundary(255, (_, _) => true);
         Assert.Equal(255, all.AsciiAccepted);
         Assert.Null(all.Utf16);
         Assert.Null(all.Utf8);
-        var unclear = WindowsPathProbe.MeasureBoundary(255, (_, width) => width != 2);
+        var unclear = FilePathProbe.MeasureBoundary(255, (_, width) => width != 2);
         Assert.Null(unclear.Utf8);
         Assert.Null(unclear.Utf16);
     }
@@ -82,7 +82,7 @@ public sealed class WindowsPathLimitTests
             }
         }
         var declared = new FilePathLimits(MaxComponentUtf16: 255, MaxPathUtf16: 32767);
-        var profile = WindowsPathProbe.Measure(root.Path, declared, CreateChild, [], TestContext.Current.CancellationToken);
+        var profile = FilePathProbe.Measure(root.Path, declared, CreateChild, [], TestContext.Current.CancellationToken);
         Assert.True(profile.WriteTested);
         Assert.True(profile.HasUnconfirmedLimits);
         Assert.Contains(Messages.PathProbeServerPathUnknown, profile.Details);
@@ -115,7 +115,7 @@ public sealed class WindowsPathLimitTests
     {
         string objectPath = "sample" + new string('x', 4090);
         var error = new IOException($"Invalid name: '{objectPath}'", unchecked((int)0x8007007B));
-        string summary = WindowsPathProbe.SystemReason(error);
+        string summary = FilePathProbe.SystemReason(error);
         Assert.DoesNotContain(objectPath, summary, StringComparison.Ordinal);
         Assert.InRange(summary.Length, 1, 200);
     }
@@ -138,7 +138,7 @@ public sealed class WindowsPathLimitTests
         using var root = new TempFolder();
         string existing = root.Combine(".custos-test-example");
         File.WriteAllText(existing, "previous");
-        WindowsPathProbe.CheckWrite(root.Path, TestContext.Current.CancellationToken);
+        FilePathProbe.CheckWrite(root.Path, TestContext.Current.CancellationToken);
         Assert.Equal([existing], Directory.GetFiles(root.Path));
         Assert.Equal("previous", File.ReadAllText(existing));
     }
@@ -146,7 +146,7 @@ public sealed class WindowsPathLimitTests
     [Fact]
     public void Immediate_Worm_never_creates_a_directory_for_the_access_test()
     {
-        if (!OperatingSystem.IsWindows() || CustosEdition.IsLegacy)
+        if (CustosEdition.IsLegacy)
         {
             return;
         }

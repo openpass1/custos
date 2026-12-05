@@ -20,6 +20,24 @@ public sealed class DestinationStoreTests : IDisposable
     public void Dispose() => _temp.Dispose();
 
     [Fact]
+    public void A_unix_manifest_path_preserves_literal_names_where_the_target_accepts_them()
+    {
+        using var store = new LocalStore(_temp.Path);
+        Assert.Throws<StoreException>(() => store.CombineUnixPath(store.Root, "folder/../../outside"));
+        Assert.Throws<StoreException>(() => store.CombineUnixPath(store.Root, "/outside"));
+        const string relative = @"subdir/report\notes:1";
+        if (OperatingSystem.IsWindows())
+        {
+            Assert.Throws<StoreException>(() => store.CombineUnixPath(store.Root, relative));
+            Assert.Throws<StoreException>(() => store.CombineUnixPath(store.Root, "C:/outside"));
+        }
+        else
+        {
+            Assert.Equal(_temp.Combine("subdir", @"report\notes:1"), store.CombineUnixPath(store.Root, relative));
+        }
+    }
+
+    [Fact]
     public void A_folder_tells_whether_it_renames_folders_and_keeps_nothing_of_the_trial()
     {
         string root = _temp.Combine("Share");

@@ -35,6 +35,31 @@ public sealed partial class BackupEngine
         }
     }
 
+    // Some local filesystems and SMB mounts do not advertise case/normalization rules. A passive check is
+    // sufficient for ordinary names. Only an observed spelling conflict justifies a trial before refusing a copy.
+    private bool ConfirmUnixComparison(RunContext run, Target target, LocalStore store, FilePathLimits limits)
+    {
+        if (!FilePathMap.IsUnix || (limits.CaseSensitive.HasValue && limits.NormalizationSensitive.HasValue))
+        {
+            return false;
+        }
+        try
+        {
+            var tested = _platform.ProbeFilePathLimits(store, reason => _log.Write(RunLogLevel.Warning, reason), run.Cancellation);
+            if (tested is null || tested == limits)
+            {
+                return false;
+            }
+            target.PathLimits = tested;
+            return true;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            _log.Write(RunLogLevel.Warning, Messages.Format(Messages.CopyPathProbeFailed, target.Label, ex.Message));
+            return false;
+        }
+    }
+
     private static void ReadMappedSharedState(RunContext run, Target target)
     {
         if (target.PathLimits is not { } limits)
@@ -57,7 +82,7 @@ public sealed partial class BackupEngine
             }
             target.SharedNeedsFull = header?.RunId != marker.RunId;
         }
-        if (header?.FormatVersion != SetManifestHeader.MappedPathsVersion)
+        if (header is not { IsMappedPaths: true })
         {
             return;
         }
@@ -72,7 +97,8 @@ public sealed partial class BackupEngine
             foreach (var file in SetManifest.ReadFiles(stream))
             {
                 target.Previous.Add(file.Path, file);
-                if (file.InSet && limits.Problem(target.Root, file.PhysicalPath ?? file.Path) is not null)
+                if (file.InSet && (limits.Problem(target.Root, file.PhysicalPath ?? file.Path) is not null ||
+                    FilePathMap.IsUnix && !run.Task.Layout.ShortenIncompatiblePaths && file.PhysicalPath is not null))
                 {
                     target.SharedNeedsFull = true;
                 }
@@ -87,7 +113,7 @@ public sealed partial class BackupEngine
     // Deletions and empty-folder changes also define a restore point, even when there are no bytes to copy.
     private static bool MappedTreeChanged(RunContext run)
     {
-        if (!run.Task.Layout.ShortenIncompatiblePaths || !run.ActiveTargets.Any(t => t.PathLimits is not null))
+        if (!run.ActiveTargets.Any(t => t.PathLimits is not null && (run.Task.Layout.ShortenIncompatiblePaths || t.MappedFormat)))
         {
             return false;
         }
@@ -144,10 +170,10 @@ public sealed partial class BackupEngine
     }
 
     private static bool CanRetryLength(Target target, IOException error) =>
-        target.MappedFormat && target.PathMap is not null && (error is PathTooLongException || error.HResult == unchecked((int)0x800700CE));
+        target.PathMap is { CanAdapt: true } && (error is PathTooLongException || error.HResult == unchecked((int)0x800700CE));
 
     private static string OverflowPath(Target target, string logical, bool isDirectory) =>
-        target.Store.Combine(target.WriteFolder, target.PathMap!.Overflow(logical, isDirectory));
+        target.CombineNative(target.WriteFolder, target.PathMap!.Overflow(logical, isDirectory));
 
     private static string UniqueSetName(RunContext run, Target target, IReadOnlySet<string> taken)
     {
@@ -172,7 +198,94 @@ public sealed partial class BackupEngine
         }
     }
 
-    private static void PlanOutputPaths(RunContext run, Target target)
+    private static IEnumerable<(string Path, bool IsDirectory)> LogicalEntries(RunContext run)
+    {
+        foreach (var source in run.Sources.Where(s => s.Scan is { Found: true }))
+        {
+            if (!source.Scan!.IsFile && !run.Task.Layout.DeleteEmptyDirs)
+            {
+                foreach (string folder in LogicalFolders(source))
+                {
+                    yield return (folder, true);
+                }
+            }
+            foreach (var file in source.Scan.Files)
+            {
+                yield return (StoredPath(source, file), false);
+            }
+        }
+    }
+
+    /// <summary>Ordinary native sets remain readable by older clients. Names that v1 could interpret as the
+    /// same path need an explicitly POSIX manifest, also when the physical spelling can be kept exactly.</summary>
+    private void SelectUnixPathFormat(RunContext run)
+    {
+        if (!FilePathMap.IsUnix)
+        {
+            return;
+        }
+        if (IsArchive(run.Task))
+        {
+            foreach (var (member, _) in LogicalEntries(run))
+            {
+                run.Cancellation.ThrowIfCancellationRequested();
+                if (!FilePathMap.PortableMember(member))
+                {
+                    throw new BackupException(Messages.Format(Messages.CopyPathArchiveCannotRepresent, member));
+                }
+            }
+            return;
+        }
+        if (!run.ActiveTargets.Any(t => t.Store is LocalStore))
+        {
+            return;
+        }
+        bool special = run.Task.Sources.Any(source => source.Path.Contains('\\', StringComparison.Ordinal));
+        var portable = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        if (!special)
+        {
+            foreach (var (path, _) in LogicalEntries(run))
+            {
+                run.Cancellation.ThrowIfCancellationRequested();
+                if (path.Contains('\\', StringComparison.Ordinal) || !SetManifest.IsSafeMappedPath(path) || !path.IsNormalized())
+                {
+                    special = true;
+                    break;
+                }
+                for (string? item = path; !string.IsNullOrEmpty(item); item = Path.GetDirectoryName(item))
+                {
+                    if (portable.TryGetValue(item, out string? seen))
+                    {
+                        special = !string.Equals(seen, item, StringComparison.Ordinal);
+                        break;
+                    }
+                    portable.Add(item);
+                }
+                if (special)
+                {
+                    break;
+                }
+            }
+        }
+
+        bool full = false;
+        foreach (var target in run.ActiveTargets.Where(t => t.Store is LocalStore))
+        {
+            var parent = SeparateSets(run.Task)
+                ? target.Sets.Find(s => string.Equals(s.Header.RunId, run.State.FullRunId, StringComparison.OrdinalIgnoreCase))?.Header
+                : target.SharedManifest;
+            target.MappedFormat = special || (run.BackupType != BackupTypes.Mirror && run.Task.Layout.ShortenIncompatiblePaths)
+                || (run.BackupType != BackupTypes.Full && parent?.HasUnixPaths == true);
+            full |= run.BackupType is BackupTypes.Incremental or BackupTypes.Differential && target.MappedFormat && parent?.HasUnixPaths != true;
+        }
+        if (full)
+        {
+            run.BackupType = _progress.BackupType = run.Result.BackupType = BackupTypes.Full;
+            _log.Write(RunLogLevel.Info, Messages.FullBecauseUnixNames);
+        }
+    }
+
+    private void PlanOutputPaths(RunContext run, Target target)
     {
         if (run.BackupType == BackupTypes.Mirror || target.PathLimits is not { } limits)
         {
@@ -195,29 +308,17 @@ public sealed partial class BackupEngine
             }
         }
 
-        IEnumerable<(string Path, bool IsDirectory)> Entries()
+        target.MappedFormat |= task.Layout.ShortenIncompatiblePaths;
+        if (target.MappedFormat && !SeparateSets(task) && (target.SharedManifest is { } own
+            ? !string.Equals(own.TaskId, task.Id, StringComparison.OrdinalIgnoreCase)
+            : target.Store.FileExists(target.Store.Combine(target.Root, SetManifest.FileName))))
         {
-            foreach (var source in run.Sources.Where(s => s.Scan is { Found: true }))
-            {
-                if (!source.Scan!.IsFile && !task.Layout.DeleteEmptyDirs)
-                {
-                    foreach (string folder in LogicalFolders(source))
-                    {
-                        yield return (folder, true);
-                    }
-                }
-                foreach (var file in source.Scan.Files)
-                {
-                    yield return (StoredPath(source, file), false);
-                }
-            }
+            throw new IOException(Messages.Format(Messages.CopyPathCollision, SetManifest.FileName));
         }
-
-        target.MappedFormat = task.Layout.ShortenIncompatiblePaths;
         // An existing shared tree owns its aliases, including those now claimed by new source files.
-        if (!target.MappedFormat && target.Previous.Count == 0)
+        if (!FilePathMap.IsUnix && !target.MappedFormat && target.Previous.Count == 0)
         {
-            foreach (var (relative, folder) in Entries())
+            foreach (var (relative, folder) in LogicalEntries(run))
             {
                 run.Cancellation.ThrowIfCancellationRequested();
                 if (FilePathMap.Problem(limits, target.WriteFolder, relative, folder) is { } reason)
@@ -230,10 +331,22 @@ public sealed partial class BackupEngine
 
         bool Taken(string relative)
         {
-            string full = target.Store.Combine(target.WriteFolder, relative);
+            string full = target.CombineNative(target.WriteFolder, relative);
             return target.Store.FileExists(full) || target.Store.FolderExists(full);
         }
-        target.PathMap = new FilePathMap(limits, target.WriteFolder, target.MappedFormat, Entries(),
-            SeparateSets(task) ? null : Taken, target.Previous.Values, run.Cancellation);
+        FilePathMap Plan(FilePathLimits confirmed) => new(confirmed, target.WriteFolder, task.Layout.ShortenIncompatiblePaths,
+            LogicalEntries(run), SeparateSets(task) ? null : Taken, target.Previous.Values, run.Cancellation);
+        try
+        {
+            target.PathMap = Plan(limits);
+        }
+        catch (FilePathMap.DestinationSpellingConflict)
+        {
+            if (target.Store is not LocalStore local || !ConfirmUnixComparison(run, target, local, limits))
+            {
+                throw;
+            }
+            target.PathMap = Plan(target.PathLimits!);
+        }
     }
 }

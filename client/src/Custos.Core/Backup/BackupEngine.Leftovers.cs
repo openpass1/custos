@@ -119,7 +119,7 @@ public sealed partial class BackupEngine
 
         try
         {
-            // The root may also hold the user's files. Only the names made by ProbeName / WindowsPathProbe
+            // The root may also hold the user's files. Only the names made by ProbeName / FilePathProbe
             // qualify. A leftover trial directory can have received someone else's files since it was created.
             string name = entry.Name[DestinationStore.ProbePrefix.Length..];
             int dot = name.IndexOf('.', StringComparison.Ordinal);

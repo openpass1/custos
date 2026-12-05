@@ -143,7 +143,7 @@ PathCheckReport	Open full report	Открыть полный отчёт
 PathCheckReportUnavailable	The report could not be opened. Test the task again to generate a new report.	Не удалось открыть отчёт. Повторите тест задания, чтобы создать новый отчёт.
 PathCheckFix	Configure shortening	Настроить сокращение
 PathCheckArchive	Use an archive	Использовать архив
-PathCheckArchiveHelp	Shorten the archive name or select a shorter destination path.	Сократите имя архива или выберите более короткий путь назначения.
+PathCheckArchiveHelp	Review the report to see which name or path needs to change.	В отчёте указано, какое имя или путь нужно изменить.
 PathCheckShorteningHelp	Some paths still exceed the destination limits after shortening. Review the report or choose a shorter destination path.	Некоторые пути не помещаются даже после сокращения. Откройте отчёт или выберите более короткий путь назначения.
 PathCheckLimited	Some checks could not be completed.	Часть проверок выполнить не удалось.
 PathCheckMirrorHelp	A mirror uses the original paths. Shorten the path at the source or choose a destination that supports it.	В зеркале сохраняются исходные имена. Сократите путь в источнике или выберите назначение, которое его поддерживает.

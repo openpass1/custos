@@ -800,7 +800,9 @@ internal sealed partial class AgentService(ServiceInfo info, AgentEvents events,
                 ? new StoreAccount(typed.Credential.User, secret)
                 : null;
             store = DestinationStores.Open(Platform, destination, session, account);
-            folder = DestinationKinds.IsFileSystem(destination.Kind) ? store.Root : store.Label;
+            // Unix SMB mount points are private to this operation and disappear when the session is disposed.
+            folder = destination.Kind == DestinationKinds.Unc ? destination.Path
+                : DestinationKinds.IsFileSystem(destination.Kind) ? store.Root : store.Label;
             store.CheckReady();
             List<string> details;
             bool writeSkipped = false;

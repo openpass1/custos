@@ -29,14 +29,20 @@ internal sealed class MainActions(MainWindow window, MainViewModel vm)
         }
     }
 
-    public async Task EditAsync()
+    public Task EditAsync() => EditAsync(null);
+
+    public Task ConfigurePathsAsync() => EditAsync(Strings.PageDestinations);
+
+    public Task ConfigureArchiveAsync() => EditAsync(Strings.PageArchive);
+
+    private async Task EditAsync(string? page)
     {
         if (vm.SelectedDefinition is not { } task)
         {
             return;
         }
 
-        if (!Monitor.CanEdit)
+        if (!vm.CanEdit)
         {
             vm.Snack(Strings.ToolAdminsOnly);
             return;
@@ -47,9 +53,12 @@ internal sealed class MainActions(MainWindow window, MainViewModel vm)
             return;
         }
 
-        // The task as it is now: the snapshot may have changed while the password was typed.
-        var editor = new TaskEditorWindow(Monitor, (vm.SelectedDefinition ?? task).Clone(), isNew: false);
-        await editor.ShowDialog(window);
+        // Keep the requested task even if the selection changed while the password was typed.
+        if (Monitor.Snapshot?.Tasks.FirstOrDefault(t => Describe.SameId(t.Id, task.Id)) is { } current)
+        {
+            var editor = new TaskEditorWindow(Monitor, current.Clone(), isNew: false, page);
+            await editor.ShowDialog(window);
+        }
     }
 
     public async Task CloneAsync()
@@ -108,6 +117,29 @@ internal sealed class MainActions(MainWindow window, MainViewModel vm)
         {
             await Dialogs.Show(window, Strings.TasksNotChanged + "\n\n" + string.Join("\n", result.Problems));
         }
+    }
+
+    public async Task TestAsync()
+    {
+        if (!vm.CanTest || vm.SelectedTask is not { } selected || !await Monitor.EnsureUnlockedAsync())
+        {
+            return;
+        }
+
+        var result = await Monitor.RequestAsync(PipeProtocol.Methods.TaskTest, new TaskRequest { TaskId = selected.TaskId },
+            IpcJsonContext.Default.TaskRequest, IpcJsonContext.Default.OkResult);
+        if (!result.Ok)
+        {
+            await Dialogs.Show(window, result.Message ?? Strings.ProblemNoAnswer);
+            return;
+        }
+
+        if (vm.SelectedTask?.TaskId == selected.TaskId)
+        {
+            vm.ShowSelectedJournal();
+        }
+
+        vm.Snack(MacStrings.TaskTestQueued);
     }
 
     public async Task RunAsync()

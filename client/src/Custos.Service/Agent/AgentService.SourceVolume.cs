@@ -23,7 +23,7 @@ internal sealed partial class AgentService
 
     private bool SourceVolumesEnabled => _platform?.SupportsSourceVolume == true;
 
-    private static bool TestsFilePaths => OperatingSystem.IsWindows() && !CustosEdition.IsLegacy;
+    private static bool TestsFilePaths => !CustosEdition.IsLegacy;
 
     private sealed class SourceVolumeWork(TaskDefinition task, SourceVolumeInfo info, bool manual = false, bool probe = true)
     {
@@ -154,13 +154,13 @@ internal sealed partial class AgentService
             }
         }
 
-        if ((TestsFilePaths && volume is not null) || (OperatingSystem.IsWindows() && CanMeasureSourceVolume(task)))
+        if (TestsFilePaths && CanMeasureSourceVolume(task))
         {
             // A snapshot can see a save before its scan is queued. Run history has no revision proving it used these filters.
             return volume ?? new SourceVolumeInfo(null, Queued: true);
         }
 
-        if (volume is not null && (!volume.Queued || volume.Bytes is not null))
+        if (volume?.Bytes is not null)
         {
             return volume;
         }
@@ -307,7 +307,8 @@ internal sealed partial class AgentService
         var variables = PathVariables.For(Platform, task, now);
         var filter = new FileFilter(task.Filters);
         var excluded = CustosEdition.IsLinux ? LocalDestinationRoots(task, variables) : [];
-        var usedTargets = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var usedTargets = new HashSet<string>(task.Archive.Format == ArchiveFormats.None && FilePathMap.IsUnix
+            ? PathNames.Comparer : StringComparer.OrdinalIgnoreCase);
         if (task.DbServers.Count > 0)
         {
             usedTargets.Add(Custos.Core.Databases.DbTools.SetFolder);
@@ -332,7 +333,7 @@ internal sealed partial class AgentService
                 continue;
             }
 
-            if (problem is not null || !Path.IsPathFullyQualified(path))
+            if (problem is not null || (!Path.IsPathFullyQualified(path) && !BackupEngine.IsNetworkPath(path)))
             {
                 SourceProblem(path, problem ?? Messages.Format(Messages.PathNotAbsolute, path));
                 continue;
@@ -352,6 +353,11 @@ internal sealed partial class AgentService
                     {
                         prefix = SourceScanner.UniqueTargetName(usedTargets,
                             isFile ? Path.GetFileName(readRoot) : SourceScanner.TopFolderName(path));
+                    }
+
+                    if (check is not null && !isFile && prefix.Length > 0 && !task.Layout.DeleteEmptyDirs)
+                    {
+                        check.Check(path, prefix, directory: true);
                     }
 
                     var expanded = new TaskSource { Path = path, Recursive = source.Recursive };

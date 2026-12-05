@@ -296,6 +296,7 @@ RestorePathConflict	Multiple files would restore to {0}. Choose a restore folder
 RestorePathLimit	{0}: the restore destination cannot accept the original path ({1}). Choose a shorter restore root or a volume that supports the original names.	{0}: место восстановления не принимает исходный путь ({1}). Выберите более короткий корень или том, поддерживающий исходные имена.
 IncompleteMappedCopy	{0}: the previous in-place backup was interrupted. Complete another backup before restoring.	{0}: запись в общую папку была прервана. Завершите новый запуск перед восстановлением.
 RestorePathLink	The mapped path passes through a link or junction at {0}.	Путь проходит через ссылку или точку соединения {0}.
+RestoreNeedsMountedPath	Mount {0} and select its local mount point as the restore folder.	Смонтируйте {0} и выберите локальную точку монтирования как папку восстановления.
 RestoreNoPlace	{0}: no source of the set fits this path; restore it into a folder instead.	{0}: путь не подходит ни к одному источнику набора; восстановите в отдельную папку.
 RestoreSkipped	Skipped, already there: {0}	Пропущен, уже есть: {0}
 RestoreFileFailed	Not restored: {0}: {1}	Не восстановлен {0}: {1}
@@ -683,7 +684,7 @@ ConfigSevenZipDictionary	Choose Auto or a power-of-two dictionary from 4 KiB to 
 SevenZipPreflightMemory	There is too little available memory to start 7z compression at level {0}. Free up memory, then run the task again.	Для сжатия 7z на уровне {0} сейчас недостаточно памяти. Освободите память и запустите задание снова.
 SevenZipPreflightMemoryManual	There is too little available memory to start 7z compression at level {0} with these settings. Free up memory, or use Auto for the dictionary and threads, then run the task again.	Для сжатия 7z на уровне {0} с этими настройками сейчас недостаточно памяти. Освободите память или выберите «Авто» для словаря и потоков, затем запустите задание снова.
 SevenZipEncodingMemory	7-Zip ran out of memory during compression (0x8007000E). Free up memory or select a smaller dictionary or fewer threads, then run the task again.	7-Zip не хватило памяти во время сжатия (0x8007000E). Освободите память или уменьшите словарь либо число потоков и запустите задание снова.
-PathCheckUnsupported	Task path testing is available in the Windows desktop edition.	Проверка путей задания доступна в основном клиенте Windows.
+PathCheckUnsupported	This edition does not support task path testing.	Это издание не поддерживает проверку путей задания.
 PathCheckRemoteFiles	Individual names in the remote archive are not tested as destination paths.	Имена внутри удалённого архива не проверяются как пути назначения.
 PathCheckOtherStore	Name and path limits were not tested for this destination type.	Для этого типа назначения проверка длины имён и путей не выполнялась.
 PathCheckDatabase	Dump names and sizes are established during backup.	Имена и размеры дампов определяются при резервном копировании.
@@ -720,3 +721,10 @@ PathCheckStorageTimeout	The destination took over 30 seconds to respond. Its pat
 PathCheckStorageBusy	The service is waiting for earlier storage probes. Repeat the test when the destination is available.	Служба ожидает завершения предыдущих проверок хранилищ. Повторите тест, когда назначение станет доступно.
 PathProbeIoError	I/O error (0x{0:X8}).	Ошибка ввода-вывода (0x{0:X8}).
 PathProbeControlFailed	Could not complete the access test with file “{0}”. {1}	Не удалось завершить проверку доступа с файлом «{0}». {1}
+SourceNameAmbiguous	The original Unix name cannot be uniquely opened with its displayed spelling. This entry was skipped.	Исходное имя Unix нельзя однозначно открыть по его отображаемому написанию. Объект пропущен.
+PathNameInvalidOnTarget	“{0}” cannot be used as a name on this destination.	Имя «{0}» недопустимо в этом назначении.
+PathCheckClash	The destination may resolve this name and {0} to the same entry.	В назначении это имя и {0} могут указывать на один объект.
+PathLimitVolumeNameBytes	The volume reports up to {0} UTF-8 bytes per name.	По сведениям тома, длина имени до {0} байт в UTF-8.
+PathMountMissing	The expected filesystem is not mounted at “{0}”.	Ожидаемая файловая система не смонтирована в «{0}».
+FullBecauseUnixNames	A full backup starts a new chain to preserve the original Unix paths.	Полная копия начнёт новую цепочку, чтобы сохранить исходные имена и пути Unix.
+CopyPathArchiveCannotRepresent	The ZIP/7z archive cannot preserve this Unix path: {0}. Choose a plain file backup or rename the source entry.	Архив ZIP/7z не может сохранить этот путь Unix: {0}. Выберите копирование отдельных файлов или переименуйте объект источника.

@@ -131,6 +131,22 @@ public sealed partial class BackupEngine
                     continue;
                 }
 
+                if (FilePathMap.IsUnix)
+                {
+                    try
+                    {
+                        CheckUnixMirrorNames(run, target, limits);
+                    }
+                    catch (FilePathMap.DestinationSpellingConflict)
+                    {
+                        if (!ConfirmUnixComparison(run, target, local, limits))
+                        {
+                            throw;
+                        }
+                        limits = target.PathLimits!;
+                        CheckUnixMirrorNames(run, target, limits);
+                    }
+                }
                 foreach (string relative in PlannedMirrorPaths(run, target))
                 {
                     run.Cancellation.ThrowIfCancellationRequested();
@@ -145,6 +161,67 @@ public sealed partial class BackupEngine
             {
                 FailTarget(run, target, Messages.Format(Messages.DestinationUnavailable, target.Label, ex.Message));
             }
+        }
+    }
+
+    // A case-only rename can otherwise copy A and subsequently delete it via the previous path a on
+    // the same insensitive share. Include the existing tree and ancestors before any changes.
+    private static void CheckUnixMirrorNames(RunContext run, Target target, FilePathLimits limits)
+    {
+        var spellings = new HashSet<string>(FilePathMap.DestinationNames(limits));
+        void Reserve(string path)
+        {
+            string? current = path;
+            while (!string.IsNullOrEmpty(current))
+            {
+                if (!spellings.Add(current) && spellings.TryGetValue(current, out string? first))
+                {
+                    if (!string.Equals(first, current, StringComparison.Ordinal))
+                    {
+                        throw new FilePathMap.DestinationSpellingConflict(first + " / " + current);
+                    }
+                    break;
+                }
+                current = Path.GetDirectoryName(current);
+            }
+        }
+
+        foreach (string path in target.Existing.Keys)
+        {
+            run.Cancellation.ThrowIfCancellationRequested();
+            Reserve(path);
+        }
+        var files = new HashSet<string>(StringComparer.Ordinal);
+        var folders = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var (path, folder) in LogicalEntries(run))
+        {
+            run.Cancellation.ThrowIfCancellationRequested();
+            if ((folder && files.Contains(path)) || (!folder && (!files.Add(path) || folders.Contains(path))))
+            {
+                throw new IOException(Messages.Format(Messages.CopyPathCollision, path));
+            }
+            for (string? parent = folder ? path : Path.GetDirectoryName(path); !string.IsNullOrEmpty(parent); parent = Path.GetDirectoryName(parent))
+            {
+                if (files.Contains(parent))
+                {
+                    throw new IOException(Messages.Format(Messages.CopyPathCollision, parent));
+                }
+                if (!folders.Add(parent))
+                {
+                    break;
+                }
+            }
+
+            string top = path.Split(Path.DirectorySeparatorChar, 2)[0];
+            if (top.Equals(MirrorBinName, StringComparison.OrdinalIgnoreCase) || path.EndsWith(TempSuffix, StringComparison.OrdinalIgnoreCase))
+            {
+                throw new IOException(Messages.Format(Messages.CopyPathCollision, path));
+            }
+            if (FilePathMap.Problem(limits, target.Root, path, folder: true) is { } reason)
+            {
+                throw new IOException(Messages.Format(Messages.CopyPathProblem, path, reason));
+            }
+            Reserve(path);
         }
     }
 
@@ -226,10 +303,10 @@ public sealed partial class BackupEngine
         string relative = store.Relative(target.Root, path);
         if (target.PathLimits?.Problem(target.Bin, relative) is { } problem)
         {
-            throw new IOException(Messages.Format(Messages.CopyPathProblem, store.Combine(target.Bin, relative), problem));
+            throw new IOException(Messages.Format(Messages.CopyPathProblem, target.CombineNative(target.Bin, relative), problem));
         }
         CreateFolder(target, target.Bin);
-        string moved = store.Combine(target.Bin, relative);
+        string moved = target.CombineNative(target.Bin, relative);
         if (store.Parent(moved) is { } folder)
         {
             CreateFolder(target, folder);
@@ -299,7 +376,7 @@ public sealed partial class BackupEngine
             foreach (string path in target.Previous.Keys.Where(p => !present.Contains(p) && target.Existing.ContainsKey(p)).ToList())
             {
                 run.Cancellation.ThrowIfCancellationRequested();
-                string full = target.Store.Combine(target.Root, path);
+                string full = target.CombineNative(target.Root, path);
                 try
                 {
                     if (safe)
@@ -349,7 +426,7 @@ public sealed partial class BackupEngine
             return;
         }
 
-        int top = target.Root.TrimEnd('/', '\\').Length;
+        int top = Path.TrimEndingDirectorySeparator(target.Root).Length;
         string? folder = store.Parent(file);
         while (folder is not null && folder.Length > top)
         {
@@ -389,6 +466,14 @@ public sealed partial class BackupEngine
                 {
                     files.Add(new ManifestFile(stored, file.Size, file.LastWriteUtc, false, null));
                 }
+            }
+        }
+
+        if (target.MappedFormat && !run.Task.Layout.DeleteEmptyDirs)
+        {
+            foreach (string folder in run.Sources.Where(s => s.Scan is { Found: true, IsFile: false }).SelectMany(LogicalFolders).Distinct(PathNames.Comparer))
+            {
+                files.Add(new ManifestFile(folder, 0, DateTime.UnixEpoch, true, null) { IsDirectory = true });
             }
         }
 

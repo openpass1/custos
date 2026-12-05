@@ -152,7 +152,7 @@ internal sealed class TaskRow : StateItem
 internal sealed record CardRow(string Key, string Value, bool Accent = false);
 
 /// <summary>The card of the selected task.</summary>
-internal sealed class CardModel : StateItem
+internal sealed partial class CardModel : StateItem
 {
     private string _progressLine = string.Empty;
     private double _percent;

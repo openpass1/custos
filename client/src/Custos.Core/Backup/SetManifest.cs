@@ -19,7 +19,18 @@ public sealed class SetManifestHeader
     internal const string MappedFormatName = "custos-set-mapped-paths";
     public const int NativePathsVersion = 1;
     public const int MappedPathsVersion = 2;
-    public const int CurrentVersion = MappedPathsVersion;
+    // Unix sets use '/' as their only separator. A backslash is an ordinary byte in a Unix name.
+    public const int UnixMappedPathsVersion = 3;
+    public const int CurrentVersion = UnixMappedPathsVersion;
+
+    public static int MappedVersionForPlatform =>
+        CustosEdition.IsMac || CustosEdition.IsLinux ? UnixMappedPathsVersion : MappedPathsVersion;
+
+    [System.Text.Json.Serialization.JsonIgnore]
+    public bool IsMappedPaths => FormatVersion is MappedPathsVersion or UnixMappedPathsVersion;
+
+    [System.Text.Json.Serialization.JsonIgnore]
+    public bool HasUnixPaths => FormatVersion == UnixMappedPathsVersion;
 
     public string Format { get; set; } = FormatName;
 
@@ -217,7 +228,7 @@ public static class SetManifest
         var line = new ArrayBufferWriter<byte>(1024);
         using var lineWriter = new Utf8JsonWriter(line, new JsonWriterOptions { Encoder = TextEncoder });
         writer.WriteStartObject();
-        writer.WriteString("format", header.FormatVersion == SetManifestHeader.MappedPathsVersion ? SetManifestHeader.MappedFormatName : header.Format);
+        writer.WriteString("format", header.IsMappedPaths ? SetManifestHeader.MappedFormatName : header.Format);
         writer.WriteNumber("format_version", header.FormatVersion);
         if (header.InPlace)
         {
@@ -430,8 +441,19 @@ public static class SetManifest
             return mapped ? throw new InvalidDataException("The mapped file list is missing.") : result;
         }
 
-        HashSet<string>? physicalNames = mapped ? new(StringComparer.OrdinalIgnoreCase) : null;
-        HashSet<string>? logicalNames = mapped ? new(StringComparer.OrdinalIgnoreCase) : null;
+        bool unix = false;
+        if (mapped)
+        {
+            int version = root.GetProperty("format_version").GetInt32();
+            if (version is not (SetManifestHeader.MappedPathsVersion or SetManifestHeader.UnixMappedPathsVersion))
+            {
+                throw new InvalidDataException("Unsupported CUSTOS set format or version.");
+            }
+            unix = version == SetManifestHeader.UnixMappedPathsVersion;
+        }
+        StringComparer nameComparer = unix ? StringComparer.Ordinal : StringComparer.OrdinalIgnoreCase;
+        HashSet<string>? physicalNames = mapped ? new(nameComparer) : null;
+        HashSet<string>? logicalNames = mapped ? new(nameComparer) : null;
         foreach (var file in files.EnumerateArray())
         {
             string? base64 = file.TryGetProperty("path_b64", out var raw) ? raw.GetString() : null;
@@ -441,8 +463,9 @@ public static class SetManifest
             if (mapped)
             {
                 string location = physical ?? path;
-                if (base64 is not null || !IsSafeMappedPath(path) || !IsSafeMappedPath(location)
-                    || !logicalNames!.Add(Archives.ArchivePaths.ToZip(path)) || !physicalNames!.Add(Archives.ArchivePaths.ToZip(location)))
+                if (base64 is not null || !IsSafeMappedPath(path, unix) || !IsSafeMappedPath(location, unix)
+                    || !logicalNames!.Add(unix ? path : Archives.ArchivePaths.ToZip(path))
+                    || !physicalNames!.Add(unix ? location : Archives.ArchivePaths.ToZip(location)))
                 {
                     throw new InvalidDataException("A mapped manifest contains an invalid or duplicate path: " + path);
                 }
@@ -830,13 +853,18 @@ public static class SetManifest
         return (header.Format, header.FormatVersion) switch
         {
             (SetManifestHeader.FormatName, SetManifestHeader.NativePathsVersion) when !header.InPlace => true,
-            (SetManifestHeader.MappedFormatName, SetManifestHeader.MappedPathsVersion) when header.SourceKind is null => true,
+            (SetManifestHeader.MappedFormatName, SetManifestHeader.MappedPathsVersion or SetManifestHeader.UnixMappedPathsVersion) when header.SourceKind is null => true,
             _ => throw new InvalidDataException("Unsupported CUSTOS set format or version."),
         };
     }
 
-    internal static bool IsSafeMappedPath(string path)
+    internal static bool IsSafeMappedPath(string path, bool unix = false)
     {
+        if (unix)
+        {
+            return path.Length > 0 && !path.Contains('\0') && path.Split('/').All(part => part.Length > 0 && part is not ("." or ".."));
+        }
+
         if (path.Length == 0 || path[0] is '/' or '\\' || !Archives.ArchivePaths.IsSafeRelative(path))
         {
             return false;
@@ -855,7 +883,7 @@ public static class SetManifest
             return;
         }
 
-        if (!IsSafeMappedPath(relative))
+        if (!IsSafeMappedPath(relative, unix: Path.DirectorySeparatorChar == '/'))
         {
             throw new IOException(Messages.Format(Messages.RestoreNoPlace, location));
         }

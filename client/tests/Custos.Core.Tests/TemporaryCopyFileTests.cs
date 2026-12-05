@@ -8,7 +8,7 @@ public sealed class TemporaryCopyFileTests
     [Fact]
     public void The_destination_can_use_its_entire_component_limit()
     {
-        if (CustosEdition.Wire is not null)
+        if (CustosEdition.IsLegacy)
         {
             return;
         }
@@ -28,7 +28,7 @@ public sealed class TemporaryCopyFileTests
     [Fact]
     public void Parallel_writers_and_a_real_suffix_named_file_keep_their_own_contents()
     {
-        if (CustosEdition.Wire is not null)
+        if (CustosEdition.IsLegacy)
         {
             return;
         }

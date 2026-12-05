@@ -55,6 +55,115 @@ public sealed class MappedSetRestoreTests : IDisposable
     }
 
     [Fact]
+    public void A_Unix_literal_backslash_and_a_subdirectory_restore_as_distinct_paths()
+    {
+        const string literalName = @"docs/a\b.txt";
+        var firstFile = new ManifestFile(literalName, 4, _date, true, Hash("file")) { PhysicalPath = "short/file.txt" };
+        var first = Write("one", BackupTypes.Full, [firstFile], version: SetManifestHeader.UnixMappedPathsVersion);
+        _temp.WriteFile("one/short/file.txt", "file", _date);
+        var nestedFile = firstFile with { Path = "docs/a/b.txt", PhysicalPath = "short/nested.txt", Sha256 = Hash("tree") };
+        var two = Write("two", BackupTypes.Incremental, [firstFile with { InSet = false }, nestedFile], version: SetManifestHeader.UnixMappedPathsVersion);
+        _temp.WriteFile("two/short/nested.txt", "tree", _date);
+
+        string output = _temp.Combine("restored");
+        var result = Restore([first, two], two, output);
+
+        Assert.Equal("tree", File.ReadAllText(Path.Combine(output, "docs", "a", "b.txt")));
+        if (OperatingSystem.IsWindows())
+        {
+            Assert.Equal(RunStatuses.Error, result.Status);
+            Assert.Equal(1, result.FilesFailed);
+            Assert.Equal(1, result.FilesRestored);
+        }
+        else
+        {
+            Assert.Equal(RunStatuses.Success, result.Status);
+            Assert.Equal(2, result.FilesRestored);
+            Assert.Equal("file", File.ReadAllText(Path.Combine(output, literalName)));
+        }
+    }
+
+    [Theory]
+    [InlineData("//nas/share")]
+    [InlineData(@"\\nas\share")]
+    public void Unix_restore_never_reinterprets_an_unmounted_network_source_as_a_local_path(string networkRoot)
+    {
+        Assert.SkipWhen(OperatingSystem.IsWindows(), "Windows handles UNC paths directly.");
+        var file = new ManifestFile("Documents/report", 4, _date, true, Hash("file"));
+        var set = Write("one", BackupTypes.Full, [file], version: SetManifestHeader.UnixMappedPathsVersion);
+        set.Header.Sources.Add(new ManifestSource { Path = networkRoot, Target = "Documents" });
+        Assert.Null(RestoreEngine.Destination(set.Header, file.Path, null));
+        Assert.Throws<InvalidDataException>(() => Restore([set], set, networkRoot));
+        Assert.Equal(Path.Combine(_temp.Path, file.Path), RestoreEngine.Destination(set.Header, file.Path, _temp.Path));
+    }
+
+    [Fact]
+    public void A_Unix_physical_path_keeps_its_literal_backslash()
+    {
+        Assert.SkipWhen(OperatingSystem.IsWindows(), "Windows paths cannot store a literal backslash.");
+        var file = new ManifestFile("original", 4, _date, true, Hash("file")) { PhysicalPath = @"folder/a\b" };
+        var set = Write("one", BackupTypes.Full, [file], version: SetManifestHeader.UnixMappedPathsVersion);
+        _temp.WriteFile(@"one/folder/a\b", "file", _date);
+        _temp.WriteFile("one/folder/a/b", "other", _date);
+        var result = Restore([set], set, _temp.Combine("restored"));
+        Assert.Equal(RunStatuses.Success, result.Status);
+        Assert.Equal("file", File.ReadAllText(_temp.Combine("restored", "original")));
+    }
+
+    [Theory]
+    [InlineData(true, true, true, true)]
+    [InlineData(false, true, false, true)]
+    [InlineData(true, false, true, false)]
+    [InlineData(false, false, false, false)]
+    public void Restore_reserves_ancestor_spellings_on_the_destination_volume(bool caseSensitive, bool normalizationSensitive,
+        bool acceptsCaseVariants, bool acceptsCanonicalVariants)
+    {
+        string root = _temp.Path;
+        var paths = new RestorePaths(_ => new FilePathLimits { CaseSensitive = caseSensitive, NormalizationSensitive = normalizationSensitive });
+        Assert.Null(paths.Add(root, Path.Combine(root, "docs", "a.txt"), false));
+        Assert.Null(paths.Add(root, Path.Combine(root, "Café", "a.txt"), false));
+
+        Verify("Docs", acceptsCaseVariants);
+        Verify("Cafe\u0301", acceptsCanonicalVariants);
+
+        void Verify(string folder, bool accepted)
+        {
+            string target = Path.Combine(root, folder, "different.txt");
+            if (accepted)
+            {
+                Assert.Null(paths.Add(root, target, false));
+            }
+            else
+            {
+                Assert.Throws<InvalidDataException>(() => paths.Add(root, target, false));
+            }
+        }
+    }
+
+    [Fact]
+    public void Unix_manifests_allow_case_normalization_and_valid_replacement_characters()
+    {
+        string[] names = ["docs/f", "Docs/f", "Café", "Cafe\u0301", "valid-\uFFFD", @"a\b", "a/b", "name.", "name ", "a:b"];
+        var files = names.Select(path => new ManifestFile(path, 4, _date, true, null)).ToList();
+        var set = Write("one", BackupTypes.Full, files, version: SetManifestHeader.UnixMappedPathsVersion);
+        Assert.Equal(names, SetCatalog.ReadManifest(set, null).Files.Select(f => f.Path));
+    }
+
+    [Theory]
+    [InlineData("../bad")]
+    [InlineData("/absolute")]
+    [InlineData("two//parts")]
+    [InlineData("last/..")]
+    [InlineData("nul\0byte")]
+    public void Unix_entries_refuse_invalid_relative_components(string badPath)
+    {
+        var file = new ManifestFile("original", 1, _date, true, null) { PhysicalPath = badPath };
+        var set = Write("one", BackupTypes.Full, [file], version: SetManifestHeader.UnixMappedPathsVersion);
+        Assert.Throws<InvalidDataException>(() => Restore([set], set, _temp.Combine("output")));
+        Assert.False(Directory.Exists(_temp.Combine("output")));
+    }
+
+    [Fact]
     public void Two_logical_names_cannot_read_the_same_physical_file()
     {
         var item = new ManifestFile("first.bin", 1, _date, true, null) { PhysicalPath = "name.bin" };

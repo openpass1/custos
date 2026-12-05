@@ -488,7 +488,7 @@ internal sealed class SourcesPage : EditorPage
 
     private async Task AddSourceAsync()
     {
-        var dialog = new SourceDialog(Context, new TaskSource(), allowMultiple: CustosEdition.Wire is null);
+        var dialog = new SourceDialog(Context, new TaskSource(), allowMultiple: DesktopPlatform.Current.SupportsBackupControls);
         if (await dialog.ShowAsync(Context.Owner))
         {
             _sources.AddRange(dialog.Sources);
@@ -659,7 +659,7 @@ internal sealed class DestinationsPage : EditorPage
         Add(_separate);
         _separateForced = Note(string.Empty, visible: false);
         Add(_template);
-        if (CustosEdition.Wire is null)
+        if (DesktopPlatform.Current.SupportsBackupControls)
         {
             Add(_shorten);
         }
@@ -734,7 +734,7 @@ internal sealed class DestinationsPage : EditorPage
             LinuxEditorPaths.NormalizeShares(task);
         }
         task.Layout.SeparateFolders = _separate.On;
-        if (CustosEdition.Wire is null)
+        if (DesktopPlatform.Current.SupportsBackupControls)
         {
             task.Layout.ShortenIncompatiblePaths = _shorten.IsVisible && _shorten.On;
         }

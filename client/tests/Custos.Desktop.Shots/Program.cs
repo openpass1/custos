@@ -132,6 +132,11 @@ internal static class Program
             return 1;
         }
 
+        if (OperatingSystem.IsLinux() && !LinuxPickerPreservesPaths())
+        {
+            return 1;
+        }
+
         if (IconData.Missing.Count > 0)
         {
             Console.Error.WriteLine("Icons missing from IconData.g.cs (add them to tools/make-icons.py): " + string.Join(", ", IconData.Missing));
@@ -254,7 +259,6 @@ internal static class Program
         var model = window.ViewModel;
         var snapshot = DemoData.Snapshot();
         var indicator = window.FindControl<Ellipse>("ServerIndicator")!;
-        var icon = window.FindControl<Icon>("ServerStatusIcon")!;
         window.Show();
         try
         {
@@ -276,7 +280,7 @@ internal static class Program
                     snapshot.Server = new ServerLinkInfo { State = expected.State, ServerHost = "monitor.example.org" };
                     model.Monitor.SimulateSnapshot(snapshot);
                     Pump();
-                    if (icon.IsVisible || indicator.IsVisible != (expected.Tone.Length > 0)
+                    if (indicator.IsVisible != (expected.Tone.Length > 0)
                         || indicator.Classes.Contains("ok") != (expected.Tone == "ok")
                         || indicator.Classes.Contains("warn") != (expected.Tone == "warn"))
                     {
@@ -853,6 +857,35 @@ internal static class Program
         Click(dialog, Strings.ButtonOk);
         Pump();
         return preview && !dialog.IsVisible;
+    }
+
+    private static bool LinuxPickerPreservesPaths()
+    {
+        Custos.Core.CustosEdition.UseLinux();
+        using var monitor = new ServiceMonitor();
+        var owner = new Window();
+        owner.Show();
+        var dialog = new SourceDialog(new EditorContext(monitor), new TaskSource { Kind = SourceKinds.File }, allowMultiple: true);
+        string[] paths = ["/srv/photos/two\nlines.txt", @"/srv/photos/literal\name with a trailing space "];
+        var opened = dialog.ShowAsync(owner);
+        dialog.SetPickedPaths(paths);
+        Pump();
+        Click(dialog, Strings.ButtonOk);
+        Pump();
+        bool ok = opened.IsCompletedSuccessfully && opened.Result && dialog.Sources.Select(source => source.Path).SequenceEqual(paths);
+        foreach (var source in dialog.Sources)
+        {
+            var edit = new SourceDialog(new EditorContext(monitor), source);
+            var edited = edit.ShowAsync(owner);
+            Pump();
+            Click(edit, Strings.ButtonOk);
+            Pump();
+            ok &= edited.IsCompletedSuccessfully && edited.Result && edit.Sources.Single().Path == source.Path;
+        }
+        Console.WriteLine($"Linux source picker preserves literal names: {ok}.");
+        dialog.Close();
+        owner.Close();
+        return ok;
     }
 
     /// <summary>Types the path into the first field of the open window of <typeparamref name="T"/>, presses «ОК» and

@@ -421,7 +421,7 @@ Off: the contents of /srv/data go straight into &lt;backup&gt;/…</value>
     <value>Use an archive</value>
   </data>
   <data name="PathCheckArchiveHelp" xml:space="preserve">
-    <value>Shorten the archive name or select a shorter destination path.</value>
+    <value>Review the report to see which name or path needs to change.</value>
   </data>
   <data name="PathCheckShorteningHelp" xml:space="preserve">
     <value>Some paths still exceed the destination limits after shortening. Review the report or choose a shorter destination path.</value>

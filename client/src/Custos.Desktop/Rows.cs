@@ -163,7 +163,7 @@ internal sealed record CardRow(string? Key, string Value, bool Accent = false)
 }
 
 /// <summary>The card of the selected task.</summary>
-internal sealed class CardModel : StateItem
+internal sealed partial class CardModel : StateItem
 {
     private string _progressLine = string.Empty;
     private double _percent;
@@ -179,67 +179,6 @@ internal sealed class CardModel : StateItem
     public string? Error { get; init; }
 
     public bool HasError => Error is not null;
-
-    public PathCheckInfo? PathCheck { get; init; }
-
-    public bool ShortensPaths { get; init; }
-
-    public bool CanConfigurePaths { get; init; }
-
-    public bool IsMirror { get; init; }
-
-    public bool UsesArchive { get; init; }
-
-    private bool HandlesSourcePaths => ShortensPaths || UsesArchive;
-
-    private long PathIssues => (HandlesSourcePaths ? PathCheck?.UnresolvedIssues : PathCheck?.Issues) ?? 0;
-
-    private bool CheckIncomplete => PathCheck is { } check && (check.CheckFailed || (!HandlesSourcePaths && check.Incomplete));
-
-    public bool HasPathCheck => PathCheck is not null && (!HandlesSourcePaths || NeedsAttention);
-
-    public bool NeedsAttention => PathIssues > 0 || CheckIncomplete;
-
-    public bool ShowPathSettings => CanConfigurePaths && PathCheck is { } check && check.Issues > check.UnresolvedIssues;
-
-    public bool ShowArchiveSettings => CanConfigurePaths && PathIssues > 0;
-
-    public bool HasPathReport => !string.IsNullOrEmpty(PathCheck?.ReportPath);
-
-    public string PathCheckSummary => PathCheck is not { } check ? string.Empty
-        : PathIssues > 0 ? Strings.Format(DesktopStrings.PathCheckIssues, Describe.Number(PathIssues), Describe.Time(check.CheckedAt))
-        : Strings.Format(CheckIncomplete ? DesktopStrings.PathCheckIncomplete : DesktopStrings.PathCheckClean, Describe.Time(check.CheckedAt));
-
-    public string? PathCheckHelp => PathIssues == 0 ? null
-        : IsMirror ? DesktopStrings.PathCheckMirrorHelp
-        : UsesArchive ? DesktopStrings.PathCheckArchiveHelp
-        : ShortensPaths ? DesktopStrings.PathCheckShorteningHelp
-        : DesktopStrings.PathCheckHelp;
-
-    public bool HasPathCheckHelp => PathCheckHelp is not null;
-
-    public string PathCheckDetails
-    {
-        get
-        {
-            if (PathCheck is not { } check)
-            {
-                return string.Empty;
-            }
-
-            // A destination can return a full diagnostic, including the path used by a probe.
-            // Keep the card readable. The task journal and report hold the complete results.
-            var lines = check.Destinations.Where(line => line.Length is > 0 and <= 96 && !line.Any(char.IsControl)).Take(2);
-            if (CheckIncomplete && PathIssues > 0)
-            {
-                lines = lines.Prepend(DesktopStrings.PathCheckLimited);
-            }
-
-            return string.Join(Environment.NewLine, lines);
-        }
-    }
-
-    public bool HasPathCheckDetails => PathCheckDetails.Length > 0;
 
     public required IReadOnlyList<CardRow> Rows { get; init; }
 

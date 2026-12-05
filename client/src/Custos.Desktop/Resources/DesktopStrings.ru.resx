@@ -421,7 +421,7 @@
     <value>Использовать архив</value>
   </data>
   <data name="PathCheckArchiveHelp" xml:space="preserve">
-    <value>Сократите имя архива или выберите более короткий путь назначения.</value>
+    <value>В отчёте указано, какое имя или путь нужно изменить.</value>
   </data>
   <data name="PathCheckShorteningHelp" xml:space="preserve">
     <value>Некоторые пути не помещаются даже после сокращения. Откройте отчёт или выберите более короткий путь назначения.</value>

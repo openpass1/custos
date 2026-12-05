@@ -4,7 +4,7 @@ using System.Diagnostics;
 namespace Custos.Core.Destinations;
 
 /// <summary>Separate length errors from access, quota and connection errors using legal names under the same logon.</summary>
-internal static class WindowsPathProbe
+internal static class FilePathProbe
 {
     private static readonly int PrefixLength = DestinationStore.ProbePrefix.Length + 8; // ".custos-test-" and eight random ASCII characters
     private static readonly int Shortest = PrefixLength + 6;
@@ -48,7 +48,7 @@ internal static class WindowsPathProbe
     /// <summary>Measures names at the actual destination. An optional short sibling directory distinguishes
     /// a component limit from a full path limit at the root. Never build a trial tree to exhaust a server path.</summary>
     internal static DestinationPathProfile Measure(string root, FilePathLimits declared, Action<string>? createExclusiveDirectory,
-        List<string> details, CancellationToken token)
+        List<string> details, CancellationToken token, bool network = true)
     {
         var clock = Stopwatch.StartNew();
         var names = new Boundary(0, null, null);
@@ -122,12 +122,15 @@ internal static class WindowsPathProbe
             details.Add(names.AsciiAccepted > 0
                 ? Messages.Format(Messages.PathProbeAcceptedName, names.AsciiAccepted) : Messages.PathProbeUnknown);
         }
-        details.Add(Messages.PathProbeServerPathUnknown);
+        if (network)
+        {
+            details.Add(Messages.PathProbeServerPathUnknown);
+        }
         if (cleanupWarning is not null)
         {
             details.Add(cleanupWarning);
         }
-        return new DestinationPathProfile(limits, [.. details], true, true)
+        return new DestinationPathProfile(limits, [.. details], true, network || names.Utf16 is null && names.Utf8 is null)
         {
             NameProbeInterrupted = interrupted,
             CleanupWarning = cleanupWarning,
@@ -168,6 +171,73 @@ internal static class WindowsPathProbe
             if (clock.Elapsed >= TimeSpan.FromSeconds(8))
             {
                 throw new ProbeBudgetExceededException();
+            }
+        }
+    }
+
+    /// <summary>Observe comparison rules with a file created exclusively by this probe. A successful alias
+    /// lookup must read our random marker before two spellings are treated as the same name.</summary>
+    internal static DestinationPathProfile MeasureComparison(string root, DestinationPathProfile profile, CancellationToken token)
+    {
+        token.ThrowIfCancellationRequested();
+        string id = Guid.NewGuid().ToString("N");
+        string prefix = DestinationStore.ProbePrefix + id;
+        string original = Path.Combine(root, prefix + "-é-a");
+        byte[] marker = Guid.NewGuid().ToByteArray();
+        bool owned = false;
+        string? warning = null;
+        var limits = profile.Limits;
+        var details = new List<string>(profile.Details);
+        try
+        {
+            using (var stream = new FileStream(original, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+            {
+                owned = true;
+                stream.Write(marker);
+            }
+            limits = limits with
+            {
+                CaseSensitive = limits.CaseSensitive ?? Distinct("-é-A"),
+                NormalizationSensitive = limits.NormalizationSensitive ?? Distinct("-e\u0301-a"),
+            };
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            details.Add(Messages.Format(Messages.PathProbeInconclusive, SystemReason(ex)));
+        }
+        finally
+        {
+            if (owned)
+            {
+                try
+                {
+                    DeleteOwned(original, false, Path.GetFileName(original));
+                }
+                catch (ProbeCleanupException ex)
+                {
+                    warning = ex.Message;
+                    details.Add(warning);
+                }
+            }
+        }
+        return profile with
+        {
+            Limits = limits, Details = [.. details], CleanupWarning = warning,
+            HasUnconfirmedLimits = profile.HasUnconfirmedLimits || limits.CaseSensitive is null || limits.NormalizationSensitive is null,
+        };
+
+        bool? Distinct(string alternative)
+        {
+            try
+            {
+                using var input = File.OpenRead(Path.Combine(root, prefix + alternative));
+                Span<byte> data = stackalloc byte[16];
+                input.ReadExactly(data);
+                return data.SequenceEqual(marker) ? false : null;
+            }
+            catch (FileNotFoundException)
+            {
+                return true;
             }
         }
     }
@@ -251,7 +321,7 @@ internal static class WindowsPathProbe
 
     private static bool IsLengthError(IOException ex) => ex is PathTooLongException
         || ex.HResult == unchecked((int)0x800700CE) // ERROR_FILENAME_EXCED_RANGE
-        || ex.HResult == unchecked((int)0x8007007B); // ERROR_INVALID_NAME, only on these controlled legal samples
+        || OperatingSystem.IsWindows() && ex.HResult == unchecked((int)0x8007007B); // ERROR_INVALID_NAME, only on these controlled legal samples
 
     private static void DeleteOwned(string path, bool directory, string relativeLabel)
     {

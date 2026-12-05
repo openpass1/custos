@@ -410,7 +410,7 @@ static partial class DesktopStrings
     /// <summary>Use an archive</summary>
     public static string PathCheckArchive => Get(nameof(PathCheckArchive));
 
-    /// <summary>Shorten the archive name or select a shorter destination path.</summary>
+    /// <summary>Review the report to see which name or path needs to change.</summary>
     public static string PathCheckArchiveHelp => Get(nameof(PathCheckArchiveHelp));
 
     /// <summary>Some paths still exceed the destination limits after shortening. Review the report or choose a shorter dest...</summary>

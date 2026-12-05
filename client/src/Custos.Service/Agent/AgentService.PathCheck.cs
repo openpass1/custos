@@ -179,7 +179,7 @@ internal sealed partial class AgentService
                 var stream = new FileStream(_temporaryPath, FileMode.CreateNew, FileAccess.Write, FileShare.Read);
                 _ownsTemporary = true;
                 _writer = new StreamWriter(stream, new UTF8Encoding(true));
-                _writer.WriteLine($"{task.Name} · {DateTimeOffset.Now:g}");
+                _writer.WriteLine($"{ReportLine(task.Name)} · {DateTimeOffset.Now:g}");
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {
@@ -249,6 +249,11 @@ internal sealed partial class AgentService
                 target.Root = Path.Combine(store.Root, selected);
             }
 
+            if (FilePathMap.IsUnix && ((_task.Sources.Count > 1 && !_task.Layout.KeepTopDir) || profile.Limits.CaseSensitive != true || profile.Limits.NormalizationSensitive != true))
+            {
+                target.Names = new PathCollisionIndex(FilePathMap.DestinationNames(profile.Limits));
+            }
+
             CheckServiceName(target, SetManifest.FileName);
             CheckServiceName(target, BackupEngine.TemporaryNameExample);
             if (!mirror && _task.Layout.SeparateFolders)
@@ -271,10 +276,37 @@ internal sealed partial class AgentService
 
         public void Check(string original, string logical, bool directory)
         {
+            if (FilePathMap.IsUnix && _task.Archive.Format != ArchiveFormats.None)
+            {
+                // Archive members use the portable ZIP/7z format regardless of the destination filesystem.
+                if (!FilePathMap.PortableMember(logical))
+                {
+                    ++_result.Issues;
+                    ++_result.UnresolvedIssues;
+                    foreach (var target in _targets)
+                    {
+                        ++target.Issues;
+                    }
+
+                    Detail($"{original} · {Messages.Format(Messages.CopyPathArchiveCannotRepresent, logical)}");
+                }
+
+                return;
+            }
+
             foreach (var target in _targets)
             {
                 if (!target.CheckSources)
                 {
+                    continue;
+                }
+
+                var collision = CheckSpelling(target, logical, original, directory);
+                if (collision is { } clash)
+                {
+                    bool canDistinguish = _task.BackupType != BackupTypes.Mirror
+                        && !string.Equals(clash.Existing.Logical, clash.Requested, StringComparison.Ordinal);
+                    Issue(target, original, Messages.Format(Messages.PathCheckClash, clash.Existing.Original), null, canDistinguish);
                     continue;
                 }
 
@@ -309,11 +341,51 @@ internal sealed partial class AgentService
             }
         }
 
-        private void Issue(TargetCheck target, string path, string reason, string? proposed)
+        private (PathCollisionIndex.Entry Existing, string Requested)? CheckSpelling(TargetCheck target, string logical, string original, bool directory)
+        {
+            if (target.Names is not { } index)
+            {
+                return null;
+            }
+
+            try
+            {
+                string parent = Path.GetDirectoryName(logical) ?? string.Empty;
+                string originalParent = Path.GetDirectoryName(original) ?? string.Empty;
+                if (target.PreviousParent != parent || target.PreviousOriginalParent != originalParent)
+                {
+                    target.PreviousParent = parent;
+                    target.PreviousOriginalParent = originalParent;
+                    target.ParentCollision = null;
+                    // Folders may have been omitted by "delete empty directories". Every copied file still creates
+                    // its ancestors, and e.g. "North" and "north" may coincide even when their children differ.
+                    while (parent.Length > 0)
+                    {
+                        if (target.ParentCollision is null && index.Check(parent, originalParent, directory: true) is { } previous)
+                        {
+                            target.ParentCollision = (previous, parent);
+                        }
+                        parent = Path.GetDirectoryName(parent) ?? string.Empty;
+                        originalParent = Path.GetDirectoryName(originalParent) ?? string.Empty;
+                    }
+                }
+
+                return index.Check(logical, original, directory) is { } previousEntry ? (previousEntry, logical) : target.ParentCollision;
+            }
+            catch (Exception ex) when (ex is Microsoft.Data.Sqlite.SqliteException or IOException or UnauthorizedAccessException)
+            {
+                target.Names = null;
+                index.Dispose();
+                Unavailable(target.Label, ex.Message);
+                return null;
+            }
+        }
+
+        private void Issue(TargetCheck target, string path, string reason, string? proposed, bool distinguishNames = false)
         {
             ++target.Issues;
             ++_result.Issues;
-            if (proposed is null)
+            if (proposed is null && !distinguishNames)
             {
                 ++_result.UnresolvedIssues;
             }
@@ -324,7 +396,7 @@ internal sealed partial class AgentService
                 line += " " + Messages.Format(Messages.PathCheckPreview, proposed);
             }
 
-            bool canAdapt = _task.Layout.ShortenIncompatiblePaths && proposed is not null;
+            bool canAdapt = _task.Layout.ShortenIncompatiblePaths && (proposed is not null || distinguishNames);
             Detail(line, canAdapt ? LogLineLevels.Info : LogLineLevels.Warning);
         }
 
@@ -332,7 +404,7 @@ internal sealed partial class AgentService
         {
             _result.Incomplete = true;
             _result.CheckFailed |= failed;
-            string line = $"{label} · {reason}";
+            string line = ReportLine($"{label} · {reason}");
             if (_result.Destinations.Count < JournalExamples)
             {
                 _result.Destinations.Add(line);
@@ -343,12 +415,37 @@ internal sealed partial class AgentService
 
         private void Detail(string line, string level = LogLineLevels.Warning)
         {
+            line = ReportLine(line);
             if (_examples.Count < JournalExamples)
             {
                 _examples.Add((level, line));
             }
 
             Write(line);
+        }
+
+        // POSIX filenames may contain newlines or terminal control characters. Keep one item per report line.
+        private static string ReportLine(string text)
+        {
+            if (!text.Any(char.IsControl))
+            {
+                return text;
+            }
+
+            var result = new StringBuilder(text.Length);
+            foreach (char character in text)
+            {
+                if (char.IsControl(character))
+                {
+                    result.Append("\\u").Append(((int)character).ToString("X4", CultureInfo.InvariantCulture));
+                }
+                else
+                {
+                    result.Append(character);
+                }
+            }
+
+            return result.ToString();
         }
 
         private void Write(string line)
@@ -379,6 +476,7 @@ internal sealed partial class AgentService
                     line += " " + target.Details;
                 }
 
+                line = ReportLine(line);
                 _result.Destinations.Add(line);
                 Write(line);
             }
@@ -429,6 +527,10 @@ internal sealed partial class AgentService
 
         public void Dispose()
         {
+            foreach (var target in _targets)
+            {
+                target.Names?.Dispose();
+            }
             try
             {
                 _writer?.Dispose();
@@ -447,6 +549,10 @@ internal sealed partial class AgentService
 
         private sealed class TargetCheck(string label, string root, FilePathLimits limits)
         {
+            public PathCollisionIndex? Names { get; set; }
+            public string? PreviousParent { get; set; }
+            public string? PreviousOriginalParent { get; set; }
+            public (PathCollisionIndex.Entry Existing, string Requested)? ParentCollision { get; set; }
             public string Label { get; } = label;
             public string Root { get; set; } = root;
             public FilePathLimits Limits { get; } = limits;

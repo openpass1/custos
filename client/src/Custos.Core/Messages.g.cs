@@ -875,6 +875,9 @@ static partial class Messages
     /// <summary>The mapped path passes through a link or junction at {0}.</summary>
     public static string RestorePathLink => Get(nameof(RestorePathLink));
 
+    /// <summary>Mount {0} and select its local mount point as the restore folder.</summary>
+    public static string RestoreNeedsMountedPath => Get(nameof(RestoreNeedsMountedPath));
+
     /// <summary>{0}: no source of the set fits this path; restore it into a folder instead.</summary>
     public static string RestoreNoPlace => Get(nameof(RestoreNoPlace));
 
@@ -1991,7 +1994,7 @@ static partial class Messages
     /// <summary>7-Zip ran out of memory during compression (0x8007000E). Free up memory or select a smaller dictionary or f...</summary>
     public static string SevenZipEncodingMemory => Get(nameof(SevenZipEncodingMemory));
 
-    /// <summary>Task path testing is available in the Windows desktop edition.</summary>
+    /// <summary>This edition does not support task path testing.</summary>
     public static string PathCheckUnsupported => Get(nameof(PathCheckUnsupported));
 
     /// <summary>Individual names in the remote archive are not tested as destination paths.</summary>
@@ -2101,4 +2104,25 @@ static partial class Messages
 
     /// <summary>Could not complete the access test with file “{0}”. {1}</summary>
     public static string PathProbeControlFailed => Get(nameof(PathProbeControlFailed));
+
+    /// <summary>The original Unix name cannot be uniquely opened with its displayed spelling. This entry was skipped.</summary>
+    public static string SourceNameAmbiguous => Get(nameof(SourceNameAmbiguous));
+
+    /// <summary>“{0}” cannot be used as a name on this destination.</summary>
+    public static string PathNameInvalidOnTarget => Get(nameof(PathNameInvalidOnTarget));
+
+    /// <summary>The destination may resolve this name and {0} to the same entry.</summary>
+    public static string PathCheckClash => Get(nameof(PathCheckClash));
+
+    /// <summary>The volume reports up to {0} UTF-8 bytes per name.</summary>
+    public static string PathLimitVolumeNameBytes => Get(nameof(PathLimitVolumeNameBytes));
+
+    /// <summary>The expected filesystem is not mounted at “{0}”.</summary>
+    public static string PathMountMissing => Get(nameof(PathMountMissing));
+
+    /// <summary>A full backup starts a new chain to preserve the original Unix paths.</summary>
+    public static string FullBecauseUnixNames => Get(nameof(FullBecauseUnixNames));
+
+    /// <summary>The ZIP/7z archive cannot preserve this Unix path: {0}. Choose a plain file backup or rename the source entry.</summary>
+    public static string CopyPathArchiveCannotRepresent => Get(nameof(CopyPathArchiveCannotRepresent));
 }

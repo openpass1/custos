@@ -158,10 +158,10 @@
     <value>Установить CUSTOS {0}? Сохраните открытые изменения. Установщик перезапустит службу резервного копирования и приложение.</value>
   </data>
   <data name="SourceAddFolder" xml:space="preserve">
-    <value>Добавить папку…</value>
+    <value>Добавить папки…</value>
   </data>
   <data name="SourceAddFile" xml:space="preserve">
-    <value>Добавить файл…</value>
+    <value>Добавить файлы…</value>
   </data>
   <data name="SourceAddNetwork" xml:space="preserve">
     <value>Сетевая папка…</value>
@@ -402,5 +402,68 @@
   </data>
   <data name="LogCopySelected" xml:space="preserve">
     <value>Копировать выделенное</value>
+  </data>
+  <data name="ToolTestTask" xml:space="preserve">
+    <value>Тест</value>
+  </data>
+  <data name="TestTask" xml:space="preserve">
+    <value>Протестировать задание</value>
+  </data>
+  <data name="TaskTestQueued" xml:space="preserve">
+    <value>Проверка задания в очереди. Результаты появятся в журнале.</value>
+  </data>
+  <data name="ShortenPaths" xml:space="preserve">
+    <value>Сокращать несовместимые имена и пути в копии</value>
+  </data>
+  <data name="ShortenPathsHelp" xml:space="preserve">
+    <value>Для дисков и сетевых папок. CUSTOS сохраняет исходные имена для восстановления.</value>
+  </data>
+  <data name="PathCheckTitle" xml:space="preserve">
+    <value>Проверка путей назначения</value>
+  </data>
+  <data name="PathCheckClean" xml:space="preserve">
+    <value>Пути проверены · {0}</value>
+  </data>
+  <data name="PathCheckIssues" xml:space="preserve">
+    <value>Несовместимых путей: {0} · {1}</value>
+  </data>
+  <data name="PathCheckIncomplete" xml:space="preserve">
+    <value>Проверка не завершена · {0}</value>
+  </data>
+  <data name="PathCheckJournal" xml:space="preserve">
+    <value>Показать в журнале</value>
+  </data>
+  <data name="PathCheckReport" xml:space="preserve">
+    <value>Открыть полный отчёт</value>
+  </data>
+  <data name="PathCheckReportUnavailable" xml:space="preserve">
+    <value>Не удалось открыть отчёт. Повторите тест задания, чтобы создать новый отчёт.</value>
+  </data>
+  <data name="PathCheckFix" xml:space="preserve">
+    <value>Настроить сокращение</value>
+  </data>
+  <data name="PathCheckArchive" xml:space="preserve">
+    <value>Использовать архив</value>
+  </data>
+  <data name="PathCheckArchiveHelp" xml:space="preserve">
+    <value>В отчёте указано, какое имя или путь нужно изменить.</value>
+  </data>
+  <data name="PathCheckShorteningHelp" xml:space="preserve">
+    <value>Некоторые пути не помещаются даже после сокращения. Откройте отчёт или выберите более короткий путь назначения.</value>
+  </data>
+  <data name="PathCheckLimited" xml:space="preserve">
+    <value>Часть проверок выполнить не удалось.</value>
+  </data>
+  <data name="PathCheckMirrorHelp" xml:space="preserve">
+    <value>В зеркале сохраняются исходные имена. Сократите путь в источнике или выберите назначение, которое его поддерживает.</value>
+  </data>
+  <data name="PathCheckHelp" xml:space="preserve">
+    <value>Можно переименовать файлы или папки либо выбрать более короткий путь назначения.</value>
+  </data>
+  <data name="PathCheckReadOnly" xml:space="preserve">
+    <value>Проверено чтение из {0}. Проверка записи пропущена.</value>
+  </data>
+  <data name="SourceMultiSelectHint" xml:space="preserve">
+    <value>В окне выбора удерживайте ⌘ или Shift, чтобы выделить несколько элементов.</value>
   </data>
 </root>
