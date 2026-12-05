@@ -31,7 +31,7 @@
 
 | Компонент | Где работает | Стабильный выпуск | Инструкция |
 |---|---|---|---|
-| Агент для Windows | Windows 10 и 11, Windows Server 2019, 2022 и 2025 (x64) | <!-- release:windows-x64 -->[1.7.0](https://github.com/openpass1/custos/releases/tag/client-v1.7.0)<!-- /release --> · `CUSTOS-Setup-<версия>.exe` | [Windows](client/README.ru.md#windows) |
+| Агент для Windows | Windows 10 и 11, Windows Server 2019, 2022 и 2025 (x64) | <!-- release:windows-x64 -->[1.7.1](https://github.com/openpass1/custos/releases/tag/client-v1.7.1)<!-- /release --> · `CUSTOS-Setup-<версия>.exe` | [Windows](client/README.ru.md#windows) |
 | Windows Legacy | Windows 7 SP1 и 8.1 (32-битная сборка) | <!-- release:windows-legacy -->[1.1.2](https://github.com/openpass1/custos/releases/tag/client-legacy-v1.1.2)<!-- /release --> · `CUSTOS-Legacy-Setup-<версия>.exe` | [Версия для старых Windows](client/README.ru.md#версия-для-windows-7-и-81) |
 | Агент для macOS | macOS 15+ (Apple silicon или Intel) | <!-- release:macos-universal -->[1.7.0](https://github.com/openpass1/custos/releases/tag/client-v1.7.0)<!-- /release --> · `Custos-<версия>.pkg` | [macOS](client/README.ru.md#macos) |
 | Linux Desktop | Ubuntu 22.04+, Debian 12+, Linux Mint 22, Fedora 44/45 или Rocky Linux 9. Архитектуры указаны в инструкции. | <!-- release:linux-desktop -->[1.7.0](https://github.com/openpass1/custos/releases/tag/client-v1.7.0)<!-- /release --> · `.deb` / `.rpm` | [Рабочий стол Linux](client/linux/desktop/README.ru.md) |

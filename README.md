@@ -31,7 +31,7 @@ One task can write to several destinations in the same run.
 
 | Component | Runs on | Stable release | Guide |
 |---|---|---|---|
-| Windows agent | Windows 10 and 11, Windows Server 2019, 2022 and 2025 (x64) | <!-- release:windows-x64 -->[1.7.0](https://github.com/openpass1/custos/releases/tag/client-v1.7.0)<!-- /release --> · `CUSTOS-Setup-<version>.exe` | [Windows](client/README.md#windows) |
+| Windows agent | Windows 10 and 11, Windows Server 2019, 2022 and 2025 (x64) | <!-- release:windows-x64 -->[1.7.1](https://github.com/openpass1/custos/releases/tag/client-v1.7.1)<!-- /release --> · `CUSTOS-Setup-<version>.exe` | [Windows](client/README.md#windows) |
 | Windows Legacy | Windows 7 SP1 and 8.1 (32-bit build) | <!-- release:windows-legacy -->[1.1.2](https://github.com/openpass1/custos/releases/tag/client-legacy-v1.1.2)<!-- /release --> · `CUSTOS-Legacy-Setup-<version>.exe` | [Legacy edition](client/README.md#edition-for-windows-7-and-81) |
 | macOS agent | macOS 15+ (Apple silicon or Intel) | <!-- release:macos-universal -->[1.7.0](https://github.com/openpass1/custos/releases/tag/client-v1.7.0)<!-- /release --> · `Custos-<version>.pkg` | [macOS](client/README.md#macos) |
 | Linux Desktop | Ubuntu 22.04+, Debian 12+, Linux Mint 22, Fedora 44/45 or Rocky Linux 9. See the guide for architectures. | <!-- release:linux-desktop -->[1.7.0](https://github.com/openpass1/custos/releases/tag/client-v1.7.0)<!-- /release --> · `.deb` / `.rpm` | [Linux Desktop](client/linux/desktop/README.md) |
