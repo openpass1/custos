@@ -74,7 +74,12 @@ final class TaskForm
      * @param ?string $withoutCloud the edition of a machine without cloud drives (Agents::withoutCloud: legacy, linux),
      *     null when it has them
      */
-    private function __construct(private readonly array $credentials, private readonly bool $template, private readonly ?string $withoutCloud = null)
+    private function __construct(
+        private readonly array $credentials,
+        private readonly bool $template,
+        private readonly ?string $withoutCloud,
+        private readonly bool $pathShortening,
+    )
     {
     }
 
@@ -87,6 +92,24 @@ final class TaskForm
     public static function destinationKinds(?string $withoutCloud): array
     {
         return $withoutCloud !== null ? array_values(array_diff(self::DESTINATION_KINDS, self::CLOUD_KINDS)) : self::DESTINATION_KINDS;
+    }
+
+    /** The first clients with path shortening predate the optional path-check heartbeat field. */
+    public static function supportsPathShortening(array $agent): bool
+    {
+        return isset($agent['task_path_checks']) || version_compare(
+            (string) ($agent['agent_version'] ?? ''), Agents::isLegacy($agent) ? '1.1.3' : '1.7.2', '>='
+        );
+    }
+
+    /** A task may write to several kinds of destinations. Only its filesystem copies can shorten paths. */
+    public static function canShortenPaths(array $task): bool
+    {
+        $sources = array_column((array) ($task['sources'] ?? []), 'kind');
+        $destinations = array_column((array) ($task['destinations'] ?? []), 'kind');
+        return ($task['backup_type'] ?? '') !== 'mirror' && ($task['archive']['format'] ?? 'none') === 'none'
+            && !in_array('ssh', $sources, true) && array_intersect(self::SOURCE_KINDS, $sources) !== []
+            && array_intersect(self::FILE_SYSTEM_KINDS, $destinations) !== [];
     }
 
     /**
@@ -172,9 +195,9 @@ final class TaskForm
      *
      * @param array<string, array> $credentials accounts by id
      */
-    public static function parse(array $base, array $post, array $credentials, bool $template = false, ?string $withoutCloud = null): self
+    public static function parse(array $base, array $post, array $credentials, bool $template = false, ?string $withoutCloud = null, bool $pathShortening = false): self
     {
-        $form = new self($credentials, $template, $withoutCloud);
+        $form = new self($credentials, $template, $withoutCloud, $pathShortening);
         $form->view = $form->read($base, $post);
         return $form;
     }
@@ -262,6 +285,12 @@ final class TaskForm
         }
         $task['layout'] = $this->layout(self::sub($base, 'layout'), (array) ($post['layout'] ?? []));
         $task['archive'] = $this->archive(self::sub($base, 'archive'), (array) ($post['archive'] ?? []), $task['destinations']);
+        // A disabled control (older client, archived task, etc.) is omitted. Preserve the existing preference.
+        $shorten = $post['layout']['shorten_incompatible_paths'] ?? null;
+        if (($this->template || $this->pathShortening) && in_array($shorten, ['0', '1'], true) && self::canShortenPaths($task)
+            && ($shorten === '1' || array_key_exists('shorten_incompatible_paths', $task['layout']))) {
+            $task['layout']['shorten_incompatible_paths'] = $shorten === '1';
+        }
         $this->protection($task);
         $verify = (array) ($post['verify'] ?? []);
         $task['verify'] = array_replace(self::sub($base, 'verify'), [

@@ -195,6 +195,29 @@ final class ManagementTest extends TestCase
         $this->assertNull($result[0]['command']);
     }
 
+    public function testTemplateWithShorteningRequiresASupportedAgentAndKeepsTheSettingInTheCommand(): void
+    {
+        $agent = $this->approvedAgent();
+        $task = TaskForm::defaults();
+        $task['name'] = 'File copies with path shortening';
+        $task['sources'] = [['kind' => 'folder', 'path' => 'D:\\Data']];
+        $task['destinations'] = [['kind' => 'local', 'path' => 'E:\\Backup']];
+        $task['layout']['shorten_incompatible_paths'] = true;
+        $templates = $this->app->templates();
+        $template = $templates->find($templates->save(null, $task, [], 'admin'));
+        $agent['agent_version'] = '1.7.1';
+        $agent['task_path_checks'] = null;
+        $refused = $templates->apply($template, [$agent], [], self::USER)[0];
+        $this->assertSame('templates.apply.path_shortening_unsupported', $refused['error']['key']);
+        $this->assertNull($refused['command']);
+
+        $agent['agent_version'] = '1.7.2';
+        $applied = $templates->apply($template, [$agent], [], self::USER)[0];
+        $this->assertNull($applied['error']);
+        $payload = json_decode($this->command($applied['command'])['payload'], true);
+        $this->assertTrue($payload['task']['layout']['shorten_incompatible_paths']);
+    }
+
     public function testAgentAndSevenZipUpdates(): void
     {
         $agent = $this->approvedAgent(['sevenzip' => '23.01']);

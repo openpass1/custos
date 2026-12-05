@@ -193,6 +193,9 @@ final class Templates
                 $error = ['key' => 'templates.apply.remote_edit_off', 'params' => []];
             } elseif (($edition = Agents::withoutCloud($agent)) !== null && TaskForm::cloudKinds($template['task']) !== []) {
                 $error = ['key' => 'templates.apply.cloud_' . $edition, 'params' => []];
+            } elseif (!empty($template['task']['layout']['shorten_incompatible_paths']) && TaskForm::canShortenPaths($template['task'])
+                && !TaskForm::supportsPathShortening($agent)) {
+                $error = ['key' => 'templates.apply.path_shortening_unsupported', 'params' => []];
             } else {
                 $task = self::machineTask($template, $agent['id']);
                 $existing = TaskEdits::credentials($agent);

@@ -111,12 +111,12 @@ $sourceRow = function (string $i, array $item) use ($credentialField, $pathExamp
     <div class="form-row" data-row data-scope>
         <input type="hidden" name="<?= e($prefix) ?>[id]" value="<?= e($item['id'] ?? '') ?>">
         <?php if (isset($item['id'], $item['kind']) && !in_array($kind, TaskForm::SOURCE_KINDS, true)): ?>
-            <p class="row-fields"><span><?= badge('info', $kind) ?> <span class="mono"><?= e((string) ($item['path'] ?? '')) ?></span></span>
+            <p class="row-fields"<?= $kind === 'ssh' ? ' data-ssh-source' : '' ?>><span><?= badge('info', $kind) ?> <span class="mono"><?= e((string) ($item['path'] ?? '')) ?></span></span>
                 <span class="note"><?= e(t('task_form.source.unknown')) ?></span></p>
         <?php else: ?>
             <div class="row-fields">
                 <label><?= e(t('task_form.kind')) ?>
-                    <select name="<?= e($prefix) ?>[kind]">
+                    <select name="<?= e($prefix) ?>[kind]" data-source-kind>
                         <?php foreach (TaskForm::SOURCE_KINDS as $k): ?>
                             <option value="<?= e($k) ?>"<?= selected($k, $kind) ?>><?= e(t('task_form.source.kind.' . $k)) ?></option>
                         <?php endforeach ?>
@@ -408,6 +408,16 @@ foreach ($errors as $error) {
                 <label class="check"><input type="checkbox" name="layout[<?= $k ?>]" value="1"<?= checked((bool) ($layout[$k] ?? false)) ?>> <?= e(t('task_form.layout.' . $k)) ?></label>
             <?php endforeach ?>
         </div>
+        <?php if ($templateMode || ($machine !== null && TaskForm::supportsPathShortening($machine))):
+            $canShorten = TaskForm::canShortenPaths($task); ?>
+            <div data-path-shortening="<?= e(implode('|', TaskForm::FILE_SYSTEM_KINDS)) ?>"<?= $canShorten ? '' : ' hidden' ?>>
+                <input type="hidden" name="layout[shorten_incompatible_paths]" value="0"<?= $canShorten ? '' : ' disabled' ?>>
+                <label class="check"><input type="checkbox" name="layout[shorten_incompatible_paths]" value="1"
+                    aria-describedby="path-shortening-hint"<?= checked((bool) ($layout['shorten_incompatible_paths'] ?? false)) ?><?= $canShorten ? '' : ' disabled' ?>>
+                    <?= e(t('task_form.layout.shorten_incompatible_paths')) ?></label>
+                <p class="note" id="path-shortening-hint"><?= e(t('task_form.layout.shorten_incompatible_paths.hint')) ?></p>
+            </div>
+        <?php endif ?>
     </section>
 
     <details class="panel facts fold" id="task-archive"<?= $foldOpen() ?>>

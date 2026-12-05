@@ -535,6 +535,39 @@ public sealed class ServerLinkTests : IDisposable
     private static CancellationToken Token => TestContext.Current.CancellationToken;
 
     [Fact]
+    public async Task Signed_heartbeats_distinguish_unsupported_pending_and_finished_path_checks()
+    {
+        await Approved();
+
+        async Task<JsonObject> NextHeartbeat()
+        {
+            _server.Requests.Clear();
+            _time.Advance(TimeSpan.FromSeconds(61));
+            await _link.StepAsync(Token);
+            var beat = Assert.Single(_server.To("agent/heartbeat"));
+            Assert.True(beat.SignatureValid);
+            return beat.Json.AsObject();
+        }
+
+        Assert.False((await NextHeartbeat()).ContainsKey("task_path_checks"));
+        _host.TaskPathChecks = [];
+        Assert.Empty((await NextHeartbeat())["task_path_checks"]!.AsArray());
+
+        var id = Guid.NewGuid();
+        var time = new DateTimeOffset(2026, 12, 4, 17, 3, 5, 800, TimeSpan.FromHours(3));
+        _host.TaskPathChecks.Add(new(id, 4, time, 4_000_000_000, 3, true, false));
+        var check = Assert.Single((await NextHeartbeat())["task_path_checks"]!.AsArray())!.AsObject();
+        Assert.Equal(7, check.Count);
+        Assert.Equal(id.ToString("D"), check["task_id"]!.GetValue<string>());
+        Assert.Equal(4, check["task_revision"]!.GetValue<int>());
+        Assert.Equal("2026-12-04T14:03:05Z", check["checked_at"]!.GetValue<string>());
+        Assert.Equal(4_000_000_000, check["issues"]!.GetValue<long>());
+        Assert.Equal(3, check["unresolved_issues"]!.GetValue<long>());
+        Assert.True(check["incomplete"]!.GetValue<bool>());
+        Assert.False(check["check_failed"]!.GetValue<bool>());
+    }
+
+    [Fact]
     public async Task Registration_pins_the_server_key_and_waits_for_approval()
     {
         _link.Connect(_server.Code, newServer: true);

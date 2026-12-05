@@ -260,6 +260,7 @@ final class AgentApi
             'cloud_destinations' => $in->bool('cloud_destinations', true) ?? false,
             'remote_restore' => $in->bool('remote_restore', true) ?? false,
             'schedule_edit' => $in->bool('schedule_edit', true) ?? false,
+            'task_path_checks' => Agents::readPathChecks($in),
             'config_revision' => $in->int('config_revision', true),
             'time_zone' => self::timeZone($in),
             'service_started_at' => $in->time('service_started_at', true),

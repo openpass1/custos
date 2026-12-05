@@ -141,6 +141,20 @@ public sealed partial class ConfigStore
         }
     }
 
+    /// <summary>The saved task versions and their configuration revision at one instant, without copying task settings.</summary>
+    public (long ConfigRevision, Dictionary<string, int> Tasks) GetTaskRevisions()
+    {
+        lock (_lock)
+        {
+            var revisions = new Dictionary<string, int>(_tasks.Tasks.Count, StringComparer.OrdinalIgnoreCase);
+            foreach (var task in _tasks.Tasks)
+            {
+                revisions.TryAdd(task.Id, task.Revision);
+            }
+            return (_tasks.ConfigRevision, revisions);
+        }
+    }
+
     public TaskDefinition? GetTask(string taskId)
     {
         lock (_lock)

@@ -12,6 +12,12 @@ How to write it:
 
 `.github/release-notes.sh` prints the text of a release and checks these rules; CI runs it on every change.
 
+## 1.5.4
+
+### Added
+- Turn path shortening on or off for supported file backup tasks in Monitor.
+- See path check results from agents for the current task settings, including conflicts and incomplete checks.
+
 ## 1.5.3
 
 ### Added

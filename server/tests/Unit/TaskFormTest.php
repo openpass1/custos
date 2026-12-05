@@ -27,6 +27,63 @@ final class TaskFormTest extends TestCase
         $this->assertSame(TaskEdits::EMPTY_OBJECT, $form->task()['events']['future_object']);
     }
 
+    public function testShorteningSupportFollowsEditionVersionOrHeartbeat(): void
+    {
+        foreach (['', 'macos', 'linux'] as $edition) {
+            $this->assertFalse(TaskForm::supportsPathShortening(['edition' => $edition, 'agent_version' => '1.7.1']));
+            $this->assertTrue(TaskForm::supportsPathShortening(['edition' => $edition, 'agent_version' => '1.7.2']));
+        }
+        $this->assertFalse(TaskForm::supportsPathShortening(['edition' => 'legacy', 'agent_version' => '1.1.2']));
+        $this->assertTrue(TaskForm::supportsPathShortening(['edition' => 'legacy', 'agent_version' => '1.1.3']));
+        $this->assertFalse(TaskForm::supportsPathShortening(['task_path_checks' => null]));
+        $this->assertTrue(TaskForm::supportsPathShortening(['task_path_checks' => '[]', 'agent_version' => '0.5.205']));
+    }
+
+    public function testShorteningIsOptInForTasksAndTemplatesAndAnOmittedFieldKeepsTheSetting(): void
+    {
+        $task = $this->task();
+        $post = self::formFor($task);
+        $post['layout']['shorten_incompatible_paths'] = '0';
+        $this->assertArrayNotHasKey('shorten_incompatible_paths',
+            TaskForm::parse($task, $post, $this->credentials(), pathShortening: true)->task()['layout']);
+        $post['layout']['shorten_incompatible_paths'] = '1';
+        $this->assertArrayNotHasKey('shorten_incompatible_paths', TaskForm::parse($task, $post, $this->credentials())->task()['layout']);
+        $this->assertTrue(TaskForm::parse($task, $post, $this->credentials(), template: true)->task()['layout']['shorten_incompatible_paths']);
+        $enabled = TaskForm::parse($task, $post, $this->credentials(), pathShortening: true)->task();
+        $this->assertTrue($enabled['layout']['shorten_incompatible_paths']);
+        unset($post['layout']['shorten_incompatible_paths']);
+        $this->assertTrue(TaskForm::parse($enabled, $post, $this->credentials(), pathShortening: true)->task()['layout']['shorten_incompatible_paths']);
+        $post['layout']['shorten_incompatible_paths'] = '0';
+        $this->assertFalse(TaskForm::parse($enabled, $post, $this->credentials(), pathShortening: true)->task()['layout']['shorten_incompatible_paths']);
+        $this->assertTrue(TaskForm::parse($enabled, $post, $this->credentials())->task()['layout']['shorten_incompatible_paths']);
+        $post['archive']['format'] = 'zip';
+        $this->assertTrue(TaskForm::parse($enabled, $post, $this->credentials(), pathShortening: true)->task()['layout']['shorten_incompatible_paths']);
+    }
+
+    public function testShorteningRequiresFileSourcesAndAtLeastOneFilesystemCopy(): void
+    {
+        $task = $this->task();
+        foreach (['local', 'unc', 'usb'] as $kind) {
+            $task['destinations'] = [['kind' => 'sftp'], ['kind' => $kind]];
+            $this->assertTrue(TaskForm::canShortenPaths($task));
+        }
+        foreach (['zip', '7z'] as $format) {
+            $task['archive']['format'] = $format;
+            $this->assertFalse(TaskForm::canShortenPaths($task));
+        }
+        $task['archive']['format'] = 'none';
+        $task['backup_type'] = 'mirror';
+        $this->assertFalse(TaskForm::canShortenPaths($task));
+        $task['backup_type'] = 'full';
+        $task['sources'][] = ['kind' => 'ssh'];
+        $this->assertFalse(TaskForm::canShortenPaths($task));
+        $task['sources'] = [];
+        $this->assertFalse(TaskForm::canShortenPaths($task), 'database-only source');
+        $task['sources'] = [['kind' => 'unc']];
+        $task['destinations'] = [['kind' => 'sftp'], ['kind' => 's3']];
+        $this->assertFalse(TaskForm::canShortenPaths($task));
+    }
+
     public function testChecksOfTheClient(): void
     {
         $task = $this->task();

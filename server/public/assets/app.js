@@ -1009,6 +1009,17 @@ document.addEventListener('change', (event) => {
         for (const hint of editor.querySelectorAll('[data-seekable-hint]')) {
             hint.hidden = !bad;
         }
+        const shortening = editor.querySelector('[data-path-shortening]');
+        if (shortening) {
+            const fileSystems = shortening.dataset.pathShortening.split('|');
+            const applicable = valueOf(editor, 'backup_type') !== 'mirror' && valueOf(editor, 'archive[format]') === 'none'
+                && editor.querySelector('[data-source-kind]') !== null && !editor.querySelector('[data-ssh-source]')
+                && kinds.some((kind) => fileSystems.includes(kind));
+            shortening.hidden = !applicable;
+            for (const field of shortening.querySelectorAll('input')) {
+                field.disabled = !applicable;
+            }
+        }
     };
 
     const filterAccounts = (editor, row, reset) => {
