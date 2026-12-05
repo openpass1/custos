@@ -379,7 +379,11 @@ internal sealed partial class AgentService(ServiceInfo info, AgentEvents events,
     public TaskDefinition SaveTask(TaskSaveRequest request, string user, string? sid)
     {
         // %USERPROFILE% and the like in the paths refer to whoever made the task (section 6.2).
-        request.Task.ProfileSid ??= sid;
+        if (!request.PreserveUnassignedProfile)
+        {
+            request.Task.ProfileSid ??= sid;
+        }
+
         TaskChange change;
         try
         {

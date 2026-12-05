@@ -83,6 +83,7 @@
   custos status            служба, задания и связь с сайтом
   custos run &lt;задание&gt;     запустить задание сейчас (имя или id); custos run --all запускает все
   custos test &lt;задание&gt;    проверить пути и получить результат (параметры: test --help)
+  custos paths &lt;задание&gt;   посмотреть или изменить сокращение путей (параметры: paths --help)
   custos stop [&lt;задание&gt;]  остановить текущий запуск (или запуск этого задания)
   custos log [-f] [-n N]   последние строки журнала; -f показывает новые по мере появления
   custos restore help      список наборов и восстановление
@@ -93,7 +94,7 @@
   custos disconnect        отключиться от сайта
   custos version           версия
 
-Задания создаются и меняются на сайте мониторинга. Журнал службы: /var/log/custos.</value>
+Полный редактор заданий доступен в CUSTOS Monitor. Журнал службы: /var/log/custos.</value>
   </data>
   <data name="CliUnknownCommand" xml:space="preserve">
     <value>неизвестная команда «{0}»; список: custos help</value>
@@ -154,6 +155,25 @@
   Проверить сохранённое задание и дождаться отчёта о путях. Ctrl+C прекращает ожидание.
 custos test --status &lt;имя или id задания&gt;
   Показать ход или результат последней проверки. Коды выхода: 0 — успешно, 1 — ошибка запроса, 2 — требуется внимание, 3 — результат ещё не получен.</value>
+  </data>
+  <data name="CliPathsHelp" xml:space="preserve">
+    <value>custos paths &lt;имя или ID задания&gt;
+  Показать, включено ли сокращение путей. Имена с пробелами заключайте в кавычки.
+custos paths &lt;имя или ID задания&gt; --shorten on|off
+  Сохранить настройку для следующих файловых копий. Для проверки сохранённого задания используйте custos test.</value>
+  </data>
+  <data name="CliPathsOn" xml:space="preserve">
+    <value>Сокращение путей для задания «{0}» включено.</value>
+  </data>
+  <data name="CliPathsOff" xml:space="preserve">
+    <value>Сокращение путей для задания «{0}» выключено.</value>
+  </data>
+  <data name="CliPathsUnsupported" xml:space="preserve">
+    <value>Для задания «{0}» сокращение путей неприменимо. Нужна файловая копия без архива и зеркалирования, с источником из файлов или папок без SSH и назначением на диск, USB или в сетевую папку.</value>
+  </data>
+  <data name="CliPathsAmbiguous" xml:space="preserve">
+    <value>Найдено несколько заданий с именем «{0}». Укажите ID задания:
+{1}</value>
   </data>
   <data name="CliTestTask" xml:space="preserve">
     <value>Проверка путей задания «{0}»</value>

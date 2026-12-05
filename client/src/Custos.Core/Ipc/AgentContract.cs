@@ -412,6 +412,10 @@ public sealed class TaskSaveRequest
 
     /// <summary>The revision the editor started from; null for a new task. A different stored revision is a conflict.</summary>
     public int? BaseRevision { get; set; }
+
+    /// <summary>Leave an unassigned profile unset when editing a setting unrelated to the task's paths.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool PreserveUnassignedProfile { get; set; }
 }
 
 public sealed class TaskSaveResult

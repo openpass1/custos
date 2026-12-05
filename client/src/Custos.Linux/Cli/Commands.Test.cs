@@ -52,8 +52,8 @@ internal static partial class Commands
         {
             if (!statusOnly)
             {
-                var response = await session.RequestAsync(PipeProtocol.Methods.TaskTest, new TaskRequest { TaskId = task.Id },
-                    IpcJsonContext.Default.TaskRequest, IpcJsonContext.Default.OkResult, cancellationToken: interrupt.Token).ConfigureAwait(false);
+                var response = await WithProgramPasswordAsync(session, () => session.RequestAsync(PipeProtocol.Methods.TaskTest, new TaskRequest { TaskId = task.Id },
+                    IpcJsonContext.Default.TaskRequest, IpcJsonContext.Default.OkResult, cancellationToken: interrupt.Token)).ConfigureAwait(false);
                 if (!response.Ok)
                 {
                     return Fail(response.Message ?? LinuxStrings.CliTestNotStarted);

@@ -128,6 +128,21 @@ static partial class LinuxStrings
     /// <summary>custos test &lt;task name or id&gt;</summary>
     public static string CliTestHelp => Get(nameof(CliTestHelp));
 
+    /// <summary>custos paths &lt;task name or ID&gt;</summary>
+    public static string CliPathsHelp => Get(nameof(CliPathsHelp));
+
+    /// <summary>Path shortening for «{0}» is enabled.</summary>
+    public static string CliPathsOn => Get(nameof(CliPathsOn));
+
+    /// <summary>Path shortening for «{0}» is disabled.</summary>
+    public static string CliPathsOff => Get(nameof(CliPathsOff));
+
+    /// <summary>Path shortening does not apply to «{0}». It requires a file backup without an archive or mirroring, a file ...</summary>
+    public static string CliPathsUnsupported => Get(nameof(CliPathsUnsupported));
+
+    /// <summary>Several tasks match «{0}». Use a task ID:</summary>
+    public static string CliPathsAmbiguous => Get(nameof(CliPathsAmbiguous));
+
     /// <summary>Path check for «{0}»</summary>
     public static string CliTestTask => Get(nameof(CliTestTask));
 

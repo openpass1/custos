@@ -353,8 +353,19 @@ custos snapshots                                 # the volumes and their state
 and scanning states, detected conflicts and the path to the full report. Ctrl+C stops waiting while the service continues.
 Use `custos test --status 'Documents'` to read the current state or the last result. Exit code 0 means the configured task
 can handle the checked paths, 2 means conflicts or incomplete checks need attention, and 3 means no result is ready.
-Exit code 1 indicates a request error. On machines with Linux Desktop, you can enable path shortening in the task
-editor for an uncompressed file copy. On a headless installation the CLI checks the saved settings.
+Exit code 1 indicates a request error.
+
+**Configure path shortening.** Use the task name or ID to read or change the saved setting.
+
+```sh
+custos paths 'Documents'
+sudo custos paths 'Documents' --shorten on
+sudo custos paths 'Documents' --shorten off
+```
+
+Shortening applies to uncompressed file backups to disks, USB drives, and network shares from sources the agent
+can read directly. The service queues a path check after a setting change. Run
+`custos test --status 'Documents'` to see the result.
 
 **Restore.** Use an administrator account to list the available backup sets and choose the ID shown in the first column.
 Use `--task` to search a task's destinations, or `--from /mnt/backup` to search a folder, including copies from another machine.

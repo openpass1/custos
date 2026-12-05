@@ -21,7 +21,7 @@ The edition for Windows 7 and 8.1 has its own file, [CHANGELOG-legacy.md](CHANGE
 ### Added
 - Test a task and review files whose names or paths exceed a destination's limits.
 - Optionally shorten incompatible paths in file backups and restore their original names from the backup.
-- Linux: Test a task from the command line.
+- Linux: Test a task and configure path shortening from the command line.
 
 ### Improved
 - Open archive settings directly from a warning about incompatible paths in the desktop app.

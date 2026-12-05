@@ -43,7 +43,7 @@ internal static partial class Commands
             return Fail(LinuxStrings.CliUpdateChannelUnsupported);
         }
 
-        return await WithUpdatePasswordAsync(session, async () =>
+        return await WithProgramPasswordAsync(session, async () =>
         {
             var result = await session.RequestAsync(PipeProtocol.Methods.ProgramChannelSet, new ProgramChannelRequest { Channel = channel },
                 IpcJsonContext.Default.ProgramChannelRequest, IpcJsonContext.Default.OkResult).ConfigureAwait(false);
@@ -93,7 +93,7 @@ internal static partial class Commands
             return Fail(refusal);
         }
 
-        return await WithUpdatePasswordAsync(session, async () =>
+        return await WithProgramPasswordAsync(session, async () =>
         {
             // The agent makes a fresh channel-matched check and verifies the package before handing it to the updater.
             var result = await session.RequestAsync(PipeProtocol.Methods.ProgramUpdate, EmptyRequest.Instance,
@@ -110,48 +110,4 @@ internal static partial class Commands
 
     private static string UpdateChannelText(string? channel) =>
         LinuxStrings.Format(LinuxStrings.CliUpdateChannel, ProgramReleases.NormalizeChannel(channel));
-
-    private static async Task<int> WithUpdatePasswordAsync(Session session, Func<Task<int>> action)
-    {
-        if (await UnlockUpdateAsync(session).ConfigureAwait(false) is { } refusal)
-        {
-            return Fail(refusal);
-        }
-
-        try
-        {
-            return await action().ConfigureAwait(false);
-        }
-        catch (ServiceRequestException ex) when (ex.Code == PipeProtocol.Errors.PasswordRequired)
-        {
-            // A password may have been set or changed while this command was preparing its request.
-            return await UnlockUpdateAsync(session).ConfigureAwait(false) is { } problem
-                ? Fail(problem) : await action().ConfigureAwait(false);
-        }
-    }
-
-    private static async Task<string?> UnlockUpdateAsync(Session session)
-    {
-        var state = await session.RequestAsync(PipeProtocol.Methods.PasswordState, EmptyRequest.Instance,
-            IpcJsonContext.Default.EmptyRequest, IpcJsonContext.Default.PasswordStateResult).ConfigureAwait(false);
-        if (!state.Set || state.Unlocked)
-        {
-            return null;
-        }
-
-        if (Console.IsInputRedirected)
-        {
-            return LinuxStrings.CliUpdatePasswordNeedsTerminal;
-        }
-
-        string? password = ReadSecret(LinuxStrings.CliUpdatePasswordPrompt);
-        if (string.IsNullOrEmpty(password))
-        {
-            return LinuxStrings.CliUpdatePasswordCancelled;
-        }
-
-        var result = await session.RequestAsync(PipeProtocol.Methods.PasswordUnlock, new PasswordRequest { Password = password },
-            IpcJsonContext.Default.PasswordRequest, IpcJsonContext.Default.OkResult).ConfigureAwait(false);
-        return result.Ok ? null : result.Message ?? Messages.PasswordWrong;
-    }
 }

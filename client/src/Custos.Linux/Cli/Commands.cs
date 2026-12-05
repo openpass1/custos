@@ -13,7 +13,7 @@ namespace Custos.Linux.Cli;
 /// <summary>
 /// The command <c>custos</c> of a Linux server: what the window is on Windows, for a terminal. It talks to the service
 /// through its socket as the window does, so it shows the same state and may do what the account may do (root and the
-/// members of sudo or wheel everything, the others look). Tasks are made and changed on the monitoring site.
+/// members of sudo or wheel everything, the others look). The full task editor is on the monitoring site.
 /// </summary>
 internal static partial class Commands
 {
@@ -32,6 +32,7 @@ internal static partial class Commands
                 "snapshots" => await SnapshotsAsync().ConfigureAwait(false),
                 "run" => await RunTaskAsync(rest).ConfigureAwait(false),
                 "test" => await TestTaskAsync(rest).ConfigureAwait(false),
+                "paths" => await TaskPathsAsync(rest).ConfigureAwait(false),
                 "stop" => await StopAsync(rest).ConfigureAwait(false),
                 "log" => await LogAsync(rest).ConfigureAwait(false),
                 "restore" => await RestoreAsync(rest).ConfigureAwait(false),
@@ -371,6 +372,49 @@ internal static partial class Commands
     {
         Console.Error.WriteLine("custos: " + message);
         return 1;
+    }
+
+    private static async Task<T> WithProgramPasswordAsync<T>(Session session, Func<Task<T>> action)
+    {
+        try
+        {
+            return await action().ConfigureAwait(false);
+        }
+        catch (ServiceRequestException ex) when (ex.Code == PipeProtocol.Errors.PasswordRequired)
+        {
+            // The service checks permissions and the password before it runs a protected command.
+            if (await UnlockProgramAsync(session).ConfigureAwait(false) is { } refusal)
+            {
+                throw new ServiceRequestException(ex.Code, refusal);
+            }
+
+            return await action().ConfigureAwait(false);
+        }
+    }
+
+    private static async Task<string?> UnlockProgramAsync(Session session)
+    {
+        var state = await session.RequestAsync(PipeProtocol.Methods.PasswordState, EmptyRequest.Instance,
+            IpcJsonContext.Default.EmptyRequest, IpcJsonContext.Default.PasswordStateResult).ConfigureAwait(false);
+        if (!state.Set || state.Unlocked)
+        {
+            return null;
+        }
+
+        if (Console.IsInputRedirected)
+        {
+            return LinuxStrings.CliUpdatePasswordNeedsTerminal;
+        }
+
+        string? password = ReadSecret(LinuxStrings.CliUpdatePasswordPrompt);
+        if (string.IsNullOrEmpty(password))
+        {
+            return LinuxStrings.CliUpdatePasswordCancelled;
+        }
+
+        var result = await session.RequestAsync(PipeProtocol.Methods.PasswordUnlock, new PasswordRequest { Password = password },
+            IpcJsonContext.Default.PasswordRequest, IpcJsonContext.Default.OkResult).ConfigureAwait(false);
+        return result.Ok ? null : result.Message ?? Messages.PasswordWrong;
     }
 
     /// <summary>One connection to the service, greeted.</summary>
