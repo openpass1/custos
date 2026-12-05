@@ -53,6 +53,7 @@
           <p:ToolButton Label="{Binding ToggleText}" IconKind="{Binding ToggleIcon}" IsEnabled="{Binding CanEditSelected}" Click="OnToggle"
                         ToolTip.Tip="{x:Static g:Strings.ToolEnableHint}" />
           <Border Classes="vsep" />
+          <p:ToolButton Name="TestButton" Label="{x:Static p:MacStrings.ToolTestTask}" IconKind="task_alt" IsEnabled="{Binding CanTest}" Click="OnTest" ToolTip.Tip="{x:Static p:MacStrings.TestTask}" />
           <p:ToolButton Classes="go" Label="{x:Static g:Strings.ToolRun}" IconKind="play_arrow" IsEnabled="{Binding CanRun}" Click="OnRun" />
           <p:ToolButton Classes="halt" Label="{x:Static g:Strings.ToolStop}" IconKind="stop" IsEnabled="{Binding CanStop}" Click="OnStop" />
           <p:ToolButton Label="{x:Static g:Strings.ToolPause}" IconKind="pause" IsEnabled="{Binding CanPause}" Click="OnPause"
@@ -98,13 +99,10 @@
           <Ellipse Classes="dot" Classes.ok="{Binding ServiceOk}" />
           <TextBlock Classes="small var" Text="{Binding ServiceText}" />
         </StackPanel>
-        <Grid Grid.Column="1" ColumnDefinitions="Auto,*" ColumnSpacing="6" VerticalAlignment="Center" Margin="0,0,20,0">
-          <StackPanel Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">
-            <Ellipse Name="ServerIndicator" Classes="dot" Classes.ok="{Binding ServerStatus.Online}"
-                     Classes.warn="{Binding ServerStatus.Warning}" IsVisible="{Binding ServerStatus.IndicatorVisible}"
-                     VerticalAlignment="Center" />
-            <p:Icon Kind="{Binding ServerStatus.Icon}" Size="16" Foreground="{DynamicResource Outline}" />
-          </StackPanel>
+        <Grid Grid.Column="1" ColumnDefinitions="Auto,*" VerticalAlignment="Center" Margin="0,0,20,0">
+          <Ellipse Name="ServerIndicator" Classes="dot" Classes.ok="{Binding ServerStatus.Online}"
+                   Classes.warn="{Binding ServerStatus.Warning}" IsVisible="{Binding ServerStatus.IndicatorVisible}"
+                   VerticalAlignment="Center" Margin="0,0,6,0" />
           <TextBlock Grid.Column="1" Classes="small var" Text="{Binding ServerStatus.Text}" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding ServerStatus.Text}" />
         </Grid>
         <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center" IsVisible="{Binding UserText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}">
@@ -152,6 +150,9 @@
                       <ListBox.ContextFlyout>
                         <Flyout Placement="Pointer" FlyoutPresenterClasses="menu">
                           <StackPanel MinWidth="240">
+                              <Button Theme="{StaticResource MenuItemButton}" Tag="test" Click="OnTaskMenu" IsEnabled="{Binding CanTest}">
+                                <StackPanel Orientation="Horizontal" Spacing="12"><p:Icon Kind="task_alt" /><TextBlock Text="{x:Static p:MacStrings.TestTask}" VerticalAlignment="Center" /></StackPanel>
+                              </Button>
                               <Button Theme="{StaticResource MenuItemButton}" Tag="run" Click="OnTaskMenu" IsEnabled="{Binding CanRun}">
                                 <StackPanel Orientation="Horizontal" Spacing="12"><p:Icon Kind="play_arrow" /><TextBlock Text="{x:Static g:Strings.ToolRun}" VerticalAlignment="Center" /></StackPanel>
                               </Button>
@@ -242,6 +243,22 @@
                       <TextBlock Grid.Column="1" Margin="10,1,0,0" Classes="small" Text="{Binding Error}" TextWrapping="Wrap" />
                     </Grid>
                   </Border>
+                  <StackPanel IsVisible="{Binding HasPathCheck}" Spacing="4" Margin="0,6,0,0">
+                    <TextBlock Classes="key" Text="{x:Static p:MacStrings.PathCheckTitle}" />
+                    <Grid ColumnDefinitions="Auto,*">
+                      <p:Icon Kind="warning" Classes="level warn" IsVisible="{Binding NeedsAttention}" Margin="0,0,6,0" />
+                      <TextBlock Grid.Column="1" Classes="value" Text="{Binding PathCheckSummary}" TextWrapping="Wrap" />
+                    </Grid>
+                    <TextBlock Classes="small var" Text="{Binding PathCheckDetails}" IsVisible="{Binding HasPathCheckDetails}"
+                               TextWrapping="Wrap" MaxLines="3" TextTrimming="CharacterEllipsis" />
+                    <TextBlock Classes="small" Text="{Binding PathCheckHelp}" IsVisible="{Binding HasPathCheckHelp}" TextWrapping="Wrap" />
+                    <WrapPanel>
+                      <Button Theme="{StaticResource TextButton}" Content="{x:Static p:MacStrings.PathCheckJournal}" Click="OnPathJournal" />
+                      <Button Theme="{StaticResource TextButton}" Content="{x:Static p:MacStrings.PathCheckReport}" IsVisible="{Binding HasPathReport}" Click="OnPathReport" />
+                      <Button Theme="{StaticResource TextButton}" Content="{x:Static p:MacStrings.PathCheckFix}" IsVisible="{Binding ShowPathSettings}" Click="OnPathSettings" />
+                      <Button Theme="{StaticResource TextButton}" Content="{x:Static p:MacStrings.PathCheckArchive}" IsVisible="{Binding ShowArchiveSettings}" Click="OnPathArchive" />
+                    </WrapPanel>
+                  </StackPanel>
                   <ItemsControl ItemsSource="{Binding Rows}" Margin="0,6,0,0">
                     <ItemsControl.ItemTemplate>
                       <DataTemplate x:DataType="p:CardRow">

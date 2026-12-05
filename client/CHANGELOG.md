@@ -16,6 +16,22 @@ How to write it:
 
 The edition for Windows 7 and 8.1 has its own file, [CHANGELOG-legacy.md](CHANGELOG-legacy.md).
 
+## 1.7.2
+
+### Added
+- Test a task and review files whose names or paths exceed a destination's limits.
+- Optionally shorten incompatible paths in file backups and restore their original names from the backup.
+- Linux: Test a task and configure path shortening from the command line.
+
+### Improved
+- Open archive settings directly from a warning about incompatible paths in the desktop app.
+- Add multiple files or folders as sources in a single selection in the desktop app.
+- Show the Monitor connection status with an indicator and text.
+
+### Fixed
+- Refresh the open run history when a backup finishes.
+- Stage individual files under short unique names so a temporary suffix does not push a valid name over the limit.
+
 ## 1.7.1
 
 ### Fixed

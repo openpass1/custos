@@ -3,6 +3,7 @@ using System.Security.Cryptography;
 using System.Text;
 using Custos.Core.Archives;
 using Custos.Core.Databases;
+using Custos.Core.Destinations;
 using Custos.Core.Text;
 
 namespace Custos.Core.Backup;
@@ -30,7 +31,7 @@ public sealed class RestoreRequest
     /// <summary>The set whose date to restore.</summary>
     public required StoredSet Set { get; init; }
 
-    /// <summary>Where to put the files: null = where they came from; a folder = below it, as they lie in the set.</summary>
+    /// <summary>Where to put the files: null = where they came from; a folder = below it using the original relative names.</summary>
     public string? TargetFolder { get; init; }
 
     public RestoreExisting Existing { get; init; } = RestoreExisting.Skip;
@@ -114,6 +115,14 @@ public sealed partial class RestoreEngine(IRunLog log, Action<RestoreProgress>? 
     public RestoreResult Run(RestoreRequest request, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(request);
+        foreach (string? root in new[] { request.TargetFolder, request.DumpsFolder })
+        {
+            if (NeedsMountedPath(root))
+            {
+                throw new InvalidDataException(Messages.Format(Messages.RestoreNeedsMountedPath, root));
+            }
+        }
+
         var result = new RestoreResult();
         if (!ReferenceEquals(request.Access.Store, Destinations.LocalStore.Default))
         {
@@ -129,11 +138,22 @@ public sealed partial class RestoreEngine(IRunLog log, Action<RestoreProgress>? 
             return RunRemote(request, chain, result, cancellationToken);
         }
 
+        var header = request.Set.Header;
+        var sourceNames = header.HasUnixPaths ? StringComparer.Ordinal
+            : header.IsMappedPaths ? StringComparer.OrdinalIgnoreCase : PathNames.Comparer;
         var manifests = new List<(StoredSet Set, Dictionary<string, ManifestFile> Files)>();
         foreach (var set in chain)
         {
             var files = SetCatalog.ReadManifest(set, request.Access).Files;
-            manifests.Add((set, files.ToDictionary(f => Key(f.Path), PathNames.Comparer)));
+            var index = new Dictionary<string, ManifestFile>(files.Count, sourceNames);
+            foreach (var file in files)
+            {
+                if (!index.TryAdd(EntryKey(set.Header, file.Path), file))
+                {
+                    throw new InvalidDataException(Messages.Format(Messages.RestorePathConflict, file.Path));
+                }
+            }
+            manifests.Add((set, index));
         }
 
         // Each file of the date, from the newest set of the chain that holds it. A 7z archive lists some files before
@@ -155,27 +175,51 @@ public sealed partial class RestoreEngine(IRunLog log, Action<RestoreProgress>? 
             if (!entries.TryGetValue(set, out var present))
             {
                 using var reader = request.Access.Open(set);
-                entries[set] = present = reader.Entries.Where(e => !e.IsFolder).Select(e => Key(e.Path)).ToHashSet(PathNames.Comparer);
+                entries[set] = present = reader.Entries.Where(e => !e.IsFolder).Select(e => EntryKey(set.Header, e.Path)).ToHashSet(sourceNames);
             }
 
             return present.Contains(key);
         }
 
         var work = new Dictionary<StoredSet, List<Planned>>();
+        bool mapped = header.IsMappedPaths;
+        var destinations = mapped ? new RestorePaths(request.WriteSession, cancellationToken) : null;
+        var directories = new List<(string Root, string Path)>();
         foreach (var file in manifests[^1].Files.Values)
         {
-            var holder = manifests.LastOrDefault(m => Holds(m.Set, m.Files, Key(file.Path)));
+            string? root = null;
+            bool unsafeSource = request.ConfinedSource &&
+                !(header.HasUnixPaths ? SetManifest.IsSafeMappedPath(file.Path, unix: true) : SafeSourcePath(file.Path));
+            string? destination = unsafeSource ? null
+                : Destination(header, file.Path, request.TargetFolder, out root);
+            if (destination is null)
+            {
+                bool incompatible = request.TargetFolder is not null && header.HasUnixPaths && OperatingSystem.IsWindows();
+                string message = NeedsMountedPath(root) ? Messages.Format(Messages.RestoreNeedsMountedPath, root)
+                    : incompatible ? Messages.Format(Messages.RestorePathLimit, file.Path, Messages.Format(Messages.PathNameInvalidOnTarget, file.Path))
+                    : Messages.Format(Messages.RestoreNoPlace, file.Path);
+                Failed(result, message);
+                continue;
+            }
+
+            if (destinations is not null && root is not null &&
+                destinations.Add(root, destination, file.IsDirectory) is { } problem)
+            {
+                Failed(result, Messages.Format(Messages.RestorePathLimit, destination, problem));
+                continue;
+            }
+
+            var key = EntryKey(header, file.Path);
+            var holder = manifests.LastOrDefault(m => Holds(m.Set, m.Files, key) && m.Files[key].IsDirectory == file.IsDirectory);
             if (holder.Set is null)
             {
                 Failed(result, Messages.Format(Messages.RestoreNotInChain, file.Path));
                 continue;
             }
 
-            string? destination = request.ConfinedSource && !SafeSourcePath(file.Path) ? null
-                : Destination(request.Set.Header, file.Path, request.TargetFolder);
-            if (destination is null)
+            if (file.IsDirectory)
             {
-                Failed(result, Messages.Format(Messages.RestoreNoPlace, file.Path));
+                directories.Add((root!, destination));
                 continue;
             }
 
@@ -184,13 +228,38 @@ public sealed partial class RestoreEngine(IRunLog log, Action<RestoreProgress>? 
                 work[holder.Set] = list = [];
             }
 
-            list.Add(new Planned(holder.Files[Key(file.Path)], destination));
+            list.Add(new Planned(holder.Files[key], destination) { CheckedRoot = mapped ? root : null });
         }
 
         var dumps = PlanDumps(request, result);
         if (dumps.Count > 0)
         {
+            foreach (var dump in dumps)
+            {
+                if (destinations?.Add(request.DumpsFolder ?? request.TargetFolder!, dump.Destination, directory: false) is { } problem)
+                {
+                    throw new InvalidDataException(Messages.Format(Messages.RestorePathLimit, dump.Destination, problem));
+                }
+            }
+
             work[request.Set] = [.. work.GetValueOrDefault(request.Set) ?? [], .. dumps];
+        }
+
+        foreach (var (root, directory) in directories)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            try
+            {
+                request.WriteSession.Run(() =>
+                {
+                    SetManifest.CheckLocalPath(root, directory);
+                    Directory.CreateDirectory(directory);
+                });
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                Failed(result, RestoreWriteError(directory, ex, mapped: true));
+            }
         }
 
         _progress.FilesTotal = work.Values.Sum(l => l.Count);
@@ -230,43 +299,73 @@ public sealed partial class RestoreEngine(IRunLog log, Action<RestoreProgress>? 
     /// Where a file of the set goes: below <paramref name="targetFolder"/> as it lies in the set, or back to its source
     /// (the source whose folder in the set the path starts with). Null if no source fits or the path is not safe.
     /// </summary>
-    public static string? Destination(SetManifestHeader header, string storedPath, string? targetFolder)
+    public static string? Destination(SetManifestHeader header, string storedPath, string? targetFolder) =>
+        Destination(header, storedPath, targetFolder, out _);
+
+    private static string? Destination(SetManifestHeader header, string storedPath, string? targetFolder, out string? root)
     {
+        root = targetFolder;
         ArgumentNullException.ThrowIfNull(header);
         ArgumentNullException.ThrowIfNull(storedPath);
-        string path = ArchivePaths.ToWindows(storedPath);
-        if (!ArchivePaths.IsSafeRelative(path))
+        bool unix = header.HasUnixPaths;
+        if (unix && !SetManifest.IsSafeMappedPath(storedPath, unix: true))
+        {
+            return null;
+        }
+
+        string path = EntryKey(header, storedPath);
+        if (!unix && !ArchivePaths.IsSafeRelative(path))
+        {
+            return null;
+        }
+
+        // A backslash in a Unix component is data. Interpreting it on Windows could redirect the restore.
+        if (unix && OperatingSystem.IsWindows() && !path.Split('/').All(FilePathLimits.IsWindowsCompatibleName))
         {
             return null;
         }
 
         if (targetFolder is not null)
         {
-            return Path.Combine(targetFolder, Local(path));
+            return Path.Combine(targetFolder, path.Replace('/', Path.DirectorySeparatorChar));
         }
 
+        var comparison = unix ? StringComparison.Ordinal
+            : header.IsMappedPaths ? StringComparison.OrdinalIgnoreCase : PathNames.Comparison;
         foreach (var source in header.Sources.OrderByDescending(s => s.Target.Length))
         {
-            string target = ArchivePaths.ToWindows(source.Target);
-            if (target.Length == 0)
+            string target = EntryKey(header, source.Target);
+            if (target.Length > 0 && !string.Equals(path, target, comparison) && !path.StartsWith(target + "/", comparison))
             {
-                return Path.Combine(source.Path, Local(path));
+                continue;
             }
 
-            if (string.Equals(path, target, PathNames.Comparison))
+            root = source.Path;
+            if (NeedsMountedPath(root) || header.IsMappedPaths && !Path.IsPathFullyQualified(root))
             {
-                // A single file stored under its name.
+                // A Unix process cannot reinterpret a UNC source as a path on its own system disk.
+                return null;
+            }
+
+            if (target.Length == 0)
+            {
+                return Path.Combine(source.Path, path.Replace('/', Path.DirectorySeparatorChar));
+            }
+
+            if (string.Equals(path, target, comparison))
+            {
+                root = Path.GetDirectoryName(source.Path) ?? source.Path;
                 return source.Path;
             }
 
-            if (path.StartsWith(target + "\\", PathNames.Comparison))
-            {
-                return Path.Combine(source.Path, Local(path[(target.Length + 1)..]));
-            }
+            return Path.Combine(source.Path, path[(target.Length + 1)..].Replace('/', Path.DirectorySeparatorChar));
         }
 
         return null;
     }
+
+    private static bool NeedsMountedPath(string? path) =>
+        !OperatingSystem.IsWindows() && path is not null && BackupEngine.IsNetworkPath(path);
 
     private bool Wanted(RestoreRequest request, Planned planned, RestoreResult result)
     {
@@ -302,11 +401,12 @@ public sealed partial class RestoreEngine(IRunLog log, Action<RestoreProgress>? 
         _progress.CurrentFile = planned.Destination;
         Report(force: false);
         Output? output = null;
+        bool readingBackup = true;
         try
         {
             var store = request.Access.Store;
-            string path = planned.File.Path;
-            if (request.ConfinedSource)
+            string path = planned.File.PhysicalPath ?? planned.File.Path;
+            if (!set.Header.HasUnixPaths && (planned.File.PhysicalPath is not null || request.ConfinedSource))
             {
                 if (!SafeSourcePath(path))
                 {
@@ -317,8 +417,20 @@ public sealed partial class RestoreEngine(IRunLog log, Action<RestoreProgress>? 
                 path = ArchivePaths.ToZip(path);
             }
 
-            using var input = store.OpenRead(store.Combine(set.Location, path));
-            output = Output.Create(request.WriteSession, planned.Destination);
+            string location = set.Header.HasUnixPaths ? store.CombineUnixPath(set.Location, path) : store.Combine(set.Location, path);
+            if ((set.Header.HasUnixPaths || planned.File.PhysicalPath is not null) && store is LocalStore local)
+            {
+                local.Session.Run(() => SetManifest.CheckLocalPath(set.Location, location));
+            }
+
+            using var input = store.OpenRead(location);
+            readingBackup = false;
+            if (planned.CheckedRoot is { } root)
+            {
+                request.WriteSession.Run(() => SetManifest.CheckLocalPath(root, planned.Destination));
+            }
+
+            output = Output.Create(request.WriteSession, planned);
             var buffer = new byte[BufferSize];
             int read;
             while ((read = input.Read(buffer, 0, buffer.Length)) > 0)
@@ -334,7 +446,7 @@ public sealed partial class RestoreEngine(IRunLog log, Action<RestoreProgress>? 
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
             output?.Abandon(request.WriteSession);
-            Failed(result, Messages.Format(Messages.RestoreFileFailed, planned.Destination, ex.Message));
+            Failed(result, RestoreWriteError(planned.Destination, ex, !readingBackup && planned.CheckedRoot is not null));
         }
         catch
         {
@@ -344,6 +456,11 @@ public sealed partial class RestoreEngine(IRunLog log, Action<RestoreProgress>? 
 
         _progress.FilesDone++;
     }
+
+    private static string RestoreWriteError(string destination, Exception error, bool mapped) =>
+        mapped && (error is PathTooLongException || (error.HResult & 0xFFFF) is 123 or 206)
+            ? Messages.Format(Messages.RestorePathLimit, destination, error.Message)
+            : Messages.Format(Messages.RestoreFileFailed, destination, error.Message);
 
     private void RestoreFromArchive(RestoreRequest request, StoredSet set, List<Planned> todo, RestoreResult result, CancellationToken cancellationToken)
     {
@@ -389,7 +506,7 @@ public sealed partial class RestoreEngine(IRunLog log, Action<RestoreProgress>? 
                     Report(force: false);
                     try
                     {
-                        var output = Output.Create(request.WriteSession, planned.Destination);
+                        var output = Output.Create(request.WriteSession, planned);
                         output.Written = count =>
                         {
                             _progress.BytesDone += count;
@@ -495,6 +612,8 @@ public sealed partial class RestoreEngine(IRunLog log, Action<RestoreProgress>? 
 
     /// <summary>A path of a manifest or archive, the same whatever separators it was written with.</summary>
     private static string Key(string path) => ArchivePaths.ToWindows(path);
+
+    private static string EntryKey(SetManifestHeader header, string path) => header.HasUnixPaths ? path : ArchivePaths.ToZip(path);
 
     /// <summary>A "\"-separated path for this system.</summary>
     private static string Local(string windowsPath) => windowsPath.Replace('\\', Path.DirectorySeparatorChar);
@@ -618,6 +737,9 @@ public sealed partial class RestoreEngine(IRunLog log, Action<RestoreProgress>? 
     {
         /// <summary>Set for the dump of a database.</summary>
         public ManifestDatabase? Database { get; init; }
+
+        /// <summary>Root of the mapped file's restore tree.</summary>
+        public string? CheckedRoot { get; init; }
     }
 
     /// <summary>A restored file being written under a temporary name, hashed on the way.</summary>
@@ -651,15 +773,15 @@ public sealed partial class RestoreEngine(IRunLog log, Action<RestoreProgress>? 
             set => throw new NotSupportedException();
         }
 
-        public static Output Create(INetworkSession session, string destination)
+        public static Output Create(INetworkSession session, Planned planned)
         {
-            string temp = destination + BackupEngine.TempSuffix;
             var stream = session.Run(() =>
             {
-                Directory.CreateDirectory(Path.GetDirectoryName(destination)!);
-                return new FileStream(temp, FileMode.Create, FileAccess.Write, FileShare.None, BufferSize);
+                Directory.CreateDirectory(Path.GetDirectoryName(planned.Destination)!);
+                return TemporaryCopyFile.Open(planned.Destination, BackupEngine.TempSuffix, FileAccess.Write, BufferSize,
+                    mappedRestore: planned.CheckedRoot is not null);
             });
-            return new Output(stream, temp);
+            return new Output(stream, stream.Name);
         }
 
         public override void Write(byte[] buffer, int offset, int count) => Write(buffer.AsSpan(offset, count));

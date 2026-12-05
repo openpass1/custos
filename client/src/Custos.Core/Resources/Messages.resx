@@ -302,6 +302,15 @@
   <data name="MirrorDeletionsSkipped" xml:space="preserve">
     <value>Some folders of the sources could not be read, so this time nothing is deleted from the mirror.</value>
   </data>
+  <data name="MirrorPreflightIncomplete" xml:space="preserve">
+    <value>{0}: the sources could not be fully scanned. The mirror was left unchanged.</value>
+  </data>
+  <data name="MirrorPreflightFailed" xml:space="preserve">
+    <value>{0}: the mirror path {1} exceeds the destination limits ({2}). The mirror was left unchanged.</value>
+  </data>
+  <data name="MirrorCopyIncomplete" xml:space="preserve">
+    <value>{0}: some files could not be copied. Mirror cleanup was skipped.</value>
+  </data>
   <data name="MirrorFileDeleted" xml:space="preserve">
     <value>Deleted from the mirror: {0}</value>
   </data>
@@ -865,6 +874,21 @@
   </data>
   <data name="RestoreNotInChain" xml:space="preserve">
     <value>{0} is in no set of the chain and was not restored.</value>
+  </data>
+  <data name="RestorePathConflict" xml:space="preserve">
+    <value>Multiple files would restore to {0}. Choose a restore folder that preserves their distinct names.</value>
+  </data>
+  <data name="RestorePathLimit" xml:space="preserve">
+    <value>{0}: the restore destination cannot accept the original path ({1}). Choose a shorter restore root or a volume that supports the original names.</value>
+  </data>
+  <data name="IncompleteMappedCopy" xml:space="preserve">
+    <value>{0}: the previous in-place backup was interrupted. Complete another backup before restoring.</value>
+  </data>
+  <data name="RestorePathLink" xml:space="preserve">
+    <value>The mapped path passes through a link or junction at {0}.</value>
+  </data>
+  <data name="RestoreNeedsMountedPath" xml:space="preserve">
+    <value>Mount {0} and select its local mount point as the restore folder.</value>
   </data>
   <data name="RestoreNoPlace" xml:space="preserve">
     <value>{0}: no source of the set fits this path; restore it into a folder instead.</value>
@@ -1989,5 +2013,137 @@ is missing on the new server gets the number of the old one. To see what a tar h
   </data>
   <data name="SevenZipEncodingMemory" xml:space="preserve">
     <value>7-Zip ran out of memory during compression (0x8007000E). Free up memory or select a smaller dictionary or fewer threads, then run the task again.</value>
+  </data>
+  <data name="PathCheckUnsupported" xml:space="preserve">
+    <value>This edition does not support task path testing.</value>
+  </data>
+  <data name="PathCheckRemoteFiles" xml:space="preserve">
+    <value>Individual names in the remote archive are not tested as destination paths.</value>
+  </data>
+  <data name="PathCheckOtherStore" xml:space="preserve">
+    <value>Name and path limits were not tested for this destination type.</value>
+  </data>
+  <data name="PathCheckDatabase" xml:space="preserve">
+    <value>Dump names and sizes are established during backup.</value>
+  </data>
+  <data name="PathCheckIssue" xml:space="preserve">
+    <value>{0} → {1}. {2}</value>
+  </data>
+  <data name="PathCheckPreview" xml:space="preserve">
+    <value>Possible stored path: {0}.</value>
+  </data>
+  <data name="PathCheckTarget" xml:space="preserve">
+    <value>{0} · incompatible paths: {1}.</value>
+  </data>
+  <data name="PathCheckReportFailed" xml:space="preserve">
+    <value>The detailed path report could not be saved.</value>
+  </data>
+  <data name="PathCheckFinished" xml:space="preserve">
+    <value>Task test finished. Incompatible paths: {0}.</value>
+  </data>
+  <data name="PathCheckPartial" xml:space="preserve">
+    <value>Task test partly completed. Confirmed incompatible paths: {0}.</value>
+  </data>
+  <data name="PathNameTooLongUtf16" xml:space="preserve">
+    <value>“{0}” uses {1} UTF-16 code units. This destination permits {2}.</value>
+  </data>
+  <data name="PathNameTooLongUtf8" xml:space="preserve">
+    <value>“{0}” uses {1} UTF-8 bytes. This destination permits {2}.</value>
+  </data>
+  <data name="FullPathTooLongUtf16" xml:space="preserve">
+    <value>The full path uses {0} UTF-16 code units. This destination permits {1}.</value>
+  </data>
+  <data name="FullPathTooLongUtf8" xml:space="preserve">
+    <value>The full path uses {0} UTF-8 bytes. This destination permits {1}.</value>
+  </data>
+  <data name="PathLimitVolumeName" xml:space="preserve">
+    <value>The volume reports up to {0} UTF-16 code units per name.</value>
+  </data>
+  <data name="PathProbeMeasuredNameBytes" xml:space="preserve">
+    <value>Tested name limit on this destination: {0} UTF-8 bytes.</value>
+  </data>
+  <data name="PathProbeMeasuredNameUnits" xml:space="preserve">
+    <value>Tested name limit on this destination: {0} UTF-16 code units.</value>
+  </data>
+  <data name="PathProbeAcceptedName" xml:space="preserve">
+    <value>An ASCII name of {0} characters was accepted. The byte limit is unknown.</value>
+  </data>
+  <data name="PathProbeServerPathUnknown" xml:space="preserve">
+    <value>The server's full path limit is unknown.</value>
+  </data>
+  <data name="PathProbeUnknown" xml:space="preserve">
+    <value>Path limits at this location have not been verified.</value>
+  </data>
+  <data name="PathProbeWormReadOnly" xml:space="preserve">
+    <value>Directory access checked. Write tests skipped because WORM may lock files immediately.</value>
+  </data>
+  <data name="PathProbeWriteOk" xml:space="preserve">
+    <value>The test file was written, renamed, read and deleted.</value>
+  </data>
+  <data name="PathProbeReadFailed" xml:space="preserve">
+    <value>The test file did not return the byte written to it.</value>
+  </data>
+  <data name="PathProbeTimedOut" xml:space="preserve">
+    <value>Length tests reached the time limit. Some storage limits remain unknown.</value>
+  </data>
+  <data name="PathProbeCleanupFailed" xml:space="preserve">
+    <value>Could not remove the test object “{0}”. Further tests stopped. {1}</value>
+  </data>
+  <data name="CopyPathProblem" xml:space="preserve">
+    <value>The backup path {0} cannot be used. {1}</value>
+  </data>
+  <data name="CopyPathCollision" xml:space="preserve">
+    <value>The name {0} collides with another file, folder or internal backup name.</value>
+  </data>
+  <data name="CopyPathNoRoom" xml:space="preserve">
+    <value>No unique writable path fits for {0} below {1}. Choose a shorter destination root.</value>
+  </data>
+  <data name="CopyPathsMapped" xml:space="preserve">
+    <value>{0}: files with adapted backup paths: {1}. Original names are recorded in the manifest.</value>
+  </data>
+  <data name="FullBecausePathFormat" xml:space="preserve">
+    <value>A full backup starts a new chain because the path shortening setting has changed.</value>
+  </data>
+  <data name="PathProbeInconclusive" xml:space="preserve">
+    <value>Could not confirm all path limits. {0}</value>
+  </data>
+  <data name="CopyPathCannotRepresent" xml:space="preserve">
+    <value>The backup manifest cannot safely represent the path {0}. Rename it or choose another backup format.</value>
+  </data>
+  <data name="CopyPathProbeFailed" xml:space="preserve">
+    <value>Could not confirm the path limits of {0}: {1}. The backup will use the available limits.</value>
+  </data>
+  <data name="PathCheckStorageTimeout" xml:space="preserve">
+    <value>The destination took over 30 seconds to respond. Its paths remain unconfirmed.</value>
+  </data>
+  <data name="PathCheckStorageBusy" xml:space="preserve">
+    <value>The service is waiting for earlier storage probes. Repeat the test when the destination is available.</value>
+  </data>
+  <data name="PathProbeIoError" xml:space="preserve">
+    <value>I/O error (0x{0:X8}).</value>
+  </data>
+  <data name="PathProbeControlFailed" xml:space="preserve">
+    <value>Could not complete the access test with file “{0}”. {1}</value>
+  </data>
+  <data name="SourceNameAmbiguous" xml:space="preserve">
+    <value>The original Unix name cannot be uniquely opened with its displayed spelling. This entry was skipped.</value>
+  </data>
+  <data name="PathNameInvalidOnTarget" xml:space="preserve">
+    <value>“{0}” cannot be used as a name on this destination.</value>
+  </data>
+  <data name="PathCheckClash" xml:space="preserve">
+    <value>The destination may resolve this name and {0} to the same entry.</value>
+  </data>
+  <data name="PathLimitVolumeNameBytes" xml:space="preserve">
+    <value>The volume reports up to {0} UTF-8 bytes per name.</value>
+  </data>
+  <data name="PathMountMissing" xml:space="preserve">
+    <value>The expected filesystem is not mounted at “{0}”.</value>
+  </data>
+  <data name="FullBecauseUnixNames" xml:space="preserve">
+    <value>A full backup starts a new chain to preserve the original Unix paths.</value>
+  </data>
+  <data name="CopyPathArchiveCannotRepresent" xml:space="preserve">
+    <value>The ZIP/7z archive cannot preserve this Unix path: {0}. Choose a plain file backup or rename the source entry.</value>
   </data>
 </root>

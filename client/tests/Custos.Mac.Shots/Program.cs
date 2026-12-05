@@ -8,6 +8,8 @@ using Avalonia.Media.Imaging;
 using Avalonia.Threading;
 using Avalonia.LogicalTree;
 using Avalonia.VisualTree;
+using Custos.Core.Agent;
+using Custos.Core.Ipc;
 using Custos.Core.Model;
 using Custos.Gui;
 using Custos.Mac.Gui;
@@ -54,6 +56,8 @@ internal static class Program
         Step("history without the card", () => MainShot("03-istoriya-bez-kartochki", "light", "Accounting", Tab.History, card: false));
         Step("colour schemes", Colors);
         Step("task editor", Editor);
+        Step("path check, settings and live history", PathCheckAndHistory);
+        Step("multiple file and folder sources", MultipleSources);
         Step("destinations", Destinations);
         Step("settings", Settings);
         Step("restore", Restore);
@@ -171,6 +175,167 @@ internal static class Program
 
         editor.Close();
         Close(main);
+    }
+
+    private static void PathCheckAndHistory()
+    {
+        var main = Open();
+        try
+        {
+            var vm = main.ViewModel;
+            var snapshot = vm.Monitor.Snapshot!;
+            var task = snapshot.Tasks.First(t => t.Name == "Accounting");
+            task.Archive.Format = ArchiveFormats.None;
+            var state = snapshot.States.First(s => s.TaskId == task.Id);
+            var check = new PathCheckInfo { CheckedAt = DemoData.Now, Issues = 2, Incomplete = true, Destinations = [new string('x', 8192), "NAS"] };
+            state.SourceVolume = new SourceVolumeInfo(9000) { PathCheck = check };
+            void Refresh()
+            {
+                snapshot.Version++;
+                vm.Monitor.SimulateSnapshot(snapshot);
+                Pump();
+            }
+
+            vm.SelectedTask = vm.Tasks.First(t => t.TaskId == task.Id);
+            Refresh();
+            if (vm.Card is not { HasPathCheck: true, ShowPathSettings: true, ShowArchiveSettings: true }
+                || vm.Card.PathCheckDetails != MacStrings.PathCheckLimited + Environment.NewLine + "NAS")
+            {
+                Failures.Add("path check: incompatible names should offer both fixes and keep long diagnostics in the journal");
+            }
+
+            Click(main, MacStrings.PathCheckArchive);
+            var editor = main.OwnedWindows.OfType<TaskEditorWindow>().Single();
+            if (!editor.GetVisualDescendants().OfType<RadioButton>().Any(r => r.IsEffectivelyVisible && r.IsChecked == true)
+                || task.Archive.Format != ArchiveFormats.None)
+            {
+                Failures.Add("path check: archive link did not open compression without applying changes");
+            }
+
+            editor.Close();
+            Pump();
+
+            Click(main, MacStrings.PathCheckFix);
+            editor = main.OwnedWindows.OfType<TaskEditorWindow>().Single();
+            var toggle = editor.GetVisualDescendants().OfType<CheckBox>().Single(c => c.Content is TextBlock { Text: var label } && label == MacStrings.ShortenPaths);
+            if (!toggle.IsEffectivelyVisible || toggle.IsChecked == true)
+            {
+                Failures.Add("path check: shortening should be offered unchecked for direct folder copies");
+            }
+
+            var nav = Nav(editor);
+            nav.SelectedIndex = 4;
+            Pump();
+            editor.GetVisualDescendants().OfType<RadioButton>().Single(r => r.GetVisualDescendants().OfType<TextBlock>().Any(label => label.Text == Strings.ArchiveZip)).IsChecked = true;
+            nav.SelectedIndex = 2;
+            Pump();
+            if (toggle.IsEffectivelyVisible)
+            {
+                Failures.Add("path check: shortening was offered after selecting archive compression");
+            }
+
+            editor.Close();
+            Pump();
+            task.Layout.ShortenIncompatiblePaths = true;
+            Refresh();
+            if (vm.Card is not { HasPathCheck: false })
+            {
+                Failures.Add("path check: resolved shortening still displays a warning");
+            }
+
+            check.UnresolvedIssues = 1;
+            Refresh();
+            if (vm.Card is not { HasPathCheck: true, NeedsAttention: true, ShowArchiveSettings: false })
+            {
+                Failures.Add("path check: remaining unshortenable name missing");
+            }
+
+            task.Archive.Format = ArchiveFormats.Zip;
+            check.Issues = check.UnresolvedIssues = 0;
+            Refresh();
+            if (vm.Card is not { HasPathCheck: false })
+            {
+                Failures.Add("path check: archive handling source names should dismiss the warning");
+            }
+
+            check.CheckFailed = true;
+            Refresh();
+            if (vm.Card is not { HasPathCheck: true, NeedsAttention: true })
+            {
+                Failures.Add("path check: a failed archive destination probe disappeared");
+            }
+
+            vm.IsHistoryTab = true;
+            Pump();
+            var initial = vm.History[0];
+            Refresh();
+            if (!ReferenceEquals(initial, vm.History[0]))
+            {
+                Failures.Add("history: an unchanged run triggered a reload");
+            }
+
+            state.LastRun!.Status = RunStatuses.Warning;
+            Refresh();
+            if (ReferenceEquals(initial, vm.History[0]))
+            {
+                Failures.Add("history: changed result for the same run ID did not refresh the visible tab");
+            }
+
+            vm.ShowSelectedJournal();
+            if (!vm.IsLogTab || vm.IsHistoryTab || !vm.LogSelectedOnly)
+            {
+                Failures.Add("path check: selected task's journal was not shown");
+            }
+        }
+        finally
+        {
+            Close(main);
+        }
+    }
+
+    private static void MultipleSources()
+    {
+        var main = Open();
+        try
+        {
+            var task = new TaskDefinition();
+            var page = new SourcesPage(new EditorContext(main, main.ViewModel.Monitor, task));
+            page.AddSources(["/Users/test/Documents/", "/"], SourceKinds.Folder);
+            const string special = "/Users/test/line\nbreak ";
+            page.AddSources(["/Users/test/one", special], SourceKinds.File);
+            page.AddSources([], SourceKinds.File);
+            page.Save(task);
+            if (!task.Sources.Select(s => s.Path).SequenceEqual(["/Users/test/Documents", "/", "/Users/test/one", special])
+                || task.Sources.Select(s => s.Id).Distinct().Count() != 4
+                || task.Sources.Any(s => s.Recursive != (s.Kind == SourceKinds.Folder)))
+            {
+                Failures.Add("source pickers: multiple paths, unique IDs, root, recursion or cancellation");
+            }
+
+            var editor = new TaskEditorWindow(main.ViewModel.Monitor, task, isNew: false, Strings.PageSources);
+            editor.Show(main);
+            Pump();
+            editor.GetVisualDescendants().OfType<ListBox>().Single(l => l.ItemCount == 4).SelectedIndex = 3;
+            Click(editor, Strings.ButtonEdit);
+            var prompt = editor.OwnedWindows.Single();
+            var box = prompt.GetVisualDescendants().OfType<TextBox>().Single();
+            if (!box.AcceptsReturn || box.Text != special)
+            {
+                Failures.Add("source editor: original path with a newline and trailing space was changed on open");
+            }
+
+            Click(prompt, Strings.ButtonOk);
+            if (task.Sources[3].Path != special)
+            {
+                Failures.Add("source editor: accepting an unchanged path altered the filename");
+            }
+
+            editor.Close();
+        }
+        finally
+        {
+            Close(main);
+        }
     }
 
     /// <summary>The destination dialog for a network folder, an SFTP server and S3.</summary>
@@ -298,7 +463,7 @@ internal static class Program
         var main = Open();
         var task = main.ViewModel.Monitor.Snapshot!.Tasks.First(t => t.Name == "Documents").Clone();
         var context = new EditorContext(main, main.ViewModel.Monitor, task);
-        string folder = Path.Combine(Path.GetTempPath(), "custos-shots-copies");
+        string folder = Path.Combine(Path.GetTempPath(), "custos-shots-copies\nwith a quote\" ");
         var shown = DestinationDialog.Show(context, new TaskDestination { Kind = DestinationKinds.Local });
         Pump();
         var dialog = main.OwnedWindows[^1];

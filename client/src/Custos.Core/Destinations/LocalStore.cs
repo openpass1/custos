@@ -8,7 +8,7 @@ namespace Custos.Core.Destinations;
 /// A folder of this computer, of a share or of a USB disk. Every file operation runs inside the network logon of the
 /// destination (section 6.3); a file opened there stays usable afterwards.
 /// </summary>
-public sealed class LocalStore : DestinationStore
+public sealed partial class LocalStore : DestinationStore
 {
     private const int BufferSize = 1024 * 1024;
 
@@ -58,6 +58,13 @@ public sealed class LocalStore : DestinationStore
     public override bool RenamesFolders => Worm is null;
 
     public override string Combine(string folder, string relative) => Path.Combine(folder, Local(relative));
+
+    public override string CombineUnixPath(string folder, string relative)
+    {
+        bool windows = OperatingSystem.IsWindows();
+        ValidateUnixPath(relative, windows);
+        return windows ? Combine(folder, relative) : Path.Combine(folder, relative);
+    }
 
     public override string? Parent(string path) => Path.GetDirectoryName(path);
 
@@ -274,6 +281,25 @@ public sealed class LocalStore : DestinationStore
         }
     });
 
+    internal void MoveFileWithoutReplacing(string source, string target) => _session.Run(() => File.Move(source, target));
+
+    /// <summary>A new generated alias is published exclusively. Another process can still create an unrelated
+    /// file with that name after our plan and before the rename.</summary>
+    internal void CommitMapped(StoreWriter writer, string path, bool replace)
+    {
+        writer.CommitWith(() =>
+        {
+            if (replace)
+            {
+                MoveFile(writer.ReadPath, path);
+            }
+            else
+            {
+                _session.Run(() => File.Move(writer.ReadPath, path));
+            }
+        });
+    }
+
     public override void MoveFile(string source, string target) => _session.Run(() =>
     {
         FileAttributes? held = TryGetAttributes(target);
@@ -420,10 +446,15 @@ public sealed class LocalStore : DestinationStore
 
         /// <param name="bufferSize">1 when the caller hands over whole megabytes: no second buffer then.</param>
         public Writer(LocalStore store, string path, string tempSuffix, int bufferSize)
-            : base(store, path, tempSuffix)
+            : this(store, path, tempSuffix, store._session.Run(() => TemporaryCopyFile.Open(path, tempSuffix, FileAccess.Write, bufferSize)))
+        {
+        }
+
+        private Writer(LocalStore store, string path, string tempSuffix, FileStream stream)
+            : base(store, path, tempSuffix, stream.Name)
         {
             _store = store;
-            _stream = store.Lowered(store._session.Run(() => new FileStream(TempPath, FileMode.Create, FileAccess.Write, FileShare.None, bufferSize)));
+            _stream = store.Lowered(stream);
             Stream = store.Limited(_stream);
         }
 

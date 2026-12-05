@@ -90,7 +90,7 @@ internal sealed partial class AgentService(ServiceInfo info, AgentEvents events,
             {
                 foreach (var task in _config.GetTasks())
                 {
-                    SourceVolumeTaskChanged(task, null);
+                    SourceVolumeTaskChanged(task, null, probe: false);
                 }
 
                 sourceVolumes = MeasureSourceVolumesAsync(stoppingToken);
@@ -379,7 +379,11 @@ internal sealed partial class AgentService(ServiceInfo info, AgentEvents events,
     public TaskDefinition SaveTask(TaskSaveRequest request, string user, string? sid)
     {
         // %USERPROFILE% and the like in the paths refer to whoever made the task (section 6.2).
-        request.Task.ProfileSid ??= sid;
+        if (!request.PreserveUnassignedProfile)
+        {
+            request.Task.ProfileSid ??= sid;
+        }
+
         TaskChange change;
         try
         {
@@ -509,6 +513,7 @@ internal sealed partial class AgentService(ServiceInfo info, AgentEvents events,
             throw Refused(ex);
         }
 
+        RecheckCredentials(request.Credentials.Select(c => c.Credential.Id));
         foreach (var credential in request.Credentials)
         {
             Core.Cloud.OAuthTokens.Forget(credential.Credential.Id);
@@ -613,6 +618,7 @@ internal sealed partial class AgentService(ServiceInfo info, AgentEvents events,
         try
         {
             var saved = _config.SaveCredential(input.Credential, input.Password);
+            RecheckCredentials([saved.Id]);
             NoteConfigChange();
             PublishSnapshot();
             return saved;
@@ -633,6 +639,7 @@ internal sealed partial class AgentService(ServiceInfo info, AgentEvents events,
             }
 
             Core.Cloud.OAuthTokens.Forget(credentialId);
+            RecheckCredentials([credentialId]);
         }
         catch (ConfigException ex)
         {
@@ -698,7 +705,7 @@ internal sealed partial class AgentService(ServiceInfo info, AgentEvents events,
     public DbFindResult FindDatabases() => DbFinder.Find(_stopping);
 
     /// <summary>Connects to a database server as the task would and lists its databases ("Test connection").</summary>
-    public DbTestResult TestDatabase(DbTestRequest request, string? sid)
+    public DbTestResult TestDatabase(DbTestRequest request, string? sid, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(request);
         var server = request.Server;
@@ -741,7 +748,8 @@ internal sealed partial class AgentService(ServiceInfo info, AgentEvents events,
 
             var client = Platform.CreateDbClient(server, account);
             (client as ProcessDbClient)?.CheckTools();
-            var info = client.Inspect(_stopping);
+            using var timeout = CancellationTokenSource.CreateLinkedTokenSource(_stopping, cancellationToken);
+            var info = client.Inspect(timeout.Token);
             var system = DbTools.SystemDatabases(server.Engine);
             var comparer = DbTools.NameComparer(server.Engine);
             return new DbTestResult
@@ -796,16 +804,39 @@ internal sealed partial class AgentService(ServiceInfo info, AgentEvents events,
                 ? new StoreAccount(typed.Credential.User, secret)
                 : null;
             store = DestinationStores.Open(Platform, destination, session, account);
-            folder = DestinationKinds.IsFileSystem(destination.Kind) ? store.Root : store.Label;
+            // Unix SMB mount points are private to this operation and disappear when the session is disposed.
+            folder = destination.Kind == DestinationKinds.Unc ? destination.Path
+                : DestinationKinds.IsFileSystem(destination.Kind) ? store.Root : store.Label;
             store.CheckReady();
-            store.Probe();
+            List<string> details;
+            bool writeSkipped = false;
+            bool cleanupFailed = false;
+            if (TestsFilePaths && store is LocalStore local)
+            {
+                var profileLimits = local.GetPathLimits(probe: true, refresh: true, _stopping);
+                writeSkipped = !profileLimits.WriteTested;
+                cleanupFailed = profileLimits.CleanupWarning is not null;
+                details = [.. profileLimits.Details];
+                if (!cleanupFailed && (!writeSkipped || local.Worm is not null))
+                {
+                    details.AddRange(local.Describe());
+                }
+            }
+            else
+            {
+                store.Probe();
+                details = [.. store.Describe()];
+            }
+
             return new DestinationTestResult
             {
                 Ok = true,
                 Folder = folder,
                 FreeBytes = store.GetSpace(store.Root).FreeBytes,
                 Fingerprint = (store as RemoteStore)?.SeenFingerprint,
-                Details = [.. store.Describe()],
+                WriteTestSkipped = writeSkipped,
+                ProbeCleanupFailed = cleanupFailed,
+                Details = details,
             };
         }
         catch (ServerTrustException ex)

@@ -33,6 +33,7 @@ internal sealed class MainViewModel : Observable, IDisposable
     private string _logCount = string.Empty;
     private string _historyNote = string.Empty;
     private string? _historyTaskId;
+    private (string? RunId, string? Status, DateTimeOffset? FinishedAt)? _historyRunSeen;
     private int _historyGeneration;
     private string _serviceText = string.Empty;
     private bool _serviceOk;
@@ -153,6 +154,15 @@ internal sealed class MainViewModel : Observable, IDisposable
     /// <summary>The «Карточка» button: the card is shown next to the list.</summary>
     public bool ShowCard { get => _showCard; set => Set(ref _showCard, value); }
 
+    public void ShowSelectedJournal()
+    {
+        IsHistoryTab = false;
+        IsProgressTab = false;
+        IsLogTab = true;
+        LogSelectedOnly = true;
+        LogLevel = LogFilterLevels.All;
+    }
+
     public bool IsLogTab { get => _isLogTab; set => Set(ref _isLogTab, value); }
 
     public bool IsHistoryTab
@@ -162,7 +172,7 @@ internal sealed class MainViewModel : Observable, IDisposable
         {
             if (Set(ref _isHistoryTab, value) && value)
             {
-                LoadHistory();
+                LoadHistory(force: true);
             }
         }
     }
@@ -278,6 +288,10 @@ internal sealed class MainViewModel : Observable, IDisposable
 
     /// <summary>«Изменение — только для администраторов» next to the toolbar.</summary>
     public bool ShowAdminsOnly => ShowsTaskManagement && IsConnected && !CanEdit;
+
+    public bool ShowsTaskTest => ShowsTaskManagement && DesktopPlatform.Current.SupportsBackupControls;
+
+    public bool CanTest => ShowsTaskTest && !_demo && CanEdit && _selection.Count == 1;
 
     public bool CanEditOne => CanEdit && _selection.Count == 1;
 
@@ -468,6 +482,7 @@ internal sealed class MainViewModel : Observable, IDisposable
 
     public void Dispose()
     {
+        _historyGeneration++;
         _clock.Stop();
         _snackTimer.Stop();
         _monitor.Dispose();
@@ -493,7 +508,7 @@ internal sealed class MainViewModel : Observable, IDisposable
     private void ShowCommands()
     {
         foreach (string name in (string[])[nameof(IsConnected), nameof(CanOpenSettings), nameof(CanEdit), nameof(CanImportTasks), nameof(CanExportTasks), nameof(ShowAdminsOnly), nameof(CanEditOne), nameof(CanDelete),
-            nameof(CanToggle), nameof(ToggleOn), nameof(ToggleText), nameof(ToggleIcon), nameof(CanRun), nameof(CanStop), nameof(CanPause),
+            nameof(CanToggle), nameof(ToggleOn), nameof(ToggleText), nameof(ToggleIcon), nameof(CanTest), nameof(CanRun), nameof(CanStop), nameof(CanPause),
             nameof(IsPaused), nameof(PauseText), nameof(PauseIcon), nameof(CanRestore)])
         {
             Changed(name);
@@ -558,11 +573,7 @@ internal sealed class MainViewModel : Observable, IDisposable
         ShowProgress();
         ApplyTheme();
         ShowCommands();
-        if (_selected is not null && snapshot.States.FirstOrDefault(s => Describe.SameId(s.TaskId, _selected.TaskId)) is { LastRun.RunId: { } lastRun }
-            && _historyRunSeen != lastRun)
-        {
-            LoadHistory();
-        }
+        LoadHistory();
     }
 
     private void ShowUserRights()
@@ -579,8 +590,6 @@ internal sealed class MainViewModel : Observable, IDisposable
             : Strings.RightsAdmin;
         UserText = hello?.User is { } user ? Strings.Format(Strings.UserWithRights, user, rights) : string.Empty;
     }
-
-    private string? _historyRunSeen;
 
     private void ShowProgress()
     {
@@ -802,6 +811,13 @@ internal sealed class MainViewModel : Observable, IDisposable
             Name = task.Name,
             Subtitle = Strings.Format(Strings.CardSubtitle, Words.BackupType(task.BackupType), task.Enabled ? Strings.CardEnabled : Strings.CardDisabled),
             Error = _selected!.State == RowState.Running ? null : error,
+            PathCheck = ShowsTaskTest ? state?.SourceVolume?.PathCheck : null,
+            IsMirror = task.BackupType == BackupTypes.Mirror,
+            UsesArchive = task.BackupType != BackupTypes.Mirror && task.Archive.Format is ArchiveFormats.Zip or ArchiveFormats.SevenZip,
+            ShortensPaths = task.Layout.ShortenIncompatiblePaths && task.BackupType != BackupTypes.Mirror && task.Archive.Format == ArchiveFormats.None,
+            CanConfigurePaths = CanEdit && !task.Layout.ShortenIncompatiblePaths && task.BackupType != BackupTypes.Mirror
+                && task.Archive.Format == ArchiveFormats.None && task.Sources.Any(source => source.Kind != SourceKinds.Ssh)
+                && task.Destinations.Any(destination => DestinationKinds.IsFileSystem(destination.Kind)),
             Rows = rows,
             State = _selected.State,
         };
@@ -850,23 +866,37 @@ internal sealed class MainViewModel : Observable, IDisposable
 
     private async void LoadHistory(bool force = false)
     {
-        if (!force && !_isHistoryTab && _historyTaskId == _selected?.TaskId)
+        var task = _selected;
+        if (!Describe.SameId(_historyTaskId, task?.TaskId))
         {
-            return;
+            _historyGeneration++;
+            _historyTaskId = task?.TaskId;
+            _historyRunSeen = null;
+            History.Clear();
+            HistoryNote = string.Empty;
         }
 
-        int generation = ++_historyGeneration;
-        var task = _selected;
-        _historyTaskId = task?.TaskId;
-        History.Clear();
         if (task is null)
         {
             HistoryNote = Strings.HistorySelectTask;
             return;
         }
 
-        _historyRunSeen = _monitor.Snapshot?.States.FirstOrDefault(s => Describe.SameId(s.TaskId, task.TaskId))?.LastRun?.RunId;
-        HistoryNote = string.Empty;
+        if (!_isHistoryTab)
+        {
+            return;
+        }
+
+        // The service saves the run twice with the same ID: first unfinished, then with its final result and counts.
+        var last = _monitor.Snapshot?.States.FirstOrDefault(s => Describe.SameId(s.TaskId, task.TaskId))?.LastRun;
+        var runState = (last?.RunId, last?.Status, last?.FinishedAt);
+        if (!force && _historyRunSeen == runState)
+        {
+            return;
+        }
+
+        _historyRunSeen = runState;
+        int generation = ++_historyGeneration;
         try
         {
             var result = _demo
@@ -878,6 +908,7 @@ internal sealed class MainViewModel : Observable, IDisposable
                 return;
             }
 
+            History.Clear();
             foreach (var run in result.Runs)
             {
                 History.Add(DescribeRun(run));
@@ -889,6 +920,7 @@ internal sealed class MainViewModel : Observable, IDisposable
         {
             if (generation == _historyGeneration)
             {
+                _historyRunSeen = null;
                 HistoryNote = ex.Message;
             }
         }

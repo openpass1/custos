@@ -93,10 +93,15 @@ public static class SourceScanner
     public static bool Measure(TaskSource source, string readRoot, FileFilter filter, Action<long> addBytes,
         Action<string, string> onProblem, CancellationToken cancellationToken,
         Func<string, string?>? skipFolder = null, Func<string, bool>? isRegularFile = null,
-        Func<string, string, bool>? excludeFolder = null)
+        Func<string, string, bool>? excludeFolder = null, Action<string, string>? onFile = null,
+        Action<string>? onFolder = null)
     {
         ArgumentNullException.ThrowIfNull(addBytes);
-        return Walk(source, readRoot, filter, (info, _, _) => addBytes(info.Length), null, onProblem,
+        return Walk(source, readRoot, filter, (info, relative, original) =>
+        {
+            addBytes(info.Length);
+            onFile?.Invoke(relative, original);
+        }, onFolder, onProblem,
             skipFolder, null, isRegularFile, excludeFolder, cancellationToken).Found;
     }
 
@@ -136,18 +141,57 @@ public static class SourceScanner
         {
             cancellationToken.ThrowIfCancellationRequested();
             var (readDir, relativeDir) = pending.Pop();
-            foreach (var entry in Entries(readDir, ex =>
+            HashSet<string>? replacementNames = null;
+            foreach (var listed in Entries(readDir, ex =>
             {
                 unreadable++;
                 onProblem(Combine(originalRoot, relativeDir), ex.Message);
             }, cancellationToken))
             {
+                var entry = listed;
                 string relative = relativeDir.Length == 0 ? entry.Name : Path.Combine(relativeDir, entry.Name);
                 string original = Combine(originalRoot, relative);
                 FileAttributes attributes;
                 try
                 {
-                    attributes = entry.Attributes;
+                    if (!OperatingSystem.IsWindows() && entry.Name.Contains('�', StringComparison.Ordinal))
+                    {
+                        // POSIX directory entries have byte names. .NET substitutes U+FFFD for malformed UTF-8.
+                        // Reopen the spelling CUSTOS can actually store, once. This also handles a real U+FFFD
+                        // file and an invalid sibling that both appear under the same .NET name.
+                        bool potentiallyIncluded = entry is DirectoryInfo
+                            ? source.Recursive && filter.IncludesFolder(entry.Name, relative, original, 0)
+                            : filter.IncludesFile(entry.Name, relative, original, 0);
+                        if (!potentiallyIncluded)
+                        {
+                            continue;
+                        }
+
+                        if (!(replacementNames ??= new(StringComparer.Ordinal)).Add(entry.Name))
+                        {
+                            unreadable++;
+                            onProblem(original, Messages.SourceNameAmbiguous);
+                            continue;
+                        }
+
+                        try
+                        {
+                            attributes = File.GetAttributes(entry.FullName);
+                        }
+                        catch (Exception ex) when (ex is FileNotFoundException or DirectoryNotFoundException)
+                        {
+                            unreadable++;
+                            onProblem(original, Messages.SourceNameAmbiguous);
+                            continue;
+                        }
+
+                        entry = attributes.HasFlag(FileAttributes.Directory)
+                            ? new DirectoryInfo(entry.FullName) : new FileInfo(entry.FullName);
+                    }
+                    else
+                    {
+                        attributes = entry.Attributes;
+                    }
                 }
                 catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Security.SecurityException)
                 {
@@ -246,7 +290,20 @@ public static class SourceScanner
     public static string TopFolderName(string sourcePath)
     {
         ArgumentNullException.ThrowIfNull(sourcePath);
+        bool drivePath = sourcePath.Length >= 3 && char.IsAsciiLetter(sourcePath[0])
+            && sourcePath[1] == ':' && sourcePath[2] is '\\' or '/';
+        if (!OperatingSystem.IsWindows() && (drivePath || BackupEngine.IsNetworkPath(sourcePath)))
+        {
+            // Only a drive path or UNC uses Windows separators when read on Unix.
+            sourcePath = sourcePath.Replace('\\', '/');
+        }
+
         string trimmed = TrimSeparator(sourcePath);
+        if (drivePath && trimmed.Length == 2)
+        {
+            return trimmed[..1];
+        }
+
         string name = Path.GetFileName(trimmed);
         if (name.Length == 0)
         {
@@ -262,6 +319,19 @@ public static class SourceScanner
         }
 
         return name.Length == 0 ? "Source" : name;
+    }
+
+    public static string UniqueTargetName(HashSet<string> used, string name)
+    {
+        ArgumentNullException.ThrowIfNull(used);
+        string candidate = name;
+        for (int i = 2; !used.Add(candidate); i++)
+        {
+            string extension = Path.GetExtension(name);
+            candidate = string.Concat(Path.GetFileNameWithoutExtension(name), " (", i.ToString(System.Globalization.CultureInfo.InvariantCulture), ")", extension);
+        }
+
+        return candidate;
     }
 
     private static ScannedFile Describe(int index, string relative, string original, FileInfo info) => new()
@@ -298,6 +368,13 @@ public static class SourceScanner
 
     private static string TrimSeparator(string path)
     {
+        if (!OperatingSystem.IsWindows())
+        {
+            // A backslash is an ordinary Unix filename byte, including at the end of a directory name.
+            string native = path.TrimEnd('/');
+            return native.Length == 0 ? path : native;
+        }
+
         string trimmed = path.TrimEnd('\\', '/');
         // Keep the separator of a drive root: "D:" alone means "current folder on D:".
         return trimmed.Length == 2 && trimmed[1] == ':' ? trimmed + Path.DirectorySeparatorChar : trimmed.Length == 0 ? path : trimmed;

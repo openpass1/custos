@@ -37,7 +37,7 @@ public sealed partial class BackupEngine
                 byte[]? security = null;
                 foreach (var target in targets)
                 {
-                    string copy = target.Store.Combine(target.WriteFolder, context.Target, folder);
+                    string copy = target.CombinePhysical(target.WriteFolder, Path.Combine(context.Target, folder));
                     if (!target.Store.FolderExists(copy))
                     {
                         continue;

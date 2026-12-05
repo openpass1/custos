@@ -63,16 +63,21 @@ public sealed class FileFilterTests
     [InlineData(@"D:\Data", "Data")]
     [InlineData(@"D:\Data\", "Data")]
     [InlineData(@"D:\", "D")]
+    [InlineData("D:/", "D")]
     [InlineData(@"\\nas\share", "share")]
     [InlineData(@"\\nas\share\", "share")]
     [InlineData(@"\\nas\share\docs", "docs")]
     public void The_top_folder_is_named_after_the_source(string source, string expected)
     {
-        if (!OperatingSystem.IsWindows())
-        {
-            source = source.Replace('\\', '/');
-        }
+        Assert.Equal(expected, SourceScanner.TopFolderName(source));
+    }
 
+    [Theory]
+    [InlineData(@"/data/D:\", @"D:\")]
+    [InlineData(@"/data/report:2026\summary/", @"report:2026\summary")]
+    public void The_top_folder_keeps_literal_unix_name_characters(string source, string expected)
+    {
+        Assert.SkipWhen(OperatingSystem.IsWindows(), "These are native Unix directory names.");
         Assert.Equal(expected, SourceScanner.TopFolderName(source));
     }
 

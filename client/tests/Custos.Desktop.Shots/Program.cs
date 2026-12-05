@@ -127,7 +127,12 @@ internal static class Program
         File.Delete(cobian);
         if (!MenuWorks() | !EditorWorks() | !NewTaskWorks() | !SelectionWorks() | !ToolbarWorks(folder)
             | !OfflineAppearanceWorks() | !UpdateChannelWorks() | !JournalTimestampsIncludeDate()
-            | !MonitorIndicatorWorks() | !BackupControlsWork() | !ConnectionFormCheck.Run() | !cobianWorks)
+            | !MonitorIndicatorWorks() | !PathCheckCardWorks() | !BackupControlsWork() | !ConnectionFormCheck.Run() | !cobianWorks)
+        {
+            return 1;
+        }
+
+        if (OperatingSystem.IsLinux() && !LinuxPickerPreservesPaths())
         {
             return 1;
         }
@@ -169,6 +174,85 @@ internal static class Program
         return true;
     }
 
+    private static bool PathCheckCardWorks()
+    {
+        var window = App.CreateMainWindow(demo: true);
+        var vm = window.ViewModel;
+        try
+        {
+            window.Show();
+            vm.Start();
+            var snapshot = DemoData.Snapshot();
+            var task = snapshot.Tasks.First(t => t.Name == "Accounting");
+            task.Archive.Format = ArchiveFormats.None;
+            var state = snapshot.States.First(s => s.TaskId == task.Id);
+            var check = new PathCheckInfo
+            {
+                CheckedAt = DemoData.Now, Issues = 2, Incomplete = true,
+                Destinations = [new string('x', 8192), "multi\nline", "NAS A", "NAS B", "NAS C"],
+                ReportPath = "path-check.txt",
+            };
+            state.SourceVolume = new SourceVolumeInfo(9000) { PathCheck = check };
+            void Refresh()
+            {
+                snapshot.Version++;
+                vm.Monitor.SimulateSnapshot(snapshot);
+                Pump();
+            }
+
+            Refresh();
+            vm.SelectedTask = vm.Tasks.First(t => t.TaskId == task.Id);
+            vm.ShowCard = true;
+            Pump();
+            bool offersFix = vm.Card is { HasPathCheck: true, NeedsAttention: true, ShowPathSettings: true, ShowArchiveSettings: true, HasPathReport: true }
+                && vm.Card.PathCheckDetails == string.Join(Environment.NewLine, DesktopStrings.PathCheckLimited, "NAS A", "NAS B");
+
+            Click(window, DesktopStrings.PathCheckArchive);
+            var editor = window.OwnedWindows.OfType<EditorWindow>().FirstOrDefault();
+            bool archiveLink = editor?.Model.Page is ArchivePage && task.Archive.Format == ArchiveFormats.None;
+            editor?.Close();
+            Pump();
+
+            task.Layout.ShortenIncompatiblePaths = true;
+            Refresh();
+            bool shortened = vm.Card is { HasPathCheck: false, NeedsAttention: false };
+            check.UnresolvedIssues = 1;
+            Refresh();
+            bool rootConflict = vm.Card is { HasPathCheck: true, NeedsAttention: true, ShowPathSettings: false, ShowArchiveSettings: false }
+                && vm.Card.PathCheckSummary == Strings.Format(DesktopStrings.PathCheckIssues, Describe.Number(1), Describe.Time(check.CheckedAt));
+
+            task.Layout.ShortenIncompatiblePaths = false;
+            task.Archive.Format = ArchiveFormats.Zip;
+            check.Issues = check.UnresolvedIssues = 0;
+            Refresh();
+            bool archiveClean = vm.Card is { HasPathCheck: false, NeedsAttention: false };
+            check.Issues = check.UnresolvedIssues = 1;
+            Refresh();
+            bool archiveName = vm.Card is { HasPathCheck: true, NeedsAttention: true, ShowArchiveSettings: false }
+                && vm.Card.PathCheckHelp == DesktopStrings.PathCheckArchiveHelp;
+            check.Issues = check.UnresolvedIssues = 0;
+            check.CheckFailed = true;
+            Refresh();
+            bool scanFailure = vm.Card is { HasPathCheck: true, NeedsAttention: true };
+
+            // An imported mirror may retain the optional flag; its paths must still match exactly.
+            task.BackupType = BackupTypes.Mirror;
+            task.Archive.Format = ArchiveFormats.None;
+            task.Layout.ShortenIncompatiblePaths = true;
+            check.CheckFailed = false;
+            check.Issues = check.UnresolvedIssues = 1;
+            Refresh();
+            bool mirror = vm.Card is { HasPathCheck: true, NeedsAttention: true, ShowPathSettings: false, ShowArchiveSettings: false }
+                && vm.Card.PathCheckHelp == DesktopStrings.PathCheckMirrorHelp;
+            Console.WriteLine($"Path check: offers settings={offersFix}, archive link={archiveLink}, shortened={shortened}, unresolved={rootConflict}, archive clean={archiveClean}, archive conflict={archiveName}, scan failure={scanFailure}, mirror={mirror}.");
+            return offersFix && archiveLink && shortened && rootConflict && archiveClean && archiveName && scanFailure && mirror;
+        }
+        finally
+        {
+            Close(window);
+        }
+    }
+
     private static bool MonitorIndicatorWorks()
     {
         var window = App.CreateMainWindow(demo: true);
@@ -181,22 +265,22 @@ internal static class Program
             foreach (string theme in new[] { "light", "dark" })
             {
                 model.SetDemoTheme(theme);
-                foreach (var expected in new (string State, string Icon, string Tone)[]
+                foreach (var expected in new (string State, string Tone)[]
                 {
-                    (ServerLinkStates.Approved, "cloud_done", "ok"),
-                    (ServerLinkStates.Offline, "cloud_off", "warn"),
-                    (ServerLinkStates.Approved, "cloud_done", "ok"),
-                    (ServerLinkStates.Pending, "cloud_sync", ""),
-                    (ServerLinkStates.Connecting, "cloud_sync", ""),
-                    (ServerLinkStates.Disabled, "cloud_off", "warn"),
-                    (ServerLinkStates.Off, "cloud_off", ""),
+                    (ServerLinkStates.Approved, "ok"),
+                    (ServerLinkStates.Offline, "warn"),
+                    (ServerLinkStates.Approved, "ok"),
+                    (ServerLinkStates.Pending, ""),
+                    (ServerLinkStates.Connecting, ""),
+                    (ServerLinkStates.Disabled, "warn"),
+                    (ServerLinkStates.Off, ""),
                 })
                 {
                     snapshot.Version++;
                     snapshot.Server = new ServerLinkInfo { State = expected.State, ServerHost = "monitor.example.org" };
                     model.Monitor.SimulateSnapshot(snapshot);
                     Pump();
-                    if (model.ServerStatus.Icon != expected.Icon || indicator.IsVisible != (expected.Tone.Length > 0)
+                    if (indicator.IsVisible != (expected.Tone.Length > 0)
                         || indicator.Classes.Contains("ok") != (expected.Tone == "ok")
                         || indicator.Classes.Contains("warn") != (expected.Tone == "warn"))
                     {
@@ -728,18 +812,79 @@ internal static class Program
         Pump();
         Click(editor, Strings.SourceAddTitle);
         bool source = AddWithOk<SourceDialog>(editor, folder, out string sourceNote);
+        var folders = new[] { Path.Combine(folder, "2024"), Path.Combine(folder, "2025") };
+        var files = new[] { Path.Combine(folder, "July; notes.txt"), Path.Combine(folder, "August.txt") };
+        bool severalFolders = AddPickedSources(editor, Strings.SourceFolder, folders);
+        bool severalFiles = AddPickedSources(editor, Strings.SourceFile, files);
 
         model.Open(Strings.PageDestinations);
         Pump();
         Click(editor, Strings.DestinationAddTitle);
         bool destination = AddWithOk<DestinationDialog>(editor, folder + "-copies", out string destinationNote);
 
-        bool full = model.Collect()?.BackupType == BackupTypes.Full;
-        bool ok = source && destination && full;
-        Console.WriteLine(ok ? "New task: a local source folder and a local destination folder are added with «ОК»."
-            : $"New task: source={sourceNote}, destination={destinationNote}, full={full}.");
+        var shorten = model.Page.Items.OfType<SwitchItem>().Single(item => item.Title == DesktopStrings.ShortenPaths);
+        bool optIn = shorten.IsVisible && !shorten.On;
+        shorten.On = true;
+        var task = model.Collect();
+        bool full = task?.BackupType == BackupTypes.Full;
+        bool complete = task is not null && task.Sources.Select(s => s.Path).SequenceEqual(new[] { folder }.Concat(folders).Concat(files))
+            && task.Sources.Select(s => s.Id).Distinct().Count() == 5 && task.Sources[0].Recursive
+            && task.Sources.Skip(1).Take(2).All(s => s.Kind == SourceKinds.Folder && !s.Recursive)
+            && task.Sources.Skip(3).All(s => s.Kind == SourceKinds.File && s.Recursive);
+        bool ok = source && severalFolders && severalFiles && destination && full && optIn && task!.Layout.ShortenIncompatiblePaths && complete;
+        Console.WriteLine(ok ? "New task: single source, folder and file multi-selection, cancellation and individual source IDs checked."
+            : $"New task: source={sourceNote}, multi-folder={severalFolders}, multi-file={severalFiles}, saved={complete}, destination={destinationNote}, full={full}.");
         editor.Close();
         Close(window);
+        return ok;
+    }
+
+    private static bool AddPickedSources(EditorWindow editor, string kind, string[] paths)
+    {
+        Click(editor, Strings.SourceAddTitle);
+        if (editor.OwnedWindows.OfType<SourceDialog>().FirstOrDefault() is not { } dialog)
+        {
+            return false;
+        }
+
+        dialog.Items.OfType<RowItem>().SelectMany(r => r.Items).OfType<RadioItem>().Single(r => r.Title == kind).On = true;
+        dialog.Items.OfType<CheckItem>().Single().On = false;
+        dialog.SetPickedPaths(paths);
+        dialog.SetPickedPaths([]); // cancelling a second picker must keep the original selection
+        Pump();
+        var field = dialog.Items.OfType<TextItem>().Single();
+        bool preview = field.Multiline && field.Text == string.Join(Environment.NewLine, paths);
+        Click(dialog, Strings.ButtonOk);
+        Pump();
+        return preview && !dialog.IsVisible;
+    }
+
+    private static bool LinuxPickerPreservesPaths()
+    {
+        Custos.Core.CustosEdition.UseLinux();
+        using var monitor = new ServiceMonitor();
+        var owner = new Window();
+        owner.Show();
+        var dialog = new SourceDialog(new EditorContext(monitor), new TaskSource { Kind = SourceKinds.File }, allowMultiple: true);
+        string[] paths = ["/srv/photos/two\nlines.txt", @"/srv/photos/literal\name with a trailing space "];
+        var opened = dialog.ShowAsync(owner);
+        dialog.SetPickedPaths(paths);
+        Pump();
+        Click(dialog, Strings.ButtonOk);
+        Pump();
+        bool ok = opened.IsCompletedSuccessfully && opened.Result && dialog.Sources.Select(source => source.Path).SequenceEqual(paths);
+        foreach (var source in dialog.Sources)
+        {
+            var edit = new SourceDialog(new EditorContext(monitor), source);
+            var edited = edit.ShowAsync(owner);
+            Pump();
+            Click(edit, Strings.ButtonOk);
+            Pump();
+            ok &= edited.IsCompletedSuccessfully && edited.Result && edit.Sources.Single().Path == source.Path;
+        }
+        Console.WriteLine($"Linux source picker preserves literal names: {ok}.");
+        dialog.Close();
+        owner.Close();
         return ok;
     }
 
@@ -876,11 +1021,11 @@ internal static class Program
         var settings = window.FindControl<Button>("SettingsButton")!;
         bool Inside() => settings.TranslatePoint(new Point(settings.Bounds.Width, 0), window) is { } p && p.X <= window.Bounds.Width + 0.5;
         bool Shown(string name) => window.FindControl<Control>(name)!.IsVisible;
-        bool Wide() => Shown("CloneButton") && Shown("RestoreButton") && !Shown("MoreButton") && Inside();
+        bool Wide() => Shown("TestButton") && !Shown("CompactTestItem") && Shown("CloneButton") && Shown("RestoreButton") && !Shown("MoreButton") && Inside();
         bool full = Wide();
         window.Width = 900;
         Pump();
-        bool narrow = !Shown("CloneButton") && !Shown("RestoreButton") && Shown("MoreButton") && Inside();
+        bool narrow = !Shown("TestButton") && Shown("CompactTestItem") && !Shown("CloneButton") && !Shown("RestoreButton") && Shown("MoreButton") && Inside();
         Save(window, Path.Combine(folder, "13-uzkiy-ekran-svetloe.png"));
         window.Width = 420;
         Pump();

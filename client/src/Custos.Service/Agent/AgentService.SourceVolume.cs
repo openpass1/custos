@@ -23,16 +23,48 @@ internal sealed partial class AgentService
 
     private bool SourceVolumesEnabled => _platform?.SupportsSourceVolume == true;
 
-    private sealed class SourceVolumeWork(TaskDefinition task, SourceVolumeInfo info)
+    private static bool TestsFilePaths => !CustosEdition.IsLegacy;
+
+    private sealed class SourceVolumeWork(TaskDefinition task, SourceVolumeInfo info, bool manual = false, bool probe = true)
     {
         public TaskDefinition Task { get; } = task;
+        public bool Manual { get; } = manual;
+        public bool Probe { get; } = probe;
         public SourceVolumeInfo Info { get; set; } = info;
     }
 
     private static bool CanMeasureSourceVolume(TaskDefinition task) =>
         task.Sources.Count > 0 && task.Sources.All(s => s.Kind is SourceKinds.Folder or SourceKinds.File or SourceKinds.Unc);
 
-    private void SourceVolumeTaskChanged(TaskDefinition? saved, string? deletedTaskId)
+    public OkResult QueueTaskTest(string taskId)
+    {
+        if (!TestsFilePaths)
+        {
+            throw new AgentRequestException(PipeProtocol.Errors.UnknownMethod, Messages.PathCheckUnsupported);
+        }
+
+        lock (_lock)
+        {
+            var task = _config.GetTask(taskId) ?? throw NotFound();
+            if (_sourceVolumes.TryGetValue(taskId, out var previous) && previous.Task.Revision == task.Revision && previous.Manual &&
+                (previous.Info.Queued || previous.Info.Checking))
+            {
+                return new OkResult { Ok = true };
+            }
+
+            _sourceVolumes[taskId] = new SourceVolumeWork(task, new SourceVolumeInfo(previous?.Info.Bytes, Queued: true), manual: true);
+            if (_sourceVolumeCurrent is { } current && SameId(current.Task.Id, taskId))
+            {
+                _sourceVolumeCancel?.Cancel();
+            }
+        }
+
+        WakeSourceVolumes();
+        PublishSnapshot();
+        return new OkResult { Ok = true };
+    }
+
+    private void SourceVolumeTaskChanged(TaskDefinition? saved, string? deletedTaskId, bool probe = true, bool credentialsChanged = false)
     {
         if (!SourceVolumesEnabled || (saved is null && deletedTaskId is null))
         {
@@ -44,17 +76,21 @@ internal sealed partial class AgentService
             if (deletedTaskId is not null)
             {
                 _sourceVolumes.Remove(deletedTaskId);
+                if (TestsFilePaths)
+                {
+                    TaskPathCheck.DeleteReport(deletedTaskId);
+                }
             }
             else if (saved is not null && _config.GetTask(saved.Id)?.Revision == saved.Revision)
             {
-                if (_sourceVolumes.TryGetValue(saved.Id, out var previous) && previous.Task.Revision == saved.Revision)
+                if (!credentialsChanged && _sourceVolumes.TryGetValue(saved.Id, out var previous) && previous.Task.Revision == saved.Revision)
                 {
                     return;
                 }
 
-                if (CanMeasureSourceVolume(saved))
+                if (TestsFilePaths || CanMeasureSourceVolume(saved))
                 {
-                    _sourceVolumes[saved.Id] = new SourceVolumeWork(saved, new SourceVolumeInfo(null, Queued: true));
+                    _sourceVolumes[saved.Id] = new SourceVolumeWork(saved, new SourceVolumeInfo(null, Queued: true), probe: probe);
                 }
                 else
                 {
@@ -75,9 +111,36 @@ internal sealed partial class AgentService
         WakeSourceVolumes();
     }
 
+    private void RecheckCredentials(IEnumerable<string> changed)
+    {
+        if (!TestsFilePaths)
+        {
+            return;
+        }
+
+        var ids = changed.ToHashSet(StringComparer.OrdinalIgnoreCase);
+        if (ids.Count == 0)
+        {
+            return;
+        }
+
+        foreach (string id in ids)
+        {
+            LocalStore.ForgetPathProfiles(id);
+        }
+
+        foreach (var task in _config.GetTasks().Where(task =>
+            task.Sources.Any(s => s.CredentialId is { } id && ids.Contains(id)) ||
+            task.Destinations.Any(d => d.CredentialId is { } id && ids.Contains(id)) ||
+            task.DbServers.Any(db => db.CredentialId is { } id && ids.Contains(id))))
+        {
+            SourceVolumeTaskChanged(task, null, credentialsChanged: true);
+        }
+    }
+
     private SourceVolumeInfo? DescribeSourceVolume(TaskDefinition task, RunRecord? lastRun, RunRecord? lastSuccess)
     {
-        if (!SourceVolumesEnabled || task.Sources.Count == 0)
+        if (!SourceVolumesEnabled || (!TestsFilePaths && task.Sources.Count == 0))
         {
             return null;
         }
@@ -91,13 +154,13 @@ internal sealed partial class AgentService
             }
         }
 
-        if (OperatingSystem.IsWindows() && CanMeasureSourceVolume(task))
+        if (TestsFilePaths && CanMeasureSourceVolume(task))
         {
             // A snapshot can see a save before its scan is queued. Run history has no revision proving it used these filters.
             return volume ?? new SourceVolumeInfo(null, Queued: true);
         }
 
-        if (volume is not null && (!volume.Queued || volume.Bytes is not null))
+        if (volume?.Bytes is not null)
         {
             return volume;
         }
@@ -136,7 +199,14 @@ internal sealed partial class AgentService
         {
             if (_config.GetTask(task.Id)?.Revision == task.Revision)
             {
-                _sourceVolumes[task.Id] = new SourceVolumeWork(task, new SourceVolumeInfo(bytes));
+                if (TestsFilePaths && _sourceVolumes.TryGetValue(task.Id, out var work) && work.Task.Revision == task.Revision)
+                {
+                    work.Info = work.Info with { Bytes = bytes };
+                }
+                else
+                {
+                    _sourceVolumes[task.Id] = new SourceVolumeWork(task, new SourceVolumeInfo(bytes, Queued: TestsFilePaths));
+                }
             }
         }
     }
@@ -154,7 +224,10 @@ internal sealed partial class AgentService
                     SourceVolumeWork? work;
                     lock (_lock)
                     {
-                        work = _current is null ? _sourceVolumes.Values.FirstOrDefault(job => job.Info.Queued) : null;
+                        work = _current is null
+                            ? _sourceVolumes.Values.FirstOrDefault(job => job.Info.Queued && job.Manual)
+                                ?? _sourceVolumes.Values.FirstOrDefault(job => job.Info.Queued)
+                            : null;
                         if (work is null)
                         {
                             break;
@@ -165,11 +238,12 @@ internal sealed partial class AgentService
                         work.Info = new SourceVolumeInfo(null, Checking: true);
                     }
 
+                    using var check = TestsFilePaths ? new TaskPathCheck(work.Task) : null;
                     long? total = null;
                     try
                     {
                         PublishSnapshot();
-                        var measurement = Task.Run(() => MeasureSourceVolume(work, cancel.Token));
+                        var measurement = Task.Run(() => MeasureSourceVolume(work, check, cancel.Token));
                         long? published = null;
                         while (await Task.WhenAny(measurement, Task.Delay(SourceVolumeUpdateInterval, stoppingToken)).ConfigureAwait(false) != measurement
                             && !stoppingToken.IsCancellationRequested)
@@ -196,6 +270,7 @@ internal sealed partial class AgentService
                     catch (Exception ex) when (ex is not OutOfMemoryException)
 #pragma warning restore CA1031
                     {
+                        check?.Unavailable(work.Task.Name, ex.Message);
                         ServiceLog.SourceVolumeFailed(logger, ex, work.Task.Id);
                     }
                     finally
@@ -208,7 +283,7 @@ internal sealed partial class AgentService
                             {
                                 work.Info = cancel.IsCancellationRequested
                                     ? new SourceVolumeInfo(null, Queued: true)
-                                    : new SourceVolumeInfo(total);
+                                    : new SourceVolumeInfo(total) { PathCheck = check?.Finish((level, line) => Log(level, line, work.Task.Id), work.Manual) };
                             }
                         }
                     }
@@ -225,42 +300,93 @@ internal sealed partial class AgentService
         }
     }
 
-    private long? MeasureSourceVolume(SourceVolumeWork work, CancellationToken cancellationToken)
+    private long? MeasureSourceVolume(SourceVolumeWork work, TaskPathCheck? check, CancellationToken cancellationToken)
     {
         var task = work.Task;
-        var variables = PathVariables.For(Platform, task, DateTime.Now);
+        var now = DateTime.Now;
+        var variables = PathVariables.For(Platform, task, now);
         var filter = new FileFilter(task.Filters);
         var excluded = CustosEdition.IsLinux ? LocalDestinationRoots(task, variables) : [];
+        var usedTargets = new HashSet<string>(task.Archive.Format == ArchiveFormats.None && FilePathMap.IsUnix
+            ? PathNames.Comparer : StringComparer.OrdinalIgnoreCase);
+        if (task.DbServers.Count > 0)
+        {
+            usedTargets.Add(Custos.Core.Databases.DbTools.SetFolder);
+        }
+
+        if (check is not null)
+        {
+            PreparePathCheck(work, check, variables, now, cancellationToken);
+        }
+
         long total = 0;
+        bool complete = task.Sources.Count > 0;
         var update = Stopwatch.StartNew();
         foreach (var source in task.Sources)
         {
             cancellationToken.ThrowIfCancellationRequested();
             string path = variables.Expand(source.Path, out string? problem);
-            if (problem is not null || !Path.IsPathFullyQualified(path))
+            if (source.Kind is not (SourceKinds.File or SourceKinds.Folder or SourceKinds.Unc))
             {
-                return null;
+                check?.Unavailable(source.Host ?? path, Messages.PathCheckRemoteFiles, failed: false);
+                complete = false;
+                continue;
             }
 
-            // Use the source account and filters of the backup. Only metadata is read.
-            using var session = Platform.OpenSession(BackupEngine.IsNetworkPath(path) ? source.CredentialId : null);
-            var expanded = new TaskSource { Path = path, Recursive = source.Recursive };
-            bool complete = true;
-            bool found = session.Run(() =>
+            if (problem is not null || (!Path.IsPathFullyQualified(path) && !BackupEngine.IsNetworkPath(path)))
             {
-                string readRoot = session.LocalPath(path);
-                string? canonical = excluded.Count == 0 ? null : Platform.CanonicalLocalPath(Path.GetFullPath(readRoot));
-                return SourceScanner.Measure(expanded, readRoot, filter, AddFile, (_, _) => complete = false,
-                    cancellationToken, Platform.SkipFolder, Platform.IsRegularSourceFile,
-                    (read, _) => canonical is not null && excluded.Contains(Path.Combine(canonical, Path.GetRelativePath(readRoot, read))));
-            });
-            if (!found || !complete)
+                SourceProblem(path, problem ?? Messages.Format(Messages.PathNotAbsolute, path));
+                continue;
+            }
+
+            try
             {
-                return null;
+                // Impersonation matches the actual run; only the metadata selected by the backup filters is read.
+                using var session = Platform.OpenSession(BackupEngine.IsNetworkPath(path) ? source.CredentialId : null);
+                bool found = session.Run(() =>
+                {
+                    string readRoot = session.LocalPath(path);
+                    string? canonical = excluded.Count == 0 ? null : Platform.CanonicalLocalPath(Path.GetFullPath(readRoot));
+                    bool isFile = check is not null && File.Exists(readRoot);
+                    string prefix = string.Empty;
+                    if (check is not null && (isFile || task.Layout.KeepTopDir && Directory.Exists(readRoot)))
+                    {
+                        prefix = SourceScanner.UniqueTargetName(usedTargets,
+                            isFile ? Path.GetFileName(readRoot) : SourceScanner.TopFolderName(path));
+                    }
+
+                    if (check is not null && !isFile && prefix.Length > 0 && !task.Layout.DeleteEmptyDirs)
+                    {
+                        check.Check(path, prefix, directory: true);
+                    }
+
+                    var expanded = new TaskSource { Path = path, Recursive = source.Recursive };
+                    return SourceScanner.Measure(expanded, readRoot, filter, AddFile, SourceProblem,
+                        cancellationToken, Platform.SkipFolder, Platform.IsRegularSourceFile,
+                        (read, _) => canonical is not null && excluded.Contains(Path.Combine(canonical, Path.GetRelativePath(readRoot, read))),
+                        check is null ? null : (relative, original) => check.Check(original, isFile ? prefix : Path.Combine(prefix, relative), false),
+                        check is null || task.Layout.DeleteEmptyDirs ? null :
+                            relative => check.Check(Path.Combine(path, relative), Path.Combine(prefix, relative), true));
+                });
+
+                if (!found)
+                {
+                    SourceProblem(path, Messages.Format(Messages.SourceNotFound, path));
+                }
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or BackupException or ArgumentException)
+            {
+                SourceProblem(path, ex.Message);
             }
         }
 
-        return total;
+        return complete ? total : null;
+
+        void SourceProblem(string path, string reason)
+        {
+            complete = false;
+            check?.Unavailable(path, reason);
+        }
 
         void AddFile(long bytes)
         {

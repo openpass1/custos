@@ -149,10 +149,10 @@ static partial class MacStrings
     /// <summary>Install CUSTOS {0}? Save any open edits. The installer restarts the backup service and the application.</summary>
     public static string UpdateAsk => Get(nameof(UpdateAsk));
 
-    /// <summary>Add a folder…</summary>
+    /// <summary>Add folders…</summary>
     public static string SourceAddFolder => Get(nameof(SourceAddFolder));
 
-    /// <summary>Add a file…</summary>
+    /// <summary>Add files…</summary>
     public static string SourceAddFile => Get(nameof(SourceAddFile));
 
     /// <summary>Network folder…</summary>
@@ -394,4 +394,67 @@ static partial class MacStrings
 
     /// <summary>Copy selected entries</summary>
     public static string LogCopySelected => Get(nameof(LogCopySelected));
+
+    /// <summary>Test</summary>
+    public static string ToolTestTask => Get(nameof(ToolTestTask));
+
+    /// <summary>Test task</summary>
+    public static string TestTask => Get(nameof(TestTask));
+
+    /// <summary>Task test queued. Results will appear in the journal.</summary>
+    public static string TaskTestQueued => Get(nameof(TaskTestQueued));
+
+    /// <summary>Shorten incompatible names and paths in the copy</summary>
+    public static string ShortenPaths => Get(nameof(ShortenPaths));
+
+    /// <summary>For disks and network folders. CUSTOS keeps the original names for restore.</summary>
+    public static string ShortenPathsHelp => Get(nameof(ShortenPathsHelp));
+
+    /// <summary>Destination path check</summary>
+    public static string PathCheckTitle => Get(nameof(PathCheckTitle));
+
+    /// <summary>Paths checked · {0}</summary>
+    public static string PathCheckClean => Get(nameof(PathCheckClean));
+
+    /// <summary>Incompatible paths: {0} · {1}</summary>
+    public static string PathCheckIssues => Get(nameof(PathCheckIssues));
+
+    /// <summary>Check incomplete · {0}</summary>
+    public static string PathCheckIncomplete => Get(nameof(PathCheckIncomplete));
+
+    /// <summary>Show in journal</summary>
+    public static string PathCheckJournal => Get(nameof(PathCheckJournal));
+
+    /// <summary>Open full report</summary>
+    public static string PathCheckReport => Get(nameof(PathCheckReport));
+
+    /// <summary>The report could not be opened. Test the task again to generate a new report.</summary>
+    public static string PathCheckReportUnavailable => Get(nameof(PathCheckReportUnavailable));
+
+    /// <summary>Configure shortening</summary>
+    public static string PathCheckFix => Get(nameof(PathCheckFix));
+
+    /// <summary>Use an archive</summary>
+    public static string PathCheckArchive => Get(nameof(PathCheckArchive));
+
+    /// <summary>Review the report to see which name or path needs to change.</summary>
+    public static string PathCheckArchiveHelp => Get(nameof(PathCheckArchiveHelp));
+
+    /// <summary>Some paths still exceed the destination limits after shortening. Review the report or choose a shorter dest...</summary>
+    public static string PathCheckShorteningHelp => Get(nameof(PathCheckShorteningHelp));
+
+    /// <summary>Some checks could not be completed.</summary>
+    public static string PathCheckLimited => Get(nameof(PathCheckLimited));
+
+    /// <summary>A mirror uses the original paths. Shorten the path at the source or choose a destination that supports it.</summary>
+    public static string PathCheckMirrorHelp => Get(nameof(PathCheckMirrorHelp));
+
+    /// <summary>You can rename the affected files or folders, or select a shorter destination path.</summary>
+    public static string PathCheckHelp => Get(nameof(PathCheckHelp));
+
+    /// <summary>Read access checked for {0}. The write test was skipped.</summary>
+    public static string PathCheckReadOnly => Get(nameof(PathCheckReadOnly));
+
+    /// <summary>In the picker, use ⌘-click or Shift-click to select several items.</summary>
+    public static string SourceMultiSelectHint => Get(nameof(SourceMultiSelectHint));
 }

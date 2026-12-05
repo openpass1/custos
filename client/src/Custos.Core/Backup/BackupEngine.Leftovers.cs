@@ -56,7 +56,7 @@ public sealed partial class BackupEngine
         try
         {
             marker = UnfinishedMarker.TryRead(store, folder.Path);
-            if (marker is null
+            if (marker is null || marker.State == UnfinishedMarker.MappedInPlaceWriting
                 || !string.Equals(marker.TaskId, run.Task.Id, StringComparison.OrdinalIgnoreCase)
                 || string.Equals(marker.RunId, run.Request.RunId, StringComparison.OrdinalIgnoreCase))
             {
@@ -75,7 +75,8 @@ public sealed partial class BackupEngine
             return;
         }
 
-        if (marker.State == UnfinishedMarker.Writing)
+        bool writing = marker.State is UnfinishedMarker.Writing or UnfinishedMarker.MappedWriting;
+        if (writing)
         {
             var changed = folder.ModifiedUtc > DateTime.MinValue
                 ? new DateTimeOffset(DateTime.SpecifyKind(folder.ModifiedUtc, DateTimeKind.Utc))
@@ -92,7 +93,7 @@ public sealed partial class BackupEngine
         try
         {
             SetCatalog.DeleteMarkedFolder(store, folder.Path);
-            _log.Write(RunLogLevel.Info, marker.State == UnfinishedMarker.Writing
+            _log.Write(RunLogLevel.Info, writing
                 ? Messages.Format(Messages.UnfinishedSetRemoved, name, target.Label, LocalTime(run, marker.Since))
                 : Messages.Format(Messages.LeftoverSetRemoved, name, target.Label));
         }
@@ -118,11 +119,44 @@ public sealed partial class BackupEngine
 
         try
         {
+            // The root may also hold the user's files. Only the names made by ProbeName / FilePathProbe
+            // qualify. A leftover trial directory can have received someone else's files since it was created.
+            string name = entry.Name[DestinationStore.ProbePrefix.Length..];
+            int dot = name.IndexOf('.', StringComparison.Ordinal);
+            string id = dot < 0 ? name : name[..dot];
+            string suffix = dot < 0 ? string.Empty : name[dot..];
+            if (!id.All(Uri.IsHexDigit))
+            {
+                return;
+            }
+
             if (entry.IsFolder)
             {
-                store.DeleteFolder(entry.Path);
+                if (id.Length == 8 && suffix is ".tmp" or ".tmp.renamed")
+                {
+                    string child = store.Combine(entry.Path, "custos.tmp");
+                    if (store.FileExists(child) && store.GetFileSize(child) == 6)
+                    {
+                        using (var contents = store.OpenRead(child))
+                        {
+                            Span<byte> marker = stackalloc byte[6];
+                            contents.ReadExactly(marker);
+                            if (!marker.SequenceEqual("CUSTOS"u8))
+                            {
+                                return;
+                            }
+                        }
+                        store.DeleteFile(child);
+                    }
+                    store.RemoveEmptyFolder(entry.Path);
+                }
+                else if (id.Length == 32 && suffix.Length == 0)
+                {
+                    store.RemoveEmptyFolder(entry.Path);
+                }
             }
-            else
+            else if ((id.Length == 8 && suffix is ".tmp" or ".tmp.custos-partial") ||
+                     (id.Length == 32 && suffix is "" or ".ok"))
             {
                 store.DeleteFile(entry.Path);
             }

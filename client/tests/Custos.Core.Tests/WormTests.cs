@@ -319,6 +319,9 @@ public sealed class WormBackupTests : IDisposable
         _temp.WriteFile("Backup/Photos/p.jpg", "photo", Modified);
         string oldTrial = _temp.WriteFile("Backup/" + DestinationStore.ProbePrefix + "aaaa1111.tmp", "CUSTOS", DateTime.UtcNow.AddDays(-2));
         string youngTrial = _temp.WriteFile("Backup/" + DestinationStore.ProbePrefix + "bbbb2222.tmp", "CUSTOS", DateTime.UtcNow.AddHours(-1));
+        string userFile = _temp.WriteFile("Backup/" + DestinationStore.ProbePrefix + "notes.txt", "keep me", DateTime.UtcNow.AddDays(-2));
+        string occupied = _temp.WriteFile("Backup/" + DestinationStore.ProbePrefix + new string('a', 32) + "/notes.txt", "keep me", Modified);
+        Directory.SetLastWriteTimeUtc(Path.GetDirectoryName(occupied)!, DateTime.UtcNow.AddDays(-2));
 
         var result = Run(task, Start);
 
@@ -330,6 +333,8 @@ public sealed class WormBackupTests : IDisposable
         Assert.True(Directory.Exists(other));
         Assert.True(Directory.Exists(unmarked));
         Assert.False(File.Exists(oldTrial));
+        Assert.True(File.Exists(userFile));
+        Assert.True(File.Exists(occupied));
         Assert.True(File.Exists(youngTrial));
         Assert.Contains(_log.Lines, l => l.Message.StartsWith(
             Messages.Format(Messages.UnfinishedSetRemoved, "Docs 2026-10-21 10-00 (Full)", _destination, "\u0001").Split('\u0001')[0], StringComparison.Ordinal));

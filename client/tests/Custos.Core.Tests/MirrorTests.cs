@@ -1,5 +1,6 @@
 using Custos.Core.Archives;
 using Custos.Core.Backup;
+using Custos.Core.Destinations;
 using Custos.Core.Model;
 
 namespace Custos.Core.Tests;
@@ -146,6 +147,159 @@ public sealed class MirrorTests : IDisposable
         Assert.True(Directory.Exists(bin));
     }
 
+    [Theory]
+    [InlineData(MirrorModes.Exact)]
+    [InlineData(MirrorModes.Safe)]
+    public void One_incompatible_target_keeps_its_previous_mirror_while_other_targets_continue(string mode)
+    {
+        string second = _temp.Combine("Other");
+        var task = NewTask(mode, _mirror, second);
+        Assert.Equal(RunStatuses.Success, Run(task, Start).Status);
+        string manifest = Path.Combine(_mirror, SetManifest.FileName);
+        byte[] before = File.ReadAllBytes(manifest);
+
+        _temp.WriteFile("Data/a.txt", "changed", Modified.AddHours(1));
+        File.Delete(_temp.Combine("Data", "sub", "b.txt"));
+        string name = new string('я', 30) + ".pdf";
+        _temp.WriteFile("Data/" + name, "long name", Modified);
+        var nas = new MirrorDestinationLimits(_mirror, new FilePathLimits(MaxComponentUtf8: 48));
+        var result = Run(task, Start.AddHours(1), nas);
+
+        Assert.Equal(RunStatuses.Error, result.Destinations[0].Status);
+        Assert.Contains(name, result.Destinations[0].Error, StringComparison.Ordinal);
+        Assert.Equal("alpha", File.ReadAllText(Mirrored("a.txt")));
+        Assert.Equal("beta", File.ReadAllText(Mirrored("sub", "b.txt")));
+        Assert.False(File.Exists(Mirrored(name)));
+        Assert.False(Directory.Exists(Path.Combine(_mirror, BackupEngine.MirrorBinName)));
+        Assert.Equal(before, File.ReadAllBytes(manifest));
+
+        Assert.Equal(RunStatuses.Success, result.Destinations[1].Status);
+        Assert.Equal("changed", File.ReadAllText(Path.Combine(second, "Data", "a.txt")));
+        Assert.Equal("long name", File.ReadAllText(Path.Combine(second, "Data", name)));
+        Assert.False(File.Exists(Path.Combine(second, "Data", "sub", "b.txt")));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void A_safe_mirror_checks_the_full_numbered_bin_path_before_replacing_or_removing_a_file(bool replace)
+    {
+        var task = NewTask(MirrorModes.Safe, _mirror);
+        Assert.Equal(RunStatuses.Success, Run(task, Start).Status);
+        string manifest = Path.Combine(_mirror, SetManifest.FileName);
+        byte[] before = File.ReadAllBytes(manifest);
+        string bin = Path.Combine(_mirror, BackupEngine.MirrorBinName, "2026-11-01 11-00");
+        Directory.CreateDirectory(bin);
+        string binEntry = Path.Combine("Data", "sub", "b.txt");
+        int limit = Path.Combine(bin, binEntry).Length;
+        var nas = new MirrorDestinationLimits(_mirror, new FilePathLimits(MaxPathUtf16: limit));
+
+        _temp.WriteFile("Data/a.txt", "would replace first", Modified.AddHours(1));
+        if (replace)
+        {
+            _temp.WriteFile("Data/sub/b.txt", "replacement", Modified.AddHours(1));
+        }
+        else
+        {
+            File.Delete(_temp.Combine("Data", "sub", "b.txt"));
+        }
+
+        var result = Run(task, Start.AddHours(1), nas);
+
+        Assert.Equal(RunStatuses.Error, result.Status);
+        Assert.Contains("11-00 (2)", result.Destinations[0].Error, StringComparison.Ordinal);
+        Assert.Equal("alpha", File.ReadAllText(Mirrored("a.txt")));
+        Assert.Equal("beta", File.ReadAllText(Mirrored("sub", "b.txt")));
+        Assert.False(Directory.Exists(bin + " (2)"));
+        Assert.Equal(before, File.ReadAllBytes(manifest));
+    }
+
+    [Fact]
+    public void Missing_source_leaves_even_the_readable_sources_in_the_previous_mirror_untouched()
+    {
+        var task = NewTask(MirrorModes.Exact, _mirror);
+        Assert.Equal(RunStatuses.Success, Run(task, Start).Status);
+        task.Sources.Add(new TaskSource { Path = _temp.Combine("Unavailable") });
+        _temp.WriteFile("Data/a.txt", "changed", Modified.AddHours(1));
+        File.Delete(_temp.Combine("Data", "sub", "b.txt"));
+
+        var result = Run(task, Start.AddHours(1), new MirrorDestinationLimits(_mirror, new FilePathLimits()));
+
+        Assert.Equal(RunStatuses.Error, result.Status);
+        Assert.Equal("alpha", File.ReadAllText(Mirrored("a.txt")));
+        Assert.Equal("beta", File.ReadAllText(Mirrored("sub", "b.txt")));
+    }
+
+    [Theory]
+    [InlineData(MirrorModes.Exact)]
+    [InlineData(MirrorModes.Safe)]
+    public void A_destination_io_error_preserves_files_awaiting_deletion_and_the_previous_manifest(string mode)
+    {
+        var task = NewTask(mode, _mirror);
+        Assert.Equal(RunStatuses.Success, Run(task, Start).Status);
+        string manifest = Path.Combine(_mirror, SetManifest.FileName);
+        byte[] before = File.ReadAllBytes(manifest);
+
+        File.Delete(_temp.Combine("Data", "a.txt"));
+        _temp.WriteFile("Data/new.txt", "payload", Modified);
+        // A pre-existing directory at the final name lets the temporary file open but the commit must fail.
+        Directory.CreateDirectory(Mirrored("new.txt"));
+        var result = Run(task, Start.AddHours(1), new MirrorDestinationLimits(_mirror, new FilePathLimits()));
+
+        Assert.Equal(RunStatuses.Error, result.Destinations[0].Status);
+        Assert.Equal("alpha", File.ReadAllText(Mirrored("a.txt")));
+        Assert.True(Directory.Exists(Mirrored("new.txt")));
+        Assert.False(Directory.Exists(Path.Combine(_mirror, BackupEngine.MirrorBinName)));
+        Assert.Equal(before, File.ReadAllBytes(manifest));
+        Assert.Empty(Directory.GetFiles(Mirrored(), "*" + BackupEngine.TempSuffix));
+    }
+
+    [Fact]
+    public void A_file_that_vanishes_after_the_scan_blocks_mirror_cleanup()
+    {
+        var task = NewTask(MirrorModes.Exact, _mirror);
+        Assert.Equal(RunStatuses.Success, Run(task, Start).Status);
+        string manifest = Path.Combine(_mirror, SetManifest.FileName);
+        byte[] before = File.ReadAllBytes(manifest);
+        File.Delete(_temp.Combine("Data", "a.txt"));
+        string live = _temp.WriteFile("Data/sub/b.txt", "new", Modified.AddHours(1));
+        var nas = new MirrorDestinationLimits(_mirror, new FilePathLimits(), () => File.Delete(live));
+
+        var result = Run(task, Start.AddHours(1), nas);
+
+        Assert.Equal(RunStatuses.Error, result.Status);
+        Assert.Equal("alpha", File.ReadAllText(Mirrored("a.txt")));
+        Assert.Equal("beta", File.ReadAllText(Mirrored("sub", "b.txt")));
+        Assert.Equal(before, File.ReadAllBytes(manifest));
+    }
+
+    [Fact]
+    public void A_bin_taken_after_the_scan_cannot_overwrite_another_writers_copy()
+    {
+        var task = NewTask(MirrorModes.Safe, _mirror);
+        Assert.Equal(RunStatuses.Success, Run(task, Start).Status);
+        string bin = Path.Combine(_mirror, BackupEngine.MirrorBinName, "2026-11-01 11-00");
+        string foreign = Path.Combine(bin, "Data", "sub", "b.txt");
+        var nas = new MirrorDestinationLimits(_mirror, new FilePathLimits(MaxPathUtf16: foreign.Length));
+        _temp.WriteFile("Data/sub/b.txt", "would replace", Modified.AddHours(1));
+        File.Delete(_temp.Combine("Data", "a.txt"));
+
+        var result = Run(task, Start.AddHours(1), nas, progress =>
+        {
+            if (progress.Phase == BackupPhases.Copy && !File.Exists(foreign))
+            {
+                Directory.CreateDirectory(Path.GetDirectoryName(foreign)!);
+                File.WriteAllText(foreign, "other writer");
+            }
+        });
+
+        Assert.Equal(RunStatuses.Error, result.Status);
+        Assert.Equal("other writer", File.ReadAllText(foreign));
+        Assert.Equal("alpha", File.ReadAllText(Mirrored("a.txt")));
+        Assert.Equal("beta", File.ReadAllText(Mirrored("sub", "b.txt")));
+        Assert.False(Directory.Exists(bin + " (2)"));
+    }
+
     [Fact]
     public void A_mirror_cannot_be_an_archive_or_lie_inside_a_source()
     {
@@ -205,9 +359,23 @@ public sealed class MirrorTests : IDisposable
         Copy = new CopyOptions { ReadRetries = 0 },
     };
 
-    private BackupResult Run(TaskDefinition task, DateTimeOffset startedAt)
+    private sealed class MirrorDestinationLimits(string limitedRoot, FilePathLimits limits, Action? afterScan = null) : LocalBackupPlatform
     {
-        var engine = new BackupEngine(_platform, _store, _log);
+        public override FilePathLimits? GetFilePathLimits(LocalStore store, CancellationToken cancellationToken)
+        {
+            if (store.Root != limitedRoot)
+            {
+                return null;
+            }
+
+            afterScan?.Invoke();
+            return limits;
+        }
+    }
+
+    private BackupResult Run(TaskDefinition task, DateTimeOffset startedAt, IBackupPlatform? platform = null, Action<BackupProgress>? progress = null)
+    {
+        var engine = new BackupEngine(platform ?? _platform, _store, _log, progress);
         using var gate = new PauseGate();
         return engine.Run(new BackupRequest
         {

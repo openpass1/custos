@@ -5,7 +5,10 @@ namespace Custos.Service.Platform;
 
 /// <summary>One mounted file system, a line of /proc/self/mountinfo.</summary>
 /// <param name="Root">The folder of the file system that is mounted ("/" for the whole of it, "/@home" for a btrfs subvolume).</param>
-internal sealed record MountEntry(uint Major, uint Minor, string Root, string MountPoint, string FileSystem, string Source);
+internal sealed record MountEntry(uint Major, uint Minor, string Root, string MountPoint, string FileSystem, string Source)
+{
+    internal uint MountId { get; init; }
+}
 
 /// <summary>
 /// The mounted file systems of this computer, as the kernel lists them for the service (/proc/self/mountinfo): what a
@@ -85,7 +88,8 @@ internal sealed class MountTable
             return null;
         }
 
-        return new MountEntry(major, minor, Unescape(fields[3]), Unescape(fields[4]), fields[dash + 1], Unescape(fields[dash + 2]));
+        _ = uint.TryParse(fields[0], NumberStyles.None, CultureInfo.InvariantCulture, out uint mountId);
+        return new MountEntry(major, minor, Unescape(fields[3]), Unescape(fields[4]), fields[dash + 1], Unescape(fields[dash + 2])) { MountId = mountId };
     }
 
     /// <summary>The kernel writes space, tab, new line and backslash as \040, \011, \012 and \134.</summary>

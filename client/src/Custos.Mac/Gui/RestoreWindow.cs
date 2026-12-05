@@ -22,13 +22,13 @@ internal sealed class RestoreWindow : Window
     private readonly RadioButton _byTask;
     private readonly RadioButton _byFolder;
     private readonly ComboBox _task;
-    private readonly TextBox _folder = Ui.TextBox(null, "/Volumes/BACKUP/CUSTOS");
+    private readonly TextBox _folder = Ui.TextBox(null, "/Volumes/BACKUP/CUSTOS", multiline: true);
     private readonly TextBox _password = Ui.TextBox();
     private readonly ListBox _sets = Ui.List(200);
     private readonly TextBlock _found = Ui.Note(string.Empty);
     private readonly RadioButton _toOriginal;
     private readonly RadioButton _toFolder;
-    private readonly TextBox _target = Ui.TextBox(null, "/Users/Shared/Restored");
+    private readonly TextBox _target = Ui.TextBox(null, "/Users/Shared/Restored", multiline: true);
     private readonly ComboBox _existing;
     private readonly TextBlock _state = new() { TextWrapping = TextWrapping.Wrap };
     private readonly ProgressLine _bar = new() { Height = 8, IsVisible = false };
@@ -106,6 +106,12 @@ internal sealed class RestoreWindow : Window
         return (folders.Count > 0 ? folders[0].TryGetLocalPath() : null);
     }
 
+    private static string ReadFolder(TextBox box)
+    {
+        string path = box.Text ?? string.Empty;
+        return Path.IsPathFullyQualified(path) ? path : path.Trim();
+    }
+
     private T Source<T>(T request)
         where T : RestoreSource
     {
@@ -115,7 +121,7 @@ internal sealed class RestoreWindow : Window
         }
         else
         {
-            request.Folder = (_folder.Text ?? string.Empty).Trim();
+            request.Folder = ReadFolder(_folder);
         }
 
         request.Password = string.IsNullOrEmpty(_password.Text) ? null : _password.Text;
@@ -159,7 +165,7 @@ internal sealed class RestoreWindow : Window
         }
 
         var set = _found_sets[index];
-        string? target = _toFolder.IsChecked == true ? (_target.Text ?? string.Empty).Trim() : null;
+        string? target = _toFolder.IsChecked == true ? ReadFolder(_target) : null;
         if (target is { Length: 0 })
         {
             _state.Text = Strings.RestoreChooseTarget;

@@ -59,7 +59,7 @@ internal sealed class DestinationDialog
         _dialog = new DialogWindow(string.IsNullOrEmpty(original.Path) && original.Host is null && original.Bucket is null
             ? Strings.DestinationAddTitle : Strings.DestinationEditTitle, 720);
         _kind = Ui.Choice(Kinds.Select(k => (k, KindTitle(k))), Kinds.Contains(original.Kind) ? original.Kind : DestinationKinds.Local, 320);
-        _path = Ui.TextBox(original.Path);
+        _path = Ui.TextBox(original.Path, multiline: DestinationKinds.IsFileSystem(original.Kind));
         _usbLabel = Ui.TextBox(original.UsbLabel, "BACKUP");
         _host = Ui.TextBox(original.Host, "backup.example.org");
         _address = Ui.TextBox(original.Kind == DestinationKinds.WebDav ? original.Host : null, "https://cloud.example.org/remote.php/dav/files/backup");
@@ -196,7 +196,12 @@ internal sealed class DestinationDialog
         string kind = Kind;
         bool server = kind is DestinationKinds.Sftp or DestinationKinds.Ftp or DestinationKinds.Ftps;
         bool s3 = kind == DestinationKinds.S3;
-        string path = (_path.Text ?? string.Empty).Trim().Trim('"');
+        string path = _path.Text ?? string.Empty;
+        if (!DestinationKinds.IsFileSystem(kind) || !Path.IsPathFullyQualified(path))
+        {
+            path = path.Trim().Trim('"');
+        }
+
         if (kind == DestinationKinds.Unc)
         {
             path = path.Replace('\\', '/');
@@ -233,6 +238,7 @@ internal sealed class DestinationDialog
 
     private void ShowRows()
     {
+        _path.AcceptsReturn = DestinationKinds.IsFileSystem(Kind);
         string kind = Kind;
         bool server = kind is DestinationKinds.Sftp or DestinationKinds.Ftp or DestinationKinds.Ftps;
         bool fileSystem = DestinationKinds.IsFileSystem(kind);
@@ -301,10 +307,11 @@ internal sealed class DestinationDialog
             }
 
             string message = !result.Ok ? Strings.Format(Strings.TestFailed, result.Error)
+                : result.WriteTestSkipped ? Strings.Format(MacStrings.PathCheckReadOnly, result.Folder)
                 : result.FreeBytes is { } free ? Strings.Format(Strings.TestOk, result.Folder, Sizes.Format(free))
                 : DestinationKinds.IsFileSystem(Kind) ? Strings.Format(Strings.TestOk, result.Folder, "?")
                 : Strings.Format(Strings.TestOkRemote, result.Folder);
-            ShowTest(result.Ok, result.Details.Count == 0 ? message : message + "\n" + string.Join('\n', result.Details));
+            ShowTest(result.Ok, result.Details.Count == 0 ? message : message + "\n" + string.Join('\n', result.Details), result.WriteTestSkipped || result.ProbeCleanupFailed);
         }
         catch (ServiceUnavailableException ex)
         {
@@ -320,11 +327,12 @@ internal sealed class DestinationDialog
         new DestinationTestRequest { Destination = destination, TaskName = _context.Task.Name, BackupType = _context.BackupType, ProfileSid = _context.Task.ProfileSid },
         IpcJsonContext.Default.DestinationTestRequest, IpcJsonContext.Default.DestinationTestResult, TimeSpan.FromMinutes(3));
 
-    private void ShowTest(bool? ok, string text)
+    private void ShowTest(bool? ok, string text, bool caution = false)
     {
         _testResult.Text = text;
         _testResult.Foreground = ok switch
         {
+            true when caution => Ui.Brush("Warn"),
             true => Ui.Brush("Ok"),
             false => Ui.Brush("Error"),
             null => Ui.Brush("OnSurfaceVariant"),

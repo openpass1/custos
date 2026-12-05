@@ -19,7 +19,7 @@ namespace Custos.Service.Platform;
 /// their label, owners and permissions of files, systemd services and the scripts of events (sections 6.3, 6.7, 6.8,
 /// 6.9). The counterpart of WindowsBackupPlatform.
 /// </summary>
-internal sealed class LinuxBackupPlatform(ConfigStore config, ShadowCopies shadows) : LocalBackupPlatform
+internal sealed class LinuxBackupPlatform(ConfigStore config, ShadowCopies shadows) : LocalBackupPlatform, IUnixDestinationMounts
 {
     private static readonly TimeSpan MountCacheTime = TimeSpan.FromSeconds(30);
 
@@ -33,9 +33,7 @@ internal sealed class LinuxBackupPlatform(ConfigStore config, ShadowCopies shado
 
     public override IArchiveProvider Archives => _archives;
 
-#if CUSTOS_PACKAGE_MANAGED
     public override bool SupportsSourceVolume => true;
-#endif
 
     public override bool SupportsAdaptiveCompression => true;
 
@@ -168,6 +166,20 @@ internal sealed class LinuxBackupPlatform(ConfigStore config, ShadowCopies shado
     }
 
     public override string CanonicalLocalPath(string path) => Native.ResolvePath(path);
+
+    public UnixDestinationMount? FindDestinationMount(string canonicalDirectory)
+    {
+        // Mounts() notices kernel mount/unmount notifications before the cache age. Use the same
+        // mount table as the source scanner; a bind mount also needs its filesystem root.
+        if (Mounts().Of(canonicalDirectory) is not { } mount)
+        {
+            return null;
+        }
+        bool network = MountTable.IsNetwork(mount.FileSystem);
+        string identity = network ? mount.Source + "|" + mount.Root
+            : string.Create(CultureInfo.InvariantCulture, $"{mount.Major}:{mount.Minor}:{mount.MountId}|{mount.Source}|{mount.Root}");
+        return new(mount.MountPoint, mount.FileSystem, identity, network);
+    }
 
     /// <summary>
     /// The mounts of the system (/proc, /sys, /run …), of other computers (NFS, SMB) and the folders CUSTOS mounts

@@ -45,8 +45,29 @@ CUSTOS task file preserves the original backup type.
 The **Size** column and the task card show the total size of source files after filters. CUSTOS measures accessible
 files and folders in the background when the service starts and when you save a task. A backup can refresh the size
 from its own scan, including for a server read over SSH. The total excludes database dumps and includes the full
-file selection even for incremental or differential tasks. On Linux, the service installed with the Desktop package
-provides this estimate.
+file selection even for incremental or differential tasks. On Linux, both the standalone service and the service
+installed with the Desktop package provide this estimate.
+
+### Testing file names and paths
+
+On Windows, macOS and Linux Desktop, select a task and choose **Test** in the toolbar. The task card shows the result
+for each destination. Choose **Show in journal** for details. On a headless Linux machine, run `sudo custos test 'Documents'`.
+When a task is saved, the service also checks the paths of files selected by its filters during the source size scan.
+Use **Check access** in the destination editor to test a share.
+CUSTOS checks the actual volume or share. SMB name limits are checked with small test files. The NAS's full path limit can remain unknown.
+See the journal and text report for details, including checks limited by WORM or an unavailable share.
+
+If a NAS rejects long names, enable **Shorten incompatible names and paths in the copy** under destinations.
+For file backups to a disk, USB drive or network share, CUSTOS records the original and stored names in the set
+manifest. Keep the manifest with the files and use CUSTOS 1.7.2 or newer to restore sets created with shortening.
+Restore returns the original names when the chosen volume supports them, including their spelling and case.
+Choose **Use an archive** in the warning to open compression settings. ZIP and 7z keep the source paths inside the
+archive. The backup destination must accept the archive name, and the restore volume must accept the extracted paths.
+For Unix names with a literal backslash or colon, use a plain file backup to a volume that supports the name or
+enable shortening. The archive path reader cannot restore those characters as part of a name.
+For a first test, use a separate destination folder, restore to an empty folder and compare the files.
+Both mirror modes preserve the original paths. If a path conflict is reported, shorten the destination root,
+rename the source item or create a separate file or archive backup task.
 
 ### 7-Zip compression
 
@@ -327,6 +348,24 @@ custos snapshots                                 # the volumes and their state
 
 **Commands:** `custos status` (the service, the tasks, the connection), `custos run <task>`, `custos stop`,
 `custos log -f`, `custos snapshots`, `custos connect '<line>'`, `custos disconnect`, `custos version`, `custos help`.
+
+**Check backup paths.** Run `sudo custos test 'Documents'` to test a saved task by name or ID. The command shows queued
+and scanning states, detected conflicts and the path to the full report. Ctrl+C stops waiting while the service continues.
+Use `custos test --status 'Documents'` to read the current state or the last result. Exit code 0 means the configured task
+can handle the checked paths, 2 means conflicts or incomplete checks need attention, and 3 means no result is ready.
+Exit code 1 indicates a request error.
+
+**Configure path shortening.** Use the task name or ID to read or change the saved setting.
+
+```sh
+custos paths 'Documents'
+sudo custos paths 'Documents' --shorten on
+sudo custos paths 'Documents' --shorten off
+```
+
+Shortening applies to uncompressed file backups to disks, USB drives, and network shares from sources the agent
+can read directly. The service queues a path check after a setting change. Run
+`custos test --status 'Documents'` to see the result.
 
 **Restore.** Use an administrator account to list the available backup sets and choose the ID shown in the first column.
 Use `--task` to search a task's destinations, or `--from /mnt/backup` to search a folder, including copies from another machine.

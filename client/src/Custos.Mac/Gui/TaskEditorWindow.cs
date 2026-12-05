@@ -28,7 +28,7 @@ internal sealed class TaskEditorWindow : Window
     private readonly Button _save;
 
     /// <param name="task">A copy to edit; a new task when <paramref name="isNew"/>.</param>
-    public TaskEditorWindow(ServiceMonitor monitor, TaskDefinition task, bool isNew)
+    public TaskEditorWindow(ServiceMonitor monitor, TaskDefinition task, bool isNew, string? page = null)
     {
         _monitor = monitor;
         _task = task;
@@ -74,7 +74,13 @@ internal sealed class TaskEditorWindow : Window
         {
             if (nav.SelectedIndex >= 0)
             {
-                _view.Content = _pages[nav.SelectedIndex].View;
+                var selected = _pages[nav.SelectedIndex];
+                if (selected is DestinationsPage destinations)
+                {
+                    destinations.UpdateShortening();
+                }
+
+                _view.Content = selected.View;
             }
         };
 
@@ -123,7 +129,7 @@ internal sealed class TaskEditorWindow : Window
         Grid.SetColumn(bottom, 1);
         Grid.SetRow(bottom, 1);
         Content = grid;
-        nav.SelectedIndex = 0;
+        nav.SelectedIndex = Math.Max(0, _pages.FindIndex(p => p.Title == page));
     }
 
     /// <summary>The saved task, after OK; null when the window was closed without saving.</summary>
@@ -190,6 +196,10 @@ internal sealed class EditorContext(Window window, ServiceMonitor monitor, TaskD
     public string BackupType { get; set; } = task.BackupType;
 
     public event EventHandler? TypeChanged;
+
+    public bool HasRemoteSource { get; set; } = task.Sources.Any(s => s.Kind == SourceKinds.Ssh);
+
+    public string ArchiveFormat { get; set; } = task.Archive.Format;
 
     public void ChangeType(string type)
     {
@@ -390,8 +400,10 @@ internal sealed class SourcesPage : EditorPage
         };
 
         var add = Ui.Tonal("create_new_folder", MacStrings.SourceAddFolder, () => { });
+        ToolTip.SetTip(add, MacStrings.SourceMultiSelectHint);
         add.OnClick(AddFolderAsync);
         var addFile = Ui.Tonal("note_add", MacStrings.SourceAddFile, () => { });
+        ToolTip.SetTip(addFile, MacStrings.SourceMultiSelectHint);
         addFile.OnClick(AddFileAsync);
         var addNetwork = Ui.Tonal("lan", MacStrings.SourceAddNetwork, () => { });
         addNetwork.OnClick(AddNetworkAsync);
@@ -463,6 +475,7 @@ internal sealed class SourcesPage : EditorPage
     private void Fill()
     {
         int index = _list.SelectedIndex;
+        Context.HasRemoteSource = _sources.Any(s => s.Kind == SourceKinds.Ssh);
         _list.ItemsSource = _sources.Select(Describe).ToList();
         _list.SelectedIndex = Math.Min(index, _sources.Count - 1);
         ShowSelected();
@@ -486,19 +499,29 @@ internal sealed class SourcesPage : EditorPage
 
     private async Task AddFolderAsync()
     {
-        if (await Context.PickFolderAsync(MacStrings.SourceAddFolder) is { } path)
-        {
-            _sources.Add(new TaskSource { Kind = SourceKinds.Folder, Path = path.TrimEnd('/') is { Length: > 0 } trimmed ? trimmed : "/" });
-            Fill();
-            _list.SelectedIndex = _sources.Count - 1;
-        }
+        var folders = await Context.Window.StorageProvider.OpenFolderPickerAsync(
+            new FolderPickerOpenOptions { Title = MacStrings.SourceAddFolder, AllowMultiple = true });
+        AddSources(folders.Select(item => item.TryGetLocalPath()).OfType<string>(), SourceKinds.Folder);
     }
 
     private async Task AddFileAsync()
     {
-        if (await Context.PickFileAsync(MacStrings.SourceAddFile) is { } path)
+        var files = await Context.Window.StorageProvider.OpenFilePickerAsync(
+            new FilePickerOpenOptions { Title = MacStrings.SourceAddFile, AllowMultiple = true });
+        AddSources(files.Select(item => item.TryGetLocalPath()).OfType<string>(), SourceKinds.File);
+    }
+
+    internal void AddSources(IEnumerable<string> paths, string kind)
+    {
+        int initialCount = _sources.Count;
+        bool folder = kind == SourceKinds.Folder;
+        foreach (string path in paths)
         {
-            _sources.Add(new TaskSource { Kind = SourceKinds.File, Path = path, Recursive = false });
+            _sources.Add(new TaskSource { Kind = kind, Path = folder ? Path.TrimEndingDirectorySeparator(path) : path, Recursive = folder });
+        }
+
+        if (_sources.Count > initialCount)
+        {
             Fill();
             _list.SelectedIndex = _sources.Count - 1;
         }
@@ -533,19 +556,19 @@ internal sealed class SourcesPage : EditorPage
             return;
         }
 
-        string? path = await Dialogs.AskText(Context.Window, Strings.SourceEditTitle, Strings.SourcePath, source.Path);
+        string? path = await Dialogs.AskText(Context.Window, Strings.SourceEditTitle, Strings.SourcePath, source.Path, multiline: true);
         if (path is null)
         {
             return;
         }
 
-        if (PathProblem(path.Trim(), network: false) is { } problem)
+        if (PathProblem(path, network: false) is { } problem)
         {
             await Dialogs.Show(Context.Window, problem);
             return;
         }
 
-        source.Path = path.Trim();
+        source.Path = path;
         Fill();
     }
 
@@ -663,11 +686,15 @@ internal sealed class DestinationsPage : EditorPage
 {
     private readonly List<TaskDestination> _destinations;
     private readonly ListBox _list = Ui.List(240);
+    private readonly CheckBox _shorten;
+    private readonly StackPanel _shortenRow;
 
     public DestinationsPage(EditorContext context)
         : base(context)
     {
         _destinations = context.Task.Destinations.ToList();
+        _shorten = Ui.Check(MacStrings.ShortenPaths, context.Task.Layout.ShortenIncompatiblePaths);
+        _shortenRow = Ui.Stack(_shorten, Ui.Note(MacStrings.ShortenPathsHelp));
         var add = Ui.Tonal("add", Strings.ButtonAdd, () => { });
         add.OnClick(AddAsync);
         var edit = Ui.Text(Strings.ButtonEdit, () => { });
@@ -678,7 +705,8 @@ internal sealed class DestinationsPage : EditorPage
             Ui.Title(Strings.PageDestinations),
             Ui.Note(Strings.DestinationsNote),
             _list,
-            Ui.Horizontal(add, edit, remove));
+            Ui.Horizontal(add, edit, remove),
+            _shortenRow);
         Fill();
     }
 
@@ -688,11 +716,21 @@ internal sealed class DestinationsPage : EditorPage
 
     public override Control View { get; }
 
-    public override void Save(TaskDefinition task) => task.Destinations = _destinations;
+    internal void UpdateShortening() => _shortenRow.IsVisible = CanShorten;
+
+    private bool CanShorten => Context.BackupType != BackupTypes.Mirror && !Context.HasRemoteSource
+        && Context.ArchiveFormat == ArchiveFormats.None && _destinations.Any(d => DestinationKinds.IsFileSystem(d.Kind));
+
+    public override void Save(TaskDefinition task)
+    {
+        task.Destinations = _destinations;
+        task.Layout.ShortenIncompatiblePaths = CanShorten && Ui.Read(_shorten);
+    }
 
     private void Fill()
     {
         int index = _list.SelectedIndex;
+        UpdateShortening();
         _list.ItemsSource = _destinations.Select(d => DestinationDialog.KindTitle(d.Kind) + " — " + Describe.Destination(d)).ToList();
         _list.SelectedIndex = Math.Min(index, _destinations.Count - 1);
     }
@@ -1007,6 +1045,7 @@ internal sealed class ArchivePage : EditorPage
     private void ShowRows()
     {
         bool mirror = Context.BackupType == BackupTypes.Mirror;
+        Context.ArchiveFormat = mirror ? ArchiveFormats.None : Format;
         _mirrorNote.IsVisible = mirror;
         _none.IsEnabled = _zip.IsEnabled = _sevenZip.IsEnabled = !mirror;
         _options.IsVisible = !mirror && Format != ArchiveFormats.None;

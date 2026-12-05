@@ -82,6 +82,8 @@
 Usage:
   custos status            the service, the tasks and the connection to the site
   custos run &lt;task&gt;        start a task now (its name or id); custos run --all starts every task
+  custos test &lt;task&gt;       test saved paths and show the result (test --help for options)
+  custos paths &lt;task&gt;      show or change path shortening (paths --help for options)
   custos stop [&lt;task&gt;]     stop the run in progress (or the run of that task)
   custos log [-f] [-n N]   the last lines of the journal; -f keeps showing new ones
   custos restore help      list and restore backup sets
@@ -92,7 +94,7 @@ Usage:
   custos disconnect        disconnect from the site
   custos version           the version
 
-Tasks are created and changed on the monitoring site. Service log: /var/log/custos.</value>
+The full task editor is in CUSTOS Monitor. Service log: /var/log/custos.</value>
   </data>
   <data name="CliUnknownCommand" xml:space="preserve">
     <value>unknown command «{0}»; custos help lists them</value>
@@ -147,6 +149,64 @@ Tasks are created and changed on the monitoring site. Service log: /var/log/cust
   </data>
   <data name="CliRunWhich" xml:space="preserve">
     <value>which task? custos run &lt;name or id&gt;, or custos run --all</value>
+  </data>
+  <data name="CliTestHelp" xml:space="preserve">
+    <value>custos test &lt;task name or id&gt;
+  Check a saved task and wait for its path report. Ctrl+C stops waiting.
+custos test --status &lt;task name or id&gt;
+  Show the current check or its last result. Exit codes: 0 passed, 1 request failed, 2 needs attention, 3 pending or no result.</value>
+  </data>
+  <data name="CliPathsHelp" xml:space="preserve">
+    <value>custos paths &lt;task name or ID&gt;
+  Show whether path shortening is enabled. Quote names containing spaces.
+custos paths &lt;task name or ID&gt; --shorten on|off
+  Save the setting for future file backups. Use custos test to check a saved task.</value>
+  </data>
+  <data name="CliPathsOn" xml:space="preserve">
+    <value>Path shortening for «{0}» is enabled.</value>
+  </data>
+  <data name="CliPathsOff" xml:space="preserve">
+    <value>Path shortening for «{0}» is disabled.</value>
+  </data>
+  <data name="CliPathsUnsupported" xml:space="preserve">
+    <value>Path shortening does not apply to «{0}». It requires a file backup without an archive or mirroring, a file or folder source outside SSH, and a disk, USB or network folder destination.</value>
+  </data>
+  <data name="CliPathsAmbiguous" xml:space="preserve">
+    <value>Several tasks match «{0}». Use a task ID:
+{1}</value>
+  </data>
+  <data name="CliTestTask" xml:space="preserve">
+    <value>Path check for «{0}»</value>
+  </data>
+  <data name="CliTestNotStarted" xml:space="preserve">
+    <value>The service could not queue the check.</value>
+  </data>
+  <data name="CliTestTaskChanged" xml:space="preserve">
+    <value>The task changed or was removed during the check.</value>
+  </data>
+  <data name="CliTestQueued" xml:space="preserve">
+    <value>Waiting in the service queue.</value>
+  </data>
+  <data name="CliTestChecking" xml:space="preserve">
+    <value>Checking paths…</value>
+  </data>
+  <data name="CliTestCheckingSize" xml:space="preserve">
+    <value>Checking paths… Scanned {0}.</value>
+  </data>
+  <data name="CliTestNoResult" xml:space="preserve">
+    <value>No path check result is available yet.</value>
+  </data>
+  <data name="CliTestChecked" xml:space="preserve">
+    <value>Checked at {0}</value>
+  </data>
+  <data name="CliTestUnresolved" xml:space="preserve">
+    <value>Paths that cannot be shortened: {0}.</value>
+  </data>
+  <data name="CliTestCanShorten" xml:space="preserve">
+    <value>Paths this task can shorten automatically: {0}.</value>
+  </data>
+  <data name="CliTestReport" xml:space="preserve">
+    <value>Full report: {0}</value>
   </data>
   <data name="CliQueued" xml:space="preserve">
     <value>Queued.</value>

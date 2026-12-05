@@ -125,6 +125,57 @@ static partial class LinuxStrings
     /// <summary>which task? custos run &lt;name or id&gt;, or custos run --all</summary>
     public static string CliRunWhich => Get(nameof(CliRunWhich));
 
+    /// <summary>custos test &lt;task name or id&gt;</summary>
+    public static string CliTestHelp => Get(nameof(CliTestHelp));
+
+    /// <summary>custos paths &lt;task name or ID&gt;</summary>
+    public static string CliPathsHelp => Get(nameof(CliPathsHelp));
+
+    /// <summary>Path shortening for «{0}» is enabled.</summary>
+    public static string CliPathsOn => Get(nameof(CliPathsOn));
+
+    /// <summary>Path shortening for «{0}» is disabled.</summary>
+    public static string CliPathsOff => Get(nameof(CliPathsOff));
+
+    /// <summary>Path shortening does not apply to «{0}». It requires a file backup without an archive or mirroring, a file ...</summary>
+    public static string CliPathsUnsupported => Get(nameof(CliPathsUnsupported));
+
+    /// <summary>Several tasks match «{0}». Use a task ID:</summary>
+    public static string CliPathsAmbiguous => Get(nameof(CliPathsAmbiguous));
+
+    /// <summary>Path check for «{0}»</summary>
+    public static string CliTestTask => Get(nameof(CliTestTask));
+
+    /// <summary>The service could not queue the check.</summary>
+    public static string CliTestNotStarted => Get(nameof(CliTestNotStarted));
+
+    /// <summary>The task changed or was removed during the check.</summary>
+    public static string CliTestTaskChanged => Get(nameof(CliTestTaskChanged));
+
+    /// <summary>Waiting in the service queue.</summary>
+    public static string CliTestQueued => Get(nameof(CliTestQueued));
+
+    /// <summary>Checking paths…</summary>
+    public static string CliTestChecking => Get(nameof(CliTestChecking));
+
+    /// <summary>Checking paths… Scanned {0}.</summary>
+    public static string CliTestCheckingSize => Get(nameof(CliTestCheckingSize));
+
+    /// <summary>No path check result is available yet.</summary>
+    public static string CliTestNoResult => Get(nameof(CliTestNoResult));
+
+    /// <summary>Checked at {0}</summary>
+    public static string CliTestChecked => Get(nameof(CliTestChecked));
+
+    /// <summary>Paths that cannot be shortened: {0}.</summary>
+    public static string CliTestUnresolved => Get(nameof(CliTestUnresolved));
+
+    /// <summary>Paths this task can shorten automatically: {0}.</summary>
+    public static string CliTestCanShorten => Get(nameof(CliTestCanShorten));
+
+    /// <summary>Full report: {0}</summary>
+    public static string CliTestReport => Get(nameof(CliTestReport));
+
     /// <summary>Queued.</summary>
     public static string CliQueued => Get(nameof(CliQueued));
 

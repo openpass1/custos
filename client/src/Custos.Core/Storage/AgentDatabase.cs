@@ -15,7 +15,8 @@ namespace Custos.Core.Storage;
 /// </summary>
 public sealed class AgentDatabase : IFileStateStore
 {
-    private const int SchemaVersion = 7;
+    // Only macOS needs the v8 migration; existing Windows (including Legacy) and Linux databases stay at v7.
+    private static int SchemaVersion => CustosEdition.IsMac ? 8 : 7;
 
     /// <summary>Most reports kept for the monitoring server; the oldest go first (A.11).</summary>
     public const int MaxReports = 10_000;
@@ -537,9 +538,19 @@ public sealed class AgentDatabase : IFileStateStore
             alter.ExecuteNonQuery();
         }
 
-        // Paths of files compare as the file systems of the edition do (PathNames): two names that differ only in case
-        // are two rows on Linux. The table is made once, in a new database.
-        string pathCollation = CustosEdition.IsLinux ? "BINARY" : "NOCASE";
+        bool rebuildMacFileState = false;
+        if (CustosEdition.IsMac && version > 0)
+        {
+            using var exists = Command(connection, "SELECT 1 FROM sqlite_master WHERE type='table' AND name='file_state'", transaction);
+            rebuildMacFileState = exists.ExecuteScalar() is not null;
+        }
+        if (rebuildMacFileState)
+        {
+            using var rename = Command(connection, "ALTER TABLE file_state RENAME TO file_state_nocase", transaction);
+            rename.ExecuteNonQuery();
+        }
+        // Source paths on Unix are exact identifiers, including on case-sensitive APFS and external volumes.
+        string pathCollation = CustosEdition.IsLinux || CustosEdition.IsMac ? "BINARY" : "NOCASE";
         using (var create = Command(connection, $$"""
             CREATE TABLE IF NOT EXISTS file_state (
                 task_id TEXT NOT NULL,
@@ -611,6 +622,16 @@ public sealed class AgentDatabase : IFileStateStore
             """, transaction))
         {
             create.ExecuteNonQuery();
+        }
+
+        if (rebuildMacFileState)
+        {
+            using var preserve = Command(connection, """
+                INSERT INTO file_state (task_id, base, path, size, mtime)
+                SELECT task_id, base, path, size, mtime FROM file_state_nocase;
+                DROP TABLE file_state_nocase;
+                """, transaction);
+            preserve.ExecuteNonQuery();
         }
 
         using (var set = Command(connection, $"PRAGMA user_version = {SchemaVersion.ToString(CultureInfo.InvariantCulture)}", transaction))

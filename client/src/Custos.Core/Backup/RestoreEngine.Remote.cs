@@ -2,6 +2,7 @@ using System.Security.Cryptography;
 using System.Text;
 using Custos.Core.Archives;
 using Custos.Core.Databases;
+using Custos.Core.Destinations;
 using Custos.Core.Model;
 using Custos.Core.Remote;
 using Custos.Core.Text;
@@ -342,7 +343,7 @@ public sealed partial class RestoreEngine
 
         public string Path { get; } = path;
 
-        public string Temp => Path + BackupEngine.TempSuffix;
+        private string? _temp;
 
         public bool Skipped { get; set; }
 
@@ -363,7 +364,9 @@ public sealed partial class RestoreEngine
         public void Open(INetworkSession session) => Stream = session.Run(() =>
         {
             Directory.CreateDirectory(System.IO.Path.GetDirectoryName(Path)!);
-            return new FileStream(Temp, FileMode.Create, FileAccess.ReadWrite, FileShare.None, BufferSize);
+            var file = TemporaryCopyFile.Open(Path, BackupEngine.TempSuffix, FileAccess.ReadWrite, BufferSize);
+            _temp = file.Name;
+            return file;
         });
 
         public void Close(INetworkSession session)
@@ -380,7 +383,8 @@ public sealed partial class RestoreEngine
                     File.SetAttributes(Path, FileAttributes.Normal);
                 }
 
-                File.Move(Temp, Path, overwrite: true);
+                File.Move(_temp!, Path, overwrite: true);
+                _temp = null;
             });
             Written = true;
         }
@@ -391,7 +395,11 @@ public sealed partial class RestoreEngine
             {
                 Stream?.Dispose();
                 Stream = null;
-                session.Run(() => File.Delete(Temp));
+                if (_temp is { } path)
+                {
+                    session.Run(() => File.Delete(path));
+                    _temp = null;
+                }
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {

@@ -64,7 +64,13 @@ internal sealed class MainActions(MainWindow window, MainViewModel vm)
         await OpenEditorAsync(new EditorModel(Monitor, EditorModel.NewTask(Monitor.Snapshot), isNew: true, vm.IsDemo));
     }
 
-    public async Task EditAsync()
+    public Task EditAsync() => EditAsync(null);
+
+    public Task ConfigurePathsAsync() => EditAsync(Strings.PageDestinations);
+
+    public Task ConfigureArchiveAsync() => EditAsync(Strings.PageArchive);
+
+    private async Task EditAsync(string? page)
     {
         if (vm.SelectedDefinition is not { } task)
         {
@@ -85,7 +91,13 @@ internal sealed class MainActions(MainWindow window, MainViewModel vm)
         // Keep the task that was selected when the editor was requested, updating its revision after unlock.
         if (Monitor.Snapshot?.Tasks.FirstOrDefault(t => Describe.SameId(t.Id, task.Id)) is { } current)
         {
-            await OpenEditorAsync(new EditorModel(Monitor, current, isNew: false, vm.IsDemo));
+            var editor = new EditorModel(Monitor, current, isNew: false, vm.IsDemo);
+            if (page is not null)
+            {
+                editor.Open(page);
+            }
+
+            await OpenEditorAsync(editor);
         }
     }
 
@@ -132,6 +144,29 @@ internal sealed class MainActions(MainWindow window, MainViewModel vm)
         var result = await Monitor.RequestAsync(PipeProtocol.Methods.TaskSave, new TaskSaveRequest { Task = copy },
             IpcJsonContext.Default.TaskSaveRequest, IpcJsonContext.Default.TaskSaveResult);
         vm.SelectWhenShown(result.Task.Id);
+    }
+
+    public async Task TestAsync()
+    {
+        if (!vm.CanTest || vm.SelectedTask is not { } selected || !await Monitor.EnsureUnlockedAsync())
+        {
+            return;
+        }
+
+        var result = await Monitor.RequestAsync(PipeProtocol.Methods.TaskTest, new TaskRequest { TaskId = selected.TaskId },
+            IpcJsonContext.Default.TaskRequest, IpcJsonContext.Default.OkResult);
+        if (!result.Ok)
+        {
+            await Dialogs.Show(window, result.Message ?? Strings.ProblemNoAnswer);
+            return;
+        }
+
+        if (vm.SelectedTask?.TaskId == selected.TaskId)
+        {
+            vm.ShowSelectedJournal();
+        }
+
+        vm.Snack(DesktopStrings.TaskTestQueued);
     }
 
     public async Task DeleteAsync()

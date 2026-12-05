@@ -70,6 +70,36 @@ public sealed class ServiceTests(ServiceFixture service)
         await RestoreAndCompareAsync(task.Id, ArchiveFormats.Zip);
     }
 
+    [Theory]
+    [InlineData(ArchiveFormats.Zip)]
+    [InlineData(ArchiveFormats.SevenZip)]
+    public async Task A_saved_archive_reports_members_it_cannot_restore_before_running(string format)
+    {
+        var (source, destination) = Folders("archive-preflight");
+        string[] names = [@"literal\separator", "label:time"];
+        foreach (string name in names)
+        {
+            File.WriteAllText(Path.Combine(source, name), "data");
+        }
+
+        var definition = NewTask("Archive preflight", source, destination);
+        definition.Archive.Format = format;
+        var task = await service.SaveAsync(definition);
+        var snapshot = await ServiceFixture.WaitAsync(service.SnapshotAsync,
+            state => state.States.Single(s => s.TaskId == task.Id).SourceVolume?.PathCheck?.CheckedAt is not null);
+        var status = snapshot.States.Single(s => s.TaskId == task.Id);
+        var check = Assert.IsType<PathCheckInfo>(status.SourceVolume!.PathCheck);
+        Assert.Equal(2, check.UnresolvedIssues);
+        string report = await File.ReadAllTextAsync(check.ReportPath!, TestContext.Current.CancellationToken);
+        foreach (string name in names)
+        {
+            Assert.Contains(Path.Combine(source, name), report, StringComparison.Ordinal);
+        }
+
+        Assert.Null(status.LastRun);
+        Assert.Empty(Directory.GetFileSystemEntries(destination));
+    }
+
     [Fact]
     public async Task A_backup_skips_special_files_and_directory_links_but_keeps_regular_file_links()
     {

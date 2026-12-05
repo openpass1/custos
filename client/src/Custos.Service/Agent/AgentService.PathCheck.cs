@@ -1,0 +1,565 @@
+using System.Globalization;
+using System.Security.Cryptography;
+using System.Text;
+using Custos.Core;
+using Custos.Core.Backup;
+using Custos.Core.Destinations;
+using Custos.Core.Ipc;
+using Custos.Core.Model;
+using Custos.Service.Platform;
+
+namespace Custos.Service.Agent;
+
+internal sealed partial class AgentService
+{
+    // All trial writes use the saved destination and run under the same identity as the backup.
+    private void PreparePathCheck(SourceVolumeWork work, TaskPathCheck check, PathVariables variables, DateTime now, CancellationToken token)
+    {
+        var task = work.Task.Clone();
+        try
+        {
+            BackupEngine.CheckSupported(task);
+        }
+        catch (BackupException ex)
+        {
+            check.Unavailable(task.Name, ex.Message);
+            return;
+        }
+
+        string setName = SetNaming.Expand(task.Layout.NameTemplate, task.Name, now, Platform.ComputerName, task.BackupType);
+        foreach (var destination in task.Destinations)
+        {
+            token.ThrowIfCancellationRequested();
+            string label = DestinationStores.Label(destination);
+            try
+            {
+                destination.Path = variables.Expand(destination.Path, out string? problem);
+                if (problem is not null)
+                {
+                    check.Unavailable(label, problem);
+                    continue;
+                }
+
+                var inspected = InspectDestination(destination, work, token);
+                if (inspected is null)
+                {
+                    check.Unavailable(label, Messages.PathCheckOtherStore, failed: false);
+                }
+                else
+                {
+                    check.AddDestination(label, inspected, setName, now);
+                }
+            }
+            catch (Exception ex) when (ex is BackupException or IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException or Custos.Core.Agent.ConfigException or System.ComponentModel.Win32Exception)
+            {
+                check.Unavailable(label, ex.Message);
+            }
+        }
+
+        if (work.Manual)
+        {
+            foreach (var remote in task.Sources.Where(source => source.Kind == SourceKinds.Ssh))
+            {
+                var reply = TestRemote(new RemoteTestRequest { Source = remote }, token);
+                if (!reply.Ok)
+                {
+                    check.Unavailable(BackupEngine.RemoteLabel(remote), reply.Error ?? Messages.PathCheckRemoteFiles);
+                }
+            }
+        }
+
+        foreach (var server in task.DbServers)
+        {
+            token.ThrowIfCancellationRequested();
+            string label = $"{server.Engine} · {server.Host}";
+            if (work.Manual)
+            {
+                var db = TestDatabase(new DbTestRequest { Server = server, TaskName = task.Name, ProfileSid = task.ProfileSid }, task.ProfileSid, token);
+                if (!db.Ok)
+                {
+                    check.Unavailable(label, db.Error ?? Messages.PathCheckUnsupported);
+                    continue;
+                }
+            }
+
+            // The final dump paths and sizes are known only after the actual run.
+            check.Unavailable(label, Messages.PathCheckDatabase, failed: false);
+        }
+    }
+
+    private sealed record InspectedDestination(string Root, bool MayStage, DestinationPathProfile Profile, IReadOnlySet<string> TakenNames);
+
+    // A native SMB call may keep waiting inside Windows even after cancellation. Let the volume scan carry on
+    // after a bounded wait, and cap the number of such workers so importing many tasks cannot exhaust threads.
+    private static readonly SemaphoreSlim PathProbeSlots = new(2);
+    private static readonly TimeSpan DestinationTimeout = TimeSpan.FromSeconds(30);
+
+    private InspectedDestination? InspectDestination(TaskDestination destination, SourceVolumeWork work, CancellationToken token)
+    {
+        if (!work.Manual && !DestinationKinds.IsFileSystem(destination.Kind))
+        {
+            return null;
+        }
+
+        if (!PathProbeSlots.Wait(0, token))
+        {
+            throw new IOException(Messages.PathCheckStorageBusy);
+        }
+
+        var cancel = CancellationTokenSource.CreateLinkedTokenSource(token);
+        var probe = Task.Run(() =>
+        {
+            using var store = Platform.OpenStore(destination);
+            store.Cancellation = cancel.Token;
+            store.CheckReady();
+            if (store is not LocalStore local)
+            {
+                if (work.Manual && !destination.ProtectsFiles)
+                {
+                    store.Probe();
+                }
+
+                return null;
+            }
+
+            var profile = local.GetPathLimits(probe: work.Probe, refresh: work.Manual, cancel.Token);
+            cancel.Token.ThrowIfCancellationRequested();
+            var needsSetName = work.Task.BackupType != BackupTypes.Mirror && (work.Task.Layout.SeparateFolders || work.Task.Archive.Format != ArchiveFormats.None);
+            IReadOnlySet<string> taken = needsSetName ? SetNaming.TakenNames(local, local.Root) : new HashSet<string>();
+            // The final run also asks whether it may rename a set. Avoid an extra pair of writes for each
+            // imported task that uses the same cached destination. The staged path covers both lengths.
+            bool mayStage = local.Worm is null;
+            return new InspectedDestination(local.Root, mayStage, profile, taken);
+        });
+
+        try
+        {
+            return probe.WaitAsync(DestinationTimeout, token).GetAwaiter().GetResult();
+        }
+        catch (TimeoutException)
+        {
+            cancel.Cancel();
+            throw new IOException(Messages.PathCheckStorageTimeout);
+        }
+        finally
+        {
+            _ = probe.ContinueWith(done =>
+            {
+                _ = done.Exception;
+                cancel.Dispose();
+                PathProbeSlots.Release();
+            }, CancellationToken.None, TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
+        }
+    }
+
+    /// <summary>One metadata walk feeds all targets. Only the first details are held in memory or sent in live events.</summary>
+    private sealed class TaskPathCheck : IDisposable
+    {
+        private const int JournalExamples = 12;
+        private readonly TaskDefinition _task;
+        private readonly List<TargetCheck> _targets = [];
+        private readonly List<(string Level, string Text)> _examples = [];
+        private readonly PathCheckInfo _result = new();
+        private readonly string _finalPath;
+        private readonly string _temporaryPath;
+        private StreamWriter? _writer;
+        private bool _missingReport;
+        private bool _ownsTemporary;
+
+        public TaskPathCheck(TaskDefinition task)
+        {
+            _task = task;
+            // Do not use any caller-supplied path segments. Retain at most the latest complete report per task.
+            _finalPath = ReportFile(task.Id);
+            _temporaryPath = _finalPath + ".tmp";
+            try
+            {
+                // Checks are serialized. Recover the previous unfinished report after a service crash.
+                File.Delete(_temporaryPath);
+                var stream = new FileStream(_temporaryPath, FileMode.CreateNew, FileAccess.Write, FileShare.Read);
+                _ownsTemporary = true;
+                _writer = new StreamWriter(stream, new UTF8Encoding(true));
+                _writer.WriteLine($"{ReportLine(task.Name)} · {DateTimeOffset.Now:g}");
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                _missingReport = true;
+            }
+        }
+
+        private static string ReportFile(string taskId)
+        {
+            string key = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(taskId)));
+            return Path.Combine(DataFolders.Journal, $"path-check-{key}.txt");
+        }
+
+        public static void DeleteReport(string taskId)
+        {
+            try
+            {
+                string path = ReportFile(taskId);
+                File.Delete(path);
+                File.Delete(path + ".tmp");
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+        }
+
+        public void AddDestination(string label, InspectedDestination store, string setName, DateTime now)
+        {
+            var profile = store.Profile;
+            bool mirror = _task.BackupType == BackupTypes.Mirror;
+            var target = new TargetCheck(label, store.Root, profile.Limits);
+            _targets.Add(target);
+            _result.Incomplete |= !profile.WriteTested || profile.HasUnconfirmedLimits;
+            string? cleanupWarning = profile.CleanupWarning;
+            _result.CheckFailed |= profile.NameProbeInterrupted || cleanupWarning is not null;
+            target.Details = string.Join(" ", profile.Details.Where(detail => detail != cleanupWarning));
+            if (cleanupWarning is not null)
+            {
+                Detail($"{label} · {cleanupWarning}");
+            }
+            if (_task.Archive.Format != ArchiveFormats.None)
+            {
+                string ext = _task.Archive.Format == ArchiveFormats.SevenZip ? ".7z" : ".zip";
+                string volume = _task.Archive.Format == ArchiveFormats.SevenZip && _task.Archive.SplitMb > 0 ? ".001" : string.Empty;
+                string archive = SetNaming.MakeUnique(store.TakenNames, setName) + ext + volume;
+                CheckServiceName(target, archive);
+                CheckServiceName(target, archive + SetCatalog.PartialSuffix);
+                target.CheckSources = false;
+                return;
+            }
+
+            if (!mirror && _task.Layout.SeparateFolders)
+            {
+                string folder;
+                try
+                {
+                    folder = FilePathMap.UniqueSetName(profile.Limits, store.Root, setName, _task.Layout.ShortenIncompatiblePaths, store.TakenNames);
+                }
+                catch (IOException ex)
+                {
+                    Issue(target, Path.Combine(store.Root, setName), ex.Message, null);
+                    target.CheckSources = false;
+                    return;
+                }
+                // The writer omits staging when its extra suffix would hit a limit.
+                string stage = folder + SetCatalog.PartialSuffix;
+                string selected = store.MayStage && FilePathMap.StageUnderPartialName(profile.Limits, store.Root, folder) ? stage : folder;
+                CheckServiceName(target, selected);
+                target.Root = Path.Combine(store.Root, selected);
+            }
+
+            if (FilePathMap.IsUnix && ((_task.Sources.Count > 1 && !_task.Layout.KeepTopDir) || profile.Limits.CaseSensitive != true || profile.Limits.NormalizationSensitive != true))
+            {
+                target.Names = new PathCollisionIndex(FilePathMap.DestinationNames(profile.Limits));
+            }
+
+            CheckServiceName(target, SetManifest.FileName);
+            CheckServiceName(target, BackupEngine.TemporaryNameExample);
+            if (!mirror && _task.Layout.SeparateFolders)
+            {
+                CheckServiceName(target, UnfinishedMarker.FileName);
+            }
+            if (mirror && _task.MirrorMode == MirrorModes.Safe)
+            {
+                target.Bin = Path.Combine(store.Root, BackupEngine.MirrorBinName, now.ToString("yyyy-MM-dd HH-mm", CultureInfo.InvariantCulture));
+            }
+        }
+
+        private void CheckServiceName(TargetCheck target, string relative)
+        {
+            if (target.Limits.Problem(target.Root, relative) is { } problem)
+            {
+                Issue(target, Path.Combine(target.Root, relative), problem, null);
+            }
+        }
+
+        public void Check(string original, string logical, bool directory)
+        {
+            if (FilePathMap.IsUnix && _task.Archive.Format != ArchiveFormats.None)
+            {
+                // Archive members use the portable ZIP/7z format regardless of the destination filesystem.
+                if (!FilePathMap.PortableMember(logical))
+                {
+                    ++_result.Issues;
+                    ++_result.UnresolvedIssues;
+                    foreach (var target in _targets)
+                    {
+                        ++target.Issues;
+                    }
+
+                    Detail($"{original} · {Messages.Format(Messages.CopyPathArchiveCannotRepresent, logical)}");
+                }
+
+                return;
+            }
+
+            foreach (var target in _targets)
+            {
+                if (!target.CheckSources)
+                {
+                    continue;
+                }
+
+                var collision = CheckSpelling(target, logical, original, directory);
+                if (collision is { } clash)
+                {
+                    bool canDistinguish = _task.BackupType != BackupTypes.Mirror
+                        && !string.Equals(clash.Existing.Logical, clash.Requested, StringComparison.Ordinal);
+                    Issue(target, original, Messages.Format(Messages.PathCheckClash, clash.Existing.Original), null, canDistinguish);
+                    continue;
+                }
+
+                string? reason = FilePathMap.Problem(target.Limits, target.Root, logical, directory);
+                if (reason is null && !directory && target.Bin is { } bin)
+                {
+                    if (target.Limits.Problem(bin, logical) is { } binReason)
+                    {
+                        reason = $"{BackupEngine.MirrorBinName}: {binReason}";
+                    }
+                }
+
+                if (reason is null)
+                {
+                    continue;
+                }
+
+                string? proposed = null;
+                if (_task.BackupType != BackupTypes.Mirror)
+                {
+                    try
+                    {
+                        proposed = FilePathMap.Preview(target.Limits, target.Root, logical, directory);
+                    }
+                    catch (IOException)
+                    {
+                        // This root cannot hold even the shortened path.
+                    }
+                }
+
+                Issue(target, original, reason, proposed);
+            }
+        }
+
+        private (PathCollisionIndex.Entry Existing, string Requested)? CheckSpelling(TargetCheck target, string logical, string original, bool directory)
+        {
+            if (target.Names is not { } index)
+            {
+                return null;
+            }
+
+            try
+            {
+                string parent = Path.GetDirectoryName(logical) ?? string.Empty;
+                string originalParent = Path.GetDirectoryName(original) ?? string.Empty;
+                if (target.PreviousParent != parent || target.PreviousOriginalParent != originalParent)
+                {
+                    target.PreviousParent = parent;
+                    target.PreviousOriginalParent = originalParent;
+                    target.ParentCollision = null;
+                    // Folders may have been omitted by "delete empty directories". Every copied file still creates
+                    // its ancestors, and e.g. "North" and "north" may coincide even when their children differ.
+                    while (parent.Length > 0)
+                    {
+                        if (target.ParentCollision is null && index.Check(parent, originalParent, directory: true) is { } previous)
+                        {
+                            target.ParentCollision = (previous, parent);
+                        }
+                        parent = Path.GetDirectoryName(parent) ?? string.Empty;
+                        originalParent = Path.GetDirectoryName(originalParent) ?? string.Empty;
+                    }
+                }
+
+                return index.Check(logical, original, directory) is { } previousEntry ? (previousEntry, logical) : target.ParentCollision;
+            }
+            catch (Exception ex) when (ex is Microsoft.Data.Sqlite.SqliteException or IOException or UnauthorizedAccessException)
+            {
+                target.Names = null;
+                index.Dispose();
+                Unavailable(target.Label, ex.Message);
+                return null;
+            }
+        }
+
+        private void Issue(TargetCheck target, string path, string reason, string? proposed, bool distinguishNames = false)
+        {
+            ++target.Issues;
+            ++_result.Issues;
+            if (proposed is null && !distinguishNames)
+            {
+                ++_result.UnresolvedIssues;
+            }
+
+            string line = Messages.Format(Messages.PathCheckIssue, path, target.Label, reason);
+            if (!string.IsNullOrEmpty(proposed))
+            {
+                line += " " + Messages.Format(Messages.PathCheckPreview, proposed);
+            }
+
+            bool canAdapt = _task.Layout.ShortenIncompatiblePaths && (proposed is not null || distinguishNames);
+            Detail(line, canAdapt ? LogLineLevels.Info : LogLineLevels.Warning);
+        }
+
+        public void Unavailable(string label, string reason, bool failed = true)
+        {
+            _result.Incomplete = true;
+            _result.CheckFailed |= failed;
+            string line = ReportLine($"{label} · {reason}");
+            if (_result.Destinations.Count < JournalExamples)
+            {
+                _result.Destinations.Add(line);
+            }
+
+            Detail(line, failed ? LogLineLevels.Warning : LogLineLevels.Info);
+        }
+
+        private void Detail(string line, string level = LogLineLevels.Warning)
+        {
+            line = ReportLine(line);
+            if (_examples.Count < JournalExamples)
+            {
+                _examples.Add((level, line));
+            }
+
+            Write(line);
+        }
+
+        // POSIX filenames may contain newlines or terminal control characters. Keep one item per report line.
+        private static string ReportLine(string text)
+        {
+            if (!text.Any(char.IsControl))
+            {
+                return text;
+            }
+
+            var result = new StringBuilder(text.Length);
+            foreach (char character in text)
+            {
+                if (char.IsControl(character))
+                {
+                    result.Append("\\u").Append(((int)character).ToString("X4", CultureInfo.InvariantCulture));
+                }
+                else
+                {
+                    result.Append(character);
+                }
+            }
+
+            return result.ToString();
+        }
+
+        private void Write(string line)
+        {
+            if (_missingReport)
+            {
+                return;
+            }
+
+            try
+            {
+                _writer?.WriteLine(line);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                _missingReport = true;
+            }
+        }
+
+        public PathCheckInfo Finish(Action<string, string> log, bool manual)
+        {
+            _result.CheckedAt = DateTimeOffset.Now;
+            foreach (var target in _targets)
+            {
+                string line = Messages.Format(Messages.PathCheckTarget, target.Label, target.Issues);
+                if (target.Details.Length > 0)
+                {
+                    line += " " + target.Details;
+                }
+
+                line = ReportLine(line);
+                _result.Destinations.Add(line);
+                Write(line);
+            }
+
+            try
+            {
+                _writer?.Dispose();
+                _writer = null;
+                if (!_missingReport && (manual || _result.Issues > 0 || _result.Incomplete))
+                {
+                    File.Move(_temporaryPath, _finalPath, overwrite: true);
+                    _ownsTemporary = false;
+                    _result.ReportPath = _finalPath;
+                }
+                else if (!_missingReport)
+                {
+                    File.Delete(_finalPath);
+                }
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                _missingReport = true;
+            }
+
+            if (_missingReport)
+            {
+                _result.Incomplete = true;
+                _result.CheckFailed = true;
+                _result.Destinations.Add(Messages.PathCheckReportFailed);
+                log(LogLineLevels.Warning, Messages.PathCheckReportFailed);
+            }
+
+            if (manual || _examples.Count != 0)
+            {
+                foreach (var example in _examples)
+                {
+                    log(example.Level, example.Text);
+                }
+
+                string summary = Messages.Format(_result.Incomplete ? Messages.PathCheckPartial : Messages.PathCheckFinished, _result.Issues);
+                bool warning = _result.CheckFailed || _result.UnresolvedIssues > 0
+                    || (_result.Issues > 0 && !_task.Layout.ShortenIncompatiblePaths);
+                log(warning ? LogLineLevels.Warning : LogLineLevels.Info, summary);
+            }
+
+            return _result;
+        }
+
+        public void Dispose()
+        {
+            foreach (var target in _targets)
+            {
+                target.Names?.Dispose();
+            }
+            try
+            {
+                _writer?.Dispose();
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+
+            if (_ownsTemporary)
+            {
+                try
+                {
+                    File.Delete(_temporaryPath);
+                }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+            }
+        }
+
+        private sealed class TargetCheck(string label, string root, FilePathLimits limits)
+        {
+            public PathCollisionIndex? Names { get; set; }
+            public string? PreviousParent { get; set; }
+            public string? PreviousOriginalParent { get; set; }
+            public (PathCollisionIndex.Entry Existing, string Requested)? ParentCollision { get; set; }
+            public string Label { get; } = label;
+            public string Root { get; set; } = root;
+            public FilePathLimits Limits { get; } = limits;
+            public string Details { get; set; } = string.Empty;
+            public string? Bin { get; set; }
+            public bool CheckSources { get; set; } = true;
+            public long Issues { get; set; }
+        }
+    }
+}

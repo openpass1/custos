@@ -52,6 +52,12 @@ public interface IBackupPlatform
     /// <exception cref="BackupException">The destination cannot be used as it is set up (no such USB disk, no account).</exception>
     Destinations.DestinationStore OpenStore(TaskDestination destination, INetworkSession? session = null);
 
+    /// <summary>Confirmed plain-file destination limits, or null when this edition does not check file names.</summary>
+    Destinations.FilePathLimits? GetFilePathLimits(Destinations.LocalStore store, CancellationToken cancellationToken) => null;
+
+    Destinations.FilePathLimits? ProbeFilePathLimits(Destinations.LocalStore store, Action<string> warn, CancellationToken cancellationToken) =>
+        GetFilePathLimits(store, cancellationToken);
+
     /// <summary>Login and secret of an <c>ftp</c>, <c>sftp</c>, <c>s3</c> or <c>webdav</c> credential (section 6.3).</summary>
     /// <exception cref="BackupException">There is no such credential or its secret cannot be read.</exception>
     Destinations.StoreAccount GetStoreAccount(string credentialId);
@@ -328,6 +334,27 @@ public class LocalBackupPlatform : IBackupPlatform
         {
             return null;
         }
+    }
+
+    private static bool CanCheckFilePaths => !CustosEdition.IsLegacy && (OperatingSystem.IsWindows() || FilePathMap.IsUnix);
+
+    public virtual Destinations.FilePathLimits? GetFilePathLimits(Destinations.LocalStore store, CancellationToken cancellationToken) =>
+        store.KnownPathLimits ?? (CanCheckFilePaths ? store.GetPathLimits(cancellationToken: cancellationToken).Limits : null);
+
+    public virtual Destinations.FilePathLimits? ProbeFilePathLimits(Destinations.LocalStore store, Action<string> warn, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(warn);
+        if (!CanCheckFilePaths)
+        {
+            return GetFilePathLimits(store, cancellationToken);
+        }
+
+        var profile = store.GetPathLimits(probe: true, cancellationToken: cancellationToken);
+        if (profile.CleanupWarning is { } warning)
+        {
+            warn(warning);
+        }
+        return profile.Limits;
     }
 
     public virtual Destinations.DestinationStore OpenStore(TaskDestination destination, INetworkSession? session = null) =>

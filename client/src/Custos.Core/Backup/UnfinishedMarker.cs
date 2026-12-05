@@ -17,6 +17,12 @@ public static class UnfinishedMarker
     /// <summary>A run writes the set.</summary>
     public const string Writing = "writing";
 
+    /// <summary>Old clients must leave a mapped set alone, even when WORM keeps its marker after completion.</summary>
+    public const string MappedWriting = "writing-mapped";
+
+    /// <summary>An interrupted in-place write. The root can hold unrelated data and must never be purged.</summary>
+    public const string MappedInPlaceWriting = "writing-mapped-in-place";
+
     /// <summary>Retention deletes the set.</summary>
     public const string Removing = "removing";
 
@@ -69,7 +75,7 @@ public static class UnfinishedMarker
             string? runId = root.TryGetProperty("run_id", out var run) ? run.GetString() : null;
             string? state = root.TryGetProperty("state", out var st) ? st.GetString() : null;
             string? since = root.TryGetProperty("since", out var time) ? time.GetString() : null;
-            if (string.IsNullOrEmpty(taskId) || string.IsNullOrEmpty(runId) || state is not (Writing or Removing)
+            if (string.IsNullOrEmpty(taskId) || string.IsNullOrEmpty(runId) || state is not (Writing or MappedWriting or MappedInPlaceWriting or Removing)
                 || !DateTimeOffset.TryParse(since, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out var when))
             {
                 return null;
@@ -87,6 +93,13 @@ public static class UnfinishedMarker
             return null;
         }
     }
+
+    internal static bool HasInterruptedMappedWrite(DestinationStore store, string location, SetManifestHeader header) =>
+        Model.DestinationKinds.IsFileSystem(store.Kind) &&
+        store.FileExists(store.Combine(location, FileName)) &&
+        TryRead(store, location) is { State: MappedInPlaceWriting } marker &&
+        string.Equals(marker.TaskId, header.TaskId, StringComparison.OrdinalIgnoreCase) &&
+        !string.Equals(marker.RunId, header.RunId, StringComparison.OrdinalIgnoreCase);
 
     /// <summary>Removes the marker of a set that is complete. Where it cannot be removed (WORM locked it during a long
     /// run) it stays: the manifest beside it says the set is complete.</summary>

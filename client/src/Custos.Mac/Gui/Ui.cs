@@ -39,8 +39,10 @@ internal static class Ui
         Margin = new Thickness(0, 0, Gap, 0),
     };
 
-    public static TextBox TextBox(string? text = null, string? watermark = null, double width = double.NaN) => new()
+    public static TextBox TextBox(string? text = null, string? watermark = null, double width = double.NaN, bool multiline = false) => new()
     {
+        AcceptsReturn = multiline,
+        MaxHeight = multiline ? 140 : double.PositiveInfinity,
         Text = text ?? string.Empty,
         PlaceholderText = watermark,
         Width = width,

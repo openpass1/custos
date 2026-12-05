@@ -302,6 +302,15 @@
   <data name="MirrorDeletionsSkipped" xml:space="preserve">
     <value>Часть папок источников не прочиталась, поэтому в этот раз из зеркала ничего не удаляется.</value>
   </data>
+  <data name="MirrorPreflightIncomplete" xml:space="preserve">
+    <value>{0}: не удалось полностью проверить источники. Зеркало сохранено без изменений.</value>
+  </data>
+  <data name="MirrorPreflightFailed" xml:space="preserve">
+    <value>{0}: путь зеркала {1} превышает ограничения назначения ({2}). Зеркало сохранено без изменений.</value>
+  </data>
+  <data name="MirrorCopyIncomplete" xml:space="preserve">
+    <value>{0}: часть файлов не удалось скопировать. Очистка зеркала пропущена.</value>
+  </data>
   <data name="MirrorFileDeleted" xml:space="preserve">
     <value>Удалён из зеркала: {0}</value>
   </data>
@@ -865,6 +874,21 @@
   </data>
   <data name="RestoreNotInChain" xml:space="preserve">
     <value>{0} нет ни в одном наборе цепочки, файл не восстановлен.</value>
+  </data>
+  <data name="RestorePathConflict" xml:space="preserve">
+    <value>Несколько файлов восстановились бы по одному пути {0}. Выберите папку восстановления, поддерживающую разные имена.</value>
+  </data>
+  <data name="RestorePathLimit" xml:space="preserve">
+    <value>{0}: место восстановления не принимает исходный путь ({1}). Выберите более короткий корень или том, поддерживающий исходные имена.</value>
+  </data>
+  <data name="IncompleteMappedCopy" xml:space="preserve">
+    <value>{0}: запись в общую папку была прервана. Завершите новый запуск перед восстановлением.</value>
+  </data>
+  <data name="RestorePathLink" xml:space="preserve">
+    <value>Путь проходит через ссылку или точку соединения {0}.</value>
+  </data>
+  <data name="RestoreNeedsMountedPath" xml:space="preserve">
+    <value>Смонтируйте {0} и выберите локальную точку монтирования как папку восстановления.</value>
   </data>
   <data name="RestoreNoPlace" xml:space="preserve">
     <value>{0}: путь не подходит ни к одному источнику набора; восстановите в отдельную папку.</value>
@@ -1989,5 +2013,137 @@
   </data>
   <data name="SevenZipEncodingMemory" xml:space="preserve">
     <value>7-Zip не хватило памяти во время сжатия (0x8007000E). Освободите память или уменьшите словарь либо число потоков и запустите задание снова.</value>
+  </data>
+  <data name="PathCheckUnsupported" xml:space="preserve">
+    <value>Это издание не поддерживает проверку путей задания.</value>
+  </data>
+  <data name="PathCheckRemoteFiles" xml:space="preserve">
+    <value>Имена внутри удалённого архива не проверяются как пути назначения.</value>
+  </data>
+  <data name="PathCheckOtherStore" xml:space="preserve">
+    <value>Для этого типа назначения проверка длины имён и путей не выполнялась.</value>
+  </data>
+  <data name="PathCheckDatabase" xml:space="preserve">
+    <value>Имена и размеры дампов определяются при резервном копировании.</value>
+  </data>
+  <data name="PathCheckIssue" xml:space="preserve">
+    <value>{0} → {1}. {2}</value>
+  </data>
+  <data name="PathCheckPreview" xml:space="preserve">
+    <value>Возможный путь в копии: {0}.</value>
+  </data>
+  <data name="PathCheckTarget" xml:space="preserve">
+    <value>{0} · несовместимых путей: {1}.</value>
+  </data>
+  <data name="PathCheckReportFailed" xml:space="preserve">
+    <value>Не удалось сохранить подробный отчёт о путях.</value>
+  </data>
+  <data name="PathCheckFinished" xml:space="preserve">
+    <value>Проверка задания завершена. Несовместимых путей: {0}.</value>
+  </data>
+  <data name="PathCheckPartial" xml:space="preserve">
+    <value>Часть проверок выполнить не удалось. Подтверждённых несовместимых путей: {0}.</value>
+  </data>
+  <data name="PathNameTooLongUtf16" xml:space="preserve">
+    <value>«{0}» занимает {1} ед. UTF-16. Назначение допускает {2}.</value>
+  </data>
+  <data name="PathNameTooLongUtf8" xml:space="preserve">
+    <value>«{0}» занимает {1} байт в UTF-8. Назначение допускает {2}.</value>
+  </data>
+  <data name="FullPathTooLongUtf16" xml:space="preserve">
+    <value>Полный путь занимает {0} ед. UTF-16. Назначение допускает {1}.</value>
+  </data>
+  <data name="FullPathTooLongUtf8" xml:space="preserve">
+    <value>Полный путь занимает {0} байт в UTF-8. Назначение допускает {1}.</value>
+  </data>
+  <data name="PathLimitVolumeName" xml:space="preserve">
+    <value>По сведениям тома, длина имени до {0} ед. UTF-16.</value>
+  </data>
+  <data name="PathProbeMeasuredNameBytes" xml:space="preserve">
+    <value>Проверенный предел имени в этом назначении — {0} байт в UTF-8.</value>
+  </data>
+  <data name="PathProbeMeasuredNameUnits" xml:space="preserve">
+    <value>Проверенный предел имени в этом назначении — {0} ед. UTF-16.</value>
+  </data>
+  <data name="PathProbeAcceptedName" xml:space="preserve">
+    <value>Принято имя из {0} символов ASCII. Точный предел в байтах неизвестен.</value>
+  </data>
+  <data name="PathProbeServerPathUnknown" xml:space="preserve">
+    <value>Точный предел полного пути на сервере неизвестен.</value>
+  </data>
+  <data name="PathProbeUnknown" xml:space="preserve">
+    <value>Ограничения путей в этой папке пока не проверены.</value>
+  </data>
+  <data name="PathProbeWormReadOnly" xml:space="preserve">
+    <value>Доступ к каталогу проверен. Проверка записи пропущена, так как WORM может заблокировать файл сразу.</value>
+  </data>
+  <data name="PathProbeWriteOk" xml:space="preserve">
+    <value>Пробный файл успешно записан, переименован, прочитан и удалён.</value>
+  </data>
+  <data name="PathProbeReadFailed" xml:space="preserve">
+    <value>При проверке содержимое пробного файла отличается от записанного.</value>
+  </data>
+  <data name="PathProbeTimedOut" xml:space="preserve">
+    <value>Время проверки длины путей истекло. Часть ограничений осталась неизвестной.</value>
+  </data>
+  <data name="PathProbeCleanupFailed" xml:space="preserve">
+    <value>Не удалось удалить пробный объект «{0}». Проверка остановлена. {1}</value>
+  </data>
+  <data name="CopyPathProblem" xml:space="preserve">
+    <value>Невозможно использовать путь в копии {0}. {1}</value>
+  </data>
+  <data name="CopyPathCollision" xml:space="preserve">
+    <value>Имя {0} совпадает с другим файлом, папкой или служебным именем копии.</value>
+  </data>
+  <data name="CopyPathNoRoom" xml:space="preserve">
+    <value>Для {0} не удалось подобрать свободный путь в {1}. Выберите более короткий корневой путь назначения.</value>
+  </data>
+  <data name="CopyPathsMapped" xml:space="preserve">
+    <value>{0}: файлов с изменёнными путями в копии: {1}. Исходные имена сохранены в манифесте.</value>
+  </data>
+  <data name="FullBecausePathFormat" xml:space="preserve">
+    <value>Изменился режим сокращения путей. Полная копия начнёт новую цепочку.</value>
+  </data>
+  <data name="PathProbeInconclusive" xml:space="preserve">
+    <value>Часть ограничений пути не удалось подтвердить. {0}</value>
+  </data>
+  <data name="CopyPathCannotRepresent" xml:space="preserve">
+    <value>Невозможно безопасно записать путь {0} в манифест. Переименуйте его или выберите другой формат копии.</value>
+  </data>
+  <data name="CopyPathProbeFailed" xml:space="preserve">
+    <value>Не удалось подтвердить ограничения путей для {0}: {1}. Копирование продолжится с известными ограничениями.</value>
+  </data>
+  <data name="PathCheckStorageTimeout" xml:space="preserve">
+    <value>Назначение не ответило за 30 секунд. Совместимость его путей пока не установлена.</value>
+  </data>
+  <data name="PathCheckStorageBusy" xml:space="preserve">
+    <value>Служба ожидает завершения предыдущих проверок хранилищ. Повторите тест, когда назначение станет доступно.</value>
+  </data>
+  <data name="PathProbeIoError" xml:space="preserve">
+    <value>Ошибка ввода-вывода (0x{0:X8}).</value>
+  </data>
+  <data name="PathProbeControlFailed" xml:space="preserve">
+    <value>Не удалось завершить проверку доступа с файлом «{0}». {1}</value>
+  </data>
+  <data name="SourceNameAmbiguous" xml:space="preserve">
+    <value>Исходное имя Unix нельзя однозначно открыть по его отображаемому написанию. Объект пропущен.</value>
+  </data>
+  <data name="PathNameInvalidOnTarget" xml:space="preserve">
+    <value>Имя «{0}» недопустимо в этом назначении.</value>
+  </data>
+  <data name="PathCheckClash" xml:space="preserve">
+    <value>В назначении это имя и {0} могут указывать на один объект.</value>
+  </data>
+  <data name="PathLimitVolumeNameBytes" xml:space="preserve">
+    <value>По сведениям тома, длина имени до {0} байт в UTF-8.</value>
+  </data>
+  <data name="PathMountMissing" xml:space="preserve">
+    <value>Ожидаемая файловая система не смонтирована в «{0}».</value>
+  </data>
+  <data name="FullBecauseUnixNames" xml:space="preserve">
+    <value>Полная копия начнёт новую цепочку, чтобы сохранить исходные имена и пути Unix.</value>
+  </data>
+  <data name="CopyPathArchiveCannotRepresent" xml:space="preserve">
+    <value>Архив ZIP/7z не может сохранить этот путь Unix: {0}. Выберите копирование отдельных файлов или переименуйте объект источника.</value>
   </data>
 </root>

@@ -8,10 +8,11 @@ using Custos.Gui;
 
 namespace Custos.Desktop;
 
-/// <summary>Adds or changes one source of a task: a folder, a file or a network folder with its account.</summary>
+/// <summary>Adds filesystem sources or edits one existing source, including its network account.</summary>
 internal sealed class SourceDialog : FormDialog
 {
     private readonly TaskSource _original;
+    private readonly bool _allowMultiple;
     private readonly RadioGroup _kinds = new();
     private readonly RadioItem _folder;
     private readonly RadioItem _file;
@@ -19,15 +20,24 @@ internal sealed class SourceDialog : FormDialog
     private readonly TextItem _path;
     private readonly CheckItem _recursive = new(Strings.SourceRecursive);
     private readonly AccountPicker _account;
+    private string? _pickedText;
+    private string[] _pickedPaths = [];
 
-    public SourceDialog(EditorContext context, TaskSource source)
+    public SourceDialog(EditorContext context, TaskSource source, bool allowMultiple = false)
         : base(source.Path.Length == 0 ? Strings.SourceAddTitle : Strings.SourceEditTitle, 680)
     {
         _original = source;
+        _allowMultiple = allowMultiple;
         _folder = new RadioItem(_kinds, Strings.SourceFolder, inline: true);
         _file = new RadioItem(_kinds, Strings.SourceFile, inline: true);
         _network = new RadioItem(_kinds, Strings.SourceNetwork, inline: true);
-        _path = new TextItem(EditorPage_L(Strings.SourcePath)) { ActionIcon = "folder_open", ActionTip = Strings.ButtonBrowse, Action = BrowseAsync };
+        _path = new TextItem(EditorPage_L(Strings.SourcePath))
+        {
+            ActionIcon = "folder_open",
+            ActionTip = Strings.ButtonBrowse,
+            Action = BrowseAsync,
+            Hint = allowMultiple ? DesktopStrings.SourceMultiSelectHint : null,
+        };
         _account = new AccountPicker(context, () => this, EditorPage_L(Strings.DestinationAccount),
             CustosEdition.IsLinux ? DesktopStrings.LinuxSmbAccountHelp : Strings.SourceAccountHelp);
         if (CustosEdition.IsLinux)
@@ -47,7 +57,14 @@ internal sealed class SourceDialog : FormDialog
             SourceKinds.Unc => _network,
             _ => _folder,
         }).Load();
-        _path.Load(source.Path);
+        if (CustosEdition.IsLinux && source.Path.Length > 0 && !_network.On)
+        {
+            SetPickedPaths([source.Path]);
+        }
+        else
+        {
+            _path.Load(source.Path);
+        }
         _recursive.Load(source.Recursive);
         _account.SelectedId = source.CredentialId;
         UpdateFields();
@@ -66,29 +83,56 @@ internal sealed class SourceDialog : FormDialog
         };
     }
 
-    /// <summary>The source as entered, after OK.</summary>
-    public TaskSource Source { get; private set; } = new();
+    public IReadOnlyList<TaskSource> Sources { get; private set; } = [];
 
     protected override Task<bool> OkAsync()
     {
-        string path = _path.Value;
-        string? problem = path.Length == 0 ? Strings.ErrorPathRequired : CheckPath(path);
-        if (problem is not null)
+        string[] paths = EnteredPaths();
+        if (paths.Length == 0)
         {
-            _path.Error = problem;
+            _path.Error = Strings.ErrorPathRequired;
             return Task.FromResult(false);
         }
 
-        Source = new TaskSource
+        var sources = new List<TaskSource>(paths.Length);
+        foreach (string path in paths)
         {
-            Id = _original.Id,
-            Kind = _file.On ? SourceKinds.File : _network.On ? SourceKinds.Unc : SourceKinds.Folder,
-            Path = CustosEdition.IsLinux && _network.On ? LinuxEditorPaths.NormalizeShare(path) : path,
-            Recursive = _file.On || _recursive.On,
-            CredentialId = _network.On ? _account.SelectedId : null,
-            ExtensionData = _original.ExtensionData,
-        };
+            if (CheckPath(path) is { } problem)
+            {
+                _path.Error = problem;
+                return Task.FromResult(false);
+            }
+
+            sources.Add(new TaskSource
+            {
+                Id = sources.Count == 0 ? _original.Id : TaskDefinition.NewId(),
+                Kind = _file.On ? SourceKinds.File : _network.On ? SourceKinds.Unc : SourceKinds.Folder,
+                Path = CustosEdition.IsLinux && _network.On ? LinuxEditorPaths.NormalizeShare(path) : path,
+                Recursive = _file.On || _recursive.On,
+                CredentialId = _network.On ? _account.SelectedId : null,
+                ExtensionData = _original.ExtensionData,
+            });
+        }
+
+        Sources = sources;
         return Task.FromResult(true);
+    }
+
+    private string[] EnteredPaths()
+    {
+        if (_pickedText is not null && string.Equals(_path.Text, _pickedText, StringComparison.Ordinal))
+        {
+            return _pickedPaths;
+        }
+
+        if (!_path.Multiline)
+        {
+            return _path.Value.Length == 0 ? [] : [_path.Value];
+        }
+
+        // The text box accepts one manually edited path per line. Native picker results are kept verbatim.
+        return [.. _path.Text.Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+            .Select(line => line.Trim('"').Trim()).Where(line => line.Length > 0).Distinct(StringComparer.Ordinal)];
     }
 
     internal static string EditorPage_L(string label) => label.TrimEnd(':', ' ');
@@ -119,12 +163,26 @@ internal sealed class SourceDialog : FormDialog
 
     private async Task BrowseAsync()
     {
-        string? picked = _file.On
-            ? await PickFileAsync(this, Strings.SourceFile, _path.Value)
-            : await PickFolderAsync(this, Strings.SourceFolder, _path.Value);
-        if (picked is not null)
+        string? start = EnteredPaths().FirstOrDefault();
+        var paths = _file.On
+            ? await PickFilesAsync(this, Strings.SourceFile, start, _allowMultiple)
+            : await PickFoldersAsync(this, Strings.SourceFolder, start, _allowMultiple);
+        SetPickedPaths(paths);
+    }
+
+    /// <summary>Shows the native picker's selection for review. Cancelling leaves the current selection intact.</summary>
+    internal void SetPickedPaths(IReadOnlyList<string> paths)
+    {
+        if (paths.Count > 0)
         {
-            _path.Text = picked;
+            _pickedPaths = _allowMultiple ? [.. paths.Distinct(StringComparer.Ordinal)] : [paths[0]];
+            _path.Multiline = _pickedPaths.Length > 1;
+            // Unix filenames may contain line breaks. Render these literally escaped for review, then use the
+            // picker results themselves so selecting one name cannot turn it into several source paths.
+            _path.ReadOnly = _pickedPaths.Any(path => path.Contains('\r') || path.Contains('\n'));
+            _pickedText = string.Join(Environment.NewLine,
+                _pickedPaths.Select(path => path.Replace("\r", "\\r", StringComparison.Ordinal).Replace("\n", "\\n", StringComparison.Ordinal)));
+            _path.Text = _pickedText;
         }
     }
 }
@@ -646,11 +704,12 @@ internal sealed class DestinationDialog : FormDialog
     private void ShowTest(DestinationTestResult result)
     {
         string text = !result.Ok ? Strings.Format(Strings.TestFailed, result.Error)
+            : result.WriteTestSkipped ? Strings.Format(DesktopStrings.PathCheckReadOnly, result.Folder)
             : result.FreeBytes is { } free ? Strings.Format(Strings.TestOk, result.Folder, Custos.Core.Text.Sizes.Format(free))
             : DestinationKinds.IsFileSystem(Kind) ? Strings.Format(Strings.TestOk, result.Folder, "?")
             : Strings.Format(Strings.TestOkRemote, result.Folder);
         _testResult.Show(result.Details.Count == 0 ? text : text + Environment.NewLine + string.Join(Environment.NewLine, result.Details),
-            result.Ok ? Tone.Ok : Tone.Error);
+            !result.Ok ? Tone.Error : result.WriteTestSkipped || result.ProbeCleanupFailed ? Tone.Caution : Tone.Ok);
     }
 
     /// <summary>Shows what the server showed and asks whether to trust it; a changed key is a warning.</summary>

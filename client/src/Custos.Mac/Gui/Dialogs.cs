@@ -91,10 +91,10 @@ internal static class Dialogs
     }
 
     /// <summary>One line of text; null when cancelled.</summary>
-    public static async Task<string?> AskText(Window owner, string title, string label, string? text = null, bool secret = false, string? note = null)
+    public static async Task<string?> AskText(Window owner, string title, string label, string? text = null, bool secret = false, string? note = null, bool multiline = false)
     {
         var dialog = new DialogWindow(title);
-        var box = Ui.TextBox(text);
+        var box = Ui.TextBox(text, multiline: multiline);
         if (secret)
         {
             box.PasswordChar = '•';

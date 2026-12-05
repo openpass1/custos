@@ -14,11 +14,30 @@ namespace Custos.Core.Backup;
 public sealed class SetManifestHeader
 {
     public const string FormatName = "custos-set";
-    public const int CurrentVersion = 1;
+    // Versions before path mapping checked the format name but ignored the version number.
+    // A distinct discriminator keeps those readers from treating logical names as storage locations.
+    internal const string MappedFormatName = "custos-set-mapped-paths";
+    public const int NativePathsVersion = 1;
+    public const int MappedPathsVersion = 2;
+    // Unix sets use '/' as their only separator. A backslash is an ordinary byte in a Unix name.
+    public const int UnixMappedPathsVersion = 3;
+    public const int CurrentVersion = UnixMappedPathsVersion;
+
+    public static int MappedVersionForPlatform =>
+        CustosEdition.IsMac || CustosEdition.IsLinux ? UnixMappedPathsVersion : MappedPathsVersion;
+
+    [System.Text.Json.Serialization.JsonIgnore]
+    public bool IsMappedPaths => FormatVersion is MappedPathsVersion or UnixMappedPathsVersion;
+
+    [System.Text.Json.Serialization.JsonIgnore]
+    public bool HasUnixPaths => FormatVersion == UnixMappedPathsVersion;
 
     public string Format { get; set; } = FormatName;
 
-    public int FormatVersion { get; set; } = CurrentVersion;
+    public int FormatVersion { get; set; } = NativePathsVersion;
+
+    /// <summary>A mapped shared folder holds the latest complete state in place, including unchanged files.</summary>
+    public bool InPlace { get; set; }
 
     public string SetName { get; set; } = string.Empty;
 
@@ -151,6 +170,12 @@ public sealed class ManifestDatabase
 /// is listed, folders and links included, with its absolute path and <see cref="Posix"/>.</remarks>
 public readonly record struct ManifestFile(string Path, long Size, DateTime ModifiedUtc, bool InSet, string? Sha256)
 {
+    /// <summary>Relative location in this particular set, when the destination required another name.</summary>
+    public string? PhysicalPath { get; init; }
+
+    /// <summary>A source directory recorded so its original name and empty directories can be restored.</summary>
+    public bool IsDirectory { get; init; }
+
     /// <summary>A path that is not UTF-8, in base64 (<see cref="Path"/> then shows it with U+FFFD).</summary>
     public string? PathBase64 { get; init; }
 
@@ -203,8 +228,12 @@ public static class SetManifest
         var line = new ArrayBufferWriter<byte>(1024);
         using var lineWriter = new Utf8JsonWriter(line, new JsonWriterOptions { Encoder = TextEncoder });
         writer.WriteStartObject();
-        writer.WriteString("format", header.Format);
+        writer.WriteString("format", header.IsMappedPaths ? SetManifestHeader.MappedFormatName : header.Format);
         writer.WriteNumber("format_version", header.FormatVersion);
+        if (header.InPlace)
+        {
+            writer.WriteBoolean("in_place", true);
+        }
         writer.WriteString("set_name", header.SetName);
         writer.WriteString("task_id", header.TaskId);
         writer.WriteString("task_name", header.TaskName);
@@ -318,6 +347,16 @@ public static class SetManifest
             writer.WriteString("path", file.Path);
         }
 
+        if (file.PhysicalPath is not null)
+        {
+            writer.WriteString("physical_path", file.PhysicalPath);
+        }
+
+        if (file.IsDirectory)
+        {
+            writer.WriteBoolean("directory", true);
+        }
+
         writer.WriteNumber("size", file.Size);
         writer.WriteString("modified", Time(file.ModifiedUtc));
         writer.WriteBoolean("in_set", file.InSet);
@@ -382,17 +421,60 @@ public static class SetManifest
     /// <summary>Reads every file entry of a manifest, for checks and restores.</summary>
     public static List<ManifestFile> ReadFiles(Stream stream)
     {
-        using var document = JsonDocument.Parse(stream);
-        var result = new List<ManifestFile>();
-        if (!document.RootElement.TryGetProperty("files", out var files))
+        try
         {
-            return result;
+            using var document = JsonDocument.Parse(stream);
+            return ParseFiles(document.RootElement);
+        }
+        catch (Exception ex) when (ex is JsonException or InvalidOperationException or FormatException or KeyNotFoundException)
+        {
+            throw new InvalidDataException("The CUSTOS file list is damaged.", ex);
+        }
+    }
+
+    private static List<ManifestFile> ParseFiles(JsonElement root)
+    {
+        bool mapped = root.TryGetProperty("format", out var format) && format.GetString() == SetManifestHeader.MappedFormatName;
+        var result = new List<ManifestFile>();
+        if (!root.TryGetProperty("files", out var files))
+        {
+            return mapped ? throw new InvalidDataException("The mapped file list is missing.") : result;
         }
 
+        bool unix = false;
+        if (mapped)
+        {
+            int version = root.GetProperty("format_version").GetInt32();
+            if (version is not (SetManifestHeader.MappedPathsVersion or SetManifestHeader.UnixMappedPathsVersion))
+            {
+                throw new InvalidDataException("Unsupported CUSTOS set format or version.");
+            }
+            unix = version == SetManifestHeader.UnixMappedPathsVersion;
+        }
+        StringComparer nameComparer = unix ? StringComparer.Ordinal : StringComparer.OrdinalIgnoreCase;
+        HashSet<string>? physicalNames = mapped ? new(nameComparer) : null;
+        HashSet<string>? logicalNames = mapped ? new(nameComparer) : null;
         foreach (var file in files.EnumerateArray())
         {
             string? base64 = file.TryGetProperty("path_b64", out var raw) ? raw.GetString() : null;
             string path = base64 is not null ? Encoding.UTF8.GetString(Convert.FromBase64String(base64)) : file.GetProperty("path").GetString() ?? string.Empty;
+            string? physical = file.TryGetProperty("physical_path", out var physicalPath) ? physicalPath.GetString() : null;
+            bool directory = file.TryGetProperty("directory", out var folderEntry) && folderEntry.GetBoolean();
+            if (mapped)
+            {
+                string location = physical ?? path;
+                if (base64 is not null || !IsSafeMappedPath(path, unix) || !IsSafeMappedPath(location, unix)
+                    || !logicalNames!.Add(unix ? path : Archives.ArchivePaths.ToZip(path))
+                    || !physicalNames!.Add(unix ? location : Archives.ArchivePaths.ToZip(location)))
+                {
+                    throw new InvalidDataException("A mapped manifest contains an invalid or duplicate path: " + path);
+                }
+            }
+            else if (physical is not null || directory)
+            {
+                throw new InvalidDataException("Mapped entries require a mapped-path manifest.");
+            }
+
             ManifestPosix? posix = null;
             if (file.TryGetProperty("type", out var type))
             {
@@ -414,6 +496,8 @@ public static class SetManifest
                 file.GetProperty("in_set").GetBoolean(),
                 file.TryGetProperty("sha256", out var hash) ? hash.GetString() : null)
             {
+                PhysicalPath = physical,
+                IsDirectory = directory,
                 PathBase64 = base64,
                 Posix = posix,
             });
@@ -628,6 +712,7 @@ public static class SetManifest
         {
             case "format": header.Format = text ?? string.Empty; break;
             case "format_version": header.FormatVersion = (int)number; break;
+            case "in_place": header.InPlace = reader.TokenType == JsonTokenType.True; break;
             case "set_name": header.SetName = text ?? string.Empty; break;
             case "task_id": header.TaskId = text ?? string.Empty; break;
             case "task_name": header.TaskName = text ?? string.Empty; break;
@@ -758,10 +843,72 @@ public static class SetManifest
     private static DateTimeOffset ParseTime(string? text) =>
         DateTimeOffset.TryParse(text, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out var value) ? value.ToUniversalTime() : default;
 
-    private static bool Validate(SetManifestHeader header) =>
-        header.Format == SetManifestHeader.FormatName && header.RunId.Length > 0 && header.TaskId.Length > 0
-            ? true
-            : throw new InvalidDataException("The file is not a CUSTOS set manifest.");
+    private static bool Validate(SetManifestHeader header)
+    {
+        if (header.RunId.Length == 0 || header.TaskId.Length == 0)
+        {
+            throw new InvalidDataException("The file is not a CUSTOS set manifest.");
+        }
+
+        return (header.Format, header.FormatVersion) switch
+        {
+            (SetManifestHeader.FormatName, SetManifestHeader.NativePathsVersion) when !header.InPlace => true,
+            (SetManifestHeader.MappedFormatName, SetManifestHeader.MappedPathsVersion or SetManifestHeader.UnixMappedPathsVersion) when header.SourceKind is null => true,
+            _ => throw new InvalidDataException("Unsupported CUSTOS set format or version."),
+        };
+    }
+
+    internal static bool IsSafeMappedPath(string path, bool unix = false)
+    {
+        if (unix)
+        {
+            return path.Length > 0 && !path.Contains('\0') && path.Split('/').All(part => part.Length > 0 && part is not ("." or ".."));
+        }
+
+        if (path.Length == 0 || path[0] is '/' or '\\' || !Archives.ArchivePaths.IsSafeRelative(path))
+        {
+            return false;
+        }
+
+        // Win32 also recognizes names such as ".. " after trimming dots and spaces.
+        return Archives.ArchivePaths.ToZip(path).Split('/').All(part => !part.EndsWith(' ') && !part.EndsWith('.'));
+    }
+
+    /// <summary>A mapped relative name cannot redirect I/O through a link in an existing local tree.</summary>
+    internal static void CheckLocalPath(string root, string location)
+    {
+        string relative = Path.GetRelativePath(root, location);
+        if (relative == ".")
+        {
+            return;
+        }
+
+        if (!IsSafeMappedPath(relative, unix: Path.DirectorySeparatorChar == '/'))
+        {
+            throw new IOException(Messages.Format(Messages.RestoreNoPlace, location));
+        }
+
+        string current = root;
+        foreach (string part in relative.Split(Path.DirectorySeparatorChar))
+        {
+            current = Path.Combine(current, part);
+            try
+            {
+                if ((File.GetAttributes(current) & FileAttributes.ReparsePoint) != 0)
+                {
+                    throw new IOException(Messages.Format(Messages.RestorePathLink, current));
+                }
+            }
+            catch (FileNotFoundException)
+            {
+                return;
+            }
+            catch (DirectoryNotFoundException)
+            {
+                return;
+            }
+        }
+    }
 
     private static void WriteNullable(Utf8JsonWriter writer, string name, string? value)
     {
