@@ -123,7 +123,9 @@ internal static partial class UnixFileVolume
 
     private static bool? DirectoryCaseFold(string path)
     {
-        int fd = open(path, 0x90000); // Linux O_RDONLY | O_DIRECTORY | O_CLOEXEC
+        // Linux assigns O_DIRECTORY a different bit on arm64. The x64 bit is O_DIRECT there.
+        int directoryFlag = RuntimeInformation.ProcessArchitecture == Architecture.Arm64 ? 0x4000 : 0x10000;
+        int fd = open(path, 0x80000 | directoryFlag); // O_RDONLY | O_CLOEXEC | O_DIRECTORY
         if (fd < 0)
         {
             return null;

@@ -26,8 +26,9 @@ public sealed class AgentDatabaseTests : IDisposable
     [Fact]
     public void A_full_run_becomes_the_base_and_later_runs_keep_it()
     {
-        _database.CommitRun("task", new CommittedRun("run-1", BackupTypes.Full, "Set 1", Start), [new(@"D:\a.txt", new FileStamp(1, 10)), new(@"D:\b.txt", new FileStamp(2, 20))]);
-        _database.CommitRun("task", new CommittedRun("run-2", BackupTypes.Incremental, "Set 2", Start.AddDays(1)), [new(@"D:\a.txt", new FileStamp(3, 30))]);
+        string first = _temp.Combine("a.txt"), second = _temp.Combine("b.txt");
+        _database.CommitRun("task", new CommittedRun("run-1", BackupTypes.Full, "Set 1", Start), [new(first, new FileStamp(1, 10)), new(second, new FileStamp(2, 20))]);
+        _database.CommitRun("task", new CommittedRun("run-2", BackupTypes.Incremental, "Set 2", Start.AddDays(1)), [new(first, new FileStamp(3, 30))]);
 
         var state = _database.GetBackupState("task");
         Assert.Equal("run-1", state.FullRunId);
@@ -36,12 +37,14 @@ public sealed class AgentDatabaseTests : IDisposable
         Assert.Equal(1, state.RunsSinceFull);
 
         var last = _database.LoadFileState("task", baseFull: false);
-        Assert.Equal(new FileStamp(3, 30), Assert.Single(last).Value);
-        Assert.True(last.ContainsKey(@"d:\A.TXT"));
+        Assert.Equal(first, Assert.Single(last).Key);
+        Assert.Equal(new FileStamp(3, 30), last[first]);
+        bool caseInsensitiveSourceNames = !CustosEdition.IsMac && !CustosEdition.IsLinux;
+        Assert.Equal(caseInsensitiveSourceNames, last.ContainsKey(_temp.Combine("A.TXT")));
 
         var full = _database.LoadFileState("task", baseFull: true);
         Assert.Equal(2, full.Count);
-        Assert.Equal(new FileStamp(2, 20), full[@"D:\b.txt"]);
+        Assert.Equal(new FileStamp(2, 20), full[second]);
     }
 
     [Fact]

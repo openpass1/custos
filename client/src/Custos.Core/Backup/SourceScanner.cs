@@ -290,13 +290,20 @@ public static class SourceScanner
     public static string TopFolderName(string sourcePath)
     {
         ArgumentNullException.ThrowIfNull(sourcePath);
-        if ((CustosEdition.IsMac || CustosEdition.IsLinux) && BackupEngine.IsNetworkPath(sourcePath))
+        bool drivePath = sourcePath.Length >= 3 && char.IsAsciiLetter(sourcePath[0])
+            && sourcePath[1] == ':' && sourcePath[2] is '\\' or '/';
+        if (!OperatingSystem.IsWindows() && (drivePath || BackupEngine.IsNetworkPath(sourcePath)))
         {
-            // UNC is transport syntax even on Unix. A literal backslash in a local directory is retained.
+            // Only a drive path or UNC uses Windows separators when read on Unix.
             sourcePath = sourcePath.Replace('\\', '/');
         }
 
         string trimmed = TrimSeparator(sourcePath);
+        if (drivePath && trimmed.Length == 2)
+        {
+            return trimmed[..1];
+        }
+
         string name = Path.GetFileName(trimmed);
         if (name.Length == 0)
         {
@@ -361,7 +368,7 @@ public static class SourceScanner
 
     private static string TrimSeparator(string path)
     {
-        if (CustosEdition.IsLinux || CustosEdition.IsMac)
+        if (!OperatingSystem.IsWindows())
         {
             // A backslash is an ordinary Unix filename byte, including at the end of a directory name.
             string native = path.TrimEnd('/');
