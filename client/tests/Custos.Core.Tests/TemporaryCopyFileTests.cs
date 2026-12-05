@@ -8,11 +8,6 @@ public sealed class TemporaryCopyFileTests
     [Fact]
     public void The_destination_can_use_its_entire_component_limit()
     {
-        if (CustosEdition.IsLegacy)
-        {
-            return;
-        }
-
         using var root = new TempFolder();
         using var store = new LocalStore(root.Path);
         string destination = root.Combine(new string('a', 251) + ".pdf");
@@ -28,11 +23,6 @@ public sealed class TemporaryCopyFileTests
     [Fact]
     public void Parallel_writers_and_a_real_suffix_named_file_keep_their_own_contents()
     {
-        if (CustosEdition.IsLegacy)
-        {
-            return;
-        }
-
         using var root = new TempFolder();
         using var store = new LocalStore(root.Path);
         string destination = root.Combine("report");

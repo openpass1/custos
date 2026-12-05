@@ -39,10 +39,6 @@ public sealed partial class LocalStore
         {
             return new(known, [], true, false);
         }
-        if (CustosEdition.IsLegacy)
-        {
-            return new(new(), [], false, true);
-        }
         return _session.Run(() => ReadPathLimits(probe, refresh, cancellationToken));
     }
 
@@ -70,7 +66,7 @@ public sealed partial class LocalStore
         bool network;
         bool measureNames;
         string? identity;
-        Action<string>? makeTrialFolder = null;
+        Action<string>? makeTrialFolder = Worm is null ? CreateExclusiveDirectory : null;
         if (OperatingSystem.IsWindows())
         {
             var volume = WindowsFileVolume.Read(root);
@@ -82,10 +78,6 @@ public sealed partial class LocalStore
             identity = volume.Serial is { } serial ? volume.Root + "|" + serial.ToString(CultureInfo.InvariantCulture)
                 : Kind == DestinationKinds.Usb ? null : volume.Root;
             measureNames = network;
-            if (Worm is null)
-            {
-                makeTrialFolder = WindowsFileVolume.CreateExclusiveDirectory;
-            }
         }
         else if (OperatingSystem.IsLinux() || OperatingSystem.IsMacOS())
         {
@@ -94,10 +86,6 @@ public sealed partial class LocalStore
             declared = volume.Limits;
             identity = volume.Mount.Identity is { } id ? volume.Mount.FileSystem + "|" + id : null;
             measureNames = volume.MeasureNames;
-            if (Worm is null)
-            {
-                makeTrialFolder = UnixFileVolume.CreateExclusiveDirectory;
-            }
         }
         else
         {

@@ -31,6 +31,7 @@ internal enum Glyph
     Database,
     Paste,
     Toggle,
+    Test,
 }
 
 /// <summary>State of a task or a run, always shown with a picture and a color (docs/client-ui.md, section 1).</summary>
@@ -120,6 +121,11 @@ internal static class Glyphs
                 g.DrawLines(pen, [new PointF(6, 6), new PointF(7, 20), new PointF(17, 20), new PointF(18, 6)]);
                 g.DrawLine(pen, 10, 10, 10, 16);
                 g.DrawLine(pen, 14, 10, 14, 16);
+                break;
+
+            case Glyph.Test:
+                g.DrawEllipse(pen, 3, 3, 18, 18);
+                g.DrawLines(pen, [new Point(7, 12), new Point(10, 15), new Point(17, 8)]);
                 break;
 
             case Glyph.Run:

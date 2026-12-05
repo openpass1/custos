@@ -139,65 +139,23 @@ public sealed partial class RestoreEngine(IRunLog log, Action<RestoreProgress>? 
         }
 
         var header = request.Set.Header;
-        var sourceNames = header.HasUnixPaths ? StringComparer.Ordinal
-            : header.IsMappedPaths ? StringComparer.OrdinalIgnoreCase : PathNames.Comparer;
-        var manifests = new List<(StoredSet Set, Dictionary<string, ManifestFile> Files)>();
-        foreach (var set in chain)
-        {
-            var files = SetCatalog.ReadManifest(set, request.Access).Files;
-            var index = new Dictionary<string, ManifestFile>(files.Count, sourceNames);
-            foreach (var file in files)
-            {
-                if (!index.TryAdd(EntryKey(set.Header, file.Path), file))
-                {
-                    throw new InvalidDataException(Messages.Format(Messages.RestorePathConflict, file.Path));
-                }
-            }
-            manifests.Add((set, index));
-        }
-
-        // Each file of the date, from the newest set of the chain that holds it. A 7z archive lists some files before
-        // they are packed (7-Zip packs by name), without a SHA-256; one that could not be read after all is not in
-        // that archive, so it comes from an older set.
-        var entries = new Dictionary<StoredSet, HashSet<string>>();
-        bool Holds(StoredSet set, Dictionary<string, ManifestFile> files, string key)
-        {
-            if (!files.TryGetValue(key, out var stored) || !stored.InSet)
-            {
-                return false;
-            }
-
-            if (stored.Sha256 is not null || set.Storage != SetStorage.Archive)
-            {
-                return true;
-            }
-
-            if (!entries.TryGetValue(set, out var present))
-            {
-                using var reader = request.Access.Open(set);
-                entries[set] = present = reader.Entries.Where(e => !e.IsFolder).Select(e => EntryKey(set.Header, e.Path)).ToHashSet(sourceNames);
-            }
-
-            return present.Contains(key);
-        }
-
         var work = new Dictionary<StoredSet, List<Planned>>();
         bool mapped = header.IsMappedPaths;
         var destinations = mapped ? new RestorePaths(request.WriteSession, cancellationToken) : null;
         var directories = new List<(string Root, string Path)>();
-        foreach (var file in manifests[^1].Files.Values)
+        foreach (var (path, file, holder) in ResolveFiles(request, chain, cancellationToken).Values)
         {
             string? root = null;
             bool unsafeSource = request.ConfinedSource &&
-                !(header.HasUnixPaths ? SetManifest.IsSafeMappedPath(file.Path, unix: true) : SafeSourcePath(file.Path));
+                !(header.HasUnixPaths ? SetManifest.IsSafeMappedPath(path, unix: true) : SafeSourcePath(path));
             string? destination = unsafeSource ? null
-                : Destination(header, file.Path, request.TargetFolder, out root);
+                : Destination(header, path, request.TargetFolder, out root);
             if (destination is null)
             {
                 bool incompatible = request.TargetFolder is not null && header.HasUnixPaths && OperatingSystem.IsWindows();
                 string message = NeedsMountedPath(root) ? Messages.Format(Messages.RestoreNeedsMountedPath, root)
-                    : incompatible ? Messages.Format(Messages.RestorePathLimit, file.Path, Messages.Format(Messages.PathNameInvalidOnTarget, file.Path))
-                    : Messages.Format(Messages.RestoreNoPlace, file.Path);
+                    : incompatible ? Messages.Format(Messages.RestorePathLimit, path, Messages.Format(Messages.PathNameInvalidOnTarget, path))
+                    : Messages.Format(Messages.RestoreNoPlace, path);
                 Failed(result, message);
                 continue;
             }
@@ -209,11 +167,9 @@ public sealed partial class RestoreEngine(IRunLog log, Action<RestoreProgress>? 
                 continue;
             }
 
-            var key = EntryKey(header, file.Path);
-            var holder = manifests.LastOrDefault(m => Holds(m.Set, m.Files, key) && m.Files[key].IsDirectory == file.IsDirectory);
-            if (holder.Set is null)
+            if (holder is null)
             {
-                Failed(result, Messages.Format(Messages.RestoreNotInChain, file.Path));
+                Failed(result, Messages.Format(Messages.RestoreNotInChain, path));
                 continue;
             }
 
@@ -223,12 +179,12 @@ public sealed partial class RestoreEngine(IRunLog log, Action<RestoreProgress>? 
                 continue;
             }
 
-            if (!work.TryGetValue(holder.Set, out var list))
+            if (!work.TryGetValue(holder, out var list))
             {
-                work[holder.Set] = list = [];
+                work[holder] = list = [];
             }
 
-            list.Add(new Planned(holder.Files[key], destination) { CheckedRoot = mapped ? root : null });
+            list.Add(new Planned(file, destination) { CheckedRoot = mapped ? root : null });
         }
 
         var dumps = PlanDumps(request, result);
@@ -293,6 +249,68 @@ public sealed partial class RestoreEngine(IRunLog log, Action<RestoreProgress>? 
         _log.Write(result.FilesFailed > 0 ? RunLogLevel.Error : RunLogLevel.Info, Messages.Format(Messages.RestoreFinished,
             result.FilesRestored, Sizes.Format(result.Bytes), result.FilesSkipped, result.FilesFailed));
         return result;
+    }
+
+    private readonly record struct RestoreEntry(string Path, ManifestFile File, StoredSet? Holder);
+
+    // Every incremental manifest lists the whole source. Keep just the selected date and one earlier manifest
+    // at a time: an x86 client can otherwise exhaust its address space reading a long chain of small increments.
+    private static Dictionary<string, RestoreEntry> ResolveFiles(RestoreRequest request, List<StoredSet> chain, CancellationToken cancellationToken)
+    {
+        var header = request.Set.Header;
+        var comparer = header.HasUnixPaths ? StringComparer.Ordinal
+            : header.IsMappedPaths ? StringComparer.OrdinalIgnoreCase : PathNames.Comparer;
+        var selected = new Dictionary<string, RestoreEntry>(comparer);
+        for (int i = chain.Count - 1; i >= 0; i--)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            var set = chain[i];
+            var files = SetCatalog.ReadManifest(set, request.Access).Files;
+            HashSet<string>? seen = null;
+            if (i == chain.Count - 1)
+            {
+                selected.EnsureCapacity(files.Count);
+            }
+            else
+            {
+                seen = new HashSet<string>(files.Count, comparer);
+            }
+            HashSet<string>? archiveMembers = null;
+            foreach (var file in files)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                string key = EntryKey(set.Header, file.Path);
+                bool unique = seen is null ? selected.TryAdd(key, new(file.Path, file, null)) : seen.Add(key);
+                if (!unique)
+                {
+                    throw new InvalidDataException(Messages.Format(Messages.RestorePathConflict, file.Path));
+                }
+
+                if (!file.InSet || !selected.TryGetValue(key, out var item) || item.Holder is not null || item.File.IsDirectory != file.IsDirectory)
+                {
+                    continue;
+                }
+
+                // A 7z manifest may be written before the files. If a promised file was never packed, keep
+                // looking in the older sets. The stored spelling and hash always come from the set that holds it.
+                if (set.Storage == SetStorage.Archive && file.Sha256 is null)
+                {
+                    if (archiveMembers is null)
+                    {
+                        using var reader = request.Access.Open(set);
+                        archiveMembers = reader.Entries.Where(e => !e.IsFolder).Select(e => EntryKey(set.Header, e.Path)).ToHashSet(comparer);
+                    }
+                    if (!archiveMembers.Contains(key))
+                    {
+                        continue;
+                    }
+                }
+
+                selected[key] = new(item.Path, file, set);
+            }
+        }
+
+        return selected;
     }
 
     /// <summary>
@@ -418,7 +436,7 @@ public sealed partial class RestoreEngine(IRunLog log, Action<RestoreProgress>? 
             }
 
             string location = set.Header.HasUnixPaths ? store.CombineUnixPath(set.Location, path) : store.Combine(set.Location, path);
-            if ((set.Header.HasUnixPaths || planned.File.PhysicalPath is not null) && store is LocalStore local)
+            if (set.Header.IsMappedPaths && store is LocalStore local)
             {
                 local.Session.Run(() => SetManifest.CheckLocalPath(set.Location, location));
             }
@@ -778,8 +796,7 @@ public sealed partial class RestoreEngine(IRunLog log, Action<RestoreProgress>? 
             var stream = session.Run(() =>
             {
                 Directory.CreateDirectory(Path.GetDirectoryName(planned.Destination)!);
-                return TemporaryCopyFile.Open(planned.Destination, BackupEngine.TempSuffix, FileAccess.Write, BufferSize,
-                    mappedRestore: planned.CheckedRoot is not null);
+                return TemporaryCopyFile.Open(planned.Destination, BackupEngine.TempSuffix, FileAccess.Write, BufferSize);
             });
             return new Output(stream, stream.Name);
         }

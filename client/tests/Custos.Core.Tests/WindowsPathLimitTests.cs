@@ -1,3 +1,4 @@
+using System.Runtime.Versioning;
 using System.Text;
 using Custos.Core.Destinations;
 using Custos.Core.Model;
@@ -146,15 +147,11 @@ public sealed class WindowsPathLimitTests
     [Fact]
     public void Immediate_Worm_never_creates_a_directory_for_the_access_test()
     {
-        if (CustosEdition.IsLegacy)
-        {
-            return;
-        }
-
         using var temp = new TempFolder();
         string absent = temp.Combine("missing");
         using var missing = new LocalStore(absent) { Worm = new WormSettings(7, 0) };
         Assert.Throws<DirectoryNotFoundException>(() => missing.GetPathLimits(probe: true, refresh: true, TestContext.Current.CancellationToken));
+        Assert.Throws<DirectoryNotFoundException>(missing.Probe);
         Assert.False(Directory.Exists(absent));
         using var present = new LocalStore(temp.Path) { Worm = new WormSettings(7, 0) };
         var result = present.GetPathLimits(probe: true, refresh: true, TestContext.Current.CancellationToken);
@@ -166,7 +163,7 @@ public sealed class WindowsPathLimitTests
     [Fact]
     public void Full_probe_of_a_filesystem_destination_cleans_its_trial_objects()
     {
-        if (!OperatingSystem.IsWindows() || CustosEdition.IsLegacy)
+        if (!OperatingSystem.IsWindows())
         {
             return;
         }
@@ -181,5 +178,29 @@ public sealed class WindowsPathLimitTests
         Assert.Equal(result, store.GetPathLimits(cancellationToken: TestContext.Current.CancellationToken));
         LocalStore.ForgetPathProfiles(credential);
         Assert.False(store.GetPathLimits(cancellationToken: TestContext.Current.CancellationToken).WriteTested);
+    }
+
+    [Fact]
+    [SupportedOSPlatform("windows")]
+    public void A_directory_beyond_MAX_PATH_reports_its_volume_and_creates_probe_folders_exclusively()
+    {
+        if (!OperatingSystem.IsWindows())
+        {
+            return;
+        }
+
+        using var temp = new TempFolder();
+        string deep = temp.Combine(new string('a', 130), new string('b', 130));
+        Directory.CreateDirectory(deep);
+        var volume = WindowsFileVolume.Read(temp.Path);
+        Assert.NotNull(volume.ComponentLimit);
+        Assert.Equal(volume, WindowsFileVolume.Read(deep));
+
+        string trial = Path.Combine(deep, "trial");
+        WindowsFileVolume.CreateExclusiveDirectory(trial);
+        string original = Path.Combine(trial, "existing.txt");
+        File.WriteAllText(original, "keep");
+        Assert.Throws<IOException>(() => WindowsFileVolume.CreateExclusiveDirectory(trial));
+        Assert.Equal("keep", File.ReadAllText(original));
     }
 }

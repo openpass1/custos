@@ -42,6 +42,26 @@ public sealed class MappedSetRestoreTests : IDisposable
         Assert.False(Directory.Exists(Path.Combine(output, "short")));
     }
 
+    [Fact]
+    public void An_unchanged_file_keeps_the_selected_spelling_and_the_last_stored_revision()
+    {
+        var old = new ManifestFile("Data/report.txt", 3, _date, true, Hash("old")) { PhysicalPath = "first.bin" };
+        var first = Write("one", BackupTypes.Full, [old]);
+        _temp.WriteFile("one/first.bin", "old", _date);
+
+        var newer = old with { Path = "Data/Report.txt", Sha256 = Hash("new"), PhysicalPath = "second.bin" };
+        var second = Write("two", BackupTypes.Incremental, [newer]);
+        _temp.WriteFile("two/second.bin", "new", _date);
+
+        var today = newer with { Path = "Data/REPORT.txt", PhysicalPath = "unused.bin", InSet = false };
+        var third = Write("three", BackupTypes.Incremental, [today], days: 2);
+        var result = Restore([first, second, third], third, _temp.Combine("output"));
+
+        Assert.Equal(RunStatuses.Success, result.Status);
+        Assert.Equal("REPORT.txt", Path.GetFileName(Assert.Single(Directory.GetFiles(_temp.Combine("output", "Data")))));
+        Assert.Equal("new", File.ReadAllText(_temp.Combine("output", today.Path)));
+    }
+
     [Theory]
     [InlineData("../elsewhere.bin")]
     [InlineData("/absolute.bin")]
@@ -171,18 +191,21 @@ public sealed class MappedSetRestoreTests : IDisposable
         Assert.Throws<InvalidDataException>(() => Restore([set], set, _temp.Combine("output")));
     }
 
-    [Fact]
-    public void A_physical_alias_cannot_read_through_a_link_to_another_folder()
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void A_mapped_set_cannot_read_through_a_link_to_another_folder(bool shortened)
     {
         Assert.SkipWhen(OperatingSystem.IsWindows(), "Creating a directory symlink needs special privileges on Windows.");
-        var file = new ManifestFile("original.pdf", 4, _date, true, Hash("full")) { PhysicalPath = "link/file.pdf" };
+        string original = shortened ? "original.pdf" : "link/file.pdf";
+        var file = new ManifestFile(original, 4, _date, true, Hash("full")) { PhysicalPath = shortened ? "link/file.pdf" : null };
         var set = Write("one", BackupTypes.Full, [file]);
         _temp.WriteFile("elsewhere/file.pdf", "full", _date);
         Directory.CreateSymbolicLink(_temp.Combine("one", "link"), _temp.Combine("elsewhere"));
 
         var result = Restore([set], set, _temp.Combine("output"));
         Assert.Equal(RunStatuses.Error, result.Status);
-        Assert.False(File.Exists(_temp.Combine("output", "original.pdf")));
+        Assert.False(File.Exists(_temp.Combine("output", original)));
     }
 
     [Fact]
@@ -275,7 +298,7 @@ public sealed class MappedSetRestoreTests : IDisposable
         Assert.True(File.Exists(_temp.Combine("shared", SetManifest.FileName)));
     }
 
-    private StoredSet Write(string name, string type, List<ManifestFile> files, bool inPlace = false, int version = SetManifestHeader.MappedPathsVersion)
+    private StoredSet Write(string name, string type, List<ManifestFile> files, bool inPlace = false, int version = SetManifestHeader.MappedPathsVersion, int? days = null)
     {
         string folder = Directory.CreateDirectory(_temp.Combine(name)).FullName;
         string manifest = Path.Combine(folder, SetManifest.FileName);
@@ -286,7 +309,7 @@ public sealed class MappedSetRestoreTests : IDisposable
             RunId = name,
             TaskId = "task",
             SetName = name,
-            StartedAt = new DateTimeOffset(_date).AddDays(type == BackupTypes.Full ? 0 : 1),
+            StartedAt = new DateTimeOffset(_date).AddDays(days ?? (type == BackupTypes.Full ? 0 : 1)),
             BackupType = type,
             ParentFullRunId = type == BackupTypes.Full ? null : "one",
         };

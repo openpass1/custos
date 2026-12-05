@@ -188,12 +188,15 @@ Windows 7 and 8.1 and .NET 6 get no more fixes from Microsoft, so use it only wh
   the channel and the Legacy package for distribution on the Monitor **Updates** page.
 - **Journal.** Each entry shows its full local date and time, including seconds, in both the main journal
   and individual run logs.
+- **File names and paths.** Use **Test** on a task or **Check access** for a destination. For a file backup,
+  you can enable shortening in the destination settings. Keep the set manifest with the files so restore can
+  recover their original names. Both mirror modes keep the source paths.
 - **Build:** `powershell -ExecutionPolicy Bypass -File .\build.ps1 -Legacy` with the same .NET 11 SDK. It downloads
   the x86 .NET 6 Desktop Runtime and the 32-bit 7-Zip installer (`installer32Url` in `7-zip.json`) and writes
   `artifacts-legacy\installer\CUSTOS-Legacy-Setup-<version>.exe` and `artifacts-legacy\update\custos-legacy-<version>.zip`.
-  Tests are not run for this edition (they run on the standard one; the code is the same). In code the edition is
-  `-p:CustosLegacy=true` (`CUSTOS_LEGACY`); the missing .NET APIs are in `src/Legacy`. The job `legacy` of
-  `Client build` builds it, installs it on a current Windows runner and starts the 32-bit service and WinForms interface.
+  Build with `-p:CustosLegacy=true` (`CUSTOS_LEGACY`). The missing .NET APIs are in `src/Legacy`. The `legacy` job of
+  `Client build` installs it on a current Windows runner, opens the WinForms interface, and exercises path testing,
+  backup, and restore against the installed 32-bit service.
 
 ## macOS
 

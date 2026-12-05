@@ -20,3 +20,5 @@ if (!secret.AsSpan().SequenceEqual(ProtectedData.Unprotect(encrypted, null, Data
 using var service = new ServiceController("CustosService");
 if (service.Status != ServiceControllerStatus.Running)
     throw new InvalidOperationException("The installed Legacy service is not running.");
+
+await InstalledBackupCheck.RunAsync();

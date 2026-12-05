@@ -2946,4 +2946,67 @@ Update now? The service downloads the 32-bit installer from the official 7-Zip p
   <data name="SourceVolumeUnavailable" xml:space="preserve">
     <value>Size is unavailable</value>
   </data>
+  <data name="ToolTestTask" xml:space="preserve">
+    <value>Test</value>
+  </data>
+  <data name="TestTask" xml:space="preserve">
+    <value>Test task</value>
+  </data>
+  <data name="TaskTestQueued" xml:space="preserve">
+    <value>Task test queued. Results will appear in the journal.</value>
+  </data>
+  <data name="ShortenPaths" xml:space="preserve">
+    <value>Shorten incompatible names and paths in the copy</value>
+  </data>
+  <data name="ShortenPathsHelp" xml:space="preserve">
+    <value>For disks and network folders. CUSTOS keeps the original names for restore.</value>
+  </data>
+  <data name="PathCheckTitle" xml:space="preserve">
+    <value>Destination path check</value>
+  </data>
+  <data name="PathCheckClean" xml:space="preserve">
+    <value>Paths checked · {0}</value>
+  </data>
+  <data name="PathCheckIssues" xml:space="preserve">
+    <value>Incompatible paths: {0} · {1}</value>
+  </data>
+  <data name="PathCheckIncomplete" xml:space="preserve">
+    <value>Check incomplete · {0}</value>
+  </data>
+  <data name="PathCheckJournal" xml:space="preserve">
+    <value>Show in journal</value>
+  </data>
+  <data name="PathCheckReport" xml:space="preserve">
+    <value>Open full report</value>
+  </data>
+  <data name="PathCheckReportUnavailable" xml:space="preserve">
+    <value>The report could not be opened. Test the task again to generate a new report.</value>
+  </data>
+  <data name="PathCheckFix" xml:space="preserve">
+    <value>Configure shortening</value>
+  </data>
+  <data name="PathCheckArchive" xml:space="preserve">
+    <value>Use an archive</value>
+  </data>
+  <data name="PathCheckArchiveHelp" xml:space="preserve">
+    <value>Review the report to see which name or path needs to change.</value>
+  </data>
+  <data name="PathCheckShorteningHelp" xml:space="preserve">
+    <value>Some paths still exceed the destination limits after shortening. Review the report or choose a shorter destination path.</value>
+  </data>
+  <data name="PathCheckLimited" xml:space="preserve">
+    <value>Some checks could not be completed.</value>
+  </data>
+  <data name="PathCheckMirrorHelp" xml:space="preserve">
+    <value>A mirror uses the original paths. Shorten the path at the source or choose a destination that supports it.</value>
+  </data>
+  <data name="PathCheckHelp" xml:space="preserve">
+    <value>You can rename the affected files or folders, or select a shorter destination path.</value>
+  </data>
+  <data name="PathCheckReadOnly" xml:space="preserve">
+    <value>Read access checked for {0}. The write test was skipped.</value>
+  </data>
+  <data name="SourceMultiSelectHint" xml:space="preserve">
+    <value>Use Ctrl or Shift to select several items in the browse window.</value>
+  </data>
 </root>

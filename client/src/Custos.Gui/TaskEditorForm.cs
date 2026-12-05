@@ -38,7 +38,7 @@ internal sealed class TaskEditorForm : Form
     private bool _saving;
     private EditorPage? _shownPage;
 
-    public TaskEditorForm(ServiceMonitor monitor, TaskDefinition task, bool isNew)
+    public TaskEditorForm(ServiceMonitor monitor, TaskDefinition task, bool isNew, string? page = null)
     {
         _monitor = monitor;
         _task = task;
@@ -73,18 +73,18 @@ internal sealed class TaskEditorForm : Form
         ];
 
         _pageList.Columns.Add(string.Empty, 170);
-        foreach (var page in _pages)
+        foreach (var editorPage in _pages)
         {
-            page.Dock = DockStyle.Fill;
-            page.Visible = false;
-            _host.Controls.Add(page);
-            page.LoadFrom(task);
-            page.EndBuild();
-            _pageList.Items.Add(new ListViewItem(page.Title)
+            editorPage.Dock = DockStyle.Fill;
+            editorPage.Visible = false;
+            _host.Controls.Add(editorPage);
+            editorPage.LoadFrom(task);
+            editorPage.EndBuild();
+            _pageList.Items.Add(new ListViewItem(editorPage.Title)
             {
-                ImageKey = page.Glyph.ToString(),
-                ForeColor = page.Available ? SystemColors.WindowText : SystemColors.GrayText,
-                Tag = page,
+                ImageKey = editorPage.Glyph.ToString(),
+                ForeColor = editorPage.Available ? SystemColors.WindowText : SystemColors.GrayText,
+                Tag = editorPage,
             });
         }
 
@@ -111,8 +111,7 @@ internal sealed class TaskEditorForm : Form
 
         _ok.Click += (_, _) => Save();
         CreateImages();
-        _pageList.Items[0].Selected = true;
-        ShowPage(_pages[0]);
+        SelectPage(_pages.Find(p => p.Title == page) ?? _pages[0]);
     }
 
     /// <summary>The task as the service stored it, after "OK".</summary>

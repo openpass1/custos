@@ -154,12 +154,18 @@ public sealed partial class LocalStore : DestinationStore
     /// </summary>
     public override bool CanRenameFolders(string folder) => Worm is null && (KnownFolderRenames ?? _session.Run(() =>
     {
-        string trial = Path.Combine(folder, ProbeName());
+        string trial = Path.GetFullPath(Path.Combine(folder, ProbeName()));
+        Directory.CreateDirectory(Path.GetDirectoryName(trial)!);
         string current = trial;
-        Directory.CreateDirectory(trial);
+        CreateExclusiveDirectory(trial);
+        bool ownsMarker = false;
         try
         {
-            File.WriteAllBytes(Path.Combine(trial, "custos.tmp"), "CUSTOS"u8.ToArray());
+            using (var marker = new FileStream(Path.Combine(trial, "custos.tmp"), FileMode.CreateNew, FileAccess.Write, FileShare.None))
+            {
+                ownsMarker = true;
+                marker.Write("CUSTOS"u8);
+            }
             try
             {
                 Directory.Move(trial, trial + ".renamed");
@@ -175,14 +181,30 @@ public sealed partial class LocalStore : DestinationStore
         {
             try
             {
-                DeleteTree(new DirectoryInfo(current));
+                if (ownsMarker)
+                {
+                    File.Delete(Path.Combine(current, "custos.tmp"));
+                }
+                Directory.Delete(current, recursive: false);
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {
-                // A few bytes stay behind; the run itself does not depend on them, and a later run removes them.
+                // Another writer may have added a file. Leave its directory in place.
             }
         }
     }));
+
+    private static void CreateExclusiveDirectory(string path)
+    {
+        if (OperatingSystem.IsWindows())
+        {
+            WindowsFileVolume.CreateExclusiveDirectory(path);
+        }
+        else
+        {
+            UnixFileVolume.CreateExclusiveDirectory(path);
+        }
+    }
 
     public override IReadOnlyList<string> Describe()
     {
@@ -202,14 +224,20 @@ public sealed partial class LocalStore : DestinationStore
     }
 
     /// <summary>
-    /// With WORM the trial also shows whether the storage locks a file at once: then a file cannot even get its name
-    /// after it is written, and no copy can be made there.
+    /// With a confirmed WORM grace period the trial checks whether a file can still be renamed.
+    /// Without a grace period only list the directory, as even a short trial can become immutable.
     /// </summary>
     public override void Probe()
     {
         if (Worm is null)
         {
             base.Probe();
+            return;
+        }
+
+        if (Worm.LockHours <= 0)
+        {
+            GetPathLimits(probe: true, refresh: true, Cancellation);
             return;
         }
 

@@ -141,10 +141,12 @@ internal abstract class DialogForm : Form
     }
 }
 
-/// <summary>Adds or changes one source of a task: a folder, a file or a network folder with its account.</summary>
+/// <summary>Adds sources or edits one existing source: folders, files or network paths with their account.</summary>
 internal sealed class SourceDialog : DialogForm
 {
     private readonly TaskSource _original;
+    private readonly bool _allowMultiple;
+    private string[]? _pickedPaths;
     private readonly RadioButton _folder = new() { Text = Strings.SourceFolder, AutoSize = true };
     private readonly RadioButton _file = new() { Text = Strings.SourceFile, AutoSize = true };
     private readonly RadioButton _network = new() { Text = Strings.SourceNetwork, AutoSize = true };
@@ -155,15 +157,25 @@ internal sealed class SourceDialog : DialogForm
     private readonly CredentialPicker _account;
     private readonly PictureBox _accountHelp;
 
-    public SourceDialog(EditorContext context, TaskSource source)
-        : base(source.Path.Length == 0 ? Strings.SourceAddTitle : Strings.SourceEditTitle, new Size(620, 340))
+    public SourceDialog(EditorContext context, TaskSource source, bool allowMultiple = false)
+        : base(source.Path.Length == 0 ? Strings.SourceAddTitle : Strings.SourceEditTitle, new Size(620, allowMultiple ? 400 : 340))
     {
         _original = source;
+        _allowMultiple = allowMultiple;
         _account = new CredentialPicker(context) { Dock = DockStyle.Fill };
         var kinds = new FlowLayoutPanel { AutoSize = true, WrapContents = false, Margin = new Padding(0, 0, 0, 6) };
         kinds.Controls.AddRange([_folder, _file, _network]);
         AddWide(kinds);
         AddRow(Strings.SourcePath, _path, _browse);
+        if (allowMultiple)
+        {
+            _path.Multiline = true;
+            _path.AcceptsReturn = true;
+            _path.ScrollBars = ScrollBars.Vertical;
+            _path.Height = 54;
+            AddNote(Strings.SourceMultiSelectHint);
+        }
+
         AddWide(_recursive);
         Body.Controls.Add(_accountLabel);
         _account.Margin = new Padding(0, 3, 0, 3);
@@ -197,6 +209,7 @@ internal sealed class SourceDialog : DialogForm
         _network.CheckedChanged += (_, _) => UpdateFields();
         _path.TextChanged += (_, _) =>
         {
+            _pickedPaths = null;
             if (_path.Text.StartsWith(@"\\", StringComparison.Ordinal) && !_network.Checked)
             {
                 _network.Checked = true;
@@ -206,31 +219,45 @@ internal sealed class SourceDialog : DialogForm
     }
 
     /// <summary>The source as entered, after "OK".</summary>
-    public TaskSource Source { get; private set; } = new();
+    public TaskSource Source => Sources[0];
+
+    public IReadOnlyList<TaskSource> Sources { get; private set; } = [];
 
     protected override void OnOk()
     {
-        string path = _path.Text.Trim().Trim('"');
-        string? problem = path.Length == 0 ? Strings.ErrorPathRequired
-            : !PathVariables.LooksAbsolute(path) ? Strings.Format(Strings.ErrorPathNotAbsolute, path)
-            : _network.Checked && !path.StartsWith(@"\\", StringComparison.Ordinal) ? Strings.Format(Strings.ErrorNotUnc, path)
-            : !_network.Checked && path.StartsWith(@"\\", StringComparison.Ordinal) ? Strings.Format(Strings.ErrorUncNeedsNetwork, path)
-            : null;
-        if (problem is not null)
+        var paths = _pickedPaths ?? (_allowMultiple ? _path.Lines : [_path.Text])
+            .Select(line => line.Trim().Trim('"')).Where(path => path.Length > 0).Distinct(StringComparer.Ordinal).ToArray();
+        if (paths.Length == 0)
         {
-            Ui.ShowWarning(this, problem);
+            Ui.ShowWarning(this, Strings.ErrorPathRequired);
             return;
         }
 
-        Source = new TaskSource
+        var sources = new List<TaskSource>(paths.Length);
+        foreach (string path in paths)
         {
-            Id = _original.Id,
-            Kind = _file.Checked ? SourceKinds.File : _network.Checked ? SourceKinds.Unc : SourceKinds.Folder,
-            Path = path,
-            Recursive = _file.Checked || _recursive.Checked,
-            CredentialId = _network.Checked ? _account.SelectedId : null,
-            ExtensionData = _original.ExtensionData,
-        };
+            string? problem = !PathVariables.LooksAbsolute(path) ? Strings.Format(Strings.ErrorPathNotAbsolute, path)
+                : _network.Checked && !path.StartsWith(@"\\", StringComparison.Ordinal) ? Strings.Format(Strings.ErrorNotUnc, path)
+                : !_network.Checked && path.StartsWith(@"\\", StringComparison.Ordinal) ? Strings.Format(Strings.ErrorUncNeedsNetwork, path)
+                : null;
+            if (problem is not null)
+            {
+                Ui.ShowWarning(this, problem);
+                return;
+            }
+
+            sources.Add(new TaskSource
+            {
+                Id = sources.Count == 0 ? _original.Id : TaskDefinition.NewId(),
+                Kind = _file.Checked ? SourceKinds.File : _network.Checked ? SourceKinds.Unc : SourceKinds.Folder,
+                Path = path,
+                Recursive = _file.Checked || _recursive.Checked,
+                CredentialId = _network.Checked ? _account.SelectedId : null,
+                ExtensionData = _original.ExtensionData,
+            });
+        }
+
+        Sources = sources;
         DialogResult = DialogResult.OK;
     }
 
@@ -244,32 +271,54 @@ internal sealed class SourceDialog : DialogForm
 
     private void Browse()
     {
+        string? first = _path.Lines.FirstOrDefault();
         if (_file.Checked)
         {
-            using var dialog = new OpenFileDialog { CheckFileExists = true, Title = Strings.SourceFile };
-            if (File.Exists(_path.Text))
+            using var dialog = new OpenFileDialog { CheckFileExists = true, Multiselect = _allowMultiple, Title = Strings.SourceFile };
+            if (File.Exists(first))
             {
-                dialog.FileName = _path.Text;
+                dialog.FileName = first;
             }
 
             if (dialog.ShowDialog(this) == DialogResult.OK)
             {
-                _path.Text = dialog.FileName;
+                SetPickedPaths(dialog.FileNames);
             }
 
             return;
         }
 
-        using var folders = new FolderBrowserDialog { ShowNewFolderButton = false, UseDescriptionForTitle = true, Description = Strings.SourceFolder };
-        if (Directory.Exists(_path.Text))
+        if (_allowMultiple)
         {
-            folders.InitialDirectory = _path.Text;
+            var selection = FolderMultiPicker.Show(this, Strings.SourceFolder, first);
+            SetPickedPaths(selection);
+
+            return;
+        }
+
+        using var folders = new FolderBrowserDialog { ShowNewFolderButton = false, UseDescriptionForTitle = true, Description = Strings.SourceFolder };
+        if (Directory.Exists(first))
+        {
+            folders.InitialDirectory = first;
         }
 
         if (folders.ShowDialog(this) == DialogResult.OK)
         {
-            _path.Text = folders.SelectedPath;
+            SetPickedPaths([folders.SelectedPath]);
         }
+    }
+
+    /// <summary>A cancelled browse leaves the current selection in place. Keep native paths verbatim until edited.</summary>
+    internal void SetPickedPaths(IReadOnlyList<string> paths)
+    {
+        if (paths.Count == 0)
+        {
+            return;
+        }
+
+        string[] selected = _allowMultiple ? [.. paths.Distinct(StringComparer.Ordinal)] : [paths[0]];
+        _path.Lines = selected;
+        _pickedPaths = selected;
     }
 }
 

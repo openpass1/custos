@@ -15,6 +15,21 @@ How to write it:
 This edition is the program for Windows 10 and 11 built for old Windows; its changes usually repeat
 [CHANGELOG.md](CHANGELOG.md), less what this edition does not have.
 
+## 1.1.3
+
+### Added
+- Test task paths before a backup and read the complete report from the task card.
+- Optionally shorten incompatible paths in file backups and restore their original names from the backup.
+
+### Improved
+- Add multiple files or folders as sources in a single selection.
+- Open shortening or archive settings directly from a path warning.
+- Show the Monitor connection status with an indicator and text.
+
+### Fixed
+- Refresh open run history when a backup finishes.
+- Use short unique temporary names when copying files near a destination's filename limit.
+
 ## 1.1.2
 
 ### Fixed

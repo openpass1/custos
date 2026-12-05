@@ -239,7 +239,7 @@ public sealed partial class BackupEngine
             {
                 string relative = file.PhysicalPath ?? file.Path;
                 string location = set.Header.HasUnixPaths ? target.Store.CombineUnixPath(set.Location, relative) : target.Store.Combine(set.Location, relative);
-                if ((set.Header.HasUnixPaths || file.PhysicalPath is not null) && target.Store is LocalStore local)
+                if (set.Header.IsMappedPaths && target.Store is LocalStore local)
                 {
                     local.Session.Run(() => SetManifest.CheckLocalPath(set.Location, location));
                 }

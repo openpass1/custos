@@ -237,9 +237,9 @@ public class LocalBackupPlatform : IBackupPlatform
 {
     private IArchiveProvider? _archives;
 
-    public virtual bool SupportsSourceVolume => OperatingSystem.IsWindows() && !CustosEdition.IsLegacy;
+    public virtual bool SupportsSourceVolume => OperatingSystem.IsWindows();
 
-    public virtual bool SupportsAdaptiveCompression => OperatingSystem.IsWindows() && !CustosEdition.IsLegacy;
+    public virtual bool SupportsAdaptiveCompression => OperatingSystem.IsWindows();
 
     public virtual int? CompressionPhysicalCores => SupportsAdaptiveCompression ? WindowsBackupResources.PhysicalCores : null;
 
@@ -336,7 +336,7 @@ public class LocalBackupPlatform : IBackupPlatform
         }
     }
 
-    private static bool CanCheckFilePaths => !CustosEdition.IsLegacy && (OperatingSystem.IsWindows() || FilePathMap.IsUnix);
+    private static bool CanCheckFilePaths => OperatingSystem.IsWindows() || FilePathMap.IsUnix;
 
     public virtual Destinations.FilePathLimits? GetFilePathLimits(Destinations.LocalStore store, CancellationToken cancellationToken) =>
         store.KnownPathLimits ?? (CanCheckFilePaths ? store.GetPathLimits(cancellationToken: cancellationToken).Limits : null);

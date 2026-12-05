@@ -25,6 +25,8 @@ internal sealed class TaskCard : UserControl
     private string? _taskId;
     private int _detailCount;
 
+    internal PathCheckView PathCheck { get; } = new();
+
     public TaskCard()
     {
         SuspendLayout();
@@ -49,6 +51,7 @@ internal sealed class TaskCard : UserControl
         _layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
         _layout.Controls.Add(header);
         _layout.Controls.Add(_progressBox);
+        _layout.Controls.Add(PathCheck);
         _layout.Controls.Add(_details);
         _scroll.Controls.Add(_layout);
 
@@ -59,7 +62,7 @@ internal sealed class TaskCard : UserControl
     }
 
     /// <summary>Shows a task with its state; null shows "select a task".</summary>
-    public void ShowTask(TaskDefinition? task, AgentSnapshot? snapshot, RunProgressEvent? progress)
+    public void ShowTask(TaskDefinition? task, AgentSnapshot? snapshot, RunProgressEvent? progress, bool canEdit = false)
     {
         _taskId = task?.Id;
         _scroll.Visible = task is not null;
@@ -80,6 +83,7 @@ internal sealed class TaskCard : UserControl
         _name.Text = task.Name;
         _subtitle.Text = Strings.Format(Strings.CardSubtitle, Words.BackupType(task.BackupType), task.Enabled ? Strings.CardEnabled : Strings.CardDisabled);
         ShowProgress(current, progress);
+        PathCheck.ShowResult(task, state?.SourceVolume?.PathCheck, canEdit);
 
         _details.SuspendLayout();
         _detailCount = 0;

@@ -23,8 +23,6 @@ internal sealed partial class AgentService
 
     private bool SourceVolumesEnabled => _platform?.SupportsSourceVolume == true;
 
-    private static bool TestsFilePaths => !CustosEdition.IsLegacy;
-
     private sealed class SourceVolumeWork(TaskDefinition task, SourceVolumeInfo info, bool manual = false, bool probe = true)
     {
         public TaskDefinition Task { get; } = task;
@@ -38,7 +36,7 @@ internal sealed partial class AgentService
 
     public OkResult QueueTaskTest(string taskId)
     {
-        if (!TestsFilePaths)
+        if (!SourceVolumesEnabled)
         {
             throw new AgentRequestException(PipeProtocol.Errors.UnknownMethod, Messages.PathCheckUnsupported);
         }
@@ -76,10 +74,7 @@ internal sealed partial class AgentService
             if (deletedTaskId is not null)
             {
                 _sourceVolumes.Remove(deletedTaskId);
-                if (TestsFilePaths)
-                {
-                    TaskPathCheck.DeleteReport(deletedTaskId);
-                }
+                TaskPathCheck.DeleteReport(deletedTaskId);
             }
             else if (saved is not null && _config.GetTask(saved.Id)?.Revision == saved.Revision)
             {
@@ -88,14 +83,7 @@ internal sealed partial class AgentService
                     return;
                 }
 
-                if (TestsFilePaths || CanMeasureSourceVolume(saved))
-                {
-                    _sourceVolumes[saved.Id] = new SourceVolumeWork(saved, new SourceVolumeInfo(null, Queued: true), probe: probe);
-                }
-                else
-                {
-                    _sourceVolumes.Remove(saved.Id);
-                }
+                _sourceVolumes[saved.Id] = new SourceVolumeWork(saved, new SourceVolumeInfo(null, Queued: true), probe: probe);
             }
             else
             {
@@ -113,7 +101,7 @@ internal sealed partial class AgentService
 
     private void RecheckCredentials(IEnumerable<string> changed)
     {
-        if (!TestsFilePaths)
+        if (!SourceVolumesEnabled)
         {
             return;
         }
@@ -140,7 +128,7 @@ internal sealed partial class AgentService
 
     private SourceVolumeInfo? DescribeSourceVolume(TaskDefinition task, RunRecord? lastRun, RunRecord? lastSuccess)
     {
-        if (!SourceVolumesEnabled || (!TestsFilePaths && task.Sources.Count == 0))
+        if (!SourceVolumesEnabled)
         {
             return null;
         }
@@ -154,7 +142,7 @@ internal sealed partial class AgentService
             }
         }
 
-        if (TestsFilePaths && CanMeasureSourceVolume(task))
+        if (CanMeasureSourceVolume(task))
         {
             // A snapshot can see a save before its scan is queued. Run history has no revision proving it used these filters.
             return volume ?? new SourceVolumeInfo(null, Queued: true);
@@ -199,13 +187,13 @@ internal sealed partial class AgentService
         {
             if (_config.GetTask(task.Id)?.Revision == task.Revision)
             {
-                if (TestsFilePaths && _sourceVolumes.TryGetValue(task.Id, out var work) && work.Task.Revision == task.Revision)
+                if (_sourceVolumes.TryGetValue(task.Id, out var work) && work.Task.Revision == task.Revision)
                 {
                     work.Info = work.Info with { Bytes = bytes };
                 }
                 else
                 {
-                    _sourceVolumes[task.Id] = new SourceVolumeWork(task, new SourceVolumeInfo(bytes, Queued: TestsFilePaths));
+                    _sourceVolumes[task.Id] = new SourceVolumeWork(task, new SourceVolumeInfo(bytes, Queued: true));
                 }
             }
         }
@@ -238,7 +226,7 @@ internal sealed partial class AgentService
                         work.Info = new SourceVolumeInfo(null, Checking: true);
                     }
 
-                    using var check = TestsFilePaths ? new TaskPathCheck(work.Task) : null;
+                    using var check = new TaskPathCheck(work.Task);
                     long? total = null;
                     try
                     {
@@ -270,7 +258,7 @@ internal sealed partial class AgentService
                     catch (Exception ex) when (ex is not OutOfMemoryException)
 #pragma warning restore CA1031
                     {
-                        check?.Unavailable(work.Task.Name, ex.Message);
+                        check.Unavailable(work.Task.Name, ex.Message);
                         ServiceLog.SourceVolumeFailed(logger, ex, work.Task.Id);
                     }
                     finally
@@ -283,7 +271,7 @@ internal sealed partial class AgentService
                             {
                                 work.Info = cancel.IsCancellationRequested
                                     ? new SourceVolumeInfo(null, Queued: true)
-                                    : new SourceVolumeInfo(total) { PathCheck = check?.Finish((level, line) => Log(level, line, work.Task.Id), work.Manual) };
+                                    : new SourceVolumeInfo(total) { PathCheck = check.Finish((level, line) => Log(level, line, work.Task.Id), work.Manual) };
                             }
                         }
                     }
@@ -300,7 +288,7 @@ internal sealed partial class AgentService
         }
     }
 
-    private long? MeasureSourceVolume(SourceVolumeWork work, TaskPathCheck? check, CancellationToken cancellationToken)
+    private long? MeasureSourceVolume(SourceVolumeWork work, TaskPathCheck check, CancellationToken cancellationToken)
     {
         var task = work.Task;
         var now = DateTime.Now;
@@ -314,10 +302,7 @@ internal sealed partial class AgentService
             usedTargets.Add(Custos.Core.Databases.DbTools.SetFolder);
         }
 
-        if (check is not null)
-        {
-            PreparePathCheck(work, check, variables, now, cancellationToken);
-        }
+        PreparePathCheck(work, check, variables, now, cancellationToken);
 
         long total = 0;
         bool complete = task.Sources.Count > 0;
@@ -328,7 +313,7 @@ internal sealed partial class AgentService
             string path = variables.Expand(source.Path, out string? problem);
             if (source.Kind is not (SourceKinds.File or SourceKinds.Folder or SourceKinds.Unc))
             {
-                check?.Unavailable(source.Host ?? path, Messages.PathCheckRemoteFiles, failed: false);
+                check.Unavailable(source.Host ?? path, Messages.PathCheckRemoteFiles, failed: false);
                 complete = false;
                 continue;
             }
@@ -345,17 +330,18 @@ internal sealed partial class AgentService
                 using var session = Platform.OpenSession(BackupEngine.IsNetworkPath(path) ? source.CredentialId : null);
                 bool found = session.Run(() =>
                 {
-                    string readRoot = session.LocalPath(path);
+                    // Measure the same live source that the backup opens, including native System32 under WOW64.
+                    string readRoot = session.LocalPath(NoSnapshots.Instance.Map(path));
                     string? canonical = excluded.Count == 0 ? null : Platform.CanonicalLocalPath(Path.GetFullPath(readRoot));
-                    bool isFile = check is not null && File.Exists(readRoot);
+                    bool isFile = File.Exists(readRoot);
                     string prefix = string.Empty;
-                    if (check is not null && (isFile || task.Layout.KeepTopDir && Directory.Exists(readRoot)))
+                    if (isFile || task.Layout.KeepTopDir && Directory.Exists(readRoot))
                     {
                         prefix = SourceScanner.UniqueTargetName(usedTargets,
                             isFile ? Path.GetFileName(readRoot) : SourceScanner.TopFolderName(path));
                     }
 
-                    if (check is not null && !isFile && prefix.Length > 0 && !task.Layout.DeleteEmptyDirs)
+                    if (!isFile && prefix.Length > 0 && !task.Layout.DeleteEmptyDirs)
                     {
                         check.Check(path, prefix, directory: true);
                     }
@@ -364,8 +350,8 @@ internal sealed partial class AgentService
                     return SourceScanner.Measure(expanded, readRoot, filter, AddFile, SourceProblem,
                         cancellationToken, Platform.SkipFolder, Platform.IsRegularSourceFile,
                         (read, _) => canonical is not null && excluded.Contains(Path.Combine(canonical, Path.GetRelativePath(readRoot, read))),
-                        check is null ? null : (relative, original) => check.Check(original, isFile ? prefix : Path.Combine(prefix, relative), false),
-                        check is null || task.Layout.DeleteEmptyDirs ? null :
+                        (relative, original) => check.Check(original, isFile ? prefix : Path.Combine(prefix, relative), false),
+                        task.Layout.DeleteEmptyDirs ? null :
                             relative => check.Check(Path.Combine(path, relative), Path.Combine(prefix, relative), true));
                 });
 
@@ -385,7 +371,7 @@ internal sealed partial class AgentService
         void SourceProblem(string path, string reason)
         {
             complete = false;
-            check?.Unavailable(path, reason);
+            check.Unavailable(path, reason);
         }
 
         void AddFile(long bytes)

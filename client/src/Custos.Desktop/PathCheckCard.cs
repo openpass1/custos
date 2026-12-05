@@ -1,6 +1,10 @@
 using Custos.Core.Ipc;
 using Custos.Gui;
-#if CUSTOS_MAC
+#if CUSTOS_WINFORMS
+using CardStrings = Custos.Gui.Strings;
+using Describe = Custos.Gui.Ui;
+namespace Custos.Gui;
+#elif CUSTOS_MAC
 using CardStrings = Custos.Mac.Gui.MacStrings;
 namespace Custos.Mac.Gui;
 #else
