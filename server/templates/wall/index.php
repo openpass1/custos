@@ -17,7 +17,7 @@ $app = \Custos\Http\Web\View::$current->app;
 <body class="wall">
 <div data-live="<?= e(url('/wall/live', ['token' => $token])) ?>" data-live-every="<?= (int) $refresh ?>" data-live-public>
     <header class="wall-head">
-        <span class="wall-brand"><img src="<?= e(url('/favicon.svg')) ?>" alt="" width="28" height="28"><?= e($serverName) ?></span>
+        <span class="wall-brand"><img src="<?= e($brandIconUrl) ?>" alt="" width="28" height="28"><?= e($serverName) ?></span>
         <span class="wall-offline" data-live-offline hidden><?= e(t('wall.offline')) ?></span>
     </header>
     <div data-part="board"><?= $parts['board'] ?></div>

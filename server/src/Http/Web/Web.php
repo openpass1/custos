@@ -131,6 +131,7 @@ final class Web
         ['POST', '#^/settings/notifications$#', NotificationsController::class, 'save', 'user'],
         ['GET', '#^/settings/integrations$#', IntegrationsController::class, 'index', 'user'],
         ['POST', '#^/settings/integrations$#', IntegrationsController::class, 'save', 'user'],
+        ['POST', '#^/settings/integrations/wall-display$#', IntegrationsController::class, 'saveWallDisplay', 'user'],
         ['POST', '#^/settings/integrations/(zabbix|wall)-token$#', IntegrationsController::class, 'regenerate', 'user'],
         ['GET', '#^/settings/integrations/zabbix-template$#', IntegrationsController::class, 'template', 'user'],
         ['GET', '#^/profile$#', ProfileController::class, 'index', 'user'],

@@ -28,6 +28,8 @@ final class Settings
         'ip_allow_integrations' => '',
         'zabbix_token' => '',
         'wall_token' => '',
+        'wall_display_mode' => 'overview_fleet',
+        'wall_interval_seconds' => '10',
         'registration_key' => '',
         'cron_last_run' => '',
         'cron_last_cleanup' => '',

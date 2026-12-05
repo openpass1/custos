@@ -239,7 +239,7 @@ final class Storage
     public function summary(): array
     {
         $rows = $this->db->all(
-            "SELECT s.agent_id, s.task_id, s.destination_id, s.kind, s.path, s.free_bytes, s.total_bytes, a.hostname, a.display_name,
+            "SELECT s.agent_id, s.task_id, s.destination_id, s.kind, s.path, s.free_bytes, s.total_bytes, s.recorded_at, a.hostname, a.display_name,
                     t.data AS task_data, f.state, f.days_left
              FROM storage_space s
              JOIN (SELECT agent_id, task_id, destination_id, MAX(id) AS id FROM storage_space GROUP BY agent_id, task_id, destination_id) last

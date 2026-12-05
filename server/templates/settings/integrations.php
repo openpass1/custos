@@ -1,7 +1,7 @@
 <?php
 /**
  * @var string $list @var ?string $error @var string $base @var string $zabbixToken @var string $wallToken @var string $myIp
- * @var string $cronLast
+ * @var string $cronLast @var string $wallMode @var string $wallInterval @var array $wallErrors
  */
 $wallUrl = $base . '/wall?token=' . rawurlencode($wallToken);
 ?>
@@ -26,7 +26,25 @@ $wallUrl = $base . '/wall?token=' . rawurlencode($wallToken);
             </span>
         </dd>
     </dl>
-    <form method="post" action="<?= e(url('/settings/integrations/wall-token')) ?>" data-confirm="<?= e(t('integrations.confirm.wall')) ?>">
+    <form method="post" action="<?= e(url('/settings/integrations/wall-display')) ?>" class="stack">
+        <?= csrf_field() ?>
+        <label class="field"><?= e(t('integrations.wall.mode')) ?>
+            <select name="wall_display_mode"<?= isset($wallErrors['mode']) ? ' aria-invalid="true" aria-describedby="wall-mode-error"' : '' ?>>
+                <?php foreach (['overview', 'overview_fleet'] as $mode): ?>
+                    <option value="<?= e($mode) ?>"<?= selected($mode, $wallMode) ?>><?= e(t('integrations.wall.mode.' . $mode)) ?></option>
+                <?php endforeach ?>
+            </select>
+            <?php if (isset($wallErrors['mode'])): ?><span class="field-error" id="wall-mode-error"><?= e($wallErrors['mode']) ?></span><?php endif ?>
+        </label>
+        <label class="field"><?= e(t('integrations.wall.interval')) ?>
+            <input type="number" name="wall_interval_seconds" value="<?= e($wallInterval) ?>" min="5" max="300" required
+                aria-describedby="wall-interval-hint<?= isset($wallErrors['interval']) ? ' wall-interval-error' : '' ?>"<?= isset($wallErrors['interval']) ? ' aria-invalid="true"' : '' ?>>
+            <span class="note" id="wall-interval-hint"><?= e(t('integrations.wall.interval.hint')) ?></span>
+            <?php if (isset($wallErrors['interval'])): ?><span class="field-error" id="wall-interval-error"><?= e($wallErrors['interval']) ?></span><?php endif ?>
+        </label>
+        <div><button type="submit"><?= e(t('common.save')) ?></button></div>
+    </form>
+    <form method="post" action="<?= e(url('/settings/integrations/wall-token')) ?>" class="form-buttons" data-confirm="<?= e(t('integrations.confirm.wall')) ?>">
         <?= csrf_field() ?>
         <button type="submit" class="secondary"><?= icon('key') ?><?= e(t('integrations.action.token')) ?></button>
         <span class="note"><?= e(t('integrations.token.hint')) ?></span>

@@ -376,7 +376,11 @@ Task status code (the item "status code"): 0 fine, 1 running or paused, 2 warnin
 
 ### Wall screen
 
-**Step 24.** On the same tab copy the wall screen "Link" and open it in the browser of a TV or a monitor (full screen: F11). No login is needed: the token in the link gives access. The screen is dark, problems are on top in large print, machine tiles below; it refreshes by itself every 30 seconds. If the connection to the server is lost, a red "No connection to the server" note appears at the top.
+**Step 24.** Open **Settings → Zabbix and wall screen**. Copy the wall screen link and open it in the browser on the TV or monitor. The token in the link grants access to the display. Press F11 to enter full screen.
+
+By default the display shows the overview for 10 seconds, then each page of machines for 10 seconds before returning to the overview. The display fits as many machine cards on each page as its size allows. On the same settings tab you can choose to show only the overview or change the page duration to any whole number from 5 to 300 seconds.
+
+The display checks for new data and settings every 30 seconds. If it loses contact with the server, a warning appears at the top. The last update time tells you how old the displayed data is.
 
 Do not share the link publicly. If it got to the wrong place, press "Generate a new token": the old link stops working at once, and the screens need the new one.
 

@@ -846,7 +846,7 @@ final class WebTest extends TestCase
 
         [$status, $home] = $this->http('GET', '/');
         $this->assertSame(200, $status);
-        $this->assertStringContainsString('<link rel="icon" href="/favicon.svg"', $home);
+        $this->assertMatchesRegularExpression('~<link rel="icon" href="/favicon\.svg\?v=[0-9a-f]{12}"~', $home);
         $this->assertStringContainsString('class="heatmap"', $home);
         $this->assertStringContainsString('Результаты за 30 дней', $home);
         $this->assertStringContainsString('href="/runs?agent=' . $task['agent_id'] . '&amp;from=' . gmdate('Y-m-d') . '&amp;to=' . gmdate('Y-m-d') . '"', $home,
@@ -1560,6 +1560,43 @@ final class WebTest extends TestCase
         $fields['revision'] = $match[1];
         $this->assertSame(303, $this->post('/analytics/plan/restore', $fields)[0]);
         $this->assertSame(2, (int) $db->value("SELECT COUNT(*) FROM commands WHERE kind='task.schedule' AND status='cancelled'"));
+    }
+
+    #[Depends('testLogin')]
+    public function testWallDisplaySettings(): void
+    {
+        $form = '/settings/integrations';
+        $action = $form . '/wall-display';
+        [, $page] = $this->http('GET', $form);
+        $this->assertStringContainsString('option value="overview_fleet" selected', $page);
+        $this->assertStringContainsString('name="wall_interval_seconds" value="10"', $page);
+        $this->assertSame(1, preg_match('/id="wall-url"[^>]+value="([^"]+)"/', $page, $originalUrl));
+
+        $overview = ['wall_display_mode' => 'overview', 'wall_interval_seconds' => '5'];
+        $this->assertSame(400, $this->http('POST', $action, $overview)[0], 'CSRF is required');
+        $this->assertSame(303, $this->post($action, $overview + ['ip_allow_integrations' => '192.0.2.0/24', 'wall_token' => 'unused'])[0]);
+        [, $page] = $this->http('GET', $form);
+        $this->assertStringContainsString('option value="overview" selected', $page);
+        $this->assertStringContainsString('name="wall_interval_seconds" value="5"', $page);
+        $this->assertStringContainsString($originalUrl[1], $page);
+        $this->assertStringNotContainsString('192.0.2.0/24', $page);
+
+        foreach (['4', '301', '10.5'] as $invalid) {
+            [$status, $error] = $this->post($action, ['wall_display_mode' => 'overview_fleet', 'wall_interval_seconds' => $invalid]);
+            $this->assertSame(422, $status);
+            $this->assertStringContainsString('id="wall-interval-error"', $error);
+        }
+        [$status, $error] = $this->post($action, ['wall_display_mode' => 'other', 'wall_interval_seconds' => '300']);
+        $this->assertSame(422, $status);
+        $this->assertStringContainsString('id="wall-mode-error"', $error);
+        [, $page] = $this->http('GET', $form);
+        $this->assertStringContainsString('option value="overview" selected', $page);
+        $this->assertStringContainsString('name="wall_interval_seconds" value="5"', $page);
+
+        $this->assertSame(303, $this->post($action, ['wall_display_mode' => 'overview_fleet', 'wall_interval_seconds' => '300'])[0]);
+        [, $page] = $this->http('GET', $form);
+        $this->assertStringContainsString('option value="overview_fleet" selected', $page);
+        $this->assertStringContainsString('name="wall_interval_seconds" value="300"', $page);
     }
 
     /** POST with the CSRF token of the current session. */
