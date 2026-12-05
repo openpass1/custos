@@ -7,6 +7,7 @@
     <RuntimeIdentifier>$(CustosRuntimeIdentifier)</RuntimeIdentifier>
     <SelfContained>false</SelfContained>
     <UseWindowsForms>true</UseWindowsForms>
+    <DefineConstants>$(DefineConstants);CUSTOS_WINFORMS</DefineConstants>
     <RootNamespace>Custos.Gui</RootNamespace>
     <AssemblyName>Custos</AssemblyName>
     <ApplicationIcon>Resources\custos.ico</ApplicationIcon>
@@ -16,6 +17,7 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <Compile Include="..\Custos.Desktop\PathCheckCard.cs" Link="PathCheckCard.cs" />
     <ProjectReference Include="..\Custos.Core\Custos.Core.csproj" />
   </ItemGroup>
 

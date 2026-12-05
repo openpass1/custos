@@ -26,7 +26,7 @@ internal static partial class WindowsFileVolume
             var buffer = new char[32768];
             fixed (char* address = buffer)
             {
-                if (GetVolumePathNameW(existing, address, (uint)buffer.Length))
+                if (GetVolumePathNameW(ExtendedPath(existing), address, (uint)buffer.Length))
                 {
                     root = new string(address);
                 }
@@ -34,25 +34,29 @@ internal static partial class WindowsFileVolume
         }
 
         root = Path.EndsInDirectorySeparator(root) ? root : root + Path.DirectorySeparatorChar;
-        bool network = root.StartsWith(@"\\?\UNC\", StringComparison.OrdinalIgnoreCase)
-            || root.StartsWith(@"\\", StringComparison.Ordinal) && !root.StartsWith(@"\\?\", StringComparison.Ordinal)
-            || GetDriveTypeW(root) == 4;
-        bool ok = GetVolumeInformationW(root, IntPtr.Zero, 0, out uint serial, out uint limit, out _, IntPtr.Zero, 0);
+        // These are direct Win32 calls, outside the long-path handling provided by System.IO on .NET 6.
+        string nativeRoot = ExtendedPath(root);
+        bool network = nativeRoot.StartsWith(@"\\?\UNC\", StringComparison.OrdinalIgnoreCase)
+            || nativeRoot.StartsWith(@"\\.\UNC\", StringComparison.OrdinalIgnoreCase)
+            || GetDriveTypeW(nativeRoot) == 4;
+        bool ok = GetVolumeInformationW(nativeRoot, IntPtr.Zero, 0, out uint serial, out uint limit, out _, IntPtr.Zero, 0);
         return new(root, ok ? serial : null, ok && limit is > 0 and <= int.MaxValue ? (int)limit : null, network);
     }
 
     /// <summary>Create one directory exclusively. Delete only directories this call actually created.</summary>
     internal static void CreateExclusiveDirectory(string path)
     {
-        string nativePath = path.StartsWith(@"\\?\", StringComparison.Ordinal) ? path
-            : path.StartsWith(@"\\", StringComparison.Ordinal) ? @"\\?\UNC\" + path[2..]
-            : @"\\?\" + path;
-        if (!CreateDirectoryW(nativePath, IntPtr.Zero))
+        if (!CreateDirectoryW(ExtendedPath(path), IntPtr.Zero))
         {
             int error = Marshal.GetLastWin32Error();
             throw new IOException(new Win32Exception(error).Message, unchecked((int)0x80070000) | error);
         }
     }
+
+    private static string ExtendedPath(string path) =>
+        path.StartsWith(@"\\?\", StringComparison.Ordinal) || path.StartsWith(@"\\.\", StringComparison.Ordinal) ? path
+        : path.StartsWith(@"\\", StringComparison.Ordinal) ? @"\\?\UNC\" + path[2..]
+        : @"\\?\" + path;
 
 #if CUSTOS_LEGACY
     [DllImport("kernel32.dll", ExactSpelling = true, CharSet = CharSet.Unicode)]

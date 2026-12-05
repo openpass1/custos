@@ -190,9 +190,8 @@ jobs:
           Stop-Process -Id $window.Id -Force
 
   # The edition for Windows 7 SP1 and 8.1 (build.ps1 -Legacy: .NET 6, 32-bit). The runner has a newer Windows, so the
-  # job checks what can be checked here: the build, the setup installing the bundled 32-bit .NET 6 and the service
-  # starting under WOW64 with its libraries, database and pipe. Windows 7 and 8.1 themselves are checked on virtual
-  # machines by hand. Its tests are those of the standard edition (the code is the same).
+  # job exercises the installed x86 .NET 6 service, including a path check, file backup and restore, and opens the
+  # WinForms interface. Windows 7 and 8.1 themselves are checked on virtual machines by hand.
   legacy:
     runs-on: windows-latest
     timeout-minutes: 30
@@ -251,11 +250,11 @@ jobs:
           if (-not (Test-Path '\\.\pipe\custos')) { Get-ChildItem '\\.\pipe\' | Where-Object Name -like '*ustos*' | Format-Table Name }
           & $show
 
-      - name: Check SQLite, credential protection and service access under x86 .NET 6
+      - name: Test libraries, backup paths and restore under x86 .NET 6
         working-directory: client
         shell: pwsh
         run: |
-          dotnet build legacy/Custos.Legacy.DependencyCheck.csproj -c Release -o "$env:RUNNER_TEMP/legacy-check"
+          dotnet build legacy/Custos.Legacy.DependencyCheck.csproj -c Release -p:CustosLegacy=true -o "$env:RUNNER_TEMP/legacy-check"
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           & "${env:ProgramFiles(x86)}/dotnet/dotnet.exe" "$env:RUNNER_TEMP/legacy-check/Custos.Legacy.DependencyCheck.dll"
 

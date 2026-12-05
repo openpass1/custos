@@ -48,6 +48,14 @@ internal static class FileSecurityCopy
 
     public static bool Write(string path, bool folder, byte[] descriptor)
     {
+        // .NET 6 passes FileInfo/DirectoryInfo.FullName straight through to SetNamedSecurityInfoW.
+        // The ACL operation needs the extended spelling too, including on systems without long-path opt-in.
+        if (path.Length >= 260 && !path.StartsWith(@"\\?\", StringComparison.Ordinal) && !path.StartsWith(@"\\.\", StringComparison.Ordinal))
+        {
+            string full = Path.GetFullPath(path);
+            path = full.StartsWith(@"\\", StringComparison.Ordinal) ? @"\\?\UNC\" + full[2..] : @"\\?\" + full;
+        }
+
         if (!KeepsPermissions(path))
         {
             return false;

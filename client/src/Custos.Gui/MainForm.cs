@@ -1,5 +1,6 @@
 using System.Drawing.Drawing2D;
 using Custos.Core;
+using Custos.Core.Agent;
 using Custos.Core.Ipc;
 using Custos.Core.Model;
 using Custos.Core.Text;
@@ -34,6 +35,7 @@ internal sealed class MainForm : Form
     private readonly ToolStripButton _clone = Button<ToolStripButton>(Strings.ToolClone);
     private readonly ToolStripButton _delete = Button<ToolStripButton>(Strings.ToolDelete);
     private readonly ToolStripButton _toggle = Button<ToolStripButton>(Strings.ToolEnable);
+    private readonly ToolStripButton _test = Button<ToolStripButton>(Strings.ToolTestTask);
     private readonly ToolStripButton _run = Button<ToolStripButton>(Strings.ToolRun);
     private readonly ToolStripButton _stop = Button<ToolStripButton>(Strings.ToolStop);
     private readonly ToolStripButton _pause = Button<ToolStripButton>(Strings.ToolPause);
@@ -74,8 +76,8 @@ internal sealed class MainForm : Form
     private Bitmap? _greenDot;
     private Bitmap? _greyDot;
     private Bitmap? _amberDot;
-    private Bitmap? _emptyDot;
-    private string? _historyKey;
+    private (string TaskId, string? RunId, string? Status, DateTimeOffset? FinishedAt, bool ProblemsOnly)? _historyKey;
+    private int _historyGeneration;
     private string? _historyTaskId;
     private string? _selectWhenShown;
     private bool _layoutRestored;
@@ -155,6 +157,15 @@ internal sealed class MainForm : Form
             _historyKey = null;
             LoadHistory();
         };
+        _tabs.SelectedIndexChanged += (_, _) =>
+        {
+            if (_tabs.SelectedTab == _history.Parent)
+            {
+                LoadHistory(force: true);
+            }
+        };
+        _cardView.PathCheck.JournalRequested += (_, _) => ShowSelectedJournal();
+        _cardView.PathCheck.EditorPageRequested += page => EditTask(page);
         _history.MoreRequested += (_, _) => LoadMoreHistory();
         _history.OpenLogRequested += (_, e) => OpenRunLog(e.Run);
         _tasks.SelectedTaskChanged += (_, _) => OnSelectionChanged();
@@ -287,6 +298,8 @@ internal sealed class MainForm : Form
         _delete.Click += (_, _) => DeleteTask();
         _toggle.ToolTipText = Strings.ToolEnableHint;
         _toggle.Click += (_, _) => SwitchTasks(SelectedTasks().Any(t => !t.Enabled));
+        _test.ToolTipText = Strings.TestTask;
+        _test.Click += (_, _) => TestTask();
         _run.ToolTipText = Strings.Format(Strings.ToolTipShortcut, Strings.ToolRun, "F5");
         _run.Click += (_, _) => RunTask();
         _stop.ToolTipText = Strings.Format(Strings.ToolTipShortcut, Strings.ToolStop, "Shift+F5");
@@ -306,7 +319,7 @@ internal sealed class MainForm : Form
         _toolbar.Items.AddRange(
         [
             _create, _edit, _clone, _delete, _toggle, new ToolStripSeparator(),
-            _run, _stop, _pause, new ToolStripSeparator(),
+            _test, _run, _stop, _pause, new ToolStripSeparator(),
             _restore,
 
             // Right-aligned items go from the right edge inwards.
@@ -316,6 +329,7 @@ internal sealed class MainForm : Form
 
     private void BuildTaskMenu()
     {
+        var test = new ToolStripMenuItem(Strings.TestTask, null, (_, _) => TestTask());
         var run = new ToolStripMenuItem(Strings.ToolRun, null, (_, _) => RunTask());
         var stop = new ToolStripMenuItem(Strings.ToolStop, null, (_, _) => StopTask());
         var edit = new ToolStripMenuItem(Strings.ToolEdit, null, (_, _) => EditTask());
@@ -324,11 +338,12 @@ internal sealed class MainForm : Form
         var enable = new ToolStripMenuItem(Strings.ToolEnable, null, (_, _) => SwitchTasks(true));
         var disable = new ToolStripMenuItem(Strings.ToolDisable, null, (_, _) => SwitchTasks(false));
         var selectAll = new ToolStripMenuItem(Strings.MenuSelectAll, null, (_, _) => _tasks.SelectAllTasks()) { ShortcutKeyDisplayString = "Ctrl+A" };
-        _taskMenu.Items.AddRange([run, stop, new ToolStripSeparator(), edit, clone, delete, new ToolStripSeparator(), enable, disable,
+        _taskMenu.Items.AddRange([test, run, stop, new ToolStripSeparator(), edit, clone, delete, new ToolStripSeparator(), enable, disable,
             new ToolStripSeparator(), selectAll]);
         _taskMenu.Opening += (_, e) =>
         {
             var selected = SelectedTasks();
+            test.Enabled = _test.Enabled;
             run.Enabled = _run.Enabled;
             stop.Enabled = _stop.Enabled;
             edit.Enabled = _edit.Enabled;
@@ -361,6 +376,7 @@ internal sealed class MainForm : Form
         _clone.Image = Glyphs.Draw(Glyph.Clone, size);
         _delete.Image = Glyphs.Draw(Glyph.Delete, size);
         _toggle.Image = Glyphs.Draw(Glyph.Toggle, size);
+        _test.Image = Glyphs.Draw(Glyph.Test, size);
         _run.Image = Glyphs.Draw(Glyph.Run, size);
         _stop.Image = Glyphs.Draw(Glyph.Stop, size);
         _pause.Image = Glyphs.Draw(Glyph.Pause, size);
@@ -375,17 +391,15 @@ internal sealed class MainForm : Form
         _journal.Log.SmallImageList = _stateImages;
         _history.List.SmallImageList = _stateImages;
 
-        _greenDot = CreateDot(Color.FromArgb(46, 160, 67), filled: true);
-        _greyDot = CreateDot(Glyphs.Grey, filled: true);
-        _amberDot = CreateDot(Glyphs.Amber, filled: true);
-        _emptyDot = CreateDot(Glyphs.Grey, filled: false);
-        _serverStatus.Image = _emptyDot;
+        _greenDot = CreateDot(Color.FromArgb(46, 160, 67));
+        _greyDot = CreateDot(Glyphs.Grey);
+        _amberDot = CreateDot(Glyphs.Amber);
         ShowStatus();
     }
 
     private void DisposeImages()
     {
-        foreach (var item in new ToolStripItem[] { _create, _importFile, _import, _export, _edit, _clone, _delete, _toggle, _run, _stop, _pause, _restore, _card, _settings, _lock })
+        foreach (var item in new ToolStripItem[] { _create, _importFile, _import, _export, _edit, _clone, _delete, _toggle, _test, _run, _stop, _pause, _restore, _card, _settings, _lock })
         {
             var image = item.Image;
             item.Image = null;
@@ -397,12 +411,11 @@ internal sealed class MainForm : Form
         _greenDot?.Dispose();
         _greyDot?.Dispose();
         _amberDot?.Dispose();
-        _emptyDot?.Dispose();
         _stateImages?.Dispose();
         _stateImages = null;
     }
 
-    private Bitmap CreateDot(Color color, bool filled)
+    private Bitmap CreateDot(Color color)
     {
         int size = LogicalToDeviceUnits(16);
         var bitmap = new Bitmap(size, size);
@@ -410,17 +423,8 @@ internal sealed class MainForm : Form
         graphics.SmoothingMode = SmoothingMode.AntiAlias;
         float k = size / 16f;
         var circle = new RectangleF(3 * k, 3 * k, 9 * k, 9 * k);
-        if (filled)
-        {
-            using var brush = new SolidBrush(color);
-            graphics.FillEllipse(brush, circle);
-        }
-        else
-        {
-            using var pen = new Pen(color, 1.5f * k);
-            graphics.DrawEllipse(pen, circle);
-        }
-
+        using var brush = new SolidBrush(color);
+        graphics.FillEllipse(brush, circle);
         return bitmap;
     }
 
@@ -671,8 +675,7 @@ internal sealed class MainForm : Form
         {
             { Online: true } => _greenDot,
             { Warning: true } => _amberDot,
-            _ when server is null or { State: ServerLinkStates.Off } => _emptyDot,
-            _ => _greyDot,
+            _ => null,
         };
         _serverStatus.ToolTipText = server?.Detail;
     }
@@ -690,7 +693,7 @@ internal sealed class MainForm : Form
         var task = SelectedTask();
         if (!_inner.Panel2Collapsed)
         {
-            _cardView.ShowTask(task, snapshot, _monitor.Progress);
+            _cardView.ShowTask(task, snapshot, _monitor.Progress, _monitor.CanEdit && _tasks.SelectedTaskIds.Count == 1);
         }
 
         LoadHistory();
@@ -709,6 +712,7 @@ internal sealed class MainForm : Form
         bool anyIdle = selected.Any(t => !IsWaiting(t, snapshot) && !(current is not null && SameId(t.Id, current.TaskId)));
 
         _create.Enabled = canEdit;
+        _test.Enabled = canEdit && selected.Count == 1;
         _edit.Enabled = canEdit && selected.Count == 1;
         _clone.Enabled = canEdit && selected.Count == 1;
         _delete.Enabled = canEdit && selected.Count > 0 && !selectedRunning;
@@ -725,7 +729,7 @@ internal sealed class MainForm : Form
         _lock.Visible = connected && !canEdit;
     }
 
-    private void LoadHistory()
+    private void LoadHistory(bool force = false)
     {
         var snapshot = _monitor.Snapshot;
         var task = SelectedTask();
@@ -733,6 +737,7 @@ internal sealed class MainForm : Form
         {
             _historyKey = null;
             _historyTaskId = null;
+            _historyGeneration++;
             _history.ShowMessage(snapshot is null ? string.Empty : Strings.HistorySelectTask);
             return;
         }
@@ -740,8 +745,8 @@ internal sealed class MainForm : Form
         // Loaded again only when the last run of the task changed, and then as many runs as were shown.
         var last = snapshot.States.FirstOrDefault(s => SameId(s.TaskId, task.Id))?.LastRun;
         bool problemsOnly = _history.ProblemsOnly;
-        string key = $"{task.Id}|{last?.RunId}|{last?.Status}|{problemsOnly}";
-        if (key == _historyKey)
+        var key = (task.Id, last?.RunId, last?.Status, last?.FinishedAt, problemsOnly);
+        if (!force && key == _historyKey)
         {
             return;
         }
@@ -749,6 +754,7 @@ internal sealed class MainForm : Form
         int limit = SameId(_historyTaskId, task.Id) ? Math.Max(HistoryRequest.Page, _history.Count) : HistoryRequest.Page;
         _historyKey = key;
         _historyTaskId = task.Id;
+        int generation = ++_historyGeneration;
         Ui.Run(this, async () =>
         {
             try
@@ -756,14 +762,14 @@ internal sealed class MainForm : Form
                 var result = await _monitor.RequestAsync(PipeProtocol.Methods.HistoryGet,
                     new HistoryRequest { TaskId = task.Id, Limit = limit, ProblemsOnly = problemsOnly },
                     IpcJsonContext.Default.HistoryRequest, IpcJsonContext.Default.HistoryResult);
-                if (_historyKey == key)
+                if (generation == _historyGeneration)
                 {
                     _history.ShowRuns(result.Runs, result.More, append: false, HistoryRetentionDays());
                 }
             }
             catch (ServiceUnavailableException ex)
             {
-                if (_historyKey == key)
+                if (generation == _historyGeneration)
                 {
                     _historyKey = null;
                     _history.ShowMessage(ex.Message);
@@ -775,9 +781,9 @@ internal sealed class MainForm : Form
     /// <summary>"Show more": the next page of runs, older than those shown.</summary>
     private void LoadMoreHistory()
     {
-        string? key = _historyKey;
+        int generation = _historyGeneration;
         var task = SelectedTask();
-        if (key is null || task is null || _history.Oldest is not { } oldest)
+        if (_historyKey is null || task is null || _history.Oldest is not { } oldest)
         {
             return;
         }
@@ -788,7 +794,7 @@ internal sealed class MainForm : Form
             var result = await _monitor.RequestAsync(PipeProtocol.Methods.HistoryGet,
                 new HistoryRequest { TaskId = task.Id, Before = oldest, ProblemsOnly = problemsOnly },
                 IpcJsonContext.Default.HistoryRequest, IpcJsonContext.Default.HistoryResult);
-            if (_historyKey == key)
+            if (generation == _historyGeneration)
             {
                 _history.ShowRuns(result.Runs, result.More, append: true, HistoryRetentionDays());
             }
@@ -861,7 +867,37 @@ internal sealed class MainForm : Form
         }
     });
 
-    private void EditTask() => Ui.Run(this, async () =>
+    private void ShowSelectedJournal()
+    {
+        _journal.SelectedOnly = true;
+        _journal.Level = LogFilterLevels.All;
+        _journal.Search = string.Empty;
+        _tabs.SelectedTab = (TabPage?)_journal.Parent;
+    }
+
+    private void TestTask() => Ui.Run(this, async () =>
+    {
+        if (!_test.Enabled || SelectedTask() is not { } task || !await _monitor.EnsureUnlockedAsync())
+        {
+            return;
+        }
+
+        var result = await _monitor.RequestAsync(PipeProtocol.Methods.TaskTest, new TaskRequest { TaskId = task.Id },
+            IpcJsonContext.Default.TaskRequest, IpcJsonContext.Default.OkResult);
+        if (!result.Ok)
+        {
+            Ui.ShowWarning(this, result.Message ?? Strings.ProblemNoAnswer);
+            return;
+        }
+
+        if (!IsDisposed && SameId(_tasks.SelectedTaskId, task.Id))
+        {
+            ShowSelectedJournal();
+            _toolTip.Show(Strings.TaskTestQueued, _tabs, 8, 8, 4000);
+        }
+    });
+
+    private void EditTask(string? page = null) => Ui.Run(this, async () =>
     {
         if (SelectedTask() is not { } task || !_monitor.CanEdit || !await _monitor.EnsureUnlockedAsync())
         {
@@ -869,8 +905,11 @@ internal sealed class MainForm : Form
         }
 
         // The task as it is now: the snapshot may have changed while the password was typed.
-        using var editor = new TaskEditorForm(_monitor, (SelectedTask() ?? task).Clone(), isNew: false);
-        editor.ShowDialog(this);
+        if (_monitor.Snapshot?.Tasks.FirstOrDefault(t => SameId(t.Id, task.Id)) is { } current)
+        {
+            using var editor = new TaskEditorForm(_monitor, current.Clone(), isNew: false, page);
+            editor.ShowDialog(this);
+        }
     });
 
     private void CloneTask()

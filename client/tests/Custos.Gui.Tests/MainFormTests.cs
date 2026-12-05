@@ -242,6 +242,85 @@ public sealed class MainFormTests
         Assert.False(CardButton(again).Checked);
     });
 
+    [Theory]
+    [InlineData("ru-RU")]
+    [InlineData("en-US")]
+    public void The_path_check_card_offers_fixes_and_keeps_real_errors_visible(string language) => Sta.Run(language, () =>
+    {
+        using var form = new Form();
+        var view = new PathCheckView();
+        form.Controls.Add(view);
+        form.Show();
+
+        var task = Samples.Office();
+        task.Archive.Format = ArchiveFormats.None;
+        var check = new PathCheckInfo
+        {
+            Issues = 2,
+            Incomplete = true,
+            CheckedAt = DateTimeOffset.UtcNow,
+            Destinations = [new string('x', 8192), "NAS"],
+            ReportPath = @"C:\logs\path-check.txt",
+        };
+        view.ShowResult(task, check, canEdit: true);
+        Sta.Pump();
+        Assert.True(Sta.ShowsPart(view, "NAS"));
+        Assert.False(Sta.ShowsPart(view, new string('x', 100)));
+        Assert.True(Sta.Shows(view, Strings.PathCheckJournal));
+        Assert.True(Sta.Shows(view, Strings.PathCheckReport));
+        Assert.True(Sta.Shows(view, Strings.PathCheckFix));
+        Assert.True(Sta.Shows(view, Strings.PathCheckArchive));
+
+        view.ShowResult(task, check, canEdit: false);
+        Assert.False(Sta.Shows(view, Strings.PathCheckFix));
+        Assert.False(Sta.Shows(view, Strings.PathCheckArchive));
+        task.Layout.ShortenIncompatiblePaths = true;
+        view.ShowResult(task, check, canEdit: true);
+        Assert.False(view.Visible);
+        check.UnresolvedIssues = 1;
+        view.ShowResult(task, check, canEdit: true);
+        Assert.True(Sta.Shows(view, Strings.PathCheckShorteningHelp));
+
+        task.Archive.Format = ArchiveFormats.Zip;
+        check.UnresolvedIssues = 0;
+        view.ShowResult(task, check, canEdit: true);
+        Assert.False(view.Visible);
+        check.CheckFailed = true;
+        view.ShowResult(task, check, canEdit: true);
+        Assert.True(view.Visible);
+        check.UnresolvedIssues = 1;
+        view.ShowResult(task, check, canEdit: true);
+        Assert.True(Sta.Shows(view, Strings.PathCheckArchiveHelp));
+        task.BackupType = BackupTypes.Mirror;
+        view.ShowResult(task, check, canEdit: true);
+        Assert.True(Sta.Shows(view, Strings.PathCheckMirrorHelp));
+        Assert.False(Sta.Shows(view, Strings.PathCheckFix));
+    });
+
+    [Fact]
+    public void The_server_indicator_uses_only_an_attention_or_online_dot() => Sta.Run("en-US", () =>
+    {
+        using var monitor = Samples.Monitor();
+        using var form = new MainForm(monitor);
+        form.Show();
+        var status = Assert.Single(Sta.Find<StatusStrip>(form)).Items.OfType<ToolStripStatusLabel>().Single(i => i.Spring);
+        var snapshot = Samples.Snapshot(1);
+        foreach (var (state, dot) in new[] { (ServerLinkStates.Pending, false), (ServerLinkStates.Approved, true),
+            (ServerLinkStates.Offline, true), (ServerLinkStates.Off, false) })
+        {
+            snapshot.Version++;
+            snapshot.Server = new ServerLinkInfo { State = state, ServerHost = "monitor.example.org" };
+            monitor.SimulateSnapshot(snapshot);
+            Sta.Pump();
+            Assert.Equal(dot, status.Image is not null);
+            Assert.Equal(MonitorStatus.From(snapshot.Server).Text, status.Text);
+        }
+
+        Assert.False(ToolbarButton(form, Strings.ToolTestTask).Enabled);
+        var list = Assert.Single(Sta.Find<TaskListView>(form));
+        Assert.Contains(list.ContextMenuStrip!.Items.OfType<ToolStripMenuItem>(), item => item.Text == Strings.TestTask);
+    });
+
     [Fact]
     public void The_status_bar_has_a_link_to_the_ways_of_supporting_the_project() => Sta.Run("ru-RU", () =>
     {
@@ -262,8 +341,10 @@ public sealed class MainFormTests
 
     private static List<string> Texts(ListViewItem item) => [.. item.SubItems.Cast<ListViewItem.ListViewSubItem>().Select(s => s.Text)];
 
-    private static ToolStripButton CardButton(MainForm form) => Sta.Find<ToolStrip>(form)
+    private static ToolStripButton CardButton(MainForm form) => ToolbarButton(form, Strings.ToolCard);
+
+    private static ToolStripButton ToolbarButton(MainForm form, string text) => Sta.Find<ToolStrip>(form)
         .Where(s => s is not StatusStrip)
         .SelectMany(s => s.Items.OfType<ToolStripButton>())
-        .Single(b => string.Equals(b.Text, Strings.ToolCard, StringComparison.Ordinal));
+        .Single(b => string.Equals(b.Text, text, StringComparison.Ordinal));
 }

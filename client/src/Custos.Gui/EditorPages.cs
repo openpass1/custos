@@ -429,10 +429,10 @@ internal sealed class SourcesPage : EditorPage
 
     private void AddSource()
     {
-        using var dialog = new SourceDialog(Context, new TaskSource());
+        using var dialog = new SourceDialog(Context, new TaskSource(), allowMultiple: true);
         if (dialog.ShowDialog(FindForm()) == DialogResult.OK)
         {
-            _sources.Add(dialog.Source);
+            _sources.AddRange(dialog.Sources);
             Fill();
             _list.Items[^1].Selected = true;
         }
@@ -687,6 +687,8 @@ internal sealed class DestinationsPage : EditorPage
     private readonly Label _mirrorNote = new() { Text = Strings.LayoutMirrorNote, AutoSize = true, Dock = DockStyle.Fill, ForeColor = Glyphs.WarningText, Margin = new Padding(0, 0, 0, 6), Visible = false };
     private readonly Label _cloudNote = new() { AutoSize = true, Dock = DockStyle.Fill, ForeColor = Glyphs.WarningText, Margin = new Padding(0, 0, 0, 6), Visible = false };
     private readonly CheckBox _separate = new() { Text = Strings.SeparateFolders, AutoSize = true, Margin = new Padding(0, 8, 0, 0) };
+    private readonly CheckBox _shorten = new() { Text = Strings.ShortenPaths, AutoSize = true };
+    private readonly FlowLayoutPanel _shortenRow = new() { AutoSize = true, WrapContents = false, Margin = new Padding(0) };
     private readonly Label _separateForced = new() { AutoSize = true, Dock = DockStyle.Fill, ForeColor = SystemColors.GrayText, Margin = new Padding(18, 0, 0, 6), Visible = false };
     private readonly ComboBox _template = new() { DropDownStyle = ComboBoxStyle.DropDown, Dock = DockStyle.Fill };
     private readonly Label _example = new() { AutoSize = true, Dock = DockStyle.Fill, ForeColor = SystemColors.GrayText, Margin = new Padding(0, 0, 0, 6) };
@@ -715,6 +717,9 @@ internal sealed class DestinationsPage : EditorPage
         AddWide(_mirrorNote);
         AddWide(_separate, Strings.SeparateFoldersHelp);
         AddWide(_separateForced);
+        _shortenRow.Controls.Add(_shorten);
+        _shortenRow.Controls.Add(Ui.HelpIcon(ToolTip, Strings.ShortenPathsHelp));
+        AddWide(_shortenRow);
         AddRow(Strings.NameTemplate, _template, Strings.NameTemplateHelp);
         AddWide(_example);
 
@@ -735,6 +740,7 @@ internal sealed class DestinationsPage : EditorPage
         _destinations.Clear();
         _destinations.AddRange(task.Destinations);
         _separate.Checked = task.Layout.SeparateFolders;
+        _shorten.Checked = task.Layout.ShortenIncompatiblePaths;
         _template.Text = task.Layout.NameTemplate;
         Fill();
         if (_list.Items.Count > 0)
@@ -800,6 +806,7 @@ internal sealed class DestinationsPage : EditorPage
 
         task.Destinations = [.. _destinations];
         task.Layout.SeparateFolders = _separate.Checked;
+        task.Layout.ShortenIncompatiblePaths = CanShorten && _shorten.Checked;
         if (named)
         {
             // An emptied field means the usual name, and says so when the task is opened again.
@@ -812,6 +819,9 @@ internal sealed class DestinationsPage : EditorPage
 
     /// <summary>The name template is used: a folder per copy, or archives (always named by date); never a mirror.</summary>
     private bool UsesTemplate => !Context.IsMirror && (_separate.Checked || Context.ArchiveFormat != ArchiveFormats.None);
+
+    private bool CanShorten => !Context.IsMirror && !Context.HasRemoteSource && Context.ArchiveFormat == ArchiveFormats.None
+        && _destinations.Any(d => DestinationKinds.IsFileSystem(d.Kind));
 
     /// <summary>The name of a destination kind; a cloud drive is marked as missing in the legacy edition.</summary>
     internal static string KindText(string kind) =>
@@ -876,6 +886,7 @@ internal sealed class DestinationsPage : EditorPage
     {
         bool mirror = Context.IsMirror;
         _mirrorNote.Visible = mirror;
+        _shortenRow.Visible = CanShorten;
         ShowCloudNote();
 
         // A destination that protects its files takes only sets that are never overwritten (section 6.3). Archives

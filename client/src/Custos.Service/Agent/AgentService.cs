@@ -811,7 +811,7 @@ internal sealed partial class AgentService(ServiceInfo info, AgentEvents events,
             List<string> details;
             bool writeSkipped = false;
             bool cleanupFailed = false;
-            if (TestsFilePaths && store is LocalStore local)
+            if (store is LocalStore local)
             {
                 var profileLimits = local.GetPathLimits(probe: true, refresh: true, _stopping);
                 writeSkipped = !profileLimits.WriteTested;
