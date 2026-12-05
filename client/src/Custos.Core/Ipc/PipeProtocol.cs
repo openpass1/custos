@@ -53,6 +53,9 @@ public static class PipeProtocol
         /// <summary>Queue a task: <see cref="TaskRequest"/> → <see cref="OkResult"/>.</summary>
         public const string TaskRun = "tasks.run";
 
+        /// <summary>Queue a test of the saved task using its filters and destinations.</summary>
+        public const string TaskTest = "tasks.test";
+
         /// <summary>Queue every enabled task: <see cref="EmptyRequest"/> → <see cref="OkResult"/>.</summary>
         public const string RunAll = "tasks.run_all";
 

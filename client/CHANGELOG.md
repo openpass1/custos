@@ -16,6 +16,15 @@ How to write it:
 
 The edition for Windows 7 and 8.1 has its own file, [CHANGELOG-legacy.md](CHANGELOG-legacy.md).
 
+## 1.7.2
+
+### Added
+- Windows: Test a task and review files whose names or paths exceed a destination's limits.
+- Windows: Optionally shorten incompatible paths in file backups and restore their original names from the backup.
+
+### Fixed
+- Windows: Stage individual files under short unique names so a temporary suffix does not push a valid name over the limit.
+
 ## 1.7.1
 
 ### Fixed

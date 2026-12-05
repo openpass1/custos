@@ -60,7 +60,7 @@ public sealed partial class BackupEngine
                 continue;
             }
 
-            string? problem = CheckFile(run, target.Store, target.Store.Combine(target.WriteFolder, stored), expected);
+            string? problem = CheckFile(run, target.Store, target.Store.Combine(target.WriteFolder, target.Physical(stored)), expected);
             if (problem is not null)
             {
                 throw new BackupException(Messages.Format(Messages.VerifyNewFailed, target.Label, Messages.Format(Messages.VerifyFileProblem, stored, problem)));
@@ -232,10 +232,18 @@ public sealed partial class BackupEngine
             }
         }
 
-        foreach (var file in files.Where(f => f.InSet && f.Sha256 is not null))
+        foreach (var file in files.Where(f => f.InSet && (f.Sha256 is not null || f.IsDirectory)))
         {
             run.Cancellation.ThrowIfCancellationRequested();
-            if (CheckFile(run, target.Store, target.Store.Combine(set.Location, file.Path), file.Sha256!) is { } problem)
+            string location = target.Store.Combine(set.Location, file.PhysicalPath ?? file.Path);
+            if (file.IsDirectory)
+            {
+                if (!target.Store.FolderExists(location))
+                {
+                    return Messages.Format(Messages.VerifyFileProblem, file.Path, Messages.VerifyFileMissing);
+                }
+            }
+            else if (CheckFile(run, target.Store, location, file.Sha256!) is { } problem)
             {
                 return Messages.Format(Messages.VerifyFileProblem, file.Path, problem);
             }

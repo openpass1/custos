@@ -107,7 +107,7 @@ public static partial class SetCatalog
     /// Sets of <paramref name="taskId"/> (null = of any task) directly below <paramref name="root"/>, oldest first: set
     /// folders, and archives when <paramref name="archives"/> is given. Folders and files without a readable manifest of this task are left
     /// alone; <paramref name="onProblem"/> hears about archives that could not be opened. With
-    /// <paramref name="mirror"/> a mirror in <paramref name="root"/> itself counts too.
+    /// <paramref name="mirror"/> a restore also discovers a mirror or a mapped set at the root itself.
     /// </summary>
     public static List<StoredSet> Scan(string root, string? taskId, ArchiveAccess? archives = null, Action<string, string>? onProblem = null, bool mirror = false) =>
         Scan(archives?.Store ?? LocalStore.Default, root, taskId, archives, onProblem, mirror);
@@ -120,8 +120,11 @@ public static partial class SetCatalog
         var sets = new List<StoredSet>();
         var entries = store.List(root);
         if (mirror && entries.Any(e => !e.IsFolder && IsManifest(e.Name))
-            && TryReadHeader(store, store.Combine(root, SetManifest.FileName)) is { BackupType: BackupTypes.Mirror } own
-            && (taskId is null || string.Equals(own.TaskId, taskId, StringComparison.OrdinalIgnoreCase)))
+            && TryReadHeader(store, store.Combine(root, SetManifest.FileName)) is { } own
+            && (own.BackupType == BackupTypes.Mirror || own.InPlace || (own.FormatVersion == SetManifestHeader.MappedPathsVersion
+                && !root.TrimEnd('/', '\\').EndsWith(PartialSuffix, StringComparison.OrdinalIgnoreCase)))
+            && (taskId is null || string.Equals(own.TaskId, taskId, StringComparison.OrdinalIgnoreCase))
+            && !UnfinishedMarker.HasInterruptedMappedWrite(store, root, own))
         {
             // Never offered to retention: deleting this "set" would delete the destination folder.
             sets.Add(new StoredSet(root, own));
@@ -135,7 +138,8 @@ public static partial class SetCatalog
             }
 
             if (TryReadHeader(store, store.Combine(folder.Path, SetManifest.FileName)) is { } header
-                && (taskId is null || string.Equals(header.TaskId, taskId, StringComparison.OrdinalIgnoreCase)))
+                && (taskId is null || string.Equals(header.TaskId, taskId, StringComparison.OrdinalIgnoreCase))
+                && (!header.InPlace || (mirror && !UnfinishedMarker.HasInterruptedMappedWrite(store, folder.Path, header))))
             {
                 sets.Add(new StoredSet(folder.Path, header));
             }
@@ -256,6 +260,12 @@ public static partial class SetCatalog
         {
             using var headerStream = store.OpenRead(store.Combine(set.Location, SetManifest.FileName));
             var header = SetManifest.ReadHeader(headerStream);
+            if (header.InPlace && !string.Equals(set.Header.RunId, header.RunId, StringComparison.OrdinalIgnoreCase)
+                || UnfinishedMarker.HasInterruptedMappedWrite(store, set.Location, header))
+            {
+                throw new InvalidDataException(Messages.Format(Messages.IncompleteMappedCopy, set.Location));
+            }
+
             headerStream.Position = 0;
             return (header, SetManifest.ReadFiles(headerStream));
         }
@@ -268,6 +278,11 @@ public static partial class SetCatalog
         using var reader = (ReferenceEquals(archives.Store, store) ? archives : archives.WithStore(store)).Open(set);
         using var manifest = ExtractManifest(reader) ?? throw new InvalidDataException(Messages.Format(Messages.ManifestMissing, set.Location));
         var parsed = SetManifest.ReadHeader(manifest);
+        if (parsed.FormatVersion == SetManifestHeader.MappedPathsVersion)
+        {
+            throw new InvalidDataException("A mapped-path set must be a folder.");
+        }
+
         manifest.Position = 0;
         return (parsed, SetManifest.ReadFiles(manifest));
     }
@@ -478,7 +493,7 @@ public static partial class SetCatalog
     {
         ArgumentNullException.ThrowIfNull(sets);
         ArgumentNullException.ThrowIfNull(target);
-        if (target.Header.BackupType is BackupTypes.Full or BackupTypes.Mirror)
+        if (target.Header.InPlace || target.Header.BackupType is BackupTypes.Full or BackupTypes.Mirror)
         {
             return [target];
         }
@@ -512,6 +527,11 @@ public static partial class SetCatalog
     {
         ArgumentNullException.ThrowIfNull(set);
         store ??= LocalStore.Default;
+        if (set.Header.InPlace || (set.Storage == SetStorage.Folder && UnfinishedMarker.HasInterruptedMappedWrite(store, set.Location, set.Header)))
+        {
+            throw new IOException("An in-place destination cannot be deleted as a backup set.");
+        }
+
         if (set.Storage == SetStorage.Folder)
         {
             store.DeleteFile(store.Combine(set.Location, SetManifest.FileName));

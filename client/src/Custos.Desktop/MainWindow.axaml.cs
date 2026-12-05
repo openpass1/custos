@@ -2,13 +2,14 @@ using System.ComponentModel;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
-using Avalonia.Controls.Shapes;
+using Ellipse = Avalonia.Controls.Shapes.Ellipse;
 using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Layout;
 using Avalonia.LogicalTree;
 using Avalonia.Media;
 using Avalonia.Platform;
+using Avalonia.Platform.Storage;
 using Avalonia.Styling;
 using Avalonia.Threading;
 using Custos.Core;
@@ -124,6 +125,7 @@ internal sealed partial class MainWindow : Window
         double create = _vm.ShowsTaskManagement ? FabPanel.DesiredSize.Width : 0;
         double full = create + 5 * action;
         full += _vm.ShowsTaskManagement ? 4 * action + separatorWidth : 0;
+        full += _vm.ShowsTaskTest ? action : 0;
         full += _vm.ShowsRestore ? action + separatorWidth : 0;
         bool hasSpace = available >= full;
         bool showPrimaryActions = hasSpace || available >= create + 6 * action;
@@ -134,6 +136,8 @@ internal sealed partial class MainWindow : Window
         EditButton.IsVisible = CloneButton.IsVisible = DeleteButton.IsVisible = ToggleButton.IsVisible = showTaskChanges;
         TaskChangesSeparator.IsVisible = showTaskChanges;
         RestoreButton.IsVisible = RestoreSeparator.IsVisible = showRestore;
+        TestButton.IsVisible = _vm.ShowsTaskTest && hasSpace;
+        CompactTestItem.IsVisible = _vm.ShowsTaskTest && !hasSpace;
         RunButton.IsVisible = showRun;
         StopButton.IsVisible = PauseButton.IsVisible = CardButton.IsVisible = showPrimaryActions;
         AdminBadge.IsVisible = _vm.ShowAdminsOnly && available >= full + 300;
@@ -550,6 +554,25 @@ internal sealed partial class MainWindow : Window
 
     private void OnToggle(object? sender, RoutedEventArgs e) => ToolbarAction(sender, _actions.ToggleAsync);
 
+    private void OnTest(object? sender, RoutedEventArgs e) => ToolbarAction(sender, _actions.TestAsync);
+
+    private void OnPathSettings(object? sender, RoutedEventArgs e) => Safe.Run(_actions.ConfigurePathsAsync, ShowProblem);
+
+    private void OnPathJournal(object? sender, RoutedEventArgs e) => _vm.ShowSelectedJournal();
+
+    private void OnPathReport(object? sender, RoutedEventArgs e) => Safe.Run(async () =>
+    {
+        if (_vm.Card?.PathCheck?.ReportPath is { } path && Path.IsPathFullyQualified(path)
+            && string.Equals(Path.GetExtension(path), ".txt", StringComparison.OrdinalIgnoreCase)
+            && await StorageProvider.TryGetFileFromPathAsync(path) is { } report
+            && await Launcher.LaunchFileAsync(report))
+        {
+            return;
+        }
+
+        await Dialogs.Show(this, DesktopStrings.PathCheckReportUnavailable);
+    }, ShowProblem);
+
     private void OnRun(object? sender, RoutedEventArgs e) => ToolbarAction(sender, _actions.RunAsync);
 
     private void OnStop(object? sender, RoutedEventArgs e) => ToolbarAction(sender, _actions.StopAsync);
@@ -574,6 +597,7 @@ internal sealed partial class MainWindow : Window
         CloseMenu(sender);
         Func<Task>? work = (sender as Control)?.Tag switch
         {
+            "test" => _actions.TestAsync,
             "run" => _actions.RunAsync,
             "stop" => _actions.StopAsync,
             "edit" => _actions.EditAsync,

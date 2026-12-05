@@ -106,39 +106,159 @@ public sealed partial class BackupEngine
         }
     }
 
+    /// <summary>A mirror has to preserve names. Check the planned paths before opening the first output,
+    /// including the bin locations of previous versions that the safe mirror will move.</summary>
+    private void CheckMirrorPaths(RunContext run)
+    {
+        if (run.BackupType != BackupTypes.Mirror)
+        {
+            return;
+        }
+
+        foreach (var target in run.ActiveTargets)
+        {
+            try
+            {
+                if (target.Store is not LocalStore local || _platform.GetFilePathLimits(local, run.Cancellation) is not { } limits)
+                {
+                    continue;
+                }
+
+                target.PathLimits = limits;
+                if (run.SourceErrors != 0 || run.UnreadableFolders != 0 || run.DbErrors != 0)
+                {
+                    FailTarget(run, target, Messages.Format(Messages.MirrorPreflightIncomplete, target.Label));
+                    continue;
+                }
+
+                foreach (string relative in PlannedMirrorPaths(run, target))
+                {
+                    run.Cancellation.ThrowIfCancellationRequested();
+                    if (limits.Problem(target.Root, relative) is { } problem)
+                    {
+                        FailTarget(run, target, Messages.Format(Messages.MirrorPreflightFailed, target.Label, relative, problem));
+                        break;
+                    }
+                }
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or BackupException)
+            {
+                FailTarget(run, target, Messages.Format(Messages.DestinationUnavailable, target.Label, ex.Message));
+            }
+        }
+    }
+
+    private static IEnumerable<string> PlannedMirrorPaths(RunContext run, Target target)
+    {
+        yield return SetManifest.FileName;
+        yield return TemporaryNameExample;
+        // The safe bin preserves the tree. Unmanaged files simply lying under the mirror root never go there.
+        var old = IsSafeMirror(run) ? target.Previous.Keys.Where(target.Existing.ContainsKey).ToHashSet(PathNames.Comparer) : null;
+        foreach (var context in run.Sources)
+        {
+            var scan = context.Scan!;
+            if (!scan.IsFile && !run.Task.Layout.DeleteEmptyDirs)
+            {
+                foreach (string folder in scan.Folders)
+                {
+                    yield return Path.Combine(context.Target, folder);
+                }
+            }
+
+            foreach (var file in scan.Files)
+            {
+                string path = StoredPath(context, file);
+                yield return path;
+                if (target.Needed.Contains(path))
+                {
+                    yield return Path.Combine(Path.GetDirectoryName(path) ?? string.Empty, TemporaryNameExample);
+                    if (target.Existing.ContainsKey(path))
+                    {
+                        old?.Add(path);
+                    }
+                }
+                else
+                {
+                    old?.Remove(path);
+                }
+            }
+        }
+
+        foreach (var dump in DumpsToTake(run))
+        {
+            string path = LocalSetPath(dump.File!);
+            yield return path;
+            yield return Path.Combine(Path.GetDirectoryName(path) ?? string.Empty, TemporaryNameExample);
+        }
+
+        if (old is { Count: > 0 })
+        {
+            string bin = target.Store.Relative(target.Root, NextMirrorBin(run, target));
+            foreach (string relative in old)
+            {
+                yield return Path.Combine(bin, relative);
+            }
+        }
+    }
+
+    private static string NextMirrorBin(RunContext run, Target target)
+    {
+        var store = target.Store;
+        var local = TimeZoneInfo.ConvertTime(run.Request.StartedAt, run.Request.TimeZone).DateTime;
+        string name = local.ToString(BinTimeFormat, CultureInfo.InvariantCulture);
+        string bins = store.Combine(target.Root, MirrorBinName);
+        var taken = SetNaming.TakenNames(store, bins);
+        string bin = name;
+        for (int i = 2; taken.Contains(bin); i++)
+        {
+            bin = SetNaming.Numbered(name, i);
+        }
+
+        return store.Combine(bins, bin);
+    }
+
     /// <summary>Moves a file of the mirror into the bin of this run, keeping its place in the tree.</summary>
     private static void MoveToBin(RunContext run, Target target, string path)
     {
         var store = target.Store;
-        if (target.Bin is null)
+        // Another writer may have taken the predicted bin since the scan.
+        target.Bin ??= NextMirrorBin(run, target);
+        string relative = store.Relative(target.Root, path);
+        if (target.PathLimits?.Problem(target.Bin, relative) is { } problem)
         {
-            var local = TimeZoneInfo.ConvertTime(run.Request.StartedAt, run.Request.TimeZone).DateTime;
-            string name = local.ToString(BinTimeFormat, CultureInfo.InvariantCulture);
-            string bins = store.Combine(target.Root, MirrorBinName);
-            var taken = SetNaming.TakenNames(store, bins);
-            string bin = name;
-            for (int i = 2; taken.Contains(bin); i++)
-            {
-                bin = SetNaming.Numbered(name, i);
-            }
-
-            target.Bin = store.Combine(bins, bin);
-            CreateFolder(target, target.Bin);
+            throw new IOException(Messages.Format(Messages.CopyPathProblem, store.Combine(target.Bin, relative), problem));
         }
-
-        string moved = store.Combine(target.Bin, store.Relative(target.Root, path));
+        CreateFolder(target, target.Bin);
+        string moved = store.Combine(target.Bin, relative);
         if (store.Parent(moved) is { } folder)
         {
             CreateFolder(target, folder);
         }
 
-        store.MoveFile(path, moved);
+        if (target.PathLimits is not null && store is LocalStore local)
+        {
+            local.MoveFileWithoutReplacing(path, moved);
+        }
+        else
+        {
+            store.MoveFile(path, moved);
+        }
         target.MirrorRemoved++;
     }
 
     /// <summary>Removes from every mirror the files the last run put there that the sources no longer have.</summary>
     private void DeleteFromMirror(RunContext run)
     {
+        // The source may have disappeared after the scan or a file may have been readable but refused on
+        // replacement. Preserve the previous manifest and bin until every payload is accounted for.
+        foreach (var target in run.ActiveTargets.Where(t => t.PathLimits is not null))
+        {
+            if (run.FailedFiles != 0 || run.Vanished.Count != 0 || run.DbErrors != 0 || target.Refused.Count != 0)
+            {
+                FailTarget(run, target, Messages.Format(Messages.MirrorCopyIncomplete, target.Label));
+            }
+        }
+
         if (run.SourceErrors > 0 || run.ActiveTargets.Count == 0)
         {
             return;
@@ -198,6 +318,12 @@ public sealed partial class BackupEngine
                 }
                 catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
                 {
+                    if (target.PathLimits is not null)
+                    {
+                        FailTarget(run, target, Messages.Format(Messages.MirrorDeleteFailed, full, ex.Message));
+                        break;
+                    }
+
                     run.Result.Warnings++;
                     _log.Write(RunLogLevel.Warning, Messages.Format(Messages.MirrorDeleteFailed, full, ex.Message));
                 }

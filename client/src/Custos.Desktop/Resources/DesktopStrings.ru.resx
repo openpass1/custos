@@ -378,4 +378,58 @@
   <data name="LogCopySelected" xml:space="preserve">
     <value>Копировать выделенное</value>
   </data>
+  <data name="ToolTestTask" xml:space="preserve">
+    <value>Тест</value>
+  </data>
+  <data name="TestTask" xml:space="preserve">
+    <value>Протестировать задание</value>
+  </data>
+  <data name="TaskTestQueued" xml:space="preserve">
+    <value>Проверка задания в очереди. Результаты появятся в журнале.</value>
+  </data>
+  <data name="ShortenPaths" xml:space="preserve">
+    <value>Сокращать несовместимые имена и пути в копии</value>
+  </data>
+  <data name="ShortenPathsHelp" xml:space="preserve">
+    <value>Для дисков и сетевых папок. CUSTOS сохраняет исходные имена для восстановления.</value>
+  </data>
+  <data name="PathCheckTitle" xml:space="preserve">
+    <value>Проверка путей назначения</value>
+  </data>
+  <data name="PathCheckClean" xml:space="preserve">
+    <value>Пути проверены · {0}</value>
+  </data>
+  <data name="PathCheckIssues" xml:space="preserve">
+    <value>Несовместимых путей: {0} · {1}</value>
+  </data>
+  <data name="PathCheckIncomplete" xml:space="preserve">
+    <value>Проверка не завершена · {0}</value>
+  </data>
+  <data name="PathCheckAdapted" xml:space="preserve">
+    <value>Путей для сокращения: {0} · {1}</value>
+  </data>
+  <data name="PathCheckJournal" xml:space="preserve">
+    <value>Показать в журнале</value>
+  </data>
+  <data name="PathCheckReport" xml:space="preserve">
+    <value>Открыть полный отчёт</value>
+  </data>
+  <data name="PathCheckReportUnavailable" xml:space="preserve">
+    <value>Не удалось открыть отчёт. Повторите тест задания, чтобы создать новый отчёт.</value>
+  </data>
+  <data name="PathCheckFix" xml:space="preserve">
+    <value>Настроить сокращение</value>
+  </data>
+  <data name="PathCheckLimited" xml:space="preserve">
+    <value>Часть проверок выполнить не удалось.</value>
+  </data>
+  <data name="PathCheckMirrorHelp" xml:space="preserve">
+    <value>В зеркале сохраняются исходные имена. Сократите путь в источнике или выберите назначение, которое его поддерживает.</value>
+  </data>
+  <data name="PathCheckHelp" xml:space="preserve">
+    <value>Можно переименовать файлы или папки, выбрать более короткий путь назначения или сохранять копии в архив.</value>
+  </data>
+  <data name="PathCheckReadOnly" xml:space="preserve">
+    <value>Проверено чтение из {0}. Проверка записи пропущена.</value>
+  </data>
 </root>

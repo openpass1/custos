@@ -95,6 +95,9 @@ PreEventFailedAbort	The event before the backup failed, the task was not run: {0
 PreEventFailed	The event before the backup failed, the backup goes on: {0}	Событие «до» не удалось, копирование продолжается: {0}
 PostEventFailed	The event after the backup failed: {0}	Событие «после» не удалось: {0}
 MirrorDeletionsSkipped	Some folders of the sources could not be read, so this time nothing is deleted from the mirror.	Часть папок источников не прочиталась, поэтому в этот раз из зеркала ничего не удаляется.
+MirrorPreflightIncomplete	{0}: the sources could not be fully scanned. The mirror was left unchanged.	{0}: не удалось полностью проверить источники. Зеркало сохранено без изменений.
+MirrorPreflightFailed	{0}: the mirror path {1} exceeds the destination limits ({2}). The mirror was left unchanged.	{0}: путь зеркала {1} превышает ограничения назначения ({2}). Зеркало сохранено без изменений.
+MirrorCopyIncomplete	{0}: some files could not be copied. Mirror cleanup was skipped.	{0}: часть файлов не удалось скопировать. Очистка зеркала пропущена.
 MirrorFileDeleted	Deleted from the mirror: {0}	Удалён из зеркала: {0}
 MirrorFileMoved	Moved to {1}: {0}	Перенесён в {1}: {0}
 MirrorDeleted	{1}: {0} files deleted in the sources were deleted from the mirror.	{1}: удалено из зеркала файлов, удалённых в источниках: {0}.
@@ -289,6 +292,10 @@ RestoreFullMissing	The full copy «{0}» this set builds on is not in the destin
 RestoreStarted	Restoring «{0}» to {1}. Sets used: {2}.	Восстановление «{0}» в {1}. Используются наборы: {2}.
 RestoreToOriginal	the original places	исходные места
 RestoreNotInChain	{0} is in no set of the chain and was not restored.	{0} нет ни в одном наборе цепочки, файл не восстановлен.
+RestorePathConflict	Multiple files would restore to {0}. Choose a restore folder that preserves their distinct names.	Несколько файлов восстановились бы по одному пути {0}. Выберите папку восстановления, поддерживающую разные имена.
+RestorePathLimit	{0}: the restore destination cannot accept the original path ({1}). Choose a shorter restore root or a volume that supports the original names.	{0}: место восстановления не принимает исходный путь ({1}). Выберите более короткий корень или том, поддерживающий исходные имена.
+IncompleteMappedCopy	{0}: the previous in-place backup was interrupted. Complete another backup before restoring.	{0}: запись в общую папку была прервана. Завершите новый запуск перед восстановлением.
+RestorePathLink	The restore path passes through a link or junction at {0}. Choose an empty restore folder.	В пути восстановления есть ссылка или точка соединения {0}. Выберите пустую папку восстановления.
 RestoreNoPlace	{0}: no source of the set fits this path; restore it into a folder instead.	{0}: путь не подходит ни к одному источнику набора; восстановите в отдельную папку.
 RestoreSkipped	Skipped, already there: {0}	Пропущен, уже есть: {0}
 RestoreFileFailed	Not restored: {0}: {1}	Не восстановлен {0}: {1}
@@ -676,3 +683,38 @@ ConfigSevenZipDictionary	Choose Auto or a power-of-two dictionary from 4 KiB to 
 SevenZipPreflightMemory	There is too little available memory to start 7z compression at level {0}. Free up memory, then run the task again.	Для сжатия 7z на уровне {0} сейчас недостаточно памяти. Освободите память и запустите задание снова.
 SevenZipPreflightMemoryManual	There is too little available memory to start 7z compression at level {0} with these settings. Free up memory, or use Auto for the dictionary and threads, then run the task again.	Для сжатия 7z на уровне {0} с этими настройками сейчас недостаточно памяти. Освободите память или выберите «Авто» для словаря и потоков, затем запустите задание снова.
 SevenZipEncodingMemory	7-Zip ran out of memory during compression (0x8007000E). Free up memory or select a smaller dictionary or fewer threads, then run the task again.	7-Zip не хватило памяти во время сжатия (0x8007000E). Освободите память или уменьшите словарь либо число потоков и запустите задание снова.
+PathCheckUnsupported	Task path testing is available in the Windows desktop edition.	Проверка путей задания доступна в основном клиенте Windows.
+PathCheckRemoteFiles	Individual names in the remote archive are not tested as destination paths.	Имена внутри удалённого архива не проверяются как пути назначения.
+PathCheckOtherStore	File-system length limits do not apply to this destination. Path compatibility was not tested.	Правила длины файловых путей к этому назначению неприменимы. Совместимость путей не проверялась.
+PathCheckDatabase	Dump names and sizes are established during backup.	Имена и размеры дампов определяются при резервном копировании.
+PathCheckIssue	{0} → {1}. {2}	{0} → {1}. {2}
+PathCheckPreview	Possible stored path: {0}.	Возможный путь в копии: {0}.
+PathCheckTarget	{0} · incompatible paths: {1}.	{0} · несовместимых путей: {1}.
+PathCheckReportFailed	The detailed path report could not be saved.	Не удалось сохранить подробный отчёт о путях.
+PathCheckFinished	Task test finished. Incompatible paths: {0}.	Проверка задания завершена. Несовместимых путей: {0}.
+PathCheckPartial	Task test partly completed. Confirmed incompatible paths: {0}.	Часть проверок выполнить не удалось. Подтверждённых несовместимых путей: {0}.
+PathNameTooLongUtf16	“{0}” uses {1} UTF-16 code units. This destination permits {2}.	«{0}» занимает {1} ед. UTF-16. Назначение допускает {2}.
+PathNameTooLongUtf8	“{0}” uses {1} UTF-8 bytes. This destination permits {2}.	«{0}» занимает {1} байт в UTF-8. Назначение допускает {2}.
+FullPathTooLongUtf16	The full path uses {0} UTF-16 code units. This destination permits {1}.	Полный путь занимает {0} ед. UTF-16. Назначение допускает {1}.
+FullPathTooLongUtf8	The full path uses {0} UTF-8 bytes. This destination permits {1}.	Полный путь занимает {0} байт в UTF-8. Назначение допускает {1}.
+PathLimitVolumeName	The volume reports up to {0} UTF-16 code units per name.	По сведениям тома, длина имени до {0} ед. UTF-16.
+PathProbeMeasuredNameBytes	Tested name limit on this destination: {0} UTF-8 bytes.	Проверенный предел имени в этом назначении — {0} байт в UTF-8.
+PathProbeMeasuredNameUnits	Tested name limit on this destination: {0} UTF-16 code units.	Проверенный предел имени в этом назначении — {0} ед. UTF-16.
+PathProbeAcceptedName	An ASCII name of {0} characters was accepted. The byte limit is unknown.	Принято имя из {0} символов ASCII. Точный предел в байтах неизвестен.
+PathProbeMeasuredPathBytes	Tested full path limit at this location: {0} UTF-8 bytes.	Проверенный предел полного пути для этой папки — {0} байт в UTF-8.
+PathProbeMeasuredPathUnits	Tested full path limit at this location: {0} UTF-16 code units.	Проверенный предел полного пути для этой папки — {0} ед. UTF-16.
+PathProbeServerPathUnknown	The server's full path limit is unknown.	Точный предел полного пути на сервере неизвестен.
+PathProbeUnknown	Path limits at this location have not been verified.	Ограничения путей в этой папке пока не проверены.
+PathProbeWormReadOnly	Directory access checked. Write tests skipped because WORM may lock files immediately.	Доступ к каталогу проверен. Проверка записи пропущена, так как WORM может заблокировать файл сразу.
+PathProbeWriteOk	The test file was written, renamed, read and deleted.	Пробный файл успешно записан, переименован, прочитан и удалён.
+PathProbeReadFailed	The test file did not return the byte written to it.	При проверке содержимое пробного файла отличается от записанного.
+PathProbeTimedOut	Length tests reached the time limit. Some storage limits remain unknown.	Время проверки длины путей истекло. Часть ограничений осталась неизвестной.
+PathProbeCleanupFailed	Could not remove the test object “{0}”. Further tests stopped. {1}	Не удалось удалить пробный объект «{0}». Проверка остановлена. {1}
+CopyPathProblem	The backup path {0} cannot be used. {1}	Невозможно использовать путь в копии {0}. {1}
+CopyPathCollision	The name {0} collides with another file, folder or internal backup name.	Имя {0} совпадает с другим файлом, папкой или служебным именем копии.
+CopyPathNoRoom	No unique writable path fits for {0} below {1}. Choose a shorter destination root.	Для {0} не удалось подобрать свободный путь в {1}. Выберите более короткий корневой путь назначения.
+CopyPathsMapped	{0}: files with adapted backup paths: {1}. Original names are recorded in the manifest.	{0}: файлов с изменёнными путями в копии: {1}. Исходные имена сохранены в манифесте.
+FullBecausePathFormat	A full backup starts a new chain because the path shortening setting has changed.	Изменился режим сокращения путей. Полная копия начнёт новую цепочку.
+PathProbeInconclusive	Could not confirm all path limits. {0}	Часть ограничений пути не удалось подтвердить. {0}
+CopyPathCannotRepresent	The backup manifest cannot safely represent the path {0}. Rename it or choose another backup format.	Невозможно безопасно записать путь {0} в манифест. Переименуйте его или выберите другой формат копии.
+CopyPathProbeFailed	Could not confirm the path limits of {0}: {1}. The backup will use the available limits.	Не удалось подтвердить ограничения путей для {0}: {1}. Копирование продолжится с известными ограничениями.

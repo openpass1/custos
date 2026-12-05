@@ -180,6 +180,45 @@ internal sealed class CardModel : StateItem
 
     public bool HasError => Error is not null;
 
+    public PathCheckInfo? PathCheck { get; init; }
+
+    public bool ShortensPaths { get; init; }
+
+    public bool CanConfigurePaths { get; init; }
+
+    public bool IsMirror { get; init; }
+
+    public bool HasPathCheck => PathCheck is not null;
+
+    public bool NeedsAttention => PathCheck is { Incomplete: true } || (PathCheck is { Issues: > 0 } && !ShortensPaths);
+
+    public bool ShowPathSettings => CanConfigurePaths && PathCheck is { Issues: > 0 };
+
+    public bool HasPathReport => !string.IsNullOrEmpty(PathCheck?.ReportPath);
+
+    public string PathCheckSummary => PathCheck switch
+    {
+        { Issues: > 0 } check => Strings.Format(ShortensPaths ? DesktopStrings.PathCheckAdapted : DesktopStrings.PathCheckIssues,
+            Describe.Number(check.Issues), Describe.Time(check.CheckedAt)),
+        { } check => Strings.Format(check.Incomplete ? DesktopStrings.PathCheckIncomplete : DesktopStrings.PathCheckClean,
+            Describe.Time(check.CheckedAt)),
+        _ => string.Empty,
+    };
+
+    public string? PathCheckHelp => PathCheck switch
+    {
+        { Issues: > 0 } when IsMirror => DesktopStrings.PathCheckMirrorHelp,
+        { Issues: > 0 } when !ShortensPaths => DesktopStrings.PathCheckHelp,
+        _ => null,
+    };
+
+    public bool HasPathCheckHelp => PathCheckHelp is not null;
+
+    public string PathCheckDetails => PathCheck is { } check
+        ? string.Join(Environment.NewLine, check.Incomplete && check.Issues > 0
+            ? check.Destinations.Prepend(DesktopStrings.PathCheckLimited) : check.Destinations)
+        : string.Empty;
+
     public required IReadOnlyList<CardRow> Rows { get; init; }
 
     public bool ShowProgress { get => _showProgress; set => Set(ref _showProgress, value); }

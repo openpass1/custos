@@ -128,3 +128,22 @@ SourceVolumeCheckingBytes	Measuring… {0}	Подсчёт… {0}
 SourceVolumeQueued	Waiting to measure	Ожидает подсчёта
 SourceVolumeUnavailable	Size is unavailable	Объём пока недоступен
 LogCopySelected	Copy selected entries	Копировать выделенное
+# Windows task path compatibility
+ToolTestTask	Test	Тест
+TestTask	Test task	Протестировать задание
+TaskTestQueued	Task test queued. Results will appear in the journal.	Проверка задания в очереди. Результаты появятся в журнале.
+ShortenPaths	Shorten incompatible names and paths in the copy	Сокращать несовместимые имена и пути в копии
+ShortenPathsHelp	For disks and network folders. CUSTOS keeps the original names for restore.	Для дисков и сетевых папок. CUSTOS сохраняет исходные имена для восстановления.
+PathCheckTitle	Destination path check	Проверка путей назначения
+PathCheckClean	Paths checked · {0}	Пути проверены · {0}
+PathCheckIssues	Incompatible paths: {0} · {1}	Несовместимых путей: {0} · {1}
+PathCheckIncomplete	Check incomplete · {0}	Проверка не завершена · {0}
+PathCheckAdapted	Paths requiring shortening: {0} · {1}	Путей для сокращения: {0} · {1}
+PathCheckJournal	Show in journal	Показать в журнале
+PathCheckReport	Open full report	Открыть полный отчёт
+PathCheckReportUnavailable	The report could not be opened. Test the task again to generate a new report.	Не удалось открыть отчёт. Повторите тест задания, чтобы создать новый отчёт.
+PathCheckFix	Configure shortening	Настроить сокращение
+PathCheckLimited	Some checks could not be completed.	Часть проверок выполнить не удалось.
+PathCheckMirrorHelp	A mirror uses the original paths. Shorten the path at the source or choose a destination that supports it.	В зеркале сохраняются исходные имена. Сократите путь в источнике или выберите назначение, которое его поддерживает.
+PathCheckHelp	You can rename the affected files or folders, select a shorter destination, or back up to an archive.	Можно переименовать файлы или папки, выбрать более короткий путь назначения или сохранять копии в архив.
+PathCheckReadOnly	Read access checked for {0}. The write test was skipped.	Проверено чтение из {0}. Проверка записи пропущена.

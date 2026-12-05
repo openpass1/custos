@@ -1,0 +1,275 @@
+using System.Globalization;
+using System.Security.Cryptography;
+using System.Text;
+using Custos.Core.Destinations;
+
+namespace Custos.Core.Backup;
+
+/// <summary>Assigns each logical name a unique Windows file or folder in one plain backup set.</summary>
+public sealed class FilePathMap
+{
+    private static readonly StringComparer Names = StringComparer.OrdinalIgnoreCase;
+    private readonly FilePathLimits _limits;
+    private readonly string _root;
+    private readonly bool _adapt;
+    private readonly Func<string, bool>? _exists;
+    private readonly Dictionary<string, bool> _entries = new(Names);
+    private readonly Dictionary<string, string> _mapped = new(Names);
+    private readonly Dictionary<string, string> _owners = new(Names);
+    private readonly Dictionary<string, string> _previous = new(Names);
+    private string? _overflow;
+
+    internal FilePathMap(FilePathLimits limits, string root, bool adapt, IEnumerable<(string Path, bool IsDirectory)> entries,
+        Func<string, bool>? exists = null, IEnumerable<ManifestFile>? previous = null, CancellationToken cancellation = default)
+    {
+        _limits = limits;
+        _root = root;
+        _adapt = adapt;
+        _exists = exists;
+        // A shared (in-place) destination may already contain our aliases, as well as unrelated user files.
+        foreach (var file in previous ?? [])
+        {
+            if (file.PhysicalPath is { } physical)
+            {
+                _previous.Add(file.Path, physical);
+                _owners.Add(physical, file.Path);
+            }
+        }
+
+        foreach (var (path, folder) in entries)
+        {
+            cancellation.ThrowIfCancellationRequested();
+            if (adapt && !SetManifest.IsSafeMappedPath(path))
+            {
+                throw new IOException(Messages.Format(Messages.CopyPathCannotRepresent, path));
+            }
+            string? parent = Path.GetDirectoryName(path);
+            while (!string.IsNullOrEmpty(parent))
+            {
+                if (!_entries.TryAdd(parent, true))
+                {
+                    if (!_entries[parent])
+                    {
+                        throw new IOException(Messages.Format(Messages.CopyPathCollision, parent));
+                    }
+                    break;
+                }
+                parent = Path.GetDirectoryName(parent);
+            }
+            if (!_entries.TryAdd(path, folder) && !(folder && _entries[path]))
+            {
+                throw new IOException(Messages.Format(Messages.CopyPathCollision, path));
+            }
+        }
+
+        // All original sibling names are reserved before picking the first alias. Parents sort before descendants.
+        foreach (string logical in _entries.Keys.OrderBy(p => p, Names))
+        {
+            cancellation.ThrowIfCancellationRequested();
+            string assigned = Assign(logical, _entries[logical]);
+            if (!Names.Equals(assigned, logical))
+            {
+                _mapped.Add(logical, assigned);
+            }
+            _owners[assigned] = logical;
+        }
+    }
+
+    /// <summary>A possible spelling before other names in the same set have been reserved.</summary>
+    public static string Preview(FilePathLimits limits, string absoluteRoot, string logical, bool isDirectory) =>
+        new FilePathMap(limits, absoluteRoot, true, [(logical, isDirectory)]).Resolve(logical);
+
+    /// <summary>Fits the set folder itself, before the destination resolves clashes with other set names.</summary>
+    public static string SetName(FilePathLimits limits, string absoluteRoot, string expanded, bool adapt)
+    {
+        if (Problem(limits, absoluteRoot, expanded, true) is not { } problem)
+        {
+            return expanded;
+        }
+        if (!adapt)
+        {
+            throw new IOException(Messages.Format(Messages.CopyPathProblem, expanded, problem));
+        }
+        var map = new FilePathMap(limits, absoluteRoot, true, []);
+        return map.Alias(string.Empty, string.Empty, expanded, expanded, true, preserveStem: true)
+            ?? throw new IOException(Messages.Format(Messages.CopyPathNoRoom, expanded, absoluteRoot));
+    }
+
+    public static string UniqueSetName(FilePathLimits limits, string root, string requested, bool adapt, IReadOnlySet<string> taken)
+    {
+        for (int i = 1; ; i++)
+        {
+            string numbered = i == 1 ? requested : SetNaming.Numbered(requested, i);
+            string candidate = SetName(limits, root, numbered, adapt);
+            if (!SetNaming.IsTaken(taken, candidate))
+            {
+                return candidate;
+            }
+        }
+    }
+
+    public string Resolve(string logical) => _mapped.GetValueOrDefault(logical, logical);
+
+    internal bool IsMapped(string logical) => _mapped.ContainsKey(logical);
+
+    // Used only after a filesystem rejects an actual operation with a confirmed length error.
+    internal string Overflow(string logical, bool folder)
+    {
+        _overflow ??= OverflowFolder();
+        string flat = Alias(_overflow, null, logical, Path.GetFileName(logical), folder, preserveStem: false)
+            ?? throw new IOException(Messages.Format(Messages.CopyPathNoRoom, logical, _root));
+        _mapped[logical] = flat;
+        _owners[flat] = logical;
+        return flat;
+    }
+
+    private string Assign(string logical, bool folder)
+    {
+        string logicalParent = Path.GetDirectoryName(logical) ?? string.Empty;
+        string parent = Resolve(logicalParent);
+        string name = Path.GetFileName(logical);
+        string natural = Path.Combine(parent, name);
+
+        if (_adapt && _previous.TryGetValue(logical, out string? previous) && Problem(previous, folder) is null)
+        {
+            return previous;
+        }
+
+        string? reason = Problem(natural, folder);
+        if (reason is null && Available(natural, logical, checkDisk: !Names.Equals(natural, logical)))
+        {
+            return natural;
+        }
+
+        if (!_adapt)
+        {
+            throw new IOException(reason ?? Messages.Format(Messages.CopyPathCollision, logical));
+        }
+
+        // A long component gets a readable alias in its own folder; keep the extension whenever it fits.
+        if (ComponentTooLong(name) || reason is null || Reserved(natural))
+        {
+            string? shortened = Alias(parent, logicalParent, logical, name, folder, preserveStem: true);
+            if (shortened is not null)
+            {
+                return shortened;
+            }
+        }
+
+        // The parent path itself (or the temporary name inside it) may already exceed the path budget.
+        // Flatten each overflow item independently, so even many levels below the first overflow stay writable.
+        _overflow ??= OverflowFolder();
+        string? flat = Alias(_overflow, null, logical, name, folder, preserveStem: false);
+        return flat ?? throw new IOException(Messages.Format(Messages.CopyPathNoRoom, logical, _root));
+    }
+
+    private string? Problem(string relative, bool folder) => Problem(_limits, _root, relative, folder);
+
+    /// <summary>Checks an output and the temporary sibling required to write a file there.</summary>
+    public static string? Problem(FilePathLimits limits, string root, string relative, bool folder)
+    {
+        ArgumentNullException.ThrowIfNull(limits);
+        if (Reserved(relative))
+        {
+            return Messages.Format(Messages.CopyPathCollision, relative);
+        }
+        string? problem = limits.Problem(root, relative);
+        if (problem is null && !folder)
+        {
+            string parent = Path.GetDirectoryName(relative) ?? string.Empty;
+            problem = limits.Problem(root, Path.Combine(parent, BackupEngine.TemporaryNameExample));
+        }
+        return problem;
+    }
+
+    private bool ComponentTooLong(string name) =>
+        (_limits.MaxComponentUtf16 is { } chars && name.Length > chars) ||
+        (_limits.MaxComponentUtf8 is { } bytes && Encoding.UTF8.GetByteCount(name) > bytes);
+
+    private bool Available(string physical, string logical, bool checkDisk)
+    {
+        if (Reserved(physical))
+        {
+            return false;
+        }
+        return _owners.TryGetValue(physical, out string? owner) ? Names.Equals(owner, logical)
+            : !checkDisk || _exists?.Invoke(physical) != true;
+    }
+
+    private static bool Reserved(string relative)
+    {
+        int slash = relative.IndexOfAny([Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar]);
+        string first = slash == -1 ? relative : relative[..slash];
+        return Names.Equals(first, SetManifest.FileName) || Names.Equals(first, UnfinishedMarker.FileName) ||
+            first.StartsWith(DestinationStore.ProbePrefix, StringComparison.OrdinalIgnoreCase);
+    }
+
+    private string OverflowFolder()
+    {
+        for (int i = 0; i < 256; i++)
+        {
+            string name = i == 0 ? "_custos-long" : "_custos-long-" + i.ToString(CultureInfo.InvariantCulture);
+            if (!_entries.ContainsKey(name) && !_owners.ContainsKey(name) && _exists?.Invoke(name) != true && _limits.Problem(_root, name) is null)
+            {
+                _owners.Add(name, string.Empty);
+                return name;
+            }
+        }
+        throw new IOException(Messages.Format(Messages.CopyPathNoRoom, "_custos-long", _root));
+    }
+
+    private string? Alias(string parent, string? logicalParent, string logical, string name, bool folder, bool preserveStem)
+    {
+        string extension = folder ? string.Empty : Path.GetExtension(name);
+        string stem = name[..(name.Length - extension.Length)];
+        // Including the full logical path distinguishes files and folders whose physical ancestors coincide.
+        for (int attempt = 0; attempt < 256; attempt++)
+        {
+            byte[] data = Encoding.UTF8.GetBytes(logical + "\0" + attempt.ToString(CultureInfo.InvariantCulture));
+            string suffix = "~" + Convert.ToHexString(SHA256.HashData(data))[..16].ToLowerInvariant();
+            if (Problem(Path.Combine(parent, suffix + extension), folder) is not null)
+            {
+                extension = string.Empty;
+                if (Problem(Path.Combine(parent, suffix), folder) is not null)
+                {
+                    return null;
+                }
+            }
+
+            // Binary-search UTF-8/UTF-16 budgets on text-element boundaries. The expanded form never splits a rune.
+            int keep = 0;
+            if (preserveStem)
+            {
+                int[] boundaries = StringInfo.ParseCombiningCharacters(stem);
+                int low = 0;
+                int high = boundaries.Length;
+                while (low < high)
+                {
+                    int mid = low + (high - low + 1) / 2;
+                    int end = mid == boundaries.Length ? stem.Length : boundaries[mid];
+                    if (Problem(Path.Combine(parent, stem[..end] + suffix + extension), folder) is null)
+                    {
+                        low = mid;
+                    }
+                    else
+                    {
+                        high = mid - 1;
+                    }
+                }
+                keep = low == boundaries.Length ? stem.Length : boundaries[low];
+            }
+            string candidate = stem[..keep] + suffix + extension;
+            string relative = Path.Combine(parent, candidate);
+            if ((logicalParent is null || !_entries.ContainsKey(Path.Combine(logicalParent, candidate))) && Available(relative, logical, checkDisk: true))
+            {
+                return relative;
+            }
+            // A source named like a reserved internal file can still be saved using the hash alone.
+            if (Reserved(relative))
+            {
+                preserveStem = false;
+            }
+        }
+        return null;
+    }
+}

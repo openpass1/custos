@@ -406,7 +406,7 @@ public sealed class ServerTrustException : StoreException
 /// <summary>
 /// The usual way to write a file: under a temporary name next to it, renamed when complete.
 /// </summary>
-public abstract class RenamingWriter(DestinationStore store, string path, string tempSuffix) : StoreWriter
+public abstract class RenamingWriter(DestinationStore store, string path, string tempSuffix, string? temporaryPath = null) : StoreWriter
 {
     private bool _closed;
 
@@ -416,7 +416,7 @@ public abstract class RenamingWriter(DestinationStore store, string path, string
     public string FinalPath { get; } = path;
 
     /// <summary>The name it is written under.</summary>
-    public string TempPath { get; } = path + tempSuffix;
+    public string TempPath { get; } = temporaryPath ?? path + tempSuffix;
 
     public override string ReadPath => TempPath;
 

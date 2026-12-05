@@ -153,6 +153,15 @@ internal sealed class MainViewModel : Observable, IDisposable
     /// <summary>The «Карточка» button: the card is shown next to the list.</summary>
     public bool ShowCard { get => _showCard; set => Set(ref _showCard, value); }
 
+    public void ShowSelectedJournal()
+    {
+        IsHistoryTab = false;
+        IsProgressTab = false;
+        IsLogTab = true;
+        LogSelectedOnly = true;
+        LogLevel = LogFilterLevels.All;
+    }
+
     public bool IsLogTab { get => _isLogTab; set => Set(ref _isLogTab, value); }
 
     public bool IsHistoryTab
@@ -278,6 +287,10 @@ internal sealed class MainViewModel : Observable, IDisposable
 
     /// <summary>«Изменение — только для администраторов» next to the toolbar.</summary>
     public bool ShowAdminsOnly => ShowsTaskManagement && IsConnected && !CanEdit;
+
+    public bool ShowsTaskTest => ShowsTaskManagement && Core.CustosEdition.Wire is null;
+
+    public bool CanTest => ShowsTaskTest && !_demo && CanEdit && _selection.Count == 1;
 
     public bool CanEditOne => CanEdit && _selection.Count == 1;
 
@@ -493,7 +506,7 @@ internal sealed class MainViewModel : Observable, IDisposable
     private void ShowCommands()
     {
         foreach (string name in (string[])[nameof(IsConnected), nameof(CanOpenSettings), nameof(CanEdit), nameof(CanImportTasks), nameof(CanExportTasks), nameof(ShowAdminsOnly), nameof(CanEditOne), nameof(CanDelete),
-            nameof(CanToggle), nameof(ToggleOn), nameof(ToggleText), nameof(ToggleIcon), nameof(CanRun), nameof(CanStop), nameof(CanPause),
+            nameof(CanToggle), nameof(ToggleOn), nameof(ToggleText), nameof(ToggleIcon), nameof(CanTest), nameof(CanRun), nameof(CanStop), nameof(CanPause),
             nameof(IsPaused), nameof(PauseText), nameof(PauseIcon), nameof(CanRestore)])
         {
             Changed(name);
@@ -802,6 +815,12 @@ internal sealed class MainViewModel : Observable, IDisposable
             Name = task.Name,
             Subtitle = Strings.Format(Strings.CardSubtitle, Words.BackupType(task.BackupType), task.Enabled ? Strings.CardEnabled : Strings.CardDisabled),
             Error = _selected!.State == RowState.Running ? null : error,
+            PathCheck = ShowsTaskTest ? state?.SourceVolume?.PathCheck : null,
+            IsMirror = task.BackupType == BackupTypes.Mirror,
+            ShortensPaths = task.Layout.ShortenIncompatiblePaths && task.BackupType != BackupTypes.Mirror,
+            CanConfigurePaths = CanEdit && !task.Layout.ShortenIncompatiblePaths && task.BackupType != BackupTypes.Mirror
+                && task.Archive.Format == ArchiveFormats.None && task.Sources.Any(source => source.Kind != SourceKinds.Ssh)
+                && task.Destinations.Any(destination => DestinationKinds.IsFileSystem(destination.Kind)),
             Rows = rows,
             State = _selected.State,
         };

@@ -78,8 +78,18 @@ public sealed class BackupEngineTests : IDisposable
         task.Filters.ExcludeDirs = ["cache"];
 
         long measured = 0;
+        var measuredFiles = new List<string>();
+        var measuredFolders = new List<string>();
         Assert.True(SourceScanner.Measure(task.Sources[0], _source, new FileFilter(task.Filters), bytes => measured += bytes,
-            (_, error) => Assert.Fail(error), TestContext.Current.CancellationToken));
+            (_, error) => Assert.Fail(error), TestContext.Current.CancellationToken,
+            onFile: (relative, original) =>
+            {
+                Assert.Equal(Path.Combine(_source, relative), original);
+                measuredFiles.Add(relative);
+            }, onFolder: measuredFolders.Add));
+        Assert.Equal(["a.txt", Path.Combine("sub", "b.txt")], measuredFiles.Order(StringComparer.Ordinal));
+        Assert.Contains("empty", measuredFolders);
+        Assert.DoesNotContain(Path.Combine("sub", "cache"), measuredFolders);
 
         var result = Run(task, Start);
 

@@ -36,7 +36,7 @@ internal sealed partial class AgentService
     /// "Check the connection" in the wizard. Without the right pinned key the answer only shows the key of the server
     /// (the administrator confirms it and asks again); with it, custos-helper tells its version, databases and files.
     /// </summary>
-    public RemoteTestResult TestRemote(RemoteTestRequest request)
+    public RemoteTestResult TestRemote(RemoteTestRequest request, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(request);
         var source = request.Source;
@@ -58,7 +58,7 @@ internal sealed partial class AgentService
             return result;
         }
 
-        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(_stopping);
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(_stopping, cancellationToken);
         timeout.CancelAfter(RemoteTestTimeout);
         try
         {
@@ -108,7 +108,7 @@ internal sealed partial class AgentService
             result.HostKeyUnconfirmed = true;
             result.Error = ex.Expected is null ? null : ex.Message;
         }
-        catch (OperationCanceledException) when (!_stopping.IsCancellationRequested)
+        catch (OperationCanceledException) when (!_stopping.IsCancellationRequested && !cancellationToken.IsCancellationRequested)
         {
             result.Error = Messages.Format(Messages.RemoteTestTooLong, (int)RemoteTestTimeout.TotalMinutes);
         }

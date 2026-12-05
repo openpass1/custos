@@ -56,6 +56,7 @@
                         IsVisible="{Binding ShowsTaskManagement}" ToolTip.Tip="{x:Static g:Strings.ToolEnableHint}" />
           <Border Name="TaskChangesSeparator" Classes="vsep" IsVisible="{Binding ShowsTaskManagement}" />
           <p:ToolButton Name="RunButton" Classes="go" Label="{x:Static g:Strings.ToolRun}" IconKind="play_arrow" IsEnabled="{Binding CanRun}" Click="OnRun" />
+          <p:ToolButton Name="TestButton" Label="{x:Static p:DesktopStrings.ToolTestTask}" IconKind="task_alt" IsEnabled="{Binding CanTest}" Click="OnTest" ToolTip.Tip="{x:Static p:DesktopStrings.TestTask}" />
           <p:ToolButton Name="StopButton" Classes="halt" Label="{x:Static g:Strings.ToolStop}" IconKind="stop" IsEnabled="{Binding CanStop}" Click="OnStop" />
           <p:ToolButton Name="PauseButton" Label="{Binding PauseText}" IconKind="{Binding PauseIcon}" IsEnabled="{Binding CanPause}" Click="OnPause"
                         ToolTip.Tip="{x:Static g:Strings.ToolPauseHint}" />
@@ -83,6 +84,9 @@
                   </Button>
                   <Button Theme="{StaticResource MenuItemButton}" Click="OnRestore" IsEnabled="{Binding CanRestore}" IsVisible="{Binding ShowsRestore}">
                     <StackPanel Orientation="Horizontal" Spacing="12"><p:Icon Kind="settings_backup_restore" /><TextBlock Text="{x:Static g:Strings.ToolRestore}" VerticalAlignment="Center" /></StackPanel>
+                  </Button>
+                  <Button Name="CompactTestItem" Theme="{StaticResource MenuItemButton}" Click="OnTest" IsEnabled="{Binding CanTest}" IsVisible="False">
+                    <StackPanel Orientation="Horizontal" Spacing="12"><p:Icon Kind="task_alt" /><TextBlock Text="{x:Static p:DesktopStrings.TestTask}" VerticalAlignment="Center" /></StackPanel>
                   </Button>
                   <Button Name="CompactRunItem" Theme="{StaticResource MenuItemButton}" Click="OnRun" IsEnabled="{Binding CanRun}" IsVisible="False">
                     <StackPanel Orientation="Horizontal" Spacing="12"><p:Icon Kind="play_arrow" /><TextBlock Text="{x:Static g:Strings.ToolRun}" VerticalAlignment="Center" /></StackPanel>
@@ -211,6 +215,9 @@
                             <Button Theme="{StaticResource MenuItemButton}" Tag="run" Click="OnTaskMenu" IsEnabled="{Binding CanRun}">
                               <StackPanel Orientation="Horizontal" Spacing="12"><p:Icon Kind="play_arrow" /><TextBlock Text="{x:Static g:Strings.ToolRun}" VerticalAlignment="Center" /></StackPanel>
                             </Button>
+                            <Button Theme="{StaticResource MenuItemButton}" Tag="test" Click="OnTaskMenu" IsEnabled="{Binding CanTest}" IsVisible="{Binding ShowsTaskTest}">
+                              <StackPanel Orientation="Horizontal" Spacing="12"><p:Icon Kind="task_alt" /><TextBlock Text="{x:Static p:DesktopStrings.TestTask}" VerticalAlignment="Center" /></StackPanel>
+                            </Button>
                             <Button Theme="{StaticResource MenuItemButton}" Tag="stop" Click="OnTaskMenu" IsEnabled="{Binding CanStop}">
                               <StackPanel Orientation="Horizontal" Spacing="12"><p:Icon Kind="stop" /><TextBlock Text="{x:Static g:Strings.ToolStop}" VerticalAlignment="Center" /></StackPanel>
                             </Button>
@@ -303,6 +310,20 @@
                       <TextBlock Grid.Column="1" Margin="10,1,0,0" Classes="small" Text="{Binding Error}" TextWrapping="Wrap" />
                     </Grid>
                   </Border>
+                  <StackPanel IsVisible="{Binding HasPathCheck}" Spacing="4" Margin="0,6,0,0">
+                    <TextBlock Classes="key" Text="{x:Static p:DesktopStrings.PathCheckTitle}" />
+                    <Grid ColumnDefinitions="Auto,*">
+                      <p:Icon Kind="warning" Classes="level warn" IsVisible="{Binding NeedsAttention}" Margin="0,0,6,0" />
+                      <TextBlock Grid.Column="1" Classes="value" Text="{Binding PathCheckSummary}" TextWrapping="Wrap" />
+                    </Grid>
+                    <TextBlock Classes="small var" Text="{Binding PathCheckDetails}" TextWrapping="Wrap" />
+                    <TextBlock Classes="small" Text="{Binding PathCheckHelp}" IsVisible="{Binding HasPathCheckHelp}" TextWrapping="Wrap" />
+                    <WrapPanel>
+                      <Button Theme="{StaticResource TextButton}" Content="{x:Static p:DesktopStrings.PathCheckJournal}" Click="OnPathJournal" />
+                      <Button Theme="{StaticResource TextButton}" Content="{x:Static p:DesktopStrings.PathCheckReport}" IsVisible="{Binding HasPathReport}" Click="OnPathReport" />
+                      <Button Theme="{StaticResource TextButton}" Content="{x:Static p:DesktopStrings.PathCheckFix}" IsVisible="{Binding ShowPathSettings}" Click="OnPathSettings" />
+                    </WrapPanel>
+                  </StackPanel>
                   <ItemsControl ItemsSource="{Binding Rows}" Margin="0,6,0,0">
                     <ItemsControl.ItemTemplate>
                       <DataTemplate x:DataType="p:CardRow">
@@ -369,7 +390,7 @@
                       <TextBlock Classes="var num" Text="{Binding Time}" VerticalAlignment="Center" FontSize="13.5" />
                       <p:Icon Grid.Column="1" Classes="level" Classes.info="{Binding IsInfo}" Classes.warn="{Binding IsWarn}" Classes.bad="{Binding IsBad}"
                               Kind="{Binding Icon}" VerticalAlignment="Center" HorizontalAlignment="Left" />
-                      <TextBlock Grid.Column="2" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" FontSize="13.5">
+                      <TextBlock Grid.Column="2" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" FontSize="13.5" ToolTip.Tip="{Binding Text}">
                         <Run Text="{Binding Task}" FontWeight="Medium" /><Run Text="{Binding Text}" />
                       </TextBlock>
                     </Grid>

@@ -646,11 +646,12 @@ internal sealed class DestinationDialog : FormDialog
     private void ShowTest(DestinationTestResult result)
     {
         string text = !result.Ok ? Strings.Format(Strings.TestFailed, result.Error)
+            : result.WriteTestSkipped ? Strings.Format(DesktopStrings.PathCheckReadOnly, result.Folder)
             : result.FreeBytes is { } free ? Strings.Format(Strings.TestOk, result.Folder, Custos.Core.Text.Sizes.Format(free))
             : DestinationKinds.IsFileSystem(Kind) ? Strings.Format(Strings.TestOk, result.Folder, "?")
             : Strings.Format(Strings.TestOkRemote, result.Folder);
         _testResult.Show(result.Details.Count == 0 ? text : text + Environment.NewLine + string.Join(Environment.NewLine, result.Details),
-            result.Ok ? Tone.Ok : Tone.Error);
+            !result.Ok ? Tone.Error : result.WriteTestSkipped ? Tone.Caution : Tone.Ok);
     }
 
     /// <summary>Shows what the server showed and asks whether to trust it; a changed key is a warning.</summary>

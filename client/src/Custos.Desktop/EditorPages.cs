@@ -644,6 +644,7 @@ internal sealed class DestinationsPage : EditorPage
     private readonly NoteItem _mirrorNote;
     private readonly SwitchItem _separate = new(Strings.SeparateFolders);
     private readonly NoteItem _separateForced;
+    private readonly SwitchItem _shorten = new(DesktopStrings.ShortenPaths, DesktopStrings.ShortenPathsHelp);
     private readonly ComboItem _template = new(L(Strings.NameTemplate), TemplatePresets, width: 560) { Help = Strings.NameTemplateHelp };
     private readonly List<TaskDestination> _destinations = [];
 
@@ -658,6 +659,10 @@ internal sealed class DestinationsPage : EditorPage
         Add(_separate);
         _separateForced = Note(string.Empty, visible: false);
         Add(_template);
+        if (CustosEdition.Wire is null)
+        {
+            Add(_shorten);
+        }
         _separate.OnChange = UpdateLayout;
         _template.OnChange = ShowExample;
         Context.ShapeChanged += (_, _) => UpdateLayout();
@@ -670,6 +675,7 @@ internal sealed class DestinationsPage : EditorPage
         _destinations.Clear();
         _destinations.AddRange(task.Destinations);
         _separate.On = task.Layout.SeparateFolders;
+        _shorten.On = task.Layout.ShortenIncompatiblePaths;
         _template.Load(task.Layout.NameTemplate);
         Fill();
         UpdateLayout();
@@ -728,6 +734,10 @@ internal sealed class DestinationsPage : EditorPage
             LinuxEditorPaths.NormalizeShares(task);
         }
         task.Layout.SeparateFolders = _separate.On;
+        if (CustosEdition.Wire is null)
+        {
+            task.Layout.ShortenIncompatiblePaths = _shorten.IsVisible && _shorten.On;
+        }
         if (named)
         {
             string template = _template.Value;
@@ -829,6 +839,8 @@ internal sealed class DestinationsPage : EditorPage
     {
         bool mirror = Context.IsMirror;
         _mirrorNote.IsVisible = mirror;
+        _shorten.IsVisible = !mirror && !Context.HasRemoteSource && Context.ArchiveFormat == ArchiveFormats.None
+            && _destinations.Any(d => DestinationKinds.IsFileSystem(d.Kind));
         ShowCloudNote();
 
         // A destination that protects its files takes only sets that are never overwritten (section 6.3). A Linux

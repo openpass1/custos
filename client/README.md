@@ -48,6 +48,20 @@ from its own scan, including for a server read over SSH. The total excludes data
 file selection even for incremental or differential tasks. On Linux, the service installed with the Desktop package
 provides this estimate.
 
+### Testing file names and paths on Windows
+
+Select a task and choose **Test** in the toolbar or the task's context menu. The task card shows the result for each
+destination. Choose **Show in journal** for details. When a task is saved, the service also checks the paths of files
+selected by its filters during the source size scan. Use **Check access** in the destination editor to test a share.
+If the share is offline or WORM prevents a write probe, the result identifies which checks could be completed.
+
+If a NAS rejects long names, enable **Shorten incompatible names and paths in the copy** under destinations.
+For file backups to a disk, USB drive or network share, CUSTOS records the original and stored names in the set
+manifest. Keep the manifest with the files. Restore returns the original names when the chosen volume supports them.
+For a first test, use a separate destination folder, restore to an empty folder and compare the files.
+Both mirror modes preserve the original paths. If a path conflict is reported, shorten the destination root,
+rename the source item or create a separate file or archive backup task.
+
 ### 7-Zip compression
 
 Under **Compression and checks**, select **7z** and a compression level above zero to see **Dictionary size**,

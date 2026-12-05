@@ -290,6 +290,15 @@ static partial class Messages
     /// <summary>Some folders of the sources could not be read, so this time nothing is deleted from the mirror.</summary>
     public static string MirrorDeletionsSkipped => Get(nameof(MirrorDeletionsSkipped));
 
+    /// <summary>{0}: the sources could not be fully scanned. The mirror was left unchanged.</summary>
+    public static string MirrorPreflightIncomplete => Get(nameof(MirrorPreflightIncomplete));
+
+    /// <summary>{0}: the mirror path {1} exceeds the destination limits ({2}). The mirror was left unchanged.</summary>
+    public static string MirrorPreflightFailed => Get(nameof(MirrorPreflightFailed));
+
+    /// <summary>{0}: some files could not be copied. Mirror cleanup was skipped.</summary>
+    public static string MirrorCopyIncomplete => Get(nameof(MirrorCopyIncomplete));
+
     /// <summary>Deleted from the mirror: {0}</summary>
     public static string MirrorFileDeleted => Get(nameof(MirrorFileDeleted));
 
@@ -853,6 +862,18 @@ static partial class Messages
 
     /// <summary>{0} is in no set of the chain and was not restored.</summary>
     public static string RestoreNotInChain => Get(nameof(RestoreNotInChain));
+
+    /// <summary>Multiple files would restore to {0}. Choose a restore folder that preserves their distinct names.</summary>
+    public static string RestorePathConflict => Get(nameof(RestorePathConflict));
+
+    /// <summary>{0}: the restore destination cannot accept the original path ({1}). Choose a shorter restore root or a volu...</summary>
+    public static string RestorePathLimit => Get(nameof(RestorePathLimit));
+
+    /// <summary>{0}: the previous in-place backup was interrupted. Complete another backup before restoring.</summary>
+    public static string IncompleteMappedCopy => Get(nameof(IncompleteMappedCopy));
+
+    /// <summary>The restore path passes through a link or junction at {0}. Choose an empty restore folder.</summary>
+    public static string RestorePathLink => Get(nameof(RestorePathLink));
 
     /// <summary>{0}: no source of the set fits this path; restore it into a folder instead.</summary>
     public static string RestoreNoPlace => Get(nameof(RestoreNoPlace));
@@ -1969,4 +1990,109 @@ static partial class Messages
 
     /// <summary>7-Zip ran out of memory during compression (0x8007000E). Free up memory or select a smaller dictionary or f...</summary>
     public static string SevenZipEncodingMemory => Get(nameof(SevenZipEncodingMemory));
+
+    /// <summary>Task path testing is available in the Windows desktop edition.</summary>
+    public static string PathCheckUnsupported => Get(nameof(PathCheckUnsupported));
+
+    /// <summary>Individual names in the remote archive are not tested as destination paths.</summary>
+    public static string PathCheckRemoteFiles => Get(nameof(PathCheckRemoteFiles));
+
+    /// <summary>File-system length limits do not apply to this destination. Path compatibility was not tested.</summary>
+    public static string PathCheckOtherStore => Get(nameof(PathCheckOtherStore));
+
+    /// <summary>Dump names and sizes are established during backup.</summary>
+    public static string PathCheckDatabase => Get(nameof(PathCheckDatabase));
+
+    /// <summary>{0} → {1}. {2}</summary>
+    public static string PathCheckIssue => Get(nameof(PathCheckIssue));
+
+    /// <summary>Possible stored path: {0}.</summary>
+    public static string PathCheckPreview => Get(nameof(PathCheckPreview));
+
+    /// <summary>{0} · incompatible paths: {1}.</summary>
+    public static string PathCheckTarget => Get(nameof(PathCheckTarget));
+
+    /// <summary>The detailed path report could not be saved.</summary>
+    public static string PathCheckReportFailed => Get(nameof(PathCheckReportFailed));
+
+    /// <summary>Task test finished. Incompatible paths: {0}.</summary>
+    public static string PathCheckFinished => Get(nameof(PathCheckFinished));
+
+    /// <summary>Task test partly completed. Confirmed incompatible paths: {0}.</summary>
+    public static string PathCheckPartial => Get(nameof(PathCheckPartial));
+
+    /// <summary>“{0}” uses {1} UTF-16 code units. This destination permits {2}.</summary>
+    public static string PathNameTooLongUtf16 => Get(nameof(PathNameTooLongUtf16));
+
+    /// <summary>“{0}” uses {1} UTF-8 bytes. This destination permits {2}.</summary>
+    public static string PathNameTooLongUtf8 => Get(nameof(PathNameTooLongUtf8));
+
+    /// <summary>The full path uses {0} UTF-16 code units. This destination permits {1}.</summary>
+    public static string FullPathTooLongUtf16 => Get(nameof(FullPathTooLongUtf16));
+
+    /// <summary>The full path uses {0} UTF-8 bytes. This destination permits {1}.</summary>
+    public static string FullPathTooLongUtf8 => Get(nameof(FullPathTooLongUtf8));
+
+    /// <summary>The volume reports up to {0} UTF-16 code units per name.</summary>
+    public static string PathLimitVolumeName => Get(nameof(PathLimitVolumeName));
+
+    /// <summary>Tested name limit on this destination: {0} UTF-8 bytes.</summary>
+    public static string PathProbeMeasuredNameBytes => Get(nameof(PathProbeMeasuredNameBytes));
+
+    /// <summary>Tested name limit on this destination: {0} UTF-16 code units.</summary>
+    public static string PathProbeMeasuredNameUnits => Get(nameof(PathProbeMeasuredNameUnits));
+
+    /// <summary>An ASCII name of {0} characters was accepted. The byte limit is unknown.</summary>
+    public static string PathProbeAcceptedName => Get(nameof(PathProbeAcceptedName));
+
+    /// <summary>Tested full path limit at this location: {0} UTF-8 bytes.</summary>
+    public static string PathProbeMeasuredPathBytes => Get(nameof(PathProbeMeasuredPathBytes));
+
+    /// <summary>Tested full path limit at this location: {0} UTF-16 code units.</summary>
+    public static string PathProbeMeasuredPathUnits => Get(nameof(PathProbeMeasuredPathUnits));
+
+    /// <summary>The server's full path limit is unknown.</summary>
+    public static string PathProbeServerPathUnknown => Get(nameof(PathProbeServerPathUnknown));
+
+    /// <summary>Path limits at this location have not been verified.</summary>
+    public static string PathProbeUnknown => Get(nameof(PathProbeUnknown));
+
+    /// <summary>Directory access checked. Write tests skipped because WORM may lock files immediately.</summary>
+    public static string PathProbeWormReadOnly => Get(nameof(PathProbeWormReadOnly));
+
+    /// <summary>The test file was written, renamed, read and deleted.</summary>
+    public static string PathProbeWriteOk => Get(nameof(PathProbeWriteOk));
+
+    /// <summary>The test file did not return the byte written to it.</summary>
+    public static string PathProbeReadFailed => Get(nameof(PathProbeReadFailed));
+
+    /// <summary>Length tests reached the time limit. Some storage limits remain unknown.</summary>
+    public static string PathProbeTimedOut => Get(nameof(PathProbeTimedOut));
+
+    /// <summary>Could not remove the test object “{0}”. Further tests stopped. {1}</summary>
+    public static string PathProbeCleanupFailed => Get(nameof(PathProbeCleanupFailed));
+
+    /// <summary>The backup path {0} cannot be used. {1}</summary>
+    public static string CopyPathProblem => Get(nameof(CopyPathProblem));
+
+    /// <summary>The name {0} collides with another file, folder or internal backup name.</summary>
+    public static string CopyPathCollision => Get(nameof(CopyPathCollision));
+
+    /// <summary>No unique writable path fits for {0} below {1}. Choose a shorter destination root.</summary>
+    public static string CopyPathNoRoom => Get(nameof(CopyPathNoRoom));
+
+    /// <summary>{0}: files with adapted backup paths: {1}. Original names are recorded in the manifest.</summary>
+    public static string CopyPathsMapped => Get(nameof(CopyPathsMapped));
+
+    /// <summary>A full backup starts a new chain because the path shortening setting has changed.</summary>
+    public static string FullBecausePathFormat => Get(nameof(FullBecausePathFormat));
+
+    /// <summary>Could not confirm all path limits. {0}</summary>
+    public static string PathProbeInconclusive => Get(nameof(PathProbeInconclusive));
+
+    /// <summary>The backup manifest cannot safely represent the path {0}. Rename it or choose another backup format.</summary>
+    public static string CopyPathCannotRepresent => Get(nameof(CopyPathCannotRepresent));
+
+    /// <summary>Could not confirm the path limits of {0}: {1}. The backup will use the available limits.</summary>
+    public static string CopyPathProbeFailed => Get(nameof(CopyPathProbeFailed));
 }

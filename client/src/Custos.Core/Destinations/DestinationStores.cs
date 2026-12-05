@@ -41,6 +41,7 @@ public static class DestinationStores
                 return new LocalStore(root, destination.Kind, platform, network, owns)
                 {
                     Limiter = limiter,
+                    CredentialId = destination.CredentialId,
                     Worm = WormSettings.Of(destination),
                 };
             case DestinationKinds.Sftp:

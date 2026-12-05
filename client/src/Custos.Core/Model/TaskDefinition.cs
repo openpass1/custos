@@ -352,6 +352,10 @@ public sealed class LayoutOptions
 
     public bool DeleteEmptyDirs { get; set; }
 
+    /// <summary>Allow a filesystem copy to store incompatible names under reversible, shorter paths.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool ShortenIncompatiblePaths { get; set; }
+
     [JsonExtensionData]
     public Dictionary<string, JsonElement>? ExtensionData { get; set; }
 }

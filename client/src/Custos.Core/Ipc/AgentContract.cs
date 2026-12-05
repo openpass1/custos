@@ -211,7 +211,20 @@ public sealed class TaskState
     public bool Running { get; set; }
 }
 
-public sealed record SourceVolumeInfo(long? Bytes, bool Checking = false, bool Queued = false);
+public sealed record SourceVolumeInfo(long? Bytes, bool Checking = false, bool Queued = false)
+{
+    public PathCheckInfo? PathCheck { get; init; }
+}
+
+/// <summary>Preflight of the saved task revision. Details stay out of the service snapshot.</summary>
+public sealed class PathCheckInfo
+{
+    public DateTimeOffset CheckedAt { get; set; }
+    public long Issues { get; set; }
+    public bool Incomplete { get; set; }
+    public List<string> Destinations { get; set; } = [];
+    public string? ReportPath { get; set; }
+}
 
 /// <summary>A run waiting in the queue.</summary>
 public sealed class QueuedRun
@@ -563,6 +576,8 @@ public sealed class DestinationTestRequest
 
 public sealed class DestinationTestResult
 {
+    public bool WriteTestSkipped { get; set; }
+
     public bool Ok { get; set; }
 
     /// <summary>The folder that was tried (for USB: on the disk found).</summary>

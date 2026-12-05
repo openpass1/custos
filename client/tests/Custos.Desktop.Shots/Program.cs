@@ -127,7 +127,7 @@ internal static class Program
         File.Delete(cobian);
         if (!MenuWorks() | !EditorWorks() | !NewTaskWorks() | !SelectionWorks() | !ToolbarWorks(folder)
             | !OfflineAppearanceWorks() | !UpdateChannelWorks() | !JournalTimestampsIncludeDate()
-            | !MonitorIndicatorWorks() | !BackupControlsWork() | !ConnectionFormCheck.Run() | !cobianWorks)
+            | !MonitorIndicatorWorks() | !PathCheckCardWorks() | !BackupControlsWork() | !ConnectionFormCheck.Run() | !cobianWorks)
         {
             return 1;
         }
@@ -167,6 +167,45 @@ internal static class Program
 
         Console.WriteLine("Journal rows retain their local dates across midnight in English and Russian.");
         return true;
+    }
+
+    private static bool PathCheckCardWorks()
+    {
+        var window = App.CreateMainWindow(demo: true);
+        var vm = window.ViewModel;
+        try
+        {
+            window.Show();
+            vm.Start();
+            var snapshot = DemoData.Snapshot();
+            var task = snapshot.Tasks.First(t => t.Name == "Accounting");
+            task.Archive.Format = ArchiveFormats.None;
+            var state = snapshot.States.First(s => s.TaskId == task.Id);
+            state.SourceVolume = new SourceVolumeInfo(9000)
+            {
+                PathCheck = new PathCheckInfo { CheckedAt = DemoData.Now, Issues = 2, Incomplete = true, Destinations = ["NAS"] },
+            };
+            snapshot.Version++;
+            vm.Monitor.SimulateSnapshot(snapshot);
+            vm.SelectedTask = vm.Tasks.First(t => t.TaskId == task.Id);
+            Pump();
+            bool offersFix = vm.Card is { NeedsAttention: true, ShowPathSettings: true }
+                && vm.Card.PathCheckDetails.Contains(DesktopStrings.PathCheckLimited, StringComparison.Ordinal);
+
+            // Imported mirror settings may retain the optional flag. Mirrors must still show an actionable warning.
+            task.BackupType = BackupTypes.Mirror;
+            task.Layout.ShortenIncompatiblePaths = true;
+            snapshot.Version++;
+            vm.Monitor.SimulateSnapshot(snapshot);
+            Pump();
+            bool mirror = vm.Card is { NeedsAttention: true, ShowPathSettings: false } && vm.Card.PathCheckHelp == DesktopStrings.PathCheckMirrorHelp;
+            Console.WriteLine($"Path check: offers settings={offersFix}, exact mirror warning={mirror}.");
+            return offersFix && mirror;
+        }
+        finally
+        {
+            Close(window);
+        }
     }
 
     private static bool MonitorIndicatorWorks()
@@ -734,8 +773,12 @@ internal static class Program
         Click(editor, Strings.DestinationAddTitle);
         bool destination = AddWithOk<DestinationDialog>(editor, folder + "-copies", out string destinationNote);
 
-        bool full = model.Collect()?.BackupType == BackupTypes.Full;
-        bool ok = source && destination && full;
+        var shorten = model.Page.Items.OfType<SwitchItem>().Single(item => item.Title == DesktopStrings.ShortenPaths);
+        bool optIn = shorten.IsVisible && !shorten.On;
+        shorten.On = true;
+        var task = model.Collect();
+        bool full = task?.BackupType == BackupTypes.Full;
+        bool ok = source && destination && full && optIn && task!.Layout.ShortenIncompatiblePaths;
         Console.WriteLine(ok ? "New task: a local source folder and a local destination folder are added with «ОК»."
             : $"New task: source={sourceNote}, destination={destinationNote}, full={full}.");
         editor.Close();
@@ -876,11 +919,11 @@ internal static class Program
         var settings = window.FindControl<Button>("SettingsButton")!;
         bool Inside() => settings.TranslatePoint(new Point(settings.Bounds.Width, 0), window) is { } p && p.X <= window.Bounds.Width + 0.5;
         bool Shown(string name) => window.FindControl<Control>(name)!.IsVisible;
-        bool Wide() => Shown("CloneButton") && Shown("RestoreButton") && !Shown("MoreButton") && Inside();
+        bool Wide() => Shown("TestButton") && !Shown("CompactTestItem") && Shown("CloneButton") && Shown("RestoreButton") && !Shown("MoreButton") && Inside();
         bool full = Wide();
         window.Width = 900;
         Pump();
-        bool narrow = !Shown("CloneButton") && !Shown("RestoreButton") && Shown("MoreButton") && Inside();
+        bool narrow = !Shown("TestButton") && Shown("CompactTestItem") && !Shown("CloneButton") && !Shown("RestoreButton") && Shown("MoreButton") && Inside();
         Save(window, Path.Combine(folder, "13-uzkiy-ekran-svetloe.png"));
         window.Width = 420;
         Pump();

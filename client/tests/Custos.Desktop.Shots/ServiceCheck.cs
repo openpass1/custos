@@ -103,6 +103,13 @@ internal static class ServiceCheck
             var list = window.FindControl<ListBox>("TaskList")!;
             Click(list, vm, saved.Id);
 
+            Step("the saved task has a path check in its card", WaitFor(() => vm.Card?.PathCheck?.CheckedAt is not null));
+            var previousCheck = vm.Card?.PathCheck?.CheckedAt;
+            Press(window, "TestButton");
+            Step("«Тест» refreshes the report without running a backup", WaitFor(() => vm.Card?.PathCheck is { Issues: 0, Incomplete: false } check
+                && check.CheckedAt > previousCheck && vm.Monitor.Snapshot?.Current is null
+                && vm.Monitor.Snapshot?.States.First(s => s.TaskId == saved.Id).LastRun is null));
+
             // «Клонировать»: a copy, switched off, selected.
             Press(window, "CloneButton");
             string cloneName = Strings.Format(Strings.CloneName, saved.Name);
@@ -182,6 +189,22 @@ internal static class ServiceCheck
                 IpcJsonContext.Default.RunControlRequest, IpcJsonContext.Default.OkResult));
             Step("source size shows the filtered total without another backup", WaitFor(() => Row(vm, saved.Id)?.SourceVolume is
                 { Checking: false, Queued: false, Bytes: var size } && size == sourceBytes));
+
+            if (OperatingSystem.IsWindows())
+            {
+                // A failed destination probe must leave the count from the same filtered source walk intact.
+                string unusable = Path.Combine(folder, "not-a-backup-directory.txt");
+                File.WriteAllText(unusable, "original");
+                var twoTargets = Definition(vm, saved.Id)!.Clone();
+                twoTargets.Destinations.Add(new TaskDestination { Kind = DestinationKinds.Local, Path = unusable });
+                Await(vm.Monitor.RequestAsync(PipeProtocol.Methods.TaskSave,
+                    new TaskSaveRequest { Task = twoTargets, BaseRevision = twoTargets.Revision },
+                    IpcJsonContext.Default.TaskSaveRequest, IpcJsonContext.Default.TaskSaveResult));
+                Step("a failed destination still gives the filtered source size and a report that identifies the destination", WaitFor(() =>
+                    Row(vm, saved.Id)?.SourceVolume is { Checking: false, Queued: false, Bytes: var measured,
+                        PathCheck: { Incomplete: true, ReportPath: { } report } } && measured == sourceBytes && File.Exists(report) &&
+                    File.ReadAllText(report).Contains(unusable, StringComparison.Ordinal) && File.ReadAllText(unusable) == "original"));
+            }
 
             // «Удалить» for both, through the question.
             list.Selection.Select(vm.Tasks.IndexOf(Row(vm, cloneId)!));

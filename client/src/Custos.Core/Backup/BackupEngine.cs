@@ -26,6 +26,9 @@ public sealed partial class BackupEngine
 {
     public const string TempSuffix = ".custos-partial";
 
+    /// <summary>A sibling name of the same length as the staging file used by the standard Windows client.</summary>
+    public const string TemporaryNameExample = "c-000000000000" + TempSuffix;
+
     private const int BufferSize = 1024 * 1024;
     private static readonly TimeSpan ProgressInterval = TimeSpan.FromMilliseconds(250);
     private static readonly TimeSpan RetryDelay = TimeSpan.FromSeconds(2);
@@ -148,11 +151,12 @@ public sealed partial class BackupEngine
             }
 
             SelectFiles(run);
+            CheckMirrorPaths(run);
         }
 
         _diagnostics?.Write($"Plan: selected_type={run.BackupType}, source_files={run.Result.SourceFiles}, source_bytes={run.Result.SourceBytes}, planned_bytes={run.BytesToCopy}, active_destinations={run.ActiveTargets.Count}, source_errors={run.SourceErrors}");
         if (run.ToCopy.Count == 0 && run.BackupType is not (BackupTypes.Full or BackupTypes.Mirror) && !DumpsToTake(run).Any()
-            && run.Remote is not { Planned.Count: > 0 })
+            && run.Remote is not { Planned.Count: > 0 } && !MappedTreeChanged(run))
         {
             run.Result.NothingToDo = true;
             _log.Write(RunLogLevel.Info, Messages.NothingChanged);
@@ -185,12 +189,12 @@ public sealed partial class BackupEngine
             }
 
             CopyFolderSecurity(run);
+            CheckSnapshots(run);
             if (run.BackupType == BackupTypes.Mirror)
             {
                 DeleteFromMirror(run);
             }
 
-            CheckSnapshots(run);
             FinishSets(run);
         }
 
@@ -217,8 +221,10 @@ public sealed partial class BackupEngine
 
     // ---- Preparation -------------------------------------------------------------------------------------------
 
-    private static void CheckSupported(TaskDefinition task)
+    /// <summary>Checks run configuration without creating a copy or accessing its destinations.</summary>
+    public static void CheckSupported(TaskDefinition task)
     {
+        ArgumentNullException.ThrowIfNull(task);
         if (task.BackupType == BackupTypes.Mirror && IsArchive(task))
         {
             throw new BackupException(Messages.MirrorNeedsPlainFiles);
@@ -311,6 +317,11 @@ public sealed partial class BackupEngine
 
                 store.CreateFolder(target.Root);
                 store.CheckReady();
+                if (store is LocalStore local && !IsArchive(run.Task) && !IsRemote(run.Task) && run.Task.BackupType != BackupTypes.Mirror)
+                {
+                    target.PathLimits = LimitsForBackup(run, target, local);
+                }
+
                 if (run.Access is { } access)
                 {
                     // Archives always carry their date: every run is a set of its own.
@@ -328,6 +339,7 @@ public sealed partial class BackupEngine
                 else
                 {
                     target.SharedManifest = SetCatalog.TryReadHeader(store, store.Combine(target.Root, SetManifest.FileName));
+                    ReadMappedSharedState(run, target);
                 }
 
                 string where = string.Equals(target.Label, target.Root, StringComparison.OrdinalIgnoreCase) || !DestinationKinds.IsFileSystem(destination.Kind)
@@ -386,6 +398,15 @@ public sealed partial class BackupEngine
                 bool hasParent = SeparateSets(task) || IsArchive(task)
                     ? target.Sets.Any(s => string.Equals(s.Header.RunId, run.State.FullRunId, StringComparison.OrdinalIgnoreCase))
                     : target.SharedManifest is not null;
+                var parent = SeparateSets(task)
+                    ? target.Sets.Find(s => string.Equals(s.Header.RunId, run.State.FullRunId, StringComparison.OrdinalIgnoreCase))?.Header
+                    : target.SharedManifest;
+                if (parent is not null && target.PathLimits is not null &&
+                    ((parent.FormatVersion == SetManifestHeader.MappedPathsVersion) != task.Layout.ShortenIncompatiblePaths || target.SharedNeedsFull))
+                {
+                    reason = Messages.FullBecausePathFormat;
+                    break;
+                }
                 if (!hasParent)
                 {
                     reason = Messages.Format(Messages.FullBecauseParentMissing, run.State.FullSetName ?? run.State.FullRunId, target.Label);
@@ -556,8 +577,8 @@ public sealed partial class BackupEngine
             }
 
             context.Target = context.Scan.IsFile
-                ? Unique(usedTargets, context.Scan.Files[0].RelativePath)
-                : run.Task.Layout.KeepTopDir ? Unique(usedTargets, SourceScanner.TopFolderName(source.Path)) : string.Empty;
+                ? SourceScanner.UniqueTargetName(usedTargets, context.Scan.Files[0].RelativePath)
+                : run.Task.Layout.KeepTopDir ? SourceScanner.UniqueTargetName(usedTargets, SourceScanner.TopFolderName(source.Path)) : string.Empty;
             if (context.Target.Length == 0 && HasDatabases(run.Task)
                 && context.Scan.Folders.Concat(context.Scan.Files.Select(f => f.RelativePath)).Any(p => IsInDbFolder(p)))
             {
@@ -669,7 +690,8 @@ public sealed partial class BackupEngine
             {
                 if (SeparateSets(task))
                 {
-                    target.SetName = SetNaming.MakeUnique(SetNaming.TakenNames(store, target.Root), run.SetName);
+                    var taken = SetNaming.TakenNames(store, target.Root);
+                    target.SetName = UniqueSetName(run, target, taken);
                     target.SetFolder = store.Combine(target.Root, target.SetName);
 
                     // Where a folder cannot be renamed (S3, a NAS with WORM), the set is written in place: it counts
@@ -680,33 +702,52 @@ public sealed partial class BackupEngine
                         _log.Write(RunLogLevel.Info, Messages.Format(Messages.FolderRenameRefused, target.Label));
                     }
 
+                    if (renames && target.PathLimits?.Problem(target.Root, target.SetName + SetCatalog.PartialSuffix) is not null)
+                    {
+                        // This storage accepts the final name only. The unfinished marker already supports in-place sets.
+                        renames = false;
+                    }
                     target.WriteFolder = renames ? target.SetFolder + SetCatalog.PartialSuffix : target.SetFolder;
+                    PlanOutputPaths(run, target);
                     target.OwnsWriteFolder = true;
                     store.CreateFolder(target.WriteFolder);
 
                     // If this run never finishes the set (the computer is switched off), a later run finds it by this.
                     UnfinishedMarker.Write(store, target.WriteFolder,
-                        new UnfinishedMarker.Info(task.Id, run.Request.RunId, UnfinishedMarker.Writing, run.Request.StartedAt));
+                        new UnfinishedMarker.Info(task.Id, run.Request.RunId, target.MappedFormat ? UnfinishedMarker.MappedWriting : UnfinishedMarker.Writing, run.Request.StartedAt));
                 }
                 else
                 {
                     target.SetName = run.SetName;
                     target.SetFolder = target.Root;
                     target.WriteFolder = target.Root;
+                    PlanOutputPaths(run, target);
+                    if (target.MappedFormat || target.SharedManifest?.InPlace == true)
+                    {
+                        UnfinishedMarker.Write(store, target.Root, new UnfinishedMarker.Info(task.Id, run.Request.RunId,
+                            UnfinishedMarker.MappedInPlaceWriting, run.Request.StartedAt));
+                    }
                     if (run.BackupType == BackupTypes.Full && store.KeepsTimes)
                     {
                         ReadHeldFiles(run, target);
                     }
                 }
 
-                if (run.BackupType is BackupTypes.Full or BackupTypes.Mirror && !task.Layout.DeleteEmptyDirs && store.HasFolders)
+                if ((run.BackupType is BackupTypes.Full or BackupTypes.Mirror || target.MappedFormat) && !task.Layout.DeleteEmptyDirs && store.HasFolders)
                 {
                     // A full copy and a mirror reproduce the folder tree, empty folders included.
                     foreach (var context in run.Sources.Where(s => s.Scan is { Found: true, IsFile: false }))
                     {
-                        foreach (string folder in context.Scan!.Folders)
+                        foreach (string folder in LogicalFolders(context))
                         {
-                            CreateFolder(target, store.Combine(target.WriteFolder, context.Target, folder));
+                            try
+                            {
+                                CreateFolder(target, store.Combine(target.WriteFolder, target.Physical(folder)));
+                            }
+                            catch (IOException ex) when (CanRetryLength(target, ex))
+                            {
+                                CreateFolder(target, OverflowPath(target, folder, isDirectory: true));
+                            }
                         }
                     }
                 }
@@ -908,22 +949,33 @@ public sealed partial class BackupEngine
                     continue;
                 }
             }
-            else if (target.Existing.TryGetValue(targetPath, out var there) && SameFile(there, file.Size, file.LastWriteUtc))
+            else if (target.Existing.TryGetValue(target.Physical(targetPath), out var there) && SameFile(there, file.Size, file.LastWriteUtc))
             {
                 held.Add(target);
                 continue;
             }
 
             var store = target.Store;
-            string final = store.Combine(target.WriteFolder, targetPath);
             try
             {
-                if (store.Parent(final) is { } folder)
+                string final = store.Combine(target.WriteFolder, target.Physical(targetPath));
+                try
                 {
-                    CreateFolder(target, folder);
+                    outputs.Add(Open(final));
+                }
+                catch (IOException ex) when (CanRetryLength(target, ex))
+                {
+                    outputs.Add(Open(OverflowPath(target, targetPath, isDirectory: false)));
                 }
 
-                outputs.Add(new Output(target, store.BeginWrite(final, TempSuffix), final));
+                Output Open(string path)
+                {
+                    if (store.Parent(path) is { } folder)
+                    {
+                        CreateFolder(target, folder);
+                    }
+                    return new Output(target, store.BeginWrite(path, TempSuffix), path);
+                }
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {
@@ -968,13 +1020,30 @@ public sealed partial class BackupEngine
                     MoveToBin(run, output.Target, output.Final);
                 }
 
-                output.Writer.Commit();
-                store.SetFileTimes(output.Final, file.CreationUtc, file.LastWriteUtc, file.Attributes);
+                string final = output.Final;
+                // Some SMB servers only reveal a path limit when assigning the final name. The file is already
+                // closed in this same set, so we can publish the complete bytes at a short location without a reread.
+                output.Writer.Close();
+                try
+                {
+                    output.Writer.Commit();
+                }
+                catch (IOException ex) when (CanRetryLength(output.Target, ex))
+                {
+                    final = OverflowPath(output.Target, targetPath, isDirectory: false);
+                    CreateFolder(output.Target, store.Parent(final)!);
+                    store.MoveFile(output.Writer.ReadPath, final);
+                }
+                store.SetFileTimes(final, file.CreationUtc, file.LastWriteUtc, file.Attributes);
                 if (security is not null)
                 {
-                    ApplySecurity(run, output.Target, output.Final, folder: false, security);
+                    ApplySecurity(run, output.Target, final, folder: false, security);
                 }
 
+                if (output.Target.PathMap?.IsMapped(targetPath) == true)
+                {
+                    output.Target.AdaptedFiles++;
+                }
                 output.Target.Files++;
                 output.Target.Bytes += file.Size;
             }
@@ -1046,9 +1115,14 @@ public sealed partial class BackupEngine
             var files = run.BackupType == BackupTypes.Mirror ? MirrorFiles(run, target)
                 : remoteFiles ?? (target.Refused.Count > 0 ? [.. ManifestFiles(run, target: target)] : null);
             var header = BuildHeader(run, target.SetName, finished, status);
+            if (target.MappedFormat)
+            {
+                header.FormatVersion = SetManifestHeader.MappedPathsVersion;
+                header.InPlace = !SeparateSets(run.Task);
+            }
             if (files is not null)
             {
-                header.SetFileCount = files.Count(f => f.InSet && f.Posix?.Type is null or "f");
+                header.SetFileCount = files.Count(f => f.InSet && !f.IsDirectory && f.Posix?.Type is null or "f");
                 header.SetBytes = files.Where(f => f.InSet).Sum(f => f.Size);
             }
 
@@ -1063,11 +1137,11 @@ public sealed partial class BackupEngine
                 using (var writer = store.BeginWrite(store.Combine(target.WriteFolder, SetManifest.FileName), TempSuffix, StoreWriteMode.Stream))
                 {
                     writer.Durable = true;
-                    SetManifest.Write(writer.Stream, header, files ?? ManifestFiles(run));
+                    SetManifest.Write(writer.Stream, header, files ?? ManifestFiles(run, target: target));
                     writer.Commit();
                 }
 
-                if (SeparateSets(run.Task))
+                if (SeparateSets(run.Task) || target.MappedFormat || target.SharedManifest?.InPlace == true)
                 {
                     UnfinishedMarker.TryRemove(store, target.WriteFolder);
                 }
@@ -1083,6 +1157,10 @@ public sealed partial class BackupEngine
                 }
 
                 target.Completed = true;
+                if (target.AdaptedFiles > 0)
+                {
+                    _log.Write(RunLogLevel.Info, Messages.Format(Messages.CopyPathsMapped, target.Label, target.AdaptedFiles));
+                }
                 target.NewSet = new StoredSet(target.SetFolder, header);
                 target.Progress.State = DestinationStates.Done;
                 _log.Write(RunLogLevel.Info, Messages.Format(Messages.SetWritten, target.SetName, target.Label, target.Files, Sizes.Format(target.Bytes)));
@@ -1156,12 +1234,37 @@ public sealed partial class BackupEngine
 
                 string stored = StoredPath(context, file);
                 bool inSet = run.Copied.TryGetValue(file.OriginalPath, out string? hash) || pending?.Contains(file.OriginalPath) == true;
-                if (inSet && target?.Refused.Contains(stored) == true)
+                if (!inSet && target is { MappedFormat: true } && !SeparateSets(run.Task)
+                    && run.BackupType != BackupTypes.Full && target.Previous.TryGetValue(stored, out var previous)
+                    && previous.InSet && previous.Size == file.Size && previous.ModifiedUtc == file.LastWriteUtc
+                    && target.Physical(stored) == (previous.PhysicalPath ?? stored))
+                {
+                    inSet = true;
+                    hash = previous.Sha256;
+                }
+                if (target?.Refused.Contains(stored) == true)
                 {
                     (inSet, hash) = (false, null);
                 }
 
-                yield return new ManifestFile(stored, file.Size, file.LastWriteUtc, inSet, hash);
+                string? physical = target?.Physical(stored);
+                yield return new ManifestFile(stored, file.Size, file.LastWriteUtc, inSet, hash)
+                {
+                    PhysicalPath = physical != stored ? physical : null,
+                };
+            }
+        }
+
+        if (target is { MappedFormat: true } && !run.Task.Layout.DeleteEmptyDirs)
+        {
+            foreach (string folder in run.Sources.Where(s => s.Scan is { Found: true, IsFile: false }).SelectMany(LogicalFolders).Distinct(PathNames.Comparer))
+            {
+                string physical = target.Physical(folder);
+                yield return new ManifestFile(folder, 0, DateTime.UnixEpoch, true, null)
+                {
+                    IsDirectory = true,
+                    PhysicalPath = physical == folder ? null : physical,
+                };
             }
         }
     }
@@ -1528,18 +1631,6 @@ public sealed partial class BackupEngine
     private static string AccountText(string? account) =>
         account is not null ? Messages.Format(Messages.AsAccount, account) : string.Empty;
 
-    private static string Unique(HashSet<string> used, string name)
-    {
-        string candidate = name;
-        for (int i = 2; !used.Add(candidate); i++)
-        {
-            string extension = Path.GetExtension(name);
-            candidate = string.Concat(Path.GetFileNameWithoutExtension(name), " (", i.ToString(System.Globalization.CultureInfo.InvariantCulture), ")", extension);
-        }
-
-        return candidate;
-    }
-
     /// <summary>A UNC path (<c>\\server\share</c>): read through a network logon, never through VSS.</summary>
     public static bool IsNetworkPath(string path) =>
         (path.StartsWith(@"\\", StringComparison.Ordinal) && !path.StartsWith(@"\\?\", StringComparison.Ordinal) && !path.StartsWith(@"\\.\", StringComparison.Ordinal))
@@ -1683,6 +1774,13 @@ public sealed partial class BackupEngine
 
         /// <summary><see cref="WriteFolder"/> is a set folder this run made: removed if the run does not finish it.</summary>
         public bool OwnsWriteFolder { get; set; }
+
+        public FilePathLimits? PathLimits { get; set; }
+        public FilePathMap? PathMap { get; set; }
+        public bool MappedFormat { get; set; }
+        public bool SharedNeedsFull { get; set; }
+        public int AdaptedFiles { get; set; }
+        public string Physical(string logical) => PathMap?.Resolve(logical) ?? logical;
 
         public HashSet<string> CreatedFolders { get; } = new(PathNames.Comparer);
 

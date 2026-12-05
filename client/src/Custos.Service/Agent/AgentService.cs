@@ -90,7 +90,7 @@ internal sealed partial class AgentService(ServiceInfo info, AgentEvents events,
             {
                 foreach (var task in _config.GetTasks())
                 {
-                    SourceVolumeTaskChanged(task, null);
+                    SourceVolumeTaskChanged(task, null, probe: false);
                 }
 
                 sourceVolumes = MeasureSourceVolumesAsync(stoppingToken);
@@ -698,7 +698,7 @@ internal sealed partial class AgentService(ServiceInfo info, AgentEvents events,
     public DbFindResult FindDatabases() => DbFinder.Find(_stopping);
 
     /// <summary>Connects to a database server as the task would and lists its databases ("Test connection").</summary>
-    public DbTestResult TestDatabase(DbTestRequest request, string? sid)
+    public DbTestResult TestDatabase(DbTestRequest request, string? sid, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(request);
         var server = request.Server;
@@ -741,7 +741,8 @@ internal sealed partial class AgentService(ServiceInfo info, AgentEvents events,
 
             var client = Platform.CreateDbClient(server, account);
             (client as ProcessDbClient)?.CheckTools();
-            var info = client.Inspect(_stopping);
+            using var timeout = CancellationTokenSource.CreateLinkedTokenSource(_stopping, cancellationToken);
+            var info = client.Inspect(timeout.Token);
             var system = DbTools.SystemDatabases(server.Engine);
             var comparer = DbTools.NameComparer(server.Engine);
             return new DbTestResult
@@ -798,14 +799,32 @@ internal sealed partial class AgentService(ServiceInfo info, AgentEvents events,
             store = DestinationStores.Open(Platform, destination, session, account);
             folder = DestinationKinds.IsFileSystem(destination.Kind) ? store.Root : store.Label;
             store.CheckReady();
-            store.Probe();
+            List<string> details;
+            bool writeSkipped = false;
+            if (TestsFilePaths && store is LocalStore local)
+            {
+                var profileLimits = local.GetPathLimits(probe: true, refresh: true, _stopping);
+                writeSkipped = !profileLimits.WriteTested;
+                details = [.. profileLimits.Details];
+                if (!writeSkipped || local.Worm is not null)
+                {
+                    details.AddRange(local.Describe());
+                }
+            }
+            else
+            {
+                store.Probe();
+                details = [.. store.Describe()];
+            }
+
             return new DestinationTestResult
             {
                 Ok = true,
                 Folder = folder,
                 FreeBytes = store.GetSpace(store.Root).FreeBytes,
                 Fingerprint = (store as RemoteStore)?.SeenFingerprint,
-                Details = [.. store.Describe()],
+                WriteTestSkipped = writeSkipped,
+                Details = details,
             };
         }
         catch (ServerTrustException ex)

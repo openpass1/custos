@@ -93,10 +93,15 @@ public static class SourceScanner
     public static bool Measure(TaskSource source, string readRoot, FileFilter filter, Action<long> addBytes,
         Action<string, string> onProblem, CancellationToken cancellationToken,
         Func<string, string?>? skipFolder = null, Func<string, bool>? isRegularFile = null,
-        Func<string, string, bool>? excludeFolder = null)
+        Func<string, string, bool>? excludeFolder = null, Action<string, string>? onFile = null,
+        Action<string>? onFolder = null)
     {
         ArgumentNullException.ThrowIfNull(addBytes);
-        return Walk(source, readRoot, filter, (info, _, _) => addBytes(info.Length), null, onProblem,
+        return Walk(source, readRoot, filter, (info, relative, original) =>
+        {
+            addBytes(info.Length);
+            onFile?.Invoke(relative, original);
+        }, onFolder, onProblem,
             skipFolder, null, isRegularFile, excludeFolder, cancellationToken).Found;
     }
 
@@ -262,6 +267,19 @@ public static class SourceScanner
         }
 
         return name.Length == 0 ? "Source" : name;
+    }
+
+    public static string UniqueTargetName(HashSet<string> used, string name)
+    {
+        ArgumentNullException.ThrowIfNull(used);
+        string candidate = name;
+        for (int i = 2; !used.Add(candidate); i++)
+        {
+            string extension = Path.GetExtension(name);
+            candidate = string.Concat(Path.GetFileNameWithoutExtension(name), " (", i.ToString(System.Globalization.CultureInfo.InvariantCulture), ")", extension);
+        }
+
+        return candidate;
     }
 
     private static ScannedFile Describe(int index, string relative, string original, FileInfo info) => new()

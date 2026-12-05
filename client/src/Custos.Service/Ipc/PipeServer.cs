@@ -78,6 +78,7 @@ internal sealed class PipeServer(ServiceInfo info, AgentService agent, AgentEven
         PipeProtocol.Methods.TaskDelete,
         PipeProtocol.Methods.TasksImport,
         PipeProtocol.Methods.TasksEnable,
+        PipeProtocol.Methods.TaskTest,
         PipeProtocol.Methods.DestinationTest,
         PipeProtocol.Methods.DatabasesFind,
         PipeProtocol.Methods.DatabasesTest,
@@ -468,6 +469,8 @@ internal sealed class PipeServer(ServiceInfo info, AgentService agent, AgentEven
                 PipeMessage.Success(id, agent.GetHistory(request.GetData(json.HistoryRequest)), json.HistoryResult),
             PipeProtocol.Methods.RunLog =>
                 PipeMessage.Success(id, agent.ReadRunLog(request.GetData(json.RunLogRequest)), json.RunLogResult),
+            PipeProtocol.Methods.TaskTest =>
+                Ok(id, agent.QueueTaskTest(request.GetData(json.TaskRequest).TaskId)),
             PipeProtocol.Methods.TaskRun =>
                 Ok(id, agent.RunTask(request.GetData(json.TaskRequest).TaskId, user)),
             PipeProtocol.Methods.RunAll =>
