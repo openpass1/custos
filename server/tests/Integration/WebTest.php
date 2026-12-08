@@ -1573,7 +1573,9 @@ final class WebTest extends TestCase
         $this->assertStringContainsString("/install/files/$deb", $this->http('GET', '/install')[1]);
         $this->assertSame(303, $this->anonymous('GET', "/install/files/$deb")[0]);
         $this->post('/updates/installers/desktop', $selection);
-        $this->post('/updates/installers/delete', ['file' => $deb]);
+        [$status, , $headers] = $this->post('/updates/installers/delete', ['file' => $deb]);
+        $this->assertSame(303, $status);
+        $this->assertSame('/updates?saved=1#saved-files', $headers['location'] ?? null);
         $this->assertSame(404, $this->http('GET', "/install/files/$deb")[0]);
         $fixture = TestEnv::dir() . '/telegram/' . $deb;
         $bytes = file_get_contents($fixture);
@@ -1583,6 +1585,38 @@ final class WebTest extends TestCase
         file_put_contents($fixture, $bytes);
         $this->post('/updates/installers/desktop', $selection);
         $this->assertSame($bytes, $this->http('GET', "/install/files/$deb")[1]);
+    }
+
+    #[Depends('testLocalDesktopInstallers')]
+    public function testSavedFilesCleanupReturnsToOpenList(): void
+    {
+        $installer = 'CUSTOS-Setup-1.2.3.exe';
+        $otherInstaller = 'custos-desktop_1.2.3_amd64.deb';
+        $route = '/updates/saved/delete';
+        $selection = ['files' => ['agent:1.0.1', '7zip:24.09', "installer:$installer", 'agent:1.2.3', '7zip:24.10']];
+        [, $before] = $this->http('GET', '/updates');
+        $this->assertStringContainsString('id="saved-files">', $before);
+        $this->assertStringContainsString('name="files[]" value="agent:1.0.1"', $before);
+        $this->assertStringNotContainsString('name="files[]" value="agent:1.2.3"', $before);
+        $this->assertStringNotContainsString('name="files[]" value="7zip:24.10"', $before);
+
+        $this->assertSame(400, $this->http('POST', $route, $selection)[0]);
+        $this->assertSame(200, $this->http('GET', "/install/files/$installer")[0]);
+        [$status, , $headers] = $this->post($route, $selection);
+        $this->assertSame(303, $status);
+        $this->assertSame('/updates?saved=1#saved-files', $headers['location'] ?? null);
+
+        [, $after] = $this->http('GET', '/updates?saved=1');
+        $this->assertStringContainsString('id="saved-files" open>', $after);
+        $this->assertStringContainsString('Удалено файлов · 3', $after);
+        $this->assertStringContainsString('Пропущено файлов · 2', $after);
+        $this->assertStringNotContainsString('data-saved-file="agent:1.0.1"', $after);
+        $this->assertStringNotContainsString('data-saved-file="7zip:24.09"', $after);
+        $this->assertStringContainsString('data-saved-file="agent:1.2.3"', $after);
+        $this->assertStringContainsString('data-saved-file="7zip:24.10"', $after);
+        $this->assertFileDoesNotExist(TestEnv::dir() . '/var/packages/agent/custos-1.0.1.zip');
+        $this->assertSame(404, $this->http('GET', "/install/files/$installer")[0]);
+        $this->assertSame(200, $this->http('GET', "/install/files/$otherInstaller")[0]);
     }
 
     #[Depends('testLogin')]

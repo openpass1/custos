@@ -724,14 +724,20 @@ dl.props dd { margin: 0; overflow-wrap: anywhere; }
 .catalog-cell-label { display: none; }
 .catalog-disclosure > summary { color: var(--md-primary); font-weight: 500; }
 .catalog-disclosure > p { padding-top: var(--updates-gap); }
+#saved-files { scroll-margin-top: 76px; }
+.catalog-saved-tools {
+    position: sticky; top: 64px; z-index: 1; background: var(--bg-here);
+    display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; padding: 12px 0;
+}
+.catalog-saved-tools > input { flex: 1 1 15rem; min-width: 0; }
 .catalog-files h3 { margin: 0; font-size: 16px; }
 .catalog-files ul { display: grid; gap: 8px; padding: 0; margin: 0; list-style: none; }
 .catalog-files li {
     display: flex; flex-wrap: wrap; gap: 8px 16px; justify-content: space-between; align-items: center;
     padding: 8px 0; border-top: 1px solid var(--md-outline-variant);
 }
-.catalog-files li > div { min-width: 0; }
-.catalog-checksum { overflow-wrap: anywhere; }
+.catalog-file { display: flex; align-items: center; gap: 12px; min-width: 0; }
+.catalog-file-info { min-width: 0; overflow-wrap: anywhere; }
 [data-installer-fields] { display: grid; gap: var(--updates-gap); }
 [data-installer-fields][hidden] { display: none; }
 

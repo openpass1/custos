@@ -94,11 +94,19 @@ final class Installers
         }
     }
 
-    public function delete(string $name): void
+    public function delete(string $name): bool
     {
         $path = $this->path($name);
-        if ($path !== null && !@unlink($path) && is_file($path)) {
+        if ($path === null) {
+            return false;
+        }
+        if (@unlink($path)) {
+            return true;
+        }
+        clearstatcache(true, $path);
+        if (is_file($path)) {
             throw new \InvalidArgumentException('install.error.write');
         }
+        return false;
     }
 }

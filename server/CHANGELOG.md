@@ -12,6 +12,14 @@ How to write it:
 
 `.github/release-notes.sh` prints the text of a release and checks these rules; CI runs it on every change.
 
+## 1.5.5
+
+### Improved
+- Filter the stored update files by name or version and delete multiple selected files at once.
+
+### Fixed
+- Keep the Stored files section open and return to the same part of the list after deleting a file.
+
 ## 1.5.4
 
 ### Added

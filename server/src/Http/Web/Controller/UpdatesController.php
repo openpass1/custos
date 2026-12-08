@@ -68,6 +68,7 @@ final class UpdatesController extends Controller
             'siteState' => $this->app->siteUpdate()->state(),
             'cronLastRun' => $settings->get('cron_last_run'),
             'catalog' => $catalog,
+            'showSavedFiles' => $this->query('saved') === '1',
             'savedInstallers' => $this->app->installers()->saved(),
             'desktopLatest' => $releases->latest('desktop'),
             'section' => 'updates',
@@ -127,26 +128,81 @@ final class UpdatesController extends Controller
     public function current(string $kind, string $version): Response
     {
         $kind = in_array($kind, Packages::PROGRAM_KINDS, true) ? $kind : 'agent';
-        if ($this->app->packages()->find($kind, $version) === null) {
-            return $this->notFound();
+        if (!$this->app->packages()->setCurrent($version, $kind)) {
+            return $this->missingSavedFile();
         }
-        $this->app->packages()->setCurrent($version, $kind);
         $this->audit('update.current', 'update', $version, ['version' => $version, 'edition' => self::edition($kind)]);
         $this->session->flash('info', $this->t('updates.flash.current', ['version' => $version]));
-        return $this->redirect('/updates');
+        return $this->post('return_to_saved') === '1' ? $this->backToSavedFiles() : $this->redirect('/updates');
     }
 
     public function delete(string $kind, string $version): Response
     {
         $kind = in_array($kind, ['7zip', ...Packages::PROGRAM_KINDS], true) ? $kind : 'agent';
-        if ($this->app->packages()->find($kind, $version) === null) {
-            return $this->notFound();
+        try {
+            if (!$this->deletePackage($kind, $version)) {
+                return $this->missingSavedFile();
+            }
+            $this->session->flash('info', $this->t('updates.flash.deleted', ['version' => $version]));
+        } catch (\InvalidArgumentException $e) {
+            $this->session->flash('error', $this->t($e->getMessage()));
         }
-        $this->app->packages()->delete($kind, $version);
+        return $this->backToSavedFiles();
+    }
+
+    private function deletePackage(string $kind, string $version, bool $keepCurrent = false): bool
+    {
+        if (!$this->app->packages()->delete($kind, $version, $keepCurrent)) {
+            return false;
+        }
         $this->audit($kind === '7zip' ? 'sevenzip.delete' : 'update.delete', 'update', $version,
             in_array($kind, Agents::EDITIONS, true) ? ['version' => $version, 'edition' => self::edition($kind)] : ['version' => $version]);
-        $this->session->flash('info', $this->t('updates.flash.deleted', ['version' => $version]));
-        return $this->redirect('/updates');
+        return true;
+    }
+
+    public function deleteSavedFiles(): Response
+    {
+        $files = array_unique(array_filter((array) ($this->request->post['files'] ?? []), is_string(...)));
+        if ($files === []) {
+            $this->session->flash('error', $this->t('catalog.saved.select'));
+            return $this->backToSavedFiles();
+        }
+        $deleted = 0;
+        foreach ($files as $file) {
+            [$kind, $name] = array_pad(explode(':', $file, 2), 2, '');
+            try {
+                $removed = match (true) {
+                    $kind === 'installer' => $this->deleteInstaller($name),
+                    in_array($kind, ['7zip', ...Packages::PROGRAM_KINDS], true)
+                        && preg_match('/^[0-9A-Za-z.+-]{1,32}$/D', $name) === 1 => $this->deletePackage($kind, $name, true),
+                    default => false,
+                };
+                $deleted += (int) $removed;
+            } catch (\InvalidArgumentException) {
+                // Each file is independent; continue with the rest of the selection.
+            }
+        }
+        if ($deleted > 0) {
+            $this->session->flash('info', $this->t('catalog.saved.deleted', ['n' => $deleted]));
+        }
+        if ($deleted < count($files)) {
+            $this->session->flash('error', $this->t('catalog.saved.skipped', ['n' => count($files) - $deleted]));
+        }
+        return $this->backToSavedFiles();
+    }
+
+    private function backToSavedFiles(): Response
+    {
+        return Response::redirect($this->view->url('/updates', ['saved' => '1']) . '#saved-files');
+    }
+
+    private function missingSavedFile(): Response
+    {
+        if ($this->post('return_to_saved') !== '1') {
+            return $this->notFound();
+        }
+        $this->session->flash('error', $this->t('catalog.saved.missing'));
+        return $this->backToSavedFiles();
     }
 
     /**
@@ -410,16 +466,24 @@ final class UpdatesController extends Controller
     public function installerDelete(): Response
     {
         $name = $this->post('file');
-        if ($this->app->installers()->path($name) === null) {
-            return $this->notFound();
-        }
         try {
-            $this->app->installers()->delete($name);
-            $this->audit('installer.delete', 'update', $name);
+            if (!$this->deleteInstaller($name)) {
+                return $this->missingSavedFile();
+            }
+            $this->session->flash('info', $this->t('updates.flash.deleted', ['version' => $name]));
         } catch (\InvalidArgumentException $e) {
             $this->session->flash('error', $this->t($e->getMessage()));
         }
-        return $this->redirect('/updates');
+        return $this->backToSavedFiles();
+    }
+
+    private function deleteInstaller(string $name): bool
+    {
+        if (!$this->app->installers()->delete($name)) {
+            return false;
+        }
+        $this->audit('installer.delete', 'update', $name);
+        return true;
     }
 
     /** Queues the update of the site to the newest release; cron runs it within a minute. */
