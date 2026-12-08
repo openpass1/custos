@@ -1110,6 +1110,8 @@ document.addEventListener('change', (event) => {
     const editorChecks = (editor) => {
         const seekable = (editor.getAttribute('data-seekable') || '').split('|');
         const kinds = [...editor.querySelectorAll('select[data-destination-kind]')].map((s) => s.value);
+        const mirror = valueOf(editor, 'backup_type') === 'mirror';
+        const archive = valueOf(editor, 'archive[format]') !== 'none';
         const bad = kinds.some((k) => !seekable.includes(k));
         for (const radio of editor.querySelectorAll('input[data-needs-seekable]')) {
             // A 7z already chosen stays chosen (the server explains why it cannot be saved); it is not offered anew.
@@ -1118,17 +1120,48 @@ document.addEventListener('change', (event) => {
         for (const hint of editor.querySelectorAll('[data-seekable-hint]')) {
             hint.hidden = !bad;
         }
+        const layoutName = editor.querySelector('[data-layout-name]');
+        if (layoutName) {
+            layoutName.hidden = mirror || (!archive && valueOf(editor, 'separate_folders') !== '1');
+            layoutName.querySelector('input').disabled = layoutName.hidden;
+        }
         const shortening = editor.querySelector('[data-path-shortening]');
         if (shortening) {
             const fileSystems = shortening.dataset.pathShortening.split('|');
-            const applicable = valueOf(editor, 'backup_type') !== 'mirror' && valueOf(editor, 'archive[format]') === 'none'
-                && editor.querySelector('[data-source-kind]') !== null && !editor.querySelector('[data-ssh-source]')
-                && kinds.some((kind) => fileSystems.includes(kind));
-            shortening.hidden = !applicable;
+            let reason = 'hint';
+            if (shortening.dataset.shorteningSupported !== '1') {
+                reason = 'agent';
+            } else if (mirror) {
+                reason = 'mirror';
+            } else if (archive) {
+                reason = 'archive';
+            } else if (editor.querySelector('[data-ssh-source]')) {
+                reason = 'ssh';
+            } else if (!editor.querySelector('[data-source-kind]')) {
+                reason = 'source';
+            } else if (!kinds.some(kind => fileSystems.includes(kind))) {
+                reason = 'destination';
+            }
             for (const field of shortening.querySelectorAll('input')) {
-                field.disabled = !applicable;
+                field.disabled = reason !== 'hint';
+            }
+            const hint = shortening.querySelector('#path-shortening-hint');
+            const message = JSON.parse(shortening.dataset.shorteningHints)[reason];
+            if (hint.textContent !== message) {
+                hint.textContent = message;
             }
         }
+    };
+
+    const describeDestination = (row) => {
+        const kind = row.querySelector('[data-destination-kind]');
+        const list = row.closest('[data-new-destination]');
+        const hostKinds = list.dataset.hostKinds.split('|');
+        const targetField = { usb: 'usb_label', s3: 'bucket' }[kind.value] || (hostKinds.includes(kind.value) ? 'host' : '');
+        const path = valueOf(row, 'path').trim();
+        const target = targetField ? valueOf(row, targetField).trim() : '';
+        row.querySelector('[data-destination-name]').textContent = [target, path].filter(Boolean).join(' · ') || list.dataset.newDestination;
+        row.querySelector('[data-destination-type]').textContent = kind.selectedOptions[0]?.textContent || '';
     };
 
     const filterAccounts = (editor, row, reset) => {
@@ -1179,6 +1212,7 @@ document.addEventListener('change', (event) => {
             for (const row of editor.querySelectorAll('[data-row]')) {
                 filterAccounts(editor, row, changed !== null && row.contains(changed));
             }
+            editor.querySelectorAll('.destination-row').forEach(describeDestination);
         }
     };
 
@@ -1193,7 +1227,7 @@ document.addEventListener('change', (event) => {
                 const index = 'n' + Date.now().toString(36) + (counter++);
                 rows.insertAdjacentHTML('beforeend', template.innerHTML.split('__i__').join(index));
                 update(null);
-                const first = rows.lastElementChild && rows.lastElementChild.querySelector('input[type="text"]');
+                const first = rows.lastElementChild?.querySelector('[data-destination-kind], input[type="text"]');
                 if (first) {
                     first.focus();
                 }
@@ -1204,8 +1238,13 @@ document.addEventListener('change', (event) => {
         if (remove) {
             const row = remove.closest('[data-row]');
             if (row) {
+                const destinationList = row.closest('[data-new-destination]');
+                const nextFocus = destinationList && (row.nextElementSibling?.querySelector('summary')
+                    || row.previousElementSibling?.querySelector('summary')
+                    || destinationList.parentElement.querySelector('[data-add-row="destinations"]'));
                 row.remove();
                 update(null);
+                nextFocus?.focus();
             }
         }
     });
@@ -1213,6 +1252,11 @@ document.addEventListener('change', (event) => {
     document.addEventListener('input', (event) => {
         if (event.target.matches('select, input[type="radio"], input[type="checkbox"]')) {
             update(event.target);
+        } else {
+            const destination = event.target.closest('.destination-row');
+            if (destination) {
+                describeDestination(destination);
+            }
         }
     });
     // Capture phase: runs before the data-confirm question, so nothing is asked about a form that cannot be sent yet.

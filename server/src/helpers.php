@@ -185,13 +185,14 @@ function schedule_label(mixed $schedule): string
         return '—';
     }
     $times = implode(', ', array_map('strval', (array) ($schedule['times'] ?? [])));
-    $weekdays = array_values(array_filter((array) ($schedule['days_of_week'] ?? []), 'is_int'));
+    $weekdays = array_values(array_unique(array_filter((array) ($schedule['days_of_week'] ?? []),
+        fn($d) => is_int($d) && $d >= 1 && $d <= 7)));
     sort($weekdays);
     $days = implode(', ', array_map(fn(int $d) => t('weekday.' . $d), $weekdays));
+    $daysSuffix = $weekdays === [] || count($weekdays) === 7 ? '' : ' (' . $days . ')';
     switch ($schedule['type'] ?? '') {
         case 'daily':
-            $text = t('schedule.daily', ['times' => $times]);
-            return $weekdays === [] || $weekdays === [1, 2, 3, 4, 5, 6, 7] ? $text : $text . ' (' . $days . ')';
+            return t('schedule.daily', ['times' => $times]) . $daysSuffix;
         case 'weekly':
             return t('schedule.weekly', ['days' => $days, 'times' => $times]);
         case 'monthly':
@@ -202,7 +203,7 @@ function schedule_label(mixed $schedule): string
             )));
             return t('schedule.monthly', ['days' => implode(', ', $monthDays), 'times' => $times]);
         case 'interval':
-            return t('schedule.interval', ['minutes' => (int) ($schedule['interval_minutes'] ?? 0)]);
+            return t('schedule.interval', ['minutes' => (int) ($schedule['interval_minutes'] ?? 0)]) . $daysSuffix;
         case 'manual':
             return t('schedule.manual');
         default:

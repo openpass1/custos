@@ -17,7 +17,9 @@ use DateTimeZone;
  */
 final class Schedule
 {
-    /** Schedules with fixed start times. "interval" has no slots, it is checked by the time since the last run. */
+    private const MINUTES_PER_DAY = 1440;
+
+    /** Schedules with individually configured start times. Timer slots are checked separately by Monitor. */
     public const SLOT_TYPES = ['daily', 'weekly', 'monthly'];
 
     public static function hasSlots(mixed $schedule): bool
@@ -32,7 +34,7 @@ final class Schedule
             return null;
         }
         $minutes = $schedule['interval_minutes'] ?? 0;
-        return is_int($minutes) && $minutes > 0 ? $minutes * 60 : null;
+        return is_int($minutes) && $minutes >= 1 && $minutes <= self::MINUTES_PER_DAY ? $minutes * 60 : null;
     }
 
     /** True when the server expects runs of this schedule at all (not manual, not empty). */
@@ -72,12 +74,14 @@ final class Schedule
     /** @return \Generator<int> slots after $after in ascending order, for at most 400 days ahead */
     private static function iterate(array $schedule, string $timeZone, int $after): \Generator
     {
-        if (!self::hasSlots($schedule)) {
+        $interval = self::interval($schedule);
+        if ($interval === null && !self::hasSlots($schedule)) {
             return;
         }
         $type = $schedule['type'];
-        $times = self::times($schedule);
-        $weekdays = array_values(array_filter((array) ($schedule['days_of_week'] ?? []), 'is_int'));
+        $minutes = $interval === null ? self::times($schedule) : null;
+        $weekdays = array_values(array_filter((array) ($schedule['days_of_week'] ?? []),
+            fn($d) => is_int($d) && $d >= 1 && $d <= 7));
         $monthDays = array_values(array_filter((array) ($schedule['days_of_month'] ?? []), 'is_int'));
         try {
             $zone = new DateTimeZone($timeZone);
@@ -91,8 +95,23 @@ final class Schedule
             if (!self::dayMatches($type, $day, $weekdays, $monthDays)) {
                 continue;
             }
-            foreach ($times as [$hour, $minute]) {
-                $slot = self::toUtc($day->format('Y-m-d'), $hour * 60 + $minute, $zone);
+            if ($interval !== null) {
+                $midnight = $day->setTime(0, 0)->getTimestamp();
+                // Away from clock changes, jump straight to the first slot after the cutoff.
+                if (count($zone->getTransitions($midnight - 2 * 86400, $midnight + 2 * 86400) ?: []) <= 1) {
+                    $first = $last < $midnight ? $midnight : $midnight + (intdiv($last - $midnight, $interval) + 1) * $interval;
+                    for ($slot = $first; $slot < $midnight + 86400; $slot += $interval) {
+                        $last = $slot;
+                        yield $slot;
+                    }
+                    continue;
+                }
+                $step = intdiv($interval, 60);
+                $minutes ??= array_map(fn(int $i) => $i * $step, range(0, intdiv(self::MINUTES_PER_DAY - 1, $step)));
+            }
+            $date = $day->format('Y-m-d');
+            foreach ($minutes as $minute) {
+                $slot = self::toUtc($date, $minute, $zone);
                 // "> $last" also drops a repeated slot when two local times map to the same moment around a DST change.
                 if ($slot > $last) {
                     $last = $slot;
@@ -131,13 +150,13 @@ final class Schedule
         return $wall - $zone->getOffset(new DateTimeImmutable('@' . $wall));
     }
 
-    /** @return list<array{0: int, 1: int}> valid "HH:MM" times as [hour, minute], sorted */
+    /** @return list<int> valid "HH:MM" times as minutes after local midnight, sorted */
     private static function times(array $schedule): array
     {
         $times = [];
         foreach ((array) ($schedule['times'] ?? []) as $time) {
             if (is_string($time) && preg_match('/^([01]\d|2[0-3]):([0-5]\d)$/', $time, $m)) {
-                $times[$time] = [(int) $m[1], (int) $m[2]];
+                $times[$time] = (int) $m[1] * 60 + (int) $m[2];
             }
         }
         ksort($times);
@@ -148,7 +167,7 @@ final class Schedule
     {
         $weekday = (int) $day->format('N');
         return match ($type) {
-            'daily' => $weekdays === [] || in_array($weekday, $weekdays, true),
+            'daily', 'interval' => $weekdays === [] || in_array($weekday, $weekdays, true),
             'weekly' => in_array($weekday, $weekdays, true),
             'monthly' => self::isMonthDay($monthDays, $day),
             default => false,

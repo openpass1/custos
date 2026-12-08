@@ -394,8 +394,8 @@ final class Monitor
     }
 
     /**
-     * Timer tasks (6.3, last paragraph): the agent has been on line without a break for longer than interval + grace
-     * and the task has not started in that time. One open "missed" slot per task until a successful run closes it.
+     * Timer tasks (6.3, last paragraph): look for a due local slot after a full interval online without a run.
+     * One open "missed" slot per task until a successful run closes it.
      */
     private function checkIntervals(int $now): int
     {
@@ -403,7 +403,8 @@ final class Monitor
         $fresh = $this->freshSeconds();
         $count = 0;
         foreach ($this->expectedTasks() as $task) {
-            $interval = Schedule::interval(self::schedule($task['data']));
+            $schedule = self::schedule($task['data']);
+            $interval = Schedule::interval($schedule);
             if ($interval === null || $task['watch_from'] === null) {
                 continue;
             }
@@ -424,6 +425,11 @@ final class Monitor
             if ($online === null) {
                 continue;
             }
+            $ready = max($base, Time::unix($online)) + $interval;
+            $slot = Schedule::next($schedule, $task['time_zone'], $ready - 1);
+            if ($slot === null || $slot > $now - $grace) {
+                continue;
+            }
             $open = $this->db->value(
                 "SELECT 1 FROM expected_slots WHERE agent_id = ? AND task_id = ? AND kind = 'interval' AND result = 'missed' AND closed_at IS NULL LIMIT 1",
                 [$task['agent_id'], $task['id']]
@@ -431,7 +437,7 @@ final class Monitor
             if ($open !== null) {
                 continue;
             }
-            $slotAt = Time::db(max($base, Time::unix($online)) + $interval);
+            $slotAt = Time::db($slot);
             $inserted = $this->db->exec(
                 "INSERT IGNORE INTO expected_slots (agent_id, task_id, slot_at, kind, result, decided_at)
                  VALUES (?, ?, ?, 'interval', 'missed', ?)",

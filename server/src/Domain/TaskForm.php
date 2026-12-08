@@ -28,6 +28,8 @@ final class TaskForm
     public const MAX_WORM_LOCK_HOURS = 168;
     /** The delay a new WORM destination starts with, in hours. */
     public const DEFAULT_WORM_LOCK_HOURS = 3;
+    public const MAX_OBJECT_LOCK_DAYS = 36500;
+    public const OBJECT_LOCK_MODES = ['governance', 'compliance'];
 
     /** The highest speed limit a destination takes, in KB/s (about 9.5 GB/s). */
     public const MAX_SPEED_KBPS = 10_000_000;
@@ -47,6 +49,7 @@ final class TaskForm
     public const LOG_LEVELS = ['inherit', 'summary', 'files'];
     public const VSS_FAILURE = ['abort', 'continue'];
     public const MAX_NAME = 200;
+    public const DEFAULT_NAME_TEMPLATE = '{task} {yyyy}-{MM}-{dd} {HH}-{mm} ({type})';
 
     /** Lists of a task whose items have their own id and may refer to an account (db_servers: client stage 2b). */
     public const ITEM_LISTS = ['sources', 'destinations', 'db_servers'];
@@ -105,11 +108,22 @@ final class TaskForm
     /** A task may write to several kinds of destinations. Only its filesystem copies can shorten paths. */
     public static function canShortenPaths(array $task): bool
     {
+        return self::pathShorteningRequirement($task) === null;
+    }
+
+    /** The reason to show in the editor when this task cannot shorten paths. */
+    public static function pathShorteningRequirement(array $task): ?string
+    {
         $sources = array_column((array) ($task['sources'] ?? []), 'kind');
         $destinations = array_column((array) ($task['destinations'] ?? []), 'kind');
-        return ($task['backup_type'] ?? '') !== 'mirror' && ($task['archive']['format'] ?? 'none') === 'none'
-            && !in_array('ssh', $sources, true) && array_intersect(self::SOURCE_KINDS, $sources) !== []
-            && array_intersect(self::FILE_SYSTEM_KINDS, $destinations) !== [];
+        return match (true) {
+            ($task['backup_type'] ?? '') === 'mirror' => 'mirror',
+            ($task['archive']['format'] ?? 'none') !== 'none' => 'archive',
+            in_array('ssh', $sources, true) => 'ssh',
+            array_intersect(self::SOURCE_KINDS, $sources) === [] => 'source',
+            array_intersect(self::FILE_SYSTEM_KINDS, $destinations) === [] => 'destination',
+            default => null,
+        };
     }
 
     /**
@@ -152,7 +166,7 @@ final class TaskForm
                           'skip_hidden' => false, 'skip_system' => true, 'skip_temp' => true],
             'profile_sid' => null,
             'destinations' => [],
-            'layout' => ['separate_folders' => true, 'name_template' => '{task} {yyyy}-{MM}-{dd} {HH}-{mm} ({type})',
+            'layout' => ['separate_folders' => true, 'name_template' => self::DEFAULT_NAME_TEMPLATE,
                          'keep_top_dir' => true, 'delete_empty_dirs' => false],
             'archive' => ['format' => 'none', 'level' => 5, 'split_mb' => 0, 'encrypt' => false, 'encrypt_names' => false,
                           'password_credential_id' => null],
@@ -284,7 +298,10 @@ final class TaskForm
             }
         }
         $task['layout'] = $this->layout(self::sub($base, 'layout'), (array) ($post['layout'] ?? []));
-        $task['archive'] = $this->archive(self::sub($base, 'archive'), (array) ($post['archive'] ?? []), $task['destinations']);
+        $storedArchive = self::sub($base, 'archive');
+        $task['archive'] = $task['backup_type'] === 'mirror'
+            ? array_replace($storedArchive, ['format' => 'none', 'split_mb' => 0, 'encrypt' => false, 'encrypt_names' => false])
+            : $this->archive($storedArchive, (array) ($post['archive'] ?? []), $task['destinations']);
         // A disabled control (older client, archived task, etc.) is omitted. Preserve the existing preference.
         $shorten = $post['layout']['shorten_incompatible_paths'] ?? null;
         if (($this->template || $this->pathShortening) && in_array($shorten, ['0', '1'], true) && self::canShortenPaths($task)
@@ -395,6 +412,9 @@ final class TaskForm
             $item = $known[$id] ?? ['id' => Crypto::uuid4()];
             $kind = $this->choice($row, 'kind', self::DESTINATION_KINDS);
             $what = $this->label('task_form.destination', $n);
+            if ($kind !== 's3' || ($item['kind'] ?? '') !== 's3') {
+                unset($item['object_lock_days'], $item['object_lock_mode']);
+            }
             if ($this->withoutCloud !== null && in_array($kind, self::CLOUD_KINDS, true)) {
                 $this->error('task_form.error.cloud_' . $this->withoutCloud, ['what' => $what]);
             }
@@ -447,11 +467,34 @@ final class TaskForm
                     if ($item['bucket'] === '') {
                         $this->error('task_form.error.bucket', ['what' => $what]);
                     }
+                    // A form opened before Object Lock was editable omits these fields.
+                    if (array_key_exists('object_lock_days', $row)) {
+                        $days = $this->int($row, 'object_lock_days', 0, self::MAX_OBJECT_LOCK_DAYS, 'task_form.field.object_lock_days', $n);
+                        if ($days > 0) {
+                            $mode = $row['object_lock_mode'] ?? $item['object_lock_mode'] ?? self::OBJECT_LOCK_MODES[0];
+                            if (!in_array($mode, self::OBJECT_LOCK_MODES, true)) {
+                                $this->error('task_form.error.object_lock_mode', ['what' => $what]);
+                                $mode = self::OBJECT_LOCK_MODES[0];
+                            }
+                            $item['object_lock_days'] = $days;
+                            $item['object_lock_mode'] = $mode;
+                        } elseif (array_key_exists('object_lock_days', $item) || array_key_exists('object_lock_mode', $item)) {
+                            $item['object_lock_days'] = 0;
+                            $item['object_lock_mode'] = null;
+                        }
+                    }
                     break;
                 default:
                     $item['host'] = trim(self::str($row, 'host'));
                     $item['port'] = self::str($row, 'port') === '' ? null : $this->int($row, 'port', 1, 65535, 'task_form.field.port', $n);
-                    if ($item['host'] === '') {
+                    if ($kind === 'webdav') {
+                        $previous = $known[$id] ?? [];
+                        $changed = ($previous['kind'] ?? '') !== $kind || ($previous['host'] ?? null) !== $item['host']
+                            || ($previous['port'] ?? null) !== $item['port'];
+                        if ($item['host'] === '' || ($changed && !self::isWebDavAddress($item['host'], $item['port']))) {
+                            $this->error('task_form.error.webdav_address', ['what' => $what]);
+                        }
+                    } elseif ($item['host'] === '') {
                         $this->error('task_form.error.host', ['what' => $what]);
                     }
             }
@@ -508,9 +551,9 @@ final class TaskForm
 
     private function layout(array $base, array $post): array
     {
-        $template = trim(self::str($post, 'name_template'));
+        $template = array_key_exists('name_template', $post) ? trim(self::str($post, 'name_template')) : self::str($base, 'name_template');
         if ($template === '') {
-            $template = (string) self::defaults()['layout']['name_template'];
+            $template = self::DEFAULT_NAME_TEMPLATE;
         }
         return array_replace($base, [
             'separate_folders' => self::bool($post, 'separate_folders'),
@@ -631,6 +674,11 @@ final class TaskForm
         sort($times);
         $weekdays = array_values(array_unique(array_filter(array_map('intval', (array) ($post['days_of_week'] ?? [])), fn($d) => $d >= 1 && $d <= 7)));
         sort($weekdays);
+        if ($type === 'interval' && ($base['type'] ?? null) === 'interval'
+            && ($base['days_of_week'] ?? []) === [] && $weekdays === range(1, 7)) {
+            // The interval editor displays all days selected for an empty list. Keep the saved representation.
+            $weekdays = [];
+        }
         // The 31st is the last day of every month (a month without the chosen day runs on its last day), so the form
         // offers 1–30 and "last day" and keeps a 31 from an older version as "last day".
         $monthDays = array_values(array_unique(array_map(fn(int $d) => $d === 31 ? -1 : $d, array_filter(
@@ -889,6 +937,15 @@ final class TaskForm
         // is the same share written the way of macOS (the program takes both).
         return str_starts_with($path, '\\\\') || (str_starts_with($path, '//') && !str_starts_with($path, '///'))
             || str_starts_with($path, '%') || str_starts_with($path, '{');
+    }
+
+    private static function isWebDavAddress(string $address, ?int $port): bool
+    {
+        // As in the agent, an address without a scheme uses HTTPS, or HTTP on port 80.
+        $url = str_contains($address, '://') ? $address : ($port === 80 ? 'http://' : 'https://') . $address;
+        $parts = parse_url($url);
+        return is_array($parts) && in_array(strtolower($parts['scheme'] ?? ''), ['http', 'https'], true)
+            && ($parts['host'] ?? '') !== '' && !preg_match('/\s/', $parts['host']);
     }
 
     /** @return array<string, array> */

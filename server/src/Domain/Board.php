@@ -133,7 +133,7 @@ final class Board
         $task['status'] = self::pick($flags);
         $task['watched'] = $watched;
         $task['queued'] = in_array($task['id'], $agent['queue_ids'], true);
-        $task['next_at'] = $watched ? $this->nextStart($task, $agent) : null;
+        $task['next_at'] = $watched ? Schedule::next($task['schedule'], $agent['time_zone'], $this->now) : null;
         return $task;
     }
 
@@ -154,19 +154,6 @@ final class Board
             }
         }
         return 'never';
-    }
-
-    private function nextStart(array $task, array $agent): ?int
-    {
-        $interval = Schedule::interval($task['schedule']);
-        if ($interval !== null) {
-            $base = max(
-                $task['last_run_at'] === null ? 0 : Time::unix($task['last_run_at']),
-                $task['watch_from'] === null ? $this->now : Time::unix($task['watch_from'])
-            );
-            return max($this->now, $base + $interval);
-        }
-        return Schedule::next($task['schedule'], $agent['time_zone'], $this->now);
     }
 
     /** Tasks of one agent, in name order. */

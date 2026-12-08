@@ -20,7 +20,7 @@ $mac = $machine !== null && Agents::isMac($machine);
 $linux = $machine !== null && Agents::isLinux($machine);
 $cloudNote = $templateMode ? 'task_form.cloud.note_template' : ($linux ? 'task_form.cloud.note_linux' : 'task_form.cloud.note');
 $vssText = fn(string $key): string => t($mac ? $key . '_mac' : ($linux ? $key . '_linux' : $key));
-$aclText = fn(string $key): string => t($linux ? $key . '_linux' : $key);
+$aclText = fn(string $key): string => t($mac || $linux ? $key . '_unix' : $key);
 
 $sub = function (string $key) use ($task): array {
     $value = $task[$key] ?? [];
@@ -82,14 +82,15 @@ $credentialField = function (string $prefix, array $item) use ($credentials, $te
 };
 
 /**
- * Path field whose example follows the kind chosen in its row: the same drive letters and server name everywhere
- * (D:\Data is copied to E:\Backup or \\fileserver\backup). app.js swaps the example when the kind changes.
+ * Examples of paths and server addresses follow the kind chosen in the row. app.js swaps them when the kind changes.
  */
 $pathExamples = [
     'source' => ['folder' => 'D:\\Data', 'file' => 'D:\\Data\\report.xlsx', 'unc' => '\\\\fileserver\\share\\Data'],
     'destination' => ['local' => 'E:\\Backup', 'unc' => '\\\\fileserver\\backup', 'usb' => 'Backup', 'ftp' => '/backup',
                       'ftps' => '/backup', 'sftp' => '/backup', 's3' => 'backup', 'webdav' => '/backup',
                       'gdrive' => 'office/pc01', 'yadisk' => 'office/pc01', 'dropbox' => 'office/pc01'],
+    'server' => ['ftp' => 'backup.example.org', 'ftps' => 'backup.example.org', 'sftp' => 'backup.example.org',
+                 'webdav' => 'https://cloud.example.org/remote.php/dav/files/backup'],
 ];
 if ($mac) {
     $pathExamples['source']['folder'] = '/Users/Shared/Data';
@@ -137,63 +138,103 @@ $sourceRow = function (string $i, array $item) use ($credentialField, $pathExamp
     <?php return (string) ob_get_clean();
 };
 
-$destinationRow = function (string $i, array $item) use ($credentialField, $pathExample, $withoutCloud): string {
+$destinationRow = function (string $i, array $item, bool $expanded = false) use ($credentialField, $pathExample, $withoutCloud, $readOnly): string {
     $prefix = "destinations[$i]";
     $kind = (string) ($item['kind'] ?? 'local');
     $field = fn(string $name) => e((string) ($item[$name] ?? ''));
+    $target = match ($kind) {
+        'usb' => $item['usb_label'] ?? '',
+        's3' => $item['bucket'] ?? '',
+        default => in_array($kind, TaskForm::HOST_KINDS, true) ? ($item['host'] ?? '') : '',
+    };
+    $name = implode(' · ', array_filter([$target, $item['path'] ?? ''], fn($part) => $part !== ''));
+    $edit = t($readOnly ? 'task_form.destination.details' : 'task_form.destination.edit');
     ob_start(); ?>
-    <div class="form-row" data-row data-scope>
-        <input type="hidden" name="<?= e($prefix) ?>[id]" value="<?= $field('id') ?>">
-        <div class="row-fields">
-            <label><?= e(t('task_form.kind')) ?>
-                <select name="<?= e($prefix) ?>[kind]" data-destination-kind>
-                    <?php foreach (TaskForm::DESTINATION_KINDS as $k): ?>
-                        <?php if (!in_array($k, TaskForm::destinationKinds($withoutCloud), true) && $k !== $kind) { continue; } ?>
-                        <option value="<?= e($k) ?>"<?= selected($k, $kind) ?>><?= e(t('task_form.destination.kind.' . $k)) ?></option>
-                    <?php endforeach ?>
-                </select>
-            </label>
-            <label data-show-if="kind=usb"><?= e(t('task_form.usb_label')) ?>
-                <input type="text" name="<?= e($prefix) ?>[usb_label]" value="<?= $field('usb_label') ?>" maxlength="64" placeholder="BACKUP">
-            </label>
-            <label data-show-if="kind=ftp|ftps|sftp|webdav" class="grow"><?= e(t('task_form.host')) ?>
-                <input type="text" name="<?= e($prefix) ?>[host]" value="<?= $field('host') ?>" maxlength="255" placeholder="backup.example.org">
-            </label>
-            <label data-show-if="kind=ftp|ftps|sftp|webdav"><?= e(t('task_form.port')) ?>
-                <input type="number" name="<?= e($prefix) ?>[port]" value="<?= $field('port') ?>" min="1" max="65535" class="short">
-            </label>
-            <label data-show-if="kind=s3" class="grow"><?= e(t('task_form.endpoint')) ?>
-                <input type="text" name="<?= e($prefix) ?>[endpoint]" value="<?= $field('endpoint') ?>" maxlength="255" placeholder="https://s3.example.org">
-            </label>
-            <label data-show-if="kind=s3"><?= e(t('task_form.bucket')) ?>
-                <input type="text" name="<?= e($prefix) ?>[bucket]" value="<?= $field('bucket') ?>" maxlength="255">
-            </label>
-            <label data-show-if="kind=s3"><?= e(t('task_form.region')) ?>
-                <input type="text" name="<?= e($prefix) ?>[region]" value="<?= $field('region') ?>" maxlength="64" class="short">
-            </label>
-        </div>
-        <div class="row-fields">
-            <label class="grow"><span data-show-if="kind=local|unc"><?= e(t('task_form.path')) ?></span><span data-show-if="kind!=local|unc|gdrive|yadisk|dropbox"><?= e(t('task_form.path.remote')) ?></span><span data-show-if="kind=gdrive|yadisk|dropbox"><?= e(t('task_form.path.cloud')) ?></span>
-                <input type="text" name="<?= e($prefix) ?>[path]" value="<?= $field('path') ?>" class="mono" maxlength="1000"
-                       <?= $pathExample('destination', $kind) ?>>
-            </label>
-            <label><?= e(t('task_form.speed')) ?>
-                <input type="number" name="<?= e($prefix) ?>[speed_limit_mbps]" value="<?= e(TaskForm::speedMbps((int) ($item['speed_limit_kbps'] ?? 0))) ?>" min="0" step="0.1" class="short">
-            </label>
-            <label data-show-if="kind=gdrive|yadisk|dropbox"><?= e(t('task_form.part_mb')) ?>
-                <input type="number" name="<?= e($prefix) ?>[part_mb]" value="<?= (int) ($item['part_mb'] ?? 0) ?>" min="0" max="1000000" class="short">
-            </label>
-        </div>
-        <div class="row-fields" data-show-if="kind=local|unc|usb">
-            <label title="<?= e(t('task_form.worm_hint')) ?>"><?= e(t('task_form.worm_days')) ?>
-                <input type="number" name="<?= e($prefix) ?>[worm_days]" value="<?= (int) ($item['worm_days'] ?? 0) ?>" min="0" max="36500" class="short">
-            </label>
-            <label title="<?= e(t('task_form.worm_hint')) ?>" data-show-if="worm_days!=0|"><?= e(t('task_form.worm_lock_hours')) ?>
-                <input type="number" name="<?= e($prefix) ?>[worm_lock_hours]" value="<?= (int) (($item['worm_days'] ?? 0) > 0 ? ($item['worm_lock_hours'] ?? 0) : TaskForm::DEFAULT_WORM_LOCK_HOURS) ?>" min="0" max="<?= TaskForm::MAX_WORM_LOCK_HOURS ?>" class="short">
-            </label>
-        </div>
-        <?= $credentialField($prefix, $item) ?>
-        <button type="button" class="link remove" data-remove-row><?= e(t('task_form.remove')) ?></button>
+    <div class="destination-row" data-row data-scope>
+        <details class="destination-edit"<?= $expanded ? ' open' : '' ?>>
+            <summary title="<?= e($edit) ?>">
+                <span class="destination-icon"><?= icon('folder') ?></span>
+                <span class="destination-summary">
+                    <strong id="dest-<?= e($i) ?>-name" data-destination-name><?= e($name !== '' ? $name : t('task_form.destination.new')) ?></strong>
+                    <span class="note" data-destination-type><?= e(t('task_form.destination.kind.' . $kind)) ?></span>
+                </span>
+                <span class="visually-hidden"><?= e($edit) ?></span>
+                <?= icon($readOnly ? 'chevron' : 'pencil', 'destination-edit-icon') ?>
+            </summary>
+            <div class="form-row destination-fields">
+                <input type="hidden" name="<?= e($prefix) ?>[id]" value="<?= $field('id') ?>">
+                <div class="row-fields">
+                    <label><?= e(t('task_form.kind')) ?>
+                        <select name="<?= e($prefix) ?>[kind]" data-destination-kind>
+                            <?php foreach (TaskForm::DESTINATION_KINDS as $k): ?>
+                                <?php if (!in_array($k, TaskForm::destinationKinds($withoutCloud), true) && $k !== $kind) { continue; } ?>
+                                <option value="<?= e($k) ?>"<?= selected($k, $kind) ?>><?= e(t('task_form.destination.kind.' . $k)) ?></option>
+                            <?php endforeach ?>
+                        </select>
+                    </label>
+                    <label data-show-if="kind=usb"><?= e(t('task_form.usb_label')) ?>
+                        <input type="text" name="<?= e($prefix) ?>[usb_label]" value="<?= $field('usb_label') ?>" maxlength="64" placeholder="BACKUP">
+                    </label>
+                    <label data-show-if="kind=ftp|ftps|sftp|webdav" class="grow">
+                        <span data-show-if="kind!=webdav"><?= e(t('task_form.host')) ?></span>
+                        <span data-show-if="kind=webdav"><?= e(t('task_form.webdav_address')) ?></span>
+                        <input type="text" name="<?= e($prefix) ?>[host]" value="<?= $field('host') ?>" maxlength="255" <?= $pathExample('server', $kind) ?>>
+                    </label>
+                    <label data-show-if="kind=ftp|ftps|sftp|webdav"><?= e(t('task_form.port')) ?>
+                        <input type="number" name="<?= e($prefix) ?>[port]" value="<?= $field('port') ?>" min="1" max="65535" class="short">
+                    </label>
+                    <label data-show-if="kind=s3" class="grow"><?= e(t('task_form.endpoint')) ?>
+                        <input type="text" name="<?= e($prefix) ?>[endpoint]" value="<?= $field('endpoint') ?>" maxlength="255" placeholder="https://s3.example.org">
+                    </label>
+                    <label data-show-if="kind=s3"><?= e(t('task_form.bucket')) ?>
+                        <input type="text" name="<?= e($prefix) ?>[bucket]" value="<?= $field('bucket') ?>" maxlength="255">
+                    </label>
+                    <label data-show-if="kind=s3"><?= e(t('task_form.region')) ?>
+                        <input type="text" name="<?= e($prefix) ?>[region]" value="<?= $field('region') ?>" maxlength="64" class="short">
+                    </label>
+                </div>
+                <div class="row-fields">
+                    <label class="grow"><span data-show-if="kind=local|unc"><?= e(t('task_form.path')) ?></span><span data-show-if="kind!=local|unc|gdrive|yadisk|dropbox"><?= e(t('task_form.path.remote')) ?></span><span data-show-if="kind=gdrive|yadisk|dropbox"><?= e(t('task_form.path.cloud')) ?></span>
+                        <input type="text" name="<?= e($prefix) ?>[path]" value="<?= $field('path') ?>" class="mono" maxlength="1000"
+                               <?= $pathExample('destination', $kind) ?>>
+                        <span class="note" data-show-if="kind=usb"><?= e(t('task_form.destination.usb_path')) ?></span>
+                    </label>
+                    <label><?= e(t('task_form.speed')) ?>
+                        <input type="number" name="<?= e($prefix) ?>[speed_limit_mbps]" value="<?= e(TaskForm::speedMbps((int) ($item['speed_limit_kbps'] ?? 0))) ?>" min="0" step="0.1" class="short">
+                    </label>
+                    <label data-show-if="kind=gdrive|yadisk|dropbox"><?= e(t('task_form.part_mb')) ?>
+                        <input type="number" name="<?= e($prefix) ?>[part_mb]" value="<?= (int) ($item['part_mb'] ?? 0) ?>" min="0" max="1000000" class="short">
+                    </label>
+                </div>
+                <div class="row-fields" data-show-if="kind=local|unc|usb">
+                    <label title="<?= e(t('task_form.worm_hint')) ?>"><?= e(t('task_form.worm_days')) ?>
+                        <input type="number" name="<?= e($prefix) ?>[worm_days]" value="<?= (int) ($item['worm_days'] ?? 0) ?>" min="0" max="36500" class="short">
+                    </label>
+                    <label title="<?= e(t('task_form.worm_hint')) ?>" data-show-if="worm_days!=0|"><?= e(t('task_form.worm_lock_hours')) ?>
+                        <input type="number" name="<?= e($prefix) ?>[worm_lock_hours]" value="<?= (int) (($item['worm_days'] ?? 0) > 0 ? ($item['worm_lock_hours'] ?? 0) : TaskForm::DEFAULT_WORM_LOCK_HOURS) ?>" min="0" max="<?= TaskForm::MAX_WORM_LOCK_HOURS ?>" class="short">
+                    </label>
+                </div>
+                <div class="row-fields" data-show-if="kind=s3">
+                    <label><?= e(t('task_form.object_lock_days')) ?>
+                        <input type="number" name="<?= e($prefix) ?>[object_lock_days]" value="<?= (int) ($item['object_lock_days'] ?? 0) ?>"
+                               min="0" max="<?= TaskForm::MAX_OBJECT_LOCK_DAYS ?>" class="short" aria-describedby="object-lock-hint-<?= e($i) ?>">
+                    </label>
+                    <label data-show-if="object_lock_days!=0|"><?= e(t('task_form.object_lock_mode')) ?>
+                        <select name="<?= e($prefix) ?>[object_lock_mode]">
+                            <?php foreach (TaskForm::OBJECT_LOCK_MODES as $mode): ?>
+                                <option value="<?= e($mode) ?>"<?= selected($mode, $item['object_lock_mode'] ?? TaskForm::OBJECT_LOCK_MODES[0]) ?>><?= e(t('task_form.object_lock_mode.' . $mode)) ?></option>
+                            <?php endforeach ?>
+                        </select>
+                    </label>
+                    <p class="note" id="object-lock-hint-<?= e($i) ?>"><?= e(t('task_form.object_lock_hint')) ?></p>
+                </div>
+                <?= $credentialField($prefix, $item) ?>
+            </div>
+        </details>
+        <?php if (!$readOnly): ?>
+            <button type="button" class="icon-button remove" data-remove-row aria-describedby="dest-<?= e($i) ?>-name"
+                    aria-label="<?= e(t('task_form.destination.remove')) ?>" title="<?= e(t('task_form.destination.remove')) ?>"><?= icon('trash') ?></button>
+        <?php endif ?>
     </div>
     <?php return (string) ob_get_clean();
 };
@@ -232,8 +273,9 @@ $eventRow = function (string $when, string $i, array $item) use ($mac, $linux): 
 
 $archivePasswords = array_filter($credentials, fn($c) => ($c['kind'] ?? '') === 'archive_password');
 $passwordChoice = !empty($archive['_password_new']) ? 'new' : (string) ($archive['password_credential_id'] ?? '');
-$format = (string) ($archive['format'] ?? 'none');
 $type = (string) ($task['backup_type'] ?? 'incremental');
+$mirror = $type === 'mirror';
+$format = $mirror ? 'none' : (string) ($archive['format'] ?? 'none');
 $scheduleType = (string) ($schedule['type'] ?? 'daily');
 
 // Rarely changed sections are folded with a one-line summary of what is set; an error on saving opens them all.
@@ -267,7 +309,10 @@ $foldOpen = fn(): string => $folded ? '' : ' open';
 // An error on saving puts a red dot on its section in the table of contents (where the error says which one).
 $errorMap = ['name' => 'general', 'name_long' => 'general', 'source_path' => 'sources', 'no_sources' => 'sources',
              'dest_path' => 'destinations', 'no_destinations' => 'destinations', 'host' => 'destinations', 'bucket' => 'destinations',
-             'usb_label' => 'destinations', 'archive_password' => 'archive', 'gfs' => 'retention', 'time' => 'schedule',
+             'webdav_address' => 'destinations',
+             'usb_label' => 'destinations', 'unc' => 'destinations', 'worm_needs_sets' => 'destinations',
+             'lock_needs_sets' => 'destinations', 'object_lock_mode' => 'destinations', 'cloud_mirror' => 'destinations',
+             'archive_password' => 'archive', 'gfs' => 'retention', 'lock_retention' => 'retention', 'time' => 'schedule',
              'no_times' => 'schedule', 'no_weekdays' => 'schedule', 'no_month_days' => 'schedule', 'event_service' => 'events',
              'event_command' => 'events'];
 $errorSections = [];
@@ -370,6 +415,8 @@ foreach ($errors as $error) {
             <div class="alert alert-info gap-top"><?= e(t('task_form.databases', ['servers' => db_servers_label($task)])) ?></div>
         <?php endif ?>
 
+        <label class="check"><input type="checkbox" name="layout[keep_top_dir]" value="1"<?= checked((bool) ($layout['keep_top_dir'] ?? false)) ?>>
+            <?= e(t('task_form.layout.keep_top_dir')) ?></label>
         <h3><?= e(t('task_form.filters')) ?></h3>
         <div class="row-fields">
             <label class="grow"><?= e(t('task_form.filters.include')) ?>
@@ -384,102 +431,128 @@ foreach ($errors as $error) {
             <?php foreach (['skip_hidden', 'skip_system', 'skip_temp'] as $k): ?>
                 <label class="check"><input type="checkbox" name="filters[<?= $k ?>]" value="1"<?= checked((bool) ($filters[$k] ?? false)) ?>> <?= e(t('task_form.filters.' . $k)) ?></label>
             <?php endforeach ?>
+            <label class="check"><input type="checkbox" name="layout[delete_empty_dirs]" value="1"<?= checked((bool) ($layout['delete_empty_dirs'] ?? false)) ?>>
+                <?= e(t('task_form.layout.delete_empty_dirs')) ?></label>
         </div>
     </section>
 
     <section class="panel" id="task-destinations">
         <h2><?= e(t('task_form.section.destinations')) ?></h2>
-        <div data-rows="destinations">
+        <p class="note"><?= e(t('task_form.destinations.hint')) ?></p>
+        <div class="destination-list" data-rows="destinations"
+             data-new-destination="<?= e(t('task_form.destination.new')) ?>" data-host-kinds="<?= e(implode('|', TaskForm::HOST_KINDS)) ?>">
             <?php foreach (array_values(array_filter((array) ($task['destinations'] ?? []), 'is_array')) as $i => $item): ?>
-                <?= $destinationRow((string) $i, $item) ?>
+                <?= $destinationRow((string) $i, $item, isset($errorSections['destinations'])) ?>
             <?php endforeach ?>
         </div>
-        <template data-row-template="destinations"><?= $destinationRow('__i__', ['kind' => 'local']) ?></template>
-        <button type="button" class="secondary" data-add-row="destinations"><?= e(t('task_form.add.destination')) ?></button>
-        <p class="note"><?= e(t('task_form.destinations.hint')) ?></p>
+        <?php if (!$readOnly): ?>
+            <template data-row-template="destinations"><?= $destinationRow('__i__', ['kind' => 'local'], true) ?></template>
+            <button type="button" class="secondary" data-add-row="destinations"><?= icon('plus') ?> <?= e(t('task_form.add.destination')) ?></button>
+        <?php endif ?>
 
         <h3><?= e(t('task_form.layout')) ?></h3>
-        <label class="block"><?= e(t('task_form.layout.name_template')) ?>
-            <input type="text" name="layout[name_template]" value="<?= e((string) ($layout['name_template'] ?? '')) ?>" class="mono" maxlength="255">
+        <?php $folderPerCopy = (bool) ($layout['separate_folders'] ?? false);
+              $showName = !$mirror && ($folderPerCopy || $format !== 'none'); ?>
+        <div data-show-if="backup_type!=mirror"<?= $mirror ? ' hidden' : '' ?>>
+            <label class="check"><input type="checkbox" name="layout[separate_folders]" value="1"<?= checked($folderPerCopy) ?>>
+                <?= e(t('task_form.layout.separate_folders')) ?></label>
+        </div>
+        <p class="note" data-show-if="backup_type=mirror"<?= $mirror ? '' : ' hidden' ?>><?= e(t('task_form.layout.mirror')) ?></p>
+        <label class="block" data-layout-name<?= $showName ? '' : ' hidden' ?>>
+            <span data-show-if="archive[format]=none"<?= $format === 'none' ? '' : ' hidden' ?>><?= e(t('task_form.layout.name_template.folder')) ?></span>
+            <span data-show-if="archive[format]!=none"<?= $format === 'none' ? ' hidden' : '' ?>><?= e(t('task_form.layout.name_template')) ?></span>
+            <input type="text" name="layout[name_template]" value="<?= e((string) ($layout['name_template'] ?? '')) ?>"
+                   class="mono" maxlength="255" list="backup-name-presets"<?= $showName ? '' : ' disabled' ?>>
+            <datalist id="backup-name-presets">
+                <?php foreach ([TaskForm::DEFAULT_NAME_TEMPLATE, '{task} {yyyy}-{MM}-{dd} {HH}-{mm}',
+                    '{task} {yyyy}-{MM}-{dd} ({type})', '{yyyy}-{MM}-{dd} {HH}-{mm} {task} ({type})',
+                    '{computer} {task} {yyyy}-{MM}-{dd} {HH}-{mm} ({type})'] as $name): ?>
+                    <option value="<?= e($name) ?>"></option>
+                <?php endforeach ?>
+            </datalist>
             <span class="note"><?= e(t('task_form.layout.name_template.hint')) ?></span>
         </label>
-        <div class="row-fields">
-            <?php foreach (['separate_folders', 'keep_top_dir', 'delete_empty_dirs'] as $k): ?>
-                <label class="check"><input type="checkbox" name="layout[<?= $k ?>]" value="1"<?= checked((bool) ($layout[$k] ?? false)) ?>> <?= e(t('task_form.layout.' . $k)) ?></label>
-            <?php endforeach ?>
+        <?php $supportsShortening = $templateMode || ($machine !== null && TaskForm::supportsPathShortening($machine));
+              $shorteningReason = $supportsShortening ? (TaskForm::pathShorteningRequirement($task) ?? 'hint') : 'agent';
+              $shorteningHints = [];
+              foreach (['hint', 'agent', 'mirror', 'archive', 'ssh', 'source', 'destination'] as $reason) {
+                  $shorteningHints[$reason] = t('task_form.layout.shorten_incompatible_paths.' . $reason);
+              }
+              $shorteningDisabled = $shorteningReason !== 'hint' ? ' disabled' : ''; ?>
+        <div class="path-shortening" data-path-shortening="<?= e(implode('|', TaskForm::FILE_SYSTEM_KINDS)) ?>"
+             data-shortening-supported="<?= $supportsShortening ? '1' : '0' ?>"
+             data-shortening-hints="<?= e(json_encode($shorteningHints, JSON_UNESCAPED_UNICODE)) ?>">
+            <input type="hidden" name="layout[shorten_incompatible_paths]" value="0"<?= $shorteningDisabled ?>>
+            <label class="check"><input type="checkbox" name="layout[shorten_incompatible_paths]" value="1"
+                aria-describedby="path-shortening-hint"<?= checked((bool) ($layout['shorten_incompatible_paths'] ?? false)) ?><?= $shorteningDisabled ?>>
+                <?= e(t('task_form.layout.shorten_incompatible_paths')) ?></label>
+            <p class="note" id="path-shortening-hint" role="status"><?= e($shorteningHints[$shorteningReason]) ?></p>
         </div>
-        <?php if ($templateMode || ($machine !== null && TaskForm::supportsPathShortening($machine))):
-            $canShorten = TaskForm::canShortenPaths($task); ?>
-            <div data-path-shortening="<?= e(implode('|', TaskForm::FILE_SYSTEM_KINDS)) ?>"<?= $canShorten ? '' : ' hidden' ?>>
-                <input type="hidden" name="layout[shorten_incompatible_paths]" value="0"<?= $canShorten ? '' : ' disabled' ?>>
-                <label class="check"><input type="checkbox" name="layout[shorten_incompatible_paths]" value="1"
-                    aria-describedby="path-shortening-hint"<?= checked((bool) ($layout['shorten_incompatible_paths'] ?? false)) ?><?= $canShorten ? '' : ' disabled' ?>>
-                    <?= e(t('task_form.layout.shorten_incompatible_paths')) ?></label>
-                <p class="note" id="path-shortening-hint"><?= e(t('task_form.layout.shorten_incompatible_paths.hint')) ?></p>
-            </div>
-        <?php endif ?>
     </section>
 
     <details class="panel facts fold" id="task-archive"<?= $foldOpen() ?>>
         <summary><?= icon('chevron') ?><h2><?= e(t('task_form.section.archive')) ?></h2> <small class="fold-summary" data-fold-summary="<?= e(t('task_form.fold.changed')) ?>"><?= e(implode(', ', $archiveSummary)) ?></small></summary>
-        <div class="choices">
-            <?php foreach (TaskForm::ARCHIVE_FORMATS as $k): ?>
-                <label class="choice"><input type="radio" name="archive[format]" value="<?= e($k) ?>"<?= checked($format === $k) ?><?= $k === '7z' ? ' data-needs-seekable' : '' ?>>
-                    <span><strong><?= e(t('task_form.archive.format.' . $k)) ?></strong></span></label>
-            <?php endforeach ?>
-        </div>
-        <p class="note warn-text" data-seekable-hint hidden><?= e(t('task_form.archive.7z_hint')) ?></p>
-        <div class="row-fields" data-show-if="archive[format]=zip|7z">
-            <label><?= e(t('task_form.archive.level')) ?>
-                <select name="archive[level]">
-                    <?php for ($l = 0; $l <= 9; $l++): ?>
-                        <option value="<?= $l ?>"<?= selected($l, $archive['level'] ?? 5) ?>><?= $l ?><?= $l === 0 ? ' — ' . e(t('task_form.archive.level.0')) : ($l === 9 ? ' — ' . e(t('task_form.archive.level.9')) : '') ?></option>
-                    <?php endfor ?>
-                </select>
-            </label>
-            <label data-show-if="archive[format]=7z"><?= e(t('task_form.archive.split')) ?>
-                <input type="number" name="archive[split_mb]" value="<?= (int) ($archive['split_mb'] ?? 0) ?>" min="0" list="split-sizes" class="short">
-                <datalist id="split-sizes"><option value="700"></option><option value="4095"></option><option value="4400"></option></datalist>
-            </label>
-        </div>
-        <div data-show-if="archive[format]=7z&archive[level]!=0"<?= $format === '7z' && ($archive['level'] ?? 5) > 0 ? '' : ' hidden' ?>>
-            <div class="row-fields">
-                <label><?= e(t('task_form.archive.seven_zip_dictionary')) ?>
-                    <select name="archive[seven_zip_dictionary_bytes]" aria-describedby="seven-zip-auto-hint">
-                        <option value=""><?= e(t('task_form.archive.seven_zip_auto')) ?></option>
-                        <?php foreach (TaskForm::sevenZipDictionarySizes() as $dictionary): ?>
-                            <option value="<?= $dictionary ?>"<?= selected($dictionary, $archive['seven_zip_dictionary_bytes'] ?? '') ?>><?= e(fmt_bytes($dictionary)) ?></option>
-                        <?php endforeach ?>
+        <p class="note" data-show-if="backup_type=mirror"<?= $mirror ? '' : ' hidden' ?>><?= e(t('task_form.archive.mirror')) ?></p>
+        <div data-show-if="backup_type!=mirror"<?= $mirror ? ' hidden' : '' ?>>
+            <div class="choices">
+                <?php foreach (TaskForm::ARCHIVE_FORMATS as $k): ?>
+                    <label class="choice"><input type="radio" name="archive[format]" value="<?= e($k) ?>"<?= checked($format === $k) ?><?= $k === '7z' ? ' data-needs-seekable' : '' ?>>
+                        <span><strong><?= e(t('task_form.archive.format.' . $k)) ?></strong></span></label>
+                <?php endforeach ?>
+            </div>
+            <p class="note warn-text" data-seekable-hint hidden><?= e(t('task_form.archive.7z_hint')) ?></p>
+            <div class="row-fields" data-show-if="archive[format]=zip|7z">
+                <label><?= e(t('task_form.archive.level')) ?>
+                    <select name="archive[level]">
+                        <?php for ($l = 0; $l <= 9; $l++): ?>
+                            <option value="<?= $l ?>"<?= selected($l, $archive['level'] ?? 5) ?>><?= $l ?><?= $l === 0 ? ' — ' . e(t('task_form.archive.level.0')) : ($l === 9 ? ' — ' . e(t('task_form.archive.level.9')) : '') ?></option>
+                        <?php endfor ?>
                     </select>
                 </label>
-                <label><?= e(t('task_form.archive.seven_zip_threads')) ?>
-                    <input type="number" name="archive[seven_zip_threads]" value="<?= e($archive['seven_zip_threads'] ?? '') ?>" min="1" max="<?= TaskForm::MAX_SEVEN_ZIP_THREADS ?>"
-                           placeholder="<?= e(t('task_form.archive.seven_zip_auto')) ?>" class="short" aria-describedby="seven-zip-auto-hint">
+                <label data-show-if="archive[format]=7z"><?= e(t('task_form.archive.split')) ?>
+                    <input type="number" name="archive[split_mb]" value="<?= (int) ($archive['split_mb'] ?? 0) ?>" min="0" list="split-sizes" class="short">
+                    <datalist id="split-sizes"><option value="700"></option><option value="4095"></option><option value="4400"></option></datalist>
                 </label>
             </div>
-            <p class="note" id="seven-zip-auto-hint"><?= e(t('task_form.archive.seven_zip_auto_hint')) ?></p>
-        </div>
-        <div data-show-if="archive[format]=zip|7z">
-            <label class="check"><input type="checkbox" name="archive[encrypt]" value="1"<?= checked((bool) ($archive['encrypt'] ?? false)) ?>> <?= e(t('task_form.archive.encrypt')) ?></label>
-            <label class="check" data-show-if="archive[format]=7z&archive[encrypt]=1"><input type="checkbox" name="archive[encrypt_names]" value="1"<?= checked((bool) ($archive['encrypt_names'] ?? false)) ?>> <?= e(t('task_form.archive.encrypt_names')) ?></label>
-            <div class="row-fields" data-show-if="archive[encrypt]=1">
-                <label><?= e(t('task_form.archive.password')) ?>
-                    <select name="archive[password_credential]">
-                        <option value=""><?= e(t('task_form.credential.none')) ?></option>
-                        <?php foreach ($archivePasswords as $c): ?>
-                            <option value="<?= e($c['id']) ?>"<?= selected($c['id'], $passwordChoice) ?>>
-                                <?= e(t('task_form.archive.password.existing', ['id' => substr($c['id'], 0, 8)])) ?><?= $templateMode ? '' : ' · ' . e(t(!empty($c['has_secret']) ? 'credentials.secret.set' : 'credentials.secret.none')) ?></option>
-                        <?php endforeach ?>
-                        <option value="new"<?= selected('new', $passwordChoice) ?>><?= e(t('task_form.archive.password.new')) ?></option>
-                    </select>
-                </label>
-                <?php if (!$templateMode): ?>
-                    <label data-show-if="archive[password_credential]=new"><?= e(t('task_form.archive.password.value')) ?>
-                        <input type="password" name="archive[password]" value="" autocomplete="new-password">
+            <div data-show-if="archive[format]=7z&archive[level]!=0"<?= $format === '7z' && ($archive['level'] ?? 5) > 0 ? '' : ' hidden' ?>>
+                <div class="row-fields">
+                    <label><?= e(t('task_form.archive.seven_zip_dictionary')) ?>
+                        <select name="archive[seven_zip_dictionary_bytes]" aria-describedby="seven-zip-auto-hint">
+                            <option value=""><?= e(t('task_form.archive.seven_zip_auto')) ?></option>
+                            <?php foreach (TaskForm::sevenZipDictionarySizes() as $dictionary): ?>
+                                <option value="<?= $dictionary ?>"<?= selected($dictionary, $archive['seven_zip_dictionary_bytes'] ?? '') ?>><?= e(fmt_bytes($dictionary)) ?></option>
+                            <?php endforeach ?>
+                        </select>
                     </label>
-                <?php endif ?>
+                    <label><?= e(t('task_form.archive.seven_zip_threads')) ?>
+                        <input type="number" name="archive[seven_zip_threads]" value="<?= e($archive['seven_zip_threads'] ?? '') ?>" min="1" max="<?= TaskForm::MAX_SEVEN_ZIP_THREADS ?>"
+                               placeholder="<?= e(t('task_form.archive.seven_zip_auto')) ?>" class="short" aria-describedby="seven-zip-auto-hint">
+                    </label>
+                </div>
+                <p class="note" id="seven-zip-auto-hint"><?= e(t('task_form.archive.seven_zip_auto_hint')) ?></p>
             </div>
-            <p class="note" data-show-if="archive[encrypt]=1"><?= e(t($templateMode ? 'task_form.cred_template' : 'task_form.archive.password.hint')) ?></p>
+            <div data-show-if="archive[format]=zip|7z">
+                <label class="check"><input type="checkbox" name="archive[encrypt]" value="1"<?= checked((bool) ($archive['encrypt'] ?? false)) ?>> <?= e(t('task_form.archive.encrypt')) ?></label>
+                <label class="check" data-show-if="archive[format]=7z&archive[encrypt]=1"><input type="checkbox" name="archive[encrypt_names]" value="1"<?= checked((bool) ($archive['encrypt_names'] ?? false)) ?>> <?= e(t('task_form.archive.encrypt_names')) ?></label>
+                <div class="row-fields" data-show-if="archive[encrypt]=1">
+                    <label><?= e(t('task_form.archive.password')) ?>
+                        <select name="archive[password_credential]">
+                            <option value=""><?= e(t('task_form.credential.none')) ?></option>
+                            <?php foreach ($archivePasswords as $c): ?>
+                                <option value="<?= e($c['id']) ?>"<?= selected($c['id'], $passwordChoice) ?>>
+                                    <?= e(t('task_form.archive.password.existing', ['id' => substr($c['id'], 0, 8)])) ?><?= $templateMode ? '' : ' · ' . e(t(!empty($c['has_secret']) ? 'credentials.secret.set' : 'credentials.secret.none')) ?></option>
+                            <?php endforeach ?>
+                            <option value="new"<?= selected('new', $passwordChoice) ?>><?= e(t('task_form.archive.password.new')) ?></option>
+                        </select>
+                    </label>
+                    <?php if (!$templateMode): ?>
+                        <label data-show-if="archive[password_credential]=new"><?= e(t('task_form.archive.password.value')) ?>
+                            <input type="password" name="archive[password]" value="" autocomplete="new-password">
+                        </label>
+                    <?php endif ?>
+                </div>
+                <p class="note" data-show-if="archive[encrypt]=1"><?= e(t($templateMode ? 'task_form.cred_template' : 'task_form.archive.password.hint')) ?></p>
+            </div>
         </div>
 
         <h3><?= e(t('task_form.verify')) ?></h3>
@@ -532,10 +605,11 @@ foreach ($errors as $error) {
             <label data-show-if="schedule[type]=interval"><?= e(t('task_form.schedule.interval')) ?>
                 <input type="number" name="schedule[interval_minutes]" value="<?= (int) ($schedule['interval_minutes'] ?? 0) ?: 60 ?>" min="1" max="1440" class="short"></label>
         </div>
-        <div data-show-if="schedule[type]=daily|weekly">
+        <div data-show-if="schedule[type]=daily|weekly|interval">
             <span class="label-text"><?= e(t('task_form.schedule.days_of_week')) ?></span>
             <div class="row-fields">
                 <?php $weekdays = array_map('intval', (array) ($schedule['days_of_week'] ?? [])); ?>
+                <?php if ($weekdays === [] && in_array($scheduleType, ['daily', 'interval'], true)) { $weekdays = range(1, 7); } ?>
                 <?php for ($d = 1; $d <= 7; $d++): ?>
                     <label class="check"><input type="checkbox" name="schedule[days_of_week][]" value="<?= $d ?>"<?= checked(in_array($d, $weekdays, true)) ?>> <?= e(t('weekday.' . $d)) ?></label>
                 <?php endfor ?>
