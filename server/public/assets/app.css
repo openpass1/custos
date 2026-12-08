@@ -724,14 +724,20 @@ dl.props dd { margin: 0; overflow-wrap: anywhere; }
 .catalog-cell-label { display: none; }
 .catalog-disclosure > summary { color: var(--md-primary); font-weight: 500; }
 .catalog-disclosure > p { padding-top: var(--updates-gap); }
+#saved-files { scroll-margin-top: 76px; }
+.catalog-saved-tools {
+    position: sticky; top: 64px; z-index: 1; background: var(--bg-here);
+    display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; padding: 12px 0;
+}
+.catalog-saved-tools > input { flex: 1 1 15rem; min-width: 0; }
 .catalog-files h3 { margin: 0; font-size: 16px; }
 .catalog-files ul { display: grid; gap: 8px; padding: 0; margin: 0; list-style: none; }
 .catalog-files li {
     display: flex; flex-wrap: wrap; gap: 8px 16px; justify-content: space-between; align-items: center;
     padding: 8px 0; border-top: 1px solid var(--md-outline-variant);
 }
-.catalog-files li > div { min-width: 0; }
-.catalog-checksum { overflow-wrap: anywhere; }
+.catalog-file { display: flex; align-items: center; gap: 12px; min-width: 0; }
+.catalog-file-info { min-width: 0; overflow-wrap: anywhere; }
 [data-installer-fields] { display: grid; gap: var(--updates-gap); }
 [data-installer-fields][hidden] { display: none; }
 
@@ -1293,6 +1299,28 @@ fieldset[disabled] .remove, fieldset[disabled] [data-add-row] { display: none; }
 .form-row { --bg-here: var(--item-bg); position: relative; margin-bottom: 12px; padding: 20px 96px 4px 16px; border-radius: 16px; background: var(--item-bg); }
 .form-row .remove { position: absolute; top: 12px; right: 12px; }
 .form-row .cred { margin-top: 4px; padding-top: 16px; border-top: 1px dashed var(--md-outline-variant); }
+.destination-list { display: grid; gap: 8px; margin-bottom: 12px; }
+.destination-row { position: relative; border-radius: 12px; background: var(--item-bg); }
+.destination-edit > summary {
+    display: flex; align-items: center; gap: 12px; min-height: 52px; padding: 6px 12px; border-radius: 12px;
+    list-style: none; cursor: pointer;
+}
+.destination-edit > summary::-webkit-details-marker { display: none; }
+.destination-row:has(> .remove) .destination-edit > summary { padding-inline-end: 48px; }
+.destination-edit > summary:hover, .destination-edit[open] > summary { background: var(--md-surface-container-high); }
+.destination-icon {
+    flex: none; display: grid; place-items: center; width: 32px; height: 32px; border-radius: 8px;
+    background: var(--md-secondary-container); color: var(--md-on-secondary-container);
+}
+.destination-summary { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.destination-summary > span { display: block; }
+.destination-edit-icon { width: 18px; height: 18px; }
+.destination-row > .remove { position: absolute; inset-block-start: 6px; inset-inline-end: 4px; }
+.destination-row > .remove .icon { width: 20px; height: 20px; }
+.destination-edit .destination-fields { margin: 0; padding: 16px 12px 4px; }
+[data-layout-name] { max-width: 560px; }
+.path-shortening { margin-top: 12px; }
+.path-shortening > .note { margin: 4px 0 0 28px; }
 .choices { display: flex; flex-direction: column; gap: 8px; margin-bottom: 12px; }
 label.choice { display: flex !important; flex-direction: row !important; align-items: flex-start; gap: 12px; }
 label.choice input { margin-top: 1px; }

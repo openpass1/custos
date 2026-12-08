@@ -22,6 +22,7 @@ final class ServerScheduleTest extends TestCase
         $this->assertFalse(Schedule::hasSlots(['type' => 'daily', 'times' => []]));
         $this->assertFalse(Schedule::hasSlots(['type' => 'interval', 'interval_minutes' => 30]));
         $this->assertSame(1800, Schedule::interval(['type' => 'interval', 'interval_minutes' => 30]));
+        $this->assertNull(Schedule::interval(['type' => 'interval', 'interval_minutes' => 1441]));
         $this->assertNull(Schedule::interval(['type' => 'daily', 'times' => ['09:00']]));
         $this->assertTrue(Schedule::isExpected(['type' => 'interval', 'interval_minutes' => 30]));
         $this->assertFalse(Schedule::isExpected(['type' => 'manual']));
@@ -37,6 +38,34 @@ final class ServerScheduleTest extends TestCase
         $this->assertCount(2, Schedule::between($daily, 'UTC', $from, $from + 2 * 86400, 2));
         $this->assertSame([], Schedule::between($daily, 'UTC', $from + 3600, $from + 3600), 'the range is ($from; $to]');
         $this->assertSame(['2026-10-12T01:00:00Z'], array_map(self::iso(...), Schedule::between($daily, 'UTC', $from + 3599, $from + 3600)));
+    }
+
+    public function testTimerSlotsStartAtLocalMidnightOnSelectedWeekdays(): void
+    {
+        $schedule = ['type' => 'interval', 'interval_minutes' => 50, 'days_of_week' => [1, 5]];
+        $sunday = strtotime('2026-10-18T20:49:00Z');
+
+        $this->assertSame('2026-10-18T21:00:00Z', self::iso(Schedule::next($schedule, 'Europe/Moscow', $sunday)));
+        $this->assertSame('2026-10-18T21:50:00Z', self::iso(Schedule::next($schedule, 'Europe/Moscow', $sunday + 660)));
+        $this->assertSame('2026-10-22T21:00:00Z', self::iso(Schedule::next($schedule, 'Europe/Moscow', $sunday + 86400)));
+
+        $schedule['interval_minutes'] = 1440;
+        $schedule['days_of_week'] = [];
+        $this->assertSame('2026-10-19T21:00:00Z', self::iso(Schedule::next($schedule, 'Europe/Moscow', $sunday + 86400)));
+
+        $schedule['interval_minutes'] = 1;
+        $this->assertSame('2026-10-18T20:50:00Z', self::iso(Schedule::next($schedule, 'Europe/Moscow', $sunday)));
+    }
+
+    public function testTimerSlotsDoNotRepeatWhenClocksChange(): void
+    {
+        $schedule = ['type' => 'interval', 'interval_minutes' => 60];
+        $zone = 'Europe/Berlin';
+        $spring = Schedule::between($schedule, $zone, strtotime('2026-03-29T00:00:00Z'), strtotime('2026-03-29T02:00:00Z'));
+        $fall = Schedule::between($schedule, $zone, strtotime('2026-10-25T00:00:00Z'), strtotime('2026-10-25T03:00:00Z'));
+
+        $this->assertSame(['2026-03-29T01:00:00Z', '2026-03-29T02:00:00Z'], array_map(self::iso(...), $spring));
+        $this->assertSame(['2026-10-25T02:00:00Z', '2026-10-25T03:00:00Z'], array_map(self::iso(...), $fall));
     }
 
     public function testDaylightSavingTime(): void

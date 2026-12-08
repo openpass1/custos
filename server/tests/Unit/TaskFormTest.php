@@ -70,6 +70,7 @@ final class TaskFormTest extends TestCase
         foreach (['zip', '7z'] as $format) {
             $task['archive']['format'] = $format;
             $this->assertFalse(TaskForm::canShortenPaths($task));
+            $this->assertSame('archive', TaskForm::pathShorteningRequirement($task));
         }
         $task['archive']['format'] = 'none';
         $task['backup_type'] = 'mirror';
@@ -82,6 +83,29 @@ final class TaskFormTest extends TestCase
         $task['sources'] = [['kind' => 'unc']];
         $task['destinations'] = [['kind' => 'sftp'], ['kind' => 's3']];
         $this->assertFalse(TaskForm::canShortenPaths($task));
+    }
+
+    public function testMirrorDisablesTheArchiveAndKeepsTheUnusedNameTemplate(): void
+    {
+        $task = $this->task();
+        $task['layout']['name_template'] = '{computer} {task}';
+        $task['archive'] = array_replace($task['archive'], [
+            'format' => '7z', 'encrypt' => true, 'encrypt_names' => true, 'split_mb' => 700,
+            'password_credential_id' => self::ARCHIVE,
+        ]);
+        $post = self::formFor($task);
+        $post['backup_type'] = 'mirror';
+        $post['mirror_mode'] = 'safe';
+        unset($post['layout']['name_template']);
+        $form = TaskForm::parse($task, $post, $this->credentials());
+
+        $this->assertSame([], $form->errors);
+        $this->assertSame('none', $form->task()['archive']['format']);
+        $this->assertFalse($form->task()['archive']['encrypt']);
+        $this->assertFalse($form->task()['archive']['encrypt_names']);
+        $this->assertSame(0, $form->task()['archive']['split_mb']);
+        $this->assertSame(self::ARCHIVE, $form->task()['archive']['password_credential_id']);
+        $this->assertSame('{computer} {task}', $form->task()['layout']['name_template']);
     }
 
     public function testChecksOfTheClient(): void
@@ -264,11 +288,12 @@ final class TaskFormTest extends TestCase
         // 7z cannot go there, and neither can a mirror.
         $post['destinations'][1]['credential'] = self::CLOUD;
         $post['archive']['format'] = '7z';
+        $keys = array_column(TaskForm::parse($task, $post, $this->credentials())->errors, 'key');
+        $this->assertSame(['task_form.error.7z'], $keys);
         $post['backup_type'] = 'mirror';
         $post['mirror_mode'] = 'exact';
         $keys = array_column(TaskForm::parse($task, $post, $this->credentials())->errors, 'key');
-        $this->assertContains('task_form.error.7z', $keys);
-        $this->assertContains('task_form.error.cloud_mirror', $keys);
+        $this->assertSame(['task_form.error.cloud_mirror'], $keys);
     }
 
     public function testWormOfANasTakesOnlySetsThatAreNeverOverwritten(): void
@@ -305,6 +330,82 @@ final class TaskFormTest extends TestCase
         $post['backup_type'] = 'mirror';
         $post['mirror_mode'] = 'exact';
         $this->assertContains('task_form.error.worm_needs_sets', array_column(TaskForm::parse($task, $post, $this->credentials())->errors, 'key'));
+    }
+
+    public function testObjectLockIsEditableOnlyForS3AndRequiresSeparateCopies(): void
+    {
+        $task = $this->task();
+        $task['layout']['separate_folders'] = true;
+        $task['retention']['mode'] = 'none';
+        $post = self::formFor($task);
+        $post['destinations'][0] = array_replace($post['destinations'][0], [
+            'kind' => 's3', 'path' => 'backups', 'bucket' => 'custos-backups',
+            'object_lock_days' => '7', 'object_lock_mode' => 'compliance',
+        ]);
+        $form = TaskForm::parse($task, $post, $this->credentials());
+        $this->assertSame([], $form->errors);
+        $saved = $form->task();
+        $this->assertSame(7, $saved['destinations'][0]['object_lock_days']);
+        $this->assertSame('compliance', $saved['destinations'][0]['object_lock_mode']);
+
+        $legacy = $post;
+        unset($legacy['destinations'][0]['object_lock_days'], $legacy['destinations'][0]['object_lock_mode']);
+        $this->assertSame($saved['destinations'], TaskForm::parse($saved, $legacy, $this->credentials())->task()['destinations']);
+
+        $errorKeys = fn(array $post) => array_column(TaskForm::parse($saved, $post, $this->credentials())->errors, 'key');
+        $post['layout']['separate_folders'] = '0';
+        $this->assertContains('task_form.error.lock_needs_sets', $errorKeys($post));
+        $post['archive']['format'] = 'zip';
+        $this->assertNotContains('task_form.error.lock_needs_sets', $errorKeys($post));
+        $this->assertContains('task_form.error.lock_needs_sets', $errorKeys(array_replace($post, ['backup_type' => 'mirror'])));
+        $post['retention'] = ['mode' => 'age', 'max_age_days' => '6'];
+        $this->assertContains('task_form.error.lock_retention', $errorKeys($post));
+        $post['destinations'][0]['object_lock_days'] = '36501';
+        $post['destinations'][0]['object_lock_mode'] = 'unknown';
+        $invalid = $errorKeys($post);
+        $this->assertContains('task_form.error.range', $invalid);
+        $this->assertContains('task_form.error.object_lock_mode', $invalid);
+
+        $post['destinations'][0]['object_lock_days'] = '0';
+        $off = TaskForm::parse($saved, $post, $this->credentials())->task()['destinations'][0];
+        $this->assertSame(0, $off['object_lock_days']);
+        $this->assertNull($off['object_lock_mode']);
+
+        $post['destinations'][0]['kind'] = 'local';
+        $post['destinations'][0]['path'] = '/mnt/backup';
+        $post['destinations'][0]['object_lock_days'] = '7';
+        $local = TaskForm::parse($saved, $post, $this->credentials())->task()['destinations'][0];
+        $this->assertArrayNotHasKey('object_lock_days', $local);
+        $this->assertArrayNotHasKey('object_lock_mode', $local);
+    }
+
+    public function testWebDavAddressAndPortStayInTheirOriginalFields(): void
+    {
+        $task = $this->task();
+        $post = self::formFor($task);
+        $post['destinations'][0]['kind'] = 'webdav';
+        foreach ([['https://cloud.example.org:8443/remote.php/dav/files/backup', '443', 443],
+                  ['nas.example.org', '80', 80], ['http://[::1]:8080/dav', '', null]] as [$address, $port, $savedPort]) {
+            $post['destinations'][0]['host'] = $address;
+            $post['destinations'][0]['port'] = $port;
+            $form = TaskForm::parse($task, $post, $this->credentials());
+            $this->assertSame([], $form->errors, $address);
+            $saved = $form->task()['destinations'][0];
+            $this->assertSame($address, $saved['host']);
+            $this->assertSame($savedPort, $saved['port']);
+        }
+
+        foreach (['', 'ftp://nas.example.org/dav', 'https://', 'https://wrong host/dav'] as $address) {
+            $post['destinations'][0]['host'] = $address;
+            $this->assertContains('task_form.error.webdav_address', array_column(TaskForm::parse($task, $post, $this->credentials())->errors, 'key'));
+        }
+
+        // An existing address that the PHP URL parser cannot verify remains editable on other fields.
+        $task['destinations'][0]['kind'] = 'webdav';
+        $task['destinations'][0]['host'] = 'https:///nas.example.org/dav';
+        $legacy = TaskForm::parse($task, self::formFor($task), $this->credentials());
+        $this->assertSame([], $legacy->errors);
+        $this->assertSame('https:///nas.example.org/dav', $legacy->task()['destinations'][0]['host']);
     }
 
     public function testRetentionShorterThanWormIsNotSaved(): void
@@ -356,6 +457,32 @@ final class TaskFormTest extends TestCase
             $post['destinations'][0]['speed_limit_mbps'] = $bad;
             $this->assertContains('task_form.error.speed', array_column(TaskForm::parse($task, $post, $this->credentials())->errors, 'key'), $bad);
         }
+    }
+
+    public function testIntervalSchedulesKeepSelectedWeekdaysAndDefaultToEveryDay(): void
+    {
+        $task = $this->task();
+        $post = self::formFor($task);
+        $post['schedule']['type'] = 'interval';
+        $post['schedule']['interval_minutes'] = '30';
+        $post['schedule']['days_of_week'] = ['5', '1', '5'];
+
+        $form = TaskForm::parse($task, $post, $this->credentials());
+
+        $this->assertSame([], $form->errors);
+        $this->assertSame([1, 5], $form->task()['schedule']['days_of_week']);
+        $this->assertSame(30, $form->task()['schedule']['interval_minutes']);
+
+        unset($post['schedule']['days_of_week']);
+        $form = TaskForm::parse($form->task(), $post, $this->credentials());
+
+        $this->assertSame([], $form->errors);
+        $this->assertSame([], $form->task()['schedule']['days_of_week']);
+
+        $post['schedule']['days_of_week'] = array_map('strval', range(1, 7));
+        $form = TaskForm::parse($form->task(), $post, $this->credentials());
+        $this->assertSame([], $form->errors);
+        $this->assertSame([], $form->task()['schedule']['days_of_week']);
     }
 
     public function testTheThirtyFirstIsTheLastDayOfTheMonth(): void

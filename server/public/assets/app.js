@@ -962,6 +962,115 @@ document.addEventListener('change', (event) => {
     sync();
 })();
 
+// After a confirmed action, return to the same part of the stored-file list on the freshly rendered page.
+(() => {
+    const saved = document.getElementById('saved-files');
+    if (!saved) {
+        return;
+    }
+    const tools = saved.querySelector('[data-saved-tools]');
+    const search = saved.querySelector('[data-saved-search]');
+    const bulk = document.getElementById('saved-files-delete');
+    const rows = [...saved.querySelectorAll('[data-saved-file]')];
+    const boxes = [...saved.querySelectorAll('input[name="files[]"]')];
+    const storageKey = 'custos-saved-files:' + window.location.pathname;
+    const selected = () => boxes.filter(box => box.checked).map(box => box.value);
+
+    const filter = () => {
+        const words = search.value.toLowerCase().trim().split(/\s+/);
+        for (const row of rows) {
+            const version = row.dataset.savedFile.split(':', 2)[1];
+            const name = (row.dataset.savedName + ' ' + version).toLowerCase();
+            row.hidden = !words.every(word => name.includes(word));
+        }
+        for (const group of saved.querySelectorAll('.catalog-files')) {
+            group.hidden = !group.querySelector('[data-saved-file]:not([hidden])');
+        }
+        saved.querySelector('[data-saved-no-matches]').hidden = rows.some(row => !row.hidden);
+    };
+
+    if (tools) {
+        const count = bulk.querySelector('[data-saved-count]');
+        const submit = bulk.querySelector('button');
+        const confirmation = bulk.dataset.confirm;
+        const syncSelection = () => {
+            const n = selected().length;
+            count.textContent = count.dataset.savedCount.replace('{n}', n);
+            bulk.dataset.confirm = confirmation.replace('{n}', n);
+            submit.disabled = n === 0;
+        };
+        for (const box of boxes) {
+            box.hidden = false;
+        }
+        tools.hidden = false;
+        search.addEventListener('input', filter);
+        saved.addEventListener('change', syncSelection);
+        window.addEventListener('pageshow', syncSelection);
+        syncSelection();
+    }
+
+    document.addEventListener('submit', event => {
+        const form = event.target;
+        if (event.defaultPrevented || !saved.contains(form) || !form.elements.return_to_saved) {
+            return;
+        }
+        const visible = rows.filter(row => !row.hidden);
+        const current = form.closest('[data-saved-file]');
+        const checked = selected();
+        const top = tools.getBoundingClientRect().bottom;
+        const index = visible.indexOf(current);
+        const anchors = current ? [current, visible[index + 1], visible[index - 1]]
+            : [visible.find(row => !checked.includes(row.dataset.savedFile) && row.getBoundingClientRect().bottom > top)];
+        const state = {
+            filter: search.value,
+            checked: form === bulk ? [] : checked,
+            scroll: window.scrollY,
+            anchors: anchors.filter(Boolean).map(row => ({
+                file: row.dataset.savedFile,
+                top: (current && row === visible[index + 1] ? current : row).getBoundingClientRect().top,
+            })),
+        };
+        try {
+            sessionStorage.setItem(storageKey, JSON.stringify(state));
+        } catch {
+            // The server still opens the list and the browser follows its URL fragment.
+        }
+    });
+
+    window.addEventListener('pageshow', event => {
+        if (event.persisted || !saved.open || window.location.hash !== '#saved-files') {
+            return;
+        }
+        let state;
+        try {
+            state = JSON.parse(sessionStorage.getItem(storageKey));
+            sessionStorage.removeItem(storageKey);
+        } catch {
+            return;
+        }
+        if (!state || !search) {
+            return;
+        }
+        search.value = state.filter;
+        filter();
+        for (const box of boxes) {
+            box.checked = state.checked.includes(box.value);
+        }
+        saved.dispatchEvent(new Event('change'));
+        requestAnimationFrame(() => {
+            for (const anchor of state.anchors) {
+                const row = rows.find(row => !row.hidden && row.dataset.savedFile === anchor.file);
+                if (row) {
+                    window.scrollBy(0, row.getBoundingClientRect().top - anchor.top);
+                    row.focus({ preventScroll: true });
+                    return;
+                }
+            }
+            window.scrollTo(0, state.scroll);
+        });
+    });
+})();
+
 // Forms with conditional parts (task editor, agent settings, updates):
 // - [data-show-if="name=a|b&other!=c"] is shown only while the fields of its scope have these values. The scope is
 //   the nearest [data-scope]; inside a row of a list the names are the last part: "kind" stands for sources[3][kind].
@@ -1001,6 +1110,8 @@ document.addEventListener('change', (event) => {
     const editorChecks = (editor) => {
         const seekable = (editor.getAttribute('data-seekable') || '').split('|');
         const kinds = [...editor.querySelectorAll('select[data-destination-kind]')].map((s) => s.value);
+        const mirror = valueOf(editor, 'backup_type') === 'mirror';
+        const archive = valueOf(editor, 'archive[format]') !== 'none';
         const bad = kinds.some((k) => !seekable.includes(k));
         for (const radio of editor.querySelectorAll('input[data-needs-seekable]')) {
             // A 7z already chosen stays chosen (the server explains why it cannot be saved); it is not offered anew.
@@ -1009,17 +1120,48 @@ document.addEventListener('change', (event) => {
         for (const hint of editor.querySelectorAll('[data-seekable-hint]')) {
             hint.hidden = !bad;
         }
+        const layoutName = editor.querySelector('[data-layout-name]');
+        if (layoutName) {
+            layoutName.hidden = mirror || (!archive && valueOf(editor, 'separate_folders') !== '1');
+            layoutName.querySelector('input').disabled = layoutName.hidden;
+        }
         const shortening = editor.querySelector('[data-path-shortening]');
         if (shortening) {
             const fileSystems = shortening.dataset.pathShortening.split('|');
-            const applicable = valueOf(editor, 'backup_type') !== 'mirror' && valueOf(editor, 'archive[format]') === 'none'
-                && editor.querySelector('[data-source-kind]') !== null && !editor.querySelector('[data-ssh-source]')
-                && kinds.some((kind) => fileSystems.includes(kind));
-            shortening.hidden = !applicable;
+            let reason = 'hint';
+            if (shortening.dataset.shorteningSupported !== '1') {
+                reason = 'agent';
+            } else if (mirror) {
+                reason = 'mirror';
+            } else if (archive) {
+                reason = 'archive';
+            } else if (editor.querySelector('[data-ssh-source]')) {
+                reason = 'ssh';
+            } else if (!editor.querySelector('[data-source-kind]')) {
+                reason = 'source';
+            } else if (!kinds.some(kind => fileSystems.includes(kind))) {
+                reason = 'destination';
+            }
             for (const field of shortening.querySelectorAll('input')) {
-                field.disabled = !applicable;
+                field.disabled = reason !== 'hint';
+            }
+            const hint = shortening.querySelector('#path-shortening-hint');
+            const message = JSON.parse(shortening.dataset.shorteningHints)[reason];
+            if (hint.textContent !== message) {
+                hint.textContent = message;
             }
         }
+    };
+
+    const describeDestination = (row) => {
+        const kind = row.querySelector('[data-destination-kind]');
+        const list = row.closest('[data-new-destination]');
+        const hostKinds = list.dataset.hostKinds.split('|');
+        const targetField = { usb: 'usb_label', s3: 'bucket' }[kind.value] || (hostKinds.includes(kind.value) ? 'host' : '');
+        const path = valueOf(row, 'path').trim();
+        const target = targetField ? valueOf(row, targetField).trim() : '';
+        row.querySelector('[data-destination-name]').textContent = [target, path].filter(Boolean).join(' · ') || list.dataset.newDestination;
+        row.querySelector('[data-destination-type]').textContent = kind.selectedOptions[0]?.textContent || '';
     };
 
     const filterAccounts = (editor, row, reset) => {
@@ -1070,6 +1212,7 @@ document.addEventListener('change', (event) => {
             for (const row of editor.querySelectorAll('[data-row]')) {
                 filterAccounts(editor, row, changed !== null && row.contains(changed));
             }
+            editor.querySelectorAll('.destination-row').forEach(describeDestination);
         }
     };
 
@@ -1084,7 +1227,7 @@ document.addEventListener('change', (event) => {
                 const index = 'n' + Date.now().toString(36) + (counter++);
                 rows.insertAdjacentHTML('beforeend', template.innerHTML.split('__i__').join(index));
                 update(null);
-                const first = rows.lastElementChild && rows.lastElementChild.querySelector('input[type="text"]');
+                const first = rows.lastElementChild?.querySelector('[data-destination-kind], input[type="text"]');
                 if (first) {
                     first.focus();
                 }
@@ -1095,8 +1238,13 @@ document.addEventListener('change', (event) => {
         if (remove) {
             const row = remove.closest('[data-row]');
             if (row) {
+                const destinationList = row.closest('[data-new-destination]');
+                const nextFocus = destinationList && (row.nextElementSibling?.querySelector('summary')
+                    || row.previousElementSibling?.querySelector('summary')
+                    || destinationList.parentElement.querySelector('[data-add-row="destinations"]'));
                 row.remove();
                 update(null);
+                nextFocus?.focus();
             }
         }
     });
@@ -1104,6 +1252,11 @@ document.addEventListener('change', (event) => {
     document.addEventListener('input', (event) => {
         if (event.target.matches('select, input[type="radio"], input[type="checkbox"]')) {
             update(event.target);
+        } else {
+            const destination = event.target.closest('.destination-row');
+            if (destination) {
+                describeDestination(destination);
+            }
         }
     });
     // Capture phase: runs before the data-confirm question, so nothing is asked about a form that cannot be sent yet.

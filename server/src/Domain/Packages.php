@@ -227,11 +227,16 @@ final class Packages
     }
 
     /** Makes $version the program version machines of the edition ($kind agent, legacy, macos or linux) should run. */
-    public function setCurrent(string $version, string $kind = 'agent'): void
+    public function setCurrent(string $version, string $kind = 'agent'): bool
     {
-        $this->db->transaction(function () use ($version, $kind) {
-            $this->db->exec('UPDATE agent_updates SET is_current = 0 WHERE kind = ?', [$kind]);
-            $this->db->exec('UPDATE agent_updates SET is_current = 1 WHERE kind = ? AND version = ?', [$kind, $version]);
+        return $this->db->transaction(function () use ($version, $kind): bool {
+            // A cleanup can remove the version while a different administrator is assigning it.
+            $versions = $this->db->column('SELECT version FROM agent_updates WHERE kind = ? FOR UPDATE', [$kind]);
+            if (!in_array($version, $versions, true)) {
+                return false;
+            }
+            $this->db->exec('UPDATE agent_updates SET is_current = (version = ?) WHERE kind = ?', [$version, $kind]);
+            return true;
         });
     }
 
@@ -243,26 +248,40 @@ final class Packages
     }
 
     /** Deletes a package and withdraws the commands that would download it and have not been delivered. */
-    public function delete(string $kind, string $version): void
+    public function delete(string $kind, string $version, bool $keepCurrent = false): bool
     {
-        $row = $this->find($kind, $version);
-        if ($row === null) {
-            return;
-        }
-        $command = $kind === '7zip' ? 'sevenzip.update' : 'update.install';
-        $queued = $this->db->all(
-            "SELECT c.id, c.agent_id, c.payload, a.edition FROM commands c JOIN agents a ON a.id = c.agent_id
-             WHERE c.kind = ? AND c.status = 'queued'",
-            [$command]
-        );
-        foreach ($queued as $c) {
-            // The same version may be there for both editions: only the machines of this package's edition lose it.
-            if ((json_decode($c['payload'], true)['version'] ?? null) === $version && self::fits($kind, $c)) {
-                $this->commands->cancel($c['agent_id'], $c['id']);
+        return $this->db->transaction(function () use ($kind, $version, $keepCurrent): bool {
+            if ($keepCurrent && $kind === '7zip') {
+                // 7-Zip has no current flag. Lock the edition while choosing the newest stored version.
+                $rows = $this->db->all('SELECT * FROM agent_updates WHERE kind = ? FOR UPDATE', [$kind]);
+                usort($rows, fn($a, $b) => version_compare($b['version'], $a['version']));
+                $row = array_column(array_slice($rows, 1), null, 'version')[$version] ?? null;
+            } else {
+                $row = $this->db->one('SELECT * FROM agent_updates WHERE kind = ? AND version = ? FOR UPDATE', [$kind, $version]);
             }
-        }
-        $this->db->exec('DELETE FROM agent_updates WHERE kind = ? AND version = ?', [$kind, $version]);
-        @unlink($this->dir . '/' . $kind . '/' . $row['file_name']);
+            if ($row === null || ($keepCurrent && $row['is_current'])) {
+                return false;
+            }
+            $version = $row['version'];
+            $command = $kind === '7zip' ? 'sevenzip.update' : 'update.install';
+            $queued = $this->db->all(
+                "SELECT c.id, c.agent_id, c.payload, a.edition FROM commands c JOIN agents a ON a.id = c.agent_id
+                 WHERE c.kind = ? AND c.status = 'queued'",
+                [$command]
+            );
+            foreach ($queued as $c) {
+                // The same version may exist in other editions. Withdraw it only for machines of this edition.
+                if ((json_decode($c['payload'], true)['version'] ?? null) === $version && self::fits($kind, $c)) {
+                    $this->commands->cancel($c['agent_id'], $c['id']);
+                }
+            }
+            $this->db->exec('DELETE FROM agent_updates WHERE kind = ? AND version = ?', [$kind, $version]);
+            $path = $this->dir . '/' . $kind . '/' . $row['file_name'];
+            if (is_file($path) && !@unlink($path)) {
+                throw new \InvalidArgumentException('catalog.saved.delete_error');
+            }
+            return true;
+        });
     }
 
     /**

@@ -210,18 +210,42 @@ final class MonitorTest extends TestCase
         $this->watchFrom($now - 7200);
         $this->presenceRow($now - 7200, $now);
         $this->heartbeat();
-        $this->finishedRun('success', $now - 40 * 60);
+        $this->finishedRun('success', $now - 60 * 60);
         $this->cron($now);
         $slots = $this->slots();
         $this->assertCount(1, $slots);
         $this->assertSame(['interval', 'missed'], [$slots[0]['kind'], $slots[0]['result']]);
-        $this->assertSame(Time::db($now - 25 * 60), $slots[0]['slot_at']);
+        $this->assertSame(Time::db(900 * intdiv($now - 45 * 60 + 899, 900)), $slots[0]['slot_at']);
         $this->cron($now + 60);
         $this->assertCount(1, $this->slots(), 'one open interval miss at a time');
         $this->assertSame(1, (int) $this->db()->value('SELECT occurrences FROM problems'));
 
         $this->finishedRun('success', $now - 30);
         $this->assertSame([], $this->problems());
+    }
+
+    public function testTimerBoardAndMissesFollowWeekdaysInTheAgentTimeZone(): void
+    {
+        $this->sendTask(['type' => 'interval', 'interval_minutes' => 30, 'days_of_week' => [1]]);
+        $online = strtotime('2026-10-25T18:00:00Z');
+        $slot = strtotime('2026-10-25T21:00:00Z'); // Midnight on Monday in Moscow.
+        $sunday = $slot - 60;
+        $due = $slot + 15 * 60;
+        $this->watchFrom($online);
+        $this->presenceRow($online, $sunday);
+        $this->db()->exec('UPDATE agents SET time_zone = ?, last_heartbeat_at = ? WHERE id = ?',
+            ['Europe/Moscow', Time::db($sunday), $this->agentId]);
+
+        $this->cron($sunday);
+        $this->assertSame([], $this->slots());
+        $this->assertSame($slot, $this->app->board($this->agentId, $sunday)->task($this->agentId, $this->taskId)['next_at']);
+
+        $this->db()->exec('UPDATE agent_presence SET to_at = ? WHERE agent_id = ?', [Time::db($due), $this->agentId]);
+        $this->db()->exec('UPDATE agents SET last_heartbeat_at = ? WHERE id = ?', [Time::db($due), $this->agentId]);
+        $this->cron($due);
+
+        $this->assertCount(1, $this->slots());
+        $this->assertSame(Time::db($slot), $this->slots()[0]['slot_at']);
     }
 
     public function testAnomalies(): void

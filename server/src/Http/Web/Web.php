@@ -83,6 +83,7 @@ final class Web
         ['POST', '#^/templates/(\d{1,10})/delete$#', TemplatesController::class, 'delete', 'user'],
         ['POST', '#^/templates/(\d{1,10})/apply$#', TemplatesController::class, 'apply', 'user'],
         ['GET', '#^/updates$#', UpdatesController::class, 'index', 'user'],
+        ['POST', '#^/updates/saved/delete$#', UpdatesController::class, 'deleteSavedFiles', 'user'],
         ['POST', '#^/updates/installers/(client|macos|legacy|desktop)$#', UpdatesController::class, 'installerDownload', 'user'],
         ['POST', '#^/updates/installers/delete$#', UpdatesController::class, 'installerDelete', 'user'],
         ['POST', '#^/updates/upload$#', UpdatesController::class, 'upload', 'user'],

@@ -23,11 +23,12 @@ $rows = $catalog + [
 if ($rows['desktop']['current'] !== null && !Packages::hasDesktopInstallers($rows['desktop']['current'])) {
     $rows['desktop']['current'] = null;
 }
-$assign = function (string $kind, string $version): void {
+$returnToSaved = '<input type="hidden" name="return_to_saved" value="1">';
+$assign = function (string $kind, string $version, bool $fromSaved = false) use ($returnToSaved): void {
     $key = $kind === Agents::LINUX ? 'catalog.confirm.assign_linux' : 'catalog.confirm.assign'; ?>
     <form method="post" action="<?= e(url('/updates/' . $kind . '/' . $version . '/current')) ?>"
           data-confirm="<?= e(t($key, ['version' => $version])) ?>">
-        <?= csrf_field() ?><button type="submit" class="secondary"><?= e(t('catalog.assign', ['version' => $version])) ?></button>
+        <?= csrf_field() ?><?= $fromSaved ? $returnToSaved : '' ?><button type="submit" class="secondary"><?= e(t('catalog.assign', ['version' => $version])) ?></button>
     </form>
 <?php };
 ?>
@@ -131,30 +132,48 @@ $assign = function (string $kind, string $version): void {
         </tbody>
     </table>
 
-    <details class="catalog-disclosure">
+    <?php $savedRows = array_filter(array_diff_key($rows, ['desktop' => true]), fn($row) => $row['packages'] !== []); ?>
+    <details class="catalog-disclosure" id="saved-files"<?= $showSavedFiles ? ' open' : '' ?>>
         <summary><?= e(t('catalog.saved')) ?></summary>
-        <?php $anySaved = false; ?>
-        <?php foreach ($rows as $kind => $row): ?>
-            <?php if ($kind === 'desktop' || $row['packages'] === []) { continue; } ?>
-            <?php $anySaved = true; ?>
+        <?php if ($savedRows !== [] || $savedInstallers !== []): ?>
+            <div class="catalog-saved-tools" data-saved-tools hidden>
+                <input type="search" data-saved-search aria-label="<?= e(t('catalog.saved.search')) ?>"
+                       placeholder="<?= e(t('catalog.saved.search')) ?>">
+                <form id="saved-files-delete" method="post" action="<?= e(url('/updates/saved/delete')) ?>"
+                      class="buttons wrap-actions" data-confirm="<?= e(t('catalog.saved.confirm', ['n' => '{n}'])) ?>">
+                    <?= csrf_field() ?><?= $returnToSaved ?>
+                    <span class="note" data-saved-count="<?= e(t('catalog.saved.count', ['n' => '{n}'])) ?>" role="status"></span>
+                    <button type="submit" class="danger" disabled><?= e(t('catalog.saved.delete')) ?></button>
+                </form>
+            </div>
+            <p class="note" data-saved-no-matches role="status" hidden><?= e(t('catalog.saved.no_matches')) ?></p>
+        <?php endif ?>
+        <?php foreach ($savedRows as $kind => $row): ?>
             <section class="updates-flow catalog-files" aria-label="<?= e($labels[$kind]) ?>">
                 <h3><?= e($labels[$kind]) ?></h3>
                 <ul>
                 <?php foreach ($row['packages'] as $package): ?>
                     <?php $version = $package['version']; $active = $version === ($row['current']['version'] ?? null); ?>
-                    <li>
-                        <div>
-                            <strong><?= e($version) ?></strong> <?php if ($active): ?><?= badge('ok', t('catalog.distribution')) ?><?php endif ?>
-                            <div class="note"><?= e($package['file_name']) ?> · <?= e(fmt_bytes($package['size'])) ?></div>
-                            <div class="note"><?= e(fmt_time($package['uploaded_at'])) ?> · <?= e($package['uploaded_by']) ?></div>
-                            <div class="note mono catalog-checksum">SHA-256 <?= e($package['sha256']) ?></div>
+                    <?php $fileKey = $kind . ':' . $version; $name = $package['file_name']; ?>
+                    <li data-saved-file="<?= e($fileKey) ?>" data-saved-name="<?= e($name) ?>" tabindex="-1">
+                        <div class="catalog-file">
+                            <?php if (!$active): ?>
+                                <input type="checkbox" form="saved-files-delete" name="files[]" value="<?= e($fileKey) ?>"
+                                       aria-label="<?= e(t('catalog.saved.pick', ['name' => $name])) ?>" hidden>
+                            <?php endif ?>
+                            <div class="catalog-file-info">
+                                <strong><?= e($version) ?></strong> <?php if ($active): ?><?= badge('ok', t('catalog.distribution')) ?><?php endif ?>
+                                <div class="note"><?= e($name) ?> · <?= e(fmt_bytes($package['size'])) ?></div>
+                                <div class="note"><?= e(fmt_time($package['uploaded_at'])) ?> · <?= e($package['uploaded_by']) ?></div>
+                                <div class="note mono">SHA-256 <?= e($package['sha256']) ?></div>
+                            </div>
                         </div>
                         <div class="buttons wrap-actions">
-                            <?php if (!$active && $kind !== '7zip'): ?><?php $assign($kind, $version) ?><?php endif ?>
+                            <?php if (!$active && $kind !== '7zip'): ?><?php $assign($kind, $version, true) ?><?php endif ?>
                             <?php $deleteKey = in_array($kind, Agents::EDITIONS, true) ? 'updates.confirm.delete_' . $kind : 'updates.confirm.delete'; ?>
                             <form method="post" action="<?= e(url('/updates/' . $kind . '/' . $version . '/delete')) ?>"
                                   data-confirm="<?= e(t($deleteKey, ['version' => $kind === '7zip' ? "7-Zip $version" : $version])) ?>">
-                                <?= csrf_field() ?><button type="submit" class="link danger-link"><?= e(t('updates.action.delete')) ?></button>
+                                <?= csrf_field() ?><?= $returnToSaved ?><button type="submit" class="link danger-link"><?= e(t('updates.action.delete')) ?></button>
                             </form>
                         </div>
                     </li>
@@ -165,16 +184,22 @@ $assign = function (string $kind, string $version): void {
         <?php if ($savedInstallers !== []): ?>
             <section class="updates-flow catalog-files"><h3><?= e(t('connect.installers')) ?></h3><ul>
                 <?php foreach ($savedInstallers as $file): ?>
-                    <li><a href="<?= e(url('/install/files/' . $file['name'])) ?>"><?= e($file['name']) ?></a>
+                    <?php $name = $file['name']; $fileKey = 'installer:' . $name; ?>
+                    <li data-saved-file="<?= e($fileKey) ?>" data-saved-name="<?= e($name) ?>" tabindex="-1">
+                        <div class="catalog-file">
+                            <input type="checkbox" form="saved-files-delete" name="files[]" value="<?= e($fileKey) ?>"
+                                   aria-label="<?= e(t('catalog.saved.pick', ['name' => $name])) ?>" hidden>
+                            <a class="catalog-file-info" href="<?= e(url('/install/files/' . $name)) ?>"><?= e($name) ?></a>
+                        </div>
                         <form method="post" action="<?= e(url('/updates/installers/delete')) ?>"
-                              data-confirm="<?= e(t('connect.confirm_delete', ['name' => $file['name']])) ?>">
-                            <?= csrf_field() ?><input type="hidden" name="file" value="<?= e($file['name']) ?>">
+                              data-confirm="<?= e(t('connect.confirm_delete', ['name' => $name])) ?>">
+                            <?= csrf_field() ?><?= $returnToSaved ?><input type="hidden" name="file" value="<?= e($name) ?>">
                             <button type="submit" class="link danger-link"><?= e(t('updates.action.delete')) ?></button>
                         </form></li>
                 <?php endforeach ?>
             </ul></section>
         <?php endif ?>
-        <?php if (!$anySaved && $savedInstallers === []): ?><p class="note"><?= e(t('catalog.saved.empty')) ?></p><?php endif ?>
+        <?php if ($savedRows === [] && $savedInstallers === []): ?><p class="note"><?= e(t('catalog.saved.empty')) ?></p><?php endif ?>
     </details>
 
     <details class="catalog-disclosure">

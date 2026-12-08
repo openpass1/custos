@@ -12,6 +12,22 @@ How to write it:
 
 `.github/release-notes.sh` prints the text of a release and checks these rules; CI runs it on every change.
 
+## 1.5.5
+
+### Added
+- Configure S3 Object Lock in tasks and templates.
+
+### Improved
+- Filter the stored update files by name or version and delete multiple selected files at once.
+- Edit destinations in a compact list and see when path shortening can be used.
+- Enter a full WebDAV address and see how to connect cloud drives from Linux Desktop or the command line.
+- Choose the days of the week for tasks that run on a timer.
+
+### Fixed
+- Keep the Stored files section open and return to the same part of the list after deleting a file.
+- Save mirror tasks without archive settings that the agent would reject.
+- Describe the macOS copy permissions as Unix ownership and permissions.
+
 ## 1.5.4
 
 ### Added
