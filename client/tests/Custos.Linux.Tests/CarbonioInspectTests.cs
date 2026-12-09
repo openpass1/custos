@@ -8,11 +8,18 @@ public sealed class CarbonioInspectTests
 {
     private const string PrimaryVolume = """
            Volume id: 1
-                name: primary
+                name: message1
                 type: primaryMessage
                 path: /opt/zextras/store
           compressed: false
              current: true
+        """;
+
+    private const string Log4jLifecycle = """
+        2026-01-02T03:04:05.019616028Z main INFO Starting configuration org.apache.logging.log4j.core.config.builder.impl.BuiltConfiguration@1234abcd...
+        2026-01-02T03:04:05.020633665Z main INFO Configuration org.apache.logging.log4j.core.config.builder.impl.BuiltConfiguration@1234abcd started.
+        2026-01-02T03:04:05.021013087Z main INFO Stopping configuration org.apache.logging.log4j.core.config.DefaultConfiguration@abcd1234...
+        2026-01-02T03:04:05.021165081Z main INFO Configuration org.apache.logging.log4j.core.config.DefaultConfiguration@abcd1234 stopped.
         """;
 
     [Fact]
@@ -60,12 +67,47 @@ public sealed class CarbonioInspectTests
             volumes.OrderBy(volume => volume.Id).Select(volume => (volume.Id, volume.Type, volume.Path, volume.Current)));
     }
 
+    [Fact]
+    public void Volume_inventory_skips_Log4j_lifecycle_messages_before_the_records()
+    {
+        string output = $"""
+        {Log4jLifecycle}
+        {PrimaryVolume}
+
+           Volume id: 2
+                name: index1
+                type: index
+                path: /opt/zextras/index
+          compressed: false
+             current: true
+        """;
+
+        var volumes = CarbonioInventory.ParseVolumes(output);
+
+        Assert.NotNull(volumes);
+        Assert.Equal([(1, "primaryMessage", "/opt/zextras/store", true),
+                      (2, "index", "/opt/zextras/index", true)],
+            volumes.Select(volume => (volume.Id, volume.Type, volume.Path, volume.Current)));
+    }
+
     [Theory]
     [InlineData("")]
     [InlineData(" \n\t")]
+    [InlineData(Log4jLifecycle)]
     [InlineData("Error occurred: Admin interface is unavailable")]
     public void Missing_volume_records_are_rejected(string output)
     {
+        Assert.Null(CarbonioInventory.ParseVolumes(output));
+    }
+
+    [Theory]
+    [InlineData("2026-12-09T08:18:50.871323911Z main INFO Unexpected status")]
+    [InlineData("2026-12-09T08:18:50.871323911Z main ERROR Starting configuration failed")]
+    [InlineData("Error occurred: Admin interface is unavailable")]
+    public void Unexpected_messages_invalidate_a_listing_even_after_a_valid_volume(string line)
+    {
+        string output = $"{Log4jLifecycle}\n{PrimaryVolume}\n{line}";
+
         Assert.Null(CarbonioInventory.ParseVolumes(output));
     }
 

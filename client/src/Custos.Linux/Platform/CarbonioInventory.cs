@@ -1,11 +1,12 @@
 using System.ComponentModel;
 using System.Globalization;
+using System.Text.RegularExpressions;
 
 namespace Custos.Service.Platform;
 
 internal sealed record CarbonioVolume(int Id, string Type, string Path, bool Current);
 
-internal static class CarbonioInventory
+internal static partial class CarbonioInventory
 {
     internal static SortedDictionary<string, string>? ReadPackages()
     {
@@ -78,7 +79,7 @@ internal static class CarbonioInventory
         while (lines.ReadLine() is { } raw)
         {
             string line = raw.TrimStart();
-            if (line.Length == 0)
+            if (line.Length == 0 || Log4jConfigurationMessage().IsMatch(line))
             {
                 continue;
             }
@@ -131,4 +132,8 @@ internal static class CarbonioInventory
             return true;
         }
     }
+
+    // zmvolume can print Log4j configuration lifecycle messages to stdout alongside the volume records.
+    [GeneratedRegex(@"^\d{4}-\d{2}-\d{2}T\S+ \S+ INFO (?:(?:Starting|Stopping) configuration \S+\.\.\.|Configuration \S+ (?:started|stopped)\.)$")]
+    private static partial Regex Log4jConfigurationMessage();
 }
