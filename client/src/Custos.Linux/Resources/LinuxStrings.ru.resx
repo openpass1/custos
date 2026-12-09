@@ -89,6 +89,7 @@
   custos restore help      список наборов и восстановление
   custos cloud help        подключение облачных дисков
   custos update help       канал обновлений агента Linux
+  custos carbonio inspect   показать пакеты Carbonio и почтовые тома на этом узле
   custos snapshots         можно ли делать снимки томов заданий и что сделать, если нельзя
   custos connect '&lt;строка&gt;'  подключиться к сайту мониторинга (строка подключения с сайта)
   custos disconnect        отключиться от сайта
@@ -423,5 +424,39 @@ ssh -N -o ExitOnForwardFailure=yes -L 127.0.0.1:{0}:127.0.0.1:{0} USER@SERVER
   </data>
   <data name="DesktopUpdateUnavailable" xml:space="preserve">
     <value>Это обновление Linux предназначено только для агента из архива. В Monitor выберите выпуск Linux с пакетами рабочего стола для управляемого обновления.</value>
+  </data>
+  <data name="CliCarbonioHelp" xml:space="preserve">
+    <value>Использование: sudo custos carbonio inspect
+Показывает установленные пакеты Carbonio и тома почтового хранилища этого узла. Запустите от root или zextras.</value>
+  </data>
+  <data name="CliCarbonioPackages" xml:space="preserve">
+    <value>Установленные пакеты Carbonio, Mesh и сервера PostgreSQL</value>
+  </data>
+  <data name="CliCarbonioPackageError" xml:space="preserve">
+    <value>Не удалось получить установленные пакеты через dpkg-query или rpm.</value>
+  </data>
+  <data name="CliCarbonioNoPackages" xml:space="preserve">
+    <value>Подходящие пакеты не найдены.</value>
+  </data>
+  <data name="CliCarbonioNoTools" xml:space="preserve">
+    <value>Не удалось найти zmvolume или учётную запись zextras. Выполните команду на узле почтового хранилища Carbonio.</value>
+  </data>
+  <data name="CliCarbonioUser" xml:space="preserve">
+    <value>Чтобы получить список почтовых томов, выполните sudo custos carbonio inspect или запустите команду от zextras.</value>
+  </data>
+  <data name="CliCarbonioVolumeError" xml:space="preserve">
+    <value>Не удалось получить полный список томов. Проверьте почтовое хранилище этого узла и выполните /opt/zextras/bin/zmvolume -l от zextras.</value>
+  </data>
+  <data name="CliCarbonioVolumes" xml:space="preserve">
+    <value>Тома почтового хранилища и их точки монтирования</value>
+  </data>
+  <data name="CliCarbonioCurrent" xml:space="preserve">
+    <value>текущий</value>
+  </data>
+  <data name="CliCarbonioPrevious" xml:space="preserve">
+    <value>не текущий</value>
+  </data>
+  <data name="CliCarbonioMissingPath" xml:space="preserve">
+    <value>Не удалось найти этот каталог на смонтированной файловой системе.</value>
   </data>
 </root>

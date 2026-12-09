@@ -367,4 +367,37 @@ static partial class LinuxStrings
 
     /// <summary>This Linux update contains only the archive agent. In Monitor, select a Linux release that includes desktop...</summary>
     public static string DesktopUpdateUnavailable => Get(nameof(DesktopUpdateUnavailable));
+
+    /// <summary>Usage: sudo custos carbonio inspect</summary>
+    public static string CliCarbonioHelp => Get(nameof(CliCarbonioHelp));
+
+    /// <summary>Installed Carbonio, Mesh and PostgreSQL server packages</summary>
+    public static string CliCarbonioPackages => Get(nameof(CliCarbonioPackages));
+
+    /// <summary>Could not read the installed packages with dpkg-query or rpm.</summary>
+    public static string CliCarbonioPackageError => Get(nameof(CliCarbonioPackageError));
+
+    /// <summary>No matching packages found.</summary>
+    public static string CliCarbonioNoPackages => Get(nameof(CliCarbonioNoPackages));
+
+    /// <summary>Could not find zmvolume or the zextras account. Run this command on the Carbonio mailstore host.</summary>
+    public static string CliCarbonioNoTools => Get(nameof(CliCarbonioNoTools));
+
+    /// <summary>To list mailstore volumes, run sudo custos carbonio inspect or use the zextras account.</summary>
+    public static string CliCarbonioUser => Get(nameof(CliCarbonioUser));
+
+    /// <summary>Could not read the full volume list. Check the local mailstore and run /opt/zextras/bin/zmvolume -l as zext...</summary>
+    public static string CliCarbonioVolumeError => Get(nameof(CliCarbonioVolumeError));
+
+    /// <summary>Mailstore volumes and their mounts</summary>
+    public static string CliCarbonioVolumes => Get(nameof(CliCarbonioVolumes));
+
+    /// <summary>current</summary>
+    public static string CliCarbonioCurrent => Get(nameof(CliCarbonioCurrent));
+
+    /// <summary>not current</summary>
+    public static string CliCarbonioPrevious => Get(nameof(CliCarbonioPrevious));
+
+    /// <summary>Could not locate this directory on a mounted filesystem.</summary>
+    public static string CliCarbonioMissingPath => Get(nameof(CliCarbonioMissingPath));
 }

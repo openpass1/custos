@@ -1,0 +1,186 @@
+using System.Globalization;
+using Custos.Linux.Cli;
+using Custos.Service.Platform;
+
+namespace Custos.Linux.Tests;
+
+public sealed class CarbonioInspectTests
+{
+    private const string PrimaryVolume = """
+           Volume id: 1
+                name: primary
+                type: primaryMessage
+                path: /opt/zextras/store
+          compressed: false
+             current: true
+        """;
+
+    [Fact]
+    public async Task Help_for_carbonio_and_inspect_succeeds()
+    {
+        Assert.Equal(0, await Commands.RunAsync(["carbonio", "--help"]));
+        Assert.Equal(0, await Commands.RunAsync(["carbonio", "inspect", "--help"]));
+    }
+
+    [Fact]
+    public async Task Unknown_commands_and_options_return_a_request_error()
+    {
+        Assert.Equal(1, await Commands.RunAsync(["carbonio", "status"]));
+        Assert.Equal(1, await Commands.RunAsync(["carbonio", "inspect", "--unknown"]));
+        Assert.Equal(1, await Commands.RunAsync(["carbonio", "inspect", "unexpected"]));
+    }
+
+    [Fact]
+    public void Volume_inventory_keeps_old_volumes_and_preserves_paths_verbatim()
+    {
+        string output = $"""
+        {PrimaryVolume}
+
+           Volume id: 2
+                name: old secondary
+                type: secondaryMessage
+                path: /srv/old mail:2025/store
+          compressed: true                 threshold: 4096 bytes
+             current: false
+
+           Volume id: 3
+                name: index
+                type: index
+                path: /srv/mail index
+          compressed: false
+             current: true
+        """;
+
+        var volumes = CarbonioInventory.ParseVolumes(output);
+
+        Assert.NotNull(volumes);
+        Assert.Equal([(1, "primaryMessage", "/opt/zextras/store", true),
+                      (2, "secondaryMessage", "/srv/old mail:2025/store", false),
+                      (3, "index", "/srv/mail index", true)],
+            volumes.OrderBy(volume => volume.Id).Select(volume => (volume.Id, volume.Type, volume.Path, volume.Current)));
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData(" \n\t")]
+    [InlineData("Error occurred: Admin interface is unavailable")]
+    public void Missing_volume_records_are_rejected(string output)
+    {
+        Assert.Null(CarbonioInventory.ParseVolumes(output));
+    }
+
+    [Theory]
+    [InlineData("Volume id: 1", "Volume id: invalid")]
+    [InlineData("type: primaryMessage", "type: unknown")]
+    [InlineData("type: primaryMessage", "")]
+    [InlineData("path: /opt/zextras/store", "path:")]
+    [InlineData("path: /opt/zextras/store", "path: store/relative")]
+    [InlineData("current: true", "")]
+    [InlineData("current: true", "current: invalid")]
+    public void Invalid_volume_records_are_rejected(string line, string replacement)
+    {
+        string output = PrimaryVolume.Replace(line, replacement, StringComparison.Ordinal);
+
+        Assert.Null(CarbonioInventory.ParseVolumes(output));
+    }
+
+    [Fact]
+    public void A_truncated_record_invalidates_a_listing_even_after_a_valid_volume()
+    {
+        string output = $"""
+        {PrimaryVolume}
+
+           Volume id: 2
+                name: truncated
+                type: index
+        """;
+
+        Assert.Null(CarbonioInventory.ParseVolumes(output));
+    }
+
+    [Fact]
+    public void Duplicate_volume_ids_invalidate_the_listing()
+    {
+        string duplicate = PrimaryVolume.Replace("/opt/zextras/store", "/srv/old-store", StringComparison.Ordinal);
+        string output = $"{PrimaryVolume}\n\n{duplicate}";
+
+        Assert.Null(CarbonioInventory.ParseVolumes(output));
+    }
+
+    [Fact]
+    public void Volume_report_resolves_symlinks_and_prints_only_local_mount_devices()
+    {
+        string localMount = TestPlace.NewFolder("carbonio-local-mount");
+        string networkMount = TestPlace.NewFolder("carbonio-network-mount");
+        string store = Directory.CreateDirectory(Path.Combine(localMount, "store")).FullName;
+        string alias = Path.Combine(TestPlace.NewFolder("carbonio-alias"), "store-link");
+        Directory.CreateSymbolicLink(alias, store);
+        const string networkSource = "backup.internal.example:/private-share";
+        var mounts = new MountTable([
+            new MountEntry(8, 1, "/", localMount, "ext4", "/dev/mapper/carbonio"),
+            new MountEntry(0, 51, "/", networkMount, "nfs4", networkSource),
+        ]);
+        using var output = new StringWriter(CultureInfo.InvariantCulture);
+
+        bool located = Commands.WriteVolumes([
+            new CarbonioVolume(1, "primaryMessage", alias, true),
+            new CarbonioVolume(2, "secondaryMessage", networkMount, false),
+        ], mounts, output);
+
+        string report = output.ToString();
+        Assert.True(located, report);
+        Assert.Contains(alias, report, StringComparison.Ordinal);
+        Assert.Contains($"{localMount} (ext4, /dev/mapper/carbonio)", report, StringComparison.Ordinal);
+        Assert.Contains($"{networkMount} (nfs4)", report, StringComparison.Ordinal);
+        Assert.DoesNotContain(networkSource, report, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void An_unavailable_old_volume_makes_the_report_incomplete_and_keeps_other_volumes()
+    {
+        string mount = TestPlace.NewFolder("carbonio-mail-mount");
+        string unavailable = Path.Combine(mount, "old-store");
+        string store = Directory.CreateDirectory(Path.Combine(mount, "store")).FullName;
+        var mounts = new MountTable([new MountEntry(8, 1, "/", mount, "xfs", "/dev/sda1")]);
+        using var output = new StringWriter(CultureInfo.InvariantCulture);
+
+        bool located = Commands.WriteVolumes([
+            new CarbonioVolume(1, "primaryMessage", unavailable, false),
+            new CarbonioVolume(2, "primaryMessage", store, true),
+        ], mounts, output);
+
+        string report = output.ToString();
+        Assert.False(located);
+        Assert.Contains(unavailable, report, StringComparison.Ordinal);
+        Assert.Contains(LinuxStrings.CliCarbonioMissingPath, report, StringComparison.Ordinal);
+        Assert.Contains(store, report, StringComparison.Ordinal);
+        Assert.Contains($"{mount} (xfs, /dev/sda1)", report, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Package_inventory_keeps_only_installed_carbonio_packages_and_relevant_dependencies()
+    {
+        const string output =
+            "installed\tcarbonio-appserver\t1:26.9.0-1\n" +
+            "installed\tcarbonio-storages-ce\t3.2.0\n" +
+            "installed\tservice-discover-server\t1.20.2-1\n" +
+            "installed\tservice-discover-agent\t1.20.2-1\n" +
+            "installed\tpostgresql-16\t16.10-1.pgdg24.04+1\n" +
+            "installed\tpostgresql16-server\t16.10-1PGDG.rhel9\n" +
+            "config-files\tcarbonio-files-ce\t1.0.0\n" +
+            "not-installed\tcarbonio-directory-server\t26.9.0\n" +
+            "installed\tpostgresql-client-16\t16.10\n" +
+            "installed\tservice-discover-base\t1.20.2\n" +
+            "installed\tcurl\t8.14.1\n";
+
+        var packages = CarbonioInventory.ParsePackages(output).ToDictionary(package => package.Key, package => package.Value);
+
+        Assert.Equal(6, packages.Count);
+        Assert.Equal("1:26.9.0-1", packages["carbonio-appserver"]);
+        Assert.Equal("3.2.0", packages["carbonio-storages-ce"]);
+        Assert.Equal("1.20.2-1", packages["service-discover-server"]);
+        Assert.Equal("1.20.2-1", packages["service-discover-agent"]);
+        Assert.Equal("16.10-1.pgdg24.04+1", packages["postgresql-16"]);
+        Assert.Equal("16.10-1PGDG.rhel9", packages["postgresql16-server"]);
+    }
+}

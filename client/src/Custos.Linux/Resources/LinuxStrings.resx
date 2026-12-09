@@ -89,6 +89,7 @@ Usage:
   custos restore help      list and restore backup sets
   custos cloud help        connect to cloud drives
   custos update help       manage the Linux agent update channel
+  custos carbonio inspect   list Carbonio packages and mailstore volumes on this host
   custos snapshots         whether the volumes of the tasks can have snapshots, and what to do if not
   custos connect '&lt;line&gt;'  connect to the monitoring site (the connection line from the site)
   custos disconnect        disconnect from the site
@@ -423,5 +424,39 @@ Changing the channel, checking and installing require local administrator rights
   </data>
   <data name="DesktopUpdateUnavailable" xml:space="preserve">
     <value>This Linux update contains only the archive agent. In Monitor, select a Linux release that includes desktop packages for managed updates.</value>
+  </data>
+  <data name="CliCarbonioHelp" xml:space="preserve">
+    <value>Usage: sudo custos carbonio inspect
+Show installed Carbonio packages and mailstore volumes on this host. Run as root or zextras.</value>
+  </data>
+  <data name="CliCarbonioPackages" xml:space="preserve">
+    <value>Installed Carbonio, Mesh and PostgreSQL server packages</value>
+  </data>
+  <data name="CliCarbonioPackageError" xml:space="preserve">
+    <value>Could not read the installed packages with dpkg-query or rpm.</value>
+  </data>
+  <data name="CliCarbonioNoPackages" xml:space="preserve">
+    <value>No matching packages found.</value>
+  </data>
+  <data name="CliCarbonioNoTools" xml:space="preserve">
+    <value>Could not find zmvolume or the zextras account. Run this command on the Carbonio mailstore host.</value>
+  </data>
+  <data name="CliCarbonioUser" xml:space="preserve">
+    <value>To list mailstore volumes, run sudo custos carbonio inspect or use the zextras account.</value>
+  </data>
+  <data name="CliCarbonioVolumeError" xml:space="preserve">
+    <value>Could not read the full volume list. Check the local mailstore and run /opt/zextras/bin/zmvolume -l as zextras.</value>
+  </data>
+  <data name="CliCarbonioVolumes" xml:space="preserve">
+    <value>Mailstore volumes and their mounts</value>
+  </data>
+  <data name="CliCarbonioCurrent" xml:space="preserve">
+    <value>current</value>
+  </data>
+  <data name="CliCarbonioPrevious" xml:space="preserve">
+    <value>not current</value>
+  </data>
+  <data name="CliCarbonioMissingPath" xml:space="preserve">
+    <value>Could not locate this directory on a mounted filesystem.</value>
   </data>
 </root>

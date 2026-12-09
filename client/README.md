@@ -352,6 +352,16 @@ custos snapshots                                 # the volumes and their state
 **Commands:** `custos status` (the service, the tasks, the connection), `custos run <task>`, `custos stop`,
 `custos log -f`, `custos snapshots`, `custos connect '<line>'`, `custos disconnect`, `custos version`, `custos help`.
 
+**Carbonio CE Mailstore inventory.** Run `sudo custos carbonio inspect` on the Mailstore host. The local command works
+independently of the CUSTOS service. When run as root, it uses `runuser` to call `zmvolume -l` in a `zextras` login
+session. You can also run `custos carbonio inspect` as `zextras`. The command lists Carbonio packages installed with
+dpkg or RPM. Mailstore must respond to list all mail volumes. For each volume, the report shows its configured path,
+mount point and filesystem type. [Carbonio volume listing](https://github.com/zextras/carbonio-mailbox/blob/42bcf7261150de9a298d82c0535efccbb79ee79d/store/src/main/java/com/zimbra/cs/volume/VolumeCLI.java#L148-L163)
+
+Exit code `0` means the inventory is complete, `2` means it is incomplete and `1` means invalid arguments. For a backup
+pilot, provide the report, the roles and locations of any other Carbonio nodes or external stores, and the acceptable
+downtime. Verify backup consistency and recoverability with a test restore.
+
 **Check backup paths.** Run `sudo custos test 'Documents'` to test a saved task by name or ID. The command shows queued
 and scanning states, detected conflicts and the path to the full report. Ctrl+C stops waiting while the service continues.
 Use `custos test --status 'Documents'` to read the current state or the last result. Exit code 0 means the configured task

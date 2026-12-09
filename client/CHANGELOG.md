@@ -16,6 +16,11 @@ How to write it:
 
 The edition for Windows 7 and 8.1 has its own file, [CHANGELOG-legacy.md](CHANGELOG-legacy.md).
 
+## 1.7.4
+
+### Added
+- Linux: List installed Carbonio packages and locate current and older mailstore volumes with custos carbonio inspect.
+
 ## 1.7.3
 
 ### Added
