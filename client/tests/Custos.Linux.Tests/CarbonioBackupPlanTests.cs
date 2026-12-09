@@ -9,6 +9,16 @@ public sealed class CarbonioBackupPlanTests
         16L << 30, "-wi-ao----", free, 4L << 20, "/dev/mapper/mail--vg-root");
 
     [Theory]
+    [InlineData("mail.example.test\nMAIL.example.test.\n", true)]
+    [InlineData("mail.example.test\nmail.example.test\nldap.example.test", false)]
+    [InlineData("mail.example.test\nother.example.test", false)]
+    [InlineData("mail.example.test", false)]
+    public void Backup_requires_one_registered_server_matching_the_local_node(string output, bool local)
+    {
+        Assert.Equal(local, CarbonioInventory.IsSingleServer(output));
+    }
+
+    [Theory]
     [InlineData("ext4")]
     [InlineData("xfs")]
     public void One_root_snapshot_includes_mail_and_databases(string fs)
@@ -18,6 +28,17 @@ public sealed class CarbonioBackupPlanTests
         Assert.True(plan.CanSnapshot);
         Assert.True(plan.Extents > 0);
         Assert.Equal("mail-vg/root", plan.Volume!.FullName);
+    }
+
+    [Theory]
+    [InlineData("Vwi-a-tz--")]
+    [InlineData("rwi-a-r---")]
+    [InlineData("mwi-a-m---")]
+    public void Readiness_and_capture_require_a_supported_origin(string attributes)
+    {
+        var root = new MountEntry(253, 0, "/", "/", "xfs", "/dev/dm-0");
+        var origin = Origin(2L << 30) with { Attributes = attributes };
+        Assert.Throws<IOException>(() => CarbonioBackupPlan.SelectVolume(["/opt/zextras"], new MountTable([root]), [origin], null, true));
     }
 
     [Fact]
@@ -69,7 +90,7 @@ public sealed class CarbonioBackupPlanTests
         Directory.CreateSymbolicLink(alias, source);
         var root = new MountEntry(253, 0, "/", "/", "ext4", "/dev/dm-0");
         var part = CarbonioBackupPlan.SelectVolume([source], new MountTable([root]), [Origin(2L << 30)], null, true);
-        var plan = new CarbonioBackupPlan(part, [source]);
+        var plan = new CarbonioBackupPlan(part, [source], [source]);
         Assert.Throws<IOException>(() => plan.Output(Path.Combine(alias, "self.tar.gz"), true));
         string external = Path.Combine(work, "current.tar.gz");
         File.WriteAllText(external, "last complete backup");

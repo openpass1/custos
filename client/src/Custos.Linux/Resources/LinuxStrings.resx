@@ -473,7 +473,7 @@ sudo custos carbonio backup --output /mnt/backup/mail.tar.gz [--replace]
     <value>The backup requires one root filesystem on an ext4 or XFS logical volume.</value>
   </data>
   <data name="CliCarbonioClassic" xml:space="preserve">
-    <value>This backup supports classic LVM snapshots. Thin pools require a different snapshot space check.</value>
+    <value>This backup requires an active conventional LVM origin (linear or striped).</value>
   </data>
   <data name="CliCarbonioOtherMount" xml:space="preserve">
     <value>{0} is on another mount or contains a nested mount. A root volume snapshot cannot capture this layout.</value>
@@ -498,5 +498,8 @@ sudo custos carbonio backup --output /mnt/backup/mail.tar.gz [--replace]
   </data>
   <data name="CliCarbonioLayoutChanged" xml:space="preserve">
     <value>Carbonio source paths or mounts changed while taking the snapshot. Repeat the backup after the layout stabilizes.</value>
+  </data>
+  <data name="CliCarbonioSingleServer" xml:space="preserve">
+    <value>Could not confirm a single registered Carbonio server matching this host. Check zmhostname and zmprov -l gas as zextras.</value>
   </data>
 </root>

@@ -410,7 +410,7 @@ static partial class LinuxStrings
     /// <summary>The backup requires one root filesystem on an ext4 or XFS logical volume.</summary>
     public static string CliCarbonioRootFs => Get(nameof(CliCarbonioRootFs));
 
-    /// <summary>This backup supports classic LVM snapshots. Thin pools require a different snapshot space check.</summary>
+    /// <summary>This backup requires an active conventional LVM origin (linear or striped).</summary>
     public static string CliCarbonioClassic => Get(nameof(CliCarbonioClassic));
 
     /// <summary>{0} is on another mount or contains a nested mount. A root volume snapshot cannot capture this layout.</summary>
@@ -436,4 +436,7 @@ static partial class LinuxStrings
 
     /// <summary>Carbonio source paths or mounts changed while taking the snapshot. Repeat the backup after the layout stabi...</summary>
     public static string CliCarbonioLayoutChanged => Get(nameof(CliCarbonioLayoutChanged));
+
+    /// <summary>Could not confirm a single registered Carbonio server matching this host. Check zmhostname and zmprov -l ga...</summary>
+    public static string CliCarbonioSingleServer => Get(nameof(CliCarbonioSingleServer));
 }

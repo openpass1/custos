@@ -11,7 +11,8 @@ internal static class CarbonioDatabasePaths
 
     private const string MariaDbCommand = "exec /opt/zextras/bin/mysql --protocol=socket --batch --raw --skip-column-names "
         + "--execute=\"SELECT 'datadir', @@datadir; SHOW GLOBAL VARIABLES WHERE Variable_name IN "
-        + "('innodb_data_home_dir', 'innodb_log_group_home_dir', 'innodb_undo_directory', 'innodb_data_file_path', 'aria_log_dir_path');\"";
+        + "('innodb_data_home_dir', 'innodb_log_group_home_dir', 'innodb_undo_directory', 'innodb_data_file_path', 'aria_log_dir_path', "
+        + "'log_bin_basename', 'log_bin_index', 'relay_log_basename', 'relay_log_index');\"";
 
     private const string PostgresCommand = """
         SELECT json_build_object('data', current_setting('data_directory'), 'config', current_setting('config_file'), 'files', ARRAY(
@@ -20,7 +21,9 @@ internal static class CarbonioDatabasePaths
           UNION SELECT current_setting('ident_file')
           UNION SELECT sourcefile FROM pg_file_settings WHERE sourcefile IS NOT NULL
           UNION SELECT to_jsonb(rule)->>'file_name' FROM pg_hba_file_rules rule WHERE to_jsonb(rule)->>'file_name' IS NOT NULL
-        ));
+          UNION SELECT setting FROM pg_settings WHERE current_setting('ssl') = 'on' AND setting <> ''
+            AND name IN ('ssl_cert_file', 'ssl_key_file', 'ssl_ca_file', 'ssl_crl_file', 'ssl_dh_params_file')
+        ), 'crl_directory', CASE WHEN current_setting('ssl') = 'on' THEN current_setting('ssl_crl_dir', true) END);
         """;
 
     internal static IReadOnlyList<string> Discover()
@@ -61,6 +64,7 @@ internal static class CarbonioDatabasePaths
 
         const string component = "Carbonio Mailstore MariaDB";
         string data = DirectoryPath(settings.GetValueOrDefault("datadir", ""), component);
+        ConfirmMariaDbLayout(data, settings);
         var paths = new HashSet<string>(StringComparer.Ordinal) { data };
         foreach (string key in new[] { "innodb_data_home_dir", "innodb_log_group_home_dir", "innodb_undo_directory", "aria_log_dir_path" })
         {
@@ -83,6 +87,54 @@ internal static class CarbonioDatabasePaths
         }
 
         return paths.Order(StringComparer.Ordinal).ToArray();
+    }
+
+    private static void ConfirmMariaDbLayout(string data, Dictionary<string, string> settings)
+    {
+        string realData = Native.ResolvePath(data);
+        foreach (string key in new[] { "log_bin_basename", "log_bin_index", "relay_log_basename", "relay_log_index" })
+        {
+            if (settings.GetValueOrDefault(key) is { Length: > 0 } value)
+            {
+                string path = Path.Combine(data, value);
+                string directory = DirectoryPath(Path.GetDirectoryName(path) ?? "", "Carbonio MariaDB log");
+                if ((!SnapshotPlan.Inside(directory, data) && !SnapshotPlan.Inside(directory, realData))
+                    || !SnapshotPlan.Inside(Native.ResolvePath(directory), realData))
+                {
+                    throw new IOException($"Carbonio MariaDB log path '{path}' is outside its data directory.");
+                }
+            }
+        }
+
+        // MariaDB schema directories are immediately below datadir. Checking entry metadata avoids reading table data.
+        foreach (var entry in new DirectoryInfo(data).EnumerateFileSystemInfos())
+        {
+            ConfirmEntry(entry);
+            if (entry is DirectoryInfo schema)
+            {
+                foreach (var file in schema.EnumerateFileSystemInfos())
+                {
+                    ConfirmEntry(file);
+                }
+            }
+        }
+
+        void ConfirmEntry(FileSystemInfo entry)
+        {
+            if (entry.Extension == ".isl")
+            {
+                throw new IOException($"Carbonio MariaDB uses an external InnoDB table: '{entry.FullName}'.");
+            }
+
+            if (entry.LinkTarget is not null)
+            {
+                string target = Native.ResolvePath(entry.FullName);
+                if (target == entry.FullName || !SnapshotPlan.Inside(target, realData))
+                {
+                    throw new IOException($"Carbonio MariaDB data link '{entry.FullName}' has a missing or external target.");
+                }
+            }
+        }
     }
 
     internal static IReadOnlyList<string> ReadLdapPaths(string config)
@@ -309,7 +361,18 @@ internal static class CarbonioDatabasePaths
 
             foreach (var file in root.GetProperty("files").EnumerateArray())
             {
-                paths.Add(FilePath(file.GetString() ?? "", "PostgreSQL configuration"));
+                // TLS configuration may name files relative to the data directory.
+                paths.Add(FilePath(Path.Combine(data, file.GetString() ?? ""), "PostgreSQL configuration"));
+            }
+
+            if (root.GetProperty("crl_directory").GetString() is { Length: > 0 } directory)
+            {
+                string crl = DirectoryPath(Path.Combine(data, directory), "PostgreSQL certificate revocation");
+                paths.Add(crl);
+                foreach (var link in new DirectoryInfo(crl).EnumerateFiles().Where(file => file.LinkTarget is not null))
+                {
+                    paths.Add(FilePath(link.FullName, "PostgreSQL certificate revocation"));
+                }
             }
         }
         catch (Exception ex) when (ex is JsonException or InvalidOperationException or KeyNotFoundException)
@@ -359,9 +422,22 @@ internal static class CarbonioDatabasePaths
         IsAbsolutePath(path) && Directory.Exists(path) && Native.ResolvePath(path) != "/" ? ArchivePath(path, component)
             : throw new IOException($"Could not verify the {component} directory '{path}'.");
 
-    private static string FilePath(string path, string component) =>
-        IsAbsolutePath(path) && File.Exists(path) && Native.IsRegularFile(path) ? ArchivePath(path, component)
-            : throw new IOException($"Could not verify the {component} file '{path}'.");
+    private static string FilePath(string path, string component)
+    {
+        try
+        {
+            if (IsAbsolutePath(path) && Native.IsRegularFile(path))
+            {
+                return ArchivePath(path, component);
+            }
+        }
+        catch (FileNotFoundException ex)
+        {
+            throw new IOException($"Could not verify the {component} file '{path}'.", ex);
+        }
+
+        throw new IOException($"Could not verify the {component} file '{path}'.");
+    }
 
     private static string ArchivePath(string path, string component)
     {

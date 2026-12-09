@@ -365,7 +365,8 @@ Mailstore, LDAP and PostgreSQL from one classic LVM snapshot of the root filesys
 includes the selected configuration and data paths, including older mail volumes. Ubuntu uses dpkg and RHEL 8/9 uses RPM.
 On both platforms the client locates the active PostgreSQL cluster through its local process and socket and checks
 its data, WAL and tablespace paths. The archive includes every database in that cluster. A host with multiple active
-clusters requires a separate backup configuration.
+clusters requires a separate backup configuration. The check confirms the local hostname is the only server registered
+in Carbonio. External InnoDB table directories and external binary or relay logs require their own backup arrangement.
 
 ```sh
 sudo custos carbonio check

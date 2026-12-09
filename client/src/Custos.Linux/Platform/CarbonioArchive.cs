@@ -2,6 +2,7 @@ using System.ComponentModel;
 using System.Diagnostics;
 using System.Globalization;
 using System.Runtime.InteropServices;
+using System.Security.Cryptography;
 using System.Text;
 using Microsoft.Win32.SafeHandles;
 
@@ -14,8 +15,12 @@ internal static partial class CarbonioArchive
     private const int FileExistsError = 17;
     private const UnixFileMode PrivateFile = UnixFileMode.UserRead | UnixFileMode.UserWrite;
 
+    internal static Task WriteAsync(string snapshotRoot, IReadOnlyList<string> absolutePaths, string outputPath,
+        Func<bool> snapshotValid, CancellationToken token, bool replace = false) =>
+        WriteAsync(snapshotRoot, absolutePaths, outputPath, snapshotValid, replace, CanRecoverInterruptedArchive, token);
+
     internal static async Task WriteAsync(string snapshotRoot, IReadOnlyList<string> absolutePaths, string outputPath,
-        Func<bool> snapshotValid, CancellationToken token, bool replace = false)
+        Func<bool> snapshotValid, bool replace, Func<SafeFileHandle, bool> canRecoverInterruptedArchive, CancellationToken token)
     {
         ArgumentNullException.ThrowIfNull(absolutePaths);
         ArgumentNullException.ThrowIfNull(snapshotValid);
@@ -48,13 +53,23 @@ internal static partial class CarbonioArchive
         string directoryAlias = "/proc/self/fd/" + descriptor;
         string targetName = Path.GetFileName(target);
         string targetAlias = Path.Combine(directoryAlias, targetName);
+        bool recoverInterrupted = canRecoverInterruptedArchive(directoryHandle);
+        string temporaryId = recoverInterrupted ? Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(targetName)))
+            : Guid.NewGuid().ToString("N");
+        string temporaryName = $".custos-carbonio-{temporaryId}.partial";
+        string temporary = Path.Combine(directoryAlias, temporaryName);
+        if (recoverInterrupted)
+        {
+            LockDirectory(directoryHandle, directory);
+            token.ThrowIfCancellationRequested();
+            RemoveInterruptedArchive(directoryHandle, directory, temporaryName, temporary, writer);
+        }
+
         if (!replace && Path.Exists(targetAlias))
         {
             throw AlreadyExists(target);
         }
 
-        string temporaryName = $".custos-carbonio-{Guid.NewGuid():N}.partial";
-        string temporary = Path.Combine(directoryAlias, temporaryName);
         bool created = false;
         try
         {
@@ -126,6 +141,56 @@ internal static partial class CarbonioArchive
 
             throw;
         }
+    }
+
+    private static void LockDirectory(SafeFileHandle directoryHandle, string directory)
+    {
+        const int exclusiveNonblocking = 2 | 4;
+        if (Lock(directoryHandle, exclusiveNonblocking) != 0)
+        {
+            int error = Marshal.GetLastPInvokeError();
+            if (error == 11) // EAGAIN: another writer holds the directory lock.
+            {
+                throw new IOException($"Another Carbonio archive is being written in '{directory}'.");
+            }
+
+            var failure = new Win32Exception(error);
+            throw new IOException($"Cannot lock the archive directory '{directory}': {failure.Message}", failure);
+        }
+    }
+
+    // The pinned directory is controlled by this user, and the lock covers this check and the write.
+    private static void RemoveInterruptedArchive(SafeFileHandle directoryHandle, string directory, string name, string temporary, uint writer)
+    {
+        using var entry = Native.openat(directoryHandle, name, Native.PathOnly | Native.NoFollow | Native.CloseOnExec);
+        if (entry.IsInvalid)
+        {
+            int error = Marshal.GetLastPInvokeError();
+            if (error == 2) // ENOENT
+            {
+                return;
+            }
+
+            var failure = new Win32Exception(error);
+            throw new IOException($"Cannot inspect partial archive '{Path.Combine(directory, name)}': {failure.Message}", failure);
+        }
+
+        const uint fileTypeAndMode = 0xffff;
+        const uint privateRegularFile = 0x8000 | (uint)PrivateFile;
+        if (Native.Stat(entry) is not { } stat || stat.Uid != writer || (stat.Mode & fileTypeAndMode) != privateRegularFile)
+        {
+            throw new IOException($"Cannot recover partial archive '{Path.Combine(directory, name)}': expected a regular file owned by the user running CUSTOS with mode 0600.");
+        }
+
+        File.Delete(temporary);
+    }
+
+    private static unsafe bool CanRecoverInterruptedArchive(SafeFileHandle directory)
+    {
+        // Linux x64 and arm64 put f_type (long) first. Use the actual directory's filesystem, even if its mount path moved.
+        // On network mounts, flock can be host-local depending on the mount options.
+        byte* stats = stackalloc byte[128];
+        return ReadFileSystemStats(directory, stats) == 0 && *(long*)stats is 0xef53 or 0x58465342; // ext family, XFS
     }
 
     private static string[] SnapshotPaths(string root, IReadOnlyList<string> absolutePaths)
@@ -258,4 +323,10 @@ internal static partial class CarbonioArchive
 
     [LibraryImport("libc", EntryPoint = "fsync", SetLastError = true)]
     private static partial int SyncDirectory(SafeFileHandle directory);
+
+    [LibraryImport("libc", EntryPoint = "flock", SetLastError = true)]
+    private static partial int Lock(SafeFileHandle directory, int operation);
+
+    [LibraryImport("libc", EntryPoint = "fstatfs")]
+    private static unsafe partial int ReadFileSystemStats(SafeFileHandle directory, byte* stats);
 }

@@ -16,7 +16,7 @@ internal static partial class CarbonioLvmSnapshot
 
     internal static async Task CaptureAsync(LogicalVolume origin, long extents, string fileSystem,
         IReadOnlyList<string> absolutePaths, string outputPath, CancellationToken token, bool replace = false,
-        Action? confirmLayout = null)
+        Action<string>? confirmLayout = null)
     {
         token.ThrowIfCancellationRequested();
         if (!Native.IsRoot)
@@ -96,7 +96,7 @@ internal static partial class CarbonioLvmSnapshot
             }
 
             bool SnapshotValid() => VolumesStillValid() && SnapshotMountAt(mountPoint, fileSystem, snapshot)?.MountId == mount.MountId;
-            confirmLayout?.Invoke();
+            confirmLayout?.Invoke(mountPoint);
             token.ThrowIfCancellationRequested();
             if (!SnapshotValid())
             {
@@ -383,7 +383,7 @@ internal static partial class CarbonioLvmSnapshot
     {
         internal string FullName => Group + "/" + Name;
         private bool Active => Attributes.Length > 4 && Attributes[4] == 'a' && Major > 0 && Minor >= 0;
-        internal bool IsClassicOrigin => Active && Attributes[0] is '-' or 'o';
+        internal bool IsClassicOrigin => Major > 0 && Minor >= 0 && LogicalVolume.IsActiveClassicOrigin(Attributes);
         internal bool IsOwnedSnapshot => Attributes.StartsWith('s') && IsSnapshotName(Name)
             && Tags.Split(',').Contains(SnapshotTag, StringComparer.Ordinal);
         internal bool IsUsableSnapshot => Active && Percent is >= 0 and < 100;

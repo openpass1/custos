@@ -11,6 +11,10 @@ internal sealed record LogicalVolume(
     /// <summary>"ubuntu-vg/ubuntu-lv", as the LVM tools take it.</summary>
     public string FullName => Group + "/" + Name;
 
+    // A conventional active LV or an active origin with existing classic snapshots.
+    internal static bool IsActiveClassicOrigin(string attributes) =>
+        attributes.Length > 4 && attributes[4] == 'a' && attributes[0] is '-' or 'o';
+
     public bool IsThin => Attributes.Length > 0 && Attributes[0] == 'V';
 
     public bool IsSnapshot => Attributes.Length > 0 && Attributes[0] is 's' or 'S';

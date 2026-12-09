@@ -8,6 +8,24 @@ internal sealed record CarbonioVolume(int Id, string Type, string Path, bool Cur
 
 internal static partial class CarbonioInventory
 {
+    internal static void CheckLocalServer()
+    {
+        const string query = "/opt/zextras/bin/zmhostname && /opt/zextras/bin/zmprov -l gas";
+        string? output = ReadOutput("runuser", ["--login", "zextras", "--command", query]);
+        if (output is null || !IsSingleServer(output))
+        {
+            throw new IOException(LinuxStrings.CliCarbonioSingleServer);
+        }
+    }
+
+    internal static bool IsSingleServer(string output)
+    {
+        var names = output.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+            .Where(s => !Log4jConfigurationMessage().IsMatch(s)).Select(s => s.TrimEnd('.')).ToArray();
+        return names is [var local, var registered] && Uri.CheckHostName(local) != UriHostNameType.Unknown
+            && string.Equals(local, registered, StringComparison.OrdinalIgnoreCase);
+    }
+
     internal static IReadOnlyList<CarbonioVolume> ReadVolumes()
     {
         const string volumeTool = "/opt/zextras/bin/zmvolume";

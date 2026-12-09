@@ -1,5 +1,8 @@
+using System.Diagnostics;
 using System.Formats.Tar;
 using System.IO.Compression;
+using System.Security.Cryptography;
+using System.Text;
 using Custos.Service.Platform;
 
 namespace Custos.Linux.Tests;
@@ -123,6 +126,99 @@ public sealed class CarbonioArchiveTests
         Assert.Empty(Directory.EnumerateFileSystemEntries(directory));
     }
 
+    [Fact]
+    public async Task A_retry_recovers_the_partial_archive_only_after_the_previous_writer_was_killed()
+    {
+        string? flock = Tool.Find("flock");
+        Assert.SkipWhen(flock is null, "The test needs flock to simulate an interrupted writer.");
+        string snapshot = SnapshotWithMessage();
+        string output = Target();
+        string directory = Path.GetDirectoryName(output)!;
+        string partial = PartialName(output);
+        string unrelated = Path.Combine(directory, ".custos-carbonio-unrelated.partial");
+        File.WriteAllText(unrelated, "unrelated contents");
+        CancellationToken token = TestContext.Current.CancellationToken;
+        var start = new ProcessStartInfo(flock!) { UseShellExecute = false, RedirectStandardOutput = true };
+        foreach (string argument in new[] { "--exclusive", "--no-fork", directory, "/bin/sh", "-c",
+                     "umask 077; printf %s interrupted > \"$1\" && printf '%s\\n' ready && exec sleep 120", "sh", partial })
+        {
+            start.ArgumentList.Add(argument);
+        }
+
+        using var writer = Process.Start(start)!;
+        try
+        {
+            string? ready = await writer.StandardOutput.ReadLineAsync(token).AsTask().WaitAsync(TimeSpan.FromSeconds(10), token);
+            Assert.Equal("ready", ready);
+
+            var busy = await Assert.ThrowsAsync<IOException>(() => WriteWithRecoveryAsync(snapshot, output, token));
+            Assert.Contains("Another Carbonio archive", busy.Message, StringComparison.Ordinal);
+            Assert.Equal("interrupted", File.ReadAllText(partial));
+            Assert.False(File.Exists(output));
+
+            writer.Kill();
+            await writer.WaitForExitAsync(token);
+            Assert.Equal("interrupted", File.ReadAllText(partial));
+
+            await WriteWithRecoveryAsync(snapshot, output, token);
+            Assert.Equal("new backup", ReadArchive(output)["message"].Value);
+            Assert.False(File.Exists(partial));
+            Assert.Equal("unrelated contents", File.ReadAllText(unrelated));
+        }
+        finally
+        {
+            if (!writer.HasExited)
+            {
+                writer.Kill();
+                await writer.WaitForExitAsync(CancellationToken.None);
+            }
+        }
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Recovery_refuses_a_symbolic_link_or_a_file_with_incorrect_permissions(bool symbolicLink)
+    {
+        string snapshot = SnapshotWithMessage();
+        string output = Target();
+        string partial = PartialName(output);
+        string unrelated = Path.Combine(TestPlace.NewFolder("carbonio-unrelated"), "file");
+        File.WriteAllText(unrelated, "unrelated contents");
+        if (symbolicLink)
+        {
+            File.CreateSymbolicLink(partial, unrelated);
+        }
+        else
+        {
+            File.WriteAllText(partial, "unrelated partial contents");
+            File.SetUnixFileMode(partial, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.GroupRead);
+        }
+
+        var exception = await Assert.ThrowsAsync<IOException>(() => WriteWithRecoveryAsync(snapshot, output, TestContext.Current.CancellationToken));
+
+        Assert.Contains("expected a regular file owned by the user running CUSTOS with mode 0600", exception.Message, StringComparison.Ordinal);
+        Assert.Equal("unrelated contents", File.ReadAllText(unrelated));
+        Assert.True(File.Exists(partial));
+        Assert.False(File.Exists(output));
+    }
+
+    [Fact]
+    public async Task A_filesystem_without_safe_recovery_keeps_existing_partial_files()
+    {
+        string snapshot = SnapshotWithMessage();
+        string output = Target();
+        string partial = PartialName(output);
+        File.WriteAllText(partial, "left by another host");
+        File.SetUnixFileMode(partial, UnixFileMode.UserRead | UnixFileMode.UserWrite);
+
+        await CarbonioArchive.WriteAsync(snapshot, ["/message"], output, () => true, replace: false, _ => false,
+            TestContext.Current.CancellationToken);
+
+        Assert.Equal("left by another host", File.ReadAllText(partial));
+        Assert.Equal("new backup", ReadArchive(output)["message"].Value);
+    }
+
     private static string SnapshotWithMessage()
     {
         string snapshot = TestPlace.NewFolder("carbonio-snapshot");
@@ -131,6 +227,15 @@ public sealed class CarbonioArchiveTests
     }
 
     private static string Target() => Path.Combine(TestPlace.NewFolder("carbonio-archive"), "carbonio.tar.gz");
+
+    private static string PartialName(string output)
+    {
+        string id = Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(Path.GetFileName(output))));
+        return Path.Combine(Path.GetDirectoryName(output)!, $".custos-carbonio-{id}.partial");
+    }
+
+    private static Task WriteWithRecoveryAsync(string snapshot, string output, CancellationToken token) =>
+        CarbonioArchive.WriteAsync(snapshot, ["/message"], output, () => true, replace: false, _ => true, token);
 
     private static Dictionary<string, (TarEntryType Type, string? Value)> ReadArchive(string file)
     {

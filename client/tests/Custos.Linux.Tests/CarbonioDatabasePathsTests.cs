@@ -32,6 +32,52 @@ public sealed class CarbonioDatabasePathsTests
     }
 
     [Fact]
+    public void MariaDB_refuses_InnoDB_file_per_table_data_outside_the_schema()
+    {
+        string data = TestPlace.NewFolder("carbonio-maria-isl");
+        string schema = FolderIn(data, "mailbox");
+        FileIn(schema, "messages.isl");
+
+        var error = Assert.Throws<IOException>(() => CarbonioDatabasePaths.ReadMariaDbPaths($"datadir\t{data}\n"));
+        Assert.Contains("external InnoDB table", error.Message);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void MariaDB_refuses_an_external_schema_or_table_symlink(bool schema)
+    {
+        string data = TestPlace.NewFolder("carbonio-maria-links");
+        string external = TestPlace.NewFolder("carbonio-maria-external");
+        if (schema)
+        {
+            Directory.CreateSymbolicLink(Path.Combine(data, "mailbox"), external);
+        }
+        else
+        {
+            string mailbox = FolderIn(data, "mailbox");
+            File.CreateSymbolicLink(Path.Combine(mailbox, "messages.MYD"), FileIn(external, "messages.MYD"));
+        }
+
+        var error = Assert.Throws<IOException>(() => CarbonioDatabasePaths.ReadMariaDbPaths($"datadir\t{data}\n"));
+        Assert.Contains("has a missing or external target", error.Message);
+    }
+
+    [Theory]
+    [InlineData("log_bin_basename")]
+    [InlineData("relay_log_index")]
+    public void MariaDB_requires_binary_and_relay_logs_inside_its_data_directory(string key)
+    {
+        string data = TestPlace.NewFolder("carbonio-maria-log-data");
+        string external = TestPlace.NewFolder("carbonio-maria-external-log");
+        string log = FolderIn(data, "logs");
+        Assert.Equal(new[] { data }, CarbonioDatabasePaths.ReadMariaDbPaths($"datadir\t{data}\n{key}\t{log}/mariadb\n"));
+
+        var error = Assert.Throws<IOException>(() => CarbonioDatabasePaths.ReadMariaDbPaths($"datadir\t{data}\n{key}\t{external}/mariadb\n"));
+        Assert.Contains("is outside its data directory", error.Message);
+    }
+
+    [Fact]
     public void LDAP_follows_plain_folded_and_base64_directories_in_LDIF()
     {
         string config = TestPlace.NewFolder("carbonio-ldap-config");
@@ -116,12 +162,35 @@ public sealed class CarbonioDatabasePathsTests
         string tablespaceLink = Path.Combine(tablespaces, "16399");
         Directory.CreateSymbolicLink(walLink, wal);
         Directory.CreateSymbolicLink(tablespaceLink, external);
-        string configuration = JsonSerializer.Serialize(new { data, config = primary, files = new[] { primary, hba, include } });
+        string configuration = JsonSerializer.Serialize(new { data, config = primary, files = new[] { primary, hba, include }, crl_directory = "" });
 
         Assert.Equal(new[] { data, walLink, tablespaces, tablespaceLink, primary, hba, confd, include }.Order(StringComparer.Ordinal),
             CarbonioDatabasePaths.ReadPostgresPaths(data, configuration));
 
         Directory.CreateSymbolicLink(Path.Combine(tablespaces, "16400"), Path.Combine(data, "missing-tablespace"));
+        Assert.Throws<IOException>(() => CarbonioDatabasePaths.ReadPostgresPaths(data, configuration));
+    }
+
+    [Fact]
+    public void PostgreSQL_includes_relative_TLS_files_and_external_certificate_links()
+    {
+        string data = TestPlace.NewFolder("carbonio-postgres-tls-data");
+        FolderIn(data, "pg_wal");
+        FolderIn(data, "pg_tblspc");
+        string config = FileIn(data, "postgresql.conf");
+        string key = FileIn(data, "server.key");
+        string ssl = TestPlace.NewFolder("carbonio-postgres-ssl");
+        string certTarget = FileIn(ssl, "live.crt");
+        string cert = Path.Combine(ssl, "server.crt");
+        File.CreateSymbolicLink(cert, certTarget);
+        string crl = FolderIn(ssl, "revoked");
+        string crlLink = Path.Combine(crl, "a8b3c560.r0");
+        File.CreateSymbolicLink(crlLink, FileIn(ssl, "revoked.pem"));
+        string configuration = JsonSerializer.Serialize(new { data, config, files = new[] { "server.key", cert }, crl_directory = crl });
+
+        var paths = CarbonioDatabasePaths.ReadPostgresPaths(data, configuration);
+        Assert.All(new[] { key, cert, crl, crlLink }, path => Assert.Contains(path, paths));
+        File.Delete(certTarget);
         Assert.Throws<IOException>(() => CarbonioDatabasePaths.ReadPostgresPaths(data, configuration));
     }
 

@@ -33,7 +33,7 @@ public sealed class CarbonioLvmSnapshotTests
             bool confirmed = false;
 
             await Assert.ThrowsAnyAsync<OperationCanceledException>(() => CarbonioLvmSnapshot.CaptureAsync(origin, 0,
-                "ext4", ["/mail"], archive, cancel.Token, confirmLayout: () =>
+                "ext4", ["/mail"], archive, cancel.Token, confirmLayout: _ =>
                 {
                     confirmed = true;
                     cancel.Cancel();
@@ -83,7 +83,7 @@ public sealed class CarbonioLvmSnapshotTests
         bool confirmed = false;
 
         await Assert.ThrowsAnyAsync<IOException>(() => CarbonioLvmSnapshot.CaptureAsync(GetOrigin(disk), 2,
-            "ext4", ["/mail"], archive, TestContext.Current.CancellationToken, confirmLayout: () =>
+            "ext4", ["/mail"], archive, TestContext.Current.CancellationToken, confirmLayout: _ =>
             {
                 confirmed = true;
                 using var changed = File.Create(Path.Combine(disk.MountPoint, "changes"));

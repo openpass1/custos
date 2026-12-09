@@ -3,38 +3,43 @@ using Custos.Core.Backup;
 namespace Custos.Service.Platform;
 
 /// <summary>All archive paths are relative to the root filesystem whose snapshot supplies the entire backup.</summary>
-internal sealed record CarbonioBackupPlan(VolumePart Source, IReadOnlyList<string> ArchivePaths)
+internal sealed record CarbonioBackupPlan(VolumePart Source, IReadOnlyList<string> ArchivePaths, IReadOnlyList<string> MailRoots)
 {
     internal static CarbonioBackupPlan Discover(TextWriter report, bool checkSpace)
     {
-        var sources = ReadSources();
+        var sources = ReadSources(out var mailRoots);
         foreach (string path in sources)
         {
             report.WriteLine("  " + path);
         }
 
         var logicalVolumes = Lvm.List(out string? problem);
-        return new CarbonioBackupPlan(SelectVolume(sources, MountTable.Read(), logicalVolumes, problem, checkSpace), sources);
+        return new CarbonioBackupPlan(SelectVolume(sources, MountTable.Read(), logicalVolumes, problem, checkSpace), sources, mailRoots);
     }
 
     // Repeat discovery immediately after snapshot creation so a new or relocated volume cannot quietly fall out of the archive.
-    internal void ConfirmLayout()
+    internal void ConfirmLayout(string snapshot, CancellationToken token)
     {
-        var paths = ReadSources();
-        if (!ArchivePaths.SequenceEqual(paths, StringComparer.Ordinal) || RootMount(paths, MountTable.Read()) != Source.Mount)
+        var paths = ReadSources(out var mailRoots);
+        if (!ArchivePaths.SequenceEqual(paths, StringComparer.Ordinal) || !MailRoots.SequenceEqual(mailRoots, StringComparer.Ordinal)
+            || RootMount(paths, MountTable.Read()) != Source.Mount)
         {
             throw new IOException(LinuxStrings.CliCarbonioLayoutChanged);
         }
+
+        CarbonioMailLinks.Validate(snapshot, MailRoots, ArchivePaths, token);
     }
 
-    private static IReadOnlyList<string> ReadSources()
+    private static IReadOnlyList<string> ReadSources(out IReadOnlyList<string> mailRoots)
     {
+        CarbonioInventory.CheckLocalServer();
         var volumes = CarbonioInventory.ReadVolumes();
-        if (!volumes.Any(v => v.Current && v.Type == "primaryMessage"))
+        if (!volumes.Any(v => v.Current && v.Type == "primaryMessage") || volumes.Any(v => !Directory.Exists(v.Path)))
         {
             throw new IOException(LinuxStrings.CliCarbonioVolumeError);
         }
 
+        mailRoots = [.. volumes.Select(v => Native.ResolvePath(v.Path)).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal)];
         List<string> paths = ["/opt/zextras", .. volumes.Select(v => v.Path), .. CarbonioDatabasePaths.Discover()];
         foreach (string config in new[] { "/etc/zextras", "/etc/carbonio", "/var/lib/service-discover" })
         {
@@ -73,14 +78,19 @@ internal sealed record CarbonioBackupPlan(VolumePart Source, IReadOnlyList<strin
         var root = RootMount(paths, mounts);
         var part = SnapshotPlan.Describe([root], volumes, lvmError).Single();
         // Backup rechecks free extents under the lock after cleaning up a snapshot left by an interrupted run.
-        if (part.Volume is null || part.Method != SnapshotMethods.Lvm || (checkSpace && part.Problem is not null))
+        if (part.Volume is null || part.Method != SnapshotMethods.Lvm)
         {
             throw new IOException(part.Problem ?? LinuxStrings.CliCarbonioRootFs);
         }
 
-        if (part.Volume.IsThin)
+        if (!LogicalVolume.IsActiveClassicOrigin(part.Volume.Attributes))
         {
             throw new IOException(LinuxStrings.CliCarbonioClassic);
+        }
+
+        if (checkSpace && part.Problem is not null)
+        {
+            throw new IOException(part.Problem);
         }
 
         return part;

@@ -473,7 +473,7 @@ sudo custos carbonio backup --output /mnt/backup/mail.tar.gz [--replace]
     <value>Для этой копии нужна корневая файловая система ext4 или XFS на логическом томе LVM.</value>
   </data>
   <data name="CliCarbonioClassic" xml:space="preserve">
-    <value>Для этой копии нужен обычный том LVM. Для тонкого пула требуется другая проверка свободного места.</value>
+    <value>Для этой копии нужен активный обычный том LVM (линейный или с чередованием).</value>
   </data>
   <data name="CliCarbonioOtherMount" xml:space="preserve">
     <value>{0} расположен на другой точке монтирования или содержит вложенную. Снимок корневого тома не покрывает такую конфигурацию.</value>
@@ -498,5 +498,8 @@ sudo custos carbonio backup --output /mnt/backup/mail.tar.gz [--replace]
   </data>
   <data name="CliCarbonioLayoutChanged" xml:space="preserve">
     <value>При создании снимка изменились пути или точки монтирования Carbonio. Повторите копирование после завершения изменений.</value>
+  </data>
+  <data name="CliCarbonioSingleServer" xml:space="preserve">
+    <value>Не удалось подтвердить, что этот узел — единственный зарегистрированный сервер Carbonio. Проверьте zmhostname и zmprov -l gas от zextras.</value>
   </data>
 </root>

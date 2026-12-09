@@ -90,7 +90,7 @@ internal static partial class Commands
             }
 
             string path = plan.Output(output, replace);
-            await CarbonioLvmSnapshot.CaptureAsync(volume, 0, part.Mount.FileSystem, plan.ArchivePaths, path, stop.Token, replace, plan.ConfirmLayout)
+            await CarbonioLvmSnapshot.CaptureAsync(volume, 0, part.Mount.FileSystem, plan.ArchivePaths, path, stop.Token, replace, snapshot => plan.ConfirmLayout(snapshot, stop.Token))
                 .ConfigureAwait(false);
             return Done(LinuxStrings.Format(LinuxStrings.CliCarbonioSaved, path));
         }
