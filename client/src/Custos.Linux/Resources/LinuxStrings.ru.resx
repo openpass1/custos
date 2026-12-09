@@ -89,6 +89,7 @@
   custos restore help      список наборов и восстановление
   custos cloud help        подключение облачных дисков
   custos update help       канал обновлений агента Linux
+  custos carbonio inspect   проверить Carbonio на узле (параметры копирования: carbonio --help)
   custos snapshots         можно ли делать снимки томов заданий и что сделать, если нельзя
   custos connect '&lt;строка&gt;'  подключиться к сайту мониторинга (строка подключения с сайта)
   custos disconnect        отключиться от сайта
@@ -423,5 +424,82 @@ ssh -N -o ExitOnForwardFailure=yes -L 127.0.0.1:{0}:127.0.0.1:{0} USER@SERVER
   </data>
   <data name="DesktopUpdateUnavailable" xml:space="preserve">
     <value>Это обновление Linux предназначено только для агента из архива. В Monitor выберите выпуск Linux с пакетами рабочего стола для управляемого обновления.</value>
+  </data>
+  <data name="CliCarbonioHelp" xml:space="preserve">
+    <value>sudo custos carbonio inspect
+  Показать пакеты и тома почтового хранилища. Запустите от root или zextras.
+sudo custos carbonio check
+  Проверить локальные пути и свободное место LVM от root.
+sudo custos carbonio backup --output /mnt/backup/mail.tar.gz [--replace]
+  Сохранить файлы Carbonio и локальных баз из одного снимка. --replace заменяет существующий архив после успешного копирования.</value>
+  </data>
+  <data name="CliCarbonioPackages" xml:space="preserve">
+    <value>Установленные пакеты Carbonio, Mesh и сервера PostgreSQL</value>
+  </data>
+  <data name="CliCarbonioPackageError" xml:space="preserve">
+    <value>Не удалось получить установленные пакеты через dpkg-query или rpm.</value>
+  </data>
+  <data name="CliCarbonioNoPackages" xml:space="preserve">
+    <value>Подходящие пакеты не найдены.</value>
+  </data>
+  <data name="CliCarbonioNoTools" xml:space="preserve">
+    <value>Не удалось найти zmvolume или учётную запись zextras. Выполните команду на узле почтового хранилища Carbonio.</value>
+  </data>
+  <data name="CliCarbonioUser" xml:space="preserve">
+    <value>Чтобы получить список почтовых томов, выполните sudo custos carbonio inspect или запустите команду от zextras.</value>
+  </data>
+  <data name="CliCarbonioVolumeError" xml:space="preserve">
+    <value>Не удалось получить полный список томов. Проверьте почтовое хранилище этого узла и выполните /opt/zextras/bin/zmvolume -l от zextras.</value>
+  </data>
+  <data name="CliCarbonioVolumes" xml:space="preserve">
+    <value>Тома почтового хранилища и их точки монтирования</value>
+  </data>
+  <data name="CliCarbonioCurrent" xml:space="preserve">
+    <value>текущий</value>
+  </data>
+  <data name="CliCarbonioPrevious" xml:space="preserve">
+    <value>не текущий</value>
+  </data>
+  <data name="CliCarbonioMissingPath" xml:space="preserve">
+    <value>Не удалось найти этот каталог на смонтированной файловой системе.</value>
+  </data>
+  <data name="CliCarbonioRoot" xml:space="preserve">
+    <value>Для проверки готовности или резервного копирования Carbonio запустите команду от root.</value>
+  </data>
+  <data name="CliCarbonioSources" xml:space="preserve">
+    <value>Локальные источники копии Carbonio</value>
+  </data>
+  <data name="CliCarbonioRootFs" xml:space="preserve">
+    <value>Для этой копии нужна корневая файловая система ext4 или XFS на логическом томе LVM.</value>
+  </data>
+  <data name="CliCarbonioClassic" xml:space="preserve">
+    <value>Для этой копии нужен активный обычный том LVM (линейный или с чередованием).</value>
+  </data>
+  <data name="CliCarbonioOtherMount" xml:space="preserve">
+    <value>{0} расположен на другой точке монтирования или содержит вложенную. Снимок корневого тома не покрывает такую конфигурацию.</value>
+  </data>
+  <data name="CliCarbonioInvalidPath" xml:space="preserve">
+    <value>Не удалось подтвердить локальный путь для копирования {0}.</value>
+  </data>
+  <data name="CliCarbonioPlan" xml:space="preserve">
+    <value>{0} ({1}), свободно в группе {2}, размер снимка {3}.</value>
+  </data>
+  <data name="CliCarbonioOutput" xml:space="preserve">
+    <value>Укажите абсолютный путь .tar.gz в существующем каталоге вне источников копии. Путь к архиву не должен быть символической ссылкой.</value>
+  </data>
+  <data name="CliCarbonioExists" xml:space="preserve">
+    <value>Архив уже существует. Выберите другой путь или укажите --replace.</value>
+  </data>
+  <data name="CliCarbonioSaved" xml:space="preserve">
+    <value>Резервная копия Carbonio сохранена в {0}</value>
+  </data>
+  <data name="CliCarbonioCancelled" xml:space="preserve">
+    <value>Копирование Carbonio отменено.</value>
+  </data>
+  <data name="CliCarbonioLayoutChanged" xml:space="preserve">
+    <value>При создании снимка изменились пути или точки монтирования Carbonio. Повторите копирование после завершения изменений.</value>
+  </data>
+  <data name="CliCarbonioSingleServer" xml:space="preserve">
+    <value>Не удалось подтвердить, что этот узел — единственный зарегистрированный сервер Carbonio. Проверьте zmhostname и zmprov -l gas от zextras.</value>
   </data>
 </root>

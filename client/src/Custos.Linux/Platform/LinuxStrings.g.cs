@@ -367,4 +367,76 @@ static partial class LinuxStrings
 
     /// <summary>This Linux update contains only the archive agent. In Monitor, select a Linux release that includes desktop...</summary>
     public static string DesktopUpdateUnavailable => Get(nameof(DesktopUpdateUnavailable));
+
+    /// <summary>sudo custos carbonio inspect</summary>
+    public static string CliCarbonioHelp => Get(nameof(CliCarbonioHelp));
+
+    /// <summary>Installed Carbonio, Mesh and PostgreSQL server packages</summary>
+    public static string CliCarbonioPackages => Get(nameof(CliCarbonioPackages));
+
+    /// <summary>Could not read the installed packages with dpkg-query or rpm.</summary>
+    public static string CliCarbonioPackageError => Get(nameof(CliCarbonioPackageError));
+
+    /// <summary>No matching packages found.</summary>
+    public static string CliCarbonioNoPackages => Get(nameof(CliCarbonioNoPackages));
+
+    /// <summary>Could not find zmvolume or the zextras account. Run this command on the Carbonio mailstore host.</summary>
+    public static string CliCarbonioNoTools => Get(nameof(CliCarbonioNoTools));
+
+    /// <summary>To list mailstore volumes, run sudo custos carbonio inspect or use the zextras account.</summary>
+    public static string CliCarbonioUser => Get(nameof(CliCarbonioUser));
+
+    /// <summary>Could not read the full volume list. Check the local mailstore and run /opt/zextras/bin/zmvolume -l as zext...</summary>
+    public static string CliCarbonioVolumeError => Get(nameof(CliCarbonioVolumeError));
+
+    /// <summary>Mailstore volumes and their mounts</summary>
+    public static string CliCarbonioVolumes => Get(nameof(CliCarbonioVolumes));
+
+    /// <summary>current</summary>
+    public static string CliCarbonioCurrent => Get(nameof(CliCarbonioCurrent));
+
+    /// <summary>not current</summary>
+    public static string CliCarbonioPrevious => Get(nameof(CliCarbonioPrevious));
+
+    /// <summary>Could not locate this directory on a mounted filesystem.</summary>
+    public static string CliCarbonioMissingPath => Get(nameof(CliCarbonioMissingPath));
+
+    /// <summary>Run the Carbonio backup check or backup as root.</summary>
+    public static string CliCarbonioRoot => Get(nameof(CliCarbonioRoot));
+
+    /// <summary>Local Carbonio backup sources</summary>
+    public static string CliCarbonioSources => Get(nameof(CliCarbonioSources));
+
+    /// <summary>The backup requires one root filesystem on an ext4 or XFS logical volume.</summary>
+    public static string CliCarbonioRootFs => Get(nameof(CliCarbonioRootFs));
+
+    /// <summary>This backup requires an active conventional LVM origin (linear or striped).</summary>
+    public static string CliCarbonioClassic => Get(nameof(CliCarbonioClassic));
+
+    /// <summary>{0} is on another mount or contains a nested mount. A root volume snapshot cannot capture this layout.</summary>
+    public static string CliCarbonioOtherMount => Get(nameof(CliCarbonioOtherMount));
+
+    /// <summary>Cannot establish a local backup path for {0}.</summary>
+    public static string CliCarbonioInvalidPath => Get(nameof(CliCarbonioInvalidPath));
+
+    /// <summary>{0} ({1}), VG free {2}, planned snapshot {3}.</summary>
+    public static string CliCarbonioPlan => Get(nameof(CliCarbonioPlan));
+
+    /// <summary>Specify an absolute .tar.gz path in an existing directory outside the backup sources. The output must not b...</summary>
+    public static string CliCarbonioOutput => Get(nameof(CliCarbonioOutput));
+
+    /// <summary>The archive already exists. Use another path or specify --replace.</summary>
+    public static string CliCarbonioExists => Get(nameof(CliCarbonioExists));
+
+    /// <summary>Saved Carbonio backup to {0}</summary>
+    public static string CliCarbonioSaved => Get(nameof(CliCarbonioSaved));
+
+    /// <summary>Carbonio backup cancelled.</summary>
+    public static string CliCarbonioCancelled => Get(nameof(CliCarbonioCancelled));
+
+    /// <summary>Carbonio source paths or mounts changed while taking the snapshot. Repeat the backup after the layout stabi...</summary>
+    public static string CliCarbonioLayoutChanged => Get(nameof(CliCarbonioLayoutChanged));
+
+    /// <summary>Could not confirm a single registered Carbonio server matching this host. Check zmhostname and zmprov -l ga...</summary>
+    public static string CliCarbonioSingleServer => Get(nameof(CliCarbonioSingleServer));
 }

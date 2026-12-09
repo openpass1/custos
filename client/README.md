@@ -352,6 +352,65 @@ custos snapshots                                 # the volumes and their state
 **Commands:** `custos status` (the service, the tasks, the connection), `custos run <task>`, `custos stop`,
 `custos log -f`, `custos snapshots`, `custos connect '<line>'`, `custos disconnect`, `custos version`, `custos help`.
 
+**Carbonio CE Mailstore inventory.** Run `sudo custos carbonio inspect` on the Mailstore host. The local command works
+independently of the CUSTOS service. When run as root, it uses `runuser` to call `zmvolume -l` in a `zextras` login
+session. You can also run `custos carbonio inspect` as `zextras`. The command lists Carbonio packages installed with
+dpkg or RPM. Mailstore must respond to list all mail volumes. For each volume, the report shows its configured path,
+mount point and filesystem type. [Carbonio volume listing](https://github.com/zextras/carbonio-mailbox/blob/42bcf7261150de9a298d82c0535efccbb79ee79d/store/src/main/java/com/zimbra/cs/volume/VolumeCLI.java#L148-L163)
+
+For `inspect`, exit code `0` means the inventory is complete, `2` means it is incomplete and `1` means invalid arguments.
+
+**Back up Carbonio CE without stopping the mail service.** On a single server, the Linux client can archive the local
+Mailstore, LDAP and PostgreSQL from one classic LVM snapshot of the root filesystem (ext4 or XFS). The archive
+includes the selected configuration and data paths, including older mail volumes. Ubuntu uses dpkg and RHEL 8/9 uses RPM.
+On both platforms the client locates the active PostgreSQL cluster through its local process and socket and checks
+its data, WAL and tablespace paths. The archive includes every database in that cluster. A host with multiple active
+clusters requires a separate backup configuration. The check confirms the local hostname is the only server registered
+in Carbonio. External InnoDB table directories and external binary or relay logs require their own backup arrangement.
+
+```sh
+sudo custos carbonio check
+sudo custos carbonio backup --output /mnt/backup/mail.tar.gz
+```
+
+`check` reports the paths and tests snapshot readiness without creating a snapshot. All selected data must be on the
+same root LV. Its volume group needs free extents to hold the blocks that change while the archive is being written.
+The backup reads from the snapshot while Carbonio continues to serve mail. Other nodes, remote object storage and
+separate filesystems need their own recovery plan. This archive is intended for restoring the selected services on a
+compatible installation. Restoring a bootable system or an individual mailbox requires additional tooling.
+
+Use an existing output directory outside the selected sources, preferably on another mounted filesystem. The directory
+must be owned by root and writable only by its owner. The archive contains credentials and is created with mode
+`0600`. GNU tar stores numeric owners, permissions, ACLs, extended attributes and SELinux labels. A successful backup
+returns `0`. Failure returns a nonzero exit code. Use `--replace` for repeated runs with the same filename. CUSTOS
+replaces the previous archive atomically once the new archive is complete and the snapshot has passed verification.
+
+**Schedule with CUSTOS Monitor.** In the Linux task's **Before copying** events, choose **run a program**. For the
+standalone agent, enter `/opt/custos/custos` as the program and `carbonio backup --output /mnt/backup/mail.tar.gz --replace`
+as its arguments. Set the timeout to cover an entire archive run and select **abort the task if a "before" event fails**.
+Add the completed `/mnt/backup/mail.tar.gz` file as the task's source and configure the schedule, retention and backup
+destinations. An unsuccessful preparation then stops the task before it can copy yesterday's archive.
+
+**Test a restore.**
+
+1. Prepare an isolated host with the same Carbonio and database versions, service UIDs/GIDs and source paths. Keep it
+   disconnected from production and disable mail delivery. Stop the test instance's services. Mount its offline system
+   tree at `/mnt/carbonio-restore` on a recovery host. Start with empty target database directories so an older cluster's
+   files cannot be mixed into the restored data.
+2. Check the archive and inspect the member names. Restore as root into that offline tree, on a filesystem that supports
+   the original ACLs and extended attributes.
+
+   ```sh
+   sudo gzip -t /mnt/backup/mail.tar.gz
+   sudo tar -tzf /mnt/backup/mail.tar.gz
+   sudo tar --extract --gzip --file=/mnt/backup/mail.tar.gz --directory=/mnt/carbonio-restore \
+     --numeric-owner --same-owner --same-permissions --acls --xattrs --xattrs-include='*' --selinux
+   ```
+
+3. Boot the isolated test instance and start its services. Check MariaDB and PostgreSQL recovery logs, verify that a
+   restored user can sign in through LDAP, then open a known message, its attachment and an older folder. Verify folder
+   permissions with a second account. A successful restore test establishes what this backup covers for your installation.
+
 **Check backup paths.** Run `sudo custos test 'Documents'` to test a saved task by name or ID. The command shows queued
 and scanning states, detected conflicts and the path to the full report. Ctrl+C stops waiting while the service continues.
 Use `custos test --status 'Documents'` to read the current state or the last result. Exit code 0 means the configured task
