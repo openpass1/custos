@@ -368,7 +368,7 @@ static partial class LinuxStrings
     /// <summary>This Linux update contains only the archive agent. In Monitor, select a Linux release that includes desktop...</summary>
     public static string DesktopUpdateUnavailable => Get(nameof(DesktopUpdateUnavailable));
 
-    /// <summary>Usage: sudo custos carbonio inspect</summary>
+    /// <summary>sudo custos carbonio inspect</summary>
     public static string CliCarbonioHelp => Get(nameof(CliCarbonioHelp));
 
     /// <summary>Installed Carbonio, Mesh and PostgreSQL server packages</summary>
@@ -400,4 +400,40 @@ static partial class LinuxStrings
 
     /// <summary>Could not locate this directory on a mounted filesystem.</summary>
     public static string CliCarbonioMissingPath => Get(nameof(CliCarbonioMissingPath));
+
+    /// <summary>Run the Carbonio backup check or backup as root.</summary>
+    public static string CliCarbonioRoot => Get(nameof(CliCarbonioRoot));
+
+    /// <summary>Local Carbonio backup sources</summary>
+    public static string CliCarbonioSources => Get(nameof(CliCarbonioSources));
+
+    /// <summary>The backup requires one root filesystem on an ext4 or XFS logical volume.</summary>
+    public static string CliCarbonioRootFs => Get(nameof(CliCarbonioRootFs));
+
+    /// <summary>This backup supports classic LVM snapshots. Thin pools require a different snapshot space check.</summary>
+    public static string CliCarbonioClassic => Get(nameof(CliCarbonioClassic));
+
+    /// <summary>{0} is on another mount or contains a nested mount. A root volume snapshot cannot capture this layout.</summary>
+    public static string CliCarbonioOtherMount => Get(nameof(CliCarbonioOtherMount));
+
+    /// <summary>Cannot establish a local backup path for {0}.</summary>
+    public static string CliCarbonioInvalidPath => Get(nameof(CliCarbonioInvalidPath));
+
+    /// <summary>{0} ({1}), VG free {2}, planned snapshot {3}.</summary>
+    public static string CliCarbonioPlan => Get(nameof(CliCarbonioPlan));
+
+    /// <summary>Specify an absolute .tar.gz path in an existing directory outside the backup sources. The output must not b...</summary>
+    public static string CliCarbonioOutput => Get(nameof(CliCarbonioOutput));
+
+    /// <summary>The archive already exists. Use another path or specify --replace.</summary>
+    public static string CliCarbonioExists => Get(nameof(CliCarbonioExists));
+
+    /// <summary>Saved Carbonio backup to {0}</summary>
+    public static string CliCarbonioSaved => Get(nameof(CliCarbonioSaved));
+
+    /// <summary>Carbonio backup cancelled.</summary>
+    public static string CliCarbonioCancelled => Get(nameof(CliCarbonioCancelled));
+
+    /// <summary>Carbonio source paths or mounts changed while taking the snapshot. Repeat the backup after the layout stabi...</summary>
+    public static string CliCarbonioLayoutChanged => Get(nameof(CliCarbonioLayoutChanged));
 }

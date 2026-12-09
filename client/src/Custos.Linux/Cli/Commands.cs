@@ -30,7 +30,7 @@ internal static partial class Commands
             {
                 "status" => await StatusAsync().ConfigureAwait(false),
                 "snapshots" => await SnapshotsAsync().ConfigureAwait(false),
-                "carbonio" => Carbonio(rest),
+                "carbonio" => await CarbonioAsync(rest).ConfigureAwait(false),
                 "run" => await RunTaskAsync(rest).ConfigureAwait(false),
                 "test" => await TestTaskAsync(rest).ConfigureAwait(false),
                 "paths" => await TaskPathsAsync(rest).ConfigureAwait(false),

@@ -1,14 +1,27 @@
+using System.ComponentModel;
+using System.Runtime.InteropServices;
+using Custos.Core.Text;
 using Custos.Service.Platform;
 
 namespace Custos.Linux.Cli;
 
 internal static partial class Commands
 {
-    private static int Carbonio(string[] args)
+    private static async Task<int> CarbonioAsync(string[] args)
     {
-        if (args is [] or ["help" or "--help" or "-h"] or ["inspect", "--help" or "-h"])
+        if (args is [] or ["help" or "--help" or "-h"] or ["inspect" or "check" or "backup", "--help" or "-h"])
         {
             return Done(LinuxStrings.CliCarbonioHelp);
+        }
+
+        if (args is ["check"])
+        {
+            return await CarbonioBackupAsync(null, false).ConfigureAwait(false);
+        }
+
+        if (args is ["backup", "--output", _] or ["backup", "--output", _, "--replace"])
+        {
+            return await CarbonioBackupAsync(args[2], args.Length == 4).ConfigureAwait(false);
         }
 
         if (args is not ["inspect"])
@@ -31,32 +44,70 @@ internal static partial class Commands
             }
         }
 
-        const string volumeTool = "/opt/zextras/bin/zmvolume";
-        var account = Native.Account("zextras");
-        if (!File.Exists(volumeTool) || account is null)
+        IReadOnlyList<CarbonioVolume> volumes;
+        try
         {
-            return Incomplete(LinuxStrings.CliCarbonioNoTools);
+            volumes = CarbonioInventory.ReadVolumes();
         }
-
-        string program = volumeTool;
-        string[] arguments = ["-l"];
-        if (Native.IsRoot)
+        catch (IOException ex)
         {
-            program = "runuser";
-            arguments = ["--login", "--command", volumeTool + " -l", "zextras"];
-        }
-        else if (Native.geteuid() != account.Uid)
-        {
-            return Incomplete(LinuxStrings.CliCarbonioUser);
-        }
-
-        if (CarbonioInventory.ReadOutput(program, arguments) is not { } output || CarbonioInventory.ParseVolumes(output) is not { } volumes)
-        {
-            return Incomplete(LinuxStrings.CliCarbonioVolumeError);
+            return Incomplete(ex.Message);
         }
 
         bool located = WriteVolumes(volumes, MountTable.Read(), Console.Out);
         return located && packages?.Keys.Any(k => k.StartsWith("carbonio-", StringComparison.Ordinal)) == true ? 0 : 2;
+    }
+
+    private static async Task<int> CarbonioBackupAsync(string? output, bool replace)
+    {
+        if (!Native.IsRoot)
+        {
+            return Incomplete(LinuxStrings.CliCarbonioRoot);
+        }
+
+        using var stop = new CancellationTokenSource();
+        using var interrupt = PosixSignalRegistration.Create(PosixSignal.SIGINT, Cancel);
+        using var terminate = PosixSignalRegistration.Create(PosixSignal.SIGTERM, Cancel);
+        try
+        {
+            foreach (string tool in new[] { "tar", "gzip", "lvs", "lvcreate", "lvremove", "mount", "umount" })
+            {
+                if (Tool.Find(tool) is null)
+                {
+                    return Incomplete(LinuxStrings.Format(LinuxStrings.ReasonToolMissing, tool));
+                }
+            }
+
+            Console.WriteLine(LinuxStrings.CliCarbonioSources);
+            var plan = CarbonioBackupPlan.Discover(Console.Out, checkSpace: output is null);
+            var part = plan.Source;
+            var volume = part.Volume!;
+            Console.WriteLine(LinuxStrings.Format(LinuxStrings.CliCarbonioPlan, volume.FullName, part.Mount.FileSystem,
+                Sizes.Format(volume.GroupFree), Sizes.Format(part.Extents * volume.ExtentSize)));
+            if (output is null)
+            {
+                return 0;
+            }
+
+            string path = plan.Output(output, replace);
+            await CarbonioLvmSnapshot.CaptureAsync(volume, 0, part.Mount.FileSystem, plan.ArchivePaths, path, stop.Token, replace, plan.ConfirmLayout)
+                .ConfigureAwait(false);
+            return Done(LinuxStrings.Format(LinuxStrings.CliCarbonioSaved, path));
+        }
+        catch (OperationCanceledException) when (stop.IsCancellationRequested)
+        {
+            return Fail(LinuxStrings.CliCarbonioCancelled);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or Win32Exception)
+        {
+            return output is null ? Incomplete(ex.Message) : Fail(ex.Message);
+        }
+
+        void Cancel(PosixSignalContext signal)
+        {
+            signal.Cancel = true;
+            stop.Cancel();
+        }
     }
 
     internal static bool WriteVolumes(IReadOnlyList<CarbonioVolume> volumes, MountTable mounts, TextWriter output)

@@ -87,10 +87,10 @@ internal static class Lvm
         volumes.FirstOrDefault(v => v.Major == mount.Major && v.Minor == mount.Minor && v.Major >= 0);
 
     /// <summary>Creates a snapshot of <paramref name="origin"/> with this many extents of its group; null or the reason.</summary>
-    public static string? CreateSnapshot(LogicalVolume origin, string name, long extents)
+    public static string? CreateSnapshot(LogicalVolume origin, string name, long extents, string tag = Tag)
     {
         var (code, output) = Tool.Run("lvcreate",
-            ["--snapshot", "--name", name, "--extents", extents.ToString(CultureInfo.InvariantCulture), "--addtag", Tag, origin.FullName],
+            ["--snapshot", "--name", name, "--extents", extents.ToString(CultureInfo.InvariantCulture), "--addtag", tag, origin.FullName],
             TimeSpan.FromMinutes(5));
         return code == 0 ? null : Tool.Reason(output, "lvcreate", code);
     }

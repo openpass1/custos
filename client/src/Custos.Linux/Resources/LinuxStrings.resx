@@ -89,7 +89,7 @@ Usage:
   custos restore help      list and restore backup sets
   custos cloud help        connect to cloud drives
   custos update help       manage the Linux agent update channel
-  custos carbonio inspect   list Carbonio packages and mailstore volumes on this host
+  custos carbonio inspect   inspect Carbonio on this host (carbonio --help for backup)
   custos snapshots         whether the volumes of the tasks can have snapshots, and what to do if not
   custos connect '&lt;line&gt;'  connect to the monitoring site (the connection line from the site)
   custos disconnect        disconnect from the site
@@ -426,8 +426,12 @@ Changing the channel, checking and installing require local administrator rights
     <value>This Linux update contains only the archive agent. In Monitor, select a Linux release that includes desktop packages for managed updates.</value>
   </data>
   <data name="CliCarbonioHelp" xml:space="preserve">
-    <value>Usage: sudo custos carbonio inspect
-Show installed Carbonio packages and mailstore volumes on this host. Run as root or zextras.</value>
+    <value>sudo custos carbonio inspect
+  Show installed packages and mailstore volumes. Run as root or zextras.
+sudo custos carbonio check
+  Check local backup paths and LVM snapshot space as root.
+sudo custos carbonio backup --output /mnt/backup/mail.tar.gz [--replace]
+  Archive local Carbonio and database files from one snapshot. --replace atomically replaces an existing archive.</value>
   </data>
   <data name="CliCarbonioPackages" xml:space="preserve">
     <value>Installed Carbonio, Mesh and PostgreSQL server packages</value>
@@ -458,5 +462,41 @@ Show installed Carbonio packages and mailstore volumes on this host. Run as root
   </data>
   <data name="CliCarbonioMissingPath" xml:space="preserve">
     <value>Could not locate this directory on a mounted filesystem.</value>
+  </data>
+  <data name="CliCarbonioRoot" xml:space="preserve">
+    <value>Run the Carbonio backup check or backup as root.</value>
+  </data>
+  <data name="CliCarbonioSources" xml:space="preserve">
+    <value>Local Carbonio backup sources</value>
+  </data>
+  <data name="CliCarbonioRootFs" xml:space="preserve">
+    <value>The backup requires one root filesystem on an ext4 or XFS logical volume.</value>
+  </data>
+  <data name="CliCarbonioClassic" xml:space="preserve">
+    <value>This backup supports classic LVM snapshots. Thin pools require a different snapshot space check.</value>
+  </data>
+  <data name="CliCarbonioOtherMount" xml:space="preserve">
+    <value>{0} is on another mount or contains a nested mount. A root volume snapshot cannot capture this layout.</value>
+  </data>
+  <data name="CliCarbonioInvalidPath" xml:space="preserve">
+    <value>Cannot establish a local backup path for {0}.</value>
+  </data>
+  <data name="CliCarbonioPlan" xml:space="preserve">
+    <value>{0} ({1}), VG free {2}, planned snapshot {3}.</value>
+  </data>
+  <data name="CliCarbonioOutput" xml:space="preserve">
+    <value>Specify an absolute .tar.gz path in an existing directory outside the backup sources. The output must not be a symbolic link.</value>
+  </data>
+  <data name="CliCarbonioExists" xml:space="preserve">
+    <value>The archive already exists. Use another path or specify --replace.</value>
+  </data>
+  <data name="CliCarbonioSaved" xml:space="preserve">
+    <value>Saved Carbonio backup to {0}</value>
+  </data>
+  <data name="CliCarbonioCancelled" xml:space="preserve">
+    <value>Carbonio backup cancelled.</value>
+  </data>
+  <data name="CliCarbonioLayoutChanged" xml:space="preserve">
+    <value>Carbonio source paths or mounts changed while taking the snapshot. Repeat the backup after the layout stabilizes.</value>
   </data>
 </root>

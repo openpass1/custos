@@ -8,6 +8,35 @@ internal sealed record CarbonioVolume(int Id, string Type, string Path, bool Cur
 
 internal static partial class CarbonioInventory
 {
+    internal static IReadOnlyList<CarbonioVolume> ReadVolumes()
+    {
+        const string volumeTool = "/opt/zextras/bin/zmvolume";
+        var account = Native.Account("zextras");
+        if (!File.Exists(volumeTool) || account is null)
+        {
+            throw new IOException(LinuxStrings.CliCarbonioNoTools);
+        }
+
+        string program = volumeTool;
+        string[] arguments = ["-l"];
+        if (Native.IsRoot)
+        {
+            program = "runuser";
+            arguments = ["--login", "--command", volumeTool + " -l", "zextras"];
+        }
+        else if (Native.geteuid() != account.Uid)
+        {
+            throw new IOException(LinuxStrings.CliCarbonioUser);
+        }
+
+        if (ReadOutput(program, arguments) is not { } output || ParseVolumes(output) is not { } volumes)
+        {
+            throw new IOException(LinuxStrings.CliCarbonioVolumeError);
+        }
+
+        return volumes;
+    }
+
     internal static SortedDictionary<string, string>? ReadPackages()
     {
         bool debian = File.Exists("/var/lib/dpkg/status") && Tool.Find("dpkg-query") is not null;
