@@ -70,6 +70,12 @@ jobs:
           CUSTOS_DROPBOX_CLIENT_ID: ${{ vars.CUSTOS_DROPBOX_CLIENT_ID }}
         run: .\build.ps1 -Configuration Release -Version 0.5.${{ github.run_number }} -TestUpdateVersion 0.5.${{ github.run_number }}.1
 
+      - name: Verify the standard update package for Monitor
+        run: python client/tests/check-update-package.py standard 0.5.${{ github.run_number }} client/artifacts/update/custos-0.5.${{ github.run_number }}.zip
+
+      - name: Verify the test update package for Monitor
+        run: python client/tests/check-update-package.py standard 0.5.${{ github.run_number }}.1 client/artifacts/update-test/custos-0.5.${{ github.run_number }}.1-test.zip
+
       - name: Check that the previous service can start the staged updater
         shell: pwsh
         run: |
@@ -189,6 +195,29 @@ jobs:
           }
           Stop-Process -Id $window.Id -Force
 
+      - name: Apply the test ZIP to the installed Windows service
+        shell: pwsh
+        run: |
+          $from = '0.5.${{ github.run_number }}'
+          $to = "$from.1"
+          $stage = Join-Path $env:RUNNER_TEMP 'client-update'
+          $result = Join-Path $env:RUNNER_TEMP 'client-update.json'
+          $target = Join-Path $env:ProgramFiles 'CUSTOS'
+          [IO.Compression.ZipFile]::ExtractToDirectory("$PWD/client/artifacts/update-test/custos-$to-test.zip", $stage)
+          & "$stage/Custos.Updater.exe" --install $stage --target $target --result $result --from $from --to $to
+          if ($LASTEXITCODE -ne 0) {
+            Get-Content "$env:ProgramData/CUSTOS/logs/updater.log" -Tail 60
+            throw 'The Windows updater failed.'
+          }
+          $report = Get-Content $result -Raw | ConvertFrom-Json
+          if (-not $report.ok -or $report.rolled_back -or $report.from_version -ne $from -or $report.to_version -ne $to) {
+            throw "Unexpected update result: $report"
+          }
+          if ((Get-Service CustosService).Status -ne 'Running' -or
+              (Get-FileHash "$target/CustosService.dll").Hash -ne (Get-FileHash "$stage/CustosService.dll").Hash) {
+            throw 'The updated service was not installed or did not stay running.'
+          }
+
   # The edition for Windows 7 SP1 and 8.1 (build.ps1 -Legacy: .NET 6, 32-bit). The runner has a newer Windows, so the
   # job exercises the installed x86 .NET 6 service, including a path check, file backup and restore, and opens the
   # WinForms interface. Windows 7 and 8.1 themselves are checked on virtual machines by hand.
@@ -214,6 +243,9 @@ jobs:
         shell: powershell
         working-directory: client
         run: .\build.ps1 -Configuration Release -Legacy -Version 0.5.${{ github.run_number }}
+
+      - name: Verify the x86 Legacy update package for Monitor
+        run: python client/tests/check-update-package.py legacy 0.5.${{ github.run_number }} client/artifacts-legacy/update/custos-legacy-0.5.${{ github.run_number }}.zip
 
       # A silent setup answers "install anyway" to its question about Windows 10 and later.
       - name: Install it and start the service
