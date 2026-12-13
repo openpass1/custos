@@ -2,6 +2,7 @@ using System.ComponentModel;
 using System.Management;
 using System.Runtime.InteropServices;
 using System.Runtime.Versioning;
+using Custos.Core;
 using Custos.Core.Backup;
 
 namespace Custos.Service.Platform;
@@ -31,11 +32,17 @@ internal sealed class ShadowCopies(string pendingFile)
                 made.Add(CreateOne(volume));
             }
         }
-        catch
+        catch (Exception ex)
         {
             foreach (var shadow in made)
             {
                 Delete(shadow.Id);
+            }
+
+            // WMI can fail before InvokeMethod (provider lookup) or after it (device lookup).
+            if (ex is ManagementException or COMException or UnauthorizedAccessException)
+            {
+                throw new BackupException(ex.Message, ex);
             }
 
             throw;
@@ -95,8 +102,22 @@ internal sealed class ShadowCopies(string pendingFile)
             throw new BackupException($"{volume}: {DescribeCode(code)}");
         }
 
-        Remember(id, add: true);
-        string? device = null;
+        try
+        {
+            Remember(id, add: true);
+            string device = Device(scope, id) ?? throw new BackupException(Messages.Format(Messages.SnapshotLost, volume));
+            return new Shadow(volume, id, device);
+        }
+        catch
+        {
+            // The caller has not yet added this shadow to the set it releases on failure.
+            Delete(id);
+            throw;
+        }
+    }
+
+    private static string? Device(ManagementScope scope, string id)
+    {
         using (var searcher = new ManagementObjectSearcher(scope, new ObjectQuery($"SELECT ID, DeviceObject FROM Win32_ShadowCopy WHERE ID = '{id}'"), new System.Management.EnumerationOptions { Context = Context() }))
         using (var found = searcher.Get())
         {
@@ -104,18 +125,15 @@ internal sealed class ShadowCopies(string pendingFile)
             {
                 using (item)
                 {
-                    device ??= item["DeviceObject"] as string;
+                    if (item["DeviceObject"] is string device && device.StartsWith(@"\\?\GLOBALROOT\Device\", StringComparison.OrdinalIgnoreCase))
+                    {
+                        return device.TrimEnd('\\');
+                    }
                 }
             }
         }
 
-        if (string.IsNullOrEmpty(device))
-        {
-            Delete(id);
-            throw new BackupException($"{volume}: the shadow copy {id} has no device.");
-        }
-
-        return new Shadow(volume, id, device.TrimEnd('\\'));
+        return null;
     }
 
     private bool Delete(string id)
@@ -137,7 +155,7 @@ internal sealed class ShadowCopies(string pendingFile)
             // Gone already counts as deleted.
             Remember(id, add: false);
         }
-        catch (Exception ex) when (ex is ManagementException or COMException or UnauthorizedAccessException)
+        catch (Exception ex) when (ex is ManagementException or COMException or UnauthorizedAccessException or IOException)
         {
             // Stays in the file; the next start tries again.
         }
@@ -243,7 +261,29 @@ internal sealed class ShadowCopies(string pendingFile)
                 }
             }
 
-            return Wow64Paths.Native(path);
+            // The engine detects the unchanged local path before the scan and applies the task's
+            // abort/continue policy. Network paths are always read via their session.
+            return path;
+        }
+
+        public string? Verify()
+        {
+            foreach (var shadow in shadows)
+            {
+                try
+                {
+                    if (!string.Equals(Device(Scope(), shadow.Id), shadow.Device, StringComparison.OrdinalIgnoreCase))
+                    {
+                        return Messages.Format(Messages.SnapshotLost, shadow.VolumeRoot);
+                    }
+                }
+                catch (Exception ex) when (ex is ManagementException or COMException or UnauthorizedAccessException)
+                {
+                    return Messages.Format(Messages.SnapshotLost, shadow.VolumeRoot) + " " + ex.Message;
+                }
+            }
+
+            return null;
         }
 
         public void Dispose()

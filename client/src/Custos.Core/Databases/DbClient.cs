@@ -12,7 +12,11 @@ public sealed record DbAccount(string User, string? Password);
 /// <param name="Version">As the server reports it ("8.0.36", "16.4").</param>
 /// <param name="Databases">All databases, the system ones included, in the order of the server.</param>
 /// <param name="DataDir">The data folder of the server; null when the account may not see it.</param>
-public sealed record DbServerInfo(string Version, IReadOnlyList<string> Databases, string? DataDir);
+public sealed record DbServerInfo(string Version, IReadOnlyList<string> Databases, string? DataDir)
+{
+    /// <summary>MySQL and MariaDB can have both «shop» and «Shop» when lower_case_table_names is zero.</summary>
+    public bool CaseSensitiveNames { get; init; }
+}
 
 /// <summary>How a dump program ended: its exit code and the last lines it wrote to stderr.</summary>
 public readonly record struct DbDumpExit(int Code, string Errors);
@@ -88,6 +92,8 @@ public sealed class ProcessDbClient(TaskDatabaseServer server, DbAccount? accoun
 
     private int Port => _server.Port ?? DbEngines.DefaultPort(_server.Engine);
 
+    private string Host => _server.Host.StartsWith('[') && _server.Host.EndsWith(']') ? _server.Host[1..^1] : _server.Host;
+
     public DbServerInfo Inspect(CancellationToken cancellationToken)
     {
         string tool = QueryTool();
@@ -104,7 +110,8 @@ public sealed class ProcessDbClient(TaskDatabaseServer server, DbAccount? accoun
             var databases = new List<string>();
             foreach (string record in output.Split('\0', StringSplitOptions.RemoveEmptyEntries))
             {
-                string[] fields = record.TrimStart('\n', '\r').Split('\u001f');
+                string row = record.TrimStart('\n', '\r');
+                string[] fields = row.Split('\u001f', 3);
                 if (fields[0] == "v" && fields.Length >= 3)
                 {
                     version = fields[1];
@@ -112,27 +119,41 @@ public sealed class ProcessDbClient(TaskDatabaseServer server, DbAccount? accoun
                 }
                 else if (fields[0] == "d" && fields.Length >= 2)
                 {
-                    databases.Add(fields[1]);
+                    // Everything after the first separator belongs to the name, even another U+001F.
+                    databases.Add(row[2..]);
                 }
+            }
+
+            if (string.IsNullOrWhiteSpace(version))
+            {
+                throw new DbException(Messages.Format(Messages.DbNoAnswer, Path.GetFileName(tool)));
             }
 
             return new DbServerInfo(version, databases, dataDir);
         }
         else
         {
-            // The first line: version and data folder; then one database per line (batch mode escapes \t \n \\).
+            // Ask the server for its case rules, which can differ from those of the computer running CUSTOS.
             string output = Query(tool, [.. MySqlConnection(), $"--connect-timeout={ConnectTimeoutSeconds}", "--batch", "--skip-column-names",
-                "-e", "SELECT VERSION(), @@datadir; SHOW DATABASES"], cancellationToken);
+                "-e", "SELECT VERSION(), @@datadir, @@port, @@lower_case_table_names; SHOW DATABASES"], cancellationToken);
             string[] lines = output.Replace("\r\n", "\n", StringComparison.Ordinal).Split('\n', StringSplitOptions.RemoveEmptyEntries);
-            if (lines.Length == 0)
+            string[] first = lines.Length == 0 ? [] : lines[0].Split('\t');
+            if (first.Length != 4 || first[0].Length == 0 || first[3] is not ("0" or "1" or "2")
+                || !int.TryParse(first[2], NumberStyles.None, CultureInfo.InvariantCulture, out int actualPort))
             {
                 throw new DbException(Messages.Format(Messages.DbNoAnswer, Path.GetFileName(tool)));
             }
 
-            string[] first = lines[0].Split('\t');
+            // A standard socket can belong to a different instance. Socket-only servers report port zero.
+            // A TCP connection, on the other hand, may legitimately use a forwarded port.
+            if (local is not null && actualPort != 0 && actualPort != Port)
+            {
+                throw new DbException(Messages.Format(Messages.DbSocketPortMismatch, actualPort, Port));
+            }
+
             string version = Unescape(first[0]);
-            string? dataDir = first.Length > 1 && first[1] != "NULL" ? Unescape(first[1]) : null;
-            return new DbServerInfo(version, [.. lines.Skip(1).Select(Unescape)], dataDir);
+            string? dataDir = first[1] == "NULL" ? null : Unescape(first[1]);
+            return new DbServerInfo(version, [.. lines.Skip(1).Select(Unescape)], dataDir) { CaseSensitiveNames = first[3] == "0" };
         }
     }
 
@@ -153,7 +174,7 @@ public sealed class ProcessDbClient(TaskDatabaseServer server, DbAccount? accoun
             }
 
             string pgDump = DbTools.DumpTool(_server.BinDir, _server.Engine) ?? throw Missing("pg_dump");
-            return Launch(pgDump, [.. PostgresConnection(null), database], Environment(), cancellationToken);
+            return Launch(pgDump, [.. PostgresConnection(null), DbTools.PostgresDatabaseArgument(database)], Environment(), cancellationToken);
         }
 
         // A MariaDB set up as MySQL still has --system=users (and roles SHOW CREATE USER does not take).
@@ -238,10 +259,28 @@ public sealed class ProcessDbClient(TaskDatabaseServer server, DbAccount? accoun
 
     private List<string> MySqlConnection()
     {
-        // "localhost" makes the programs of MySQL and MariaDB use the socket of the server.
-        List<string> arguments = local is null ? [$"--host={_server.Host}", $"--port={Port.ToString(CultureInfo.InvariantCulture)}"]
-            : local.Socket is { } socket ? ["--host=localhost", $"--socket={socket}"]
-            : ["--host=localhost"];
+        List<string> arguments = [];
+        if (local is not null)
+        {
+            arguments.Add("--protocol=SOCKET");
+            arguments.Add("--host=localhost");
+            if (local.Socket is { } socket)
+            {
+                arguments.Add($"--socket={socket}");
+            }
+        }
+        else
+        {
+            // A Unix client can ignore --port on localhost and use its default socket. Preserve the client's
+            // normal localhost behaviour only on the standard port, never on a port selected for another instance.
+            if (Port != DbEngines.DefaultPort(_server.Engine) || !string.Equals(_server.Host, "localhost", StringComparison.OrdinalIgnoreCase))
+            {
+                arguments.Add("--protocol=TCP");
+            }
+
+            arguments.Add($"--host={Host}");
+            arguments.Add($"--port={Port.ToString(CultureInfo.InvariantCulture)}");
+        }
         if (account is { User.Length: > 0 })
         {
             arguments.Add($"--user={account.User}");
@@ -254,7 +293,7 @@ public sealed class ProcessDbClient(TaskDatabaseServer server, DbAccount? accoun
     private List<string> PostgresConnection(string? database)
     {
         // A folder as the host is where PostgreSQL keeps its socket.
-        var arguments = new List<string> { "--no-password", $"--host={local?.Socket ?? _server.Host}", $"--port={Port.ToString(CultureInfo.InvariantCulture)}" };
+        var arguments = new List<string> { "--no-password", $"--host={local?.Socket ?? Host}", $"--port={Port.ToString(CultureInfo.InvariantCulture)}" };
         if (account is { User.Length: > 0 })
         {
             arguments.Add($"--username={account.User}");

@@ -112,7 +112,7 @@ public static class ScheduleCalculator
         }
 
         string[] parts = text.Trim().Split(':');
-        if (parts.Length != 2
+        if (parts.Length != 2 || parts[0].Length is < 1 or > 2
             || !int.TryParse(parts[0], NumberStyles.None, CultureInfo.InvariantCulture, out int hours)
             || !int.TryParse(parts[1], NumberStyles.None, CultureInfo.InvariantCulture, out int minutes)
             || parts[1].Length != 2 || hours > 23 || minutes > 59)
@@ -147,16 +147,11 @@ public static class ScheduleCalculator
     {
         ArgumentNullException.ThrowIfNull(zone);
         local = DateTime.SpecifyKind(local, DateTimeKind.Unspecified);
-        if (zone.IsInvalidTime(local))
+        // All times inside a spring gap have the same first valid minute. Larger steps can
+        // overshoot it, causing SlotsOfDay to discard later, valid slots as out of order.
+        for (int i = 0; i < MinutesPerDay && zone.IsInvalidTime(local); i++)
         {
-            // Inside the gap of a "spring forward": run right after the clocks moved.
-            var shifted = local;
-            for (int i = 0; i < 8 && zone.IsInvalidTime(shifted); i++)
-            {
-                shifted = shifted.AddMinutes(30);
-            }
-
-            local = shifted;
+            local = local.AddMinutes(1);
         }
 
         var offset = zone.IsAmbiguousTime(local) ? zone.GetAmbiguousTimeOffsets(local).Max() : zone.GetUtcOffset(local);

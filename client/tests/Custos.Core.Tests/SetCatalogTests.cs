@@ -246,6 +246,40 @@ public sealed class SetCatalogTests
         Assert.Equal("Other", SetNaming.MakeUnique(temp.Path, "Other"));
     }
 
+    [Fact]
+    public void Links_survive_clock_rollback_and_ignore_uncommitted_siblings_and_differentials()
+    {
+        var full = Full("f", 0);
+        var prior = Incremental("a", 9, "f");
+        var next = Incremental("b", 8, "f");
+        prior.Header.PreviousRunId = "f";
+        next.Header.PreviousRunId = "a";
+        var diff = Differential("d", 3, "f");
+        StoredSet[] sets = [full, Incremental("sibling", 1, "f"), diff, next, prior];
+        Assert.Equal([full, prior, next], SetCatalog.RestoreChain(sets, next));
+        Assert.Equal([full, diff], SetCatalog.RestoreChain(sets, diff));
+        Assert.Empty(SetCatalog.ChainProblems(sets));
+        Assert.DoesNotContain(prior, SetCatalog.PlanAgeRetention(sets, 1, Day0.AddDays(12), "b"));
+        Assert.False(SetCatalog.CanExtend(sets, new TaskBackupState("f", null, Day0, 3, LastRunId: "d")));
+    }
+
+    [Fact]
+    public void A_cycle_a_foreign_task_and_an_ambiguous_link_are_rejected()
+    {
+        var full = Full("f", 0);
+        var first = Incremental("a", 1, "f");
+        var second = Incremental("b", 2, "f");
+        first.Header.PreviousRunId = "b";
+        second.Header.PreviousRunId = "a";
+        StoredSet[] sets = [full, first, second];
+        Assert.Equal(2, SetCatalog.ChainProblems(sets).Count);
+        Assert.Throws<InvalidDataException>(() => SetCatalog.RestoreChain(sets, second));
+        first.Header.PreviousRunId = "f";
+        Assert.Throws<InvalidDataException>(() => SetCatalog.RestoreChain([.. sets, first], second));
+        first.Header.TaskId = "foreign";
+        Assert.Throws<InvalidDataException>(() => SetCatalog.RestoreChain(sets, second));
+    }
+
     private static StoredSet Full(string runId, int day) => Set(runId, day, BackupTypes.Full, null);
 
     private static StoredSet Incremental(string runId, int day, string parent) => Set(runId, day, BackupTypes.Incremental, parent);

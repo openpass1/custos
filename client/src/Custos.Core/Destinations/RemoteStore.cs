@@ -45,6 +45,19 @@ public abstract class RemoteStore : DestinationStore
             : folder + "/" + tail;
     }
 
+    /// <summary>A name returned by a directory listing must denote exactly one child.
+    /// In particular a literal backslash on an SFTP server is not a request to descend into another folder.</summary>
+    internal string ChildPath(string folder, string name)
+    {
+        if (name is "" or "." or ".." || name.AsSpan().IndexOfAny('/', '\\', '\0') >= 0 ||
+            (Kind is Model.DestinationKinds.Ftp or Model.DestinationKinds.Ftps && name.AsSpan().IndexOfAny('\r', '\n') >= 0))
+        {
+            throw new StoreException(Messages.Format(Messages.CopyPathCannotRepresent, name));
+        }
+
+        return Combine(folder, name);
+    }
+
     public override string? Parent(string path)
     {
         if (path.Length == 0 || path == "/")

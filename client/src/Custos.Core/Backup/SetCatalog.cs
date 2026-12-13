@@ -479,39 +479,150 @@ public static partial class SetCatalog
             return [];
         }
 
-        return sets.Where(s => string.Equals(s.Header.ParentFullRunId ?? s.Header.RunId, parent, StringComparison.OrdinalIgnoreCase)
-            && (string.Equals(s.Header.RunId, parent, StringComparison.OrdinalIgnoreCase)
+        if (set.Header.PreviousRunId is not null)
+        {
+            // Time can move backwards. Retain the actual dependencies even if an older run has a later date.
+            try
+            {
+                return RestoreChain(sets, set);
+            }
+            catch (InvalidDataException)
+            {
+                // Keep surviving pieces of a damaged chain for recovery.
+                return sets.Where(s => Same(s.Header.ParentFullRunId ?? s.Header.RunId, parent));
+            }
+        }
+
+        return sets.Where(s => Same(s.Header.ParentFullRunId ?? s.Header.RunId, parent)
+            && (Same(s.Header.RunId, parent)
                 || (set.Header.BackupType == BackupTypes.Incremental && s.Header.BackupType == BackupTypes.Incremental && s.Header.StartedAt < set.Header.StartedAt)));
     }
 
-    /// <summary>
-    /// The sets a restore of <paramref name="target"/> needs, oldest first (section 6.11): the full set it builds on,
-    /// then for an incremental set every incremental set of the chain up to it, for a differential set only itself.
-    /// </summary>
+    private static bool Same(string? a, string? b) => string.Equals(a, b, StringComparison.OrdinalIgnoreCase);
+
+    // One destination at a time. Never fill a gap with another task, a sibling run made before a failed
+    // commit, or an arbitrary copy of an ambiguous run id.
+    private static Dictionary<string, StoredSet?> IndexRuns(IEnumerable<StoredSet> sets)
+    {
+        var index = new Dictionary<string, StoredSet?>(StringComparer.OrdinalIgnoreCase);
+        foreach (var set in sets)
+        {
+            if (!index.TryAdd(set.Header.RunId, set))
+            {
+                index[set.Header.RunId] = null;
+            }
+        }
+        return index;
+    }
+
+    private static StoredSet? Predecessor(Dictionary<string, StoredSet?> index, SetManifestHeader header)
+    {
+        string? id = header.PreviousRunId ?? header.ParentFullRunId;
+        if (string.IsNullOrEmpty(id) || index.GetValueOrDefault(id) is not { } set || set.Header.InPlace
+            || !Same(set.Header.TaskId, header.TaskId) || !Same(set.Header.SourceKind, header.SourceKind))
+        {
+            return null;
+        }
+
+        if (Same(id, header.ParentFullRunId))
+        {
+            return set.Header.BackupType == BackupTypes.Full ? set : null;
+        }
+
+        return header.BackupType == BackupTypes.Incremental && set.Header.BackupType == BackupTypes.Incremental
+            && set.Header.PreviousRunId is not null && Same(set.Header.ParentFullRunId, header.ParentFullRunId)
+            ? set : null;
+    }
+
+    /// <summary>Detect missing dependencies and cycles in a single task's inventory. An older incremental
+    /// manifest proves only that its full exists. This is not a content verification.</summary>
+    public static Dictionary<StoredSet, string> ChainProblems(IReadOnlyList<StoredSet> sets)
+    {
+        ArgumentNullException.ThrowIfNull(sets);
+        var index = IndexRuns(sets);
+        var checkedSets = new HashSet<StoredSet>();
+        var problems = new Dictionary<StoredSet, string>();
+        var path = new HashSet<StoredSet>();
+        foreach (var set in sets)
+        {
+            path.Clear();
+            var current = set;
+            string? problem = null;
+            while (!current.Header.InPlace && current.Header.BackupType is BackupTypes.Incremental or BackupTypes.Differential)
+            {
+                if (checkedSets.Contains(current))
+                {
+                    problem = problems.GetValueOrDefault(current);
+                    break;
+                }
+                if (!path.Add(current) || Predecessor(index, current.Header) is not { } previous)
+                {
+                    problem = MissingLink(current.Header);
+                    break;
+                }
+                current = previous;
+            }
+            foreach (var visited in path)
+            {
+                checkedSets.Add(visited);
+                if (problem is not null)
+                {
+                    problems[visited] = problem;
+                }
+            }
+        }
+        return problems;
+    }
+
+    private static string MissingLink(SetManifestHeader header) => Same(header.PreviousRunId ?? header.ParentFullRunId, header.ParentFullRunId)
+        ? Messages.Format(Messages.RestoreFullMissing, header.ParentFullSetName ?? header.ParentFullRunId)
+        : Messages.Format(Messages.RestoreChainBroken, header.SetName, header.PreviousRunId);
+
+    internal static bool CanExtend(IReadOnlyList<StoredSet> sets, TaskBackupState state)
+    {
+        if (state.LastRunId is null || IndexRuns(sets).GetValueOrDefault(state.LastRunId) is not { } last)
+        {
+            return false;
+        }
+        return last.Header.BackupType == BackupTypes.Full
+            ? Same(last.Header.RunId, state.FullRunId) && !last.Header.InPlace
+            : last.Header.BackupType == BackupTypes.Incremental && last.Header.PreviousRunId is not null &&
+                Same(last.Header.ParentFullRunId, state.FullRunId) && !ChainProblems(sets).ContainsKey(last);
+    }
+
+    /// <summary>Resolves the exact path to the selected point. Only older incrementals use date order.</summary>
     /// <exception cref="InvalidDataException">A set of the chain is missing.</exception>
     public static List<StoredSet> RestoreChain(IReadOnlyList<StoredSet> sets, StoredSet target)
     {
         ArgumentNullException.ThrowIfNull(sets);
         ArgumentNullException.ThrowIfNull(target);
-        if (target.Header.InPlace || target.Header.BackupType is BackupTypes.Full or BackupTypes.Mirror)
+        var header = target.Header;
+        if (header.InPlace || header.BackupType is BackupTypes.Full or BackupTypes.Mirror)
         {
             return [target];
         }
 
-        string? parentId = target.Header.ParentFullRunId;
-        var full = sets.FirstOrDefault(s => s.Header.BackupType == BackupTypes.Full && string.Equals(s.Header.RunId, parentId, StringComparison.OrdinalIgnoreCase))
-            ?? throw new InvalidDataException(Messages.Format(Messages.RestoreFullMissing, target.Header.ParentFullSetName ?? parentId));
-        var chain = new List<StoredSet> { full };
-        if (target.Header.BackupType == BackupTypes.Incremental)
+        var index = IndexRuns(sets.Where(s => Same(s.Header.TaskId, header.TaskId)));
+        var chain = new List<StoredSet> { target };
+        if (header.BackupType == BackupTypes.Incremental && header.PreviousRunId is null)
         {
             chain.AddRange(sets.Where(s => s.Header.BackupType == BackupTypes.Incremental
-                && string.Equals(s.Header.ParentFullRunId, parentId, StringComparison.OrdinalIgnoreCase)
-                && s.Header.StartedAt < target.Header.StartedAt
-                && !string.Equals(s.Header.RunId, target.Header.RunId, StringComparison.OrdinalIgnoreCase)));
+                && Same(s.Header.TaskId, header.TaskId) && Same(s.Header.SourceKind, header.SourceKind)
+                && Same(s.Header.ParentFullRunId, header.ParentFullRunId) && s.Header.StartedAt < header.StartedAt
+                && !Same(s.Header.RunId, header.RunId)).OrderByDescending(s => s.Header.StartedAt));
         }
 
-        chain.Add(target);
-        chain.Sort((a, b) => a.Header.StartedAt.CompareTo(b.Header.StartedAt));
+        var visited = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { header.RunId };
+        while (header.BackupType != BackupTypes.Full)
+        {
+            if (Predecessor(index, header) is not { } previous || !visited.Add(previous.Header.RunId))
+            {
+                throw new InvalidDataException(MissingLink(header));
+            }
+            chain.Add(previous);
+            header = previous.Header;
+        }
+        chain.Reverse();
         return chain;
     }
 

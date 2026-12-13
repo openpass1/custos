@@ -15,8 +15,8 @@ namespace Custos.Core.Storage;
 /// </summary>
 public sealed class AgentDatabase : IFileStateStore
 {
-    // Only macOS needs the v8 migration; existing Windows (including Legacy) and Linux databases stay at v7.
-    private static int SchemaVersion => CustosEdition.IsMac ? 8 : 7;
+    // v8 fixed the collation on macOS only. v9 adds the checked run id and the source mount baseline.
+    private const int SchemaVersion = 9;
 
     /// <summary>Most reports kept for the monitoring server; the oldest go first (A.11).</summary>
     public const int MaxReports = 10_000;
@@ -43,7 +43,7 @@ public sealed class AgentDatabase : IFileStateStore
     public TaskBackupState GetBackupState(string taskId)
     {
         using var connection = Open();
-        using var command = Command(connection, "SELECT full_run_id, full_set_name, full_at, runs_since_full, runs_since_verify, stored_checked_at, compression_ratio, last_run_id FROM task_state WHERE task_id = $task");
+        using var command = Command(connection, "SELECT full_run_id, full_set_name, full_at, runs_since_full, runs_since_verify, stored_checked_at, compression_ratio, last_run_id, source_mounts FROM task_state WHERE task_id = $task");
         command.Parameters.AddWithValue("$task", taskId);
         using var reader = command.ExecuteReader();
         if (!reader.Read())
@@ -59,7 +59,8 @@ public sealed class AgentDatabase : IFileStateStore
             reader.IsDBNull(4) ? 0 : reader.GetInt32(4),
             reader.IsDBNull(5) ? null : ParseTime(reader.GetString(5)),
             reader.IsDBNull(6) ? null : reader.GetDouble(6),
-            reader.IsDBNull(7) ? null : reader.GetString(7));
+            reader.IsDBNull(7) ? null : reader.GetString(7),
+            reader.IsDBNull(8) ? null : reader.GetString(8));
     }
 
     public Dictionary<string, FileStamp> LoadFileState(string taskId, bool baseFull)
@@ -138,6 +139,13 @@ public sealed class AgentDatabase : IFileStateStore
             state.Parameters.AddWithValue("$verify", run.Verified ? 0 : 1);
             state.Parameters.AddWithValue("$ratio", run.CompressionRatio is { } ratio ? ratio : DBNull.Value);
             state.ExecuteNonQuery();
+        }
+
+        using (var mounts = Command(connection, "UPDATE task_state SET source_mounts = $mounts WHERE task_id = $task", transaction))
+        {
+            mounts.Parameters.AddWithValue("$task", taskId);
+            mounts.Parameters.AddWithValue("$mounts", (object?)run.SourceMounts ?? DBNull.Value);
+            mounts.ExecuteNonQuery();
         }
 
         transaction.Commit();
@@ -373,16 +381,19 @@ public sealed class AgentDatabase : IFileStateStore
         using var connection = Open();
         using var transaction = connection.BeginTransaction();
         using var command = Command(connection, """
-            INSERT INTO set_checks (task_id, destination_id, set_name, checked_at, ok) VALUES ($task, $destination, $set, $at, $ok)
-            ON CONFLICT(task_id, destination_id, set_name) DO UPDATE SET checked_at = $at, ok = $ok
+            INSERT INTO set_checks (task_id, destination_id, set_name, checked_at, ok, run_id) VALUES ($task, $destination, $set, $at, $ok, $run)
+            ON CONFLICT(task_id, destination_id, set_name) DO UPDATE SET checked_at = $at, ok = $ok, run_id = $run
+            WHERE excluded.checked_at >= set_checks.checked_at
             """, transaction);
         command.Parameters.AddWithValue("$task", taskId);
         var destination = command.Parameters.Add("$destination", SqliteType.Text);
         var set = command.Parameters.Add("$set", SqliteType.Text);
         command.Parameters.AddWithValue("$at", UtcTimeConverter.ToText(checkedAt));
         var ok = command.Parameters.Add("$ok", SqliteType.Integer);
+        var run = command.Parameters.Add("$run", SqliteType.Text);
         foreach (var check in checks)
         {
+            run.Value = (object?)check.RunId ?? DBNull.Value;
             destination.Value = check.DestinationId;
             set.Value = check.SetName;
             ok.Value = check.Ok ? 1 : 0;
@@ -393,16 +404,16 @@ public sealed class AgentDatabase : IFileStateStore
     }
 
     /// <summary>The last check of each set of a task, by destination and set name.</summary>
-    public Dictionary<(string DestinationId, string SetName), (DateTimeOffset CheckedAt, bool Ok)> GetSetChecks(string taskId)
+    public Dictionary<(string DestinationId, string SetName), (DateTimeOffset CheckedAt, bool Ok, string? RunId)> GetSetChecks(string taskId)
     {
         using var connection = Open();
-        using var command = Command(connection, "SELECT destination_id, set_name, checked_at, ok FROM set_checks WHERE task_id = $task");
+        using var command = Command(connection, "SELECT destination_id, set_name, checked_at, ok, run_id FROM set_checks WHERE task_id = $task");
         command.Parameters.AddWithValue("$task", taskId);
         using var reader = command.ExecuteReader();
-        var checks = new Dictionary<(string, string), (DateTimeOffset, bool)>();
+        var checks = new Dictionary<(string, string), (DateTimeOffset, bool, string?)>();
         while (reader.Read())
         {
-            checks[(reader.GetString(0).ToUpperInvariant(), reader.GetString(1))] = (ParseTime(reader.GetString(2)), reader.GetInt64(3) != 0);
+            checks[(reader.GetString(0).ToUpperInvariant(), reader.GetString(1))] = (ParseTime(reader.GetString(2)), reader.GetInt64(3) != 0, reader.IsDBNull(4) ? null : reader.GetString(4));
         }
 
         return checks;
@@ -539,7 +550,7 @@ public sealed class AgentDatabase : IFileStateStore
         }
 
         bool rebuildMacFileState = false;
-        if (CustosEdition.IsMac && version > 0)
+        if (CustosEdition.IsMac && version is > 0 and < 8)
         {
             using var exists = Command(connection, "SELECT 1 FROM sqlite_master WHERE type='table' AND name='file_state'", transaction);
             rebuildMacFileState = exists.ExecuteScalar() is not null;
@@ -622,6 +633,22 @@ public sealed class AgentDatabase : IFileStateStore
             """, transaction))
         {
             create.ExecuteNonQuery();
+        }
+
+        // Early databases may not yet have these tables. A preview database can already have either column.
+        AddColumnIfMissing("set_checks", "run_id");
+        AddColumnIfMissing("task_state", "source_mounts");
+
+        void AddColumnIfMissing(string table, string column)
+        {
+            using var exists = Command(connection, "SELECT 1 FROM pragma_table_info($table) WHERE name = $column", transaction);
+            exists.Parameters.AddWithValue("$table", table);
+            exists.Parameters.AddWithValue("$column", column);
+            if (exists.ExecuteScalar() is null)
+            {
+                using var add = Command(connection, $"ALTER TABLE {table} ADD COLUMN {column} TEXT", transaction);
+                add.ExecuteNonQuery();
+            }
         }
 
         if (rebuildMacFileState)

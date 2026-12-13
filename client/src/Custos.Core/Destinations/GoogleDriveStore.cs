@@ -75,10 +75,11 @@ public sealed class GoogleDriveStore : CloudStore
 
         foreach (var item in Children(id, name: null, pageSize: 1000))
         {
-            result.Add(new StoreEntry(Combine(folder, item.Name), item.Name, item.IsFolder, item.IsFolder ? 0 : item.Size, item.ModifiedUtc));
+            string path = ChildPath(folder, item.Name);
+            result.Add(new StoreEntry(path, item.Name, item.IsFolder, item.IsFolder ? 0 : item.Size, item.ModifiedUtc));
             if (item.IsFolder)
             {
-                _folderIds.TryAdd(Combine(folder, item.Name), item.Id);
+                _folderIds.TryAdd(path, item.Id);
             }
         }
 
@@ -152,8 +153,18 @@ public sealed class GoogleDriveStore : CloudStore
     public override void MoveFile(string source, string target)
     {
         var file = Files(source).FirstOrDefault() ?? throw new FileNotFoundException(null, source);
-        DeleteFile(target);
+        if (source == target)
+        {
+            return;
+        }
+
+        // Drive supports duplicate names. Keep the existing file until its replacement arrives.
+        var old = Files(target);
         MoveItem(file.Id, source, target);
+        foreach (var item in old.Where(item => item.Id != file.Id))
+        {
+            DeleteItem(item.Id, target);
+        }
     }
 
     public override StoreSpace GetSpace(string path)

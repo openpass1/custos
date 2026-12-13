@@ -33,11 +33,11 @@ public sealed partial class BackupEngine
         try
         {
             check();
-            run.Result.Verify.Checks.Add(new SetCheck(target.Destination.Id, setName, Ok: true));
+            run.Result.Verify.Checks.Add(new SetCheck(target.Destination.Id, setName, Ok: true, run.Request.RunId));
         }
         catch (BackupException)
         {
-            run.Result.Verify.Checks.Add(new SetCheck(target.Destination.Id, setName, Ok: false));
+            run.Result.Verify.Checks.Add(new SetCheck(target.Destination.Id, setName, Ok: false, run.Request.RunId));
             throw;
         }
     }
@@ -133,10 +133,11 @@ public sealed partial class BackupEngine
         int damaged = 0;
         foreach (var target in run.Targets.Where(t => t.Completed))
         {
+            var problems = SeparateSets(run.Task) || IsArchive(run.Task) ? SetCatalog.ChainProblems(target.Kept) : [];
             foreach (var set in target.Kept)
             {
                 run.Cancellation.ThrowIfCancellationRequested();
-                if (run.Verified && ReferenceEquals(set, target.NewSet))
+                if (run.Verified && ReferenceEquals(set, target.NewSet) && !problems.ContainsKey(set))
                 {
                     continue;
                 }
@@ -147,10 +148,10 @@ public sealed partial class BackupEngine
                 }
 
                 Report(force: true);
-                string? problem = CheckSet(run, target, set);
+                string? problem = problems.GetValueOrDefault(set) ?? CheckSet(run, target, set);
                 checkedSets++;
                 run.Result.Verify.Scope = VerifyScopes.Stored;
-                run.Result.Verify.Checks.Add(new SetCheck(target.Destination.Id, set.Header.SetName, problem is null));
+                run.Result.Verify.Checks.Add(new SetCheck(target.Destination.Id, set.Header.SetName, problem is null, set.Header.RunId));
                 if (problem is null)
                 {
                     _log.Write(RunLogLevel.Detail, Messages.Format(Messages.StoredSetOk, set.Header.SetName, target.Label));

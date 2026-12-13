@@ -184,6 +184,8 @@ public sealed partial class BackupEngine
             throw new BackupException(Messages.CopyIncomplete);
         }
 
+        // A lost snapshot invalidates this run before the first volume becomes visible.
+        CheckSnapshots(run);
         FinishArchives(run);
     }
 

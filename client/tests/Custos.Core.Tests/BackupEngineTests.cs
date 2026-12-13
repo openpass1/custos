@@ -598,6 +598,43 @@ public sealed class BackupEngineTests : IDisposable
         Assert.Equal(100, last.Percent);
     }
 
+    [Theory]
+    [InlineData(ArchiveFormats.None)]
+    [InlineData(ArchiveFormats.Zip)]
+    public void A_remount_during_the_copy_does_not_publish_or_rotate(string format)
+    {
+        string destination = _temp.Combine("Backup");
+        var task = NewTask(BackupTypes.Full, destination);
+        task.Archive.Format = format;
+        task.Retention.Mode = RetentionModes.Count;
+        task.Retention.KeepFull = 1;
+        var source = new SourceMount(_source, "disk", "1");
+        _platform.SourceVolumes = _ => [source];
+        Assert.Equal(RunStatuses.Success, Run(task, Start, "old").Status);
+        int reads = 0;
+        _platform.SourceVolumes = _ => [++reads < 3 ? source : source with { Session = "2" }];
+        Assert.Equal(RunStatuses.Error, Run(task, Start.AddDays(1), "mid-remount").Status);
+        Assert.Equal("old", _store.GetBackupState(task.Id).LastRunId);
+        Assert.Equal("old", Assert.Single(SetCatalog.Scan(destination, task.Id, new ArchiveAccess(_platform.Archives, null))).Header.RunId);
+    }
+
+    [Fact]
+    public void Stored_verification_runs_before_the_only_older_copy_would_expire()
+    {
+        string destination = _temp.Combine("Backup");
+        var task = NewTask(BackupTypes.Full, destination);
+        task.Retention.Mode = RetentionModes.Count;
+        task.Retention.KeepFull = 1;
+        task.Verify.StoredEveryDays = 1;
+        var first = Run(task, Start, "old");
+        File.WriteAllText(Path.Combine(destination, first.SetName!, "Data", "a.txt"), "bad");
+        var second = Run(task, Start.AddDays(2), "fresh");
+        Assert.Equal(RunStatuses.Error, second.Status);
+        Assert.Equal(0, second.DeletedSets);
+        Assert.Equal(2, SetCatalog.Scan(destination, task.Id).Count);
+        Assert.Contains(second.Verify.Checks, item => item.RunId == "old" && !item.Ok);
+    }
+
     private TaskDefinition NewTask(string type, params string[] destinations) => new()
     {
         Name = "Docs",

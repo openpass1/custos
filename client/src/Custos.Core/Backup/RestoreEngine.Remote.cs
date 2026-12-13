@@ -55,34 +55,39 @@ public sealed partial class RestoreEngine
         var state = new RemoteRestore();
         foreach (var file in listing)
         {
-            state.Wanted[RemotePath.Key(file)] = file.Posix?.Type == "d" ? -1 : file.Size;
+            state.Wanted[RemotePath.Key(file)] = file;
         }
 
-        PlanTars(request, folder, header.Remote?.Roots ?? [], state, result);
         var dumps = PlanDumps(request, result);
-        _progress.FilesTotal = state.Wanted.Values.Count(s => s >= 0) + dumps.Count;
-        _progress.BytesTotal = state.Wanted.Values.Where(s => s > 0).Sum() + dumps.Sum(d => d.File.Size);
-        Report(force: true);
-
         try
         {
+            PlanTars(request, folder, header.Remote?.Roots ?? [], state, result);
+            _progress.FilesTotal = state.Wanted.Values.Count(f => f.Posix?.Type != "d") + dumps.Count;
+            _progress.BytesTotal = state.Wanted.Values.Sum(f => f.Size) + dumps.Sum(d => d.File.Size);
+            Report(force: true);
+
             for (int i = chain.Count - 1; i >= 0 && state.Wanted.Count > 0; i--)
             {
                 cancellationToken.ThrowIfCancellationRequested();
                 var set = chain[i];
-                var files = ReferenceEquals(set, request.Set) ? listing
+                bool selected = i == chain.Count - 1;
+                var files = selected ? listing
                     : SetCatalog.ReadManifest(set, request.Access).Files;
-                var hashes = new Dictionary<string, string>(StringComparer.Ordinal);
-                foreach (var file in files.Where(f => f.InSet && f.Sha256 is not null))
+                var candidates = new Dictionary<string, string?>(StringComparer.Ordinal);
+                foreach (var file in files.Where(f => f.InSet))
                 {
                     string key = RemotePath.Key(file);
-                    if (state.Wanted.ContainsKey(key))
+                    // A missing recent version is not a request for older content under the same name.
+                    // 7z writes its manifest before the tar, so even entries with no hash need this check.
+                    if (state.Wanted.TryGetValue(key, out var wanted) &&
+                        (selected || (!wanted.InSet && wanted.Size == file.Size &&
+                            wanted.ModifiedUtc == file.ModifiedUtc && wanted.Posix == file.Posix)))
                     {
-                        hashes[key] = file.Sha256!;
+                        candidates[key] = file.Sha256;
                     }
                 }
 
-                ReadSetTar(request, set, state, hashes, result, cancellationToken);
+                ReadSetTar(request, set, state, candidates, result, cancellationToken);
                 if (state.WriteError is not null)
                 {
                     break;
@@ -97,7 +102,7 @@ public sealed partial class RestoreEngine
         }
         finally
         {
-            foreach (var output in state.Outputs.Where(o => o.Stream is not null))
+            foreach (var output in state.Outputs.Where(o => !o.Written && !o.Skipped))
             {
                 output.Abandon(request.WriteSession);
             }
@@ -167,7 +172,7 @@ public sealed partial class RestoreEngine
         {
             if (state.OutputFor(RemotePath.FromKey(key)) is { Skipped: true })
             {
-                if (state.Wanted[key] >= 0)
+                if (state.Wanted[key].Posix?.Type != "d")
                 {
                     result.FilesSkipped++;
                 }
@@ -194,11 +199,11 @@ public sealed partial class RestoreEngine
     }
 
     /// <summary>Streams files.tar of a set through the router: what is still wanted is copied into the tars.</summary>
-    private void ReadSetTar(RestoreRequest request, StoredSet set, RemoteRestore state, Dictionary<string, string> hashes, RestoreResult result, CancellationToken cancellationToken)
+    private void ReadSetTar(RestoreRequest request, StoredSet set, RemoteRestore state, Dictionary<string, string?> candidates, RestoreResult result, CancellationToken cancellationToken)
     {
         _progress.CurrentFile = set.Header.SetName;
         Report(force: true);
-        using var router = new TarRouterStream(this, state, hashes, result);
+        using var router = new TarRouterStream(this, state, candidates, result);
         string? problem = null;
         try
         {
@@ -254,7 +259,7 @@ public sealed partial class RestoreEngine
     /// <summary>Files (not folders: tar makes them) that no set of the chain holds.</summary>
     private void ReportMissing(RemoteRestore state, RestoreResult result)
     {
-        var missing = state.Wanted.Where(w => w.Value >= 0).Select(w => w.Key).ToList();
+        var missing = state.Wanted.Where(w => w.Value.Posix?.Type != "d").Select(w => w.Key).ToList();
         foreach (string key in missing.Take(MissingListed))
         {
             Failed(result, Messages.Format(Messages.RestoreNotInChain, RemotePath.Display(key)));
@@ -311,8 +316,8 @@ public sealed partial class RestoreEngine
     /// <summary>What a restore of a Linux server still looks for, and where it goes.</summary>
     private sealed class RemoteRestore
     {
-        /// <summary>Entries of the date not taken yet, by key: the size, -1 for a folder.</summary>
-        public Dictionary<string, long> Wanted { get; } = new(StringComparer.Ordinal);
+        /// <summary>The selected date's entries not taken yet, including the version of each file.</summary>
+        public Dictionary<string, ManifestFile> Wanted { get; } = new(StringComparer.Ordinal);
 
         /// <summary>The tars, longest root first; the one for entries outside the roots (root "") last.</summary>
         public List<TarOutput> Outputs { get; } = [];
@@ -378,7 +383,7 @@ public sealed partial class RestoreEngine
             Stream = null;
             session.Run(() =>
             {
-                if (File.Exists(Path))
+                if (OperatingSystem.IsWindows() && File.Exists(Path) && (File.GetAttributes(Path) & FileAttributes.ReparsePoint) == 0)
                 {
                     File.SetAttributes(Path, FileAttributes.Normal);
                 }
@@ -412,7 +417,7 @@ public sealed partial class RestoreEngine
     /// Follows files.tar of one set and copies every member still wanted (header blocks, data, padding) into the tar
     /// of its root. A file whose SHA-256 differs from the manifest is cut out again and counts as failed.
     /// </summary>
-    private sealed class TarRouterStream(RestoreEngine engine, RemoteRestore state, Dictionary<string, string> hashes, RestoreResult result) : TarFeedStream
+    private sealed class TarRouterStream(RestoreEngine engine, RemoteRestore state, Dictionary<string, string?> candidates, RestoreResult result) : TarFeedStream
     {
         private static readonly byte[] Zeros = new byte[TarParser.BlockSize];
 
@@ -433,7 +438,7 @@ public sealed partial class RestoreEngine
             }
 
             string key = member.Key;
-            if (!state.Wanted.Remove(key, out long size))
+            if (!candidates.TryGetValue(key, out string? hash) || !state.Wanted.Remove(key, out var wanted))
             {
                 // Not of this date, or a newer set gave it already.
                 return;
@@ -447,8 +452,8 @@ public sealed partial class RestoreEngine
 
             _member = member;
             _output = output;
-            _counted = size >= 0;
-            _expected = member.IsFile ? hashes.GetValueOrDefault(key) : null;
+            _counted = wanted.Posix?.Type != "d";
+            _expected = member.IsFile ? hash : null;
             if (_counted)
             {
                 engine._progress.CurrentFile = RemotePath.Display(member.AbsolutePath);

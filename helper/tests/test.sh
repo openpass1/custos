@@ -101,6 +101,7 @@ make_files() {
   echo excluded > "$D/tmp/sess/sess_1"
   echo kept > "$D/logs-keep/keep.log"
   echo conf > "$C/sub/app.conf"
+  ln "$D/www/untouched.txt" "$C/sub/shared.txt"
   head -c 614400 /dev/urandom > /srv/speed/600k.bin
   ln -s /etc /srv/link-root
 }
@@ -230,6 +231,8 @@ test_config_errors() {
   local -A bad=(
     ["unknown key"]='rot = /srv' ["no ="]='root /srv' ["relative root"]='root = srv' ["root = /"]='root = /'
     ["root = ///"]='root = ///' ["relative exclude"]='exclude = *.log' ["unknown engine"]='db_engine = oracle'
+    ["dot root"]='root = /.' ["parent root"]='root = /srv/..' ["repeated slash"]='root = /srv//conf'
+    ["nested roots"]=$'root = /srv/conf\nroot = /srv' ["duplicate root"]=$'root = /srv/conf\nroot = /srv/conf/'
     ["engine none"]='db_engine = none' ["mariadb and mysql"]=$'db_engine = mariadb\ndb_engine = mysql'
     ["missing defaults file"]='db_defaults_file = /nonexistent' ["relative defaults file"]='db_defaults_file = my.cnf'
   )
@@ -400,6 +403,7 @@ PY
   check "tar-since 0: owner and mode" want "$(stat -c '%U:%G %a' "$X/www/owned.txt")" 'custos:custos 640'
   check "tar-since 0: a link is stored as a link" want "$(readlink "$X/www/link-out")" /etc/shadow
   check "tar-since 0: a link to a folder is not followed" test -L "$X/www/dir-link"
+  check "tar-since 0: data of a hard link is independent of another root" cmp -s "$D/www/untouched.txt" <(tar -xOf "$T/full.tar" "${C#/}/sub/shared.txt")
   check "tar-since 0: a FIFO is kept" test -p "$X/fifo"
   check "tar-since 0: no socket" test ! -e "$X/php.sock"
 

@@ -67,11 +67,7 @@ internal static partial class Commands
             string? taskId = null;
             if (options.GetValueOrDefault("--task") is { } taskName)
             {
-                taskId = (await session.FindTaskAsync(taskName).ConfigureAwait(false))?.Id;
-                if (taskId is null)
-                {
-                    return Fail(LinuxStrings.Format(LinuxStrings.CliNoSuchTask, taskName));
-                }
+                taskId = (await session.FindTaskAsync(taskName).ConfigureAwait(false)).Id;
             }
 
             string? password = null;

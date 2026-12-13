@@ -91,6 +91,62 @@ public sealed class ConfigStoreTests : IDisposable
     }
 
     [Fact]
+    public void Destination_and_archive_combinations_are_checked_before_enabling_a_task()
+    {
+        var target = new TaskDestination { Kind = DestinationKinds.S3, Bucket = "docs", ObjectLockDays = 30 };
+        var task = new TaskDefinition { Name = "Docs", Sources = [new TaskSource { Path = "/docs" }], Destinations = [target] };
+        task.Archive.Format = ArchiveFormats.SevenZip;
+        Assert.Throws<ConfigException>(() => _store.SaveTask(task, null, "local:a", Now));
+        task.Archive.Format = ArchiveFormats.None;
+        task.Layout.SeparateFolders = false;
+        Assert.Throws<ConfigException>(() => _store.Import([task], [], "local:a", Now, keepIds: true));
+
+        task.Enabled = false;
+        _store.SaveTask(task, null, "local:a", Now);
+        Assert.Throws<ConfigException>(() => _store.SetEnabled(task.Id, true, "server:a", Now));
+        task.Layout.SeparateFolders = true;
+        task.Enabled = true;
+        Assert.True(_store.SaveTask(task, 1, "local:a", Now).Saved.Enabled);
+    }
+
+    [Fact]
+    public void Enabled_schedules_must_have_runs_and_valid_calendar_days()
+    {
+        ScheduleOptions[] invalid =
+        [
+            new() { Type = ScheduleTypes.Daily, Times = [] },
+            new() { Type = ScheduleTypes.Weekly, DaysOfWeek = [] },
+            new() { Type = ScheduleTypes.Monthly, DaysOfMonth = [] },
+            new() { Type = ScheduleTypes.Monthly, DaysOfMonth = [1, 32] },
+            new() { Type = ScheduleTypes.Interval, IntervalMinutes = 60, DaysOfWeek = [0] },
+            new() { Type = "monthlyy" },
+        ];
+        foreach (var schedule in invalid)
+        {
+            var task = new TaskDefinition { Name = "Docs", Schedule = schedule };
+            Assert.Throws<ConfigException>(() => _store.SaveTask(task, null, "local:a", Now));
+            Assert.Throws<ConfigException>(() => _store.Import([task], [], "local:a", Now, keepIds: true));
+        }
+
+        Assert.Empty(_store.GetTasks());
+        var disabled = new TaskDefinition { Name = "Draft", Enabled = false, Schedule = invalid[1] };
+        _store.Import([disabled], [], "local:a", Now, keepIds: true);
+        Assert.Throws<ConfigException>(() => _store.SetEnabled(disabled.Id, true, "server:a", Now));
+        Assert.False(_store.GetTask(disabled.Id)!.Enabled);
+    }
+
+    [Theory]
+    [InlineData(ScheduleTypes.Daily)]
+    [InlineData(ScheduleTypes.Interval)]
+    public void Older_empty_weekday_filters_still_mean_every_day(string type)
+    {
+        var schedule = new ScheduleOptions { Type = type, DaysOfWeek = [], IntervalMinutes = 1440 };
+        var task = _store.SaveTask(new TaskDefinition { Name = "Docs", Schedule = schedule }, null, "local:a", Now).Saved;
+        Assert.Empty(task.Schedule.DaysOfWeek);
+        Assert.Equal(Now.Date.AddDays(1), SlotPlanner.NextRun(task, null, Now, TimeZoneInfo.Utc)!.Value.UtcDateTime);
+    }
+
+    [Fact]
     public void Schedule_changes_and_enabling_reset_the_slots()
     {
         var created = _store.SaveTask(new TaskDefinition { Name = "Docs", Enabled = false }, null, "local:a", Now);

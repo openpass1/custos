@@ -28,11 +28,12 @@ public sealed class AgentDatabaseTests : IDisposable
     {
         string first = _temp.Combine("a.txt"), second = _temp.Combine("b.txt");
         _database.CommitRun("task", new CommittedRun("run-1", BackupTypes.Full, "Set 1", Start), [new(first, new FileStamp(1, 10)), new(second, new FileStamp(2, 20))]);
-        _database.CommitRun("task", new CommittedRun("run-2", BackupTypes.Incremental, "Set 2", Start.AddDays(1)), [new(first, new FileStamp(3, 30))]);
+        _database.CommitRun("task", new CommittedRun("run-2", BackupTypes.Incremental, "Set 2", Start.AddDays(1), SourceMounts: "volumes"), [new(first, new FileStamp(3, 30))]);
 
         var state = _database.GetBackupState("task");
         Assert.Equal("run-1", state.FullRunId);
         Assert.Equal("Set 1", state.FullSetName);
+        Assert.Equal("volumes", state.SourceMounts);
         Assert.Equal(Start, state.FullAt);
         Assert.Equal(1, state.RunsSinceFull);
 

@@ -41,7 +41,16 @@
     <value>there is no folder {0} in the snapshot</value>
   </data>
   <data name="NestedSubvolumes" xml:space="preserve">
-    <value>(+{0} nested subvolumes read as they are)</value>
+    <value>The btrfs snapshot does not include nested subvolumes ({0}), including {1}. Continuing reads them live.</value>
+  </data>
+  <data name="ReasonBtrfsList" xml:space="preserve">
+    <value>Could not determine which nested btrfs subvolumes are under {0}</value>
+  </data>
+  <data name="ReasonZfsSubtree" xml:space="preserve">
+    <value>{0} is a mounted subdirectory of ZFS dataset {1}</value>
+  </data>
+  <data name="ReasonNoMount" xml:space="preserve">
+    <value>Could not identify the mount for {0}</value>
   </data>
   <data name="SnapshotOverflowed" xml:space="preserve">
     <value>The LVM snapshot of {0} ran out of room ({1}) while the files were read, so what was read cannot be trusted. Give volume group {2} more free room: see custos snapshots.</value>
@@ -210,6 +219,12 @@ custos paths &lt;task name or ID&gt; --shorten on|off
   </data>
   <data name="CliQueued" xml:space="preserve">
     <value>Queued.</value>
+  </data>
+  <data name="CliNothingQueued" xml:space="preserve">
+    <value>No tasks were added to the queue. Check enabled tasks and current runs with custos status.</value>
+  </data>
+  <data name="CliNothingToStop" xml:space="preserve">
+    <value>Nothing to stop. Check current runs with custos status.</value>
   </data>
   <data name="CliNoSuchTask" xml:space="preserve">
     <value>no task «{0}»: custos status lists them</value>

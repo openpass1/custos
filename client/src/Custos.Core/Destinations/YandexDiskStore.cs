@@ -47,8 +47,8 @@ public sealed class YandexDiskStore : CloudStore
         {
             using var response = Send(() => new HttpRequestMessage(HttpMethod.Put, Address("/resources", one)), one);
 
-            // 409: it is there already.
-            if (response.StatusCode != HttpStatusCode.Conflict)
+            // A 409 may also be a file at this path, or a missing parent.
+            if (response.StatusCode != HttpStatusCode.Conflict || !FolderExists(one))
             {
                 Check(response, one);
             }
@@ -108,7 +108,7 @@ public sealed class YandexDiskStore : CloudStore
                     }
 
                     bool isFolder = Text(item, "type") == "dir";
-                    result.Add(new StoreEntry(Combine(folder, name), name, isFolder, isFolder ? 0 : Math.Max(0, Number(item, "size")), Time(item, "modified")));
+                    result.Add(new StoreEntry(ChildPath(folder, name), name, isFolder, isFolder ? 0 : Math.Max(0, Number(item, "size")), Time(item, "modified")));
                 }
             }
 
@@ -122,20 +122,23 @@ public sealed class YandexDiskStore : CloudStore
     public override void DeleteFolder(string path)
     {
         ForgetFolders();
-        Delete(path);
+        if (FolderExists(path))
+        {
+            Delete(path);
+        }
     }
 
     public override bool RemoveEmptyFolder(string path)
     {
         ForgetFolders();
-        using (var found = Resource(path, "_embedded.total", 1))
+        using (var found = Resource(path, "type,_embedded.total", 1))
         {
-            if (found is null)
+            if (found is null || Text(found.RootElement, "type") != "dir")
             {
                 return true;
             }
 
-            if (found.RootElement.TryGetProperty("_embedded", out var embedded) && Number(embedded, "total") > 0)
+            if (!found.RootElement.TryGetProperty("_embedded", out var embedded) || Number(embedded, "total") != 0)
             {
                 return false;
             }
@@ -168,7 +171,13 @@ public sealed class YandexDiskStore : CloudStore
         return new Writer(this, path);
     }
 
-    public override void DeleteFile(string path) => Delete(path);
+    public override void DeleteFile(string path)
+    {
+        if (FileExists(path))
+        {
+            Delete(path);
+        }
+    }
 
     public override void MoveFile(string source, string target) => Move(source, target, overwrite: true);
 
@@ -458,7 +467,7 @@ public sealed class YandexDiskStore : CloudStore
 
             if (_stored)
             {
-                _store.Delete(_path);
+                _store.DeleteFile(_path);
             }
         }
 

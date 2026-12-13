@@ -142,9 +142,11 @@ public sealed partial class BackupEngine
                 PlanDatabases(run);
             }
 
+            CheckSourceMounts(run);
             CreateSnapshots(run);
             run.Pause.WaitWhilePaused(run.Cancellation);
             ScanSources(run);
+            CheckSourceMounts(run);
             if (task.Sources.Count > 0 && run.SourceErrors == 0 && run.UnreadableFolders == 0)
             {
                 run.Result.SourceVolumeBytes = run.Result.SourceBytes;
@@ -157,8 +159,9 @@ public sealed partial class BackupEngine
 
         _diagnostics?.Write($"Plan: selected_type={run.BackupType}, source_files={run.Result.SourceFiles}, source_bytes={run.Result.SourceBytes}, planned_bytes={run.BytesToCopy}, active_destinations={run.ActiveTargets.Count}, source_errors={run.SourceErrors}");
         if (run.ToCopy.Count == 0 && run.BackupType is not (BackupTypes.Full or BackupTypes.Mirror) && !DumpsToTake(run).Any()
-            && run.Remote is not { Planned.Count: > 0 } && !MappedTreeChanged(run))
+            && run.Remote is not { HasChanges: true } && !SourceFilesRemoved(run) && !MappedTreeChanged(run))
         {
+            CheckSnapshots(run);
             run.Result.NothingToDo = true;
             _log.Write(RunLogLevel.Info, Messages.NothingChanged);
             return;
@@ -177,7 +180,6 @@ public sealed partial class BackupEngine
         if (IsArchive(task))
         {
             WriteArchive(run);
-            CheckSnapshots(run);
         }
         else
         {
@@ -211,13 +213,30 @@ public sealed partial class BackupEngine
             return;
         }
 
+        foreach (var target in run.Targets.Where(t => t.Completed && t.NewSet is not null))
+        {
+            target.Kept = SeparateSets(run.Task) || IsArchive(run.Task) ? [.. target.Sets, target.NewSet!] : [target.NewSet!];
+        }
+
+        // Check before expiring anything. A failed check must not remove the last usable copy.
+        VerifyStored(run);
+        if (run.Result.Verify.Checks.Any(check => !check.Ok && check.RunId == run.Request.RunId))
+        {
+            return;
+        }
+
+        CheckSourceMounts(run);
         _diagnostics?.Stage("commit");
         Commit(run);
+        if (run.Result.Errors > 0 || run.UnreadableFolders > 0 || run.Refused.Count > 0 || run.FailedFiles > 0)
+        {
+            return;
+        }
+
         ApplyRetention(run);
         RemoveLeftovers(run);
         CheckProtection(run);
         CleanMirrorBins(run);
-        VerifyStored(run);
     }
 
     // ---- Preparation -------------------------------------------------------------------------------------------
@@ -421,6 +440,14 @@ public sealed partial class BackupEngine
                     reason = Messages.Format(Messages.FullBecauseParentMissing, run.State.FullSetName ?? run.State.FullRunId, target.Label);
                     break;
                 }
+                if (run.BackupType == BackupTypes.Incremental && (SeparateSets(task) || IsArchive(task))
+                    && !SetCatalog.CanExtend(target.Sets, run.State))
+                {
+                    // This includes switching from a differential, moving to a destination that missed a run,
+                    // and upgrading a chain whose intermediate sets cannot be proven from its headers.
+                    reason = Messages.Format(Messages.FullBecauseChain, target.Label);
+                    break;
+                }
             }
 
             if (reason is null && IsRemote(task))
@@ -466,22 +493,9 @@ public sealed partial class BackupEngine
         try
         {
             run.Snapshots = _platform.CreateSnapshots(local);
-
-            // macOS makes an APFS snapshot instead of a shadow copy (VSS), Linux one of LVM, btrfs or ZFS per volume
-            // (none at all when the sources lie only on /boot).
-            if (run.Snapshots.Description is { } made)
+            if (run.Snapshots is NoSnapshots)
             {
-                _log.Write(RunLogLevel.Info, Messages.Format(Messages.LinuxSnapshotCreated, made));
-            }
-            else if (!CustosEdition.IsLinux)
-            {
-                _log.Write(RunLogLevel.Info, OperatingSystem.IsMacOS() ? Messages.MacSnapshotCreated : Messages.VssCreated);
-            }
-
-            foreach (string note in run.Task.Vss.OnFailure == VssFailureActions.Continue ? run.Snapshots.Notes : [])
-            {
-                run.Result.Warnings++;
-                _log.Write(RunLogLevel.Warning, note);
+                throw new BackupException(Messages.SnapshotUnavailable);
             }
         }
         catch (BackupException ex)
@@ -504,23 +518,52 @@ public sealed partial class BackupEngine
             return;
         }
 
-        // Linux: some volumes may have a snapshot and others not; a task that insists on snapshots stops then.
-        if (run.Snapshots.Notes.Count > 0 && run.Task.Vss.OnFailure != VssFailureActions.Continue)
+        // A provider can cover the parent but not a nested volume. Also check each requested path:
+        // a native path returned unchanged is a live read, even if the provider forgot to report it.
+        var notes = new List<string>(run.Snapshots.Notes);
+        foreach (string path in local.Distinct(PathNames.Comparer))
         {
-            string notes = string.Join(" ", run.Snapshots.Notes);
-            run.Snapshots.Dispose();
-            run.Snapshots = NoSnapshots.Instance;
+            string mapped = run.Snapshots.Map(path);
+            if (PathNames.Comparer.Equals(Path.GetFullPath(mapped), Path.GetFullPath(path)))
+            {
+                notes.Add(Messages.Format(Messages.SnapshotPathUncovered, path));
+            }
+        }
+
+        _diagnostics?.Write($"Snapshots: local_sources={local.Count}, coverage_warnings={notes.Count}, on_failure={run.Task.Vss.OnFailure}");
+        if (notes.Count > 0)
+        {
             run.Result.VssFailed = true;
-            throw new BackupException(Messages.Format(Messages.LinuxSnapshotPartialAbort, notes));
+            if (run.Task.Vss.OnFailure != VssFailureActions.Continue)
+            {
+                throw new BackupException(Messages.Format(Messages.LinuxSnapshotPartialAbort, string.Join(" ", notes)));
+            }
+
+            foreach (string note in notes)
+            {
+                run.Result.Warnings++;
+                _log.Write(RunLogLevel.Warning, note);
+            }
+        }
+
+        if (run.Snapshots.Description is { } made)
+        {
+            _log.Write(RunLogLevel.Info, Messages.Format(Messages.LinuxSnapshotCreated, made));
+        }
+        else if (!CustosEdition.IsLinux)
+        {
+            _log.Write(RunLogLevel.Info, OperatingSystem.IsMacOS() ? Messages.MacSnapshotCreated : Messages.VssCreated);
         }
     }
 
     /// <summary>A snapshot that cannot be trusted any more (it ran out of room while the files were read) fails the run
     /// before anything is kept: the next run reads the files again.</summary>
-    private static void CheckSnapshots(RunContext run)
+    private void CheckSnapshots(RunContext run)
     {
+        CheckSourceMounts(run);
         if (run.Snapshots.Verify() is { } broken)
         {
+            run.Result.VssFailed = true;
             throw new BackupException(broken);
         }
     }
@@ -666,6 +709,11 @@ public sealed partial class BackupEngine
         _log.Write(RunLogLevel.Info, Messages.Format(Messages.CopyPlanned, run.ToCopy.Count, Sizes.Format(run.BytesToCopy)));
         Report(force: true);
     }
+
+    // A deletion on its own changes the recoverable point even when there are no bytes to copy.
+    private static bool SourceFilesRemoved(RunContext run) =>
+        run.Remote is null && run.SourceErrors == 0 && run.UnreadableFolders == 0 &&
+        run.LastState.Count > run.Result.SourceFiles;
 
     private void CheckFreeSpace(RunContext run)
     {
@@ -1209,6 +1257,8 @@ public sealed partial class BackupEngine
         BackupType = run.BackupType,
         ParentFullRunId = run.BackupType is BackupTypes.Full or BackupTypes.Mirror ? null : run.State.FullRunId,
         ParentFullSetName = run.BackupType is BackupTypes.Full or BackupTypes.Mirror ? null : run.State.FullSetName,
+        PreviousRunId = run.BackupType == BackupTypes.Incremental && (SeparateSets(run.Task) || IsArchive(run.Task))
+            ? run.State.LastRunId : null,
         Computer = _platform.ComputerName,
         StartedAt = run.Request.StartedAt,
         FinishedAt = finished,
@@ -1321,18 +1371,15 @@ public sealed partial class BackupEngine
         }
 
         double? ratio = IsArchive(run.Task) && run.StoredBytes > 0 ? (double)run.ArchiveBytes / run.StoredBytes : null;
-        _store.CommitRun(run.Task.Id, new CommittedRun(run.Request.RunId, run.BackupType, run.SetName, run.Request.StartedAt, run.Verified, ratio), files);
+        string? mounts = run.SourceMounts is { Count: > 0 }
+            ? System.Text.Json.JsonSerializer.Serialize(run.SourceMounts, Json.ConfigJsonContext.Default.SourceMountMap) : null;
+        _store.CommitRun(run.Task.Id, new CommittedRun(run.Request.RunId, run.BackupType, run.SetName, run.Request.StartedAt, run.Verified, ratio, mounts), files);
         run.Committed = true;
     }
 
     private void ApplyRetention(RunContext run)
     {
         var retention = run.Task.Retention;
-        foreach (var target in run.Targets.Where(t => t.Completed && t.NewSet is not null))
-        {
-            target.Kept = SeparateSets(run.Task) || IsArchive(run.Task) ? [.. target.Sets, target.NewSet!] : [target.NewSet!];
-        }
-
         if (!(SeparateSets(run.Task) || IsArchive(run.Task))
             || retention.Mode is not (RetentionModes.Count or RetentionModes.Age or RetentionModes.Gfs))
         {
@@ -1482,13 +1529,15 @@ public sealed partial class BackupEngine
         FinishDatabases(run);
         foreach (var target in run.Targets)
         {
+            bool invalid = run.DbErrors > 0 || run.RemoteErrors > 0 || result.Verify.Checks.Any(check =>
+                !check.Ok && check.DestinationId == target.Destination.Id && check.RunId == run.Request.RunId);
             result.Destinations.Add(new DestinationResult
             {
                 DestinationId = target.Destination.Id,
-                Status = target.Completed || (result.NothingToDo && !target.Failed) ? RunStatuses.Success : RunStatuses.Error,
+                Status = !invalid && (target.Completed || (result.NothingToDo && !target.Failed)) ? RunStatuses.Success : RunStatuses.Error,
                 SetName = target.Completed ? target.SetName : null,
                 Bytes = target.Bytes,
-                Error = target.Error,
+                Error = target.Error ?? (invalid ? result.ErrorMessage : null),
             });
         }
 
@@ -1680,6 +1729,8 @@ public sealed partial class BackupEngine
         public List<Target> ActiveTargets => [.. Targets.Where(t => !t.Failed)];
 
         public List<SourceContext> Sources { get; } = [];
+
+        public Dictionary<string, List<SourceMount>>? SourceMounts { get; set; }
 
         public Dictionary<string, FileStamp> LastState { get; set; } = new(PathNames.Comparer);
 

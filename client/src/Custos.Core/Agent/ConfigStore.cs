@@ -3,6 +3,7 @@ using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization.Metadata;
 using Custos.Core.Archives.SevenZip;
+using Custos.Core.Backup;
 using Custos.Core.Cobian;
 using Custos.Core.Json;
 using Custos.Core.Model;
@@ -281,7 +282,7 @@ public sealed partial class ConfigStore
                 }
             }
 
-            var known = stored.Select(c => c.Credential.Id).ToHashSet(StringComparer.OrdinalIgnoreCase);
+            var known = AccountKinds(stored);
             var list = new List<TaskDefinition>(_tasks.Tasks);
             var changes = new List<TaskChange>();
             var imported = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -610,7 +611,20 @@ public sealed partial class ConfigStore
     private StoredCredential? FindCredential(string credentialId) =>
         _credentials.Credentials.FirstOrDefault(c => string.Equals(c.Credential.Id, credentialId, StringComparison.OrdinalIgnoreCase));
 
-    private void Validate(TaskDefinition task, HashSet<string>? knownCredentials = null)
+    // Import and Monitor can supply accounts and a task in the same request. Their kinds
+    // must be checked against the accounts about to be written, including the new ones.
+    private static Dictionary<string, string> AccountKinds(IEnumerable<StoredCredential> accounts)
+    {
+        var kinds = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var account in accounts)
+        {
+            kinds.TryAdd(account.Credential.Id, account.Credential.Kind);
+        }
+
+        return kinds;
+    }
+
+    private void Validate(TaskDefinition task, Dictionary<string, string>? knownCredentials = null)
     {
         if (string.IsNullOrWhiteSpace(task.Name))
         {
@@ -622,15 +636,21 @@ public sealed partial class ConfigStore
             throw new ConfigException(Messages.Format(Messages.ConfigNameTooLong, 200));
         }
 
-        knownCredentials ??= _credentials.Credentials.Select(c => c.Credential.Id).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        knownCredentials ??= AccountKinds(_credentials.Credentials);
         var referenced = task.Sources.Select(s => s.CredentialId).Concat(task.Destinations.Select(d => d.CredentialId))
             .Concat(task.DbServers.Select(d => d.CredentialId)).OfType<string>();
         foreach (string id in referenced)
         {
-            if (!knownCredentials.Contains(id))
+            if (!knownCredentials.ContainsKey(id))
             {
                 throw new ConfigException(Messages.Format(Messages.ConfigCredentialMissing, id));
             }
+        }
+
+        if (task.Archive.Encrypt && task.Archive.Format != ArchiveFormats.None &&
+            (task.Archive.PasswordCredentialId is { } password ? knownCredentials.GetValueOrDefault(password) != CredentialKinds.ArchivePassword : task.Enabled))
+        {
+            throw new ConfigException(Messages.ArchivePasswordNotSet);
         }
 
         foreach (var server in task.DbServers)
@@ -640,7 +660,7 @@ public sealed partial class ConfigStore
 
         if (task.Sources.Any(s => s.Kind == SourceKinds.Ssh))
         {
-            ValidateRemote(task, id => _credentials.Credentials.FirstOrDefault(c => string.Equals(c.Credential.Id, id, StringComparison.OrdinalIgnoreCase))?.Credential.Kind);
+            ValidateRemote(task, knownCredentials);
         }
 
         var schedule = task.Schedule;
@@ -655,6 +675,28 @@ public sealed partial class ConfigStore
         if (schedule.Type == ScheduleTypes.Interval && schedule.IntervalMinutes is < 1 or > 1440)
         {
             throw new ConfigException(Messages.Format(Messages.ConfigBadInterval, 1, 1440));
+        }
+
+        // Disabled imports may need editing. An enabled schedule must actually run.
+        // Empty daily and interval filters mean every day, but invalid days must not
+        // silently turn into every day when the scheduler filters them out.
+        if (task.Enabled && schedule.Type != ScheduleTypes.Manual)
+        {
+            if (schedule.Type is ScheduleTypes.Daily or ScheduleTypes.Weekly or ScheduleTypes.Interval
+                && schedule.DaysOfWeek.Any(day => day is < 1 or > 7))
+            {
+                throw new ConfigException(Messages.ConfigBadWeekday);
+            }
+
+            if (schedule.Type == ScheduleTypes.Monthly && schedule.DaysOfMonth.Any(day => day is not (-1 or (>= 1 and <= 31))))
+            {
+                throw new ConfigException(Messages.ConfigBadMonthDay);
+            }
+
+            if (!ScheduleCalculator.HasSlots(schedule))
+            {
+                throw new ConfigException(Messages.ConfigNoSlots);
+            }
         }
 
         if (task.Retention.KeepFull < 1)
@@ -685,7 +727,7 @@ public sealed partial class ConfigStore
             }
 
             // A cloud destination logs in with an account of its own service only.
-            if (destination.CredentialId is { } account && KindOf(account) is { } kind && kind != DestinationKinds.CredentialKind(destination.Kind))
+            if (destination.CredentialId is { } account && knownCredentials[account] != DestinationKinds.CredentialKind(destination.Kind))
             {
                 throw new ConfigException(Messages.Format(Messages.CloudWrongAccount, Destinations.DestinationStores.Label(destination)));
             }
@@ -701,10 +743,21 @@ public sealed partial class ConfigStore
         {
             throw new ConfigException(Messages.ConfigBadGfs);
         }
-    }
 
-    /// <summary>The kind of a stored account; null when there is no such account (an import brings it).</summary>
-    private string? KindOf(string credentialId) => FindCredential(credentialId)?.Credential.Kind;
+        // Check the combination with the same rules as a run (e.g. 7z needs seeking,
+        // a protected destination needs separate sets). Incomplete drafts can still be edited.
+        if (task.Enabled && task.Destinations.Count != 0 && (task.Sources.Count != 0 || task.DbServers.Count != 0))
+        {
+            try
+            {
+                BackupEngine.CheckSupported(task);
+            }
+            catch (BackupException ex)
+            {
+                throw new ConfigException(ex.Message, ex);
+            }
+        }
+    }
 
     private static void ValidateDbServer(TaskDatabaseServer server)
     {
@@ -735,8 +788,7 @@ public sealed partial class ConfigStore
     }
 
     /// <summary>A task with a Linux server as its source (CUSTOS-remote-pull.md 4.1).</summary>
-    /// <param name="kindOf">The kind of a stored account by id; null when it is not stored (an import brings it).</param>
-    private static void ValidateRemote(TaskDefinition task, Func<string, string?> kindOf)
+    private static void ValidateRemote(TaskDefinition task, Dictionary<string, string> knownCredentials)
     {
         if (task.Sources.Count != 1)
         {
@@ -769,7 +821,7 @@ public sealed partial class ConfigStore
             throw new ConfigException(Messages.ConfigUserRequired);
         }
 
-        if (string.IsNullOrEmpty(source.CredentialId) || kindOf(source.CredentialId) is { } kind && kind != CredentialKinds.SshKey)
+        if (string.IsNullOrEmpty(source.CredentialId) || knownCredentials[source.CredentialId] != CredentialKinds.SshKey)
         {
             throw new ConfigException(Messages.ConfigSshKeyRequired);
         }
@@ -840,6 +892,7 @@ public sealed partial class ConfigStore
         task.MirrorMode = task.BackupType != BackupTypes.Mirror ? null
             : task.MirrorMode == MirrorModes.Safe ? MirrorModes.Safe : MirrorModes.Exact;
         task.Layout ??= new LayoutOptions();
+        task.Archive ??= new ArchiveOptions();
         task.Copy ??= new CopyOptions();
         task.Copy.ReadRetries = Math.Clamp(task.Copy.ReadRetries, 0, 5);
         UniqueIds(task.Sources, s => s.Id, (s, id) => s.Id = id);

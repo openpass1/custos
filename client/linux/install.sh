@@ -150,25 +150,55 @@ fi
 
 mkdir "$work/new"
 tar -xzf "$archive" -C "$work/new"
-[ -x "$work/new/custos" ] || fail "$archive is not CUSTOS for Linux" "$archive — это не CUSTOS для Linux"
+[ -x "$work/new/custos" ] && [ -s "$work/new/custos.service" ] ||
+  fail "$archive is not CUSTOS for Linux" "$archive — это не CUSTOS для Linux"
 if ! version=$("$work/new/custos" version 2>&1); then
   fail "the program does not start here: $(echo "$version" | head -n 3)" "программа здесь не запускается: $(echo "$version" | head -n 3)"
 fi
 
 # ---- Install -----------------------------------------------------------------------------------------------------
+# Stage on the installation filesystem before stopping a working agent. Keep the
+# original unit (which may be customised) and program until the new agent answers.
+mkdir -p "$(dirname "$program")"
+swap=$(mktemp -d "$program.install.XXXXXXXX")
+stopped=false
+installed=false
+enabled=false
+finish_install() {
+  local status=$?
+  rm -rf "$work"
+  if [ "$status" -ne 0 ]; then
+    if $installed || [ -d "$swap/old" ]; then
+      say "Undoing the installation from $swap" "Отменяю установку из $swap"
+      if systemctl is-active --quiet custos; then systemctl stop custos; fi
+      [ ! -d "$program" ] || mv "$program" "$swap/failed"
+      if [ -d "$swap/old" ]; then mv "$swap/old" "$program"; fi
+      if ! $enabled; then systemctl disable custos || true; fi
+      if [ -e "$swap/unit" ]; then cp -a "$swap/unit" "$unit"; else rm -f "$unit"; fi
+      systemctl daemon-reload
+    fi
+    if $stopped; then
+      systemctl reset-failed custos || true
+      systemctl start custos
+    fi
+  fi
+  rm -rf "$swap"
+  exit "$status"
+}
+trap finish_install EXIT
+cp -a "$work/new" "$swap/new"
+chown -R root:root "$swap/new"
+chmod 755 "$swap/new"
+if [ -e "$unit" ]; then cp -a "$unit" "$swap/unit"; fi
+if systemctl is-enabled --quiet custos 2> /dev/null; then enabled=true; fi
 if systemctl is-active --quiet custos 2> /dev/null; then
   say "Stopping the service to replace the program" "Останавливаю службу, чтобы заменить программу"
   systemctl stop custos
+  stopped=true
 fi
-rm -rf "$program.new" "$program.old"
-mkdir -p "$program.new"
-cp -a "$work/new/." "$program.new/"
-chown -R root:root "$program.new"
-chmod 755 "$program.new"
-[ -d "$program" ] && mv "$program" "$program.old"
-mv "$program.new" "$program"
-rm -rf "$program.old"
-ln -sfn "$program/custos" "$command_link"
+if [ -d "$program" ]; then mv "$program" "$swap/old"; fi
+mv "$swap/new" "$program"
+installed=true
 
 # SELinux (RHEL and its kin): the program must be one systemd may start.
 if command -v selinuxenabled > /dev/null && selinuxenabled; then
@@ -184,14 +214,21 @@ chmod 644 "$unit"
 # Without libicu the program itself runs in .NET's invariant mode: English texts only, formats of no country.
 has_icu || say "libicu is missing: CUSTOS runs without languages (English only)." "Нет libicu: CUSTOS работает без языков (только по-английски)."
 systemctl daemon-reload
-systemctl enable --now custos > /dev/null 2>&1 || systemctl enable --now custos
+systemctl enable --now custos
 
-# The socket of the service appears once it has started.
+# A stale socket after an abnormal exit is not proof of a successful start.
+ready=false
 for _ in $(seq 1 30); do
-  [ -S /run/custos.sock ] && break
+  if [ -S /run/custos.sock ] && systemctl is-active --quiet custos && "$program/custos" status > /dev/null 2>&1; then
+    ready=true
+    break
+  fi
   sleep 1
 done
-[ -S /run/custos.sock ] || fail "the service did not start: journalctl -u custos" "служба не запустилась: journalctl -u custos"
+$ready || fail "the service did not start: journalctl -u custos" "служба не запустилась: journalctl -u custos"
+ln -sfn "$program/custos" "$command_link"
+trap - EXIT
+rm -rf "$work" "$swap"
 say "CUSTOS $version is installed: the service custos runs." "CUSTOS $version установлен, служба custos работает."
 
 if [ -n "$line" ]; then

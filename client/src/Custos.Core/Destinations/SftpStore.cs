@@ -122,7 +122,7 @@ public sealed class SftpStore : RemoteStore
 
                 // A link is a file here: it is removed, never followed.
                 bool isFolder = file.IsDirectory && !file.IsSymbolicLink;
-                result.Add(new StoreEntry(Combine(folder, file.Name), file.Name, isFolder, isFolder ? 0 : file.Length, file.LastWriteTimeUtc));
+                result.Add(new StoreEntry(ChildPath(folder, file.Name), file.Name, isFolder, isFolder ? 0 : file.Length, file.LastWriteTimeUtc));
             }
         }
         catch (SftpPathNotFoundException)

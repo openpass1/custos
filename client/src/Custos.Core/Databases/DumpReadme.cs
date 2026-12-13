@@ -35,6 +35,10 @@ public static class DumpReadme
             text.Append(DbEngines.Title(engine)).Append(' ').AppendLine(server.Key.Server);
             bool postgres = engine == DbEngines.PostgreSql;
             string connect = postgres ? $"-h {host} -p {port} -U postgres" : $"-h {host} -P {port} -u root -p";
+            if (!postgres && port != "3306")
+            {
+                connect = "--protocol=TCP " + connect;
+            }
 
             // MariaDB dumps may start with a line only the mariadb client understands (the "sandbox mode").
             string mysql = engine == DbEngines.MariaDb ? "mariadb" : "mysql";
@@ -57,7 +61,7 @@ public static class DumpReadme
                         text.Append("    ").AppendLine(CultureInfo.InvariantCulture, $"createdb {connect} {Quote(database.Name)}");
                     }
 
-                    text.Append("    ").AppendLine(CultureInfo.InvariantCulture, $"psql {connect} -d {Quote(database.Name)} -f {file}");
+                    text.Append("    ").AppendLine(CultureInfo.InvariantCulture, $"psql {connect} -d {Quote(DbTools.PostgresDatabaseArgument(database.Name))} -f {file}");
                 }
                 else
                 {

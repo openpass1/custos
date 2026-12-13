@@ -16,9 +16,22 @@ public static class DbTools
         ? ["template0", "template1"]
         : ["information_schema", "performance_schema", "sys", "mysql"];
 
-    /// <summary>Database names of MySQL and MariaDB on Windows are not case-sensitive; those of PostgreSQL are.</summary>
-    public static StringComparer NameComparer(string engine) =>
-        engine == DbEngines.PostgreSql ? StringComparer.Ordinal : StringComparer.OrdinalIgnoreCase;
+    /// <summary>PostgreSQL and MySQL-family servers with lower_case_table_names=0 distinguish case.</summary>
+    public static StringComparer NameComparer(string engine, bool caseSensitiveNames = false) =>
+        engine == DbEngines.PostgreSql || caseSensitiveNames ? StringComparer.Ordinal : StringComparer.OrdinalIgnoreCase;
+
+    /// <summary>pg_dump and psql expand a database name containing '=' or a PostgreSQL URI as libpq connection
+    /// settings. Quote such a name as the single dbname value so that it cannot select a different connection.</summary>
+    internal static string PostgresDatabaseArgument(string name)
+    {
+        if (!name.Contains('=', StringComparison.Ordinal) && !name.StartsWith("postgres://", StringComparison.Ordinal)
+            && !name.StartsWith("postgresql://", StringComparison.Ordinal))
+        {
+            return name;
+        }
+
+        return "dbname='" + name.Replace("\\", "\\\\", StringComparison.Ordinal).Replace("'", "\\'", StringComparison.Ordinal) + "'";
+    }
 
     /// <summary>"mysqldump" → "mysqldump.exe" on Windows; unchanged elsewhere (tests on Linux).</summary>
     public static string ExeName(string tool) => OperatingSystem.IsWindows() ? tool + ".exe" : tool;

@@ -54,7 +54,7 @@ internal static partial class DbFinder
                         continue;
                     }
 
-                    var described = DbServerFinder.Describe(folder);
+                    var described = DbServerFinder.Describe(folder, engine);
                     int actualPort = port ?? DbEngines.DefaultPort(engine);
                     string actualHost = host ?? "127.0.0.1";
                     if (!seen.Add(folder + "|" + actualHost + "|" + actualPort))

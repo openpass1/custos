@@ -179,7 +179,7 @@ public sealed partial class ConfigStore
             var existing = Find(task.Id);
             KeepLocalFields(task, existing);
 
-            Validate(task, stored.Select(c => c.Credential.Id).ToHashSet(StringComparer.OrdinalIgnoreCase));
+            Validate(task, AccountKinds(stored));
             bool conflict = existing is not null && existing.Revision != baseRevision;
             task.Revision = Math.Max(existing?.Revision ?? 0, baseRevision) + 1;
             task.UpdatedAt = Truncate(now);
@@ -209,7 +209,7 @@ public sealed partial class ConfigStore
 
     /// <summary><c>task.enable</c> and <c>task.disable</c> (A.4): a new revision with the other state.</summary>
     /// <returns>The change, or null when the task is already so.</returns>
-    /// <exception cref="ConfigException">No such task.</exception>
+    /// <exception cref="ConfigException">No such task, or the task cannot be enabled.</exception>
     public TaskChange? SetEnabled(string taskId, bool enabled, string updatedBy, DateTimeOffset now)
     {
         lock (_lock)
@@ -222,6 +222,11 @@ public sealed partial class ConfigStore
 
             var copy = existing.Clone();
             copy.Enabled = enabled;
+            if (enabled)
+            {
+                Validate(copy);
+            }
+
             copy.Revision = existing.Revision + 1;
             copy.UpdatedAt = Truncate(now);
             copy.UpdatedBy = updatedBy;
@@ -371,19 +376,12 @@ public sealed partial class ConfigStore
             destination.ServerFingerprint = sameServer ? old!.ServerFingerprint : null;
         }
 
-        if (existing is null)
-        {
-            return;
-        }
-
-        task.ProfileSid ??= existing.ProfileSid;
+        task.ProfileSid = existing?.ProfileSid;
         foreach (var source in task.Sources.Where(s => s.Kind == SourceKinds.Ssh))
         {
-            var old = existing.Sources.FirstOrDefault(s => string.Equals(s.Id, source.Id, StringComparison.OrdinalIgnoreCase) && s.Kind == SourceKinds.Ssh);
-            if (old is not null && string.Equals(old.Host, source.Host, StringComparison.OrdinalIgnoreCase) && old.Port == source.Port)
-            {
-                source.HostKeySha256 = old.HostKeySha256;
-            }
+            var old = existing?.Sources.FirstOrDefault(s => string.Equals(s.Id, source.Id, StringComparison.OrdinalIgnoreCase) && s.Kind == SourceKinds.Ssh);
+            bool sameServer = old is not null && string.Equals(old.Host, source.Host, StringComparison.OrdinalIgnoreCase) && old.Port == source.Port;
+            source.HostKeySha256 = sameServer ? old!.HostKeySha256 : null;
         }
     }
 

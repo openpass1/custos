@@ -76,11 +76,10 @@ public sealed class SnapshotTests(ServiceFixture service)
         Assert.Contains("vgextend " + lvm.Group, state.Detail, StringComparison.Ordinal);
     }
 
-    /// <summary>A btrfs subvolume mounted as Ubuntu mounts "@": the snapshot is a read-only subvolume next to the files,
-    /// and a subvolume inside the sources (as Docker makes) is read as it is, since a snapshot has an empty folder in
-    /// its place.</summary>
+    /// <summary>A btrfs snapshot contains an empty folder for a nested subvolume. A live read of
+    /// that subtree is only allowed when the task can continue without complete coverage.</summary>
     [Fact]
-    public async Task A_btrfs_subvolume_is_read_from_its_snapshot_and_a_nested_one_as_it_is()
+    public async Task Nested_btrfs_requires_permission_to_read_the_subtree_live()
     {
         Disks.Require(Disks.CanBtrfs, "Needs root and btrfs.");
         using var btrfs = new Disks.BtrfsVolume();
@@ -89,9 +88,19 @@ public sealed class SnapshotTests(ServiceFixture service)
         string destination = TestPlace.NewFolder("btrfs-dst");
         var task = await service.SaveAsync(WithSnapshots(ServiceTests.NewTask("btrfs", btrfs.Source, destination), VssFailureActions.Abort));
 
-        var run = await service.RunAsync(task.Id);
+        var stopped = await service.RunAsync(task.Id);
 
-        Assert.True(run.Status == RunStatuses.Success, run.ErrorMessage);
+        Assert.Equal(RunStatuses.Error, stopped.Status);
+        Assert.Contains(btrfs.Nested, stopped.ErrorMessage, StringComparison.Ordinal);
+        Assert.Empty(Directory.GetFiles(destination, "*", SearchOption.AllDirectories));
+        Assert.Empty(btrfs.Snapshots());
+        Assert.Empty(Disks.Leftovers());
+
+        task.Vss.OnFailure = VssFailureActions.Continue;
+        task = await service.SaveAsync(task, task.Revision);
+        var run = await service.RunAsync(task.Id);
+        Assert.Equal(RunStatuses.Warning, run.Status);
+        Assert.Contains(await service.RunLogAsync(run.RunId), l => l.Contains(btrfs.Nested, StringComparison.Ordinal));
         Assert.Equal(ServiceTests.Files.Length + 1, run.FilesProcessed);
         string copied = Assert.Single(Directory.GetFiles(destination, "nested.txt", SearchOption.AllDirectories));
         Assert.Equal("nested", await File.ReadAllTextAsync(copied, TestContext.Current.CancellationToken));
@@ -100,7 +109,8 @@ public sealed class SnapshotTests(ServiceFixture service)
         Assert.Empty(Disks.Leftovers());
 
         var state = await Readiness(task.Id);
-        Assert.Equal(SnapshotStates.Ok, state.State);
+        Assert.Equal(SnapshotStates.Unsupported, state.State);
+        Assert.Contains(btrfs.Nested, state.Detail, StringComparison.Ordinal);
         Assert.Equal(SnapshotMethods.Btrfs, state.Method);
     }
 

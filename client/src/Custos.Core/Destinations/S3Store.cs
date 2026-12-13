@@ -231,7 +231,7 @@ public sealed class S3Store : RemoteStore
                 string name = common[prefix.Length..].TrimEnd('/');
                 if (name.Length > 0)
                 {
-                    result.Add(new StoreEntry(Combine(folder, name), name, true, 0, DateTime.MinValue));
+                    result.Add(new StoreEntry(ChildPath(folder, name), name, true, 0, DateTime.MinValue));
                 }
             }
 

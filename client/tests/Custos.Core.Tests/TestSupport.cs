@@ -59,8 +59,11 @@ internal sealed class TestLog : IRunLog
 }
 
 /// <summary>The local platform with a fixed computer name, USB disks by label and a settable free space.</summary>
-internal sealed class TestPlatform : LocalBackupPlatform, IUnixDestinationMounts
+internal sealed class TestPlatform : LocalBackupPlatform, IUnixDestinationMounts, ISourceMounts
 {
+    internal Func<string, IReadOnlyList<SourceMount>>? SourceVolumes { get; set; }
+    public IReadOnlyList<SourceMount> ReadSourceMounts(string source) => SourceVolumes?.Invoke(source) ?? [];
+
     public Dictionary<string, string> Volumes { get; } = new(StringComparer.OrdinalIgnoreCase);
 
     public UnixDestinationMount? FindDestinationMount(string canonicalDirectory)

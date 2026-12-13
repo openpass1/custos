@@ -11,10 +11,6 @@ namespace Custos.Service.Platform;
 /// <param name="Extents">How big its LVM snapshot may be, in extents of its group (0 for a thin volume).</param>
 internal sealed record VolumePart(MountEntry Mount, string Method, LogicalVolume? Volume, string? Problem, long Extents = 0)
 {
-    /// <summary>The partitions of the boot loader: they change only with a new kernel and never have a snapshot, so they
-    /// are read as they are without a warning.</summary>
-    public bool IsBoot => SnapshotPlan.BootMounts.Contains(Mount.MountPoint);
-
     /// <summary>A snapshot will be tried.</summary>
     public bool CanSnapshot => Problem is null && Method != SnapshotMethods.None;
 
@@ -34,8 +30,6 @@ internal static class SnapshotPlan
     /// <summary>The share of the free room of a volume group the snapshots of one run may take; the rest stays free for
     /// whatever else needs it while the run lasts.</summary>
     public const double FreeShare = 0.95;
-
-    public static readonly HashSet<string> BootMounts = new(StringComparer.Ordinal) { "/boot", "/boot/efi", "/efi" };
 
     /// <summary>
     /// The mounts the sources lie on and the mounts below them that hold data of this computer, shallow ones first. The
@@ -128,6 +122,14 @@ internal static class SnapshotPlan
             case "btrfs":
                 return new VolumePart(mount, SnapshotMethods.Btrfs, null, Tool.Find("btrfs") is null ? LinuxStrings.Format(LinuxStrings.ReasonToolMissing, "btrfs-progs") : null);
             case "zfs":
+                // Mounting dataset@snapshot at the target of a bind of dataset/subtree would shift
+                // every source path and expose unrelated files at the root of the dataset.
+                if (mount.Root != "/")
+                {
+                    return new VolumePart(mount, SnapshotMethods.Zfs, null,
+                        LinuxStrings.Format(LinuxStrings.ReasonZfsSubtree, mount.MountPoint, mount.Source));
+                }
+
                 return new VolumePart(mount, SnapshotMethods.Zfs, null, Tool.Find("zfs") is null ? LinuxStrings.Format(LinuxStrings.ReasonToolMissing, "zfsutils") : null);
         }
 

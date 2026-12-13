@@ -423,6 +423,8 @@ public sealed class InventoryDestination
 {
     public required string TaskId { get; set; }
 
+    public int? TaskRevision { get; set; }
+
     public required string DestinationId { get; set; }
 
     public required string Kind { get; set; }

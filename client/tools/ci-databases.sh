@@ -37,12 +37,18 @@ docker exec -e MYSQL_PWD="$password" "$MARIADB_ID" mariadb -h 127.0.0.1 -uroot -
     INSERT INTO shop.items VALUES (1, 'tea'); CREATE DATABASE \`old site\`;
     CREATE USER custos_reader@'%' IDENTIFIED BY 'reader'; GRANT SELECT ON shop.* TO custos_reader@'%';"
 docker exec -e PGPASSWORD="$password" "$POSTGRES_ID" psql -h 127.0.0.1 -U postgres -v ON_ERROR_STOP=1 \
-    -c "CREATE ROLE custos_reader LOGIN PASSWORD 'reader'" -c "CREATE DATABASE shop"
+    -c "CREATE ROLE custos_reader LOGIN PASSWORD 'reader'" -c "CREATE DATABASE shop" \
+    -c 'CREATE DATABASE "dbname=shop"' -c 'CREATE DATABASE "postgresql:///shop"'
 docker exec -e PGPASSWORD="$password" "$POSTGRES_ID" psql -h 127.0.0.1 -U postgres -d shop -v ON_ERROR_STOP=1 \
     -c "CREATE TABLE items (id INT PRIMARY KEY, name TEXT); INSERT INTO items VALUES (1, 'tea'); GRANT SELECT ON items TO custos_reader"
+docker exec -e PGPASSWORD="$password" "$POSTGRES_ID" psql -h 127.0.0.1 -U postgres -d "dbname='dbname=shop'" -v ON_ERROR_STOP=1 \
+    -c "CREATE TABLE items (marker TEXT); INSERT INTO items VALUES ('EQUALS_SHOP')"
+docker exec -e PGPASSWORD="$password" "$POSTGRES_ID" psql -h 127.0.0.1 -U postgres -d "dbname='postgresql:///shop'" -v ON_ERROR_STOP=1 \
+    -c "CREATE TABLE items (marker TEXT); INSERT INTO items VALUES ('URI_SHOP')"
 
 {
     echo "CUSTOS_TEST_MYSQL=$root/mysql|127.0.0.1|3306|root|$password"
     echo "CUSTOS_TEST_MARIADB=$root/mariadb|127.0.0.1|3306|root|$password"
     echo "CUSTOS_TEST_POSTGRESQL=$root/postgresql|127.0.0.1|5432|postgres|$password"
+    echo "CUSTOS_TEST_POSTGRESQL_NAMES=1"
 } >> "$GITHUB_ENV"

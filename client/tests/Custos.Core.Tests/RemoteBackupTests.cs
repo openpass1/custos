@@ -119,6 +119,121 @@ public sealed class RemoteBackupTests : IDisposable
     }
 
     [Fact]
+    public void A_deletion_without_new_files_or_dumps_still_has_a_restorable_date()
+    {
+        _server.Databases.Clear();
+        var task = Task(ArchiveFormats.None);
+        Assert.Equal(RunStatuses.Success, Run(task, Start).Status);
+        _server.Now += 3600;
+        _server.Delete("/var/www/old.txt");
+        var next = Run(task, Start.AddDays(1));
+        Assert.True(next.Status == RunStatuses.Success, Log());
+        Assert.False(next.NothingToDo);
+        Assert.Equal(1, next.Remote!.FilesDeleted);
+        var www = ReadTar(Path.Combine(Restore(Sets(task), next.SetName!), "var-www.tar"));
+        Assert.False(www.ContainsKey("var/www/old.txt"));
+        Assert.Equal("v1", www["var/www/site/index.php"]);
+        _server.Now += 3600;
+        Assert.True(Run(task, Start.AddDays(2)).NothingToDo);
+    }
+
+    [Theory]
+    [InlineData("root")]
+    [InlineData("exclude")]
+    [InlineData("moved-directory")]
+    [InlineData("clock")]
+    public void Old_files_that_cannot_be_inherited_are_taken_again(string change)
+    {
+        var task = Task(ArchiveFormats.Zip);
+        Assert.Equal(RunStatuses.Success, Run(task, Start).Status);
+        _server.Commands.Clear();
+        _server.Now += change == "clock" ? -3600 : 3600;
+        if (change == "root")
+        {
+            _server.Roots.Add("/srv");
+        }
+
+        if (change is "root" or "exclude")
+        {
+            _server.ConfigSha256 = new string('b', 64);
+        }
+
+        string path = change == "root" ? "/srv/file.txt" : "/var/www/moved/file.txt";
+        _server.AddFile(path, "old content", _server.Now - 86400);
+        var next = Run(task, Start.AddDays(1));
+        Assert.True(next.Status is RunStatuses.Success or RunStatuses.Warning, Log());
+        Assert.Equal(BackupTypes.Full, next.BackupType);
+        Assert.Contains("tar-since 0 gzip", _server.Commands);
+        string target = Restore(Sets(task), next.SetName!);
+        Assert.Equal("old content", ReadTar(Path.Combine(target, change == "root" ? "srv.tar" : "var-www.tar"))[path[1..]]);
+    }
+
+    [Theory]
+    [InlineData("/srv/../etc")]
+    [InlineData("/srv/.")]
+    [InlineData("/srv//www")]
+    [InlineData("//srv")]
+    public void The_setup_rejects_the_same_ambiguous_paths_as_the_helper(string path)
+    {
+        Assert.NotNull(HelperSetup.Problem(new RemoteHelperSettings { Roots = [path] }));
+        Assert.NotNull(HelperSetup.Problem(new RemoteHelperSettings { Roots = ["/srv"], Excludes = [path] }));
+        Assert.Null(HelperSetup.Problem(new RemoteHelperSettings { Roots = ["/srv/сайт 1/"] }));
+    }
+
+    [Theory]
+    [InlineData(ArchiveFormats.None, "/etc/nginx", 1)]
+    [InlineData(ArchiveFormats.Zip, "/etc/nginx", 0)]
+    [InlineData(ArchiveFormats.Zip, "/etc/nginx/nginx.conf", 0)]
+    public void A_valid_tar_with_a_missing_root_or_a_silently_omitted_file_is_not_a_good_set(string format, string path, int exitCode)
+    {
+        var task = Task(format);
+        _server.OmitFromTar = path;
+        _server.TarExit = (exitCode, string.Empty);
+        var result = Run(task, Start);
+        Assert.True(result.Status == RunStatuses.Error, Log());
+        Assert.Empty(Sets(task));
+    }
+
+    [Fact]
+    public void A_skipped_root_is_not_a_mass_deletion()
+    {
+        var task = Task(ArchiveFormats.Zip);
+        Assert.Equal(RunStatuses.Success, Run(task, Start).Status);
+        _server.Now += 3600;
+        _server.Delete("/etc/nginx/nginx.conf");
+        _server.Delete("/etc/nginx");
+        var result = Run(task, Start.AddDays(1));
+        Assert.Equal(RunStatuses.Error, result.Status);
+        Assert.Contains("/etc/nginx", Log(), StringComparison.Ordinal);
+        Assert.Single(Sets(task));
+    }
+
+    [Fact]
+    public void A_missing_increment_never_restores_a_same_size_file_from_an_older_date()
+    {
+        var task = Task(ArchiveFormats.None);
+        Assert.Equal(RunStatuses.Success, Run(task, Start).Status);
+        _server.Now += 3600;
+        // Outside the ten-minute overlap, so the third tar cannot contain this version.
+        _server.AddFile("/var/www/site/index.php", "v2", _server.Now - 1800);
+        Assert.Equal(RunStatuses.Success, Run(task, Start.AddDays(1)).Status);
+        _server.Now += 3600;
+        _server.AddFile("/var/www/new.txt", "latest");
+        Assert.Equal(RunStatuses.Success, Run(task, Start.AddDays(2)).Status);
+        var sets = Sets(task);
+        File.Delete(Path.Combine(sets[1].Location, BackupEngine.RemoteTarName));
+
+        string target = _temp.Combine("Restored");
+        var result = new RestoreEngine(_log).Run(
+            new RestoreRequest { Sets = sets, Set = sets[^1], TargetFolder = target, Access = new ArchiveAccess(_platform.Archives, null) },
+            TestContext.Current.CancellationToken);
+        Assert.Equal(RunStatuses.Error, result.Status);
+        var www = ReadTar(Path.Combine(target, "var-www.tar"));
+        Assert.False(www.ContainsKey("var/www/site/index.php"));
+        Assert.Equal("latest", www["var/www/new.txt"]);
+    }
+
+    [Fact]
     public void A_changed_key_of_the_server_stops_the_run_and_nothing_is_read()
     {
         var task = Task(ArchiveFormats.Zip);
@@ -221,6 +336,27 @@ public sealed class RemoteBackupTests : IDisposable
         Assert.Equal(RunStatuses.Error, gone.Status);
         Assert.Contains(gone.Databases, d => d.Name == "gone_db" && !d.Ok);
         Assert.Contains(gone.Databases, d => d.Name == "shop_db" && d.Ok);
+    }
+
+    [Fact]
+    public void Losing_the_selected_database_engine_is_an_error_even_when_another_engine_has_that_name()
+    {
+        var task = Task(ArchiveFormats.Zip);
+        task.Sources[0].Databases = new RemoteDatabaseChoice { AllDatabases = false, Include = ["mariadb/site_db"] };
+        Assert.Equal(RunStatuses.Success, Run(task, Start).Status);
+        _server.Now += 3600;
+        _server.Databases.Clear();
+        _server.Databases[DbEngines.MySql] = ["site_db"];
+        _server.Commands.Clear();
+
+        var result = Run(task, Start.AddDays(1));
+
+        Assert.Equal(RunStatuses.Error, result.Status);
+        var missing = Assert.Single(result.Databases);
+        Assert.Equal(DbEngines.MariaDb, missing.Engine);
+        Assert.Equal("site_db", missing.Name);
+        Assert.False(missing.Ok);
+        Assert.DoesNotContain(_server.Commands, c => c.StartsWith("db-dump ", StringComparison.Ordinal));
     }
 
     [Fact]

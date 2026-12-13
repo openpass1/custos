@@ -116,7 +116,8 @@ public sealed class PlatformTests
         var mysql = parts.Single(p => p.Mount.MountPoint == "/var/lib/mysql");
         Assert.Contains("data-vg", mysql.Problem!, StringComparison.Ordinal);
         var boot = parts.Single(p => p.Mount.MountPoint == "/boot");
-        Assert.True(boot.IsBoot);
+        Assert.False(boot.CanSnapshot);
+        Assert.Equal(SnapshotStates.Unsupported, SnapshotCheck.Evaluate(boot, new Dictionary<string, SnapshotUsage>()).State);
         Assert.Equal(SnapshotMethods.None, boot.Method);
         Assert.Equal(SnapshotMethods.Btrfs, parts.Single(p => p.Mount.MountPoint == "/home").Method);
         Assert.Equal(SnapshotMethods.None, parts.Single(p => p.Mount.MountPoint == "/srv/my files").Method);
@@ -173,9 +174,9 @@ public sealed class PlatformTests
     }
 
     [Fact]
-    public void Snapshots_of_xfs_are_mounted_without_its_uuid_and_log()
+    public void Snapshots_of_xfs_allow_recovery_on_the_disposable_copy_with_a_duplicate_uuid()
     {
-        Assert.Equal("ro,nouuid,norecovery", ShadowCopies.MountOptions("xfs"));
+        Assert.Equal("ro,nouuid", ShadowCopies.MountOptions("xfs"));
         Assert.Equal("ro", ShadowCopies.MountOptions("ext4"));
     }
 
@@ -289,6 +290,43 @@ public sealed class PlatformTests
     {
         Assert.True(ClientIdentity.IsAdministrator(Native.Account("root")!));
         Assert.Equal(0u, Native.Account(0)!.Uid);
+    }
+
+    [Fact]
+    public void Local_MariaDB_instances_on_distinct_ports_must_not_silently_use_identical_dump_arguments()
+    {
+        // Inspect argv only. No connections are made and no real database clients are started.
+        var platform = new LinuxBackupPlatform(new Core.Agent.ConfigStore(DataFolders.Config, new KeyFileProtector()), new ShadowCopies(DataFolders.PendingShadowsFile));
+        string bin = TestPlace.NewFolder("db-probe");
+        string tool = Path.Combine(bin, "mariadb-dump");
+        File.WriteAllText(tool, "#!/bin/sh\nprintf '%s\\n' \"$@\"\n");
+        File.SetUnixFileMode(tool, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+
+        string[] ArgsFor(int? port, string host = "localhost", string? user = null, string engine = Core.Model.DbEngines.MariaDb)
+        {
+            var server = new Core.Model.TaskDatabaseServer { Host = host, Engine = engine, Port = port, BinDir = bin };
+            var client = platform.CreateDbClient(server, user is null ? null : new Core.Databases.DbAccount(user, null));
+            using var dump = client.StartDump("shop", "11.4-MariaDB", TestContext.Current.CancellationToken);
+            using var reader = new StreamReader(dump.Output);
+            var arguments = reader.ReadToEnd().Split('\n', StringSplitOptions.RemoveEmptyEntries);
+            Assert.Equal(0, dump.WaitForExit().Code);
+            Assert.Contains("shop", arguments);
+            return arguments;
+        }
+
+        Assert.Contains("--protocol=SOCKET", ArgsFor(null));
+        Assert.Contains("--protocol=SOCKET", ArgsFor(3306));
+        foreach (var arguments in new[] { ArgsFor(3307), ArgsFor(3307, "127.0.0.1"), ArgsFor(3307, user: "backup"),
+            ArgsFor(3307, engine: Core.Model.DbEngines.MySql), ArgsFor(3307, "db.example.org") })
+        {
+            Assert.Contains("--protocol=TCP", arguments);
+            Assert.Contains("--port=3307", arguments);
+            Assert.DoesNotContain(arguments, a => a.StartsWith("--socket=", StringComparison.Ordinal));
+        }
+
+        Assert.Contains("--host=::1", ArgsFor(3307, "[::1]"));
+        Assert.Contains("--protocol=TCP", ArgsFor(3306, "127.0.0.1", "backup"));
+        Assert.Contains("--host=db.example.org", ArgsFor(3306, "db.example.org"));
     }
 
     [Fact]

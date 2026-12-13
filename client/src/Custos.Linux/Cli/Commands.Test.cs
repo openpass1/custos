@@ -34,11 +34,7 @@ internal static partial class Commands
 
         await using var session = await Session.OpenAsync(statusOnly ? null : OnEvent).ConfigureAwait(false);
         var snapshot = await session.SnapshotAsync().ConfigureAwait(false);
-        var task = Session.FindTask(snapshot, name);
-        if (task is null)
-        {
-            return Fail(LinuxStrings.Format(LinuxStrings.CliNoSuchTask, name));
-        }
+        var task = FindTask(snapshot, name);
 
         using var interrupt = new CancellationTokenSource();
         void Detach(object? sender, ConsoleCancelEventArgs e)

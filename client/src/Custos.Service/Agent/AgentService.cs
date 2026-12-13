@@ -751,7 +751,7 @@ internal sealed partial class AgentService(ServiceInfo info, AgentEvents events,
             using var timeout = CancellationTokenSource.CreateLinkedTokenSource(_stopping, cancellationToken);
             var info = client.Inspect(timeout.Token);
             var system = DbTools.SystemDatabases(server.Engine);
-            var comparer = DbTools.NameComparer(server.Engine);
+            var comparer = DbTools.NameComparer(server.Engine, info.CaseSensitiveNames);
             return new DbTestResult
             {
                 Ok = true,

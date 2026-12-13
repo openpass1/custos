@@ -38,6 +38,25 @@ public sealed class RealDatabaseTests : IDisposable
     }
 
     [Theory]
+    [InlineData("dbname=shop", "EQUALS_SHOP")]
+    [InlineData("postgresql:///shop", "URI_SHOP")]
+    public void PostgreSQL_dumps_the_literal_database_instead_of_the_ordinary_shop(string name, string marker)
+    {
+        Assert.SkipUnless(Environment.GetEnvironmentVariable("CUSTOS_TEST_POSTGRESQL_NAMES") == "1",
+            "The extra PostgreSQL databases are prepared by tools/ci-databases.sh.");
+        var (server, account) = Server(DbEngines.PostgreSql);
+        var client = new ProcessDbClient(server, account);
+        var token = TestContext.Current.CancellationToken;
+        var info = client.Inspect(token);
+        Assert.Contains(name, info.Databases);
+        using var dump = new DumpStream(client.StartDump(name, info.Version, token), server.Engine);
+        using var reader = new StreamReader(dump, Encoding.UTF8);
+        var sql = reader.ReadToEnd();
+        Assert.Null(dump.Error);
+        Assert.Contains(marker, sql, StringComparison.Ordinal);
+    }
+
+    [Theory]
     [MemberData(nameof(Engines))]
     public void Every_database_and_the_users_are_dumped_complete_and_restored_with_a_readme(string engine)
     {

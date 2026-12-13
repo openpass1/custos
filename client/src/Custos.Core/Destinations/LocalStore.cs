@@ -120,7 +120,7 @@ public sealed partial class LocalStore : DestinationStore
 
     public override void DeleteFolder(string path) => _session.Run(() =>
     {
-        var root = new DirectoryInfo(path);
+        var root = new DirectoryInfo(WithoutTrailingSeparators(path));
         if (root.Exists)
         {
             DeleteTree(root);
@@ -129,19 +129,31 @@ public sealed partial class LocalStore : DestinationStore
 
     public override bool RemoveEmptyFolder(string path) => _session.Run(() =>
     {
-        if (!Directory.Exists(path))
+        var folder = new DirectoryInfo(WithoutTrailingSeparators(path));
+        if (!folder.Exists)
         {
             return true;
         }
 
-        if (Directory.EnumerateFileSystemEntries(path).Any())
+        if ((folder.Attributes & FileAttributes.ReparsePoint) == 0 && folder.EnumerateFileSystemInfos().Any())
         {
             return false;
         }
 
-        Directory.Delete(path);
+        DeleteEntry(folder);
         return true;
     });
+
+    // On Unix a trailing slash causes even lstat to follow a link to a directory.
+    private static string WithoutTrailingSeparators(string path)
+    {
+        while (Path.EndsInDirectorySeparator(path) && path.Length > Path.GetPathRoot(path)!.Length)
+        {
+            path = Path.TrimEndingDirectorySeparator(path);
+        }
+
+        return path;
+    }
 
     public override void MoveFolder(string source, string target) => _session.Run(() => Directory.Move(source, target));
 
@@ -307,6 +319,15 @@ public sealed partial class LocalStore : DestinationStore
         {
             DeleteEntry(file);
         }
+        else
+        {
+            // List returns a directory link as a leaf. Never enumerate its target.
+            var folder = new DirectoryInfo(WithoutTrailingSeparators(path));
+            if (folder.Exists && (folder.Attributes & FileAttributes.ReparsePoint) != 0)
+            {
+                DeleteEntry(folder);
+            }
+        }
     });
 
     internal void MoveFileWithoutReplacing(string source, string target) => _session.Run(() => File.Move(source, target));
@@ -336,7 +357,8 @@ public sealed partial class LocalStore : DestinationStore
             // Only these keep a file from being replaced. Anything else is left alone: on a share, changing the
             // attributes of a file takes the right to write that file, replacing it only the right to write the folder,
             // so a file another account wrote (Cobian's) can often be replaced but not changed.
-            if (held is { } attributes && (attributes & Unreplaceable) != 0)
+            if (OperatingSystem.IsWindows() && held is { } attributes && (attributes & FileAttributes.ReparsePoint) == 0
+                && (attributes & Unreplaceable) != 0)
             {
                 File.SetAttributes(target, attributes & ~Unreplaceable);
             }
@@ -423,6 +445,12 @@ public sealed partial class LocalStore : DestinationStore
 
     private static void DeleteTree(DirectoryInfo directory)
     {
+        if ((directory.Attributes & FileAttributes.ReparsePoint) != 0)
+        {
+            DeleteEntry(directory);
+            return;
+        }
+
         foreach (var entry in directory.EnumerateFileSystemInfos("*", new EnumerationOptions { AttributesToSkip = 0, IgnoreInaccessible = false }))
         {
             if (entry is DirectoryInfo child && (entry.Attributes & FileAttributes.ReparsePoint) == 0)
@@ -447,7 +475,8 @@ public sealed partial class LocalStore : DestinationStore
         {
             Delete(entry);
         }
-        catch (UnauthorizedAccessException) when ((entry.Attributes & FileAttributes.ReadOnly) != 0)
+        catch (UnauthorizedAccessException) when (OperatingSystem.IsWindows() &&
+            (entry.Attributes & (FileAttributes.ReadOnly | FileAttributes.ReparsePoint)) == FileAttributes.ReadOnly)
         {
             entry.Attributes &= ~FileAttributes.ReadOnly;
             Delete(entry);
@@ -493,12 +522,17 @@ public sealed partial class LocalStore : DestinationStore
 
         protected override void CloseCore()
         {
-            if (Durable)
+            try
             {
-                _stream.Flush(flushToDisk: true);
+                if (Durable)
+                {
+                    _stream.Flush(flushToDisk: true);
+                }
             }
-
-            _stream.Dispose();
+            finally
+            {
+                _stream.Dispose();
+            }
         }
     }
 }

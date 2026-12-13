@@ -32,8 +32,17 @@ static partial class LinuxStrings
     /// <summary>there is no folder {0} in the snapshot</summary>
     public static string ReasonNoFolder => Get(nameof(ReasonNoFolder));
 
-    /// <summary>(+{0} nested subvolumes read as they are)</summary>
+    /// <summary>The btrfs snapshot does not include nested subvolumes ({0}), including {1}. Continuing reads them live.</summary>
     public static string NestedSubvolumes => Get(nameof(NestedSubvolumes));
+
+    /// <summary>Could not determine which nested btrfs subvolumes are under {0}</summary>
+    public static string ReasonBtrfsList => Get(nameof(ReasonBtrfsList));
+
+    /// <summary>{0} is a mounted subdirectory of ZFS dataset {1}</summary>
+    public static string ReasonZfsSubtree => Get(nameof(ReasonZfsSubtree));
+
+    /// <summary>Could not identify the mount for {0}</summary>
+    public static string ReasonNoMount => Get(nameof(ReasonNoMount));
 
     /// <summary>The LVM snapshot of {0} ran out of room ({1}) while the files were read, so what was read cannot be trusted...</summary>
     public static string SnapshotOverflowed => Get(nameof(SnapshotOverflowed));
@@ -178,6 +187,12 @@ static partial class LinuxStrings
 
     /// <summary>Queued.</summary>
     public static string CliQueued => Get(nameof(CliQueued));
+
+    /// <summary>No tasks were added to the queue. Check enabled tasks and current runs with custos status.</summary>
+    public static string CliNothingQueued => Get(nameof(CliNothingQueued));
+
+    /// <summary>Nothing to stop. Check current runs with custos status.</summary>
+    public static string CliNothingToStop => Get(nameof(CliNothingToStop));
 
     /// <summary>no task «{0}»: custos status lists them</summary>
     public static string CliNoSuchTask => Get(nameof(CliNoSuchTask));

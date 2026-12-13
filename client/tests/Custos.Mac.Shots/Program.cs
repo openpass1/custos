@@ -56,6 +56,7 @@ internal static class Program
         Step("history without the card", () => MainShot("03-istoriya-bez-kartochki", "light", "Accounting", Tab.History, card: false));
         Step("colour schemes", Colors);
         Step("task editor", Editor);
+        Step("interval weekdays and queue priority", Scheduling);
         Step("path check, settings and live history", PathCheckAndHistory);
         Step("multiple file and folder sources", MultipleSources);
         Step("destinations", Destinations);
@@ -175,6 +176,56 @@ internal static class Program
 
         editor.Close();
         Close(main);
+    }
+
+    private static void Scheduling()
+    {
+        var main = Open();
+        try
+        {
+            var task = new TaskDefinition { Name = "From Monitor", Priority = 750 };
+            task.Schedule = new ScheduleOptions { Type = ScheduleTypes.Interval, IntervalMinutes = 90, DaysOfWeek = [] };
+            var context = new EditorContext(main, main.ViewModel.Monitor, task);
+            var page = new SchedulePage(context);
+            var weekdays = page.View.GetLogicalDescendants().OfType<WrapPanel>().Single();
+            var days = weekdays.Children.OfType<CheckBox>().ToList();
+            page.Save(task);
+            if (weekdays.Parent is not Grid { IsVisible: true } || days.Count != 7 || !days.All(Ui.Read)
+                || page.Check() is not null || task.Schedule.DaysOfWeek.Count != 0)
+            {
+                Failures.Add("interval: an empty stored filter must show all seven days and survive an unchanged save");
+            }
+
+            foreach (var day in days)
+            {
+                day.IsChecked = false;
+            }
+
+            if (page.Check() != Strings.ErrorNoWeekdays)
+            {
+                Failures.Add("interval: explicitly clearing all days must not schedule runs every day");
+            }
+
+            days[5].IsChecked = true;
+            page.Save(task);
+            var advanced = new AdvancedPage(context);
+            var priority = advanced.View.GetLogicalDescendants().OfType<NumericUpDown>().Single(box => box.Minimum < 0);
+            if (page.Check() is not null || !task.Schedule.DaysOfWeek.SequenceEqual([6]) || priority.Value != 750)
+            {
+                Failures.Add("interval: Saturday selection or queue priority from Monitor was lost");
+            }
+
+            priority.Value = -750;
+            advanced.Save(task);
+            if (task.Priority != -750)
+            {
+                Failures.Add("queue priority did not change");
+            }
+        }
+        finally
+        {
+            Close(main);
+        }
     }
 
     private static void PathCheckAndHistory()

@@ -7,8 +7,8 @@ namespace Custos.Service.Platform;
 /// <summary>
 /// The macOS counterpart of the shadow copies of Windows: a local APFS snapshot of the startup disk, made the way Time
 /// Machine makes them (<c>tmutil localsnapshot</c>), mounted read-only into <see cref="DataFolders.Snapshots"/> for
-/// the run and deleted when it ends. Only the Data volume of the startup disk gets one: it holds everything people
-/// back up (/Users, /Applications, /Library, /opt, /private …). Other volumes (/Volumes/…) are read as they are.
+/// the run and deleted when it ends. Only the Data volume of the startup disk gets one (/Users, /Applications,
+/// /Library, /opt, /private …). The engine applies the task's failure policy to all other volumes.
 /// </summary>
 /// <remarks>
 /// A snapshot outlives the process, so the ones made are written to a file and any left there by a crash are
@@ -26,9 +26,23 @@ internal sealed partial class ShadowCopies(string pendingFile)
 
     public ISnapshotSet Create(IReadOnlyCollection<string> paths)
     {
-        if (!OperatingSystem.IsMacOS() || !paths.Any(IsOnDataVolume))
+        if (!OperatingSystem.IsMacOS())
         {
             return NoSnapshots.Instance;
+        }
+
+        if (!paths.Any(IsOnDataVolume))
+        {
+            throw new BackupException(Messages.MacSnapshotOffData);
+        }
+
+        string mounts = ReadMounts();
+        string device = DeviceAt(mounts, DataVolume) ?? throw new BackupException("no device of " + DataVolume);
+        // A filesystem mounted over a folder in Data is absent from the snapshot. Reading that
+        // folder would silently copy the old contents below the mount, even in a non-strict task.
+        if (OverlappingMount(mounts, paths) is { } other)
+        {
+            throw new BackupException(Messages.Format(Messages.SnapshotPathUncovered, other));
         }
 
         var (code, output) = Tool.Run(Tmutil, ["localsnapshot"], TimeSpan.FromMinutes(2));
@@ -39,25 +53,25 @@ internal sealed partial class ShadowCopies(string pendingFile)
         }
 
         string date = match.Groups[1].Value;
-        Remember(date);
         string mountPoint = Path.Combine(DataFolders.Snapshots, date);
         try
         {
+            Remember(date);
             Directory.CreateDirectory(mountPoint);
-            string device = DataDevice() ?? throw new BackupException("no device of " + DataVolume);
             var (mounted, mountOutput) = Tool.Run("/sbin/mount_apfs", ["-o", "nobrowse", "-o", "rdonly", "-s", SnapshotName(date), device, mountPoint], TimeSpan.FromMinutes(1));
             if (mounted != 0)
             {
                 throw new BackupException(Reason(mountOutput, "mount_apfs", mounted));
             }
+
+            var mountedDevice = DeviceAt(ReadMounts(), mountPoint) ?? throw new BackupException(Messages.Format(Messages.SnapshotLost, DataVolume));
+            return new Set(this, date, mountPoint, mountedDevice);
         }
         catch
         {
             Delete(date);
             throw;
         }
-
-        return new Set(this, date, mountPoint);
     }
 
     /// <summary>
@@ -97,25 +111,32 @@ internal sealed partial class ShadowCopies(string pendingFile)
     /// <summary>Whether the file is on the Data volume of the startup disk.</summary>
     internal static bool IsOnDataVolume(string path)
     {
-        string full = WithoutSystemLinks(path);
-        if (full.StartsWith(DataVolume + "/", StringComparison.Ordinal))
-        {
-            return true;
-        }
-
-        if (full.StartsWith("/Volumes/", StringComparison.Ordinal))
+        if (BackupEngine.IsNetworkPath(path))
         {
             return false;
         }
 
-        return Firmlinks.Value.Any(root => full == root || full.StartsWith(root + "/", StringComparison.Ordinal));
+        string full = WithoutSystemLinks(path);
+        if (full == DataVolume)
+        {
+            return true;
+        }
+
+        bool explicitData = full.StartsWith(DataVolume + "/", StringComparison.Ordinal);
+        string relative = explicitData ? full[DataVolume.Length..] : full;
+        if (relative.Equals("/Volumes", StringComparison.OrdinalIgnoreCase) || relative.StartsWith("/Volumes/", StringComparison.OrdinalIgnoreCase))
+        {
+            return false;
+        }
+
+        return explicitData || Firmlinks.Value.Any(root => full == root || full.StartsWith(root + "/", StringComparison.Ordinal));
     }
 
     /// <summary>Where a file of the Data volume is inside its mounted snapshot.</summary>
     internal static string InSnapshot(string mountPoint, string path)
     {
         string full = WithoutSystemLinks(path);
-        string inVolume = full.StartsWith(DataVolume + "/", StringComparison.Ordinal) ? full[DataVolume.Length..] : full;
+        string inVolume = full == DataVolume || full.StartsWith(DataVolume + "/", StringComparison.Ordinal) ? full[DataVolume.Length..] : full;
         return mountPoint + inVolume;
     }
 
@@ -153,21 +174,54 @@ internal sealed partial class ShadowCopies(string pendingFile)
         return ["/Applications", "/Library", "/Users", "/opt", "/private", "/usr/local", "/cores", "/System/Library/Caches"];
     }
 
-    /// <summary>The device of the Data volume ("/dev/disk3s5") from the list of mounted volumes.</summary>
-    private static string? DataDevice()
+    private static string ReadMounts()
     {
         var (code, output) = Tool.Run("/sbin/mount", [], TimeSpan.FromSeconds(30));
-        if (code != 0)
-        {
-            return null;
-        }
+        return code == 0 ? output : string.Empty;
+    }
 
+    private static IEnumerable<(string Device, string Point)> Mounts(string output)
+    {
         foreach (string line in output.Split('\n'))
         {
-            int on = line.IndexOf(" on " + DataVolume + " (", StringComparison.Ordinal);
-            if (on > 0)
+            int on = line.IndexOf(" on /", StringComparison.Ordinal);
+            int end = line.LastIndexOf(" (", StringComparison.Ordinal);
+            if (on > 0 && end > on + 4)
             {
-                return line[..on];
+                yield return (line[..on], line[(on + 4)..end]);
+            }
+        }
+    }
+
+    internal static string? DeviceAt(string output, string mountPoint)
+    {
+        string full = WithoutSystemLinks(mountPoint);
+        foreach (var (device, mount) in Mounts(output))
+        {
+            if (WithoutSystemLinks(mount) == full)
+            {
+                return device;
+            }
+        }
+
+        return null;
+    }
+
+    internal static string? OverlappingMount(string output, IEnumerable<string> sources)
+    {
+        var local = sources.Where(IsOnDataVolume).Select(p => InSnapshot("", p).TrimEnd('/')).ToList();
+        foreach (var (_, mount) in Mounts(output))
+        {
+            if (mount == DataVolume || !IsOnDataVolume(mount))
+            {
+                continue;
+            }
+
+            string point = InSnapshot("", mount);
+            if (local.Exists(path => path == point || path.StartsWith(point + "/", StringComparison.Ordinal)
+                || point.StartsWith(path + "/", StringComparison.Ordinal)))
+            {
+                return mount;
             }
         }
 
@@ -228,11 +282,13 @@ internal sealed partial class ShadowCopies(string pendingFile)
     [GeneratedRegex(@"(\d{4}-\d{2}-\d{2}-\d{6})")]
     private static partial Regex CreatedLine();
 
-    private sealed class Set(ShadowCopies owner, string date, string mountPoint) : ISnapshotSet
+    private sealed class Set(ShadowCopies owner, string date, string mountPoint, string device) : ISnapshotSet
     {
         private bool _disposed;
 
         public string Map(string path) => IsOnDataVolume(path) ? InSnapshot(mountPoint, path) : path;
+
+        public string? Verify() => DeviceAt(ReadMounts(), mountPoint) == device ? null : Messages.Format(Messages.SnapshotLost, DataVolume);
 
         public void Dispose()
         {

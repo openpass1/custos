@@ -55,6 +55,10 @@ public sealed class SetManifestHeader
 
     public string? ParentFullSetName { get; set; }
 
+    /// <summary>For a separate incremental set, the exact committed predecessor (full or incremental).
+    /// Older manifests did not record this link.</summary>
+    public string? PreviousRunId { get; set; }
+
     public string Computer { get; set; } = string.Empty;
 
     public DateTimeOffset StartedAt { get; set; }
@@ -241,6 +245,10 @@ public static class SetManifest
         writer.WriteString("backup_type", header.BackupType);
         WriteNullable(writer, "parent_full_run_id", header.ParentFullRunId);
         WriteNullable(writer, "parent_full_set_name", header.ParentFullSetName);
+        if (header.PreviousRunId is not null)
+        {
+            writer.WriteString("previous_run_id", header.PreviousRunId);
+        }
         writer.WriteString("computer", header.Computer);
         writer.WriteString("started_at", UtcTimeConverter.ToText(header.StartedAt));
         writer.WriteString("finished_at", UtcTimeConverter.ToText(header.FinishedAt));
@@ -720,6 +728,7 @@ public static class SetManifest
             case "backup_type": header.BackupType = text ?? string.Empty; break;
             case "parent_full_run_id": header.ParentFullRunId = text; break;
             case "parent_full_set_name": header.ParentFullSetName = text; break;
+            case "previous_run_id": header.PreviousRunId = text ?? string.Empty; break;
             case "computer": header.Computer = text ?? string.Empty; break;
             case "started_at": header.StartedAt = ParseTime(text); break;
             case "finished_at": header.FinishedAt = ParseTime(text); break;

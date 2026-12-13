@@ -112,7 +112,7 @@ public sealed class VerifyReport
 }
 
 /// <summary>One set checked in one destination.</summary>
-public sealed record SetCheck(string DestinationId, string SetName, bool Ok);
+public sealed record SetCheck(string DestinationId, string SetName, bool Ok, string? RunId = null);
 
 /// <summary>A run in progress, for the interface (and later for <c>runs/progress</c>, A.5).</summary>
 public sealed class BackupProgress

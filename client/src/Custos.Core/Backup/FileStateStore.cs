@@ -13,7 +13,8 @@ public sealed record TaskBackupState(
     int RunsSinceVerify = 0,
     DateTimeOffset? StoredCheckedAt = null,
     double? CompressionRatio = null,
-    string? LastRunId = null)
+    string? LastRunId = null,
+    string? SourceMounts = null)
 {
     public static readonly TaskBackupState Empty = new(null, null, null, 0);
 }
@@ -21,7 +22,7 @@ public sealed record TaskBackupState(
 /// <summary>A successful run, as written to the database.</summary>
 /// <param name="Verified">The new copy was verified in this run.</param>
 /// <param name="CompressionRatio">Archive bytes per source byte, or null to keep the last value.</param>
-public sealed record CommittedRun(string RunId, string BackupType, string? SetName, DateTimeOffset StartedAt, bool Verified = false, double? CompressionRatio = null);
+public sealed record CommittedRun(string RunId, string BackupType, string? SetName, DateTimeOffset StartedAt, bool Verified = false, double? CompressionRatio = null, string? SourceMounts = null);
 
 /// <summary>
 /// The state of the files of each task at its last successful copy, and at its last full copy (for differential
@@ -80,6 +81,7 @@ public sealed class MemoryFileStateStore : IFileStateStore
                 RunsSinceVerify = run.Verified ? 0 : state.RunsSinceVerify + 1,
                 CompressionRatio = run.CompressionRatio ?? state.CompressionRatio,
                 LastRunId = run.RunId,
+                SourceMounts = run.SourceMounts,
             };
             if (run.BackupType == Model.BackupTypes.Full)
             {

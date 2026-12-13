@@ -19,7 +19,7 @@ namespace Custos.Service.Platform;
 /// their label, owners and permissions of files, systemd services and the scripts of events (sections 6.3, 6.7, 6.8,
 /// 6.9). The counterpart of WindowsBackupPlatform.
 /// </summary>
-internal sealed class LinuxBackupPlatform(ConfigStore config, ShadowCopies shadows) : LocalBackupPlatform, IUnixDestinationMounts
+internal sealed class LinuxBackupPlatform(ConfigStore config, ShadowCopies shadows) : LocalBackupPlatform, IUnixDestinationMounts, ISourceMounts
 {
     private static readonly TimeSpan MountCacheTime = TimeSpan.FromSeconds(30);
 
@@ -166,6 +166,9 @@ internal sealed class LinuxBackupPlatform(ConfigStore config, ShadowCopies shado
     }
 
     public override string CanonicalLocalPath(string path) => Native.ResolvePath(path);
+
+    public IReadOnlyList<SourceMount> ReadSourceMounts(string source) =>
+        SourceMounts.Read(CanonicalLocalPath(source), MountTable.Read());
 
     public UnixDestinationMount? FindDestinationMount(string canonicalDirectory)
     {

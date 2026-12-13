@@ -111,7 +111,7 @@ public sealed class FtpStore : RemoteStore
 
             // A link is a file here: it is removed, never followed.
             bool isFolder = item.Type == FtpObjectType.Directory;
-            result.Add(new StoreEntry(Combine(folder, item.Name), item.Name, isFolder, isFolder ? 0 : Math.Max(0, item.Size), item.Modified));
+            result.Add(new StoreEntry(ChildPath(folder, item.Name), item.Name, isFolder, isFolder ? 0 : Math.Max(0, item.Size), item.Modified));
         }
 
         return result;

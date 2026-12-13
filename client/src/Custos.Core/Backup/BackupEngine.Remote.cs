@@ -73,7 +73,8 @@ public sealed partial class BackupEngine
         foreach (var target in run.ActiveTargets)
         {
             var set = target.Sets.FirstOrDefault(s => string.Equals(s.Header.RunId, baseId, StringComparison.OrdinalIgnoreCase));
-            if (set?.Header.Remote is null)
+            if (set?.Header.Remote is not { ServerNow: > 0 } basis || basis.HostKeySha256 != run.Task.Sources[0].HostKeySha256 ||
+                (set.Storage != SetStorage.Archive && !target.Store.FileExists(target.Store.Combine(set.Location, RemoteTarName))))
             {
                 return Messages.Format(Messages.RemoteFullBecauseNoBase, target.Label);
             }
@@ -138,8 +139,6 @@ public sealed partial class BackupEngine
             BackupTypes.Differential => RemoteSetHeader(run, run.State.FullRunId),
             _ => null,
         };
-        remote.Since = baseHeader?.Remote is { } start ? Math.Max(1, start.ServerNow - RemoteOverlapSeconds) : 0;
-
         PlanRemoteDatabases(run, info, source);
 
         Phase(BackupPhases.Scan);
@@ -150,10 +149,46 @@ public sealed partial class BackupEngine
             remote.Listing = entries;
             completeListing = string.IsNullOrWhiteSpace(warnings);
             WarnLines(run, warnings);
+            // A missing root is not an empty directory. Do not advance the chain or rotate good sets away.
+            var roots = info.Roots.Select(r => r.Path).ToHashSet(StringComparer.Ordinal);
+            foreach (var entry in entries.Where(e => e.IsFolder))
+            {
+                roots.Remove(entry.Key);
+            }
+
+            if (roots.Count > 0)
+            {
+                throw new HelperException(Messages.Format(Messages.SourceNotFound, roots.First()));
+            }
+
+            if (info.Roots.Count == 0 && (info.DbEngines.Count == 0 || last?.Remote?.Roots.Count > 0))
+            {
+                throw new HelperException(Messages.RemoteNoRoots);
+            }
         }
         catch (Exception ex) when (ex is HelperException or SshFailedException or IOException)
         {
             throw new BackupException(Messages.Format(Messages.RemoteListingFailed, where, ex.Message), ex);
+        }
+
+        var previousFiles = ReadRemoteListing(run, last);
+        var baseFiles = ReferenceEquals(baseHeader, last) ? previousFiles : ReadRemoteListing(run, baseHeader);
+        if (baseHeader?.Remote is { } basis)
+        {
+            long cutoff = Math.Max(0, basis.ServerNow - RemoteOverlapSeconds);
+            // A moved directory does not change the ctime of its children. The same applies to a new
+            // root or a relaxed exclusion rule. tar-since cannot request just those old files by name.
+            if (basis.ServerNow > info.Now || !string.Equals(basis.ConfigSha256, info.ConfigSha256, StringComparison.OrdinalIgnoreCase)
+                || !basis.Roots.SequenceEqual(info.Roots.Select(r => r.Path), StringComparer.Ordinal)
+                || baseFiles is null || !CanReuseRemoteFiles(remote.Listing, baseFiles, cutoff))
+            {
+                run.BackupType = run.Result.BackupType = _progress.BackupType = BackupTypes.Full;
+                _log.Write(RunLogLevel.Info, Messages.Format(Messages.RemoteFullBecauseNoBase, where));
+            }
+            else
+            {
+                remote.Since = cutoff;
+            }
         }
 
         long sinceTicks = remote.Since * TimeSpan.TicksPerSecond;
@@ -180,7 +215,13 @@ public sealed partial class BackupEngine
         remote.FilesChanged = last?.Remote is { } changedSince
             ? remote.Listing.Count(e => !e.IsFolder && e.CTimeTicks > (changedSince.ServerNow - RemoteOverlapSeconds) * TimeSpan.TicksPerSecond)
             : remote.Listing.Count(e => !e.IsFolder);
-        remote.FilesDeleted = CountDeleted(run, remote);
+        if (completeListing && previousFiles is not null)
+        {
+            var current = remote.Listing.Select(e => e.Key).ToHashSet(StringComparer.Ordinal);
+            remote.FilesDeleted = previousFiles.Count(f => f.Posix?.Type is "f" or "l" && !current.Contains(RemotePath.Key(f)));
+            // Files removed and empty directories added or removed need a new dated manifest too.
+            remote.TreeChanged = previousFiles.Count != current.Count || previousFiles.Any(f => !current.Contains(RemotePath.Key(f)));
+        }
         run.Result.Remote = new RemoteResult
         {
             HelperVersion = info.HelperVersion,
@@ -241,13 +282,53 @@ public sealed partial class BackupEngine
             .FirstOrDefault(h => h.Remote is not null && string.Equals(h.RunId, runId, StringComparison.OrdinalIgnoreCase));
     }
 
-    /// <summary>Files listed by the last committed set and gone now; null when that list cannot be read.</summary>
-    private long? CountDeleted(RunContext run, RemoteRun remote)
+    private static bool CanReuseRemoteFiles(List<RemoteEntry> listing, List<ManifestFile> basis, long since)
     {
-        string? runId = run.State.LastRunId;
+        var byPath = new Dictionary<string, int>(basis.Count, StringComparer.Ordinal);
+        for (int i = 0; i < basis.Count; i++)
+        {
+            if (!byPath.TryAdd(RemotePath.Key(basis[i]), i))
+            {
+                return false;
+            }
+        }
+
+        long threshold = since * TimeSpan.TicksPerSecond;
+        foreach (var entry in listing)
+        {
+            if (entry.IsFolder || entry.CTimeTicks > threshold)
+            {
+                continue;
+            }
+
+            if (!byPath.TryGetValue(entry.Key, out int index))
+            {
+                return false;
+            }
+
+            var file = basis[index];
+            if (file.Posix is not { } metadata || metadata.Type != entry.Type.ToString() ||
+                metadata.ChangedUtc != RemotePath.FromUnixTicks(entry.CTimeTicks) ||
+                file.ModifiedUtc != RemotePath.FromUnixTicks(entry.MTimeTicks) || (entry.IsFile && file.Size != entry.Size))
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    /// <summary>Try another destination if this copy of the manifest cannot be read.</summary>
+    private List<ManifestFile>? ReadRemoteListing(RunContext run, SetManifestHeader? header)
+    {
+        if (header is null)
+        {
+            return null;
+        }
+
         foreach (var target in run.ActiveTargets)
         {
-            var set = target.Sets.FirstOrDefault(s => s.Header.Remote is not null && string.Equals(s.Header.RunId, runId, StringComparison.OrdinalIgnoreCase));
+            var set = target.Sets.FirstOrDefault(s => s.Header.Remote is not null && string.Equals(s.Header.RunId, header.RunId, StringComparison.OrdinalIgnoreCase));
             if (set is null)
             {
                 continue;
@@ -255,9 +336,7 @@ public sealed partial class BackupEngine
 
             try
             {
-                var files = SetCatalog.ReadManifest(set, run.Access?.WithStore(target.Store), target.Store).Files;
-                var now = remote.Listing.Select(e => e.Key).ToHashSet(StringComparer.Ordinal);
-                return files.Count(f => f.Posix?.Type is "f" or "l" && !now.Contains(RemotePath.Key(f)));
+                return SetCatalog.ReadManifest(set, run.Access?.WithStore(target.Store), target.Store).Files;
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException or ArchiveException or System.Text.Json.JsonException or FormatException)
             {
@@ -276,6 +355,20 @@ public sealed partial class BackupEngine
     {
         var choice = source.Databases;
         string address = source.Host ?? string.Empty;
+        // A selected database is still required if its entire engine disappeared from helper.conf.
+        // A database with the same name on another engine is not a replacement.
+        if (choice is { AllDatabases: false })
+        {
+            foreach (string key in choice.Include.Distinct(StringComparer.Ordinal))
+            {
+                if (RemoteDatabaseChoice.TrySplit(key, out string engine, out string name) && !info.DbEngines.Contains(engine, StringComparer.Ordinal))
+                {
+                    var missing = new TaskDatabaseServer { Engine = engine, Host = address };
+                    MissingDatabase(missing, name, string.Concat(DbEngines.Title(engine), " ", address));
+                }
+            }
+        }
+
         foreach (string engine in info.DbEngines)
         {
             run.Cancellation.ThrowIfCancellationRequested();
@@ -306,9 +399,7 @@ public sealed partial class BackupEngine
 
                 foreach (string name in chosen?.Except(listed, StringComparer.Ordinal) ?? [])
                 {
-                    string message = Messages.Format(Messages.DbNotFound, name, where);
-                    DbFailed(run, message);
-                    run.Dumps.Add(new PlannedDump(server, null, string.Empty, name, null, where) { Address = address, Ok = false, Error = message });
+                    MissingDatabase(server, name, where);
                 }
             }
             catch (DbException ex)
@@ -319,6 +410,13 @@ public sealed partial class BackupEngine
                     run.Dumps.Add(new PlannedDump(server, null, string.Empty, name, null, where) { Address = address, Ok = false, Error = ex.Message });
                 }
             }
+        }
+
+        void MissingDatabase(TaskDatabaseServer server, string name, string where)
+        {
+            string message = Messages.Format(Messages.DbNotFound, name, where);
+            DbFailed(run, message);
+            run.Dumps.Add(new PlannedDump(server, null, string.Empty, name, null, where) { Address = address, Ok = false, Error = message });
         }
     }
 
@@ -572,6 +670,24 @@ public sealed partial class BackupEngine
             throw new IOException(ex.Message, ex);
         }
 
+        // The helper scans the server twice. A root can disappear after the manifest was read,
+        // and GNU tar still emits a well-formed archive when told to ignore unreadable files.
+        if (exit.Code is 0 or 1)
+        {
+            foreach (var root in remote.Info!.Roots)
+            {
+                if (!remote.Stored.TryGetValue(root.Path, out var item) || !item.Member.IsFolder)
+                {
+                    throw new IOException(Messages.Format(Messages.SourceNotFound, root.Path));
+                }
+            }
+
+            if (exit.Code == 0 && remote.Planned.FirstOrDefault(key => !remote.Stored.ContainsKey(key)) is { } missing)
+            {
+                throw new IOException(Messages.Format(Messages.SourceNotFound, RemotePath.Display(missing)));
+            }
+        }
+
         lock (_sync)
         {
             remote.TarDone = true;
@@ -642,6 +758,10 @@ public sealed partial class BackupEngine
 
         /// <summary>The files and links the tar is going to hold (by their ctime), by key.</summary>
         public HashSet<string> Planned { get; } = new(StringComparer.Ordinal);
+
+        public bool TreeChanged { get; set; }
+
+        public bool HasChanges => Planned.Count > 0 || TreeChanged;
 
         /// <summary>Unix seconds: the tar takes what changed after it; 0 = everything.</summary>
         public long Since { get; set; }

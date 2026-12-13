@@ -799,7 +799,7 @@ internal sealed class SchedulePage : EditorPage
         for (int day = 1; day <= 7; day++)
         {
             var name = culture.DateTimeFormat.GetAbbreviatedDayName((DayOfWeek)(day % 7));
-            var box = Ui.Check(name, schedule.DaysOfWeek.Contains(day));
+            var box = Ui.Check(name, (schedule.DaysOfWeek.Count == 0 && schedule.Type != ScheduleTypes.Weekly) || schedule.DaysOfWeek.Contains(day));
             box.Margin = new Thickness(0, 0, 12, 0);
             _weekdays.Add(box);
             days.Children.Add(box);
@@ -849,7 +849,7 @@ internal sealed class SchedulePage : EditorPage
             }
         }
 
-        if (Type == ScheduleTypes.Weekly && !_weekdays.Any(Ui.Read))
+        if (Type is ScheduleTypes.Daily or ScheduleTypes.Weekly or ScheduleTypes.Interval && !_weekdays.Any(Ui.Read))
         {
             return Strings.ErrorNoWeekdays;
         }
@@ -866,7 +866,17 @@ internal sealed class SchedulePage : EditorPage
             schedule.Times = Times();
         }
 
-        schedule.DaysOfWeek = Enumerable.Range(1, 7).Where(d => Ui.Read(_weekdays[d - 1])).ToList();
+        if (Type is ScheduleTypes.Daily or ScheduleTypes.Weekly or ScheduleTypes.Interval)
+        {
+            // An empty filter in an older daily or interval schedule means all days.
+            // Preserve it when nothing changed so a save does not reset the last run slot.
+            var days = Enumerable.Range(1, 7).Where(d => Ui.Read(_weekdays[d - 1])).ToList();
+            if (Type == ScheduleTypes.Weekly || schedule.DaysOfWeek.Count != 0 || days.Count != 7)
+            {
+                schedule.DaysOfWeek = days;
+            }
+        }
+
         if (Type == ScheduleTypes.Monthly)
         {
             schedule.DaysOfMonth = MonthDays() ?? [];
@@ -910,7 +920,7 @@ internal sealed class SchedulePage : EditorPage
     {
         string type = Type;
         _timesRow.IsVisible = type is ScheduleTypes.Daily or ScheduleTypes.Weekly or ScheduleTypes.Monthly;
-        _weekdaysRow.IsVisible = type is ScheduleTypes.Daily or ScheduleTypes.Weekly;
+        _weekdaysRow.IsVisible = type is ScheduleTypes.Daily or ScheduleTypes.Weekly or ScheduleTypes.Interval;
         _monthRow.IsVisible = type == ScheduleTypes.Monthly;
         _intervalRow.IsVisible = type == ScheduleTypes.Interval;
         _catchUp.IsEnabled = type != ScheduleTypes.Manual;
@@ -1376,6 +1386,7 @@ internal sealed class AdvancedPage : EditorPage
     private readonly NumericUpDown _retries;
     private readonly CheckBox _permissions;
     private readonly ComboBox _logLevel;
+    private readonly NumericUpDown _priority;
 
     public AdvancedPage(EditorContext context)
         : base(context)
@@ -1387,6 +1398,7 @@ internal sealed class AdvancedPage : EditorPage
         _permissions = Ui.Check(MacStrings.KeepPermissions, task.Copy.PreserveAcl);
         _logLevel = Ui.Choice([(LogLevels.Inherit, Strings.LogLevelInherit), (LogLevels.Summary, Strings.LogLevelSummary), (LogLevels.Files, Strings.LogLevelFiles)],
             task.LogLevel, 320);
+        _priority = Ui.Number(task.Priority, -TaskDefinition.PriorityLimit, TaskDefinition.PriorityLimit);
         View = Ui.Page(
             Ui.Title(Strings.PageAdvanced),
             Ui.Heading(Strings.EditorVss),
@@ -1398,7 +1410,8 @@ internal sealed class AdvancedPage : EditorPage
             _permissions,
             Ui.Note(MacStrings.KeepPermissionsHelp),
             Ui.Heading(Strings.EditorLogAndQueue),
-            Ui.Row(Strings.LogLevel, _logLevel));
+            Ui.Row(Strings.LogLevel, _logLevel),
+            Ui.Row(Strings.Priority, _priority, Strings.PriorityHelp));
     }
 
     public override string Title => Strings.PageAdvanced;
@@ -1414,5 +1427,6 @@ internal sealed class AdvancedPage : EditorPage
         task.Copy.ReadRetries = Ui.Read(_retries);
         task.Copy.PreserveAcl = Ui.Read(_permissions);
         task.LogLevel = Ui.Read(_logLevel);
+        task.Priority = Ui.Read(_priority);
     }
 }

@@ -119,7 +119,7 @@ public sealed class WebDavStore : RemoteStore
         using var response = Send(MkCol, one, folder: true);
 
         // 405: it is there already.
-        if (response.StatusCode != HttpStatusCode.MethodNotAllowed)
+        if (response.StatusCode != HttpStatusCode.MethodNotAllowed || !FolderExists(one))
         {
             Check(response, one);
         }
@@ -163,7 +163,7 @@ public sealed class WebDavStore : RemoteStore
             string name = Name(item.Path.TrimEnd('/'));
             if (name.Length > 0)
             {
-                result.Add(new StoreEntry(Combine(folder, name), name, item.IsFolder, item.IsFolder ? 0 : item.Size, item.ModifiedUtc));
+                result.Add(new StoreEntry(ChildPath(folder, name), name, item.IsFolder, item.IsFolder ? 0 : item.Size, item.ModifiedUtc));
             }
         }
 
@@ -185,7 +185,8 @@ public sealed class WebDavStore : RemoteStore
             return true;
         }
 
-        if (found.Any(item => !string.Equals(item.Path.TrimEnd('/'), path.TrimEnd('/'), StringComparison.Ordinal)))
+        if (found.Count == 0 || found.Any(item => !item.IsFolder ||
+            !string.Equals(item.Path.TrimEnd('/'), path.TrimEnd('/'), StringComparison.Ordinal)))
         {
             return false;
         }
@@ -422,6 +423,12 @@ public sealed class WebDavStore : RemoteStore
 
     private void Delete(string path, bool folder)
     {
+        // WebDAV DELETE can recursively remove a collection even without the trailing slash.
+        if (Stat(path)?.IsFolder != folder)
+        {
+            return;
+        }
+
         using var response = Send(HttpMethod.Delete, path, folder);
         if (response.StatusCode != HttpStatusCode.NotFound)
         {

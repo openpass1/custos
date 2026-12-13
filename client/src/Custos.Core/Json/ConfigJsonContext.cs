@@ -14,6 +14,7 @@ namespace Custos.Core.Json;
     Converters = [typeof(UtcTimeConverter)])]
 [JsonSerializable(typeof(TaskDefinition))]
 [JsonSerializable(typeof(TasksFile))]
+[JsonSerializable(typeof(Dictionary<string, List<Backup.SourceMount>>), TypeInfoPropertyName = "SourceMountMap")]
 [JsonSerializable(typeof(CredentialsFile))]
 [JsonSerializable(typeof(AgentSettings))]
 [JsonSerializable(typeof(Cloud.CloudAppsFile))]

@@ -86,8 +86,32 @@ static partial class Messages
     /// <summary>The full backup «{0}» is missing in {1}, so this one is full.</summary>
     public static string FullBecauseParentMissing => Get(nameof(FullBecauseParentMissing));
 
-    /// <summary>Shadow copy (VSS) created.</summary>
+    /// <summary>The previous chain in {0} cannot be confirmed. Starting a new full backup.</summary>
+    public static string FullBecauseChain => Get(nameof(FullBecauseChain));
+
+    /// <summary>Set «{0}» needs run {1}. It is missing or does not belong to this chain.</summary>
+    public static string RestoreChainBroken => Get(nameof(RestoreChainBroken));
+
+    /// <summary>This older incremental set does not identify its predecessor. The exact chain cannot be confirmed.</summary>
+    public static string RestoreLegacyChain => Get(nameof(RestoreLegacyChain));
+
+    /// <summary>The archive did not pack «{0}». An earlier version was used.</summary>
+    public static string RestoreEarlierVersion => Get(nameof(RestoreEarlierVersion));
+
+    /// <summary>The available version of «{0}» differs from the selected point. The file was not restored.</summary>
+    public static string RestoreWrongVersion => Get(nameof(RestoreWrongVersion));
+
+    /// <summary>VSS shadow copies created without application writers.</summary>
     public static string VssCreated => Get(nameof(VssCreated));
+
+    /// <summary>No snapshot was created for these sources</summary>
+    public static string SnapshotUnavailable => Get(nameof(SnapshotUnavailable));
+
+    /// <summary>The snapshot does not cover {0}.</summary>
+    public static string SnapshotPathUncovered => Get(nameof(SnapshotPathUncovered));
+
+    /// <summary>The snapshot for {0} is no longer available or could not be verified.</summary>
+    public static string SnapshotLost => Get(nameof(SnapshotLost));
 
     /// <summary>Shadow copy (VSS) failed: {0}. Copying without it: files open in other programs may be skipped.</summary>
     public static string VssFailedContinue => Get(nameof(VssFailedContinue));
@@ -475,6 +499,15 @@ static partial class Messages
 
     /// <summary>The interval must be from {0} to {1} minutes.</summary>
     public static string ConfigBadInterval => Get(nameof(ConfigBadInterval));
+
+    /// <summary>Use weekdays from 1 (Monday) to 7 (Sunday).</summary>
+    public static string ConfigBadWeekday => Get(nameof(ConfigBadWeekday));
+
+    /// <summary>Use days from 1 to 31 or −1 for the last day of the month.</summary>
+    public static string ConfigBadMonthDay => Get(nameof(ConfigBadMonthDay));
+
+    /// <summary>The schedule has no runs. Check its type, days and times, or choose manual start.</summary>
+    public static string ConfigNoSlots => Get(nameof(ConfigNoSlots));
 
     /// <summary>Keep at least one full backup.</summary>
     public static string ConfigBadKeepFull => Get(nameof(ConfigBadKeepFull));
@@ -1052,6 +1085,9 @@ static partial class Messages
     /// <summary>{0} gave no answer.</summary>
     public static string DbNoAnswer => Get(nameof(DbNoAnswer));
 
+    /// <summary>The local database socket belongs to the server on port {0}. The task specifies port {1}. Check the server ...</summary>
+    public static string DbSocketPortMismatch => Get(nameof(DbSocketPortMismatch));
+
     /// <summary>The database name «{0}» starts with «-» and cannot be passed to the dump program.</summary>
     public static string DbNameUnsupported => Get(nameof(DbNameUnsupported));
 
@@ -1183,6 +1219,9 @@ static partial class Messages
 
     /// <summary>«{0}» is not an absolute Linux path (it must start with «/»).</summary>
     public static string RemotePathNotAbsolute => Get(nameof(RemotePathNotAbsolute));
+
+    /// <summary>«{0}» must not contain empty, «.» or «..» path components.</summary>
+    public static string RemotePathComponents => Get(nameof(RemotePathComponents));
 
     /// <summary>The whole disk «/» cannot be a folder to take: choose the folders you need.</summary>
     public static string RemoteRootIsSlash => Get(nameof(RemoteRootIsSlash));
@@ -1937,8 +1976,11 @@ static partial class Messages
     /// <summary>7z.dll was not found: {0}. Tasks with 7z cannot run; reinstall CUSTOS or put 7z.dll from 32-bit 7-Zip there.</summary>
     public static string SevenZipMissingLegacy => Get(nameof(SevenZipMissingLegacy));
 
-    /// <summary>APFS snapshot of the disk made: the files are read from it.</summary>
+    /// <summary>APFS snapshot created for the startup disk's Data volume.</summary>
     public static string MacSnapshotCreated => Get(nameof(MacSnapshotCreated));
+
+    /// <summary>The sources are outside the startup disk's Data volume</summary>
+    public static string MacSnapshotOffData => Get(nameof(MacSnapshotOffData));
 
     /// <summary>APFS snapshot failed: {0}. Copying without it: files that change during the copy may be copied half-written.</summary>
     public static string MacSnapshotFailedContinue => Get(nameof(MacSnapshotFailedContinue));
@@ -1958,7 +2000,7 @@ static partial class Messages
     /// <summary>This package is CUSTOS for Linux; it is not installed here.</summary>
     public static string MonitorPackageLinux => Get(nameof(MonitorPackageLinux));
 
-    /// <summary>Snapshot made ({0}): the files are read from it.</summary>
+    /// <summary>Snapshots created for {0}.</summary>
     public static string LinuxSnapshotCreated => Get(nameof(LinuxSnapshotCreated));
 
     /// <summary>No snapshot: {0}. Copying without it: files that change during the copy may be copied half-written.</summary>
@@ -2116,6 +2158,12 @@ static partial class Messages
 
     /// <summary>The volume reports up to {0} UTF-8 bytes per name.</summary>
     public static string PathLimitVolumeNameBytes => Get(nameof(PathLimitVolumeNameBytes));
+
+    /// <summary>The filesystem at “{1}” used by source “{0}” has changed or is no longer mounted. Check the volume before r...</summary>
+    public static string SourceMountChanged => Get(nameof(SourceMountChanged));
+
+    /// <summary>The list of source volumes from the previous backup is unreadable. Check the task state.</summary>
+    public static string SourceMountStateInvalid => Get(nameof(SourceMountStateInvalid));
 
     /// <summary>The expected filesystem is not mounted at “{0}”.</summary>
     public static string PathMountMissing => Get(nameof(PathMountMissing));

@@ -20,22 +20,7 @@ internal static partial class Commands
 
         string name = args[0];
         await using var session = await Session.OpenAsync().ConfigureAwait(false);
-        var snapshot = await session.SnapshotAsync().ConfigureAwait(false);
-        var task = Session.FindTask(snapshot, name);
-        if (task is null)
-        {
-            return Fail(LinuxStrings.Format(LinuxStrings.CliNoSuchTask, name));
-        }
-
-        if (!string.Equals(task.Id, name, StringComparison.OrdinalIgnoreCase))
-        {
-            var matches = snapshot.Tasks.Where(t => string.Equals(t.Name, name, StringComparison.OrdinalIgnoreCase)).ToList();
-            if (matches.Count > 1)
-            {
-                string choices = string.Join(Environment.NewLine, matches.Select(t => $"  {t.Id}  {t.Name}"));
-                return Fail(LinuxStrings.Format(LinuxStrings.CliPathsAmbiguous, name, choices));
-            }
-        }
+        var task = await session.FindTaskAsync(name).ConfigureAwait(false);
 
         bool? requested = args.Length == 3 ? args[2] == "on" : null;
         bool applicable = task.BackupType != BackupTypes.Mirror && task.Archive.Format == ArchiveFormats.None

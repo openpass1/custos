@@ -94,8 +94,32 @@
   <data name="FullBecauseParentMissing" xml:space="preserve">
     <value>Полной копии «{0}» нет в {1}, поэтому эта копия полная.</value>
   </data>
+  <data name="FullBecauseChain" xml:space="preserve">
+    <value>В {0} не удалось подтвердить предыдущую цепочку. Начинаем с полной копии.</value>
+  </data>
+  <data name="RestoreChainBroken" xml:space="preserve">
+    <value>Для набора «{0}» нужен запуск {1}. Его нет в хранилище или он не принадлежит этой цепочке.</value>
+  </data>
+  <data name="RestoreLegacyChain" xml:space="preserve">
+    <value>У этого старого инкрементального набора не указан предшественник. Полноту цепочки подтвердить нельзя.</value>
+  </data>
+  <data name="RestoreEarlierVersion" xml:space="preserve">
+    <value>Архив не содержит файл «{0}». Использована более ранняя версия.</value>
+  </data>
+  <data name="RestoreWrongVersion" xml:space="preserve">
+    <value>Доступная версия «{0}» отличается от выбранной точки. Файл не восстановлен.</value>
+  </data>
   <data name="VssCreated" xml:space="preserve">
-    <value>Теневая копия (VSS) создана.</value>
+    <value>Теневые копии VSS созданы без участия модулей записи приложений.</value>
+  </data>
+  <data name="SnapshotUnavailable" xml:space="preserve">
+    <value>Для этих источников снимок не создан</value>
+  </data>
+  <data name="SnapshotPathUncovered" xml:space="preserve">
+    <value>Снимок не охватывает {0}.</value>
+  </data>
+  <data name="SnapshotLost" xml:space="preserve">
+    <value>Снимок для {0} недоступен или его не удалось проверить.</value>
   </data>
   <data name="VssFailedContinue" xml:space="preserve">
     <value>Не удалось создать теневую копию (VSS): {0}. Копирую без неё, открытые в программах файлы могут быть пропущены.</value>
@@ -487,6 +511,15 @@
   </data>
   <data name="ConfigBadInterval" xml:space="preserve">
     <value>Интервал — от {0} до {1} минут.</value>
+  </data>
+  <data name="ConfigBadWeekday" xml:space="preserve">
+    <value>Укажите дни недели от 1 (понедельник) до 7 (воскресенье).</value>
+  </data>
+  <data name="ConfigBadMonthDay" xml:space="preserve">
+    <value>Укажите числа от 1 до 31 или −1 для последнего дня месяца.</value>
+  </data>
+  <data name="ConfigNoSlots" xml:space="preserve">
+    <value>В расписании нет запусков. Проверьте тип расписания, дни и время или выберите ручной запуск.</value>
   </data>
   <data name="ConfigBadKeepFull" xml:space="preserve">
     <value>Нужно хранить хотя бы одну полную копию.</value>
@@ -1064,6 +1097,9 @@
   <data name="DbNoAnswer" xml:space="preserve">
     <value>Программа {0} ничего не ответила.</value>
   </data>
+  <data name="DbSocketPortMismatch" xml:space="preserve">
+    <value>Локальный сокет принадлежит серверу БД на порту {0}. В задании указан порт {1}. Проверьте сервер и учётную запись.</value>
+  </data>
   <data name="DbNameUnsupported" xml:space="preserve">
     <value>Имя базы «{0}» начинается с «-», его нельзя передать программе дампа.</value>
   </data>
@@ -1199,6 +1235,9 @@
   </data>
   <data name="RemotePathNotAbsolute" xml:space="preserve">
     <value>«{0}» — не абсолютный путь Linux (он должен начинаться с «/»).</value>
+  </data>
+  <data name="RemotePathComponents" xml:space="preserve">
+    <value>В пути «{0}» не должно быть пустых частей, «.» или «..».</value>
   </data>
   <data name="RemoteRootIsSlash" xml:space="preserve">
     <value>Весь диск «/» забирать нельзя: укажите нужные папки.</value>
@@ -1958,7 +1997,10 @@
     <value>Не найден 7z.dll: {0}. Задания с 7z выполнить нельзя; переустановите CUSTOS или положите туда 7z.dll из 32-битного 7-Zip.</value>
   </data>
   <data name="MacSnapshotCreated" xml:space="preserve">
-    <value>Снимок APFS диска сделан: файлы читаются из него.</value>
+    <value>Создан снимок APFS тома Data загрузочного диска.</value>
+  </data>
+  <data name="MacSnapshotOffData" xml:space="preserve">
+    <value>Источники находятся за пределами тома Data загрузочного диска</value>
   </data>
   <data name="MacSnapshotFailedContinue" xml:space="preserve">
     <value>Не удалось сделать снимок APFS: {0}. Копирую без него: файлы, которые меняются во время копирования, могут попасть в копию недописанными.</value>
@@ -1979,7 +2021,7 @@
     <value>Это пакет CUSTOS для Linux, здесь он не ставится.</value>
   </data>
   <data name="LinuxSnapshotCreated" xml:space="preserve">
-    <value>Снимок сделан ({0}): файлы читаются из него.</value>
+    <value>Созданы снимки для {0}.</value>
   </data>
   <data name="LinuxSnapshotFailedContinue" xml:space="preserve">
     <value>Снимок не сделан: {0}. Копирую без него: файлы, которые меняются во время копирования, могут попасть в копию недописанными.</value>
@@ -2136,6 +2178,12 @@
   </data>
   <data name="PathLimitVolumeNameBytes" xml:space="preserve">
     <value>По сведениям тома, длина имени до {0} байт в UTF-8.</value>
+  </data>
+  <data name="SourceMountChanged" xml:space="preserve">
+    <value>Для источника «{0}» изменилась или отключена файловая система в «{1}». Проверьте том перед повторным запуском.</value>
+  </data>
+  <data name="SourceMountStateInvalid" xml:space="preserve">
+    <value>Не удалось прочитать список исходных томов предыдущей копии. Проверьте состояние задания.</value>
   </data>
   <data name="PathMountMissing" xml:space="preserve">
     <value>Ожидаемая файловая система не смонтирована в «{0}».</value>

@@ -108,7 +108,7 @@ public sealed partial class HelperClient(ISshSession session, long memoryLimit =
                 }
             }
 
-            if (info.Now <= 0 || info.HelperVersion.Length == 0)
+            if (info.Now <= 0 || info.Now > DateTimeOffset.MaxValue.ToUnixTimeSeconds() || info.HelperVersion.Length == 0)
             {
                 throw new HelperException(Messages.Format(Messages.RemoteBadAnswer, "info", Brief(output)));
             }

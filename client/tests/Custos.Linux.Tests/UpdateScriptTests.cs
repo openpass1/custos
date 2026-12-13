@@ -71,12 +71,45 @@ public sealed class UpdateScriptTests
         Assert.Empty(place.Calls());
     }
 
+    [Fact]
+    public void The_program_in_the_archive_must_report_the_version_in_the_manifest()
+    {
+        var place = new Place(staysUp: true);
+        place.Package(version: "1.0.0");
+
+        var result = place.Run();
+
+        Assert.False(result.Ok);
+        Assert.Contains("manifest", result.Message, StringComparison.Ordinal);
+        Assert.Empty(place.Calls());
+        Assert.False(Directory.Exists(place.Program + ".new"));
+    }
+
+    [Theory]
+    [InlineData("stop", false)]
+    [InlineData("daemon-reload", true)]
+    [InlineData("start", true)]
+    public void A_failed_systemd_command_does_not_replace_the_old_program(string command, bool swapped)
+    {
+        var place = new Place(staysUp: true, failOnce: command);
+        place.Package();
+
+        var result = place.Run();
+
+        Assert.False(result.Ok);
+        Assert.Equal(swapped, result.RolledBack);
+        Assert.Contains("old", File.ReadAllText(Path.Combine(place.Program, "custos")), StringComparison.Ordinal);
+        Assert.Equal("old unit", File.ReadAllText(Path.Combine(place.Units, "custos.service")).Trim());
+        Assert.False(Directory.Exists(place.Program + ".new"));
+        Assert.Equal(swapped ? "start custos" : "stop custos", place.Calls()[^1]);
+    }
+
     /// <summary>A program folder with version "old" of the program, the stand-ins and the files of the script.</summary>
     private sealed class Place
     {
         private readonly string _root = TestPlace.NewFolder("update");
 
-        public Place(bool staysUp)
+        public Place(bool staysUp, string failOnce = "")
         {
             Program = Path.Combine(_root, "opt", "custos");
             Units = Path.Combine(_root, "units");
@@ -90,6 +123,7 @@ public sealed class UpdateScriptTests
             Executable(Path.Combine(bin, "systemctl"), $"""
                 #!/bin/sh
                 echo "$*" >> '{CallsFile}'
+                if [ "$1" = '{failOnce}' ] && mkdir '{_root}/failed' 2>/dev/null; then exit 1; fi
                 case "$1" in is-active) exit {(staysUp ? 0 : 3)} ;; esac
                 exit 0
                 """);
@@ -106,10 +140,10 @@ public sealed class UpdateScriptTests
         private string CallsFile => Path.Combine(_root, "systemctl.txt");
 
         /// <summary>The archive of version "new", as build-linux.sh makes it: the program and its unit at the top.</summary>
-        public void Package(bool canStart = true)
+        public void Package(bool canStart = true, string version = "1.0.1")
         {
             string folder = Path.Combine(_root, "package");
-            WriteProgram(folder, "new");
+            WriteProgram(folder, "new", version);
             if (!canStart)
             {
                 Executable(Path.Combine(folder, "custos"), "#!/bin/sh\nexit 132\n");
@@ -135,11 +169,11 @@ public sealed class UpdateScriptTests
 
         public List<string> Calls() => File.Exists(CallsFile) ? [.. File.ReadAllLines(CallsFile)] : [];
 
-        private static void WriteProgram(string folder, string version)
+        private static void WriteProgram(string folder, string label, string version = "1.0.0")
         {
             Directory.CreateDirectory(folder);
-            Executable(Path.Combine(folder, "custos"), $"#!/bin/sh\necho {version}\n");
-            File.WriteAllText(Path.Combine(folder, "custos.service"), version + " unit\n");
+            Executable(Path.Combine(folder, "custos"), $"#!/bin/sh\n# {label}\necho {version}\n");
+            File.WriteAllText(Path.Combine(folder, "custos.service"), label + " unit\n");
         }
 
         private static void Executable(string path, string text)

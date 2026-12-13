@@ -753,9 +753,12 @@ internal sealed partial class AgentService : IMonitorHost
 
                 var sets = SetCatalog.Scan(store, store.Root, task.Id, new ArchiveAccess(Platform.Archives, password, store), mirror: true);
                 var space = store.GetSpace(store.Root);
+                var broken = SetCatalog.ChainProblems(sets);
+                var inspectedAt = DateTimeOffset.UtcNow;
                 result.Add(new InventoryDestination
                 {
                     TaskId = task.Id,
+                    TaskRevision = task.Revision,
                     DestinationId = destination.Id,
                     Kind = destination.Kind,
                     Path = shownPath,
@@ -765,15 +768,17 @@ internal sealed partial class AgentService : IMonitorHost
                     [
                         .. sets.Select(set =>
                         {
-                            var found = checks.TryGetValue((destination.Id.ToUpperInvariant(), set.Header.SetName), out var check);
+                            bool missing = broken.ContainsKey(set);
+                            bool found = checks.TryGetValue((destination.Id.ToUpperInvariant(), set.Header.SetName), out var check)
+                                && string.Equals(check.RunId, set.Header.RunId, StringComparison.OrdinalIgnoreCase);
                             return new InventorySet
                             {
                                 Name = set.Header.SetName,
                                 Type = set.Header.BackupType,
                                 Time = set.Header.StartedAt,
                                 Bytes = set.Storage == SetStorage.Archive ? set.Bytes : set.Header.SetBytes,
-                                VerifiedAt = found ? check.CheckedAt : null,
-                                VerifyOk = found ? check.Ok : null,
+                                VerifiedAt = missing ? inspectedAt : found ? check.CheckedAt : null,
+                                VerifyOk = missing ? false : found ? check.Ok : null,
                             };
                         }),
                     ],
