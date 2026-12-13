@@ -235,14 +235,16 @@ public sealed partial class BackupEngine
         }
 
         CheckSourceMounts(run);
-        // An incomplete full set is not a base for later incremental or differential runs.
-        if (run.UnreadableFolders > 0 || run.FailedFiles > 0 || run.Refused.Count > 0)
+        // An incomplete separate set cannot be the base of another run. In a shared folder the
+        // per-file stamps still let the next run retry just the files which could not be replaced.
+        bool incomplete = run.UnreadableFolders > 0 || run.FailedFiles > 0 || run.Refused.Count > 0;
+        if (incomplete && (SeparateSets(task) || IsArchive(task)))
         {
             return;
         }
         _diagnostics?.Stage("commit");
         Commit(run);
-        if (run.Result.Errors > 0)
+        if (incomplete || run.Result.Errors > 0)
         {
             return;
         }
