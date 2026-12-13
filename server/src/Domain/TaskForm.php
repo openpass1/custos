@@ -287,6 +287,15 @@ final class TaskForm
         if ($task['sources'] === [] && self::sub($base, 'db_servers') === []) {
             $this->error('task_form.error.no_sources');
         }
+        // SSH details belong to the client, but these combinations can be introduced by editing here.
+        if (in_array('ssh', array_column($task['sources'], 'kind'), true)) {
+            if (count($task['sources']) !== 1 || self::sub($base, 'db_servers') !== []) {
+                $this->error('task_form.error.ssh_only');
+            }
+            if ($task['backup_type'] === 'mirror') {
+                $this->error('task_form.error.ssh_mirror');
+            }
+        }
         $task['filters'] = $this->filters(self::sub($base, 'filters'), (array) ($post['filters'] ?? []));
         $task['destinations'] = $this->destinations(self::sub($base, 'destinations'), (array) ($post['destinations'] ?? []));
         if ($task['backup_type'] === 'mirror') {
@@ -674,6 +683,9 @@ final class TaskForm
         sort($times);
         $weekdays = array_values(array_unique(array_filter(array_map('intval', (array) ($post['days_of_week'] ?? [])), fn($d) => $d >= 1 && $d <= 7)));
         sort($weekdays);
+        // An empty stored list means every day. Distinguish an explicit deselection in the editor.
+        $emptySelection = $weekdays === [] && (in_array($type, ['daily', 'weekly'], true)
+            || ($type === 'interval' && isset($post['weekdays_shown'])));
         if ($type === 'interval' && ($base['type'] ?? null) === 'interval'
             && ($base['days_of_week'] ?? []) === [] && $weekdays === range(1, 7)) {
             // The interval editor displays all days selected for an empty list. Keep the saved representation.
@@ -703,7 +715,8 @@ final class TaskForm
         if (in_array($type, ['daily', 'weekly', 'monthly'], true) && $times === [] && !$this->hasError('task_form.error.time')) {
             $this->error('task_form.error.no_times');
         }
-        if (in_array($type, ['daily', 'weekly'], true) && $weekdays === []) {
+        if ($emptySelection) {
+            $schedule['_empty_selection'] = true;
             $this->error('task_form.error.no_weekdays');
         }
         if ($type === 'monthly' && $monthDays === []) {

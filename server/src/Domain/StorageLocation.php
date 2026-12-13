@@ -7,6 +7,24 @@ namespace Custos\Domain;
 /** Identity of a configured destination and its default contention group. No network lookups. */
 final class StorageLocation
 {
+    /** These records are already scoped to a machine. Its ID can change during re-registration. */
+    public static function inventoryKey(array $dest): string
+    {
+        return self::identify($dest, '', '')['key'];
+    }
+
+    /** Older agents report the configured path for local and UNC, but a display label for other stores. */
+    public static function matchesReport(array $dest, string $kind, ?string $path): bool
+    {
+        if (isset($dest['kind']) && $dest['kind'] !== $kind) {
+            return false;
+        }
+        if ($path === null || !isset($dest['path']) || !in_array($kind, ['local', 'unc'], true)) {
+            return true;
+        }
+        return self::inventoryKey($dest) === self::inventoryKey(array_replace($dest, ['path' => $path]));
+    }
+
     public static function identify(array $dest, string $agent, string $machine): array
     {
         $kind = (string) ($dest['kind'] ?? 'local');

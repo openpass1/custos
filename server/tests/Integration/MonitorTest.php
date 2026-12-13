@@ -136,6 +136,36 @@ final class MonitorTest extends TestCase
         $this->assertSame('missed', $this->slots()[0]['result']);
     }
 
+    public function testLateReportsCannotReverseTheLatestOutcome(): void
+    {
+        $this->sendTask(['type' => 'manual']);
+        $now = time();
+        $error = $this->finishedRun('error', $now - 300);
+        $this->finishedRun('aborted', $now - 250);
+        $this->finishedRun('success', $now - 500);
+        $this->assertSame('error', $this->taskStatus());
+        $this->assertSame([$error], array_column($this->problems(), 'last_run_id'));
+
+        $this->finishedRun('warning', $now - 200);
+        $this->finishedRun('error', $now - 400);
+        $this->assertSame('warning', $this->taskStatus());
+        $this->assertSame([], $this->problems());
+        $this->assertSame(5, (int) $this->db()->value('SELECT COUNT(*) FROM runs'));
+    }
+
+    public function testChangedScheduleWithdrawsOnlyUndecidedSlots(): void
+    {
+        $today = strtotime('today 00:00 UTC');
+        $this->sendTask(['type' => 'daily', 'times' => ['00:00']]);
+        $this->watchFrom($today - 86500);
+        $this->presenceRow($today - 86500, $today + 900);
+        $this->app->monitor()->pass($today + 60);
+        $this->assertSame(['missed', 'pending'], array_column($this->slots(), 'result'));
+        $this->sendTask(['type' => 'daily', 'times' => ['05:30']], revision: 2);
+        $this->assertSame(['missed'], array_column($this->slots(), 'result'));
+        $this->assertCount(1, $this->problems());
+    }
+
     public function testErrorProblemsAndMessages(): void
     {
         $this->sendTask(['type' => 'manual']);

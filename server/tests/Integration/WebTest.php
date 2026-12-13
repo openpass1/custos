@@ -972,6 +972,17 @@ final class WebTest extends TestCase
         $this->assertStringContainsString('Дампы баз данных', $run);
         $this->assertStringContainsString('connection refused', $run);
 
+        // A historical run belongs to the task revision it used, even if the destination ID was kept.
+        $definition = $db->one('SELECT revision,data FROM tasks WHERE agent_id=? AND id=?', [$task['agent_id'], $task['id']]);
+        $db->exec("UPDATE tasks SET revision=revision+1, data=JSON_SET(data,'$.destinations[0].path','/moved-to-new-drive')
+                   WHERE agent_id=? AND id=?", [$task['agent_id'], $task['id']]);
+        [, $history] = $this->http('GET', "/runs/$runId");
+        $this->assertStringNotContainsString('/moved-to-new-drive', $history);
+        $oldPath = json_decode($definition['data'], true)['destinations'][0]['path'];
+        $this->assertStringContainsString($oldPath, $history);
+        $db->exec('UPDATE tasks SET revision=?, data=? WHERE agent_id=? AND id=?',
+            [$definition['revision'], $definition['data'], $task['agent_id'], $task['id']]);
+
         // The user menu (no profile page any more): English and the dark theme for this user only, back to the same page.
         [$status, , $headers] = $this->http('GET', '/profile');
         $this->assertSame(303, $status);
@@ -1292,6 +1303,12 @@ final class WebTest extends TestCase
         $this->assertStringContainsString('value="pvcreate /dev/sdX &amp;&amp; vgextend ubuntu-vg /dev/sdX"', $page);
         $this->assertStringNotContainsString('Доступен 7-Zip', $page);
         $open = fn() => (int) $this->db()->value("SELECT COUNT(*) FROM problems WHERE agent_id = ? AND kind = 'snapshot' AND closed_at IS NULL", [$id[1]]);
+        $this->db()->exec("UPDATE agents SET snapshots=JSON_ARRAY_APPEND(snapshots, '$',
+            JSON_OBJECT('method','btrfs','state','unsupported','mount','/data','detail','Nested <subvolume> skipped'),
+            '$',JSON_OBJECT('method','zfs','state','unsupported','mount','/pool','detail','Unexpected ZFS mount')) WHERE id=?", [$id[1]]);
+        [, $volumes] = $this->http('GET', $agentUrl);
+        $this->assertStringContainsString('Nested &lt;subvolume&gt; skipped', $volumes);
+        $this->assertStringContainsString('Unexpected ZFS mount', $volumes);
         $this->assertSame(4, $open(), 'one problem for each task on the volume');
         $this->assertStringContainsString('Снимок тома / не делается: в группе томов ubuntu-vg нет свободного места', $this->http('GET', '/problems')[1]);
 

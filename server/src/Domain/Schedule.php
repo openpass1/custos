@@ -12,7 +12,7 @@ use DateTimeZone;
  *
  * The fake agent has its own copy in tools/src/Schedule.php on purpose: it plays the agent, and two independent
  * implementations catch each other's mistakes. Daylight saving time follows the Windows agent (ScheduleCalculator):
- * a local time that does not exist (spring forward) runs right after the change, looked for in 30-minute steps;
+ * a local time that does not exist (spring forward) runs at the first valid minute after the change;
  * a time that happens twice (fall back) runs the first time.
  */
 final class Schedule
@@ -123,7 +123,7 @@ final class Schedule
 
     /**
      * Unix time of a wall-clock time ($minutes after midnight of $date) in $zone. A time inside the gap of a spring
-     * forward moves on in 30-minute steps until it exists; of two moments with the same wall-clock time the earlier
+     * forward moves on to the first valid minute; of two moments with the same wall-clock time the earlier
      * one is taken.
      */
     public static function toUtc(string $date, int $minutes, DateTimeZone $zone): int
@@ -133,8 +133,8 @@ final class Schedule
         foreach ($zone->getTransitions($midnight - 2 * 86400, $midnight + 3 * 86400) ?: [] as $transition) {
             $offsets[(int) $transition['offset']] = true;
         }
-        for ($step = 0; $step <= 8; $step++) {
-            $wall = $midnight + ($minutes + 30 * $step) * 60;
+        for ($step = 0; $step <= 240; $step++) {
+            $wall = $midnight + ($minutes + $step) * 60;
             $best = null;
             foreach (array_keys($offsets) as $offset) {
                 $utc = $wall - $offset;

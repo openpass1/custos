@@ -10,6 +10,12 @@ Open the task editor to configure path shortening for supported plain file backu
 path check once the agent reports it, including unresolved conflicts and incomplete checks. Monitor 1.5.4 can set
 shortening on clients starting with 1.7.2. Path check reports require client 1.7.3 or Windows Legacy 1.1.3.
 
+An agent can send the optional integer `task_revision` on each destination in `agent/inventory`. Monitor ignores
+entries for a different revision or a removed destination, keeping entries for other tasks in the same report.
+Older agents still work. For local folders and UNC shares their reported path also protects against a delayed
+inventory after a move. Other stores report a display label, so detecting a delayed report reliably needs the
+revision. After upgrading Monitor, refresh inventory to bind existing checks and free space to each destination.
+
 Stage 1 is done: login, users, CSRF, login rate limiting, IP allow-lists, audit log, server keys, the whole agent
 API with signed requests and responses, machine approval, the machine page, run history and run logs.
 

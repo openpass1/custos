@@ -85,6 +85,12 @@ final class Monitor
             $params[] = $taskId;
         }
         $this->db->exec($sql, $params);
+        // A schedule can change while a slot is still inside the grace period. Do not decide the old
+        // expectation under the new schedule. Keep all decided slots, including genuine earlier misses.
+        $this->db->exec(
+            "DELETE FROM expected_slots WHERE agent_id = ? AND result = 'pending'" . ($taskId === null ? '' : ' AND task_id = ?'),
+            $taskId === null ? [$agentId] : [$agentId, $taskId]
+        );
     }
 
     // ---- runs ------------------------------------------------------------------------------------------------
@@ -118,7 +124,14 @@ final class Monitor
         if ($run === null || $run['finished_at'] === null) {
             return;
         }
-        if ($run['status'] === 'error') {
+        // Reports can arrive out of order after an offline period. An older result must neither reopen
+        // an error resolved by a later copy nor clear a more recent failure. Aborts do not count.
+        $latest = $this->db->value(
+            "SELECT id FROM runs WHERE agent_id = ? AND task_id = ? AND finished_at IS NOT NULL AND status <> 'aborted'
+             ORDER BY started_at DESC, finished_at DESC, received_at DESC, id DESC LIMIT 1",
+            [$run['agent_id'], $run['task_id']]
+        );
+        if ($run['status'] === 'error' && $latest === $runId) {
             $this->openProblem($run['agent_id'], $run['task_id'], 'error', $now, runId: $run['id'], message: self::firstLine($run['error_message']));
             return;
         }
@@ -126,7 +139,7 @@ final class Monitor
             return;
         }
         $this->checkAnomaly($run);
-        $this->closeBySuccess($run['agent_id'], $run['task_id'], $run['id'], $run['started_at'], $now);
+        $this->closeBySuccess($run['agent_id'], $run['task_id'], $run['id'], $run['started_at'], $now, $latest === $runId);
     }
 
     /** 6.5: source size and file count against the median of the last 10 successful runs. */
@@ -161,14 +174,16 @@ final class Monitor
             [$found === [] ? null : json_encode($found, JSON_UNESCAPED_SLASHES), $run['id']]);
     }
 
-    private function closeBySuccess(string $agentId, string $taskId, string $runId, string $startedAt, int $now): void
+    private function closeBySuccess(string $agentId, string $taskId, string $runId, string $startedAt, int $now, bool $latest): void
     {
         $nowDb = Time::db($now);
-        $this->db->exec(
-            "UPDATE problems SET closed_at = ?, closed_by = 'run', closed_run_id = ?
-             WHERE agent_id = ? AND task_id = ? AND kind = 'error' AND closed_at IS NULL",
-            [$nowDb, $runId, $agentId, $taskId]
-        );
+        if ($latest) {
+            $this->db->exec(
+                "UPDATE problems SET closed_at = ?, closed_by = 'run', closed_run_id = ?
+                 WHERE agent_id = ? AND task_id = ? AND kind = 'error' AND closed_at IS NULL",
+                [$nowDb, $runId, $agentId, $taskId]
+            );
+        }
         $this->db->exec(
             "UPDATE expected_slots SET closed_at = ?, closed_by = 'run', closed_run_id = ?
              WHERE agent_id = ? AND task_id = ? AND result IN ('missed', 'missed_offline') AND closed_at IS NULL AND slot_at <= ?",
@@ -297,14 +312,17 @@ final class Monitor
             if ($from >= $now) {
                 continue;
             }
-            foreach (Schedule::between($schedule, $task['time_zone'], $from, $now, self::MAX_SLOTS_PER_TASK) as $slot) {
+            $slots = Schedule::between($schedule, $task['time_zone'], $from, $now, self::MAX_SLOTS_PER_TASK);
+            foreach ($slots as $slot) {
                 $count += $this->db->exec(
                     'INSERT IGNORE INTO expected_slots (agent_id, task_id, slot_at, kind) VALUES (?, ?, ?, \'schedule\')',
                     [$task['agent_id'], $task['id'], Time::db($slot)]
                 );
             }
+            // Resume after the last processed slot if a long cron outage exhausted this pass's limit.
+            $until = count($slots) === self::MAX_SLOTS_PER_TASK ? end($slots) : $now;
             $this->db->exec('UPDATE tasks SET slots_until = ? WHERE agent_id = ? AND id = ? AND slots_until = ?',
-                [Time::db($now), $task['agent_id'], $task['id'], $task['slots_until']]);
+                [Time::db($until), $task['agent_id'], $task['id'], $task['slots_until']]);
         }
         return $count;
     }
@@ -347,11 +365,15 @@ final class Monitor
                  ORDER BY started_at LIMIT 1",
                 $key
             );
-            $this->db->exec(
+            $decided = $this->db->exec(
                 'UPDATE expected_slots SET result = ?, decided_at = ?, closed_at = ?, closed_by = ?, closed_run_id = ?
                  WHERE agent_id = ? AND task_id = ? AND slot_at = ? AND result = \'pending\'',
                 [$result, Time::db($now), $success === null ? null : Time::db($now), $success === null ? null : 'run', $success, ...$key]
             );
+            if ($decided === 0) {
+                // A concurrent runs/start or schedule change already settled or withdrew this slot.
+                continue;
+            }
             $stats[$result]++;
             if ($result === 'missed' && $success === null) {
                 $this->openProblem($slot['agent_id'], $slot['task_id'], 'missed', $now, slotAt: $slot['slot_at'], slotKind: 'schedule');
