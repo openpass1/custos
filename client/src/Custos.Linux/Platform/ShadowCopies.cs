@@ -753,6 +753,9 @@ internal sealed class ShadowCopies(string pendingFile)
             }
 
             Mount(["--bind", source, target]);
+            // A bind of a shared mount (often "/") joins its peer group even below a private directory.
+            // Isolate the bind itself before attaching child snapshots or they can cover the live source.
+            Mount(["--make-private", target]);
             if (readOnly)
             {
                 // Read-only in two steps: older mount tools ignore "ro" on a bind.

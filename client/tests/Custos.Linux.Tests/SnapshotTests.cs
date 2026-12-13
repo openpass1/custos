@@ -114,6 +114,31 @@ public sealed class SnapshotTests(ServiceFixture service)
         Assert.Equal(SnapshotMethods.Btrfs, state.Method);
     }
 
+    [Fact]
+    public void A_nested_snapshot_cannot_cover_the_live_source_through_a_shared_parent()
+    {
+        Assert.SkipWhen(TestPlace.Installed, "The installed service owns a separate mount namespace.");
+        Disks.Require(Disks.CanLvm, "Needs root, LVM and the device-mapper of the kernel.");
+        Assert.SkipWhen(Disks.CanSnapshot(TestPlace.Root), "The temporary folder can itself have snapshots.");
+        using var lvm = new Disks.LvmVolume(600, 300);
+        string plain = TestPlace.NewFolder("live-sibling");
+        string source = Directory.CreateDirectory(Path.Combine(lvm.MountPoint, "data")).FullName;
+        string path = Path.Combine(source, "version.txt");
+        File.WriteAllText(path, "before");
+        var original = MountTable.Read().At(lvm.MountPoint);
+        Assert.NotNull(original);
+        var provider = new ShadowCopies(DataFolders.PendingShadowsFile);
+        using (var view = provider.Create([plain, source]))
+        {
+            Assert.Equal(original, MountTable.Read().At(lvm.MountPoint));
+            File.WriteAllText(path, "after");
+            Assert.Equal("before", File.ReadAllText(view.Map(path)));
+            Assert.Null(view.Verify());
+        }
+        Assert.Equal("after", File.ReadAllText(path));
+        Assert.Equal(["data"], lvm.Volumes());
+    }
+
     /// <summary>Sources on two volumes, one of which cannot have a snapshot: set to stop, nothing is copied; set to go
     /// on, both are copied, the one without a snapshot with a warning.</summary>
     [Fact]
