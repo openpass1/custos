@@ -185,6 +185,17 @@ final class StorageAnalyticsTest extends TestCase
         $this->assertSame(['nas'], array_values((new StorageAnalytics($this->db, $this->now))->groups));
     }
 
+    public function testRunDestinationsIncludeTheirDeviceWithoutUrlCredentials(): void
+    {
+        $this->assertSame('sftp nas:2222 /db', StorageLocation::runCaption([
+            'kind' => 'sftp', 'host' => 'nas', 'port' => 2222, 'path' => '/db',
+        ]));
+        $this->assertSame('s3 store.example.org/media daily', StorageLocation::runCaption([
+            'kind' => 's3', 'endpoint' => 'https://user:pw@store.example.org/?token=xyz', 'bucket' => 'media', 'path' => 'daily',
+        ]));
+        $this->assertSame('usb Vault files', StorageLocation::runCaption(['kind' => 'usb', 'usb_label' => 'Vault', 'path' => 'files']));
+    }
+
     public function testInventoryCannotFollowAnIdToAnotherLocationOrOverwriteANewerCheck(): void
     {
         $dest = ['id' => Crypto::uuid4(), 'kind' => 'unc', 'path' => '//old/share'];

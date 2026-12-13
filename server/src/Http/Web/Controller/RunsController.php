@@ -6,6 +6,7 @@ namespace Custos\Http\Web\Controller;
 
 use Custos\Domain\Agents;
 use Custos\Domain\Reports;
+use Custos\Domain\StorageLocation;
 use Custos\Http\Response;
 use Custos\Http\Web\Controller;
 use Custos\Infra\Time;
@@ -283,7 +284,7 @@ final class RunsController extends Controller
         $info = [];
         foreach ((array) ($task['destinations'] ?? []) as $d) {
             if (is_array($d) && isset($d['id'])) {
-                $info[strtolower((string) $d['id'])] = trim(($d['kind'] ?? '') . ' ' . ($d['path'] ?? $d['host'] ?? $d['bucket'] ?? ''));
+                $info[strtolower((string) $d['id'])] = StorageLocation::runCaption($d);
             }
         }
         return $info;

@@ -308,6 +308,7 @@ if ($showAccounts) {
 $foldOpen = fn(): string => $folded ? '' : ' open';
 // An error on saving puts a red dot on its section in the table of contents (where the error says which one).
 $errorMap = ['name' => 'general', 'name_long' => 'general', 'source_path' => 'sources', 'no_sources' => 'sources',
+             'ssh_only' => 'sources', 'ssh_mirror' => 'type',
              'dest_path' => 'destinations', 'no_destinations' => 'destinations', 'host' => 'destinations', 'bucket' => 'destinations',
              'webdav_address' => 'destinations',
              'usb_label' => 'destinations', 'unc' => 'destinations', 'worm_needs_sets' => 'destinations',

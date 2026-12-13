@@ -94,6 +94,20 @@ final class MonitorTest extends TestCase
         $this->assertSame('ok', $this->taskStatus());
     }
 
+    public function testCronResumesAfterItsSlotLimitWithoutLosingTheTail(): void
+    {
+        $day = strtotime('today 00:00 UTC');
+        $times = array_map(fn(int $i) => sprintf('%02d:%02d', intdiv($i, 60), $i % 60), range(0, 1002));
+        $this->sendTask(['type' => 'daily', 'times' => $times]);
+        $this->watchFrom($day - 1);
+        $this->app->settings()->set('missed_grace_min', '1200');
+        $now = $day + 1002 * 60;
+        $this->assertSame(1000, $this->app->monitor()->pass($now)['slots']);
+        $this->assertSame(3, $this->app->monitor()->pass($now)['slots']);
+        $this->assertSame(0, $this->app->monitor()->pass($now)['slots']);
+        $this->assertCount(1003, $this->slots());
+    }
+
     public function testRunsSettleSlotsAndCatchUpClosesMissedOffline(): void
     {
         $day = strtotime('today 00:00 UTC') - 3 * 86400;

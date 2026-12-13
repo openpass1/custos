@@ -312,17 +312,32 @@ final class Monitor
             if ($from >= $now) {
                 continue;
             }
-            $slots = Schedule::between($schedule, $task['time_zone'], $from, $now, self::MAX_SLOTS_PER_TASK);
-            foreach ($slots as $slot) {
-                $count += $this->db->exec(
-                    'INSERT IGNORE INTO expected_slots (agent_id, task_id, slot_at, kind) VALUES (?, ?, ?, \'schedule\')',
-                    [$task['agent_id'], $task['id'], Time::db($slot)]
-                );
+            // Stay inside the schedule iterator's horizon. Resume on the next pass after a long cron outage.
+            $until = min($now, $from + 365 * 86400);
+            $slots = Schedule::between($schedule, $task['time_zone'], $from, $until, self::MAX_SLOTS_PER_TASK);
+            if (count($slots) === self::MAX_SLOTS_PER_TASK) {
+                $until = end($slots);
             }
-            // Resume after the last processed slot if a long cron outage exhausted this pass's limit.
-            $until = count($slots) === self::MAX_SLOTS_PER_TASK ? end($slots) : $now;
-            $this->db->exec('UPDATE tasks SET slots_until = ? WHERE agent_id = ? AND id = ? AND slots_until = ?',
-                [Time::db($until), $task['agent_id'], $task['id'], $task['slots_until']]);
+            $write = function () use ($task, $until, $slots): int {
+                // Claim this cursor before inserting. A concurrent schedule edit must not leave old slots behind.
+                $claimed = $this->db->exec(
+                    'UPDATE tasks SET slots_until = ? WHERE agent_id = ? AND id = ? AND revision = ?
+                     AND slots_until = ? AND enabled = 1 AND deleted = 0',
+                    [Time::db($until), $task['agent_id'], $task['id'], $task['revision'], $task['slots_until']]
+                );
+                if (!$claimed) {
+                    return 0;
+                }
+                $added = 0;
+                foreach ($slots as $slot) {
+                    $added += $this->db->exec(
+                        'INSERT IGNORE INTO expected_slots (agent_id, task_id, slot_at, kind) VALUES (?, ?, ?, \'schedule\')',
+                        [$task['agent_id'], $task['id'], Time::db($slot)]
+                    );
+                }
+                return $added;
+            };
+            $count += $slots === [] ? $write() : $this->db->transaction($write);
         }
         return $count;
     }
@@ -477,7 +492,7 @@ final class Monitor
     private function expectedTasks(): array
     {
         return $this->db->all(
-            "SELECT t.agent_id, t.id, t.data, t.watch_from, t.slots_until, a.time_zone, a.last_heartbeat_at, a.running, a.queue
+            "SELECT t.agent_id, t.id, t.revision, t.data, t.watch_from, t.slots_until, a.time_zone, a.last_heartbeat_at, a.running, a.queue
              FROM tasks t JOIN agents a ON a.id = t.agent_id
              WHERE a.status = 'approved' AND t.deleted = 0 AND t.enabled = 1"
         );

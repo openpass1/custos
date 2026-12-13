@@ -25,6 +25,20 @@ final class StorageLocation
         return self::inventoryKey($dest) === self::inventoryKey(array_replace($dest, ['path' => $path]));
     }
 
+    /** A run can write to the same folder name on several servers or removable disks. */
+    public static function runCaption(array $dest): string
+    {
+        $kind = (string) ($dest['kind'] ?? '');
+        $device = match (true) {
+            $kind === 's3' => self::identify($dest, '', '')['label'],
+            $kind === 'usb' => (string) ($dest['usb_label'] ?? ''),
+            in_array($kind, TaskForm::HOST_KINDS, true) => self::host((string) ($dest['host'] ?? ''))
+                . (empty($dest['port']) ? '' : ':' . $dest['port']),
+            default => '',
+        };
+        return trim($kind . ' ' . ($device === '' ? '' : $device . ' ') . ($dest['path'] ?? ''));
+    }
+
     public static function identify(array $dest, string $agent, string $machine): array
     {
         $kind = (string) ($dest['kind'] ?? 'local');
