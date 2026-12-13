@@ -170,7 +170,7 @@ internal static partial class ServiceLog
     public static partial void PowerFailed(ILogger logger, string task, string action, string error);
 
     [LoggerMessage(EventId = CustosEventIds.VssFailed, Level = LogLevel.Warning,
-        Message = "Task {Task}: the shadow copy (VSS) could not be made")]
+        Message = "Task {Task}: snapshots were unavailable, incomplete or lost. See the run log for the affected sources.")]
     public static partial void VssFailed(ILogger logger, string task);
 
     [LoggerMessage(EventId = CustosEventIds.DestinationFull, Level = LogLevel.Error,

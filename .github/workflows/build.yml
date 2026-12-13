@@ -285,6 +285,8 @@ jobs:
       - name: Test libraries, backup paths and restore under x86 .NET 6
         working-directory: client
         shell: pwsh
+        env:
+          CUSTOS_REQUIRE_VSS: '1'
         run: |
           dotnet build legacy/Custos.Legacy.DependencyCheck.csproj -c Release -p:CustosLegacy=true -o "$env:RUNNER_TEMP/legacy-check"
           if ($LASTEXITCODE) { exit $LASTEXITCODE }

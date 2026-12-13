@@ -22,6 +22,7 @@ internal static class InstalledBackupCheck
         string source = Path.Combine(root, "source"), restored = Path.Combine(root, "restored");
         string destination = Path.Combine(root, new string('d', 130), new string('e', 130));
         string fullName = new string('a', 251) + ".pdf";
+        bool requireVss = Environment.GetEnvironmentVariable("CUSTOS_REQUIRE_VSS") == "1";
         const string original = "reserved-name contents", longContents = "255-character file", untouched = "pre-existing file";
         var definition = new TaskDefinition
         {
@@ -29,7 +30,7 @@ internal static class InstalledBackupCheck
             Schedule = new ScheduleOptions { Type = ScheduleTypes.Manual },
             Sources = [new TaskSource { Path = source }], Destinations = [new TaskDestination { Path = destination }],
             Layout = new LayoutOptions { NameTemplate = "set", SeparateFolders = true, KeepTopDir = false, ShortenIncompatiblePaths = true },
-            Vss = new VssOptions { Enabled = false }, Verify = new VerifyOptions { EveryRuns = 1 },
+            Vss = new VssOptions { Enabled = requireVss, OnFailure = VssFailureActions.Abort }, Verify = new VerifyOptions { EveryRuns = 1 },
         };
         bool saved = false;
         string? activeRestore = null;
@@ -63,6 +64,8 @@ internal static class InstalledBackupCheck
             var before = await client.RequestAsync(PipeProtocol.Methods.HistoryGet, historyQuery, Json.HistoryRequest, Json.HistoryResult, cancel);
             if (before.Runs.Count != 0 || SetCatalog.Scan(destination, task.Id).Count != 0)
                 throw new InvalidOperationException("Testing the saved task started a backup or published a set.");
+            // On the hosted runner the x86 service must use the 64-bit WMI provider. A live read would fail.
+            using var locked = requireVss ? File.Open(Path.Combine(source, fullName), FileMode.Open, FileAccess.Read, FileShare.None) : null;
             Accept(await client.RequestAsync(PipeProtocol.Methods.TaskRun, request, Json.TaskRequest, Json.OkResult, cancel));
             var run = await WaitForAsync("backup", async () =>
             {

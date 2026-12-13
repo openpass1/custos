@@ -196,6 +196,50 @@ public sealed class AgentDatabaseTests : IDisposable
         Assert.Empty(history[1].Databases);
     }
 
+    [Theory]
+    [InlineData(7)]
+    [InlineData(8)]
+    public void Upgrading_173_preserves_the_base_and_does_not_assign_a_legacy_check_to_a_new_run(int schema)
+    {
+        string file = _temp.Combine("sample.txt");
+        _database.CommitRun("task", new CommittedRun("base", BackupTypes.Full, "Set", Start), [new(file, new FileStamp(3, 5))]);
+        _database.SetLastSlot("task", Start);
+        _database.AddReport("agent/inventory", [1, 2, 3]);
+        _database.SaveSetChecks("task", [new SetCheck("disk", "Set", true)], Start);
+        string path = _temp.Combine("db", "custos.db");
+        using (var connection = new SqliteConnection($"Data Source={path};Pooling=False"))
+        {
+            connection.Open();
+            using var command = connection.CreateCommand();
+            command.CommandText = """
+                ALTER TABLE task_state DROP COLUMN source_mounts;
+                ALTER TABLE set_checks DROP COLUMN run_id;
+                """;
+            command.ExecuteNonQuery();
+            command.CommandText = schema == 7 ? "PRAGMA user_version = 7;" : "PRAGMA user_version = 8;";
+            command.ExecuteNonQuery();
+        }
+
+        SqliteConnection.ClearAllPools();
+        var db = new AgentDatabase(path);
+        Assert.Null(db.GetBackupState("task").SourceMounts);
+        Assert.Null(Assert.Single(db.GetSetChecks("task").Values).RunId);
+        db.CommitRun("task", new CommittedRun("next", BackupTypes.Incremental, "Set 2", Start.AddDays(1), SourceMounts: "{}"), []);
+        db.SaveSetChecks("task", [new SetCheck("disk", "Set", false, "base")], Start.AddDays(1));
+        db.SaveSetChecks("task", [new SetCheck("disk", "Set", true, "stale")], Start);
+        SqliteConnection.ClearAllPools();
+        var reopened = new AgentDatabase(path);
+        var check = Assert.Single(reopened.GetSetChecks("task").Values);
+        Assert.False(check.Ok);
+        Assert.Equal("base", check.RunId);
+        Assert.Equal(Start, reopened.GetLastSlot("task"));
+        Assert.Equal(1, reopened.CountReports());
+        Assert.Equal(new FileStamp(3, 5), reopened.LoadFileState("task", baseFull: true)[file]);
+        Assert.Equal("base", reopened.GetBackupState("task").FullRunId);
+        Assert.Equal("next", reopened.GetBackupState("task").LastRunId);
+        Assert.Equal("{}", reopened.GetBackupState("task").SourceMounts);
+    }
+
     [Fact]
     public void Upgrading_the_preview_keeps_history_and_distinguishes_the_full_source_volume()
     {
