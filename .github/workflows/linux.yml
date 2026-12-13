@@ -141,6 +141,13 @@ jobs:
           test ! -e /var/lib/custos
           if systemctl is-active --quiet custos; then echo "The service still runs"; exit 1; fi
 
+      - name: Back up and reimport databases on two local MariaDB ports
+        if: matrix.core
+        working-directory: client
+        run: |
+          sudo apt-get install -y -qq mariadb-server-core mariadb-client > /dev/null
+          CUSTOS_LINUX_TEST_DLL="$PWD/tests/Custos.Linux.Tests/bin/Release/net11.0/Custos.Linux.Tests.dll" bash tools/test-mariadb-ports.sh
+
       - name: Upload the archive
         uses: actions/upload-artifact@v6
         with:

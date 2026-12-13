@@ -159,11 +159,20 @@ public sealed partial class BackupEngine
 
         _diagnostics?.Write($"Plan: selected_type={run.BackupType}, source_files={run.Result.SourceFiles}, source_bytes={run.Result.SourceBytes}, planned_bytes={run.BytesToCopy}, active_destinations={run.ActiveTargets.Count}, source_errors={run.SourceErrors}");
         if (run.ToCopy.Count == 0 && run.BackupType is not (BackupTypes.Full or BackupTypes.Mirror) && !DumpsToTake(run).Any()
-            && run.Remote is not { HasChanges: true } && !SourceFilesRemoved(run) && !MappedTreeChanged(run))
+            && run.Remote is not { HasChanges: true } && !SourceTreeChanged(run) && !MappedTreeChanged(run))
         {
             CheckSnapshots(run);
             run.Result.NothingToDo = true;
             _log.Write(RunLogLevel.Info, Messages.NothingChanged);
+            // A quiet source must not postpone checks of older backups indefinitely.
+            if (run.SourceErrors == 0 && run.UnreadableFolders == 0 && run.DbErrors == 0 && run.RemoteErrors == 0)
+            {
+                foreach (var target in run.ActiveTargets)
+                {
+                    target.Kept = target.SharedManifest is { } shared ? [new StoredSet(target.Root, shared)] : target.Sets;
+                }
+                VerifyStored(run);
+            }
             return;
         }
 
@@ -226,9 +235,14 @@ public sealed partial class BackupEngine
         }
 
         CheckSourceMounts(run);
+        // An incomplete full set is not a base for later incremental or differential runs.
+        if (run.UnreadableFolders > 0 || run.FailedFiles > 0 || run.Refused.Count > 0)
+        {
+            return;
+        }
         _diagnostics?.Stage("commit");
         Commit(run);
-        if (run.Result.Errors > 0 || run.UnreadableFolders > 0 || run.Refused.Count > 0 || run.FailedFiles > 0)
+        if (run.Result.Errors > 0)
         {
             return;
         }
@@ -667,6 +681,8 @@ public sealed partial class BackupEngine
         var reference = run.BackupType switch
         {
             BackupTypes.Incremental => run.LastState,
+            // In-place copies have no separate full set to inherit a reverted file from.
+            BackupTypes.Differential when !SeparateSets(run.Task) && !IsArchive(run.Task) => run.LastState,
             BackupTypes.Differential => _store.LoadFileState(run.Task.Id, baseFull: true),
             _ => null,
         };
@@ -710,10 +726,12 @@ public sealed partial class BackupEngine
         Report(force: true);
     }
 
-    // A deletion on its own changes the recoverable point even when there are no bytes to copy.
-    private static bool SourceFilesRemoved(RunContext run) =>
+    // A deletion or a return to the exact full version changes the recovery point even if no bytes need copying.
+    private static bool SourceTreeChanged(RunContext run) =>
         run.Remote is null && run.SourceErrors == 0 && run.UnreadableFolders == 0 &&
-        run.LastState.Count > run.Result.SourceFiles;
+        (run.LastState.Count > run.Result.SourceFiles || run.BackupType == BackupTypes.Differential &&
+            run.Sources.Any(s => s.Scan is { Found: true } scan && scan.Files.Any(file =>
+                !run.LastState.TryGetValue(file.OriginalPath, out var previous) || previous != file.Stamp)));
 
     private void CheckFreeSpace(RunContext run)
     {
@@ -1530,7 +1548,7 @@ public sealed partial class BackupEngine
         foreach (var target in run.Targets)
         {
             bool invalid = run.DbErrors > 0 || run.RemoteErrors > 0 || result.Verify.Checks.Any(check =>
-                !check.Ok && check.DestinationId == target.Destination.Id && check.RunId == run.Request.RunId);
+                !check.Ok && check.DestinationId == target.Destination.Id && (check.RunId == run.Request.RunId || result.NothingToDo));
             result.Destinations.Add(new DestinationResult
             {
                 DestinationId = target.Destination.Id,

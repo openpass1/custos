@@ -70,6 +70,30 @@ public static class DumpCheck
     }
 }
 
+/// <summary>Bounded end of a dump, used during creation and when checking an archive with an early manifest.</summary>
+internal sealed class DumpTail
+{
+    private readonly byte[] _tail = new byte[DumpCheck.TailBytes];
+    private int _tailLength;
+
+    public ReadOnlySpan<byte> Bytes => _tail.AsSpan(0, _tailLength);
+
+    public void Append(ReadOnlySpan<byte> data)
+    {
+        if (data.Length >= _tail.Length)
+        {
+            data[^_tail.Length..].CopyTo(_tail);
+            _tailLength = _tail.Length;
+            return;
+        }
+
+        int keep = Math.Min(_tailLength, _tail.Length - data.Length);
+        _tail.AsSpan(_tailLength - keep, keep).CopyTo(_tail);
+        data.CopyTo(_tail.AsSpan(keep));
+        _tailLength = keep + data.Length;
+    }
+}
+
 /// <summary>
 /// The output of a dump program as it goes into a set: counted, hashed (SHA-256), its end kept for the check. At the
 /// end the program's exit code and the end line are checked (<see cref="DumpCheck"/>); a dump that failed gets a last
@@ -85,8 +109,7 @@ public sealed class DumpStream : Stream
     private readonly Action? _beforeRead;
     private readonly Action<int>? _onRead;
     private readonly IncrementalHash _hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
-    private readonly byte[] _tail = new byte[DumpCheck.TailBytes];
-    private int _tailLength;
+    private readonly DumpTail _tail = new();
     private byte[]? _pending;
     private int _pendingOffset;
     private int _pendingLength;
@@ -244,14 +267,14 @@ public sealed class DumpStream : Stream
         if (read > 0)
         {
             Bytes += read;
-            KeepTail(buffer[..read]);
+            _tail.Append(buffer[..read]);
             _onRead?.Invoke(read);
             return read;
         }
 
         _sourceEnded = true;
         var exit = _dump.WaitForExit();
-        string? problem = DumpCheck.Problem(_engine, _tail.AsSpan(0, _tailLength), exit);
+        string? problem = DumpCheck.Problem(_engine, _tail.Bytes, exit);
         if (problem is not null)
         {
             Fail(problem);
@@ -270,21 +293,6 @@ public sealed class DumpStream : Stream
     }
 
     private void Hash(ReadOnlySpan<byte> data) => _hash.AppendData(data);
-
-    private void KeepTail(ReadOnlySpan<byte> data)
-    {
-        if (data.Length >= _tail.Length)
-        {
-            data[^_tail.Length..].CopyTo(_tail);
-            _tailLength = _tail.Length;
-            return;
-        }
-
-        int keep = Math.Min(_tailLength, _tail.Length - data.Length);
-        _tail.AsSpan(_tailLength - keep, keep).CopyTo(_tail);
-        data.CopyTo(_tail.AsSpan(keep));
-        _tailLength = keep + data.Length;
-    }
 
     private void Finish()
     {

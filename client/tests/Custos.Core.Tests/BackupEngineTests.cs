@@ -148,6 +148,58 @@ public sealed class BackupEngineTests : IDisposable
         Assert.Equal(0, _store.GetBackupState(task.Id).RunsSinceFull);
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void An_unchanged_source_does_not_skip_a_due_stored_check(bool separate)
+    {
+        string destination = _temp.Combine("Backup");
+        var task = NewTask(BackupTypes.Incremental, destination);
+        task.Layout.SeparateFolders = separate;
+        task.Verify.StoredEveryDays = 1;
+        var first = Run(task, Start, "old");
+        Assert.Equal(RunStatuses.Success, first.Status);
+        File.WriteAllText(Path.Combine(destination, separate ? first.SetName! : "", "Data", "a.txt"), "bad");
+
+        Assert.Empty(Run(task, Start.AddHours(1), "early").Verify.Checks);
+        var result = Run(task, Start.AddDays(1), "due");
+        Assert.True(result.NothingToDo);
+        Assert.Equal(RunStatuses.Error, result.Status);
+        Assert.Equal(RunStatuses.Error, Assert.Single(result.Destinations).Status);
+        Assert.Contains(result.Verify.Checks, item => item.RunId == "old" && !item.Ok);
+        Assert.Equal("old", _store.GetBackupState(task.Id).LastRunId);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void A_differential_records_a_reversion_to_the_original_file(bool separate)
+    {
+        string destination = _temp.Combine("Backup");
+        var task = NewTask(BackupTypes.Differential, destination);
+        task.Layout.SeparateFolders = separate;
+        Run(task, Start, "full");
+        _temp.WriteFile("Data/a.txt", "alpha 2", Modified.AddHours(1));
+        Run(task, Start.AddDays(1), "changed");
+        _temp.WriteFile("Data/a.txt", "alpha", Modified);
+        var reverted = Run(task, Start.AddDays(2), "reverted");
+
+        Assert.False(reverted.NothingToDo);
+        Assert.Equal(RunStatuses.Success, reverted.Status);
+        Assert.Equal("reverted", _store.GetBackupState(task.Id).LastRunId);
+        if (separate)
+        {
+            var (header, files) = ReadManifest(Path.Combine(destination, reverted.SetName!));
+            Assert.Equal("full", header.ParentFullRunId);
+            Assert.All(files, file => Assert.False(file.InSet));
+        }
+        else
+        {
+            Assert.Equal("alpha", File.ReadAllText(Path.Combine(destination, "Data", "a.txt")));
+        }
+        Assert.True(Run(task, Start.AddDays(3)).NothingToDo);
+    }
+
     [Fact]
     public void Differential_copies_everything_changed_since_the_full_copy()
     {

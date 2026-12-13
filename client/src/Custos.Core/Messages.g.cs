@@ -842,6 +842,9 @@ static partial class Messages
     /// <summary>{0} in the archive is damaged.</summary>
     public static string ArchiveItemDamaged => Get(nameof(ArchiveItemDamaged));
 
+    /// <summary>The backup at {0} has changed. Refresh the list of backups and select the copy again.</summary>
+    public static string ManifestChanged => Get(nameof(ManifestChanged));
+
     /// <summary>{0} has no custos-set.json: it was not made by CUSTOS or is damaged.</summary>
     public static string ManifestMissing => Get(nameof(ManifestMissing));
 

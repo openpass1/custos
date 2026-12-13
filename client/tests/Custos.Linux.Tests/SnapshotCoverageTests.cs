@@ -117,11 +117,11 @@ public sealed class SnapshotCoverageTests
     [Theory]
     [InlineData(null, false)]
     [InlineData(double.NaN, false)]
-    [InlineData(-1, false)]
-    [InlineData(0, true)]
+    [InlineData(-1d, false)]
+    [InlineData(0d, true)]
     [InlineData(99.9, true)]
-    [InlineData(100, false)]
-    [InlineData(101, false)]
+    [InlineData(100d, false)]
+    [InlineData(101d, false)]
     public void A_classic_snapshot_needs_a_valid_usage_measurement_below_capacity(double? percent, bool valid) =>
         Assert.Equal(valid, ShadowCopies.HasRoom(percent));
 

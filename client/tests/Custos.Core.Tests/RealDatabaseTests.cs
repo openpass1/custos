@@ -78,7 +78,11 @@ public sealed class RealDatabaseTests : IDisposable
         Assert.True(result.Status == RunStatuses.Success, string.Join(Environment.NewLine, _log.Lines.Select(l => l.Message)));
         string set = Path.Combine(backup, result.SetName!);
         string folder = Path.Combine(set, "db", engine);
-        string shop = File.ReadAllText(Path.Combine(folder, "shop.sql"));
+        var sets = SetCatalog.Scan(backup, task.Id, new ArchiveAccess(_platform.Archives, null));
+        // A case-sensitive server may also contain «Shop». Both must fit on a case-insensitive destination.
+        var database = Assert.Single(Assert.Single(sets).Header.Databases, d => d.Name == "shop");
+        Assert.NotNull(database.File);
+        string shop = File.ReadAllText(Path.Combine(set, database.File));
         Assert.Contains("items", shop, StringComparison.Ordinal);
         Assert.True(DumpCheck.HasEndLine(engine, Encoding.UTF8.GetBytes(shop)));
         string users = File.ReadAllText(Path.Combine(folder, "_users.sql"));
@@ -86,13 +90,12 @@ public sealed class RealDatabaseTests : IDisposable
         Assert.Contains("custos_reader", users, StringComparison.Ordinal);
         Assert.Contains(result.Databases, d => d.Name == "shop" && d.Ok && d.Bytes > 0);
 
-        var sets = SetCatalog.Scan(backup, task.Id, new ArchiveAccess(_platform.Archives, null));
         string target = _temp.Combine("Restored");
         var restore = new RestoreEngine(_log).Run(
             new RestoreRequest { Sets = sets, Set = sets[0], TargetFolder = target, Existing = RestoreExisting.Overwrite, Access = new ArchiveAccess(_platform.Archives, null) },
             TestContext.Current.CancellationToken);
         Assert.Equal(RunStatuses.Success, restore.Status);
-        Assert.Equal(shop, File.ReadAllText(Path.Combine(target, "db", engine, "shop.sql")));
+        Assert.Equal(shop, File.ReadAllText(Path.Combine(target, database.File)));
         Assert.Contains("shop", File.ReadAllText(Path.Combine(target, "db", "README.txt")), StringComparison.Ordinal);
     }
 

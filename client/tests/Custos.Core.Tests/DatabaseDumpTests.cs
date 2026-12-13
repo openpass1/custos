@@ -118,6 +118,37 @@ public sealed class DatabaseDumpTests : IDisposable
         Assert.Equal(BackupTypes.Full, next.BackupType);
     }
 
+    [Theory]
+    [InlineData(ArchiveFormats.None, false)]
+    [InlineData(ArchiveFormats.Zip, false)]
+    [InlineData(ArchiveFormats.Zip, true)]
+    [InlineData(ArchiveFormats.SevenZip, false)]
+    public void Stored_verification_does_not_pass_a_set_with_a_failed_dump(string format, bool missing)
+    {
+        SevenZipCheck.SkipUnlessAvailable(format);
+        if (format == ArchiveFormats.Zip)
+        {
+            _platform.ArchivesOverride = new NameSortingArchives(_platform.Archives);
+        }
+        var task = NewTask(format);
+        if (missing)
+        {
+            _mysql.Refused.Add("blog");
+        }
+        else
+        {
+            _mysql.Broken.Add("blog");
+        }
+        var broken = Run(task, Start);
+        _mysql.Broken.Clear();
+        _mysql.Refused.Clear();
+        task.Verify.StoredEveryDays = 1;
+        var result = Run(task, Start.AddDays(1));
+        Assert.Equal(RunStatuses.Error, result.Status);
+        Assert.Contains(result.Verify.Checks, item => item.SetName == broken.SetName && !item.Ok);
+        Assert.Contains(result.Verify.Checks, item => item.SetName == result.SetName && item.Ok);
+    }
+
     [Fact]
     public void A_dump_without_its_end_line_fails_even_with_exit_code_zero()
     {

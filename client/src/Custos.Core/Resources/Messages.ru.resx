@@ -854,6 +854,9 @@
   <data name="ArchiveItemDamaged" xml:space="preserve">
     <value>{0} в архиве повреждён.</value>
   </data>
+  <data name="ManifestChanged" xml:space="preserve">
+    <value>Копия в {0} изменилась. Обновите список копий и выберите нужную заново.</value>
+  </data>
   <data name="ManifestMissing" xml:space="preserve">
     <value>В {0} нет custos-set.json: его создал не CUSTOS, или он повреждён.</value>
   </data>

@@ -1,5 +1,6 @@
 using System.Security.Cryptography;
 using Custos.Core.Archives;
+using Custos.Core.Databases;
 using Custos.Core.Destinations;
 using Custos.Core.Model;
 using Custos.Core.Remote;
@@ -115,7 +116,7 @@ public sealed partial class BackupEngine
     private void VerifyStored(RunContext run)
     {
         int days = run.Task.Verify.StoredEveryDays;
-        if (days <= 0 || !run.SetsFinished)
+        if (days <= 0 || (!run.SetsFinished && !run.Result.NothingToDo))
         {
             return;
         }
@@ -131,7 +132,7 @@ public sealed partial class BackupEngine
         _log.Write(RunLogLevel.Info, Messages.StoredVerifyStarted);
         int checkedSets = 0;
         int damaged = 0;
-        foreach (var target in run.Targets.Where(t => t.Completed))
+        foreach (var target in run.Targets.Where(t => t.Completed || (run.Result.NothingToDo && !t.Failed)))
         {
             var problems = SeparateSets(run.Task) || IsArchive(run.Task) ? SetCatalog.ChainProblems(target.Kept) : [];
             foreach (var set in target.Kept)
@@ -171,7 +172,10 @@ public sealed partial class BackupEngine
             _progress.CurrentFile = null;
         }
 
-        _store.SetStoredChecked(run.Task.Id, now);
+        if (run.Targets.All(t => !t.Failed))
+        {
+            _store.SetStoredChecked(run.Task.Id, now);
+        }
         _log.Write(damaged == 0 ? RunLogLevel.Info : RunLogLevel.Error, Messages.Format(Messages.StoredVerifyDone, checkedSets, damaged));
     }
 
@@ -180,16 +184,23 @@ public sealed partial class BackupEngine
     {
         var access = run.Access?.WithStore(target.Store);
         List<ManifestFile> files;
+        List<ManifestDatabase> databases;
         try
         {
-            files = SetCatalog.ReadManifest(set, access, target.Store).Files;
+            var manifest = SetCatalog.ReadManifest(set, access, target.Store);
+            if (manifest.Header.Status == RunStatuses.Error || manifest.Header.Databases.Any(d => d.Ok == false))
+            {
+                return Messages.CopyIncomplete;
+            }
+            databases = manifest.Header.Databases;
+            files = manifest.Files;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException or ArchiveException)
         {
             return ex.Message;
         }
 
-        var dumps = set.Header.Databases.Where(d => d.File is not null && d.Sha256 is not null).ToList();
+        var dumps = databases.Where(d => d.File is not null && d.Sha256 is not null).ToList();
         if (RestoreEngine.IsRemote(set.Header))
         {
             // The files of a Linux server lie in files.tar, by their paths there (case matters).
@@ -203,7 +214,7 @@ public sealed partial class BackupEngine
             if (set.Storage == SetStorage.Archive)
             {
                 var expectedDumps = dumps.ToDictionary(d => ArchivePaths.ToWindows(d.File!), d => d.Sha256!, PathNames.Comparer);
-                return CheckArchive(run, access!, set.Format ?? ArchiveFormats.SevenZip, set.Parts, expectedDumps, inTar);
+                return CheckArchive(run, access!, set.Format ?? ArchiveFormats.SevenZip, set.Parts, expectedDumps, inTar, databases);
             }
 
             if (CheckTarFile(run, target.Store, target.Store.Combine(set.Location, RemoteTarName), inTar) is { } tarProblem)
@@ -220,7 +231,7 @@ public sealed partial class BackupEngine
                 expected[ArchivePaths.ToWindows(dump.File!)] = dump.Sha256!;
             }
 
-            return CheckArchive(run, access!, set.Format ?? ArchiveFormats.SevenZip, set.Parts, expected);
+            return CheckArchive(run, access!, set.Format ?? ArchiveFormats.SevenZip, set.Parts, expected, databases: databases, files: files);
         }
 
         foreach (var dump in dumps)
@@ -335,11 +346,28 @@ public sealed partial class BackupEngine
     /// </summary>
     /// <param name="inTar">For a set of a Linux server: what its files.tar must hold, by key, with the SHA-256.</param>
     private static string? CheckArchive(RunContext run, ArchiveAccess access, string format, IReadOnlyList<string> parts, IReadOnlyDictionary<string, string> expected,
-        IReadOnlyDictionary<string, string>? inTar = null)
+        IReadOnlyDictionary<string, string>? inTar = null, List<ManifestDatabase>? databases = null, List<ManifestFile>? files = null)
     {
         try
         {
             using var reader = access.Open(format, parts);
+            // 7z may have packed the manifest before the data. A good CRC alone cannot tell whether a
+            // promised file actually made it into the archive, or whether the SQL dump was interrupted.
+            var pending = new Dictionary<string, string>(PathNames.Comparer);
+            if (databases is not null)
+            {
+                foreach (var dump in databases.Where(d => d.File is not null && d.Sha256 is null))
+                {
+                    pending[ArchivePaths.ToWindows(dump.File!)] = dump.Engine;
+                }
+            }
+
+            var required = new HashSet<string>(pending.Keys, PathNames.Comparer);
+            if (files is not null)
+            {
+                required.UnionWith(files.Where(f => f.InSet && !f.IsDirectory && f.Sha256 is null)
+                    .Select(f => ArchivePaths.ToWindows(f.Path)));
+            }
             var sinks = new Dictionary<int, Stream>();
             var seen = new HashSet<string>(PathNames.Comparer);
             string? problem = null;
@@ -348,7 +376,9 @@ public sealed partial class BackupEngine
             {
                 reader.Extract(
                     [.. reader.Entries.Where(e => !e.IsFolder).Select(e => e.Index)],
-                    entry => sinks[entry.Index] = inTar is not null && IsRemoteTar(entry.Path) ? new TarCheckStream(inTar) : new HashingStream(),
+                    entry => sinks[entry.Index] = inTar is not null && IsRemoteTar(entry.Path)
+                        ? new TarCheckStream(inTar)
+                        : new HashingStream { Tail = pending.ContainsKey(entry.Path) ? new DumpTail() : null },
                     (entry, outcome) =>
                     {
                         string? hash = null;
@@ -365,7 +395,13 @@ public sealed partial class BackupEngine
                             }
                             else
                             {
-                                hash = ((HashingStream)sink).Finish();
+                                var content = (HashingStream)sink;
+                                hash = content.Finish();
+                                if (content.Tail is { } tail && !DumpCheck.HasEndLine(pending[entry.Path], tail.Bytes))
+                                {
+                                    problem ??= Messages.Format(Messages.VerifyFileProblem, entry.Path, Messages.DumpNoEndLine);
+                                }
+                                required.Remove(entry.Path);
                             }
                         }
 
@@ -394,7 +430,7 @@ public sealed partial class BackupEngine
                 }
             }
 
-            if (problem is null && expected.Keys.FirstOrDefault(k => !seen.Contains(k)) is { } missing)
+            if (problem is null && (required.FirstOrDefault() ?? expected.Keys.FirstOrDefault(k => !seen.Contains(k))) is { } missing)
             {
                 problem = Messages.Format(Messages.VerifyFileProblem, missing, Messages.VerifyFileMissing);
             }
@@ -427,6 +463,8 @@ public sealed class HashingStream : Stream
     private readonly IncrementalHash _hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
     private long _length;
 
+    internal DumpTail? Tail { get; init; }
+
     public override bool CanRead => false;
 
     public override bool CanSeek => false;
@@ -448,6 +486,7 @@ public sealed class HashingStream : Stream
 
     public override void Write(ReadOnlySpan<byte> buffer)
     {
+        Tail?.Append(buffer);
         _hash.AppendData(buffer);
         _length += buffer.Length;
     }

@@ -260,8 +260,8 @@ public static partial class SetCatalog
         {
             using var headerStream = store.OpenRead(store.Combine(set.Location, SetManifest.FileName));
             var header = SetManifest.ReadHeader(headerStream);
-            if (header.InPlace && !string.Equals(set.Header.RunId, header.RunId, StringComparison.OrdinalIgnoreCase)
-                || UnfinishedMarker.HasInterruptedMappedWrite(store, set.Location, header))
+            CheckIdentity(set, header);
+            if (UnfinishedMarker.HasInterruptedMappedWrite(store, set.Location, header))
             {
                 throw new InvalidDataException(Messages.Format(Messages.IncompleteMappedCopy, set.Location));
             }
@@ -278,6 +278,7 @@ public static partial class SetCatalog
         using var reader = (ReferenceEquals(archives.Store, store) ? archives : archives.WithStore(store)).Open(set);
         using var manifest = ExtractManifest(reader) ?? throw new InvalidDataException(Messages.Format(Messages.ManifestMissing, set.Location));
         var parsed = SetManifest.ReadHeader(manifest);
+        CheckIdentity(set, parsed);
         if (parsed.IsMappedPaths)
         {
             throw new InvalidDataException("A mapped-path set must be a folder.");
@@ -513,6 +514,19 @@ public static partial class SetCatalog
             }
         }
         return index;
+    }
+
+    // The catalog can outlive a folder rewrite or a replaced archive. Do not mix two generations.
+    private static void CheckIdentity(StoredSet set, SetManifestHeader actual)
+    {
+        var expected = set.Header;
+        if (!Same(expected.TaskId, actual.TaskId) || !Same(expected.RunId, actual.RunId)
+            || !Same(expected.ParentFullRunId, actual.ParentFullRunId) || !Same(expected.PreviousRunId, actual.PreviousRunId)
+            || expected.BackupType != actual.BackupType || expected.SourceKind != actual.SourceKind
+            || expected.InPlace != actual.InPlace || expected.FormatVersion != actual.FormatVersion)
+        {
+            throw new InvalidDataException(Messages.Format(Messages.ManifestChanged, set.Location));
+        }
     }
 
     private static StoredSet? Predecessor(Dictionary<string, StoredSet?> index, SetManifestHeader header)

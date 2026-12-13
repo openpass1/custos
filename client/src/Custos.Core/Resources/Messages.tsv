@@ -281,6 +281,7 @@ ArchiveNeedsPassword	The archive is encrypted, and no password was given.	Арх
 ArchiveWrongPassword	The password does not fit the archive.	Пароль не подходит к архиву.
 ArchiveUnreadable	The archive cannot be opened: {0}	Архив не открывается: {0}
 ArchiveItemDamaged	{0} in the archive is damaged.	{0} в архиве повреждён.
+ManifestChanged	The backup at {0} has changed. Refresh the list of backups and select the copy again.	Копия в {0} изменилась. Обновите список копий и выберите нужную заново.
 ManifestMissing	{0} has no custos-set.json: it was not made by CUSTOS or is damaged.	В {0} нет custos-set.json: его создал не CUSTOS, или он повреждён.
 OutcomeDamaged	damaged (checksum does not match)	повреждён (не совпадает контрольная сумма)
 OutcomeWrongPassword	wrong password	неверный пароль

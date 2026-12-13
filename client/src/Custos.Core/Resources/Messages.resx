@@ -854,6 +854,9 @@
   <data name="ArchiveItemDamaged" xml:space="preserve">
     <value>{0} in the archive is damaged.</value>
   </data>
+  <data name="ManifestChanged" xml:space="preserve">
+    <value>The backup at {0} has changed. Refresh the list of backups and select the copy again.</value>
+  </data>
   <data name="ManifestMissing" xml:space="preserve">
     <value>{0} has no custos-set.json: it was not made by CUSTOS or is damaged.</value>
   </data>

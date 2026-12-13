@@ -214,6 +214,16 @@ public sealed class SetCatalogTests
     }
 
     [Fact]
+    public void A_folder_replaced_after_scanning_cannot_supply_a_different_manifest()
+    {
+        using var temp = new TempFolder();
+        WriteSet(temp.Combine("Set"), "task", "original", Day0);
+        var set = Assert.Single(SetCatalog.Scan(temp.Path, "task"));
+        WriteSet(temp.Combine("Set"), "task", "replacement", Day0);
+        Assert.Throws<InvalidDataException>(() => SetCatalog.ReadManifest(set, null));
+    }
+
+    [Fact]
     public void Deleting_a_set_removes_read_only_files_too()
     {
         using var temp = new TempFolder();
