@@ -721,10 +721,25 @@ final class WebTest extends TestCase
         $this->assertStringNotContainsString('9.9.9', $updates, 'drafts are skipped');
         $this->assertStringContainsString('value="stable" selected', $updates);
 
-        [$status] = $this->post('/updates/releases/client', ['release_selection' => 'stable:1.2.3:stable']);
-        $this->assertSame(303, $status);
+        // An older ZIP is assigned and an older installer is still available on Connect.
+        $exe = 'CUSTOS-Setup-1.2.3.exe';
+        $old = 'CUSTOS-Setup-1.0.1.exe';
+        $fixture = TestEnv::dir() . '/telegram/' . $exe;
+        $this->assertSame(303, $this->post('/updates/upload', ['package' => new \CURLFile($fixture, 'application/octet-stream', $old)])[0]);
+        $form = self::formFields($updates, '/updates/releases/client');
+        $this->assertContains(['include_installers', '1'], $form);
+        $this->assertStringContainsString('Скачать ZIP 1.2.3', $updates);
+        // Break only the EXE during the default combined download.
+        $good = file_get_contents($fixture);
+        try {
+            file_put_contents($fixture, 'truncated');
+            $this->assertSame(303, $this->http('POST', '/updates/releases/client', self::encode($form))[0]);
+        } finally {
+            file_put_contents($fixture, $good);
+        }
         [, $updates] = $this->http('GET', '/updates');
-        $this->assertStringContainsString('Программа 1.2.3 скачана с GitHub, проверена и подписана.', $updates);
+        $this->assertStringContainsString('ZIP 1.2.3 сохранён', $updates);
+        $this->assertStringContainsString("Контрольная сумма $exe не совпала", $updates);
         $this->assertStringNotContainsString('action="/updates/releases/client"', $updates, 'the Windows package is on the server now');
         $document = new \DOMDocument();
         @$document->loadHTML('<?xml encoding="UTF-8">' . $updates);
@@ -732,6 +747,26 @@ final class WebTest extends TestCase
         $this->assertSame('1.0.1', $catalog->evaluate('string(//tr[@data-package="agent"]/td[3]/strong)'),
             'a downloaded package does not become current by itself');
         $this->assertSame('1.2.3, 1.0.1', $catalog->evaluate('string(//tr[@data-package="agent"]/td[2]/span[@class="catalog-versions"])'));
+        $windows = '//tr[@data-package="agent"]';
+        $this->assertSame('Назначить 1.2.3', $catalog->evaluate("normalize-space($windows/td[4])"));
+        $this->assertSame('Скачать EXE 1.2.3', $catalog->evaluate("normalize-space($windows/td[2]//button)"));
+        $this->assertStringContainsString('EXE · 1.0.1', $catalog->evaluate("normalize-space($windows/td[2])"));
+        $this->assertStringContainsString("/install/files/$old", $this->http('GET', '/install')[1]);
+
+        // Retry only the installer. Neither downloading nor removing it changes the assigned ZIP.
+        $retry = '/updates/installers/client';
+        $this->assertSame(303, $this->http('POST', $retry, self::encode(self::formFields($updates, $retry)))[0]);
+        [, $updates] = $this->http('GET', '/updates');
+        $this->assertStringNotContainsString('action="/updates/installers/client"', $updates);
+        $this->assertStringNotContainsString('action="/updates/releases/client"', $updates);
+        $this->assertStringContainsString('EXE · 1.2.3, 1.0.1', $updates);
+        $this->assertStringContainsString("/install/files/$exe", $this->http('GET', '/install')[1]);
+        $this->assertSame($good, $this->http('GET', "/install/files/$exe")[1]);
+        $this->assertSame(303, $this->post('/updates/installers/delete', ['file' => $exe])[0]);
+        $this->assertStringContainsString('action="/updates/installers/client"', $this->http('GET', '/updates')[1]);
+        $this->assertStringContainsString("/install/files/$old", $this->http('GET', '/install')[1]);
+        $this->assertSame(303, $this->post('/updates/installers/delete', ['file' => $old])[0]);
+        $this->assertSame('1.0.1', $this->db()->value("SELECT version FROM agent_updates WHERE kind = 'agent' AND is_current = 1"));
 
         $this->assertSame(303, $this->post('/updates/releases/linux', ['release_selection' => 'stable:1.2.3:stable'])[0]);
         [, $updates] = $this->http('GET', '/updates');

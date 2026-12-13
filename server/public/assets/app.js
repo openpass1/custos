@@ -194,7 +194,8 @@ const drawRing = (ring, p) => {
 })();
 
 // A form on its way: the button shows that the site is working, and a second click does not send the form again.
-// Back to the page from the browser history, or no answer within 10 seconds (a file download): the button is ready again.
+// Browser downloads can leave the page in place. Server-side transfers redirect after the ZIP and installers
+// have finished, which can take several minutes. Keep these busy until navigation or a cancelled request.
 (() => {
     const ready = (form) => {
         form.removeAttribute('data-sending');
@@ -218,7 +219,13 @@ const drawRing = (ring, p) => {
             button.classList.add('busy');
             button.setAttribute('aria-busy', 'true');
         }
-        setTimeout(() => ready(form), 10000);
+        if (form.hasAttribute('data-server-download') && window.navigation) {
+            window.navigation.addEventListener('navigate', ({ signal }) => {
+                signal.addEventListener('abort', () => ready(form), { once: true });
+            }, { once: true });
+        } else {
+            setTimeout(() => ready(form), 10000);
+        }
     });
     window.addEventListener('pageshow', () => {
         for (const form of document.querySelectorAll('form[data-sending]')) {

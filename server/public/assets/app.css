@@ -721,6 +721,7 @@ dl.props dd { margin: 0; overflow-wrap: anywhere; }
 .package-catalog :is(th, td) { vertical-align: middle; }
 .package-catalog tbody th { min-width: 110px; }
 .catalog-versions { overflow-wrap: anywhere; }
+.catalog-stored button.link { display: inline-flex; min-height: 32px; text-align: left; }
 .catalog-cell-label { display: none; }
 .catalog-disclosure > summary { color: var(--md-primary); font-weight: 500; }
 .catalog-disclosure > p { padding-top: var(--updates-gap); }

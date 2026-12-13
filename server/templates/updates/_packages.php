@@ -24,6 +24,7 @@ if ($rows['desktop']['current'] !== null && !Packages::hasDesktopInstallers($row
     $rows['desktop']['current'] = null;
 }
 $returnToSaved = '<input type="hidden" name="return_to_saved" value="1">';
+$format = static fn(string $name): string => strtoupper(pathinfo($name, PATHINFO_EXTENSION));
 $assign = function (string $kind, string $version, bool $fromSaved = false) use ($returnToSaved): void {
     $key = $kind === Agents::LINUX ? 'catalog.confirm.assign_linux' : 'catalog.confirm.assign'; ?>
     <form method="post" action="<?= e(url('/updates/' . $kind . '/' . $version . '/current')) ?>"
@@ -34,6 +35,7 @@ $assign = function (string $kind, string $version, bool $fromSaved = false) use 
 ?>
 <section class="panel updates-panel" aria-labelledby="package-catalog-title">
     <h2 id="package-catalog-title"><?= e(t('catalog.title')) ?></h2>
+    <p class="hint"><?= e(t('catalog.purpose')) ?> <a href="<?= e(url('/install')) ?>#clients"><?= e(t('nav.install')) ?></a>.</p>
     <details class="catalog-disclosure">
         <summary><?= e(t('catalog.upload')) ?></summary>
         <form method="post" action="<?= e(url('/updates/upload')) ?>" enctype="multipart/form-data" class="stack" data-package-upload>
@@ -67,9 +69,15 @@ $assign = function (string $kind, string $version, bool $fromSaved = false) use 
                   $part = $kind === 'agent' ? 'client' : $kind;
                   $mediaPart = $part === 'linux' ? 'desktop' : $part;
                   $mediaRelease = $part === 'linux' ? $desktopLatest : $release;
-                  $localMedia = array_filter($savedInstallers, fn($file) => in_array($file['variant'], Installers::PARTS[$part] ?? [], true));
+                  $localMedia = [];
+                  foreach ($savedInstallers as $file) {
+                      if (in_array($file['variant'], Installers::PARTS[$part] ?? [], true)) {
+                          $localMedia[$format($file['name'])][$file['version']] = $file['version'];
+                      }
+                  }
                   $media = Releases::installerNames($mediaPart, $mediaRelease);
                   $missing = array_diff($media, array_keys($savedInstallers));
+                  $missingFormats = implode('/', array_unique(array_map($format, $missing)));
                   $bundle = $missing !== [] && $mediaRelease !== null && $release !== null
                       && $selection($mediaRelease) === $selection($release); ?>
             <tr role="row" data-package="<?= e($kind) ?>">
@@ -84,19 +92,26 @@ $assign = function (string $kind, string $version, bool $fromSaved = false) use 
                         <?php if ($kind === 'desktop'): ?><div class="note">DEB / RPM</div><?php endif ?>
                     <?php else: ?>—<?php endif ?>
                 </td>
-                <td role="cell">
+                <td role="cell" class="catalog-stored wrap-actions">
                     <span class="catalog-cell-label"><?= e(t('sevenzip.stored')) ?></span>
                     <?php if ($row['packages'] === [] && $localMedia === []): ?>—
                     <?php elseif ($row['packages'] !== []): ?>
+                        <?= $kind === '7zip' ? 'EXE' : 'ZIP' ?> ·
                         <span class="catalog-versions"><?= e(implode(', ', array_column($row['packages'], 'version'))) ?></span>
                     <?php endif ?>
-                    <?php if ($localMedia !== []): ?>
-                        <div class="note"><?= e(t('connect.installers')) ?> · <?= e(implode(', ', array_unique(array_column($localMedia, 'version')))) ?></div>
-                    <?php endif ?>
-                    <?php if ($media !== [] && $kind !== 'linux'): ?>
-                        <div class="note"><?= e(t('connect.stored', ['stored' => count($media) - count($missing), 'total' => count($media)])) ?></div>
-                    <?php endif ?>
                     <?php if ($kind === 'desktop' && $row['packages'] !== []): ?><div class="note"><?= e(t('catalog.desktop.shared')) ?></div><?php endif ?>
+                    <?php foreach ($localMedia as $type => $versions): ?>
+                        <div class="note"><?= e($type) ?> · <?= e(implode(', ', $versions)) ?></div>
+                    <?php endforeach ?>
+                    <?php if ($kind === 'desktop' && count($media) > 1): ?>
+                        <div class="note"><?= e(t('connect.stored', ['version' => $mediaRelease['version'], 'stored' => count($media) - count($missing), 'total' => count($media)])) ?></div>
+                    <?php endif ?>
+                    <?php if ($missing !== [] && !$row['download'] && $kind !== 'linux'): ?>
+                        <form method="post" action="<?= e(url('/updates/installers/' . $mediaPart)) ?>" data-server-download>
+                            <?= csrf_field() ?><input type="hidden" name="release_selection" value="<?= $selection($mediaRelease) ?>">
+                            <button type="submit" class="link"><?= e(t('catalog.download', ['format' => $missingFormats, 'version' => $mediaRelease['version']])) ?></button>
+                        </form>
+                    <?php endif ?>
                 </td>
                 <td role="cell">
                     <span class="catalog-cell-label"><?= e(t('catalog.distribution')) ?></span>
@@ -108,24 +123,19 @@ $assign = function (string $kind, string $version, bool $fromSaved = false) use 
                 </td>
                 <td class="catalog-action wrap-actions" role="cell">
                     <?php if ($row['download']): ?>
-                        <form method="post" action="<?= e(url($kind === '7zip' ? '/updates/sevenzip/download' : "/updates/releases/$part")) ?>">
+                        <form method="post" action="<?= e(url($kind === '7zip' ? '/updates/sevenzip/download' : "/updates/releases/$part")) ?>" data-server-download>
                             <?= csrf_field() ?>
                             <?php if ($kind !== '7zip'): ?><input type="hidden" name="release_selection" value="<?= $selection($release) ?>"><?php endif ?>
                             <?php if ($bundle): ?>
-                                <label class="check"><input type="checkbox" name="include_installers" value="1" checked> <?= e(t('connect.include')) ?></label>
+                                <label class="check"><input type="checkbox" name="include_installers" value="1" checked> <?= e(t('connect.include', ['format' => $missingFormats])) ?></label>
                             <?php endif ?>
-                            <button type="submit" class="secondary"><?= e(t('catalog.download')) ?></button>
+                            <button type="submit" class="secondary"><?= e(t('catalog.download', ['format' => $kind === '7zip' ? 'EXE' : 'ZIP', 'version' => $release['version']])) ?></button>
                         </form>
                     <?php elseif ($kind !== '7zip' && $kind !== 'desktop' && $stored !== null && ($version === null || version_compare($stored, $version, '>'))): ?>
                         <?php $assign($kind, $stored) ?>
-                    <?php elseif (($missing === [] || $kind === 'linux') && $kind !== 'desktop'): ?>—<?php endif ?>
-                    <?php if ($missing !== [] && !$row['download'] && $kind !== 'linux'): ?>
-                        <form method="post" action="<?= e(url('/updates/installers/' . $mediaPart)) ?>">
-                            <?= csrf_field() ?><input type="hidden" name="release_selection" value="<?= $selection($mediaRelease) ?>">
-                            <button type="submit" class="secondary"><?= e(t('catalog.download')) ?></button>
-                        </form>
-                    <?php endif ?>
-                    <?php if ($kind === 'desktop'): ?><a href="<?= e(url('/install')) ?>#clients"><?= e(t('connect.download')) ?></a><?php endif ?>
+                    <?php elseif ($kind === 'desktop' && $localMedia !== []): ?>
+                        <a href="<?= e(url('/install')) ?>#clients"><?= e(t('connect.download')) ?></a>
+                    <?php else: ?>—<?php endif ?>
                 </td>
             </tr>
         <?php endforeach ?>

@@ -430,9 +430,9 @@ final class UpdatesController extends Controller
             return $this->redirect('/updates');
         }
         $this->audit('update.download', 'update', $package['version'], ['version' => $package['version'], 'edition' => self::edition($package['kind']), 'sha256' => $package['sha256']]);
-        $this->session->flash('info', $this->t($package['kind'] === 'agent' ? 'releases.flash.client_stored' : "releases.flash.{$package['kind']}_stored", ['version' => $package['version']]));
-        if ($this->post('include_installers') === '1') {
-            $this->saveInstallers($part === 'linux' ? 'desktop' : $part, $this->post('release_selection'));
+        if ($this->post('include_installers') !== '1'
+            || $this->saveInstallers($part === 'linux' ? 'desktop' : $part, $this->post('release_selection'), $package['version'])) {
+            $this->session->flash('info', $this->t($package['kind'] === 'agent' ? 'releases.flash.client_stored' : "releases.flash.{$package['kind']}_stored", ['version' => $package['version']]));
         }
         return $this->redirect('/updates');
     }
@@ -443,7 +443,7 @@ final class UpdatesController extends Controller
         return $this->redirect('/updates');
     }
 
-    private function saveInstallers(string $part, string $selection): void
+    private function saveInstallers(string $part, string $selection, ?string $zipVersion = null): bool
     {
         @set_time_limit(600);
         $params = [];
@@ -458,8 +458,12 @@ final class UpdatesController extends Controller
             });
             $this->session->flash('info', $saved === [] ? $this->t('connect.already_saved')
                 : $this->t('install.saved', ['name' => implode(', ', $saved)]));
+            return true;
         } catch (\InvalidArgumentException $e) {
-            $this->session->flash('error', $this->t($e->getMessage(), $params));
+            $error = $this->t($e->getMessage(), $params);
+            $this->session->flash('error', $zipVersion === null ? $error
+                : $this->t('catalog.partial', ['version' => $zipVersion, 'error' => $error]));
+            return false;
         }
     }
 

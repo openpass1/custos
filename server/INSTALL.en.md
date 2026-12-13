@@ -482,7 +482,7 @@ In **Manage → Updates → Update packages**, **On GitHub** shows the release i
 **On the server** lists downloaded versions, and **For deployment** shows the version machines will receive.
 Downloading a package, assigning it for deployment and sending the update command are separate actions.
 
-1. In the platform row, use **Download to server**, or open **Upload a file** and choose the client ZIP
+1. In the platform row, select **Download ZIP** for the version shown, or open **Upload a file** and choose the client ZIP
    containing `manifest.json`. Get the package from a release that includes files for the platform.
 2. If the version is not yet assigned, select **Assign <version>** in the table or under **Stored files**. Check the **For deployment** column.
 3. Under **Machines**, choose all outdated machines, individual machines or a group, then select **Update CUSTOS**. Checking a machine in the table switches the target to the selected machines.
@@ -499,8 +499,10 @@ If the machine cannot reach GitHub, install the downloaded DEB/RPM locally. An u
 also requires an initial local installation. For a service installed separately from an archive, this Monitor
 command updates only the service. [Linux Desktop guide](../client/linux/desktop/README.md#update-or-remove-the-package)
 
-**First installation.** In Monitor 1.4.6 and later, keep **Include installers** checked when saving a release, or
-choose **Download to server** if you already have the update ZIP. For an offline Monitor, use **Upload a file**
+**First installation.** Keep **Also download EXE** checked for Windows, **PKG** for macOS or **DEB/RPM**
+for Linux Desktop. If you already have the ZIP, use the link under **On the server** to fetch a missing
+installer, for example **Download EXE 1.7.3**. The link disappears once the file is saved. You can assign
+the ZIP to connected machines without the installer. For an offline Monitor, use **Upload a file**
 with the original EXE, PKG, DEB or RPM filename. **Connect → Desktop client** offers the newest locally saved
 installer for each format and architecture. Use **Stored files → Client installers** to remove individual installers. Saving or deleting
 an installer does not change the update ZIP assigned to registered machines.
