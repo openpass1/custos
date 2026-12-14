@@ -29,6 +29,7 @@ internal static partial class Commands
             return command switch
             {
                 "status" => await StatusAsync().ConfigureAwait(false),
+                "analyze" => await AnalyzeAsync(rest).ConfigureAwait(false),
                 "snapshots" => await SnapshotsAsync().ConfigureAwait(false),
                 "run" => await RunTaskAsync(rest).ConfigureAwait(false),
                 "test" => await TestTaskAsync(rest).ConfigureAwait(false),
@@ -416,7 +417,7 @@ internal static partial class Commands
             return LinuxStrings.CliUpdatePasswordNeedsTerminal;
         }
 
-        string? password = ReadSecret(LinuxStrings.CliUpdatePasswordPrompt);
+        string? password = ReadSecret(LinuxStrings.CliUpdatePasswordPrompt, Console.Error);
         if (string.IsNullOrEmpty(password))
         {
             return LinuxStrings.CliUpdatePasswordCancelled;

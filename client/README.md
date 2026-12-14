@@ -354,6 +354,26 @@ custos snapshots                                 # the volumes and their state
 **Commands:** `custos status` (the service, the tasks, the connection), `custos run <task>`, `custos stop`,
 `custos log -f`, `custos snapshots`, `custos connect '<line>'`, `custos disconnect`, `custos version`, `custos help`.
 
+**Linux inventory before creating a task.** An administrator can ask the local service to check standard paths,
+list mounted filesystems and identify running MariaDB, MySQL and PostgreSQL candidates. A conventional directory alone
+does not establish which application uses it.
+
+```sh
+sudo custos analyze
+sudo custos analyze --path /var/www --path /var/vmail
+sudo custos analyze --path /var/vmail --json
+```
+
+Supply up to 16 absolute paths to see resolved paths, mount IDs and nested mounts. The agent skips remote paths
+and autofs and does not read user files. The LVM estimate shares free extents among the selected volumes.
+No snapshots are created. Unverified thin pool, Btrfs and ZFS conditions remain explicit. Processes, ports and
+socket paths come from /proc. The service does not connect to databases, enumerate schemas or verify ownership.
+
+Exit code 0 means the report was returned, even if some observations were incomplete. Code 1 means a request error.
+In schema version 1, `not_found`, `unknown` and `unsupported` distinguish absence within the visible scope, insufficient
+evidence and lack of support. The `snapshot` field is an estimate per mount. Review local paths and volume names
+before sharing the output. The report stays local.
+
 **Check backup paths.** Run `sudo custos test 'Documents'` to test a saved task by name or ID. The command shows queued
 and scanning states, detected conflicts and the path to the full report. Ctrl+C stops waiting while the service continues.
 Use `custos test --status 'Documents'` to read the current state or the last result. Exit code 0 means the configured task

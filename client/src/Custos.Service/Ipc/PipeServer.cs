@@ -5,6 +5,9 @@ using Custos.Core;
 using Custos.Core.Agent;
 using Custos.Core.Ipc;
 using Custos.Service.Agent;
+#if CUSTOS_LINUX
+using Custos.Linux.Analysis;
+#endif
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 
@@ -34,6 +37,9 @@ internal sealed class PipeServer(ServiceInfo info, AgentService agent, AgentEven
     // Restoring writes anywhere as SYSTEM: only administrators, even when everybody may edit tasks (section 4).
     private static readonly HashSet<string> AdminOnlyMethods =
     [
+#if CUSTOS_LINUX
+        AnalysisRequest.Method,
+#endif
         PipeProtocol.Methods.RestoreList,
         PipeProtocol.Methods.RestoreStart,
         PipeProtocol.Methods.RestoreStatus,
@@ -394,6 +400,9 @@ internal sealed class PipeServer(ServiceInfo info, AgentService agent, AgentEven
                     : method is PipeProtocol.Methods.SettingsSave or PipeProtocol.Methods.CredentialSave or PipeProtocol.Methods.CredentialDelete
                         or PipeProtocol.Methods.RemoteCreateKey ? Messages.NotAllowed
 #endif
+#if CUSTOS_LINUX
+                    : method is AnalysisRequest.Method ? Messages.NotAllowed
+#endif
                     : AdminOnlyMethods.Contains(method) ? Messages.RestoreNotAllowed
                     : Messages.NotAllowed;
                 response = PipeMessage.Failure(requestId, PipeProtocol.Errors.Forbidden, refusal);
@@ -406,6 +415,11 @@ internal sealed class PipeServer(ServiceInfo info, AgentService agent, AgentEven
             {
                 response = method switch
                 {
+#if CUSTOS_LINUX
+                    AnalysisRequest.Method => PipeMessage.Success(requestId,
+                        await agent.AnalyzeAsync(request.GetData(AnalysisJson.Default.AnalysisRequest), connection.Closing).ConfigureAwait(false),
+                        AnalysisJson.Default.AnalysisReport),
+#endif
                     // These wait for GitHub (and the update for a download), so they do not block a thread meanwhile.
                     PipeProtocol.Methods.SevenZipCheck => PipeMessage.Success(requestId,
                         await agent.CheckSevenZipAsync(connection.Closing).ConfigureAwait(false), IpcJsonContext.Default.SevenZipCheckResult),
