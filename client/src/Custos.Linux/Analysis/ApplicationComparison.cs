@@ -11,11 +11,12 @@ internal static class ApplicationComparison
     {
         try
         {
-            if (Native.InspectMode(Path.GetFullPath(path), out _) is not { } mode || (mode & 0xf000) != 0x8000)
+            using var pinned = Native.open(Path.GetFullPath(path), Native.PathOnly | Native.NoFollow | Native.CloseOnExec);
+            if (pinned.IsInvalid || Native.Stat(pinned) is not { } stat || (stat.Mode & 0xf000) != 0x8000)
             {
                 return null;
             }
-            using var stream = File.OpenRead(path);
+            using var stream = Native.OpenRegularFile(pinned, 4096);
             if (stream.Length is <= 0 or > 16 * 1024 * 1024)
             {
                 return null;
@@ -32,7 +33,8 @@ internal static class ApplicationComparison
                     || p.Paths.Any(a => a is null || !AnalysisRequest.ValidRoot(a.Path)) || p.Issues is null)
                 || review.Plans.DistinctBy(p => (p.Kind, p.Root)).Count() != review.Plans.Length
                 || facts.Any(f => f is null || f.Path is null)
-                || volumes.Any(v => v is null || !AnalysisRequest.ValidPath(v.MountPoint) || string.IsNullOrEmpty(v.Identity)))
+                || volumes.Any(v => v is null || !AnalysisRequest.ValidPath(v.MountPoint) || v.Root is null
+                    || string.IsNullOrEmpty(v.FileSystem) || string.IsNullOrEmpty(v.Identity)))
             {
                 return null;
             }
@@ -112,16 +114,19 @@ internal static class ApplicationComparison
                     var found = now.FirstOrDefault(v => v.MountPoint == volume.MountPoint);
                     if (found is null)
                     {
-                        Change("mount_missing", volume.MountPoint);
+                        // The empty directory can still resolve successfully on a parent filesystem.
+                        var parent = now.Where(v => SnapshotPlan.Inside(volume.MountPoint, v.MountPoint))
+                            .MaxBy(v => v.MountPoint.Length);
+                        differences.Add(new(plan.Kind, plan.Root, "mount_missing", volume.MountPoint, volume, parent));
                     }
                     else if (volume.Identity != found.Identity)
                     {
-                        Change("mount_replaced", volume.MountPoint);
+                        differences.Add(new(plan.Kind, plan.Root, "mount_replaced", volume.MountPoint, volume, found));
                     }
                 }
                 foreach (var volume in now.Where(v => !prior.Any(p => p.MountPoint == v.MountPoint)))
                 {
-                    Change("mount_added", volume.MountPoint);
+                    differences.Add(new(plan.Kind, plan.Root, "mount_added", volume.MountPoint, Actual: volume));
                 }
             }
 

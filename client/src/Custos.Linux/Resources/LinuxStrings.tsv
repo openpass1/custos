@@ -261,3 +261,6 @@ AppMailTemplate	Only the common mailbox root is known. Check individual paths.	�
 AppMailOverrides	Check conditional and per-user settings.	Проверьте условные настройки и исключения для пользователей.
 AppMailSql	Confirm how mail accounts are stored and their database address.	Уточните хранение учётных записей и адрес базы почты.
 AppMailSqlAmbiguous	Multiple mail database endpoints require review.	Для почты найдено несколько возможных источников БД.
+AppExpected	Expected mount	Ожидался том
+AppActual	Current filesystem	Сейчас доступна файловая система
+AppSharedDatabase	Another application refers to this database. The whole database is exported, including tables with other prefixes.	Эта база указана и у другого приложения. В копию войдёт вся база, включая таблицы с другими префиксами.

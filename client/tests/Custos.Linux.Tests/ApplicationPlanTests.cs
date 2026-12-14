@@ -124,8 +124,24 @@ public sealed class ApplicationPlanTests
         Assert.Equal("mount_missing", lost.Change);
         Assert.Equal("dovecot", lost.Kind);
         Assert.Equal(external.MountPoint, lost.Path);
+        Assert.Equal("id-A", lost.Expected?.Identity);
+        Assert.NotNull(lost.Actual);
+        Assert.NotEqual(lost.Expected?.Identity, lost.Actual.Identity);
         Assert.Equal("blocked", Assert.Single(missing.Plans, p => p.Kind == "dovecot").State);
         Assert.Equal("unchanged", Assert.Single(missing.Plans, p => p.Kind == "wordpress").State);
+    }
+
+    [Fact]
+    public void Shared_database_warning_applies_only_to_the_sites_on_that_instance()
+    {
+        var lab = new ApplicationLab();
+        lab.AddSite("same", 3411);
+        lab.AddSite("different", 3412);
+        var plans = lab.Inspect().Applications!.Plans;
+        Assert.Equal(4, plans.Length);
+        Assert.Equal(2, plans.Count(p => p.Issues.Contains("shared_database", StringComparer.Ordinal)));
+        Assert.All(plans.Where(p => p.Kind == "dovecot" || p.Database?.Port == 3412),
+            p => Assert.DoesNotContain("shared_database", p.Issues));
     }
 
     [Fact]
@@ -153,6 +169,9 @@ public sealed class ApplicationPlanTests
         var lost = Assert.Single(result.Changes!);
         Assert.Equal("mount_missing", lost.Change);
         Assert.Equal(inner, lost.Path);
+        Assert.Equal(inner, lost.Expected?.MountPoint);
+        Assert.NotNull(lost.Actual);
+        Assert.NotEqual(lost.Expected?.Identity, lost.Actual.Identity);
         Assert.Equal("dovecot", lost.Kind);
         Assert.Equal("unchanged", Assert.Single(result.Plans, p => p.Kind == "wordpress").State);
     }

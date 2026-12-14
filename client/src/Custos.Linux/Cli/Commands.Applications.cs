@@ -60,13 +60,29 @@ internal static partial class Commands
             {
                 string path = change.Path is { } value ? $" · {Terminal(value)}" : "";
                 output.AppendLine(CultureInfo.InvariantCulture, $"  {Terminal(change.Root)} · {AppWords(change.Change)}{path}");
+                if (change.Expected is { } expected)
+                {
+                    output.AppendLine("    " + LinuxStrings.AppExpected + " · " + Mount(expected));
+                }
+                if (change.Actual is { } actual)
+                {
+                    output.AppendLine("    " + LinuxStrings.AppActual + " · " + Mount(actual));
+                }
             }
         }
         output.AppendLine(LinuxStrings.AppNote).AppendLine();
     }
 
+    private static string Mount(VolumeFact volume)
+    {
+        string label = volume.Volume is { } value ? $" · {Terminal(value)}" : "";
+        string root = volume.Root == "/" ? "" : $" · {Terminal(volume.Root)}";
+        return $"{Terminal(volume.MountPoint)} · {Terminal(volume.FileSystem)}{label}{root} · {Terminal(volume.Identity[..Math.Min(12, volume.Identity.Length)])}";
+    }
+
     private static string AppWords(string code) => code switch
     {
+        "shared_database" => LinuxStrings.AppSharedDatabase,
         "site" => LinuxStrings.AppSite,
         "config" => LinuxStrings.AppConfig,
         "content" => LinuxStrings.AppContent,

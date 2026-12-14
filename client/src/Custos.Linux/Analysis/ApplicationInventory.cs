@@ -153,6 +153,11 @@ internal sealed class ApplicationInventory(AnalysisRequest request, TaskDefiniti
         foreach (var plan in _plans)
         {
             var issues = plan.Issues.ToList();
+            // The dump unit is a whole database, even with separate WordPress table prefixes.
+            if (plan.Database is { } database && _plans.Any(other => other != plan && other.Database == database))
+            {
+                issues.Add("shared_database");
+            }
             foreach (var path in plan.Paths)
             {
                 var fact = report.Storage.Paths.FirstOrDefault(p => p.Path == path.Path);

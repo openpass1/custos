@@ -417,11 +417,13 @@ sudo custos analyze --sites /var/www --dovecot /etc/dovecot --compare review.jso
   and ambiguous transport manually. Only `--task … --check-db` connects to saved task sources, including other
   sources in that task. Application credentials and endpoints are never used to open connections. A visible
   database does not guarantee access to all tables. A single-database dump can include server-wide accounts
-  and grants on MySQL/MariaDB or cluster roles and tablespaces on PostgreSQL.
+  and grants on MySQL/MariaDB or cluster roles and tablespaces on PostgreSQL. If applications name the same
+  endpoint and database, review the shared scope. The dump includes tables belonging to other sites.
 - Inspect `review.json` before using it as a reference on the same host. Repeat the same options for comparable
   results. The CLI reads the reference locally. The service never receives it. See `applications.changes`
   for added and missing apps, changed paths, database observations and mounts. A detached filesystem produces
-  `mount_missing` even if an empty directory remains. Session mount IDs are ignored across observations.
+  `mount_missing` even if an empty directory remains. Compare the expected mount and current filesystem.
+  Session mount IDs are ignored across observations.
   A `blocked` review does not modify a task or prevent scheduled runs.
 
 **Check backup paths.** Run `sudo custos test 'Documents'` to test a saved task by name or ID. The command shows queued

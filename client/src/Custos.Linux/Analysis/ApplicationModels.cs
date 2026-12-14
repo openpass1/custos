@@ -18,7 +18,8 @@ internal sealed record ApplicationReview(string[] WordPress, string? Sites, stri
 internal sealed record ApplicationPlan(string Kind, string Root, AppPath[] Paths, AppDatabase? Database, string[] Issues,
     AppBinding? Binding, string State = "review");
 internal sealed record AppBinding(string Endpoint, int? Source, string Visibility, string Selection, string Scope, string Grants);
-internal sealed record PlanChange(string Kind, string Root, string Change, string? Path = null);
+internal sealed record PlanChange(string Kind, string Root, string Change, string? Path = null,
+    VolumeFact? Expected = null, VolumeFact? Actual = null);
 
 internal static class AppEndpoints
 {

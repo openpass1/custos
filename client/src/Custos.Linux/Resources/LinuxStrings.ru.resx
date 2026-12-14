@@ -831,4 +831,13 @@ ssh -N -o ExitOnForwardFailure=yes -L 127.0.0.1:{0}:127.0.0.1:{0} USER@SERVER
   <data name="AppMailSqlAmbiguous" xml:space="preserve">
     <value>Для почты найдено несколько возможных источников БД.</value>
   </data>
+  <data name="AppExpected" xml:space="preserve">
+    <value>Ожидался том</value>
+  </data>
+  <data name="AppActual" xml:space="preserve">
+    <value>Сейчас доступна файловая система</value>
+  </data>
+  <data name="AppSharedDatabase" xml:space="preserve">
+    <value>Эта база указана и у другого приложения. В копию войдёт вся база, включая таблицы с другими префиксами.</value>
+  </data>
 </root>

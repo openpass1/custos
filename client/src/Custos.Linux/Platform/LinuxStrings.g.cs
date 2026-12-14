@@ -772,4 +772,13 @@ static partial class LinuxStrings
 
     /// <summary>Multiple mail database endpoints require review.</summary>
     public static string AppMailSqlAmbiguous => Get(nameof(AppMailSqlAmbiguous));
+
+    /// <summary>Expected mount</summary>
+    public static string AppExpected => Get(nameof(AppExpected));
+
+    /// <summary>Current filesystem</summary>
+    public static string AppActual => Get(nameof(AppActual));
+
+    /// <summary>Another application refers to this database. The whole database is exported, including tables with other pr...</summary>
+    public static string AppSharedDatabase => Get(nameof(AppSharedDatabase));
 }

@@ -831,4 +831,13 @@ Inspect mounts and database processes as administrator. Up to 16 local paths. --
   <data name="AppMailSqlAmbiguous" xml:space="preserve">
     <value>Multiple mail database endpoints require review.</value>
   </data>
+  <data name="AppExpected" xml:space="preserve">
+    <value>Expected mount</value>
+  </data>
+  <data name="AppActual" xml:space="preserve">
+    <value>Current filesystem</value>
+  </data>
+  <data name="AppSharedDatabase" xml:space="preserve">
+    <value>Another application refers to this database. The whole database is exported, including tables with other prefixes.</value>
+  </data>
 </root>
