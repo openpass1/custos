@@ -28,6 +28,8 @@ use Custos\Domain\Agents;
                     <th><?= e(t('agents.col.name')) ?></th>
                     <th><?= e(t('agents.col.ip')) ?></th>
                     <th><?= e(t('agents.col.os')) ?></th>
+                    <th><?= e(t('agents.col.edition')) ?></th>
+                    <th><?= e(t('agents.col.version')) ?></th>
                     <th><?= e(t('agents.col.fingerprint')) ?></th>
                     <th><?= e(t('agents.col.first_seen')) ?></th>
                     <th></th>
@@ -44,7 +46,9 @@ use Custos\Domain\Agents;
                             <?php endif ?>
                         </td>
                         <td data-label="<?= e(t('agents.col.ip')) ?>"><?= e($a['last_ip'] ?? '—') ?></td>
-                        <td data-label="<?= e(t('agents.col.os')) ?>"><?= e($a['os']) ?><div class="note"><?= e(t('agents.version', ['v' => $a['agent_version']])) ?><?= edition_badge($a) ?></div></td>
+                        <td data-label="<?= e(t('agents.col.os')) ?>"><?= e($a['os']) ?></td>
+                        <td data-label="<?= e(t('agents.col.edition')) ?>"><?= edition_badge($a) ?></td>
+                        <td data-label="<?= e(t('agents.col.version')) ?>"><?= e($a['agent_version'] === '' ? '—' : $a['agent_version']) ?></td>
                         <td data-label="<?= e(t('agents.col.fingerprint')) ?>"><code class="fingerprint"><?= e($a['key_fingerprint']) ?></code></td>
                         <td data-label="<?= e(t('agents.col.first_seen')) ?>"><?= e(fmt_time($a['first_seen_at'])) ?></td>
                         <td class="actions card-end">
@@ -150,6 +154,7 @@ use Custos\Domain\Agents;
                         <th><?= e(t('agents.col.name')) ?></th>
                         <th><?= e(t('agents.col.status')) ?></th>
                         <th><?= e(t('agents.col.last_seen')) ?></th>
+                        <th><?= e(t('agents.col.edition')) ?></th>
                         <th><?= e(t('agents.col.version')) ?></th>
                         <th><?= e(t('agents.col.tasks')) ?></th>
                     </tr>
@@ -157,7 +162,7 @@ use Custos\Domain\Agents;
                     <?php foreach ($sections as $section): ?>
                         <tbody data-group>
                         <?php if ($section['name'] !== null): ?>
-                            <tr class="group-row"><th colspan="5"><?= e($section['name']) ?> <span class="count"><?= count($section['agents']) ?></span></th></tr>
+                            <tr class="group-row"><th colspan="6"><?= e($section['name']) ?> <span class="count"><?= count($section['agents']) ?></span></th></tr>
                         <?php endif ?>
                         <?php foreach ($section['agents'] as $a): ?>
                             <?php $agentTasks = $board->tasksOf($a['id']); ?>
@@ -174,7 +179,8 @@ use Custos\Domain\Agents;
                                     <?php endif ?>
                                 </td>
                                 <td class="nowrap" data-label="<?= e(t('agents.col.last_seen')) ?>" title="<?= e(fmt_time($a['last_heartbeat_at'], true)) ?>"><?= e(fmt_ago($a['last_heartbeat_at'])) ?></td>
-                                <td data-label="<?= e(t('agents.col.version')) ?>"><?= e($a['agent_version']) ?><?= edition_badge($a) ?></td>
+                                <td data-label="<?= e(t('agents.col.edition')) ?>"><?= edition_badge($a) ?></td>
+                                <td data-label="<?= e(t('agents.col.version')) ?>"><?= e($a['agent_version'] === '' ? '—' : $a['agent_version']) ?></td>
                                 <td class="pills card-end">
                                     <?php if ($agentTasks === []): ?><span class="note"><?= e(t('agent.tasks.empty')) ?></span><?php endif ?>
                                     <?php foreach ($agentTasks as $task): ?>

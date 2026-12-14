@@ -7,7 +7,7 @@ use Custos\Domain\Releases;
 /** @var array<string, array{latest: ?array, download: bool, packages: list<array>, current: ?array}> $catalog */
 /** @var ?array $desktopLatest @var ?array $storedSevenZip @var ?array $github @var int $uploadLimit */
 $labels = [
-    'agent' => t('catalog.windows'), Agents::LEGACY => t('catalog.legacy'), Agents::MACOS => 'macOS',
+    'agent' => t('agent.edition.windows'), Agents::LEGACY => t('agent.edition.legacy'), Agents::MACOS => t('agent.edition.macos'),
     Agents::LINUX => t('catalog.linux'), 'desktop' => 'Linux Desktop', '7zip' => '7-Zip',
 ];
 $downloadSevenZip = isset($github['version']) && !empty($github['url']) && !empty($github['sha256'])

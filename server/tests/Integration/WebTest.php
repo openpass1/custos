@@ -1125,8 +1125,8 @@ final class WebTest extends TestCase
         $this->assertSame(0, $exit, $output);
 
         [, $page] = $this->http('GET', $agentUrl);
-        $this->assertStringContainsString('CUSTOS 1.0.0 для Windows 7 и 8.1', $page);
-        $this->assertStringContainsString('Windows 7, 8.1', $page);
+        $this->assertStringContainsString('CUSTOS 1.0.0 (Legacy)', $page);
+        $this->assertStringContainsString('>Legacy</span>', $page);
         $this->assertStringNotContainsString('Доступен 7-Zip', $page, 'the site keeps 7-Zip 24.10, but not for this machine');
         [$status, $editor] = $this->http('GET', "$agentUrl/tasks/new");
         $this->assertSame(200, $status);
@@ -1145,7 +1145,7 @@ final class WebTest extends TestCase
         preg_match('/name="_csrf" value="([0-9a-f]+)"/', $updates, $csrf);
         [$status] = $this->http('POST', '/updates/upload', ['_csrf' => $csrf[1], 'package' => new \CURLFile($package, 'application/zip', 'custos-legacy-1.0.1.zip')]);
         $this->assertSame(303, $status);
-        $this->assertStringContainsString('Пакет 1.0.1 для Windows 7 и 8.1 загружен.', $this->http('GET', '/updates')[1]);
+        $this->assertStringContainsString('Пакет CUSTOS Legacy 1.0.1 загружен.', $this->http('GET', '/updates')[1]);
         [$status] = $this->post('/updates/legacy/1.0.1/current', []);
         $this->assertSame(303, $status);
         [, $updates] = $this->http('GET', '/updates');
@@ -1524,7 +1524,8 @@ final class WebTest extends TestCase
         $register = function (int $key, string $name, string $edition, string $version) use ($connectionCode): string {
             $client = new AgentClient(self::$base, TestEnv::agentKey($key));
             $reply = $client->register($connectionCode, [
-                'hostname' => $name, 'machine_guid' => Crypto::uuid4(), 'os' => $edition, 'agent_version' => $version,
+                'hostname' => $name, 'machine_guid' => Crypto::uuid4(), 'agent_version' => $version,
+                'os' => in_array($edition, ['', 'legacy'], true) ? 'Windows 11' : $edition,
                 'edition' => $edition, 'time_zone' => 'UTC',
             ]);
             $this->assertTrue($reply['ok'], $reply['reason']);
@@ -1566,7 +1567,7 @@ final class WebTest extends TestCase
         $audit = $db->all("SELECT object_id, details FROM audit_log WHERE id > ? AND action = 'update.install' ORDER BY id", [$auditStart]);
         $this->assertSame(['1.2.3', '1.0.1', '1.0.1', '1.0.1'], array_column($audit, 'object_id'));
         $details = array_map(fn($row) => json_decode($row['details'], true), $audit);
-        $this->assertSame(['standard', 'Windows 7, 8.1', 'macOS', 'Linux'], array_column($details, 'edition'));
+        $this->assertSame(['standard', 'Legacy', 'macOS', 'Linux'], array_column($details, 'edition'));
         $this->assertSame(array_values($names), array_column($details, 'machines'));
         $clear();
 
@@ -1584,6 +1585,33 @@ final class WebTest extends TestCase
         $this->assertSame(303, $submit(['target' => 'outdated', 'agent_ids' => [$ids['agent']]])[0]);
         unset($expectedCommands[$ids['agent']]);
         $this->assertSame($expectedCommands, $queued(), 'outdated uses the current version per edition and requires a known installed version');
+    }
+
+    #[Depends('testSingleCustosActionUsesTheCurrentPackageForEachTarget')]
+    public function testMachineListSeparatesClientTypeFromVersionAndHostOs(): void
+    {
+        [, $page] = $this->http('GET', '/agents');
+        $document = new \DOMDocument();
+        @$document->loadHTML('<?xml encoding="UTF-8">' . $page);
+        $xpath = new \DOMXPath($document);
+        $table = '//*[@id="agent-list"]//table';
+        $this->assertSame('Тип клиента', $xpath->evaluate("normalize-space($table/thead/tr/th[4])"));
+        $this->assertSame('Версия', $xpath->evaluate("normalize-space($table/thead/tr/th[5])"));
+        $this->assertSame('6', $xpath->evaluate("string($table/tbody/tr[@class='group-row']/th/@colspan)"));
+        foreach (['AGENT' => 'Windows', 'LEGACY' => 'Legacy', 'MACOS' => 'macOS', 'LINUX' => 'Linux'] as $name => $type) {
+            $row = "$table/tbody/tr[td[1]/a='ROLLOUT-$name']";
+            $this->assertSame($type, $xpath->evaluate("normalize-space($row/td[4][@data-label='Тип клиента'])"));
+            $this->assertSame($name === 'AGENT' ? '—' : '1.0.0', $xpath->evaluate("normalize-space($row/td[5][@data-label='Версия'])"));
+        }
+        $pending = "//tr[td[1]/a='ROLLOUT-PENDING']";
+        $this->assertSame('macOS', $xpath->evaluate("normalize-space($pending/td[@data-label='Тип клиента'])"));
+        $this->assertSame('1.0.0', $xpath->evaluate("normalize-space($pending/td[@data-label='Версия'])"));
+
+        [, $updates] = $this->http('GET', '/updates');
+        @$document->loadHTML('<?xml encoding="UTF-8">' . $updates);
+        $xpath = new \DOMXPath($document);
+        $this->assertSame('Legacy', $xpath->evaluate('normalize-space(//tr[@data-package="legacy"]/th)'));
+        $this->assertSame('Legacy', $xpath->evaluate('normalize-space(//tr[td[2]/a="ROLLOUT-LEGACY"]/td[3])'));
     }
 
     /** The connection string of the settings page: the site address, "#" and the registration code. */

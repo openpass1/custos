@@ -541,7 +541,7 @@ final class UpdatesController extends Controller
     private static function edition(string $kind): string
     {
         return match ($kind) {
-            'legacy' => 'Windows 7, 8.1',
+            'legacy' => 'Legacy',
             'macos' => 'macOS',
             'linux' => 'Linux',
             default => 'standard',

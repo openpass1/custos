@@ -157,15 +157,21 @@ $cronAge = $cronLastRun === '' ? null : time() - (int) strtotime($cronLastRun . 
         <?= csrf_field() ?>
         <div class="table-wrap">
             <table>
-                <thead><tr><th></th><th><?= e(t('runs.col.agent')) ?></th><th><?= e(t('agent.version')) ?></th><th><?= e(t('agent.sevenzip')) ?></th></tr></thead>
+                <thead><tr>
+                    <th></th>
+                    <th><?= e(t('runs.col.agent')) ?></th>
+                    <th><?= e(t('agents.col.edition')) ?></th>
+                    <th><?= e(t('agent.version')) ?></th>
+                    <th><?= e(t('agent.sevenzip')) ?></th>
+                </tr></thead>
                 <tbody>
                 <?php foreach ($agents as $a): ?>
                     <tr>
                         <td><input type="checkbox" name="agent_ids[]" value="<?= e($a['id']) ?>" aria-label="<?= e(Agents::name($a)) ?>"<?= $a['status'] !== 'approved' ? ' disabled' : '' ?>></td>
                         <td><a href="<?= e(url('/agents/' . $a['id'])) ?>"><?= e(Agents::name($a)) ?></a>
                             <?php if ($a['group_name'] !== null): ?><span class="note"><?= e($a['group_name']) ?></span><?php endif ?>
-                            <?= edition_badge($a) ?>
                             <?php if ($a['status'] !== 'approved'): ?><?= badge($a['status']) ?><?php endif ?></td>
+                        <td><?= edition_badge($a) ?></td>
                         <td><?= e($a['agent_version'] === '' ? '—' : $a['agent_version']) ?>
                             <?php if (isset($custosOutdated[$a['id']])): ?><?= badge('warning', t('updates.old')) ?><?php endif ?>
                             <?php if (isset($waitingAgent[$a['id']])): ?><div class="note"><?= e(t('updates.waiting', ['version' => (string) ($waitingAgent[$a['id']]['data']['version'] ?? '')])) ?> <?= badge($waitingAgent[$a['id']]['status']) ?></div><?php endif ?></td>

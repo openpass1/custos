@@ -110,11 +110,11 @@ function status_class(string $status): string
     };
 }
 
-/** The mark of a machine with another edition (Windows 7 and 8.1, macOS, Linux), or nothing for the standard one. */
+/** The installed client, independent of the host OS. Standard Windows clients send an empty edition. */
 function edition_badge(array $agent): string
 {
-    $edition = \Custos\Domain\Agents::edition((string) ($agent['edition'] ?? ''));
-    return $edition === '' ? '' : ' ' . badge($edition, t('agent.edition.' . $edition));
+    $edition = \Custos\Domain\Agents::edition($agent['edition'] ?? null) ?: 'windows';
+    return badge($edition, t('agent.edition.' . $edition));
 }
 
 /** A coloured status label. Colours follow section 6.6. */
