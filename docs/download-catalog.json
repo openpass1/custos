@@ -15,15 +15,15 @@
             "ru": "Windows x64",
             "en": "Windows x64"
           },
-          "version": "1.7.3",
-          "tag": "client-v1.7.3",
-          "releaseUrl": "https://github.com/openpass1/custos/releases/tag/client-v1.7.3",
-          "checksumsUrl": "https://github.com/openpass1/custos/releases/download/client-v1.7.3/SHA256SUMS.txt",
-          "publishedAt": "2026-12-06T13:57:41Z",
-          "guideUrl": "https://github.com/openpass1/custos/blob/client-v1.7.3/client/README.md#windows",
+          "version": "1.7.4",
+          "tag": "client-v1.7.4",
+          "releaseUrl": "https://github.com/openpass1/custos/releases/tag/client-v1.7.4",
+          "checksumsUrl": "https://github.com/openpass1/custos/releases/download/client-v1.7.4/SHA256SUMS.txt",
+          "publishedAt": "2026-12-14T12:43:04Z",
+          "guideUrl": "https://github.com/openpass1/custos/blob/client-v1.7.4/client/README.md#windows",
           "guides": {
-            "ru": "https://github.com/openpass1/custos/blob/client-v1.7.3/client/README.ru.md#windows",
-            "en": "https://github.com/openpass1/custos/blob/client-v1.7.3/client/README.md#windows"
+            "ru": "https://github.com/openpass1/custos/blob/client-v1.7.4/client/README.ru.md#windows",
+            "en": "https://github.com/openpass1/custos/blob/client-v1.7.4/client/README.md#windows"
           },
           "files": [
             {
@@ -32,10 +32,10 @@
                 "ru": "Windows x64 · EXE",
                 "en": "Windows x64 · EXE"
               },
-              "name": "CUSTOS-Setup-1.7.3.exe",
-              "url": "https://github.com/openpass1/custos/releases/download/client-v1.7.3/CUSTOS-Setup-1.7.3.exe",
-              "sha256": "10fcdc912c84df33bce4e082924a36ee36c8c29bdbe5996b876f8751caf56360",
-              "size": 70169704
+              "name": "CUSTOS-Setup-1.7.4.exe",
+              "url": "https://github.com/openpass1/custos/releases/download/client-v1.7.4/CUSTOS-Setup-1.7.4.exe",
+              "sha256": "e43dc971dd5096571c80d0d7f65ee98b723f39d66b206ee0f7c19fdb3515b255",
+              "size": 70203569
             }
           ]
         },
@@ -84,15 +84,15 @@
             "ru": "macOS 15+",
             "en": "macOS 15+"
           },
-          "version": "1.7.3",
-          "tag": "client-v1.7.3",
-          "releaseUrl": "https://github.com/openpass1/custos/releases/tag/client-v1.7.3",
-          "checksumsUrl": "https://github.com/openpass1/custos/releases/download/client-v1.7.3/SHA256SUMS.txt",
-          "publishedAt": "2026-12-06T13:57:41Z",
-          "guideUrl": "https://github.com/openpass1/custos/blob/client-v1.7.3/client/README.md#macos",
+          "version": "1.7.4",
+          "tag": "client-v1.7.4",
+          "releaseUrl": "https://github.com/openpass1/custos/releases/tag/client-v1.7.4",
+          "checksumsUrl": "https://github.com/openpass1/custos/releases/download/client-v1.7.4/SHA256SUMS.txt",
+          "publishedAt": "2026-12-14T12:43:04Z",
+          "guideUrl": "https://github.com/openpass1/custos/blob/client-v1.7.4/client/README.md#macos",
           "guides": {
-            "ru": "https://github.com/openpass1/custos/blob/client-v1.7.3/client/README.ru.md#macos",
-            "en": "https://github.com/openpass1/custos/blob/client-v1.7.3/client/README.md#macos"
+            "ru": "https://github.com/openpass1/custos/blob/client-v1.7.4/client/README.ru.md#macos",
+            "en": "https://github.com/openpass1/custos/blob/client-v1.7.4/client/README.md#macos"
           },
           "files": [
             {
@@ -101,10 +101,10 @@
                 "ru": "Apple silicon и Intel · PKG",
                 "en": "Apple silicon & Intel · PKG"
               },
-              "name": "Custos-1.7.3.pkg",
-              "url": "https://github.com/openpass1/custos/releases/download/client-v1.7.3/Custos-1.7.3.pkg",
-              "sha256": "91c95dd879ce4a264fdfdc02a93122db9e80e7f41fd6a7dbd666d3d4c3cbfb50",
-              "size": 110092254
+              "name": "Custos-1.7.4.pkg",
+              "url": "https://github.com/openpass1/custos/releases/download/client-v1.7.4/Custos-1.7.4.pkg",
+              "sha256": "34485b3b80674205635bbd07229fdd91ce6a09f79ddb4ddad4fd2d2af0eb4a41",
+              "size": 110169132
             }
           ]
         }
@@ -123,15 +123,15 @@
             "ru": "Linux Desktop",
             "en": "Linux Desktop"
           },
-          "version": "1.7.3",
-          "tag": "client-v1.7.3",
-          "releaseUrl": "https://github.com/openpass1/custos/releases/tag/client-v1.7.3",
-          "checksumsUrl": "https://github.com/openpass1/custos/releases/download/client-v1.7.3/SHA256SUMS.txt",
-          "publishedAt": "2026-12-06T13:57:41Z",
-          "guideUrl": "https://github.com/openpass1/custos/blob/client-v1.7.3/client/linux/desktop/README.md",
+          "version": "1.7.4",
+          "tag": "client-v1.7.4",
+          "releaseUrl": "https://github.com/openpass1/custos/releases/tag/client-v1.7.4",
+          "checksumsUrl": "https://github.com/openpass1/custos/releases/download/client-v1.7.4/SHA256SUMS.txt",
+          "publishedAt": "2026-12-14T12:43:04Z",
+          "guideUrl": "https://github.com/openpass1/custos/blob/client-v1.7.4/client/linux/desktop/README.md",
           "guides": {
-            "ru": "https://github.com/openpass1/custos/blob/client-v1.7.3/client/linux/desktop/README.ru.md",
-            "en": "https://github.com/openpass1/custos/blob/client-v1.7.3/client/linux/desktop/README.md"
+            "ru": "https://github.com/openpass1/custos/blob/client-v1.7.4/client/linux/desktop/README.ru.md",
+            "en": "https://github.com/openpass1/custos/blob/client-v1.7.4/client/linux/desktop/README.md"
           },
           "files": [
             {
@@ -140,10 +140,10 @@
                 "ru": "DEB · x64",
                 "en": "DEB · x64"
               },
-              "name": "custos-desktop_1.7.3_amd64.deb",
-              "url": "https://github.com/openpass1/custos/releases/download/client-v1.7.3/custos-desktop_1.7.3_amd64.deb",
-              "sha256": "70b6763300f6f92deaaaa81eb5aa9efc9f9ac834e2b11bde89d624e69bdbd3a5",
-              "size": 76395826
+              "name": "custos-desktop_1.7.4_amd64.deb",
+              "url": "https://github.com/openpass1/custos/releases/download/client-v1.7.4/custos-desktop_1.7.4_amd64.deb",
+              "sha256": "9d21a5ca9be8fb9783e2af9fc2d63d3246f477e42615352c28c47dc474da1027",
+              "size": 76428808
             },
             {
               "id": "linux-deb-arm64",
@@ -151,10 +151,10 @@
                 "ru": "DEB · ARM64",
                 "en": "DEB · ARM64"
               },
-              "name": "custos-desktop_1.7.3_arm64.deb",
-              "url": "https://github.com/openpass1/custos/releases/download/client-v1.7.3/custos-desktop_1.7.3_arm64.deb",
-              "sha256": "5c8210f87c06a06b428c9edd9801d18dcdd5e3d5fe3d3cedd32b072997917b41",
-              "size": 71442742
+              "name": "custos-desktop_1.7.4_arm64.deb",
+              "url": "https://github.com/openpass1/custos/releases/download/client-v1.7.4/custos-desktop_1.7.4_arm64.deb",
+              "sha256": "ee0e540c44b637652717ea76de12edf52e039d9fa4272115c828e1e4f66bb6ca",
+              "size": 71468830
             },
             {
               "id": "linux-rpm-x64",
@@ -162,10 +162,10 @@
                 "ru": "RPM · x64",
                 "en": "RPM · x64"
               },
-              "name": "custos-desktop-1.7.3-1.x86_64.rpm",
-              "url": "https://github.com/openpass1/custos/releases/download/client-v1.7.3/custos-desktop-1.7.3-1.x86_64.rpm",
-              "sha256": "116074a33937877f737dbbdbab9bcc2d80b1bc0d8c14abe9ccca75629fdf1759",
-              "size": 93696898
+              "name": "custos-desktop-1.7.4-1.x86_64.rpm",
+              "url": "https://github.com/openpass1/custos/releases/download/client-v1.7.4/custos-desktop-1.7.4-1.x86_64.rpm",
+              "sha256": "6aa842354c4c9dc974d9bff6c4a748edbaa48f85ceca08341bcd34e911578ebe",
+              "size": 93804702
             },
             {
               "id": "linux-rpm-arm64",
@@ -173,10 +173,10 @@
                 "ru": "RPM · ARM64",
                 "en": "RPM · ARM64"
               },
-              "name": "custos-desktop-1.7.3-1.aarch64.rpm",
-              "url": "https://github.com/openpass1/custos/releases/download/client-v1.7.3/custos-desktop-1.7.3-1.aarch64.rpm",
-              "sha256": "1c0221504b4f2873e3de26bd8f996984280712d71275b5ce25dac02672dd43a9",
-              "size": 89299969
+              "name": "custos-desktop-1.7.4-1.aarch64.rpm",
+              "url": "https://github.com/openpass1/custos/releases/download/client-v1.7.4/custos-desktop-1.7.4-1.aarch64.rpm",
+              "sha256": "e68cf66909ba8e18bba14cdc3ab24357a01bde2ea5cf8b1deafcc66e92090b77",
+              "size": 89409351
             }
           ]
         },
@@ -186,15 +186,15 @@
             "ru": "Linux без интерфейса",
             "en": "Linux headless"
           },
-          "version": "1.7.3",
-          "tag": "client-v1.7.3",
-          "releaseUrl": "https://github.com/openpass1/custos/releases/tag/client-v1.7.3",
-          "checksumsUrl": "https://github.com/openpass1/custos/releases/download/client-v1.7.3/SHA256SUMS.txt",
-          "publishedAt": "2026-12-06T13:57:41Z",
-          "guideUrl": "https://github.com/openpass1/custos/blob/client-v1.7.3/client/README.md#custos-for-linux",
+          "version": "1.7.4",
+          "tag": "client-v1.7.4",
+          "releaseUrl": "https://github.com/openpass1/custos/releases/tag/client-v1.7.4",
+          "checksumsUrl": "https://github.com/openpass1/custos/releases/download/client-v1.7.4/SHA256SUMS.txt",
+          "publishedAt": "2026-12-14T12:43:04Z",
+          "guideUrl": "https://github.com/openpass1/custos/blob/client-v1.7.4/client/README.md#custos-for-linux",
           "guides": {
-            "ru": "https://github.com/openpass1/custos/blob/client-v1.7.3/client/README.ru.md#custos-для-linux",
-            "en": "https://github.com/openpass1/custos/blob/client-v1.7.3/client/README.md#custos-for-linux"
+            "ru": "https://github.com/openpass1/custos/blob/client-v1.7.4/client/README.ru.md#custos-для-linux",
+            "en": "https://github.com/openpass1/custos/blob/client-v1.7.4/client/README.md#custos-for-linux"
           },
           "files": [
             {
@@ -204,9 +204,9 @@
                 "en": "TAR.GZ · x64"
               },
               "name": "custos-linux-x64.tar.gz",
-              "url": "https://github.com/openpass1/custos/releases/download/client-v1.7.3/custos-linux-x64.tar.gz",
-              "sha256": "dd9c3bcbd6adeb8802737d8c4a6c38a8d72265cb542673a6580ab0199f3c32f2",
-              "size": 41690974
+              "url": "https://github.com/openpass1/custos/releases/download/client-v1.7.4/custos-linux-x64.tar.gz",
+              "sha256": "03ac3194fe35197174647c942a5b94b6971cedea4c5da06f04806007ae139812",
+              "size": 41735797
             },
             {
               "id": "linux-headless-arm64",
@@ -215,9 +215,9 @@
                 "en": "TAR.GZ · ARM64"
               },
               "name": "custos-linux-arm64.tar.gz",
-              "url": "https://github.com/openpass1/custos/releases/download/client-v1.7.3/custos-linux-arm64.tar.gz",
-              "sha256": "8f5a52edd2d889c09cec6a19d58476ed2ff3bdba0810776c92b4d43a6ec68cd7",
-              "size": 39611236
+              "url": "https://github.com/openpass1/custos/releases/download/client-v1.7.4/custos-linux-arm64.tar.gz",
+              "sha256": "cfe88f375df50468e077a9f11a4d2decd5aaabc59cdd2392d3544ed41e7d37f7",
+              "size": 39669133
             }
           ]
         }
