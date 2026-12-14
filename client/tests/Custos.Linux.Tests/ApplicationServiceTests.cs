@@ -129,17 +129,22 @@ public sealed class ApplicationServiceTests(ServiceFixture service)
     }
 
     [Fact]
-    public async Task Disappearing_nested_mount_blocks_an_approved_run_before_creating_a_set()
+    public async Task Disappearing_nested_mount_blocks_the_next_backup_until_explicit_reapproval()
     {
         Assert.SkipUnless(TestPlace.IsRoot, "Real bind mount on a disposable test host.");
         var lab = new ApplicationLab();
         string nested = Directory.CreateDirectory(Path.Combine(lab.Media, "disk")).FullName;
         var request = await Template(lab);
         TaskDefinition task;
-        Disks.Run("mount", "--bind", TestPlace.NewFolder("mounted"), nested);
+        string disk = TestPlace.NewFolder("mounted");
+        File.WriteAllText(Path.Combine(disk, "original.txt"), "first");
+        Disks.Run("mount", "--bind", disk, nested);
         try
         {
             task = (await Send(request with { Accept = (await Send(request)).PlanId })).Task!;
+            var first = await service.RunAsync(task.Id);
+            Assert.True(first.Status == RunStatuses.Success, first.ErrorMessage);
+            Assert.All(task.Destinations, d => Assert.Single(Directory.GetFiles(d.Path, "original.txt", SearchOption.AllDirectories)));
         }
         finally
         {
@@ -147,6 +152,19 @@ public sealed class ApplicationServiceTests(ServiceFixture service)
         }
         Assert.Equal(RunStatuses.Error, (await service.RunAsync(task.Id)).Status);
         Assert.Equal("plan_changed", ApplicationVault.Read(task)!.Status.Reason);
-        Assert.All(task.Destinations, d => Assert.Empty(Directory.GetFileSystemEntries(d.Path)));
+        Assert.All(task.Destinations, d => Assert.Single(Directory.GetDirectories(d.Path)));
+
+        File.WriteAllText(Path.Combine(nested, "replacement.txt"), "second");
+        var replace = request with { ReplaceId = task.Id, ReplaceRevision = task.Revision };
+        var next = (await Send(replace with { Accept = (await Send(replace)).PlanId })).Task!;
+        Assert.NotEqual(task.Application!.PlanId, next.Application!.PlanId);
+        var second = await service.RunAsync(next.Id);
+        Assert.True(second.Status == RunStatuses.Success, second.ErrorMessage);
+        Assert.All(next.Destinations, d =>
+        {
+            Assert.Equal(2, Directory.GetDirectories(d.Path).Length);
+            Assert.Single(Directory.GetFiles(d.Path, "original.txt", SearchOption.AllDirectories));
+            Assert.Single(Directory.GetFiles(d.Path, "replacement.txt", SearchOption.AllDirectories));
+        });
     }
 }

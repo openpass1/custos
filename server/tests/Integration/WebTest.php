@@ -1901,6 +1901,34 @@ final class WebTest extends TestCase
         $run = $beat($ready)->data()['commands'][0];
         $this->assertSame('task.run', $run['kind']);
         $this->assertSame($commands[0]['payload'], $run['payload']);
+
+        // Even a client that mistakenly includes private fields must not publish the application's logs.
+        $runId = Crypto::uuid4();
+        $start = ['run_id' => $runId, 'task_id' => $task, 'task_revision' => 2, 'backup_type' => 'full', 'trigger' => 'remote',
+            'started_at' => '2026-10-12T10:00:00Z'];
+        $this->assertSame(200, $client->call('POST', 'agent/runs/start', $start)->status);
+        $this->assertSame(200, $client->call('POST', 'agent/runs/progress', [
+            'run_id' => $runId, 'phase' => 'copy', 'current_file' => '/private/filename',
+        ])->status);
+        $this->assertNull($this->db()->value('SELECT current_file FROM run_progress WHERE run_id = ?', [$runId]));
+        $log = ['log_gz_b64' => base64_encode(gzencode('/private/log'))];
+        $finish = $client->call('POST', 'agent/runs/finish', $start + $log + [
+            'status' => 'error', 'finished_at' => '2026-10-12T10:00:10Z', 'files_processed' => 77, 'errors' => 1,
+            'error_message' => '/private/error', 'log_tail' => '/private/tail', 'databases' => [['name' => '/private/database']],
+            'destinations' => [['destination_id' => $dest, 'status' => 'error', 'set_name' => '/private/set', 'error' => '/private/error']],
+            'verify' => ['performed' => true, 'ok' => false, 'scope' => 'stored', 'sets_checked' => 2, 'failed_sets' => ['/private/set']],
+            'retention' => ['deleted_sets' => 0, 'extra' => '/private/retention'],
+        ]);
+        $this->assertSame(200, $finish->status, $finish->body);
+        $stored = $this->db()->one('SELECT r.*, d.error, d.set_name FROM runs r JOIN run_destinations d ON d.run_id = r.id WHERE r.id = ?', [$runId]);
+        $this->assertSame(77, (int) $stored['files_processed']);
+        $this->assertSame('stored', json_decode($stored['verify'], true)['scope']);
+        $this->assertStringNotContainsString('/private/', json_encode($stored, JSON_UNESCAPED_SLASHES));
+        $this->assertSame(400, $client->call('POST', "agent/runs/$runId/log", $log)->status);
+        $this->assertNull($this->db()->value('SELECT run_id FROM run_logs WHERE run_id = ?', [$runId]));
+        $this->assertStringNotContainsString("/runs/$runId/fetch-log", $this->http('GET', "/runs/$runId")[1]);
+        $this->assertSame(303, $this->post("/runs/$runId/fetch-log", [])[0]);
+        $this->assertSame(0, (int) $this->db()->value("SELECT COUNT(*) FROM commands WHERE kind='log.fetch' AND agent_id=?", [$agent]));
     }
 
     /** POST with the CSRF token of the current session. */

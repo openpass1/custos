@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Custos\Http\Web\Controller;
 
 use Custos\Domain\Agents;
+use Custos\Domain\ApplicationTasks;
 use Custos\Domain\Reports;
 use Custos\Domain\StorageLocation;
 use Custos\Http\Response;
@@ -206,14 +207,14 @@ final class RunsController extends Controller
                 [$run['agent_id'], '%' . $run['id'] . '%']
             ),
             // A finished run with its log does not change any more.
-            'live' => $run['finished_at'] === null || $log === null ? self::REFRESH_S : 0,
+            'live' => $run['finished_at'] === null || (!$run['private_log'] && $log === null) ? self::REFRESH_S : 0,
         ], $this->runTitle($run));
     }
 
     public function log(string $id): Response
     {
         $run = $this->find($id);
-        $gz = $run === null ? null : $this->app->db()->value('SELECT log_gz FROM run_logs WHERE run_id = ?', [$run['id']]);
+        $gz = $run === null || $run['private_log'] ? null : $this->app->db()->value('SELECT log_gz FROM run_logs WHERE run_id = ?', [$run['id']]);
         if ($gz === null) {
             return $this->notFound();
         }
@@ -229,7 +230,7 @@ final class RunsController extends Controller
     public function download(string $id): Response
     {
         $run = $this->find($id);
-        $gz = $run === null ? null : $this->app->db()->value('SELECT log_gz FROM run_logs WHERE run_id = ?', [$run['id']]);
+        $gz = $run === null || $run['private_log'] ? null : $this->app->db()->value('SELECT log_gz FROM run_logs WHERE run_id = ?', [$run['id']]);
         if ($gz === null) {
             return $this->notFound();
         }
@@ -247,7 +248,9 @@ final class RunsController extends Controller
             return $this->notFound();
         }
         $agent = $this->app->agents()->find($run['agent_id']);
-        if ($agent['status'] !== 'approved') {
+        if ($run['private_log']) {
+            $this->session->flash('error', $this->t('application.log_local'));
+        } elseif ($agent['status'] !== 'approved') {
             $this->session->flash('error', $this->t('commands.error.not_approved'));
         } else {
             $this->app->commands()->queue($agent['id'], 'log.fetch', ['run_id' => $run['id']], $this->user());
@@ -259,7 +262,7 @@ final class RunsController extends Controller
 
     private function find(string $id): ?array
     {
-        return $this->app->db()->one(
+        $run = $this->app->db()->one(
             'SELECT r.*, t.name AS task_name,
                     CASE WHEN r.task_revision = t.revision THEN t.data ELSE v.data END AS task_data,
                     a.hostname, a.display_name
@@ -270,6 +273,12 @@ final class RunsController extends Controller
              WHERE r.id = ?',
             [strtolower($id)]
         );
+        if ($run !== null) {
+            $run['private_log'] = $run['task_data'] === null
+                ? ApplicationTasks::privateRun($this->app->db(), $run['agent_id'], $run['id'])
+                : ApplicationTasks::protectedTask(['data' => $run['task_data']]);
+        }
+        return $run;
     }
 
     private function runTitle(array $run): string

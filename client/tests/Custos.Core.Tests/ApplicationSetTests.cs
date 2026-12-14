@@ -25,6 +25,7 @@ public sealed class ApplicationSetTests : IDisposable
         _paths.Add(_temp.Combine("site", ".config"), SourceKinds.File);
         _paths.Add(_temp.Combine("site", "empty"), SourceKinds.Folder);
         _db.Databases.AddRange(["shop", "other"]);
+        _platform.SourceVolumes = _ => [new SourceMount("/", "local", "first")];
         _platform.DbClients = (_, _) => _db;
         _task = new TaskDefinition
         {
@@ -177,6 +178,8 @@ public sealed class ApplicationSetTests : IDisposable
     [InlineData("missing")]
     [InlineData("required-file")]
     [InlineData("required-folder")]
+    [InlineData("source-remounted")]
+    [InlineData("destination-remounted")]
     [InlineData("non-atomic")]
     [InlineData("database-name")]
     [InlineData("link")]
@@ -198,6 +201,11 @@ public sealed class ApplicationSetTests : IDisposable
                 break;
             case "required-file": File.Delete(_temp.Combine("site", ".config")); break;
             case "required-folder": Directory.Delete(_temp.Combine("site", "empty")); break;
+            case "source-remounted":
+            case "destination-remounted":
+                var replaced = failure == "source-remounted" ? _task.Sources[0].Path : _task.Destinations[0].Path;
+                _platform.SourceVolumes = path => [new SourceMount("/", "local", path == replaced ? "second" : "first")];
+                break;
             case "non-atomic": _platform.FolderRenames = false; break;
             case "database-name": _db.Databases[0] = "SHOP"; break;
             case "link": File.CreateSymbolicLink(_temp.Combine("site", "copy"), _temp.Combine("site", ".config")); break;
@@ -244,6 +252,21 @@ public sealed class ApplicationSetTests : IDisposable
         Assert.Empty(Directory.EnumerateDirectories(_task.Destinations[0].Path));
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void A_volume_changed_during_copy_cannot_publish_the_set(bool source)
+    {
+        bool switched = false;
+        string replaced = source ? _task.Sources[0].Path : _task.Destinations[0].Path;
+        _platform.SourceVolumes = path => [new SourceMount("/", "local", switched && path == replaced ? "second" : "first")];
+        var result = Backup(progress => switched |= progress.Phase == BackupPhases.Copy);
+        Assert.True(switched, Log());
+        Assert.Equal(RunStatuses.Error, result.Status);
+        Assert.Empty(result.ApplicationManifests);
+        Assert.Empty(SetCatalog.Scan(_task.Destinations[0].Path, _task.Id));
+    }
+
     [Fact]
     public void One_failed_destination_does_not_invalidate_the_other_copy()
     {
@@ -288,6 +311,8 @@ public sealed class ApplicationSetTests : IDisposable
             StartedAt = DateTimeOffset.UtcNow,
             ApplicationLinks = _links,
             ApplicationPaths = _paths,
+            ApplicationMounts = _task.Sources.Select(s => s.Path).Concat(_task.Destinations.Select(d => d.Path))
+                .ToDictionary(path => path, IReadOnlyList<SourceMount> (_) => [new SourceMount("/", "local", "first")], StringComparer.Ordinal),
         }, pause, Token);
     }
 }

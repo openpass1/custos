@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace Custos\Domain;
 
+use Custos\Infra\Db;
+
 /** Only a reference and an allowlisted status cross the boundary. The approved plan stays on Linux. */
 final class ApplicationTasks
 {
@@ -24,6 +26,20 @@ final class ApplicationTasks
     public static function protectedTask(?array $task): bool
     {
         return isset($task['def']['application']) || isset(json_decode($task['data'] ?? '{}', true)['application']);
+    }
+
+    /** A run can arrive after a later task revision or deletion. A missing start can still be matched by task ID. */
+    public static function privateRun(Db $db, string $agentId, string $runId, ?string $taskId = null): bool
+    {
+        $row = $db->one('SELECT CASE WHEN r.task_revision = t.revision THEN t.data ELSE COALESCE(v.data, t.data) END AS data
+            FROM runs r
+            LEFT JOIN tasks t ON t.agent_id = r.agent_id AND t.id = r.task_id
+            LEFT JOIN task_versions v ON v.agent_id = r.agent_id AND v.task_id = r.task_id AND v.revision = r.task_revision
+            WHERE r.agent_id = ? AND r.id = ?', [$agentId, $runId]);
+        if ($row === null && $taskId !== null) {
+            $row = $db->one('SELECT data FROM tasks WHERE agent_id = ? AND id = ?', [$agentId, $taskId]);
+        }
+        return self::protectedTask($row);
     }
 
     private static function planId(Input $input): string

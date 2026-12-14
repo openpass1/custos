@@ -7,6 +7,9 @@ public sealed class BackupRequest
 {
     public required TaskDefinition Task { get; init; }
 
+    /// <summary>Exact in-session mounts at the final application preflight. Never taken from a saved task.</summary>
+    public IReadOnlyDictionary<string, IReadOnlyList<SourceMount>>? ApplicationMounts { get; init; }
+
     /// <summary>Required resolved paths, including children folded into a recursive source. Values are file or folder.</summary>
     public IReadOnlyDictionary<string, string> ApplicationPaths { get; init; } = new Dictionary<string, string>(StringComparer.Ordinal);
 

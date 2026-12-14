@@ -350,6 +350,10 @@ public sealed partial class BackupEngine
                     throw new BackupException(CustosEdition.DestinationNotSupported(destination.Kind));
                 }
 
+                if (run.Task.Application is not null)
+                {
+                    RequireApplicationMounts(run, destination.Path, ReadMounts(destination.Path));
+                }
                 var store = _platform.OpenStore(destination, destination.Kind == DestinationKinds.Unc ? Session(destination.CredentialId) : null);
                 store.Cancellation = run.Cancellation;
                 store.LowPriority = _lowIo;
@@ -1266,6 +1270,7 @@ public sealed partial class BackupEngine
                 if (run.Task.Application is not null)
                 {
                     digest = WriteApplicationSet(run, target, header, files ?? ManifestFiles(run, target: target));
+                    RequireApplicationMounts(run, target.Destination.Path, ReadMounts(target.Destination.Path));
                 }
                 else
                 {

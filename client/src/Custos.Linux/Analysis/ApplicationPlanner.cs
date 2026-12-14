@@ -10,7 +10,8 @@ using Custos.Service.Platform;
 namespace Custos.Linux.Analysis;
 
 internal sealed record PreparedApplication(TaskDefinition Task, string Fingerprint,
-    IReadOnlyDictionary<string, string> Links, string[] Notices, IReadOnlyDictionary<string, string> Paths);
+    IReadOnlyDictionary<string, string> Links, string[] Notices, IReadOnlyDictionary<string, string> Paths,
+    IReadOnlyDictionary<string, IReadOnlyList<SourceMount>> Mounts);
 
 internal sealed class ApplicationPlanException(string reason) : Exception(reason)
 {
@@ -61,7 +62,7 @@ internal static class ApplicationPlanner
             }
 
             token.ThrowIfCancellationRequested();
-            byte[] digest = Hash(after.Prepared.Fingerprint + (info.CaseSensitiveNames ? "1" : "0"));
+            byte[] digest = Hash(after.Prepared.Fingerprint + (info.CaseSensitiveNames ? "1" : "0") + info.DataDir);
             return after.Prepared with { Fingerprint = Convert.ToHexString(digest) };
         }
         catch (Exception ex) when (ex is ConfigException or BackupException or DbException)
@@ -123,7 +124,9 @@ internal static class ApplicationPlanner
         string? user = Database(template.DbServers[number - 1], database, task, credential, mounts, facts, token);
         facts.Flush();
         string fingerprint = Convert.ToHexString(SHA256.HashData(buffer.ToArray()));
-        return new(new(task, fingerprint, links, plan.Issues, paths), inventory, number, user);
+        var volumes = task.Sources.Select(s => s.Path).Concat(task.Destinations.Select(d => d.Path))
+            .ToDictionary(path => path, path => SourceMounts.Read(path, mounts), StringComparer.Ordinal);
+        return new(new(task, fingerprint, links, plan.Issues, paths, volumes), inventory, number, user);
     }
 
     private static string? Database(TaskDatabaseServer saved, AppDatabase database, TaskDefinition task,

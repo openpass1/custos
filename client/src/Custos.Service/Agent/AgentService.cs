@@ -1311,6 +1311,7 @@ internal sealed partial class AgentService(ServiceInfo info, AgentEvents events,
             {
 #if CUSTOS_LINUX
                 Task = approved?.Task ?? task,
+                ApplicationMounts = approved?.Mounts,
                 ApplicationPaths = approved?.Paths ?? new Dictionary<string, string>(StringComparer.Ordinal),
                 ApplicationLinks = approved?.Links ?? new Dictionary<string, string>(StringComparer.Ordinal),
 #else

@@ -275,6 +275,11 @@ final class Commands
             $result = [];
             foreach ($rows as $row) {
                 $payload = json_decode($row['payload'], false) ?? new \stdClass();
+                if ($row['kind'] === 'log.fetch' && is_string($payload->run_id ?? null)
+                    && ApplicationTasks::privateRun($this->db, $agentId, $payload->run_id)) {
+                    $this->cancel($agentId, $row['id']);
+                    continue;
+                }
                 // Recheck local approval, signed heartbeat capability and the entire binding at delivery.
                 // This stops a queued ordinary edit when the same task has since become protected.
                 $bound = ApplicationTasks::bound($row['kind'], $payload);

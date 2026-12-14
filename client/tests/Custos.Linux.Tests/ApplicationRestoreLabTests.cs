@@ -65,7 +65,7 @@ public sealed class ApplicationRestoreLabTests
         using var gate = new PauseGate();
         var result = new BackupEngine(platform, new MemoryFileStateStore(), new Log()).Run(new BackupRequest
         {
-            Task = task, ApplicationLinks = prepared.Links, ApplicationPaths = prepared.Paths,
+            Task = task, ApplicationLinks = prepared.Links, ApplicationPaths = prepared.Paths, ApplicationMounts = prepared.Mounts,
             RunId = Guid.NewGuid().ToString(),
             Trigger = RunTriggers.Manual, StartedAt = DateTimeOffset.UtcNow,
         }, gate, token);

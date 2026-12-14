@@ -382,6 +382,7 @@ return [
     'notice.linux.outdated' => 'Outdated CUSTOS for Linux on machines: {n} (current {version}) {name}',
     'command.application.analyze' => 'check application readiness',
     'task.action.analyze' => 'Check readiness',
+    'application.log_local' => 'The application backup log stays on the machine.',
     'application.title' => 'Application readiness',
     'application.wordpress' => 'WordPress',
     'application.dovecot' => 'Dovecot',

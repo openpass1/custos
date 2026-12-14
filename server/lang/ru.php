@@ -383,6 +383,7 @@ return [
     'notice.linux.outdated' => 'Устаревшая версия CUSTOS для Linux на машинах: {n} (текущая {version}) {name}',
     'command.application.analyze' => 'проверить готовность приложения',
     'task.action.analyze' => 'Проверить готовность',
+    'application.log_local' => 'Журнал задания приложения хранится только на машине.',
     'application.title' => 'Готовность приложения',
     'application.wordpress' => 'WordPress',
     'application.dovecot' => 'Dovecot',

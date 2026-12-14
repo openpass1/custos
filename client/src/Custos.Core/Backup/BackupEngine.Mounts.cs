@@ -28,7 +28,9 @@ public sealed partial class BackupEngine
 
         Dictionary<string, List<SourceMount>>? baseline = run.SourceMounts;
         bool first = baseline is null;
-        if (first && run.State.SourceMounts is { } saved)
+        // An explicitly reapproved full application task may use a replacement disk. Its baseline
+        // comes from the just-validated plan, including session IDs for this particular run.
+        if (first && run.Task.Application is null && run.State.SourceMounts is { } saved)
         {
             try
             {
@@ -52,6 +54,10 @@ public sealed partial class BackupEngine
             var path = NormalizeLocalPath(source.Path);
             string key = source.Id + "|" + path;
             var mounts = ReadMounts(path);
+            if (run.Task.Application is not null)
+            {
+                RequireApplicationMounts(run, path, mounts);
+            }
             if (baseline is not null && baseline.TryGetValue(key, out var previous))
             {
                 foreach (var old in previous)
@@ -69,6 +75,15 @@ public sealed partial class BackupEngine
             current[key] = mounts;
         }
         run.SourceMounts = current;
+    }
+
+    private static void RequireApplicationMounts(RunContext run, string path, List<SourceMount> current)
+    {
+        if (run.Request.ApplicationMounts is not { } expected || !expected.TryGetValue(path, out var mounts)
+            || mounts.Count == 0 || !current.SequenceEqual(mounts))
+        {
+            throw new BackupException(Messages.Format(Messages.SourceMountChanged, path, path));
+        }
     }
 
     private List<SourceMount> ReadMounts(string path)
