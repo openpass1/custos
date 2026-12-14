@@ -37,7 +37,7 @@ internal static class Lvm
     public static bool Installed => Tool.Find("lvs") is not null;
 
     /// <summary>Every logical volume of this computer; empty without LVM. The problem, if lvs failed, in words.</summary>
-    public static List<LogicalVolume> List(out string? problem, string? select = null)
+    public static List<LogicalVolume> List(out string? problem, string? select = null, TimeSpan? timeout = null)
     {
         problem = null;
         if (!Installed)
@@ -51,7 +51,7 @@ internal static class Lvm
             arguments.Add(select);
         }
 
-        var (code, output) = Tool.Run("lvs", arguments, out string lines, TimeSpan.FromMinutes(1));
+        var (code, output) = Tool.Run("lvs", arguments, out string lines, timeout ?? TimeSpan.FromMinutes(1));
         if (code != 0)
         {
             problem = Tool.Reason(output, "lvs", code);

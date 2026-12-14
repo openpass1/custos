@@ -382,4 +382,88 @@ static partial class LinuxStrings
 
     /// <summary>This Linux update contains only the archive agent. In Monitor, select a Linux release that includes desktop...</summary>
     public static string DesktopUpdateUnavailable => Get(nameof(DesktopUpdateUnavailable));
+
+    /// <summary>custos analyze [--path /absolute/path]... [--json]</summary>
+    public static string AnalyzeUsage => Get(nameof(AnalyzeUsage));
+
+    /// <summary>Another analysis is in progress. Try again later.</summary>
+    public static string AnalyzeBusy => Get(nameof(AnalyzeBusy));
+
+    /// <summary>Analysis timed out. No current report is available.</summary>
+    public static string AnalyzeTimeout => Get(nameof(AnalyzeTimeout));
+
+    /// <summary>Linux · Local inventory · {0}</summary>
+    public static string AnalyzeTitle => Get(nameof(AnalyzeTitle));
+
+    /// <summary>Metadata only. No snapshots created, database connections made or file contents checked.</summary>
+    public static string AnalyzeScope => Get(nameof(AnalyzeScope));
+
+    /// <summary>Mounts and snapshot estimates</summary>
+    public static string AnalyzeVolumes => Get(nameof(AnalyzeVolumes));
+
+    /// <summary>Not checked. The mount table is unavailable, has changed or exceeds the limit.</summary>
+    public static string AnalyzeStorageUnknown => Get(nameof(AnalyzeStorageUnknown));
+
+    /// <summary>Local database candidates · Application ownership not checked</summary>
+    public static string AnalyzeDatabases => Get(nameof(AnalyzeDatabases));
+
+    /// <summary>not checked</summary>
+    public static string AnalyzeUnknown => Get(nameof(AnalyzeUnknown));
+
+    /// <summary>found</summary>
+    public static string AnalyzeFound => Get(nameof(AnalyzeFound));
+
+    /// <summary>not found</summary>
+    public static string AnalyzeMissing => Get(nameof(AnalyzeMissing));
+
+    /// <summary>link cycle or too many links</summary>
+    public static string AnalyzeLinkLimit => Get(nameof(AnalyzeLinkLimit));
+
+    /// <summary>blocked</summary>
+    public static string AnalyzeBlocked => Get(nameof(AnalyzeBlocked));
+
+    /// <summary>review</summary>
+    public static string AnalyzeReview => Get(nameof(AnalyzeReview));
+
+    /// <summary>possible based on metadata</summary>
+    public static string AnalyzeEligible => Get(nameof(AnalyzeEligible));
+
+    /// <summary>system or remote filesystem</summary>
+    public static string AnalyzeExternal => Get(nameof(AnalyzeExternal));
+
+    /// <summary>ZFS subtree bind mount</summary>
+    public static string AnalyzeBind => Get(nameof(AnalyzeBind));
+
+    /// <summary>required utility missing</summary>
+    public static string AnalyzeTool => Get(nameof(AnalyzeTool));
+
+    /// <summary>subvolume coverage not verified</summary>
+    public static string AnalyzeBtrfs => Get(nameof(AnalyzeBtrfs));
+
+    /// <summary>pool health and quotas not verified</summary>
+    public static string AnalyzeZfs => Get(nameof(AnalyzeZfs));
+
+    /// <summary>logical volume details unavailable</summary>
+    public static string AnalyzeLvm => Get(nameof(AnalyzeLvm));
+
+    /// <summary>no local snapshot provider</summary>
+    public static string AnalyzePlain => Get(nameof(AnalyzePlain));
+
+    /// <summary>source is itself a snapshot</summary>
+    public static string AnalyzeSnapshot => Get(nameof(AnalyzeSnapshot));
+
+    /// <summary>thin pool data and metadata space not verified</summary>
+    public static string AnalyzeThin => Get(nameof(AnalyzeThin));
+
+    /// <summary>not enough free extents in the volume group</summary>
+    public static string AnalyzeNoSpace => Get(nameof(AnalyzeNoSpace));
+
+    /// <summary>limited space for changes</summary>
+    public static string AnalyzeLowSpace => Get(nameof(AnalyzeLowSpace));
+
+    /// <summary>estimated space for changes</summary>
+    public static string AnalyzeBudget => Get(nameof(AnalyzeBudget));
+
+    /// <summary>Standard paths · Use by an application is unverified</summary>
+    public static string AnalyzeHints => Get(nameof(AnalyzeHints));
 }

@@ -98,6 +98,7 @@ Usage:
   custos restore help      list and restore backup sets
   custos cloud help        connect to cloud drives
   custos update help       manage the Linux agent update channel
+  custos analyze           inspect local metadata without a task (analyze --help)
   custos snapshots         whether the volumes of the tasks can have snapshots, and what to do if not
   custos connect '&lt;line&gt;'  connect to the monitoring site (the connection line from the site)
   custos disconnect        disconnect from the site
@@ -438,5 +439,90 @@ Changing the channel, checking and installing require local administrator rights
   </data>
   <data name="DesktopUpdateUnavailable" xml:space="preserve">
     <value>This Linux update contains only the archive agent. In Monitor, select a Linux release that includes desktop packages for managed updates.</value>
+  </data>
+  <data name="AnalyzeUsage" xml:space="preserve">
+    <value>custos analyze [--path /absolute/path]... [--json]
+Inspect mounts and local database candidates. Up to 16 absolute paths without . or .. components. Administrator access required.</value>
+  </data>
+  <data name="AnalyzeBusy" xml:space="preserve">
+    <value>Another analysis is in progress. Try again later.</value>
+  </data>
+  <data name="AnalyzeTimeout" xml:space="preserve">
+    <value>Analysis timed out. No current report is available.</value>
+  </data>
+  <data name="AnalyzeTitle" xml:space="preserve">
+    <value>Linux · Local inventory · {0}</value>
+  </data>
+  <data name="AnalyzeScope" xml:space="preserve">
+    <value>Metadata only. No snapshots created, database connections made or file contents checked.</value>
+  </data>
+  <data name="AnalyzeVolumes" xml:space="preserve">
+    <value>Mounts and snapshot estimates</value>
+  </data>
+  <data name="AnalyzeStorageUnknown" xml:space="preserve">
+    <value>Not checked. The mount table is unavailable, has changed or exceeds the limit.</value>
+  </data>
+  <data name="AnalyzeDatabases" xml:space="preserve">
+    <value>Local database candidates · Application ownership not checked</value>
+  </data>
+  <data name="AnalyzeUnknown" xml:space="preserve">
+    <value>not checked</value>
+  </data>
+  <data name="AnalyzeFound" xml:space="preserve">
+    <value>found</value>
+  </data>
+  <data name="AnalyzeMissing" xml:space="preserve">
+    <value>not found</value>
+  </data>
+  <data name="AnalyzeLinkLimit" xml:space="preserve">
+    <value>link cycle or too many links</value>
+  </data>
+  <data name="AnalyzeBlocked" xml:space="preserve">
+    <value>blocked</value>
+  </data>
+  <data name="AnalyzeReview" xml:space="preserve">
+    <value>review</value>
+  </data>
+  <data name="AnalyzeEligible" xml:space="preserve">
+    <value>possible based on metadata</value>
+  </data>
+  <data name="AnalyzeExternal" xml:space="preserve">
+    <value>system or remote filesystem</value>
+  </data>
+  <data name="AnalyzeBind" xml:space="preserve">
+    <value>ZFS subtree bind mount</value>
+  </data>
+  <data name="AnalyzeTool" xml:space="preserve">
+    <value>required utility missing</value>
+  </data>
+  <data name="AnalyzeBtrfs" xml:space="preserve">
+    <value>subvolume coverage not verified</value>
+  </data>
+  <data name="AnalyzeZfs" xml:space="preserve">
+    <value>pool health and quotas not verified</value>
+  </data>
+  <data name="AnalyzeLvm" xml:space="preserve">
+    <value>logical volume details unavailable</value>
+  </data>
+  <data name="AnalyzePlain" xml:space="preserve">
+    <value>no local snapshot provider</value>
+  </data>
+  <data name="AnalyzeSnapshot" xml:space="preserve">
+    <value>source is itself a snapshot</value>
+  </data>
+  <data name="AnalyzeThin" xml:space="preserve">
+    <value>thin pool data and metadata space not verified</value>
+  </data>
+  <data name="AnalyzeNoSpace" xml:space="preserve">
+    <value>not enough free extents in the volume group</value>
+  </data>
+  <data name="AnalyzeLowSpace" xml:space="preserve">
+    <value>limited space for changes</value>
+  </data>
+  <data name="AnalyzeBudget" xml:space="preserve">
+    <value>estimated space for changes</value>
+  </data>
+  <data name="AnalyzeHints" xml:space="preserve">
+    <value>Standard paths · Use by an application is unverified</value>
   </data>
 </root>

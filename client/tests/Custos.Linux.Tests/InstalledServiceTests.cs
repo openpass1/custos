@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Text.Json;
 using Custos.Core;
 
 namespace Custos.Linux.Tests;
@@ -39,6 +40,14 @@ public sealed class InstalledServiceTests(ServiceFixture service)
         Assert.Contains("CUSTOS " + (Expected ?? CustosInfo.Version), status.Output, StringComparison.Ordinal);
         Assert.Equal(0, help.Code);
         Assert.Contains("custos snapshots", help.Output, StringComparison.Ordinal);
+        Assert.Contains("custos analyze", help.Output, StringComparison.Ordinal);
+        var analysis = Run("/usr/local/bin/custos", "analyze", "--path", "/", "--json");
+        Assert.True(analysis.Code == 0, analysis.Output);
+        using var report = JsonDocument.Parse(analysis.Output);
+        Assert.Equal(1, report.RootElement.GetProperty("schema_version").GetInt32());
+        Assert.False(report.RootElement.GetProperty("snapshot_created").GetBoolean());
+        Assert.False(report.RootElement.GetProperty("database_connection_attempted").GetBoolean());
+        Assert.Equal("/", report.RootElement.GetProperty("storage").GetProperty("paths")[0].GetProperty("resolved").GetString());
     }
 
     /// <summary>Exit code and output (both streams) of a program, in English.</summary>

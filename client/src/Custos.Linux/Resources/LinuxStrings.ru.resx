@@ -98,6 +98,7 @@
   custos restore help      список наборов и восстановление
   custos cloud help        подключение облачных дисков
   custos update help       канал обновлений агента Linux
+  custos analyze           анализ метаданных без задания (analyze --help)
   custos snapshots         можно ли делать снимки томов заданий и что сделать, если нельзя
   custos connect '&lt;строка&gt;'  подключиться к сайту мониторинга (строка подключения с сайта)
   custos disconnect        отключиться от сайта
@@ -438,5 +439,90 @@ ssh -N -o ExitOnForwardFailure=yes -L 127.0.0.1:{0}:127.0.0.1:{0} USER@SERVER
   </data>
   <data name="DesktopUpdateUnavailable" xml:space="preserve">
     <value>Это обновление Linux предназначено только для агента из архива. В Monitor выберите выпуск Linux с пакетами рабочего стола для управляемого обновления.</value>
+  </data>
+  <data name="AnalyzeUsage" xml:space="preserve">
+    <value>custos analyze [--path /полный/путь]... [--json]
+Проверяет тома и ищет локальные СУБД. До 16 абсолютных путей без компонентов . и .. Требуются права администратора.</value>
+  </data>
+  <data name="AnalyzeBusy" xml:space="preserve">
+    <value>Анализ уже выполняется. Повторите позже.</value>
+  </data>
+  <data name="AnalyzeTimeout" xml:space="preserve">
+    <value>Истекло время анализа. Актуального отчёта нет.</value>
+  </data>
+  <data name="AnalyzeTitle" xml:space="preserve">
+    <value>Linux · Локальный анализ · {0}</value>
+  </data>
+  <data name="AnalyzeScope" xml:space="preserve">
+    <value>Только метаданные. Снимки не создавались, подключения к БД и содержимое файлов не проверялись.</value>
+  </data>
+  <data name="AnalyzeVolumes" xml:space="preserve">
+    <value>Тома и предварительная оценка снимков</value>
+  </data>
+  <data name="AnalyzeStorageUnknown" xml:space="preserve">
+    <value>Не проверено. Таблица монтирования недоступна, изменилась или превышает лимит.</value>
+  </data>
+  <data name="AnalyzeDatabases" xml:space="preserve">
+    <value>Локальные СУБД · Принадлежность баз приложениям не проверена</value>
+  </data>
+  <data name="AnalyzeUnknown" xml:space="preserve">
+    <value>не проверено</value>
+  </data>
+  <data name="AnalyzeFound" xml:space="preserve">
+    <value>найдено</value>
+  </data>
+  <data name="AnalyzeMissing" xml:space="preserve">
+    <value>не найдено</value>
+  </data>
+  <data name="AnalyzeLinkLimit" xml:space="preserve">
+    <value>цикл или слишком много ссылок</value>
+  </data>
+  <data name="AnalyzeBlocked" xml:space="preserve">
+    <value>недоступно</value>
+  </data>
+  <data name="AnalyzeReview" xml:space="preserve">
+    <value>требует проверки</value>
+  </data>
+  <data name="AnalyzeEligible" xml:space="preserve">
+    <value>возможно по метаданным</value>
+  </data>
+  <data name="AnalyzeExternal" xml:space="preserve">
+    <value>системная или сетевая файловая система</value>
+  </data>
+  <data name="AnalyzeBind" xml:space="preserve">
+    <value>подключена только часть набора данных ZFS</value>
+  </data>
+  <data name="AnalyzeTool" xml:space="preserve">
+    <value>нет необходимой утилиты</value>
+  </data>
+  <data name="AnalyzeBtrfs" xml:space="preserve">
+    <value>охват подтомов не подтверждён</value>
+  </data>
+  <data name="AnalyzeZfs" xml:space="preserve">
+    <value>состояние пула и квоты не проверены</value>
+  </data>
+  <data name="AnalyzeLvm" xml:space="preserve">
+    <value>параметры логического тома не подтверждены</value>
+  </data>
+  <data name="AnalyzePlain" xml:space="preserve">
+    <value>нет поддерживаемого механизма локального снимка</value>
+  </data>
+  <data name="AnalyzeSnapshot" xml:space="preserve">
+    <value>источник сам является снимком</value>
+  </data>
+  <data name="AnalyzeThin" xml:space="preserve">
+    <value>запас для данных и метаданных thin pool не проверен</value>
+  </data>
+  <data name="AnalyzeNoSpace" xml:space="preserve">
+    <value>в группе томов недостаточно свободных экстентов</value>
+  </data>
+  <data name="AnalyzeLowSpace" xml:space="preserve">
+    <value>малый запас для изменений</value>
+  </data>
+  <data name="AnalyzeBudget" xml:space="preserve">
+    <value>расчётный запас для изменений</value>
+  </data>
+  <data name="AnalyzeHints" xml:space="preserve">
+    <value>Типовые пути · Использование приложениями не проверено</value>
   </data>
 </root>

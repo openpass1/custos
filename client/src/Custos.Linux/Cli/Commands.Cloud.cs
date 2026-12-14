@@ -132,9 +132,10 @@ internal static partial class Commands
         return Done(LinuxStrings.Format(LinuxStrings.CliCloudAppSaved, service.Name));
     }
 
-    private static string? ReadSecret(string prompt)
+    private static string? ReadSecret(string prompt, TextWriter? output = null)
     {
-        Console.Write(prompt + " ");
+        output ??= Console.Out;
+        output.Write(prompt + " ");
         if (Console.IsInputRedirected)
         {
             return Console.ReadLine();
@@ -147,10 +148,10 @@ internal static partial class Commands
             switch (key.Key)
             {
                 case ConsoleKey.Enter:
-                    Console.WriteLine();
+                    output.WriteLine();
                     return text.ToString();
                 case ConsoleKey.Escape:
-                    Console.WriteLine();
+                    output.WriteLine();
                     return null;
                 case ConsoleKey.Backspace when text.Length > 0:
                     text.Length--;

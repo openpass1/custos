@@ -163,6 +163,10 @@ internal static unsafe partial class Native
     /// <summary>Owner, group and permission bits of a file or folder (not following a symbolic link), or null.</summary>
     public static (uint Uid, uint Gid, uint Mode)? Stat(string path) => Stat(AtFdCwd, path, AtSymlinkNoFollow, out _);
 
+    // Metadata only. Check each component before traversing it so autofs leaves stay dormant.
+    internal static uint? InspectMode(string path, out int error) =>
+        Stat(AtFdCwd, path, AtSymlinkNoFollow | 0x800 /* AT_NO_AUTOMOUNT */ | 0x4000 /* AT_STATX_DONT_SYNC */, out error)?.Mode;
+
     public static bool IsRegularFile(string path) => Stat(AtFdCwd, path, 0, out int error) is { } stat
         ? IsRegular(stat.Mode) : throw SourceFileError(path, error);
 

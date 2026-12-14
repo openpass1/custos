@@ -1,0 +1,198 @@
+using System.Text.Json;
+using Custos.Core.Backup;
+using Custos.Core.Ipc;
+using Custos.Core.Model;
+using Custos.Linux.Analysis;
+using Custos.Linux.Cli;
+using Custos.Service.Platform;
+
+namespace Custos.Linux.Tests;
+
+[Collection(ServiceGroup.Name)]
+public sealed class AnalysisTests
+{
+    private static CancellationToken Token => TestContext.Current.CancellationToken;
+
+    [Fact]
+    public void Fresh_report_needs_no_task_and_does_not_read_file_contents()
+    {
+        string root = TestPlace.NewFolder("inventory");
+        string data = Directory.CreateDirectory(Path.Combine(root, "store")).FullName;
+        string file = Path.Combine(data, "example");
+        File.WriteAllText(file, "private-message");
+        string link = Path.Combine(root, "mail");
+        Directory.CreateSymbolicLink(link, "store");
+        string missing = Path.Combine(root, "missing");
+        var report = LinuxInventory.Collect([link, Path.Combine(link, "example"), missing], Token);
+        Assert.Equal("found", report.Storage.State);
+        var folder = report.Storage.Paths[0];
+        Assert.Equal("found", folder.State);
+        Assert.Equal(data, folder.Resolved);
+        Assert.Equal([link], folder.Links);
+        Assert.Contains(report.Storage.Volumes, m => m.MountId == folder.MountId);
+        Assert.Equal(file, report.Storage.Paths[1].Resolved);
+        Assert.Equal("not_found", report.Storage.Paths[2].State);
+        Assert.False(report.SnapshotCreated);
+        Assert.False(report.DatabaseConnectionAttempted);
+        string json = JsonSerializer.Serialize(report, AnalysisJson.Default.AnalysisReport);
+        Assert.DoesNotContain("private-message", json, StringComparison.Ordinal);
+        Assert.Contains("\"schema_version\":1", json, StringComparison.Ordinal);
+        Assert.Contains(data, Commands.FormatAnalysis(report), StringComparison.Ordinal);
+        Assert.Single(Directory.GetFileSystemEntries(data));
+        Assert.False(Directory.Exists(missing));
+        var overview = LinuxInventory.Collect([], Token);
+        Assert.Equal("overview", overview.Storage.Scope);
+        Assert.Contains(overview.Storage.Volumes, m => m.MountPoint == "/");
+        Assert.Contains(overview.Storage.Paths, p => p.Path == "/var/vmail");
+        Assert.Equal("selected", report.Storage.Scope);
+    }
+
+    [Fact]
+    public void Missing_path_link_cycle_and_remote_mount_are_distinct()
+    {
+        string dir = TestPlace.NewFolder("links");
+        string loop = Path.Combine(dir, "loop");
+        Directory.CreateSymbolicLink(loop, "loop");
+        string remote = Path.Combine(dir, "remote");
+        var table = new MountTable([new(8, 1, "/", "/", "ext4", "/dev/sda1") { MountId = 1 },
+            new(0, 7, "/", remote, "nfs", "secret:/volume") { MountId = 2 }]);
+        Assert.Equal("link_limit", LinuxInventory.Resolve(loop, table, Token).State);
+        Assert.Equal("not_found", LinuxInventory.Resolve(loop + "-gone", table, Token).State);
+        var fact = LinuxInventory.Resolve(remote + "/never-traverse", table, Token);
+        Assert.Equal("unsupported", fact.State);
+        Assert.Equal(2u, fact.MountId);
+        Assert.Null(fact.Resolved);
+        Assert.Equal("unknown", LinuxInventory.Resolve(dir, new MountTable([]), Token).State);
+        Assert.Throws<OperationCanceledException>(() => LinuxInventory.Collect([], new CancellationToken(canceled: true)));
+    }
+
+    [Fact]
+    public void Free_filesystem_space_is_not_a_snapshot_budget_and_thin_needs_its_own_check()
+    {
+        const long gib = 1024L * 1024 * 1024;
+        var mount = new MountEntry(253, 8, "/", "/mail", "ext4", "/dev/mapper/mail-data");
+        var lv = new LogicalVolume("mail", "data", 253, 8, 4 * gib, "-wi-a-----", 0, gib / 256, null);
+        var full = Assert.Single(LinuxInventory.Describe([mount], [lv], null));
+        Assert.Equal("blocked", full.Snapshot);
+        Assert.Equal("vg_space", full.Reason);
+        var thin = Assert.Single(LinuxInventory.Describe([mount], [lv with { Attributes = "Vwi-a-tz--", GroupFree = gib }], null));
+        Assert.Equal("unknown", thin.Snapshot);
+        Assert.Null(thin.GroupFreeBytes);
+        Assert.Null(thin.BudgetBytes);
+        var absent = Assert.Single(LinuxInventory.Describe([mount], [], "private-output"));
+        Assert.Equal("unknown", absent.Snapshot);
+        Assert.Equal("lvm_unverified", absent.Reason);
+        var plain = Assert.Single(LinuxInventory.Describe([mount with { Source = "/dev/plain", Major = 11111 }], [], null));
+        Assert.Equal("unsupported", plain.Snapshot);
+    }
+
+    [Fact]
+    public void Binds_share_one_budget_and_zfs_subtree_cannot_be_substituted()
+    {
+        const long gib = 1024L * 1024 * 1024;
+        var mount = new MountEntry(253, 1, "/", "/store", "xfs", "/dev/mapper/vg-data");
+        var lv = new LogicalVolume("vg", "data", 253, 1, 8 * gib, "-wi-a-----", 4 * gib, gib / 256, null);
+        var facts = LinuxInventory.Describe([mount, mount with { Root = "/mail", MountPoint = "/mail" },
+            mount with { Minor = 2, MountPoint = "/store/archive", Source = "/dev/mapper/vg-archive" }],
+            [lv, lv with { Minor = 2, Name = "archive" }], null);
+        Assert.All(facts, v => Assert.InRange(v.BudgetBytes!.Value, gib, 2 * gib));
+        Assert.Equal(facts[0].BudgetBytes, facts[1].BudgetBytes);
+        Assert.NotEqual(facts[0].Identity, facts[1].Identity);
+        var remounted = Assert.Single(LinuxInventory.Describe([mount with { MountId = 987 }], [lv], null));
+        Assert.Equal(facts[0].Identity, remounted.Identity);
+        var zfs = new MountEntry(0, 8, "/part", "/mail", "zfs", "tank/mail");
+        var bind = Assert.Single(LinuxInventory.Describe([zfs], [], null));
+        Assert.Equal("blocked", bind.Snapshot);
+        Assert.Equal("zfs_bind", bind.Reason);
+        var btrfs = Assert.Single(LinuxInventory.Describe([zfs with { FileSystem = "btrfs" }], [], null));
+        Assert.NotEqual("eligible", btrfs.Snapshot);
+    }
+
+    [Fact]
+    public void Observed_listeners_are_per_process_without_fallback_ports_or_postgres_workers()
+    {
+        string proc = TestPlace.NewFolder("database-facts");
+        Assert.Equal("unknown", DatabaseDiscovery.Read(proc + "/absent", Token).State);
+        Assert.Equal("not_found", DatabaseDiscovery.Read(proc, Token).State);
+        void Server(string pid, string name, string parent, params string[] inodes)
+        {
+            string dir = Directory.CreateDirectory(Path.Combine(proc, pid)).FullName;
+            Directory.CreateDirectory(Path.Combine(dir, "fd"));
+            File.WriteAllText(Path.Combine(dir, "comm"), name + "\n");
+            File.WriteAllText(Path.Combine(dir, "status"), "PPid:\t" + parent + "\n");
+            File.WriteAllText(Path.Combine(dir, "cmdline"), "never-report-password");
+            foreach (string inode in inodes)
+            {
+                File.CreateSymbolicLink(Path.Combine(dir, "fd", inode), "socket:[" + inode + "]");
+            }
+        }
+
+        Server("1", "mariadbd", "0", "33", "34", "35");
+        Server("2", "mariadbd", "0", "36");
+        Server("3", "postgres", "0", "88");
+        Server("4", "postgres", "3");
+        Server("5", "mysqld", "0");
+        var net = Directory.CreateDirectory(Path.Combine(proc, "net")).FullName;
+        File.WriteAllText(Path.Combine(net, "tcp"), "header\n0: 0100007F:0CEA addr 0A _ _ _ _ _ 33\n"
+            + "1: 0100007F:0CEB addr 0A _ _ _ _ _ 36\n2: 0100007F:0CEC addr 01 _ _ _ _ _ 35\n");
+        File.WriteAllText(Path.Combine(net, "tcp6"), "header\n");
+        File.WriteAllText(Path.Combine(net, "unix"), "header\nu: 2 0 00010000 0001 01 34 /run/first.sock\n"
+            + "u: 2 0 00010000 0001 01 88 /run/.s.PGSQL.5432\nu: 2 0 00010000 0001 01 89 /other.sock\n");
+        var db = DatabaseDiscovery.Read(proc, Token);
+        Assert.Equal("unknown", db.State); // One visible engine has no confirmed endpoint.
+        Assert.Equal(4, db.Candidates.Length);
+        Assert.Equal([3306], db.Candidates[0].TcpPorts);
+        Assert.Equal(["/run/first.sock"], db.Candidates[0].UnixSockets);
+        Assert.Equal([3307], db.Candidates[1].TcpPorts);
+        Assert.Equal(DbEngines.PostgreSql, db.Candidates[2].Engine);
+        Assert.Equal(["/run/.s.PGSQL.5432"], db.Candidates[2].UnixSockets);
+        Assert.Empty(db.Candidates[3].TcpPorts);
+        Assert.Equal("unknown", db.Candidates[3].Endpoints);
+        Assert.All(db.Candidates, c => Assert.Equal("unknown", c.ApplicationBinding));
+        File.Delete(Path.Combine(net, "tcp"));
+        var partial = DatabaseDiscovery.Read(proc, Token);
+        Assert.Equal("unknown", partial.State);
+        Assert.Empty(partial.Candidates[0].TcpPorts);
+    }
+
+    [Fact]
+    public async Task Invalid_requests_are_rejected_before_collection()
+    {
+        Assert.False(new AnalysisRequest(null!).IsValid());
+        Assert.False(new AnalysisRequest([null!]).IsValid());
+        Assert.False(new AnalysisRequest(Enumerable.Repeat("/", 17).ToArray()).IsValid());
+        Assert.False(new AnalysisRequest(["/a/../b"]).IsValid());
+        Assert.False(new AnalysisRequest(["/a\0b"]).IsValid());
+        Assert.Equal(0, await Commands.RunAsync(["analyze", "--help"]));
+        Assert.Equal(1, await Commands.RunAsync(["analyze", "--path", "relative"]));
+        Assert.Equal(1, await Commands.RunAsync(["analyze", "--path"]));
+        Assert.Equal(1, await Commands.RunAsync(["analyze", "--json", "--json"]));
+        Assert.Equal(1, await Commands.RunAsync(["analyze", "--task", "demo"]));
+    }
+}
+
+[Collection(ServiceGroup.Name)]
+public sealed class AnalysisServiceTests(ServiceFixture service)
+{
+    [Fact]
+    public async Task Report_is_admin_only_and_never_queues_or_edits_a_task()
+    {
+        var before = await service.SnapshotAsync();
+        Task<AnalysisReport> Query(string path) => service.RequestAsync(AnalysisRequest.Method,
+            new AnalysisRequest([path]), AnalysisJson.Default.AnalysisRequest, AnalysisJson.Default.AnalysisReport);
+        if (!service.Hello.IsAdmin)
+        {
+            var refusal = await Assert.ThrowsAsync<ServiceRequestException>(() => Query("/"));
+            Assert.Equal(PipeProtocol.Errors.Forbidden, refusal.Code);
+            return;
+        }
+
+        var invalid = await Assert.ThrowsAsync<ServiceRequestException>(() => Query("relative"));
+        Assert.Equal(PipeProtocol.Errors.Invalid, invalid.Code);
+        var report = await Query("/");
+        Assert.Equal("/", Assert.Single(report.Storage.Paths).Resolved);
+        var after = await service.SnapshotAsync();
+        Assert.Equal(before.Tasks.Select(t => (t.Id, t.Revision)), after.Tasks.Select(t => (t.Id, t.Revision)));
+        Assert.Equal(before.States.Select(t => t.LastRun?.RunId), after.States.Select(t => t.LastRun?.RunId));
+    }
+}
