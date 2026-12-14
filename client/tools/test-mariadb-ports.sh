@@ -89,6 +89,11 @@ SCRIPT
     chmod 700 "$root/bin/$tool"
 done
 dotnet "$CUSTOS_LINUX_TEST_DLL" -class Custos.Linux.Tests.DatabasePortTests
+
+# Both instances have shop. Only the application's server also has the mail database.
+sql "${ports[0]}" -e 'CREATE DATABASE mail'
+dotnet "$CUSTOS_LINUX_TEST_DLL" -class Custos.Linux.Tests.ApplicationDatabaseTests
+
 for port in "${ports[@]}"; do
     for name in shop Shop; do
         sql "$port" -e "CREATE DATABASE restored_$name"

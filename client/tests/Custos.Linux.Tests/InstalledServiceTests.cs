@@ -74,6 +74,32 @@ public sealed class InstalledServiceTests(ServiceFixture service)
         Assert.Equal("verified", databases.GetProperty("sources")[0].GetProperty("readiness").GetProperty("connection").GetString());
     }
 
+    [Fact]
+    public void Installed_command_reviews_sites_and_mail_then_compares_a_local_reference()
+    {
+        Assert.SkipUnless(TestPlace.Installed, "Only after install.sh (CUSTOS_INSTALLED_SERVICE=1).");
+        var lab = new ApplicationLab();
+        string[] args = ["analyze", "--sites", lab.Sites, "--dovecot", lab.Mail];
+        const string program = "/usr/local/bin/custos";
+        var first = Run(program, [.. args, "--json"]);
+        Assert.True(first.Code == 0, first.Output);
+        using var report = JsonDocument.Parse(first.Output);
+        Assert.Equal(2, report.RootElement.GetProperty("applications").GetProperty("plans").GetArrayLength());
+        Assert.False(report.RootElement.GetProperty("database_connection_attempted").GetBoolean());
+        Assert.DoesNotContain("wp-secret", first.Output, StringComparison.Ordinal);
+        Assert.DoesNotContain("mail-secret", first.Output, StringComparison.Ordinal);
+        string baseline = Path.Combine(lab.Root, "approved.json");
+        File.WriteAllText(baseline, first.Output);
+        lab.AddSite("second", 3412);
+        var second = Run(program, [.. args, "--compare", baseline]);
+        Assert.True(second.Code == 0, second.Output);
+        Assert.Contains("New application", second.Output, StringComparison.Ordinal);
+        Assert.Contains("Dovecot", second.Output, StringComparison.Ordinal);
+        Assert.Contains(Path.Combine(lab.Sites, "second"), second.Output, StringComparison.Ordinal);
+        Assert.False(File.Exists(Path.Combine(lab.Root, "executed")));
+        Assert.Equal(first.Output, File.ReadAllText(baseline));
+    }
+
     /// <summary>Exit code and output (both streams) of a program, in English.</summary>
     private static (int Code, string Output) Run(string program, params string[] arguments)
     {

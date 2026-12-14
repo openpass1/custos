@@ -441,7 +441,7 @@ Changing the channel, checking and installing require local administrator rights
     <value>This Linux update contains only the archive agent. In Monitor, select a Linux release that includes desktop packages for managed updates.</value>
   </data>
   <data name="AnalyzeUsage" xml:space="preserve">
-    <value>custos analyze [--path /path]... [--sqlite /file | --task NAME_OR_ID [--check-db]] [--json]
+    <value>custos analyze [--path /path]... [--wordpress /site]... [--sites /parent] [--dovecot /config-folder] [--compare report.json] [--sqlite /file | --task NAME_OR_ID [--check-db]] [--json]
 Inspect mounts and database processes as administrator. Up to 16 local paths. --sqlite checks file metadata only. --check-db explicitly opens the saved task's databases, including remote servers. No exports or restore tests.</value>
   </data>
   <data name="AnalyzeBusy" xml:space="preserve">
@@ -632,5 +632,203 @@ Inspect mounts and database processes as administrator. Up to 16 local paths. --
   </data>
   <data name="AnalyzeNoExport" xml:space="preserve">
     <value>Export permissions, data consistency and restore have not been tested.</value>
+  </data>
+  <data name="AppPlans" xml:space="preserve">
+    <value>Application plans for review</value>
+  </data>
+  <data name="AppScope" xml:space="preserve">
+    <value>Reading selected configuration and filesystem metadata. No connection or backup requested.</value>
+  </data>
+  <data name="AppBadBaseline" xml:space="preserve">
+    <value>Select a complete JSON report for the same application roots.</value>
+  </data>
+  <data name="AppUnavailable" xml:space="preserve">
+    <value>Update the Linux agent to inspect applications.</value>
+  </data>
+  <data name="AppIncomplete" xml:space="preserve">
+    <value>Review incomplete. Check access, links and limits.</value>
+  </data>
+  <data name="AppNoPlans" xml:space="preserve">
+    <value>No application configurations identified.</value>
+  </data>
+  <data name="AppChanges" xml:space="preserve">
+    <value>Differences from the reference report</value>
+  </data>
+  <data name="AppUnchangedSummary" xml:space="preserve">
+    <value>No differences found within the observed scope.</value>
+  </data>
+  <data name="AppNote" xml:space="preserve">
+    <value>Review paths, per-user overrides and consistency before backing up. The analysis never starts a backup or verifies export rights.</value>
+  </data>
+  <data name="AppDb" xml:space="preserve">
+    <value>Database</value>
+  </data>
+  <data name="AppBinding" xml:space="preserve">
+    <value>Task source</value>
+  </data>
+  <data name="AppNotice" xml:space="preserve">
+    <value>Check</value>
+  </data>
+  <data name="AppSite" xml:space="preserve">
+    <value>Site root</value>
+  </data>
+  <data name="AppConfig" xml:space="preserve">
+    <value>Configuration</value>
+  </data>
+  <data name="AppContent" xml:space="preserve">
+    <value>Site content</value>
+  </data>
+  <data name="AppUploads" xml:space="preserve">
+    <value>Uploads</value>
+  </data>
+  <data name="AppMail" xml:space="preserve">
+    <value>Mailboxes</value>
+  </data>
+  <data name="AppHome" xml:space="preserve">
+    <value>Home directories</value>
+  </data>
+  <data name="AppArchive" xml:space="preserve">
+    <value>Mail archive</value>
+  </data>
+  <data name="AppIndex" xml:space="preserve">
+    <value>Indexes</value>
+  </data>
+  <data name="AppControl" xml:space="preserve">
+    <value>Control files</value>
+  </data>
+  <data name="AppTransportUncertain" xml:space="preserve">
+    <value>Confirm the socket or TCP host and port manually</value>
+  </data>
+  <data name="AppNoTask" xml:space="preserve">
+    <value>No saved task selected</value>
+  </data>
+  <data name="AppNoMatch" xml:space="preserve">
+    <value>No matching task endpoint confirmed</value>
+  </data>
+  <data name="AppAmbiguous" xml:space="preserve">
+    <value>Multiple matching sources</value>
+  </data>
+  <data name="AppConfigured" xml:space="preserve">
+    <value>address matches</value>
+  </data>
+  <data name="AppNotVisible" xml:space="preserve">
+    <value>not visible with this account</value>
+  </data>
+  <data name="AppCaseUnknown" xml:space="preserve">
+    <value>confirm name case rules</value>
+  </data>
+  <data name="AppSelected" xml:space="preserve">
+    <value>included in selection</value>
+  </data>
+  <data name="AppExcluded" xml:space="preserve">
+    <value>outside selection</value>
+  </data>
+  <data name="AppSingle" xml:space="preserve">
+    <value>one database selected</value>
+  </data>
+  <data name="AppAll" xml:space="preserve">
+    <value>all databases except exclusions</value>
+  </data>
+  <data name="AppMultiple" xml:space="preserve">
+    <value>other databases also selected</value>
+  </data>
+  <data name="AppServerAccounts" xml:space="preserve">
+    <value>SQL dumps also include server accounts and grants.</value>
+  </data>
+  <data name="AppClusterGlobals" xml:space="preserve">
+    <value>SQL dumps also include cluster roles and tablespaces.</value>
+  </data>
+  <data name="AppConfigIncomplete" xml:space="preserve">
+    <value>Some configuration files could not be checked.</value>
+  </data>
+  <data name="AppPathUnconfirmed" xml:space="preserve">
+    <value>Path or mount could not be confirmed</value>
+  </data>
+  <data name="AppProbeIncomplete" xml:space="preserve">
+    <value>Check connection details in the task source section.</value>
+  </data>
+  <data name="AppAdded" xml:space="preserve">
+    <value>New application</value>
+  </data>
+  <data name="AppRemoved" xml:space="preserve">
+    <value>Application no longer found</value>
+  </data>
+  <data name="AppNotObserved" xml:space="preserve">
+    <value>Application could not be checked</value>
+  </data>
+  <data name="AppChanged" xml:space="preserve">
+    <value>Composition or observations changed</value>
+  </data>
+  <data name="AppUnchanged" xml:space="preserve">
+    <value>No changes observed</value>
+  </data>
+  <data name="AppBlocked" xml:space="preserve">
+    <value>Recheck data before copying</value>
+  </data>
+  <data name="AppDatabaseChanged" xml:space="preserve">
+    <value>Database name or address changed</value>
+  </data>
+  <data name="AppBindingChanged" xml:space="preserve">
+    <value>Task selection or visibility changed</value>
+  </data>
+  <data name="AppObservationsChanged" xml:space="preserve">
+    <value>Review notes changed</value>
+  </data>
+  <data name="AppPathAdded" xml:space="preserve">
+    <value>New path</value>
+  </data>
+  <data name="AppPathRemoved" xml:space="preserve">
+    <value>Path dropped from plan</value>
+  </data>
+  <data name="AppTargetChanged" xml:space="preserve">
+    <value>Resolved path changed</value>
+  </data>
+  <data name="AppMountMissing" xml:space="preserve">
+    <value>Missing mount</value>
+  </data>
+  <data name="AppMountAdded" xml:space="preserve">
+    <value>New mount</value>
+  </data>
+  <data name="AppMountReplaced" xml:space="preserve">
+    <value>Different filesystem or mounted directory</value>
+  </data>
+  <data name="AppWpConfigUnsupported" xml:space="preserve">
+    <value>Confirm wp-config.php settings manually.</value>
+  </data>
+  <data name="AppWpDatabaseUnknown" xml:space="preserve">
+    <value>Confirm the WordPress database and endpoint.</value>
+  </data>
+  <data name="AppWpContentUnknown" xml:space="preserve">
+    <value>Confirm the content directory.</value>
+  </data>
+  <data name="AppWpUploadsUnknown" xml:space="preserve">
+    <value>Confirm the uploads directory.</value>
+  </data>
+  <data name="AppWpUploadsDefault" xml:space="preserve">
+    <value>Default uploads path assumed. Check upload_path and plugin settings.</value>
+  </data>
+  <data name="AppWpMultisite" xml:space="preserve">
+    <value>Multisite requires a per-site review.</value>
+  </data>
+  <data name="AppDovecotConfig" xml:space="preserve">
+    <value>Review Dovecot configuration and include files.</value>
+  </data>
+  <data name="AppDovecotLimit" xml:space="preserve">
+    <value>Dovecot configuration exceeds analysis limits.</value>
+  </data>
+  <data name="AppMailLocation" xml:space="preserve">
+    <value>Maildir location not established.</value>
+  </data>
+  <data name="AppMailTemplate" xml:space="preserve">
+    <value>Only the common mailbox root is known. Check individual paths.</value>
+  </data>
+  <data name="AppMailOverrides" xml:space="preserve">
+    <value>Check conditional and per-user settings.</value>
+  </data>
+  <data name="AppMailSql" xml:space="preserve">
+    <value>Confirm how mail accounts are stored and their database address.</value>
+  </data>
+  <data name="AppMailSqlAmbiguous" xml:space="preserve">
+    <value>Multiple mail database endpoints require review.</value>
   </data>
 </root>

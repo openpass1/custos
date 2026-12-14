@@ -15,12 +15,24 @@ internal sealed record AnalysisRequest(string[] Paths)
     public bool CheckDatabases { get; init; }
     public string? SqliteFile { get; init; }
 
+    public string[] WordPress { get; init; } = [];
+    public string? Sites { get; init; }
+    public string? Dovecot { get; init; }
+
+    [JsonIgnore]
+    internal bool HasApplications => WordPress.Length != 0 || Sites is not null || Dovecot is not null;
+
     internal bool IsValid() => Paths is { Length: <= MaxPaths } && Paths.All(ValidPath)
+        && WordPress is { Length: <= ApplicationInventory.MaxSites } && WordPress.All(ValidRoot)
+        && (Sites is null || ValidRoot(Sites)) && (Dovecot is null || ValidRoot(Dovecot))
+        && (!HasApplications || SqliteFile is null)
         && (TaskId is null ? Revision is null && !CheckDatabases
             : Guid.TryParseExact(TaskId, "D", out _) && Revision >= 0 && SqliteFile is null)
         && (SqliteFile is null || Paths.Length < MaxPaths && ValidPath(SqliteFile));
 
-    private static bool ValidPath(string path) => path is { Length: > 0 and <= 4096 } && path[0] == '/' && !path.Any(char.IsControl)
+    internal static bool ValidRoot(string path) => ValidPath(path) && path != "/" && !path.Contains("//", StringComparison.Ordinal);
+
+    internal static bool ValidPath(string path) => path is { Length: > 0 and <= 4096 } && path[0] == '/' && !path.Any(char.IsControl)
         && !path.Split('/').Any(piece => piece is "." or "..");
 }
 
@@ -28,6 +40,7 @@ internal sealed record AnalysisReport(DateTimeOffset ObservedAt, StorageInventor
 {
     public int SchemaVersion { get; init; } = 1;
     public string Mode { get; init; } = "metadata";
+    public ApplicationReview? Applications { get; init; }
     public bool SnapshotCreated { get; init; }
     public bool DatabaseConnectionAttempted { get; init; }
 }

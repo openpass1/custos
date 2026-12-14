@@ -1,0 +1,126 @@
+using System.Globalization;
+using System.Text;
+using Custos.Linux.Analysis;
+using Custos.Service.Platform;
+
+namespace Custos.Linux.Cli;
+
+internal static partial class Commands
+{
+    private static void WriteApplications(StringBuilder output, ApplicationReview review, StorageInventory storage)
+    {
+        output.AppendLine().AppendLine(LinuxStrings.AppPlans);
+        if (review.Incomplete)
+        {
+            output.AppendLine(LinuxStrings.AppIncomplete);
+        }
+        if (review.Plans.Length == 0)
+        {
+            output.AppendLine(LinuxStrings.AppNoPlans);
+        }
+        foreach (var plan in review.Plans)
+        {
+            string product = plan.Kind == "wordpress" ? "WordPress" : "Dovecot";
+            output.AppendLine(CultureInfo.InvariantCulture, $"{product} · {Terminal(plan.Root)} · {AppWords(plan.State)}");
+            foreach (var path in plan.Paths)
+            {
+                var fact = storage.Paths.FirstOrDefault(item => item.Path == path.Path);
+                string target = fact?.Resolved is { } actual && actual != path.Path ? $" → {Terminal(actual)}" : "";
+                string mount = fact?.MountId is { } id ? $" [#{id}]" : "";
+                string state = fact?.State == "found" ? "" : " · " + FactWords(fact?.State ?? "unknown");
+                output.AppendLine(CultureInfo.InvariantCulture, $"  {AppWords(path.Role)} · {Terminal(path.Path)}{target}{mount}{state}");
+            }
+            if (plan.Database is { } db && plan.Binding is { } binding)
+            {
+                string host = db.Host.Contains(':') ? $"[{db.Host}]" : db.Host;
+                string endpoint = db.Socket ?? (db.Port is { } port ? $"{host}:{port.ToString(CultureInfo.InvariantCulture)}" : host);
+                string engine = db.Family == "mysql" ? "MySQL/MariaDB" : "PostgreSQL";
+                output.AppendLine(CultureInfo.InvariantCulture, $"  {LinuxStrings.AppDb} · {engine} · {Terminal(endpoint)} · {Terminal(db.Name)}");
+                string source = binding.Source is { } number ? $" #{number}" : "";
+                output.AppendLine(CultureInfo.InvariantCulture, $"  {LinuxStrings.AppBinding}{source} · {AppWords(binding.Endpoint)}");
+                if (binding.Source is not null)
+                {
+                    output.AppendLine(CultureInfo.InvariantCulture, $"  {AppWords(binding.Selection)} · {AppWords(binding.Scope)} · {AppWords(binding.Visibility)}");
+                }
+                output.AppendLine("  " + AppWords(binding.Grants));
+            }
+            foreach (string issue in plan.Issues)
+            {
+                output.AppendLine(CultureInfo.InvariantCulture, $"  {LinuxStrings.AppNotice} · {AppWords(issue)}");
+            }
+        }
+        if (review.Changes is { } changes)
+        {
+            output.AppendLine().AppendLine(LinuxStrings.AppChanges);
+            if (changes.Length == 0 && !review.Incomplete)
+            {
+                output.AppendLine(LinuxStrings.AppUnchangedSummary);
+            }
+            foreach (var change in changes)
+            {
+                string path = change.Path is { } value ? $" · {Terminal(value)}" : "";
+                output.AppendLine(CultureInfo.InvariantCulture, $"  {Terminal(change.Root)} · {AppWords(change.Change)}{path}");
+            }
+        }
+        output.AppendLine(LinuxStrings.AppNote).AppendLine();
+    }
+
+    private static string AppWords(string code) => code switch
+    {
+        "site" => LinuxStrings.AppSite,
+        "config" => LinuxStrings.AppConfig,
+        "content" => LinuxStrings.AppContent,
+        "uploads" => LinuxStrings.AppUploads,
+        "mail" => LinuxStrings.AppMail,
+        "home" => LinuxStrings.AppHome,
+        "archive" => LinuxStrings.AppArchive,
+        "index" => LinuxStrings.AppIndex,
+        "control" => LinuxStrings.AppControl,
+        "transport_uncertain" => LinuxStrings.AppTransportUncertain,
+        "no_task" => LinuxStrings.AppNoTask,
+        "no_match" => LinuxStrings.AppNoMatch,
+        "ambiguous" => LinuxStrings.AppAmbiguous,
+        "configured" => LinuxStrings.AppConfigured,
+        "not_visible" => LinuxStrings.AppNotVisible,
+        "case_unknown" => LinuxStrings.AppCaseUnknown,
+        "selected" => LinuxStrings.AppSelected,
+        "excluded" => LinuxStrings.AppExcluded,
+        "single" => LinuxStrings.AppSingle,
+        "all" => LinuxStrings.AppAll,
+        "multiple" => LinuxStrings.AppMultiple,
+        "server_accounts" => LinuxStrings.AppServerAccounts,
+        "cluster_globals" => LinuxStrings.AppClusterGlobals,
+        "config_incomplete" => LinuxStrings.AppConfigIncomplete,
+        "path_unconfirmed" => LinuxStrings.AppPathUnconfirmed,
+        "probe_incomplete" => LinuxStrings.AppProbeIncomplete,
+        "added" => LinuxStrings.AppAdded,
+        "removed" => LinuxStrings.AppRemoved,
+        "not_observed" => LinuxStrings.AppNotObserved,
+        "changed" => LinuxStrings.AppChanged,
+        "unchanged" => LinuxStrings.AppUnchanged,
+        "blocked" => LinuxStrings.AppBlocked,
+        "database_changed" => LinuxStrings.AppDatabaseChanged,
+        "binding_changed" => LinuxStrings.AppBindingChanged,
+        "observations_changed" => LinuxStrings.AppObservationsChanged,
+        "path_added" => LinuxStrings.AppPathAdded,
+        "path_removed" => LinuxStrings.AppPathRemoved,
+        "target_changed" => LinuxStrings.AppTargetChanged,
+        "mount_missing" => LinuxStrings.AppMountMissing,
+        "mount_added" => LinuxStrings.AppMountAdded,
+        "mount_replaced" => LinuxStrings.AppMountReplaced,
+        "wp_config_unsupported" => LinuxStrings.AppWpConfigUnsupported,
+        "wp_database_unknown" => LinuxStrings.AppWpDatabaseUnknown,
+        "wp_content_unknown" => LinuxStrings.AppWpContentUnknown,
+        "wp_uploads_unknown" => LinuxStrings.AppWpUploadsUnknown,
+        "wp_uploads_default" => LinuxStrings.AppWpUploadsDefault,
+        "wp_multisite" => LinuxStrings.AppWpMultisite,
+        "dovecot_config" => LinuxStrings.AppDovecotConfig,
+        "dovecot_limit" => LinuxStrings.AppDovecotLimit,
+        "mail_location" => LinuxStrings.AppMailLocation,
+        "mail_template" => LinuxStrings.AppMailTemplate,
+        "mail_overrides" => LinuxStrings.AppMailOverrides,
+        "mail_sql" => LinuxStrings.AppMailSql,
+        "mail_sql_ambiguous" => LinuxStrings.AppMailSqlAmbiguous,
+        _ => FactWords(code),
+    };
+}

@@ -391,6 +391,39 @@ In schema version 1, `not_found`, `unknown` and `unsupported` distinguish absenc
 evidence and lack of support. The `snapshot` field is an estimate per mount. Review local paths and volume names
 before sharing the output. The report stays local.
 
+**WordPress and Dovecot plans for manual review.** Only application flags opt in to reading selected local
+configuration files. No application is launched. The report includes configured database names and endpoints.
+Keep it private. Passwords, configuration text and message bodies are omitted.
+
+```sh
+sudo custos analyze --wordpress /var/www/shop
+sudo custos analyze --sites /var/www --dovecot /etc/dovecot
+sudo custos analyze --sites /var/www --dovecot /etc/dovecot --task 'WebMail' --check-db
+umask 077
+sudo custos analyze --sites /var/www --dovecot /etc/dovecot --json > review.json
+sudo custos analyze --sites /var/www --dovecot /etc/dovecot --compare review.json
+```
+
+- Repeat `--wordpress` for individual roots containing `wp-config.php`, or use `--sites` to look one directory
+  below a parent. Up to eight sites in total. Only literal settings and simple path expressions are interpreted.
+  PHP is never executed. Review dynamic settings, Multisite, `upload_path` and plugin overrides manually.
+- Point `--dovecot` at a directory containing `dovecot.conf`. The reader covers a subset of Dovecot 2.3 Maildir
+  settings including local includes, namespaces, archives and SQL. For patterns like `/srv/mail/%d/%n`, review the
+  shared root and per-user overrides. Mail delivery, DNS and other server components are outside this review.
+- Configuration reads are confined to each selected root, using local regular UTF-8 files without symlinks,
+  up to 256 KiB per file and 1 MiB per search area. Check `applications.incomplete` for incomplete scans.
+  Data paths may be symlinks. The report shows their resolved targets and mount IDs.
+- Matching requires an unambiguous TCP host with an explicit port. Review localhost, sockets, duplicate matches
+  and ambiguous transport manually. Only `--task … --check-db` connects to saved task sources, including other
+  sources in that task. Application credentials and endpoints are never used to open connections. A visible
+  database does not guarantee access to all tables. A single-database dump can include server-wide accounts
+  and grants on MySQL/MariaDB or cluster roles and tablespaces on PostgreSQL.
+- Inspect `review.json` before using it as a reference on the same host. Repeat the same options for comparable
+  results. The CLI reads the reference locally. The service never receives it. See `applications.changes`
+  for added and missing apps, changed paths, database observations and mounts. A detached filesystem produces
+  `mount_missing` even if an empty directory remains. Session mount IDs are ignored across observations.
+  A `blocked` review does not modify a task or prevent scheduled runs.
+
 **Check backup paths.** Run `sudo custos test 'Documents'` to test a saved task by name or ID. The command shows queued
 and scanning states, detected conflicts and the path to the full report. Ctrl+C stops waiting while the service continues.
 Use `custos test --status 'Documents'` to read the current state or the last result. Exit code 0 means the configured task
