@@ -131,6 +131,12 @@ public sealed partial class RestoreEngine(IRunLog log, Action<RestoreProgress>? 
         }
 
         var chain = SetCatalog.RestoreChain(request.Sets, request.Set);
+        if (IsRemote(request.Set.Header) && request.Set.Header.BackupType == Model.BackupTypes.Incremental
+            && request.Set.Header.PreviousRunId is null)
+        {
+            result.Warnings++;
+            _log.Write(RunLogLevel.Warning, Messages.RestoreLegacyChain);
+        }
         _log.Write(RunLogLevel.Info, Messages.Format(Messages.RestoreStarted, request.Set.Header.SetName,
             request.TargetFolder ?? Messages.RestoreToOriginal, string.Join(", ", chain.Select(s => s.Header.SetName))));
         if (IsRemote(request.Set.Header))
@@ -143,7 +149,14 @@ public sealed partial class RestoreEngine(IRunLog log, Action<RestoreProgress>? 
         bool mapped = header.IsMappedPaths;
         var destinations = mapped ? new RestorePaths(request.WriteSession, cancellationToken) : null;
         var directories = new List<(string Root, string Path)>();
-        foreach (var (path, file, holder) in ResolveFiles(request, chain, cancellationToken).Values)
+        var entries = ResolveFiles(request, chain, cancellationToken);
+        if (!header.InPlace && header.BackupType == Model.BackupTypes.Incremental && header.PreviousRunId is null
+            && entries.Values.Any(item => item.Unconfirmed))
+        {
+            result.Warnings++;
+            _log.Write(RunLogLevel.Warning, Messages.RestoreLegacyChain);
+        }
+        foreach (var (path, file, holder, earlier, mismatch, _) in entries.Values)
         {
             string? root = null;
             bool unsafeSource = request.ConfinedSource &&
@@ -169,8 +182,14 @@ public sealed partial class RestoreEngine(IRunLog log, Action<RestoreProgress>? 
 
             if (holder is null)
             {
-                Failed(result, Messages.Format(Messages.RestoreNotInChain, path));
+                Failed(result, Messages.Format(mismatch ? Messages.RestoreWrongVersion : Messages.RestoreNotInChain, path));
                 continue;
+            }
+
+            if (earlier)
+            {
+                result.Warnings++;
+                _log.Write(RunLogLevel.Warning, Messages.Format(Messages.RestoreEarlierVersion, path));
             }
 
             if (file.IsDirectory)
@@ -251,7 +270,7 @@ public sealed partial class RestoreEngine(IRunLog log, Action<RestoreProgress>? 
         return result;
     }
 
-    private readonly record struct RestoreEntry(string Path, ManifestFile File, StoredSet? Holder);
+    private readonly record struct RestoreEntry(string Path, ManifestFile File, StoredSet? Holder, bool Earlier = false, bool Mismatch = false, bool Unconfirmed = false);
 
     // Every incremental manifest lists the whole source. Keep just the selected date and one earlier manifest
     // at a time: an x86 client can otherwise exhaust its address space reading a long chain of small increments.
@@ -302,11 +321,28 @@ public sealed partial class RestoreEngine(IRunLog log, Action<RestoreProgress>? 
                     }
                     if (!archiveMembers.Contains(key))
                     {
+                        if (i == chain.Count - 1)
+                        {
+                            // A source vanished after the selected archive had already emitted its manifest.
+                            selected[key] = item with { Earlier = true };
+                        }
                         continue;
                     }
                 }
 
-                selected[key] = new(item.Path, file, set);
+                // The holder's checksum alone says nothing about whether it is the requested version.
+                // This is particularly important for old manifests without a predecessor id.
+                if (!item.Earlier && !file.IsDirectory && (item.File.ModifiedUtc != file.ModifiedUtc ||
+                    item.File.Size != file.Size || item.File.Sha256 is not null && file.Sha256 is not null &&
+                    !string.Equals(item.File.Sha256, file.Sha256, StringComparison.OrdinalIgnoreCase)))
+                {
+                    selected[key] = item with { Mismatch = true };
+                    continue;
+                }
+
+                bool inherited = i != chain.Count - 1 && !file.IsDirectory && !item.Earlier;
+                var verified = inherited && item.File.Sha256 is not null ? file with { Sha256 = item.File.Sha256 } : file;
+                selected[key] = new(item.Path, verified, set, item.Earlier, Unconfirmed: inherited && item.File.Sha256 is null);
             }
         }
 

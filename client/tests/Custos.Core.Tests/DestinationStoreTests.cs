@@ -19,6 +19,76 @@ public sealed class DestinationStoreTests : IDisposable
 
     public void Dispose() => _temp.Dispose();
 
+    [Theory]
+    [InlineData("tree")]
+    [InlineData("file")]
+    [InlineData("empty")]
+    [InlineData("nested")]
+    public void Deleting_a_directory_link_never_enters_its_target(string operation)
+    {
+        string destination = _temp.Combine("destination");
+        string outside = _temp.Combine("other");
+        string link = Path.Combine(destination, "link");
+        Directory.CreateDirectory(destination);
+        Directory.CreateDirectory(outside);
+        File.WriteAllText(Path.Combine(outside, "keep"), "original data");
+        try
+        {
+            Directory.CreateSymbolicLink(link, outside);
+        }
+        catch (UnauthorizedAccessException) when (OperatingSystem.IsWindows())
+        {
+            Assert.Skip("Windows requires permission to create symbolic links.");
+        }
+
+        using var store = new LocalStore(destination);
+        var entry = Assert.Single(store.List(destination));
+        Assert.False(entry.IsFolder);
+        switch (operation)
+        {
+            case "tree": store.DeleteFolder(link + Path.DirectorySeparatorChar); break;
+            case "file": store.DeleteFile(entry.Path); break;
+            case "empty": Assert.True(store.RemoveEmptyFolder(link)); break;
+            case "nested": store.DeleteFolder(destination); break;
+        }
+
+        Assert.Equal("original data", File.ReadAllText(Path.Combine(outside, "keep")));
+        Assert.False(Directory.Exists(link));
+    }
+
+    [Theory]
+    [InlineData(TestDestinations.Local)]
+    [InlineData(TestDestinations.GDrive)]
+    [InlineData(TestDestinations.YaDisk)]
+    [InlineData(TestDestinations.Dropbox)]
+    public void Removing_the_wrong_kind_never_deletes_the_other_object(string kind)
+    {
+        using var store = TestDestinations.Open(kind, _platform, _temp);
+        string folder = store.Combine(store.Root, "keep");
+        store.CreateFolder(folder);
+        string file = store.Combine(folder, "child");
+        Put(store, file, [1, 2]);
+        store.DeleteFile(folder);
+        store.DeleteFolder(file);
+        store.RemoveEmptyFolder(file);
+        Assert.Equal(new byte[] { 1, 2 }, ReadAll(store, file));
+    }
+
+    [Theory]
+    [InlineData(@"sub\leaf")]
+    [InlineData("../bad")]
+    [InlineData("..")]
+    [InlineData(".")]
+    [InlineData("")]
+    [InlineData("n\0ul")]
+    public void A_remote_listing_name_must_not_change_the_target_path(string name)
+    {
+        using var store = new SftpStore(new TaskDestination { Kind = DestinationKinds.Sftp, Host = "example.invalid" },
+            new StoreAccount("test", "unused"));
+        Assert.Throws<StoreException>(() => store.ChildPath("/backup", name));
+        Assert.Equal("/backup/копия: 1 ☃", store.ChildPath("/backup", "копия: 1 ☃"));
+    }
+
     [Fact]
     public void A_unix_manifest_path_preserves_literal_names_where_the_target_accepts_them()
     {

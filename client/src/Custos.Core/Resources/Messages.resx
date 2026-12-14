@@ -94,8 +94,32 @@
   <data name="FullBecauseParentMissing" xml:space="preserve">
     <value>The full backup «{0}» is missing in {1}, so this one is full.</value>
   </data>
+  <data name="FullBecauseChain" xml:space="preserve">
+    <value>The previous chain in {0} cannot be confirmed. Starting a new full backup.</value>
+  </data>
+  <data name="RestoreChainBroken" xml:space="preserve">
+    <value>Set «{0}» needs run {1}. It is missing or does not belong to this chain.</value>
+  </data>
+  <data name="RestoreLegacyChain" xml:space="preserve">
+    <value>This older incremental set does not identify its predecessor. The exact chain cannot be confirmed.</value>
+  </data>
+  <data name="RestoreEarlierVersion" xml:space="preserve">
+    <value>The archive did not pack «{0}». An earlier version was used.</value>
+  </data>
+  <data name="RestoreWrongVersion" xml:space="preserve">
+    <value>The available version of «{0}» differs from the selected point. The file was not restored.</value>
+  </data>
   <data name="VssCreated" xml:space="preserve">
-    <value>Shadow copy (VSS) created.</value>
+    <value>VSS shadow copies created without application writers.</value>
+  </data>
+  <data name="SnapshotUnavailable" xml:space="preserve">
+    <value>No snapshot was created for these sources</value>
+  </data>
+  <data name="SnapshotPathUncovered" xml:space="preserve">
+    <value>The snapshot does not cover {0}.</value>
+  </data>
+  <data name="SnapshotLost" xml:space="preserve">
+    <value>The snapshot for {0} is no longer available or could not be verified.</value>
   </data>
   <data name="VssFailedContinue" xml:space="preserve">
     <value>Shadow copy (VSS) failed: {0}. Copying without it: files open in other programs may be skipped.</value>
@@ -488,6 +512,15 @@
   <data name="ConfigBadInterval" xml:space="preserve">
     <value>The interval must be from {0} to {1} minutes.</value>
   </data>
+  <data name="ConfigBadWeekday" xml:space="preserve">
+    <value>Use weekdays from 1 (Monday) to 7 (Sunday).</value>
+  </data>
+  <data name="ConfigBadMonthDay" xml:space="preserve">
+    <value>Use days from 1 to 31 or −1 for the last day of the month.</value>
+  </data>
+  <data name="ConfigNoSlots" xml:space="preserve">
+    <value>The schedule has no runs. Check its type, days and times, or choose manual start.</value>
+  </data>
   <data name="ConfigBadKeepFull" xml:space="preserve">
     <value>Keep at least one full backup.</value>
   </data>
@@ -821,6 +854,9 @@
   <data name="ArchiveItemDamaged" xml:space="preserve">
     <value>{0} in the archive is damaged.</value>
   </data>
+  <data name="ManifestChanged" xml:space="preserve">
+    <value>The backup at {0} has changed. Refresh the list of backups and select the copy again.</value>
+  </data>
   <data name="ManifestMissing" xml:space="preserve">
     <value>{0} has no custos-set.json: it was not made by CUSTOS or is damaged.</value>
   </data>
@@ -1064,6 +1100,9 @@
   <data name="DbNoAnswer" xml:space="preserve">
     <value>{0} gave no answer.</value>
   </data>
+  <data name="DbSocketPortMismatch" xml:space="preserve">
+    <value>The local database socket belongs to the server on port {0}. The task specifies port {1}. Check the server and account settings.</value>
+  </data>
   <data name="DbNameUnsupported" xml:space="preserve">
     <value>The database name «{0}» starts with «-» and cannot be passed to the dump program.</value>
   </data>
@@ -1199,6 +1238,9 @@ Load a database into an empty one: tables already there get in the way.</value>
   </data>
   <data name="RemotePathNotAbsolute" xml:space="preserve">
     <value>«{0}» is not an absolute Linux path (it must start with «/»).</value>
+  </data>
+  <data name="RemotePathComponents" xml:space="preserve">
+    <value>«{0}» must not contain empty, «.» or «..» path components.</value>
   </data>
   <data name="RemoteRootIsSlash" xml:space="preserve">
     <value>The whole disk «/» cannot be a folder to take: choose the folders you need.</value>
@@ -1958,7 +2000,10 @@ is missing on the new server gets the number of the old one. To see what a tar h
     <value>7z.dll was not found: {0}. Tasks with 7z cannot run; reinstall CUSTOS or put 7z.dll from 32-bit 7-Zip there.</value>
   </data>
   <data name="MacSnapshotCreated" xml:space="preserve">
-    <value>APFS snapshot of the disk made: the files are read from it.</value>
+    <value>APFS snapshot created for the startup disk's Data volume.</value>
+  </data>
+  <data name="MacSnapshotOffData" xml:space="preserve">
+    <value>The sources are outside the startup disk's Data volume</value>
   </data>
   <data name="MacSnapshotFailedContinue" xml:space="preserve">
     <value>APFS snapshot failed: {0}. Copying without it: files that change during the copy may be copied half-written.</value>
@@ -1979,7 +2024,7 @@ is missing on the new server gets the number of the old one. To see what a tar h
     <value>This package is CUSTOS for Linux; it is not installed here.</value>
   </data>
   <data name="LinuxSnapshotCreated" xml:space="preserve">
-    <value>Snapshot made ({0}): the files are read from it.</value>
+    <value>Snapshots created for {0}.</value>
   </data>
   <data name="LinuxSnapshotFailedContinue" xml:space="preserve">
     <value>No snapshot: {0}. Copying without it: files that change during the copy may be copied half-written.</value>
@@ -2136,6 +2181,12 @@ is missing on the new server gets the number of the old one. To see what a tar h
   </data>
   <data name="PathLimitVolumeNameBytes" xml:space="preserve">
     <value>The volume reports up to {0} UTF-8 bytes per name.</value>
+  </data>
+  <data name="SourceMountChanged" xml:space="preserve">
+    <value>The filesystem at “{1}” used by source “{0}” has changed or is no longer mounted. Check the volume before retrying.</value>
+  </data>
+  <data name="SourceMountStateInvalid" xml:space="preserve">
+    <value>The list of source volumes from the previous backup is unreadable. Check the task state.</value>
   </data>
   <data name="PathMountMissing" xml:space="preserve">
     <value>The expected filesystem is not mounted at “{0}”.</value>

@@ -9,7 +9,7 @@ use DateTimeZone;
 
 /**
  * Slots of a task schedule (A.9) in the agent's time zone, as the fake agent runs them. Daylight saving time as on
- * the Windows agent: a time skipped by the change runs right after it (30-minute steps), a time that happens twice
+ * the Windows agent: a time skipped by the change runs at the next valid minute, a time that happens twice
  * runs the first time.
  */
 final class Schedule
@@ -57,7 +57,7 @@ final class Schedule
     private static function wallClock(string $local, DateTimeZone $zone): int
     {
         $utc = new DateTimeZone('UTC');
-        for ($i = 0; $i < 8; $i++) {
+        for ($i = 0; $i < 240; $i++) {
             $time = (new DateTimeImmutable($local, $zone))->getTimestamp();
             if ((new DateTimeImmutable('@' . $time))->setTimezone($zone)->format('Y-m-d H:i') === $local) {
                 // The same wall-clock time may have happened earlier too (fall back): take the first one.
@@ -69,7 +69,7 @@ final class Schedule
                 return $time;
             }
             // Skipped by spring forward.
-            $local = (new DateTimeImmutable($local, $utc))->modify('+30 minutes')->format('Y-m-d H:i');
+            $local = (new DateTimeImmutable($local, $utc))->modify('+1 minute')->format('Y-m-d H:i');
         }
         return (new DateTimeImmutable($local, $zone))->getTimestamp();
     }

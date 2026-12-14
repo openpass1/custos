@@ -308,6 +308,7 @@ if ($showAccounts) {
 $foldOpen = fn(): string => $folded ? '' : ' open';
 // An error on saving puts a red dot on its section in the table of contents (where the error says which one).
 $errorMap = ['name' => 'general', 'name_long' => 'general', 'source_path' => 'sources', 'no_sources' => 'sources',
+             'ssh_only' => 'sources', 'ssh_mirror' => 'type',
              'dest_path' => 'destinations', 'no_destinations' => 'destinations', 'host' => 'destinations', 'bucket' => 'destinations',
              'webdav_address' => 'destinations',
              'usb_label' => 'destinations', 'unc' => 'destinations', 'worm_needs_sets' => 'destinations',
@@ -607,9 +608,10 @@ foreach ($errors as $error) {
         </div>
         <div data-show-if="schedule[type]=daily|weekly|interval">
             <span class="label-text"><?= e(t('task_form.schedule.days_of_week')) ?></span>
+            <input type="hidden" name="schedule[weekdays_shown]" value="1">
             <div class="row-fields">
                 <?php $weekdays = array_map('intval', (array) ($schedule['days_of_week'] ?? [])); ?>
-                <?php if ($weekdays === [] && in_array($scheduleType, ['daily', 'interval'], true)) { $weekdays = range(1, 7); } ?>
+                <?php if ($weekdays === [] && empty($schedule['_empty_selection']) && in_array($scheduleType, ['daily', 'interval'], true)) { $weekdays = range(1, 7); } ?>
                 <?php for ($d = 1; $d <= 7; $d++): ?>
                     <label class="check"><input type="checkbox" name="schedule[days_of_week][]" value="<?= $d ?>"<?= checked(in_array($d, $weekdays, true)) ?>> <?= e(t('weekday.' . $d)) ?></label>
                 <?php endfor ?>

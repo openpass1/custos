@@ -74,17 +74,19 @@ final class Storage
         $worst = [];
         if ($limit > 0) {
             foreach ($this->db->all(
-                "SELECT f.agent_id, f.task_id, f.destination_id, f.days_left, t.data AS task_data,
-                        (SELECT s.path FROM storage_space s
-                         WHERE s.agent_id = f.agent_id AND s.task_id = f.task_id AND s.destination_id = f.destination_id
-                         ORDER BY s.id DESC LIMIT 1) AS path
+                "SELECT f.agent_id, f.task_id, f.destination_id, f.location_key, f.days_left, t.data AS task_data, s.kind, s.path
                  FROM storage_forecasts f
+                 JOIN storage_space s ON s.id = (
+                     SELECT l.id FROM storage_space l
+                     WHERE l.agent_id = f.agent_id AND l.task_id = f.task_id AND l.destination_id = f.destination_id
+                     ORDER BY l.recorded_at DESC, l.id DESC LIMIT 1
+                 ) AND s.location_key <=> f.location_key
                  JOIN agents a ON a.id = f.agent_id AND a.status = 'approved'
                  JOIN tasks t ON t.agent_id = f.agent_id AND t.id = f.task_id AND t.deleted = 0 AND t.enabled = 1
                  WHERE f.state = 'filling' AND f.days_left <= ?",
                 [$keepUpTo]
             ) as $row) {
-                if (!self::taskHas($row['task_data'], $row['destination_id'])) {
+                if (!self::taskHas($row)) {
                     continue;
                 }
                 $key = $row['agent_id'] . '/' . $row['task_id'];
@@ -126,25 +128,36 @@ final class Storage
     {
         $since = Time::db($now - self::WINDOW_DAYS * 86400);
         $series = [];
+        $locations = $paths = [];
         foreach ($this->db->all(
-            'SELECT agent_id, task_id, destination_id, free_bytes, recorded_at FROM storage_space
+            'SELECT agent_id, task_id, destination_id, location_key, kind, path, free_bytes, recorded_at FROM storage_space
              WHERE recorded_at >= ? AND free_bytes IS NOT NULL ORDER BY recorded_at, id',
             [$since]
         ) as $row) {
-            $series[$row['agent_id'] . '/' . $row['task_id'] . '/' . $row['destination_id']][] = [Time::unix($row['recorded_at']), (float) $row['free_bytes']];
+            $key = $row['agent_id'] . '/' . $row['task_id'] . '/' . $row['destination_id'];
+            // Never fit a trend through measurements from different folders. For pre-upgrade rows the
+            // reported kind and path are the only location information that survived.
+            $path = [$row['kind'], $row['path']];
+            if (isset($paths[$key]) && ($paths[$key] !== $path
+                || (isset($locations[$key], $row['location_key']) && $locations[$key] !== $row['location_key']))) {
+                $series[$key] = [];
+            }
+            $locations[$key] = $row['location_key'];
+            $paths[$key] = $path;
+            $series[$key][] = [Time::unix($row['recorded_at']), (float) $row['free_bytes']];
         }
         $computed = Time::db($now);
-        $this->db->transaction(function () use ($series, $computed) {
+        $this->db->transaction(function () use ($series, $locations, $computed) {
             $this->db->exec('DELETE FROM storage_forecasts');
             foreach ($series as $key => $points) {
                 [$agentId, $taskId, $destinationId] = explode('/', $key);
                 $f = self::forecast($points);
                 $this->db->exec(
                     'INSERT INTO storage_forecasts (agent_id, task_id, destination_id, state, points, first_at, last_at, free_bytes,
-                                                    slope_bytes_day, days_left, computed_at)
-                     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+                                                    slope_bytes_day, days_left, computed_at, location_key)
+                     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
                     [$agentId, $taskId, $destinationId, $f['state'], count($points), Time::db($points[0][0]), Time::db(end($points)[0]),
-                     (int) end($points)[1], $f['slope'] === null ? null : (string) round($f['slope'], 3), $f['days_left'], $computed]
+                     (int) end($points)[1], $f['slope'] === null ? null : (string) round($f['slope'], 3), $f['days_left'], $computed, $locations[$key]]
                 );
             }
         });
@@ -196,8 +209,8 @@ final class Storage
         $rows = $this->db->all(
             'SELECT s.*, t.name AS task_name, t.deleted, t.data AS task_data
              FROM storage_space s
-             JOIN (SELECT task_id, destination_id, MAX(id) AS id FROM storage_space WHERE agent_id = ? GROUP BY task_id, destination_id) last
-               ON last.id = s.id
+             JOIN (SELECT id, ROW_NUMBER() OVER (PARTITION BY task_id, destination_id ORDER BY recorded_at DESC, id DESC) AS row_no
+                   FROM storage_space WHERE agent_id = ?) last ON last.id = s.id AND last.row_no = 1
              LEFT JOIN tasks t ON t.agent_id = s.agent_id AND t.id = s.task_id
              ORDER BY t.name, s.path',
             [$agentId]
@@ -216,12 +229,13 @@ final class Storage
         $result = [];
         foreach ($rows as $row) {
             // Destinations of deleted tasks, and destinations removed from a task, are no longer reported: skip them.
-            if ($row['task_name'] === null || (int) $row['deleted'] === 1 || !self::taskHas($row['task_data'], $row['destination_id'])) {
+            if ($row['task_name'] === null || (int) $row['deleted'] === 1 || !self::taskHas($row)) {
                 continue;
             }
             $key = $row['task_id'] . '/' . $row['destination_id'];
             unset($row['task_data']);
-            $row['forecast'] = $forecasts[$key] ?? null;
+            $row['forecast'] = ($forecasts[$key]['location_key'] ?? null) !== $row['location_key']
+                ? null : ($forecasts[$key] ?? null);
             $row['soon'] = $this->soon($row['forecast']['state'] ?? null, $row['forecast']['days_left'] ?? null);
             $row['sets'] = $sets[$key] ?? [];
             $row['bad_sets'] = count(array_filter($row['sets'], fn($s) => $s['verify_ok'] !== null && (int) $s['verify_ok'] === 0));
@@ -239,19 +253,20 @@ final class Storage
     public function summary(): array
     {
         $rows = $this->db->all(
-            "SELECT s.agent_id, s.task_id, s.destination_id, s.kind, s.path, s.free_bytes, s.total_bytes, s.recorded_at, a.hostname, a.display_name,
+            "SELECT s.agent_id, s.task_id, s.destination_id, s.location_key, s.kind, s.path, s.free_bytes, s.total_bytes, s.recorded_at, a.hostname, a.display_name,
                     t.data AS task_data, f.state, f.days_left
              FROM storage_space s
-             JOIN (SELECT agent_id, task_id, destination_id, MAX(id) AS id FROM storage_space GROUP BY agent_id, task_id, destination_id) last
-               ON last.id = s.id
+             JOIN (SELECT id, ROW_NUMBER() OVER (PARTITION BY agent_id, task_id, destination_id ORDER BY recorded_at DESC, id DESC) AS row_no
+                   FROM storage_space) last ON last.id = s.id AND last.row_no = 1
              JOIN agents a ON a.id = s.agent_id AND a.status = 'approved'
              JOIN tasks t ON t.agent_id = s.agent_id AND t.id = s.task_id AND t.deleted = 0
              LEFT JOIN storage_forecasts f ON f.agent_id = s.agent_id AND f.task_id = s.task_id AND f.destination_id = s.destination_id
+               AND f.location_key <=> s.location_key
              WHERE s.free_bytes IS NOT NULL"
         );
         $least = $soonest = null;
         foreach ($rows as $row) {
-            if (!self::taskHas($row['task_data'], $row['destination_id'])) {
+            if (!self::taskHas($row)) {
                 continue;
             }
             unset($row['task_data']);
@@ -267,15 +282,17 @@ final class Storage
     }
 
     /** Whether the task (its JSON) still has this destination. */
-    private static function taskHas(?string $taskData, string $destinationId): bool
+    private static function taskHas(array $row): bool
     {
-        $task = json_decode((string) $taskData, true);
+        $task = json_decode((string) $row['task_data'], true);
         if (!is_array($task)) {
             return false;
         }
         foreach ((array) ($task['destinations'] ?? []) as $d) {
-            if (is_array($d) && strtolower((string) ($d['id'] ?? '')) === $destinationId) {
-                return true;
+            if (is_array($d) && strtolower((string) ($d['id'] ?? '')) === $row['destination_id']) {
+                return $row['location_key'] === null
+                    ? StorageLocation::matchesReport($d, $row['kind'], $row['path'])
+                    : StorageLocation::inventoryKey($d) === $row['location_key'];
             }
         }
         return false;

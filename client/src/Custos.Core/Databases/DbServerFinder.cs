@@ -50,12 +50,19 @@ public static partial class DbServerFinder
         return found;
     }
 
-    /// <summary>What a folder of programs is: its engine and version, or null if it holds none of the programs.</summary>
-    public static DbBinFolder? Describe(string binDir)
+    /// <summary>The process identifies a running server even when several clients share a folder such as /usr/bin.
+    /// Only a search for offline installations infers the engine from the programs in the folder.</summary>
+    public static DbBinFolder? Describe(string binDir, string? runningEngine = null)
     {
-        if (DbTools.EngineOf(binDir) is not { } engine)
+        if ((runningEngine ?? DbTools.EngineOf(binDir)) is not { } engine)
         {
             return null;
+        }
+
+        // Older MariaDB installations also use the process name mysqld.
+        if (engine == DbEngines.MySql && binDir.Contains("mariadb", StringComparison.OrdinalIgnoreCase))
+        {
+            engine = DbEngines.MariaDb;
         }
 
         string? tool = DbTools.DumpTool(binDir, engine);

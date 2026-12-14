@@ -10,6 +10,9 @@ namespace Custos.Core.Model;
 /// </summary>
 public sealed class TaskDefinition
 {
+    /// <summary>Queue priority range shared by the desktop editors and Monitor.</summary>
+    public const int PriorityLimit = 1000;
+
     public string Id { get; set; } = NewId();
 
     public int Revision { get; set; }

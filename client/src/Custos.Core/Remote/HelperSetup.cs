@@ -115,9 +115,15 @@ public static partial class HelperSetup
                 return Messages.Format(Messages.RemotePathNotAbsolute, value);
             }
 
-            if (Normalize(value).Length == 0)
+            string normalized = Normalize(value);
+            if (normalized.Length == 0)
             {
                 return Messages.RemoteRootIsSlash;
+            }
+
+            if (normalized[1..].Split('/').Any(part => part is "" or "." or ".."))
+            {
+                return Messages.Format(Messages.RemotePathComponents, value);
             }
         }
 

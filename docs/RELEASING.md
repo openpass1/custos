@@ -4,6 +4,9 @@
 
 Run [Actions → Release](https://github.com/openpass1/custos/actions/workflows/release.yml) from `main` after
 merging the changes. Use the version in the top section of the corresponding changelog.
+For a full release, use **Run workflow** three times. Select `server` for Monitor,
+`client` with all four checkboxes selected for Windows, macOS and Linux, then `client-legacy` for Legacy.
+Each part has its own version and draft. The platform checkboxes apply only to `client`.
 
 | Release | Select | Files to check in the draft |
 | --- | --- | --- |
@@ -12,7 +15,7 @@ merging the changes. Use the version in the top section of the corresponding cha
 | Linux agent | `client` and **Linux**, clear **Linux Desktop** if releasing only the server agent | `custos-linux-<version>.zip`, `custos-linux-x64.tar.gz` and `custos-linux-arm64.tar.gz` |
 | Linux Desktop | `client`, **Linux** and **Linux Desktop** | The Linux agent files, plus DEB, RPM and standalone GUI archives for x64 and ARM64 |
 | Windows 7 SP1 and 8.1 | `client-legacy` | `CUSTOS-Legacy-Setup-<version>.exe` and `custos-legacy-<version>.zip` |
-| CUSTOS Monitor | `server` | `custos-server-<version>.zip` and `install.sh` |
+| CUSTOS Monitor | `server` | `custos-server-<version>.zip`, `install.sh` and `CUSTOS-Monitor-Setup-<version>-x64.exe` |
 
 ## Choose the version
 

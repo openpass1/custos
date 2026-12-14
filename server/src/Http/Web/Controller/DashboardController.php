@@ -69,7 +69,8 @@ final class DashboardController extends Controller
             // Each edition of the program is compared with its own current version; 7-Zip only on the standard one,
             // the only one the site updates it on.
             'versions' => self::distribution($db->all(
-                "SELECT agent_version AS version, edition, COUNT(*) AS n FROM agents WHERE status = 'approved' GROUP BY agent_version, edition"
+                "SELECT agent_version AS version, edition, linux_client, COUNT(*) AS n FROM agents
+                 WHERE status = 'approved' GROUP BY agent_version, edition, linux_client"
             )),
             'sevenZipVersions' => self::distribution($db->all(
                 "SELECT sevenzip_version AS version, COUNT(*) AS n FROM agents
@@ -91,7 +92,9 @@ final class DashboardController extends Controller
     /** Versions with their number of machines, newest first. */
     private static function distribution(array $rows): array
     {
-        usort($rows, fn($a, $b) => version_compare((string) $b['version'], (string) $a['version']) ?: strcmp((string) ($a['edition'] ?? ''), (string) ($b['edition'] ?? '')));
+        usort($rows, fn($a, $b) => version_compare((string) $b['version'], (string) $a['version'])
+            ?: strcmp($a['edition'] ?? '', $b['edition'] ?? '')
+            ?: strcmp($a['linux_client'] ?? '', $b['linux_client'] ?? ''));
         return $rows;
     }
 }

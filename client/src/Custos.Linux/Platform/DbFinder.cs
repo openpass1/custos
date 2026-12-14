@@ -50,7 +50,7 @@ internal static partial class DbFinder
                     }
 
                     string? folder = ToolFolder(engine);
-                    var described = folder is null ? null : DbServerFinder.Describe(folder);
+                    var described = folder is null ? null : DbServerFinder.Describe(folder, engine);
                     int actualPort = port?.Port ?? DbEngines.DefaultPort(engine);
                     string host = port?.Host ?? "localhost";
                     if (!seen.Add(engine + "|" + host + "|" + actualPort))
@@ -123,9 +123,8 @@ internal static partial class DbFinder
     }
 
     /// <summary>
-    /// How to reach a server of this computer without a password: MySQL and MariaDB through their socket as root
-    /// (unix_socket or auth_socket of root, as on Debian and Ubuntu), PostgreSQL through its socket as the account
-    /// postgres (peer authentication). Null when the server is not on this computer.
+    /// MySQL and MariaDB on their default port use socket authentication as root. A non-standard port identifies a
+    /// different endpoint and must go over TCP. PostgreSQL has a separate socket name per port (peer authentication).
     /// </summary>
     public static DbLocalAccess? LocalAccess(TaskDatabaseServer server)
     {
@@ -137,7 +136,9 @@ internal static partial class DbFinder
 
         if (server.Engine != DbEngines.PostgreSql)
         {
-            return new DbLocalAccess(MySqlSockets.FirstOrDefault(File.Exists));
+            return server.Port is null || server.Port == DbEngines.DefaultPort(server.Engine)
+                ? new DbLocalAccess(MySqlSockets.FirstOrDefault(File.Exists))
+                : null;
         }
 
         int port = server.Port ?? DbEngines.DefaultPort(server.Engine);
@@ -149,7 +150,8 @@ internal static partial class DbFinder
 
     /// <summary>"localhost", "127.0.0.1", "::1" or nothing.</summary>
     internal static bool IsThisComputer(string? host) =>
-        string.IsNullOrWhiteSpace(host) || host.Trim() is "localhost" or "127.0.0.1" or "::1" or "[::1]";
+        string.IsNullOrWhiteSpace(host) || host.Trim().Equals("localhost", StringComparison.OrdinalIgnoreCase)
+        || host.Trim() is "127.0.0.1" or "::1" or "[::1]";
 
     /// <summary>The address and lowest TCP port each process listens on, from <c>ss -ltnpH</c>.</summary>
     private static Dictionary<int, (string Host, int Port)?> Listening()

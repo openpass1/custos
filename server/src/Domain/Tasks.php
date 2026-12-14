@@ -35,20 +35,20 @@ final class Tasks
     public function refreshRunCache(string $agentId, string $taskId): void
     {
         $last = $this->db->one(
-            'SELECT id, status, started_at FROM runs
+            'SELECT id, status, started_at, anomaly FROM runs
              WHERE agent_id = ? AND task_id = ? AND finished_at IS NOT NULL
-             ORDER BY started_at DESC LIMIT 1',
+             ORDER BY started_at DESC, finished_at DESC, received_at DESC, id DESC LIMIT 1',
             [$agentId, $taskId]
         );
-        $result = $this->db->one(
-            "SELECT id, status FROM runs
+        $result = ($last['status'] ?? null) !== 'aborted' ? $last : $this->db->one(
+            "SELECT id, status, started_at, anomaly FROM runs
              WHERE agent_id = ? AND task_id = ? AND finished_at IS NOT NULL AND status <> 'aborted'
-             ORDER BY started_at DESC LIMIT 1",
+             ORDER BY started_at DESC, finished_at DESC, received_at DESC, id DESC LIMIT 1",
             [$agentId, $taskId]
         );
-        $success = $this->db->one(
+        $success = in_array($result['status'] ?? null, ['success', 'warning'], true) ? $result : $this->db->one(
             "SELECT started_at, anomaly FROM runs WHERE agent_id = ? AND task_id = ? AND status IN ('success', 'warning')
-             ORDER BY started_at DESC LIMIT 1",
+             ORDER BY started_at DESC, finished_at DESC, received_at DESC, id DESC LIMIT 1",
             [$agentId, $taskId]
         );
         $this->db->exec(

@@ -43,10 +43,11 @@ final class Installers
     public function saved(): array
     {
         $saved = [];
-        foreach (glob($this->dir . '/*') ?: [] as $path) {
-            $file = self::identify(basename($path));
-            if ($file !== null && is_file($path)) {
-                $saved[$file['name']] = $file;
+        // The configured data directory is a literal path, even if it contains brackets.
+        foreach (@scandir($this->dir, SCANDIR_SORT_NONE) ?: [] as $name) {
+            $file = self::identify($name);
+            if ($file !== null && is_file($this->dir . '/' . $name)) {
+                $saved[$name] = $file;
             }
         }
         uasort($saved, static fn($a, $b) => version_compare($b['version'], $a['version']));

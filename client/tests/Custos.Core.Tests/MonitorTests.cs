@@ -6,6 +6,7 @@ using System.Text.Json.Nodes;
 using Custos.Core.Agent;
 using Custos.Core.Backup;
 using Custos.Core.Ipc;
+using Custos.Core.Json;
 using Custos.Core.Model;
 using Custos.Core.Monitor;
 using Custos.Core.Storage;
@@ -224,11 +225,12 @@ public sealed class OutboxTests : IDisposable
     {
         var at = new DateTimeOffset(2026, 11, 12, 9, 0, 0, TimeSpan.Zero);
         _database.SaveSetChecks("task", [new SetCheck("dest-a", "Set 1", true), new SetCheck("dest-a", "Set 2", false)], at);
-        _database.SaveSetChecks("task", [new SetCheck("DEST-A", "Set 1", false)], at.AddDays(1));
+        _database.SaveSetChecks("task", [new SetCheck("DEST-A", "Set 1", false, "new")], at.AddDays(1));
+        _database.SaveSetChecks("task", [new SetCheck("dest-a", "Set 1", true, "old")], at);
 
         var checks = _database.GetSetChecks("task");
-        Assert.Equal((at.AddDays(1), false), checks[("DEST-A", "Set 1")]);
-        Assert.Equal((at, false), checks[("DEST-A", "Set 2")]);
+        Assert.Equal((at.AddDays(1), false, "new"), checks[("DEST-A", "Set 1")]);
+        Assert.Equal((at, false, (string?)null), checks[("DEST-A", "Set 2")]);
 
         _database.ForgetTask("task");
         Assert.Empty(_database.GetSetChecks("task"));
@@ -431,6 +433,69 @@ public sealed class ServerConfigTests : IDisposable
     }
 
     [Fact]
+    public void Remote_edits_keep_only_the_local_profile_and_the_locally_confirmed_ssh_host()
+    {
+        var key = _store.CreateSshKey("custos", "test");
+        var source = new TaskSource
+        {
+            Kind = SourceKinds.Ssh, Host = "files.example.org", Port = 22, User = "custos",
+            CredentialId = key.Id, HostKeySha256 = "SHA256:" + new string('A', 43),
+        };
+        var incoming = new TaskDefinition { Name = "Files", Sources = [source], ProfileSid = "from-monitor" };
+        TaskDefinition Accept(int revision) => _store.UpsertFromServer(
+            JsonSerializer.SerializeToElement(incoming, ConfigJsonContext.Default.TaskDefinition), revision, [], Now).Saved;
+
+        var created = Accept(0);
+        Assert.Null(created.ProfileSid);
+        Assert.Null(created.Sources[0].HostKeySha256);
+
+        string localKey = "SHA256:" + new string('B', 43);
+        created.Sources[0].HostKeySha256 = localKey;
+        created.ProfileSid = "local-profile";
+        _store.SaveTask(created, 1, "local:a", Now);
+        source.Host = "FILES.example.org";
+        var updated = Accept(2);
+        Assert.Equal("local-profile", updated.ProfileSid);
+        Assert.Equal(localKey, updated.Sources[0].HostKeySha256);
+
+        source.Port = 2222;
+        Assert.Null(Accept(3).Sources[0].HostKeySha256);
+        source.Host = "other.example.org";
+        Assert.Null(Accept(4).Sources[0].HostKeySha256);
+    }
+
+    [Theory]
+    [InlineData(CredentialKinds.SshKey)]
+    [InlineData(CredentialKinds.GDrive)]
+    [InlineData(CredentialKinds.ArchivePassword)]
+    public void New_accounts_are_checked_against_their_use_before_import_or_monitor_save(string requiredKind)
+    {
+        var task = new TaskDefinition { Name = "Documents" };
+        switch (requiredKind)
+        {
+            case CredentialKinds.SshKey:
+                task.Sources.Add(new TaskSource { Kind = SourceKinds.Ssh, Host = "files.example.org", User = "custos", CredentialId = CredentialId });
+                break;
+            case CredentialKinds.GDrive:
+                task.Destinations.Add(new TaskDestination { Kind = DestinationKinds.GDrive, CredentialId = CredentialId });
+                break;
+            case CredentialKinds.ArchivePassword:
+                task.Archive = new ArchiveOptions { Encrypt = true, Format = ArchiveFormats.Zip, PasswordCredentialId = CredentialId };
+                break;
+        }
+
+        var wrong = new Credential { Id = CredentialId, Kind = CredentialKinds.Sftp, User = "user" };
+        var sent = new ServerCredential(wrong.Id, wrong.Kind, wrong.User, null, "test");
+        var json = JsonSerializer.SerializeToElement(task, ConfigJsonContext.Default.TaskDefinition);
+        Assert.Throws<ConfigException>(() => _store.UpsertFromServer(json, 0, [sent], Now));
+        Assert.Throws<ConfigException>(() => _store.Import([task], [(wrong, "test")], "local:a", Now, keepIds: true));
+        Assert.Empty(_store.GetCredentials());
+        Assert.Empty(_store.GetTasks());
+        _store.SaveCredential(wrong, "test");
+        Assert.Throws<ConfigException>(() => _store.SaveTask(task, null, "local:a", Now));
+    }
+
+    [Fact]
     public void Settings_from_the_server_never_touch_the_local_ones()
     {
         _store.SetServerUrl("https://custos.example.lan");
@@ -533,6 +598,41 @@ public sealed class ServerLinkTests : IDisposable
     private string State => _link.Describe().State;
 
     private static CancellationToken Token => TestContext.Current.CancellationToken;
+
+    [Fact]
+    public void Linux_client_type_is_optional_and_independent_of_the_update_edition()
+    {
+        var registration = _host.DescribeMachine("test");
+        var heartbeat = _host.DescribeState();
+        JsonObject Register() => JsonNode.Parse(JsonSerializer.SerializeToUtf8Bytes(registration, MonitorJsonContext.Default.RegisterBody))!.AsObject();
+        JsonObject Beat() => JsonNode.Parse(JsonSerializer.SerializeToUtf8Bytes(heartbeat, MonitorJsonContext.Default.HeartbeatBody))!.AsObject();
+        Assert.False(Register().ContainsKey("linux_client"));
+        Assert.False(Beat().ContainsKey("linux_client"));
+        registration.Edition = heartbeat.Edition = "linux";
+        registration.LinuxClient = "cli";
+        heartbeat.LinuxClient = "cli_gui";
+        Assert.Equal("cli", Register()["linux_client"]!.GetValue<string>());
+        Assert.Equal("cli_gui", Beat()["linux_client"]!.GetValue<string>());
+        Assert.Equal("linux", Beat()["edition"]!.GetValue<string>());
+    }
+
+    [Fact]
+    public async Task Signed_heartbeats_can_refresh_the_OS_without_registering_again()
+    {
+        await Approved();
+        _server.Requests.Clear();
+        _time.Advance(TimeSpan.FromSeconds(61));
+        await _link.StepAsync(Token);
+        Assert.False(Assert.Single(_server.To("agent/heartbeat")).Json.AsObject().ContainsKey("os"));
+        _server.Requests.Clear();
+        _host.HeartbeatOs = "Windows 11 Pro 25H2 (26200.1234)";
+        _time.Advance(TimeSpan.FromSeconds(61));
+        await _link.StepAsync(Token);
+        var beat = Assert.Single(_server.To("agent/heartbeat"));
+        Assert.True(beat.SignatureValid);
+        Assert.Equal(_host.HeartbeatOs, beat.Json["os"]!.GetValue<string>());
+        Assert.Empty(_server.To("agent/register"));
+    }
 
     [Fact]
     public async Task Signed_heartbeats_distinguish_unsupported_pending_and_finished_path_checks()

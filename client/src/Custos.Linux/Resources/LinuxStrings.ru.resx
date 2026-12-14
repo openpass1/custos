@@ -41,7 +41,16 @@
     <value>в снимке нет папки {0}</value>
   </data>
   <data name="NestedSubvolumes" xml:space="preserve">
-    <value>(ещё вложенных подтомов без снимка: {0})</value>
+    <value>Снимок btrfs не охватывает вложенные подтома ({0}), включая {1}. При продолжении они будут читаться без снимка.</value>
+  </data>
+  <data name="ReasonBtrfsList" xml:space="preserve">
+    <value>Не удалось определить вложенные подтома btrfs в {0}</value>
+  </data>
+  <data name="ReasonZfsSubtree" xml:space="preserve">
+    <value>{0} — отдельно подключённая папка набора данных ZFS {1}</value>
+  </data>
+  <data name="ReasonNoMount" xml:space="preserve">
+    <value>Не удалось определить точку монтирования для {0}</value>
   </data>
   <data name="SnapshotOverflowed" xml:space="preserve">
     <value>Снимку LVM тома {0} не хватило места ({1}), пока читались файлы, поэтому прочитанному нельзя доверять. Дайте группе томов {2} больше свободного места: см. custos snapshots.</value>
@@ -210,6 +219,12 @@ custos paths &lt;имя или ID задания&gt; --shorten on|off
   </data>
   <data name="CliQueued" xml:space="preserve">
     <value>Поставлено в очередь.</value>
+  </data>
+  <data name="CliNothingQueued" xml:space="preserve">
+    <value>В очередь не добавлено ни одного задания. Проверьте включённые задания и текущие запуски командой custos status.</value>
+  </data>
+  <data name="CliNothingToStop" xml:space="preserve">
+    <value>Останавливать нечего. Проверьте текущие запуски командой custos status.</value>
   </data>
   <data name="CliNoSuchTask" xml:space="preserve">
     <value>нет задания «{0}», список: custos status</value>

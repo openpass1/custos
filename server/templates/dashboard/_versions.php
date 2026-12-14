@@ -1,6 +1,6 @@
 <?php
 /**
- * @var list<array{version: ?string, edition: string, n: int}> $versions @var list<array{version: string, n: int}> $sevenZipVersions
+ * @var list<array{version: ?string, edition: string, linux_client: ?string, n: int}> $versions @var list<array{version: string, n: int}> $sevenZipVersions
  * @var ?string $currentVersion @var array<string, ?string> $editionVersions current version of each other edition (legacy, macos, linux)
  * @var ?string $latestSevenZip
  */
@@ -15,7 +15,7 @@ $old = fn(?string $have, ?string $want) => $want !== null && (string) $have !== 
         <?php foreach ($versions as $v): ?>
             <?php $kind = Packages::agentKind($v); $want = $kind === 'agent' ? $currentVersion : ($editionVersions[$kind] ?? null); ?>
             <tr>
-                <td>CUSTOS <?= e((string) $v['version'] === '' ? '?' : $v['version']) ?><?= edition_badge($v) ?>
+                <td>CUSTOS <?= e((string) $v['version'] === '' ? '?' : $v['version']) ?> <?= edition_badge($v) ?>
                     <?php if ($want !== null && $v['version'] === $want): ?><?= badge('ok', t('updates.is_current')) ?>
                     <?php elseif ($old($v['version'], $want)): ?><?= badge('warning', t('updates.old')) ?><?php endif ?></td>
                 <td class="num"><?= e(t('dashboard.versions.machines', ['n' => (int) $v['n']])) ?></td>

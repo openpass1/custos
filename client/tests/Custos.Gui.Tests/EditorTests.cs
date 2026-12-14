@@ -30,6 +30,7 @@ public sealed class EditorTests
     public void Every_kind_of_schedule_comes_back_unchanged(string type) => Sta.Run("ru-RU", () =>
     {
         var task = Samples.Office();
+        task.Priority = -750; // A value entered in Monitor must remain unchanged.
         task.Schedule = type switch
         {
             ScheduleTypes.Daily => new ScheduleOptions { Type = type, Times = ["02:00"], DaysOfWeek = [1, 2, 3, 4, 5] },

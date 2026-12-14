@@ -1063,7 +1063,7 @@ internal sealed class SchedulePage : EditorPage
         _times.Text = string.Join(", ", schedule.Times);
         for (int i = 0; i < 7; i++)
         {
-            _dayBoxes[i].Checked = schedule.DaysOfWeek.Count == 0 || schedule.DaysOfWeek.Contains(i + 1);
+            _dayBoxes[i].Checked = (schedule.DaysOfWeek.Count == 0 && schedule.Type != ScheduleTypes.Weekly) || schedule.DaysOfWeek.Contains(i + 1);
         }
 
         _monthDays.Days = schedule.DaysOfMonth;
@@ -1159,15 +1159,10 @@ internal sealed class SchedulePage : EditorPage
         {
             case ScheduleTypes.Daily or ScheduleTypes.Weekly or ScheduleTypes.Monthly when schedule.Times.Count == 0:
                 return (null, Strings.ErrorNoTimes);
-            case ScheduleTypes.Weekly or ScheduleTypes.Daily when schedule.DaysOfWeek.Count == 0:
+            case ScheduleTypes.Weekly or ScheduleTypes.Daily or ScheduleTypes.Interval when schedule.DaysOfWeek.Count == 0:
                 return (null, Strings.ErrorNoWeekdays);
             case ScheduleTypes.Monthly when schedule.DaysOfMonth.Count == 0:
                 return (null, Strings.ErrorNoMonthDays);
-        }
-
-        if (schedule.Type is ScheduleTypes.Daily or ScheduleTypes.Interval && schedule.DaysOfWeek.Count == 0)
-        {
-            schedule.DaysOfWeek = [1, 2, 3, 4, 5, 6, 7];
         }
 
         if (schedule.Times.Count == 0)
@@ -1832,7 +1827,7 @@ internal sealed class AdvancedPage : EditorPage
     private readonly NumericUpDown _retries = new() { Minimum = 0, Maximum = 5, Value = 1, Width = 60 };
     private readonly CheckBox _acl = new() { Text = Strings.PreserveAcl, AutoSize = true };
     private readonly ComboBox _logLevel = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 260 };
-    private readonly NumericUpDown _priority = new() { Minimum = -100, Maximum = 100, Value = 0, Width = 70 };
+    private readonly NumericUpDown _priority = new() { Minimum = -TaskDefinition.PriorityLimit, Maximum = TaskDefinition.PriorityLimit, Value = 0, Width = 85 };
     private readonly Label _vssNote;
     private readonly Label _retriesNote;
     private readonly Label _aclNote;
@@ -1901,7 +1896,7 @@ internal sealed class AdvancedPage : EditorPage
         _acl.Checked = task.Copy.PreserveAcl;
         int level = Array.IndexOf(Levels, task.LogLevel);
         _logLevel.SelectedIndex = level < 0 ? 0 : level;
-        _priority.Value = Math.Clamp(task.Priority, -100, 100);
+        _priority.Value = Math.Clamp(task.Priority, -TaskDefinition.PriorityLimit, TaskDefinition.PriorityLimit);
         UpdateEnabled();
     }
 

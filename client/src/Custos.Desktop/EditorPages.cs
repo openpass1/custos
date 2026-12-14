@@ -987,7 +987,7 @@ internal sealed class SchedulePage : EditorPage
         _times.Load(string.Join(", ", schedule.Times));
         for (int i = 0; i < 7; i++)
         {
-            _days.Chips[i].Load(schedule.DaysOfWeek.Count == 0 || schedule.DaysOfWeek.Contains(i + 1));
+            _days.Chips[i].Load((schedule.DaysOfWeek.Count == 0 && schedule.Type != ScheduleTypes.Weekly) || schedule.DaysOfWeek.Contains(i + 1));
         }
 
         for (int i = 0; i < MonthDays.LastNumber; i++)
@@ -1098,15 +1098,10 @@ internal sealed class SchedulePage : EditorPage
         {
             case ScheduleTypes.Daily or ScheduleTypes.Weekly or ScheduleTypes.Monthly when schedule.Times.Count == 0:
                 return (null, Strings.ErrorNoTimes);
-            case ScheduleTypes.Weekly or ScheduleTypes.Daily when schedule.DaysOfWeek.Count == 0:
+            case ScheduleTypes.Weekly or ScheduleTypes.Daily or ScheduleTypes.Interval when schedule.DaysOfWeek.Count == 0:
                 return (null, Strings.ErrorNoWeekdays);
             case ScheduleTypes.Monthly when schedule.DaysOfMonth.Count == 0:
                 return (null, Strings.ErrorNoMonthDays);
-        }
-
-        if (schedule.Type is ScheduleTypes.Daily or ScheduleTypes.Interval && schedule.DaysOfWeek.Count == 0)
-        {
-            schedule.DaysOfWeek = [1, 2, 3, 4, 5, 6, 7];
         }
 
         if (schedule.Times.Count == 0)
@@ -1686,7 +1681,7 @@ internal sealed class AdvancedPage : EditorPage
         description: Strings.PreserveAclHelp);
     private readonly NoteItem _aclNote;
     private readonly ChoiceItem _logLevel = new(L(Strings.LogLevel), [Strings.LogLevelInherit, Strings.LogLevelSummary, Strings.LogLevelFiles], 0, 420);
-    private readonly NumberItem _priority = new(L(Strings.Priority), 0, -100, 100, 200) { Hint = Strings.PriorityHelp };
+    private readonly NumberItem _priority = new(L(Strings.Priority), 0, -TaskDefinition.PriorityLimit, TaskDefinition.PriorityLimit, 200) { Hint = Strings.PriorityHelp };
 
     public AdvancedPage(EditorContext context)
         : base(context, Strings.PageAdvanced, "tune")

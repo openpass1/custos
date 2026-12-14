@@ -161,6 +161,8 @@ internal static class ServiceCheck
 
             var quick = Definition(vm, saved.Id)!.Clone();
             quick.Events.Pre.Clear();
+            bool requireVss = OperatingSystem.IsWindows() && Environment.GetEnvironmentVariable("CUSTOS_REQUIRE_VSS") == "1";
+            quick.Vss = new VssOptions { Enabled = requireVss, OnFailure = VssFailureActions.Abort };
             File.AppendAllText(Path.Combine(source, "note.txt"), " test");
             Await(vm.Monitor.RequestAsync(PipeProtocol.Methods.TaskSave, new TaskSaveRequest { Task = quick, BaseRevision = quick.Revision },
                 IpcJsonContext.Default.TaskSaveRequest, IpcJsonContext.Default.TaskSaveResult));
@@ -174,12 +176,21 @@ internal static class ServiceCheck
             File.WriteAllText(Path.Combine(source, "other.csv"), "outside the include list");
             File.WriteAllText(Path.Combine(cache, "copy.txt"), "inside an excluded folder");
             long unfilteredBytes = Directory.EnumerateFiles(source, "*", SearchOption.AllDirectories).Sum(path => new FileInfo(path).Length);
-            Press(window, "RunButton");
-            Step("the completed backup refreshes the full source size", WaitFor(() => Row(vm, saved.Id)?.SourceVolume is
-                { Checking: false, Queued: false, Bytes: var size } && size == unfilteredBytes));
-            Step("the open history receives the successful run and its file count", WaitFor(() =>
-                vm.History.FirstOrDefault()?.Run is { Status: RunStatuses.Success, FinishedAt: not null, FilesProcessed: > 0 } completed
-                && completed.RunId != runningId));
+            // The live file cannot be read while this handle is open. The shadow must supply its contents.
+            using (var locked = requireVss ? File.Open(Path.Combine(source, "note.txt"), FileMode.Open, FileAccess.Read, FileShare.None) : null)
+            {
+                Press(window, "RunButton");
+                Step("the completed backup refreshes the full source size", WaitFor(() => Row(vm, saved.Id)?.SourceVolume is
+                    { Checking: false, Queued: false, Bytes: var size } && size == unfilteredBytes));
+                Step("the open history receives the successful run and its file count", WaitFor(() =>
+                    vm.History.FirstOrDefault()?.Run is { Status: RunStatuses.Success, FinishedAt: not null, FilesProcessed: > 0 } completed
+                    && completed.RunId != runningId));
+                if (requireVss)
+                {
+                    var copies = Directory.GetFiles(destination, "note.txt", SearchOption.AllDirectories);
+                    Step("VSS supplied the locked file", copies.Length == 1 && File.ReadAllText(copies[0]) == "CUSTOS test again");
+                }
+            }
             Step("«Копировать всё» reads the entire run log with a view filter active", CopiesFilteredRunLog(window, vm.Monitor, saved));
 
             Await(vm.Monitor.RequestAsync(PipeProtocol.Methods.TasksEnable, new TasksEnableRequest { TaskIds = [cloneId], Enabled = true },

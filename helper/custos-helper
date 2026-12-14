@@ -28,7 +28,7 @@ trim() { local s=$1; s=${s#"${s%%[![:space:]]*}"}; REPLY=${s%"${s##*[![:space:]]
 
 # Reads helper.conf ("key = value" lines, "#" comments). The file is parsed, never executed.
 load_config() {
-  local line key value n=0 uid mode
+  local line key value n=0 uid mode root
   [[ -f $CONF && -r $CONF ]] || die 78 "cannot read $CONF"
   read -r uid mode < <(stat -c '%u %a' -- "$CONF")
   (( uid == 0 && (8#$mode & 8#022) == 0 )) || die 78 "$CONF must belong to root and be writable only by root"
@@ -44,7 +44,14 @@ load_config() {
         [[ $value == /?* ]] || die 78 "$CONF:$n: $key must be an absolute path"
         value=${value%"${value##*[!/]}"}
         [[ -n $value ]] || die 78 "$CONF:$n: $key cannot be /"
-        if [[ $key == root ]]; then ROOTS+=("$value"); else EXCLUDES+=("$value"); fi ;;
+        [[ $value/ != *'/./'* && $value/ != *'/../'* && $value != *'//'* ]] \
+          || die 78 "$CONF:$n: $key must not have empty, . or .. path components"
+        if [[ $key == root ]]; then
+          for root in "${ROOTS[@]}"; do
+            [[ $value/ != "$root/"* && $root/ != "$value/"* ]] || die 78 "$CONF:$n: roots overlap: $root and $value"
+          done
+          ROOTS+=("$value")
+        else EXCLUDES+=("$value"); fi ;;
       db_engine)
         [[ $value =~ ^(mariadb|mysql|postgresql)$ ]] || die 78 "$CONF:$n: db_engine must be mariadb, mysql or postgresql"
         has_engine "$value" || ENGINES+=("$value") ;;
@@ -156,25 +163,28 @@ op_db_users() {
 
 # --- Files -----------------------------------------------------------------------
 
-# find over the roots, run from / so that tar stores relative names. Excluded paths
+# Keep absolute paths in find so even a top-level name starting with '-' is a path. Excluded paths
 # are skipped with everything inside; sockets are skipped (tar cannot store them).
 walk() {
   local -a roots=() prune=(-type s) r e
   for r in "${ROOTS[@]}"; do
-    if [[ -d $r && ! -L $r ]]; then roots+=("${r#/}"); else warn "root skipped, not a directory: $r"; fi
+    if [[ -d $r && ! -L $r ]]; then roots+=("$r"); else warn "root skipped, not a directory: $r"; fi
   done
   (( ${#roots[@]} )) || return 0
-  for e in "${EXCLUDES[@]}"; do prune+=(-o -path "${e#/}"); done
+  for e in "${EXCLUDES[@]}"; do prune+=(-o -path "$e"); done
   find "${roots[@]}" \( "${prune[@]}" \) -prune -o "$@"
 }
 
 manifest_stream() {
-  walk -printf '%y\0%s\0%T@\0%C@\0%m\0%U\0%G\0%u\0%g\0%l\0/%p\0' | gzip -c
+  walk -printf '%y\0%s\0%T@\0%C@\0%m\0%U\0%G\0%u\0%g\0%l\0%p\0' | gzip -c
 }
 
 tar_stream() {
   local since=$1; shift
-  walk \( -type d -o -newerct "@$since" \) -print0 | tar "$@"
+  # Only tar needs relative names. NUL-delimited records preserve embedded newlines.
+  local -a changed=()
+  (( since == 0 )) || changed=(\( -type d -o -newerct "@$since" \))
+  walk "${changed[@]}" -print0 | sed -z 's|^/||' | tar "$@"
 }
 
 pass_stderr() { # copies lines to stderr; fails if there were any
@@ -198,7 +208,9 @@ op_tar_since() {
   local since=$1 kbps=${2:-0} re='^[0-9]{1,12}$'
   [[ $since =~ $re && $kbps =~ $re ]] || usage "time and speed must be numbers"
   since=$((10#$since)) kbps=$((10#$kbps))
-  local -a opts=(--create --file=- --format=pax --null --no-recursion --files-from=- --ignore-failed-read
+  # Restore writes a separate archive per root. Each hard-linked name needs its data
+  # even when another root is not restored. Symbolic links are still stored as links.
+  local -a opts=(--create --file=- --format=pax --null --hard-dereference --no-recursion --files-from=- --ignore-failed-read
     '--pax-option=exthdr.name=%d/PaxHeaders/%f,delete=atime')
   # One tar record is 10 KB: a second of sleep every N records keeps the speed under the limit.
   (( kbps == 0 )) || opts+=("--checkpoint=$(( kbps >= 20 ? kbps / 10 : 1 ))" --checkpoint-action=sleep=1)

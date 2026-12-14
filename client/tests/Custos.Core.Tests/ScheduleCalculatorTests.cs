@@ -141,6 +141,19 @@ public sealed class ScheduleCalculatorTests
     }
 
     [Fact]
+    public void Spring_gap_runs_once_at_the_transition_and_keeps_the_next_valid_time()
+    {
+        var schedule = new ScheduleOptions { Times = ["02:15", "02:45", "03:00", "03:05"] };
+        var before = At(2026, 3, 29, 0, 59);
+        var transition = At(2026, 3, 29, 1, 0);
+        var next = At(2026, 3, 29, 1, 5);
+
+        Assert.Equal([transition, next], ScheduleCalculator.Upcoming(schedule, before, Cet, 2));
+        Assert.Equal(transition, ScheduleCalculator.Last(schedule, transition, before, Cet));
+        Assert.Equal(next, ScheduleCalculator.Last(schedule, next, transition, Cet));
+    }
+
+    [Fact]
     public void A_time_that_happens_twice_runs_once_the_first_time()
     {
         // On 2026-10-25 the clocks go from 03:00 back to 02:00: 02:30 happens at 00:30 and at 01:30 UTC.
@@ -172,6 +185,7 @@ public sealed class ScheduleCalculatorTests
 
     [Theory]
     [InlineData("24:00")]
+    [InlineData("007:05")]
     [InlineData("12:5")]
     [InlineData("12:60")]
     [InlineData("noon")]

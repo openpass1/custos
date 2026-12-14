@@ -11,6 +11,14 @@ here=$(cd "$(dirname "$0")" && pwd)
 # shellcheck disable=SC1091
 . /etc/os-release
 echo "== $PRETTY_NAME, $(getconf GNU_LIBC_VERSION)"
+# Leap's HTTP mirrors timed out repeatedly while fetching update metadata on runners.
+# Keep all enabled repositories and signature checks in this disposable container.
+if [ "$ID" = opensuse-leap ]; then
+  for repo in /etc/zypp/repos.d/*.repo; do
+    [ -f "$repo" ] || continue
+    sed -Ei 's#http://(download|cdn)\.opensuse\.org/#https://\1.opensuse.org/#g' "$repo"
+  done
+fi
 # Ubuntu 20.04 containers in Actions could not reach the public mirrors on port 80. Use HTTPS
 # with the runner's CA bundle. Both mirrors carry signed Ubuntu package indexes.
 if [ "$ID" = ubuntu ] && [ -r /run/custos-ci-ca.crt ]; then

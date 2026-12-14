@@ -474,6 +474,11 @@ final class TaskFormTest extends TestCase
         $this->assertSame(30, $form->task()['schedule']['interval_minutes']);
 
         unset($post['schedule']['days_of_week']);
+        $post['schedule']['weekdays_shown'] = '1';
+        $empty = TaskForm::parse($form->task(), $post, $this->credentials());
+        $this->assertContains('task_form.error.no_weekdays', array_column($empty->errors, 'key'));
+        $this->assertTrue($empty->view['schedule']['_empty_selection']);
+        unset($post['schedule']['weekdays_shown']);
         $form = TaskForm::parse($form->task(), $post, $this->credentials());
 
         $this->assertSame([], $form->errors);
@@ -573,6 +578,20 @@ final class TaskFormTest extends TestCase
             self::ARCHIVE => ['id' => self::ARCHIVE, 'kind' => 'archive_password', 'user' => '', 'domain' => null, 'has_secret' => true],
             self::CLOUD => ['id' => self::CLOUD, 'kind' => 'yadisk', 'user' => 'backup.office', 'domain' => null, 'has_secret' => true],
         ];
+    }
+
+    public function testSshSourceRemainsEditableWithoutAllowingUnsupportedCombinations(): void
+    {
+        $task = $this->task();
+        $task['sources'] = [['id' => '33333333-3333-4333-8333-333333333333', 'kind' => 'ssh', 'host' => 'example.org']];
+        $post = self::formFor($task);
+        $errors = fn($data, $form) => array_column(TaskForm::parse($data, $form, $this->credentials())->errors, 'key');
+        $this->assertSame([], $errors($task, $post));
+        $this->assertSame(['task_form.error.ssh_mirror'],
+            $errors($task, array_replace($post, ['backup_type' => 'mirror', 'mirror_mode' => 'safe'])));
+        $this->assertSame(['task_form.error.ssh_only'], $errors(array_replace($task, ['db_servers' => [['kind' => 'mysql']]]), $post));
+        $post['sources'][] = ['kind' => 'folder', 'path' => '/var/local'];
+        $this->assertSame(['task_form.error.ssh_only'], $errors($task, $post));
     }
 
     private function task(): array

@@ -99,6 +99,25 @@ jobs:
           echo "Newest glibc symbol: $newest"
           [ "$(printf '%s\n2.28\n' "$newest" | sort -V | tail -n 1)" = 2.28 ]
 
+      - name: Recover the installed agent after a failed upgrade
+        if: matrix.core
+        run: |
+          set -euo pipefail
+          work=$(mktemp -d)
+          # The CLI starts but systemd cannot execute the replacement service.
+          printf '#!/bin/sh\necho "%s"\n' "$VERSION" > "$work/custos"
+          chmod +x "$work/custos"
+          sed 's|^ExecStart=.*|ExecStart=/opt/custos/missing-agent|' client/linux/custos.service > "$work/custos.service"
+          tar -czf "$work/broken.tar.gz" -C "$work" custos custos.service
+          previous=$(sha256sum /opt/custos/custos /etc/systemd/system/custos.service)
+          if sudo bash client/linux/install.sh --archive "$work/broken.tar.gz"; then
+            echo 'The installer accepted a service that cannot start.'
+            exit 1
+          fi
+          [ "$previous" = "$(sha256sum /opt/custos/custos /etc/systemd/system/custos.service)" ]
+          systemctl is-enabled custos
+          systemctl is-active custos
+
       - name: Test the installed service
         working-directory: client
         env:
@@ -121,6 +140,13 @@ jobs:
           test ! -e /etc/systemd/system/custos.service
           test ! -e /var/lib/custos
           if systemctl is-active --quiet custos; then echo "The service still runs"; exit 1; fi
+
+      - name: Back up and reimport databases on two local MariaDB ports
+        if: matrix.core
+        working-directory: client
+        run: |
+          sudo apt-get install -y -qq mariadb-server-core mariadb-client > /dev/null
+          CUSTOS_LINUX_TEST_DLL="$PWD/tests/Custos.Linux.Tests/bin/Release/net11.0/Custos.Linux.Tests.dll" bash tools/test-mariadb-ports.sh
 
       - name: Upload the archive
         uses: actions/upload-artifact@v6
@@ -146,6 +172,9 @@ jobs:
       - name: Make the update package
         run: bash client/linux/build-linux.sh package "$VERSION" client/artifacts-linux
 
+      - name: Verify the update package for Monitor
+        run: python3 client/tests/check-update-package.py linux "$VERSION" "client/artifacts-linux/custos-linux-$VERSION.zip"
+
       # Each in a container without systemd: install.sh --packages-only, then the service started by hand.
       - name: Start the program on other distributions
         run: |
@@ -162,8 +191,9 @@ jobs:
           done
 
       - name: Upload the update package
-        uses: actions/upload-artifact@v6
+        uses: actions/upload-artifact@v7
         with:
-          name: custos-linux-update
-          path: client/artifacts-linux/custos-linux-*.zip
+          path: client/artifacts-linux/custos-linux-${{ env.VERSION }}.zip
+          archive: false
+          if-no-files-found: error
           retention-days: 14

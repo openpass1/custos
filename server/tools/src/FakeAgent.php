@@ -922,6 +922,7 @@ final class FakeAgent
             foreach ($task['destinations'] as $d) {
                 $destinations[] = [
                     'task_id' => $task['id'],
+                    'task_revision' => $task['revision'],
                     'destination_id' => $d['id'],
                     'kind' => $d['kind'],
                     'path' => $d['path'],

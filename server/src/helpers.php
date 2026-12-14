@@ -110,11 +110,42 @@ function status_class(string $status): string
     };
 }
 
-/** The mark of a machine with another edition (Windows 7 and 8.1, macOS, Linux), or nothing for the standard one. */
+/** Keep the release in the list and the original agent report in the disclosure and machine details. */
+function os_summary(string $description): string
+{
+    $os = trim($description);
+    if ($os === '') {
+        return '—';
+    }
+    if (preg_match('/^(?:Microsoft )?(Windows (?:Server \d{4}(?: R2)?|11|10|8\.1|8|7))(?=\s|$)/i', $os, $m)) {
+        return $m[1];
+    }
+    if (preg_match('/^(macOS \d+(?:\.\d+)*)(?=\s|$)/i', $os, $m)) {
+        return $m[1];
+    }
+    $name = preg_replace('/^Linux:\s+|\s+\((?:x64|x86|arm64|arm)\)$/i', '', $os);
+    if (preg_match('/^(Ubuntu(?: Server| Desktop)? \d+\.\d+)\b/i', $name, $m)) {
+        return $m[1];
+    }
+    if (preg_match('/^Debian(?: GNU\/Linux)? (\d+)\b/i', $name, $m)) {
+        return 'Debian ' . $m[1];
+    }
+    return mb_strlen($name) > 28 ? mb_substr($name, 0, 27) . '…' : $name;
+}
+
+/** The installed client, independent of the host OS. Standard Windows clients send an empty edition. */
+function edition_label(array $agent): string
+{
+    $edition = \Custos\Domain\Agents::edition($agent['edition'] ?? null) ?: 'windows';
+    if ($edition === 'linux' && isset($agent['linux_client'])) {
+        $edition .= '_' . $agent['linux_client'];
+    }
+    return t('agent.edition.' . $edition);
+}
+
 function edition_badge(array $agent): string
 {
-    $edition = \Custos\Domain\Agents::edition((string) ($agent['edition'] ?? ''));
-    return $edition === '' ? '' : ' ' . badge($edition, t('agent.edition.' . $edition));
+    return badge('muted', edition_label($agent));
 }
 
 /** A coloured status label. Colours follow section 6.6. */

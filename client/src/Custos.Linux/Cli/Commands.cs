@@ -160,7 +160,7 @@ internal static partial class Commands
 
     private static async Task<int> RunTaskAsync(string[] rest)
     {
-        if (rest.Length == 0)
+        if (rest.Length == 0 || rest is ["--all" or "-a", _, ..])
         {
             return Fail(LinuxStrings.CliRunWhich);
         }
@@ -169,20 +169,14 @@ internal static partial class Commands
         if (rest[0] is "--all" or "-a")
         {
             var all = await session.RequestAsync(PipeProtocol.Methods.RunAll, EmptyRequest.Instance, IpcJsonContext.Default.EmptyRequest, IpcJsonContext.Default.OkResult).ConfigureAwait(false);
-            Console.WriteLine(all.Message ?? LinuxStrings.CliQueued);
-            return 0;
+            return all.Ok ? Done(all.Message ?? LinuxStrings.CliQueued) : Fail(all.Message ?? LinuxStrings.CliNothingQueued);
         }
 
         var task = await session.FindTaskAsync(string.Join(' ', rest)).ConfigureAwait(false);
-        if (task is null)
-        {
-            return Fail(LinuxStrings.Format(LinuxStrings.CliNoSuchTask, string.Join(' ', rest)));
-        }
-
         var result = await session.RequestAsync(PipeProtocol.Methods.TaskRun, new TaskRequest { TaskId = task.Id },
             IpcJsonContext.Default.TaskRequest, IpcJsonContext.Default.OkResult).ConfigureAwait(false);
-        Console.WriteLine(result.Message ?? LinuxStrings.Format(LinuxStrings.CliTaskQueued, task.Name));
-        return result.Ok ? 0 : 1;
+        return result.Ok ? Done(result.Message ?? LinuxStrings.Format(LinuxStrings.CliTaskQueued, task.Name))
+            : Fail(result.Message ?? LinuxStrings.CliNothingQueued);
     }
 
     private static async Task<int> StopAsync(string[] rest)
@@ -191,19 +185,35 @@ internal static partial class Commands
         string? taskId = null;
         if (rest.Length > 0)
         {
-            var task = await session.FindTaskAsync(string.Join(' ', rest)).ConfigureAwait(false);
-            if (task is null)
-            {
-                return Fail(LinuxStrings.Format(LinuxStrings.CliNoSuchTask, string.Join(' ', rest)));
-            }
-
-            taskId = task.Id;
+            taskId = (await session.FindTaskAsync(string.Join(' ', rest)).ConfigureAwait(false)).Id;
         }
 
         var result = await session.RequestAsync(PipeProtocol.Methods.RunStop, new RunControlRequest { TaskId = taskId },
             IpcJsonContext.Default.RunControlRequest, IpcJsonContext.Default.OkResult).ConfigureAwait(false);
-        Console.WriteLine(result.Message ?? LinuxStrings.CliStopping);
-        return result.Ok ? 0 : 1;
+        return result.Ok ? Done(result.Message ?? LinuxStrings.CliStopping) : Fail(result.Message ?? LinuxStrings.CliNothingToStop);
+    }
+
+    /// <summary>Use the ID when names overlap. Run, stop, test, restore and paths must all select the same task.</summary>
+    internal static TaskDefinition FindTask(AgentSnapshot snapshot, string text)
+    {
+        if (snapshot.Tasks.FirstOrDefault(t => string.Equals(t.Id, text, StringComparison.OrdinalIgnoreCase)) is { } byId)
+        {
+            return byId;
+        }
+
+        var matches = snapshot.Tasks.Where(t => string.Equals(t.Name, text, StringComparison.OrdinalIgnoreCase)).ToList();
+        if (matches.Count == 0)
+        {
+            throw new ServiceRequestException(PipeProtocol.Errors.NotFound, LinuxStrings.Format(LinuxStrings.CliNoSuchTask, text));
+        }
+
+        if (matches.Count > 1)
+        {
+            string choices = string.Join(Environment.NewLine, matches.Select(t => $"  {t.Id}  {t.Name}"));
+            throw new ServiceRequestException(PipeProtocol.Errors.Invalid, LinuxStrings.Format(LinuxStrings.CliPathsAmbiguous, text, choices));
+        }
+
+        return matches[0];
     }
 
     private static async Task<int> LogAsync(string[] rest)
@@ -469,16 +479,7 @@ internal static partial class Commands
             RequestAsync(PipeProtocol.Methods.Snapshot, EmptyRequest.Instance, IpcJsonContext.Default.EmptyRequest,
                 IpcJsonContext.Default.AgentSnapshot, cancellationToken: cancellationToken);
 
-        /// <summary>A task by its id or name (the name in any case); null if none.</summary>
-        public async Task<TaskDefinition?> FindTaskAsync(string text) => FindTask(await SnapshotAsync().ConfigureAwait(false), text);
-
-        public static TaskDefinition? FindTask(AgentSnapshot snapshot, string text)
-        {
-            var tasks = snapshot.Tasks;
-            return tasks.FirstOrDefault(t => string.Equals(t.Id, text, StringComparison.OrdinalIgnoreCase))
-                ?? tasks.FirstOrDefault(t => string.Equals(t.Name, text, StringComparison.Ordinal))
-                ?? tasks.FirstOrDefault(t => string.Equals(t.Name, text, StringComparison.OrdinalIgnoreCase));
-        }
+        public async Task<TaskDefinition> FindTaskAsync(string text) => FindTask(await SnapshotAsync().ConfigureAwait(false), text);
 
         public ValueTask DisposeAsync() => _client.DisposeAsync();
     }

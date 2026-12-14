@@ -79,7 +79,7 @@ public sealed partial class BackupEngine
     /// <summary>The databases to dump: all but the system ones and the exceptions, or only the listed ones.</summary>
     private List<string> SelectDatabases(RunContext run, TaskDatabaseServer server, DbServerInfo info, string where)
     {
-        var comparer = DbTools.NameComparer(server.Engine);
+        var comparer = DbTools.NameComparer(server.Engine, info.CaseSensitiveNames);
         var system = DbTools.SystemDatabases(server.Engine);
         var present = info.Databases.ToHashSet(comparer);
         if (server.AllDatabases)

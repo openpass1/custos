@@ -12,8 +12,8 @@ namespace Custos.Service.Platform;
 /// one (an LVM logical volume with free room in its group, a btrfs subvolume, a ZFS dataset), all made one right after
 /// the other, and one read-only view of them in <see cref="DataFolders.Snapshots"/>/&lt;id&gt;/view that looks like
 /// the real tree: the sources are read from <c>view + path</c>. A volume without a snapshot is put into the view as it
-/// is (read-only), and the run gets a warning naming it; the partitions of the boot loader (/boot, /boot/efi) are read
-/// as they are without one.
+/// is (read-only), and the run gets a warning naming it. The engine rejects such a view before reading any sources
+/// when the task requires snapshots.
 /// </summary>
 /// <remarks>
 /// <para>An LVM snapshot keeps the old blocks of what changes while it exists in the free room of the volume group; if
@@ -37,19 +37,21 @@ internal sealed class ShadowCopies(string pendingFile)
     public ISnapshotSet Create(IReadOnlyCollection<string> paths)
     {
         var table = MountTable.Read();
+        foreach (string path in paths)
+        {
+            if (table.Of(path) is null)
+            {
+                throw new BackupException(LinuxStrings.Format(LinuxStrings.ReasonNoMount, path));
+            }
+        }
+
         var mounts = SnapshotPlan.Involved(paths, table);
         string? lvmProblem = null;
         var volumes = mounts.Any(m => m.FileSystem is not ("btrfs" or "zfs")) ? Lvm.List(out lvmProblem) : [];
         var parts = SnapshotPlan.Describe(mounts, volumes, lvmProblem);
-        var wanted = parts.Where(p => !p.IsBoot).ToList();
-        if (wanted.Count == 0)
+        if (!parts.Exists(p => p.CanSnapshot))
         {
-            return NoSnapshots.Instance;
-        }
-
-        if (!wanted.Exists(p => p.CanSnapshot))
-        {
-            throw new BackupException(Reasons(wanted.Select(p => (p.Mount.MountPoint, p.Problem!))));
+            throw new BackupException(Reasons(parts.Select(p => (p.Mount.MountPoint, p.Problem!))));
         }
 
         string id = Guid.NewGuid().ToString("N")[..8];
@@ -311,28 +313,63 @@ internal sealed class ShadowCopies(string pendingFile)
     {
         if (MountTable.Read().At(DataFolders.Snapshots) is null)
         {
-            Tool.Run("mount", ["--bind", DataFolders.Snapshots, DataFolders.Snapshots], TimeSpan.FromMinutes(1));
+            Mount(["--bind", DataFolders.Snapshots, DataFolders.Snapshots]);
         }
 
-        Tool.Run("mount", ["--make-private", DataFolders.Snapshots], TimeSpan.FromMinutes(1));
+        Mount(["--make-private", DataFolders.Snapshots]);
     }
 
-    /// <summary>Mount options for a snapshot of a file system: XFS refuses a second file system with the same UUID and
-    /// must not replay its log on it.</summary>
-    internal static string MountOptions(string fileSystem) => fileSystem == "xfs" ? "ro,nouuid,norecovery" : "ro";
+    private static void Mount(string[] arguments)
+    {
+        var (code, output) = Tool.Run("mount", arguments, TimeSpan.FromMinutes(2));
+        if (code != 0)
+        {
+            throw new BackupException(LinuxStrings.Format(LinuxStrings.ReasonMountFailed, Tool.Reason(output, "mount", code)));
+        }
+    }
+
+    /// <summary>XFS must accept a duplicate UUID. Permit log replay on the disposable COW volume:
+    /// norecovery can hide recent files and even leave directories unreadable after a busy snapshot.</summary>
+    internal static string MountOptions(string fileSystem) => fileSystem == "xfs" ? "ro,nouuid" : "ro";
+
+    internal static bool ActiveSnapshot(LogicalVolume? volume, bool thin) =>
+        volume is { Major: >= 0, Minor: >= 0, Attributes.Length: >= 5 }
+        && volume.Attributes[4] == 'a' && (thin ? volume.IsThin : volume.IsSnapshot)
+        && (volume.Attributes.Length < 9 || volume.Attributes[8] == '-');
+
+    // Missing or malformed output from lvs is not a measurement of zero.
+    internal static bool HasRoom(double? usedPercent) => usedPercent is >= 0 and < 100;
+
+    internal static bool MatchesSnapshot(MountEntry? actual, VolumePart part, string snapshot, LogicalVolume? lv) =>
+        actual is { MountId: > 0 } && actual.FileSystem == part.Mount.FileSystem && (part.Method switch
+        {
+            SnapshotMethods.Btrfs => actual.Root.EndsWith("/" + Path.GetFileName(snapshot), StringComparison.Ordinal),
+            SnapshotMethods.Zfs => actual.Source == snapshot && actual.Root == "/",
+            SnapshotMethods.Lvm => lv is not null && actual.Major == lv.Major && actual.Minor == lv.Minor
+                && actual.Root == part.Mount.Root,
+            _ => false,
+        });
 
     /// <summary>
     /// The subvolumes inside a btrfs mount that are not mounted on their own (those of Docker, of snapper): a snapshot
     /// has only empty folders in their place. Those inside the sources are put into the view as they are. «list -o»
     /// gives the subvolumes right inside the mounted one, the outermost: a bind mount has the ones inside them too.
     /// </summary>
-    internal static List<string> NestedSubvolumes(MountEntry mount, MountTable table, IReadOnlyList<string> sources)
+    internal static string ListSubvolumes(MountEntry mount)
     {
-        var (code, _) = Tool.Run("btrfs", ["subvolume", "list", "-o", mount.MountPoint], out string output, TimeSpan.FromMinutes(1));
-        return code == 0 ? NestedSubvolumes(output, mount, table, sources) : [];
+        var (code, said) = Tool.Run("btrfs", ["subvolume", "list", "-o", mount.MountPoint], out string output, TimeSpan.FromMinutes(1));
+        if (code != 0)
+        {
+            throw new BackupException(LinuxStrings.Format(LinuxStrings.ReasonBtrfsList, mount.MountPoint) + ": " + Tool.Reason(said, "btrfs", code));
+        }
+
+        return output;
     }
 
-    /// <summary>The parsing of <see cref="NestedSubvolumes(MountEntry, MountTable, IReadOnlyList{string})"/>: lines
+    internal static string NestedNote(IReadOnlyList<string> nested) =>
+        LinuxStrings.Format(LinuxStrings.NestedSubvolumes, nested.Count, nested[0]);
+
+    /// <summary>The parsing of <see cref="ListSubvolumes"/>: lines
     /// "ID 258 gen 31 top level 256 path @/var/lib/docker/btrfs/subvolumes/x". The path is from the top of the file
     /// system ("&lt;FS_TREE&gt;/" in front with -a); versions of btrfs-progs give the ones below the mounted subvolume
     /// from there instead ("var/lib/docker/…"), which is taken as is.</summary>
@@ -340,18 +377,26 @@ internal sealed class ShadowCopies(string pendingFile)
     {
         string root = mount.Root.Trim('/');
         var found = new List<string>();
-        foreach (string line in listing.Split('\n'))
+        foreach (string line in listing.Split('\n', StringSplitOptions.RemoveEmptyEntries))
         {
             int at = line.IndexOf(" path ", StringComparison.Ordinal);
-            if (at < 0)
+            int afterId = line.Length > 3 ? line.IndexOf(' ', 3) : -1;
+            if (!line.StartsWith("ID ", StringComparison.Ordinal) || afterId <= 3 || at < afterId
+                || !ulong.TryParse(line.AsSpan(3, afterId - 3), NumberStyles.None, CultureInfo.InvariantCulture, out _))
             {
-                continue;
+                // An unrecognised listing must not turn a non-recursive snapshot into an apparently complete one.
+                throw new BackupException(LinuxStrings.Format(LinuxStrings.ReasonBtrfsList, mount.MountPoint));
             }
 
-            string path = line[(at + " path ".Length)..].Trim();
+            string path = line[(at + " path ".Length)..];
             if (path.StartsWith("<FS_TREE>/", StringComparison.Ordinal))
             {
                 path = path["<FS_TREE>/".Length..];
+            }
+
+            if (path.Split('/').Any(piece => piece is "" or "." or "..") || path.Contains('\uFFFD', StringComparison.Ordinal))
+            {
+                throw new BackupException(LinuxStrings.Format(LinuxStrings.ReasonBtrfsList, mount.MountPoint));
             }
 
             string inMount = root.Length == 0 || path == root ? path[root.Length..]
@@ -364,7 +409,7 @@ internal sealed class ShadowCopies(string pendingFile)
 
             string location = (mount.MountPoint == "/" ? string.Empty : mount.MountPoint) + "/" + inMount;
             if (location.Contains("/" + BtrfsPrefix, StringComparison.Ordinal)
-                || table.At(location) is not null
+                || table.Of(location) != mount
                 || !sources.Any(s => SnapshotPlan.Inside(location, s) || SnapshotPlan.Inside(s, location)))
             {
                 continue;
@@ -394,6 +439,9 @@ internal sealed class ShadowCopies(string pendingFile)
         private readonly List<string> _made = [];
         private readonly List<(string Kind, string Value)> _snapshots = [];
         private readonly List<LvmSnapshot> _lvm = [];
+        private readonly Dictionary<VolumePart, List<string>> _nested = [];
+        private readonly List<string> _boundSubvolumes = [];
+        private readonly List<MountEntry> _mounted = [];
         private readonly HashSet<string> _inView = new(StringComparer.Ordinal);
         private readonly Dictionary<string, string> _devices = new(StringComparer.Ordinal);
         private bool _disposed;
@@ -405,7 +453,7 @@ internal sealed class ShadowCopies(string pendingFile)
 
         public IReadOnlyList<string> Notes => _notes;
 
-        public string Map(string path) => View + MountTable.Trim(Path.GetFullPath(path));
+        public string Map(string path) => BackupEngine.IsNetworkPath(path) ? path : View + MountTable.Trim(Path.GetFullPath(path));
 
         public void Build(List<VolumePart> parts, MountTable table)
         {
@@ -421,6 +469,11 @@ internal sealed class ShadowCopies(string pendingFile)
             {
                 try
                 {
+                    if (part.Method == SnapshotMethods.Btrfs)
+                    {
+                        _nested[part] = NestedSubvolumes(ListSubvolumes(part.Mount), part.Mount, table, sources);
+                    }
+
                     taken[part] = Take(part);
                 }
                 catch (BackupException ex)
@@ -437,39 +490,103 @@ internal sealed class ShadowCopies(string pendingFile)
                 {
                     try
                     {
-                        string nested = MountSnapshot(part, snapshot, target, table);
-                        _made.Add(Kind(part.Method) + " " + part.Mount.MountPoint + nested);
+                        MountSnapshot(part, snapshot, target, table);
+                        _made.Add(Kind(part.Method) + " " + part.Mount.MountPoint);
                         continue;
                     }
                     catch (BackupException ex)
                     {
+                        // Never stack a live fallback on top of a partially mounted snapshot.
+                        if (MountTable.Read().At(target) is not null)
+                        {
+                            throw;
+                        }
+
                         failed[part] = ex.Message;
                     }
                 }
 
                 BindLive(part.Mount.MountPoint, target);
-                if (!part.IsBoot)
-                {
-                    _notes.Add(SnapshotPlan.Note(part.Name, part.Problem ?? failed.GetValueOrDefault(part) ?? "?"));
-                }
+                _notes.Add(SnapshotPlan.Note(part.Name, part.Problem ?? failed.GetValueOrDefault(part) ?? "?"));
             }
 
             if (_made.Count == 0)
             {
-                throw new BackupException(Reasons(parts.Where(p => !p.IsBoot).Select(p => (p.Mount.MountPoint, p.Problem ?? failed.GetValueOrDefault(p) ?? "?"))));
+                throw new BackupException(Reasons(parts.Select(p => (p.Mount.MountPoint, p.Problem ?? failed.GetValueOrDefault(p) ?? "?"))));
+            }
+
+            var mounted = MountTable.Read();
+            foreach (var part in parts)
+            {
+                string path = part.Mount.MountPoint;
+                var actual = mounted.At(View + (path == "/" ? "" : path));
+                if (actual is null || (taken.TryGetValue(part, out string? snapshot) && !failed.ContainsKey(part)
+                    && !MatchesSnapshot(actual, part, snapshot, _lvm.Find(l => l.Device == snapshot)?.Volume)))
+                {
+                    throw new BackupException(Messages.Format(Messages.SnapshotLost, path));
+                }
+
+                _mounted.Add(actual);
+            }
+
+            foreach (string location in _boundSubvolumes)
+            {
+                if (mounted.At(View + location) is not { MountId: > 0, FileSystem: "btrfs" } bound)
+                {
+                    throw new BackupException(Messages.Format(Messages.SnapshotLost, location));
+                }
+
+                _mounted.Add(bound);
+            }
+
+            foreach (string source in sources)
+            {
+                // An absolute symlink in a source's own path could otherwise escape the view.
+                if (!SnapshotPlan.Inside(Native.ResolvePath(Map(source)), View))
+                {
+                    throw new BackupException(Messages.Format(Messages.SnapshotPathUncovered, source));
+                }
             }
         }
 
         public string? Verify()
         {
-            foreach (var snapshot in _lvm.Where(s => !s.Thin))
+            var mounted = MountTable.Read();
+            foreach (var view in _mounted)
+            {
+                if (mounted.At(view.MountPoint) != view)
+                {
+                    return Messages.Format(Messages.SnapshotLost, Original(view.MountPoint));
+                }
+            }
+
+            foreach (var snapshot in _lvm.Where(s => s.InUse))
             {
                 var now = Lvm.Get(snapshot.Group, snapshot.Name);
-                double? percent = now is null || now.IsInvalid ? 100 : Lvm.UsedPercent(snapshot.Group + "/" + snapshot.Name);
-                if (percent >= 100)
+                if (now is { IsInvalid: true })
                 {
                     snapshot.Overflowed = true;
                     return LinuxStrings.Format(LinuxStrings.SnapshotOverflowed, snapshot.MountPoint, Sizes.Format(snapshot.Bytes), snapshot.Group);
+                }
+
+                if (!ActiveSnapshot(now, snapshot.Thin) || now!.Major != snapshot.Volume.Major || now.Minor != snapshot.Volume.Minor)
+                {
+                    return Messages.Format(Messages.SnapshotLost, snapshot.MountPoint);
+                }
+
+                if (!snapshot.Thin)
+                {
+                    double? percent = Lvm.UsedPercent(now.FullName);
+                    if (percent >= 100)
+                    {
+                        snapshot.Overflowed = true;
+                        return LinuxStrings.Format(LinuxStrings.SnapshotOverflowed, snapshot.MountPoint, Sizes.Format(snapshot.Bytes), snapshot.Group);
+                    }
+
+                    if (!HasRoom(percent))
+                    {
+                        return Messages.Format(Messages.SnapshotLost, snapshot.MountPoint);
+                    }
                 }
             }
 
@@ -485,15 +602,21 @@ internal sealed class ShadowCopies(string pendingFile)
 
             _disposed = true;
             var usage = new Dictionary<string, SnapshotUsage>(StringComparer.Ordinal);
-            foreach (var snapshot in _lvm.Where(s => !s.Thin))
+            foreach (var snapshot in _lvm.Where(s => !s.Thin && s.InUse))
             {
                 var now = Lvm.Get(snapshot.Group, snapshot.Name);
-                bool overflowed = snapshot.Overflowed || now is null || now.IsInvalid;
-                double percent = overflowed ? 100 : Lvm.UsedPercent(snapshot.Group + "/" + snapshot.Name) ?? 0;
+                bool overflowed = snapshot.Overflowed || now is { IsInvalid: true };
+                double? measured = overflowed ? 100 : Lvm.UsedPercent(snapshot.Group + "/" + snapshot.Name);
+                if (!HasRoom(measured) && measured != 100)
+                {
+                    continue;
+                }
+
+                double percent = measured!.Value;
                 usage[snapshot.Origin] = new SnapshotUsage
                 {
                     Size = snapshot.Bytes,
-                    Used = (long)(snapshot.Bytes * Math.Min(percent, 100) / 100),
+                    Used = (long)(snapshot.Bytes * percent / 100),
                     Overflowed = overflowed || percent >= 100,
                     At = DateTimeOffset.UtcNow,
                 };
@@ -537,8 +660,13 @@ internal sealed class ShadowCopies(string pendingFile)
                     }
 
                     var made = Lvm.Get(volume.Group, name);
-                    string device = made?.Path ?? $"/dev/{volume.Group}/{name}";
-                    _lvm.Add(new LvmSnapshot(volume.Group, name, volume.FullName, device, part.Mount.MountPoint, volume.IsThin, made?.Size ?? part.Extents * volume.ExtentSize));
+                    if (!ActiveSnapshot(made, volume.IsThin))
+                    {
+                        throw new BackupException(Messages.Format(Messages.SnapshotLost, part.Mount.MountPoint));
+                    }
+
+                    string device = made!.Path ?? $"/dev/{volume.Group}/{name}";
+                    _lvm.Add(new LvmSnapshot(made, volume.FullName, device, part.Mount.MountPoint, part.Extents * volume.ExtentSize));
                     return device;
                 }
 
@@ -566,8 +694,8 @@ internal sealed class ShadowCopies(string pendingFile)
             }
         }
 
-        /// <summary>Puts a snapshot into the view; returns what to add to its name in the log.</summary>
-        private string MountSnapshot(VolumePart part, string snapshot, string target, MountTable table)
+        /// <summary>Puts a snapshot into the view, reporting all live subtrees separately.</summary>
+        private void MountSnapshot(VolumePart part, string snapshot, string target, MountTable table)
         {
             switch (part.Method)
             {
@@ -583,24 +711,35 @@ internal sealed class ShadowCopies(string pendingFile)
 
                     string inside = part.Mount.Root == "/" ? mounted : mounted + part.Mount.Root;
                     Bind(inside, target, readOnly: true);
-                    return string.Empty;
+                    _lvm.First(l => l.Device == snapshot).InUse = true;
+                    break;
                 }
 
                 case SnapshotMethods.Btrfs:
                 {
-                    Bind(snapshot, target, readOnly: true);
-                    var nested = NestedSubvolumes(part.Mount, table, sources);
-                    foreach (string location in nested)
+                    var nested = NestedSubvolumes(ListSubvolumes(part.Mount), part.Mount, table, sources);
+                    if (!nested.SequenceEqual(_nested[part], StringComparer.Ordinal))
                     {
-                        Bind(location, View + location, readOnly: true);
+                        throw new BackupException(LinuxStrings.Format(LinuxStrings.ReasonBtrfsList, part.Mount.MountPoint));
                     }
 
-                    return nested.Count == 0 ? string.Empty : " " + LinuxStrings.Format(LinuxStrings.NestedSubvolumes, nested.Count);
+                    Bind(snapshot, target, readOnly: true);
+                    if (nested.Count > 0)
+                    {
+                        _notes.Add(NestedNote(nested));
+                        foreach (string location in nested)
+                        {
+                            Bind(location, View + location, readOnly: true);
+                            _boundSubvolumes.Add(location);
+                        }
+                    }
+
+                    break;
                 }
 
                 default:
-                    Mount(["-t", "zfs", snapshot, target]);
-                    return string.Empty;
+                    Mount(["-t", "zfs", "-o", "ro", snapshot, target]);
+                    break;
             }
         }
 
@@ -608,20 +747,19 @@ internal sealed class ShadowCopies(string pendingFile)
 
         private static void Bind(string source, string target, bool readOnly)
         {
+            if (Native.ResolvePath(target) != target)
+            {
+                throw new BackupException(Messages.Format(Messages.SnapshotPathUncovered, Original(target)));
+            }
+
             Mount(["--bind", source, target]);
+            // A bind of a shared mount (often "/") joins its peer group even below a private directory.
+            // Isolate the bind itself before attaching child snapshots or they can cover the live source.
+            Mount(["--make-private", target]);
             if (readOnly)
             {
                 // Read-only in two steps: older mount tools ignore "ro" on a bind.
-                Tool.Run("mount", ["-o", "remount,bind,ro", target], TimeSpan.FromMinutes(1));
-            }
-        }
-
-        private static void Mount(string[] arguments)
-        {
-            var (code, output) = Tool.Run("mount", arguments, TimeSpan.FromMinutes(2));
-            if (code != 0)
-            {
-                throw new BackupException(LinuxStrings.Format(LinuxStrings.ReasonMountFailed, Tool.Reason(output, "mount", code)));
+                Mount(["-o", "remount,bind,ro", target]);
             }
         }
 
@@ -660,8 +798,12 @@ internal sealed class ShadowCopies(string pendingFile)
     }
 
     /// <summary>An LVM snapshot of a run.</summary>
-    private sealed record LvmSnapshot(string Group, string Name, string Origin, string Device, string MountPoint, bool Thin, long Bytes)
+    private sealed record LvmSnapshot(LogicalVolume Volume, string Origin, string Device, string MountPoint, long Bytes)
     {
+        public string Group => Volume.Group;
+        public string Name => Volume.Name;
+        public bool Thin => Volume.IsThin;
+        public bool InUse { get; set; }
         public bool Overflowed { get; set; }
     }
 }

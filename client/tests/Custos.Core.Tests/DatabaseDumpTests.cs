@@ -78,6 +78,7 @@ public sealed class DatabaseDumpTests : IDisposable
         var result = Run(task, Start);
 
         Assert.Equal(RunStatuses.Error, result.Status);
+        Assert.Equal(RunStatuses.Error, Assert.Single(result.Destinations).Status);
         Assert.Equal(["shop", null], _mysql.Dumped);
         var gone = result.Databases.Single(d => d.Name == "gone");
         Assert.False(gone.Ok);
@@ -115,6 +116,37 @@ public sealed class DatabaseDumpTests : IDisposable
         var next = Run(task, Start.AddDays(1));
         Assert.Equal(RunStatuses.Success, next.Status);
         Assert.Equal(BackupTypes.Full, next.BackupType);
+    }
+
+    [Theory]
+    [InlineData(ArchiveFormats.None, false)]
+    [InlineData(ArchiveFormats.Zip, false)]
+    [InlineData(ArchiveFormats.Zip, true)]
+    [InlineData(ArchiveFormats.SevenZip, false)]
+    public void Stored_verification_does_not_pass_a_set_with_a_failed_dump(string format, bool missing)
+    {
+        SevenZipCheck.SkipUnlessAvailable(format);
+        if (format == ArchiveFormats.Zip)
+        {
+            _platform.ArchivesOverride = new NameSortingArchives(_platform.Archives);
+        }
+        var task = NewTask(format);
+        if (missing)
+        {
+            _mysql.Refused.Add("blog");
+        }
+        else
+        {
+            _mysql.Broken.Add("blog");
+        }
+        var broken = Run(task, Start);
+        _mysql.Broken.Clear();
+        _mysql.Refused.Clear();
+        task.Verify.StoredEveryDays = 1;
+        var result = Run(task, Start.AddDays(1));
+        Assert.Equal(RunStatuses.Error, result.Status);
+        Assert.Contains(result.Verify.Checks, item => item.SetName == broken.SetName && !item.Ok);
+        Assert.Contains(result.Verify.Checks, item => item.SetName == result.SetName && item.Ok);
     }
 
     [Fact]
@@ -374,6 +406,38 @@ public sealed class DatabaseDumpTests : IDisposable
     public void End_lines(string engine, string tail, bool complete)
     {
         Assert.Equal(complete, DumpCheck.HasEndLine(engine, Encoding.UTF8.GetBytes(tail)));
+    }
+
+    [Fact]
+    public void Restore_commands_keep_the_database_name_and_the_selected_server()
+    {
+        var mysql = new ManifestDatabase { Engine = DbEngines.MariaDb, Server = "localhost:3307", Name = "shop" };
+        var postgres = new ManifestDatabase { Engine = DbEngines.PostgreSql, Server = "localhost:5432", Name = "dbname=shop" };
+        var readme = DumpReadme.Build(new SetManifestHeader(), _temp.Path,
+            [(mysql, _temp.Combine("shop.sql"), true), (postgres, _temp.Combine("second.sql"), true)]);
+
+        Assert.Contains("mariadb --protocol=TCP -h localhost -P 3307", readme, StringComparison.Ordinal);
+        Assert.Contains("psql -h localhost -p 5432 -U postgres -d \"dbname='dbname=shop'\"", readme, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData("shop", "shop")]
+    [InlineData("old site", "old site")]
+    [InlineData("dbname=shop", "dbname='dbname=shop'")]
+    [InlineData("postgres://localhost/shop", "dbname='postgres://localhost/shop'")]
+    [InlineData("postgresql:///shop", "dbname='postgresql:///shop'")]
+    [InlineData(@"name=a'b\c", @"dbname='name=a\'b\\c'")]
+    public void PostgreSQL_database_names_remain_literal(string name, string expected) =>
+        Assert.Equal(expected, DbTools.PostgresDatabaseArgument(name));
+
+    [Fact]
+    public void Running_process_identifies_the_engine_when_clients_share_one_folder()
+    {
+        MakeTools(_temp.Path, "bin", "pg_dump", "mariadb-dump", "mysqldump");
+        string bin = _temp.Combine("bin");
+        Assert.Equal(DbEngines.PostgreSql, DbServerFinder.Describe(bin, DbEngines.PostgreSql)!.Engine);
+        Assert.Equal(DbEngines.MariaDb, DbServerFinder.Describe(bin, DbEngines.MariaDb)!.Engine);
+        Assert.Equal(DbEngines.MySql, DbServerFinder.Describe(bin, DbEngines.MySql)!.Engine);
     }
 
     [Fact]

@@ -51,7 +51,7 @@ internal static class DbFinder
                         continue;
                     }
 
-                    var described = DbServerFinder.Describe(folder);
+                    var described = DbServerFinder.Describe(folder, engine);
                     string host = endpoint is null ? "127.0.0.1" : HostOf(endpoint.Address);
                     int port = endpoint?.Port ?? DbEngines.DefaultPort(engine);
                     if (!seen.Add(folder + "|" + host + "|" + port))

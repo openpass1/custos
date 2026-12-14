@@ -9,9 +9,9 @@ use Custos\Domain\Releases;
 use Custos\Infra\Crypto;
 use Custos\Infra\Time;
 
-const CLIENT_VERSION = '1.7.1';
-const CLIENT_ZIP_SHA = 'b81e13778b231910b30a6e6bfdf074e2b74772afe6216fa8d9208fda56cb78b8';
-const CLIENT_EXE_SHA = '0b0f1fc117905d05c8eb5861ce8df6a7c1cac64e6738eaa6070e3b1a7822a66e';
+const CLIENT_VERSION = '1.7.3';
+const CLIENT_ZIP_SHA = '944a077881e04cadb1446447db1f5734b5cd04bb23977ae818587efc146e4a97';
+const CLIENT_EXE_SHA = '10fcdc912c84df33bce4e082924a36ee36c8c29bdbe5996b876f8751caf56360';
 
 $site = $argv[1];
 require $site . '/vendor/autoload.php';
@@ -51,10 +51,12 @@ if ($argv[2] === 'check-client-download') {
     if ($key === null || !Crypto::verify(Packages::signedString('agent', CLIENT_VERSION, CLIENT_ZIP_SHA), $row['signature'], $key)) {
         throw new RuntimeException('The Windows update signature does not match the Monitor public key');
     }
-    $exe = $app->installers()->path('CUSTOS-Setup-' . CLIENT_VERSION . '.exe');
-    if ($exe === null || hash_file('sha256', $exe) !== CLIENT_EXE_SHA) {
-        throw new RuntimeException('The checked Windows installer was not saved');
+    $name = 'CUSTOS-Setup-' . CLIENT_VERSION . '.exe';
+    $exe = $app->installers()->path($name);
+    if ($exe === null || hash_file('sha256', $exe) !== CLIENT_EXE_SHA || !isset($app->installers()->saved()[$name])) {
+        throw new RuntimeException('The checked Windows installer was not saved and listed');
     }
+    echo CLIENT_EXE_SHA;
     exit;
 }
 if ($argv[2] === 'analytics-fixture') {

@@ -348,6 +348,34 @@ public sealed class MirrorTests : IDisposable
         return (header, SetManifest.ReadFiles(filesStream));
     }
 
+    [Theory]
+    [InlineData(MirrorModes.Exact)]
+    [InlineData(MirrorModes.Safe)]
+    public void Losing_a_nested_volume_without_losing_the_folder_does_not_empty_the_mirror(string mode)
+    {
+        var task = NewTask(mode, _mirror);
+        var root = new SourceMount(_source, "root");
+        var nested = new SourceMount(_temp.Combine("Data", "sub"), "archive", "1");
+        _platform.SourceVolumes = _ => [root, nested];
+        Assert.Equal(RunStatuses.Success, Run(task, Start).Status);
+        string? committed = _store.GetBackupState(task.Id).LastRunId;
+        File.Delete(_temp.Combine("Data", "sub", "b.txt"));
+        _platform.SourceVolumes = _ => [root];
+        var lost = Run(task, Start.AddDays(1));
+        Assert.Equal(RunStatuses.Error, lost.Status);
+        Assert.Contains(nested.Point, lost.ErrorMessage, StringComparison.Ordinal);
+        Assert.Equal(committed, _store.GetBackupState(task.Id).LastRunId);
+        Assert.Equal("beta", File.ReadAllText(Mirrored("sub", "b.txt")));
+
+        _platform.SourceVolumes = _ => [root, nested with { Identity = "another" }];
+        Assert.Equal(RunStatuses.Error, Run(task, Start.AddDays(2)).Status);
+        Assert.Equal("beta", File.ReadAllText(Mirrored("sub", "b.txt")));
+
+        _platform.SourceVolumes = _ => [root, nested with { Session = "2" }];
+        _temp.WriteFile("Data/sub/b.txt", "beta", Modified);
+        Assert.Equal(RunStatuses.Success, Run(task, Start.AddDays(3)).Status);
+    }
+
     private TaskDefinition NewTask(string mode, params string[] destinations) => new()
     {
         Name = "Docs",

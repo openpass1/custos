@@ -23,7 +23,15 @@ function Expand-Bundle($file, $destination) {
 }
 
 try {
-    $apache = Download 'https://www.apachelounge.com/download/VS18/binaries/httpd-2.4.71-261112-Win64-VS18.zip' 'apache.zip' '44961A929DFF16B767B3ADBCEA55760A942A00239B2891DC55806BE34029E1FC'
+    # Apache Lounge can retire a build while its URL still returns HTTP 200.
+    # Pin the same bytes on both sources (ScoopInstaller/Main@b1823c5, bucket/apache.json).
+    $apacheFile = 'httpd-2.4.72-261209-Win64-VS18.zip'
+    $apacheHash = '12940BA85884332B3CBF6C0E3B03DD74819087DF6BC42032B4105B7D847C61A2'
+    try { $apache = Download "https://www.apachelounge.com/download/VS18/binaries/$apacheFile" 'apache.zip' $apacheHash }
+    catch {
+        Write-Warning "$($_.Exception.Message). Trying the mirror with the same SHA-256."
+        $apache = Download "https://fossies.org/windows/www/$apacheFile" 'apache.zip' $apacheHash
+    }
     Expand-Bundle $apache "$work/apache"
     Move-Item "$work/apache/Apache24" "$stage/apache"
     Get-ChildItem "$work/apache" -File | Copy-Item -Destination "$stage/apache" -Force

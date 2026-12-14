@@ -139,6 +139,8 @@ jobs:
       - name: Press the buttons of the window against the service
         shell: pwsh
         working-directory: client
+        env:
+          CUSTOS_REQUIRE_VSS: '1'
         run: dotnet run -c Release --project tests/Custos.Desktop.Shots -- --service "$env:GITHUB_WORKSPACE\shots"
 
       - name: Start Custos.exe with the service, measure the memory, take a picture of the screen

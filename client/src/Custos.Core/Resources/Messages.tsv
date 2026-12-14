@@ -27,7 +27,15 @@ FullBecauseWeekday	Today is the weekday for a full backup.	Сегодня ден
 FullBecauseMonthDay	Today is the day of the month for a full backup.	Сегодня число месяца для полной копии.
 FullBecauseGfsWeek	The first backup of the week is full: grandfather-father-son keeps full backups for weeks and months.	Первая копия недели — полная: «дед-отец-сын» хранит за недели и месяцы полные копии.
 FullBecauseParentMissing	The full backup «{0}» is missing in {1}, so this one is full.	Полной копии «{0}» нет в {1}, поэтому эта копия полная.
-VssCreated	Shadow copy (VSS) created.	Теневая копия (VSS) создана.
+FullBecauseChain	The previous chain in {0} cannot be confirmed. Starting a new full backup.	В {0} не удалось подтвердить предыдущую цепочку. Начинаем с полной копии.
+RestoreChainBroken	Set «{0}» needs run {1}. It is missing or does not belong to this chain.	Для набора «{0}» нужен запуск {1}. Его нет в хранилище или он не принадлежит этой цепочке.
+RestoreLegacyChain	This older incremental set does not identify its predecessor. The exact chain cannot be confirmed.	У этого старого инкрементального набора не указан предшественник. Полноту цепочки подтвердить нельзя.
+RestoreEarlierVersion	The archive did not pack «{0}». An earlier version was used.	Архив не содержит файл «{0}». Использована более ранняя версия.
+RestoreWrongVersion	The available version of «{0}» differs from the selected point. The file was not restored.	Доступная версия «{0}» отличается от выбранной точки. Файл не восстановлен.
+VssCreated	VSS shadow copies created without application writers.	Теневые копии VSS созданы без участия модулей записи приложений.
+SnapshotUnavailable	No snapshot was created for these sources	Для этих источников снимок не создан
+SnapshotPathUncovered	The snapshot does not cover {0}.	Снимок не охватывает {0}.
+SnapshotLost	The snapshot for {0} is no longer available or could not be verified.	Снимок для {0} недоступен или его не удалось проверить.
 VssFailedContinue	Shadow copy (VSS) failed: {0}. Copying without it: files open in other programs may be skipped.	Не удалось создать теневую копию (VSS): {0}. Копирую без неё, открытые в программах файлы могут быть пропущены.
 VssFailedAbort	Shadow copy (VSS) failed: {0}. The task is set to stop in that case.	Не удалось создать теневую копию (VSS): {0}. По настройке задания копирование отменено.
 FolderUnreadable	Cannot read the folder {0}: {1}	Не удалось прочитать папку {0}: {1}
@@ -157,6 +165,9 @@ ConfigNameRequired	Enter the task name.	Введите название зада
 ConfigNameTooLong	The task name may have at most {0} characters.	Название задания — не длиннее {0} символов.
 ConfigBadTime	«{0}» is not a time. Use HH:MM, for example 21:30.	«{0}» — не время. Пишите ЧЧ:ММ, например 21:30.
 ConfigBadInterval	The interval must be from {0} to {1} minutes.	Интервал — от {0} до {1} минут.
+ConfigBadWeekday	Use weekdays from 1 (Monday) to 7 (Sunday).	Укажите дни недели от 1 (понедельник) до 7 (воскресенье).
+ConfigBadMonthDay	Use days from 1 to 31 or −1 for the last day of the month.	Укажите числа от 1 до 31 или −1 для последнего дня месяца.
+ConfigNoSlots	The schedule has no runs. Check its type, days and times, or choose manual start.	В расписании нет запусков. Проверьте тип расписания, дни и время или выберите ручной запуск.
 ConfigBadKeepFull	Keep at least one full backup.	Нужно хранить хотя бы одну полную копию.
 ConfigBadMaxAge	Set how many days to keep backups: at least 1.	Укажите, сколько дней хранить копии: не меньше 1.
 ConfigBadGfs	Keep at least one daily, weekly or monthly backup.	Нужно хранить хотя бы одну дневную, недельную или месячную копию.
@@ -270,6 +281,7 @@ ArchiveNeedsPassword	The archive is encrypted, and no password was given.	Арх
 ArchiveWrongPassword	The password does not fit the archive.	Пароль не подходит к архиву.
 ArchiveUnreadable	The archive cannot be opened: {0}	Архив не открывается: {0}
 ArchiveItemDamaged	{0} in the archive is damaged.	{0} в архиве повреждён.
+ManifestChanged	The backup at {0} has changed. Refresh the list of backups and select the copy again.	Копия в {0} изменилась. Обновите список копий и выберите нужную заново.
 ManifestMissing	{0} has no custos-set.json: it was not made by CUSTOS or is damaged.	В {0} нет custos-set.json: его создал не CUSTOS, или он повреждён.
 OutcomeDamaged	damaged (checksum does not match)	повреждён (не совпадает контрольная сумма)
 OutcomeWrongPassword	wrong password	неверный пароль
@@ -357,6 +369,7 @@ DescAfter	Afterwards: {0}.	После выполнения: {0}.
 # Database dumps (section 6.2)
 DbAccountMissing	The account of the database server is missing. Open the task and enter the user and the password again.	Учётная запись сервера баз данных не найдена. Откройте задание и введите пользователя и пароль заново.
 DbNoAnswer	{0} gave no answer.	Программа {0} ничего не ответила.
+DbSocketPortMismatch	The local database socket belongs to the server on port {0}. The task specifies port {1}. Check the server and account settings.	Локальный сокет принадлежит серверу БД на порту {0}. В задании указан порт {1}. Проверьте сервер и учётную запись.
 DbNameUnsupported	The database name «{0}» starts with «-» and cannot be passed to the dump program.	Имя базы «{0}» начинается с «-», его нельзя передать программе дампа.
 DbToolMissing	{0} is not in the folder {1}. The folder of the server's programs (bin) must hold {2}.	В папке {1} нет программы {0}. В папке программ сервера (bin) должны быть: {2}.
 DbTimedOut	{0} did not answer in {1} seconds.	Программа {0} не ответила за {1} с.
@@ -402,6 +415,7 @@ RemoteUnreachable	{0}: no connection: {1}	{0}: нет соединения: {1}
 RemoteConnectionLost	The connection to the server broke: {0}	Соединение с сервером оборвалось: {0}
 RemoteNoRoots	Add at least one folder to take.	Добавьте хотя бы одну папку, которую забирать.
 RemotePathNotAbsolute	«{0}» is not an absolute Linux path (it must start with «/»).	«{0}» — не абсолютный путь Linux (он должен начинаться с «/»).
+RemotePathComponents	«{0}» must not contain empty, «.» or «..» path components.	В пути «{0}» не должно быть пустых частей, «.» или «..».
 RemoteRootIsSlash	The whole disk «/» cannot be a folder to take: choose the folders you need.	Весь диск «/» забирать нельзя: укажите нужные папки.
 RemoteRootsNested	«{1}» lies inside «{0}»: its files would be taken twice. Keep one of them.	«{1}» лежит внутри «{0}»: файлы попали бы в копию дважды. Оставьте одну из папок.
 RemoteMariaDbAndMySql	MariaDB and MySQL cannot both be chosen: a server runs one of them.	Нельзя выбрать и MariaDB, и MySQL: на сервере работает что-то одно.
@@ -665,14 +679,15 @@ SevenZipNot32Bit	{0} is not a 32-bit 7z.dll. CUSTOS for Windows 7 and 8.1 needs 
 SevenZipMissingLegacy	7z.dll was not found: {0}. Tasks with 7z cannot run; reinstall CUSTOS or put 7z.dll from 32-bit 7-Zip there.	Не найден 7z.dll: {0}. Задания с 7z выполнить нельзя; переустановите CUSTOS или положите туда 7z.dll из 32-битного 7-Zip.
 
 # CUSTOS for macOS.
-MacSnapshotCreated	APFS snapshot of the disk made: the files are read from it.	Снимок APFS диска сделан: файлы читаются из него.
+MacSnapshotCreated	APFS snapshot created for the startup disk's Data volume.	Создан снимок APFS тома Data загрузочного диска.
+MacSnapshotOffData	The sources are outside the startup disk's Data volume	Источники находятся за пределами тома Data загрузочного диска
 MacSnapshotFailedContinue	APFS snapshot failed: {0}. Copying without it: files that change during the copy may be copied half-written.	Не удалось сделать снимок APFS: {0}. Копирую без него: файлы, которые меняются во время копирования, могут попасть в копию недописанными.
 MacSnapshotFailedAbort	APFS snapshot failed: {0}. The task is set to stop in that case.	Не удалось сделать снимок APFS: {0}. По настройке задания копирование отменено.
 MacShareFailed	Network folder {0} could not be connected: {1}	Не удалось подключить сетевую папку {0}: {1}
 MacOwnerNotSet	Owner and permissions of {0} were not restored: {1}	Не удалось восстановить владельца и права {0}: {1}
 MonitorPackageNotLinux	This package is not CUSTOS for Linux; a Linux server installs only its own packages (custos-linux-….zip).	Это не пакет CUSTOS для Linux, а Linux-сервер ставит только свои пакеты (custos-linux-….zip).
 MonitorPackageLinux	This package is CUSTOS for Linux; it is not installed here.	Это пакет CUSTOS для Linux, здесь он не ставится.
-LinuxSnapshotCreated	Snapshot made ({0}): the files are read from it.	Снимок сделан ({0}): файлы читаются из него.
+LinuxSnapshotCreated	Snapshots created for {0}.	Созданы снимки для {0}.
 LinuxSnapshotFailedContinue	No snapshot: {0}. Copying without it: files that change during the copy may be copied half-written.	Снимок не сделан: {0}. Копирую без него: файлы, которые меняются во время копирования, могут попасть в копию недописанными.
 LinuxSnapshotFailedAbort	No snapshot: {0}. The task is set to stop in that case.	Снимок не сделан: {0}. По настройке задания копирование отменено.
 LinuxSnapshotPartialAbort	Not every volume of the sources got a snapshot. {0} The task is set to stop in that case.	Не для всех томов источников сделан снимок. {0} По настройке задания копирование отменено.
@@ -725,6 +740,8 @@ SourceNameAmbiguous	The original Unix name cannot be uniquely opened with its di
 PathNameInvalidOnTarget	“{0}” cannot be used as a name on this destination.	Имя «{0}» недопустимо в этом назначении.
 PathCheckClash	The destination may resolve this name and {0} to the same entry.	В назначении это имя и {0} могут указывать на один объект.
 PathLimitVolumeNameBytes	The volume reports up to {0} UTF-8 bytes per name.	По сведениям тома, длина имени до {0} байт в UTF-8.
+SourceMountChanged	The filesystem at “{1}” used by source “{0}” has changed or is no longer mounted. Check the volume before retrying.	Для источника «{0}» изменилась или отключена файловая система в «{1}». Проверьте том перед повторным запуском.
+SourceMountStateInvalid	The list of source volumes from the previous backup is unreadable. Check the task state.	Не удалось прочитать список исходных томов предыдущей копии. Проверьте состояние задания.
 PathMountMissing	The expected filesystem is not mounted at “{0}”.	Ожидаемая файловая система не смонтирована в «{0}».
 FullBecauseUnixNames	A full backup starts a new chain to preserve the original Unix paths.	Полная копия начнёт новую цепочку, чтобы сохранить исходные имена и пути Unix.
 CopyPathArchiveCannotRepresent	The ZIP/7z archive cannot preserve this Unix path: {0}. Choose a plain file backup or rename the source entry.	Архив ZIP/7z не может сохранить этот путь Unix: {0}. Выберите копирование отдельных файлов или переименуйте объект источника.

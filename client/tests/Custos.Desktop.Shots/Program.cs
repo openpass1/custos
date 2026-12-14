@@ -127,7 +127,7 @@ internal static class Program
         File.Delete(cobian);
         if (!MenuWorks() | !EditorWorks() | !NewTaskWorks() | !SelectionWorks() | !ToolbarWorks(folder)
             | !OfflineAppearanceWorks() | !UpdateChannelWorks() | !JournalTimestampsIncludeDate()
-            | !MonitorIndicatorWorks() | !PathCheckCardWorks() | !BackupControlsWork() | !ConnectionFormCheck.Run() | !cobianWorks)
+            | !MonitorIndicatorWorks() | !PathCheckCardWorks() | !BackupControlsWork() | !SchedulingWorks() | !ConnectionFormCheck.Run() | !cobianWorks)
         {
             return 1;
         }
@@ -365,6 +365,29 @@ internal static class Program
             window.MouseUp(point, button, modifiers);
             Pump();
         }
+    }
+
+    private static bool SchedulingWorks()
+    {
+        using var monitor = new ServiceMonitor();
+        var task = new TaskDefinition { Name = "From Monitor", Priority = -750 };
+        task.Schedule = new ScheduleOptions { Type = ScheduleTypes.Interval, IntervalMinutes = 90, DaysOfWeek = [] };
+        var model = new EditorModel(monitor, task, isNew: false, demo: true);
+        var schedule = model.Pages.OfType<SchedulePage>().Single();
+        var weekdays = schedule.Items.OfType<ChipsItem>().Single(item => item.Chips.Count == 7);
+        bool unchanged = weekdays.IsVisible && weekdays.Chips.All(day => day.On)
+            && schedule.SaveTo(task) is null && task.Schedule.DaysOfWeek.Count == 0
+            && model.Pages.OfType<AdvancedPage>().Single().SaveTo(task) is null && task.Priority == -750;
+        foreach (var day in weekdays.Chips)
+        {
+            day.On = false;
+        }
+
+        bool checkedDays = schedule.SaveTo(task) == Strings.ErrorNoWeekdays;
+        weekdays.Chips[5].On = true;
+        checkedDays &= schedule.SaveTo(task) is null && task.Schedule.DaysOfWeek.SequenceEqual([6]);
+        Console.WriteLine($"Schedule: priority and empty filter preserved={unchanged}, interval weekdays={checkedDays}.");
+        return unchanged && checkedDays;
     }
 
     private static bool UpdateChannelWorks()

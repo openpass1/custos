@@ -80,7 +80,7 @@ public sealed class DropboxStore : CloudStore
                         var item = Item.From(entry);
                         if (item is not null && item.Name.Length > 0)
                         {
-                            result.Add(new StoreEntry(Combine(folder, item.Name), item.Name, item.IsFolder, item.Size, item.ModifiedUtc));
+                            result.Add(new StoreEntry(ChildPath(folder, item.Name), item.Name, item.IsFolder, item.Size, item.ModifiedUtc));
                         }
                     }
                 }
@@ -96,20 +96,24 @@ public sealed class DropboxStore : CloudStore
     public override void DeleteFolder(string path)
     {
         ForgetFolders();
-        Delete(path);
+        if (Metadata(path) is { IsFolder: true })
+        {
+            Delete(path);
+        }
     }
 
     public override bool RemoveEmptyFolder(string path)
     {
         ForgetFolders();
-        if (Metadata(path) is null)
+        if (Metadata(path) is not { IsFolder: true })
         {
             return true;
         }
 
         using (var page = Rpc("files/list_folder", new JsonObject { ["path"] = ApiPath(path), ["recursive"] = false, ["limit"] = 1 }, path))
         {
-            if (page.RootElement.TryGetProperty("entries", out var entries) && entries.GetArrayLength() > 0)
+            if (!page.RootElement.TryGetProperty("entries", out var entries) || entries.GetArrayLength() > 0 ||
+                (page.RootElement.TryGetProperty("has_more", out var more) && more.ValueKind == JsonValueKind.True))
             {
                 return false;
             }
@@ -138,10 +142,27 @@ public sealed class DropboxStore : CloudStore
         return new Writer(this, path);
     }
 
-    public override void DeleteFile(string path) => Delete(path);
+    public override void DeleteFile(string path)
+    {
+        // delete_v2 removes whole trees too. Never pass a directory to a file operation.
+        if (FileExists(path))
+        {
+            Delete(path);
+        }
+    }
 
     public override void MoveFile(string source, string target)
     {
+        if (!FileExists(source))
+        {
+            throw new FileNotFoundException(null, source);
+        }
+
+        if (string.Equals(source, target, StringComparison.OrdinalIgnoreCase))
+        {
+            return;
+        }
+
         if (FileExists(target))
         {
             Delete(target);
@@ -449,7 +470,7 @@ public sealed class DropboxStore : CloudStore
             // An unfinished session is dropped by Dropbox after a week; nothing is in the folder.
         }
 
-        protected override void Remove() => _store.Delete(Path);
+        protected override void Remove() => _store.DeleteFile(Path);
 
         private JsonObject CommitArgument() => new() { ["path"] = ApiPath(Path), ["mode"] = "overwrite", ["autorename"] = false, ["mute"] = true };
 

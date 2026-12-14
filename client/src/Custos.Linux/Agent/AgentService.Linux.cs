@@ -60,14 +60,24 @@ internal sealed partial class AgentService
           finish false '"the package could not be unpacked"' false
           exit 0
         fi
-        if ! "$new/custos" version >>"$log" 2>&1; then
+        if ! actual=$("$new/custos" version 2>>"$log"); then
           rm -rf "$new"
           finish false '"the new program cannot run on this system"' false
           exit 0
         fi
-        systemctl stop "$unit" >>"$log" 2>&1
+        if [ "$actual" != "$to" ]; then
+          rm -rf "$new"
+          finish false '"the program version does not match the update manifest"' false
+          exit 0
+        fi
+        if ! systemctl stop "$unit" >>"$log" 2>&1; then
+          rm -rf "$new"
+          finish false '"the service could not be stopped"' false
+          exit 0
+        fi
         if ! mv "$program" "$old" || ! mv "$new" "$program"; then
           [ -d "$program" ] || mv "$old" "$program"
+          rm -rf "$new"
           finish false '"the program folder could not be replaced"' false
           systemctl start "$unit" >>"$log" 2>&1
           exit 0
@@ -77,23 +87,29 @@ internal sealed partial class AgentService
           restorecon -RF "$program" >>"$log" 2>&1
           chcon -t bin_t "$program/custos" >>"$log" 2>&1
         fi
-        if [ -f "$program/custos.service" ]; then
-          cp "$program/custos.service" "$units/$unit.service" && systemctl daemon-reload >>"$log" 2>&1
-        fi
-        finish true null false
-        systemctl start "$unit" >>"$log" 2>&1
-        sleep 15
-        if systemctl is-active --quiet "$unit"; then
-          rm -rf "$old"
-          say "the new service is running"
-          exit 0
+        install_unit() {
+          [ ! -f "$program/custos.service" ] ||
+            { cp "$program/custos.service" "$units/$unit.service" && systemctl daemon-reload; }
+        }
+        if install_unit >>"$log" 2>&1; then
+          # The service consumes this file at startup.
+          finish true null false
+          if systemctl start "$unit" >>"$log" 2>&1; then
+            sleep 15
+            if systemctl is-active --quiet "$unit"; then
+              rm -rf "$old"
+              say "the new service is running"
+              exit 0
+            fi
+          fi
         fi
         say "the new service did not stay up: putting $from back"
-        systemctl stop "$unit" >>"$log" 2>&1
-        rm -rf "$program" && mv "$old" "$program"
-        if [ -f "$program/custos.service" ]; then
-          cp "$program/custos.service" "$units/$unit.service" && systemctl daemon-reload >>"$log" 2>&1
+        if ! systemctl stop "$unit" >>"$log" 2>&1 || ! mv "$program" "$new" || ! mv "$old" "$program"; then
+          finish false '"the previous program folder could not be restored"' false
+          exit 0
         fi
+        rm -rf "$new"
+        install_unit >>"$log" 2>&1 || say "could not reload the previous unit"
         finish false '"the new version did not start; the previous one is back"' true
         systemctl start "$unit" >>"$log" 2>&1
         exit 0

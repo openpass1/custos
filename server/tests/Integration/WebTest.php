@@ -721,10 +721,25 @@ final class WebTest extends TestCase
         $this->assertStringNotContainsString('9.9.9', $updates, 'drafts are skipped');
         $this->assertStringContainsString('value="stable" selected', $updates);
 
-        [$status] = $this->post('/updates/releases/client', ['release_selection' => 'stable:1.2.3:stable']);
-        $this->assertSame(303, $status);
+        // An older ZIP is assigned and an older installer is still available on Connect.
+        $exe = 'CUSTOS-Setup-1.2.3.exe';
+        $old = 'CUSTOS-Setup-1.0.1.exe';
+        $fixture = TestEnv::dir() . '/telegram/' . $exe;
+        $this->assertSame(303, $this->post('/updates/upload', ['package' => new \CURLFile($fixture, 'application/octet-stream', $old)])[0]);
+        $form = self::formFields($updates, '/updates/releases/client');
+        $this->assertContains(['include_installers', '1'], $form);
+        $this->assertStringContainsString('Скачать ZIP 1.2.3', $updates);
+        // Break only the EXE during the default combined download.
+        $good = file_get_contents($fixture);
+        try {
+            file_put_contents($fixture, 'truncated');
+            $this->assertSame(303, $this->http('POST', '/updates/releases/client', self::encode($form))[0]);
+        } finally {
+            file_put_contents($fixture, $good);
+        }
         [, $updates] = $this->http('GET', '/updates');
-        $this->assertStringContainsString('Программа 1.2.3 скачана с GitHub, проверена и подписана.', $updates);
+        $this->assertStringContainsString('ZIP 1.2.3 сохранён', $updates);
+        $this->assertStringContainsString("Контрольная сумма $exe не совпала", $updates);
         $this->assertStringNotContainsString('action="/updates/releases/client"', $updates, 'the Windows package is on the server now');
         $document = new \DOMDocument();
         @$document->loadHTML('<?xml encoding="UTF-8">' . $updates);
@@ -732,6 +747,26 @@ final class WebTest extends TestCase
         $this->assertSame('1.0.1', $catalog->evaluate('string(//tr[@data-package="agent"]/td[3]/strong)'),
             'a downloaded package does not become current by itself');
         $this->assertSame('1.2.3, 1.0.1', $catalog->evaluate('string(//tr[@data-package="agent"]/td[2]/span[@class="catalog-versions"])'));
+        $windows = '//tr[@data-package="agent"]';
+        $this->assertSame('Назначить 1.2.3', $catalog->evaluate("normalize-space($windows/td[4])"));
+        $this->assertSame('Скачать EXE 1.2.3', $catalog->evaluate("normalize-space($windows/td[2]//button)"));
+        $this->assertStringContainsString('EXE · 1.0.1', $catalog->evaluate("normalize-space($windows/td[2])"));
+        $this->assertStringContainsString("/install/files/$old", $this->http('GET', '/install')[1]);
+
+        // Retry only the installer. Neither downloading nor removing it changes the assigned ZIP.
+        $retry = '/updates/installers/client';
+        $this->assertSame(303, $this->http('POST', $retry, self::encode(self::formFields($updates, $retry)))[0]);
+        [, $updates] = $this->http('GET', '/updates');
+        $this->assertStringNotContainsString('action="/updates/installers/client"', $updates);
+        $this->assertStringNotContainsString('action="/updates/releases/client"', $updates);
+        $this->assertStringContainsString('EXE · 1.2.3, 1.0.1', $updates);
+        $this->assertStringContainsString("/install/files/$exe", $this->http('GET', '/install')[1]);
+        $this->assertSame($good, $this->http('GET', "/install/files/$exe")[1]);
+        $this->assertSame(303, $this->post('/updates/installers/delete', ['file' => $exe])[0]);
+        $this->assertStringContainsString('action="/updates/installers/client"', $this->http('GET', '/updates')[1]);
+        $this->assertStringContainsString("/install/files/$old", $this->http('GET', '/install')[1]);
+        $this->assertSame(303, $this->post('/updates/installers/delete', ['file' => $old])[0]);
+        $this->assertSame('1.0.1', $this->db()->value("SELECT version FROM agent_updates WHERE kind = 'agent' AND is_current = 1"));
 
         $this->assertSame(303, $this->post('/updates/releases/linux', ['release_selection' => 'stable:1.2.3:stable'])[0]);
         [, $updates] = $this->http('GET', '/updates');
@@ -972,6 +1007,17 @@ final class WebTest extends TestCase
         $this->assertStringContainsString('Дампы баз данных', $run);
         $this->assertStringContainsString('connection refused', $run);
 
+        // A historical run belongs to the task revision it used, even if the destination ID was kept.
+        $definition = $db->one('SELECT revision,data FROM tasks WHERE agent_id=? AND id=?', [$task['agent_id'], $task['id']]);
+        $db->exec("UPDATE tasks SET revision=revision+1, data=JSON_SET(data,'$.destinations[0].path','/moved-to-new-drive')
+                   WHERE agent_id=? AND id=?", [$task['agent_id'], $task['id']]);
+        [, $history] = $this->http('GET', "/runs/$runId");
+        $this->assertStringNotContainsString('/moved-to-new-drive', $history);
+        $oldPath = json_decode($definition['data'], true)['destinations'][0]['path'];
+        $this->assertStringContainsString($oldPath, $history);
+        $db->exec('UPDATE tasks SET revision=?, data=? WHERE agent_id=? AND id=?',
+            [$definition['revision'], $definition['data'], $task['agent_id'], $task['id']]);
+
         // The user menu (no profile page any more): English and the dark theme for this user only, back to the same page.
         [$status, , $headers] = $this->http('GET', '/profile');
         $this->assertSame(303, $status);
@@ -1079,8 +1125,8 @@ final class WebTest extends TestCase
         $this->assertSame(0, $exit, $output);
 
         [, $page] = $this->http('GET', $agentUrl);
-        $this->assertStringContainsString('CUSTOS 1.0.0 для Windows 7 и 8.1', $page);
-        $this->assertStringContainsString('Windows 7, 8.1', $page);
+        $this->assertStringContainsString('CUSTOS 1.0.0 (Legacy)', $page);
+        $this->assertStringContainsString('>Legacy</span>', $page);
         $this->assertStringNotContainsString('Доступен 7-Zip', $page, 'the site keeps 7-Zip 24.10, but not for this machine');
         [$status, $editor] = $this->http('GET', "$agentUrl/tasks/new");
         $this->assertSame(200, $status);
@@ -1099,7 +1145,7 @@ final class WebTest extends TestCase
         preg_match('/name="_csrf" value="([0-9a-f]+)"/', $updates, $csrf);
         [$status] = $this->http('POST', '/updates/upload', ['_csrf' => $csrf[1], 'package' => new \CURLFile($package, 'application/zip', 'custos-legacy-1.0.1.zip')]);
         $this->assertSame(303, $status);
-        $this->assertStringContainsString('Пакет 1.0.1 для Windows 7 и 8.1 загружен.', $this->http('GET', '/updates')[1]);
+        $this->assertStringContainsString('Пакет CUSTOS Legacy 1.0.1 загружен.', $this->http('GET', '/updates')[1]);
         [$status] = $this->post('/updates/legacy/1.0.1/current', []);
         $this->assertSame(303, $status);
         [, $updates] = $this->http('GET', '/updates');
@@ -1292,6 +1338,12 @@ final class WebTest extends TestCase
         $this->assertStringContainsString('value="pvcreate /dev/sdX &amp;&amp; vgextend ubuntu-vg /dev/sdX"', $page);
         $this->assertStringNotContainsString('Доступен 7-Zip', $page);
         $open = fn() => (int) $this->db()->value("SELECT COUNT(*) FROM problems WHERE agent_id = ? AND kind = 'snapshot' AND closed_at IS NULL", [$id[1]]);
+        $this->db()->exec("UPDATE agents SET snapshots=JSON_ARRAY_APPEND(snapshots, '$',
+            JSON_OBJECT('method','btrfs','state','unsupported','mount','/data','detail','Nested <subvolume> skipped'),
+            '$',JSON_OBJECT('method','zfs','state','unsupported','mount','/pool','detail','Unexpected ZFS mount')) WHERE id=?", [$id[1]]);
+        [, $volumes] = $this->http('GET', $agentUrl);
+        $this->assertStringContainsString('Nested &lt;subvolume&gt; skipped', $volumes);
+        $this->assertStringContainsString('Unexpected ZFS mount', $volumes);
         $this->assertSame(4, $open(), 'one problem for each task on the volume');
         $this->assertStringContainsString('Снимок тома / не делается: в группе томов ubuntu-vg нет свободного места', $this->http('GET', '/problems')[1]);
 
@@ -1472,8 +1524,13 @@ final class WebTest extends TestCase
         $register = function (int $key, string $name, string $edition, string $version) use ($connectionCode): string {
             $client = new AgentClient(self::$base, TestEnv::agentKey($key));
             $reply = $client->register($connectionCode, [
-                'hostname' => $name, 'machine_guid' => Crypto::uuid4(), 'os' => $edition, 'agent_version' => $version,
-                'edition' => $edition, 'time_zone' => 'UTC',
+                'hostname' => $name, 'machine_guid' => Crypto::uuid4(), 'agent_version' => $version,
+                'os' => match ($edition) {
+                    'linux' => 'Linux: Ubuntu Desktop 24.04.3 LTS (x64)',
+                    'macos' => 'macOS 26.1 (25B78)',
+                    default => 'Windows 11 Pro 24H2 (26100.2033)',
+                },
+                'edition' => $edition, 'linux_client' => $edition === 'linux' ? 'cli' : null, 'time_zone' => 'UTC',
             ]);
             $this->assertTrue($reply['ok'], $reply['reason']);
             return $client->agentId;
@@ -1514,7 +1571,7 @@ final class WebTest extends TestCase
         $audit = $db->all("SELECT object_id, details FROM audit_log WHERE id > ? AND action = 'update.install' ORDER BY id", [$auditStart]);
         $this->assertSame(['1.2.3', '1.0.1', '1.0.1', '1.0.1'], array_column($audit, 'object_id'));
         $details = array_map(fn($row) => json_decode($row['details'], true), $audit);
-        $this->assertSame(['standard', 'Windows 7, 8.1', 'macOS', 'Linux'], array_column($details, 'edition'));
+        $this->assertSame(['standard', 'Legacy', 'macOS', 'Linux'], array_column($details, 'edition'));
         $this->assertSame(array_values($names), array_column($details, 'machines'));
         $clear();
 
@@ -1532,6 +1589,41 @@ final class WebTest extends TestCase
         $this->assertSame(303, $submit(['target' => 'outdated', 'agent_ids' => [$ids['agent']]])[0]);
         unset($expectedCommands[$ids['agent']]);
         $this->assertSame($expectedCommands, $queued(), 'outdated uses the current version per edition and requires a known installed version');
+    }
+
+    #[Depends('testSingleCustosActionUsesTheCurrentPackageForEachTarget')]
+    public function testMachineListSeparatesClientTypeFromVersionAndHostOs(): void
+    {
+        [, $page] = $this->http('GET', '/agents');
+        $document = new \DOMDocument();
+        @$document->loadHTML('<?xml encoding="UTF-8">' . $page);
+        $xpath = new \DOMXPath($document);
+        $table = '//*[@id="agent-list"]//table';
+        $this->assertSame('ОС', $xpath->evaluate("normalize-space($table/thead/tr/th[4])"));
+        $this->assertSame('Тип клиента', $xpath->evaluate("normalize-space($table/thead/tr/th[5])"));
+        $this->assertSame('Версия', $xpath->evaluate("normalize-space($table/thead/tr/th[6])"));
+        $this->assertSame('7', $xpath->evaluate("string($table/tbody/tr[@class='group-row']/th/@colspan)"));
+        $systems = ['AGENT' => 'Windows 11', 'LEGACY' => 'Windows 11', 'MACOS' => 'macOS 26.1', 'LINUX' => 'Ubuntu Desktop 24.04'];
+        foreach (['AGENT' => 'Windows', 'LEGACY' => 'Legacy', 'MACOS' => 'macOS', 'LINUX' => 'Linux CLI'] as $name => $type) {
+            $row = "$table/tbody/tr[td[1]/a='ROLLOUT-$name']";
+            $os = "$row/td[4][@data-label='ОС']/details";
+            $this->assertSame($systems[$name], $xpath->evaluate("normalize-space($os/summary)"));
+            $this->assertSame($xpath->evaluate("string($os/summary/@title)"), $xpath->evaluate("normalize-space($os/div)"));
+            if ($name === 'LINUX') {
+                $this->assertSame('Linux: Ubuntu Desktop 24.04.3 LTS (x64)', $xpath->evaluate("string($os/summary/@title)"));
+            }
+            $this->assertSame($type, $xpath->evaluate("normalize-space($row/td[5][@data-label='Тип клиента'])"));
+            $this->assertSame($name === 'AGENT' ? '—' : '1.0.0', $xpath->evaluate("normalize-space($row/td[6][@data-label='Версия'])"));
+        }
+        $pending = "//tr[td[1]/a='ROLLOUT-PENDING']";
+        $this->assertSame('macOS', $xpath->evaluate("normalize-space($pending/td[@data-label='Тип клиента'])"));
+        $this->assertSame('1.0.0', $xpath->evaluate("normalize-space($pending/td[@data-label='Версия'])"));
+
+        [, $updates] = $this->http('GET', '/updates');
+        @$document->loadHTML('<?xml encoding="UTF-8">' . $updates);
+        $xpath = new \DOMXPath($document);
+        $this->assertSame('Legacy', $xpath->evaluate('normalize-space(//tr[@data-package="legacy"]/th)'));
+        $this->assertSame('Legacy', $xpath->evaluate('normalize-space(//tr[td[2]/a="ROLLOUT-LEGACY"]/td[3])'));
     }
 
     /** The connection string of the settings page: the site address, "#" and the registration code. */

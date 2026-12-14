@@ -57,6 +57,17 @@ final class ServerScheduleTest extends TestCase
         $this->assertSame('2026-10-18T20:50:00Z', self::iso(Schedule::next($schedule, 'Europe/Moscow', $sunday)));
     }
 
+    public function testSpringGapDoesNotHideTheFirstRealSlotAfterIt(): void
+    {
+        $schedule = ['type' => 'daily', 'times' => ['02:15', '02:45', '03:05']];
+        $zone = 'Europe/Berlin';
+        $from = strtotime('2026-03-29T00:00:00Z');
+        $expected = [strtotime('2026-03-29T01:00:00Z'), strtotime('2026-03-29T01:05:00Z')];
+        $this->assertSame($expected, Schedule::between($schedule, $zone, $from, $from + 7200));
+        $this->assertSame($expected[0], AgentSchedule::next($schedule, $zone, $from));
+        $this->assertSame($expected[1], AgentSchedule::next($schedule, $zone, $expected[0]));
+    }
+
     public function testTimerSlotsDoNotRepeatWhenClocksChange(): void
     {
         $schedule = ['type' => 'interval', 'interval_minutes' => 60];

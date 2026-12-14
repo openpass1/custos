@@ -317,6 +317,37 @@ public sealed class ServiceTests(ServiceFixture service)
         Assert.Equal(SnapshotStates.Unsupported, state.Snapshots.First(v => v.TaskIds.Contains(task.Id)).State);
     }
 
+    [Fact]
+    public async Task A_missing_bind_mount_cannot_empty_an_existing_mirror()
+    {
+        Assert.SkipUnless(TestPlace.IsRoot, "Mounting needs root.");
+        var (source, destination) = Folders("bind-mirror");
+        string inner = Directory.CreateDirectory(Path.Combine(source, "photos")).FullName;
+        string external = TestPlace.NewFolder("bind-photos");
+        await File.WriteAllTextAsync(Path.Combine(external, "unique.txt"), "mounted", TestContext.Current.CancellationToken);
+        var definition = NewTask("Linux mirror", source, destination);
+        definition.BackupType = BackupTypes.Mirror;
+        Disks.Run("mount", "--bind", external, inner);
+        string taskId;
+        string saved;
+        try
+        {
+            taskId = (await service.SaveAsync(definition)).Id;
+            var first = await service.RunAsync(taskId);
+            Assert.True(first.Status == RunStatuses.Success, first.ErrorMessage);
+            saved = Assert.Single(Directory.GetFiles(destination, "unique.txt", SearchOption.AllDirectories));
+        }
+        finally
+        {
+            Disks.Run("umount", inner);
+        }
+
+        Assert.Empty(Directory.GetFiles(inner));
+        var stopped = await service.RunAsync(taskId);
+        Assert.Equal(RunStatuses.Error, stopped.Status);
+        Assert.Equal("mounted", await File.ReadAllTextAsync(saved, TestContext.Current.CancellationToken));
+    }
+
     /// <summary>A file system of the system mounted inside a source (here a tmpfs) is not read, as tar
     /// --one-file-system does not; the run log names it.</summary>
     [Fact]

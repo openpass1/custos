@@ -42,6 +42,7 @@ $bytes = fn($n): string => $n === null ? '?' : fmt_bytes((int) $n);
                     $text = match (true) {
                         $state === 'ok' && ($v['last_size_bytes'] ?? null) !== null => t('snapshots.fix.ok_last', $params),
                         $state === 'ok' => t('snapshots.fix.ok'),
+                        $state === 'unsupported' && in_array($method, ['btrfs', 'zfs'], true) && trim((string) ($v['detail'] ?? '')) !== '' => $v['detail'],
                         in_array($state, ['low_space', 'no_space', 'overflowed', 'unsupported'], true) => t('snapshots.fix.' . $state, $params),
                         default => (string) ($v['detail'] ?? ''),
                     };

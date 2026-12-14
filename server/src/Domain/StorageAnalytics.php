@@ -121,10 +121,11 @@ final class StorageAnalytics
                 continue;
             }
             $loc = StorageLocation::identify($dest, $agent, $machine);
+            $loc['inventory_key'] = StorageLocation::inventoryKey($dest);
             $loc['default'] = $loc['label'];
             $loc['default_group'] = $loc['group'];
             $loc['alias'] = $loc['folder'] ? ($this->aliases[$loc['key']] ?? '') : '';
-            $result[$dest['id']] = $group ? $this->groupLocation($loc) : $loc;
+            $result[strtolower($dest['id'])] = $group ? $this->groupLocation($loc) : $loc;
         }
         return $result;
     }
@@ -227,18 +228,20 @@ final class StorageAnalytics
     /** Latest successful destination run, even when another destination in that run failed. */
     public function protection(): array
     {
+        // An unchanged incremental run can report success with zero bytes and no new set.
         $rows = $this->db->all("SELECT h.*,v.data FROM (
                 SELECT r.agent_id,r.task_id,d.destination_id,r.task_revision,MAX(r.finished_at) AS success_at
                 FROM run_destinations d JOIN runs r ON r.id=d.run_id JOIN tasks t ON t.agent_id=r.agent_id AND t.id=r.task_id
                 JOIN agents a ON a.id=r.agent_id WHERE a.status='approved' AND t.deleted=0 AND d.status='success'
+                  AND (d.set_name IS NOT NULL OR d.bytes IS NULL OR d.bytes > 0)
                 GROUP BY r.agent_id,r.task_id,d.destination_id,r.task_revision
             ) h LEFT JOIN task_versions v ON v.agent_id=h.agent_id AND v.task_id=h.task_id AND v.revision=h.task_revision");
         // A destination ID can survive an edit that moves it to another NAS. Use the definition Monitor knew
         // when it received the inventory so the previous NAS cannot supply a healthy check for the new path.
         $verified = $this->db->all("SELECT i.*, v.revision AS task_revision,v.data FROM (
-                SELECT agent_id,task_id,destination_id,MAX(updated_at) AS inventory_at,
+                SELECT agent_id,task_id,destination_id,MAX(updated_at) AS inventory_at,MAX(location_key) AS location_key,
                     MAX(CASE WHEN verify_ok=1 THEN verified_at END) AS verified_at,
-                    MAX(CASE WHEN verify_ok=1 THEN set_time END) AS verified_copy_at,
+                    MAX(CASE WHEN verify_ok=1 AND verified_at IS NOT NULL THEN set_time END) AS verified_copy_at,
                     SUM(CASE WHEN verify_ok=0 THEN 1 ELSE 0 END) AS bad
                 FROM storage_sets GROUP BY agent_id,task_id,destination_id
             ) i LEFT JOIN task_versions v ON v.agent_id=i.agent_id AND v.task_id=i.task_id AND v.revision=(
@@ -259,11 +262,12 @@ final class StorageAnalytics
         }
         $result = [];
         foreach ($this->tasks as $task) {
-            if (!$task['verification']) {
-                continue;
-            }
             foreach ($task['destinations'] ?: [null] as $id => $dest) {
                 $key = $task['key'] . '/' . $id;
+                // A missing chain member can be reported by inventory even without scheduled checks.
+                if (!$task['verification'] && empty($checks[$key]['bad'])) {
+                    continue;
+                }
                 $result[$task['key']][] = ['task' => $task['key'], 'dest' => $dest, 'success' => $success[$key] ?? null,
                     'verified_copy' => $checks[$key]['verified_copy_at'] ?? null, 'verified' => $checks[$key]['verified_at'] ?? null,
                     'bad' => isset($checks[$key]) ? (int) $checks[$key]['bad'] : null];
@@ -277,7 +281,13 @@ final class StorageAnalytics
         $key = $row['agent_id'] . '/' . $row['task_id'];
         $id = $row['destination_id'];
         $current = $this->tasks[$key]['destinations'][$id] ?? null;
-        if ($current === null || $row['task_revision'] === null) {
+        if ($current === null) {
+            return null;
+        }
+        if (isset($row['location_key'])) {
+            return $row['location_key'] === $current['inventory_key'] ? $key . '/' . $id : null;
+        }
+        if ($row['task_revision'] === null) {
             return null;
         }
         $this->versions[$key][$row['task_revision']] ??= $this->destinations(json_decode($row['data'] ?? '', true) ?: [],

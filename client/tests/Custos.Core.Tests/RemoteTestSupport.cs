@@ -65,6 +65,8 @@ internal sealed class FakeLinuxServer : ISshConnector
     /// <summary>tar-since stops after this many bytes of tar (as when the connection breaks); -1 = never.</summary>
     public long TarCutAfter { get; set; } = -1;
 
+    public string? OmitFromTar { get; set; }
+
     /// <summary>What SSH.NET would hold unread while the tar is read (for the memory guard).</summary>
     public long TarBuffered { get; set; }
 
@@ -235,7 +237,7 @@ internal sealed class FakeLinuxServer : ISshConnector
         {
             foreach (var (key, entry) in Files.Where(f => InRoots(f.Key)))
             {
-                if (entry.Type != 'd' && since > 0 && entry.CTime <= since)
+                if (key == OmitFromTar || (entry.Type != 'd' && since > 0 && entry.CTime <= since))
                 {
                     continue;
                 }

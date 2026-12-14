@@ -6,6 +6,7 @@ namespace Custos\Http\Web\Controller;
 
 use Custos\Domain\Agents;
 use Custos\Domain\Reports;
+use Custos\Domain\StorageLocation;
 use Custos\Http\Response;
 use Custos\Http\Web\Controller;
 use Custos\Infra\Time;
@@ -259,10 +260,13 @@ final class RunsController extends Controller
     private function find(string $id): ?array
     {
         return $this->app->db()->one(
-            'SELECT r.*, t.name AS task_name, t.data AS task_data, a.hostname, a.display_name
+            'SELECT r.*, t.name AS task_name,
+                    CASE WHEN r.task_revision = t.revision THEN t.data ELSE v.data END AS task_data,
+                    a.hostname, a.display_name
              FROM runs r
              JOIN agents a ON a.id = r.agent_id
              LEFT JOIN tasks t ON t.agent_id = r.agent_id AND t.id = r.task_id
+             LEFT JOIN task_versions v ON v.agent_id = r.agent_id AND v.task_id = r.task_id AND v.revision = r.task_revision
              WHERE r.id = ?',
             [strtolower($id)]
         );
@@ -280,7 +284,7 @@ final class RunsController extends Controller
         $info = [];
         foreach ((array) ($task['destinations'] ?? []) as $d) {
             if (is_array($d) && isset($d['id'])) {
-                $info[$d['id']] = trim(($d['kind'] ?? '') . ' ' . ($d['path'] ?? $d['host'] ?? $d['bucket'] ?? ''));
+                $info[strtolower((string) $d['id'])] = StorageLocation::runCaption($d);
             }
         }
         return $info;

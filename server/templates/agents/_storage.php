@@ -46,7 +46,7 @@
                                     <td><?= e($set['set_type'] === null ? '—' : (t('backup.' . $set['set_type']) === 'backup.' . $set['set_type'] ? $set['set_type'] : t('backup.' . $set['set_type']))) ?></td>
                                     <td class="nowrap"><?= e(fmt_time($set['set_time'])) ?></td>
                                     <td class="num"><?= e(fmt_bytes($set['bytes'])) ?></td>
-                                    <td><?php if ($set['verified_at'] === null): ?><span class="note"><?= e(t('storage.set.not_verified')) ?></span>
+                                    <td><?php if (!$failed && ($set['verified_at'] === null || $set['verify_ok'] === null)): ?><span class="note"><?= e(t('storage.set.not_verified')) ?></span>
                                         <?php else: ?><?= badge($failed ? 'error' : 'success', t($failed ? 'storage.set.failed' : 'storage.set.ok')) ?>
                                             <span class="note"><?= e(fmt_time($set['verified_at'])) ?></span><?php endif ?></td>
                                 </tr>

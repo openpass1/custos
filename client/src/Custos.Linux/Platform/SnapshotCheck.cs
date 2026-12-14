@@ -27,6 +27,7 @@ internal static class SnapshotCheck
         string? lvmProblem = null;
         var usage = ShadowCopies.ReadUsage();
         var subvolumes = new Dictionary<string, string?>(StringComparer.Ordinal);
+        var listings = new Dictionary<string, string>(StringComparer.Ordinal);
         var entries = new Dictionary<string, SnapshotReadiness>(StringComparer.Ordinal);
         foreach (var task in tasks.Where(t => t.Enabled && t.Vss.Enabled))
         {
@@ -40,10 +41,34 @@ internal static class SnapshotCheck
 
             var mounts = SnapshotPlan.Involved(paths, table);
             volumes ??= Lvm.List(out lvmProblem);
-            foreach (var part in SnapshotPlan.Describe(mounts, volumes, lvmProblem).Where(p => !p.IsBoot))
+            foreach (var part in SnapshotPlan.Describe(mounts, volumes, lvmProblem))
             {
                 var entry = Evaluate(part, usage, subvolumes);
                 string key = part.Volume?.FullName ?? part.Mount.MountPoint;
+                if (part.Method == SnapshotMethods.Btrfs && entry.State == SnapshotStates.Ok)
+                {
+                    try
+                    {
+                        if (!listings.TryGetValue(entry.Mount, out string? listing))
+                        {
+                            listings[entry.Mount] = listing = ShadowCopies.ListSubvolumes(part.Mount);
+                        }
+
+                        CheckNested(entry, listing, part.Mount, table, paths);
+                    }
+                    catch (BackupException ex)
+                    {
+                        entry.State = SnapshotStates.Unsupported;
+                        entry.Detail = ex.Message;
+                    }
+
+                    // Tasks on the same filesystem need not traverse the same nested subvolumes.
+                    if (entry.Detail is not null)
+                    {
+                        key += "\0" + entry.Detail;
+                    }
+                }
+
                 if (entries.TryGetValue(key, out var known))
                 {
                     if (Severity(entry.State) > Severity(known.State))
@@ -69,6 +94,16 @@ internal static class SnapshotCheck
         return [.. entries.Values.OrderBy(e => SnapshotPlan.Depth(e.Mount)).ThenBy(e => e.Mount, StringComparer.Ordinal)];
     }
 
+    internal static void CheckNested(SnapshotReadiness entry, string listing, MountEntry mount, MountTable table, IReadOnlyList<string> paths)
+    {
+        var nested = ShadowCopies.NestedSubvolumes(listing, mount, table, paths);
+        if (nested.Count > 0)
+        {
+            entry.State = SnapshotStates.Unsupported;
+            entry.Detail = ShadowCopies.NestedNote(nested);
+        }
+    }
+
     /// <summary>The state of one volume, with the advice for it.</summary>
     internal static SnapshotReadiness Evaluate(VolumePart part, IReadOnlyDictionary<string, SnapshotUsage> usage, Dictionary<string, string?>? subvolumes = null)
     {
@@ -84,7 +119,8 @@ internal static class SnapshotCheck
             State = SnapshotStates.Ok,
             VolumeGroup = part.Volume?.Group,
             LogicalVolume = part.Volume?.Name,
-            FreeBytes = part.Volume?.GroupFree,
+            // Thin snapshots allocate from a pool whose room cannot be inferred from VG free space.
+            FreeBytes = part.Volume is { IsThin: false } ? part.Volume.GroupFree : null,
             VolumeBytes = part.Volume?.Size,
         };
 

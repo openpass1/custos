@@ -33,7 +33,7 @@
 
   <!--
     Microsoft's libraries, MIT: the service host, DPAPI for stored passwords, the tray's service control (the service
-    itself gets it through Hosting.WindowsServices) and WMI for the shadow copies (VSS).
+    itself gets it through Hosting.WindowsServices).
   -->
   <ItemGroup Condition="'$(CustosLegacy)' != 'true'">
     <!-- Match the native SQLite already built for Linux (linux/sqlite-source.json). -->
@@ -44,7 +44,6 @@
     <PackageVersion Include="Serilog.Extensions.Hosting" Version="11.0.0" />
     <PackageVersion Include="System.Security.Cryptography.ProtectedData" Version="11.0.0" />
     <PackageVersion Include="System.ServiceProcess.ServiceController" Version="11.0.0" />
-    <PackageVersion Include="System.Management" Version="11.0.0" />
   </ItemGroup>
 
   <Import Project="legacy/Directory.Packages.props" Condition="'$(CustosLegacy)' == 'true'" />

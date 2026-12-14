@@ -9,7 +9,10 @@ ReasonPlain	{0} ({1}) is not on LVM, btrfs or ZFS	{0} ({1}) не на LVM, btrfs
 ReasonNotSubvolume	not a btrfs subvolume ({0})	это не подтом btrfs ({0})
 ReasonMountFailed	the snapshot could not be mounted: {0}	снимок не удалось подключить: {0}
 ReasonNoFolder	there is no folder {0} in the snapshot	в снимке нет папки {0}
-NestedSubvolumes	(+{0} nested subvolumes read as they are)	(ещё вложенных подтомов без снимка: {0})
+NestedSubvolumes	The btrfs snapshot does not include nested subvolumes ({0}), including {1}. Continuing reads them live.	Снимок btrfs не охватывает вложенные подтома ({0}), включая {1}. При продолжении они будут читаться без снимка.
+ReasonBtrfsList	Could not determine which nested btrfs subvolumes are under {0}	Не удалось определить вложенные подтома btrfs в {0}
+ReasonZfsSubtree	{0} is a mounted subdirectory of ZFS dataset {1}	{0} — отдельно подключённая папка набора данных ZFS {1}
+ReasonNoMount	Could not identify the mount for {0}	Не удалось определить точку монтирования для {0}
 SnapshotOverflowed	The LVM snapshot of {0} ran out of room ({1}) while the files were read, so what was read cannot be trusted. Give volume group {2} more free room: see custos snapshots.	Снимку LVM тома {0} не хватило места ({1}), пока читались файлы, поэтому прочитанному нельзя доверять. Дайте группе томов {2} больше свободного места: см. custos snapshots.
 DetailUnsupported	{0} cannot have a snapshot: {1}. Its files are read as they are, so files that change during a run may be copied half-written. Databases are copied consistently through their dumps (the Databases section of the task).	Для {0} снимок невозможен: {1}. Файлы читаются как есть, поэтому файлы, которые меняются во время копирования, могут попасть в копию недописанными. Базы данных копируются согласованно через выгрузку (раздел «Базы данных» в задании).
 DetailNoSpace	Volume group {0} has no free room ({2}), so {1} gets no snapshot and is read as it is. Add a disk of 10–20 GB to the server and put it into the group, the volume itself need not shrink: pvcreate /dev/sdX && vgextend {0} /dev/sdX (replace sdX with the new disk, see lsblk).	В группе томов {0} нет свободного места ({2}), поэтому снимок {1} не делается и том читается как есть. Добавьте в сервер диск на 10–20 ГБ и включите его в группу, уменьшать сам том не нужно: pvcreate /dev/sdX && vgextend {0} /dev/sdX (вместо sdX — новый диск, см. lsblk).
@@ -59,6 +62,8 @@ CliTestUnresolved	Paths that cannot be shortened: {0}.	Путей, которы�
 CliTestCanShorten	Paths this task can shorten automatically: {0}.	Путей, которые это задание может сократить автоматически: {0}.
 CliTestReport	Full report: {0}	Полный отчёт: {0}
 CliQueued	Queued.	Поставлено в очередь.
+CliNothingQueued	No tasks were added to the queue. Check enabled tasks and current runs with custos status.	В очередь не добавлено ни одного задания. Проверьте включённые задания и текущие запуски командой custos status.
+CliNothingToStop	Nothing to stop. Check current runs with custos status.	Останавливать нечего. Проверьте текущие запуски командой custos status.
 CliNoSuchTask	no task «{0}»: custos status lists them	нет задания «{0}», список: custos status
 CliTaskQueued	«{0}» is queued: custos log -f shows how it goes.	«{0}» поставлено в очередь, ход: custos log -f
 CliStopping	Stopping.	Останавливаю.

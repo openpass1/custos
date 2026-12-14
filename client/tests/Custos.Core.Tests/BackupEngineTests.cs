@@ -148,6 +148,58 @@ public sealed class BackupEngineTests : IDisposable
         Assert.Equal(0, _store.GetBackupState(task.Id).RunsSinceFull);
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void An_unchanged_source_does_not_skip_a_due_stored_check(bool separate)
+    {
+        string destination = _temp.Combine("Backup");
+        var task = NewTask(BackupTypes.Incremental, destination);
+        task.Layout.SeparateFolders = separate;
+        task.Verify.StoredEveryDays = 1;
+        var first = Run(task, Start, "old");
+        Assert.Equal(RunStatuses.Success, first.Status);
+        File.WriteAllText(Path.Combine(destination, separate ? first.SetName! : "", "Data", "a.txt"), "bad");
+
+        Assert.Empty(Run(task, Start.AddHours(1), "early").Verify.Checks);
+        var result = Run(task, Start.AddDays(1), "due");
+        Assert.True(result.NothingToDo);
+        Assert.Equal(RunStatuses.Error, result.Status);
+        Assert.Equal(RunStatuses.Error, Assert.Single(result.Destinations).Status);
+        Assert.Contains(result.Verify.Checks, item => item.RunId == "old" && !item.Ok);
+        Assert.Equal("old", _store.GetBackupState(task.Id).LastRunId);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void A_differential_records_a_reversion_to_the_original_file(bool separate)
+    {
+        string destination = _temp.Combine("Backup");
+        var task = NewTask(BackupTypes.Differential, destination);
+        task.Layout.SeparateFolders = separate;
+        Run(task, Start, "full");
+        _temp.WriteFile("Data/a.txt", "alpha 2", Modified.AddHours(1));
+        Run(task, Start.AddDays(1), "changed");
+        _temp.WriteFile("Data/a.txt", "alpha", Modified);
+        var reverted = Run(task, Start.AddDays(2), "reverted");
+
+        Assert.False(reverted.NothingToDo);
+        Assert.Equal(RunStatuses.Success, reverted.Status);
+        Assert.Equal("reverted", _store.GetBackupState(task.Id).LastRunId);
+        if (separate)
+        {
+            var (header, files) = ReadManifest(Path.Combine(destination, reverted.SetName!));
+            Assert.Equal("full", header.ParentFullRunId);
+            Assert.All(files, file => Assert.False(file.InSet));
+        }
+        else
+        {
+            Assert.Equal("alpha", File.ReadAllText(Path.Combine(destination, "Data", "a.txt")));
+        }
+        Assert.True(Run(task, Start.AddDays(3)).NothingToDo);
+    }
+
     [Fact]
     public void Differential_copies_everything_changed_since_the_full_copy()
     {
@@ -596,6 +648,43 @@ public sealed class BackupEngineTests : IDisposable
         Assert.Equal(2, last.FilesDone);
         Assert.Equal(last.BytesTotal, last.BytesDone);
         Assert.Equal(100, last.Percent);
+    }
+
+    [Theory]
+    [InlineData(ArchiveFormats.None)]
+    [InlineData(ArchiveFormats.Zip)]
+    public void A_remount_during_the_copy_does_not_publish_or_rotate(string format)
+    {
+        string destination = _temp.Combine("Backup");
+        var task = NewTask(BackupTypes.Full, destination);
+        task.Archive.Format = format;
+        task.Retention.Mode = RetentionModes.Count;
+        task.Retention.KeepFull = 1;
+        var source = new SourceMount(_source, "disk", "1");
+        _platform.SourceVolumes = _ => [source];
+        Assert.Equal(RunStatuses.Success, Run(task, Start, "old").Status);
+        int reads = 0;
+        _platform.SourceVolumes = _ => [++reads < 3 ? source : source with { Session = "2" }];
+        Assert.Equal(RunStatuses.Error, Run(task, Start.AddDays(1), "mid-remount").Status);
+        Assert.Equal("old", _store.GetBackupState(task.Id).LastRunId);
+        Assert.Equal("old", Assert.Single(SetCatalog.Scan(destination, task.Id, new ArchiveAccess(_platform.Archives, null))).Header.RunId);
+    }
+
+    [Fact]
+    public void Stored_verification_runs_before_the_only_older_copy_would_expire()
+    {
+        string destination = _temp.Combine("Backup");
+        var task = NewTask(BackupTypes.Full, destination);
+        task.Retention.Mode = RetentionModes.Count;
+        task.Retention.KeepFull = 1;
+        task.Verify.StoredEveryDays = 1;
+        var first = Run(task, Start, "old");
+        File.WriteAllText(Path.Combine(destination, first.SetName!, "Data", "a.txt"), "bad");
+        var second = Run(task, Start.AddDays(2), "fresh");
+        Assert.Equal(RunStatuses.Error, second.Status);
+        Assert.Equal(0, second.DeletedSets);
+        Assert.Equal(2, SetCatalog.Scan(destination, task.Id).Count);
+        Assert.Contains(second.Verify.Checks, item => item.RunId == "old" && !item.Ok);
     }
 
     private TaskDefinition NewTask(string type, params string[] destinations) => new()

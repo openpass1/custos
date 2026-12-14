@@ -71,6 +71,10 @@ public sealed class TaskPathsCliTests(ServiceFixture service)
         other.Name = task.Name;
         other = await service.SaveAsync(other);
         Assert.Equal(1, await Commands.RunAsync(["paths", task.Name, "--shorten", "on"]));
+        Assert.Equal(1, await Commands.RunAsync(["test", "--status", task.Name]));
+        Assert.Equal(1, await Commands.RunAsync(["restore", "list", "--task", task.Name]));
+        Assert.Equal(1, await Commands.RunAsync(["run", task.Name]));
+        Assert.Equal(1, await Commands.RunAsync(["stop", task.Name]));
         Assert.Equal(task.Revision, (await Saved(task.Id)).Revision);
         Assert.Equal(other.Revision, (await Saved(other.Id)).Revision);
         Assert.Equal(0, await Commands.RunAsync(["paths", other.Id, "--shorten", "on"]));

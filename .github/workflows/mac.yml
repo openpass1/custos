@@ -88,6 +88,9 @@ jobs:
       - name: Build the installer and the update package
         run: bash client/mac/build-mac.sh "$VERSION" client/artifacts-mac
 
+      - name: Verify the update package for Monitor
+        run: python3 client/tests/check-update-package.py macos "$VERSION" "client/artifacts-mac/custos-macos-$VERSION.zip"
+
       - name: Install it on this Mac
         run: |
           set -euo pipefail
@@ -181,12 +184,12 @@ jobs:
           retention-days: 14
 
       - name: Upload the update package
-        if: always() && matrix.files
-        uses: actions/upload-artifact@v6
+        if: matrix.files
+        uses: actions/upload-artifact@v7
         with:
-          name: custos-macos-update
-          path: client/artifacts-mac/custos-macos-*.zip
-          if-no-files-found: ignore
+          path: client/artifacts-mac/custos-macos-${{ env.VERSION }}.zip
+          archive: false
+          if-no-files-found: error
           retention-days: 14
 
       - name: Upload the pictures of the windows

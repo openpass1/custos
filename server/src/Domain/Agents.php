@@ -49,7 +49,7 @@ final class Agents
      * The same public key always maps to the same agent, so a repeated registration does not create duplicates.
      * A new key on a machine that is already known becomes a pending re-registration of that machine.
      *
-     * @param array{hostname: string, machine_guid: string, os: string, agent_version: string, edition?: string, cloud_destinations?: bool, remote_restore?: bool, schedule_edit?: bool, time_zone: string} $info
+     * @param array{hostname: string, machine_guid: string, os: string, agent_version: string, edition?: string, linux_client?: ?string, cloud_destinations?: bool, remote_restore?: bool, schedule_edit?: bool, time_zone: string} $info
      */
     public function register(array $info, OpenSSLAsymmetricKey $publicKey, string $ip): array
     {
@@ -60,10 +60,10 @@ final class Agents
             $existing = $this->db->one('SELECT id, status FROM agents WHERE key_sha256 = ? FOR UPDATE', [$sha]);
             if ($existing !== null) {
                 $this->db->exec(
-                    'UPDATE agents SET hostname = ?, machine_guid = ?, os = ?, agent_version = ?, edition = ?,
+                    'UPDATE agents SET hostname = ?, machine_guid = ?, os = ?, agent_version = ?, edition = ?, linux_client = ?,
                                        cloud_destinations = ?, remote_restore = ?, schedule_edit = ?, time_zone = ?, last_ip = ?
                      WHERE id = ?',
-                    [$info['hostname'], $info['machine_guid'], $info['os'], $info['agent_version'], $info['edition'] ?? '',
+                    [$info['hostname'], $info['machine_guid'], $info['os'], $info['agent_version'], $info['edition'] ?? '', self::linuxClient($info),
                      $cloudDestinations, $remoteRestore, (bool) ($info['schedule_edit'] ?? false), $info['time_zone'], $ip, $existing['id']]
                 );
                 return $existing;
@@ -75,11 +75,11 @@ final class Agents
             $id = Crypto::uuid4();
             $this->db->exec(
                 'INSERT INTO agents (id, status, hostname, machine_guid, public_key, key_sha256, key_fingerprint, reregistration_of,
-                                     os, agent_version, edition, cloud_destinations, remote_restore, schedule_edit, time_zone, last_ip, first_seen_at)
-                 VALUES (?, \'pending\', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+                                     os, agent_version, edition, linux_client, cloud_destinations, remote_restore, schedule_edit, time_zone, last_ip, first_seen_at)
+                 VALUES (?, \'pending\', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
                 [
                     $id, $info['hostname'], $info['machine_guid'], Crypto::publicPem($publicKey), $sha,
-                    Crypto::fingerprint($publicKey), $previous['id'] ?? null, $info['os'], $info['agent_version'], $info['edition'] ?? '',
+                    Crypto::fingerprint($publicKey), $previous['id'] ?? null, $info['os'], $info['agent_version'], $info['edition'] ?? '', self::linuxClient($info),
                     $cloudDestinations, $remoteRestore, (bool) ($info['schedule_edit'] ?? false), $info['time_zone'], $ip, Time::now(),
                 ]
             );
@@ -95,17 +95,18 @@ final class Agents
     /**
      * Stores what the heartbeat says (A.4).
      *
-     * @param array{agent_version: string, edition?: string, cloud_destinations?: bool, remote_restore?: bool, schedule_edit?: bool, task_path_checks?: ?list<array>, time_zone: string, service_started_at: ?string, state: string, running: ?array, queue: list<string>, sevenzip_version?: ?string} $hb
+     * @param array{agent_version: string, os?: ?string, edition?: string, linux_client?: ?string, cloud_destinations?: bool, remote_restore?: bool, schedule_edit?: bool, task_path_checks?: ?list<array>, time_zone: string, service_started_at: ?string, state: string, running: ?array, queue: list<string>, sevenzip_version?: ?string} $hb
      */
     public function heartbeat(string $id, array $hb, string $ip, string $status): void
     {
         $this->monitor->presence($id, $status, time());
         $this->db->exec(
-            'UPDATE agents SET last_heartbeat_at = ?, last_ip = ?, agent_version = ?, edition = ?, cloud_destinations = ?, remote_restore = ?,
+            'UPDATE agents SET last_heartbeat_at = ?, last_ip = ?, os = COALESCE(?, os), agent_version = ?, edition = ?, linux_client = ?, cloud_destinations = ?, remote_restore = ?,
                                schedule_edit = ?, sevenzip_version = ?, time_zone = ?, service_started_at = ?, state = ?, running = ?, queue = ?, task_path_checks = ?
              WHERE id = ?',
             [
-                Time::now(), $ip, $hb['agent_version'], $hb['edition'] ?? '', self::isLinux($hb) && ($hb['cloud_destinations'] ?? false),
+                Time::now(), $ip, trim($hb['os'] ?? '') ?: null, $hb['agent_version'], $hb['edition'] ?? '', self::linuxClient($hb),
+                self::isLinux($hb) && ($hb['cloud_destinations'] ?? false),
                 self::isLinux($hb) && ($hb['remote_restore'] ?? false),
                 (bool) ($hb['schedule_edit'] ?? false), $hb['sevenzip_version'] ?? null, $hb['time_zone'],
                 $hb['service_started_at'], $hb['state'],
@@ -220,6 +221,13 @@ final class Agents
             ? (string) $agent['edition'] : null;
     }
 
+    /** The Linux installation is for display only. All variants still use the same edition for updates. */
+    private static function linuxClient(array $info): ?string
+    {
+        $client = $info['linux_client'] ?? null;
+        return self::isLinux($info) && in_array($client, ['cli', 'desktop', 'cli_gui'], true) ? $client : null;
+    }
+
     /** The edition as stored: what the agent sent when the site knows it, otherwise the standard one (''). */
     public static function edition(?string $sent): string
     {
@@ -258,12 +266,12 @@ final class Agents
             $this->db->exec(
                 "UPDATE agents SET id = ?, status = 'approved', approved_at = ?, reregistration_of = NULL,
                         hostname = ?, machine_guid = ?, public_key = ?, key_sha256 = ?, key_fingerprint = ?, os = ?,
-                        agent_version = ?, edition = ?, cloud_destinations = ?, remote_restore = ?, schedule_edit = ?, time_zone = ?, last_ip = ?, last_heartbeat_at = ?,
+                        agent_version = ?, edition = ?, linux_client = ?, cloud_destinations = ?, remote_restore = ?, schedule_edit = ?, time_zone = ?, last_ip = ?, last_heartbeat_at = ?,
                         service_started_at = ?, state = ?, running = ?, queue = ?, task_path_checks = ?, config_revision = NULL
                  WHERE id = ?",
                 [
                     $newId, Time::now(), $new['hostname'], $new['machine_guid'], $new['public_key'], $new['key_sha256'],
-                    $new['key_fingerprint'], $new['os'], $new['agent_version'], $new['edition'], $new['cloud_destinations'], $new['remote_restore'], $new['schedule_edit'],
+                    $new['key_fingerprint'], $new['os'], $new['agent_version'], $new['edition'], $new['linux_client'], $new['cloud_destinations'], $new['remote_restore'], $new['schedule_edit'],
                     $new['time_zone'], $new['last_ip'],
                     $new['last_heartbeat_at'], $new['service_started_at'], $new['state'], $new['running'], $new['queue'], $new['task_path_checks'],
                     $oldId,

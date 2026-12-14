@@ -96,13 +96,40 @@ try {
         throw 'Authenticated updates page did not show the Windows installation instructions'
     }
     $selection = Check pin-client-release
+    $version = $selection.Split(':')[1]
+    $exe = "CUSTOS-Setup-$version.exe"
     $updates = Invoke-WebRequest "$base/updates" -WebSession $browser
     if (!$updates.Content.Contains('action="/updates/releases/client"') -or !$updates.Content.Contains("value=`"$selection`"")) {
         throw 'The Updates page did not offer the pinned Windows client'
     }
     $packageForm = @{_csrf=[regex]::Match($updates.Content, $pattern).Groups[1].Value; release_selection=$selection; include_installers='1'}
     Invoke-WebRequest "$base/updates/releases/client" -WebSession $browser -Method Post -Body $packageForm -TimeoutSec 300 | Out-Null
-    Check check-client-download
+    $expectedHash = Check check-client-download
+    $updates = Invoke-WebRequest "$base/updates" -WebSession $browser
+    if ($updates.Content.Contains('action="/updates/releases/client"') -or
+        $updates.Content.Contains('action="/updates/installers/client"') -or
+        !$updates.Content.Contains("action=`"/updates/agent/$version/current`"")) {
+        throw 'A complete Windows release should offer assignment without another ZIP or EXE download'
+    }
+    $connect = Invoke-WebRequest "$base/install" -WebSession $browser
+    if (!$connect.Content.Contains("href=`"/install/files/$exe`"")) { throw 'Connect did not offer the saved EXE' }
+    $download = Join-Path $env:RUNNER_TEMP $exe
+    Invoke-WebRequest "$base/install/files/$exe" -WebSession $browser -OutFile $download -TimeoutSec 120
+    if ((Get-FileHash -LiteralPath $download).Hash -ne $expectedHash) { throw 'Connect served a different EXE' }
+
+    $deleteForm = @{_csrf=[regex]::Match($updates.Content, $pattern).Groups[1].Value; file=$exe}
+    Invoke-WebRequest "$base/updates/installers/delete" -WebSession $browser -Method Post -Body $deleteForm | Out-Null
+    $updates = Invoke-WebRequest "$base/updates" -WebSession $browser
+    if ($updates.Content.Contains('action="/updates/releases/client"') -or
+        !$updates.Content.Contains('action="/updates/installers/client"') -or
+        !$updates.Content.Contains("Download EXE $version")) {
+        throw 'Removing the EXE should offer only the missing installer for download'
+    }
+    $packageForm.Remove('include_installers')
+    Invoke-WebRequest "$base/updates/installers/client" -WebSession $browser -Method Post -Body $packageForm -TimeoutSec 300 | Out-Null
+    $null = Check check-client-download
+    $updates = Invoke-WebRequest "$base/updates" -WebSession $browser
+    if ($updates.Content.Contains('action="/updates/installers/client"')) { throw 'Redundant EXE download after retry' }
 
     $taskKey = Check analytics-fixture
     $calendar = Invoke-WebRequest "$base/analytics" -WebSession $browser

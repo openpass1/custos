@@ -185,6 +185,7 @@ final class Reports
             }
             $destinations[] = [
                 'task_id' => $d->uuid('task_id'),
+                'task_revision' => $d->int('task_revision', true),
                 'destination_id' => $d->uuid('destination_id'),
                 'kind' => $d->code('kind'),
                 'path' => $d->string('path', 1024, true),
@@ -195,11 +196,36 @@ final class Reports
         }
         $now = Time::now();
         $this->db->transaction(function () use ($agentId, $destinations, $now) {
+            $definitions = [];
             foreach ($destinations as $d) {
+                // An asynchronous scan of the old location can arrive after an edit, even in the same second.
+                // Keep fresh inventory for other tasks in the same report. Older clients omit task_revision.
+                $taskId = $d['task_id'];
+                if (!isset($definitions[$taskId])) {
+                    $task = $this->db->one('SELECT revision, data FROM tasks WHERE agent_id = ? AND id = ? AND deleted = 0 FOR UPDATE',
+                        [$agentId, $taskId]);
+                    $data = json_decode((string) ($task['data'] ?? ''), true);
+                    $configured = [];
+                    foreach ((array) ($data['destinations'] ?? []) as $dest) {
+                        if (is_array($dest) && is_string($dest['id'] ?? null)) {
+                            $configured[strtolower($dest['id'])] = $dest;
+                        }
+                    }
+                    $definitions[$taskId] = ['revision' => (int) ($task['revision'] ?? -1), 'destinations' => $configured];
+                }
+                $definition = $definitions[$taskId];
+                $dest = $definition['destinations'][$d['destination_id']] ?? null;
+                if ($d['task_revision'] !== null && ($d['task_revision'] !== $definition['revision'] || $dest === null)) {
+                    continue;
+                }
+                if ($dest !== null && !StorageLocation::matchesReport($dest, $d['kind'], $d['path'])) {
+                    continue;
+                }
+                $location = $dest !== null ? StorageLocation::inventoryKey($dest) : null;
                 $this->db->exec(
-                    'INSERT INTO storage_space (agent_id, task_id, destination_id, kind, path, total_bytes, free_bytes, recorded_at)
-                     VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
-                    [$agentId, $d['task_id'], $d['destination_id'], $d['kind'], $d['path'], $d['total_bytes'], $d['free_bytes'], $now]
+                    'INSERT INTO storage_space (agent_id, task_id, destination_id, kind, path, total_bytes, free_bytes, recorded_at, location_key)
+                     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
+                    [$agentId, $d['task_id'], $d['destination_id'], $d['kind'], $d['path'], $d['total_bytes'], $d['free_bytes'], $now, $location]
                 );
                 $this->db->exec(
                     'DELETE FROM storage_sets WHERE agent_id = ? AND task_id = ? AND destination_id = ?',
@@ -207,10 +233,10 @@ final class Reports
                 );
                 foreach ($d['sets'] as $set) {
                     $this->db->exec(
-                        'INSERT INTO storage_sets (agent_id, task_id, destination_id, name, set_type, set_time, bytes, verified_at, verify_ok, updated_at)
-                         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+                        'INSERT INTO storage_sets (agent_id, task_id, destination_id, name, set_type, set_time, bytes, verified_at, verify_ok, updated_at, location_key)
+                         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
                         [$agentId, $d['task_id'], $d['destination_id'], $set[0], $set[1], $set[2], $set[3], $set[4],
-                         $set[5] === null ? null : (int) $set[5], $now]
+                         $set[5] === null ? null : (int) $set[5], $now, $location]
                     );
                 }
             }

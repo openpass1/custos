@@ -185,6 +185,79 @@ final class StorageAnalyticsTest extends TestCase
         $this->assertSame(['nas'], array_values((new StorageAnalytics($this->db, $this->now))->groups));
     }
 
+    public function testRunDestinationsIncludeTheirDeviceWithoutUrlCredentials(): void
+    {
+        $this->assertSame('sftp nas:2222 /db', StorageLocation::runCaption([
+            'kind' => 'sftp', 'host' => 'nas', 'port' => 2222, 'path' => '/db',
+        ]));
+        $this->assertSame('s3 store.example.org/media daily', StorageLocation::runCaption([
+            'kind' => 's3', 'endpoint' => 'https://user:pw@store.example.org/?token=xyz', 'bucket' => 'media', 'path' => 'daily',
+        ]));
+        $this->assertSame('usb Vault files', StorageLocation::runCaption(['kind' => 'usb', 'usb_label' => 'Vault', 'path' => 'files']));
+    }
+
+    public function testInventoryCannotFollowAnIdToAnotherLocationOrOverwriteANewerCheck(): void
+    {
+        $dest = ['id' => Crypto::uuid4(), 'kind' => 'unc', 'path' => '//old/share'];
+        $task = $this->task('PC', 'UTC', '01:00', [$dest]);
+        $key = implode('/', $task);
+        $inventory = function (?int $revision, string $path, bool $ok) use ($task, $dest): void {
+            $this->app->reports()->inventory($task[0], new Input(['destinations' => [[
+                'task_id' => $task[1], 'task_revision' => $revision, 'destination_id' => $dest['id'],
+                'kind' => 'unc', 'path' => $path, 'free_bytes' => 1000000000,
+                'sets' => [[
+                    'name' => 'copy', 'type' => 'full', 'time' => '2026-11-29T01:00:00Z',
+                    'verified_at' => '2026-11-30T01:00:00Z', 'verify_ok' => $ok,
+                ]],
+            ]]]));
+        };
+        $storage = $this->app->storage();
+        $coverage = fn() => (new StorageAnalytics($this->db, time()))->protection()[$key][0];
+        $inventory(1, $dest['path'], true);
+        $storage->recalculate(time());
+        $this->assertSame('2026-11-29 01:00:00', $coverage()['verified_copy']);
+        $this->assertCount(1, $storage->forAgent($task[0]));
+
+        // Same destination UUID, same second, different NAS.
+        $dest['path'] = '//new/share';
+        $this->db->exec('UPDATE tasks SET revision=2,data=? WHERE agent_id=? AND id=?',
+            [json_encode(['verify' => ['every_runs' => 1], 'destinations' => [$dest]]), ...$task]);
+        $this->db->exec("INSERT INTO task_versions (agent_id,task_id,revision,data,source,received_at)
+            SELECT agent_id,id,revision,data,'local',(SELECT MAX(updated_at) FROM storage_sets) FROM tasks");
+        $this->assertNull($coverage()['verified_copy']);
+        $this->assertSame([], $storage->forAgent($task[0]));
+        $this->assertNull($storage->summary()['least']);
+        $inventory(2, $dest['path'], true);
+        $inventory(2, $dest['path'], false);
+        $inventory(1, '//old/share', true);
+        $inventory(null, '//old/share', true); // Older clients still send a comparable path for UNC.
+        $this->assertSame(1, $coverage()['bad']);
+        $this->assertNull($coverage()['verified']);
+        $this->assertSame(1, $storage->forAgent($task[0])[0]['bad_sets']);
+        $this->assertNull($storage->forAgent($task[0])[0]['forecast']);
+        $storage->recalculate(time());
+        $this->assertSame(2, (int) $storage->forAgent($task[0])[0]['forecast']['points']);
+        $this->db->exec("UPDATE tasks SET data=JSON_REMOVE(data,'$.verify')");
+        $this->assertSame(1, $coverage()['bad'], 'a chain failure also matters when periodic checks are off');
+    }
+
+    public function testNoChangesDoesNotCountAsANewCopyAndEachDestinationHasItsOwnStatus(): void
+    {
+        $destinations = [
+            ['kind' => 'local', 'id' => Crypto::uuid4(), 'path' => '/backups'],
+            ['kind' => 'unc', 'id' => Crypto::uuid4(), 'path' => '//nas/db'],
+        ];
+        $task = $this->task('Linux', 'UTC', '01:00', $destinations);
+        $this->recordRun($task, $destinations, $this->now - 86400, 50);
+        $partial = $this->recordRun($task, $destinations, $this->now - 3600, 20, 'error');
+        $this->db->exec("UPDATE run_destinations SET status='error' WHERE run_id=? AND destination_id=?", [$partial, $destinations[1]['id']]);
+        $unchanged = $this->recordRun($task, $destinations, $this->now - 600, 5);
+        $this->db->exec("UPDATE runs SET backup_type='incremental' WHERE id=?", [$unchanged]);
+        $this->db->exec("UPDATE run_destinations SET bytes=0, set_name=NULL WHERE run_id=?", [$unchanged]);
+        $coverage = (new StorageAnalytics($this->db, $this->now))->protection()[implode('/', $task)];
+        $this->assertSame([Time::db($this->now - 3580), Time::db($this->now - 86350)], array_column($coverage, 'success'));
+    }
+
     public function testHistoricalRunKeepsItsStorageAfterEditAndAliasesCombineMounts(): void
     {
         $dest = ['id' => Crypto::uuid4(), 'kind' => 'unc', 'path' => '//old/share'];

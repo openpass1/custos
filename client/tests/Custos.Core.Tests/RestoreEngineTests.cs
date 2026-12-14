@@ -114,6 +114,123 @@ public sealed class RestoreEngineTests : IDisposable
         Assert.True(File.Exists(_temp.Combine("Target", "Data", "a.txt")));
     }
 
+    [Theory]
+    [InlineData(ArchiveFormats.None, "alpha 2")]
+    [InlineData(ArchiveFormats.Zip, "alpha 2")]
+    [InlineData(ArchiveFormats.SevenZip, "alpha 2")]
+    [InlineData(ArchiveFormats.None, "bravo")]
+    [InlineData(ArchiveFormats.Zip, "bravo")]
+    [InlineData(ArchiveFormats.SevenZip, "bravo")]
+    public void Missing_middle_increment_must_not_silently_restore_stale_data(string format, string expected)
+    {
+        SevenZipCheck.SkipUnlessAvailable(format);
+        string control = _temp.Combine("ControlBackup");
+        var task = NewTask(format);
+        task.Destinations.Add(new TaskDestination { Kind = DestinationKinds.Local, Path = control });
+
+        // Both destinations receive the same three successful runs. The only copy of
+        // the selected a.txt is in the middle increment. "bravo" has the size of "alpha".
+        Assert.Equal(RunStatuses.Success, Run(task, Start).Status);
+        _temp.WriteFile("Data/a.txt", expected, Modified.AddHours(1));
+        Assert.Equal(RunStatuses.Success, Run(task, Start.AddDays(1)).Status);
+        _temp.WriteFile("Data/c.txt", "gamma", Modified.AddHours(2));
+        Assert.Equal(RunStatuses.Success, Run(task, Start.AddDays(2)).Status);
+        var sets = Scan(task);
+        Assert.Equal(3, sets.Count);
+        Assert.Equal(BackupTypes.Full, sets[0].Header.BackupType);
+        Assert.Equal(BackupTypes.Incremental, sets[1].Header.BackupType);
+        Assert.Equal(BackupTypes.Incremental, sets[2].Header.BackupType);
+
+        // Move only the middle set out of the first temporary destination and rescan.
+        var missing = sets[1];
+        if (missing.Storage == SetStorage.Folder)
+        {
+            Directory.Move(missing.Location, _temp.Combine("Aside"));
+        }
+        else
+        {
+            File.Move(Assert.Single(missing.Parts), _temp.Combine("Aside.archive"));
+        }
+
+        // The same point in the other destination must still work.
+        var intact = SetCatalog.Scan(control, task.Id, new ArchiveAccess(_platform.Archives, null));
+        Assert.Equal(3, intact.Count);
+        Assert.Equal(sets[2].Header.RunId, intact[2].Header.RunId);
+        string healthy = _temp.Combine("Healthy");
+        Assert.Equal(RunStatuses.Success, Restore(intact, intact[2], healthy).Status);
+        Assert.Equal(expected, Read(healthy, "Data", "a.txt"));
+        Assert.Equal("gamma", Read(healthy, "Data", "c.txt"));
+
+        var remaining = Scan(task);
+        Assert.Equal(2, remaining.Count);
+        Assert.Equal(sets[2].Header.RunId, remaining[1].Header.RunId);
+        string target = _temp.Combine("Broken");
+        Assert.Equal(missing.Header.RunId, remaining[1].Header.PreviousRunId);
+        Assert.Empty(SetCatalog.ChainProblems(intact));
+        Assert.Contains(remaining[1], SetCatalog.ChainProblems(remaining).Keys);
+        var failure = Assert.Throws<InvalidDataException>(() => Restore(remaining, remaining[1], target));
+        Assert.Contains(missing.Header.RunId, failure.Message, StringComparison.Ordinal);
+        Assert.False(Directory.Exists(target));
+
+        // Even with no new files, the next run must repair the break before resuming incremental work.
+        var repair = Run(task, Start.AddDays(3));
+        Assert.Equal(BackupTypes.Full, repair.BackupType);
+        Assert.Equal(RunStatuses.Success, repair.Status);
+        var repaired = Scan(task);
+        Assert.Equal(RunStatuses.Success, Restore(repaired, repaired[^1], target).Status);
+        Assert.Equal(expected, Read(target, "Data", "a.txt"));
+    }
+
+    [Fact]
+    public void An_old_manifest_cannot_substitute_an_earlier_version_even_if_the_size_matches()
+    {
+        var task = NewTask(ArchiveFormats.None);
+        Run(task, Start);
+        _temp.WriteFile("Data/a.txt", "bravo", Modified.AddHours(1));
+        Run(task, Start.AddDays(1));
+        _temp.WriteFile("Data/c.txt", "gamma", Modified.AddHours(2));
+        Run(task, Start.AddDays(2));
+        var sets = Scan(task);
+        foreach (var set in sets.Skip(1))
+        {
+            var (header, files) = SetCatalog.ReadManifest(set, null);
+            header.PreviousRunId = null;
+            using var output = File.Create(Path.Combine(set.Location, SetManifest.FileName));
+            SetManifest.Write(output, header, files);
+        }
+        sets = Scan(task);
+        string healthy = _temp.Combine("Legacy");
+        Assert.Equal(RunStatuses.Warning, Restore(sets, sets[2], healthy).Status);
+        Assert.Equal("bravo", Read(healthy, "Data", "a.txt"));
+        string target = _temp.Combine("Recovered");
+        var result = Restore([sets[0], sets[2]], sets[2], target);
+        Assert.Equal(RunStatuses.Error, result.Status);
+        Assert.Equal(1, result.FilesFailed);
+        Assert.False(File.Exists(Path.Combine(target, "Data", "a.txt")));
+        Assert.Equal("gamma", Read(target, "Data", "c.txt"));
+        Assert.Equal(BackupTypes.Full, Run(task, Start.AddDays(3)).BackupType);
+    }
+
+    [Theory]
+    [InlineData(ArchiveFormats.None)]
+    [InlineData(ArchiveFormats.Zip)]
+    [InlineData(ArchiveFormats.SevenZip)]
+    public void A_deletion_alone_makes_a_recoverable_point(string format)
+    {
+        SevenZipCheck.SkipUnlessAvailable(format);
+        var task = NewTask(format);
+        Run(task, Start);
+        File.Delete(_temp.Combine("Data", "a.txt"));
+        Assert.False(Run(task, Start.AddDays(1)).NothingToDo);
+        Assert.True(Run(task, Start.AddDays(2)).NothingToDo);
+        var sets = Scan(task);
+        Assert.Equal(2, sets.Count);
+        string target = _temp.Combine("Recovered");
+        Assert.Equal(RunStatuses.Success, Restore(sets, sets[1], target).Status);
+        Assert.False(File.Exists(Path.Combine(target, "Data", "a.txt")));
+        Assert.Equal("beta", Read(target, "Data", "sub", "b.txt"));
+    }
+
     [Fact]
     public void A_restore_without_its_full_set_is_refused()
     {
@@ -169,7 +286,8 @@ public sealed class RestoreEngineTests : IDisposable
         string target = _temp.Combine("Target");
         var result = Restore(sets, sets[1], target);
 
-        Assert.Equal(RunStatuses.Success, result.Status);
+        Assert.Equal(RunStatuses.Warning, result.Status);
+        Assert.Equal(1, result.Warnings);
         Assert.Equal("alpha", Read(target, "Data", "a.txt"));
         Assert.Equal("beta", Read(target, "Data", "sub", "b.txt"));
     }
