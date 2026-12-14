@@ -544,10 +544,10 @@ ssh -N -o ExitOnForwardFailure=yes -L 127.0.0.1:{0}:127.0.0.1:{0} USER@SERVER
     <value>Сеть · {0}    Точки монтирования · {1}</value>
   </data>
   <data name="AnalyzeHost" xml:space="preserve">
-    <value>общие с агентом</value>
+    <value>как у агента</value>
   </data>
   <data name="AnalyzeIsolated" xml:space="preserve">
-    <value>изолированы от агента</value>
+    <value>отдельно от агента</value>
   </data>
   <data name="AnalyzeIsolatedHint" xml:space="preserve">
     <value>Порты и пути указаны для процесса. Проверьте доступ со стороны агента отдельно.</value>
@@ -596,6 +596,9 @@ ssh -N -o ExitOnForwardFailure=yes -L 127.0.0.1:{0}:127.0.0.1:{0} USER@SERVER
   </data>
   <data name="AnalyzeNoFreeSpace" xml:space="preserve">
     <value>нет свободного места</value>
+  </data>
+  <data name="AnalyzeStageHint" xml:space="preserve">
+    <value>Проверьте, доступна ли общая временная папка серверу и агенту.</value>
   </data>
   <data name="AnalyzeStaging" xml:space="preserve">
     <value>Общая временная папка · {0}</value>

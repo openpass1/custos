@@ -226,7 +226,10 @@ public sealed class AnalysisTests
         Assert.Equal(1, await Commands.RunAsync(["analyze", "--path", "relative"]));
         Assert.Equal(1, await Commands.RunAsync(["analyze", "--path"]));
         Assert.Equal(1, await Commands.RunAsync(["analyze", "--json", "--json"]));
-        Assert.Equal(1, await Commands.RunAsync(["analyze", "--task", "demo"]));
+        Assert.Equal(1, await Commands.RunAsync(["analyze", "--task"]));
+        Assert.Equal(1, await Commands.RunAsync(["analyze", "--check-db"]));
+        Assert.Equal(1, await Commands.RunAsync(["analyze", "--sqlite", "relative"]));
+        Assert.Equal(1, await Commands.RunAsync(["analyze", "--task", "demo", "--sqlite", "/tmp/input"]));
     }
 }
 

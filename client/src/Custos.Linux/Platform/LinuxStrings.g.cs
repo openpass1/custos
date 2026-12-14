@@ -539,6 +539,9 @@ static partial class LinuxStrings
     /// <summary>no free space</summary>
     public static string AnalyzeNoFreeSpace => Get(nameof(AnalyzeNoFreeSpace));
 
+    /// <summary>Check that the server and the agent share a staging folder.</summary>
+    public static string AnalyzeStageHint => Get(nameof(AnalyzeStageHint));
+
     /// <summary>Shared staging folder · {0}</summary>
     public static string AnalyzeStaging => Get(nameof(AnalyzeStaging));
 

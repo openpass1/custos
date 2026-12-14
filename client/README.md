@@ -354,7 +354,7 @@ custos snapshots                                 # the volumes and their state
 **Commands:** `custos status` (the service, the tasks, the connection), `custos run <task>`, `custos stop`,
 `custos log -f`, `custos snapshots`, `custos connect '<line>'`, `custos disconnect`, `custos version`, `custos help`.
 
-**Linux inventory before creating a task.** An administrator can ask the local service to check standard paths,
+**Linux inventory and database source checks.** An administrator can ask the local service to check standard paths,
 list mounted filesystems and identify MariaDB, MySQL, PostgreSQL, SQL Server, Firebird, MongoDB and Oracle candidates. A separate Oracle listener does not identify a database. A conventional directory alone
 does not establish which application uses it.
 
@@ -362,12 +362,29 @@ does not establish which application uses it.
 sudo custos analyze
 sudo custos analyze --path /var/www --path /var/vmail
 sudo custos analyze --path /var/vmail --json
+sudo custos analyze --sqlite /srv/site/app.db
+sudo custos analyze --task 'Accounts'
+sudo custos analyze --task 'Accounts' --check-db --json
 ```
 
 Supply up to 16 absolute paths to see resolved paths, mount IDs and nested mounts. The agent skips remote paths
 and autofs and does not read user files. The LVM estimate shares free extents among the selected volumes.
 No snapshots are created. Unverified thin pool, Btrfs and ZFS conditions remain explicit. Processes, ports and
-socket paths come from /proc. The service does not connect to databases, enumerate schemas or verify ownership.
+socket paths come from /proc. Each entry in `candidates` describes the network and mount namespaces relative
+to the agent. A container port may be unreachable from the host. Runtime hints are inferred. The agent never
+enters containers. The state `partial` indicates incomplete observations.
+
+By default the service does not connect to databases. Use `--sqlite` to check the metadata of one local file,
+which counts towards the 16 paths. Use `--task` with a saved name or ID to list database `sources` separately
+in task order (up to 64). Supply `--path` explicitly for storage analysis. Checks cover settings and available
+tools. For SQL Server and Oracle, staging space is observed from the agent (`agent_only`). Verify server
+access and the space needed for a real export separately.
+
+Only `--task … --check-db` allows the service to open configured databases, including remote servers,
+using saved credentials. It checks connectivity and visibility of the selected databases or schemas.
+The report gives the selection state and count without the catalog names or passwords. Retry if the task changes.
+Analysis never runs the task, tests export privileges or performs a restore. A matching port does not establish
+which database an application uses.
 
 Exit code 0 means the report was returned, even if some observations were incomplete. Code 1 means a request error.
 In schema version 1, `not_found`, `unknown` and `unsupported` distinguish absence within the visible scope, insufficient

@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Text.Json;
 using Custos.Core;
+using Custos.Core.Model;
 
 namespace Custos.Linux.Tests;
 
@@ -48,6 +49,29 @@ public sealed class InstalledServiceTests(ServiceFixture service)
         Assert.False(report.RootElement.GetProperty("snapshot_created").GetBoolean());
         Assert.False(report.RootElement.GetProperty("database_connection_attempted").GetBoolean());
         Assert.Equal("/", report.RootElement.GetProperty("storage").GetProperty("paths")[0].GetProperty("resolved").GetString());
+    }
+
+    [Fact]
+    public async Task Installed_command_opens_a_saved_database_only_on_request()
+    {
+        Assert.SkipUnless(TestPlace.Installed, "Only after install.sh (CUSTOS_INSTALLED_SERVICE=1).");
+        string path = DatabaseAssessmentTests.CreateDatabase(TestPlace.NewFolder("installed-db"));
+        var task = await service.SaveAsync(new TaskDefinition
+        {
+            Name = "CLI readiness", Enabled = false,
+            DbServers = [new() { Engine = DbEngines.Sqlite, DatabasePath = path }],
+            Destinations = [new() { Path = TestPlace.NewFolder("installed-dest") }],
+        });
+        var file = Run("/usr/local/bin/custos", "analyze", "--sqlite", path, "--json");
+        Assert.True(file.Code == 0, file.Output);
+        using var passive = JsonDocument.Parse(file.Output);
+        Assert.False(passive.RootElement.GetProperty("database_connection_attempted").GetBoolean());
+        var check = Run("/usr/local/bin/custos", "analyze", "--task", task.Id, "--check-db", "--json");
+        Assert.True(check.Code == 0, check.Output);
+        using var active = JsonDocument.Parse(check.Output);
+        var databases = active.RootElement.GetProperty("databases");
+        Assert.Equal(task.Revision, databases.GetProperty("task_revision").GetInt32());
+        Assert.Equal("verified", databases.GetProperty("sources")[0].GetProperty("readiness").GetProperty("connection").GetString());
     }
 
     /// <summary>Exit code and output (both streams) of a program, in English.</summary>

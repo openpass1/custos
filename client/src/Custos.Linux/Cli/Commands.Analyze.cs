@@ -66,7 +66,8 @@ internal static partial class Commands
     internal static string FormatAnalysis(AnalysisReport report)
     {
         // Mount names can contain arbitrary control characters. Keep each fact on one terminal line.
-        static string Terminal(string value) => string.Concat(value.Select(c => char.IsControl(c) ? '?' : c));
+        static string Terminal(string value) => string.Concat(value.Select(c => char.GetUnicodeCategory(c) is
+            UnicodeCategory.Control or UnicodeCategory.Format or UnicodeCategory.LineSeparator or UnicodeCategory.ParagraphSeparator ? '?' : c));
         var output = new StringBuilder();
         output.AppendLine(LinuxStrings.Format(LinuxStrings.AnalyzeTitle, Time(report.ObservedAt)));
         output.AppendLine(report.Mode == "database_check" ? LinuxStrings.AnalyzeActiveScope : LinuxStrings.AnalyzeScope);
@@ -133,6 +134,10 @@ internal static partial class Commands
             if (db.Readiness is { } readiness)
             {
                 WriteTools(readiness.Tools);
+                if (readiness.Staging == "not_checked")
+                {
+                    output.AppendLine("  " + LinuxStrings.AnalyzeStageHint);
+                }
             }
         }
 

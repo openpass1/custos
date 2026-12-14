@@ -165,8 +165,8 @@ AnalyzePartial	Partial results. Some processes, ports or namespaces could not be
 AnalyzeOracleProcess	Oracle process (instance unconfirmed)	Процесс Oracle (экземпляр не подтверждён)
 AnalyzeRuntime	Possible container runtime · {0}	Признаки контейнера · {0}
 AnalyzeNamespaces	Network · {0}    Mounts · {1}	Сеть · {0}    Точки монтирования · {1}
-AnalyzeHost	same as agent	общие с агентом
-AnalyzeIsolated	isolated from agent	изолированы от агента
+AnalyzeHost	same as agent	как у агента
+AnalyzeIsolated	isolated from agent	отдельно от агента
 AnalyzeIsolatedHint	Ports and paths belong to the process. Check access from the agent separately.	Порты и пути указаны для процесса. Проверьте доступ со стороны агента отдельно.
 AnalyzeSources	Database sources · task revision {0}	Источники БД · редакция задания {0}
 AnalyzeSqlite	Selected SQLite file	Указанный файл SQLite
@@ -183,6 +183,7 @@ AnalyzeEmbedded	built into CUSTOS	встроены в CUSTOS
 AnalyzeFree	{0} free, required size unknown	свободно {0}, требуемый объём неизвестен
 AnalyzeAgentOnly	visible to the agent, server write access not checked	видна агенту, право записи у сервера не проверено
 AnalyzeNoFreeSpace	no free space	нет свободного места
+AnalyzeStageHint	Check that the server and the agent share a staging folder.	Проверьте, доступна ли общая временная папка серверу и агенту.
 AnalyzeStaging	Shared staging folder · {0}	Общая временная папка · {0}
 AnalyzeProbe	Connection · {0}    Selected databases or schemas · {1}	Подключение · {0}    Выбранные базы или схемы · {1}
 AnalyzeBudgetExhausted	skipped due to overall time limit	пропущено по общему лимиту времени

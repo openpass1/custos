@@ -187,7 +187,11 @@ internal static class DatabaseAssessment
     {
         var comparer = DbTools.NameComparer(server.Engine, info.CaseSensitiveNames);
         var visible = info.Databases.ToHashSet(comparer);
-        visible.ExceptWith(DbTools.SystemDatabases(server.Engine));
+        // Match BackupEngine.SelectDatabases. An explicit SQL dump may include a system database.
+        if (server.AllDatabases || DbEngines.IsBinary(server.Engine))
+        {
+            visible.ExceptWith(DbTools.SystemDatabases(server.Engine));
+        }
         if (server.AllDatabases)
         {
             visible.ExceptWith(server.Exclude);
