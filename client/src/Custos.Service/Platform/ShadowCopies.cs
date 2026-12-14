@@ -1,5 +1,4 @@
 using System.ComponentModel;
-using System.Management;
 using System.Runtime.InteropServices;
 using System.Runtime.Versioning;
 using Custos.Core;
@@ -39,10 +38,10 @@ internal sealed class ShadowCopies(string pendingFile)
                 Delete(shadow.Id);
             }
 
-            // WMI can fail before InvokeMethod (provider lookup) or after it (device lookup).
-            if (ex is ManagementException or COMException or UnauthorizedAccessException)
+            // The engine applies the configured VSS failure policy to BackupException.
+            if (IsSnapshotError(ex))
             {
-                throw new BackupException(ex.Message, ex);
+                throw new BackupException(DescribeError(ex), ex);
             }
 
             throw;
@@ -68,7 +67,7 @@ internal sealed class ShadowCopies(string pendingFile)
         int deleted = 0;
         foreach (string id in ids)
         {
-            if (Delete(id))
+            if (Guid.TryParse(id, out var shadowId) && Delete(shadowId))
             {
                 deleted++;
             }
@@ -79,33 +78,21 @@ internal sealed class ShadowCopies(string pendingFile)
 
     private Shadow CreateOne(string volume)
     {
-        var scope = Scope();
-        using var shadowClass = new ManagementClass(scope, new ManagementPath("Win32_ShadowCopy"), new ObjectGetOptions(Context()));
-        using var parameters = shadowClass.GetMethodParameters("Create");
-        parameters["Volume"] = VolumeName(volume);
-        parameters["Context"] = "ClientAccessible";
-        uint code;
-        string? id;
-        try
-        {
-            using var result = shadowClass.InvokeMethod("Create", parameters, new InvokeMethodOptions(Context(), TimeSpan.MaxValue));
-            code = Convert.ToUInt32(result["ReturnValue"], System.Globalization.CultureInfo.InvariantCulture);
-            id = result["ShadowID"] as string;
-        }
-        catch (Exception ex) when (ex is ManagementException or COMException or UnauthorizedAccessException)
-        {
-            throw new BackupException(ex.Message, ex);
-        }
-
-        if (code != 0 || string.IsNullOrEmpty(id))
+        using var wmi = new ShadowCopyWmi();
+        var (code, rawId) = wmi.Create(VolumeName(volume));
+        if (code != 0)
         {
             throw new BackupException($"{volume}: {DescribeCode(code)}");
+        }
+        if (!Guid.TryParse(rawId, out var id) || id == Guid.Empty)
+        {
+            throw new BackupException(Messages.Format(Messages.SnapshotLost, volume));
         }
 
         try
         {
             Remember(id, add: true);
-            string device = Device(scope, id) ?? throw new BackupException(Messages.Format(Messages.SnapshotLost, volume));
+            string device = Device(wmi, id) ?? throw new BackupException(Messages.Format(Messages.SnapshotLost, volume));
             return new Shadow(volume, id, device);
         }
         catch
@@ -116,87 +103,53 @@ internal sealed class ShadowCopies(string pendingFile)
         }
     }
 
-    private static string? Device(ManagementScope scope, string id)
+    private static string? Device(ShadowCopyWmi wmi, Guid id)
     {
-        using (var searcher = new ManagementObjectSearcher(scope, new ObjectQuery($"SELECT ID, DeviceObject FROM Win32_ShadowCopy WHERE ID = '{id}'"), new System.Management.EnumerationOptions { Context = Context() }))
-        using (var found = searcher.Get())
-        {
-            foreach (var item in found)
-            {
-                using (item)
-                {
-                    if (item["DeviceObject"] is string device && device.StartsWith(@"\\?\GLOBALROOT\Device\", StringComparison.OrdinalIgnoreCase))
-                    {
-                        return device.TrimEnd('\\');
-                    }
-                }
-            }
-        }
-
-        return null;
+        string? device = wmi.Device(id);
+        return device != null && device.StartsWith(@"\\?\GLOBALROOT\Device\", StringComparison.OrdinalIgnoreCase)
+            ? device.TrimEnd('\\') : null;
     }
 
-    private bool Delete(string id)
+    private static bool IsSnapshotError(Exception ex) =>
+        ex is COMException or UnauthorizedAccessException or IOException or InvalidCastException or TypeInitializationException or PlatformNotSupportedException;
+
+    private static string DescribeError(Exception ex)
     {
-        bool deleted = false;
+        var cause = ex.GetBaseException();
+        return $"0x{cause.HResult:X8} {cause.Message}";
+    }
+
+    private bool Delete(Guid id)
+    {
         try
         {
-            using var searcher = new ManagementObjectSearcher(Scope(), new ObjectQuery($"SELECT * FROM Win32_ShadowCopy WHERE ID = '{id}'"), new System.Management.EnumerationOptions { Context = Context() });
-            using var found = searcher.Get();
-            foreach (ManagementObject item in found)
-            {
-                using (item)
-                {
-                    item.Delete(new DeleteOptions(Context(), TimeSpan.MaxValue));
-                    deleted = true;
-                }
-            }
-
-            // Gone already counts as deleted.
+            using var wmi = new ShadowCopyWmi();
+            bool deleted = wmi.Delete(id);
+            // A snapshot that already disappeared also needs no further cleanup.
             Remember(id, add: false);
+            return deleted;
         }
-        catch (Exception ex) when (ex is ManagementException or COMException or UnauthorizedAccessException or IOException)
+        catch (Exception ex) when (IsSnapshotError(ex))
         {
             // Stays in the file; the next start tries again.
+            return false;
         }
-
-        return deleted;
     }
 
-    private void Remember(string id, bool add)
+    private void Remember(Guid id, bool add)
     {
         lock (_fileLock)
         {
             var ids = File.Exists(pendingFile) ? File.ReadAllLines(pendingFile).Select(l => l.Trim()).Where(l => l.Length > 0).ToList() : [];
-            ids.RemoveAll(i => string.Equals(i, id, StringComparison.OrdinalIgnoreCase));
+            ids.RemoveAll(i => Guid.TryParse(i, out var saved) && saved == id);
             if (add)
             {
-                ids.Add(id);
+                ids.Add(id.ToString("B"));
             }
 
             Directory.CreateDirectory(Path.GetDirectoryName(pendingFile)!);
             File.WriteAllLines(pendingFile, ids);
         }
-    }
-
-    /// <summary>The WMI namespace of the shadow copies, asking for the provider that matches Windows (see <see cref="Context"/>).</summary>
-    private static ManagementScope Scope() => new(@"\\.\root\cimv2", new ConnectionOptions { Context = Context() });
-
-    /// <summary>
-    /// A 32-bit program on 64-bit Windows (the legacy edition) gets the 32-bit WMI providers, and the 32-bit shadow copy
-    /// provider cannot make shadow copies there. These values ask WMI for the 64-bit one; for a 64-bit program, or on
-    /// 32-bit Windows, the context is empty and nothing changes.
-    /// </summary>
-    private static ManagementNamedValueCollection Context()
-    {
-        var context = new ManagementNamedValueCollection();
-        if (Environment.Is64BitOperatingSystem && !Environment.Is64BitProcess)
-        {
-            context.Add("__ProviderArchitecture", 64);
-            context.Add("__RequiredArchitecture", true);
-        }
-
-        return context;
     }
 
     /// <summary>The root of the volume a path is on: <c>C:\</c>, or a mount point folder.</summary>
@@ -238,7 +191,7 @@ internal sealed class ShadowCopies(string pendingFile)
         _ => $"unknown error ({code})",
     };
 
-    private sealed record Shadow(string VolumeRoot, string Id, string Device);
+    private sealed record Shadow(string VolumeRoot, Guid Id, string Device);
 
     private sealed class Set(ShadowCopies owner, List<Shadow> shadows) : ISnapshotSet
     {
@@ -272,14 +225,15 @@ internal sealed class ShadowCopies(string pendingFile)
             {
                 try
                 {
-                    if (!string.Equals(Device(Scope(), shadow.Id), shadow.Device, StringComparison.OrdinalIgnoreCase))
+                    using var wmi = new ShadowCopyWmi();
+                    if (!string.Equals(Device(wmi, shadow.Id), shadow.Device, StringComparison.OrdinalIgnoreCase))
                     {
                         return Messages.Format(Messages.SnapshotLost, shadow.VolumeRoot);
                     }
                 }
-                catch (Exception ex) when (ex is ManagementException or COMException or UnauthorizedAccessException)
+                catch (Exception ex) when (IsSnapshotError(ex))
                 {
-                    return Messages.Format(Messages.SnapshotLost, shadow.VolumeRoot) + " " + ex.Message;
+                    return Messages.Format(Messages.SnapshotLost, shadow.VolumeRoot) + " " + DescribeError(ex);
                 }
             }
 

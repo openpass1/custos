@@ -31,6 +31,10 @@ def check(edition, version, path):
                     raise ValueError(f"{path}: wrong digest for {name}")
 
         if edition in ("standard", "legacy"):
+            # A modern runner can hide a dependency on .NET Framework 4's wminet_utils.dll.
+            dependencies = json.loads(package.read("CustosService.deps.json"))["libraries"]
+            if any(name.startswith("System.Management/") for name in dependencies):
+                raise ValueError(f"{path}: the Windows service still requires System.Management")
             # A different installer or ZIP name does not guarantee a different CPU architecture.
             machine = 0x14C if edition == "legacy" else 0x8664
             for name in ("Custos.exe", "CustosService.exe", "Custos.Updater.exe", "7z.dll"):

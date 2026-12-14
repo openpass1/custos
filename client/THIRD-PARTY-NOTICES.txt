@@ -13,7 +13,7 @@ DOTNET-THIRD-PARTY-NOTICES.txt.
 Component                         Version     License       Copyright
 --------------------------------  ----------  ------------  ----------------------------------------------------
 .NET libraries: Microsoft.Extensions.* (Hosting, Configuration, DependencyInjection, Logging, Options,
-  FileProviders, Primitives …), Microsoft.Data.Sqlite, System.Management, System.CodeDom,
+  FileProviders, Primitives …), Microsoft.Data.Sqlite,
   System.Diagnostics.EventLog, System.ServiceProcess.ServiceController,
   System.Security.Cryptography.ProtectedData
                                   8.x–11.x    MIT           (c) .NET Foundation and Contributors

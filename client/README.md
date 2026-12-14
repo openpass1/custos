@@ -180,6 +180,8 @@ Windows 7 and 8.1 and .NET 6 get no more fixes from Microsoft, so use it only wh
 - **Works the same:** local, network and USB folders, SFTP, FTP/FTPS, WebDAV, S3 with Object Lock, VSS, databases,
   custos-helper, scripts, the monitoring server, export and import, Cobian import. Connections over TLS use TLS 1.2
   (Windows 7 offers only TLS 1.0 unless asked; neither knows TLS 1.3).
+- **Shadow copies.** The service accesses VSS through the WMI interface built into Windows. Shadow copies
+  work without installing .NET Framework 4 separately.
 - **64-bit Windows.** The 32-bit program reads sources as 64-bit Windows sees them: `C:\Windows\System32` (not
   SysWOW64), `%ProgramFiles%` = `C:\Program Files`, the 64-bit registry, cmd.exe and PowerShell for task scripts.
 - **Updates.** On a standalone machine, an administrator can select **Stable** (the default) or **Preview**

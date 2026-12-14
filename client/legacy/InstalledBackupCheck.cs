@@ -10,6 +10,12 @@ internal static class InstalledBackupCheck
 
     internal static async Task RunAsync()
     {
+        await CheckAsync(archive: false);
+        await CheckAsync(archive: true);
+    }
+
+    private static async Task CheckAsync(bool archive)
+    {
         using var limit = new CancellationTokenSource(TimeSpan.FromMinutes(3));
         CancellationToken cancel = limit.Token;
         await using var client = await ServiceClient.ConnectAsync(null, TimeSpan.FromSeconds(15), cancel);
@@ -20,8 +26,9 @@ internal static class InstalledBackupCheck
 
         string root = Path.Combine(Path.GetTempPath(), "custos-legacy-" + Guid.NewGuid().ToString("N"));
         string source = Path.Combine(root, "source"), restored = Path.Combine(root, "restored");
-        string destination = Path.Combine(root, new string('d', 130), new string('e', 130));
-        string fullName = new string('a', 251) + ".pdf";
+        string destination = archive ? Path.Combine(root, "archives") : Path.Combine(root, new string('d', 130), new string('e', 130));
+        string fullName = archive ? "locked.pdf" : new string('a', 251) + ".pdf";
+        string firstName = archive ? "readme.txt" : SetManifest.FileName;
         bool requireVss = Environment.GetEnvironmentVariable("CUSTOS_REQUIRE_VSS") == "1";
         const string original = "reserved-name contents", longContents = "255-character file", untouched = "pre-existing file";
         var definition = new TaskDefinition
@@ -29,7 +36,9 @@ internal static class InstalledBackupCheck
             Name = "Legacy path check " + Path.GetFileName(root),
             Schedule = new ScheduleOptions { Type = ScheduleTypes.Manual },
             Sources = [new TaskSource { Path = source }], Destinations = [new TaskDestination { Path = destination }],
-            Layout = new LayoutOptions { NameTemplate = "set", SeparateFolders = true, KeepTopDir = false, ShortenIncompatiblePaths = true },
+            BackupType = BackupTypes.Full,
+            Archive = new ArchiveOptions { Format = archive ? ArchiveFormats.SevenZip : ArchiveFormats.None, Level = 5 },
+            Layout = new LayoutOptions { NameTemplate = "set", SeparateFolders = true, KeepTopDir = false, ShortenIncompatiblePaths = !archive },
             Vss = new VssOptions { Enabled = requireVss, OnFailure = VssFailureActions.Abort }, Verify = new VerifyOptions { EveryRuns = 1 },
         };
         bool saved = false;
@@ -39,7 +48,7 @@ internal static class InstalledBackupCheck
             Directory.CreateDirectory(source);
             Directory.CreateDirectory(destination);
             Directory.CreateDirectory(restored);
-            File.WriteAllText(Path.Combine(source, SetManifest.FileName), original);
+            File.WriteAllText(Path.Combine(source, firstName), original);
             File.WriteAllText(Path.Combine(source, fullName), longContents);
             File.WriteAllText(Path.Combine(source, "excluded.tmp"), "not part of the backup");
             string sentinel = Path.Combine(restored, SetManifest.FileName + BackupEngine.TempSuffix);
@@ -49,16 +58,19 @@ internal static class InstalledBackupCheck
                 Json.TaskSaveRequest, Json.TaskSaveResult, cancel)).Task;
             saved = true;
             var request = new TaskRequest { TaskId = task.Id };
-            Accept(await client.RequestAsync(PipeProtocol.Methods.TaskTest, request, Json.TaskRequest, Json.OkResult, cancel));
-            var volume = await WaitForAsync("path check", async () =>
+            if (!archive)
             {
-                var snapshot = await client.RequestAsync(PipeProtocol.Methods.Snapshot, EmptyRequest.Instance, Json.EmptyRequest, Json.AgentSnapshot, cancel);
-                return snapshot.States.Single(s => s.TaskId == task.Id).SourceVolume is { Checking: false, Queued: false, PathCheck: not null } ready ? ready : null;
-            }, cancel);
-            long expectedBytes = new FileInfo(Path.Combine(source, SetManifest.FileName)).Length + new FileInfo(Path.Combine(source, fullName)).Length;
-            if (volume.Bytes != expectedBytes || volume.PathCheck is not { Issues: > 0, UnresolvedIssues: 0, CheckFailed: false, ReportPath: { } report }
-                || !File.Exists(report))
-                throw new InvalidOperationException($"Unexpected preflight: bytes={volume.Bytes}, conflicts={volume.PathCheck?.Issues}, unresolved={volume.PathCheck?.UnresolvedIssues}, report={volume.PathCheck?.ReportPath}.");
+                Accept(await client.RequestAsync(PipeProtocol.Methods.TaskTest, request, Json.TaskRequest, Json.OkResult, cancel));
+                var volume = await WaitForAsync("path check", async () =>
+                {
+                    var snapshot = await client.RequestAsync(PipeProtocol.Methods.Snapshot, EmptyRequest.Instance, Json.EmptyRequest, Json.AgentSnapshot, cancel);
+                    return snapshot.States.Single(s => s.TaskId == task.Id).SourceVolume is { Checking: false, Queued: false, PathCheck: not null } ready ? ready : null;
+                }, cancel);
+                long expectedBytes = new FileInfo(Path.Combine(source, firstName)).Length + new FileInfo(Path.Combine(source, fullName)).Length;
+                if (volume.Bytes != expectedBytes || volume.PathCheck is not { Issues: > 0, UnresolvedIssues: 0, CheckFailed: false, ReportPath: { } report }
+                    || !File.Exists(report))
+                    throw new InvalidOperationException($"Unexpected preflight: bytes={volume.Bytes}, conflicts={volume.PathCheck?.Issues}, unresolved={volume.PathCheck?.UnresolvedIssues}, report={volume.PathCheck?.ReportPath}.");
+            }
 
             var historyQuery = new HistoryRequest { TaskId = task.Id };
             var before = await client.RequestAsync(PipeProtocol.Methods.HistoryGet, historyQuery, Json.HistoryRequest, Json.HistoryResult, cancel);
@@ -83,8 +95,14 @@ internal static class InstalledBackupCheck
 
             var list = await client.RequestAsync(PipeProtocol.Methods.RestoreList, new RestoreListRequest { TaskId = task.Id }, Json.RestoreListRequest, Json.RestoreListResult, cancel);
             var set = list.Sets.Single(s => s.Header.RunId == run.RunId);
-            using (var stream = File.OpenRead(Path.Combine(set.Location, SetManifest.FileName)))
+            if (archive)
             {
+                if (set.Storage != ArchiveFormats.SevenZip || !File.Exists(set.Location))
+                    throw new InvalidOperationException("The locked file must be stored in a 7z archive.");
+            }
+            else
+            {
+                using var stream = File.OpenRead(Path.Combine(set.Location, SetManifest.FileName));
                 var files = SetManifest.ReadFiles(stream);
                 var reserved = files.Single(f => f.Path == SetManifest.FileName);
                 if (set.Header.FormatVersion != SetManifestHeader.MappedPathsVersion || reserved.PhysicalPath is not { } alias || alias == SetManifest.FileName
@@ -102,10 +120,16 @@ internal static class InstalledBackupCheck
                 return status.JobId == started.JobId && !status.Running ? status.Result : null;
             }, cancel);
             activeRestore = null;
-            if (result.Status != RunStatuses.Success || File.ReadAllText(Path.Combine(restored, SetManifest.FileName)) != original
+            if (result.Status != RunStatuses.Success || File.ReadAllText(Path.Combine(restored, firstName)) != original
                 || File.ReadAllText(Path.Combine(restored, fullName)) != longContents || File.ReadAllText(sentinel) != untouched || File.Exists(Path.Combine(restored, "excluded.tmp")))
                 throw new InvalidOperationException($"Legacy restore {started.JobId} failed to preserve the original tree: {result.ErrorMessage}");
-            Console.WriteLine($"Legacy service verified {run.RunId}, manifest v{set.Header.FormatVersion} and restore {started.JobId}.");
+            if (requireVss)
+            {
+                string pending = Path.Combine(CustosInfo.DataDirectory, "db", "shadow-copies.txt");
+                if (!File.Exists(pending) || File.ReadLines(pending).Any(line => !string.IsNullOrWhiteSpace(line)))
+                    throw new InvalidOperationException("Expected a VSS journal with no outstanding shadow copies.");
+            }
+            Console.WriteLine($"Legacy service verified {set.Storage} backup {run.RunId}, VSS={requireVss}, manifest v{set.Header.FormatVersion} and restore {started.JobId}.");
         }
         finally
         {
