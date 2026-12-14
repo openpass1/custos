@@ -99,6 +99,7 @@
   custos cloud help        подключение облачных дисков
   custos update help       канал обновлений агента Linux
   custos analyze           анализ метаданных и источников БД (analyze --help)
+  custos application help  просмотр, согласование и проверка копий приложений
   custos snapshots         можно ли делать снимки томов заданий и что сделать, если нельзя
   custos connect '&lt;строка&gt;'  подключиться к сайту мониторинга (строка подключения с сайта)
   custos disconnect        отключиться от сайта
@@ -839,5 +840,101 @@ ssh -N -o ExitOnForwardFailure=yes -L 127.0.0.1:{0}:127.0.0.1:{0} USER@SERVER
   </data>
   <data name="AppSharedDatabase" xml:space="preserve">
     <value>Эта база указана и у другого приложения. В копию войдёт вся база, включая таблицы с другими префиксами.</value>
+  </data>
+  <data name="AppPlanChanged" xml:space="preserve">
+    <value>Изменился состав приложения или его настройки. Перед подтверждением просмотрите план заново.</value>
+  </data>
+  <data name="AppDatabaseError" xml:space="preserve">
+    <value>Проверьте адрес, порт, точное имя базы, установленные утилиты и доступ для сохранённой учётной записи.</value>
+  </data>
+  <data name="AppStorageError" xml:space="preserve">
+    <value>Проверьте доступность и соответствие путей, томов и локальных назначений согласованному плану.</value>
+  </data>
+  <data name="AppPlanUnavailable" xml:space="preserve">
+    <value>Не удалось проверить план приложения. Проверьте доступ и настройки на этой машине.</value>
+  </data>
+  <data name="AppApprovalError" xml:space="preserve">
+    <value>Подтверждение отсутствует или устарело. Просмотрите план заново и повторите команду с актуальным значением --accept.</value>
+  </data>
+  <data name="AppTaskHelp" xml:space="preserve">
+    <value>custos application plan --from ЗАДАНИЕ --name ИМЯ (--wordpress /сайт | --dovecot /каталог-настроек) [--monitor] [--replace ЗАДАНИЕ_ПРИЛОЖЕНИЯ] [--accept HEX] [--json]
+custos application check ЗАДАНИЕ_ПРИЛОЖЕНИЯ [--json]
+
+Укажите имя или ID обычного задания. Служба возьмёт из него подключения к БД, локальные назначения, расписание и состояние включения. Обе команды могут подключаться к сохранённым базам. Просмотрите план, затем повторите команду с --accept и показанным отпечатком для сохранения. Ключ --replace меняет согласованное задание, а --monitor при включённом удалённом редактировании разрешает запросить проверку и отдельной командой запустить готовое задание из Monitor. Локальная команда check читает наборы копий и может занять время. Код 2 означает, что нужно проверить задание или копию. До первого запуска для кода 0 достаточно готовности задания.</value>
+  </data>
+  <data name="AppTaskConnecting" xml:space="preserve">
+    <value>Служба подключится только к БД из сохранённого задания. Имя и адрес выбранной базы видны в локальном отчёте.</value>
+  </data>
+  <data name="AppTaskChecking" xml:space="preserve">
+    <value>Проверяем согласованное подключение и читаем наборы копий. Это может занять время.</value>
+  </data>
+  <data name="AppTaskPreview" xml:space="preserve">
+    <value>Просмотр · {0} · {1} · изменения не сохранены</value>
+  </data>
+  <data name="AppTaskReplace" xml:space="preserve">
+    <value>После подтверждения будет заменено задание приложения {0} (редакция {1}).</value>
+  </data>
+  <data name="AppTaskEnabled" xml:space="preserve">
+    <value>Включено</value>
+  </data>
+  <data name="AppTaskDisabled" xml:space="preserve">
+    <value>Выключено</value>
+  </data>
+  <data name="AppTaskSchedule" xml:space="preserve">
+    <value>Расписание · {0}</value>
+  </data>
+  <data name="AppTaskSources" xml:space="preserve">
+    <value>Файлы и каталоги</value>
+  </data>
+  <data name="AppTaskDestinations" xml:space="preserve">
+    <value>Локальные назначения</value>
+  </data>
+  <data name="AppTaskRemote" xml:space="preserve">
+    <value>При включённом удалённом редактировании из Monitor можно проверить готовность без чтения копий и отдельно запустить готовое задание.</value>
+  </data>
+  <data name="AppTaskLocal" xml:space="preserve">
+    <value>Проверки и запуск из Monitor отключены.</value>
+  </data>
+  <data name="AppTaskRisk" xml:space="preserve">
+    <value>Полная выгрузка базы, настройки и права доступа могут содержать секреты. Защитите каждое назначение. Полные копии записываются обычными файлами без шифрования, снимков и автоматического удаления старых копий. После восстановления проверьте пути и создайте символьные ссылки вручную.</value>
+  </data>
+  <data name="AppTaskAccept" xml:space="preserve">
+    <value>Чтобы сохранить план, повторите ту же команду, добавив параметр ниже.</value>
+  </data>
+  <data name="AppTaskSaved" xml:space="preserve">
+    <value>Задание приложения сохранено · {0} · {1}</value>
+  </data>
+  <data name="AppTaskReady" xml:space="preserve">
+    <value>Условия запуска выполнены</value>
+  </data>
+  <data name="AppTaskBlocked" xml:space="preserve">
+    <value>Запуск заблокирован</value>
+  </data>
+  <data name="AppTaskUnknown" xml:space="preserve">
+    <value>Готовность к запуску неизвестна</value>
+  </data>
+  <data name="AppTaskNoRun" xml:space="preserve">
+    <value>Нет сведений о попытке копирования</value>
+  </data>
+  <data name="AppTaskVerified" xml:space="preserve">
+    <value>Набор проверен</value>
+  </data>
+  <data name="AppTaskMissing" xml:space="preserve">
+    <value>Набор отсутствует</value>
+  </data>
+  <data name="AppTaskIncomplete" xml:space="preserve">
+    <value>Набор неполный</value>
+  </data>
+  <data name="AppTaskMismatch" xml:space="preserve">
+    <value>Набор расходится с планом или манифестом</value>
+  </data>
+  <data name="AppTaskUnverified" xml:space="preserve">
+    <value>Набор не проверен</value>
+  </data>
+  <data name="AppTaskLastVerified" xml:space="preserve">
+    <value>Последний проверенный набор</value>
+  </data>
+  <data name="AppTaskNoRestore" xml:space="preserve">
+    <value>Проверка набора не подтверждает работоспособность восстановленного приложения.</value>
   </data>
 </root>

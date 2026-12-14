@@ -6,6 +6,7 @@ namespace Custos\Http\Api;
 
 use Custos\App;
 use Custos\Domain\Agents;
+use Custos\Domain\ApplicationTasks;
 use Custos\Domain\Input;
 use Custos\Domain\InvalidInput;
 use Custos\Domain\Monitor;
@@ -226,6 +227,7 @@ final class AgentApi
                 'cloud_destinations' => $in->bool('cloud_destinations', true) ?? false,
                 'remote_restore' => $in->bool('remote_restore', true) ?? false,
                 'schedule_edit' => $in->bool('schedule_edit', true) ?? false,
+                'application_version' => $in->int('application_version', true) ?? 0,
                 'time_zone' => self::timeZone($in),
             ];
             $publicKey = Crypto::loadPublicKey($in->string('public_key', 16384));
@@ -264,6 +266,8 @@ final class AgentApi
             'remote_restore' => $in->bool('remote_restore', true) ?? false,
             'schedule_edit' => $in->bool('schedule_edit', true) ?? false,
             'task_path_checks' => Agents::readPathChecks($in),
+            'application_version' => $in->int('application_version', true) ?? 0,
+            'application_checks' => ApplicationTasks::readChecks($in),
             'config_revision' => $in->int('config_revision', true),
             'time_zone' => self::timeZone($in),
             'service_started_at' => $in->time('service_started_at', true),
@@ -290,7 +294,7 @@ final class AgentApi
                 : $this->app->settings()->int('heartbeat_interval_s'),
             'want_config' => $wantConfig,
             'commands' => $approved ? $this->app->commands()->deliver(
-                $agent['id'], Agents::isLinux($hb) && $hb['remote_restore'], $hb['schedule_edit'], $hb['edition']
+                $agent['id'], Agents::isLinux($hb) && $hb['remote_restore'], $hb['schedule_edit'], $hb['edition'], ApplicationTasks::version($hb)
             ) : [],
         ]);
     }

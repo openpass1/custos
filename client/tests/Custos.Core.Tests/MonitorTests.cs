@@ -323,6 +323,34 @@ public sealed class RunReportsTests : IDisposable
         Assert.Equal(7, manual.TaskRevision);
     }
 
+    [Fact]
+    public void Application_reports_preserve_counters_without_sending_logs_names_or_free_text()
+    {
+        const string sentinel = "PRIVATE_MARKER";
+        string log = _temp.Combine("application.log");
+        File.WriteAllText(log, sentinel);
+        var record = Record(RunStatuses.Error);
+        record.ErrorMessage = sentinel;
+        record.Errors = 2;
+        record.Destinations.Add(new DestinationResult
+        {
+            DestinationId = Guid.NewGuid().ToString(), Status = RunStatuses.Error, SetName = sentinel, Error = sentinel,
+        });
+        record.Verify = new RunVerify { Ok = false, SetsChecked = 1, FailedSets = [sentinel] };
+        record.Databases.Add(new DatabaseResult { Engine = "mysql", Name = sentinel, Error = sentinel });
+        record.Remote = new RemoteResult { HelperVersion = sentinel };
+
+        var result = RunReports.Finish(record, new BackupResult { BackupType = BackupTypes.Full }, log, application: true);
+        Assert.DoesNotContain(sentinel, JsonSerializer.Serialize(result, MonitorJsonContext.Default.RunFinishBody), StringComparison.Ordinal);
+        Assert.Null(result.LogTail);
+        Assert.Null(result.LogGzB64);
+        Assert.Null(result.Databases);
+        Assert.Equal(2, result.Errors);
+        Assert.Equal(RunStatuses.Error, Assert.Single(result.Destinations).Status);
+        Assert.False(result.Verify.Ok);
+        Assert.Equal(sentinel, record.ErrorMessage);
+    }
+
     private static RunRecord Record(string? status) => new()
     {
         RunId = "8e0b6f4c-0d55-4f38-9a49-3c9d2a1b0c11",
@@ -537,6 +565,41 @@ public sealed class ServerConfigTests : IDisposable
         var snapshot = JsonNode.Parse(_store.BuildSnapshot(notes))!;
 
         Assert.Equal(["0b8f5a2e-1c3d-4e5f-8a9b-0c1d2e3f4a5b"], snapshot["deleted_task_ids"]!.AsArray().Select(n => n!.GetValue<string>()));
+    }
+
+    [Fact]
+    public void An_approved_application_has_a_local_only_definition_and_cannot_be_replaced_from_monitor()
+    {
+        const string sentinel = "PRIVATE_MARKER";
+        _store.SaveCredential(new Credential { Id = CredentialId, Kind = CredentialKinds.Db, User = sentinel }, "secret");
+        var app = new TaskDefinition
+        {
+            Id = TaskId, Name = "Blog", BackupType = BackupTypes.Full, Comment = sentinel,
+            Application = new ApplicationReference("wordpress", new string('A', 64)) { CredentialId = CredentialId },
+            Destinations = [new TaskDestination { Path = "/backup/" + sentinel }],
+            ExtensionData = new() { [sentinel] = TaskJson("hidden", "local:admin") },
+        };
+        var task = _store.SaveApplication(app, null, _store.ConfigRevision, "local:admin", Now).Saved;
+        var local = JsonSerializer.SerializeToElement(task, ConfigJsonContext.Default.TaskDefinition);
+        var json = JsonNode.Parse(_store.BuildSnapshot(new LinkState { Overwritten = [local] }))!;
+        var snapshot = Assert.Single(json["tasks"]!.AsArray())!;
+        Assert.DoesNotContain(sentinel, json.ToJsonString(), StringComparison.Ordinal);
+        Assert.DoesNotContain(CredentialId, json.ToJsonString(), StringComparison.Ordinal);
+        Assert.Empty(json["overwritten"]!.AsArray());
+        Assert.Empty(snapshot["destinations"]!.AsArray());
+        Assert.Equal(3, snapshot["application"]!.AsObject().Count);
+        Assert.Equal(app.Application.PlanId, snapshot["application"]!["plan_id"]!.GetValue<string>());
+        Assert.Equal(task.Revision, Assert.Single(_store.GetApplicationTasks()).Revision);
+
+        Assert.Throws<ConfigException>(() => _store.SetEnabled(task.Id, false, "server:alice", Now));
+        Assert.Throws<ConfigException>(() => _store.UpsertFromServer(TaskJson("ordinary", "server:alice"), task.Revision, [], Now));
+        app.Id = Guid.NewGuid().ToString();
+        Assert.Throws<ConfigException>(() => _store.UpsertFromServer(JsonSerializer.SerializeToElement(app, ConfigJsonContext.Default.TaskDefinition), 0, [], Now));
+        app.Application = null;
+        Assert.Throws<ConfigException>(() => _store.UpsertFromServer(JsonSerializer.SerializeToElement(app, ConfigJsonContext.Default.TaskDefinition),
+            0, [new ServerCredential(CredentialId, CredentialKinds.Db, "other", null, "changed")], Now));
+        Assert.Equal("secret", _store.GetPassword(CredentialId));
+        Assert.Equal(CredentialId, Assert.Single(_store.GetTasks()).Application!.CredentialId);
     }
 
     private static JsonElement SftpTaskJson(string host, string? fingerprint) => JsonSerializer.SerializeToElement(new JsonObject
@@ -941,6 +1004,128 @@ public sealed class ServerLinkTests : IDisposable
         Assert.Equal(CommandStatuses.Rejected, results[unknown.Id]);
         Assert.Equal(CommandStatuses.Rejected, results[edit.Id]);
         Assert.Equal(4, results.Count);
+    }
+
+    [Fact]
+    public void Application_reports_accept_only_matching_local_destinations_and_closed_status_codes()
+    {
+        var task = new TaskDefinition
+        {
+            Revision = 3, Application = new ApplicationReference("dovecot", new string('A', 64)),
+            Destinations = [new(), new()],
+        };
+        var first = new ApplicationDestination(Guid.Parse(task.Destinations[0].Id), "unknown", null, null, null, null);
+        var second = first with { DestinationId = Guid.Parse(task.Destinations[1].Id) };
+        var status = new ApplicationStatus(Guid.Parse(task.Id), 3, task.Application.PlanId, true,
+            "ready", null, _time.Now, [first, second]);
+
+        Assert.True(ApplicationChecks.Matches(task, status));
+        Assert.False(ApplicationChecks.Matches(task, status with { Reason = "/private/path" }));
+        Assert.False(ApplicationChecks.Matches(task, status with { TaskRevision = 2 }));
+        Assert.False(ApplicationChecks.Matches(task, status with { PlanId = new string('B', 64) }));
+        Assert.False(ApplicationChecks.Matches(task, status with { Destinations = [first, first] }));
+        Assert.False(ApplicationChecks.Matches(task, status with { Destinations = [first] }));
+        Assert.False(ApplicationChecks.Matches(task, status with { Destinations = [first, second with { State = "/private/path" }] }));
+        Assert.False(ApplicationChecks.Matches(task, status with { Destinations = [first, second with { DestinationId = Guid.NewGuid() }] }));
+        Assert.False(ApplicationChecks.Allows(status with { Reason = "approval" }, CommandKinds.ApplicationAnalyze,
+            status.TaskId, status.TaskRevision, status.PlanId));
+    }
+
+    [Fact]
+    public async Task A_new_registration_discards_late_application_results_even_if_the_agent_id_is_reused()
+    {
+        await Approved();
+        var earlier = new MonitorCommand
+        {
+            Id = Guid.NewGuid().ToString(), Kind = CommandKinds.ApplicationAnalyze, ApplicationBinding = _link.ApplicationBinding,
+        };
+        Assert.NotNull(earlier.ApplicationBinding);
+        await Approved();
+        Assert.NotEqual(earlier.ApplicationBinding, _link.ApplicationBinding);
+        _link.Finish(earlier, CommandOutcome.Failed("/private/path"));
+        Assert.Equal(0, _database.CountReports());
+    }
+
+    [Fact]
+    public async Task Application_heartbeat_distinguishes_an_attempt_from_the_last_verified_backup()
+    {
+        var task = Guid.NewGuid();
+        var attempt = Guid.NewGuid();
+        var verified = Guid.NewGuid();
+        var destination = new ApplicationDestination(Guid.NewGuid(), "incomplete", _time.Now, attempt, _time.Now.AddDays(-1), verified);
+        _host.ApplicationChecks = [new(task, 7, new string('C', 64), true, "blocked", "database", _time.Now, [destination])];
+        _link.Connect(_server.Code, newServer: true);
+        await _link.StepAsync(Token);
+        var registration = Assert.Single(_server.To("agent/register")).Json;
+        Assert.Equal(1, registration["application_version"]!.GetValue<int>());
+        Assert.Null(registration["application_checks"]);
+        await _link.StepAsync(Token);
+        Assert.Null(Assert.Single(_server.To("agent/heartbeat")).Json["application_checks"]);
+
+        _server.Status = "approved";
+        _time.Advance(TimeSpan.FromMinutes(6));
+        await _link.StepAsync(Token);
+        _server.Requests.Clear();
+        _time.Advance(TimeSpan.FromMinutes(6));
+        await _link.StepAsync(Token);
+        var beat = Assert.Single(_server.To("agent/heartbeat"));
+        Assert.True(beat.SignatureValid);
+        var report = Assert.Single(beat.Json["application_checks"]!.AsArray())!;
+        Assert.Equal(task.ToString(), report["task_id"]!.GetValue<string>());
+        Assert.Equal(7, report["task_revision"]!.GetValue<int>());
+        Assert.Equal("blocked", report["readiness"]!.GetValue<string>());
+        Assert.Equal("database", report["reason"]!.GetValue<string>());
+        var item = Assert.Single(report["destinations"]!.AsArray())!;
+        Assert.Equal("incomplete", item["state"]!.GetValue<string>());
+        Assert.Equal(attempt.ToString(), item["run_id"]!.GetValue<string>());
+        Assert.Equal(verified.ToString(), item["verified_run_id"]!.GetValue<string>());
+        Assert.Equal("2026-11-11T09:00:00Z", item["verified_at"]!.GetValue<string>());
+    }
+
+    [Theory]
+    [InlineData(true, true, true, "ready", 2)]
+    [InlineData(true, true, true, "blocked", 1)]
+    [InlineData(true, true, false, "ready", 0)]
+    [InlineData(true, false, true, "ready", 0)]
+    [InlineData(false, true, true, "ready", 0)]
+    public async Task Only_offered_current_application_references_can_run(bool capability, bool edit, bool remote, string readiness, int executed)
+    {
+        var id = Guid.NewGuid();
+        string plan = new('D', 64);
+        _host.ApplicationChecks = capability ? [new(id, 4, plan, remote, readiness, null, _time.Now, [])] : null;
+        _host.AllowRemoteEdit = edit;
+        _host.Execute = _ => CommandOutcome.Done("/private/path");
+        await Approved();
+        _time.Advance(TimeSpan.FromSeconds(61));
+        var expiry = _time.Now.AddMinutes(5);
+        JsonObject Payload() => new() { ["task_id"] = id.ToString(), ["task_revision"] = 4, ["plan_id"] = plan };
+        var check = _server.Command(CommandKinds.ApplicationAnalyze, Payload(), expiry);
+        _server.Command(CommandKinds.ApplicationAnalyze, Payload(), expiry, check.Id);
+        var run = _server.Command(CommandKinds.TaskRun, Payload(), expiry);
+        var stale = Payload();
+        stale["task_revision"] = 3;
+        _server.Command(CommandKinds.ApplicationAnalyze, stale, expiry);
+        var wrong = Payload();
+        wrong["plan_id"] = new string('A', 64);
+        _server.Command(CommandKinds.ApplicationAnalyze, wrong, expiry);
+        var extra = Payload();
+        extra["root"] = "/private/path";
+        _server.Command(CommandKinds.ApplicationAnalyze, extra, expiry);
+        _server.Command(CommandKinds.ApplicationAnalyze, Payload(), expiry.AddSeconds(1));
+        _server.Command(CommandKinds.ApplicationAnalyze, Payload(), _time.Now);
+
+        using var stop = CancellationTokenSource.CreateLinkedTokenSource(Token);
+        var loop = _link.RunAsync(stop.Token);
+        await Waiting.Until(() => _server.Reports().Count(r => r.Path.EndsWith("/result", StringComparison.Ordinal)) >= 7, "application results");
+        await stop.CancelAsync();
+        await loop;
+        Assert.Equal(executed, _host.Executed.Count);
+        var results = _server.Reports().Where(r => r.Path.EndsWith("/result", StringComparison.Ordinal))
+            .ToDictionary(r => r.Path.Split('/')[2], r => r.Json);
+        Assert.Equal(executed > 0 ? CommandStatuses.Done : CommandStatuses.Rejected, results[check.Id]["status"]!.GetValue<string>());
+        Assert.Equal(executed > 1 ? CommandStatuses.Done : CommandStatuses.Rejected, results[run.Id]["status"]!.GetValue<string>());
+        Assert.All(results.Values, r => Assert.Null(r["message"]));
+        Assert.Equal(7, results.Count);
     }
 
     [Fact]

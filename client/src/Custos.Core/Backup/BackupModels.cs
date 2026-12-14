@@ -7,6 +7,13 @@ public sealed class BackupRequest
 {
     public required TaskDefinition Task { get; init; }
 
+    /// <summary>Required resolved paths, including children folded into a recursive source. Values are file or folder.</summary>
+    public IReadOnlyDictionary<string, string> ApplicationPaths { get; init; } = new Dictionary<string, string>(StringComparer.Ordinal);
+
+    /// <summary>Approved links in an application plan, with their resolved absolute targets.
+    /// Only the agent supplies these for the current run. They are never traversed by the scanner.</summary>
+    public IReadOnlyDictionary<string, string> ApplicationLinks { get; init; } = new Dictionary<string, string>(StringComparer.Ordinal);
+
     public required string RunId { get; init; }
 
     /// <summary>One of <see cref="RunTriggers"/>.</summary>
@@ -64,6 +71,9 @@ public sealed class BackupResult
     public string? ErrorMessage { get; set; }
 
     public List<DestinationResult> Destinations { get; } = [];
+
+    /// <summary>SHA-256 of the original application manifest for each successfully verified and published destination.</summary>
+    public Dictionary<string, string> ApplicationManifests { get; } = new(StringComparer.Ordinal);
 
     /// <summary>The dumped databases (section 6.2, A.5).</summary>
     public List<DatabaseResult> Databases { get; } = [];

@@ -187,7 +187,36 @@ public sealed partial class ConfigStore
     /// <param name="baseRevision">The revision the editor started from; null for a new task.</param>
     /// <param name="updatedBy"><c>local:DOMAIN\user</c> (A.9).</param>
     /// <exception cref="ConfigException">The task is not valid, or was changed meanwhile.</exception>
-    public TaskChange SaveTask(TaskDefinition task, int? baseRevision, string updatedBy, DateTimeOffset now)
+    public TaskChange SaveTask(TaskDefinition task, int? baseRevision, string updatedBy, DateTimeOffset now) =>
+        SaveTaskCore(task, baseRevision, updatedBy, now, application: false);
+
+    // Only the local application approval endpoint calls this. The task left on disk deliberately
+    // has no executable sources. Even a client ignoring the reference refuses an empty task.
+    public TaskChange SaveApplication(TaskDefinition task, int? baseRevision, long expectedConfigRevision, string updatedBy, DateTimeOffset now)
+    {
+        ArgumentNullException.ThrowIfNull(task);
+        lock (_lock)
+        {
+            if (_tasks.ConfigRevision != expectedConfigRevision)
+            {
+                throw new ConfigException(Messages.NotAllowed) { IsConflict = true };
+            }
+            if (task.Application is not { Kind: "wordpress" or "dovecot", Version: 1, PlanId.Length: 64 } reference
+                || !reference.PlanId.All(Uri.IsHexDigit) || !Guid.TryParseExact(task.Id, "D", out _)
+                || task.Sources.Count != 0 || task.DbServers.Count != 0 || task.BackupType != BackupTypes.Full
+                || task.Destinations.Count is 0 or > 32 || task.Destinations.Any(d => d.Kind != DestinationKinds.Local || d.ProtectsFiles)
+                || (reference.CredentialId is { } id && FindCredential(id)?.Credential.Kind != CredentialKinds.Db)
+                || (baseRevision is null && _tasks.Tasks.Count(t => t.Application is not null) >= 128)
+                || _tasks.Tasks.Any(t => !string.Equals(t.Id, task.Id, StringComparison.OrdinalIgnoreCase)
+                    && string.Equals(t.Name, task.Name.Trim(), StringComparison.OrdinalIgnoreCase)))
+            {
+                throw new ConfigException(Messages.NotAllowed);
+            }
+            return SaveTaskCore(task, baseRevision, updatedBy, now, application: true);
+        }
+    }
+
+    private TaskChange SaveTaskCore(TaskDefinition task, int? baseRevision, string updatedBy, DateTimeOffset now, bool application)
     {
         ArgumentNullException.ThrowIfNull(task);
         lock (_lock)
@@ -196,6 +225,10 @@ public sealed partial class ConfigStore
             Normalize(copy);
             Validate(copy);
             var existing = Find(copy.Id);
+            if ((copy.Application is not null) != application || existing is not null && (existing.Application is not null) != application)
+            {
+                throw new ConfigException(Messages.NotAllowed);
+            }
             if (existing is not null && baseRevision is null)
             {
                 throw new ConfigException(Messages.Format(Messages.ConfigTaskExists, existing.Name)) { IsConflict = true };
@@ -232,7 +265,7 @@ public sealed partial class ConfigStore
 
     /// <summary>Removes a task. Its copies in the destinations stay where they are.</summary>
     /// <returns>The removed task, or null if there was none.</returns>
-    public TaskDefinition? DeleteTask(string taskId)
+    public TaskDefinition? DeleteTask(string taskId, bool allowApplication = false)
     {
         lock (_lock)
         {
@@ -242,6 +275,10 @@ public sealed partial class ConfigStore
                 return null;
             }
 
+            if (existing.Application is not null && !allowApplication)
+            {
+                throw new ConfigException(Messages.NotAllowed);
+            }
             WriteTasks([.. _tasks.Tasks.Where(t => !ReferenceEquals(t, existing))]);
             return existing.Clone();
         }
@@ -272,6 +309,10 @@ public sealed partial class ConfigStore
                 }
 
                 var existing = stored[index];
+                if (ApplicationUsesCredential(copy.Id))
+                {
+                    throw new ConfigException(Messages.NotAllowed);
+                }
                 if (!keepIds || existing.Credential.Kind != copy.Kind)
                 {
                     throw new ConfigException(Messages.Format(Messages.ConfigCredentialExists, copy.DisplayName)) { IsConflict = true };
@@ -294,6 +335,10 @@ public sealed partial class ConfigStore
                 Validate(copy, known);
                 int index = list.FindIndex(t => string.Equals(t.Id, copy.Id, StringComparison.OrdinalIgnoreCase));
                 var previous = keepIds && index >= 0 && !imported.Contains(copy.Id) ? list[index] : null;
+                if (copy.Application is not null || previous?.Application is not null)
+                {
+                    throw new ConfigException(Messages.NotAllowed);
+                }
                 if (previous is null && index >= 0)
                 {
                     copy.Id = TaskDefinition.NewId();
@@ -449,6 +494,10 @@ public sealed partial class ConfigStore
             ValidateCredential(copy);
             var list = new List<StoredCredential>(_credentials.Credentials);
             var existing = FindCredential(copy.Id);
+            if (ApplicationUsesCredential(copy.Id))
+            {
+                throw new ConfigException(Messages.NotAllowed);
+            }
             if (copy.Kind == CredentialKinds.SshKey && (existing?.Credential.Kind != CredentialKinds.SshKey || password is not null))
             {
                 // The private key is made by the agent and never comes in from outside (CUSTOS-remote-pull.md 4.1).
@@ -595,10 +644,30 @@ public sealed partial class ConfigStore
         }
     }
 
+    // Bind approval to the existing protected account, including changes between preview and confirm.
+    // No password is decrypted here. The stamp is used only in the machine-local approval.
+    public string? ApplicationAccountStamp(string? id)
+    {
+        lock (_lock)
+        {
+            if (id is null || FindCredential(id) is not { } entry)
+            {
+                return null;
+            }
+            string input = string.Join('\0', entry.Credential.Id, entry.Credential.Kind, entry.Credential.User,
+                entry.Credential.Domain, entry.SecretDpapi);
+            return Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(Encoding.UTF8.GetBytes(input)));
+        }
+    }
+
+    private bool ApplicationUsesCredential(string credentialId) =>
+        _tasks.Tasks.Any(t => string.Equals(t.Application?.CredentialId, credentialId, StringComparison.OrdinalIgnoreCase));
+
     public static bool UsesCredential(TaskDefinition task, string credentialId)
     {
         ArgumentNullException.ThrowIfNull(task);
-        return task.Sources.Any(s => string.Equals(s.CredentialId, credentialId, StringComparison.OrdinalIgnoreCase))
+        return string.Equals(task.Application?.CredentialId, credentialId, StringComparison.OrdinalIgnoreCase)
+            || task.Sources.Any(s => string.Equals(s.CredentialId, credentialId, StringComparison.OrdinalIgnoreCase))
             || task.Destinations.Any(d => string.Equals(d.CredentialId, credentialId, StringComparison.OrdinalIgnoreCase))
             || string.Equals(task.Archive.PasswordCredentialId, credentialId, StringComparison.OrdinalIgnoreCase)
             || task.DbServers.Any(d => string.Equals(d.CredentialId, credentialId, StringComparison.OrdinalIgnoreCase));

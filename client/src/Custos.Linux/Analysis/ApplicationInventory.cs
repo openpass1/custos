@@ -11,6 +11,8 @@ internal sealed class ApplicationInventory(AnalysisRequest request, TaskDefiniti
     private readonly List<ApplicationPlan> _plans = [];
     private bool _incomplete;
 
+    internal ApplicationPlan? SinglePlan => !_incomplete && _plans.Count == 1 ? _plans[0] : null;
+
     internal static ApplicationInventory Read(AnalysisRequest request, TaskDefinition? task, CancellationToken token)
     {
         var scan = new ApplicationInventory(request, task);

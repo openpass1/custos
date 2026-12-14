@@ -26,6 +26,7 @@ final class Commands
     /** How long a command waits for its agent (section 8): run, stop and pause an hour, changes a week, updates 3 days. */
     public const TTL = [
         'task.run' => self::HOUR,
+        ApplicationTasks::ANALYZE => 300,
         'task.stop' => self::HOUR,
         'task.pause' => self::HOUR,
         'task.resume' => self::HOUR,
@@ -58,13 +59,22 @@ final class Commands
     /** Queues a command and returns its id. */
     public function create(string $agentId, string $kind, object|array $payload, int $ttlSeconds, ?int $userId = null, ?string $login = null): string
     {
-        $id = Crypto::uuid4();
         $payload = (object) $payload;
+        if (ApplicationTasks::bound($kind, $payload)) {
+            throw new \DomainException('application.denied');
+        }
+        return $this->insert($agentId, $kind, $payload, $ttlSeconds, $userId, $login);
+    }
+
+    private function insert(string $agentId, string $kind, object $payload, int $ttlSeconds, ?int $userId, ?string $login): string
+    {
+        $id = Crypto::uuid4();
+        $now = time();
         $this->db->exec(
             'INSERT INTO commands (id, agent_id, kind, task_id, payload, created_by, created_by_login, created_at, expires_at)
              VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
             [$id, $agentId, $kind, self::taskIdOf($kind, $payload), json_encode($payload, self::JSON_FLAGS),
-             $userId, $login, Time::now(), Time::db(time() + $ttlSeconds)]
+             $userId, $login, Time::db($now), Time::db($now + $ttlSeconds)]
         );
         return $id;
     }
@@ -88,6 +98,16 @@ final class Commands
         $payload = json_decode(json_encode((object) $payload, self::JSON_FLAGS), false);
         $taskId = self::taskIdOf($kind, $payload);
         return $this->db->transaction(function () use ($agentId, $kind, $payload, $taskId, $user) {
+            if (ApplicationTasks::bound($kind, $payload)) {
+                return $this->queueApplication($agentId, $kind, $payload, $taskId, $user);
+            }
+            if ($kind === 'task.upsert' && isset($payload->task->application)) {
+                throw new \DomainException('application.local');
+            }
+            if ($taskId !== null && self::needsTaskGuard($kind)
+                && ApplicationTasks::protectedTask($this->db->one('SELECT data FROM tasks WHERE agent_id = ? AND id = ?', [$agentId, $taskId]))) {
+                throw new \DomainException('application.local');
+            }
             $waiting = $this->db->all(
                 "SELECT id, payload FROM commands
                  WHERE agent_id = ? AND kind = ? AND status = 'queued' AND expires_at > ?" . ($taskId === null ? '' : ' AND task_id = ?')
@@ -126,6 +146,41 @@ final class Commands
             }
             return $id;
         });
+    }
+
+    private static function needsTaskGuard(string $kind): bool
+    {
+        return in_array($kind, [...self::EDITS, ...RemoteRestore::COMMANDS, 'task.run', ApplicationTasks::ANALYZE], true);
+    }
+
+    /** Serialize requests across web sessions. Local approval and the binding must still match the page the operator saw. */
+    private function queueApplication(string $agentId, string $kind, object $payload, ?string $taskId, ?array $user): string
+    {
+        $agent = $this->db->one('SELECT * FROM agents WHERE id = ? FOR UPDATE', [$agentId]);
+        $task = $this->db->one('SELECT * FROM tasks WHERE agent_id = ? AND id = ? FOR UPDATE', [$agentId, $taskId]);
+        $expected = $agent && $task ? ApplicationTasks::payload($agent, $task, $kind) : null;
+        if (!isset($user['id'], $user['login']) || $expected === null || (array) $payload !== $expected) {
+            throw new \DomainException('application.denied');
+        }
+        // One active analysis per machine, plus a cooldown even if a command completes or is cancelled immediately.
+        if ($kind === ApplicationTasks::ANALYZE && $this->db->value(
+            "SELECT id FROM commands WHERE agent_id = ? AND kind = ?
+                AND (created_at > ? OR (status IN ('queued','delivered') AND expires_at > ?)) LIMIT 1 FOR UPDATE",
+            [$agentId, $kind, Time::db(time() - 60), Time::now()]
+        ) !== null) {
+            throw new \DomainException('application.busy');
+        }
+        if ($kind === 'task.run') {
+            $waiting = $this->db->one("SELECT id, payload FROM commands WHERE agent_id = ? AND task_id = ? AND kind = ?
+                AND status IN ('queued','delivered') AND expires_at > ? LIMIT 1 FOR UPDATE", [$agentId, $taskId, $kind, Time::now()]);
+            if ($waiting !== null) {
+                if (json_decode($waiting['payload'], true) === $expected) {
+                    return $waiting['id'];
+                }
+                throw new \DomainException('application.busy');
+            }
+        }
+        return $this->insert($agentId, $kind, (object) $expected, self::TTL[ApplicationTasks::ANALYZE], $user['id'], $user['login']);
     }
 
     /** Withdraws a command that has not been delivered yet. Returns false when it is too late. */
@@ -204,11 +259,11 @@ final class Commands
      *
      * @return list<array{id: string, kind: string, payload: object, expires_at: string}>
      */
-    public function deliver(string $agentId, bool $remoteRestore = false, bool $scheduleEdit = false, string $edition = ''): array
+    public function deliver(string $agentId, bool $remoteRestore = false, bool $scheduleEdit = false, string $edition = '', int $applicationVersion = 0): array
     {
-        return $this->db->transaction(function () use ($agentId, $remoteRestore, $scheduleEdit, $edition) {
+        return $this->db->transaction(function () use ($agentId, $remoteRestore, $scheduleEdit, $edition, $applicationVersion) {
             $rows = $this->db->all(
-                "SELECT id, kind, payload, expires_at FROM commands
+                "SELECT id, kind, task_id, payload, expires_at FROM commands
                  WHERE agent_id = ? AND status = 'queued' AND expires_at > ? AND restore_obsolete = 0"
                  . ($remoteRestore ? '' : " AND kind NOT LIKE 'restore.%'")
                  . ($scheduleEdit ? " AND (schedule_after IS NULL OR EXISTS (SELECT 1 FROM commands previous
@@ -220,8 +275,22 @@ final class Commands
             $result = [];
             foreach ($rows as $row) {
                 $payload = json_decode($row['payload'], false) ?? new \stdClass();
+                // Recheck local approval, signed heartbeat capability and the entire binding at delivery.
+                // This stops a queued ordinary edit when the same task has since become protected.
+                $bound = ApplicationTasks::bound($row['kind'], $payload);
+                if ($bound || ($row['task_id'] !== null && self::needsTaskGuard($row['kind']))) {
+                    $task = $this->db->one('SELECT * FROM tasks WHERE agent_id = ? AND id = ?', [$agentId, $row['task_id']]);
+                    if ($bound || ApplicationTasks::protectedTask($task)) {
+                        $agent ??= $this->db->one('SELECT * FROM agents WHERE id = ?', [$agentId]);
+                        if (!$bound || $applicationVersion !== 1 || $edition !== Agents::LINUX || !$agent || !$task
+                            || (array) $payload !== ApplicationTasks::payload($agent, $task, $row['kind'])) {
+                            $this->cancel($agentId, $row['id']);
+                            continue;
+                        }
+                    }
+                }
                 // The client may have changed edition since this edit was queued. Never send part of a task.
-                if ($row['kind'] === 'task.upsert' && TaskForm::databaseError((array) ($payload->task ?? []), $edition) !== null) {
+                if ($row['kind'] === 'task.upsert' && TaskForm::editError((array) ($payload->task ?? []), $edition) !== null) {
                     continue;
                 }
                 $result[] = ['id' => $row['id'], 'kind' => $row['kind'], 'payload' => $payload, 'expires_at' => Time::iso($row['expires_at'])];
@@ -252,11 +321,15 @@ final class Commands
         $payload = json_decode($command['payload'], true);
         $data = $restore ? RemoteRestore::result($command['kind'], $command['kind'] === RemoteRestore::START
             ? strtolower($commandId) : ($payload['job_id'] ?? null), $status, $in) : null;
-        $message = $restore ? null : $in->string('message', 65535, true);
+        $bound = ApplicationTasks::bound($command['kind'], (object) $payload);
+        // Diagnostics belong to the machine. Only the next signed heartbeat can update readiness.
+        $message = $restore || $bound ? null : $in->string('message', 65535, true);
         $changed = $this->db->exec(
             "UPDATE commands SET status = ?, result_message = ?, result_data = ?, result_at = ?
-             WHERE id = ? AND restore_obsolete = 0 AND status NOT IN ('done', 'failed', 'rejected')",
-            [$status, $message, $data === null ? null : json_encode($data, self::JSON_FLAGS), Time::now(), strtolower($commandId)]
+             WHERE id = ? AND restore_obsolete = 0 AND status NOT IN ('done', 'failed', 'rejected')"
+             . ($bound ? " AND status = 'delivered' AND expires_at > ? AND agent_id = ?" : ''),
+            [$status, $message, $data === null ? null : json_encode($data, self::JSON_FLAGS), Time::now(), strtolower($commandId),
+             ...($bound ? [Time::now(), $agentId] : [])]
         );
         if ($changed !== 0 && $status !== 'done') {
             if ($command['kind'] === 'task.schedule') {
@@ -271,7 +344,7 @@ final class Commands
 
     /**
      * Commands whose time is up become expired, and the secrets still in them are erased (section 11).
-     * A delivered command that never reported back expires too; a late result still overrides it.
+     * A delivered command that never reported back expires too. Application commands do not accept late results.
      */
     public function expire(int $now): int
     {

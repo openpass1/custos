@@ -1,5 +1,6 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using Custos.Core.Backup;
 using Custos.Core.Json;
 using Custos.Core.Model;
 using Custos.Core.Monitor;
@@ -31,6 +32,15 @@ public sealed partial class ConfigStore
     {
         "allow_remote_edit", "server_url", "heartbeat_interval_s", "program_update_channel", "debug_logging",
     };
+
+    /// <summary>The heartbeat needs only local application references, never a clone of every regular task.</summary>
+    public List<TaskDefinition> GetApplicationTasks()
+    {
+        lock (_lock)
+        {
+            return [.. _tasks.Tasks.Where(t => t.Application is not null).Take(ApplicationChecks.MaxTasks).Select(t => t.Clone())];
+        }
+    }
 
     /// <summary>
     /// The configuration snapshot (A.6): every task, the accounts without secrets and the settings, read at one moment.
@@ -71,6 +81,11 @@ public sealed partial class ConfigStore
                 foreach (var stored in _credentials.Credentials)
                 {
                     var credential = stored.Credential;
+                    if (ApplicationUsesCredential(credential.Id)
+                        && !_tasks.Tasks.Any(t => t.Application is null && UsesCredential(t, credential.Id)))
+                    {
+                        continue;
+                    }
                     writer.WriteStartObject();
                     writer.WriteString("id", credential.Id);
                     writer.WriteString("kind", credential.Kind);
@@ -84,7 +99,10 @@ public sealed partial class ConfigStore
                 writer.WriteStartArray("tasks");
                 foreach (var task in _tasks.Tasks)
                 {
-                    JsonSerializer.Serialize(writer, task, ConfigJsonContext.Default.TaskDefinition);
+                    if (task.Application is null || ApplicationSetCheck.Supported(task.Application))
+                    {
+                        JsonSerializer.Serialize(writer, SnapshotTask(task), ConfigJsonContext.Default.TaskDefinition);
+                    }
                 }
 
                 writer.WriteEndArray();
@@ -98,6 +116,11 @@ public sealed partial class ConfigStore
                 writer.WriteStartArray("overwritten");
                 foreach (var task in notes.Overwritten)
                 {
+                    if (task.ValueKind == JsonValueKind.Object && task.TryGetProperty("application", out var reference)
+                        && reference.ValueKind != JsonValueKind.Null)
+                    {
+                        continue;
+                    }
                     task.WriteTo(writer);
                 }
 
@@ -107,6 +130,36 @@ public sealed partial class ConfigStore
         }
 
         return buffer.ToArray();
+    }
+
+    // Build an allowlist projection. Local destinations, credentials, extension data and even a materialised
+    // application's sources and database names must never reach the monitoring configuration.
+    private static TaskDefinition SnapshotTask(TaskDefinition task)
+    {
+        if (task.Application is not { } application)
+        {
+            return task;
+        }
+        return new TaskDefinition
+        {
+            Id = task.Id,
+            Revision = task.Revision,
+            Application = new ApplicationReference(application.Kind, application.PlanId, application.Version),
+            UpdatedAt = task.UpdatedAt,
+            UpdatedBy = task.UpdatedBy,
+            Name = task.Name,
+            Enabled = task.Enabled,
+            BackupType = task.BackupType,
+            Schedule = new ScheduleOptions
+            {
+                Type = task.Schedule.Type,
+                Times = task.Schedule.Times,
+                DaysOfWeek = task.Schedule.DaysOfWeek,
+                DaysOfMonth = task.Schedule.DaysOfMonth,
+                IntervalMinutes = task.Schedule.IntervalMinutes,
+                CatchUp = task.Schedule.CatchUp,
+            },
+        };
     }
 
     /// <summary>
@@ -129,19 +182,32 @@ public sealed partial class ConfigStore
 
         // The id must come from the server: a task without one would get a new id here and never match the site.
         if (taskJson.ValueKind != JsonValueKind.Object || !taskJson.TryGetProperty("id", out var id) || id.ValueKind != JsonValueKind.String
-            || !Guid.TryParse(task.Id, out _))
+            || !Guid.TryParse(task.Id, out var taskId))
         {
             throw new ConfigException(Messages.Format(Messages.MonitorTaskBadId, task.Id));
         }
 
         lock (_lock)
         {
+            Normalize(task);
+            var existing = Find(task.Id);
+            if (task.Application is not null || existing?.Application is not null || Find(taskId.ToString("D"))?.Application is not null
+                || _tasks.Tasks.Any(t => t.Application?.CredentialId is { } credentialId && UsesCredential(task, credentialId)))
+            {
+                throw new ConfigException(Messages.NotAllowed);
+            }
+
             var stored = new List<StoredCredential>(_credentials.Credentials);
             foreach (var input in credentials)
             {
                 if (!Guid.TryParse(input.Id, out _))
                 {
                     throw new ConfigException(Messages.Format(Messages.MonitorTaskBadId, input.Id));
+                }
+
+                if (ApplicationUsesCredential(input.Id))
+                {
+                    throw new ConfigException(Messages.NotAllowed);
                 }
 
                 if (!ServerCredentialKinds.Contains(input.Kind))
@@ -175,8 +241,6 @@ public sealed partial class ConfigStore
                 }
             }
 
-            Normalize(task);
-            var existing = Find(task.Id);
             KeepLocalFields(task, existing);
 
             Validate(task, AccountKinds(stored));
@@ -215,6 +279,10 @@ public sealed partial class ConfigStore
         lock (_lock)
         {
             var existing = Find(taskId) ?? throw new ConfigException(Messages.ConfigTaskGone) { IsNotFound = true };
+            if (existing.Application is not null)
+            {
+                throw new ConfigException(Messages.NotAllowed);
+            }
             if (existing.Enabled == enabled)
             {
                 return null;

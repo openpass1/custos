@@ -106,6 +106,12 @@ public sealed partial class BackupEngine
 
     private void Execute(RunContext run)
     {
+        if (run.Task.Application is not null)
+        {
+            CheckApplicationInputs(run);
+            CheckApplicationLinks(run);
+        }
+
         run.Variables = PathVariables.For(_platform, run.Task, TimeZoneInfo.ConvertTime(run.Request.StartedAt, run.Request.TimeZone).DateTime);
         run.Task = run.Variables.ExpandPaths(run.Task);
         var task = run.Task;
@@ -155,6 +161,10 @@ public sealed partial class BackupEngine
             SelectUnixPathFormat(run);
             SelectFiles(run);
             CheckMirrorPaths(run);
+            if (task.Application is not null)
+            {
+                CheckApplicationCoverage(run, copied: false);
+            }
         }
 
         _diagnostics?.Write($"Plan: selected_type={run.BackupType}, source_files={run.Result.SourceFiles}, source_bytes={run.Result.SourceBytes}, planned_bytes={run.BytesToCopy}, active_destinations={run.ActiveTargets.Count}, source_errors={run.SourceErrors}");
@@ -184,7 +194,7 @@ public sealed partial class BackupEngine
         }
 
         Phase(BackupPhases.Copy);
-        run.VerifyNew = VerifyDue(run);
+        run.VerifyNew = task.Application is not null || VerifyDue(run);
         _diagnostics?.Write($"Copy: format={task.Archive.Format}, verify_new={run.VerifyNew}, snapshot_requested={task.Vss.Enabled}");
         if (IsArchive(task))
         {
@@ -207,6 +217,10 @@ public sealed partial class BackupEngine
                 DeleteFromMirror(run);
             }
 
+            if (task.Application is not null)
+            {
+                CheckApplicationCoverage(run, copied: true);
+            }
             FinishSets(run);
         }
 
@@ -341,6 +355,10 @@ public sealed partial class BackupEngine
                 store.LowPriority = _lowIo;
                 target.Store = store;
                 target.Root = store.Root;
+                if (run.Task.Application is not null)
+                {
+                    SetManifest.CheckLocalPath("/", target.Root);
+                }
                 target.SecurityFailed = !store.KeepsSecurity;
                 if (store is LocalStore && !IsNetworkPath(target.Root))
                 {
@@ -613,6 +631,11 @@ public sealed partial class BackupEngine
                 string readRoot = context.Session.LocalPath(run.Snapshots.Map(source.Path));
                 context.ReadRoot = readRoot;
                 string? liveRoot = excluded.Count != 0 ? CanonicalLocalPath(context.Session.LocalPath(source.Path)) : null;
+                bool application = run.Task.Application is not null;
+                if (application)
+                {
+                    SetManifest.CheckLocalPath("/", readRoot);
+                }
                 context.Scan = context.Session.Run(() => SourceScanner.Scan(source, i, readRoot, filter,
                     (path, reason) =>
                     {
@@ -622,7 +645,15 @@ public sealed partial class BackupEngine
                     },
                     run.Cancellation,
                     _platform.SkipFolder,
-                    (path, reason) => _log.Write(RunLogLevel.Info, Messages.Format(Messages.FolderSkippedMount, path, reason)),
+                    (path, reason) =>
+                    {
+                        string message = Messages.Format(Messages.FolderSkippedMount, path, reason);
+                        if (application)
+                        {
+                            throw new BackupException(message);
+                        }
+                        _log.Write(RunLogLevel.Info, message);
+                    },
                     _platform.IsRegularSourceFile,
                     (path, original) =>
                     {
@@ -634,7 +665,8 @@ public sealed partial class BackupEngine
                         run.Result.Warnings++;
                         _log.Write(RunLogLevel.Warning, Messages.Format(Messages.NestedDestinationSkipped, original));
                         return true;
-                    }));
+                    },
+                    application ? (path, link) => CheckOmittedEntry(run, path, link) : null));
             }
             catch (Exception ex) when (ex is BackupException or IOException or UnauthorizedAccessException or ArgumentException)
             {
@@ -783,7 +815,18 @@ public sealed partial class BackupEngine
                         _log.Write(RunLogLevel.Info, Messages.Format(Messages.FolderRenameRefused, target.Label));
                     }
 
-                    if (renames && target.PathLimits is { } limits && !FilePathMap.StageUnderPartialName(limits, target.Root, target.SetName))
+                    if (task.Application is not null)
+                    {
+                        // Only publish a verified set by rename. PlanOutputPaths checks the longer staged tree too.
+                        if (!renames || store is not LocalStore
+                            || target.PathLimits?.Problem(target.Root, target.SetName + SetCatalog.PartialSuffix) is not null)
+                        {
+                            throw new IOException(Messages.CopyIncomplete);
+                        }
+                        // Preserve empty directories as explicit, verifiable components using the existing Unix format.
+                        target.MappedFormat = true;
+                    }
+                    else if (renames && target.PathLimits is { } limits && !FilePathMap.StageUnderPartialName(limits, target.Root, target.SetName))
                     {
                         // This storage accepts the final name only. The unfinished marker already supports in-place sets.
                         renames = false;
@@ -930,7 +973,8 @@ public sealed partial class BackupEngine
             var outputs = new List<Output>();
             try
             {
-                using var input = OpenSourceFile(context, file, 1);
+                using var input = run.Task.Application is null
+                    ? OpenSourceFile(context, file, 1) : Lowered(ApplicationFiles.Open(file.ReadPath));
                 var held = OpenOutputs(run, targetPath, file, outputs);
                 if (outputs.Count == 0 && held.Count == 0)
                 {
@@ -1205,7 +1249,8 @@ public sealed partial class BackupEngine
             var header = BuildHeader(run, target.SetName, finished, status);
             if (target.MappedFormat)
             {
-                header.FormatVersion = SetManifestHeader.MappedVersionForPlatform;
+                header.FormatVersion = run.Task.Application is null
+                    ? SetManifestHeader.MappedVersionForPlatform : SetManifestHeader.UnixMappedPathsVersion;
                 header.InPlace = !SeparateSets(run.Task) && run.BackupType != BackupTypes.Mirror;
             }
             if (files is not null)
@@ -1216,14 +1261,20 @@ public sealed partial class BackupEngine
 
             try
             {
-                if (run.VerifyNew)
-                {
-                    VerifyNewFolder(run, target);
-                }
-
                 var store = target.Store;
-                using (var writer = store.BeginWrite(store.Combine(target.WriteFolder, SetManifest.FileName), TempSuffix, StoreWriteMode.Stream))
+                string? digest = null;
+                if (run.Task.Application is not null)
                 {
+                    digest = WriteApplicationSet(run, target, header, files ?? ManifestFiles(run, target: target));
+                }
+                else
+                {
+                    if (run.VerifyNew)
+                    {
+                        VerifyNewFolder(run, target);
+                    }
+
+                    using var writer = store.BeginWrite(store.Combine(target.WriteFolder, SetManifest.FileName), TempSuffix, StoreWriteMode.Stream);
                     writer.Durable = true;
                     SetManifest.Write(writer.Stream, header, files ?? ManifestFiles(run, target: target));
                     writer.Commit();
@@ -1232,6 +1283,10 @@ public sealed partial class BackupEngine
                 if (SeparateSets(run.Task) || (run.BackupType != BackupTypes.Mirror && (target.MappedFormat || target.SharedManifest?.InPlace == true)))
                 {
                     UnfinishedMarker.TryRemove(store, target.WriteFolder);
+                    if (digest is not null && store.FileExists(store.Combine(target.WriteFolder, UnfinishedMarker.FileName)))
+                    {
+                        throw new BackupException(Messages.CopyIncomplete);
+                    }
                 }
 
                 if (!string.Equals(target.WriteFolder, target.SetFolder, StringComparison.Ordinal))
@@ -1245,6 +1300,10 @@ public sealed partial class BackupEngine
                 }
 
                 target.Completed = true;
+                if (digest is not null)
+                {
+                    run.Result.ApplicationManifests[target.Destination.Id] = digest;
+                }
                 if (target.AdaptedFiles > 0)
                 {
                     _log.Write(RunLogLevel.Info, Messages.Format(Messages.CopyPathsMapped, target.Label, target.AdaptedFiles));
@@ -1276,6 +1335,7 @@ public sealed partial class BackupEngine
     {
         SetName = setName,
         TaskId = run.Task.Id,
+        Application = run.Task.Application is { } app ? app with { CredentialId = null } : null,
         TaskName = run.Task.Name,
         RunId = run.Request.RunId,
         BackupType = run.BackupType,

@@ -7,15 +7,19 @@
  * Everything but the charts is a live part (data-part): the page refreshes it by itself (app.js), so a run, its result
  * and a change confirmed by the agent show up without reloading. The charts are history and come with the page only.
  */
+use Custos\Domain\ApplicationTasks;
+
 $def = $task['def'];
+$application = isset($def['application']);
+$check = $application ? ApplicationTasks::check($agent, $task) : null;
 $taskUrl = '/agents/' . $agent['id'] . '/tasks/' . $task['id'];
 $isNew = !empty($task['new']);
 $approved = $agent['status'] === 'approved';
 $running = in_array($task['status'], ['running', 'paused'], true);
 // A button that sends a command to the task, with a question first when given.
-$command = function (string $action, string $class, string $iconName, ?string $confirm = null) use ($taskUrl): string {
+$command = function (string $action, string $class, string $iconName, ?string $confirm = null) use ($taskUrl, $check): string {
     return '<form method="post" action="' . e(url($taskUrl . '/' . $action)) . '"' . ($confirm === null ? '' : ' data-confirm="' . e($confirm) . '"') . '>'
-        . csrf_field() . '<button type="submit"' . ($class === '' ? '' : ' class="' . e($class) . '"') . '>' . icon($iconName)
+        . csrf_field() . ($action === 'run' ? application_fields($check) : '') . '<button type="submit"' . ($class === '' ? '' : ' class="' . e($class) . '"') . '>' . icon($iconName)
         . e(t('task.action.' . $action)) . '</button></form>';
 };
 ?>
@@ -33,43 +37,45 @@ $command = function (string $action, string $class, string $iconName, ?string $c
                 <?php if ($running): ?>
                     <?= $task['status'] === 'paused' ? $command('resume', '', 'play') : $command('pause', 'secondary', 'pause') ?>
                     <?= $command('stop', 'danger', 'stop', t('task.confirm.stop')) ?>
-                <?php else: ?>
+                <?php elseif (!$application || ApplicationTasks::canRun($agent, $check)): ?>
                     <?= $command('run', '', 'play') ?>
                 <?php endif ?>
             <?php endif ?>
-            <a class="button-link" href="<?= e(url($taskUrl . '/edit')) ?>"><?= icon('pencil') ?><?= e(t('task.action.edit')) ?></a>
-            <?php if (!$isNew): ?>
-                <details class="dropdown">
-                    <summary><?= e(t('common.more')) ?><?= icon('chevron') ?></summary>
-                    <div class="dropdown-menu">
-                        <?= !empty($def['enabled']) ? $command('disable', 'menu-item', 'power', t('task.confirm.disable')) : $command('enable', 'menu-item', 'power') ?>
-                        <a class="menu-item" href="<?= e(url('/agents/' . $agent['id'] . '/tasks/new', ['from' => $task['id']])) ?>"><?= icon('copy') ?><?= e(t('task.action.clone')) ?></a>
-                        <?php if (\Custos\Domain\Agents::canRemoteRestore($agent)): ?>
-                            <a class="menu-item" href="<?= e(url($taskUrl . '/backup-restore')) ?>"><?= icon('restore') ?><?= e(t('restore.title')) ?></a>
-                        <?php endif ?>
-                        <a class="menu-item" href="<?= e(url('/templates/new', ['agent' => $agent['id'], 'task' => $task['id']])) ?>"><?= icon('template') ?><?= e(t('task.action.template')) ?></a>
-                        <?php if ($versionCount > 0): ?>
-                            <a class="menu-item" href="<?= e(url($taskUrl . '/versions')) ?>"><?= icon('clock') ?><?= e(t('task.action.history')) ?></a>
-                        <?php endif ?>
-                        <div class="menu-sep"></div>
-                        <?= $command('delete', 'menu-item danger', 'trash', t('task.confirm.delete', ['name' => $task['name']])) ?>
-                    </div>
-                </details>
+            <?php if (!$application): ?>
+                <a class="button-link" href="<?= e(url($taskUrl . '/edit')) ?>"><?= icon('pencil') ?><?= e(t('task.action.edit')) ?></a>
+                <?php if (!$isNew): ?>
+                    <details class="dropdown">
+                        <summary><?= e(t('common.more')) ?><?= icon('chevron') ?></summary>
+                        <div class="dropdown-menu">
+                            <?= !empty($def['enabled']) ? $command('disable', 'menu-item', 'power', t('task.confirm.disable')) : $command('enable', 'menu-item', 'power') ?>
+                            <a class="menu-item" href="<?= e(url('/agents/' . $agent['id'] . '/tasks/new', ['from' => $task['id']])) ?>"><?= icon('copy') ?><?= e(t('task.action.clone')) ?></a>
+                            <?php if (\Custos\Domain\Agents::canRemoteRestore($agent)): ?>
+                                <a class="menu-item" href="<?= e(url($taskUrl . '/backup-restore')) ?>"><?= icon('restore') ?><?= e(t('restore.title')) ?></a>
+                            <?php endif ?>
+                            <a class="menu-item" href="<?= e(url('/templates/new', ['agent' => $agent['id'], 'task' => $task['id']])) ?>"><?= icon('template') ?><?= e(t('task.action.template')) ?></a>
+                            <?php if ($versionCount > 0): ?>
+                                <a class="menu-item" href="<?= e(url($taskUrl . '/versions')) ?>"><?= icon('clock') ?><?= e(t('task.action.history')) ?></a>
+                            <?php endif ?>
+                            <div class="menu-sep"></div>
+                            <?= $command('delete', 'menu-item danger', 'trash', t('task.confirm.delete', ['name' => $task['name']])) ?>
+                        </div>
+                    </details>
+                <?php endif ?>
             <?php endif ?>
         </div>
     <?php endif ?>
     <p class="page-meta">
-        <span><?= e(task_summary($def)) ?></span>
+        <span><?= e(task_summary($def, $check)) ?></span>
         <?php if (!$running && $progress === null && $task['next_at'] !== null): ?><span><?= e(t('task.meta.next', ['time' => fmt_unix($task['next_at'])])) ?></span><?php endif ?>
     </p>
 </div>
 
-<?php if ($pending !== null): ?>
+<?php if (!$application && $pending !== null): ?>
     <div class="alert alert-info"><?= e(t($isNew ? 'task.pending.new' : 'task.pending', [
         'time' => fmt_time($pending['created_at']), 'by' => (string) $pending['created_by_login'],
     ])) ?> <?= badge($pending['status']) ?></div>
 <?php endif ?>
-<?php if ($templateLink !== null): ?>
+<?php if (!$application && $templateLink !== null): ?>
     <p class="note"><?= e(t('task.template', ['name' => $templateLink['name'], 'revision' => (int) $templateLink['template_revision']])) ?>
         <?php if ((int) $templateLink['template_revision'] < (int) $templateLink['revision']): ?><?= badge('warning', t('task.template.outdated', ['revision' => (int) $templateLink['revision']])) ?><?php endif ?>
         <a href="<?= e(url('/templates/' . $templateLink['id'])) ?>"><?= e(t('task.template.open')) ?></a></p>
@@ -105,7 +111,11 @@ $command = function (string $action, string $class, string $iconName, ?string $c
         </section>
     <?php endif ?>
 
-    <?php include __DIR__ . '/_path-check.php' ?>
+    <?php if ($application): ?>
+        <?php include __DIR__ . '/_application.php' ?>
+    <?php else: ?>
+        <?php include __DIR__ . '/_path-check.php' ?>
+    <?php endif ?>
 </div>
 
 <?php if (empty($task['new'])): ?>

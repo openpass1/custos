@@ -6,6 +6,7 @@ namespace Custos\Tests\Integration;
 
 use Custos\App;
 use Custos\Domain\Agents;
+use Custos\Domain\ApplicationTasks;
 use Custos\Domain\Monitor;
 use Custos\Domain\RegistrationKey;
 use Custos\Http\Request;
@@ -166,6 +167,172 @@ final class AgentApiTest extends TestCase
         $result = $old->register($this->code(), $newInfo);
         $this->assertTrue($result['ok'], $result['reason']);
         $this->assertNull($withoutCloud($old), 'new registrations can advertise support before their first heartbeat');
+    }
+
+    public function testApplicationReportsAndCommandsAreBoundToAnApprovedLinuxRevision(): void
+    {
+        $client = $this->client(1);
+        $info = ['edition' => 'linux', 'application_version' => 1] + $this->info();
+        $this->assertTrue($client->register($this->code(), $info)['ok']);
+        $agentId = $client->agentId;
+        $agents = $this->app->agents();
+        $agents->approve($agentId);
+        $commands = $this->app->commands();
+        $this->assertSame(1, (int) $agents->find($agentId)['application_version']);
+        $taskId = Crypto::uuid4();
+        $destinationId = Crypto::uuid4();
+        $plan = str_repeat('A3', 32);
+        $task = $this->task($taskId, 3) + [
+            'application' => ['kind' => 'wordpress', 'version' => 1, 'plan_id' => $plan, 'root' => '/private/root'],
+            'destinations' => [['id' => $destinationId, 'path' => '/private/storage']],
+            'db_servers' => [['name' => '/private/database']], 'sources' => [['path' => '/private/source']],
+        ];
+        // An ordinary queued edit cannot overwrite a task that was approved locally in the meantime.
+        $old = $commands->queue($agentId, 'task.upsert', ['task' => $this->task($taskId, 1)], null);
+        $this->assertOk($client->call('POST', 'agent/config', $this->snapshot(1, [$task])));
+        $stored = $this->app->tasks()->find($agentId, $taskId);
+        $this->assertStringNotContainsString('/private/', $stored['data']);
+        $this->assertStringNotContainsString('/private/', $this->app->db()->value('SELECT data FROM task_versions WHERE task_id = ?', [$taskId]));
+        $binding = ['task_id' => $taskId, 'task_revision' => 3, 'plan_id' => $plan];
+        $destination = ['destination_id' => $destinationId, 'state' => 'incomplete', 'checked_at' => '2026-10-12T08:03:04+03:00',
+            'run_id' => Crypto::uuid4(), 'verified_at' => '2026-10-10T01:20:00Z', 'verified_run_id' => Crypto::uuid4(), 'path' => '/private/copy'];
+        $report = $binding + ['remote' => true, 'readiness' => 'blocked', 'reason' => 'database', 'checked_at' => '2026-10-12T08:04:00+03:00',
+            'destinations' => [$destination], 'details' => '/private/error'];
+        $linux = ['edition' => 'linux', 'application_version' => 1];
+        $beat = fn(array $reports, array $fields = []) => $client->call('POST', 'agent/heartbeat',
+            $this->heartbeat($fields + $linux + ['application_checks' => $reports]));
+        $this->assertOk($beat([$report]));
+        $this->assertSame('cancelled', $commands->find($old)['status']);
+        $agent = $agents->find($agentId);
+        $this->assertStringNotContainsString('/private/', $agent['application_checks']);
+        $current = ApplicationTasks::check($agent, $stored);
+        $this->assertSame('2026-10-12 05:04:00', $current['checked_at']);
+        $this->assertSame('incomplete', $current['destinations'][0]['state']);
+        $this->assertSame('2026-10-10 01:20:00', $current['destinations'][0]['verified_at']);
+        $this->assertSame($destination['verified_run_id'], $current['destinations'][0]['verified_run_id']);
+        $this->assertNull(ApplicationTasks::check($agent, ['revision' => 4] + $stored));
+        $this->assertNull(ApplicationTasks::check($agent, ['agent_id' => Crypto::uuid4()] + $stored));
+        $this->assertNull(ApplicationTasks::check(['edition' => 'legacy'] + $agent, $stored));
+        $this->assertNull(ApplicationTasks::payload(['allow_remote_edit' => 0] + $agent, $stored, ApplicationTasks::ANALYZE));
+        foreach ([[$report, $report], array_fill(0, 129, $report), [['task_revision' => 0] + $report],
+                  [['reason' => '/private/error'] + $report], [['plan_id' => strtolower($plan)] + $report],
+                  [['destinations' => [$destination, $destination]] + $report],
+                  [['destinations' => [['state' => 'untrusted'] + $destination]] + $report]] as $bad) {
+            $this->assertSame(400, $beat($bad)->status);
+            $this->assertSame($agent['application_checks'], $agents->find($agentId)['application_checks']);
+        }
+        $user = ['id' => 1, 'login' => 'admin'];
+        $queue = fn(string $kind, array $payload) => $commands->queue($agentId, $kind, $payload, $user);
+        foreach ([
+            ['task.run', $binding], ['task.delete', ['task_id' => $taskId]], ['task.upsert', ['task' => $this->task($taskId, 5)]],
+            ['application.analyze', ['plan_id' => str_repeat('B', 64)] + $binding],
+            ['application.analyze', ['task_revision' => 2] + $binding], ['application.analyze', $binding + ['path' => '/private/new']],
+        ] as [$kind, $payload]) {
+            try {
+                $queue($kind, $payload);
+                $this->fail("Unexpected $kind");
+            } catch (\DomainException $e) {
+                $this->assertStringStartsWith('application.', $e->getMessage());
+            }
+        }
+        $id = $queue('application.analyze', $binding);
+        $result = fn() => $client->call('POST', "agent/commands/$id/result", ['status' => 'failed', 'message' => '/private/error']);
+        $this->assertOk($result());
+        $this->assertSame('queued', $commands->find($id)['status']);
+        $delivery = $beat([$report])->data()['commands'];
+        $this->assertCount(1, $delivery);
+        $this->assertSame($binding, $delivery[0]['payload']);
+        $this->assertSame('application.analyze', $delivery[0]['kind']);
+        $this->assertEqualsWithDelta(300, strtotime($delivery[0]['expires_at']) - time(), 3);
+        $this->assertSame([], $beat([$report])->data()['commands']);
+        $this->assertOk($result());
+        $this->assertSame('failed', $commands->find($id)['status']);
+        $this->assertNull($commands->find($id)['result_message']);
+        try {
+            $queue('application.analyze', $binding);
+            $this->fail('A fast completion must not defeat rate limiting.');
+        } catch (\DomainException $e) {
+            $this->assertSame('application.busy', $e->getMessage());
+        }
+        $ready = ['readiness' => 'ready', 'reason' => null] + $report;
+        $this->assertOk($beat([$ready]));
+        foreach ([['remote' => false], ['reason' => 'approval'], ['reason' => 'checking'], ['task_revision' => 4],
+                  ['plan_id' => str_repeat('B', 64)]] as $change) {
+            $run = $queue('task.run', $binding);
+            $this->assertSame([], $beat([$change + $ready])->data()['commands']);
+            $this->assertSame('cancelled', $commands->find($run)['status']);
+            $this->assertOk($beat([$ready]));
+        }
+        $run = $queue('task.run', $binding);
+        $this->assertSame([], $client->call('POST', 'agent/heartbeat', $this->heartbeat(['edition' => 'linux']))->data()['commands']);
+        $this->assertSame('cancelled', $commands->find($run)['status']);
+        $this->assertNull($agents->find($agentId)['application_checks']);
+        $this->assertOk($beat([$ready]));
+        $run = $queue('task.run', $binding);
+        $this->assertTrue($client->register($this->code(), $info)['ok']);
+        $this->assertSame('cancelled', $commands->find($run)['status']);
+        $this->assertNull($agents->find($agentId)['application_checks']);
+    }
+
+    public function testApplicationExpiryTemplatesAndClientRollbackCannotRemoveProtection(): void
+    {
+        $client = $this->approved(1);
+        $agentId = $client->agentId;
+        $tasks = $this->app->tasks();
+        $commands = $this->app->commands();
+        $user = ['id' => 1, 'login' => 'admin'];
+        $id = Crypto::uuid4();
+        $plan = str_repeat('78', 32);
+        $ordinary = $this->task($id, 1);
+        $application = ['revision' => 2, 'application' => ['kind' => 'dovecot', 'plan_id' => $plan, 'version' => 1]] + $ordinary;
+        $this->assertOk($client->call('POST', 'agent/config', $this->snapshot(1, [$ordinary])));
+        $this->assertOk($client->call('POST', 'agent/config', $this->snapshot(2, [$application])));
+        $binding = ['task_id' => $id, 'task_revision' => 2, 'plan_id' => $plan];
+        $heartbeat = ['edition' => 'linux', 'config_revision' => 2, 'application_version' => 1,
+            'application_checks' => [$binding + ['remote' => true, 'readiness' => 'ready', 'destinations' => []]]];
+        $beat = fn(array $change = []) => $client->call('POST', 'agent/heartbeat', $this->heartbeat($change + $heartbeat));
+        $this->assertOk($beat(['config_revision' => 1]));
+        $this->assertNull($this->app->agents()->find($agentId)['application_checks']);
+        $this->assertOk($beat());
+        $agent = $this->app->agents()->find($agentId);
+        $templates = $this->app->templates();
+        foreach ([
+            fn() => $templates->fromTask($agent, $application),
+            fn() => $templates->save(null, $application, [], 'admin'),
+            fn() => $this->app->taskEdits()->restore($agent, $id, 1, $user),
+            fn() => $this->app->taskEdits()->upsert($agent, $ordinary, 2, [], $user),
+        ] as $edit) {
+            try {
+                $edit();
+                $this->fail('Cannot clone, template or replace a local approval');
+            } catch (\InvalidArgumentException|\DomainException $e) {
+                $this->assertSame('application.local', $e->getMessage());
+            }
+        }
+        $this->assertSame([], $beat()->data()['commands']);
+        $command = $commands->queue($agentId, 'application.analyze', $binding, $user);
+        $this->assertSame($command, $beat()->data()['commands'][0]['id']);
+        $this->app->db()->exec('UPDATE commands SET created_at = NOW() - INTERVAL 90 SECOND WHERE id = ?', [$command]);
+        try {
+            $commands->queue($agentId, 'application.analyze', $binding, $user);
+            $this->fail('A delivered analysis still owns the slot after cooldown');
+        } catch (\DomainException $e) {
+            $this->assertSame('application.busy', $e->getMessage());
+        }
+        $this->app->db()->exec('UPDATE commands SET expires_at = NOW() - INTERVAL 1 SECOND WHERE id = ?', [$command]);
+        $commands->expire(time());
+        $this->assertOk($client->call('POST', "agent/commands/$command/result", ['status' => 'done']));
+        $this->assertSame('expired', $commands->find($command)['status']);
+
+        // Older agents may silently drop extension fields when round-tripping tasks.
+        $rollback = ['revision' => 3, 'sources' => [['path' => '/private/stripped']]] + $ordinary;
+        $this->assertOk($client->call('POST', 'agent/config', $this->snapshot(3, [$rollback])));
+        $locked = $tasks->find($agentId, $id);
+        $this->assertTrue(ApplicationTasks::protectedTask($locked));
+        $this->assertNull(ApplicationTasks::check($agent, $locked));
+        $this->assertStringNotContainsString('/private/', $locked['data']);
+        $this->assertOk($client->call('POST', 'agent/config', $this->snapshot(4, [])));
+        $this->assertSame(1, (int) $tasks->find($agentId, $id)['deleted']);
     }
 
     public function testPathChecksFollowTheReportingAgentAndCurrentTaskRevision(): void

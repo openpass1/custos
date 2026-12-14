@@ -1,0 +1,315 @@
+using Custos.Core;
+using Custos.Core.Agent;
+using Custos.Core.Backup;
+using Custos.Core.Ipc;
+using Custos.Core.Model;
+using Custos.Core.Monitor;
+using Custos.Linux.Analysis;
+using Custos.Service.Platform;
+
+namespace Custos.Service.Agent;
+
+internal sealed partial class AgentService
+{
+    private readonly Lock _applicationLock = new();
+
+    private static string ApplicationMessage(string reason) => reason switch
+    {
+        "approval" => LinuxStrings.AppApprovalError,
+        "plan_changed" => LinuxStrings.AppPlanChanged,
+        "storage" => LinuxStrings.AppStorageError,
+        "database" => LinuxStrings.AppDatabaseError,
+        _ => LinuxStrings.AppPlanUnavailable,
+    };
+
+    internal async Task<ApplicationResponse> ApplicationAsync(ApplicationRequest request, string user, CancellationToken closing)
+    {
+        if (!request.IsValid())
+        {
+            throw new AgentRequestException(PipeProtocol.Errors.Invalid, LinuxStrings.AppApprovalError);
+        }
+        try
+        {
+            return await ApplicationWorkerAsync(token =>
+            {
+                var task = _config.GetTask(request.TaskId) ?? throw NotFound();
+                if (task.Revision != request.Revision || (request.Action == "check") != (task.Application is not null))
+                {
+                    throw new ApplicationPlanException("plan_changed");
+                }
+                return request.Action == "check"
+                    ? new ApplicationResponse("checked", Status: CheckApplication(task, remote: false, token))
+                    : PlanApplication(request, task, user, token);
+            }, request.Action == "check" ? TimeSpan.FromMinutes(25) : TimeSpan.FromMinutes(1), closing).ConfigureAwait(false);
+        }
+        catch (ApplicationPlanException ex)
+        {
+            throw new AgentRequestException(ex.Reason == "plan_changed" ? PipeProtocol.Errors.Conflict : PipeProtocol.Errors.Invalid,
+                ApplicationMessage(ex.Reason));
+        }
+        catch (ConfigException ex)
+        {
+            throw Refused(ex);
+        }
+        catch (OperationCanceledException) when (!closing.IsCancellationRequested)
+        {
+            throw new AgentRequestException(PipeProtocol.Errors.Internal, LinuxStrings.AnalyzeTimeout);
+        }
+    }
+
+    private async Task<T> ApplicationWorkerAsync<T>(Func<CancellationToken, T> action, TimeSpan budget, CancellationToken closing)
+    {
+        if (Interlocked.CompareExchange(ref _analysisRunning, 1, 0) != 0)
+        {
+            throw new AgentRequestException(PipeProtocol.Errors.Conflict, LinuxStrings.AnalyzeBusy);
+        }
+
+        var limit = CancellationTokenSource.CreateLinkedTokenSource(closing, _stopping);
+        limit.CancelAfter(budget);
+        var token = limit.Token;
+        var worker = Task.Run(() =>
+        {
+            try
+            {
+                return action(token);
+            }
+            finally
+            {
+                limit.Dispose();
+                Volatile.Write(ref _analysisRunning, 0);
+            }
+        }, CancellationToken.None);
+        return await worker.WaitAsync(token).ConfigureAwait(false);
+    }
+
+    private ApplicationResponse PlanApplication(ApplicationRequest request, TaskDefinition template, string user, CancellationToken token)
+    {
+        long revision = _config.ConfigRevision;
+        if (_config.GetTask(template.Id)?.Revision != template.Revision
+            || template.DbServers.Count > DatabaseAssessment.MaxSources
+            || request.ReplaceId is { } replace && (_config.GetTask(replace) is not { Application: not null } previous
+                || previous.Revision != request.ReplaceRevision))
+        {
+            throw new ApplicationPlanException("plan_changed");
+        }
+        var prepared = ApplicationPlanner.Build(request.Kind!, request.Root!, template, Platform, _config.GetCredential, token);
+        var task = prepared.Task;
+        task.Name = request.Name!;
+        string? credential = task.DbServers.Single().CredentialId;
+        var input = new ApprovalInput(request with { Accept = null }, prepared.Fingerprint,
+            _config.ApplicationAccountStamp(credential), task.Enabled, task.Schedule, task.Destinations);
+        string planId = input.Sign();
+        if (revision != _config.ConfigRevision || credential is not null && input.AccountStamp is null
+            || request.Accept is not null && request.Accept != planId)
+        {
+            throw new ApplicationPlanException("plan_changed");
+        }
+        token.ThrowIfCancellationRequested();
+        if (request.Accept is null)
+        {
+            return new("preview", planId, task, prepared.Notices);
+        }
+
+        task.Id = request.ReplaceId ?? TaskDefinition.NewId();
+        task.Revision = (request.ReplaceRevision ?? 0) + 1;
+        task.Sources.Clear();
+        var status = new ApplicationStatus(Guid.Parse(task.Id), task.Revision, planId, request.Remote,
+            "ready", null, DateTimeOffset.UtcNow, EmptyDestinations(task));
+        var plan = new ApprovedApplication(input, task, status, []);
+        var shell = plan.Shell();
+        TaskChange change;
+        lock (_applicationLock)
+        {
+            token.ThrowIfCancellationRequested();
+            lock (_lock)
+            {
+                if (_queue.Contains(task.Id) || _current is not null && SameId(_current.Task.Id, task.Id))
+                {
+                    throw new ApplicationPlanException("plan_changed");
+                }
+            }
+            ApplicationVault.Write(shell, plan);
+            try
+            {
+                token.ThrowIfCancellationRequested();
+                change = _config.SaveApplication(shell, request.ReplaceRevision, revision, "local:" + user, DateTimeOffset.UtcNow);
+            }
+            catch
+            {
+                ApplicationVault.Forget(shell);
+                throw;
+            }
+            if (change.Previous is not null)
+            {
+                ApplicationVault.Forget(change.Previous);
+            }
+        }
+        return new("saved", planId, OnTaskSaved(change, user), prepared.Notices);
+    }
+
+    private static List<ApplicationDestination> EmptyDestinations(TaskDefinition task) =>
+        [.. task.Destinations.Select(d => new ApplicationDestination(Guid.Parse(d.Id), "unknown", null, null, null, null))];
+
+    private static ApplicationStatus MissingApproval(TaskDefinition task) => new(Guid.Parse(task.Id), task.Revision,
+        task.Application!.PlanId, false, "blocked", "approval", null, EmptyDestinations(task));
+
+    private static ApplicationStatus? ApplicationSummary(TaskDefinition task) =>
+        task.Application is null || !Guid.TryParseExact(task.Id, "D", out _)
+            || task.Destinations.Any(d => !Guid.TryParseExact(d.Id, "D", out _))
+            ? null : ApplicationVault.Read(task)?.Status ?? MissingApproval(task);
+
+    private Task<ApplicationStatus> AnalyzeApplicationAsync(TaskDefinition task, CancellationToken token) =>
+        ApplicationWorkerAsync(t => CheckApplication(task, remote: true, t), TimeSpan.FromMinutes(1), token);
+
+    private void RequireCurrent(TaskDefinition task)
+    {
+        if (_config.GetTask(task.Id) is not { } current || current.Revision != task.Revision || current.Application != task.Application)
+        {
+            throw new ApplicationPlanException("plan_changed");
+        }
+    }
+
+    private PreparedApplication RebuildApplication(ApprovedApplication plan, CancellationToken token)
+    {
+        var input = plan.Input;
+        var request = input.Request;
+        var credential = plan.Template.DbServers.Single().CredentialId;
+        if (_config.ApplicationAccountStamp(credential) != input.AccountStamp)
+        {
+            throw new ApplicationPlanException("database");
+        }
+        var fresh = ApplicationPlanner.Build(request.Kind!, request.Root!, plan.Template, Platform, _config.GetCredential, token);
+        if (fresh.Fingerprint != input.Fingerprint || _config.ApplicationAccountStamp(credential) != input.AccountStamp)
+        {
+            throw new ApplicationPlanException("plan_changed");
+        }
+        fresh.Task.Revision = plan.Template.Revision;
+        fresh.Task.Application = new ApplicationReference(request.Kind!, plan.Status.PlanId);
+        return fresh;
+    }
+
+    private PreparedApplication PrepareApplicationRun(TaskDefinition task, CancellationToken token)
+    {
+        RequireCurrent(task);
+        var plan = ApplicationVault.Read(task) ?? throw new ApplicationPlanException("approval");
+        PreparedApplication prepared;
+        try
+        {
+            prepared = RebuildApplication(plan, token);
+        }
+        catch (ApplicationPlanException ex)
+        {
+            RecordPreflight(task, ex.Reason, null, token);
+            throw;
+        }
+        RecordPreflight(task, null, null, token);
+        return prepared;
+    }
+
+    private ApplicationStatus CheckApplication(TaskDefinition task, bool remote, CancellationToken token)
+    {
+        RequireCurrent(task);
+        var plan = ApplicationVault.Read(task);
+        if (plan is null && !remote)
+        {
+            return MissingApproval(task);
+        }
+        if (plan is null || remote && (!plan.Status.Remote || !_config.GetSettings().AllowRemoteEdit))
+        {
+            throw new ApplicationPlanException("approval");
+        }
+        string? reason = null;
+        try
+        {
+            RebuildApplication(plan, token);
+        }
+        catch (ApplicationPlanException ex)
+        {
+            reason = ex.Reason;
+        }
+
+        // Monitor can ask for a new preflight. Only a local explicit check reads entire backup sets.
+        if (!remote)
+        {
+            foreach (var receipt in plan.Receipts)
+            {
+                var dest = task.Destinations.Single(d => Guid.Parse(d.Id) == receipt.DestinationId);
+                int index = plan.Status.Destinations.FindIndex(d => d.DestinationId == receipt.DestinationId);
+                var previous = plan.Status.Destinations[index];
+                string state = ApplicationSetCheck.Check(Path.Combine(dest.Path, receipt.SetName), task.Id,
+                    task.Application!, receipt.ManifestSha256, token);
+                var now = DateTimeOffset.UtcNow;
+                plan.Status.Destinations[index] = previous with
+                {
+                    State = previous.RunId == previous.VerifiedRunId || state != "verified" ? state : "unknown",
+                    CheckedAt = now,
+                    VerifiedAt = state == "verified" ? now : previous.VerifiedAt,
+                };
+            }
+        }
+        token.ThrowIfCancellationRequested();
+        if (remote && !_config.GetSettings().AllowRemoteEdit)
+        {
+            throw new ApplicationPlanException("approval");
+        }
+        return RecordPreflight(task, reason, remote ? null : plan.Status.Destinations, token);
+    }
+
+    private ApplicationStatus RecordPreflight(TaskDefinition task, string? reason, List<ApplicationDestination>? checkedSets,
+        CancellationToken token)
+    {
+        lock (_applicationLock)
+        {
+            token.ThrowIfCancellationRequested();
+            RequireCurrent(task);
+            var plan = ApplicationVault.Read(task) ?? throw new ApplicationPlanException("approval");
+            var status = plan.Status with
+            {
+                Readiness = reason is null ? "ready" : "blocked", Reason = reason, CheckedAt = DateTimeOffset.UtcNow,
+            };
+            // A concurrent backup can finish while re-reading files. Never overwrite its receipts.
+            if (checkedSets is not null && status.Destinations.Select(d => d.RunId).SequenceEqual(checkedSets.Select(d => d.RunId)))
+            {
+                status = status with { Destinations = checkedSets };
+            }
+            ApplicationVault.Write(task, plan with { Status = status });
+            return status;
+        }
+    }
+
+    private void FinishApplicationRun(TaskDefinition task, BackupResult result, string runId)
+    {
+        lock (_applicationLock)
+        {
+            RequireCurrent(task);
+            var plan = ApplicationVault.Read(task) ?? throw new ApplicationPlanException("approval");
+            var now = DateTimeOffset.UtcNow;
+            var id = Guid.Parse(runId);
+            var targets = plan.Status.Destinations;
+            for (int i = 0; i < targets.Count; i++)
+            {
+                var previous = targets[i];
+                var target = result.Destinations.Find(d => Guid.Parse(d.DestinationId) == previous.DestinationId);
+                targets[i] = previous with { State = "unknown", CheckedAt = now, RunId = id };
+                if (target is not { Status: RunStatuses.Success })
+                {
+                    continue;
+                }
+
+                // The engine re-reads every file and both dumps before publishing and pins its own manifest.
+                if (target.SetName is not { Length: > 0 } name || Path.GetFileName(name) != name || name is "." or ".."
+                    || !result.ApplicationManifests.TryGetValue(target.DestinationId, out string? digest))
+                {
+                    result.Errors++;
+                    result.Status = target.Status = RunStatuses.Error;
+                    result.ErrorMessage = target.Error = Messages.CopyIncomplete;
+                    continue;
+                }
+                plan.Receipts.RemoveAll(r => r.DestinationId == previous.DestinationId);
+                plan.Receipts.Add(new(previous.DestinationId, name, digest));
+                targets[i] = targets[i] with { State = "verified", VerifiedAt = now, VerifiedRunId = id };
+            }
+            ApplicationVault.Write(task, plan);
+        }
+    }
+}

@@ -67,6 +67,7 @@ public static class SourceScanner
     /// <param name="onSkipped">Called for such a folder: path and reason.</param>
     /// <param name="isRegularFile">Platform check that a file can be read as ordinary data.</param>
     /// <param name="excludeFolder">Whether an original folder and its corresponding read path are excluded.</param>
+    /// <param name="onOmitted">In strict mode report links and special files that would otherwise be skipped or followed.</param>
     public static SourceScan Scan(
         TaskSource source,
         int index,
@@ -77,13 +78,14 @@ public static class SourceScanner
         Func<string, string?>? skipFolder = null,
         Action<string, string>? onSkipped = null,
         Func<string, bool>? isRegularFile = null,
-        Func<string, string, bool>? excludeFolder = null)
+        Func<string, string, bool>? excludeFolder = null,
+        Action<string, bool>? onOmitted = null)
     {
         var files = new List<ScannedFile>();
         var folders = new List<string>();
         var (found, isFile, unreadable) = Walk(source, readRoot, filter,
             (info, relative, original) => files.Add(Describe(index, relative, original, info)),
-            folders.Add, onProblem, skipFolder, onSkipped, isRegularFile, excludeFolder, cancellationToken);
+            folders.Add, onProblem, skipFolder, onSkipped, isRegularFile, excludeFolder, onOmitted, cancellationToken);
         files.Sort((a, b) => PathNames.Comparer.Compare(a.RelativePath, b.RelativePath));
         folders.Sort(PathNames.Comparer);
         return new SourceScan { Found = found, IsFile = isFile, Files = files, Folders = folders, UnreadableFolders = unreadable };
@@ -102,13 +104,13 @@ public static class SourceScanner
             addBytes(info.Length);
             onFile?.Invoke(relative, original);
         }, onFolder, onProblem,
-            skipFolder, null, isRegularFile, excludeFolder, cancellationToken).Found;
+            skipFolder, null, isRegularFile, excludeFolder, null, cancellationToken).Found;
     }
 
     private static (bool Found, bool IsFile, int Unreadable) Walk(TaskSource source, string readRoot, FileFilter filter,
         Action<FileInfo, string, string> addFile, Action<string>? addFolder, Action<string, string> onProblem,
         Func<string, string?>? skipFolder, Action<string, string>? onSkipped,
-        Func<string, bool>? isRegularFile, Func<string, string, bool>? excludeFolder, CancellationToken cancellationToken)
+        Func<string, bool>? isRegularFile, Func<string, string, bool>? excludeFolder, Action<string, bool>? onOmitted, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(source);
         ArgumentNullException.ThrowIfNull(readRoot);
@@ -199,10 +201,17 @@ public static class SourceScanner
                     continue;
                 }
 
+                if (onOmitted is not null && (attributes & FileAttributes.ReparsePoint) != 0)
+                {
+                    onOmitted(original, true);
+                    continue;
+                }
+
                 if ((attributes & FileAttributes.Directory) != 0)
                 {
                     if (!source.Recursive || !filter.IncludesFolder(entry.Name, relative, original, attributes) || IsLink(entry, attributes))
                     {
+                        onOmitted?.Invoke(original, false);
                         continue;
                     }
 
@@ -228,11 +237,19 @@ public static class SourceScanner
                         {
                             addFile((FileInfo)entry, relative, original);
                         }
+                        else
+                        {
+                            onOmitted?.Invoke(original, false);
+                        }
                     }
                     catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Security.SecurityException)
                     {
                         onProblem(original, ex.Message);
                     }
+                }
+                else
+                {
+                    onOmitted?.Invoke(original, false);
                 }
             }
         }

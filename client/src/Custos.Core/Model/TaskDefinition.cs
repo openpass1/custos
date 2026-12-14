@@ -4,6 +4,14 @@ using Custos.Core.Json;
 
 namespace Custos.Core.Model;
 
+/// <summary>Local approval reference. The agent keeps the actual application inputs outside tasks.json.</summary>
+public sealed record ApplicationReference(string Kind, string PlanId, int Version = 1)
+{
+    // Local reference for protecting accounts in use. Omitted from Monitor and set metadata.
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? CredentialId { get; init; }
+}
+
 /// <summary>
 /// A backup task: the <c>task</c> object of appendix A.9. Defaults are the ones given there.
 /// Fields this version does not know are kept in <see cref="ExtensionData"/> and written back unchanged.
@@ -16,6 +24,9 @@ public sealed class TaskDefinition
     public string Id { get; set; } = NewId();
 
     public int Revision { get; set; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public ApplicationReference? Application { get; set; }
 
     public DateTimeOffset? UpdatedAt { get; set; }
 

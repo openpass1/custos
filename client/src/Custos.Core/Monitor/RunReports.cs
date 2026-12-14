@@ -33,10 +33,15 @@ public static class RunReports
     }
 
     /// <param name="logFile">The run log; its end goes as <c>log_tail</c>, and the whole of it for a warning or an error.</param>
-    public static RunFinishBody Finish(RunRecord record, BackupResult result, string? logFile)
+    /// <param name="application">Keep local details out of Monitor, even when the task was deleted before completion.</param>
+    public static RunFinishBody Finish(RunRecord record, BackupResult result, string? logFile, bool application = false)
     {
         ArgumentNullException.ThrowIfNull(record);
         ArgumentNullException.ThrowIfNull(result);
+        if (application)
+        {
+            logFile = null;
+        }
         string status = record.Status ?? RunStatuses.Error;
         var verify = record.Verify ?? result.Verify.ToRecord();
         return new RunFinishBody
@@ -51,16 +56,16 @@ public static class RunReports
             BytesWritten = record.BytesWritten,
             Errors = record.Errors,
             Warnings = record.Warnings,
-            ErrorMessage = record.ErrorMessage,
+            ErrorMessage = application ? null : record.ErrorMessage,
             Destinations =
             [
                 .. record.Destinations.Select(d => new FinishDestination
                 {
                     DestinationId = d.DestinationId,
                     Status = d.Status,
-                    SetName = d.SetName,
+                    SetName = application ? null : d.SetName,
                     Bytes = d.Bytes,
-                    Error = d.Error,
+                    Error = application ? null : d.Error,
                 }),
             ],
             Verify = verify is null ? new FinishVerify() : new FinishVerify
@@ -69,12 +74,12 @@ public static class RunReports
                 Ok = verify.Ok,
                 Scope = verify.Scope,
                 SetsChecked = verify.SetsChecked,
-                FailedSets = verify.FailedSets,
+                FailedSets = application ? [] : verify.FailedSets,
             },
             Retention = new FinishRetention { DeletedSets = result.DeletedSets },
-            Databases = record.Databases.Count == 0 ? null
+            Databases = application || record.Databases.Count == 0 ? null
                 : [.. record.Databases.Select(d => new FinishDatabase { Engine = d.Engine, Name = d.Name, Bytes = d.Bytes, Ok = d.Ok, Error = d.Error })],
-            Remote = record.Remote is { } remote
+            Remote = !application && record.Remote is { } remote
                 ? new FinishRemote { HelperVersion = remote.HelperVersion, ServerFreeBytes = remote.ServerFreeBytes, FilesChanged = remote.FilesChanged, FilesDeleted = remote.FilesDeleted }
                 : null,
             LogTail = logFile is null ? null : Tail(logFile, TailLines),
