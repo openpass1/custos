@@ -39,6 +39,7 @@ internal sealed class PipeServer(ServiceInfo info, AgentService agent, AgentEven
     [
 #if CUSTOS_LINUX
         AnalysisRequest.Method,
+        ApplicationRequest.Method,
 #endif
         PipeProtocol.Methods.RestoreList,
         PipeProtocol.Methods.RestoreStart,
@@ -401,7 +402,7 @@ internal sealed class PipeServer(ServiceInfo info, AgentService agent, AgentEven
                         or PipeProtocol.Methods.RemoteCreateKey ? Messages.NotAllowed
 #endif
 #if CUSTOS_LINUX
-                    : method is AnalysisRequest.Method ? Messages.NotAllowed
+                    : method is AnalysisRequest.Method or ApplicationRequest.Method ? Messages.NotAllowed
 #endif
                     : AdminOnlyMethods.Contains(method) ? Messages.RestoreNotAllowed
                     : Messages.NotAllowed;
@@ -416,6 +417,9 @@ internal sealed class PipeServer(ServiceInfo info, AgentService agent, AgentEven
                 response = method switch
                 {
 #if CUSTOS_LINUX
+                    ApplicationRequest.Method => PipeMessage.Success(requestId,
+                        await agent.ApplicationAsync(request.GetData(ApplicationJson.Default.ApplicationRequest), identity.User, connection.Closing).ConfigureAwait(false),
+                        ApplicationJson.Default.ApplicationResponse),
                     AnalysisRequest.Method => PipeMessage.Success(requestId,
                         await agent.AnalyzeAsync(request.GetData(AnalysisJson.Default.AnalysisRequest), connection.Closing).ConfigureAwait(false),
                         AnalysisJson.Default.AnalysisReport),
@@ -482,7 +486,7 @@ internal sealed class PipeServer(ServiceInfo info, AgentService agent, AgentEven
             PipeProtocol.Methods.HistoryGet =>
                 PipeMessage.Success(id, agent.GetHistory(request.GetData(json.HistoryRequest)), json.HistoryResult),
             PipeProtocol.Methods.RunLog =>
-                PipeMessage.Success(id, agent.ReadRunLog(request.GetData(json.RunLogRequest)), json.RunLogResult),
+                PipeMessage.Success(id, agent.ReadRunLog(request.GetData(json.RunLogRequest), identity.IsAdmin), json.RunLogResult),
             PipeProtocol.Methods.TaskTest =>
                 Ok(id, agent.QueueTaskTest(request.GetData(json.TaskRequest).TaskId)),
             PipeProtocol.Methods.TaskRun =>
@@ -500,7 +504,7 @@ internal sealed class PipeServer(ServiceInfo info, AgentService agent, AgentEven
             PipeProtocol.Methods.TaskSave =>
                 PipeMessage.Success(id, new TaskSaveResult { Task = agent.SaveTask(request.GetData(json.TaskSaveRequest), user, identity.Sid) }, json.TaskSaveResult),
             PipeProtocol.Methods.TaskDelete =>
-                Ok(id, agent.DeleteTask(request.GetData(json.TaskRequest).TaskId, user)),
+                Ok(id, agent.DeleteTask(request.GetData(json.TaskRequest).TaskId, user, identity.IsAdmin)),
             PipeProtocol.Methods.TasksImport =>
                 Ok(id, Import(identity, request.GetData(json.TasksImportRequest))),
             PipeProtocol.Methods.TasksEnable =>

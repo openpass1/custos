@@ -58,6 +58,9 @@ public sealed class RegisterBody
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public bool? RemoteRestore { get; set; } = CustosEdition.IsLinux ? true : null;
 
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public int? ApplicationVersion { get; set; } = CustosEdition.IsLinux ? 1 : null;
+
     public bool ScheduleEdit { get; set; } = true;
 
     public required string TimeZone { get; set; }
@@ -101,6 +104,9 @@ public sealed class HeartbeatBody
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public bool? RemoteRestore { get; set; } = CustosEdition.IsLinux ? true : null;
 
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public int? ApplicationVersion { get; set; } = CustosEdition.IsLinux ? 1 : null;
+
     public bool ScheduleEdit { get; set; } = true;
 
     public string? SevenzipVersion { get; set; }
@@ -121,6 +127,9 @@ public sealed class HeartbeatBody
     /// <summary>Completed checks of the currently saved tasks. Absent when the agent does not support checks.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public List<HeartbeatTaskPathCheck>? TaskPathChecks { get; set; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public List<ApplicationStatus>? ApplicationChecks { get; set; }
 }
 
 public sealed record HeartbeatTaskPathCheck(Guid TaskId, int TaskRevision, DateTimeOffset CheckedAt, long Issues,
@@ -170,6 +179,18 @@ public sealed class MonitorCommand
     /// <summary>The local server binding at delivery, supplied by ServerLink rather than by the sender.</summary>
     [JsonIgnore]
     public string? RestoreBinding { get; set; }
+
+    [JsonIgnore]
+    public string? ApplicationBinding { get; internal set; }
+
+    [JsonIgnore]
+    public bool HasApplicationReference => Kind == CommandKinds.ApplicationAnalyze
+        || (Kind == CommandKinds.TaskRun && Payload.ValueKind == JsonValueKind.Object
+            && (Payload.TryGetProperty("plan_id", out _) || Payload.TryGetProperty("task_revision", out _)));
+
+    // Provided by ServerLink from the approved outbound heartbeat, never by the sender.
+    [JsonIgnore]
+    internal bool ApplicationAuthorized { get; set; }
 }
 
 /// <summary>Kinds of <see cref="MonitorCommand"/>.</summary>
@@ -189,6 +210,7 @@ public static class CommandKinds
     public const string InventoryRefresh = "inventory.refresh";
     public const string UpdateInstall = "update.install";
     public const string SevenZipUpdate = "sevenzip.update";
+    public const string ApplicationAnalyze = "application.analyze";
     public const string RestoreList = "restore.list";
     public const string RestoreStart = "restore.start";
     public const string RestoreStatus = "restore.status";
@@ -199,7 +221,8 @@ public static class CommandKinds
     /// <summary>Commands refused when «Allow the server to change tasks» is off (A.4).</summary>
     public static readonly IReadOnlySet<string> Edits = new HashSet<string>(StringComparer.Ordinal)
     {
-        TaskUpsert, TaskSchedule, TaskDelete, TaskEnable, TaskDisable, SettingsUpdate, RestoreList, RestoreStart, RestoreStatus, RestoreStop,
+        TaskUpsert, TaskSchedule, TaskDelete, TaskEnable, TaskDisable, SettingsUpdate, ApplicationAnalyze,
+        RestoreList, RestoreStart, RestoreStatus, RestoreStop,
     };
 }
 

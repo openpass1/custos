@@ -192,7 +192,7 @@ internal sealed partial class AgentService : IMonitorHost
         }
     }
 
-    private void ReportRunFinish(RunRecord record, BackupResult result, string logFile)
+    private void ReportRunFinish(RunRecord record, BackupResult result, string logFile, bool application)
     {
         if (result.Verify.Checks.Count > 0)
         {
@@ -208,8 +208,11 @@ internal sealed partial class AgentService : IMonitorHost
             return;
         }
 
-        Queue(RunReports.FinishPath, JsonSerializer.SerializeToUtf8Bytes(RunReports.Finish(record, result, logFile), MonitorJsonContext.Default.RunFinishBody));
-        StartInventory(record.TaskId);
+        Queue(RunReports.FinishPath, JsonSerializer.SerializeToUtf8Bytes(RunReports.Finish(record, result, logFile, application), MonitorJsonContext.Default.RunFinishBody));
+        if (!application)
+        {
+            StartInventory(record.TaskId);
+        }
     }
 
     private void Queue(string path, byte[] body, string? key = null)
@@ -274,6 +277,7 @@ internal sealed partial class AgentService : IMonitorHost
             AgentVersion = info.Version,
 #if CUSTOS_LINUX
             LinuxClient = MachineInfo.LinuxClient(ProgramManagedByPackage, File.Exists),
+            ApplicationChecks = HeartbeatApplicationChecks(configRevision),
 #endif
             Os = ReportedOs.Value,
             SevenzipVersion = _platform?.Archives.SevenZipVersion,
@@ -327,7 +331,7 @@ internal sealed partial class AgentService : IMonitorHost
             return null;
         }
 
-        string? file = progress.CurrentFile;
+        string? file = current.Task.Application is null ? progress.CurrentFile : null;
         return new RunProgressBody
         {
             RunId = current.RunId,
@@ -362,6 +366,7 @@ internal sealed partial class AgentService : IMonitorHost
         CommandKinds.UpdateInstall => InstallUpdateAsync(command, cancellationToken),
         CommandKinds.SevenZipUpdate => RemoteSevenZipAsync(command, cancellationToken),
 #if CUSTOS_LINUX
+        CommandKinds.ApplicationAnalyze => RemoteAnalyzeAsync(command, cancellationToken),
         CommandKinds.RestoreList or CommandKinds.RestoreStart or CommandKinds.RestoreStatus or CommandKinds.RestoreStop =>
             Sync(() => ExecuteMonitorRestore(command, cancellationToken)),
 #endif
@@ -406,6 +411,19 @@ internal sealed partial class AgentService : IMonitorHost
         if (TaskOf(command) is not { } task)
         {
             return CommandOutcome.Failed(Messages.ConfigTaskGone);
+        }
+
+        if (task.Application is not null || command.HasApplicationReference)
+        {
+#if CUSTOS_LINUX
+            if (task.Application is not null && ApplicationCommand(command) is { } reference
+                && CanUseApplication(task, command.Kind, reference))
+            {
+                return Enqueue(task, RunTriggers.Remote, null, ServerUser, applicationCommand: reference) is null
+                    ? CommandOutcome.Done() : new CommandOutcome(CommandStatuses.Rejected, null);
+            }
+#endif
+            return new CommandOutcome(CommandStatuses.Rejected, null);
         }
 
         string? refused = Enqueue(task, RunTriggers.Remote, null, ServerUser);
@@ -484,6 +502,11 @@ internal sealed partial class AgentService : IMonitorHost
         if (task is null)
         {
             return CommandOutcome.Failed(Messages.ConfigTaskGone);
+        }
+
+        if (task.Application is not null)
+        {
+            return CommandOutcome.Rejected(Messages.NotAllowed);
         }
 
         if (task.Revision != expected)
@@ -599,9 +622,14 @@ internal sealed partial class AgentService : IMonitorHost
             return CommandOutcome.Failed(Messages.Format(Messages.MonitorPayloadMissing, "task_id"));
         }
 
-        if (_config.GetTask(taskId) is null)
+        var task = _config.GetTask(taskId);
+        if (task is null)
         {
             return CommandOutcome.Done(Messages.ConfigTaskGone);
+        }
+        if (task.Application is not null)
+        {
+            return CommandOutcome.Rejected(Messages.NotAllowed);
         }
 
         try
@@ -656,7 +684,8 @@ internal sealed partial class AgentService : IMonitorHost
         }
 
         string? file = RunLogFile.Find(DataFolders.RunLogs, runId);
-        if (file is null)
+        // An application log stays local, including after deletion of its task.
+        if (file is null || file.StartsWith(Path.Combine(DataFolders.RunLogs, "applications") + Path.DirectorySeparatorChar, StringComparison.Ordinal))
         {
             return CommandOutcome.Failed(Messages.MonitorLogGone);
         }
@@ -697,7 +726,10 @@ internal sealed partial class AgentService : IMonitorHost
                 var body = new InventoryBody();
                 foreach (var task in tasks)
                 {
-                    body.Destinations.AddRange(InventoryOf(task));
+                    if (task.Application is null)
+                    {
+                        body.Destinations.AddRange(InventoryOf(task));
+                    }
                 }
 
                 AddPlatformInventory(body);

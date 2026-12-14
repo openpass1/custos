@@ -1,0 +1,33 @@
+name: Application restore
+
+on:
+  pull_request:
+    paths:
+      - 'client/src/Custos.Core/**'
+      - 'client/src/Custos.Linux/**'
+      - 'client/src/Custos.Service/**'
+      - 'client/tests/Custos.Linux.Tests/ApplicationRestoreLabTests.cs'
+      - 'client/tools/ci-application-restore*'
+      - '.github/workflows/application-restore.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: application-restore-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  restore:
+    name: WordPress and Dovecot 2.3 on clean servers
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: '11.0.x'
+      - run: bash client/tools/ci-application-restore.sh

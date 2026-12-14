@@ -4,6 +4,7 @@ using System.Text;
 using System.Text.Encodings.Web;
 using System.Text.Json;
 using Custos.Core.Json;
+using Custos.Core.Model;
 
 namespace Custos.Core.Backup;
 
@@ -42,6 +43,9 @@ public sealed class SetManifestHeader
     public string SetName { get; set; } = string.Empty;
 
     public string TaskId { get; set; } = string.Empty;
+
+    /// <summary>Present only for a complete application plan. No configuration or credentials are embedded.</summary>
+    public ApplicationReference? Application { get; set; }
 
     public string TaskName { get; set; } = string.Empty;
 
@@ -243,6 +247,14 @@ public static class SetManifest
         }
         writer.WriteString("set_name", header.SetName);
         writer.WriteString("task_id", header.TaskId);
+        if (header.Application is { } application)
+        {
+            writer.WriteStartObject("application");
+            writer.WriteString("kind", application.Kind);
+            writer.WriteString("plan_id", application.PlanId);
+            writer.WriteNumber("version", application.Version);
+            writer.WriteEndObject();
+        }
         writer.WriteString("task_name", header.TaskName);
         writer.WriteString("run_id", header.RunId);
         writer.WriteString("backup_type", header.BackupType);
@@ -443,7 +455,7 @@ public static class SetManifest
         }
     }
 
-    private static List<ManifestFile> ParseFiles(JsonElement root)
+    internal static List<ManifestFile> ParseFiles(JsonElement root)
     {
         bool mapped = root.TryGetProperty("format", out var format) && format.GetString() == SetManifestHeader.MappedFormatName;
         var result = new List<ManifestFile>();
@@ -549,6 +561,29 @@ public static class SetManifest
                 if (!reader.Read())
                 {
                     return false;
+                }
+
+                if (name == "application")
+                {
+                    if (!JsonDocument.TryParseValue(ref reader, out var document))
+                    {
+                        return false;
+                    }
+
+                    using (document)
+                    {
+                        var marker = document.RootElement;
+                        if (header.Application is not null || marker.ValueKind != JsonValueKind.Object
+                            || !marker.TryGetProperty("kind", out var kind) || kind.ValueKind != JsonValueKind.String
+                            || !marker.TryGetProperty("plan_id", out var id) || id.ValueKind != JsonValueKind.String
+                            || !marker.TryGetProperty("version", out var version) || version.ValueKind != JsonValueKind.Number
+                            || !version.TryGetInt32(out int number))
+                        {
+                            throw new InvalidDataException("Invalid application marker.");
+                        }
+                        header.Application = new ApplicationReference(kind.GetString()!, id.GetString()!, number);
+                    }
+                    continue;
                 }
 
                 if (name == "sources")

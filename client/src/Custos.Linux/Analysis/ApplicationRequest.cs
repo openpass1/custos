@@ -1,0 +1,49 @@
+using System.Text.Json.Serialization;
+using Custos.Core.Model;
+using Custos.Core.Monitor;
+
+namespace Custos.Linux.Analysis;
+
+// Only the local administrator can request a preview or confirm it. The agent resolves
+// all database credentials, tools and destinations from an existing, versioned task.
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
+internal sealed record ApplicationRequest(string Action, string TaskId, int Revision)
+{
+    internal const string Method = "linux.application";
+
+    public string? Kind { get; init; }
+    public string? Root { get; init; }
+    public string? Name { get; init; }
+    public string? ReplaceId { get; init; }
+    public int? ReplaceRevision { get; init; }
+    public string? Accept { get; init; }
+    public bool Remote { get; init; }
+
+    internal bool IsValid() =>
+        ValidId(TaskId) && Revision >= 0 && ValidOptions()
+        && (ReplaceId is null ? ReplaceRevision is null
+            : ValidId(ReplaceId) && ReplaceRevision >= 0 && !ReplaceId.Equals(TaskId, StringComparison.OrdinalIgnoreCase));
+
+    internal bool ValidOptions() => Action switch
+    {
+        "plan" => Kind is "wordpress" or "dovecot" && Root is not null && AnalysisRequest.ValidRoot(Root)
+            && Name is { Length: > 0 and <= 200 } && Name.Trim() == Name && !Name.Any(char.IsControl)
+            && (Accept is null || ValidDigest(Accept)),
+        "check" => Kind is null && Root is null && Name is null && ReplaceId is null
+            && ReplaceRevision is null && Accept is null && !Remote,
+        _ => false,
+    };
+
+    internal static bool ValidDigest(string? text) => text is { Length: 64 } && text.All(char.IsAsciiHexDigitUpper);
+
+    private static bool ValidId(string? id) => id is { Length: 36 } && Guid.TryParseExact(id, "D", out var value) && value != Guid.Empty;
+}
+
+internal sealed record ApplicationResponse(string State, string? PlanId = null, TaskDefinition? Task = null,
+    string[]? Notices = null, ApplicationStatus? Status = null);
+
+[JsonSourceGenerationOptions(PropertyNamingPolicy = JsonKnownNamingPolicy.SnakeCaseLower,
+    DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull)]
+[JsonSerializable(typeof(ApplicationRequest))]
+[JsonSerializable(typeof(ApplicationResponse))]
+internal sealed partial class ApplicationJson : JsonSerializerContext;

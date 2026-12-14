@@ -781,4 +781,97 @@ static partial class LinuxStrings
 
     /// <summary>Another application refers to this database. The whole database is exported, including tables with other pr...</summary>
     public static string AppSharedDatabase => Get(nameof(AppSharedDatabase));
+
+    /// <summary>The application or its settings have changed. Review the plan again before accepting it.</summary>
+    public static string AppPlanChanged => Get(nameof(AppPlanChanged));
+
+    /// <summary>Confirm the database host, port, exact database name, installed tools and access for the saved account.</summary>
+    public static string AppDatabaseError => Get(nameof(AppDatabaseError));
+
+    /// <summary>Check that all data paths, mounts and local destinations are present and match the approved plan.</summary>
+    public static string AppStorageError => Get(nameof(AppStorageError));
+
+    /// <summary>Could not verify the application plan. Check access and configuration on this machine.</summary>
+    public static string AppPlanUnavailable => Get(nameof(AppPlanUnavailable));
+
+    /// <summary>The approval is missing or invalid. Review the plan and repeat the command with its current --accept value.</summary>
+    public static string AppApprovalError => Get(nameof(AppApprovalError));
+
+    /// <summary>custos application plan --from TASK --name NAME (--wordpress /site | --dovecot /config-folder) [--monitor] ...</summary>
+    public static string AppTaskHelp => Get(nameof(AppTaskHelp));
+
+    /// <summary>The agent will only connect to databases specified in the saved task. The local report includes the selecte...</summary>
+    public static string AppTaskConnecting => Get(nameof(AppTaskConnecting));
+
+    /// <summary>Checking the approved connection and reading backup sets. This can take time.</summary>
+    public static string AppTaskChecking => Get(nameof(AppTaskChecking));
+
+    /// <summary>Preview · {0} · {1} · no changes saved</summary>
+    public static string AppTaskPreview => Get(nameof(AppTaskPreview));
+
+    /// <summary>Approval will replace application task {0} (revision {1}).</summary>
+    public static string AppTaskReplace => Get(nameof(AppTaskReplace));
+
+    /// <summary>Enabled</summary>
+    public static string AppTaskEnabled => Get(nameof(AppTaskEnabled));
+
+    /// <summary>Disabled</summary>
+    public static string AppTaskDisabled => Get(nameof(AppTaskDisabled));
+
+    /// <summary>Schedule · {0}</summary>
+    public static string AppTaskSchedule => Get(nameof(AppTaskSchedule));
+
+    /// <summary>Files and directories</summary>
+    public static string AppTaskSources => Get(nameof(AppTaskSources));
+
+    /// <summary>Local destinations</summary>
+    public static string AppTaskDestinations => Get(nameof(AppTaskDestinations));
+
+    /// <summary>With remote editing enabled, Monitor can check readiness without reading backup sets and separately start a...</summary>
+    public static string AppTaskRemote => Get(nameof(AppTaskRemote));
+
+    /// <summary>Remote checks and runs from Monitor are disabled.</summary>
+    public static string AppTaskLocal => Get(nameof(AppTaskLocal));
+
+    /// <summary>The full database, configuration and grants can contain secrets. Protect each destination. Full copies are ...</summary>
+    public static string AppTaskRisk => Get(nameof(AppTaskRisk));
+
+    /// <summary>To save this plan, repeat the same command with the following option added.</summary>
+    public static string AppTaskAccept => Get(nameof(AppTaskAccept));
+
+    /// <summary>Application task saved · {0} · {1}</summary>
+    public static string AppTaskSaved => Get(nameof(AppTaskSaved));
+
+    /// <summary>Ready for the next run</summary>
+    public static string AppTaskReady => Get(nameof(AppTaskReady));
+
+    /// <summary>Run blocked</summary>
+    public static string AppTaskBlocked => Get(nameof(AppTaskBlocked));
+
+    /// <summary>Readiness unknown</summary>
+    public static string AppTaskUnknown => Get(nameof(AppTaskUnknown));
+
+    /// <summary>No recorded backup attempt</summary>
+    public static string AppTaskNoRun => Get(nameof(AppTaskNoRun));
+
+    /// <summary>Backup set verified</summary>
+    public static string AppTaskVerified => Get(nameof(AppTaskVerified));
+
+    /// <summary>Backup set missing</summary>
+    public static string AppTaskMissing => Get(nameof(AppTaskMissing));
+
+    /// <summary>Backup set incomplete</summary>
+    public static string AppTaskIncomplete => Get(nameof(AppTaskIncomplete));
+
+    /// <summary>Backup set does not match the approved plan or manifest</summary>
+    public static string AppTaskMismatch => Get(nameof(AppTaskMismatch));
+
+    /// <summary>Backup set not verified</summary>
+    public static string AppTaskUnverified => Get(nameof(AppTaskUnverified));
+
+    /// <summary>Last verified set</summary>
+    public static string AppTaskLastVerified => Get(nameof(AppTaskLastVerified));
+
+    /// <summary>Verifying a set does not test the restored application.</summary>
+    public static string AppTaskNoRestore => Get(nameof(AppTaskNoRestore));
 }

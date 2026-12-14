@@ -225,6 +225,8 @@ internal sealed class FakeMonitorHost : IMonitorHost
 
     public List<HeartbeatTaskPathCheck>? TaskPathChecks { get; set; }
 
+    public List<ApplicationStatus>? ApplicationChecks { get; set; }
+
     public int InventoryRequests { get; private set; }
 
     public int Snapshots { get; private set; }
@@ -242,6 +244,7 @@ internal sealed class FakeMonitorHost : IMonitorHost
         MachineGuid = "6b2c3a51-8a3f-4e2b-9c41-0a1b2c3d4e5f",
         Os = "Windows 11 Pro 24H2 (build 26100)",
         AgentVersion = "0.3.0",
+        ApplicationVersion = ApplicationChecks is null ? null : 1,
         TimeZone = "UTC",
         PublicKey = publicKeyPem,
     };
@@ -249,10 +252,12 @@ internal sealed class FakeMonitorHost : IMonitorHost
     public HeartbeatBody DescribeState() => new()
     {
         AgentVersion = "0.3.0",
+        ApplicationVersion = ApplicationChecks is null ? null : 1,
         Os = HeartbeatOs,
         SevenzipVersion = "24.09",
         ConfigRevision = ConfigRevision,
         TaskPathChecks = TaskPathChecks,
+        ApplicationChecks = ApplicationChecks,
         TimeZone = "UTC",
         ServiceStartedAt = new DateTimeOffset(2026, 11, 12, 8, 0, 0, TimeSpan.Zero),
     };

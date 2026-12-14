@@ -42,6 +42,7 @@ public sealed class InstalledServiceTests(ServiceFixture service)
         Assert.Equal(0, help.Code);
         Assert.Contains("custos snapshots", help.Output, StringComparison.Ordinal);
         Assert.Contains("custos analyze", help.Output, StringComparison.Ordinal);
+        Assert.Contains("custos application", help.Output, StringComparison.Ordinal);
         var analysis = Run("/usr/local/bin/custos", "analyze", "--path", "/", "--json");
         Assert.True(analysis.Code == 0, analysis.Output);
         using var report = JsonDocument.Parse(analysis.Output);
@@ -100,6 +101,67 @@ public sealed class InstalledServiceTests(ServiceFixture service)
         Assert.Equal(first.Output, File.ReadAllText(baseline));
     }
 
+    [Fact]
+    public async Task Application_command_only_saves_the_previewed_plan_with_explicit_approval()
+    {
+        Assert.SkipUnless(service.Hello.IsAdmin, "Changing tasks needs root or a member of sudo.");
+        string program = TestPlace.Installed ? "/usr/local/bin/custos" : Path.Combine(AppContext.BaseDirectory, "custos");
+        var lab = new ApplicationLab();
+        string bin = TestPlace.NewFolder("app-cli-bin");
+        string destination = TestPlace.NewFolder("app-cli-dest");
+        // The real process client reads a synthetic catalog from local tools. No database or credentials required.
+        foreach (var name in new[] { "mariadb", "mariadb-dump" })
+        {
+            string path = Path.Combine(bin, name);
+            File.WriteAllText(path, name == "mariadb"
+                ? "#!/bin/sh\nprintf '11.4-MariaDB\\tNULL\\t3411\\t0\\nshop\\n'\n"
+                : "#!/bin/sh\nexit 1\n");
+            File.SetUnixFileMode(path, UnixFileMode.UserRead | UnixFileMode.UserExecute);
+        }
+        var task = await service.SaveAsync(new TaskDefinition
+        {
+            Name = "CLI app template", Enabled = false,
+            DbServers = [new() { Engine = DbEngines.MariaDb, Port = 3411, BinDir = bin }],
+            Destinations = [new() { Path = destination }],
+        });
+        const string app = "CLI WordPress";
+        string[] args = ["application", "plan", "--from", task.Id, "--name", app, "--wordpress", lab.Site, "--json"];
+        var first = Run(program, args);
+        Assert.True(first.Code == 0, first.Output);
+        Assert.DoesNotContain("wp-secret", first.Output, StringComparison.Ordinal);
+        using var preview = JsonDocument.Parse(first.Output);
+        Assert.Equal("preview", preview.RootElement.GetProperty("state").GetString());
+        var planned = preview.RootElement.GetProperty("task");
+        Assert.False(planned.GetProperty("enabled").GetBoolean());
+        Assert.Equal("shop", planned.GetProperty("db_servers")[0].GetProperty("include")[0].GetString());
+        Assert.Equal(destination, planned.GetProperty("destinations")[0].GetProperty("path").GetString());
+        string digest = preview.RootElement.GetProperty("plan_id").GetString()!;
+        Assert.Matches("^[A-F0-9]{64}$", digest);
+        Assert.DoesNotContain((await service.SnapshotAsync()).Tasks, t => t.Name == app);
+
+        string wrong = (digest[0] == '0' ? "1" : "0") + digest[1..];
+        var denied = Run(program, [.. args, "--accept", wrong]);
+        Assert.Equal(1, denied.Code);
+        Assert.DoesNotContain((await service.SnapshotAsync()).Tasks, t => t.Name == app);
+        var approved = Run(program, [.. args, "--accept", digest]);
+        Assert.True(approved.Code == 0, approved.Output);
+        using var saved = JsonDocument.Parse(approved.Output);
+        Assert.Equal("saved", saved.RootElement.GetProperty("state").GetString());
+        var shell = saved.RootElement.GetProperty("task");
+        Assert.Equal(digest, shell.GetProperty("application").GetProperty("plan_id").GetString());
+        Assert.Equal(0, shell.GetProperty("db_servers").GetArrayLength());
+        string id = shell.GetProperty("id").GetString()!;
+        var check = Run(program, "application", "check", id, "--json");
+        Assert.True(check.Code == 0, check.Output);
+        using var report = JsonDocument.Parse(check.Output);
+        var status = report.RootElement.GetProperty("status");
+        Assert.Equal("ready", status.GetProperty("readiness").GetString());
+        Assert.False(status.GetProperty("remote").GetBoolean());
+        Assert.False(status.GetProperty("destinations")[0].TryGetProperty("run_id", out _));
+        Assert.Empty(Directory.EnumerateFileSystemEntries(destination));
+        Assert.False(File.Exists(Path.Combine(lab.Root, "executed")));
+    }
+
     /// <summary>Exit code and output (both streams) of a program, in English.</summary>
     private static (int Code, string Output) Run(string program, params string[] arguments)
     {
@@ -117,8 +179,11 @@ public sealed class InstalledServiceTests(ServiceFixture service)
         start.Environment["LANG"] = "C.UTF-8";
         start.Environment.Remove("LC_ALL");
         start.Environment.Remove("LC_MESSAGES");
-        start.Environment.Remove("CUSTOS_SOCKET");
-        start.Environment.Remove("CUSTOS_DATA_DIR");
+        if (TestPlace.Installed)
+        {
+            start.Environment.Remove("CUSTOS_SOCKET");
+            start.Environment.Remove("CUSTOS_DATA_DIR");
+        }
         using var process = Process.Start(start)!;
         var output = process.StandardOutput.ReadToEndAsync();
         var errors = process.StandardError.ReadToEndAsync();

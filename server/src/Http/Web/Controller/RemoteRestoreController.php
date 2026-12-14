@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Custos\Http\Web\Controller;
 
 use Custos\Domain\Agents;
+use Custos\Domain\ApplicationTasks;
 use Custos\Domain\RemoteRestore;
 use Custos\Http\Response;
 use Custos\Http\Web\Controller;
@@ -97,7 +98,7 @@ final class RemoteRestoreController extends Controller
     private function loadTask(?array $agent, string $taskId): array
     {
         $task = $agent !== null && Agents::canRemoteRestore($agent) ? $this->app->tasks()->find($agent['id'], strtolower($taskId)) : null;
-        return [$agent, $task !== null && empty($task['deleted']) ? $task : null];
+        return [$agent, $task !== null && empty($task['deleted']) && !ApplicationTasks::protectedTask($task) ? $task : null];
     }
 
     private function latest(string $agentId, string $taskId, string $kind): ?array

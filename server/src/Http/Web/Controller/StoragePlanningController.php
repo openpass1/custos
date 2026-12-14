@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Custos\Http\Web\Controller;
 
 use Custos\App;
+use Custos\Domain\ApplicationTasks;
 use Custos\Domain\Commands;
 use Custos\Domain\Schedule;
 use Custos\Domain\ScheduleHistory;
@@ -119,9 +120,9 @@ final class StoragePlanningController extends Controller
             $versions = $history->lock($scope);
             foreach ($changes as $key => $_) {
                 $task = $analytics->tasks[$key];
-                $current = $db->one('SELECT t.revision,t.enabled,t.deleted,a.status,a.schedule_edit,a.allow_remote_edit
+                $current = $db->one('SELECT t.revision,t.data,t.enabled,t.deleted,a.status,a.schedule_edit,a.allow_remote_edit
                     FROM tasks t JOIN agents a ON a.id=t.agent_id WHERE t.agent_id=? AND t.id=? FOR UPDATE', [$task['agent'], $task['id']]);
-                if ($current === null || (int) $current['revision'] !== $task['revision'] || !$current['enabled'] || $current['deleted']
+                if ($current === null || ApplicationTasks::protectedTask($current) || (int) $current['revision'] !== $task['revision'] || !$current['enabled'] || $current['deleted']
                     || $current['status'] !== 'approved' || !$current['schedule_edit']
                     || TaskEdits::remoteEditOff($current)) {
                     return null;
@@ -231,7 +232,7 @@ final class StoragePlanningController extends Controller
                 return $entry;
             }
         }
-        if ($task === null || $task['deleted'] || $pending) {
+        if ($task === null || $task['deleted'] || $pending || ApplicationTasks::protectedTask($task)) {
             throw new \DomainException();
         }
         $schedule = json_decode($task['data'], true)['schedule'] ?? [];

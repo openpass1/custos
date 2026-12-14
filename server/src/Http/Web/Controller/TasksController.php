@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Custos\Http\Web\Controller;
 
 use Custos\Domain\Agents;
+use Custos\Domain\ApplicationTasks;
 use Custos\Domain\Commands;
 use Custos\Domain\TaskDiff;
 use Custos\Domain\TaskEdits;
@@ -28,7 +29,7 @@ final class TasksController extends Controller
 
     /** Commands of the task page and what they need: an edit is refused by an agent that does not allow remote edits. */
     private const COMMANDS = ['run' => 'task.run', 'stop' => 'task.stop', 'pause' => 'task.pause', 'resume' => 'task.resume',
-                              'enable' => 'task.enable', 'disable' => 'task.disable', 'delete' => 'task.delete'];
+                              'enable' => 'task.enable', 'disable' => 'task.disable', 'delete' => 'task.delete', 'analyze' => ApplicationTasks::ANALYZE];
 
     /**
      * All tasks of all machines in one list (the "Tasks" tile of the dashboard), in the same groups as the tile: errors
@@ -134,7 +135,7 @@ final class TasksController extends Controller
         ], $task['name'] . ' · ' . Agents::name($agent));
     }
 
-    /** Run, stop, pause, resume, enable, disable or delete: a command to the agent (A.4). */
+    /** Run, stop, pause, resume, enable, disable, delete or recheck: a command to the agent (A.4). */
     public function command(string $agentId, string $taskId, string $action): Response
     {
         [$agent, $task] = $this->load($agentId, $taskId);
@@ -147,8 +148,25 @@ final class TasksController extends Controller
             $this->session->flash('error', $error);
             return $this->redirect($back);
         }
-        $this->app->commands()->queue($agent['id'], $kind, ['task_id' => $task['id']], $this->user());
-        $this->audit('command', 'agent', $agent['id'], ['name' => Agents::name($agent), 'command' => $kind, 'task' => $task['name']]);
+        $payload = ['task_id' => $task['id']];
+        if ($kind === ApplicationTasks::ANALYZE
+            || ($kind === 'task.run' && (ApplicationTasks::protectedTask($task) || $this->post('plan_id') !== ''))) {
+            $payload = ApplicationTasks::payload($agent, $task, $kind);
+            if ($payload === null || (string) $payload['task_revision'] !== $this->post('task_revision')
+                || $payload['plan_id'] !== $this->post('plan_id')
+                || array_diff(array_keys($this->request->post), ['_csrf', 'back', 'task_revision', 'plan_id'])) {
+                $this->session->flash('error', $this->t('application.denied'));
+                return $this->redirect($back);
+            }
+        }
+        try {
+            $this->app->commands()->queue($agent['id'], $kind, $payload, $this->user());
+        } catch (\DomainException $e) {
+            $this->session->flash('error', $this->t($e->getMessage()));
+            return $this->redirect($back);
+        }
+        $this->audit('command', 'agent', $agent['id'], ['name' => Agents::name($agent), 'command' => $kind, 'task' => $task['name']]
+            + (isset($payload['plan_id']) ? $payload : []));
         $this->session->flash('info', $this->t('commands.flash.queued', ['command' => $this->t('command.' . $kind), 'task' => $task['name']]));
         return $this->redirect($action === 'delete' || $this->post('back') === 'agent' ? '/agents/' . $agent['id'] : $back);
     }
@@ -159,6 +177,10 @@ final class TasksController extends Controller
         $current = $agent === null ? null : $this->app->taskEdits()->current($agent, strtolower($taskId));
         if ($current === null) {
             return $this->notFound();
+        }
+        if (isset($current['task']['application'])) {
+            $this->session->flash('error', $this->t('application.local'));
+            return $this->redirect('/agents/' . $agent['id'] . '/tasks/' . $current['task']['id']);
         }
         return $this->editor($agent, $current['task'], [], $current['pending'], false);
     }
@@ -200,6 +222,10 @@ final class TasksController extends Controller
             $current = $this->app->taskEdits()->current($agent, $from);
             if ($current === null) {
                 return $this->notFound();
+            }
+            if (isset($current['task']['application'])) {
+                $this->session->flash('error', $this->t('application.local'));
+                return $this->redirect('/agents/' . $agent['id'] . '/tasks/' . $current['task']['id']);
             }
             $task = TaskForm::copy($current['task'], $this->t('task_form.copy_name', ['name' => (string) ($current['task']['name'] ?? '')]));
         }
@@ -250,7 +276,8 @@ final class TasksController extends Controller
             'versions' => $versions,
             'version' => $version,
             'diff' => $version === null || $version['previous'] === null ? null : TaskDiff::compare($version['previous'], $version['task']),
-            'refusal' => $this->refusal($agent, 'task.upsert', $version['task'] ?? []),
+            'refusal' => ApplicationTasks::protectedTask($task) ? $this->t('application.local')
+                : $this->refusal($agent, 'task.upsert', $version['task'] ?? []),
         ], $this->t('versions.title', ['name' => $task['name']]));
     }
 
@@ -261,7 +288,7 @@ final class TasksController extends Controller
             return $this->notFound();
         }
         $back = '/agents/' . $agent['id'] . '/tasks/' . $task['id'];
-        if ($error = $this->refusal($agent, 'task.upsert')) {
+        if ($error = $this->refusal($agent, 'task.upsert', json_decode($task['data'], true) ?: [])) {
             $this->session->flash('error', $error);
             return $this->redirect($back . '/versions');
         }
@@ -301,7 +328,7 @@ final class TasksController extends Controller
         if (in_array($kind, Commands::EDITS, true) && TaskEdits::remoteEditOff($agent)) {
             return $this->t('commands.error.remote_edit_off');
         }
-        if (($error = TaskForm::databaseError($task, $agent['edition'] ?? '')) !== null) {
+        if (($error = TaskForm::editError($task, $agent['edition'] ?? '')) !== null) {
             return $this->t($error);
         }
         return null;

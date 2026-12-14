@@ -41,6 +41,10 @@ final class TemplatesController extends Controller
             if ($current === null) {
                 return $this->notFound();
             }
+            if (isset($current['task']['application'])) {
+                $this->session->flash('error', $this->t('application.local'));
+                return $this->redirect('/agents/' . $agent['id']);
+            }
             ['task' => $task, 'credentials' => $credentials] = $this->app->templates()->fromTask($agent, $current['task']);
         }
         return $this->editor(null, $task, $credentials, []);

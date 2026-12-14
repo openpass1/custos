@@ -99,6 +99,7 @@ Usage:
   custos cloud help        connect to cloud drives
   custos update help       manage the Linux agent update channel
   custos analyze           inspect local metadata and database sources (analyze --help)
+  custos application help  review, approve or check an application backup
   custos snapshots         whether the volumes of the tasks can have snapshots, and what to do if not
   custos connect '&lt;line&gt;'  connect to the monitoring site (the connection line from the site)
   custos disconnect        disconnect from the site
@@ -839,5 +840,101 @@ Inspect mounts and database processes as administrator. Up to 16 local paths. --
   </data>
   <data name="AppSharedDatabase" xml:space="preserve">
     <value>Another application refers to this database. The whole database is exported, including tables with other prefixes.</value>
+  </data>
+  <data name="AppPlanChanged" xml:space="preserve">
+    <value>The application or its settings have changed. Review the plan again before accepting it.</value>
+  </data>
+  <data name="AppDatabaseError" xml:space="preserve">
+    <value>Confirm the database host, port, exact database name, installed tools and access for the saved account.</value>
+  </data>
+  <data name="AppStorageError" xml:space="preserve">
+    <value>Check that all data paths, mounts and local destinations are present and match the approved plan.</value>
+  </data>
+  <data name="AppPlanUnavailable" xml:space="preserve">
+    <value>Could not verify the application plan. Check access and configuration on this machine.</value>
+  </data>
+  <data name="AppApprovalError" xml:space="preserve">
+    <value>The approval is missing or invalid. Review the plan and repeat the command with its current --accept value.</value>
+  </data>
+  <data name="AppTaskHelp" xml:space="preserve">
+    <value>custos application plan --from TASK --name NAME (--wordpress /site | --dovecot /config-folder) [--monitor] [--replace APP_TASK] [--accept HEX] [--json]
+custos application check APP_TASK [--json]
+
+Use a saved regular task by name or ID. The agent uses its database connections, local destinations, schedule and enabled state. Both commands may connect to saved databases. Review the plan first, then repeat it with --accept and the displayed fingerprint to save. Use --replace to revise an approved task and --monitor to allow Monitor to request a check and start ready tasks separately when remote editing is enabled. The local check reads backup sets and can take time. Exit code 2 means the task or a set needs attention. Before the first run, readiness alone is enough for exit code 0.</value>
+  </data>
+  <data name="AppTaskConnecting" xml:space="preserve">
+    <value>The agent will only connect to databases specified in the saved task. The local report includes the selected database name and address.</value>
+  </data>
+  <data name="AppTaskChecking" xml:space="preserve">
+    <value>Checking the approved connection and reading backup sets. This can take time.</value>
+  </data>
+  <data name="AppTaskPreview" xml:space="preserve">
+    <value>Preview · {0} · {1} · no changes saved</value>
+  </data>
+  <data name="AppTaskReplace" xml:space="preserve">
+    <value>Approval will replace application task {0} (revision {1}).</value>
+  </data>
+  <data name="AppTaskEnabled" xml:space="preserve">
+    <value>Enabled</value>
+  </data>
+  <data name="AppTaskDisabled" xml:space="preserve">
+    <value>Disabled</value>
+  </data>
+  <data name="AppTaskSchedule" xml:space="preserve">
+    <value>Schedule · {0}</value>
+  </data>
+  <data name="AppTaskSources" xml:space="preserve">
+    <value>Files and directories</value>
+  </data>
+  <data name="AppTaskDestinations" xml:space="preserve">
+    <value>Local destinations</value>
+  </data>
+  <data name="AppTaskRemote" xml:space="preserve">
+    <value>With remote editing enabled, Monitor can check readiness without reading backup sets and separately start a ready task.</value>
+  </data>
+  <data name="AppTaskLocal" xml:space="preserve">
+    <value>Remote checks and runs from Monitor are disabled.</value>
+  </data>
+  <data name="AppTaskRisk" xml:space="preserve">
+    <value>The full database, configuration and grants can contain secrets. Protect each destination. Full copies are plain files without encryption, snapshots or automatic pruning. Recreate symbolic links manually after reviewing the restored paths.</value>
+  </data>
+  <data name="AppTaskAccept" xml:space="preserve">
+    <value>To save this plan, repeat the same command with the following option added.</value>
+  </data>
+  <data name="AppTaskSaved" xml:space="preserve">
+    <value>Application task saved · {0} · {1}</value>
+  </data>
+  <data name="AppTaskReady" xml:space="preserve">
+    <value>Ready for the next run</value>
+  </data>
+  <data name="AppTaskBlocked" xml:space="preserve">
+    <value>Run blocked</value>
+  </data>
+  <data name="AppTaskUnknown" xml:space="preserve">
+    <value>Readiness unknown</value>
+  </data>
+  <data name="AppTaskNoRun" xml:space="preserve">
+    <value>No recorded backup attempt</value>
+  </data>
+  <data name="AppTaskVerified" xml:space="preserve">
+    <value>Backup set verified</value>
+  </data>
+  <data name="AppTaskMissing" xml:space="preserve">
+    <value>Backup set missing</value>
+  </data>
+  <data name="AppTaskIncomplete" xml:space="preserve">
+    <value>Backup set incomplete</value>
+  </data>
+  <data name="AppTaskMismatch" xml:space="preserve">
+    <value>Backup set does not match the approved plan or manifest</value>
+  </data>
+  <data name="AppTaskUnverified" xml:space="preserve">
+    <value>Backup set not verified</value>
+  </data>
+  <data name="AppTaskLastVerified" xml:space="preserve">
+    <value>Last verified set</value>
+  </data>
+  <data name="AppTaskNoRestore" xml:space="preserve">
+    <value>Verifying a set does not test the restored application.</value>
   </data>
 </root>

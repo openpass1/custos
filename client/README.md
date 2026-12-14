@@ -426,6 +426,45 @@ sudo custos analyze --sites /var/www --dovecot /etc/dovecot --compare review.jso
   Session mount IDs are ignored across observations.
   A `blocked` review does not modify a task or prevent scheduled runs.
 
+**Linux application tasks (pilot).** First save an ordinary task called `WebMail` with the database
+connections, installed tools, local accounts, existing separate local destination directories and schedule.
+Try a manual schedule first. Disable the original task if needed to avoid duplicate dumps.
+Each application gets a separate task. Preview contacts the selected database using the saved connection.
+
+```sh
+sudo custos application plan --from WebMail --name Shop --wordpress /var/www/shop
+sudo custos application plan --from WebMail --name Mail --dovecot /etc/dovecot
+```
+
+Review the paths, selected database, destinations, schedule and warnings. Repeat the chosen command with
+`--accept` and the displayed 64-character code. Approval saves a task without requesting a run.
+An enabled task follows the copied schedule.
+
+```sh
+sudo custos run Shop
+sudo custos application check Shop
+```
+
+- Protect the destinations. Each full plain set includes all files under the approved roots, one whole
+  database and server-wide grants, potentially passwords and keys. No encryption, compression, snapshots
+  or automatic pruning. Watch free space. Choose a quiet window without writes since files and SQL are
+  captured at different times. Scripts, filters and other sources from the original task are omitted.
+- The agent checks scope, mounts, links and database access before every run. Editing the original task
+  does not update the approved task. To change settings or rotate an account, prepare an ordinary task
+  with the new settings and approve again with `--replace Shop`. Accounts referenced by an approved plan
+  are protected against replacement. Approval is machine-bound. Approve again on a new host.
+- For remote actions, add `--monitor` to both preview and approval and allow remote editing on the machine.
+  Monitor shows readiness and individual destination results. A remote check updates readiness. Starting
+  a backup requires a separate action. Scope changes, approval and restore stay local.
+- Local `application check` also rereads the last verified set at each destination using the manifest
+  digest held by the agent. This can take time. A failed check preserves the last successful verification
+  time. Both `application` commands support `--json`. Check exit code 2 needs attention, 1 indicates a request
+  error. Before the first backup, 0 indicates readiness only.
+- Restore files and SQL to a separate directory, inspect paths and recreate links. Import the database
+  into an isolated compatible environment. Review grants before applying them. Check the page and upload
+  or the message and attachment. File verification alone cannot establish application recovery.
+  See the [synthetic restore lab](tools/ci-application-restore.sh) on a disposable host.
+
 **Check backup paths.** Run `sudo custos test 'Documents'` to test a saved task by name or ID. The command shows queued
 and scanning states, detected conflicts and the path to the full report. Ctrl+C stops waiting while the service continues.
 Use `custos test --status 'Documents'` to read the current state or the last result. Exit code 0 means the configured task

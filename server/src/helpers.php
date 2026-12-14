@@ -4,6 +4,7 @@
 
 declare(strict_types=1);
 
+use Custos\Domain\ApplicationTasks;
 use Custos\Http\Web\View;
 
 function e(mixed $value): string
@@ -29,6 +30,13 @@ function asset(string $file): string
 function csrf_field(): string
 {
     return '<input type="hidden" name="_csrf" value="' . e(View::$current->session->csrf()) . '">';
+}
+
+/** Bind application actions to the exact task snapshot displayed, including on a stale browser tab. */
+function application_fields(?array $check): string
+{
+    return $check === null ? '' : '<input type="hidden" name="task_revision" value="' . (int) $check['task_revision'] . '">'
+        . '<input type="hidden" name="plan_id" value="' . e($check['plan_id']) . '">';
 }
 
 /** A UTC time from the database shown in the site time zone. */
@@ -327,8 +335,13 @@ function destination_label(array $d): string
  * A task in human language (7.6), so that a wrong setting is easy to spot:
  * "Инкрементальная копия D:\Data → \\fileserver\docs · ежедневно 00:00 · без сжатия · хранить 12 полных копий · VSS".
  */
-function task_summary(array $task): string
+function task_summary(array $task, ?array $applicationCheck = null): string
 {
+    if (isset($task['application'])) {
+        $kind = $task['application']['kind'] ?? '';
+        $label = in_array($kind, ApplicationTasks::KINDS, true) ? t('application.' . $kind) : t('application.title');
+        return $label . ' · ' . t('application.readiness.' . ($applicationCheck['readiness'] ?? 'unknown'));
+    }
     $parts = [];
     $sources = array_map(fn($s) => (string) ($s['path'] ?? ''), array_filter((array) ($task['sources'] ?? []), 'is_array'));
     $destinations = array_map('destination_label', array_filter((array) ($task['destinations'] ?? []), 'is_array'));

@@ -64,6 +64,9 @@ final class Templates
      */
     public function save(?int $id, array $task, array $credentials, string $login): int
     {
+        if (isset($task['application'])) {
+            throw new \InvalidArgumentException('application.local');
+        }
         $refs = TaskForm::credentialRefs($task);
         $kept = [];
         foreach ($refs as $ref) {
@@ -167,6 +170,9 @@ final class Templates
     {
         $map = fn(string $id) => self::machineId($template, $agentId, $id);
         $task = $template['task'];
+        if (isset($task['application'])) {
+            throw new \InvalidArgumentException('application.local');
+        }
         $task['id'] = $map((string) $template['uuid']);
         $task['name'] = $template['name'];
         foreach (TaskForm::ITEM_LISTS as $list) {
@@ -206,7 +212,7 @@ final class Templates
                 $error = ['key' => 'templates.apply.not_approved', 'params' => []];
             } elseif (TaskEdits::remoteEditOff($agent)) {
                 $error = ['key' => 'templates.apply.remote_edit_off', 'params' => []];
-            } elseif (($reason = TaskForm::databaseError($template['task'], $agent['edition'] ?? '')) !== null) {
+            } elseif (($reason = TaskForm::editError($template['task'], $agent['edition'] ?? '')) !== null) {
                 $error = ['key' => $reason, 'params' => []];
             } elseif (($edition = Agents::withoutCloud($agent)) !== null && TaskForm::cloudKinds($template['task']) !== []) {
                 $error = ['key' => 'templates.apply.cloud_' . $edition, 'params' => []];
@@ -216,7 +222,9 @@ final class Templates
             } else {
                 $task = self::machineTask($template, $agent['id']);
                 $existing = TaskEdits::credentials($agent);
-                $error = $this->cloudAccounts($agent, $task, $existing);
+                $target = $this->db->one('SELECT data FROM tasks WHERE agent_id = ? AND id = ?', [$agent['id'], $task['id']]);
+                $error = ApplicationTasks::protectedTask($target) ? ['key' => 'application.local', 'params' => []]
+                    : $this->cloudAccounts($agent, $task, $existing);
                 $secrets = [];
                 foreach ($error === null ? TaskForm::credentialRefs($template['task']) : [] as $ref) {
                     $c = $template['credential_list'][$ref] ?? null;

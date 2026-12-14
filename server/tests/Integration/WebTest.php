@@ -1835,6 +1835,102 @@ final class WebTest extends TestCase
         $this->assertStringContainsString('name="wall_interval_seconds" value="300"', $page);
     }
 
+    #[Depends('testLogin')]
+    public function testProtectedApplicationIsReadOnlyAndRechecksOnlyThePlanOnScreen(): void
+    {
+        $client = new AgentClient(self::$base, TestEnv::agentKey(30));
+        $code = explode('#', $this->connectionString(), 2)[1];
+        $info = ['edition' => 'linux', 'application_version' => 1, 'agent_version' => '2.0.0', 'time_zone' => 'UTC'];
+        $this->assertTrue($client->register($code, $info + ['hostname' => 'APP-LINUX', 'machine_guid' => Crypto::uuid4(), 'os' => 'Linux'])['ok']);
+        $agent = $client->agentId;
+        $task = Crypto::uuid4();
+        $dest = Crypto::uuid4();
+        $plan = str_repeat('D4', 32);
+        $url = "/agents/$agent/tasks/$task";
+        $this->assertSame(303, $this->post("/agents/$agent/approve", [])[0]);
+        $definition = ['id' => $task, 'name' => 'Mail fixture', 'enabled' => true, 'revision' => 2, 'backup_type' => 'full',
+            'schedule' => ['type' => 'daily', 'times' => ['07:00']], 'destinations' => [],
+            'application' => ['version' => 1, 'kind' => 'dovecot', 'plan_id' => $plan]];
+        $config = $client->call('POST', 'agent/config', ['config_revision' => 2, 'settings' => ['allow_remote_edit' => true], 'tasks' => [$definition]]);
+        $this->assertSame(200, $config->status, $config->body);
+        $report = ['task_id' => $task, 'task_revision' => 2, 'plan_id' => $plan, 'remote' => true,
+            'readiness' => 'blocked', 'reason' => 'plan_changed', 'checked_at' => '2026-10-12T10:00:00Z',
+            'destinations' => [['destination_id' => $dest, 'state' => 'incomplete', 'checked_at' => '2026-10-11T09:00:00Z',
+                'verified_at' => '2026-10-10T08:00:00Z', 'run_id' => Crypto::uuid4(), 'verified_run_id' => Crypto::uuid4()]]];
+        $beat = fn(array $change = []) => $client->call('POST', 'agent/heartbeat', $info + [
+            'config_revision' => 2, 'state' => 'idle', 'remote_restore' => true, 'application_checks' => [$change + $report]]);
+        $this->assertSame(200, $beat()->status);
+        foreach ([$url, "/agents/$agent", '/tasks'] as $path) {
+            [$status, $page] = $this->http('GET', $path);
+            $this->assertSame(200, $status);
+            $this->assertStringContainsString('Dovecot', $page);
+            foreach (['edit', 'delete', 'disable', 'run', 'backup-restore'] as $action) {
+                $this->assertStringNotContainsString("$url/$action", $page);
+            }
+        }
+        [, $page] = $this->http('GET', $url);
+        foreach (["$url/analyze", $dest, $plan, '12.10.2026', '11.10.2026', '10.10.2026'] as $field) {
+            $this->assertStringContainsString($field, $page);
+        }
+        foreach (["$url/edit", "/agents/$agent/tasks/new?from=$task", "/templates/new?agent=$agent&task=$task"] as $path) {
+            $this->assertSame(303, $this->http('GET', $path)[0]);
+        }
+        $this->assertSame(404, $this->http('GET', "$url/backup-restore")[0]);
+        foreach (['delete', 'disable', 'enable', 'edit', 'versions/2/restore'] as $action) {
+            $this->assertSame(303, $this->post("$url/$action", [])[0]);
+        }
+        $fields = ['task_revision' => '2', 'plan_id' => $plan];
+        $this->assertSame(400, $this->http('POST', "$url/analyze", $fields)[0]);
+        $this->post("$url/run", $fields);
+        foreach ([['task_revision' => '1'], ['plan_id' => str_repeat('F', 64)], ['path' => '/private/root']] as $invalid) {
+            $this->post("$url/analyze", $invalid + $fields);
+        }
+        $this->assertSame([], $beat()->data()['commands']);
+        $this->assertSame(303, $this->post("$url/analyze", $fields)[0]);
+        $this->post("$url/analyze", $fields);
+        $commands = $beat()->data()['commands'];
+        $this->assertCount(1, $commands);
+        $this->assertSame('application.analyze', $commands[0]['kind']);
+        $this->assertSame(['task_id' => $task, 'task_revision' => 2, 'plan_id' => $plan], $commands[0]['payload']);
+        $this->assertSame(200, $beat(['remote' => false])->status);
+        $this->assertStringNotContainsString("$url/analyze", $this->http('GET', $url)[1]);
+        $ready = ['readiness' => 'ready', 'reason' => null];
+        $this->assertSame(200, $beat($ready)->status);
+        $this->assertStringContainsString("$url/run", $this->http('GET', $url)[1]);
+        $this->assertSame(303, $this->post("$url/run", $fields)[0]);
+        $run = $beat($ready)->data()['commands'][0];
+        $this->assertSame('task.run', $run['kind']);
+        $this->assertSame($commands[0]['payload'], $run['payload']);
+
+        // Even a client that mistakenly includes private fields must not publish the application's logs.
+        $runId = Crypto::uuid4();
+        $start = ['run_id' => $runId, 'task_id' => $task, 'task_revision' => 2, 'backup_type' => 'full', 'trigger' => 'remote',
+            'started_at' => '2026-10-12T10:00:00Z'];
+        $this->assertSame(200, $client->call('POST', 'agent/runs/start', $start)->status);
+        $this->assertSame(200, $client->call('POST', 'agent/runs/progress', [
+            'run_id' => $runId, 'phase' => 'copy', 'current_file' => '/private/filename',
+        ])->status);
+        $this->assertNull($this->db()->value('SELECT current_file FROM run_progress WHERE run_id = ?', [$runId]));
+        $log = ['log_gz_b64' => base64_encode(gzencode('/private/log'))];
+        $finish = $client->call('POST', 'agent/runs/finish', $start + $log + [
+            'status' => 'error', 'finished_at' => '2026-10-12T10:00:10Z', 'files_processed' => 77, 'errors' => 1,
+            'error_message' => '/private/error', 'log_tail' => '/private/tail', 'databases' => [['name' => '/private/database']],
+            'destinations' => [['destination_id' => $dest, 'status' => 'error', 'set_name' => '/private/set', 'error' => '/private/error']],
+            'verify' => ['performed' => true, 'ok' => false, 'scope' => 'stored', 'sets_checked' => 2, 'failed_sets' => ['/private/set']],
+            'retention' => ['deleted_sets' => 0, 'extra' => '/private/retention'],
+        ]);
+        $this->assertSame(200, $finish->status, $finish->body);
+        $stored = $this->db()->one('SELECT r.*, d.error, d.set_name FROM runs r JOIN run_destinations d ON d.run_id = r.id WHERE r.id = ?', [$runId]);
+        $this->assertSame(77, (int) $stored['files_processed']);
+        $this->assertSame('stored', json_decode($stored['verify'], true)['scope']);
+        $this->assertStringNotContainsString('/private/', json_encode($stored, JSON_UNESCAPED_SLASHES));
+        $this->assertSame(400, $client->call('POST', "agent/runs/$runId/log", $log)->status);
+        $this->assertNull($this->db()->value('SELECT run_id FROM run_logs WHERE run_id = ?', [$runId]));
+        $this->assertStringNotContainsString("/runs/$runId/fetch-log", $this->http('GET', "/runs/$runId")[1]);
+        $this->assertSame(303, $this->post("/runs/$runId/fetch-log", [])[0]);
+        $this->assertSame(0, (int) $this->db()->value("SELECT COUNT(*) FROM commands WHERE kind='log.fetch' AND agent_id=?", [$agent]));
+    }
+
     /** POST with the CSRF token of the current session. */
     private function post(string $path, array $fields): array
     {

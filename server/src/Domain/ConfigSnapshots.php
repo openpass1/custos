@@ -86,6 +86,7 @@ final class ConfigSnapshots
                 $by = substr((string) $task['updated_by'], 6);
                 if (isset($known[$id])) {
                     $old = $known[$id];
+                    $task = self::retainProtection($old, $task);
                     $this->db->exec(
                         'UPDATE tasks SET revision = ?, name = ?, enabled = ?, data = ?, updated_at = ?, updated_by = ?, deleted = 0, deleted_at = NULL
                          WHERE agent_id = ? AND id = ?',
@@ -130,6 +131,7 @@ final class ConfigSnapshots
                 }
             }
             foreach ($overwritten as $task) {
+                $task = self::retainProtection($known[$task['id']] ?? null, $task);
                 $this->addVersion($agentId, $task, true, $now);
                 $this->notices->add('task.conflict', $agentId, $task['id'], [
                     'name' => $task['name'], 'revision' => $task['revision'], 'by' => (string) $task['updated_by'],
@@ -165,8 +167,19 @@ final class ConfigSnapshots
             'enabled' => $task->bool('enabled'),
             'updated_at' => $task->time('updated_at', true),
             'updated_by' => $task->string('updated_by', 255, true),
-            'data' => json_encode($raw, self::JSON_FLAGS),
+            'data' => json_encode($task->has('application') ? ApplicationTasks::snapshot($task) : $raw, self::JSON_FLAGS),
         ];
+    }
+
+    /** Older clients can drop unknown fields. Losing the reference must not turn a protected ID into an editable task. */
+    private static function retainProtection(?array $known, array $task): array
+    {
+        if (ApplicationTasks::protectedTask($known) && !ApplicationTasks::protectedTask($task)) {
+            $safe = array_intersect_key($task, array_flip(['id', 'revision', 'name', 'enabled']));
+            $safe['application'] = ['version' => 0];
+            $task['data'] = json_encode($safe, self::JSON_FLAGS);
+        }
+        return $task;
     }
 
     private function addVersion(string $agentId, array $task, bool $overwritten, string $now): void

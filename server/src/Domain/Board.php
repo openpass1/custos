@@ -38,6 +38,10 @@ final class Board
 
         foreach ($db->all("SELECT a.*, g.name AS group_name FROM agents a LEFT JOIN agent_groups g ON g.id = a.group_id$where", $params) as $agent) {
             $agent['name'] = Agents::name($agent);
+            // Task lists reuse the same bounded report across all rows on this machine.
+            if (isset($agent['application_checks'])) {
+                $agent['application_checks'] = json_decode($agent['application_checks'], true);
+            }
             $agent['online'] = $agent['status'] !== 'pending' && Agents::isOnline($agent, $offlineAfter);
             $agent['fresh'] = $agent['last_heartbeat_at'] !== null && Time::unix($agent['last_heartbeat_at']) >= $now - $fresh;
             $running = json_decode((string) $agent['running'], true);

@@ -117,7 +117,9 @@ use Custos\Domain\Agents;
 
 <section class="panel">
     <h2><?= e(t('run.log')) ?></h2>
-    <?php if ($log !== null): ?>
+    <?php if ($run['private_log']): ?>
+        <p class="note"><?= e(t('application.log_local')) ?></p>
+    <?php elseif ($log !== null): ?>
         <p>
             <a href="<?= e(url('/runs/' . $run['id'] . '/log')) ?>"><?= e(t('run.log.open')) ?></a> ·
             <a href="<?= e(url('/runs/' . $run['id'] . '/log/download')) ?>"><?= e(t('run.log.download', ['size' => fmt_bytes($log['size'])])) ?></a>
@@ -135,7 +137,7 @@ use Custos\Domain\Agents;
             </form>
         <?php endif ?>
     <?php endif ?>
-    <?php if ($run['log_tail'] !== null && $run['log_tail'] !== ''): ?>
+    <?php if (!$run['private_log'] && $run['log_tail'] !== null && $run['log_tail'] !== ''): ?>
         <h3><?= e(t('run.log_tail')) ?></h3>
         <pre class="log"><?= e($run['log_tail']) ?></pre>
     <?php endif ?>

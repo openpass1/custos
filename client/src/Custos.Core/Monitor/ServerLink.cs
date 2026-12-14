@@ -95,7 +95,7 @@ public sealed class ServerLink : IDisposable
     private static readonly HashSet<string> LongCommands = new(StringComparer.Ordinal)
     {
         CommandKinds.UpdateInstall, CommandKinds.SevenZipUpdate, CommandKinds.LogFetch, CommandKinds.InventoryRefresh,
-        CommandKinds.RestoreList, CommandKinds.RestoreStart,
+        CommandKinds.ApplicationAnalyze, CommandKinds.RestoreList, CommandKinds.RestoreStart,
     };
 
     private static readonly HashSet<string> KnownCommands = new(StringComparer.Ordinal)
@@ -103,7 +103,7 @@ public sealed class ServerLink : IDisposable
         CommandKinds.TaskRun, CommandKinds.TaskStop, CommandKinds.TaskPause, CommandKinds.TaskResume, CommandKinds.TaskEnable,
         CommandKinds.TaskDisable, CommandKinds.TaskUpsert, CommandKinds.TaskSchedule, CommandKinds.TaskDelete, CommandKinds.SettingsUpdate,
         CommandKinds.LogFetch, CommandKinds.InventoryRefresh, CommandKinds.UpdateInstall, CommandKinds.SevenZipUpdate,
-        CommandKinds.RestoreList, CommandKinds.RestoreStart, CommandKinds.RestoreStatus, CommandKinds.RestoreStop,
+        CommandKinds.ApplicationAnalyze, CommandKinds.RestoreList, CommandKinds.RestoreStart, CommandKinds.RestoreStatus, CommandKinds.RestoreStop,
     };
 
     private readonly LinkStore _store;
@@ -131,6 +131,7 @@ public sealed class ServerLink : IDisposable
     private int _failures;
     private TimeSpan _interval = TimeSpan.FromSeconds(60);
     private int _waiting = -1;
+    private int _registrationEpoch;
 
     public ServerLink(LinkStore store, AgentDatabase database, IMonitorHost host, MonitorClient client, TimeProvider? time = null)
     {
@@ -230,6 +231,7 @@ public sealed class ServerLink : IDisposable
     /// </summary>
     public void Connect(string code, bool newServer)
     {
+        Interlocked.Increment(ref _registrationEpoch);
         _store.Update(state =>
         {
             state.RegistrationCodeDpapi = _store.ProtectCode(code);
@@ -265,6 +267,7 @@ public sealed class ServerLink : IDisposable
     /// <summary>«Reset the binding to the server» (A.3): forgets the server, its key, the code and the queued reports.</summary>
     public void Reset()
     {
+        Interlocked.Increment(ref _registrationEpoch);
         _store.Update(state =>
         {
             Forget(state);
@@ -462,6 +465,7 @@ public sealed class ServerLink : IDisposable
         var outcome = await _client.RegisterAsync(url, code, body, _store.AgentKey, state.ServerPublicKey, cancellationToken).ConfigureAwait(false);
         if (outcome.Accepted && outcome.Answer is { } answer)
         {
+            Interlocked.Increment(ref _registrationEpoch);
             var now = Now;
             _store.Update(s =>
             {
@@ -507,9 +511,19 @@ public sealed class ServerLink : IDisposable
     /// <summary>The heartbeat (A.4). False when the round should end here.</summary>
     private async Task<bool> HeartbeatAsync(CancellationToken cancellationToken)
     {
+        int epoch = Volatile.Read(ref _registrationEpoch);
         string? restoreBinding = RestoreBinding;
-        var body = JsonSerializer.SerializeToUtf8Bytes(_host.DescribeState(), MonitorJsonContext.Default.HeartbeatBody);
+        var state = _host.DescribeState();
+        if (_store.Get().Status != ServerLinkStates.Approved || state.ApplicationVersion != 1)
+        {
+            state.ApplicationChecks = null;
+        }
+        var body = JsonSerializer.SerializeToUtf8Bytes(state, MonitorJsonContext.Default.HeartbeatBody);
         var answer = await CallAsync("agent/heartbeat", body, cancellationToken).ConfigureAwait(false);
+        if (epoch != Volatile.Read(ref _registrationEpoch))
+        {
+            return false;
+        }
         if (!answer.Ok)
         {
             Failed(answer);
@@ -556,6 +570,11 @@ public sealed class ServerLink : IDisposable
                 {
                     command.RestoreBinding = restoreBinding;
                 }
+                if (command.HasApplicationReference)
+                {
+                    command.ApplicationBinding = ApplicationBindingAt(restoreBinding, epoch);
+                    command.ApplicationAuthorized = ApplicationChecks.Offered(state, command);
+                }
 
                 Accept(command);
             }
@@ -567,6 +586,12 @@ public sealed class ServerLink : IDisposable
     /// <summary>Identity of the currently registered agent at a pinned monitoring server.</summary>
     public string? RestoreBinding => _store.Get() is { AgentId: { } id, ServerPublicKey: { } key }
         ? id + ":" + Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(key))) : null;
+
+    /// <summary>A re-registration invalidates outstanding application requests even if the server reuses the agent ID.</summary>
+    public string? ApplicationBinding => ApplicationBindingAt(RestoreBinding, Volatile.Read(ref _registrationEpoch));
+
+    private static string? ApplicationBindingAt(string? binding, int epoch) =>
+        binding is null ? null : binding + ":" + epoch.ToString(System.Globalization.CultureInfo.InvariantCulture);
 
     /// <summary>Sends the queued reports in order (A.5, A.11). False when the round should end here.</summary>
     private async Task<bool> FlushAsync(CancellationToken cancellationToken)
@@ -773,6 +798,14 @@ public sealed class ServerLink : IDisposable
             return CommandOutcome.Rejected(Messages.Format(Messages.MonitorCommandUnknown, command.Kind));
         }
 
+        if (command.HasApplicationReference
+            && (!command.ApplicationAuthorized || command.ApplicationBinding is null || command.ApplicationBinding != ApplicationBinding
+                || _store.Get().Status != ServerLinkStates.Approved || !_host.AllowRemoteEdit
+                || command.ExpiresAt is not { } until || until <= Now || until > Now + ApplicationChecks.Lifetime))
+        {
+            return new CommandOutcome(CommandStatuses.Rejected, null);
+        }
+
         if (CommandKinds.Edits.Contains(command.Kind) && !_host.AllowRemoteEdit)
         {
             return CommandOutcome.Rejected(Messages.MonitorRemoteEditOff);
@@ -810,6 +843,24 @@ public sealed class ServerLink : IDisposable
     {
         ArgumentNullException.ThrowIfNull(command);
         ArgumentNullException.ThrowIfNull(outcome);
+        if (command.HasApplicationReference)
+        {
+            if (command.ApplicationBinding != ApplicationBinding || _store.Get().Status != ServerLinkStates.Approved)
+            {
+                return;
+            }
+
+            // Do not forward exception text or diagnostic payloads. Status details go in the next heartbeat.
+            outcome = new CommandOutcome(outcome.Status, null);
+            if (command.Kind == CommandKinds.ApplicationAnalyze && outcome.Status == CommandStatuses.Done)
+            {
+                lock (_lock)
+                {
+                    _nextHeartbeat = Now;
+                }
+            }
+        }
+
         FinishById(command.Id, outcome);
         if (outcome.Status != CommandStatuses.Done)
         {

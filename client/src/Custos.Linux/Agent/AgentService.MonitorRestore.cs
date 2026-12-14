@@ -46,7 +46,7 @@ internal sealed partial class AgentService
                     : MonitorRestoreError("bad_request", rejected: true);
             }
 
-            if (_config.GetTask(taskId) is null)
+            if (_config.GetTask(taskId) is not { Application: null })
             {
                 return MonitorRestoreError("task_missing");
             }

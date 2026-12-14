@@ -30,6 +30,7 @@ internal static partial class Commands
             {
                 "status" => await StatusAsync().ConfigureAwait(false),
                 "analyze" => await AnalyzeAsync(rest).ConfigureAwait(false),
+                "application" => await ApplicationAsync(rest).ConfigureAwait(false),
                 "snapshots" => await SnapshotsAsync().ConfigureAwait(false),
                 "run" => await RunTaskAsync(rest).ConfigureAwait(false),
                 "test" => await TestTaskAsync(rest).ConfigureAwait(false),

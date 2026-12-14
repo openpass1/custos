@@ -69,7 +69,7 @@ final class TaskEdits
     public function current(array $agent, string $taskId): ?array
     {
         $stored = $this->tasks->find($agent['id'], $taskId);
-        $pending = $this->pending($agent, $taskId);
+        $pending = ApplicationTasks::protectedTask($stored) ? null : $this->pending($agent, $taskId);
         if ($stored === null && $pending === null) {
             return null;
         }
@@ -104,7 +104,7 @@ final class TaskEdits
      */
     public function upsert(array $agent, array $task, int $baseRevision, array $secrets, array $user): string
     {
-        if (($error = TaskForm::databaseError($task, $agent['edition'] ?? '')) !== null) {
+        if (($error = TaskForm::editError($task, $agent['edition'] ?? '')) !== null) {
             throw new \DomainException($error);
         }
         $key = Crypto::loadPublicKey($agent['public_key']) ?? throw new \RuntimeException('The agent key cannot be read.');

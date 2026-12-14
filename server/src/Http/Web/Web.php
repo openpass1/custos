@@ -67,7 +67,7 @@ final class Web
         ['GET', '#^/agents/' . self::ID . '/tasks/new$#', TasksController::class, 'create', 'user'],
         ['POST', '#^/agents/' . self::ID . '/tasks/new$#', TasksController::class, 'store', 'user'],
         ['GET', '#^/agents/' . self::ID . '/tasks/' . self::ID . '$#', TasksController::class, 'show', 'user'],
-        ['POST', '#^/agents/' . self::ID . '/tasks/' . self::ID . '/(run|stop|pause|resume|enable|disable|delete)$#', TasksController::class, 'command', 'user'],
+        ['POST', '#^/agents/' . self::ID . '/tasks/' . self::ID . '/(run|stop|pause|resume|enable|disable|delete|analyze)$#', TasksController::class, 'command', 'user'],
         ['GET', '#^/agents/' . self::ID . '/tasks/' . self::ID . '/edit$#', TasksController::class, 'edit', 'user'],
         ['POST', '#^/agents/' . self::ID . '/tasks/' . self::ID . '/edit$#', TasksController::class, 'save', 'user'],
         ['GET', '#^/agents/' . self::ID . '/tasks/' . self::ID . '/versions$#', TasksController::class, 'versions', 'user'],

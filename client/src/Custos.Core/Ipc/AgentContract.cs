@@ -243,7 +243,14 @@ public sealed class QueuedRun
     public string? RequestedBy { get; set; }
 
     public DateTimeOffset QueuedAt { get; set; }
+
+    /// <summary>Local delivery context for revalidation when this entry reaches the front of the queue.</summary>
+    [JsonIgnore]
+    public ApplicationCommandReference? ApplicationCommand { get; init; }
 }
+
+/// <summary>Bound to the approved plan, agent registration and expiry of one request from Monitor.</summary>
+public sealed record ApplicationCommandReference(Guid TaskId, int TaskRevision, string PlanId, string Binding, DateTimeOffset ExpiresAt);
 
 /// <summary>The run in progress.</summary>
 public sealed class CurrentRun
