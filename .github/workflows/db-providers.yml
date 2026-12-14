@@ -9,6 +9,8 @@ on:
       - 'client/src/Custos.Core/Model/Task*.cs'
       - 'client/src/Custos.Core/Backup/**'
       - 'client/tests/Custos.Core.Tests/RealProviderTests.cs'
+      - 'client/src/Custos.Linux/Analysis/**'
+      - 'client/tests/Custos.Linux.Tests/RealDatabaseDiscoveryTests.cs'
   workflow_dispatch:
     inputs:
       provider:
@@ -32,6 +34,8 @@ concurrency:
 env:
   DOTNET_CLI_TELEMETRY_OPTOUT: '1'
   DOTNET_NOLOGO: '1'
+  # Only run a prebuilt test as root on a disposable runner for our own branches.
+  CUSTOS_TEST_DOCKER_DISCOVERY: ${{ (github.event_name == 'workflow_dispatch' || github.event.pull_request.head.repo.full_name == github.repository) && '1' || '0' }}
 
 jobs:
   reimport:
@@ -67,3 +71,25 @@ jobs:
         env:
           PROVIDER: ${{ inputs.provider }}
         run: bash client/tools/ci-native-providers.sh "$PROVIDER" --accept-terms
+
+  discovery-check:
+    if: >-
+      github.event_name == 'pull_request' &&
+      github.event.before == 'b40203ea1572fe784a77e3c97bc6abdc1d34c72c' &&
+      github.event.pull_request.head.repo.full_name == 'openpass1/custos' &&
+      github.head_ref == 'codex/database-providers-v2'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        provider: [mssql, oracle]
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: '11.0.x'
+      - name: Check process discovery, export, restore and reimport
+        run: bash client/tools/ci-native-providers.sh "${{ matrix.provider }}" --accept-terms

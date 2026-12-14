@@ -98,7 +98,7 @@
   custos restore help      список наборов и восстановление
   custos cloud help        подключение облачных дисков
   custos update help       канал обновлений агента Linux
-  custos analyze           анализ метаданных без задания (analyze --help)
+  custos analyze           анализ метаданных и источников БД (analyze --help)
   custos snapshots         можно ли делать снимки томов заданий и что сделать, если нельзя
   custos connect '&lt;строка&gt;'  подключиться к сайту мониторинга (строка подключения с сайта)
   custos disconnect        отключиться от сайта
@@ -441,8 +441,8 @@ ssh -N -o ExitOnForwardFailure=yes -L 127.0.0.1:{0}:127.0.0.1:{0} USER@SERVER
     <value>Это обновление Linux предназначено только для агента из архива. В Monitor выберите выпуск Linux с пакетами рабочего стола для управляемого обновления.</value>
   </data>
   <data name="AnalyzeUsage" xml:space="preserve">
-    <value>custos analyze [--path /полный/путь]... [--json]
-Проверяет тома и ищет локальные СУБД. До 16 абсолютных путей без компонентов . и .. Требуются права администратора.</value>
+    <value>custos analyze [--path /путь]... [--sqlite /файл | --task ИМЯ_ИЛИ_ID [--check-db]] [--json]
+Анализ томов и процессов СУБД для администратора. До 16 локальных путей. --sqlite проверяет только метаданные файла. --check-db открывает базы сохранённого задания, включая удалённые серверы. Выгрузка и восстановление не выполняются.</value>
   </data>
   <data name="AnalyzeBusy" xml:space="preserve">
     <value>Анализ уже выполняется. Повторите позже.</value>
@@ -463,7 +463,7 @@ ssh -N -o ExitOnForwardFailure=yes -L 127.0.0.1:{0}:127.0.0.1:{0} USER@SERVER
     <value>Не проверено. Таблица монтирования недоступна, изменилась или превышает лимит.</value>
   </data>
   <data name="AnalyzeDatabases" xml:space="preserve">
-    <value>Локальные СУБД · Принадлежность баз приложениям не проверена</value>
+    <value>Возможные локальные СУБД · Принадлежность баз приложениям не проверена</value>
   </data>
   <data name="AnalyzeUnknown" xml:space="preserve">
     <value>не проверено</value>
@@ -524,5 +524,107 @@ ssh -N -o ExitOnForwardFailure=yes -L 127.0.0.1:{0}:127.0.0.1:{0} USER@SERVER
   </data>
   <data name="AnalyzeHints" xml:space="preserve">
     <value>Типовые пути · Использование приложениями не проверено</value>
+  </data>
+  <data name="AnalyzeTooMany" xml:space="preserve">
+    <value>За один раз можно проверить до {0} источников БД одного задания.</value>
+  </data>
+  <data name="AnalyzeActiveScope" xml:space="preserve">
+    <value>Проверка подключений и видимости баз из задания. Без снимков, выгрузки и восстановления.</value>
+  </data>
+  <data name="AnalyzePartial" xml:space="preserve">
+    <value>Частичный результат. Часть процессов, портов или пространств имён не удалось проверить.</value>
+  </data>
+  <data name="AnalyzeOracleProcess" xml:space="preserve">
+    <value>Процесс Oracle (экземпляр не подтверждён)</value>
+  </data>
+  <data name="AnalyzeRuntime" xml:space="preserve">
+    <value>Признаки контейнера · {0}</value>
+  </data>
+  <data name="AnalyzeNamespaces" xml:space="preserve">
+    <value>Сеть · {0}    Точки монтирования · {1}</value>
+  </data>
+  <data name="AnalyzeHost" xml:space="preserve">
+    <value>общие с агентом</value>
+  </data>
+  <data name="AnalyzeIsolated" xml:space="preserve">
+    <value>изолированы от агента</value>
+  </data>
+  <data name="AnalyzeIsolatedHint" xml:space="preserve">
+    <value>Порты и пути указаны для процесса. Проверьте доступ со стороны агента отдельно.</value>
+  </data>
+  <data name="AnalyzeSources" xml:space="preserve">
+    <value>Источники БД · редакция задания {0}</value>
+  </data>
+  <data name="AnalyzeSqlite" xml:space="preserve">
+    <value>Указанный файл SQLite</value>
+  </data>
+  <data name="AnalyzeNoSources" xml:space="preserve">
+    <value>В задании нет источников БД.</value>
+  </data>
+  <data name="AnalyzeConfiguration" xml:space="preserve">
+    <value>Настройки · {0}</value>
+  </data>
+  <data name="AnalyzeValid" xml:space="preserve">
+    <value>базовая проверка пройдена</value>
+  </data>
+  <data name="AnalyzeInvalid" xml:space="preserve">
+    <value>проверьте параметры и пути</value>
+  </data>
+  <data name="AnalyzeCredentials" xml:space="preserve">
+    <value>нет учётной записи или сохранённого пароля</value>
+  </data>
+  <data name="AnalyzeFileFound" xml:space="preserve">
+    <value>найден обычный файл</value>
+  </data>
+  <data name="AnalyzeUtilities" xml:space="preserve">
+    <value>Утилиты агента · {0}</value>
+  </data>
+  <data name="AnalyzeIncompleteTools" xml:space="preserve">
+    <value>в одной папке нет полного набора</value>
+  </data>
+  <data name="AnalyzeExecutable" xml:space="preserve">
+    <value>нет права на запуск</value>
+  </data>
+  <data name="AnalyzeEmbedded" xml:space="preserve">
+    <value>встроены в CUSTOS</value>
+  </data>
+  <data name="AnalyzeFree" xml:space="preserve">
+    <value>свободно {0}, требуемый объём неизвестен</value>
+  </data>
+  <data name="AnalyzeAgentOnly" xml:space="preserve">
+    <value>видна агенту, право записи у сервера не проверено</value>
+  </data>
+  <data name="AnalyzeNoFreeSpace" xml:space="preserve">
+    <value>нет свободного места</value>
+  </data>
+  <data name="AnalyzeStaging" xml:space="preserve">
+    <value>Общая временная папка · {0}</value>
+  </data>
+  <data name="AnalyzeProbe" xml:space="preserve">
+    <value>Подключение · {0}    Выбранные базы или схемы · {1}</value>
+  </data>
+  <data name="AnalyzeBudgetExhausted" xml:space="preserve">
+    <value>пропущено по общему лимиту времени</value>
+  </data>
+  <data name="AnalyzeProbeTimeout" xml:space="preserve">
+    <value>истекло время проверки</value>
+  </data>
+  <data name="AnalyzeFailed" xml:space="preserve">
+    <value>сбой проверки, проверьте настройки и доступ</value>
+  </data>
+  <data name="AnalyzeVerified" xml:space="preserve">
+    <value>подтверждено</value>
+  </data>
+  <data name="AnalyzeVisible" xml:space="preserve">
+    <value>видны при этом подключении</value>
+  </data>
+  <data name="AnalyzeEmpty" xml:space="preserve">
+    <value>нет доступных объектов в выборке</value>
+  </data>
+  <data name="AnalyzeMissingSelection" xml:space="preserve">
+    <value>часть объектов отсутствует или скрыта</value>
+  </data>
+  <data name="AnalyzeNoExport" xml:space="preserve">
+    <value>Права на выгрузку, согласованность данных и восстановление не проверялись.</value>
   </data>
 </root>

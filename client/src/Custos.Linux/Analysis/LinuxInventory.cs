@@ -13,7 +13,41 @@ internal static class LinuxInventory
     internal static AnalysisReport Collect(string[] paths, CancellationToken token)
     {
         token.ThrowIfCancellationRequested();
-        return new AnalysisReport(DateTimeOffset.UtcNow, ReadStorage(paths, token), DatabaseDiscovery.Read("/proc", token));
+        return new AnalysisReport(DateTimeOffset.UtcNow, ReadStorage(paths, token),
+            DatabaseAssessment.Describe(DatabaseDiscovery.Read("/proc", token), token));
+    }
+
+    internal static MountTable? ReadMountTable(CancellationToken token)
+    {
+        try
+        {
+            using var stream = File.OpenRead("/proc/self/mountinfo");
+            var table = ParseMounts(stream, token);
+            return Native.MountsChanged(stream.SafeFileHandle) ? null : table;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return null;
+        }
+    }
+
+    private static MountTable? ParseMounts(FileStream stream, CancellationToken token)
+    {
+        using var reader = new StreamReader(stream, leaveOpen: true);
+        var entries = new List<MountEntry>();
+        while (reader.ReadLine() is { } line)
+        {
+            token.ThrowIfCancellationRequested();
+            if (entries.Count >= 8192 || MountTable.Parse(line) is not { MountId: > 0 } entry)
+            {
+                return null;
+            }
+
+            entries.Add(entry);
+        }
+
+        var table = new MountTable(entries);
+        return table.At("/") is null ? null : table;
     }
 
     private static StorageInventory ReadStorage(string[] paths, CancellationToken token)
@@ -27,27 +61,13 @@ internal static class LinuxInventory
             // MountTable.Read is deliberately best effort. A partial table must never assign a
             // missing mount to its parent here. Keep the handle to detect remounts during analysis.
             using var stream = File.OpenRead("/proc/self/mountinfo");
-            using var reader = new StreamReader(stream);
-            var entries = new List<MountEntry>();
-            while (reader.ReadLine() is { } line)
-            {
-                token.ThrowIfCancellationRequested();
-                if (entries.Count >= 8192 || MountTable.Parse(line) is not { MountId: > 0 } entry)
-                {
-                    return Unknown();
-                }
-
-                entries.Add(entry);
-            }
-
-            var table = new MountTable(entries);
-            if (table.At("/") is null)
+            if (ParseMounts(stream, token) is not { } table)
             {
                 return Unknown();
             }
 
             var facts = requested.Distinct(StringComparer.Ordinal).Select(p => Resolve(p, table, token)).ToArray();
-            var mounts = entries.Where(m => table.At(m.MountPoint) == m && ((paths.Length == 0 && m.MountPoint == "/")
+            var mounts = table.Entries.Where(m => table.At(m.MountPoint) == m && ((paths.Length == 0 && m.MountPoint == "/")
                 || facts.Any(f => f.MountId == m.MountId)
                 || (!MountTable.IsSystem(m.FileSystem) && !DataFolders.IsMountFolder(m.MountPoint)
                     && (paths.Length == 0 || facts.Any(f => f.Resolved is { } path && SnapshotPlan.Inside(m.MountPoint, path))))))

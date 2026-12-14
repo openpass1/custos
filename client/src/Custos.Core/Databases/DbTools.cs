@@ -52,32 +52,39 @@ public static class DbTools
     public static string ExeName(string tool) => OperatingSystem.IsWindows() ? tool + ".exe" : tool;
 
     /// <summary>The program that dumps one database, or null if the folder has none.</summary>
-    public static string? DumpTool(string binDir, string engine) => engine switch
+    public static string? DumpTool(string binDir, string engine) => DumpTool(binDir, engine, File.Exists);
+
+    // Passive analysis supplies a metadata-only lookup that refuses remote mounts, including symlink targets.
+    public static string? DumpTool(string binDir, string engine, Func<string, bool> exists) => engine switch
     {
-        DbEngines.PostgreSql => Find(binDir, "pg_dump"),
-        DbEngines.MariaDb => Find(binDir, "mariadb-dump") ?? Find(binDir, "mysqldump"),
-        DbEngines.MySql => Find(binDir, "mysqldump") ?? Find(binDir, "mariadb-dump"),
-        DbEngines.Oracle => Find(binDir, "sqlplus"),
-        DbEngines.SqlServer => Find(binDir, "sqlcmd"),
-        DbEngines.Firebird => Find(binDir, "gbak"),
-        DbEngines.MongoDb => Find(binDir, "mongodump"),
+        DbEngines.PostgreSql => Find(binDir, "pg_dump", exists),
+        DbEngines.MariaDb => Find(binDir, "mariadb-dump", exists) ?? Find(binDir, "mysqldump", exists),
+        DbEngines.MySql => Find(binDir, "mysqldump", exists) ?? Find(binDir, "mariadb-dump", exists),
+        DbEngines.Oracle => Find(binDir, "sqlplus", exists),
+        DbEngines.SqlServer => Find(binDir, "sqlcmd", exists),
+        DbEngines.Firebird => Find(binDir, "gbak", exists),
+        DbEngines.MongoDb => Find(binDir, "mongodump", exists),
         _ => null,
     };
 
     /// <summary>The program that runs queries, or null.</summary>
-    public static string? QueryTool(string binDir, string engine) => engine switch
+    public static string? QueryTool(string binDir, string engine) => QueryTool(binDir, engine, File.Exists);
+
+    public static string? QueryTool(string binDir, string engine, Func<string, bool> exists) => engine switch
     {
-        DbEngines.PostgreSql => Find(binDir, "psql"),
-        DbEngines.MariaDb => Find(binDir, "mariadb") ?? Find(binDir, "mysql"),
-        DbEngines.MySql => Find(binDir, "mysql") ?? Find(binDir, "mariadb"),
-        DbEngines.Oracle or DbEngines.SqlServer => DumpTool(binDir, engine),
-        DbEngines.Firebird => Find(binDir, "isql-fb") ?? Find(binDir, "isql"),
-        DbEngines.MongoDb => Find(binDir, "mongosh"),
+        DbEngines.PostgreSql => Find(binDir, "psql", exists),
+        DbEngines.MariaDb => Find(binDir, "mariadb", exists) ?? Find(binDir, "mysql", exists),
+        DbEngines.MySql => Find(binDir, "mysql", exists) ?? Find(binDir, "mariadb", exists),
+        DbEngines.Oracle or DbEngines.SqlServer => DumpTool(binDir, engine, exists),
+        DbEngines.Firebird => Find(binDir, "isql-fb", exists) ?? Find(binDir, "isql", exists),
+        DbEngines.MongoDb => Find(binDir, "mongosh", exists),
         _ => null,
     };
 
     /// <summary>The program that dumps users and roles of PostgreSQL, or null.</summary>
-    public static string? DumpAllTool(string binDir) => Find(binDir, "pg_dumpall");
+    public static string? DumpAllTool(string binDir) => DumpAllTool(binDir, File.Exists);
+
+    public static string? DumpAllTool(string binDir, Func<string, bool> exists) => Find(binDir, "pg_dumpall", exists);
 
     /// <summary>The names of the programs CUSTOS needs, for messages.</summary>
     public static string NeededTools(string engine) => engine switch
@@ -155,7 +162,7 @@ public static class DbTools
     /// <summary>The folder of the dumps inside a set.</summary>
     public const string SetFolder = "db";
 
-    private static string? Find(string binDir, string tool)
+    private static string? Find(string binDir, string tool, Func<string, bool>? exists = null)
     {
         if (string.IsNullOrWhiteSpace(binDir))
         {
@@ -165,7 +172,7 @@ public static class DbTools
         try
         {
             string path = Path.Combine(binDir, ExeName(tool));
-            return File.Exists(path) ? path : null;
+            return (exists ?? File.Exists)(path) ? path : null;
         }
         catch (ArgumentException)
         {

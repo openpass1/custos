@@ -11,13 +11,22 @@ case $provider in
     mssql|oracle) [[ ${2:-} == --accept-terms ]] || { echo "Review and accept the $provider license first."; exit 2; } ;;
     *) echo 'Unknown database provider.'; exit 2 ;;
 esac
+# Build as the runner, before creating any databases. Only the prebuilt passive
+# test below needs access to host /proc as root, never the tools or containers.
+if [[ ${CUSTOS_TEST_DOCKER_DISCOVERY:-0} == 1 ]]; then
+    dotnet build tests/Custos.Linux.Tests -c Release
+else
+    echo 'Only the export and reimport lab is enabled. Host discovery requires a trusted runner.'
+fi
 work=$(mktemp -d "${RUNNER_TEMP:-/tmp}/db.XXXXXXXX")
 tools="$work/bin"
 shared="$work/data"
 mkdir -m 700 "$tools" "$shared"
 password="Ci9$(openssl rand -hex 7)"
 id=
+peer=
 cleanup() {
+    if [[ -n $peer ]]; then docker rm -fv "$peer" > /dev/null; fi
     if [[ -n $id ]]; then docker rm -fv "$id" > /dev/null; fi
     rm -rf -- "$work"
 }
@@ -62,7 +71,35 @@ share_with_server() {
     chmod 770 "$shared"
 }
 
+# Only numeric PIDs leave docker top. In particular do not log a process list or arguments.
+container_pids() {
+    docker top "$1" -eo pid | awk '$1 ~ /^[0-9]+$/ {print $1}' | paste -sd, -
+}
+
+discover() {
+    local primary_pids peer_pids=
+    if [[ $provider == firebird ]]; then
+        peer=$(docker run -d -e FIREBIRD_ROOT_PASSWORD="$password" -e FIREBIRD_DATABASE=shop.fdb firebirdsql/firebird:5-bookworm)
+        ready firebird shop "select 1 from rdb\$database;" "$peer"
+        peer_pids=$(container_pids "$peer")
+        test -n "$peer_pids"
+    fi
+    primary_pids=$(container_pids "$id")
+    test -n "$primary_pids"
+    # No inherited CI environment, login details, Docker socket mount or root MSBuild.
+    # Require one passing test, including when a filter no longer selects any tests.
+    sudo -n env -i PATH=/usr/bin:/bin DOTNET_CLI_TELEMETRY_OPTOUT=1 DOTNET_NOLOGO=1 \
+        CUSTOS_TEST_DISCOVERY_ENGINE="$provider" CUSTOS_TEST_CONTAINER_PIDS="$primary_pids" CUSTOS_TEST_PEER_PIDS="$peer_pids" \
+        "$(command -v dotnet)" tests/Custos.Linux.Tests/bin/Release/net11.0/Custos.Linux.Tests.dll \
+        -class Custos.Linux.Tests.RealDatabaseDiscoveryTests -failSkips -noColor -noLogo | tee "$work/discovery.log"
+    grep -Eq 'Total: +1, Errors: +0, Failed: +0, Skipped: +0, Not Run: +0,' "$work/discovery.log"
+    echo "Passive discovery verified the isolated $provider listener."
+}
+
 roundtrip() {
+    if [[ ${CUSTOS_TEST_DOCKER_DISCOVERY:-0} == 1 ]]; then
+        discover
+    fi
     local setting="CUSTOS_TEST_${provider^^}"
     output="$shared/restored.$2"
     env "$setting=$tools|127.0.0.1|$1" "${setting}_OUTPUT=$output" \
@@ -83,7 +120,7 @@ mongo() {
 }
 
 firebird() {
-    docker exec -i -e ISC_USER -e ISC_PASSWORD "$id" isql -q -b "127.0.0.1/3050:/var/lib/firebird/data/$1.fdb" <<< "$2"
+    docker exec -i -e ISC_USER -e ISC_PASSWORD "${3:-$id}" isql -q -b "127.0.0.1/3050:/var/lib/firebird/data/$1.fdb" <<< "$2"
 }
 
 mssql() {

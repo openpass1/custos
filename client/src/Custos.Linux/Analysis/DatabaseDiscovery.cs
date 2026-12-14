@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Text;
 using Custos.Core.Databases;
 using Custos.Core.Model;
 
@@ -10,22 +11,21 @@ internal static class DatabaseDiscovery
     private static readonly Dictionary<string, string> ServerNames =
         DbServerFinder.ServerProcesses.ToDictionary(item => item.Process, item => item.Engine, StringComparer.Ordinal);
 
+    private readonly record struct EngineProcess(string Engine, string? Role = null);
+
     internal static DatabaseInventory Read(string proc, CancellationToken token)
     {
-        var engines = new Dictionary<int, (string Engine, string? Role)>();
+        token.ThrowIfCancellationRequested();
+        var engines = new Dictionary<int, EngineProcess>();
         var candidates = new List<DatabaseCandidate>();
         bool incomplete = false;
         try
         {
             FindEngines(proc, engines, ref incomplete, token);
-            var sockets = new Dictionary<string, (int Port, string? Path)>(StringComparer.Ordinal);
-            bool listenersIncomplete = false;
-            if (engines.Count > 0)
-            {
-                ReadListeners(proc, sockets, ref listenersIncomplete, token);
-                incomplete |= listenersIncomplete;
-            }
-
+            var agent = ProcessNamespaces.Read(Path.Combine(proc, "self"));
+            var networks = new ListenerTables(proc, agent.Network, token);
+            var oracleProcesses = new HashSet<ProcessNamespaces>();
+            int remainingDescriptors = 65536;
             foreach (var (pid, process) in engines.OrderBy(e => e.Key))
             {
                 token.ThrowIfCancellationRequested();
@@ -35,16 +35,44 @@ internal static class DatabaseDiscovery
                     break;
                 }
 
-                // A PMON process identifies an instance candidate, never the TNS port. The listener
-                // may serve other instances or other hosts. Keep these observations entirely separate.
-                var candidate = process.Role == "pmon"
-                    ? new DatabaseCandidate(process.Engine, pid, [], [], "unknown")
-                    : InspectProcess(proc, pid, process.Engine, engines, sockets, listenersIncomplete, token);
-                if (candidate is not null)
+                string dir = Path.Combine(proc, pid.ToString(CultureInfo.InvariantCulture));
+                if (process.Engine == DbEngines.PostgreSql && IsPostgresWorker(dir, engines, ref incomplete))
                 {
-                    candidates.Add(candidate with { Role = process.Role });
-                    incomplete |= candidate.Endpoints == "unknown";
+                    continue;
                 }
+
+                var scope = ProcessNamespaces.Read(dir);
+                // Some Oracle installations use "oracle" for every worker. Report one hint per
+                // namespace pair. Never infer a SID, an instance count or a port from these names.
+                if (process.Role == "process" && !oracleProcesses.Add(scope))
+                {
+                    continue;
+                }
+
+                var candidate = process.Role is "pmon" or "process"
+                    ? new DatabaseCandidate(process.Engine, pid, [], [], "unknown")
+                    : InspectProcess(dir, pid, process.Engine, networks.For(dir, scope.Network), ref remainingDescriptors, token);
+                if (candidate is null)
+                {
+                    continue;
+                }
+
+                // Avoid publishing a host endpoint if the process moved namespaces during the scan.
+                if (ProcessNamespaces.Read(dir) != scope)
+                {
+                    scope = default;
+                    candidate = new DatabaseCandidate(process.Engine, pid, [], [], "unknown");
+                }
+
+                candidate = candidate with
+                {
+                    Role = process.Role,
+                    NetworkScope = ProcessNamespaces.Scope(scope.Network, agent.Network),
+                    MountScope = ProcessNamespaces.Scope(scope.Mount, agent.Mount),
+                    ContainerRuntime = ProcessNamespaces.RuntimeHint(dir),
+                };
+                candidates.Add(candidate);
+                incomplete |= candidate.Endpoints == "unknown" || candidate.NetworkScope == "unknown" || candidate.MountScope == "unknown";
             }
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
@@ -52,10 +80,13 @@ internal static class DatabaseDiscovery
             incomplete = true;
         }
 
-        return new(incomplete ? "unknown" : candidates.Count == 0 ? "not_found" : "found", [.. candidates]);
+        string state = candidates.Count == 0
+            ? incomplete ? "unknown" : "not_found"
+            : incomplete ? "partial" : "found";
+        return new(state, [.. candidates]);
     }
 
-    private static void FindEngines(string proc, Dictionary<int, (string Engine, string? Role)> engines, ref bool incomplete, CancellationToken token)
+    private static void FindEngines(string proc, Dictionary<int, EngineProcess> engines, ref bool incomplete, CancellationToken token)
     {
         int processes = 0;
         foreach (string dir in Directory.EnumerateDirectories(proc))
@@ -77,15 +108,19 @@ internal static class DatabaseDiscovery
                 string name = File.ReadAllText(Path.Combine(dir, "comm")).TrimEnd('\n');
                 if (name == "tnslsnr")
                 {
-                    engines.Add(pid, (DbEngines.Oracle, "listener"));
+                    engines.Add(pid, new(DbEngines.Oracle, "listener"));
+                }
+                else if (name == "oracle")
+                {
+                    engines.Add(pid, new(DbEngines.Oracle, "process"));
                 }
                 else if (name.StartsWith("ora_pmon_", StringComparison.Ordinal) && name.Length > "ora_pmon_".Length)
                 {
-                    engines.Add(pid, (DbEngines.Oracle, "pmon"));
+                    engines.Add(pid, new(DbEngines.Oracle, "pmon"));
                 }
                 else if (ServerNames.TryGetValue(name == "postmaster" ? "postgres" : name, out string? engine))
                 {
-                    engines.Add(pid, (engine, null));
+                    engines.Add(pid, new(engine));
                 }
             }
             catch (Exception ex) when (ex is FileNotFoundException or DirectoryNotFoundException)
@@ -99,87 +134,66 @@ internal static class DatabaseDiscovery
         }
     }
 
-    private static void ReadListeners(string proc, Dictionary<string, (int Port, string? Path)> sockets,
-        ref bool incomplete, CancellationToken token)
+    private static bool IsPostgresWorker(string dir, Dictionary<int, EngineProcess> engines, ref bool incomplete)
     {
-        // Restrict matches to listeners owned by these processes in the agent's network namespace.
-        foreach (string kind in new[] { "tcp", "tcp6", "unix" })
-        {
-            try
-            {
-                int rows = 0;
-                foreach (string line in File.ReadLines(Path.Combine(proc, "net", kind)).Skip(1))
-                {
-                    token.ThrowIfCancellationRequested();
-                    if (++rows > 65536)
-                    {
-                        incomplete = true;
-                        break;
-                    }
-
-                    var fields = line.Split(' ', kind == "unix" ? 8 : 11, StringSplitOptions.RemoveEmptyEntries);
-                    if (kind == "unix")
-                    {
-                        if (fields.Length == 8 && fields[3] == "00010000" && fields[4] == "0001"
-                            && fields[7].StartsWith('/') && !fields[7].Any(char.IsControl))
-                        {
-                            sockets[fields[6]] = (0, fields[7]);
-                        }
-                    }
-                    else if (fields.Length >= 10 && fields[3] == "0A" && fields[1].LastIndexOf(':') is > 0 and var colon
-                        && int.TryParse(fields[1].AsSpan(colon + 1), NumberStyles.HexNumber, CultureInfo.InvariantCulture, out int port)
-                        && port is > 0 and <= 65535)
-                    {
-                        sockets[fields[9]] = (port, null);
-                    }
-                }
-            }
-            catch (Exception ex) when (ex is UnauthorizedAccessException or IOException)
-            {
-                incomplete = true;
-            }
-        }
-    }
-
-    private static DatabaseCandidate? InspectProcess(string proc, int pid, string engine,
-        Dictionary<int, (string Engine, string? Role)> engines, Dictionary<string, (int Port, string? Path)> sockets, bool partial, CancellationToken token)
-    {
-        var ports = new SortedSet<int>();
-        var paths = new SortedSet<string>(StringComparer.Ordinal);
-        string dir = Path.Combine(proc, pid.ToString(CultureInfo.InvariantCulture));
         try
         {
-            if (engine == DbEngines.PostgreSql)
+            // PostgreSQL workers have the same comm as the parent server.
+            string? parent = File.ReadLines(Path.Combine(dir, "status")).FirstOrDefault(s => s.StartsWith("PPid:", StringComparison.Ordinal));
+            if (parent is not null && int.TryParse(parent.AsSpan(5), CultureInfo.InvariantCulture, out int ppid))
             {
-                // PostgreSQL workers have the same comm as the parent server.
-                string? parent = File.ReadLines(Path.Combine(dir, "status")).FirstOrDefault(s => s.StartsWith("PPid:", StringComparison.Ordinal));
-                if (parent is null || !int.TryParse(parent.AsSpan(5), CultureInfo.InvariantCulture, out int ppid))
-                {
-                    partial = true;
-                }
-                else if (engines.GetValueOrDefault(ppid).Engine == engine)
-                {
-                    return null;
-                }
+                return engines.GetValueOrDefault(ppid).Engine == DbEngines.PostgreSql;
             }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            // Still inspect its own file descriptors.
+        }
 
+        incomplete = true;
+        return false;
+    }
+
+    private static DatabaseCandidate? InspectProcess(string dir, int pid, string engine, ListenerTable table,
+        ref int remainingDescriptors, CancellationToken token)
+    {
+        if (table.Incomplete && table.Sockets.Count == 0)
+        {
+            return new(engine, pid, [], [], "unknown");
+        }
+
+        var ports = new SortedSet<int>();
+        var paths = new SortedSet<string>(StringComparer.Ordinal);
+        bool partial = table.Incomplete;
+        try
+        {
             int count = 0;
             foreach (string fd in Directory.EnumerateFileSystemEntries(Path.Combine(dir, "fd")))
             {
                 token.ThrowIfCancellationRequested();
-                if (++count > 8192 || ports.Count + paths.Count >= 32)
+                if (++count > 8192 || remainingDescriptors-- <= 0 || ports.Count + paths.Count >= 32)
                 {
                     partial = true;
                     break;
                 }
 
-                string? target = new FileInfo(fd).LinkTarget;
+                string? target;
+                try
+                {
+                    target = new FileInfo(fd).LinkTarget;
+                }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                {
+                    partial = true;
+                    continue;
+                }
                 if (target is null)
                 {
                     partial = true;
                 }
                 else if (target.StartsWith("socket:[", StringComparison.Ordinal) && target.EndsWith(']')
-                    && sockets.TryGetValue(target[8..^1], out var socket))
+                    && ulong.TryParse(target.AsSpan(8, target.Length - 9), NumberStyles.None, CultureInfo.InvariantCulture, out ulong inode)
+                    && table.Sockets.TryGetValue(inode, out var socket))
                 {
                     if (socket.Path is not null)
                     {
@@ -206,5 +220,103 @@ internal static class DatabaseDiscovery
 
         return new(engine, pid, [.. ports], [.. paths],
             partial || ports.Count + paths.Count == 0 ? "unknown" : "found");
+    }
+
+    private sealed class ListenerTable
+    {
+        internal Dictionary<ulong, (int Port, string? Path)> Sockets { get; } = [];
+        internal bool Incomplete { get; set; }
+    }
+
+    /// <summary>Socket tables are namespace-wide. Read once per observed network and then
+    /// intersect with each process's own file descriptors. Never enter a namespace.</summary>
+    private sealed class ListenerTables(string proc, ulong? agentNetwork, CancellationToken token)
+    {
+        private readonly Dictionary<ulong, ListenerTable> _tables = [];
+        // Bound additional work across all isolated networks. Reserve one full scan for the agent.
+        private int _remainingForeignScans = 16;
+        private int _remainingForeignRows = 3 * 65536;
+
+        internal ListenerTable For(string dir, ulong? network)
+        {
+            if (network is null)
+            {
+                return new ListenerTable { Incomplete = true };
+            }
+
+            if (_tables.TryGetValue(network.Value, out var cached))
+            {
+                return cached;
+            }
+
+            bool foreign = network != agentNetwork;
+            if (foreign && (_remainingForeignScans-- <= 0 || _remainingForeignRows <= 0))
+            {
+                return new ListenerTable { Incomplete = true };
+            }
+
+            string root = foreign ? dir : proc;
+            var table = new ListenerTable();
+            foreach (string kind in new[] { "tcp", "tcp6", "unix" })
+            {
+                try
+                {
+                    int rows = 0;
+                    foreach (string line in File.ReadLines(Path.Combine(root, "net", kind)).Skip(1))
+                    {
+                        token.ThrowIfCancellationRequested();
+                        if (++rows > 65536 || (foreign && _remainingForeignRows-- <= 0))
+                        {
+                            table.Incomplete = true;
+                            break;
+                        }
+
+                        AddSocket(table, line, kind == "unix");
+                    }
+                }
+                catch (Exception ex) when (ex is UnauthorizedAccessException or IOException)
+                {
+                    table.Incomplete = true;
+                }
+            }
+
+            if (foreign && ProcessNamespaces.Read(dir).Network != network)
+            {
+                return new ListenerTable { Incomplete = true };
+            }
+
+            // An inaccessible PID can share its network with another, readable PID.
+            if (!foreign || !table.Incomplete)
+            {
+                _tables.Add(network.Value, table);
+            }
+
+            return table;
+        }
+
+        private static void AddSocket(ListenerTable table, string line, bool unix)
+        {
+            var fields = line.Split(' ', unix ? 8 : 11, StringSplitOptions.RemoveEmptyEntries);
+            if (unix)
+            {
+                // Linux sockaddr_un.sun_path is at most 108 bytes. Reject abstract, truncated
+                // and control-bearing names rather than manufacturing a path on the agent.
+                if (fields.Length == 8 && fields[3] == "00010000" && fields[4] == "0001"
+                    && fields[7].StartsWith('/') && Encoding.UTF8.GetByteCount(fields[7]) <= 108
+                    && !fields[7].Any(c => c == '\uFFFD' || char.GetUnicodeCategory(c) is UnicodeCategory.Control
+                        or UnicodeCategory.Format or UnicodeCategory.LineSeparator or UnicodeCategory.ParagraphSeparator)
+                    && ulong.TryParse(fields[6], NumberStyles.None, CultureInfo.InvariantCulture, out ulong inode) && inode != 0)
+                {
+                    table.Sockets[inode] = (0, fields[7]);
+                }
+            }
+            else if (fields.Length >= 10 && fields[3] == "0A" && fields[1].LastIndexOf(':') is > 0 and var colon
+                && int.TryParse(fields[1].AsSpan(colon + 1), NumberStyles.HexNumber, CultureInfo.InvariantCulture, out int port)
+                && port is > 0 and <= 65535
+                && ulong.TryParse(fields[9], NumberStyles.None, CultureInfo.InvariantCulture, out ulong tcpInode) && tcpInode != 0)
+            {
+                table.Sockets[tcpInode] = (port, null);
+            }
+        }
     }
 }

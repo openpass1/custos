@@ -21,7 +21,7 @@ internal static partial class DbFinder
     /// <summary>Where PostgreSQL keeps its sockets.</summary>
     private static readonly string[] PostgresSocketFolders = ["/run/postgresql", "/var/run/postgresql", "/tmp"];
 
-    private static readonly string[] OracleRoots = ["/opt/oracle/product", "/usr/lib/oracle"];
+    internal static IReadOnlyList<string> OracleRoots { get; } = ["/opt/oracle/product", "/usr/lib/oracle"];
 
     public static DbFindResult Find(CancellationToken cancellationToken = default)
     {
@@ -104,7 +104,10 @@ internal static partial class DbFinder
     /// the wrapper of Debian that picks the newest PostgreSQL), else the newest /usr/pgsql-N/bin (packages of
     /// PostgreSQL for RHEL) or /usr/lib/postgresql/N/bin.
     /// </summary>
-    public static string? ToolFolder(string engine)
+    public static string? ToolFolder(string engine) => ToolFolder(engine, File.Exists,
+        static (parent, pattern) => Directory.Exists(parent) ? Directory.EnumerateDirectories(parent, pattern) : []);
+
+    internal static string? ToolFolder(string engine, Func<string, bool> exists, Func<string, string, IEnumerable<string>> directories)
     {
         string[] names = engine switch
         {
@@ -119,7 +122,7 @@ internal static partial class DbFinder
         };
         foreach (string name in names)
         {
-            if (Tool.Find(name) is { } path)
+            if (Tool.Find(name, exists) is { } path)
             {
                 return Path.GetDirectoryName(path);
             }
@@ -133,16 +136,11 @@ internal static partial class DbFinder
         var versioned = new List<(int Version, string Folder)>();
         foreach (var (parent, pattern) in new[] { ("/usr", "pgsql-*"), ("/usr/lib/postgresql", "*") })
         {
-            if (!Directory.Exists(parent))
-            {
-                continue;
-            }
-
-            foreach (string folder in Directory.EnumerateDirectories(parent, pattern))
+            foreach (string folder in directories(parent, pattern))
             {
                 string bin = Path.Combine(folder, "bin");
                 string number = Path.GetFileName(folder).Replace("pgsql-", string.Empty, StringComparison.Ordinal);
-                if (File.Exists(Path.Combine(bin, "pg_dump")) && int.TryParse(number.Split('.')[0], NumberStyles.None, CultureInfo.InvariantCulture, out int version))
+                if (exists(Path.Combine(bin, "pg_dump")) && int.TryParse(number.Split('.')[0], NumberStyles.None, CultureInfo.InvariantCulture, out int version))
                 {
                     versioned.Add((version, bin));
                 }

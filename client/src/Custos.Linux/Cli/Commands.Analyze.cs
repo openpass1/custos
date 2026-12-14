@@ -18,6 +18,9 @@ internal static partial class Commands
         }
 
         bool json = false;
+        bool check = false;
+        string? task = null;
+        string? sqlite = null;
         var paths = new List<string>();
         for (int i = 0; i < args.Length; i++)
         {
@@ -25,6 +28,15 @@ internal static partial class Commands
             {
                 case "--json" when !json:
                     json = true;
+                    break;
+                case "--task" when task is null && i + 1 < args.Length && !args[i + 1].StartsWith("--", StringComparison.Ordinal):
+                    task = args[++i].Trim();
+                    break;
+                case "--sqlite" when sqlite is null && i + 1 < args.Length:
+                    sqlite = args[++i];
+                    break;
+                case "--check-db" when !check:
+                    check = true;
                     break;
                 case "--path" when i + 1 < args.Length:
                     paths.Add(args[++i]);
@@ -34,13 +46,18 @@ internal static partial class Commands
             }
         }
 
-        var request = new AnalysisRequest([.. paths]);
-        if (!request.IsValid())
+        var request = new AnalysisRequest([.. paths]) { SqliteFile = sqlite };
+        if (!request.IsValid() || task is "" || check && task is null || sqlite is not null && task is not null)
         {
             return Fail(LinuxStrings.AnalyzeUsage);
         }
 
         await using var session = await Session.OpenAsync().ConfigureAwait(false);
+        if (task is not null)
+        {
+            var saved = await session.FindTaskAsync(task).ConfigureAwait(false);
+            request = request with { TaskId = saved.Id, Revision = saved.Revision, CheckDatabases = check };
+        }
         var report = await WithProgramPasswordAsync(session, () => session.RequestAsync(AnalysisRequest.Method,
             request, AnalysisJson.Default.AnalysisRequest, AnalysisJson.Default.AnalysisReport)).ConfigureAwait(false);
         return Done(json ? JsonSerializer.Serialize(report, AnalysisJson.Default.AnalysisReport) : FormatAnalysis(report));
@@ -52,7 +69,7 @@ internal static partial class Commands
         static string Terminal(string value) => string.Concat(value.Select(c => char.IsControl(c) ? '?' : c));
         var output = new StringBuilder();
         output.AppendLine(LinuxStrings.Format(LinuxStrings.AnalyzeTitle, Time(report.ObservedAt)));
-        output.AppendLine(LinuxStrings.AnalyzeScope);
+        output.AppendLine(report.Mode == "database_check" ? LinuxStrings.AnalyzeActiveScope : LinuxStrings.AnalyzeScope);
         if (report.Storage.Scope == "overview")
         {
             output.AppendLine(LinuxStrings.AnalyzeHints);
@@ -92,7 +109,7 @@ internal static partial class Commands
 
         foreach (var db in report.Databases.Candidates)
         {
-            var addresses = db.TcpPorts.Select(p => $"TCP {p}").Concat(db.UnixSockets);
+            var addresses = db.TcpPorts.Select(p => $"TCP {p}").Concat(db.UnixSockets.Select(Terminal));
             if (db.Endpoints != "found")
             {
                 addresses = addresses.Append(LinuxStrings.AnalyzeUnknown);
@@ -102,9 +119,59 @@ internal static partial class Commands
             {
                 "listener" => "Oracle Net Listener",
                 "pmon" => "Oracle PMON",
+                "process" => LinuxStrings.AnalyzeOracleProcess,
                 _ => DbEngines.Title(db.Engine),
             };
-            output.AppendLine(CultureInfo.InvariantCulture, $"{title} (PID {db.ProcessId}) · {string.Join(", ", addresses)}");
+            string hint = db.ContainerRuntime is { } runtime ? " · " + LinuxStrings.Format(LinuxStrings.AnalyzeRuntime, Terminal(runtime)) : "";
+            output.AppendLine(CultureInfo.InvariantCulture, $"{title} (PID {db.ProcessId}){hint}");
+            output.AppendLine("  " + LinuxStrings.Format(LinuxStrings.AnalyzeNamespaces, FactWords(db.NetworkScope), FactWords(db.MountScope)));
+            output.AppendLine("  " + string.Join(", ", addresses));
+            if (db.NetworkScope == "isolated" || db.MountScope == "isolated")
+            {
+                output.AppendLine("  " + LinuxStrings.AnalyzeIsolatedHint);
+            }
+            if (db.Readiness is { } readiness)
+            {
+                WriteTools(readiness.Tools);
+            }
+        }
+
+        if (report.Databases.Sources is { } sources)
+        {
+            output.AppendLine().AppendLine(report.Databases.TaskRevision is { } revision
+                ? LinuxStrings.Format(LinuxStrings.AnalyzeSources, revision) : LinuxStrings.AnalyzeSqlite);
+            if (sources.Length == 0)
+            {
+                output.AppendLine(LinuxStrings.AnalyzeNoSources);
+            }
+            foreach (var source in sources)
+            {
+                var facts = source.Readiness;
+                output.AppendLine(CultureInfo.InvariantCulture, $"#{source.Number} {DbEngines.Title(source.Engine)}");
+                WriteTools(facts.Tools);
+                output.AppendLine("  " + LinuxStrings.Format(LinuxStrings.AnalyzeConfiguration, FactWords(facts.Configuration)));
+                if (facts.Staging != "not_required")
+                {
+                    string free = facts.FreeBytes is { } count ? " · " + LinuxStrings.Format(LinuxStrings.AnalyzeFree, Sizes.Format(count)) : "";
+                    output.AppendLine("  " + LinuxStrings.Format(LinuxStrings.AnalyzeStaging, FactWords(facts.Staging)) + free);
+                }
+                string version = facts.ServerVersion is { } v ? " " + Terminal(v) : "";
+                string selected = facts.SelectedCount is { } n ? $" ({n})" : "";
+                output.AppendLine("  " + LinuxStrings.Format(LinuxStrings.AnalyzeProbe, FactWords(facts.Connection) + version,
+                    FactWords(facts.Selection) + selected));
+            }
+        }
+
+        if (report.Databases.Candidates.Length != 0 || report.Databases.Sources is { Length: > 0 })
+        {
+            output.AppendLine(LinuxStrings.AnalyzeNoExport);
+        }
+
+        void WriteTools(DatabaseTools tools)
+        {
+            string path = tools.Directory is { } dir ? " · " + Terminal(dir) : "";
+            string required = tools.Required.Length != 0 ? " · " + Terminal(tools.Required) : "";
+            output.AppendLine("  " + LinuxStrings.Format(LinuxStrings.AnalyzeUtilities, FactWords(tools.State)) + required + path);
         }
 
         return output.ToString().TrimEnd();
@@ -112,6 +179,25 @@ internal static partial class Commands
 
     private static string FactWords(string code) => code switch
     {
+        "partial" => LinuxStrings.AnalyzePartial,
+        "host" => LinuxStrings.AnalyzeHost,
+        "isolated" => LinuxStrings.AnalyzeIsolated,
+        "incomplete" => LinuxStrings.AnalyzeIncompleteTools,
+        "not_executable" => LinuxStrings.AnalyzeExecutable,
+        "embedded" => LinuxStrings.AnalyzeEmbedded,
+        "file_found" => LinuxStrings.AnalyzeFileFound,
+        "invalid" => LinuxStrings.AnalyzeInvalid,
+        "valid" => LinuxStrings.AnalyzeValid,
+        "missing_credentials" => LinuxStrings.AnalyzeCredentials,
+        "agent_only" => LinuxStrings.AnalyzeAgentOnly,
+        "no_space" => LinuxStrings.AnalyzeNoFreeSpace,
+        "budget_exhausted" => LinuxStrings.AnalyzeBudgetExhausted,
+        "timeout" => LinuxStrings.AnalyzeProbeTimeout,
+        "failed" => LinuxStrings.AnalyzeFailed,
+        "verified" => LinuxStrings.AnalyzeVerified,
+        "visible" => LinuxStrings.AnalyzeVisible,
+        "empty" => LinuxStrings.AnalyzeEmpty,
+        "missing" => LinuxStrings.AnalyzeMissingSelection,
         "found" => LinuxStrings.AnalyzeFound,
         "not_found" => LinuxStrings.AnalyzeMissing,
         "unsupported" => LinuxStrings.CliSnapUnsupported,

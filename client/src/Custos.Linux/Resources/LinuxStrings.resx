@@ -98,7 +98,7 @@ Usage:
   custos restore help      list and restore backup sets
   custos cloud help        connect to cloud drives
   custos update help       manage the Linux agent update channel
-  custos analyze           inspect local metadata without a task (analyze --help)
+  custos analyze           inspect local metadata and database sources (analyze --help)
   custos snapshots         whether the volumes of the tasks can have snapshots, and what to do if not
   custos connect '&lt;line&gt;'  connect to the monitoring site (the connection line from the site)
   custos disconnect        disconnect from the site
@@ -441,8 +441,8 @@ Changing the channel, checking and installing require local administrator rights
     <value>This Linux update contains only the archive agent. In Monitor, select a Linux release that includes desktop packages for managed updates.</value>
   </data>
   <data name="AnalyzeUsage" xml:space="preserve">
-    <value>custos analyze [--path /absolute/path]... [--json]
-Inspect mounts and local database candidates. Up to 16 absolute paths without . or .. components. Administrator access required.</value>
+    <value>custos analyze [--path /path]... [--sqlite /file | --task NAME_OR_ID [--check-db]] [--json]
+Inspect mounts and database processes as administrator. Up to 16 local paths. --sqlite checks file metadata only. --check-db explicitly opens the saved task's databases, including remote servers. No exports or restore tests.</value>
   </data>
   <data name="AnalyzeBusy" xml:space="preserve">
     <value>Another analysis is in progress. Try again later.</value>
@@ -524,5 +524,107 @@ Inspect mounts and local database candidates. Up to 16 absolute paths without . 
   </data>
   <data name="AnalyzeHints" xml:space="preserve">
     <value>Standard paths · Use by an application is unverified</value>
+  </data>
+  <data name="AnalyzeTooMany" xml:space="preserve">
+    <value>Up to {0} database sources can be checked in one task.</value>
+  </data>
+  <data name="AnalyzeActiveScope" xml:space="preserve">
+    <value>Checking saved database connections and visibility. No snapshot, export or restore requested.</value>
+  </data>
+  <data name="AnalyzePartial" xml:space="preserve">
+    <value>Partial results. Some processes, ports or namespaces could not be verified.</value>
+  </data>
+  <data name="AnalyzeOracleProcess" xml:space="preserve">
+    <value>Oracle process (instance unconfirmed)</value>
+  </data>
+  <data name="AnalyzeRuntime" xml:space="preserve">
+    <value>Possible container runtime · {0}</value>
+  </data>
+  <data name="AnalyzeNamespaces" xml:space="preserve">
+    <value>Network · {0}    Mounts · {1}</value>
+  </data>
+  <data name="AnalyzeHost" xml:space="preserve">
+    <value>same as agent</value>
+  </data>
+  <data name="AnalyzeIsolated" xml:space="preserve">
+    <value>isolated from agent</value>
+  </data>
+  <data name="AnalyzeIsolatedHint" xml:space="preserve">
+    <value>Ports and paths belong to the process. Check access from the agent separately.</value>
+  </data>
+  <data name="AnalyzeSources" xml:space="preserve">
+    <value>Database sources · task revision {0}</value>
+  </data>
+  <data name="AnalyzeSqlite" xml:space="preserve">
+    <value>Selected SQLite file</value>
+  </data>
+  <data name="AnalyzeNoSources" xml:space="preserve">
+    <value>This task has no database sources.</value>
+  </data>
+  <data name="AnalyzeConfiguration" xml:space="preserve">
+    <value>Settings · {0}</value>
+  </data>
+  <data name="AnalyzeValid" xml:space="preserve">
+    <value>basic checks passed</value>
+  </data>
+  <data name="AnalyzeInvalid" xml:space="preserve">
+    <value>check settings and paths</value>
+  </data>
+  <data name="AnalyzeCredentials" xml:space="preserve">
+    <value>account or saved password missing</value>
+  </data>
+  <data name="AnalyzeFileFound" xml:space="preserve">
+    <value>regular file found</value>
+  </data>
+  <data name="AnalyzeUtilities" xml:space="preserve">
+    <value>Agent tools · {0}</value>
+  </data>
+  <data name="AnalyzeIncompleteTools" xml:space="preserve">
+    <value>required tools not together in one directory</value>
+  </data>
+  <data name="AnalyzeExecutable" xml:space="preserve">
+    <value>not executable</value>
+  </data>
+  <data name="AnalyzeEmbedded" xml:space="preserve">
+    <value>built into CUSTOS</value>
+  </data>
+  <data name="AnalyzeFree" xml:space="preserve">
+    <value>{0} free, required size unknown</value>
+  </data>
+  <data name="AnalyzeAgentOnly" xml:space="preserve">
+    <value>visible to the agent, server write access not checked</value>
+  </data>
+  <data name="AnalyzeNoFreeSpace" xml:space="preserve">
+    <value>no free space</value>
+  </data>
+  <data name="AnalyzeStaging" xml:space="preserve">
+    <value>Shared staging folder · {0}</value>
+  </data>
+  <data name="AnalyzeProbe" xml:space="preserve">
+    <value>Connection · {0}    Selected databases or schemas · {1}</value>
+  </data>
+  <data name="AnalyzeBudgetExhausted" xml:space="preserve">
+    <value>skipped due to overall time limit</value>
+  </data>
+  <data name="AnalyzeProbeTimeout" xml:space="preserve">
+    <value>timed out</value>
+  </data>
+  <data name="AnalyzeFailed" xml:space="preserve">
+    <value>check failed, review settings and access</value>
+  </data>
+  <data name="AnalyzeVerified" xml:space="preserve">
+    <value>verified</value>
+  </data>
+  <data name="AnalyzeVisible" xml:space="preserve">
+    <value>visible to this account</value>
+  </data>
+  <data name="AnalyzeEmpty" xml:space="preserve">
+    <value>no visible objects selected</value>
+  </data>
+  <data name="AnalyzeMissingSelection" xml:space="preserve">
+    <value>some requested objects are missing or hidden</value>
+  </data>
+  <data name="AnalyzeNoExport" xml:space="preserve">
+    <value>Export permissions, data consistency and restore have not been tested.</value>
   </data>
 </root>

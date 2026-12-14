@@ -111,6 +111,12 @@ public sealed class AnalysisTests
     private static void Server(string proc, string pid, string name, string parent, params string[] inodes)
     {
         string dir = Directory.CreateDirectory(Path.Combine(proc, pid)).FullName;
+        if (!Directory.Exists(Path.Combine(proc, "self")))
+        {
+            DatabaseDiscoveryTests.Namespaces(Path.Combine(proc, "self"));
+        }
+
+        DatabaseDiscoveryTests.Namespaces(dir);
         Directory.CreateDirectory(Path.Combine(dir, "fd"));
         File.WriteAllText(Path.Combine(dir, "comm"), name + "\n");
         File.WriteAllText(Path.Combine(dir, "status"), "PPid:\t" + parent + "\n");
@@ -141,6 +147,7 @@ public sealed class AnalysisTests
         File.WriteAllText(Path.Combine(net, "tcp6"), "header\n");
         File.WriteAllText(Path.Combine(net, "unix"), "header\n");
         var db = DatabaseDiscovery.Read(proc, Token);
+        Assert.Equal("found", db.State);
         Assert.Equal(4, db.Candidates.Length);
         Assert.Equal([1434, 40124], Assert.Single(db.Candidates, c => c.Engine == DbEngines.SqlServer).TcpPorts);
         Assert.Equal([3051], Assert.Single(db.Candidates, c => c.Engine == DbEngines.Firebird).TcpPorts);
@@ -191,7 +198,7 @@ public sealed class AnalysisTests
         File.WriteAllText(Path.Combine(net, "unix"), "header\nu: 2 0 00010000 0001 01 34 /run/first.sock\n"
             + "u: 2 0 00010000 0001 01 88 /run/.s.PGSQL.5432\nu: 2 0 00010000 0001 01 89 /other.sock\n");
         var db = DatabaseDiscovery.Read(proc, Token);
-        Assert.Equal("unknown", db.State); // One visible engine has no confirmed endpoint.
+        Assert.Equal("partial", db.State); // One visible engine has no confirmed endpoint.
         Assert.Equal(4, db.Candidates.Length);
         Assert.Equal([3306], db.Candidates[0].TcpPorts);
         Assert.Equal(["/run/first.sock"], db.Candidates[0].UnixSockets);
@@ -203,7 +210,7 @@ public sealed class AnalysisTests
         Assert.All(db.Candidates, c => Assert.Equal("unknown", c.ApplicationBinding));
         File.Delete(Path.Combine(net, "tcp"));
         var partial = DatabaseDiscovery.Read(proc, Token);
-        Assert.Equal("unknown", partial.State);
+        Assert.Equal("partial", partial.State);
         Assert.Empty(partial.Candidates[0].TcpPorts);
     }
 
