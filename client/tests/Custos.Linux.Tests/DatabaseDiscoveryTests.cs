@@ -48,6 +48,23 @@ public sealed class DatabaseDiscoveryTests
     }
 
     [Fact]
+    public void Exited_servers_waiting_to_be_reaped_are_not_live_candidates()
+    {
+        Tables(_proc, 5432, "/run/pg");
+        string old = Server(1, "postgres");
+        string dead = Server(2, "mongod");
+        File.WriteAllText(Path.Combine(old, "status"), "Name:\tpostgres\nState:\tZ (zombie)\nPPid:\t0\n");
+        File.WriteAllText(Path.Combine(dead, "status"), "State:\tX (dead)\nPPid:\t0\n");
+        Assert.Equal("not_found", DatabaseDiscovery.Read(_proc, Token).State);
+
+        string active = Server(3, "postgres");
+        File.WriteAllText(Path.Combine(active, "status"), "State:\tS (sleeping)\nPPid:\t0\n");
+        var db = DatabaseDiscovery.Read(_proc, Token);
+        Assert.Equal("found", db.State);
+        Assert.Equal(3, Assert.Single(db.Candidates).ProcessId);
+    }
+
+    [Fact]
     public void Same_inode_in_different_networks_does_not_cross_and_mount_scope_is_independent()
     {
         Tables(_proc, 5410, "/run/host");

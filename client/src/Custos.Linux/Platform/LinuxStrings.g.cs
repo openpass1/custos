@@ -518,6 +518,9 @@ static partial class LinuxStrings
     /// <summary>regular file found</summary>
     public static string AnalyzeFileFound => Get(nameof(AnalyzeFileFound));
 
+    /// <summary>Tools in standard locations · {0}</summary>
+    public static string AnalyzeDefaultUtilities => Get(nameof(AnalyzeDefaultUtilities));
+
     /// <summary>Agent tools · {0}</summary>
     public static string AnalyzeUtilities => Get(nameof(AnalyzeUtilities));
 

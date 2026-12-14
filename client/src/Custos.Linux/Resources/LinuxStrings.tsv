@@ -176,6 +176,7 @@ AnalyzeValid	basic checks passed	базовая проверка пройден�
 AnalyzeInvalid	check settings and paths	проверьте параметры и пути
 AnalyzeCredentials	account or saved password missing	нет учётной записи или сохранённого пароля
 AnalyzeFileFound	regular file found	найден обычный файл
+AnalyzeDefaultUtilities	Tools in standard locations · {0}	Утилиты в стандартных каталогах · {0}
 AnalyzeUtilities	Agent tools · {0}	Утилиты агента · {0}
 AnalyzeIncompleteTools	required tools not together in one directory	в одной папке нет полного набора
 AnalyzeExecutable	not executable	нет права на запуск

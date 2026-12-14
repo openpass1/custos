@@ -576,6 +576,9 @@ ssh -N -o ExitOnForwardFailure=yes -L 127.0.0.1:{0}:127.0.0.1:{0} USER@SERVER
   <data name="AnalyzeFileFound" xml:space="preserve">
     <value>найден обычный файл</value>
   </data>
+  <data name="AnalyzeDefaultUtilities" xml:space="preserve">
+    <value>Утилиты в стандартных каталогах · {0}</value>
+  </data>
   <data name="AnalyzeUtilities" xml:space="preserve">
     <value>Утилиты агента · {0}</value>
   </data>

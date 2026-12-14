@@ -133,7 +133,7 @@ internal static partial class Commands
             }
             if (db.Readiness is { } readiness)
             {
-                WriteTools(readiness.Tools);
+                WriteTools(readiness.Tools, LinuxStrings.AnalyzeDefaultUtilities);
                 if (readiness.Staging == "not_checked")
                 {
                     output.AppendLine("  " + LinuxStrings.AnalyzeStageHint);
@@ -153,7 +153,7 @@ internal static partial class Commands
             {
                 var facts = source.Readiness;
                 output.AppendLine(CultureInfo.InvariantCulture, $"#{source.Number} {DbEngines.Title(source.Engine)}");
-                WriteTools(facts.Tools);
+                WriteTools(facts.Tools, LinuxStrings.AnalyzeUtilities);
                 output.AppendLine("  " + LinuxStrings.Format(LinuxStrings.AnalyzeConfiguration, FactWords(facts.Configuration)));
                 if (facts.Staging != "not_required")
                 {
@@ -172,11 +172,11 @@ internal static partial class Commands
             output.AppendLine(LinuxStrings.AnalyzeNoExport);
         }
 
-        void WriteTools(DatabaseTools tools)
+        void WriteTools(DatabaseTools tools, string label)
         {
             string path = tools.Directory is { } dir ? " · " + Terminal(dir) : "";
             string required = tools.Required.Length != 0 ? " · " + Terminal(tools.Required) : "";
-            output.AppendLine("  " + LinuxStrings.Format(LinuxStrings.AnalyzeUtilities, FactWords(tools.State)) + required + path);
+            output.AppendLine("  " + LinuxStrings.Format(label, FactWords(tools.State)) + required + path);
         }
 
         return output.ToString().TrimEnd();

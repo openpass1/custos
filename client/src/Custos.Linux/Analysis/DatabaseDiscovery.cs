@@ -36,7 +36,7 @@ internal static class DatabaseDiscovery
                 }
 
                 string dir = Path.Combine(proc, pid.ToString(CultureInfo.InvariantCulture));
-                if (process.Engine == DbEngines.PostgreSql && IsPostgresWorker(dir, engines, ref incomplete))
+                if (SkipProcess(dir, process.Engine, engines, ref incomplete))
                 {
                     continue;
                 }
@@ -134,20 +134,36 @@ internal static class DatabaseDiscovery
         }
     }
 
-    private static bool IsPostgresWorker(string dir, Dictionary<int, EngineProcess> engines, ref bool incomplete)
+    private static bool SkipProcess(string dir, string engine, Dictionary<int, EngineProcess> engines, ref bool incomplete)
     {
         try
         {
-            // PostgreSQL workers have the same comm as the parent server.
-            string? parent = File.ReadLines(Path.Combine(dir, "status")).FirstOrDefault(s => s.StartsWith("PPid:", StringComparison.Ordinal));
-            if (parent is not null && int.TryParse(parent.AsSpan(5), CultureInfo.InvariantCulture, out int ppid))
+            foreach (string line in File.ReadLines(Path.Combine(dir, "status")))
             {
-                return engines.GetValueOrDefault(ppid).Engine == DbEngines.PostgreSql;
+                if (line.StartsWith("State:", StringComparison.Ordinal))
+                {
+                    // PID 1 in a container may leave terminated children in /proc indefinitely.
+                    var state = line.AsSpan(6).TrimStart();
+                    if (state is ['Z' or 'X' or 'x', ..])
+                    {
+                        return true;
+                    }
+                    if (engine != DbEngines.PostgreSql)
+                    {
+                        return false;
+                    }
+                }
+                else if (line.StartsWith("PPid:", StringComparison.Ordinal)
+                    && int.TryParse(line.AsSpan(5), CultureInfo.InvariantCulture, out int ppid))
+                {
+                    // PostgreSQL workers have the same comm as the parent server.
+                    return engine == DbEngines.PostgreSql && engines.GetValueOrDefault(ppid).Engine == DbEngines.PostgreSql;
+                }
             }
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            // Still inspect its own file descriptors.
+            // Inaccessible status does not prove that the process is dead.
         }
 
         incomplete = true;

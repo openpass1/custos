@@ -576,6 +576,9 @@ Inspect mounts and database processes as administrator. Up to 16 local paths. --
   <data name="AnalyzeFileFound" xml:space="preserve">
     <value>regular file found</value>
   </data>
+  <data name="AnalyzeDefaultUtilities" xml:space="preserve">
+    <value>Tools in standard locations · {0}</value>
+  </data>
   <data name="AnalyzeUtilities" xml:space="preserve">
     <value>Agent tools · {0}</value>
   </data>
