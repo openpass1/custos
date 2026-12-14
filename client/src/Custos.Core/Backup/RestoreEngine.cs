@@ -539,8 +539,16 @@ public sealed partial class RestoreEngine(IRunLog log, Action<RestoreProgress>? 
             {
                 // A 7z archive lists its dumps before packing them: one that failed at its start is not there.
                 _progress.FilesDone++;
-                result.Warnings++;
-                _log.Write(RunLogLevel.Warning, Messages.Format(Messages.RestoreDumpMissing, DumpName(database), Messages.VerifyFileMissing));
+                string missing = Messages.Format(Messages.RestoreDumpMissing, DumpName(database), Messages.VerifyFileMissing);
+                if (DbEngines.IsBinary(database.Engine))
+                {
+                    Failed(result, missing);
+                }
+                else
+                {
+                    result.Warnings++;
+                    _log.Write(RunLogLevel.Warning, missing);
+                }
             }
             else
             {
@@ -697,14 +705,14 @@ public sealed partial class RestoreEngine(IRunLog log, Action<RestoreProgress>? 
         var planned = new List<Planned>();
         foreach (var database in databases)
         {
-            if (database.File is null || (request.ConfinedSource ? !SafeSourcePath(database.File) : !ArchivePaths.IsSafeRelative(database.File)))
+            bool binary = DbEngines.IsBinary(database.Engine);
+            if (database.File is null || (binary && !database.HasBinaryContent)
+                || (request.ConfinedSource ? !SafeSourcePath(database.File) : !ArchivePaths.IsSafeRelative(database.File)))
             {
-                continue;
-            }
-
-            if (DbEngines.IsBinary(database.Engine) && !database.HasBinaryContent)
-            {
-                Failed(result, Messages.Format(Messages.RestoreDumpMissing, DumpName(database), Messages.DbOutputInvalid));
+                if (binary)
+                {
+                    Failed(result, Messages.Format(Messages.RestoreDumpMissing, DumpName(database), database.Error ?? Messages.DbOutputInvalid));
+                }
                 continue;
             }
 
@@ -777,7 +785,7 @@ public sealed partial class RestoreEngine(IRunLog log, Action<RestoreProgress>? 
             lines.Add((database, path, complete));
         }
 
-        foreach (var database in request.Set.Header.Databases.Where(d => d.Ok == false && d.File is null))
+        foreach (var database in request.Set.Header.Databases.Where(d => d.Ok == false && d.File is null && !DbEngines.IsBinary(d.Engine)))
         {
             result.Warnings++;
             _log.Write(RunLogLevel.Warning, Messages.Format(Messages.RestoreDumpMissing, DumpName(database), database.Error ?? "?"));

@@ -67,25 +67,3 @@ jobs:
         env:
           PROVIDER: ${{ inputs.provider }}
         run: bash client/tools/ci-native-providers.sh "$PROVIDER" --accept-terms
-
-  first-run:
-    if: >-
-      github.event_name == 'pull_request' &&
-      github.event.before == '483d5cc71de1682a3e56f3f99483f74ac5e76ffe' &&
-      github.event.pull_request.head.repo.full_name == 'openpass1/custos' &&
-      github.head_ref == 'codex/database-providers-v2'
-    runs-on: ubuntu-24.04
-    timeout-minutes: 25
-    strategy:
-      fail-fast: false
-      matrix:
-        provider: [mssql, oracle]
-    steps:
-      - uses: actions/checkout@v6
-        with:
-          persist-credentials: false
-      - uses: actions/setup-dotnet@v5
-        with:
-          dotnet-version: '11.0.x'
-      - name: Export, verify ZIP, restore and reimport the marker
-        run: bash client/tools/ci-native-providers.sh "${{ matrix.provider }}" --accept-terms

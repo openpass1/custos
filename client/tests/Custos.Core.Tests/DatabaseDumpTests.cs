@@ -102,6 +102,46 @@ public sealed class DatabaseDumpTests : IDisposable
         Assert.Equal("not a database", File.ReadAllText(source));
     }
 
+    [Theory]
+    [InlineData("content")]
+    [InlineData("hash")]
+    [InlineData("file")]
+    public void Damaged_binary_backup_is_never_restored_as_a_valid_database(string damage)
+    {
+        _platform.DbClients = null;
+        string source = _temp.Combine("live.sqlite");
+        using var db = OpenSqlite(source);
+        using var command = db.CreateCommand();
+        command.CommandText = "CREATE TABLE docs(id INTEGER)";
+        command.ExecuteNonQuery();
+        var task = NewTask(ArchiveFormats.None);
+        task.Sources.Clear();
+        task.DbServers = [new TaskDatabaseServer { Engine = DbEngines.Sqlite, DatabasePath = source }];
+        Assert.Equal(RunStatuses.Success, Run(task, Start).Status);
+        var sets = SetCatalog.Scan(_backup, task.Id, Access());
+        var set = Assert.Single(sets);
+        var dump = Assert.Single(set.Header.Databases);
+        string file = dump.File!;
+        switch (damage)
+        {
+            case "content":
+                File.AppendAllText(Path.Combine(set.Location, file), "corruption");
+                break;
+            case "hash":
+                dump.Sha256 = null;
+                break;
+            case "file":
+                dump.File = null;
+                dump.Ok = false;
+                break;
+        }
+        string target = _temp.Combine("restore");
+        var restored = Restore(sets, set, target, dumpsFolder: null);
+        Assert.Equal(RunStatuses.Error, restored.Status);
+        Assert.Equal(1, restored.FilesFailed);
+        Assert.False(File.Exists(Path.Combine(target, file)));
+    }
+
     [Fact]
     public void SQLite_target_cannot_contain_the_live_file()
     {
