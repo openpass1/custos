@@ -5,6 +5,7 @@ using System.Text.Json.Serialization.Metadata;
 using Custos.Core.Archives.SevenZip;
 using Custos.Core.Backup;
 using Custos.Core.Cobian;
+using Custos.Core.Databases;
 using Custos.Core.Json;
 using Custos.Core.Model;
 using Custos.Core.Remote;
@@ -656,6 +657,12 @@ public sealed partial class ConfigStore
         foreach (var server in task.DbServers)
         {
             ValidateDbServer(server);
+            if (DbEngines.IsBinary(server.Engine) &&
+                (server.CredentialId is { } dbId ? knownCredentials[dbId] != CredentialKinds.Db || server.Engine == DbEngines.Sqlite
+                    : server.Engine is DbEngines.Firebird or DbEngines.Oracle))
+            {
+                throw new ConfigException(Messages.DbAccountMissing);
+            }
         }
 
         if (task.Sources.Any(s => s.Kind == SourceKinds.Ssh))
@@ -761,9 +768,13 @@ public sealed partial class ConfigStore
 
     private static void ValidateDbServer(TaskDatabaseServer server)
     {
-        if (!DbEngines.IsKnown(server.Engine))
+        if (DbProviderSettings.Problem(server) is { } problem)
         {
-            throw new ConfigException(Messages.Format(Messages.DbEngineUnknown, server.Engine));
+            throw new ConfigException(problem);
+        }
+        if (server.Engine == DbEngines.Sqlite)
+        {
+            return;
         }
 
         if (string.IsNullOrWhiteSpace(server.BinDir))

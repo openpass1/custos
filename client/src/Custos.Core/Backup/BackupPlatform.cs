@@ -262,7 +262,19 @@ public class LocalBackupPlatform : IBackupPlatform
     public virtual DbAccount GetDbAccount(string credentialId) =>
         DbAccounts.TryGetValue(credentialId, out var account) ? account : throw new BackupException(Messages.DbAccountMissing);
 
-    public virtual IDbClient CreateDbClient(TaskDatabaseServer server, DbAccount? account) => new ProcessDbClient(server, account, ConsoleEncoding);
+    public virtual IDbClient CreateDbClient(TaskDatabaseServer server, DbAccount? account) =>
+        server?.Engine switch
+        {
+#if !CUSTOS_LEGACY
+            DbEngines.Sqlite => new SqliteDbClient(server),
+            DbEngines.SqlServer => new SqlServerClient(server, account),
+            DbEngines.Oracle => new OracleClient(server, account),
+            DbEngines.MongoDb => new MongoDbClient(server, account),
+            DbEngines.Firebird => new FirebirdClient(server, account),
+#endif
+            DbEngines.MySql or DbEngines.MariaDb or DbEngines.PostgreSql => new ProcessDbClient(server, account, ConsoleEncoding),
+            _ => throw new DbException(Messages.Format(Messages.DbEngineUnknown, server?.Engine)),
+        };
 
     public virtual Remote.ISshConnector Ssh => Remote.SshNetConnector.Instance;
 

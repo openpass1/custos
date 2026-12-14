@@ -95,11 +95,8 @@ internal static class Describe
     {
         if (task.DbServers.Count > 0)
         {
-            return string.Join(Environment.NewLine, task.DbServers.Select(d =>
-                string.Concat(DbEngines.Title(d.Engine), " ", d.Host, ":", (d.Port ?? DbEngines.DefaultPort(d.Engine)).ToString(CultureInfo.InvariantCulture))
-                + " — " + (d.AllDatabases
-                    ? d.Exclude.Count == 0 ? Strings.DbAll : Strings.Format(Strings.DbAllExcept, string.Join(", ", d.Exclude))
-                    : Strings.Format(Strings.DbOnly, string.Join(", ", d.Include)))));
+            return string.Join(Environment.NewLine, task.DbServers.Select(d => DatabasesPage.DescribeServer(d)
+                + (DbEngines.IsSingleDatabase(d.Engine) ? string.Empty : " — " + DatabasesPage.DescribeDatabases(d))));
         }
 
         if (task.Sources.FirstOrDefault(s => s.Kind == SourceKinds.Ssh) is { Helper.DbEngines: { Count: > 0 } engines } remote)

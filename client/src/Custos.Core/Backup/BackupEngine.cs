@@ -342,6 +342,10 @@ public sealed partial class BackupEngine
                 target.Store = store;
                 target.Root = store.Root;
                 target.SecurityFailed = !store.KeepsSecurity;
+                if (store is LocalStore && !IsNetworkPath(target.Root))
+                {
+                    CheckLocalDatabasePaths(run.Task, target.Root);
+                }
                 if (run.Task.BackupType == BackupTypes.Mirror && DestinationKinds.IsFileSystem(destination.Kind))
                 {
                     CheckMirrorRoot(run.Task, target.Root);
@@ -1492,6 +1496,18 @@ public sealed partial class BackupEngine
 
     private void Cleanup(RunContext run)
     {
+        foreach (var dump in run.Dumps.Where(d => d.Staged is not null))
+        {
+            try
+            {
+                dump.Staged!.Dispose();
+            }
+            catch (IOException ex)
+            {
+                _log.Write(RunLogLevel.Warning, ex.Message);
+            }
+        }
+
         foreach (var target in run.Targets.Where(t => !t.Completed))
         {
             RemoveArchiveLeftovers(target);

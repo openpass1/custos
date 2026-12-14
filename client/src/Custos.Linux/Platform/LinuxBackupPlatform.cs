@@ -84,6 +84,11 @@ internal sealed class LinuxBackupPlatform(ConfigStore config, ShadowCopies shado
     public override IDbClient CreateDbClient(TaskDatabaseServer server, DbAccount? account)
     {
         ArgumentNullException.ThrowIfNull(server);
+        if (!DbEngines.IsSqlDump(server.Engine))
+        {
+            return base.CreateDbClient(server, account);
+        }
+
         var actual = server;
         if ((string.IsNullOrWhiteSpace(server.BinDir) || !Directory.Exists(server.BinDir)) && DbFinder.ToolFolder(server.Engine) is { } folder)
         {

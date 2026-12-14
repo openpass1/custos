@@ -263,6 +263,33 @@ final class TaskFormTest extends TestCase
         $this->assertContains('task_form.error.no_sources', array_column($form->errors, 'key'));
     }
 
+    public function testDatabaseSourcesSurviveAnEditAndLegacyOnlyTakesTheOriginalEngines(): void
+    {
+        $task = $this->task();
+        $task['sources'] = [];
+        $task['db_servers'] = [
+            ['engine' => 'mssql', 'backup_directory' => 'C:\\staging', 'all_databases' => false, 'include' => ['accounting']],
+            ['engine' => 'sqlite', 'database_path' => '/var/lib/apps/notes.db'],
+            ['engine' => 'firebird', 'database_path' => 'warehouse'],
+            ['engine' => 'oracle', 'service_name' => 'TESTPDB', 'directory_object' => 'EXPORTS', 'backup_directory' => '/srv/exports'],
+            ['engine' => 'mongodb', 'all_databases' => true, 'exclude' => ['test']],
+            ['engine' => 'future_provider', 'options' => ['opt' => 'kept']],
+        ];
+        $post = self::formFor($task);
+        $post['db_servers'] = [['engine' => 'mysql']];
+        $form = TaskForm::parse($task, $post, $this->credentials());
+        $this->assertSame([], $form->errors);
+        $this->assertSame($task['db_servers'], $form->task()['db_servers']);
+        foreach (['', 'linux', 'macos'] as $edition) {
+            $this->assertNull(TaskForm::databaseError($task, $edition));
+        }
+        $old = [['engine' => 'postgresql'], ['engine' => 'mysql'], ['engine' => 'mariadb']];
+        $this->assertNull(TaskForm::databaseError(['db_servers' => $old], 'legacy'));
+        foreach ($task['db_servers'] as $database) {
+            $this->assertSame('db.unsupported_legacy', TaskForm::databaseError(['db_servers' => [...$old, $database]], 'legacy'));
+        }
+    }
+
     public function testCloudDriveTakesOnlyAnAccountConnectedOnTheMachine(): void
     {
         $task = $this->task();

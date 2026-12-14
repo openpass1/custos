@@ -103,7 +103,7 @@ use Custos\Domain\Agents;
                     <?php $engine = (string) ($d['engine'] ?? ''); $ok = ($d['ok'] ?? null) !== false && ($d['error'] ?? null) === null; ?>
                     <tr<?= $ok ? '' : ' class="bad-row"' ?>>
                         <td class="mono"><?= e((string) ($d['name'] ?? '')) ?></td>
-                        <td><?= e(t('db.engine.' . $engine) === 'db.engine.' . $engine ? $engine : t('db.engine.' . $engine)) ?></td>
+                        <td><?= e(db_engine_label($engine)) ?></td>
                         <td><?= badge($ok ? 'success' : 'error') ?></td>
                         <td class="num"><?= e(fmt_bytes(isset($d['bytes']) && is_int($d['bytes']) ? $d['bytes'] : null)) ?></td>
                         <td><?= e((string) ($d['error'] ?? '')) ?></td>

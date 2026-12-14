@@ -21,6 +21,10 @@ public static class DumpCheck
     /// <summary>Whether the end of a dump has its end line.</summary>
     public static bool HasEndLine(string engine, ReadOnlySpan<byte> tail)
     {
+        if (!DbEngines.IsSqlDump(engine))
+        {
+            return false;
+        }
         var lines = Encoding.UTF8.GetString(tail).Replace("\r", string.Empty, StringComparison.Ordinal).Split('\n');
         if (engine != DbEngines.PostgreSql)
         {
@@ -59,6 +63,10 @@ public static class DumpCheck
             return Messages.Format(Messages.DumpExitCode, exit.Code, ProcessDbClient.Brief(exit.Errors));
         }
 
+        if (DbEngines.IsBinary(engine))
+        {
+            return tail.IsEmpty ? Messages.DbOutputInvalid : null;
+        }
         if (!HasEndLine(engine, tail))
         {
             return exit.Errors.Trim().Length > 0
@@ -286,6 +294,10 @@ public sealed class DumpStream : Stream
     private void Fail(string problem)
     {
         Error = problem;
+        if (DbEngines.IsBinary(_engine))
+        {
+            return;
+        }
         string line = "\n" + DumpCheck.IncompleteMarker + ": " + problem.Replace('\r', ' ').Replace('\n', ' ') + "\n";
         _pending = Encoding.UTF8.GetBytes(line);
         _pendingOffset = 0;

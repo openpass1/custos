@@ -11,55 +11,46 @@ using Custos.Core.Model;
 namespace Custos.Service.Platform;
 
 /// <summary>
-/// "Find" in the database server dialog (section 6.2): the running servers (mysqld, mariadbd, postgres) with the
+/// "Find" in the database server dialog (section 6.2): the running server candidates with the
 /// address and port they listen on, then the folders of programs of servers that are not running. OSPanel 6 gives
 /// every module its own address (127.127.126.x), so the address is taken from the listening socket, not assumed.
 /// </summary>
 [SupportedOSPlatform("windows")]
 internal static class DbFinder
 {
-    private static readonly (string Process, string Engine)[] ServerProcesses =
-    [
-        ("mysqld", DbEngines.MySql),
-        ("mariadbd", DbEngines.MariaDb),
-        ("postgres", DbEngines.PostgreSql),
-    ];
-
     public static DbFindResult Find(CancellationToken cancellationToken = default)
     {
         var result = new DbFindResult();
         var listeners = Listeners();
         var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        var runningFolders = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        foreach (var (name, engine) in ServerProcesses)
+        foreach (var (name, engine) in DbServerFinder.ServerProcesses)
         {
             foreach (var process in Process.GetProcessesByName(name))
             {
                 using (process)
                 {
+                    cancellationToken.ThrowIfCancellationRequested();
                     string? folder = ProgramFolder(process);
                     if (folder is null)
                     {
                         continue;
                     }
 
-                    // PostgreSQL runs many postgres.exe; only the first of them listens. MySQL 8 also listens on 33060
-                    // (X protocol): the lowest port is the one for mysqldump.
-                    var endpoint = listeners.Where(l => l.Pid == process.Id).OrderBy(l => l.Endpoint.Port).Select(l => l.Endpoint).FirstOrDefault();
-                    if (endpoint is null && engine == DbEngines.PostgreSql)
+                    var endpoint = DbServerFinder.Listener(engine, listeners.Where(l => l.Pid == process.Id)
+                        .Select(l => (HostOf(l.Endpoint.Address), l.Endpoint.Port)));
+                    if (endpoint is null && !DbEngines.IsMySqlFamily(engine))
                     {
                         continue;
                     }
 
                     var described = DbServerFinder.Describe(folder, engine);
-                    string host = endpoint is null ? "127.0.0.1" : HostOf(endpoint.Address);
+                    string host = endpoint?.Host ?? "127.0.0.1";
                     int port = endpoint?.Port ?? DbEngines.DefaultPort(engine);
-                    if (!seen.Add(folder + "|" + host + "|" + port))
+                    if (!seen.Add(engine + "|" + folder + "|" + host + "|" + port))
                     {
                         continue;
                     }
 
-                    runningFolders.Add(folder);
                     result.Servers.Add(new DbCandidate
                     {
                         Engine = described?.Engine ?? engine,
@@ -74,20 +65,23 @@ internal static class DbFinder
         }
 
         var roots = DriveInfo.GetDrives().Where(d => d.DriveType == DriveType.Fixed && IsReady(d)).Select(d => d.RootDirectory.FullName);
-        foreach (var folder in DbServerFinder.Scan(roots, cancellationToken))
+        var installations = DbServerFinder.Scan(roots, cancellationToken);
+#if !CUSTOS_LEGACY
+        // Oracle homes can be outside Program Files. A TNS listener may serve many remote databases.
+        // Look only for a client in its folder, without claiming a local instance or guessing a service.
+        foreach (var process in Process.GetProcessesByName("tnslsnr"))
         {
-            if (!runningFolders.Contains(folder.BinDir))
+            using (process)
             {
-                result.Servers.Add(new DbCandidate
+                cancellationToken.ThrowIfCancellationRequested();
+                if (ProgramFolder(process) is { } folder && DbTools.DumpTool(folder, DbEngines.Oracle) is not null)
                 {
-                    Engine = folder.Engine,
-                    BinDir = folder.BinDir,
-                    Version = folder.Version,
-                    Port = DbEngines.DefaultPort(folder.Engine),
-                });
+                    installations.Add(new DbBinFolder(DbEngines.Oracle, folder, null));
+                }
             }
         }
-
+#endif
+        DbServerFinder.AddInstallations(result, installations);
         return result;
     }
 

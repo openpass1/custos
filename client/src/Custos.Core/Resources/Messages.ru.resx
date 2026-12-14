@@ -2197,4 +2197,79 @@
   <data name="CopyPathArchiveCannotRepresent" xml:space="preserve">
     <value>Архив ZIP/7z не может сохранить этот путь Unix: {0}. Выберите копирование отдельных файлов или переименуйте объект источника.</value>
   </data>
+  <data name="DbNativeBadHost" xml:space="preserve">
+    <value>Укажите имя узла или IP-адрес и TCP-порт от 1 до 65535.</value>
+  </data>
+  <data name="DbNativeBadName" xml:space="preserve">
+    <value>Имя базы или схемы не указано либо не поддерживается.</value>
+  </data>
+  <data name="DbNativeBadResponse" xml:space="preserve">
+    <value>Программа {0} не подтвердила успешное завершение. Проверьте права, базу и промежуточную папку.</value>
+  </data>
+  <data name="DbOracleAccount" xml:space="preserve">
+    <value>Для Oracle укажите обычное имя пользователя и непустой пароль без двойных кавычек и управляющих символов.</value>
+  </data>
+  <data name="DbOracleService" xml:space="preserve">
+    <value>Введите имя службы Oracle и имя объекта DIRECTORY без кавычек.</value>
+  </data>
+  <data name="DbOracleDirectory" xml:space="preserve">
+    <value>Объект DIRECTORY в Oracle и локальная промежуточная папка должны иметь одинаковый абсолютный путь. Проверьте путь и права доступа.</value>
+  </data>
+  <data name="DbOracleStop" xml:space="preserve">
+    <value>Не удалось подтвердить остановку задания Oracle Data Pump {0}. Проверьте его состояние и промежуточную папку.</value>
+  </data>
+  <data name="DbFirebirdSource" xml:space="preserve">
+    <value>Укажите псевдоним Firebird или абсолютный путь на сервере базы данных.</value>
+  </data>
+  <data name="DbMongoInvalidName" xml:space="preserve">
+    <value>Выберите допустимое имя базы MongoDB.</value>
+  </data>
+  <data name="DbMongoArchiveInvalid" xml:space="preserve">
+    <value>Архив MongoDB неполный или не содержит коллекций. Проверьте, что выбранная база ещё существует.</value>
+  </data>
+  <data name="DbFirebirdBackupInvalid" xml:space="preserve">
+    <value>Firebird не создал корректный файл резервной копии gbak.</value>
+  </data>
+  <data name="DbStageDirectory" xml:space="preserve">
+    <value>Укажите существующую отдельную промежуточную папку, доступную серверу и CUSTOS по одному абсолютному пути.</value>
+  </data>
+  <data name="DbStageFailed" xml:space="preserve">
+    <value>Не удалось создать или прочитать файл копии базы данных в папке {0}. Проверьте права и свободное место.</value>
+  </data>
+  <data name="DbStageCleanup" xml:space="preserve">
+    <value>Не удалось удалить временный файл копии базы данных. Проверьте папку {0}.</value>
+  </data>
+  <data name="DbOutputInvalid" xml:space="preserve">
+    <value>Копия базы данных пуста, неполна или изменилась.</value>
+  </data>
+  <data name="DbSqliteSource" xml:space="preserve">
+    <value>Укажите абсолютный путь к существующему локальному файлу базы SQLite.</value>
+  </data>
+  <data name="DbSqliteFailed" xml:space="preserve">
+    <value>Ошибка SQLite {0}. Проверьте доступ к файлу, блокировки, целостность базы и свободное место.</value>
+  </data>
+  <data name="DbSingleSource" xml:space="preserve">
+    <value>Укажите один файл или псевдоним без списка баз и исключений.</value>
+  </data>
+  <data name="DbNoVisible" xml:space="preserve">
+    <value>Для копирования не выбрано ни одной пользовательской базы или схемы. Проверьте права и исключения.</value>
+  </data>
+  <data name="ReadmeBinary" xml:space="preserve">
+    <value>Сначала восстановите файлы в изолированном окружении и проверьте данные. CUSTOS не выполняет автоматический импорт данных, пользователей и настроек сервера.</value>
+  </data>
+  <data name="ReadmeSqlite" xml:space="preserve">
+    <value>Откройте копию через SQLite в отдельной папке без старых файлов WAL и SHM. Выполните PRAGMA integrity_check.</value>
+  </data>
+  <data name="ReadmeSqlServer" xml:space="preserve">
+    <value>Используйте RESTORE VERIFYONLY и RESTORE DATABASE с новыми именами базы и файлов. Для зашифрованных баз также нужны исходные сертификат и ключ.</value>
+  </data>
+  <data name="ReadmeOracle" xml:space="preserve">
+    <value>Используйте Oracle Data Pump (impdp) с объектом DIRECTORY. Экспорт содержит схему. Для восстановления всего сервера потребуются дополнительные данные.</value>
+  </data>
+  <data name="ReadmeMongo" xml:space="preserve">
+    <value>Используйте mongorestore --archive=&lt;файл&gt; на отдельном экземпляре. Каждая база экспортирована независимо, без oplog.</value>
+  </data>
+  <data name="ReadmeFirebird" xml:space="preserve">
+    <value>Используйте gbak -create с путём к новой базе.</value>
+  </data>
 </root>

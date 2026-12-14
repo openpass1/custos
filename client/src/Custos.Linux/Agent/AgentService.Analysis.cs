@@ -10,6 +10,8 @@ internal sealed partial class AgentService
 
     internal async Task<AnalysisReport> AnalyzeAsync(AnalysisRequest request, CancellationToken closing)
     {
+        static AgentRequestException Changed() => new(PipeProtocol.Errors.Conflict, LinuxStrings.CliTestTaskChanged);
+
         if (!request.IsValid())
         {
             throw new AgentRequestException(PipeProtocol.Errors.Invalid, LinuxStrings.AnalyzeUsage);
@@ -22,13 +24,35 @@ internal sealed partial class AgentService
 
         // If a kernel call stalls, stop waiting, but hold the single slot until the worker really exits.
         var limit = CancellationTokenSource.CreateLinkedTokenSource(closing, _stopping);
-        limit.CancelAfter(TimeSpan.FromSeconds(20));
+        limit.CancelAfter(TimeSpan.FromSeconds(request.CheckDatabases ? 50 : 20));
         var token = limit.Token;
         var worker = Task.Run(() =>
         {
             try
             {
-                return LinuxInventory.Collect(request.Paths, token);
+                var task = request.TaskId is { } id ? _config.GetTask(id) ?? throw NotFound() : null;
+                if (task is not null && task.Revision != request.Revision)
+                {
+                    throw Changed();
+                }
+                if (task is not null && task.DbServers.Count > DatabaseAssessment.MaxSources)
+                {
+                    throw new AgentRequestException(PipeProtocol.Errors.Invalid,
+                        LinuxStrings.Format(LinuxStrings.AnalyzeTooMany, DatabaseAssessment.MaxSources));
+                }
+                var report = LinuxInventory.Collect(request.SqliteFile is { } file ? [.. request.Paths, file] : request.Paths, token);
+                if (task is null)
+                {
+                    return request.SqliteFile is { } sqlite ? DatabaseAssessment.FileSource(report, sqlite, token) : report;
+                }
+
+                // Pin the saved revision across the inventory and the optional probes.
+                if (_config.GetTask(task.Id)?.Revision != task.Revision)
+                {
+                    throw Changed();
+                }
+                var checkedReport = DatabaseAssessment.TaskSources(report, task, Platform, _config.GetCredential, request.CheckDatabases, token);
+                return _config.GetTask(task.Id)?.Revision == task.Revision ? checkedReport : throw Changed();
             }
             finally
             {

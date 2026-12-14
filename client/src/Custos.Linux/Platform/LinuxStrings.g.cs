@@ -383,7 +383,7 @@ static partial class LinuxStrings
     /// <summary>This Linux update contains only the archive agent. In Monitor, select a Linux release that includes desktop...</summary>
     public static string DesktopUpdateUnavailable => Get(nameof(DesktopUpdateUnavailable));
 
-    /// <summary>custos analyze [--path /absolute/path]... [--json]</summary>
+    /// <summary>custos analyze [--path /path]... [--sqlite /file | --task NAME_OR_ID [--check-db]] [--json]</summary>
     public static string AnalyzeUsage => Get(nameof(AnalyzeUsage));
 
     /// <summary>Another analysis is in progress. Try again later.</summary>
@@ -466,4 +466,112 @@ static partial class LinuxStrings
 
     /// <summary>Standard paths · Use by an application is unverified</summary>
     public static string AnalyzeHints => Get(nameof(AnalyzeHints));
+
+    /// <summary>Up to {0} database sources can be checked in one task.</summary>
+    public static string AnalyzeTooMany => Get(nameof(AnalyzeTooMany));
+
+    /// <summary>Checking saved database connections and visibility. No snapshot, export or restore requested.</summary>
+    public static string AnalyzeActiveScope => Get(nameof(AnalyzeActiveScope));
+
+    /// <summary>Partial results. Some processes, ports or namespaces could not be verified.</summary>
+    public static string AnalyzePartial => Get(nameof(AnalyzePartial));
+
+    /// <summary>Oracle process (instance unconfirmed)</summary>
+    public static string AnalyzeOracleProcess => Get(nameof(AnalyzeOracleProcess));
+
+    /// <summary>Possible container runtime · {0}</summary>
+    public static string AnalyzeRuntime => Get(nameof(AnalyzeRuntime));
+
+    /// <summary>Network · {0}    Mounts · {1}</summary>
+    public static string AnalyzeNamespaces => Get(nameof(AnalyzeNamespaces));
+
+    /// <summary>same as agent</summary>
+    public static string AnalyzeHost => Get(nameof(AnalyzeHost));
+
+    /// <summary>isolated from agent</summary>
+    public static string AnalyzeIsolated => Get(nameof(AnalyzeIsolated));
+
+    /// <summary>Ports and paths belong to the process. Check access from the agent separately.</summary>
+    public static string AnalyzeIsolatedHint => Get(nameof(AnalyzeIsolatedHint));
+
+    /// <summary>Database sources · task revision {0}</summary>
+    public static string AnalyzeSources => Get(nameof(AnalyzeSources));
+
+    /// <summary>Selected SQLite file</summary>
+    public static string AnalyzeSqlite => Get(nameof(AnalyzeSqlite));
+
+    /// <summary>This task has no database sources.</summary>
+    public static string AnalyzeNoSources => Get(nameof(AnalyzeNoSources));
+
+    /// <summary>Settings · {0}</summary>
+    public static string AnalyzeConfiguration => Get(nameof(AnalyzeConfiguration));
+
+    /// <summary>basic checks passed</summary>
+    public static string AnalyzeValid => Get(nameof(AnalyzeValid));
+
+    /// <summary>check settings and paths</summary>
+    public static string AnalyzeInvalid => Get(nameof(AnalyzeInvalid));
+
+    /// <summary>account or saved password missing</summary>
+    public static string AnalyzeCredentials => Get(nameof(AnalyzeCredentials));
+
+    /// <summary>regular file found</summary>
+    public static string AnalyzeFileFound => Get(nameof(AnalyzeFileFound));
+
+    /// <summary>Tools in standard locations · {0}</summary>
+    public static string AnalyzeDefaultUtilities => Get(nameof(AnalyzeDefaultUtilities));
+
+    /// <summary>Agent tools · {0}</summary>
+    public static string AnalyzeUtilities => Get(nameof(AnalyzeUtilities));
+
+    /// <summary>required tools not together in one directory</summary>
+    public static string AnalyzeIncompleteTools => Get(nameof(AnalyzeIncompleteTools));
+
+    /// <summary>not executable</summary>
+    public static string AnalyzeExecutable => Get(nameof(AnalyzeExecutable));
+
+    /// <summary>built into CUSTOS</summary>
+    public static string AnalyzeEmbedded => Get(nameof(AnalyzeEmbedded));
+
+    /// <summary>{0} free, required size unknown</summary>
+    public static string AnalyzeFree => Get(nameof(AnalyzeFree));
+
+    /// <summary>visible to the agent, server write access not checked</summary>
+    public static string AnalyzeAgentOnly => Get(nameof(AnalyzeAgentOnly));
+
+    /// <summary>no free space</summary>
+    public static string AnalyzeNoFreeSpace => Get(nameof(AnalyzeNoFreeSpace));
+
+    /// <summary>Check that the server and the agent share a staging folder.</summary>
+    public static string AnalyzeStageHint => Get(nameof(AnalyzeStageHint));
+
+    /// <summary>Shared staging folder · {0}</summary>
+    public static string AnalyzeStaging => Get(nameof(AnalyzeStaging));
+
+    /// <summary>Connection · {0}    Selected databases or schemas · {1}</summary>
+    public static string AnalyzeProbe => Get(nameof(AnalyzeProbe));
+
+    /// <summary>skipped due to overall time limit</summary>
+    public static string AnalyzeBudgetExhausted => Get(nameof(AnalyzeBudgetExhausted));
+
+    /// <summary>timed out</summary>
+    public static string AnalyzeProbeTimeout => Get(nameof(AnalyzeProbeTimeout));
+
+    /// <summary>check failed, review settings and access</summary>
+    public static string AnalyzeFailed => Get(nameof(AnalyzeFailed));
+
+    /// <summary>verified</summary>
+    public static string AnalyzeVerified => Get(nameof(AnalyzeVerified));
+
+    /// <summary>visible to this account</summary>
+    public static string AnalyzeVisible => Get(nameof(AnalyzeVisible));
+
+    /// <summary>no visible objects selected</summary>
+    public static string AnalyzeEmpty => Get(nameof(AnalyzeEmpty));
+
+    /// <summary>some requested objects are missing or hidden</summary>
+    public static string AnalyzeMissingSelection => Get(nameof(AnalyzeMissingSelection));
+
+    /// <summary>Export permissions, data consistency and restore have not been tested.</summary>
+    public static string AnalyzeNoExport => Get(nameof(AnalyzeNoExport));
 }

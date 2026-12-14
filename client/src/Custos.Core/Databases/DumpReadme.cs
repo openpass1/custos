@@ -22,7 +22,11 @@ public static class DumpReadme
         text.AppendLine(Messages.Format(Messages.ReadmeTitle, header.SetName,
             header.StartedAt.ToLocalTime().ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture), header.Computer));
         text.AppendLine();
-        foreach (string line in Messages.ReadmeIntro.Split('\n'))
+        if (dumps.Any(d => DbEngines.IsBinary(d.Database.Engine)))
+        {
+            text.AppendLine(Messages.ReadmeBinary);
+        }
+        foreach (string line in dumps.Any(d => DbEngines.IsSqlDump(d.Database.Engine)) ? Messages.ReadmeIntro.Split('\n') : Array.Empty<string>())
         {
             text.AppendLine(line.TrimEnd('\r'));
         }
@@ -33,6 +37,23 @@ public static class DumpReadme
             (string host, string port) = SplitServer(server.Key.Server, engine);
             text.AppendLine();
             text.Append(DbEngines.Title(engine)).Append(' ').AppendLine(server.Key.Server);
+            if (!DbEngines.IsSqlDump(engine))
+            {
+                foreach (var (database, path, _) in server)
+                {
+                    text.Append("  ").Append(database.Name).Append(" · ").AppendLine(Path.GetRelativePath(folder, path));
+                }
+                text.Append("  ").AppendLine(engine switch
+                {
+                    DbEngines.Sqlite => Messages.ReadmeSqlite,
+                    DbEngines.SqlServer => Messages.ReadmeSqlServer,
+                    DbEngines.Firebird => Messages.ReadmeFirebird,
+                    DbEngines.Oracle => Messages.ReadmeOracle,
+                    DbEngines.MongoDb => Messages.ReadmeMongo,
+                    _ => Messages.Format(Messages.DbEngineUnknown, engine),
+                });
+                continue;
+            }
             bool postgres = engine == DbEngines.PostgreSql;
             string connect = postgres ? $"-h {host} -p {port} -U postgres" : $"-h {host} -P {port} -u root -p";
             if (!postgres && port != "3306")

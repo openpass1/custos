@@ -202,7 +202,7 @@ public sealed class RemoteDatabaseChoice
         int slash = key?.IndexOf('/', StringComparison.Ordinal) ?? -1;
         engine = slash > 0 ? key![..slash] : string.Empty;
         name = slash > 0 ? key![(slash + 1)..] : string.Empty;
-        return DbEngines.IsKnown(engine) && name.Length > 0 && !name.Contains('/', StringComparison.Ordinal);
+        return DbEngines.IsSqlDump(engine) && name.Length > 0 && !name.Contains('/', StringComparison.Ordinal);
     }
 
     /// <summary>The names of one engine among the entries.</summary>
@@ -219,8 +219,7 @@ public sealed class RemoteDatabaseChoice
 }
 
 /// <summary>
-/// A local MySQL, MariaDB or PostgreSQL server (for example the one of OSPanel): its databases are dumped with the
-/// programs of its client into <c>db/&lt;engine&gt;/&lt;name&gt;.sql</c> of every set (section 6.2).
+/// A database source. Its provider produces a separate file per database or schema under db/ in every set.
 /// </summary>
 public sealed class TaskDatabaseServer
 {
@@ -234,7 +233,19 @@ public sealed class TaskDatabaseServer
 
     public string Host { get; set; } = "127.0.0.1";
 
-    /// <summary>Null = the usual port of the engine (3306 or 5432).</summary>
+    /// <summary>The absolute local SQLite file or the Firebird path/alias on its server.</summary>
+    public string? DatabasePath { get; set; }
+
+    /// <summary>Local staging directory also accessible by SQL Server or Oracle.</summary>
+    public string? BackupDirectory { get; set; }
+
+    /// <summary>Oracle Net service.</summary>
+    public string? ServiceName { get; set; }
+
+    /// <summary>Oracle DIRECTORY referring to BackupDirectory.</summary>
+    public string? DirectoryObject { get; set; }
+
+    /// <summary>Null = the usual port of the engine.</summary>
     public int? Port { get; set; }
 
     /// <summary>An account of kind <see cref="CredentialKinds.Db"/>: login and password of the database server.</summary>

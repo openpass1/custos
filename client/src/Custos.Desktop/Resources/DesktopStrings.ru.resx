@@ -441,4 +441,97 @@
   <data name="SourceMultiSelectHint" xml:space="preserve">
     <value>В окне выбора можно выделить несколько элементов с помощью Ctrl или Shift.</value>
   </data>
+  <data name="DatabasesNote" xml:space="preserve">
+    <value>Добавьте файл базы или сервер. При каждом запуске CUSTOS сохраняет новую копию в папку db. Для импорта восстановленных файлов используйте средства СУБД.</value>
+  </data>
+  <data name="DbAdd" xml:space="preserve">
+    <value>Добавить базу данных</value>
+  </data>
+  <data name="DbEdit" xml:space="preserve">
+    <value>База данных</value>
+  </data>
+  <data name="DbEngine" xml:space="preserve">
+    <value>СУБД</value>
+  </data>
+  <data name="DbFile" xml:space="preserve">
+    <value>Файл базы данных</value>
+  </data>
+  <data name="DbFirebirdPath" xml:space="preserve">
+    <value>Путь или псевдоним</value>
+  </data>
+  <data name="DbService" xml:space="preserve">
+    <value>Имя сервиса</value>
+  </data>
+  <data name="DbDirectoryObject" xml:space="preserve">
+    <value>Объект DIRECTORY</value>
+  </data>
+  <data name="DbBackupFolder" xml:space="preserve">
+    <value>Временная папка</value>
+  </data>
+  <data name="DbSqliteHelp" xml:space="preserve">
+    <value>Выберите существующий локальный файл SQLite. CUSTOS использует SQLite Online Backup. Устанавливать дополнительные программы не нужно.</value>
+  </data>
+  <data name="DbFirebirdHelp" xml:space="preserve">
+    <value>Укажите папку с gbak и isql (в Linux — isql-fb). Введите путь к базе на сервере Firebird или её псевдоним.</value>
+  </data>
+  <data name="DbMongoHelp" xml:space="preserve">
+    <value>Укажите папку с mongosh и mongodump (Database Tools 100.3+). Для входа используется база admin. Для каждой базы создаётся отдельный архив без журнала операций oplog.</value>
+  </data>
+  <data name="DbSqlServerHelp" xml:space="preserve">
+    <value>Укажите папку с sqlcmd и порт TCP нужного экземпляра. CUSTOS создаёт полные копии COPY_ONLY с контрольными суммами и выполняет RESTORE VERIFYONLY.</value>
+  </data>
+  <data name="DbOracleHelp" xml:space="preserve">
+    <value>Укажите папку с sqlplus. Для Oracle 12c и новее CUSTOS выполняет логический экспорт отдельных схем через Data Pump.</value>
+  </data>
+  <data name="DbSharedPathHelp" xml:space="preserve">
+    <value>Выберите отдельную локальную папку с одинаковым путём для СУБД и CUSTOS. СУБД нужны права на запись, а CUSTOS — на чтение и удаление временных файлов.</value>
+  </data>
+  <data name="DbDirectoryHelp" xml:space="preserve">
+    <value>Объект DIRECTORY в Oracle должен указывать на временную папку.</value>
+  </data>
+  <data name="DbNoCredentials" xml:space="preserve">
+    <value>Подключаться без учётной записи</value>
+  </data>
+  <data name="DbIntegratedAuth" xml:space="preserve">
+    <value>Использовать встроенную проверку подлинности от имени службы CUSTOS</value>
+  </data>
+  <data name="DbListNote" xml:space="preserve">
+    <value>Нажмите «Проверить подключение», чтобы получить список баз. При выборе «Все базы» новые базы тоже попадут в копию. Учётные записи и права сервера сохраните отдельно.</value>
+  </data>
+  <data name="DbAllSchemas" xml:space="preserve">
+    <value>Все схемы</value>
+  </data>
+  <data name="DbOnlySchemas" xml:space="preserve">
+    <value>Выбранные схемы</value>
+  </data>
+  <data name="DbSchemas" xml:space="preserve">
+    <value>Схемы</value>
+  </data>
+  <data name="DbSchemasNote" xml:space="preserve">
+    <value>Нажмите «Проверить подключение» и отметьте схемы для выгрузки. В экспорт не входят настройки экземпляра и журналы восстановления.</value>
+  </data>
+  <data name="DbSelectSchema" xml:space="preserve">
+    <value>Выберите хотя бы одну схему для экспорта.</value>
+  </data>
+  <data name="DbTestFile" xml:space="preserve">
+    <value>Проверить файл</value>
+  </data>
+  <data name="DbTestSchemas" xml:space="preserve">
+    <value>Установлено подключение к Oracle {0}. Доступно схем: {1}.</value>
+  </data>
+  <data name="DbTestSingle" xml:space="preserve">
+    <value>База открыта. Версия {0}.</value>
+  </data>
+  <data name="DbFindNothing" xml:space="preserve">
+    <value>Серверы не найдены. Выберите СУБД и укажите папку с утилитами вручную.</value>
+  </data>
+  <data name="RestoreDumpsNote" xml:space="preserve">
+    <value>Выберите папку для восстановления файлов баз данных. CUSTOS поместит их в подпапку db вместе с инструкцией README.txt. Для импорта используйте средства СУБД. Без папки CUSTOS пропустит базы.</value>
+  </data>
+  <data name="DbToolsFound" xml:space="preserve">
+    <value>Найдены утилиты, состояние сервера неизвестно</value>
+  </data>
+  <data name="DbToolsMissing" xml:space="preserve">
+    <value>Укажите папку с утилитами</value>
+  </data>
 </root>

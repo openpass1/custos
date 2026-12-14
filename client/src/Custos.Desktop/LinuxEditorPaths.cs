@@ -54,7 +54,10 @@ internal static class LinuxEditorPaths
             DestinationKinds.Unc => !destination.Path.StartsWith("//", StringComparison.Ordinal) || !IsShare(destination.Path),
             DestinationKinds.Usb => !IsVolumeFolder(destination.Path),
             _ => false,
-        }) || task.DbServers.Any(server => !IsLocal(server.BinDir));
+        }) || task.DbServers.Any(server => server.Engine == DbEngines.Sqlite
+            ? !IsLocal(server.DatabasePath ?? string.Empty)
+            : !IsLocal(server.BinDir) || (server.Engine is DbEngines.SqlServer or DbEngines.Oracle
+                && !IsLocal(server.BackupDirectory ?? string.Empty)));
 
     // The Linux agent opens SMB destinations by their POSIX UNC path. Keep source paths as entered.
     public static void NormalizeShares(TaskDefinition task)

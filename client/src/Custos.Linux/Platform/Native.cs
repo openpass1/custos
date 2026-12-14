@@ -36,6 +36,9 @@ internal static unsafe partial class Native
     public static partial uint geteuid();
 
     [LibraryImport(LibC, StringMarshalling = StringMarshalling.Utf8, SetLastError = true)]
+    public static partial int access(string path, int mode);
+
+    [LibraryImport(LibC, StringMarshalling = StringMarshalling.Utf8, SetLastError = true)]
     public static partial int chown(string path, uint owner, uint group);
 
     [LibraryImport(LibC, StringMarshalling = StringMarshalling.Utf8, SetLastError = true)]
@@ -266,20 +269,22 @@ internal struct PollFd
 internal static class Tool
 {
     /// <summary>The folders programs of the system are looked for in (the service of systemd has a short PATH).</summary>
-    private static readonly string[] SystemFolders = ["/usr/sbin", "/usr/bin", "/sbin", "/bin", "/usr/local/sbin", "/usr/local/bin"];
+    internal static IReadOnlyList<string> SystemFolders { get; } = ["/usr/sbin", "/usr/bin", "/sbin", "/bin", "/usr/local/sbin", "/usr/local/bin"];
 
     /// <summary>The full path of a program of the system ("lvcreate" → "/usr/sbin/lvcreate"), or null if it is not installed.</summary>
-    public static string? Find(string name)
+    public static string? Find(string name) => Find(name, File.Exists);
+
+    internal static string? Find(string name, Func<string, bool> exists)
     {
         if (name.Contains('/', StringComparison.Ordinal))
         {
-            return File.Exists(name) ? name : null;
+            return exists(name) ? name : null;
         }
 
         foreach (string folder in SystemFolders)
         {
             string path = Path.Combine(folder, name);
-            if (File.Exists(path))
+            if (exists(path))
             {
                 return path;
             }

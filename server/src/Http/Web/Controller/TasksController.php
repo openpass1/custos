@@ -171,7 +171,7 @@ final class TasksController extends Controller
         if ($current === null) {
             return $this->notFound();
         }
-        if ($error = $this->refusal($agent, 'task.upsert')) {
+        if ($error = $this->refusal($agent, 'task.upsert', $current['task'])) {
             $this->session->flash('error', $error);
             return $this->redirect('/agents/' . $agent['id'] . '/tasks/' . $taskId . '/edit');
         }
@@ -212,12 +212,12 @@ final class TasksController extends Controller
         if ($agent === null) {
             return $this->notFound();
         }
-        if ($error = $this->refusal($agent, 'task.upsert')) {
+        // The new task travels in the form, so that a copy keeps the fields this editor does not show.
+        $base = self::decodeBase($this->post('_base')) ?? TaskForm::defaults($agent);
+        if ($error = $this->refusal($agent, 'task.upsert', $base)) {
             $this->session->flash('error', $error);
             return $this->redirect('/agents/' . $agent['id']);
         }
-        // The new task travels in the form, so that a copy keeps the fields this editor does not show.
-        $base = self::decodeBase($this->post('_base')) ?? TaskForm::defaults($agent);
         if ($this->app->tasks()->find($agent['id'], (string) $base['id']) !== null) {
             $base['id'] = TaskForm::defaults()['id'];
         }
@@ -250,7 +250,7 @@ final class TasksController extends Controller
             'versions' => $versions,
             'version' => $version,
             'diff' => $version === null || $version['previous'] === null ? null : TaskDiff::compare($version['previous'], $version['task']),
-            'refusal' => $this->refusal($agent, 'task.upsert'),
+            'refusal' => $this->refusal($agent, 'task.upsert', $version['task'] ?? []),
         ], $this->t('versions.title', ['name' => $task['name']]));
     }
 
@@ -267,6 +267,9 @@ final class TasksController extends Controller
         }
         try {
             $result = $this->app->taskEdits()->restore($agent, $task['id'], (int) $revision, $this->user());
+        } catch (\DomainException $e) {
+            $this->session->flash('error', $this->t($e->getMessage()));
+            return $this->redirect($back . '/versions', ['rev' => $revision]);
         } catch (\InvalidArgumentException) {
             return $this->notFound();
         }
@@ -290,7 +293,7 @@ final class TasksController extends Controller
     }
 
     /** Why a command cannot be sent to this machine now, or null. */
-    private function refusal(array $agent, string $kind): ?string
+    private function refusal(array $agent, string $kind, array $task = []): ?string
     {
         if ($agent['status'] !== 'approved') {
             return $this->t('commands.error.not_approved');
@@ -298,12 +301,15 @@ final class TasksController extends Controller
         if (in_array($kind, Commands::EDITS, true) && TaskEdits::remoteEditOff($agent)) {
             return $this->t('commands.error.remote_edit_off');
         }
+        if (($error = TaskForm::databaseError($task, $agent['edition'] ?? '')) !== null) {
+            return $this->t($error);
+        }
         return null;
     }
 
     private function editor(array $agent, array $task, array $errors, ?array $pending, bool $isNew, int $status = 200): Response
     {
-        $refusal = $this->refusal($agent, 'task.upsert');
+        $refusal = $this->refusal($agent, 'task.upsert', $task);
         return $this->render('tasks/edit', [
             'section' => 'agents',
             'agent' => $agent,

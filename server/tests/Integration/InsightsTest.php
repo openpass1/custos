@@ -410,12 +410,20 @@ final class InsightsTest extends TestCase
         $runId = $this->finishedRun('warning', time() - 60, databases: [
             ['engine' => 'mariadb', 'name' => 'shop', 'bytes' => 123456, 'ok' => true, 'error' => null, 'future' => 'kept'],
             ['engine' => 'postgresql', 'name' => 'crm', 'bytes' => null, 'ok' => false, 'error' => 'connection refused'],
+            ['engine' => 'mssql', 'name' => 'accounting', 'bytes' => 5368709120, 'ok' => true],
+            ['engine' => 'oracle', 'name' => 'SHOP', 'bytes' => 100, 'ok' => true],
+            ['engine' => 'sqlite', 'name' => 'notes.db', 'bytes' => 4096, 'ok' => true],
+            ['engine' => 'mongodb', 'name' => 'posts', 'bytes' => 1024, 'ok' => true],
+            ['engine' => 'firebird', 'name' => 'warehouse', 'ok' => false, 'error' => 'Backup failed'],
         ]);
         $dumps = json_decode((string) $this->db()->value('SELECT db_dumps FROM runs WHERE id = ?', [$runId]), true);
         $this->assertSame('shop', $dumps[0]['name']);
         $this->assertSame('kept', $dumps[0]['future'], 'fields the server does not know yet are kept');
         $this->assertFalse($dumps[1]['ok']);
         $this->assertSame('connection refused', $dumps[1]['error']);
+        $this->assertSame(['mariadb', 'postgresql', 'mssql', 'oracle', 'sqlite', 'mongodb', 'firebird'], array_column($dumps, 'engine'));
+        $this->assertSame(5368709120, $dumps[2]['bytes']);
+        $this->assertFalse($dumps[6]['ok']);
 
         $plain = $this->finishedRun('success', time() - 30);
         $this->assertNull($this->db()->value('SELECT db_dumps FROM runs WHERE id = ?', [$plain]), 'older agents send no databases');

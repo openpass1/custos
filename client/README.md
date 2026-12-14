@@ -177,7 +177,7 @@ Windows 7 and 8.1 and .NET 6 get no more fixes from Microsoft, so use it only wh
   the dark theme, the 7-Zip update from the site (the site keeps the 64-bit 7-Zip). These are not shown at all, in
   the program and on the site. 7z.dll is the 32-bit one: the button «Check for a 7-Zip update» downloads the 32-bit
   7-Zip from GitHub, and by hand 7z.dll is taken from the 32-bit 7-Zip (`7zXXXX.exe`, without `-x64`).
-- **Works the same:** local, network and USB folders, SFTP, FTP/FTPS, WebDAV, S3 with Object Lock, VSS, databases,
+- **Works the same:** local, network and USB folders, SFTP, FTP/FTPS, WebDAV, S3 with Object Lock, VSS, MySQL, MariaDB, PostgreSQL,
   custos-helper, scripts, the monitoring server, export and import, Cobian import. Connections over TLS use TLS 1.2
   (Windows 7 offers only TLS 1.0 unless asked; neither knows TLS 1.3).
 - **Shadow copies.** The service accesses VSS through the WMI interface built into Windows. Shadow copies
@@ -230,7 +230,7 @@ an update: check it after each update.
   after it. A USB disk is found by its name under `/Volumes`.
 - The window can connect Google Drive, Yandex Disk and Dropbox from **All settings → Accounts** or while adding a
   destination. If the build needs your own OAuth application, configure it in the sign-in window. Database and Linux
-  server (custos-helper) sources can be imported or managed in Monitor.
+  server (custos-helper) sources can be imported with a task. Monitor preserves them when editing.
 - Scripts before and after a run are run as root by `/bin/sh` (`.zsh` files by `/bin/zsh`). Shutdown, restart or
   sleep after a run work as on Windows, and the Mac does not fall asleep during a run.
 - 7-Zip comes inside the program (`7z.so`, built from the same pinned 7-Zip sources); there is no 7-Zip update button
@@ -354,20 +354,37 @@ custos snapshots                                 # the volumes and their state
 **Commands:** `custos status` (the service, the tasks, the connection), `custos run <task>`, `custos stop`,
 `custos log -f`, `custos snapshots`, `custos connect '<line>'`, `custos disconnect`, `custos version`, `custos help`.
 
-**Linux inventory before creating a task.** An administrator can ask the local service to check standard paths,
-list mounted filesystems and identify running MariaDB, MySQL and PostgreSQL candidates. A conventional directory alone
+**Linux inventory and database source checks.** An administrator can ask the local service to check standard paths,
+list mounted filesystems and identify MariaDB, MySQL, PostgreSQL, SQL Server, Firebird, MongoDB and Oracle candidates. A separate Oracle listener does not identify a database. A conventional directory alone
 does not establish which application uses it.
 
 ```sh
 sudo custos analyze
 sudo custos analyze --path /var/www --path /var/vmail
 sudo custos analyze --path /var/vmail --json
+sudo custos analyze --sqlite /srv/site/app.db
+sudo custos analyze --task 'Accounts'
+sudo custos analyze --task 'Accounts' --check-db --json
 ```
 
 Supply up to 16 absolute paths to see resolved paths, mount IDs and nested mounts. The agent skips remote paths
 and autofs and does not read user files. The LVM estimate shares free extents among the selected volumes.
 No snapshots are created. Unverified thin pool, Btrfs and ZFS conditions remain explicit. Processes, ports and
-socket paths come from /proc. The service does not connect to databases, enumerate schemas or verify ownership.
+socket paths come from /proc. Each entry in `candidates` describes the network and mount namespaces relative
+to the agent. A container port may be unreachable from the host. Runtime hints are inferred. The agent never
+enters containers. The state `partial` indicates incomplete observations.
+
+By default the service does not connect to databases. Use `--sqlite` to check the metadata of one local file,
+which counts towards the 16 paths. Use `--task` with a saved name or ID to list database `sources` separately
+in task order (up to 64). Supply `--path` explicitly for storage analysis. Checks cover settings and available
+tools. For SQL Server and Oracle, staging space is observed from the agent (`agent_only`). Verify server
+access and the space needed for a real export separately.
+
+Only `--task … --check-db` allows the service to open configured databases, including remote servers,
+using saved credentials. It checks connectivity and visibility of the selected databases or schemas.
+The report gives the selection state and count without the catalog names or passwords. Retry if the task changes.
+Analysis never runs the task, tests export privileges or performs a restore. A matching port does not establish
+which database an application uses.
 
 Exit code 0 means the report was returned, even if some observations were incomplete. Code 1 means a request error.
 In schema version 1, `not_found`, `unknown` and `unsupported` distinguish absence within the visible scope, insufficient
@@ -485,7 +502,21 @@ archives use AES-256 and ask for the task's archive password. Each archive also 
 the set's files with their SHA-256, which restore and the checks use. A split archive is `name.7z.001`, `.002`, ...;
 open the first part.
 
-## Databases (MySQL, MariaDB, PostgreSQL, OSPanel)
+## Databases
+
+The standard desktop editor on Windows and Linux also supports these providers. The Mac agent shares the engine and keeps its existing editor. Legacy and the SSH helper still support the three SQL dump engines below.
+
+| Provider | Required settings and tools | Restore the file from the set |
+|---|---|---|
+| SQLite | Absolute local path. Online backup and quick_check are built in. | Open the standalone .sqlite file in a clean folder. |
+| SQL Server | sqlcmd, TCP port, a staging directory accessible to both services at the same path. Integrated or SQL login. | RESTORE DATABASE from a full COPY_ONLY .bak with CHECKSUM. Also save any keys needed for TDE. |
+| Firebird | gbak, isql or isql-fb, alias or server path, user and password. | gbak -create to a fresh database from .fbk. |
+| Oracle 12c+ | SQL*Plus, service, schema, user, password, DIRECTORY mapped to the same staging path for both services. | impdp for each Data Pump schema export (.dmp). Full instance recovery requires separate backups. |
+| MongoDB | mongosh and mongodump (100.3+), no authentication or a user in admin. Quiesce writes for consistency. | mongorestore --archive per database. No oplog, roles, users or internal databases. |
+
+Use trusted tools in one administrator-controlled directory. Restrict access to staging. Each export needs room on disk before compression. With 7z all binary exports for a run must fit at once. Test the restored data on an isolated instance. CUSTOS extracts files and provides instructions in db/README.txt. It never imports into production.
+
+### MySQL, MariaDB, PostgreSQL and OSPanel
 
 Task page «Databases» → «Add» → «Find…»: CUSTOS shows the running servers (with the address and port they listen on;
 OSPanel 6 uses addresses like `127.127.126.x`) and the program folders it found. Choose a server, enter the user
@@ -501,7 +532,7 @@ only the ticked ones are dumped.
 - On restore the dumps are written as `.sql` files into the `db` folder together with `README.txt`, which gives the
   commands to load them into a server (run them in `cmd`, not in PowerShell). CUSTOS does not load dumps into a server
   itself. To restore to the original places, give a separate folder in «Database dumps to:».
-- MS SQL and 1C are dumped by their own programs from the «Events» page (before copying) into a source folder.
+- A 1C .dt export can still be scheduled via the «Events» page before copying.
 
 ## Linux servers (custos-helper over SSH)
 

@@ -108,30 +108,89 @@ public sealed class AnalysisTests
         Assert.NotEqual("eligible", btrfs.Snapshot);
     }
 
+    private static void Server(string proc, string pid, string name, string parent, params string[] inodes)
+    {
+        string dir = Directory.CreateDirectory(Path.Combine(proc, pid)).FullName;
+        if (!Directory.Exists(Path.Combine(proc, "self")))
+        {
+            DatabaseDiscoveryTests.Namespaces(Path.Combine(proc, "self"));
+        }
+
+        DatabaseDiscoveryTests.Namespaces(dir);
+        Directory.CreateDirectory(Path.Combine(dir, "fd"));
+        File.WriteAllText(Path.Combine(dir, "comm"), name + "\n");
+        File.WriteAllText(Path.Combine(dir, "status"), "PPid:\t" + parent + "\n");
+        File.WriteAllText(Path.Combine(dir, "cmdline"), "never-report-password");
+        foreach (string inode in inodes)
+        {
+            File.CreateSymbolicLink(Path.Combine(dir, "fd", inode), "socket:[" + inode + "]");
+        }
+    }
+
+    [Fact]
+    public void New_database_candidates_preserve_observed_ports_and_separate_oracle_processes()
+    {
+        string proc = TestPlace.NewFolder("native-db-facts");
+        Server(proc, "1", "sqlservr", "0");
+        Server(proc, "2", "sqlservr", "1", "10", "11");
+        Server(proc, "3", "firebird", "0", "12");
+        Server(proc, "4", "fb_inet_server", "3");
+        Server(proc, "5", "mongod", "0", "13");
+        Server(proc, "6", "tnslsnr", "0", "14");
+        Server(proc, "7", "mongosh", "0");
+        Server(proc, "8", "sqlplus", "0");
+        Server(proc, "9", "sqlite3", "0");
+        var net = Directory.CreateDirectory(Path.Combine(proc, "net")).FullName;
+        File.WriteAllText(Path.Combine(net, "tcp"), "header\n0: 0100007F:9CBC addr 0A _ _ _ _ _ 10\n"
+            + "1: 0100007F:059A addr 0A _ _ _ _ _ 11\n2: 0100007F:0BEB addr 0A _ _ _ _ _ 12\n"
+            + "3: 0100007F:698A addr 0A _ _ _ _ _ 13\n4: 0100007F:05F2 addr 0A _ _ _ _ _ 14\n");
+        File.WriteAllText(Path.Combine(net, "tcp6"), "header\n");
+        File.WriteAllText(Path.Combine(net, "unix"), "header\n");
+        var db = DatabaseDiscovery.Read(proc, Token);
+        Assert.Equal("found", db.State);
+        Assert.Equal(4, db.Candidates.Length);
+        Assert.Equal([1434, 40124], Assert.Single(db.Candidates, c => c.Engine == DbEngines.SqlServer).TcpPorts);
+        Assert.Equal([3051], Assert.Single(db.Candidates, c => c.Engine == DbEngines.Firebird).TcpPorts);
+        Assert.Equal([27018], Assert.Single(db.Candidates, c => c.Engine == DbEngines.MongoDb).TcpPorts);
+        var listener = Assert.Single(db.Candidates, c => c.Engine == DbEngines.Oracle);
+        Assert.Equal("listener", listener.Role);
+        Assert.Equal([1522], listener.TcpPorts);
+
+        Server(proc, "10", "ora_pmon_SECRET", "0");
+        var report = new AnalysisReport(DateTimeOffset.UtcNow, new StorageInventory("found", "overview", [], []),
+            DatabaseDiscovery.Read(proc, Token));
+        var pmon = Assert.Single(report.Databases.Candidates, c => c.Role == "pmon");
+        Assert.Empty(pmon.TcpPorts);
+        Assert.Equal("unknown", pmon.Endpoints);
+        Assert.False(report.DatabaseConnectionAttempted);
+        Assert.Contains("Oracle Net Listener", Commands.FormatAnalysis(report), StringComparison.Ordinal);
+        string json = JsonSerializer.Serialize(report, AnalysisJson.Default.AnalysisReport);
+        Assert.DoesNotContain("SECRET", json, StringComparison.Ordinal);
+        Assert.DoesNotContain("never-report-password", json, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Binary_engines_do_not_fall_back_to_mysql_local_login()
+    {
+        foreach (string engine in DbEngines.LocalEngines.Where(DbEngines.IsBinary))
+        {
+            Assert.Null(DbFinder.LocalAccess(new TaskDatabaseServer { Engine = engine }));
+        }
+
+        Assert.Null(DbFinder.ToolFolder(DbEngines.Sqlite));
+    }
+
     [Fact]
     public void Observed_listeners_are_per_process_without_fallback_ports_or_postgres_workers()
     {
         string proc = TestPlace.NewFolder("database-facts");
         Assert.Equal("unknown", DatabaseDiscovery.Read(proc + "/absent", Token).State);
         Assert.Equal("not_found", DatabaseDiscovery.Read(proc, Token).State);
-        void Server(string pid, string name, string parent, params string[] inodes)
-        {
-            string dir = Directory.CreateDirectory(Path.Combine(proc, pid)).FullName;
-            Directory.CreateDirectory(Path.Combine(dir, "fd"));
-            File.WriteAllText(Path.Combine(dir, "comm"), name + "\n");
-            File.WriteAllText(Path.Combine(dir, "status"), "PPid:\t" + parent + "\n");
-            File.WriteAllText(Path.Combine(dir, "cmdline"), "never-report-password");
-            foreach (string inode in inodes)
-            {
-                File.CreateSymbolicLink(Path.Combine(dir, "fd", inode), "socket:[" + inode + "]");
-            }
-        }
-
-        Server("1", "mariadbd", "0", "33", "34", "35");
-        Server("2", "mariadbd", "0", "36");
-        Server("3", "postgres", "0", "88");
-        Server("4", "postgres", "3");
-        Server("5", "mysqld", "0");
+        Server(proc, "1", "mariadbd", "0", "33", "34", "35");
+        Server(proc, "2", "mariadbd", "0", "36");
+        Server(proc, "3", "postgres", "0", "88");
+        Server(proc, "4", "postgres", "3");
+        Server(proc, "5", "mysqld", "0");
         var net = Directory.CreateDirectory(Path.Combine(proc, "net")).FullName;
         File.WriteAllText(Path.Combine(net, "tcp"), "header\n0: 0100007F:0CEA addr 0A _ _ _ _ _ 33\n"
             + "1: 0100007F:0CEB addr 0A _ _ _ _ _ 36\n2: 0100007F:0CEC addr 01 _ _ _ _ _ 35\n");
@@ -139,7 +198,7 @@ public sealed class AnalysisTests
         File.WriteAllText(Path.Combine(net, "unix"), "header\nu: 2 0 00010000 0001 01 34 /run/first.sock\n"
             + "u: 2 0 00010000 0001 01 88 /run/.s.PGSQL.5432\nu: 2 0 00010000 0001 01 89 /other.sock\n");
         var db = DatabaseDiscovery.Read(proc, Token);
-        Assert.Equal("unknown", db.State); // One visible engine has no confirmed endpoint.
+        Assert.Equal("partial", db.State); // One visible engine has no confirmed endpoint.
         Assert.Equal(4, db.Candidates.Length);
         Assert.Equal([3306], db.Candidates[0].TcpPorts);
         Assert.Equal(["/run/first.sock"], db.Candidates[0].UnixSockets);
@@ -151,7 +210,7 @@ public sealed class AnalysisTests
         Assert.All(db.Candidates, c => Assert.Equal("unknown", c.ApplicationBinding));
         File.Delete(Path.Combine(net, "tcp"));
         var partial = DatabaseDiscovery.Read(proc, Token);
-        Assert.Equal("unknown", partial.State);
+        Assert.Equal("partial", partial.State);
         Assert.Empty(partial.Candidates[0].TcpPorts);
     }
 
@@ -167,7 +226,10 @@ public sealed class AnalysisTests
         Assert.Equal(1, await Commands.RunAsync(["analyze", "--path", "relative"]));
         Assert.Equal(1, await Commands.RunAsync(["analyze", "--path"]));
         Assert.Equal(1, await Commands.RunAsync(["analyze", "--json", "--json"]));
-        Assert.Equal(1, await Commands.RunAsync(["analyze", "--task", "demo"]));
+        Assert.Equal(1, await Commands.RunAsync(["analyze", "--task"]));
+        Assert.Equal(1, await Commands.RunAsync(["analyze", "--check-db"]));
+        Assert.Equal(1, await Commands.RunAsync(["analyze", "--sqlite", "relative"]));
+        Assert.Equal(1, await Commands.RunAsync(["analyze", "--task", "demo", "--sqlite", "/tmp/input"]));
     }
 }
 

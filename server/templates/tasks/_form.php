@@ -412,8 +412,8 @@ foreach ($errors as $error) {
         <template data-row-template="sources"><?= $sourceRow('__i__', ['kind' => 'folder', 'recursive' => true]) ?></template>
         <button type="button" class="secondary" data-add-row="sources"><?= e(t('task_form.add.source')) ?></button>
         <p class="note"><?= e(t('task_form.sources.hint')) ?></p>
-        <?php if (db_servers_label($task) !== ''): ?>
-            <div class="alert alert-info gap-top"><?= e(t('task_form.databases', ['servers' => db_servers_label($task)])) ?></div>
+        <?php if (($databases = db_servers_label($task)) !== ''): ?>
+            <div class="alert alert-info gap-top"><?= e(t('task_form.databases', ['servers' => $databases])) ?></div>
         <?php endif ?>
 
         <label class="check"><input type="checkbox" name="layout[keep_top_dir]" value="1"<?= checked((bool) ($layout['keep_top_dir'] ?? false)) ?>>

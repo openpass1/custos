@@ -534,7 +534,7 @@ internal sealed class SourcesPage : EditorPage
     }
 }
 
-/// <summary>«Базы данных» (section 6.2): MySQL, MariaDB and PostgreSQL servers on this computer, each dumped every run.</summary>
+/// <summary>«Базы данных» (section 6.2): files and servers, each backed up on every run.</summary>
 internal sealed class DatabasesPage : EditorPage
 {
     private readonly CardsItem _cards = new();
@@ -543,11 +543,11 @@ internal sealed class DatabasesPage : EditorPage
     private readonly List<TaskDatabaseServer> _servers = [];
 
     public DatabasesPage(EditorContext context)
-        : base(context, Strings.PageDatabases, "database", Strings.DatabasesNote)
+        : base(context, Strings.PageDatabases, "database", DesktopStrings.DatabasesNote)
     {
         _remoteNote = Note(Strings.DatabasesRemoteNote, Tone.Warning, visible: false);
         Add(_cards);
-        _add = Add(ButtonItem.Of("add", Strings.DbServerAddTitle, () => Safe.Run(AddServerAsync)));
+        _add = Add(ButtonItem.Of("add", DesktopStrings.DbAdd, () => Safe.Run(AddServerAsync)));
         Context.RemoteChanged += (_, _) => UpdateButtons();
     }
 
@@ -570,15 +570,22 @@ internal sealed class DatabasesPage : EditorPage
             ? server.Exclude.Count == 0 ? Strings.DbAll : Strings.Format(Strings.DbAllExcept, string.Join(", ", server.Exclude))
             : Strings.Format(Strings.DbOnly, string.Join(", ", server.Include));
 
-    /// <summary>«MySQL 127.0.0.1:3306».</summary>
-    internal static string DescribeServer(TaskDatabaseServer server) =>
-        string.Concat(DbEngines.Title(server.Engine), " ", server.Host, ":",
-            (server.Port ?? DbEngines.DefaultPort(server.Engine)).ToString(CultureInfo.InvariantCulture));
+    internal static string DescribeServer(TaskDatabaseServer server) => DbEngines.Title(server.Engine) + " " + DbEngines.Address(server);
+
+    private static string Details(TaskDatabaseServer server)
+    {
+        if (DbEngines.IsSingleDatabase(server.Engine))
+        {
+            return server.BinDir;
+        }
+
+        string title = server.Engine == DbEngines.Oracle ? DesktopStrings.DbSchemas : Strings.ColumnDatabases.TrimEnd(':');
+        return title + ": " + DescribeDatabases(server) + Environment.NewLine + server.BinDir;
+    }
 
     private void Fill()
     {
-        _cards.Fill(_servers.Select((server, i) => new CardItem("database", DescribeServer(server),
-            Strings.ColumnDatabases.TrimEnd(':') + ": " + DescribeDatabases(server) + Environment.NewLine + server.BinDir)
+        _cards.Fill(_servers.Select((server, i) => new CardItem("database", DescribeServer(server), Details(server))
         {
             Edit = () => Safe.Run(() => EditServerAsync(i)),
             Delete = () =>

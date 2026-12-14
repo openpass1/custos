@@ -57,6 +57,17 @@ public sealed class DatabasePortTests
             Destinations = [new TaskDestination { Path = TestPlace.NewFolder("backup") }],
             Vss = new VssOptions { Enabled = false }, Verify = new VerifyOptions { EveryRuns = 1 },
         };
+        var report = DatabaseAssessment.TaskSources(new AnalysisReport(DateTimeOffset.UtcNow,
+            new StorageInventory("found", "selected", [], []), inventory), task, platform, _ => null, true, token);
+        Assert.True(report.DatabaseConnectionAttempted);
+        Assert.Equal(2, report.Databases.Sources!.Length);
+        Assert.All(report.Databases.Sources!, source =>
+        {
+            Assert.Equal("verified", source.Readiness.Connection);
+            Assert.Equal("visible", source.Readiness.Selection);
+            Assert.Equal(2, source.Readiness.SelectedCount);
+        });
+
         var log = new Log();
         using var gate = new PauseGate();
         var result = new BackupEngine(platform, new MemoryFileStateStore(), log).Run(new BackupRequest

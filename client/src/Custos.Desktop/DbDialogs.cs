@@ -1,5 +1,6 @@
 using Custos.Core;
 using Custos.Core.Backup;
+using Custos.Core.Databases;
 using Custos.Core.Ipc;
 using Custos.Core.Model;
 using Custos.Gui;
@@ -13,12 +14,23 @@ namespace Custos.Desktop;
 /// </summary>
 internal sealed class DbServerDialog : FormDialog
 {
-    private static readonly string[] Engines = [DbEngines.MySql, DbEngines.MariaDb, DbEngines.PostgreSql];
+    private static readonly string[] Engines = [.. DbEngines.LocalEngines];
 
     private readonly EditorContext _context;
     private readonly TaskDatabaseServer _original;
-    private readonly Credential? _credential;
-    private readonly ChoiceItem _engine = new(L(Strings.DbEngine), [.. Engines.Select(DbEngines.Title)], 0, 260);
+    private readonly ChoiceItem _engine = new(DesktopStrings.DbEngine, [.. Engines.Select(DbEngines.Title)], 0, 260);
+    private readonly RowItem _programs;
+    private readonly NoteItem _help = new(string.Empty);
+    private readonly TextItem _file;
+    private readonly TextItem _service = new(DesktopStrings.DbService, width: 240);
+    private readonly TextItem _directoryObject = new(DesktopStrings.DbDirectoryObject, width: 240) { Help = DesktopStrings.DbDirectoryHelp };
+    private readonly TextItem _backupFolder;
+    private readonly NoteItem _folderNote = new(DesktopStrings.DbSharedPathHelp);
+    private readonly RowItem _endpoint;
+    private readonly CheckItem _withoutAccount = new(string.Empty);
+    private readonly NoteItem _accountNote = new(string.Empty);
+    private readonly RowItem _scope;
+    private readonly NoteItem _listNote = new(string.Empty);
     private readonly TextItem _binDir;
     private readonly TextItem _host = new(L(Strings.DbHost), width: 240) { Help = Strings.DbHostHelp };
     private readonly NumberItem _port = new(L(Strings.DbPort), 3306, 1, 65535, 80);
@@ -32,15 +44,26 @@ internal sealed class DbServerDialog : FormDialog
     private readonly ButtonItem _test;
     private readonly NoteItem _testResult = new(string.Empty) { IsVisible = false };
     private string? _dataDir;
-    private string _shownEngine;
+    private int _connectionVersion;
     private bool _listing;
 
     public DbServerDialog(EditorContext context, TaskDatabaseServer server, bool isNew)
-        : base(isNew ? Strings.DbServerAddTitle : Strings.DbServerEditTitle, 700, sizable: true)
+        : base(isNew ? DesktopStrings.DbAdd : DesktopStrings.DbEdit, 700, sizable: true)
     {
         _context = context;
         _original = server;
-        _credential = context.FindCredential(server.CredentialId);
+        _file = new TextItem(DesktopStrings.DbFile)
+        {
+            ActionIcon = "folder_open",
+            ActionTip = Strings.ButtonBrowse,
+            Action = BrowseFileAsync,
+        };
+        _backupFolder = new TextItem(DesktopStrings.DbBackupFolder)
+        {
+            ActionIcon = "folder_open",
+            ActionTip = Strings.ButtonBrowse,
+            Action = BrowseBackupFolderAsync,
+        };
         _binDir = new TextItem(L(Strings.DbBinDir), width: 330)
         {
             ActionIcon = "folder_open",
@@ -52,44 +75,97 @@ internal sealed class DbServerDialog : FormDialog
         _only = new RadioItem(_choice, Strings.DbChoiceOnly);
         _test = new ButtonItem("network_check", Strings.ButtonTestConnection, TestAsync) { Failed = ex => _testResult.Show(ex.Message, Tone.Error) };
 
+        _programs = new RowItem(_binDir, find);
+        _endpoint = new RowItem(_host, _port);
+        _scope = new RowItem(_all, _only);
         Items.Add(_engine);
-        Items.Add(new RowItem(_binDir, find));
-        Items.Add(new NoteItem(CustosEdition.IsLinux ? DesktopStrings.LinuxDbBinDirHelp : Strings.DbBinDirHelp));
-        Items.Add(new RowItem(_host, _port));
+        Items.Add(_programs);
+        Items.Add(_help);
+        Items.Add(_endpoint);
+        Items.Add(_file);
+        Items.Add(_service);
+        Items.Add(_directoryObject);
+        Items.Add(_backupFolder);
+        Items.Add(_folderNote);
+        Items.Add(_withoutAccount);
         Items.Add(_user);
         Items.Add(_password);
         Items.Add(_noPassword);
-        Items.Add(new NoteItem(_credential is null ? Strings.DbAccountNote : Strings.DbAccountNote + " " + Strings.DbKeepPasswordNote));
-        Items.Add(new RowItem(_all, _only));
-        Items.Add(_databases);
-        Items.Add(new NoteItem(Strings.DbListNote));
+        Items.Add(_accountNote);
+        Items.Add(_scope);
+        Items.Add(_listNote);
         Items.Add(_test);
         Items.Add(_testResult);
+        Items.Add(_databases);
 
         int index = Array.IndexOf(Engines, server.Engine);
         _engine.Load(index >= 0 ? index : 0);
-        _shownEngine = Engine;
+        LoadServer(server);
+        _all.OnChange = ChoiceChanged;
+        _engine.OnChange = () => LoadServer(Engine == _original.Engine ? _original
+            : new TaskDatabaseServer { Engine = Engine, AllDatabases = Engine != DbEngines.Oracle });
+        _noPassword.OnChange = UpdateAccount;
+        _withoutAccount.OnChange = UpdateAccount;
+        foreach (var field in new FieldBase[] { _binDir, _host, _port, _user, _password, _file, _service, _directoryObject, _backupFolder })
+        {
+            field.OnChange = ConnectionChanged;
+        }
+    }
+
+    /// <summary>Keep credentials, paths and selections scoped to the engine they belong to.</summary>
+    private void LoadServer(TaskDatabaseServer server)
+    {
+        bool sqlite = Engine == DbEngines.Sqlite;
+        bool oracle = Engine == DbEngines.Oracle;
+        bool single = DbEngines.IsSingleDatabase(Engine);
+        _programs.IsVisible = _endpoint.IsVisible = !sqlite;
+        _file.IsVisible = single;
+        _file.Label = sqlite ? DesktopStrings.DbFile : DesktopStrings.DbFirebirdPath;
+        _service.IsVisible = _directoryObject.IsVisible = oracle;
+        _backupFolder.IsVisible = _folderNote.IsVisible = oracle || Engine == DbEngines.SqlServer;
+        _host.Help = DbEngines.IsSqlDump(Engine) ? Strings.DbHostHelp : null;
+        _help.Text = Engine switch
+        {
+            DbEngines.Sqlite => DesktopStrings.DbSqliteHelp,
+            DbEngines.SqlServer => DesktopStrings.DbSqlServerHelp,
+            DbEngines.Oracle => DesktopStrings.DbOracleHelp,
+            DbEngines.Firebird => DesktopStrings.DbFirebirdHelp,
+            DbEngines.MongoDb => DesktopStrings.DbMongoHelp,
+            _ => CustosEdition.IsLinux ? DesktopStrings.LinuxDbBinDirHelp : Strings.DbBinDirHelp,
+        };
+        _test.Text = sqlite ? DesktopStrings.DbTestFile : Strings.ButtonTestConnection;
+        _scope.IsVisible = _listNote.IsVisible = !single;
+        _all.Title = oracle ? DesktopStrings.DbAllSchemas : Strings.DbChoiceAll;
+        _only.Title = oracle ? DesktopStrings.DbOnlySchemas : Strings.DbChoiceOnly;
+        _listNote.Text = oracle ? DesktopStrings.DbSchemasNote : DbEngines.IsSqlDump(Engine) ? Strings.DbListNote : DesktopStrings.DbListNote;
+        _file.Load(server.DatabasePath);
+        _service.Load(server.ServiceName);
+        _directoryObject.Load(server.DirectoryObject);
+        _backupFolder.Load(server.BackupDirectory);
         _binDir.Load(server.BinDir);
         _host.Load(server.Host);
         _port.Value = server.Port ?? DbEngines.DefaultPort(Engine);
-        _user.Load(_credential?.User ?? DefaultUser(Engine));
-        _noPassword.Load(_credential is { HasSecret: false });
+        _withoutAccount.IsVisible = Engine is DbEngines.MongoDb or DbEngines.SqlServer;
+        _withoutAccount.Title = Engine == DbEngines.SqlServer ? DesktopStrings.DbIntegratedAuth : DesktopStrings.DbNoCredentials;
+        _withoutAccount.Load(_withoutAccount.IsVisible && server.CredentialId is null);
+        _user.Load(Credential?.User ?? DefaultUser(Engine));
+        _password.Load(string.Empty);
+        _password.Reveal = false;
+        _password.Error = null;
+        _noPassword.Load(DbEngines.IsSqlDump(Engine) && Credential is { HasSecret: false });
+        UpdateAccount();
         _dataDir = server.DataDir;
         (server.AllDatabases ? _all : _only).Load();
+        _databases.Items.Clear();
+        _databases.IsVisible = false;
+        if (single)
+        {
+            return;
+        }
 
-        // A tick always means "dumped": with «Все базы» the stored exclusions are the unticked ones.
         foreach (string name in server.AllDatabases ? server.Exclude : server.Include)
         {
             AddDatabase(name, !server.AllDatabases);
-        }
-
-        UpdatePassword();
-        _all.OnChange = ChoiceChanged;
-        _engine.OnChange = EngineChanged;
-        _noPassword.OnChange = UpdatePassword;
-        foreach (var field in new[] { _binDir, _host, _user, _password })
-        {
-            field.OnChange = () => _testResult.Show(null);
         }
     }
 
@@ -98,10 +174,14 @@ internal sealed class DbServerDialog : FormDialog
 
     private string Engine => Engines[Math.Max(0, _engine.Selected)];
 
+    private Credential? Credential => Engine == _original.Engine ? _context.FindCredential(_original.CredentialId) : null;
+
+    private bool WithoutAccount => Engine == DbEngines.Sqlite || _withoutAccount.On;
+
     /// <summary>The password to store: "" for none, null to keep the stored one.</summary>
     private string? Password => _noPassword.On ? string.Empty : _password.Text.Length > 0 ? _password.Text : null;
 
-    private bool UsesLocalLogin => CustosEdition.IsLinux && _credential is null && Password is null
+    private bool UsesLocalLogin => DbEngines.IsSqlDump(Engine) && CustosEdition.IsLinux && Credential is null && Password is null
         && _user.Value == DefaultUser(Engine) && _host.Value is "localhost" or "127.0.0.1" or "::1" or "[::1]";
 
     protected override async Task<bool> OkAsync()
@@ -114,13 +194,14 @@ internal sealed class DbServerDialog : FormDialog
 
         string? password = Password;
         var server = Build();
-        if (UsesLocalLogin || _credential is { } existing && _user.Value == existing.User && (password is null || password.Length == 0 && !existing.HasSecret))
+        if (WithoutAccount || UsesLocalLogin || Credential is { } existing && _user.Value == existing.User
+            && (password is null || password.Length == 0 && !existing.HasSecret))
         {
             Server = server;
             return true;
         }
 
-        if (_credential is null && password is null)
+        if (Credential is null && password is null)
         {
             _password.Error = Strings.ErrorPasswordRequired;
             return false;
@@ -128,10 +209,10 @@ internal sealed class DbServerDialog : FormDialog
 
         var credential = new Credential
         {
-            Id = _credential?.Id ?? TaskDefinition.NewId(),
+            Id = Credential?.Id ?? TaskDefinition.NewId(),
             Kind = CredentialKinds.Db,
             User = _user.Text.Trim(),
-            ExtensionData = _credential?.ExtensionData,
+            ExtensionData = Credential?.ExtensionData,
         };
         var result = await _context.Monitor.RequestAsync(PipeProtocol.Methods.CredentialSave, new CredentialInput { Credential = credential, Password = password },
             IpcJsonContext.Default.CredentialInput, IpcJsonContext.Default.CredentialSaveResult);
@@ -152,56 +233,90 @@ internal sealed class DbServerDialog : FormDialog
         }
 
         _dataDir = result.DataDir;
+        if (DbEngines.IsSingleDatabase(Engine))
+        {
+            _testResult.Show(Strings.Format(DesktopStrings.DbTestSingle, result.Version), Tone.Ok);
+            return;
+        }
+
         var present = _databases.Items.Select(i => (string)i.Tag!).ToHashSet(StringComparer.Ordinal);
         foreach (string name in result.Databases.Where(n => !present.Contains(n)))
         {
             AddDatabase(name, _all.On);
         }
 
-        _testResult.Show(Strings.Format(Strings.DbTestOk, result.Version, result.Databases.Count)
+        _testResult.Show(Strings.Format(Engine == DbEngines.Oracle ? DesktopStrings.DbTestSchemas : Strings.DbTestOk, result.Version, result.Databases.Count)
             + (result.DataDir is { } dataDir ? Environment.NewLine + Strings.Format(Strings.DbTestDataDir, dataDir) : string.Empty), Tone.Ok);
     }
 
     private static string L(string label) => label.TrimEnd(':', ' ');
 
-    private static string DefaultUser(string engine) => engine == DbEngines.PostgreSql ? "postgres" : "root";
-
-    /// <summary>What is wrong with the fields, in words, or null.</summary>
-    private string? Check()
+    private static string DefaultUser(string engine) => engine switch
     {
+        DbEngines.PostgreSql => "postgres",
+        DbEngines.MySql or DbEngines.MariaDb => "root",
+        _ => string.Empty,
+    };
+
+    /// <summary>The first connection test must work before the user has selected any databases or schemas.</summary>
+    internal string? Check(bool testing = false)
+    {
+        string? problem = DbProviderSettings.Problem(Build());
+        if (problem is not null || Engine == DbEngines.Sqlite)
+        {
+            return problem;
+        }
+
         return _binDir.Value.Length == 0 ? Strings.ErrorDbBinDirRequired
             : !(CustosEdition.IsLinux ? LinuxEditorPaths.IsLocal(_binDir.Value) : PathVariables.LooksAbsolute(_binDir.Value))
                 ? Strings.Format(CustosEdition.IsLinux ? DesktopStrings.LinuxErrorLocalPath : Strings.ErrorPathNotAbsolute, _binDir.Value)
             : string.IsNullOrWhiteSpace(_host.Text) ? Strings.ErrorDbHostRequired
             : !_port.IsValid ? _port.Range()
-            : string.IsNullOrWhiteSpace(_user.Text) ? Strings.ErrorUserRequired
-            : _only.On && !_databases.Items.Any(i => i.On) ? Strings.ErrorDbNothingChosen
+            : !WithoutAccount && string.IsNullOrWhiteSpace(_user.Text) ? Strings.ErrorUserRequired
+            : !WithoutAccount && DbEngines.IsBinary(Engine) && Credential is not { HasSecret: true } && string.IsNullOrEmpty(Password)
+                ? Strings.ErrorPasswordRequired
+            : !testing && !DbEngines.IsSingleDatabase(Engine) && _only.On && !_databases.Items.Any(i => i.On)
+                ? Engine == DbEngines.Oracle ? DesktopStrings.DbSelectSchema : Strings.ErrorDbNothingChosen
             : null;
     }
 
-    /// <summary>The server from the fields; the account is set on OK.</summary>
-    private TaskDatabaseServer Build()
+    /// <summary>The server from the fields; a new account is set on OK.</summary>
+    internal TaskDatabaseServer Build()
     {
-        var chosen = _databases.Items.Where(i => i.On).Select(i => (string)i.Tag!).ToList();
-        var left = _databases.Items.Where(i => !i.On).Select(i => (string)i.Tag!).ToList();
-        return new TaskDatabaseServer
+        bool sqlite = Engine == DbEngines.Sqlite;
+        bool single = DbEngines.IsSingleDatabase(Engine);
+        bool original = _original.Engine == Engine;
+        bool useDefaultPort = (!original || _original.Port is null) && _port.Value == DbEngines.DefaultPort(Engine);
+        var server = new TaskDatabaseServer
         {
             Id = _original.Id,
             Engine = Engine,
-            BinDir = _binDir.Value,
-            Host = _host.Text.Trim(),
-            Port = _original.Port is null && _port.Value == DbEngines.DefaultPort(Engine) ? null : _port.Value,
-            CredentialId = _original.CredentialId,
-            AllDatabases = _all.On,
-            Exclude = _all.On ? left : [.. _original.Exclude],
-            Include = _all.On ? [.. _original.Include] : chosen,
+            BinDir = sqlite ? string.Empty : _binDir.Value,
+            Host = sqlite ? "127.0.0.1" : _host.Text.Trim(),
+            Port = sqlite || useDefaultPort ? null : _port.Value,
+            DatabasePath = single ? _file.Value : null,
+            ServiceName = Engine == DbEngines.Oracle ? _service.Value : null,
+            DirectoryObject = Engine == DbEngines.Oracle ? _directoryObject.Value : null,
+            BackupDirectory = Engine is DbEngines.SqlServer or DbEngines.Oracle ? _backupFolder.Value : null,
+            CredentialId = WithoutAccount ? null : Credential?.Id,
+            AllDatabases = single || _all.On,
             DataDir = _dataDir,
             ExtensionData = _original.ExtensionData,
         };
+        if (!single)
+        {
+            server.Exclude = _all.On ? [.. _databases.Items.Where(i => !i.On).Select(i => (string)i.Tag!)]
+                : original ? [.. _original.Exclude] : [];
+            server.Include = _only.On ? [.. _databases.Items.Where(i => i.On).Select(i => (string)i.Tag!)]
+                : original ? [.. _original.Include] : [];
+        }
+
+        return server;
     }
 
     private void AddDatabase(string name, bool ticked)
     {
+        _databases.IsVisible = true;
         var item = new CheckItem(name, ticked) { Tag = name };
         item.OnChange = () =>
         {
@@ -231,31 +346,48 @@ internal sealed class DbServerDialog : FormDialog
         _listing = false;
     }
 
-    private void UpdatePassword()
+    private void ConnectionChanged()
     {
+        _connectionVersion++;
+        _testResult.Show(null);
+        _dataDir = null;
+        ShowError(null);
+    }
+
+    private void UpdateAccount()
+    {
+        _user.IsVisible = _password.IsVisible = !WithoutAccount;
+        _noPassword.IsVisible = DbEngines.IsSqlDump(Engine);
         _password.IsEnabled = !_noPassword.On;
-        if (_noPassword.On)
+        if (_noPassword.On || WithoutAccount)
         {
             _password.Load(string.Empty);
         }
+
+        string note = DbEngines.IsSqlDump(Engine) ? Strings.DbAccountNote : string.Empty;
+        if (Credential is { HasSecret: true })
+        {
+            note = (note + " " + Strings.DbKeepPasswordNote).Trim();
+        }
+
+        _accountNote.Show(WithoutAccount ? null : note);
+        ConnectionChanged();
     }
 
-    /// <summary>The port and user follow the kind of server while they still have the usual values of the old one.</summary>
-    private void EngineChanged()
+    private async Task BrowseFileAsync()
     {
-        string old = _shownEngine;
-        _shownEngine = Engine;
-        if (_port.Value == DbEngines.DefaultPort(old))
+        if (await PickFileAsync(this, _file.Label!, _file.Value) is { } path)
         {
-            _port.Value = DbEngines.DefaultPort(Engine);
+            _file.Text = path;
         }
+    }
 
-        if (_user.Text.Trim() == DefaultUser(old))
+    private async Task BrowseBackupFolderAsync()
+    {
+        if (await PickFolderAsync(this, DesktopStrings.DbBackupFolder, _backupFolder.Value) is { } folder)
         {
-            _user.Load(DefaultUser(Engine));
+            _backupFolder.Text = folder;
         }
-
-        _testResult.Show(null);
     }
 
     private async Task BrowseAsync()
@@ -275,27 +407,30 @@ internal sealed class DbServerDialog : FormDialog
         }
 
         int index = Array.IndexOf(Engines, found.Engine);
-        if (index >= 0)
+        if (index < 0)
         {
-            _engine.Selected = index;
+            return;
         }
 
+        _engine.Selected = index;
         _binDir.Text = found.BinDir;
         _host.Text = found.Host;
         _port.Value = Math.Clamp(found.Port ?? DbEngines.DefaultPort(found.Engine), 1, 65535);
+        ConnectionChanged();
     }
 
     private async Task TestAsync()
     {
-        if (Check() is { } problem)
+        if (Check(testing: true) is { } problem)
         {
             _testResult.Show(problem, Tone.Error);
             return;
         }
 
-        var account = UsesLocalLogin ? null : new CredentialInput
+        int version = _connectionVersion;
+        var account = WithoutAccount || UsesLocalLogin ? null : new CredentialInput
         {
-            Credential = new Credential { Id = _credential?.Id ?? TaskDefinition.NewId(), Kind = CredentialKinds.Db, User = _user.Text.Trim() },
+            Credential = new Credential { Id = Credential?.Id ?? TaskDefinition.NewId(), Kind = CredentialKinds.Db, User = _user.Text.Trim() },
             Password = Password,
         };
         _testResult.Show(Strings.TestRunning, Tone.Plain);
@@ -309,11 +444,17 @@ internal sealed class DbServerDialog : FormDialog
                 ProfileSid = _context.ProfileSid,
             },
                 IpcJsonContext.Default.DbTestRequest, IpcJsonContext.Default.DbTestResult, TimeSpan.FromMinutes(2));
-            ShowTest(result);
+            if (version == _connectionVersion)
+            {
+                ShowTest(result);
+            }
         }
         catch (ServiceUnavailableException ex)
         {
-            _testResult.Show(ex.Message, Tone.Error);
+            if (version == _connectionVersion)
+            {
+                _testResult.Show(ex.Message, Tone.Error);
+            }
         }
     }
 }
@@ -358,12 +499,15 @@ internal sealed class DbFindDialog : FormDialog
         {
             string title = DbEngines.Title(server.Engine) + (server.Version is { Length: > 0 } version ? " " + version : string.Empty);
             string where = server.Running ? $"{title} — {server.Host}:{server.Port}" : title;
-            var item = new RadioItem(_found, where, (server.Running ? Strings.DbRunning : Strings.DbNotRunning) + " · " + server.BinDir,
+            string status = server.Running ? Strings.DbRunning
+                : DbEngines.IsBinary(server.Engine) ? DesktopStrings.DbToolsFound : Strings.DbNotRunning;
+            string tools = string.IsNullOrWhiteSpace(server.BinDir) ? DesktopStrings.DbToolsMissing : server.BinDir;
+            var item = new RadioItem(_found, where, status + " · " + tools,
                 on: Items.Count == _first) { Tag = server };
             Items.Add(item);
         }
 
-        _status.Show(result.Servers.Count == 0 ? Strings.DbFindNothing : null, Tone.Plain);
+        _status.Show(result.Servers.Count == 0 ? DesktopStrings.DbFindNothing : null, Tone.Plain);
         OkButton.IsEnabled = result.Servers.Count > 0;
     }
 
