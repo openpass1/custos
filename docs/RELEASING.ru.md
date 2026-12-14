@@ -4,6 +4,9 @@
 
 После слияния изменений запустите [Actions → Release](https://github.com/openpass1/custos/actions/workflows/release.yml)
 из ветки `main`. Укажите версию из верхнего раздела журнала изменений нужного компонента.
+Для полного выпуска запустите **Run workflow** три раза. Выберите `server` для Monitor,
+`client` со всеми четырьмя галочками для Windows, macOS и Linux, затем `client-legacy` для Legacy.
+У каждого компонента свой номер версии и отдельный черновик. Галочки платформ учитываются только для `client`.
 
 | Что выпускаем | Что выбрать | Какие файлы проверить в черновике |
 | --- | --- | --- |
@@ -12,7 +15,7 @@
 | Linux-агент | `client` и **Linux**. Снимите **Linux Desktop**, если выпускаете только серверный агент | `custos-linux-<версия>.zip`, `custos-linux-x64.tar.gz` и `custos-linux-arm64.tar.gz` |
 | Linux Desktop | `client`, **Linux** и **Linux Desktop** | Файлы Linux-агента, пакеты DEB и RPM и архивы графического окна для x64 и ARM64 |
 | Windows 7 SP1 и 8.1 | `client-legacy` | `CUSTOS-Legacy-Setup-<версия>.exe` и `custos-legacy-<версия>.zip` |
-| CUSTOS Monitor | `server` | `custos-server-<версия>.zip` и `install.sh` |
+| CUSTOS Monitor | `server` | `custos-server-<версия>.zip`, `install.sh` и `CUSTOS-Monitor-Setup-<версия>-x64.exe` |
 
 ## Выбрать версию
 

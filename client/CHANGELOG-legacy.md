@@ -15,6 +15,18 @@ How to write it:
 This edition is the program for Windows 10 and 11 built for old Windows; its changes usually repeat
 [CHANGELOG.md](CHANGELOG.md), less what this edition does not have.
 
+## 1.1.4
+
+### Improved
+- Refresh the operating system shown in Monitor after the service restarts.
+
+### Fixed
+- Fix the WmiNetUtilsHelper startup error that could stop a backup on Windows 7 before any files were copied.
+- Check each destination for missing incremental backups before restoring a file from an older version.
+- Track deleted files and changes reverted to the original version in differential backups.
+- Run scheduled checks even when source files have not changed and keep older backups if verification fails.
+- Check SQL dumps for incomplete data even when 7-Zip writes the manifest before the dump.
+
 ## 1.1.3
 
 ### Added

@@ -12,6 +12,20 @@ How to write it:
 
 `.github/release-notes.sh` prints the text of a release and checks these rules; CI runs it on every change.
 
+## 1.5.6
+
+### Added
+- See the operating system, client type and version in separate columns and expand the OS details on the Machines page.
+- Search machines by operating system or client type, including Legacy and the Linux installation type.
+
+### Improved
+- Show whether a Linux agent runs on its own, comes with CUSTOS Desktop or has a separate desktop app.
+
+### Fixed
+- Distinguish client installers from update packages when showing which files are already on the server.
+- Keep backup inventories, free space and verification results tied to the correct task settings and destination.
+- Keep pending schedule checks after a monitoring interruption and prevent late reports from clearing newer problems.
+
 ## 1.5.5
 
 ### Added

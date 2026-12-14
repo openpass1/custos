@@ -16,6 +16,23 @@ How to write it:
 
 The edition for Windows 7 and 8.1 has its own file, [CHANGELOG-legacy.md](CHANGELOG-legacy.md).
 
+## 1.7.4
+
+### Improved
+- Report the operating system to Monitor after the service restarts, without registering the machine again.
+- Linux: Report whether the machine uses a standalone agent, CUSTOS Desktop or a standalone agent with the desktop app.
+- Check mounted sources before copying files or removing older backups.
+
+### Fixed
+- Check incremental backup chains at each destination so a missing backup cannot silently restore an older file.
+- Track deleted files and changes reverted to the original version in differential backups.
+- Run scheduled checks even when source files have not changed and keep older backups if verification fails.
+- Select the requested local MySQL or MariaDB instance on a custom port and check SQL dumps for incomplete data.
+- Windows: Fix shadow copy creation on systems where the WMI helper could not start.
+- macOS: Detect mounted folders missing from the APFS snapshot of the startup disk.
+- Linux: Read nested filesystems from their own snapshots and stop if a previously recorded source mount disappears.
+- Linux: Restore the previous installation if the upgraded service cannot start.
+
 ## 1.7.3
 
 ### Added
