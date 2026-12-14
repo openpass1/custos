@@ -40,9 +40,15 @@ internal sealed partial class AgentService
                     throw new AgentRequestException(PipeProtocol.Errors.Invalid,
                         LinuxStrings.Format(LinuxStrings.AnalyzeTooMany, DatabaseAssessment.MaxSources));
                 }
-                var report = LinuxInventory.Collect(request.SqliteFile is { } file ? [.. request.Paths, file] : request.Paths, token);
+                var apps = request.HasApplications ? ApplicationInventory.Read(request, task, token) : null;
+                string[] paths = request.SqliteFile is { } file ? [.. request.Paths, file] : request.Paths;
+                var report = LinuxInventory.Collect(apps?.WithPaths(paths) ?? paths, token);
                 if (task is null)
                 {
+                    if (apps is not null)
+                    {
+                        return apps.Attach(report);
+                    }
                     return request.SqliteFile is { } sqlite ? DatabaseAssessment.FileSource(report, sqlite, token) : report;
                 }
 
@@ -51,8 +57,12 @@ internal sealed partial class AgentService
                 {
                     throw Changed();
                 }
-                var checkedReport = DatabaseAssessment.TaskSources(report, task, Platform, _config.GetCredential, request.CheckDatabases, token);
-                return _config.GetTask(task.Id)?.Revision == task.Revision ? checkedReport : throw Changed();
+                var checkedReport = DatabaseAssessment.TaskSources(report, task, Platform, _config.GetCredential, request.CheckDatabases, token, apps);
+                if (_config.GetTask(task.Id)?.Revision != task.Revision)
+                {
+                    throw Changed();
+                }
+                return apps?.Attach(checkedReport) ?? checkedReport;
             }
             finally
             {

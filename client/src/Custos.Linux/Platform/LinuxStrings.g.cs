@@ -383,7 +383,7 @@ static partial class LinuxStrings
     /// <summary>This Linux update contains only the archive agent. In Monitor, select a Linux release that includes desktop...</summary>
     public static string DesktopUpdateUnavailable => Get(nameof(DesktopUpdateUnavailable));
 
-    /// <summary>custos analyze [--path /path]... [--sqlite /file | --task NAME_OR_ID [--check-db]] [--json]</summary>
+    /// <summary>custos analyze [--path /path]... [--wordpress /site]... [--sites /parent] [--dovecot /config-folder] [--com...</summary>
     public static string AnalyzeUsage => Get(nameof(AnalyzeUsage));
 
     /// <summary>Another analysis is in progress. Try again later.</summary>
@@ -574,4 +574,211 @@ static partial class LinuxStrings
 
     /// <summary>Export permissions, data consistency and restore have not been tested.</summary>
     public static string AnalyzeNoExport => Get(nameof(AnalyzeNoExport));
+
+    /// <summary>Application plans for review</summary>
+    public static string AppPlans => Get(nameof(AppPlans));
+
+    /// <summary>Reading selected configuration and filesystem metadata. No connection or backup requested.</summary>
+    public static string AppScope => Get(nameof(AppScope));
+
+    /// <summary>Select a complete JSON report for the same application roots.</summary>
+    public static string AppBadBaseline => Get(nameof(AppBadBaseline));
+
+    /// <summary>Update the Linux agent to inspect applications.</summary>
+    public static string AppUnavailable => Get(nameof(AppUnavailable));
+
+    /// <summary>Review incomplete. Check access, links and limits.</summary>
+    public static string AppIncomplete => Get(nameof(AppIncomplete));
+
+    /// <summary>No application configurations identified.</summary>
+    public static string AppNoPlans => Get(nameof(AppNoPlans));
+
+    /// <summary>Differences from the reference report</summary>
+    public static string AppChanges => Get(nameof(AppChanges));
+
+    /// <summary>No differences found within the observed scope.</summary>
+    public static string AppUnchangedSummary => Get(nameof(AppUnchangedSummary));
+
+    /// <summary>Review paths, per-user overrides and consistency before backing up. The analysis never starts a backup or v...</summary>
+    public static string AppNote => Get(nameof(AppNote));
+
+    /// <summary>Database</summary>
+    public static string AppDb => Get(nameof(AppDb));
+
+    /// <summary>Task source</summary>
+    public static string AppBinding => Get(nameof(AppBinding));
+
+    /// <summary>Check</summary>
+    public static string AppNotice => Get(nameof(AppNotice));
+
+    /// <summary>Site root</summary>
+    public static string AppSite => Get(nameof(AppSite));
+
+    /// <summary>Configuration</summary>
+    public static string AppConfig => Get(nameof(AppConfig));
+
+    /// <summary>Site content</summary>
+    public static string AppContent => Get(nameof(AppContent));
+
+    /// <summary>Uploads</summary>
+    public static string AppUploads => Get(nameof(AppUploads));
+
+    /// <summary>Mailboxes</summary>
+    public static string AppMail => Get(nameof(AppMail));
+
+    /// <summary>Home directories</summary>
+    public static string AppHome => Get(nameof(AppHome));
+
+    /// <summary>Mail archive</summary>
+    public static string AppArchive => Get(nameof(AppArchive));
+
+    /// <summary>Indexes</summary>
+    public static string AppIndex => Get(nameof(AppIndex));
+
+    /// <summary>Control files</summary>
+    public static string AppControl => Get(nameof(AppControl));
+
+    /// <summary>Confirm the socket or TCP host and port manually</summary>
+    public static string AppTransportUncertain => Get(nameof(AppTransportUncertain));
+
+    /// <summary>No saved task selected</summary>
+    public static string AppNoTask => Get(nameof(AppNoTask));
+
+    /// <summary>No matching task endpoint confirmed</summary>
+    public static string AppNoMatch => Get(nameof(AppNoMatch));
+
+    /// <summary>Multiple matching sources</summary>
+    public static string AppAmbiguous => Get(nameof(AppAmbiguous));
+
+    /// <summary>address matches</summary>
+    public static string AppConfigured => Get(nameof(AppConfigured));
+
+    /// <summary>not visible with this account</summary>
+    public static string AppNotVisible => Get(nameof(AppNotVisible));
+
+    /// <summary>confirm name case rules</summary>
+    public static string AppCaseUnknown => Get(nameof(AppCaseUnknown));
+
+    /// <summary>included in selection</summary>
+    public static string AppSelected => Get(nameof(AppSelected));
+
+    /// <summary>outside selection</summary>
+    public static string AppExcluded => Get(nameof(AppExcluded));
+
+    /// <summary>one database selected</summary>
+    public static string AppSingle => Get(nameof(AppSingle));
+
+    /// <summary>all databases except exclusions</summary>
+    public static string AppAll => Get(nameof(AppAll));
+
+    /// <summary>other databases also selected</summary>
+    public static string AppMultiple => Get(nameof(AppMultiple));
+
+    /// <summary>SQL dumps also include server accounts and grants.</summary>
+    public static string AppServerAccounts => Get(nameof(AppServerAccounts));
+
+    /// <summary>SQL dumps also include cluster roles and tablespaces.</summary>
+    public static string AppClusterGlobals => Get(nameof(AppClusterGlobals));
+
+    /// <summary>Some configuration files could not be checked.</summary>
+    public static string AppConfigIncomplete => Get(nameof(AppConfigIncomplete));
+
+    /// <summary>Path or mount could not be confirmed</summary>
+    public static string AppPathUnconfirmed => Get(nameof(AppPathUnconfirmed));
+
+    /// <summary>Check connection details in the task source section.</summary>
+    public static string AppProbeIncomplete => Get(nameof(AppProbeIncomplete));
+
+    /// <summary>New application</summary>
+    public static string AppAdded => Get(nameof(AppAdded));
+
+    /// <summary>Application no longer found</summary>
+    public static string AppRemoved => Get(nameof(AppRemoved));
+
+    /// <summary>Application could not be checked</summary>
+    public static string AppNotObserved => Get(nameof(AppNotObserved));
+
+    /// <summary>Composition or observations changed</summary>
+    public static string AppChanged => Get(nameof(AppChanged));
+
+    /// <summary>No changes observed</summary>
+    public static string AppUnchanged => Get(nameof(AppUnchanged));
+
+    /// <summary>Recheck data before copying</summary>
+    public static string AppBlocked => Get(nameof(AppBlocked));
+
+    /// <summary>Database name or address changed</summary>
+    public static string AppDatabaseChanged => Get(nameof(AppDatabaseChanged));
+
+    /// <summary>Task selection or visibility changed</summary>
+    public static string AppBindingChanged => Get(nameof(AppBindingChanged));
+
+    /// <summary>Review notes changed</summary>
+    public static string AppObservationsChanged => Get(nameof(AppObservationsChanged));
+
+    /// <summary>New path</summary>
+    public static string AppPathAdded => Get(nameof(AppPathAdded));
+
+    /// <summary>Path dropped from plan</summary>
+    public static string AppPathRemoved => Get(nameof(AppPathRemoved));
+
+    /// <summary>Resolved path changed</summary>
+    public static string AppTargetChanged => Get(nameof(AppTargetChanged));
+
+    /// <summary>Missing mount</summary>
+    public static string AppMountMissing => Get(nameof(AppMountMissing));
+
+    /// <summary>New mount</summary>
+    public static string AppMountAdded => Get(nameof(AppMountAdded));
+
+    /// <summary>Different filesystem or mounted directory</summary>
+    public static string AppMountReplaced => Get(nameof(AppMountReplaced));
+
+    /// <summary>Confirm wp-config.php settings manually.</summary>
+    public static string AppWpConfigUnsupported => Get(nameof(AppWpConfigUnsupported));
+
+    /// <summary>Confirm the WordPress database and endpoint.</summary>
+    public static string AppWpDatabaseUnknown => Get(nameof(AppWpDatabaseUnknown));
+
+    /// <summary>Confirm the content directory.</summary>
+    public static string AppWpContentUnknown => Get(nameof(AppWpContentUnknown));
+
+    /// <summary>Confirm the uploads directory.</summary>
+    public static string AppWpUploadsUnknown => Get(nameof(AppWpUploadsUnknown));
+
+    /// <summary>Default uploads path assumed. Check upload_path and plugin settings.</summary>
+    public static string AppWpUploadsDefault => Get(nameof(AppWpUploadsDefault));
+
+    /// <summary>Multisite requires a per-site review.</summary>
+    public static string AppWpMultisite => Get(nameof(AppWpMultisite));
+
+    /// <summary>Review Dovecot configuration and include files.</summary>
+    public static string AppDovecotConfig => Get(nameof(AppDovecotConfig));
+
+    /// <summary>Dovecot configuration exceeds analysis limits.</summary>
+    public static string AppDovecotLimit => Get(nameof(AppDovecotLimit));
+
+    /// <summary>Maildir location not established.</summary>
+    public static string AppMailLocation => Get(nameof(AppMailLocation));
+
+    /// <summary>Only the common mailbox root is known. Check individual paths.</summary>
+    public static string AppMailTemplate => Get(nameof(AppMailTemplate));
+
+    /// <summary>Check conditional and per-user settings.</summary>
+    public static string AppMailOverrides => Get(nameof(AppMailOverrides));
+
+    /// <summary>Confirm how mail accounts are stored and their database address.</summary>
+    public static string AppMailSql => Get(nameof(AppMailSql));
+
+    /// <summary>Multiple mail database endpoints require review.</summary>
+    public static string AppMailSqlAmbiguous => Get(nameof(AppMailSqlAmbiguous));
+
+    /// <summary>Expected mount</summary>
+    public static string AppExpected => Get(nameof(AppExpected));
+
+    /// <summary>Current filesystem</summary>
+    public static string AppActual => Get(nameof(AppActual));
+
+    /// <summary>Another application refers to this database. The whole database is exported, including tables with other pr...</summary>
+    public static string AppSharedDatabase => Get(nameof(AppSharedDatabase));
 }

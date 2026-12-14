@@ -131,7 +131,7 @@ CliUpdatePasswordPrompt	Program password (input is hidden):	Пароль про�
 CliUpdatePasswordCancelled	no program password was entered	пароль программы не введён
 DesktopUpdateUnavailable	This Linux update contains only the archive agent. In Monitor, select a Linux release that includes desktop packages for managed updates.	Это обновление Linux предназначено только для агента из архива. В Monitor выберите выпуск Linux с пакетами рабочего стола для управляемого обновления.
 # Passive Linux inventory
-AnalyzeUsage	custos analyze [--path /path]... [--sqlite /file | --task NAME_OR_ID [--check-db]] [--json]\nInspect mounts and database processes as administrator. Up to 16 local paths. --sqlite checks file metadata only. --check-db explicitly opens the saved task's databases, including remote servers. No exports or restore tests.	custos analyze [--path /путь]... [--sqlite /файл | --task ИМЯ_ИЛИ_ID [--check-db]] [--json]\nАнализ томов и процессов СУБД для администратора. До 16 локальных путей. --sqlite проверяет только метаданные файла. --check-db открывает базы сохранённого задания, включая удалённые серверы. Выгрузка и восстановление не выполняются.
+AnalyzeUsage	custos analyze [--path /path]... [--wordpress /site]... [--sites /parent] [--dovecot /config-folder] [--compare report.json] [--sqlite /file | --task NAME_OR_ID [--check-db]] [--json]\nInspect mounts and database processes as administrator. Up to 16 local paths. --sqlite checks file metadata only. --check-db explicitly opens the saved task's databases, including remote servers. No exports or restore tests.	custos analyze [--path /путь]... [--wordpress /сайт]... [--sites /каталог] [--dovecot /папка-конфигурации] [--compare отчёт.json] [--sqlite /файл | --task ИМЯ_ИЛИ_ID [--check-db]] [--json]\nАнализ томов и процессов СУБД для администратора. До 16 локальных путей. --sqlite проверяет только метаданные файла. --check-db открывает базы сохранённого задания, включая удалённые серверы. Выгрузка и восстановление не выполняются.
 AnalyzeBusy	Another analysis is in progress. Try again later.	Анализ уже выполняется. Повторите позже.
 AnalyzeTimeout	Analysis timed out. No current report is available.	Истекло время анализа. Актуального отчёта нет.
 AnalyzeTitle	Linux · Local inventory · {0}	Linux · Локальный анализ · {0}
@@ -195,3 +195,72 @@ AnalyzeVisible	visible to this account	видны при этом подключ
 AnalyzeEmpty	no visible objects selected	нет доступных объектов в выборке
 AnalyzeMissingSelection	some requested objects are missing or hidden	часть объектов отсутствует или скрыта
 AnalyzeNoExport	Export permissions, data consistency and restore have not been tested.	Права на выгрузку, согласованность данных и восстановление не проверялись.
+AppPlans	Application plans for review	Планы приложений для проверки
+AppScope	Reading selected configuration and filesystem metadata. No connection or backup requested.	Читаем выбранные настройки и метаданные. Без подключений и копирования.
+AppBadBaseline	Select a complete JSON report for the same application roots.	Укажите полный отчёт JSON для тех же каталогов приложений.
+AppUnavailable	Update the Linux agent to inspect applications.	Для анализа приложений обновите службу Linux.
+AppIncomplete	Review incomplete. Check access, links and limits.	Обзор неполный. Проверьте доступ, ссылки и ограничения.
+AppNoPlans	No application configurations identified.	Конфигурации приложений не найдены.
+AppChanges	Differences from the reference report	Отличия от выбранного отчёта
+AppUnchangedSummary	No differences found within the observed scope.	В доступной области отличий не найдено.
+AppNote	Review paths, per-user overrides and consistency before backing up. The analysis never starts a backup or verifies export rights.	До копирования проверьте пути, индивидуальные настройки и согласованность. Анализ не запускает задание и не проверяет права на выгрузку.
+AppDb	Database	База
+AppBinding	Task source	Источник задания
+AppNotice	Check	Уточнить
+AppSite	Site root	Корень сайта
+AppConfig	Configuration	Настройки
+AppContent	Site content	Содержимое сайта
+AppUploads	Uploads	Загрузки
+AppMail	Mailboxes	Почтовые ящики
+AppHome	Home directories	Домашние каталоги
+AppArchive	Mail archive	Архив почты
+AppIndex	Indexes	Индексы
+AppControl	Control files	Служебные файлы
+AppTransportUncertain	Confirm the socket or TCP host and port manually	Уточните сокет или адрес и порт TCP
+AppNoTask	No saved task selected	Задание для сверки не выбрано
+AppNoMatch	No matching task endpoint confirmed	Совпадение с адресом источника не подтверждено
+AppAmbiguous	Multiple matching sources	Адрес подходит нескольким источникам
+AppConfigured	address matches	адрес совпадает
+AppNotVisible	not visible with this account	не видна при этом подключении
+AppCaseUnknown	confirm name case rules	уточните правила регистра
+AppSelected	included in selection	входит в выборку
+AppExcluded	outside selection	вне выборки
+AppSingle	one database selected	выбрана одна база
+AppAll	all databases except exclusions	все базы с учётом исключений
+AppMultiple	other databases also selected	выбрано несколько баз
+AppServerAccounts	SQL dumps also include server accounts and grants.	Выгрузка SQL также включает общие учётные записи и права сервера.
+AppClusterGlobals	SQL dumps also include cluster roles and tablespaces.	Выгрузка SQL также включает роли и табличные пространства кластера.
+AppConfigIncomplete	Some configuration files could not be checked.	Часть файлов настроек не удалось проверить.
+AppPathUnconfirmed	Path or mount could not be confirmed	Путь или том не подтверждён
+AppProbeIncomplete	Check connection details in the task source section.	Проверьте подключение в разделе источников задания.
+AppAdded	New application	Новое приложение
+AppRemoved	Application no longer found	Приложение больше не найдено
+AppNotObserved	Application could not be checked	Приложение не удалось проверить
+AppChanged	Composition or observations changed	Состав или результаты проверки изменились
+AppUnchanged	No changes observed	Без видимых изменений
+AppBlocked	Recheck data before copying	Перед копированием нужна проверка данных
+AppDatabaseChanged	Database name or address changed	Изменилось имя базы или адрес сервера
+AppBindingChanged	Task selection or visibility changed	Изменились параметры выборки или видимость базы
+AppObservationsChanged	Review notes changed	Изменились замечания к плану
+AppPathAdded	New path	Новый путь
+AppPathRemoved	Path dropped from plan	Путь пропал из плана
+AppTargetChanged	Resolved path changed	Изменился фактический путь
+AppMountMissing	Missing mount	Том отключён или недоступен
+AppMountAdded	New mount	Новый том
+AppMountReplaced	Different filesystem or mounted directory	Изменилась файловая система или подключённая папка
+AppWpConfigUnsupported	Confirm wp-config.php settings manually.	Проверьте параметры wp-config.php вручную.
+AppWpDatabaseUnknown	Confirm the WordPress database and endpoint.	Уточните имя и адрес базы WordPress.
+AppWpContentUnknown	Confirm the content directory.	Уточните каталог содержимого сайта.
+AppWpUploadsUnknown	Confirm the uploads directory.	Уточните каталог загрузок.
+AppWpUploadsDefault	Default uploads path assumed. Check upload_path and plugin settings.	Предполагается стандартный путь загрузок. Проверьте upload_path и настройки расширений.
+AppWpMultisite	Multisite requires a per-site review.	В сети Multisite нужна проверка каждого сайта.
+AppDovecotConfig	Review Dovecot configuration and include files.	Проверьте настройки Dovecot и подключаемые файлы.
+AppDovecotLimit	Dovecot configuration exceeds analysis limits.	Превышен лимит анализа настроек Dovecot.
+AppMailLocation	Maildir location not established.	Не удалось установить путь Maildir.
+AppMailTemplate	Only the common mailbox root is known. Check individual paths.	Виден общий корень ящиков. Проверьте индивидуальные пути.
+AppMailOverrides	Check conditional and per-user settings.	Проверьте условные настройки и исключения для пользователей.
+AppMailSql	Confirm how mail accounts are stored and their database address.	Уточните хранение учётных записей и адрес базы почты.
+AppMailSqlAmbiguous	Multiple mail database endpoints require review.	Для почты найдено несколько возможных источников БД.
+AppExpected	Expected mount	Ожидался том
+AppActual	Current filesystem	Сейчас доступна файловая система
+AppSharedDatabase	Another application refers to this database. The whole database is exported, including tables with other prefixes.	Эта база указана и у другого приложения. В копию войдёт вся база, включая таблицы с другими префиксами.

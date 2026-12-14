@@ -43,7 +43,7 @@ internal static class DatabaseAssessment
     }
 
     internal static AnalysisReport TaskSources(AnalysisReport report, TaskDefinition task, IBackupPlatform platform,
-        Func<string, Credential?> credential, bool checkDatabases, CancellationToken token)
+        Func<string, Credential?> credential, bool checkDatabases, CancellationToken token, ApplicationInventory? applications = null)
     {
         var sources = new List<DatabaseSource>();
         var variables = PathVariables.For(platform, task, report.ObservedAt.LocalDateTime);
@@ -72,7 +72,7 @@ internal static class DatabaseAssessment
                 }
                 else
                 {
-                    facts = Probe(facts, server, platform, budget.Token, ref attempted);
+                    facts = Probe(facts, server, platform, ref attempted, applications, sources.Count + 1, budget.Token);
                 }
             }
 
@@ -158,7 +158,7 @@ internal static class DatabaseAssessment
     }
 
     private static DatabaseReadiness Probe(DatabaseReadiness facts, TaskDatabaseServer server, IBackupPlatform platform,
-        CancellationToken token, ref bool attempted)
+        ref bool attempted, ApplicationInventory? applications, int number, CancellationToken token)
     {
         using var limit = CancellationTokenSource.CreateLinkedTokenSource(token);
         limit.CancelAfter(TimeSpan.FromSeconds(12));
@@ -170,6 +170,7 @@ internal static class DatabaseAssessment
             attempted = true;
             var info = client.Inspect(limit.Token);
             limit.Token.ThrowIfCancellationRequested();
+            applications?.Observe(number, server, info);
             return Selection(facts, server, info);
         }
         catch (OperationCanceledException) when (limit.IsCancellationRequested)

@@ -441,7 +441,7 @@ ssh -N -o ExitOnForwardFailure=yes -L 127.0.0.1:{0}:127.0.0.1:{0} USER@SERVER
     <value>Это обновление Linux предназначено только для агента из архива. В Monitor выберите выпуск Linux с пакетами рабочего стола для управляемого обновления.</value>
   </data>
   <data name="AnalyzeUsage" xml:space="preserve">
-    <value>custos analyze [--path /путь]... [--sqlite /файл | --task ИМЯ_ИЛИ_ID [--check-db]] [--json]
+    <value>custos analyze [--path /путь]... [--wordpress /сайт]... [--sites /каталог] [--dovecot /папка-конфигурации] [--compare отчёт.json] [--sqlite /файл | --task ИМЯ_ИЛИ_ID [--check-db]] [--json]
 Анализ томов и процессов СУБД для администратора. До 16 локальных путей. --sqlite проверяет только метаданные файла. --check-db открывает базы сохранённого задания, включая удалённые серверы. Выгрузка и восстановление не выполняются.</value>
   </data>
   <data name="AnalyzeBusy" xml:space="preserve">
@@ -632,5 +632,212 @@ ssh -N -o ExitOnForwardFailure=yes -L 127.0.0.1:{0}:127.0.0.1:{0} USER@SERVER
   </data>
   <data name="AnalyzeNoExport" xml:space="preserve">
     <value>Права на выгрузку, согласованность данных и восстановление не проверялись.</value>
+  </data>
+  <data name="AppPlans" xml:space="preserve">
+    <value>Планы приложений для проверки</value>
+  </data>
+  <data name="AppScope" xml:space="preserve">
+    <value>Читаем выбранные настройки и метаданные. Без подключений и копирования.</value>
+  </data>
+  <data name="AppBadBaseline" xml:space="preserve">
+    <value>Укажите полный отчёт JSON для тех же каталогов приложений.</value>
+  </data>
+  <data name="AppUnavailable" xml:space="preserve">
+    <value>Для анализа приложений обновите службу Linux.</value>
+  </data>
+  <data name="AppIncomplete" xml:space="preserve">
+    <value>Обзор неполный. Проверьте доступ, ссылки и ограничения.</value>
+  </data>
+  <data name="AppNoPlans" xml:space="preserve">
+    <value>Конфигурации приложений не найдены.</value>
+  </data>
+  <data name="AppChanges" xml:space="preserve">
+    <value>Отличия от выбранного отчёта</value>
+  </data>
+  <data name="AppUnchangedSummary" xml:space="preserve">
+    <value>В доступной области отличий не найдено.</value>
+  </data>
+  <data name="AppNote" xml:space="preserve">
+    <value>До копирования проверьте пути, индивидуальные настройки и согласованность. Анализ не запускает задание и не проверяет права на выгрузку.</value>
+  </data>
+  <data name="AppDb" xml:space="preserve">
+    <value>База</value>
+  </data>
+  <data name="AppBinding" xml:space="preserve">
+    <value>Источник задания</value>
+  </data>
+  <data name="AppNotice" xml:space="preserve">
+    <value>Уточнить</value>
+  </data>
+  <data name="AppSite" xml:space="preserve">
+    <value>Корень сайта</value>
+  </data>
+  <data name="AppConfig" xml:space="preserve">
+    <value>Настройки</value>
+  </data>
+  <data name="AppContent" xml:space="preserve">
+    <value>Содержимое сайта</value>
+  </data>
+  <data name="AppUploads" xml:space="preserve">
+    <value>Загрузки</value>
+  </data>
+  <data name="AppMail" xml:space="preserve">
+    <value>Почтовые ящики</value>
+  </data>
+  <data name="AppHome" xml:space="preserve">
+    <value>Домашние каталоги</value>
+  </data>
+  <data name="AppArchive" xml:space="preserve">
+    <value>Архив почты</value>
+  </data>
+  <data name="AppIndex" xml:space="preserve">
+    <value>Индексы</value>
+  </data>
+  <data name="AppControl" xml:space="preserve">
+    <value>Служебные файлы</value>
+  </data>
+  <data name="AppTransportUncertain" xml:space="preserve">
+    <value>Уточните сокет или адрес и порт TCP</value>
+  </data>
+  <data name="AppNoTask" xml:space="preserve">
+    <value>Задание для сверки не выбрано</value>
+  </data>
+  <data name="AppNoMatch" xml:space="preserve">
+    <value>Совпадение с адресом источника не подтверждено</value>
+  </data>
+  <data name="AppAmbiguous" xml:space="preserve">
+    <value>Адрес подходит нескольким источникам</value>
+  </data>
+  <data name="AppConfigured" xml:space="preserve">
+    <value>адрес совпадает</value>
+  </data>
+  <data name="AppNotVisible" xml:space="preserve">
+    <value>не видна при этом подключении</value>
+  </data>
+  <data name="AppCaseUnknown" xml:space="preserve">
+    <value>уточните правила регистра</value>
+  </data>
+  <data name="AppSelected" xml:space="preserve">
+    <value>входит в выборку</value>
+  </data>
+  <data name="AppExcluded" xml:space="preserve">
+    <value>вне выборки</value>
+  </data>
+  <data name="AppSingle" xml:space="preserve">
+    <value>выбрана одна база</value>
+  </data>
+  <data name="AppAll" xml:space="preserve">
+    <value>все базы с учётом исключений</value>
+  </data>
+  <data name="AppMultiple" xml:space="preserve">
+    <value>выбрано несколько баз</value>
+  </data>
+  <data name="AppServerAccounts" xml:space="preserve">
+    <value>Выгрузка SQL также включает общие учётные записи и права сервера.</value>
+  </data>
+  <data name="AppClusterGlobals" xml:space="preserve">
+    <value>Выгрузка SQL также включает роли и табличные пространства кластера.</value>
+  </data>
+  <data name="AppConfigIncomplete" xml:space="preserve">
+    <value>Часть файлов настроек не удалось проверить.</value>
+  </data>
+  <data name="AppPathUnconfirmed" xml:space="preserve">
+    <value>Путь или том не подтверждён</value>
+  </data>
+  <data name="AppProbeIncomplete" xml:space="preserve">
+    <value>Проверьте подключение в разделе источников задания.</value>
+  </data>
+  <data name="AppAdded" xml:space="preserve">
+    <value>Новое приложение</value>
+  </data>
+  <data name="AppRemoved" xml:space="preserve">
+    <value>Приложение больше не найдено</value>
+  </data>
+  <data name="AppNotObserved" xml:space="preserve">
+    <value>Приложение не удалось проверить</value>
+  </data>
+  <data name="AppChanged" xml:space="preserve">
+    <value>Состав или результаты проверки изменились</value>
+  </data>
+  <data name="AppUnchanged" xml:space="preserve">
+    <value>Без видимых изменений</value>
+  </data>
+  <data name="AppBlocked" xml:space="preserve">
+    <value>Перед копированием нужна проверка данных</value>
+  </data>
+  <data name="AppDatabaseChanged" xml:space="preserve">
+    <value>Изменилось имя базы или адрес сервера</value>
+  </data>
+  <data name="AppBindingChanged" xml:space="preserve">
+    <value>Изменились параметры выборки или видимость базы</value>
+  </data>
+  <data name="AppObservationsChanged" xml:space="preserve">
+    <value>Изменились замечания к плану</value>
+  </data>
+  <data name="AppPathAdded" xml:space="preserve">
+    <value>Новый путь</value>
+  </data>
+  <data name="AppPathRemoved" xml:space="preserve">
+    <value>Путь пропал из плана</value>
+  </data>
+  <data name="AppTargetChanged" xml:space="preserve">
+    <value>Изменился фактический путь</value>
+  </data>
+  <data name="AppMountMissing" xml:space="preserve">
+    <value>Том отключён или недоступен</value>
+  </data>
+  <data name="AppMountAdded" xml:space="preserve">
+    <value>Новый том</value>
+  </data>
+  <data name="AppMountReplaced" xml:space="preserve">
+    <value>Изменилась файловая система или подключённая папка</value>
+  </data>
+  <data name="AppWpConfigUnsupported" xml:space="preserve">
+    <value>Проверьте параметры wp-config.php вручную.</value>
+  </data>
+  <data name="AppWpDatabaseUnknown" xml:space="preserve">
+    <value>Уточните имя и адрес базы WordPress.</value>
+  </data>
+  <data name="AppWpContentUnknown" xml:space="preserve">
+    <value>Уточните каталог содержимого сайта.</value>
+  </data>
+  <data name="AppWpUploadsUnknown" xml:space="preserve">
+    <value>Уточните каталог загрузок.</value>
+  </data>
+  <data name="AppWpUploadsDefault" xml:space="preserve">
+    <value>Предполагается стандартный путь загрузок. Проверьте upload_path и настройки расширений.</value>
+  </data>
+  <data name="AppWpMultisite" xml:space="preserve">
+    <value>В сети Multisite нужна проверка каждого сайта.</value>
+  </data>
+  <data name="AppDovecotConfig" xml:space="preserve">
+    <value>Проверьте настройки Dovecot и подключаемые файлы.</value>
+  </data>
+  <data name="AppDovecotLimit" xml:space="preserve">
+    <value>Превышен лимит анализа настроек Dovecot.</value>
+  </data>
+  <data name="AppMailLocation" xml:space="preserve">
+    <value>Не удалось установить путь Maildir.</value>
+  </data>
+  <data name="AppMailTemplate" xml:space="preserve">
+    <value>Виден общий корень ящиков. Проверьте индивидуальные пути.</value>
+  </data>
+  <data name="AppMailOverrides" xml:space="preserve">
+    <value>Проверьте условные настройки и исключения для пользователей.</value>
+  </data>
+  <data name="AppMailSql" xml:space="preserve">
+    <value>Уточните хранение учётных записей и адрес базы почты.</value>
+  </data>
+  <data name="AppMailSqlAmbiguous" xml:space="preserve">
+    <value>Для почты найдено несколько возможных источников БД.</value>
+  </data>
+  <data name="AppExpected" xml:space="preserve">
+    <value>Ожидался том</value>
+  </data>
+  <data name="AppActual" xml:space="preserve">
+    <value>Сейчас доступна файловая система</value>
+  </data>
+  <data name="AppSharedDatabase" xml:space="preserve">
+    <value>Эта база указана и у другого приложения. В копию войдёт вся база, включая таблицы с другими префиксами.</value>
   </data>
 </root>

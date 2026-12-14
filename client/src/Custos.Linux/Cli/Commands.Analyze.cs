@@ -22,10 +22,26 @@ internal static partial class Commands
         string? task = null;
         string? sqlite = null;
         var paths = new List<string>();
+        var wordpress = new List<string>();
+        string? sites = null;
+        string? dovecot = null;
+        string? compare = null;
         for (int i = 0; i < args.Length; i++)
         {
             switch (args[i])
             {
+                case "--wordpress" when i + 1 < args.Length:
+                    wordpress.Add(args[++i]);
+                    break;
+                case "--sites" when sites is null && i + 1 < args.Length:
+                    sites = args[++i];
+                    break;
+                case "--dovecot" when dovecot is null && i + 1 < args.Length:
+                    dovecot = args[++i];
+                    break;
+                case "--compare" when compare is null && i + 1 < args.Length:
+                    compare = args[++i];
+                    break;
                 case "--json" when !json:
                     json = true;
                     break;
@@ -46,10 +62,19 @@ internal static partial class Commands
             }
         }
 
-        var request = new AnalysisRequest([.. paths]) { SqliteFile = sqlite };
-        if (!request.IsValid() || task is "" || check && task is null || sqlite is not null && task is not null)
+        var request = new AnalysisRequest([.. paths])
+        {
+            SqliteFile = sqlite, WordPress = [.. wordpress], Sites = sites, Dovecot = dovecot,
+        };
+        if (!request.IsValid() || compare is not null && !request.HasApplications || task is "" || check && task is null || sqlite is not null && task is not null)
         {
             return Fail(LinuxStrings.AnalyzeUsage);
+        }
+
+        var baseline = compare is null ? null : ApplicationComparison.Load(compare);
+        if (compare is not null && (baseline?.Applications is not { } review || !ApplicationComparison.SameScope(request, review)))
+        {
+            return Fail(LinuxStrings.AppBadBaseline);
         }
 
         await using var session = await Session.OpenAsync().ConfigureAwait(false);
@@ -60,17 +85,31 @@ internal static partial class Commands
         }
         var report = await WithProgramPasswordAsync(session, () => session.RequestAsync(AnalysisRequest.Method,
             request, AnalysisJson.Default.AnalysisRequest, AnalysisJson.Default.AnalysisReport)).ConfigureAwait(false);
+        if (request.HasApplications && report.Applications is null)
+        {
+            return Fail(LinuxStrings.AppUnavailable);
+        }
+        if (baseline is not null)
+        {
+            report = ApplicationComparison.Compare(baseline, report);
+        }
         return Done(json ? JsonSerializer.Serialize(report, AnalysisJson.Default.AnalysisReport) : FormatAnalysis(report));
     }
 
+    // A reference report may also contain arbitrary terminal control characters.
+    private static string Terminal(string value) => string.Concat(value.Select(c => char.GetUnicodeCategory(c) is
+        UnicodeCategory.Control or UnicodeCategory.Format or UnicodeCategory.LineSeparator or UnicodeCategory.ParagraphSeparator ? '?' : c));
+
     internal static string FormatAnalysis(AnalysisReport report)
     {
-        // Mount names can contain arbitrary control characters. Keep each fact on one terminal line.
-        static string Terminal(string value) => string.Concat(value.Select(c => char.GetUnicodeCategory(c) is
-            UnicodeCategory.Control or UnicodeCategory.Format or UnicodeCategory.LineSeparator or UnicodeCategory.ParagraphSeparator ? '?' : c));
         var output = new StringBuilder();
         output.AppendLine(LinuxStrings.Format(LinuxStrings.AnalyzeTitle, Time(report.ObservedAt)));
-        output.AppendLine(report.Mode == "database_check" ? LinuxStrings.AnalyzeActiveScope : LinuxStrings.AnalyzeScope);
+        output.AppendLine(report.Mode == "database_check" ? LinuxStrings.AnalyzeActiveScope :
+            report.Applications is not null ? LinuxStrings.AppScope : LinuxStrings.AnalyzeScope);
+        if (report.Applications is { } apps)
+        {
+            WriteApplications(output, apps, report.Storage);
+        }
         if (report.Storage.Scope == "overview")
         {
             output.AppendLine(LinuxStrings.AnalyzeHints);
@@ -78,9 +117,13 @@ internal static partial class Commands
 
         foreach (var fact in report.Storage.Paths)
         {
+            if (report.Applications is { } review && review.Plans.Any(p => p.Paths.Any(a => a.Path == fact.Path)))
+            {
+                continue;
+            }
             string target = fact.Resolved is not null && fact.Resolved != fact.Path ? " → " + fact.Resolved : "";
             string mount = fact.MountId is { } id ? $" [#{id}]" : "";
-            output.AppendLine(CultureInfo.InvariantCulture, $"{fact.Path}{target}{mount} · {FactWords(fact.State)}");
+            output.AppendLine(CultureInfo.InvariantCulture, $"{Terminal(fact.Path)}{target}{mount} · {FactWords(fact.State)}");
         }
 
         output.AppendLine().AppendLine(LinuxStrings.AnalyzeVolumes);
