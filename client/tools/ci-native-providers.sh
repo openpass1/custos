@@ -18,7 +18,6 @@ mkdir -m 700 "$tools" "$shared"
 password="Ci9$(openssl rand -hex 7)"
 id=
 cleanup() {
-    if [[ -f $work/oracle-status ]]; then cat "$work/oracle-status"; fi
     if [[ -n $id ]]; then docker rm -fv "$id" > /dev/null; fi
     rm -rf -- "$work"
 }
@@ -43,16 +42,9 @@ tool() {
     shift
     {
         echo '#!/usr/bin/env bash'
-        echo 'set -euo pipefail'
+        echo 'set -eu'
         printf '%q ' docker exec -i "$@"
-        if [[ $provider == oracle ]]; then
-            # Keep only fixed lab markers, anonymous row types and numeric Oracle errors.
-            cat <<'TRACE'
-"$@" | tee >(awk '/^(ORA|SP2|PLS)-[0-9]+/ {print substr($1,1,9); next} /^V:/{print "version";next} /^D:/{print "schema";next} /^CUSTOS_DONE/{print "complete";next} NF{print "other",length($0)}' >> "$CUSTOS_TEST_ORACLE_STATUS")
-TRACE
-        else
-            echo '"$@"'
-        fi
+        echo '"$@"'
         if [[ $provider == mssql || $provider == oracle ]]; then
             # The database may create files readable only by its own system user.
             # shellcheck disable=SC2016 # Expanded inside the container.
@@ -155,7 +147,6 @@ case $provider in
         start -e ORACLE_PASSWORD="$password" gvenzl/oracle-free:23
         ready docker exec "$id" healthcheck.sh
         share_with_server
-        export CUSTOS_TEST_ORACLE_STATUS="$work/oracle-status"
         tool sqlplus -e NLS_LANG "$id" sqlplus
         oracle "CREATE DIRECTORY custos_dir AS '$shared';
             CREATE USER shop IDENTIFIED BY \"$password\" DEFAULT TABLESPACE users QUOTA UNLIMITED ON users;
@@ -166,8 +157,29 @@ case $provider in
             INSERT INTO shop.items VALUES ('custos-marker');
             COMMIT;"
         roundtrip "1521|SHOP|$password|SHOP|$shared|FREEPDB1|CUSTOS_DIR" dmp
-        docker exec -i "$id" impdp 'system@//127.0.0.1:1521/FREEPDB1' directory=CUSTOS_DIR dumpfile=restored.dmp \
-            schemas=SHOP remap_schema=SHOP:RESTORED nologfile=yes <<< "$password"
+        # impdp's interactive password prompt requires a terminal on some releases.
+        # Run the import through the Data Pump API in the isolated PDB instead.
+        docker exec -i "$id" sqlplus -S -L /nolog <<SQL
+WHENEVER SQLERROR EXIT FAILURE
+WHENEVER OSERROR EXIT FAILURE
+SET DEFINE OFF
+CONNECT system/"$password"@//127.0.0.1:1521/FREEPDB1
+DECLARE
+    h NUMBER;
+    state VARCHAR2(128);
+BEGIN
+    h := DBMS_DATAPUMP.OPEN('IMPORT', 'SCHEMA');
+    DBMS_DATAPUMP.ADD_FILE(h, 'restored.dmp', 'CUSTOS_DIR');
+    DBMS_DATAPUMP.METADATA_REMAP(h, 'REMAP_SCHEMA', 'SHOP', 'RESTORED');
+    DBMS_DATAPUMP.START_JOB(h);
+    DBMS_DATAPUMP.WAIT_FOR_JOB(h, state);
+    IF state <> 'COMPLETED' THEN
+        RAISE_APPLICATION_ERROR(-20002, 'Incomplete Data Pump import');
+    END IF;
+END;
+/
+EXIT
+SQL
         oracle "DECLARE n NUMBER;
             BEGIN
                 SELECT COUNT(*) INTO n FROM restored.items WHERE val = 'custos-marker';

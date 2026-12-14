@@ -71,7 +71,7 @@ jobs:
   first-run:
     if: >-
       github.event_name == 'pull_request' &&
-      github.event.before == '1645e65e1835974f0ff30a39d0313c30b81420c1' &&
+      github.event.before == '483d5cc71de1682a3e56f3f99483f74ac5e76ffe' &&
       github.event.pull_request.head.repo.full_name == 'openpass1/custos' &&
       github.head_ref == 'codex/database-providers-v2'
     runs-on: ubuntu-24.04
@@ -79,7 +79,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        provider: [oracle]
+        provider: [mssql, oracle]
     steps:
       - uses: actions/checkout@v6
         with:

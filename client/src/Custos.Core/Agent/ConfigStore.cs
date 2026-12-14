@@ -657,6 +657,12 @@ public sealed partial class ConfigStore
         foreach (var server in task.DbServers)
         {
             ValidateDbServer(server);
+            if (DbEngines.IsBinary(server.Engine) &&
+                (server.CredentialId is { } dbId ? knownCredentials[dbId] != CredentialKinds.Db || server.Engine == DbEngines.Sqlite
+                    : server.Engine is DbEngines.Firebird or DbEngines.Oracle))
+            {
+                throw new ConfigException(Messages.DbAccountMissing);
+            }
         }
 
         if (task.Sources.Any(s => s.Kind == SourceKinds.Ssh))

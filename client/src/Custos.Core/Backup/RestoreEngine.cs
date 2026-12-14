@@ -702,7 +702,7 @@ public sealed partial class RestoreEngine(IRunLog log, Action<RestoreProgress>? 
                 continue;
             }
 
-            if (DbEngines.IsBinary(database.Engine) && (database.Ok != true || database.Sha256 is not { Length: 64 } || database.Bytes is not > 0))
+            if (DbEngines.IsBinary(database.Engine) && !database.HasBinaryContent)
             {
                 Failed(result, Messages.Format(Messages.RestoreDumpMissing, DumpName(database), Messages.DbOutputInvalid));
                 continue;

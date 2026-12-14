@@ -68,7 +68,7 @@ public sealed class DatabaseDumpTests : IDisposable
         var set = Assert.Single(sets);
         var dump = Assert.Single(set.Header.Databases);
         Assert.True(dump.Ok);
-        Assert.Equal("db/sqlite/accounting.db.sqlite", dump.File);
+        Assert.Equal("db/sqlite/accounting.sqlite", dump.File);
         Assert.True(dump.Bytes > 0);
         Assert.NotNull(dump.Sha256);
         string target = _temp.Combine("Restored");
@@ -93,11 +93,28 @@ public sealed class DatabaseDumpTests : IDisposable
         string source = _temp.Combine("db");
         var task = NewTask(ArchiveFormats.None);
         task.DbServers = [new TaskDatabaseServer { Engine = DbEngines.Sqlite, DatabasePath = source }];
-        Assert.Equal(RunStatuses.Error, Run(task, Start).Status);
+        var result = Run(task, Start);
+        Assert.Equal(RunStatuses.Error, result.Status);
+        Assert.False(Assert.Single(result.Databases).Ok);
         Assert.False(File.Exists(source));
         File.WriteAllText(source, "not a database");
         Assert.Equal(RunStatuses.Error, Run(task, Start.AddMinutes(2)).Status);
         Assert.Equal("not a database", File.ReadAllText(source));
+    }
+
+    [Fact]
+    public void SQLite_target_cannot_contain_the_live_file()
+    {
+        _platform.DbClients = null;
+        var task = NewTask(ArchiveFormats.None);
+        string source = Path.Combine(_backup, "db", "sqlite", "live.sqlite");
+        Directory.CreateDirectory(Path.GetDirectoryName(source)!);
+        File.WriteAllText(source, "original");
+        task.DbServers = [new TaskDatabaseServer { Engine = DbEngines.Sqlite, DatabasePath = source }];
+        var result = Run(task, Start);
+        Assert.Equal(RunStatuses.Error, result.Status);
+        Assert.Contains(_log.Lines, line => line.Message.Contains(Messages.Format(Messages.DestinationContainsSource, _backup, source), StringComparison.Ordinal));
+        Assert.Equal("original", File.ReadAllText(source));
     }
 
     [Fact]

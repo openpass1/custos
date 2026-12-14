@@ -23,6 +23,19 @@ public static class DbProviderSettings
                 || BackupEngine.IsNetworkPath(server.DatabasePath) || PathVariables.HasVariables(server.DatabasePath)
                 || server.DatabasePath.Any(char.IsControl) ? Messages.DbSqliteSource : null;
         }
+#if !CUSTOS_LEGACY
+        if (DbEngines.IsBinary(server.Engine))
+        {
+            try
+            {
+                NativeDb.Host(server);
+            }
+            catch (DbException ex)
+            {
+                return ex.Message;
+            }
+        }
+#endif
         if (server.Engine == DbEngines.Firebird && string.IsNullOrWhiteSpace(server.DatabasePath))
         {
             return Messages.DbFirebirdSource;

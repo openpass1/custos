@@ -22,6 +22,31 @@ public sealed partial class BackupEngine
 {
     private static bool HasDatabases(TaskDefinition task) => task.DbServers.Count > 0;
 
+    // A mirror or an in-place task must never replace a live database with its own backup.
+    private void CheckLocalDatabasePaths(TaskDefinition task, string root)
+    {
+        foreach (var server in task.DbServers)
+        {
+            string? path = server.Engine switch
+            {
+                DbEngines.Sqlite => server.DatabasePath,
+                DbEngines.SqlServer or DbEngines.Oracle => server.BackupDirectory,
+                _ => null,
+            };
+            if (string.IsNullOrWhiteSpace(path) || !Path.IsPathFullyQualified(path) || IsNetworkPath(path))
+            {
+                continue;
+            }
+
+            string folder = CanonicalLocalPath(root);
+            string database = CanonicalLocalPath(path);
+            if (IsSameOrBelow(database, folder))
+            {
+                throw new BackupException(Messages.Format(Messages.DestinationContainsSource, root, path));
+            }
+        }
+    }
+
     /// <summary>Asks every database server of the task which databases it has and plans their dumps.</summary>
     private void PlanDatabases(RunContext run)
     {
@@ -48,14 +73,17 @@ public sealed partial class BackupEngine
                 var client = _platform.CreateDbClient(server, account);
                 var info = client.Inspect(run.Cancellation);
                 var names = SelectDatabases(run, server, info, where);
-                if (names.Count == 0 && DbEngines.IsBinary(server.Engine) && server.AllDatabases)
+                if (names.Count == 0 && DbEngines.IsBinary(server.Engine) && (server.AllDatabases || server.Include.Count == 0))
                 {
                     throw new DbException(Messages.DbNoVisible);
                 }
                 var used = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { DbTools.UsersFileStem };
                 foreach (string name in names)
                 {
-                    run.Dumps.Add(new PlannedDump(server, client, info.Version, name, $"{DbTools.SetFolder}/{folder}/{DbTools.FileName(name, used)}{DbTools.Extension(server.Engine)}", where));
+                    string stem = server.Engine == DbEngines.Sqlite && Path.GetExtension(name).ToLowerInvariant() is ".db" or ".sqlite" or ".sqlite3"
+                        ? Path.GetFileNameWithoutExtension(name) : name;
+                    string path = $"{DbTools.SetFolder}/{folder}/{DbTools.FileName(stem, used)}{DbTools.Extension(server.Engine)}";
+                    run.Dumps.Add(new PlannedDump(server, client, info.Version, name, path, where));
                 }
 
                 if (DbEngines.IsSqlDump(server.Engine))
@@ -72,7 +100,15 @@ public sealed partial class BackupEngine
             catch (Exception ex) when (ex is DbException or BackupException)
             {
                 DbFailed(run, Messages.Format(Messages.DbServerUnavailable, where, ex.Message));
-                if (!server.AllDatabases)
+                if (DbEngines.IsSingleDatabase(server.Engine) && server.DatabasePath is { Length: > 0 } path)
+                {
+                    string name = path.Replace('\\', '/').Split('/')[^1];
+                    if (name.Length is > 0 and <= 255)
+                    {
+                        run.Dumps.Add(new PlannedDump(server, null, string.Empty, name, null, where) { Ok = false, Error = ex.Message });
+                    }
+                }
+                else if (!server.AllDatabases)
                 {
                     foreach (string name in server.Include)
                     {
@@ -268,17 +304,24 @@ public sealed partial class BackupEngine
             return null;
         }
 
-        if (!reader.Prefetch())
+        try
         {
-            // Failed before giving anything: nothing goes into the archive.
+            if (reader.Prefetch())
+            {
+                reader.Completed += (_, _) => DumpDone(run, dump, reader, stored: true);
+                return reader;
+            }
+
             DumpDone(run, dump, reader, stored: false);
             reader.Dispose();
             return null;
         }
-
-        // Whatever comes now is in the archive; a failure shows in its last line.
-        reader.Completed += (_, _) => DumpDone(run, dump, reader, stored: true);
-        return reader;
+        catch
+        {
+            // No writer owns this stream yet. Also release a pre-staged 7z export on cancellation.
+            reader.Dispose();
+            throw;
+        }
     }
 
     /// <summary>Starts a dump program. Null if it could not be started (the reason is recorded).</summary>

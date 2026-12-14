@@ -188,10 +188,6 @@ public sealed partial class BackupEngine
         _diagnostics?.Write($"Copy: format={task.Archive.Format}, verify_new={run.VerifyNew}, snapshot_requested={task.Vss.Enabled}");
         if (IsArchive(task))
         {
-            if (task.Archive.Format == ArchiveFormats.SevenZip)
-            {
-                PrepareBinaryArchiveDumps(run);
-            }
             WriteArchive(run);
         }
         else
@@ -346,6 +342,10 @@ public sealed partial class BackupEngine
                 target.Store = store;
                 target.Root = store.Root;
                 target.SecurityFailed = !store.KeepsSecurity;
+                if (store is LocalStore && !IsNetworkPath(target.Root))
+                {
+                    CheckLocalDatabasePaths(run.Task, target.Root);
+                }
                 if (run.Task.BackupType == BackupTypes.Mirror && DestinationKinds.IsFileSystem(destination.Kind))
                 {
                     CheckMirrorRoot(run.Task, target.Root);

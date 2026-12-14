@@ -81,6 +81,10 @@ public sealed partial class BackupEngine
         var task = run.Task;
         var options = task.Archive;
         bool sevenZip = options.Format == ArchiveFormats.SevenZip;
+        if (sevenZip)
+        {
+            PrepareBinaryArchiveDumps(run);
+        }
         string extension = sevenZip ? ".7z" : ".zip";
         long splitSize = sevenZip && options.SplitMb > 0 ? options.SplitMb * 1024L * 1024 : 0;
         var startedLocal = TimeZoneInfo.ConvertTime(run.Request.StartedAt, run.Request.TimeZone).DateTime;

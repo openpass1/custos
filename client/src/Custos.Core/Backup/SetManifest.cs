@@ -167,6 +167,9 @@ public sealed class ManifestDatabase
     public string? Error { get; set; }
 
     public bool IsUsers => Name is null;
+
+    // A native export is always staged in full, even before an early 7z manifest.
+    internal bool HasBinaryContent => Ok == true && File is { Length: > 0 } && Sha256 is { Length: 64 } && Bytes is > 0;
 }
 
 /// <summary>One file of the manifest.</summary>

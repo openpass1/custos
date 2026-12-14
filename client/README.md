@@ -177,7 +177,7 @@ Windows 7 and 8.1 and .NET 6 get no more fixes from Microsoft, so use it only wh
   the dark theme, the 7-Zip update from the site (the site keeps the 64-bit 7-Zip). These are not shown at all, in
   the program and on the site. 7z.dll is the 32-bit one: the button «Check for a 7-Zip update» downloads the 32-bit
   7-Zip from GitHub, and by hand 7z.dll is taken from the 32-bit 7-Zip (`7zXXXX.exe`, without `-x64`).
-- **Works the same:** local, network and USB folders, SFTP, FTP/FTPS, WebDAV, S3 with Object Lock, VSS, databases,
+- **Works the same:** local, network and USB folders, SFTP, FTP/FTPS, WebDAV, S3 with Object Lock, VSS, MySQL, MariaDB, PostgreSQL,
   custos-helper, scripts, the monitoring server, export and import, Cobian import. Connections over TLS use TLS 1.2
   (Windows 7 offers only TLS 1.0 unless asked; neither knows TLS 1.3).
 - **Shadow copies.** The service accesses VSS through the WMI interface built into Windows. Shadow copies
@@ -230,7 +230,7 @@ an update: check it after each update.
   after it. A USB disk is found by its name under `/Volumes`.
 - The window can connect Google Drive, Yandex Disk and Dropbox from **All settings → Accounts** or while adding a
   destination. If the build needs your own OAuth application, configure it in the sign-in window. Database and Linux
-  server (custos-helper) sources can be imported or managed in Monitor.
+  server (custos-helper) sources can be imported with a task. Monitor preserves them when editing.
 - Scripts before and after a run are run as root by `/bin/sh` (`.zsh` files by `/bin/zsh`). Shutdown, restart or
   sleep after a run work as on Windows, and the Mac does not fall asleep during a run.
 - 7-Zip comes inside the program (`7z.so`, built from the same pinned 7-Zip sources); there is no 7-Zip update button

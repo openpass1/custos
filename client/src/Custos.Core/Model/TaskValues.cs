@@ -326,7 +326,16 @@ public static class DbEngines
             return server.DatabasePath ?? string.Empty;
         }
 
-        string endpoint = string.Concat(server.Host, ":", (server.Port ?? DefaultPort(server.Engine)).ToString(System.Globalization.CultureInfo.InvariantCulture));
+        string host = server.Host;
+        if (host.Contains('@', StringComparison.Ordinal) || host.Contains("://", StringComparison.Ordinal) || host.Any(char.IsControl))
+        {
+            return "…";
+        }
+        if (host.Contains(':', StringComparison.Ordinal) && !host.StartsWith('['))
+        {
+            host = "[" + host + "]";
+        }
+        string endpoint = string.Concat(host, ":", (server.Port ?? DefaultPort(server.Engine)).ToString(System.Globalization.CultureInfo.InvariantCulture));
         return server.Engine switch
         {
             Oracle => endpoint + "/" + server.ServiceName,
