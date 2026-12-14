@@ -105,6 +105,19 @@ final class TaskForm
         );
     }
 
+    /** The Legacy edition only has the original SQL dump providers, regardless of the host OS. */
+    public static function databaseError(array $task, string $edition): ?string
+    {
+        if ($edition === Agents::LEGACY) {
+            foreach (array_column((array) ($task['db_servers'] ?? []), 'engine') as $engine) {
+                if (!in_array($engine, ['mysql', 'mariadb', 'postgresql'], true)) {
+                    return 'db.unsupported_legacy';
+                }
+            }
+        }
+        return null;
+    }
+
     /** A task may write to several kinds of destinations. Only its filesystem copies can shorten paths. */
     public static function canShortenPaths(array $task): bool
     {

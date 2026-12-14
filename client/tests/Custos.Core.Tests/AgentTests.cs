@@ -195,7 +195,7 @@ public sealed class ConfigStoreTests : IDisposable
         Assert.False(account.HasSecret);
         TaskDefinition Task(TaskDatabaseServer server) => new() { Name = "Sites", DbServers = [server] };
 
-        Assert.Throws<ConfigException>(() => _store.SaveTask(Task(new TaskDatabaseServer { Engine = "oracle", BinDir = @"C:\bin" }), null, "local:a", Now));
+        Assert.Throws<ConfigException>(() => _store.SaveTask(Task(new TaskDatabaseServer { Engine = "unsupported", BinDir = @"C:\bin" }), null, "local:a", Now));
         Assert.Throws<ConfigException>(() => _store.SaveTask(Task(new TaskDatabaseServer { BinDir = " " }), null, "local:a", Now));
         Assert.Throws<ConfigException>(() => _store.SaveTask(Task(new TaskDatabaseServer { BinDir = @"C:\bin", Port = 70000 }), null, "local:a", Now));
         Assert.Throws<ConfigException>(() => _store.SaveTask(Task(new TaskDatabaseServer { BinDir = @"C:\bin", AllDatabases = false }), null, "local:a", Now));
@@ -206,6 +206,30 @@ public sealed class ConfigStoreTests : IDisposable
         Assert.Equal(DbEngines.MariaDb, server.Engine);
         Assert.Equal("127.0.0.1", server.Host);
         Assert.Throws<ConfigException>(() => _store.DeleteCredential(account.Id));
+    }
+
+    [Fact]
+    public void Native_database_settings_are_local_to_the_standard_client()
+    {
+        var server = new TaskDatabaseServer { Engine = DbEngines.Sqlite, DatabasePath = _temp.Combine("shop.db") };
+        var task = new TaskDefinition { Name = "Accounts", DbServers = [server] };
+#if CUSTOS_LEGACY
+        Assert.Equal(3, DbEngines.LocalEngines.Count);
+        Assert.Throws<ConfigException>(() => _store.SaveTask(task, null, "local:a", Now));
+#else
+        Assert.Equal(8, DbEngines.LocalEngines.Count);
+        var saved = _store.SaveTask(task, null, "local:a", Now).Saved.Clone();
+        Assert.Equal(server.DatabasePath, Assert.Single(saved.DbServers).DatabasePath);
+        server.DatabasePath = "relative.db";
+        Assert.Throws<ConfigException>(() => _store.SaveTask(task, null, "local:a", Now));
+        server.DatabasePath = _temp.Combine("shop.db");
+        server.Exclude = ["shop"];
+        Assert.Throws<ConfigException>(() => _store.SaveTask(task, null, "local:a", Now));
+        foreach (var engine in DbEngines.LocalEngines.Where(DbEngines.IsBinary))
+        {
+            Assert.False(RemoteDatabaseChoice.TrySplit(engine + "/shop", out _, out _));
+        }
+#endif
     }
 
     [Fact]

@@ -150,3 +150,35 @@ PathCheckMirrorHelp	A mirror uses the original paths. Shorten the path at the so
 PathCheckHelp	You can rename the affected files or folders, or select a shorter destination path.	Можно переименовать файлы или папки либо выбрать более короткий путь назначения.
 PathCheckReadOnly	Read access checked for {0}. The write test was skipped.	Проверено чтение из {0}. Проверка записи пропущена.
 SourceMultiSelectHint	Use Ctrl or Shift to select several items in the browse window.	В окне выбора можно выделить несколько элементов с помощью Ctrl или Shift.
+# Local databases in the standard desktop editor
+DatabasesNote	Add a database file or a server. CUSTOS saves a fresh copy under db on every run. Use the database tools to import the restored files.	Добавьте файл базы или сервер. При каждом запуске CUSTOS сохраняет новую копию в папку db. Для импорта восстановленных файлов используйте средства СУБД.
+DbAdd	Add a database	Добавить базу данных
+DbEdit	Database	База данных
+DbEngine	Database engine	СУБД
+DbFile	Database file	Файл базы данных
+DbFirebirdPath	Path or alias	Путь или псевдоним
+DbService	Service name	Имя сервиса
+DbDirectoryObject	Oracle DIRECTORY	Объект DIRECTORY
+DbBackupFolder	Temporary folder	Временная папка
+DbSqliteHelp	Select an existing local SQLite file. CUSTOS uses SQLite Online Backup and needs no external programs.	Выберите существующий локальный файл SQLite. CUSTOS использует SQLite Online Backup. Устанавливать дополнительные программы не нужно.
+DbFirebirdHelp	Choose the folder with gbak and isql (isql-fb on Linux). Enter the database path as seen by Firebird or its alias.	Укажите папку с gbak и isql (в Linux — isql-fb). Введите путь к базе на сервере Firebird или её псевдоним.
+DbMongoHelp	Choose the folder with mongosh and mongodump (Database Tools 100.3+). Authentication uses admin. Each database gets a separate archive without the oplog.	Укажите папку с mongosh и mongodump (Database Tools 100.3+). Для входа используется база admin. Для каждой базы создаётся отдельный архив без журнала операций oplog.
+DbSqlServerHelp	Choose the folder with sqlcmd and the TCP port of the instance. CUSTOS makes full COPY_ONLY backups with checksums and runs RESTORE VERIFYONLY.	Укажите папку с sqlcmd и порт TCP нужного экземпляра. CUSTOS создаёт полные копии COPY_ONLY с контрольными суммами и выполняет RESTORE VERIFYONLY.
+DbOracleHelp	Choose the folder with sqlplus. CUSTOS exports individual schemas via Data Pump on Oracle 12c or newer. This is a logical export.	Укажите папку с sqlplus. Для Oracle 12c и новее CUSTOS выполняет логический экспорт отдельных схем через Data Pump.
+DbSharedPathHelp	Use a dedicated local folder at the same path for the database and CUSTOS. The database must be able to write here. CUSTOS needs permission to read and delete temporary files.	Выберите отдельную локальную папку с одинаковым путём для СУБД и CUSTOS. СУБД нужны права на запись, а CUSTOS — на чтение и удаление временных файлов.
+DbDirectoryHelp	The Oracle DIRECTORY object must point to the temporary folder.	Объект DIRECTORY в Oracle должен указывать на временную папку.
+DbNoCredentials	Connect without an account	Подключаться без учётной записи
+DbIntegratedAuth	Use the CUSTOS service identity for integrated authentication	Использовать встроенную проверку подлинности от имени службы CUSTOS
+DbListNote	Test the connection to list the databases. “All databases” includes new ones as well. Back up server logins and privileges separately.	Нажмите «Проверить подключение», чтобы получить список баз. При выборе «Все базы» новые базы тоже попадут в копию. Учётные записи и права сервера сохраните отдельно.
+DbAllSchemas	All schemas	Все схемы
+DbOnlySchemas	Selected schemas	Выбранные схемы
+DbSchemas	Schemas	Схемы
+DbSchemasNote	Test the connection, then select the schemas to export. The export excludes instance settings and recovery logs.	Нажмите «Проверить подключение» и отметьте схемы для выгрузки. В экспорт не входят настройки экземпляра и журналы восстановления.
+DbSelectSchema	Select at least one schema to export.	Выберите хотя бы одну схему для экспорта.
+DbTestFile	Check file	Проверить файл
+DbTestSchemas	Connected to Oracle {0}. Available schemas: {1}.	Установлено подключение к Oracle {0}. Доступно схем: {1}.
+DbTestSingle	Opened the database. Version {0}.	База открыта. Версия {0}.
+DbFindNothing	No servers found. Choose the database engine and tools folder manually.	Серверы не найдены. Выберите СУБД и укажите папку с утилитами вручную.
+RestoreDumpsNote	Select a folder to restore database files under db with README.txt. Import the files using the database tools. Without a folder, CUSTOS skips the databases.	Выберите папку для восстановления файлов баз данных. CUSTOS поместит их в подпапку db вместе с инструкцией README.txt. Для импорта используйте средства СУБД. Без папки CUSTOS пропустит базы.
+DbToolsFound	Tools found, server status unknown	Найдены утилиты, состояние сервера неизвестно
+DbToolsMissing	Choose the tools folder	Укажите папку с утилитами

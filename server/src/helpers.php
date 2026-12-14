@@ -406,7 +406,15 @@ function storage_anchor(array $storage): string
     return 'storage-' . $storage['task_id'] . '-' . $storage['destination_id'];
 }
 
-/** Database servers of a task (A.9 db_servers, client stage 2b) in a few words: "MySQL 127.0.0.1 (все базы)". */
+/** Keep an engine from a newer client readable even before the site has a name for it. */
+function db_engine_label(string $engine): string
+{
+    $key = 'db.engine.' . $engine;
+    $name = t($key);
+    return $name === $key ? $engine : $name;
+}
+
+/** Source names only. A server-side staging directory is neither the source nor a backup destination. */
 function db_servers_label(array $task): string
 {
     $parts = [];
@@ -414,14 +422,40 @@ function db_servers_label(array $task): string
         if (!is_array($server)) {
             continue;
         }
-        $engine = (string) ($server['engine'] ?? '');
-        $name = t('db.engine.' . $engine) === 'db.engine.' . $engine ? $engine : t('db.engine.' . $engine);
-        $host = (string) ($server['host'] ?? '');
-        $port = $server['port'] ?? null;
-        $which = !empty($server['all_databases'])
-            ? t('db.all')
-            : implode(', ', array_map('strval', array_filter((array) ($server['include'] ?? []), 'is_scalar')));
-        $parts[] = trim($name . ' ' . $host . ($port !== null ? ':' . (int) $port : '')) . ($which === '' ? '' : ' (' . $which . ')');
+        $engine = is_string($server['engine'] ?? null) ? $server['engine'] : '';
+        $name = db_engine_label($engine);
+        $path = is_string($server['database_path'] ?? null) ? $server['database_path'] : '';
+        if ($engine === 'sqlite') {
+            $parts[] = trim($name . ' ' . $path);
+            continue;
+        }
+        $host = is_string($server['host'] ?? null) ? $server['host'] : '';
+        // A host field should never contain a connection URI with embedded credentials.
+        if (str_contains($host, '@') || str_contains($host, '://')) {
+            $host = '…';
+        }
+        if (isset($server['port'])) {
+            $host = (filter_var($host, FILTER_VALIDATE_IP, FILTER_FLAG_IPV6) ? "[$host]" : $host) . ':' . (int) $server['port'];
+        }
+        if ($engine === 'oracle' && is_string($server['service_name'] ?? null) && $server['service_name'] !== '') {
+            $host .= '/' . $server['service_name'];
+        }
+        if ($engine === 'firebird') {
+            $which = $path;
+        } else {
+            $all = !empty($server['all_databases']);
+            $list = $server[$all ? 'exclude' : 'include'] ?? [];
+            $names = implode(', ', array_filter((array) $list, 'is_string'));
+            if ($all) {
+                $which = t($engine === 'oracle' ? 'db.all_schemas' : 'db.all');
+                if ($names !== '') {
+                    $which .= t('db.except', ['names' => $names]);
+                }
+            } else {
+                $which = $engine === 'oracle' && $names !== '' ? t('db.schemas', ['names' => $names]) : $names;
+            }
+        }
+        $parts[] = trim($name . ' ' . $host) . ($which === '' ? '' : ' (' . $which . ')');
     }
     return implode(', ', $parts);
 }

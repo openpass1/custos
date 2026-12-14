@@ -2197,4 +2197,79 @@ is missing on the new server gets the number of the old one. To see what a tar h
   <data name="CopyPathArchiveCannotRepresent" xml:space="preserve">
     <value>The ZIP/7z archive cannot preserve this Unix path: {0}. Choose a plain file backup or rename the source entry.</value>
   </data>
+  <data name="DbNativeBadHost" xml:space="preserve">
+    <value>Use a TCP host name or IP address and a port from 1 to 65535.</value>
+  </data>
+  <data name="DbNativeBadName" xml:space="preserve">
+    <value>The database or schema name is missing or unsupported.</value>
+  </data>
+  <data name="DbNativeBadResponse" xml:space="preserve">
+    <value>{0} did not confirm successful completion. Check permissions, the database and the staging directory.</value>
+  </data>
+  <data name="DbOracleAccount" xml:space="preserve">
+    <value>Oracle requires an ordinary user name and a non-empty password without double quotes or control characters.</value>
+  </data>
+  <data name="DbOracleService" xml:space="preserve">
+    <value>Enter the Oracle service name and an unquoted DIRECTORY object name.</value>
+  </data>
+  <data name="DbOracleDirectory" xml:space="preserve">
+    <value>The Oracle DIRECTORY object must point to the same absolute path as the local staging folder. Check the path and access rights.</value>
+  </data>
+  <data name="DbOracleStop" xml:space="preserve">
+    <value>Could not confirm cancellation of Oracle Data Pump job {0}. Check its status and the staging folder.</value>
+  </data>
+  <data name="DbFirebirdSource" xml:space="preserve">
+    <value>Specify a Firebird alias or an absolute path on the database server.</value>
+  </data>
+  <data name="DbMongoInvalidName" xml:space="preserve">
+    <value>Select a valid MongoDB database name.</value>
+  </data>
+  <data name="DbMongoArchiveInvalid" xml:space="preserve">
+    <value>The MongoDB archive is incomplete or has no collections. Check that the selected database still exists.</value>
+  </data>
+  <data name="DbFirebirdBackupInvalid" xml:space="preserve">
+    <value>Firebird did not create a valid gbak backup file.</value>
+  </data>
+  <data name="DbStageDirectory" xml:space="preserve">
+    <value>Choose an existing, dedicated staging folder that the server and CUSTOS can both access at the same absolute path.</value>
+  </data>
+  <data name="DbStageFailed" xml:space="preserve">
+    <value>Could not create or read the database backup file in {0}. Check permissions and available space.</value>
+  </data>
+  <data name="DbStageCleanup" xml:space="preserve">
+    <value>Could not remove a temporary database backup. Check {0}.</value>
+  </data>
+  <data name="DbOutputInvalid" xml:space="preserve">
+    <value>The database backup is empty, incomplete or has changed.</value>
+  </data>
+  <data name="DbSqliteSource" xml:space="preserve">
+    <value>Choose an existing local SQLite database file with an absolute path.</value>
+  </data>
+  <data name="DbSqliteFailed" xml:space="preserve">
+    <value>SQLite error {0}. Check file access, locks, integrity and available space.</value>
+  </data>
+  <data name="DbSingleSource" xml:space="preserve">
+    <value>Specify one file or alias without a list of databases or exceptions.</value>
+  </data>
+  <data name="DbNoVisible" xml:space="preserve">
+    <value>No user databases or schemas selected for backup. Check permissions and exclusions.</value>
+  </data>
+  <data name="ReadmeBinary" xml:space="preserve">
+    <value>Restore these files into an isolated location first. Check the restored data before using it. CUSTOS does not automatically import data, users or server settings.</value>
+  </data>
+  <data name="ReadmeSqlite" xml:space="preserve">
+    <value>Open the copy with SQLite in a new directory without old WAL or SHM files. Run PRAGMA integrity_check.</value>
+  </data>
+  <data name="ReadmeSqlServer" xml:space="preserve">
+    <value>Use RESTORE VERIFYONLY and RESTORE DATABASE with new database and file names. Encrypted databases also require the original certificate and key.</value>
+  </data>
+  <data name="ReadmeOracle" xml:space="preserve">
+    <value>Use Oracle Data Pump (impdp) with a DIRECTORY object. This is a schema export and does not include the entire server.</value>
+  </data>
+  <data name="ReadmeMongo" xml:space="preserve">
+    <value>Use mongorestore --archive=&lt;file&gt; on an isolated instance. Each database was exported independently, without an oplog.</value>
+  </data>
+  <data name="ReadmeFirebird" xml:space="preserve">
+    <value>Use gbak -create with a new database path.</value>
+  </data>
 </root>

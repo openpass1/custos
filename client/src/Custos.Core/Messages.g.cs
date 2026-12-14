@@ -2176,4 +2176,79 @@ static partial class Messages
 
     /// <summary>The ZIP/7z archive cannot preserve this Unix path: {0}. Choose a plain file backup or rename the source entry.</summary>
     public static string CopyPathArchiveCannotRepresent => Get(nameof(CopyPathArchiveCannotRepresent));
+
+    /// <summary>Use a TCP host name or IP address and a port from 1 to 65535.</summary>
+    public static string DbNativeBadHost => Get(nameof(DbNativeBadHost));
+
+    /// <summary>The database or schema name is missing or unsupported.</summary>
+    public static string DbNativeBadName => Get(nameof(DbNativeBadName));
+
+    /// <summary>{0} did not confirm successful completion. Check permissions, the database and the staging directory.</summary>
+    public static string DbNativeBadResponse => Get(nameof(DbNativeBadResponse));
+
+    /// <summary>Oracle requires an ordinary user name and a non-empty password without double quotes or control characters.</summary>
+    public static string DbOracleAccount => Get(nameof(DbOracleAccount));
+
+    /// <summary>Enter the Oracle service name and an unquoted DIRECTORY object name.</summary>
+    public static string DbOracleService => Get(nameof(DbOracleService));
+
+    /// <summary>The Oracle DIRECTORY object must point to the same absolute path as the local staging folder. Check the pat...</summary>
+    public static string DbOracleDirectory => Get(nameof(DbOracleDirectory));
+
+    /// <summary>Could not confirm cancellation of Oracle Data Pump job {0}. Check its status and the staging folder.</summary>
+    public static string DbOracleStop => Get(nameof(DbOracleStop));
+
+    /// <summary>Specify a Firebird alias or an absolute path on the database server.</summary>
+    public static string DbFirebirdSource => Get(nameof(DbFirebirdSource));
+
+    /// <summary>Select a valid MongoDB database name.</summary>
+    public static string DbMongoInvalidName => Get(nameof(DbMongoInvalidName));
+
+    /// <summary>The MongoDB archive is incomplete or has no collections. Check that the selected database still exists.</summary>
+    public static string DbMongoArchiveInvalid => Get(nameof(DbMongoArchiveInvalid));
+
+    /// <summary>Firebird did not create a valid gbak backup file.</summary>
+    public static string DbFirebirdBackupInvalid => Get(nameof(DbFirebirdBackupInvalid));
+
+    /// <summary>Choose an existing, dedicated staging folder that the server and CUSTOS can both access at the same absolut...</summary>
+    public static string DbStageDirectory => Get(nameof(DbStageDirectory));
+
+    /// <summary>Could not create or read the database backup file in {0}. Check permissions and available space.</summary>
+    public static string DbStageFailed => Get(nameof(DbStageFailed));
+
+    /// <summary>Could not remove a temporary database backup. Check {0}.</summary>
+    public static string DbStageCleanup => Get(nameof(DbStageCleanup));
+
+    /// <summary>The database backup is empty, incomplete or has changed.</summary>
+    public static string DbOutputInvalid => Get(nameof(DbOutputInvalid));
+
+    /// <summary>Choose an existing local SQLite database file with an absolute path.</summary>
+    public static string DbSqliteSource => Get(nameof(DbSqliteSource));
+
+    /// <summary>SQLite error {0}. Check file access, locks, integrity and available space.</summary>
+    public static string DbSqliteFailed => Get(nameof(DbSqliteFailed));
+
+    /// <summary>Specify one file or alias without a list of databases or exceptions.</summary>
+    public static string DbSingleSource => Get(nameof(DbSingleSource));
+
+    /// <summary>No user databases or schemas selected for backup. Check permissions and exclusions.</summary>
+    public static string DbNoVisible => Get(nameof(DbNoVisible));
+
+    /// <summary>Restore these files into an isolated location first. Check the restored data before using it. CUSTOS does n...</summary>
+    public static string ReadmeBinary => Get(nameof(ReadmeBinary));
+
+    /// <summary>Open the copy with SQLite in a new directory without old WAL or SHM files. Run PRAGMA integrity_check.</summary>
+    public static string ReadmeSqlite => Get(nameof(ReadmeSqlite));
+
+    /// <summary>Use RESTORE VERIFYONLY and RESTORE DATABASE with new database and file names. Encrypted databases also requ...</summary>
+    public static string ReadmeSqlServer => Get(nameof(ReadmeSqlServer));
+
+    /// <summary>Use Oracle Data Pump (impdp) with a DIRECTORY object. This is a schema export and does not include the enti...</summary>
+    public static string ReadmeOracle => Get(nameof(ReadmeOracle));
+
+    /// <summary>Use mongorestore --archive=&lt;file&gt; on an isolated instance. Each database was exported independently, withou...</summary>
+    public static string ReadmeMongo => Get(nameof(ReadmeMongo));
+
+    /// <summary>Use gbak -create with a new database path.</summary>
+    public static string ReadmeFirebird => Get(nameof(ReadmeFirebird));
 }

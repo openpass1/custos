@@ -4,6 +4,7 @@ using Custos.Core.Archives;
 using Custos.Core.Backup;
 using Custos.Core.Databases;
 using Custos.Core.Model;
+using Microsoft.Data.Sqlite;
 
 namespace Custos.Core.Tests;
 
@@ -34,6 +35,94 @@ public sealed class DatabaseDumpTests : IDisposable
     }
 
     public void Dispose() => _temp.Dispose();
+
+#if !CUSTOS_LEGACY
+    [Theory]
+    [InlineData(ArchiveFormats.None)]
+    [InlineData(ArchiveFormats.Zip)]
+    [InlineData(ArchiveFormats.SevenZip)]
+    public void Live_sqlite_includes_committed_wal_and_restores_a_standalone_verified_database(string format)
+    {
+        SevenZipCheck.SkipUnlessAvailable(format);
+        string source = _temp.Combine("accounting.db");
+        using var db = OpenSqlite(source);
+        using var command = db.CreateCommand();
+        command.CommandText = "PRAGMA journal_mode=WAL; PRAGMA wal_autocheckpoint=0; CREATE TABLE docs(id INTEGER); INSERT INTO docs VALUES(42);";
+        command.ExecuteNonQuery();
+        Assert.True(new FileInfo(source + "-wal").Length > 0);
+        using var transaction = db.BeginTransaction();
+        command.Transaction = transaction;
+        command.CommandText = "INSERT INTO docs VALUES(43)";
+        command.ExecuteNonQuery();
+
+        _platform.DbClients = null;
+        var task = NewTask(format);
+        task.Sources.Clear();
+        task.DbServers = [new TaskDatabaseServer { Engine = DbEngines.Sqlite, DatabasePath = source }];
+        task.Verify = new VerifyOptions { EveryRuns = 1 };
+        var result = Run(task, Start);
+        Assert.True(result.Status == RunStatuses.Success, string.Join(Environment.NewLine, _log.Lines.Select(l => l.Message)));
+        transaction.Commit();
+        Assert.True(Assert.Single(result.Databases).Ok);
+        var sets = SetCatalog.Scan(_backup, task.Id, Access());
+        var set = Assert.Single(sets);
+        var dump = Assert.Single(set.Header.Databases);
+        Assert.True(dump.Ok);
+        Assert.Equal("db/sqlite/accounting.db.sqlite", dump.File);
+        Assert.True(dump.Bytes > 0);
+        Assert.NotNull(dump.Sha256);
+        string target = _temp.Combine("Restored");
+        var restore = Restore(sets, set, target, dumpsFolder: null);
+        Assert.Equal(RunStatuses.Success, restore.Status);
+        Assert.Equal(0, restore.Warnings);
+        string copy = Path.Combine(target, dump.File!);
+        Assert.Equal(dump.Sha256, SetManifest.ToHex(SHA256.HashData(File.ReadAllBytes(copy))));
+        using var restored = OpenSqlite(copy);
+        using var read = restored.CreateCommand();
+        read.CommandText = "SELECT group_concat(id) FROM docs";
+        Assert.Equal("42", read.ExecuteScalar());
+        string guide = Read(target, "db", "README.txt");
+        Assert.Contains("SQLite", guide, StringComparison.Ordinal);
+        Assert.DoesNotContain("mysql", guide, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public void Invalid_sqlite_never_creates_or_overwrites_a_database()
+    {
+        _platform.DbClients = null;
+        string source = _temp.Combine("db");
+        var task = NewTask(ArchiveFormats.None);
+        task.DbServers = [new TaskDatabaseServer { Engine = DbEngines.Sqlite, DatabasePath = source }];
+        Assert.Equal(RunStatuses.Error, Run(task, Start).Status);
+        Assert.False(File.Exists(source));
+        File.WriteAllText(source, "not a database");
+        Assert.Equal(RunStatuses.Error, Run(task, Start.AddMinutes(2)).Status);
+        Assert.Equal("not a database", File.ReadAllText(source));
+    }
+
+    [Fact]
+    public void Staging_interrupted_before_open_cleans_its_own_file_only()
+    {
+        using var stop = new CancellationTokenSource();
+        string folder = _temp.Combine("staging");
+        Directory.CreateDirectory(folder);
+        string keep = Path.Combine(folder, "previous.bak");
+        File.WriteAllText(keep, "previous");
+        Assert.Throws<OperationCanceledException>(() => NativeDb.Stage(folder, ".bak", path =>
+        {
+            File.WriteAllText(path, "partial");
+            stop.Cancel();
+        }, stop.Token));
+        Assert.Equal(keep, Assert.Single(Directory.GetFiles(folder)));
+    }
+
+    private static SqliteConnection OpenSqlite(string path)
+    {
+        var connection = new SqliteConnection(new SqliteConnectionStringBuilder { DataSource = path, Pooling = false }.ToString());
+        connection.Open();
+        return connection;
+    }
+#endif
 
     [Fact]
     public void Dumps_go_into_db_of_a_plain_set_with_the_users_and_the_manifest_lists_them()

@@ -419,10 +419,14 @@ X-Custos-Registration-Mac: <HMAC той же строки на ключе рег
   "db_servers": [                      // серверы баз данных на этом компьютере, их базы выгружаются в «db» каждой копии (6.2)
     {
       "id": "uuid",
-      "engine": "mysql",               // mysql | mariadb | postgresql
+      "engine": "mysql",               // mysql | mariadb | postgresql | mssql | sqlite | firebird | oracle | mongodb
       "bin_dir": "C:\\OSPanel\\modules\\MySQL-8.0\\bin",   // папка программ сервера (mysqldump, pg_dump …); переменные как в path
       "host": "127.0.0.1",
-      "port": null,                    // null = 3306 или 5432
+      "port": null,                    // null = стандартный TCP-порт выбранной СУБД
+      "database_path": null,           // sqlite — локальный файл, firebird — путь на сервере или псевдоним
+      "backup_directory": null,        // mssql и oracle — промежуточный каталог по одному пути у агента и СУБД
+      "service_name": null,            // oracle — сетевое имя службы
+      "directory_object": null,        // oracle — объект DIRECTORY для backup_directory
       "credential_id": "uuid",         // учётка kind = db; null = без учётки
       "all_databases": true,           // true: все, кроме системных и exclude; false: только include
       "exclude": [],
@@ -494,6 +498,8 @@ X-Custos-Registration-Mac: <HMAC той же строки на ключе рег
 }
 ```
 
+**Локальные базы.** У стандартного агента для SQLite и Firebird один источник на запись. Передаются `all_databases: true` и пустые списки. SQLite не требует `bin_dir`, адреса и учётной записи. Для Oracle в `include` и `exclude` указываются имена схем. Для SQL Server и MongoDB отсутствие `credential_id` означает соответственно вход от имени службы и подключение без авторизации. Новые поля необязательны для прежних типов. Legacy и отдельный SSH-помощник понимают только `mysql`, `mariadb` и `postgresql`. Порядок восстановления и требования к утилитам приведены в [описании СУБД](../client/database-providers.ru.md).
+
 **Источник `ssh`** — Linux-сервер, с которого копию забирает custos-helper по SSH (CUSTOS-remote-pull.md). В задании с ним других источников и `db_servers` нет, `backup_type` не `mirror`; фильтры задания к нему не применяются, что забирать, задаёт `helper.conf` на сервере.
 
 ```jsonc
@@ -534,7 +540,7 @@ X-Custos-Registration-Mac: <HMAC той же строки на ключе рег
 { "id": "uuid", "kind": "windows", "user": "backup1", "domain": ".", "has_secret": true }
 ```
 
-`kind`: `windows` (шары), `ftp`, `sftp` (пароль или закрытый ключ), `s3` (`user` = access key, секрет = secret key), `webdav`, `archive_password`, `db` (сервер баз данных; пароль может быть пустым), `ssh_key` (ключ ed25519 для Linux-сервера), `gdrive`, `yadisk`, `dropbox` (облачные диски, см. ниже). Секрет хранится только на агенте под DPAPI и никогда не уходит на сервер.
+`kind`: `windows` (шары), `ftp`, `sftp` (пароль или закрытый ключ), `s3` (`user` = access key, секрет = secret key), `webdav`, `archive_password`, `db` (сервер баз данных, пустой пароль допустим только для MySQL, MariaDB и PostgreSQL), `ssh_key` (ключ ed25519 для Linux-сервера), `gdrive`, `yadisk`, `dropbox` (облачные диски, см. ниже). Секрет хранится только на агенте под DPAPI и никогда не уходит на сервер.
 
 Ключ `ssh_key` создаёт сам агент (в мастере Linux-сервера), задать его снаружи нельзя. У него есть открытая часть в строке формата OpenSSH, её можно показывать:
 

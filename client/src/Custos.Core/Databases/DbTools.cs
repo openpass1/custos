@@ -12,13 +12,28 @@ public static class DbTools
 {
     /// <summary>Databases of the server itself; never dumped as a database of their own (section 3.3 of
     /// CUSTOS-remote-pull.md: the same list as custos-helper). Users and rights go to <c>_users.sql</c>.</summary>
-    public static IReadOnlyList<string> SystemDatabases(string engine) => engine == DbEngines.PostgreSql
-        ? ["template0", "template1"]
-        : ["information_schema", "performance_schema", "sys", "mysql"];
+    public static IReadOnlyList<string> SystemDatabases(string engine) => engine switch
+    {
+        DbEngines.PostgreSql => ["template0", "template1"],
+        DbEngines.MySql or DbEngines.MariaDb => ["information_schema", "performance_schema", "sys", "mysql"],
+        DbEngines.SqlServer => ["master", "tempdb", "model", "msdb"],
+        DbEngines.MongoDb => ["admin", "config", "local"],
+        _ => [],
+    };
+
+    internal static string Extension(string engine) => engine switch
+    {
+        DbEngines.SqlServer => ".bak",
+        DbEngines.Sqlite => ".sqlite",
+        DbEngines.Firebird => ".fbk",
+        DbEngines.Oracle => ".dmp",
+        DbEngines.MongoDb => ".archive",
+        _ => ".sql",
+    };
 
     /// <summary>PostgreSQL and MySQL-family servers with lower_case_table_names=0 distinguish case.</summary>
     public static StringComparer NameComparer(string engine, bool caseSensitiveNames = false) =>
-        engine == DbEngines.PostgreSql || caseSensitiveNames ? StringComparer.Ordinal : StringComparer.OrdinalIgnoreCase;
+        engine == DbEngines.PostgreSql || DbEngines.IsBinary(engine) || caseSensitiveNames ? StringComparer.Ordinal : StringComparer.OrdinalIgnoreCase;
 
     /// <summary>pg_dump and psql expand a database name containing '=' or a PostgreSQL URI as libpq connection
     /// settings. Quote such a name as the single dbname value so that it cannot select a different connection.</summary>
@@ -41,7 +56,12 @@ public static class DbTools
     {
         DbEngines.PostgreSql => Find(binDir, "pg_dump"),
         DbEngines.MariaDb => Find(binDir, "mariadb-dump") ?? Find(binDir, "mysqldump"),
-        _ => Find(binDir, "mysqldump") ?? Find(binDir, "mariadb-dump"),
+        DbEngines.MySql => Find(binDir, "mysqldump") ?? Find(binDir, "mariadb-dump"),
+        DbEngines.Oracle => Find(binDir, "sqlplus"),
+        DbEngines.SqlServer => Find(binDir, "sqlcmd"),
+        DbEngines.Firebird => Find(binDir, "gbak"),
+        DbEngines.MongoDb => Find(binDir, "mongodump"),
+        _ => null,
     };
 
     /// <summary>The program that runs queries, or null.</summary>
@@ -49,7 +69,11 @@ public static class DbTools
     {
         DbEngines.PostgreSql => Find(binDir, "psql"),
         DbEngines.MariaDb => Find(binDir, "mariadb") ?? Find(binDir, "mysql"),
-        _ => Find(binDir, "mysql") ?? Find(binDir, "mariadb"),
+        DbEngines.MySql => Find(binDir, "mysql") ?? Find(binDir, "mariadb"),
+        DbEngines.Oracle or DbEngines.SqlServer => DumpTool(binDir, engine),
+        DbEngines.Firebird => Find(binDir, "isql-fb") ?? Find(binDir, "isql"),
+        DbEngines.MongoDb => Find(binDir, "mongosh"),
+        _ => null,
     };
 
     /// <summary>The program that dumps users and roles of PostgreSQL, or null.</summary>
@@ -60,6 +84,11 @@ public static class DbTools
     {
         DbEngines.PostgreSql => "pg_dump, pg_dumpall, psql",
         DbEngines.MariaDb => "mariadb-dump (mysqldump), mariadb (mysql)",
+        DbEngines.SqlServer => "sqlcmd",
+        DbEngines.Oracle => "sqlplus",
+        DbEngines.Firebird => "gbak, isql (isql-fb)",
+        DbEngines.MongoDb => "mongodump, mongosh",
+        DbEngines.Sqlite => string.Empty,
         _ => "mysqldump, mysql",
     };
 
@@ -82,7 +111,7 @@ public static class DbTools
             return binDir.Contains("mariadb", StringComparison.OrdinalIgnoreCase) ? DbEngines.MariaDb : DbEngines.MySql;
         }
 
-        return null;
+        return DbEngines.LocalEngines.FirstOrDefault(e => DbEngines.IsBinary(e) && DumpTool(binDir, e) is not null);
     }
 
     /// <summary>

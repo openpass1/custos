@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Security.Cryptography;
 using Custos.Core.Archives;
 using Custos.Core.Databases;
 using Custos.Core.Destinations;
@@ -8,14 +9,13 @@ using Custos.Core.Text;
 namespace Custos.Core.Backup;
 
 /// <summary>
-/// Dumps of the databases on this computer (section 6.2): MySQL, MariaDB and PostgreSQL, for example those of OSPanel.
+/// Database exports for every selected database or schema (section 6.2).
 /// </summary>
 /// <remarks>
 /// At the start of the run every server is asked for its databases; one that cannot be reached is an error, and the
 /// rest of the run goes on. Each database is then dumped whole, in every run, straight from the output of the dump
-/// program into the set: <c>db/&lt;engine&gt;/&lt;name&gt;.sql</c>, plus <c>_users.sql</c> with the users and rights
-/// of the server. Dumps come before the files. A dump counts only with exit code 0 and its end line (the rule of
-/// custos-helper). A run with a failed dump is an error: its set is kept, but nothing is committed or deleted, so the
+/// program into the set. Text providers also produce <c>_users.sql</c> and require an SQL end marker.
+/// Binary providers finish a native export before handing it to the writer. A run with a failed dump is an error: its set is kept, but nothing is committed or deleted, so the
 /// next run takes the changes again.
 /// </remarks>
 public sealed partial class BackupEngine
@@ -39,22 +39,29 @@ public sealed partial class BackupEngine
             string where = DbServerLabel(server);
             try
             {
-                if (!DbEngines.IsKnown(server.Engine))
+                if (DbProviderSettings.Problem(server) is { } problem)
                 {
-                    throw new BackupException(Messages.Format(Messages.DbEngineUnknown, server.Engine));
+                    throw new BackupException(problem);
                 }
 
                 var account = server.CredentialId is { } id ? _platform.GetDbAccount(id) : null;
                 var client = _platform.CreateDbClient(server, account);
                 var info = client.Inspect(run.Cancellation);
                 var names = SelectDatabases(run, server, info, where);
+                if (names.Count == 0 && DbEngines.IsBinary(server.Engine) && server.AllDatabases)
+                {
+                    throw new DbException(Messages.DbNoVisible);
+                }
                 var used = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { DbTools.UsersFileStem };
                 foreach (string name in names)
                 {
-                    run.Dumps.Add(new PlannedDump(server, client, info.Version, name, $"{DbTools.SetFolder}/{folder}/{DbTools.FileName(name, used)}.sql", where));
+                    run.Dumps.Add(new PlannedDump(server, client, info.Version, name, $"{DbTools.SetFolder}/{folder}/{DbTools.FileName(name, used)}{DbTools.Extension(server.Engine)}", where));
                 }
 
-                run.Dumps.Add(new PlannedDump(server, client, info.Version, null, $"{DbTools.SetFolder}/{folder}/{DbTools.UsersFileStem}.sql", where));
+                if (DbEngines.IsSqlDump(server.Engine))
+                {
+                    run.Dumps.Add(new PlannedDump(server, client, info.Version, null, $"{DbTools.SetFolder}/{folder}/{DbTools.UsersFileStem}.sql", where));
+                }
                 _log.Write(RunLogLevel.Info, Messages.Format(Messages.DbServerReady, where, info.Version, names.Count,
                     names.Count == 0 ? Messages.DbNoDatabases : string.Join(", ", names)));
                 if (info.DataDir is { } dataDir && run.Task.Sources.Any(s => IsInside(dataDir, s.Path) || IsInside(s.Path, dataDir)))
@@ -91,7 +98,7 @@ public sealed partial class BackupEngine
         var chosen = new List<string>();
         foreach (string name in server.Include.Distinct(comparer))
         {
-            if (present.Contains(name))
+            if (present.Contains(name) && !(DbEngines.IsBinary(server.Engine) && system.Contains(name, comparer)))
             {
                 chosen.Add(info.Databases.First(n => comparer.Equals(n, name)));
                 continue;
@@ -203,6 +210,44 @@ public sealed partial class BackupEngine
         Report(force: true);
     }
 
+    // 7z sorts the manifest before db/. Unlike SQL, a binary dump has no end marker.
+    // Finish and hash these exports first, keep the same handles and verify the bytes again as 7z reads them.
+    private void PrepareBinaryArchiveDumps(RunContext run)
+    {
+        foreach (var dump in DumpsToTake(run).Where(d => DbEngines.IsBinary(d.Server.Engine)))
+        {
+            run.Pause.WaitWhilePaused(run.Cancellation);
+            run.Cancellation.ThrowIfCancellationRequested();
+            try
+            {
+                _progress.CurrentFile = ArchivePaths.ToWindows(dump.File!);
+                Report(force: true);
+                var staged = dump.Client!.StartDump(dump.Database, dump.Version, run.Cancellation);
+                dump.Staged = staged;
+                using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+                var buffer = new byte[BufferSize];
+                int read;
+                while ((read = staged.Output.Read(buffer)) > 0)
+                {
+                    run.Pause.WaitWhilePaused(run.Cancellation);
+                    run.Cancellation.ThrowIfCancellationRequested();
+                    hash.AppendData(buffer, 0, read);
+                }
+                if (staged.Output.Position == 0 || staged.WaitForExit().Code != 0)
+                {
+                    throw new DbException(Messages.DbOutputInvalid);
+                }
+                dump.Bytes = staged.Output.Position;
+                dump.Sha256 = SetManifest.ToHex(hash.GetHashAndReset());
+                staged.Output.Position = 0;
+            }
+            catch (DbException ex)
+            {
+                Record(run, dump, ok: false, 0, null, ex.Message);
+            }
+        }
+    }
+
     /// <summary>Archives: one item per dump, opened when the writer gets to it. The dumps come first in ZIP; 7-Zip
     /// packs them after the manifest (sorted by name), which then lists them without a result.</summary>
     private List<ArchiveItem> DumpItems(RunContext run) =>
@@ -249,7 +294,8 @@ public sealed partial class BackupEngine
         Report(force: true);
         try
         {
-            var started = dump.Client!.StartDump(dump.Database, dump.Version, run.Cancellation);
+            var started = dump.Staged ?? dump.Client!.StartDump(dump.Database, dump.Version, run.Cancellation);
+            dump.Staged = null;
             return new DumpStream(started, dump.Server.Engine,
                 () =>
                 {
@@ -281,6 +327,11 @@ public sealed partial class BackupEngine
     private void DumpDone(RunContext run, PlannedDump dump, DumpStream reader, bool stored)
     {
         run.Cancellation.ThrowIfCancellationRequested();
+        if (DbEngines.IsBinary(dump.Server.Engine) && run.Access is not null &&
+            (reader.Error is not null || dump.Sha256 is not null && (dump.Sha256 != reader.Sha256 || dump.Bytes != reader.Bytes)))
+        {
+            throw new BackupException(Messages.DbOutputInvalid);
+        }
         Record(run, dump, reader.Error is null, reader.Bytes, stored ? reader.Sha256 : null, reader.Error);
     }
 
@@ -336,9 +387,9 @@ public sealed partial class BackupEngine
             Name = d.Database,
             File = d.File is not null && (d.Ok is null || d.InSet) ? d.File : null,
             Server = d.Address ?? DbAddress(d.Server),
-            Bytes = d.Ok is null ? null : d.Bytes,
+            Bytes = d.Ok is null && d.Sha256 is null ? null : d.Bytes,
             Sha256 = d.Sha256,
-            Ok = d.Ok,
+            Ok = d.Ok ?? (d.Sha256 is null ? null : true),
             Error = d.Error,
         }),
     ];
@@ -363,8 +414,7 @@ public sealed partial class BackupEngine
     internal static string DbServerLabel(TaskDatabaseServer server) => string.Concat(DbEngines.Title(server.Engine), " ", DbAddress(server));
 
     /// <summary>"127.0.0.1:3306".</summary>
-    internal static string DbAddress(TaskDatabaseServer server) =>
-        string.Concat(server.Host, ":", (server.Port ?? DbEngines.DefaultPort(server.Engine)).ToString(CultureInfo.InvariantCulture));
+    internal static string DbAddress(TaskDatabaseServer server) => DbEngines.Address(server);
 
     private static string DumpTitle(PlannedDump dump) => dump.Database is null
         ? Messages.Format(Messages.DumpUsersTitle, dump.Where)
@@ -389,6 +439,8 @@ public sealed partial class BackupEngine
         public TaskDatabaseServer Server { get; } = server;
 
         public IDbClient? Client { get; } = client;
+
+        public IDbDump? Staged { get; set; }
 
         public string Version { get; } = version;
 

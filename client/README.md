@@ -355,7 +355,7 @@ custos snapshots                                 # the volumes and their state
 `custos log -f`, `custos snapshots`, `custos connect '<line>'`, `custos disconnect`, `custos version`, `custos help`.
 
 **Linux inventory before creating a task.** An administrator can ask the local service to check standard paths,
-list mounted filesystems and identify running MariaDB, MySQL and PostgreSQL candidates. A conventional directory alone
+list mounted filesystems and identify MariaDB, MySQL, PostgreSQL, SQL Server, Firebird, MongoDB and Oracle candidates. A separate Oracle listener does not identify a database. A conventional directory alone
 does not establish which application uses it.
 
 ```sh
@@ -485,7 +485,21 @@ archives use AES-256 and ask for the task's archive password. Each archive also 
 the set's files with their SHA-256, which restore and the checks use. A split archive is `name.7z.001`, `.002`, ...;
 open the first part.
 
-## Databases (MySQL, MariaDB, PostgreSQL, OSPanel)
+## Databases
+
+The standard desktop editor on Windows and Linux also supports these providers. The Mac agent shares the engine and keeps its existing editor. Legacy and the SSH helper still support the three SQL dump engines below.
+
+| Provider | Required settings and tools | Restore the file from the set |
+|---|---|---|
+| SQLite | Absolute local path. Online backup and quick_check are built in. | Open the standalone .sqlite file in a clean folder. |
+| SQL Server | sqlcmd, TCP port, a staging directory accessible to both services at the same path. Integrated or SQL login. | RESTORE DATABASE from a full COPY_ONLY .bak with CHECKSUM. Also save any keys needed for TDE. |
+| Firebird | gbak, isql or isql-fb, alias or server path, user and password. | gbak -create to a fresh database from .fbk. |
+| Oracle 12c+ | SQL*Plus, service, schema, user, password, DIRECTORY mapped to the same staging path for both services. | impdp for each Data Pump schema export (.dmp). Full instance recovery requires separate backups. |
+| MongoDB | mongosh and mongodump (100.3+), no authentication or a user in admin. Quiesce writes for consistency. | mongorestore --archive per database. No oplog, roles, users or internal databases. |
+
+Use trusted tools in one administrator-controlled directory. Restrict access to staging. Each export needs room on disk before compression. With 7z all binary exports for a run must fit at once. Test the restored data on an isolated instance. CUSTOS extracts files and provides instructions in db/README.txt. It never imports into production.
+
+### MySQL, MariaDB, PostgreSQL and OSPanel
 
 Task page «Databases» → «Add» → «Find…»: CUSTOS shows the running servers (with the address and port they listen on;
 OSPanel 6 uses addresses like `127.127.126.x`) and the program folders it found. Choose a server, enter the user
@@ -501,7 +515,7 @@ only the ticked ones are dumped.
 - On restore the dumps are written as `.sql` files into the `db` folder together with `README.txt`, which gives the
   commands to load them into a server (run them in `cmd`, not in PowerShell). CUSTOS does not load dumps into a server
   itself. To restore to the original places, give a separate folder in «Database dumps to:».
-- MS SQL and 1C are dumped by their own programs from the «Events» page (before copying) into a source folder.
+- A 1C .dt export can still be scheduled via the «Events» page before copying.
 
 ## Linux servers (custos-helper over SSH)
 

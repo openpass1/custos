@@ -188,6 +188,10 @@ public sealed partial class BackupEngine
         _diagnostics?.Write($"Copy: format={task.Archive.Format}, verify_new={run.VerifyNew}, snapshot_requested={task.Vss.Enabled}");
         if (IsArchive(task))
         {
+            if (task.Archive.Format == ArchiveFormats.SevenZip)
+            {
+                PrepareBinaryArchiveDumps(run);
+            }
             WriteArchive(run);
         }
         else
@@ -1492,6 +1496,18 @@ public sealed partial class BackupEngine
 
     private void Cleanup(RunContext run)
     {
+        foreach (var dump in run.Dumps.Where(d => d.Staged is not null))
+        {
+            try
+            {
+                dump.Staged!.Dispose();
+            }
+            catch (IOException ex)
+            {
+                _log.Write(RunLogLevel.Warning, ex.Message);
+            }
+        }
+
         foreach (var target in run.Targets.Where(t => !t.Completed))
         {
             RemoveArchiveLeftovers(target);

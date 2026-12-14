@@ -36,7 +36,7 @@ internal static class ConnectionFormCheck
         bool appSelection = CloudAppSelection();
         bool layout = Layout();
         Console.WriteLine($"Connection form: offline={offline}, cloud application={appSelection}, layout={layout}.");
-        return offline && appSelection && layout;
+        return DatabaseFormCheck.Run(monitor) && offline && appSelection && layout;
     }
 
     private static bool CloudAppSelection()

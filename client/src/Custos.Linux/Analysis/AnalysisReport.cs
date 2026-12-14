@@ -29,6 +29,8 @@ internal sealed record VolumeFact(uint MountId, string MountPoint, string Root, 
 internal sealed record DatabaseInventory(string State, DatabaseCandidate[] Candidates);
 internal sealed record DatabaseCandidate(string Engine, int ProcessId, int[] TcpPorts, string[] UnixSockets, string Endpoints)
 {
+    public string? Role { get; init; }
+
     // A listener is not proof of database ownership or even of successful authentication.
     public string ApplicationBinding { get; init; } = "unknown";
 }

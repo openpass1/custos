@@ -5,6 +5,7 @@ using System.Text.Json.Serialization.Metadata;
 using Custos.Core.Archives.SevenZip;
 using Custos.Core.Backup;
 using Custos.Core.Cobian;
+using Custos.Core.Databases;
 using Custos.Core.Json;
 using Custos.Core.Model;
 using Custos.Core.Remote;
@@ -761,9 +762,13 @@ public sealed partial class ConfigStore
 
     private static void ValidateDbServer(TaskDatabaseServer server)
     {
-        if (!DbEngines.IsKnown(server.Engine))
+        if (DbProviderSettings.Problem(server) is { } problem)
         {
-            throw new ConfigException(Messages.Format(Messages.DbEngineUnknown, server.Engine));
+            throw new ConfigException(problem);
+        }
+        if (server.Engine == DbEngines.Sqlite)
+        {
+            return;
         }
 
         if (string.IsNullOrWhiteSpace(server.BinDir))

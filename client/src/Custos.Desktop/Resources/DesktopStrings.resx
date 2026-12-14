@@ -441,4 +441,97 @@ Off: the contents of /srv/data go straight into &lt;backup&gt;/…</value>
   <data name="SourceMultiSelectHint" xml:space="preserve">
     <value>Use Ctrl or Shift to select several items in the browse window.</value>
   </data>
+  <data name="DatabasesNote" xml:space="preserve">
+    <value>Add a database file or a server. CUSTOS saves a fresh copy under db on every run. Use the database tools to import the restored files.</value>
+  </data>
+  <data name="DbAdd" xml:space="preserve">
+    <value>Add a database</value>
+  </data>
+  <data name="DbEdit" xml:space="preserve">
+    <value>Database</value>
+  </data>
+  <data name="DbEngine" xml:space="preserve">
+    <value>Database engine</value>
+  </data>
+  <data name="DbFile" xml:space="preserve">
+    <value>Database file</value>
+  </data>
+  <data name="DbFirebirdPath" xml:space="preserve">
+    <value>Path or alias</value>
+  </data>
+  <data name="DbService" xml:space="preserve">
+    <value>Service name</value>
+  </data>
+  <data name="DbDirectoryObject" xml:space="preserve">
+    <value>Oracle DIRECTORY</value>
+  </data>
+  <data name="DbBackupFolder" xml:space="preserve">
+    <value>Temporary folder</value>
+  </data>
+  <data name="DbSqliteHelp" xml:space="preserve">
+    <value>Select an existing local SQLite file. CUSTOS uses SQLite Online Backup and needs no external programs.</value>
+  </data>
+  <data name="DbFirebirdHelp" xml:space="preserve">
+    <value>Choose the folder with gbak and isql (isql-fb on Linux). Enter the database path as seen by Firebird or its alias.</value>
+  </data>
+  <data name="DbMongoHelp" xml:space="preserve">
+    <value>Choose the folder with mongosh and mongodump (Database Tools 100.3+). Authentication uses admin. Each database gets a separate archive without the oplog.</value>
+  </data>
+  <data name="DbSqlServerHelp" xml:space="preserve">
+    <value>Choose the folder with sqlcmd and the TCP port of the instance. CUSTOS makes full COPY_ONLY backups with checksums and runs RESTORE VERIFYONLY.</value>
+  </data>
+  <data name="DbOracleHelp" xml:space="preserve">
+    <value>Choose the folder with sqlplus. CUSTOS exports individual schemas via Data Pump on Oracle 12c or newer. This is a logical export.</value>
+  </data>
+  <data name="DbSharedPathHelp" xml:space="preserve">
+    <value>Use a dedicated local folder at the same path for the database and CUSTOS. The database must be able to write here. CUSTOS needs permission to read and delete temporary files.</value>
+  </data>
+  <data name="DbDirectoryHelp" xml:space="preserve">
+    <value>The Oracle DIRECTORY object must point to the temporary folder.</value>
+  </data>
+  <data name="DbNoCredentials" xml:space="preserve">
+    <value>Connect without an account</value>
+  </data>
+  <data name="DbIntegratedAuth" xml:space="preserve">
+    <value>Use the CUSTOS service identity for integrated authentication</value>
+  </data>
+  <data name="DbListNote" xml:space="preserve">
+    <value>Test the connection to list the databases. “All databases” includes new ones as well. Back up server logins and privileges separately.</value>
+  </data>
+  <data name="DbAllSchemas" xml:space="preserve">
+    <value>All schemas</value>
+  </data>
+  <data name="DbOnlySchemas" xml:space="preserve">
+    <value>Selected schemas</value>
+  </data>
+  <data name="DbSchemas" xml:space="preserve">
+    <value>Schemas</value>
+  </data>
+  <data name="DbSchemasNote" xml:space="preserve">
+    <value>Test the connection, then select the schemas to export. The export excludes instance settings and recovery logs.</value>
+  </data>
+  <data name="DbSelectSchema" xml:space="preserve">
+    <value>Select at least one schema to export.</value>
+  </data>
+  <data name="DbTestFile" xml:space="preserve">
+    <value>Check file</value>
+  </data>
+  <data name="DbTestSchemas" xml:space="preserve">
+    <value>Connected to Oracle {0}. Available schemas: {1}.</value>
+  </data>
+  <data name="DbTestSingle" xml:space="preserve">
+    <value>Opened the database. Version {0}.</value>
+  </data>
+  <data name="DbFindNothing" xml:space="preserve">
+    <value>No servers found. Choose the database engine and tools folder manually.</value>
+  </data>
+  <data name="RestoreDumpsNote" xml:space="preserve">
+    <value>Select a folder to restore database files under db with README.txt. Import the files using the database tools. Without a folder, CUSTOS skips the databases.</value>
+  </data>
+  <data name="DbToolsFound" xml:space="preserve">
+    <value>Tools found, server status unknown</value>
+  </data>
+  <data name="DbToolsMissing" xml:space="preserve">
+    <value>Choose the tools folder</value>
+  </data>
 </root>

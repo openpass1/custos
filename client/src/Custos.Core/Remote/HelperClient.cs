@@ -92,7 +92,7 @@ public sealed partial class HelperClient(ISshSession session, long memoryLimit =
             if (root.TryGetProperty("db_engines", out var engines) && engines.ValueKind == JsonValueKind.Array)
             {
                 info.DbEngines.AddRange(engines.EnumerateArray().Select(e => e.ValueKind == JsonValueKind.String ? e.GetString() : null)
-                    .OfType<string>().Where(DbEngines.IsKnown).Distinct(StringComparer.Ordinal));
+                    .OfType<string>().Where(DbEngines.IsSqlDump).Distinct(StringComparer.Ordinal));
             }
 
             if (root.TryGetProperty("roots", out var roots) && roots.ValueKind == JsonValueKind.Array)
@@ -248,7 +248,7 @@ public sealed partial class HelperClient(ISshSession session, long memoryLimit =
         element.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.String ? value.GetString() ?? string.Empty : string.Empty;
 
     private static string Word(string engine) =>
-        DbEngines.IsKnown(engine) ? engine : throw new ArgumentException("Unknown engine: " + engine, nameof(engine));
+        DbEngines.IsSqlDump(engine) ? engine : throw new ArgumentException("Unknown engine: " + engine, nameof(engine));
 
     /// <summary>A name of a database as custos-helper gives it out.</summary>
     private static readonly Regex DatabaseNameRegex = new("^[A-Za-z0-9_$-]+$", RegexOptions.CultureInvariant);

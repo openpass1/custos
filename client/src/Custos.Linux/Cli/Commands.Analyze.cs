@@ -98,7 +98,13 @@ internal static partial class Commands
                 addresses = addresses.Append(LinuxStrings.AnalyzeUnknown);
             }
 
-            output.AppendLine(CultureInfo.InvariantCulture, $"{DbEngines.Title(db.Engine)} (PID {db.ProcessId}) · {string.Join(", ", addresses)}");
+            string title = db.Role switch
+            {
+                "listener" => "Oracle Net Listener",
+                "pmon" => "Oracle PMON",
+                _ => DbEngines.Title(db.Engine),
+            };
+            output.AppendLine(CultureInfo.InvariantCulture, $"{title} (PID {db.ProcessId}) · {string.Join(", ", addresses)}");
         }
 
         return output.ToString().TrimEnd();

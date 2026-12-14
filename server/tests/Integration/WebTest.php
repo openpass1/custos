@@ -700,6 +700,41 @@ final class WebTest extends TestCase
         $this->assertStringContainsString('1.0.1', $versions);
     }
 
+    #[Depends('testManagementFromTheSite')]
+    public function testDatabaseSourcesAreReadableInTaskSummaryAndEditor(): void
+    {
+        $db = $this->db();
+        $task = $db->one('SELECT id, agent_id, data FROM tasks WHERE deleted = 0 LIMIT 1');
+        $url = "/agents/{$task['agent_id']}/tasks/{$task['id']}";
+        $data = json_decode($task['data'], true);
+        $data['db_servers'] = [
+            ['engine' => 'sqlite', 'host' => 'ignored', 'database_path' => '/db/notes & mails.db', 'all_databases' => true],
+            ['engine' => 'mssql', 'host' => 'server', 'port' => 1433, 'all_databases' => false, 'include' => ['Accounting']],
+            ['engine' => 'firebird', 'host' => '::1', 'port' => 3050, 'database_path' => 'warehouse'],
+            ['engine' => 'oracle', 'host' => 'db', 'port' => 1521, 'service_name' => 'PDB1', 'include' => ['SHOP', 'CRM'],
+             'backup_directory' => '/private/exports', 'directory_object' => 'EXPORTS'],
+            ['engine' => 'mongodb', 'host' => 'local', 'all_databases' => true, 'exclude' => ['test']],
+            ['engine' => 'future_provider', 'host' => 'db://user:secret@example.com'],
+        ];
+        $update = fn(string $json) => $db->exec('UPDATE tasks SET data = ? WHERE agent_id = ? AND id = ?', [$json, $task['agent_id'], $task['id']]);
+        $update(json_encode($data));
+        try {
+            foreach ([$url, "$url/edit"] as $path) {
+                [$status, $page] = $this->http('GET', $path);
+                $this->assertSame(200, $status);
+                $this->assertStringContainsString('SQLite /db/notes &amp; mails.db, Microsoft SQL Server server:1433 (Accounting)', $page);
+                $this->assertStringContainsString('Firebird [::1]:3050 (warehouse)', $page);
+                $this->assertStringContainsString('Oracle Database db:1521/PDB1 (схемы SHOP, CRM)', $page);
+                $this->assertStringContainsString('MongoDB local (все базы, кроме test)', $page);
+                $this->assertStringContainsString('future_provider', $page);
+                $this->assertStringNotContainsString('user:secret', $page);
+                $this->assertStringNotContainsString('/private/exports', $page);
+            }
+        } finally {
+            $update($task['data']);
+        }
+    }
+
     /**
      * CUSTOS releases on (the fake) GitHub: the notices, the program downloaded as an agent package, the site update
      * queued and cancelled, a bad site package refused. The site under test is the development copy, which never
@@ -1002,9 +1037,18 @@ final class WebTest extends TestCase
         $db->exec('UPDATE runs SET db_dumps = ? WHERE id = ?', [json_encode([
             ['engine' => 'mariadb', 'name' => 'shop', 'bytes' => 2048, 'ok' => true, 'error' => null],
             ['engine' => 'postgresql', 'name' => 'crm', 'bytes' => null, 'ok' => false, 'error' => 'connection refused'],
+            ['engine' => 'mssql', 'name' => 'accounting', 'ok' => true],
+            ['engine' => 'oracle', 'name' => 'SHOP', 'ok' => true],
+            ['engine' => 'sqlite', 'name' => 'notes.db', 'ok' => true],
+            ['engine' => 'firebird', 'name' => 'warehouse', 'ok' => true],
+            ['engine' => 'mongodb', 'name' => 'posts', 'ok' => false, 'error' => 'connection refused'],
+            ['engine' => 'future_provider', 'name' => 'app', 'ok' => true],
         ]), $runId]);
         [, $run] = $this->http('GET', "/runs/$runId");
-        $this->assertStringContainsString('Дампы баз данных', $run);
+        $this->assertStringContainsString('Резервные копии баз данных', $run);
+        foreach (['MariaDB', 'PostgreSQL', 'Microsoft SQL Server', 'Oracle Database', 'SQLite', 'Firebird', 'MongoDB', 'future_provider'] as $label) {
+            $this->assertStringContainsString("<td>$label</td>", $run);
+        }
         $this->assertStringContainsString('connection refused', $run);
 
         // A historical run belongs to the task revision it used, even if the destination ID was kept.
@@ -1132,6 +1176,11 @@ final class WebTest extends TestCase
         $this->assertSame(200, $status);
         $this->assertStringNotContainsString('value="gdrive"', $editor, 'no cloud drives offered');
         $this->assertStringContainsString('value="sftp"', $editor);
+        $copy = \Custos\Domain\TaskForm::defaults();
+        $copy['db_servers'] = [['engine' => 'sqlite', 'database_path' => 'C:\\Data\\notes.db']];
+        [$status] = $this->post("$agentUrl/tasks/new", ['_base' => TasksController::encodeBase($copy)]);
+        $this->assertSame(303, $status);
+        $this->assertStringContainsString('CUSTOS Legacy поддерживает только MySQL, MariaDB и PostgreSQL.', $this->http('GET', $agentUrl)[1]);
         [, $standard] = $this->http('GET', '/agents');
         $this->assertSame(1, preg_match('#href="(/agents/[0-9a-f-]{36})"[^>]*>WEB-PC-01<#', $standard, $other), $standard);
         $this->assertStringContainsString('value="gdrive"', $this->http('GET', "$other[1]/tasks/new")[1], 'the standard machine has them');

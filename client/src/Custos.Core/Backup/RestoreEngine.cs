@@ -4,6 +4,7 @@ using System.Text;
 using Custos.Core.Archives;
 using Custos.Core.Databases;
 using Custos.Core.Destinations;
+using Custos.Core.Model;
 using Custos.Core.Text;
 
 namespace Custos.Core.Backup;
@@ -701,6 +702,12 @@ public sealed partial class RestoreEngine(IRunLog log, Action<RestoreProgress>? 
                 continue;
             }
 
+            if (DbEngines.IsBinary(database.Engine) && (database.Ok != true || database.Sha256 is not { Length: 64 } || database.Bytes is not > 0))
+            {
+                Failed(result, Messages.Format(Messages.RestoreDumpMissing, DumpName(database), Messages.DbOutputInvalid));
+                continue;
+            }
+
             var file = new ManifestFile(database.File, database.Bytes ?? 0, request.Set.Header.StartedAt.UtcDateTime, InSet: true, database.Sha256);
             planned.Add(new Planned(file, Path.Combine(folder, Local(Key(database.File)))) { Database = database });
         }
@@ -748,12 +755,16 @@ public sealed partial class RestoreEngine(IRunLog log, Action<RestoreProgress>? 
                     continue;
                 }
 
-                // Skipped as already there: listed as it is.
-                lines.Add((database, path, true));
+                // Never identify an unrelated, skipped file as a verified binary export.
+                if (!DbEngines.IsBinary(database.Engine))
+                {
+                    lines.Add((database, path, true));
+                }
                 continue;
             }
 
-            bool complete = database.Ok != false && request.WriteSession.Run(() => DumpCheck.HasEndLine(database.Engine, ReadTail(path)));
+            bool complete = database.Ok != false && (DbEngines.IsBinary(database.Engine)
+                || request.WriteSession.Run(() => DumpCheck.HasEndLine(database.Engine, ReadTail(path))));
             if (!complete)
             {
                 string renamed = Path.ChangeExtension(path, ".incomplete.sql");

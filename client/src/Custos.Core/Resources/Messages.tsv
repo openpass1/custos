@@ -745,3 +745,28 @@ SourceMountStateInvalid	The list of source volumes from the previous backup is u
 PathMountMissing	The expected filesystem is not mounted at “{0}”.	Ожидаемая файловая система не смонтирована в «{0}».
 FullBecauseUnixNames	A full backup starts a new chain to preserve the original Unix paths.	Полная копия начнёт новую цепочку, чтобы сохранить исходные имена и пути Unix.
 CopyPathArchiveCannotRepresent	The ZIP/7z archive cannot preserve this Unix path: {0}. Choose a plain file backup or rename the source entry.	Архив ZIP/7z не может сохранить этот путь Unix: {0}. Выберите копирование отдельных файлов или переименуйте объект источника.
+DbNativeBadHost	Use a TCP host name or IP address and a port from 1 to 65535.	Укажите имя узла или IP-адрес и TCP-порт от 1 до 65535.
+DbNativeBadName	The database or schema name is missing or unsupported.	Имя базы или схемы не указано либо не поддерживается.
+DbNativeBadResponse	{0} did not confirm successful completion. Check permissions, the database and the staging directory.	Программа {0} не подтвердила успешное завершение. Проверьте права, базу и промежуточную папку.
+DbOracleAccount	Oracle requires an ordinary user name and a non-empty password without double quotes or control characters.	Для Oracle укажите обычное имя пользователя и непустой пароль без двойных кавычек и управляющих символов.
+DbOracleService	Enter the Oracle service name and an unquoted DIRECTORY object name.	Введите имя службы Oracle и имя объекта DIRECTORY без кавычек.
+DbOracleDirectory	The Oracle DIRECTORY object must point to the same absolute path as the local staging folder. Check the path and access rights.	Объект DIRECTORY в Oracle и локальная промежуточная папка должны иметь одинаковый абсолютный путь. Проверьте путь и права доступа.
+DbOracleStop	Could not confirm cancellation of Oracle Data Pump job {0}. Check its status and the staging folder.	Не удалось подтвердить остановку задания Oracle Data Pump {0}. Проверьте его состояние и промежуточную папку.
+DbFirebirdSource	Specify a Firebird alias or an absolute path on the database server.	Укажите псевдоним Firebird или абсолютный путь на сервере базы данных.
+DbMongoInvalidName	Select a valid MongoDB database name.	Выберите допустимое имя базы MongoDB.
+DbMongoArchiveInvalid	The MongoDB archive is incomplete or has no collections. Check that the selected database still exists.	Архив MongoDB неполный или не содержит коллекций. Проверьте, что выбранная база ещё существует.
+DbFirebirdBackupInvalid	Firebird did not create a valid gbak backup file.	Firebird не создал корректный файл резервной копии gbak.
+DbStageDirectory	Choose an existing, dedicated staging folder that the server and CUSTOS can both access at the same absolute path.	Укажите существующую отдельную промежуточную папку, доступную серверу и CUSTOS по одному абсолютному пути.
+DbStageFailed	Could not create or read the database backup file in {0}. Check permissions and available space.	Не удалось создать или прочитать файл копии базы данных в папке {0}. Проверьте права и свободное место.
+DbStageCleanup	Could not remove a temporary database backup. Check {0}.	Не удалось удалить временный файл копии базы данных. Проверьте папку {0}.
+DbOutputInvalid	The database backup is empty, incomplete or has changed.	Копия базы данных пуста, неполна или изменилась.
+DbSqliteSource	Choose an existing local SQLite database file with an absolute path.	Укажите абсолютный путь к существующему локальному файлу базы SQLite.
+DbSqliteFailed	SQLite error {0}. Check file access, locks, integrity and available space.	Ошибка SQLite {0}. Проверьте доступ к файлу, блокировки, целостность базы и свободное место.
+DbSingleSource	Specify one file or alias without a list of databases or exceptions.	Укажите один файл или псевдоним без списка баз и исключений.
+DbNoVisible	No user databases or schemas selected for backup. Check permissions and exclusions.	Для копирования не выбрано ни одной пользовательской базы или схемы. Проверьте права и исключения.
+ReadmeBinary	Restore these files into an isolated location first. Check the restored data before using it. CUSTOS does not automatically import data, users or server settings.	Сначала восстановите файлы в изолированном окружении и проверьте данные. CUSTOS не выполняет автоматический импорт данных, пользователей и настроек сервера.
+ReadmeSqlite	Open the copy with SQLite in a new directory without old WAL or SHM files. Run PRAGMA integrity_check.	Откройте копию через SQLite в отдельной папке без старых файлов WAL и SHM. Выполните PRAGMA integrity_check.
+ReadmeSqlServer	Use RESTORE VERIFYONLY and RESTORE DATABASE with new database and file names. Encrypted databases also require the original certificate and key.	Используйте RESTORE VERIFYONLY и RESTORE DATABASE с новыми именами базы и файлов. Для зашифрованных баз также нужны исходные сертификат и ключ.
+ReadmeOracle	Use Oracle Data Pump (impdp) with a DIRECTORY object. This is a schema export and does not include the entire server.	Используйте Oracle Data Pump (impdp) с объектом DIRECTORY. Экспорт содержит схему. Для восстановления всего сервера потребуются дополнительные данные.
+ReadmeMongo	Use mongorestore --archive=<file> on an isolated instance. Each database was exported independently, without an oplog.	Используйте mongorestore --archive=<файл> на отдельном экземпляре. Каждая база экспортирована независимо, без oplog.
+ReadmeFirebird	Use gbak -create with a new database path.	Используйте gbak -create с путём к новой базе.

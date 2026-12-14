@@ -195,6 +195,73 @@ final class ManagementTest extends TestCase
         $this->assertNull($result[0]['command']);
     }
 
+    public function testDatabaseTemplateKeepsProviderSettingsAndSecretsAndSkipsLegacy(): void
+    {
+        $agent = $this->approvedAgent();
+        $legacy = array_replace($agent, ['edition' => 'legacy', 'os' => 'Windows 11']);
+        $task = TaskForm::defaults();
+        $task['name'] = 'Database sources';
+        $account = 'aaaaaaaa-1111-4111-8111-111111111111';
+        $task['db_servers'] = [
+            ['id' => 'bbbbbbbb-1111-4111-8111-111111111111', 'engine' => 'oracle', 'credential_id' => $account,
+             'service_name' => 'TESTPDB', 'backup_directory' => '/srv/exports', 'directory_object' => 'EXPORTS', 'include' => ['SHOP']],
+            ['id' => 'cccccccc-1111-4111-8111-111111111111', 'engine' => 'sqlite', 'database_path' => '/srv/web/notes.db'],
+        ];
+        $task['destinations'] = [['kind' => 'local', 'path' => '/srv/copies', 'credential_id' => null, 'speed_limit_kbps' => 0,
+                                 'usb_label' => null, 'host' => null, 'port' => null, 'endpoint' => null, 'bucket' => null, 'region' => null]];
+        $templates = $this->app->templates();
+        $incomplete = $templates->fromTask($agent, $task);
+        $this->assertNotNull($incomplete['task']['db_servers'][0]['credential_id'], 'losing a login must never select implicit authentication');
+        $form = TaskForm::parse($incomplete['task'], TaskFormTest::formFor($incomplete['task']), $incomplete['credentials'], template: true);
+        $this->assertContains('task_form.error.credential_missing', array_column($form->errors, 'key'));
+        $template = $templates->find($templates->save(null, $task, [$account => ['kind' => 'db', 'user' => 'backup']], 'admin'));
+        $missing = $templates->apply($template, [$agent], [], self::USER)[0];
+        $this->assertSame('templates.apply.no_password', $missing['error']['key']);
+        $this->assertNull($missing['command']);
+        [$refused, $sent] = $templates->apply($template, [$legacy, $agent], [$account => 'database-secret'], self::USER);
+        $this->assertNull($refused['command']);
+        $this->assertSame('db.unsupported_legacy', $refused['error']['key']);
+        $this->assertNull($sent['error']);
+        $payload = $this->command($sent['command'])['payload'];
+        $this->assertStringNotContainsString('database-secret', $payload);
+        $data = json_decode($payload, true);
+        [$oracle, $sqlite] = $data['task']['db_servers'];
+        $this->assertSame('EXPORTS', $oracle['directory_object']);
+        $this->assertSame('TESTPDB', $oracle['service_name']);
+        $this->assertSame('/srv/web/notes.db', $sqlite['database_path']);
+        $this->assertNotSame($account, $oracle['credential_id']);
+        $this->assertNotEmpty($data['secrets'][$oracle['credential_id']]['secret_enc']);
+
+        // A replacement running Legacy must not receive an edit queued while the machine used the standard client.
+        $this->assertSame([], $this->app->commands()->deliver($agent['id'], edition: 'legacy'));
+        $this->assertSame([$sent['command']], array_column($this->app->commands()->deliver($agent['id']), 'id'));
+        $agent['credentials'] = json_encode([['id' => $oracle['credential_id'], 'kind' => 'db', 'user' => 'backup', 'has_secret' => true]]);
+        $reused = $templates->apply($template, [$agent], [], self::USER)[0];
+        $this->assertNull($reused['error']);
+        $this->assertSame([], json_decode($this->command($reused['command'])['payload'], true)['secrets']);
+        $this->expectExceptionMessage('db.unsupported_legacy');
+        $this->app->taskEdits()->upsert($legacy, $task, 0, [], self::USER);
+    }
+
+    public function testOriginalDatabaseTemplateStillWorksOnLegacyWithAnEmptyPassword(): void
+    {
+        $legacy = array_replace($this->approvedAgent(), ['edition' => 'legacy']);
+        $account = 'aaaaaaaa-1111-4111-8111-111111111111';
+        $task = TaskForm::defaults();
+        $task['name'] = 'Legacy database';
+        $task['db_servers'] = [
+            ['id' => 'bbbbbbbb-1111-4111-8111-111111111111', 'engine' => 'mysql', 'credential_id' => $account, 'all_databases' => true],
+        ];
+        $task['destinations'] = [['kind' => 'local', 'path' => 'D:\\Backup']];
+        $templates = $this->app->templates();
+        $template = $templates->find($templates->save(null, $task, [$account => ['kind' => 'db', 'user' => 'backup']], 'admin'));
+        $applied = $templates->apply($template, [$legacy], [], self::USER)[0];
+        $this->assertNull($applied['error']);
+        $delivered = $this->app->commands()->deliver($legacy['id'], edition: 'legacy');
+        $this->assertSame([$applied['command']], array_column($delivered, 'id'));
+        $this->assertSame('mysql', $delivered[0]['payload']->task->db_servers[0]->engine);
+    }
+
     public function testTemplateWithShorteningRequiresASupportedAgentAndKeepsTheSettingInTheCommand(): void
     {
         $agent = $this->approvedAgent();

@@ -430,4 +430,97 @@ static partial class DesktopStrings
 
     /// <summary>Use Ctrl or Shift to select several items in the browse window.</summary>
     public static string SourceMultiSelectHint => Get(nameof(SourceMultiSelectHint));
+
+    /// <summary>Add a database file or a server. CUSTOS saves a fresh copy under db on every run. Use the database tools to...</summary>
+    public static string DatabasesNote => Get(nameof(DatabasesNote));
+
+    /// <summary>Add a database</summary>
+    public static string DbAdd => Get(nameof(DbAdd));
+
+    /// <summary>Database</summary>
+    public static string DbEdit => Get(nameof(DbEdit));
+
+    /// <summary>Database engine</summary>
+    public static string DbEngine => Get(nameof(DbEngine));
+
+    /// <summary>Database file</summary>
+    public static string DbFile => Get(nameof(DbFile));
+
+    /// <summary>Path or alias</summary>
+    public static string DbFirebirdPath => Get(nameof(DbFirebirdPath));
+
+    /// <summary>Service name</summary>
+    public static string DbService => Get(nameof(DbService));
+
+    /// <summary>Oracle DIRECTORY</summary>
+    public static string DbDirectoryObject => Get(nameof(DbDirectoryObject));
+
+    /// <summary>Temporary folder</summary>
+    public static string DbBackupFolder => Get(nameof(DbBackupFolder));
+
+    /// <summary>Select an existing local SQLite file. CUSTOS uses SQLite Online Backup and needs no external programs.</summary>
+    public static string DbSqliteHelp => Get(nameof(DbSqliteHelp));
+
+    /// <summary>Choose the folder with gbak and isql (isql-fb on Linux). Enter the database path as seen by Firebird or its...</summary>
+    public static string DbFirebirdHelp => Get(nameof(DbFirebirdHelp));
+
+    /// <summary>Choose the folder with mongosh and mongodump (Database Tools 100.3+). Authentication uses admin. Each datab...</summary>
+    public static string DbMongoHelp => Get(nameof(DbMongoHelp));
+
+    /// <summary>Choose the folder with sqlcmd and the TCP port of the instance. CUSTOS makes full COPY_ONLY backups with ch...</summary>
+    public static string DbSqlServerHelp => Get(nameof(DbSqlServerHelp));
+
+    /// <summary>Choose the folder with sqlplus. CUSTOS exports individual schemas via Data Pump on Oracle 12c or newer. Thi...</summary>
+    public static string DbOracleHelp => Get(nameof(DbOracleHelp));
+
+    /// <summary>Use a dedicated local folder at the same path for the database and CUSTOS. The database must be able to wri...</summary>
+    public static string DbSharedPathHelp => Get(nameof(DbSharedPathHelp));
+
+    /// <summary>The Oracle DIRECTORY object must point to the temporary folder.</summary>
+    public static string DbDirectoryHelp => Get(nameof(DbDirectoryHelp));
+
+    /// <summary>Connect without an account</summary>
+    public static string DbNoCredentials => Get(nameof(DbNoCredentials));
+
+    /// <summary>Use the CUSTOS service identity for integrated authentication</summary>
+    public static string DbIntegratedAuth => Get(nameof(DbIntegratedAuth));
+
+    /// <summary>Test the connection to list the databases. “All databases” includes new ones as well. Back up server logins...</summary>
+    public static string DbListNote => Get(nameof(DbListNote));
+
+    /// <summary>All schemas</summary>
+    public static string DbAllSchemas => Get(nameof(DbAllSchemas));
+
+    /// <summary>Selected schemas</summary>
+    public static string DbOnlySchemas => Get(nameof(DbOnlySchemas));
+
+    /// <summary>Schemas</summary>
+    public static string DbSchemas => Get(nameof(DbSchemas));
+
+    /// <summary>Test the connection, then select the schemas to export. The export excludes instance settings and recovery ...</summary>
+    public static string DbSchemasNote => Get(nameof(DbSchemasNote));
+
+    /// <summary>Select at least one schema to export.</summary>
+    public static string DbSelectSchema => Get(nameof(DbSelectSchema));
+
+    /// <summary>Check file</summary>
+    public static string DbTestFile => Get(nameof(DbTestFile));
+
+    /// <summary>Connected to Oracle {0}. Available schemas: {1}.</summary>
+    public static string DbTestSchemas => Get(nameof(DbTestSchemas));
+
+    /// <summary>Opened the database. Version {0}.</summary>
+    public static string DbTestSingle => Get(nameof(DbTestSingle));
+
+    /// <summary>No servers found. Choose the database engine and tools folder manually.</summary>
+    public static string DbFindNothing => Get(nameof(DbFindNothing));
+
+    /// <summary>Select a folder to restore database files under db with README.txt. Import the files using the database too...</summary>
+    public static string RestoreDumpsNote => Get(nameof(RestoreDumpsNote));
+
+    /// <summary>Tools found, server status unknown</summary>
+    public static string DbToolsFound => Get(nameof(DbToolsFound));
+
+    /// <summary>Choose the tools folder</summary>
+    public static string DbToolsMissing => Get(nameof(DbToolsMissing));
 }

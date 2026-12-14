@@ -295,12 +295,59 @@ public static class DbEngines
     public const string MariaDb = "mariadb";
     public const string PostgreSql = "postgresql";
 
-    public static bool IsKnown(string? engine) => engine is MySql or MariaDb or PostgreSql;
+    public const string SqlServer = "mssql";
+    public const string Sqlite = "sqlite";
+    public const string Firebird = "firebird";
+    public const string Oracle = "oracle";
+    public const string MongoDb = "mongodb";
+
+    public static IReadOnlyList<string> LocalEngines { get; } =
+    [
+        MySql, MariaDb, PostgreSql,
+#if !CUSTOS_LEGACY
+        SqlServer, Sqlite, Firebird, Oracle, MongoDb,
+#endif
+    ];
+
+    public static bool IsKnown(string? engine) => LocalEngines.Contains(engine, StringComparer.Ordinal);
+
+    // Only the original three text dump formats are understood by custos-helper.
+    public static bool IsSqlDump(string? engine) => engine is MySql or MariaDb or PostgreSql;
+
+    public static bool IsBinary(string? engine) => engine is SqlServer or Sqlite or Firebird or Oracle or MongoDb;
+
+    public static bool IsSingleDatabase(string? engine) => engine is Sqlite or Firebird;
+
+    public static string Address(TaskDatabaseServer server)
+    {
+        ArgumentNullException.ThrowIfNull(server);
+        if (server.Engine == Sqlite)
+        {
+            return server.DatabasePath ?? string.Empty;
+        }
+
+        string endpoint = string.Concat(server.Host, ":", (server.Port ?? DefaultPort(server.Engine)).ToString(System.Globalization.CultureInfo.InvariantCulture));
+        return server.Engine switch
+        {
+            Oracle => endpoint + "/" + server.ServiceName,
+            Firebird => endpoint + " · " + server.DatabasePath,
+            _ => endpoint,
+        };
+    }
 
     /// <summary>MySQL and MariaDB share their programs and their behaviour.</summary>
     public static bool IsMySqlFamily(string? engine) => engine is MySql or MariaDb;
 
-    public static int DefaultPort(string? engine) => engine == PostgreSql ? 5432 : 3306;
+    public static int DefaultPort(string? engine) => engine switch
+    {
+        PostgreSql => 5432,
+        SqlServer => 1433,
+        MongoDb => 27017,
+        Oracle => 1521,
+        Firebird => 3050,
+        Sqlite => 0,
+        _ => 3306,
+    };
 
     /// <summary>The name for people: MySQL, MariaDB, PostgreSQL.</summary>
     public static string Title(string? engine) => engine switch
@@ -308,6 +355,11 @@ public static class DbEngines
         MySql => "MySQL",
         MariaDb => "MariaDB",
         PostgreSql => "PostgreSQL",
+        SqlServer => "Microsoft SQL Server",
+        Sqlite => "SQLite",
+        Oracle => "Oracle Database",
+        Firebird => "Firebird",
+        MongoDb => "MongoDB",
         _ => engine ?? "?",
     };
 }

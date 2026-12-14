@@ -204,9 +204,9 @@ final class Commands
      *
      * @return list<array{id: string, kind: string, payload: object, expires_at: string}>
      */
-    public function deliver(string $agentId, bool $remoteRestore = false, bool $scheduleEdit = false): array
+    public function deliver(string $agentId, bool $remoteRestore = false, bool $scheduleEdit = false, string $edition = ''): array
     {
-        return $this->db->transaction(function () use ($agentId, $remoteRestore, $scheduleEdit) {
+        return $this->db->transaction(function () use ($agentId, $remoteRestore, $scheduleEdit, $edition) {
             $rows = $this->db->all(
                 "SELECT id, kind, payload, expires_at FROM commands
                  WHERE agent_id = ? AND status = 'queued' AND expires_at > ? AND restore_obsolete = 0"
@@ -220,6 +220,10 @@ final class Commands
             $result = [];
             foreach ($rows as $row) {
                 $payload = json_decode($row['payload'], false) ?? new \stdClass();
+                // The client may have changed edition since this edit was queued. Never send part of a task.
+                if ($row['kind'] === 'task.upsert' && TaskForm::databaseError((array) ($payload->task ?? []), $edition) !== null) {
+                    continue;
+                }
                 $result[] = ['id' => $row['id'], 'kind' => $row['kind'], 'payload' => $payload, 'expires_at' => Time::iso($row['expires_at'])];
                 $this->db->exec(
                     "UPDATE commands SET status = 'delivered', delivered_at = ?, payload = ? WHERE id = ?",

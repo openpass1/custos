@@ -38,6 +38,13 @@ default), CSV export of runs, the Zabbix endpoints with the template in `zabbix/
 the English interface and the site icon. Database dumps reported by agents (`databases` in `runs/finish`) are kept and
 shown on the run page; tasks that only dump databases need no file sources.
 
+Monitor also recognises Microsoft SQL Server, SQLite, Firebird, Oracle Database (schema exports) and MongoDB in
+task summaries and run reports. Configure the database sources on the client. The web editor keeps those settings
+when editing the rest of the task. Templates use the target machine's own account IDs and encrypted secrets.
+Legacy receives only tasks using the original MySQL, MariaDB and PostgreSQL providers. A mixed task is never
+partially applied. If a machine switches to Legacy while such an edit is queued, delivery waits for a compatible
+client or the usual expiry of the command.
+
 The site updates itself (0.4.11): once a day `Domain\Releases` reads the CUSTOS releases on GitHub (one request,
 tags `server-v*` and `client-v*`, newest by version number) and gives a bell notice about a newer site or program.
 The «Update the site» button on the Updates page (or an uploaded `custos-server-X.Y.Z.zip`) only queues the update in

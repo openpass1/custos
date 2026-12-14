@@ -1,4 +1,5 @@
 using System.Globalization;
+using Custos.Core.Databases;
 using Custos.Core.Model;
 
 namespace Custos.Linux.Analysis;
@@ -6,9 +7,12 @@ namespace Custos.Linux.Analysis;
 /// <summary>Local candidates only. Never run a client, read command lines or guess a port from the engine.</summary>
 internal static class DatabaseDiscovery
 {
+    private static readonly Dictionary<string, string> ServerNames =
+        DbServerFinder.ServerProcesses.ToDictionary(item => item.Process, item => item.Engine, StringComparer.Ordinal);
+
     internal static DatabaseInventory Read(string proc, CancellationToken token)
     {
-        var engines = new Dictionary<int, string>();
+        var engines = new Dictionary<int, (string Engine, string? Role)>();
         var candidates = new List<DatabaseCandidate>();
         bool incomplete = false;
         try
@@ -22,7 +26,7 @@ internal static class DatabaseDiscovery
                 incomplete |= listenersIncomplete;
             }
 
-            foreach (var (pid, engine) in engines.OrderBy(e => e.Key))
+            foreach (var (pid, process) in engines.OrderBy(e => e.Key))
             {
                 token.ThrowIfCancellationRequested();
                 if (candidates.Count >= 64)
@@ -31,10 +35,14 @@ internal static class DatabaseDiscovery
                     break;
                 }
 
-                var candidate = InspectProcess(proc, pid, engine, engines, sockets, listenersIncomplete, token);
+                // A PMON process identifies an instance candidate, never the TNS port. The listener
+                // may serve other instances or other hosts. Keep these observations entirely separate.
+                var candidate = process.Role == "pmon"
+                    ? new DatabaseCandidate(process.Engine, pid, [], [], "unknown")
+                    : InspectProcess(proc, pid, process.Engine, engines, sockets, listenersIncomplete, token);
                 if (candidate is not null)
                 {
-                    candidates.Add(candidate);
+                    candidates.Add(candidate with { Role = process.Role });
                     incomplete |= candidate.Endpoints == "unknown";
                 }
             }
@@ -47,7 +55,7 @@ internal static class DatabaseDiscovery
         return new(incomplete ? "unknown" : candidates.Count == 0 ? "not_found" : "found", [.. candidates]);
     }
 
-    private static void FindEngines(string proc, Dictionary<int, string> engines, ref bool incomplete, CancellationToken token)
+    private static void FindEngines(string proc, Dictionary<int, (string Engine, string? Role)> engines, ref bool incomplete, CancellationToken token)
     {
         int processes = 0;
         foreach (string dir in Directory.EnumerateDirectories(proc))
@@ -66,16 +74,18 @@ internal static class DatabaseDiscovery
 
             try
             {
-                string? engine = File.ReadAllText(Path.Combine(dir, "comm")).TrimEnd('\n') switch
+                string name = File.ReadAllText(Path.Combine(dir, "comm")).TrimEnd('\n');
+                if (name == "tnslsnr")
                 {
-                    "mysqld" => DbEngines.MySql,
-                    "mariadbd" => DbEngines.MariaDb,
-                    "postgres" or "postmaster" => DbEngines.PostgreSql,
-                    _ => null,
-                };
-                if (engine is not null)
+                    engines.Add(pid, (DbEngines.Oracle, "listener"));
+                }
+                else if (name.StartsWith("ora_pmon_", StringComparison.Ordinal) && name.Length > "ora_pmon_".Length)
                 {
-                    engines.Add(pid, engine);
+                    engines.Add(pid, (DbEngines.Oracle, "pmon"));
+                }
+                else if (ServerNames.TryGetValue(name == "postmaster" ? "postgres" : name, out string? engine))
+                {
+                    engines.Add(pid, (engine, null));
                 }
             }
             catch (Exception ex) when (ex is FileNotFoundException or DirectoryNotFoundException)
@@ -132,7 +142,7 @@ internal static class DatabaseDiscovery
     }
 
     private static DatabaseCandidate? InspectProcess(string proc, int pid, string engine,
-        Dictionary<int, string> engines, Dictionary<string, (int Port, string? Path)> sockets, bool partial, CancellationToken token)
+        Dictionary<int, (string Engine, string? Role)> engines, Dictionary<string, (int Port, string? Path)> sockets, bool partial, CancellationToken token)
     {
         var ports = new SortedSet<int>();
         var paths = new SortedSet<string>(StringComparer.Ordinal);
@@ -147,7 +157,7 @@ internal static class DatabaseDiscovery
                 {
                     partial = true;
                 }
-                else if (engines.GetValueOrDefault(ppid) == engine)
+                else if (engines.GetValueOrDefault(ppid).Engine == engine)
                 {
                     return null;
                 }
@@ -185,6 +195,13 @@ internal static class DatabaseDiscovery
         catch (Exception ex) when (ex is UnauthorizedAccessException or IOException)
         {
             partial = true;
+        }
+
+        // SQL Server's launcher and Firebird's per-session workers share the server name.
+        // Count only listeners when the inspection was complete.
+        if (engine is DbEngines.SqlServer or DbEngines.Firebird && !partial && ports.Count + paths.Count == 0)
+        {
+            return null;
         }
 
         return new(engine, pid, [.. ports], [.. paths],

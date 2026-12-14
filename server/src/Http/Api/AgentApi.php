@@ -289,7 +289,9 @@ final class AgentApi
                 ? Monitor::DISABLED_HEARTBEAT_S
                 : $this->app->settings()->int('heartbeat_interval_s'),
             'want_config' => $wantConfig,
-            'commands' => $approved ? $this->app->commands()->deliver($agent['id'], Agents::isLinux($hb) && $hb['remote_restore'], $hb['schedule_edit']) : [],
+            'commands' => $approved ? $this->app->commands()->deliver(
+                $agent['id'], Agents::isLinux($hb) && $hb['remote_restore'], $hb['schedule_edit'], $hb['edition']
+            ) : [],
         ]);
     }
 

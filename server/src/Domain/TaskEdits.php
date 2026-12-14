@@ -104,6 +104,9 @@ final class TaskEdits
      */
     public function upsert(array $agent, array $task, int $baseRevision, array $secrets, array $user): string
     {
+        if (($error = TaskForm::databaseError($task, $agent['edition'] ?? '')) !== null) {
+            throw new \DomainException($error);
+        }
         $key = Crypto::loadPublicKey($agent['public_key']) ?? throw new \RuntimeException('The agent key cannot be read.');
         $task['revision'] = $baseRevision;
         $task['updated_at'] = Time::isoNow();

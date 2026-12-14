@@ -718,12 +718,12 @@ internal sealed partial class AgentService(ServiceInfo info, AgentEvents events,
             return new DbTestResult { Error = problem };
         }
 
-        if (!DbEngines.IsKnown(server.Engine))
+        if (DbProviderSettings.Problem(server) is { } reason)
         {
-            return new DbTestResult { Error = Messages.Format(Messages.DbEngineUnknown, server.Engine) };
+            return new DbTestResult { Error = reason };
         }
 
-        if (!Path.IsPathFullyQualified(server.BinDir))
+        if (server.Engine != DbEngines.Sqlite && !Path.IsPathFullyQualified(server.BinDir))
         {
             return new DbTestResult { Error = Messages.Format(Messages.PathNotAbsolute, server.BinDir) };
         }
