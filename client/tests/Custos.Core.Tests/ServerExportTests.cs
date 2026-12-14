@@ -94,6 +94,21 @@ public sealed class ServerExportTests : IDisposable
     }
 
     [Fact]
+    public void Oracle_uses_the_server_version_regardless_of_localized_product_branding()
+    {
+        StubDbTool.Write(_temp, "sqlplus", """
+            grep -q DBMS_UTILITY.DB_VERSION input
+            echo V:23.0.0.0.0
+            echo D:53484F50
+            echo CUSTOS_DONE
+            """);
+        var client = new OracleClient(Server(DbEngines.Oracle), new DbAccount("SHOP", "test-secret"));
+        var result = client.Inspect(TestContext.Current.CancellationToken);
+        Assert.Equal("23.0.0.0.0", result.Version);
+        Assert.Equal("SHOP", Assert.Single(result.Databases));
+    }
+
+    [Fact]
     public void Oracle_exports_one_schema_with_flashback_and_checks_job_errors_and_file_type()
     {
         StubDbTool.Write(_temp, "sqlplus", """

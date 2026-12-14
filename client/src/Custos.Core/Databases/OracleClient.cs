@@ -19,9 +19,18 @@ internal sealed class OracleClient(TaskDatabaseServer server, DbAccount? account
         cancellationToken.ThrowIfCancellationRequested();
         string query = $"""
             {CheckDirectory()}
-            SELECT 'V:' || version FROM product_component_version WHERE product LIKE 'Oracle Database%' AND ROWNUM = 1;
-            SELECT 'D:' || RAWTOHEX(UTL_I18N.STRING_TO_RAW(username, 'AL32UTF8')) FROM all_users
-            WHERE {Eligible} ORDER BY username;
+            SET SERVEROUTPUT ON SIZE UNLIMITED
+            DECLARE
+              db_version VARCHAR2(200);
+              compatibility VARCHAR2(200);
+            BEGIN
+              DBMS_UTILITY.DB_VERSION(db_version, compatibility);
+              DBMS_OUTPUT.PUT_LINE('V:' || db_version);
+              FOR u IN (SELECT username FROM all_users WHERE {Eligible} ORDER BY username) LOOP
+                DBMS_OUTPUT.PUT_LINE('D:' || RAWTOHEX(UTL_I18N.STRING_TO_RAW(u.username, 'AL32UTF8')));
+              END LOOP;
+            END;
+            /
             """;
         return ServerExport.ReadInventory(Run(query, query: true, cancellationToken), Tool, new UTF8Encoding(false, true));
     }
@@ -88,6 +97,8 @@ internal sealed class OracleClient(TaskDatabaseServer server, DbAccount? account
             CONNECT {account.User}/"{account.Password}"@//{host}:{port.ToString(CultureInfo.InvariantCulture)}/{service}
             SET DEFINE OFF
             SET PAGESIZE 0
+            SET RECSEP OFF
+            SET VERIFY OFF
             SET HEADING OFF
             SET FEEDBACK OFF
             SET LINESIZE 32767

@@ -18,6 +18,7 @@ mkdir -m 700 "$tools" "$shared"
 password="Ci9$(openssl rand -hex 7)"
 id=
 cleanup() {
+    if [[ -f $work/oracle-status ]]; then cat "$work/oracle-status"; fi
     if [[ -n $id ]]; then docker rm -fv "$id" > /dev/null; fi
     rm -rf -- "$work"
 }
@@ -42,9 +43,16 @@ tool() {
     shift
     {
         echo '#!/usr/bin/env bash'
-        echo 'set -eu'
+        echo 'set -euo pipefail'
         printf '%q ' docker exec -i "$@"
-        echo '"$@"'
+        if [[ $provider == oracle ]]; then
+            # Keep only fixed lab markers, anonymous row types and numeric Oracle errors.
+            cat <<'TRACE'
+"$@" | tee >(awk '/^(ORA|SP2|PLS)-[0-9]+/ {print substr($1,1,9); next} /^V:/{print "version";next} /^D:/{print "schema";next} /^CUSTOS_DONE/{print "complete";next} NF{print "other",length($0)}' >> "$CUSTOS_TEST_ORACLE_STATUS")
+TRACE
+        else
+            echo '"$@"'
+        fi
         if [[ $provider == mssql || $provider == oracle ]]; then
             # The database may create files readable only by its own system user.
             # shellcheck disable=SC2016 # Expanded inside the container.
@@ -147,6 +155,7 @@ case $provider in
         start -e ORACLE_PASSWORD="$password" gvenzl/oracle-free:23
         ready docker exec "$id" healthcheck.sh
         share_with_server
+        export CUSTOS_TEST_ORACLE_STATUS="$work/oracle-status"
         tool sqlplus -e NLS_LANG "$id" sqlplus
         oracle "CREATE DIRECTORY custos_dir AS '$shared';
             CREATE USER shop IDENTIFIED BY \"$password\" DEFAULT TABLESPACE users QUOTA UNLIMITED ON users;
