@@ -91,6 +91,50 @@ final class AgentApiTest extends TestCase
         $this->assertSame('pending', $start->error());
     }
 
+    public function testHeartbeatRefreshesTheOsAndOlderAgentsKeepTheLastReport(): void
+    {
+        $client = $this->approved(1);
+        $send = fn(array $fields) => $client->call('POST', 'agent/heartbeat', $this->heartbeat($fields));
+        $os = fn() => $this->app->agents()->find($client->agentId)['os'];
+        $this->assertOk($send([]));
+        $this->assertSame($this->info()['os'], $os());
+        $updated = 'Windows 11 Pro 25H2 (26200.1234)';
+        $this->assertOk($send(['os' => $updated]));
+        foreach ([[], ['os' => null], ['os' => '   ']] as $fields) {
+            $this->assertOk($send($fields));
+            $this->assertSame($updated, $os());
+        }
+        $this->assertSame(400, $send(['os' => str_repeat('X', 256)])->status);
+        $this->assertSame($updated, $os());
+    }
+
+    public function testLinuxInstallationIsIndependentOfTheOsAndUpdateEdition(): void
+    {
+        $client = $this->client(1);
+        $os = 'Linux: Ubuntu Desktop 26.04 LTS (arm64)';
+        $info = ['os' => $os, 'edition' => 'linux', 'linux_client' => 'cli'] + $this->info();
+        $this->assertTrue($client->register($this->code(), $info)['ok']);
+        $get = fn() => $this->app->agents()->find($client->agentId);
+        $this->assertSame('cli', $get()['linux_client']);
+        $this->app->agents()->approve($client->agentId);
+        foreach (['cli_gui', 'cli', 'desktop', 'future', null] as $variant) {
+            $fields = ['edition' => 'linux'] + ($variant === null ? [] : ['linux_client' => $variant]);
+            $this->assertOk($client->call('POST', 'agent/heartbeat', $this->heartbeat($fields)));
+            $agent = $get();
+            $this->assertSame($variant === 'future' ? null : $variant, $agent['linux_client']);
+            $this->assertSame($os, $agent['os']);
+            $this->assertSame('linux', \Custos\Domain\Packages::agentKind($agent));
+        }
+        $this->assertOk($client->call('POST', 'agent/heartbeat', $this->heartbeat(['linux_client' => 'desktop'])));
+        $this->assertNull($get()['linux_client']);
+        $this->assertTrue($client->register($this->code(), $info)['ok']);
+        $this->assertSame('cli', $get()['linux_client']);
+        $new = $this->client(2);
+        $this->assertTrue($new->register($this->code(), ['linux_client' => 'desktop'] + $info)['ok']);
+        $this->app->agents()->replace($new->agentId);
+        $this->assertSame('desktop', $this->app->agents()->find($new->agentId)['linux_client']);
+    }
+
     public function testCloudDestinationsFollowTheLinuxAgentThroughRegistrationAndHeartbeat(): void
     {
         $old = $this->client(1);

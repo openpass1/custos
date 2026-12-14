@@ -47,6 +47,10 @@ public sealed class RegisterBody
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? Edition { get; set; } = CustosEdition.Wire;
 
+    /// <summary>Linux installation for display only. All three use the same Linux update channel.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? LinuxClient { get; set; }
+
     /// <summary>Sent by Linux agents that support cloud drives (A.3).</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public bool? CloudDestinations { get; set; } = CustosEdition.IsLinux ? true : null;
@@ -78,9 +82,17 @@ public sealed class HeartbeatBody
 {
     public required string AgentVersion { get; set; }
 
+    /// <summary>Refresh the OS recorded at registration after an in-place OS upgrade.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Os { get; set; }
+
     /// <summary><c>legacy</c> for the edition for Windows 7 and 8.1; not sent by the standard edition (A.4).</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? Edition { get; set; } = CustosEdition.Wire;
+
+    /// <summary>Linux installation for display only. All three use the same Linux update channel.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? LinuxClient { get; set; }
 
     /// <summary>Sent by Linux agents that support cloud drives (A.4).</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]

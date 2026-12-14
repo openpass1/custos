@@ -600,6 +600,41 @@ public sealed class ServerLinkTests : IDisposable
     private static CancellationToken Token => TestContext.Current.CancellationToken;
 
     [Fact]
+    public void Linux_client_type_is_optional_and_independent_of_the_update_edition()
+    {
+        var registration = _host.DescribeMachine("test");
+        var heartbeat = _host.DescribeState();
+        JsonObject Register() => JsonNode.Parse(JsonSerializer.SerializeToUtf8Bytes(registration, MonitorJsonContext.Default.RegisterBody))!.AsObject();
+        JsonObject Beat() => JsonNode.Parse(JsonSerializer.SerializeToUtf8Bytes(heartbeat, MonitorJsonContext.Default.HeartbeatBody))!.AsObject();
+        Assert.False(Register().ContainsKey("linux_client"));
+        Assert.False(Beat().ContainsKey("linux_client"));
+        registration.Edition = heartbeat.Edition = "linux";
+        registration.LinuxClient = "cli";
+        heartbeat.LinuxClient = "cli_gui";
+        Assert.Equal("cli", Register()["linux_client"]!.GetValue<string>());
+        Assert.Equal("cli_gui", Beat()["linux_client"]!.GetValue<string>());
+        Assert.Equal("linux", Beat()["edition"]!.GetValue<string>());
+    }
+
+    [Fact]
+    public async Task Signed_heartbeats_can_refresh_the_OS_without_registering_again()
+    {
+        await Approved();
+        _server.Requests.Clear();
+        _time.Advance(TimeSpan.FromSeconds(61));
+        await _link.StepAsync(Token);
+        Assert.False(Assert.Single(_server.To("agent/heartbeat")).Json.AsObject().ContainsKey("os"));
+        _server.Requests.Clear();
+        _host.HeartbeatOs = "Windows 11 Pro 25H2 (26200.1234)";
+        _time.Advance(TimeSpan.FromSeconds(61));
+        await _link.StepAsync(Token);
+        var beat = Assert.Single(_server.To("agent/heartbeat"));
+        Assert.True(beat.SignatureValid);
+        Assert.Equal(_host.HeartbeatOs, beat.Json["os"]!.GetValue<string>());
+        Assert.Empty(_server.To("agent/register"));
+    }
+
+    [Fact]
     public async Task Signed_heartbeats_distinguish_unsupported_pending_and_finished_path_checks()
     {
         await Approved();

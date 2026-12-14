@@ -222,6 +222,7 @@ final class AgentApi
                 'os' => $in->string('os'),
                 'agent_version' => $in->string('agent_version', 32),
                 'edition' => Agents::edition($in->string('edition', 32, true)),
+                'linux_client' => $in->string('linux_client', 32, true),
                 'cloud_destinations' => $in->bool('cloud_destinations', true) ?? false,
                 'remote_restore' => $in->bool('remote_restore', true) ?? false,
                 'schedule_edit' => $in->bool('schedule_edit', true) ?? false,
@@ -256,7 +257,9 @@ final class AgentApi
         $running = $in->object('running', true);
         $hb = [
             'agent_version' => $in->string('agent_version', 32),
+            'os' => $in->string('os', 255, true),
             'edition' => Agents::edition($in->string('edition', 32, true)),
+            'linux_client' => $in->string('linux_client', 32, true),
             'cloud_destinations' => $in->bool('cloud_destinations', true) ?? false,
             'remote_restore' => $in->bool('remote_restore', true) ?? false,
             'schedule_edit' => $in->bool('schedule_edit', true) ?? false,

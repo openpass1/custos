@@ -1,6 +1,6 @@
 <?php
 /**
- * @var list<array{version: ?string, edition: string, n: int}> $versions @var list<array{version: string, n: int}> $sevenZipVersions
+ * @var list<array{version: ?string, edition: string, linux_client: ?string, n: int}> $versions @var list<array{version: string, n: int}> $sevenZipVersions
  * @var ?string $currentVersion @var array<string, ?string> $editionVersions current version of each other edition (legacy, macos, linux)
  * @var ?string $latestSevenZip
  */

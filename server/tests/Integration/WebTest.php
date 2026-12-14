@@ -1525,8 +1525,12 @@ final class WebTest extends TestCase
             $client = new AgentClient(self::$base, TestEnv::agentKey($key));
             $reply = $client->register($connectionCode, [
                 'hostname' => $name, 'machine_guid' => Crypto::uuid4(), 'agent_version' => $version,
-                'os' => in_array($edition, ['', 'legacy'], true) ? 'Windows 11' : $edition,
-                'edition' => $edition, 'time_zone' => 'UTC',
+                'os' => match ($edition) {
+                    'linux' => 'Linux: Ubuntu Desktop 24.04.3 LTS (x64)',
+                    'macos' => 'macOS 26.1 (25B78)',
+                    default => 'Windows 11 Pro 24H2 (26100.2033)',
+                },
+                'edition' => $edition, 'linux_client' => $edition === 'linux' ? 'cli' : null, 'time_zone' => 'UTC',
             ]);
             $this->assertTrue($reply['ok'], $reply['reason']);
             return $client->agentId;
@@ -1595,13 +1599,21 @@ final class WebTest extends TestCase
         @$document->loadHTML('<?xml encoding="UTF-8">' . $page);
         $xpath = new \DOMXPath($document);
         $table = '//*[@id="agent-list"]//table';
-        $this->assertSame('Тип клиента', $xpath->evaluate("normalize-space($table/thead/tr/th[4])"));
-        $this->assertSame('Версия', $xpath->evaluate("normalize-space($table/thead/tr/th[5])"));
-        $this->assertSame('6', $xpath->evaluate("string($table/tbody/tr[@class='group-row']/th/@colspan)"));
-        foreach (['AGENT' => 'Windows', 'LEGACY' => 'Legacy', 'MACOS' => 'macOS', 'LINUX' => 'Linux'] as $name => $type) {
+        $this->assertSame('ОС', $xpath->evaluate("normalize-space($table/thead/tr/th[4])"));
+        $this->assertSame('Тип клиента', $xpath->evaluate("normalize-space($table/thead/tr/th[5])"));
+        $this->assertSame('Версия', $xpath->evaluate("normalize-space($table/thead/tr/th[6])"));
+        $this->assertSame('7', $xpath->evaluate("string($table/tbody/tr[@class='group-row']/th/@colspan)"));
+        $systems = ['AGENT' => 'Windows 11', 'LEGACY' => 'Windows 11', 'MACOS' => 'macOS 26.1', 'LINUX' => 'Ubuntu Desktop 24.04'];
+        foreach (['AGENT' => 'Windows', 'LEGACY' => 'Legacy', 'MACOS' => 'macOS', 'LINUX' => 'Linux CLI'] as $name => $type) {
             $row = "$table/tbody/tr[td[1]/a='ROLLOUT-$name']";
-            $this->assertSame($type, $xpath->evaluate("normalize-space($row/td[4][@data-label='Тип клиента'])"));
-            $this->assertSame($name === 'AGENT' ? '—' : '1.0.0', $xpath->evaluate("normalize-space($row/td[5][@data-label='Версия'])"));
+            $os = "$row/td[4][@data-label='ОС']/details";
+            $this->assertSame($systems[$name], $xpath->evaluate("normalize-space($os/summary)"));
+            $this->assertSame($xpath->evaluate("string($os/summary/@title)"), $xpath->evaluate("normalize-space($os/div)"));
+            if ($name === 'LINUX') {
+                $this->assertSame('Linux: Ubuntu Desktop 24.04.3 LTS (x64)', $xpath->evaluate("string($os/summary/@title)"));
+            }
+            $this->assertSame($type, $xpath->evaluate("normalize-space($row/td[5][@data-label='Тип клиента'])"));
+            $this->assertSame($name === 'AGENT' ? '—' : '1.0.0', $xpath->evaluate("normalize-space($row/td[6][@data-label='Версия'])"));
         }
         $pending = "//tr[td[1]/a='ROLLOUT-PENDING']";
         $this->assertSame('macOS', $xpath->evaluate("normalize-space($pending/td[@data-label='Тип клиента'])"));

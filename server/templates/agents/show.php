@@ -130,6 +130,9 @@ $post = function (string $action, string $label, string $class, ?string $iconNam
                 <div class="note"><?= e(t('agent.edition.' . $agent['edition'] . '_hint')) ?></div>
             <?php endif ?>
             <?php if (Agents::isLinux($agent)): ?>
+                <?php if ($agent['linux_client'] !== null): ?>
+                    <div class="note"><?= e(t('agent.linux_client.' . $agent['linux_client'])) ?></div>
+                <?php endif ?>
                 <div class="note"><?= e(t(Agents::withoutCloud($agent) === null
                     ? 'agent.edition.linux_cloud' : 'agent.edition.linux_cloud_update')) ?></div>
             <?php endif ?>

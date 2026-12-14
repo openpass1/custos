@@ -254,6 +254,51 @@ public sealed class PlatformTests
         Assert.NotEqual("unknown", MachineInfo.MachineGuid());
     }
 
+    [Theory]
+    [InlineData("ubuntu-server", "install ok installed", "Ubuntu Server 24.04.3 LTS")]
+    [InlineData("ubuntu-server-minimal", "hold ok installed", "Ubuntu Server 24.04.3 LTS")]
+    [InlineData("ubuntu-desktop", "install ok installed", "Ubuntu Desktop 24.04.3 LTS")]
+    [InlineData("ubuntu-desktop-minimal", "install ok installed", "Ubuntu Desktop 24.04.3 LTS")]
+    [InlineData("ubuntu-server", "deinstall ok config-files", "Ubuntu 24.04.3 LTS")]
+    [InlineData("openssh-server", "install ok installed", "Ubuntu 24.04.3 LTS")]
+    public void Ubuntu_uses_installed_metapackages_instead_of_guessing_from_services(string package, string status, string expected)
+    {
+        string file = Path.Combine(TestPlace.NewFolder("os"), "status");
+        File.WriteAllText(file, $"Package: {package}\nStatus: {status}\n");
+        Dictionary<string, string> release = new() { ["PRETTY_NAME"] = "Ubuntu 24.04.3 LTS", ["ID"] = "ubuntu" };
+        Assert.StartsWith($"Linux: {expected} (", MachineInfo.DescribeOs(release, file), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void An_explicit_Ubuntu_variant_wins_and_ambiguous_installs_stay_generic()
+    {
+        string file = Path.Combine(TestPlace.NewFolder("os"), "status");
+        Dictionary<string, string> release = new() { ["PRETTY_NAME"] = "Ubuntu 26.04 LTS", ["ID"] = "ubuntu" };
+        Assert.StartsWith("Linux: Ubuntu 26.04 LTS (", MachineInfo.DescribeOs(release, file), StringComparison.Ordinal);
+        File.WriteAllText(file, "Package: ubuntu-desktop\nStatus: install ok installed\n\nPackage: ubuntu-server\nStatus: install ok installed\n");
+        Assert.StartsWith("Linux: Ubuntu 26.04 LTS (", MachineInfo.DescribeOs(release, file), StringComparison.Ordinal);
+        release["VARIANT_ID"] = "desktop";
+        Assert.StartsWith("Linux: Ubuntu Desktop 26.04 LTS (", MachineInfo.DescribeOs(release, file), StringComparison.Ordinal);
+        release["PRETTY_NAME"] = "Ubuntu Desktop 26.04 LTS";
+        Assert.StartsWith("Linux: Ubuntu Desktop 26.04 LTS (", MachineInfo.DescribeOs(release, file), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Client_type_uses_the_service_package_and_tracks_a_separately_installed_GUI()
+    {
+        var files = new HashSet<string>(StringComparer.Ordinal);
+        Assert.Equal("desktop", MachineInfo.LinuxClient(true, files.Contains));
+        Assert.Equal("cli", MachineInfo.LinuxClient(false, files.Contains));
+        foreach (string gui in new[] { "/usr/lib/custos-desktop/gui/custos-gui", "/usr/libexec/custos-desktop/gui/custos-gui" })
+        {
+            files.Add(gui);
+            Assert.Equal("cli_gui", MachineInfo.LinuxClient(false, files.Contains));
+            Assert.Equal("desktop", MachineInfo.LinuxClient(true, files.Contains));
+            files.Remove(gui);
+            Assert.Equal("cli", MachineInfo.LinuxClient(false, files.Contains));
+        }
+    }
+
     [Fact]
     public void Passwords_are_protected_with_the_key_of_this_computer()
     {

@@ -226,6 +226,21 @@ internal sealed partial class AgentService : IMonitorHost
 
     // ---- IMonitorHost ------------------------------------------------------------------------------------------
 
+    // Read the registry, plist or Linux system metadata once per service start, not on every heartbeat.
+    private static readonly Lazy<string?> ReportedOs = new(() =>
+    {
+        try
+        {
+            string os = MachineInfo.OsDescription().Trim();
+            return os.Length is > 0 and <= 255 ? os : null;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Security.SecurityException)
+        {
+            // An unavailable OS description must not prevent monitoring or clear the previous one.
+            return null;
+        }
+    });
+
     string? IMonitorHost.ServerUrl => _config.GetSettings().ServerUrl;
 
     bool IMonitorHost.AllowRemoteEdit => _config.GetSettings().AllowRemoteEdit;
@@ -234,8 +249,11 @@ internal sealed partial class AgentService : IMonitorHost
     {
         Hostname = Environment.MachineName,
         MachineGuid = MachineInfo.MachineGuid(),
-        Os = MachineInfo.OsDescription(),
+        Os = ReportedOs.Value ?? string.Empty,
         AgentVersion = info.Version,
+#if CUSTOS_LINUX
+        LinuxClient = MachineInfo.LinuxClient(ProgramManagedByPackage, File.Exists),
+#endif
         TimeZone = MachineInfo.TimeZone(),
         PublicKey = publicKeyPem,
     };
@@ -254,6 +272,10 @@ internal sealed partial class AgentService : IMonitorHost
         return new HeartbeatBody
         {
             AgentVersion = info.Version,
+#if CUSTOS_LINUX
+            LinuxClient = MachineInfo.LinuxClient(ProgramManagedByPackage, File.Exists),
+#endif
+            Os = ReportedOs.Value,
             SevenzipVersion = _platform?.Archives.SevenZipVersion,
             ConfigRevision = configRevision,
             TimeZone = MachineInfo.TimeZone(),
