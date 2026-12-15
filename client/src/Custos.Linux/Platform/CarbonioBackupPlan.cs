@@ -16,10 +16,14 @@ internal sealed record CarbonioBackupPlan(VolumePart Source, IReadOnlyList<strin
     internal static CarbonioBackupPlan Discover(TextWriter report, bool checkSpace, CancellationToken token = default)
     {
         token.ThrowIfCancellationRequested();
+        report.WriteLine("Carbonio CE / zmhostname + zmprov");
         string server = CarbonioInventory.CheckLocalServer(token);
+        report.WriteLine("Carbonio CE / zmvolume");
         var volumes = CarbonioInventory.ReadVolumes(token);
+        report.WriteLine("Carbonio CE / dpkg + rpm");
         var packages = CarbonioInventory.ReadPackages(token) ?? throw new IOException(LinuxStrings.CliCarbonioNoTools);
-        var databases = CarbonioDatabasePaths.Discover(packages.Keys, volumes, token);
+        var databases = CarbonioDatabasePaths.Discover(packages.Keys, volumes, report, token);
+        report.WriteLine("LVM / ext4 + XFS");
         List<string> config = ["/opt/zextras", "/etc/zextras", CarbonioPostgresBinding.ServiceDirectory];
         foreach (string path in new[] { "/etc/carbonio", "/var/lib/service-discover" })
         {
@@ -31,10 +35,8 @@ internal sealed record CarbonioBackupPlan(VolumePart Source, IReadOnlyList<strin
 
         var plan = Create(server, volumes, packages, databases, config, Select, StrictLvmSnapshot.OriginUuid);
         token.ThrowIfCancellationRequested();
-        foreach (string path in plan.ArchivePaths)
-        {
-            report.WriteLine("  " + path);
-        }
+        report.WriteLine(LinuxStrings.Format(LinuxStrings.CliCarbonioLayoutOk, volumes.Count, databases.Databases.Length,
+            plan.ArchivePaths.Count));
 
         return plan;
 
@@ -203,12 +205,13 @@ internal sealed record CarbonioBackupPlan(VolumePart Source, IReadOnlyList<strin
             // PGDATA, WAL or message volume when restoring the archive on a freshly installed host.
             string resolved = Resolve("/", path, entries, 0, topology, snapshot);
             string physical = Path.Combine(snapshot, resolved[1..]);
-            if (resolved == "/" || !Path.Exists(physical) || (snapshot == "/" && resolved != Native.ResolvePath(path)))
+            if (resolved == "/" || Native.Stat(physical) is not { } stat || (stat.Mode & 0xf000) is not (0x4000 or 0x8000)
+                || (snapshot == "/" && resolved != Native.ResolvePath(path)))
             {
                 throw new IOException(LinuxStrings.Format(LinuxStrings.CliCarbonioInvalidPath, path));
             }
 
-            topology?.Add($"path\t{path}\t{resolved}\t{(Directory.Exists(physical) ? "dir" : "file")}");
+            topology?.Add(FormattableString.Invariant($"path\t{path}\t{resolved}\t{stat.Mode}\t{stat.Uid}\t{stat.Gid}"));
             entries.Add(resolved);
         }
 
@@ -235,6 +238,11 @@ internal sealed record CarbonioBackupPlan(VolumePart Source, IReadOnlyList<strin
         string current = Path.IsPathRooted(path) ? "/" : parent;
         foreach (string part in path.Split('/', StringSplitOptions.RemoveEmptyEntries))
         {
+            if (!Directory.Exists(Path.Combine(snapshot, current[1..])))
+            {
+                throw new IOException(LinuxStrings.Format(LinuxStrings.CliCarbonioInvalidPath, path));
+            }
+
             if (part == ".")
             {
                 continue;

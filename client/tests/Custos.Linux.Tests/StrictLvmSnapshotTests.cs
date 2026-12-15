@@ -194,6 +194,50 @@ public sealed class StrictLvmSnapshotTests
     }
 
     [Fact]
+    public async Task Stopping_during_gzip_cleans_the_live_snapshot_and_only_its_partial_file()
+    {
+        Disks.Require(Disks.CanLvm, "Needs root, LVM and the kernel device mapper.");
+        using var disk = new Disks.LvmVolume(320, 128);
+        string folder = TestPlace.NewFolder("strict-interrupted");
+        string archive = Path.Combine(folder, "mail.tar.gz");
+        File.WriteAllText(archive, "previous");
+        using (var mail = File.Create(Path.Combine(disk.MountPoint, "mail")))
+        {
+            byte[] data = new byte[1024 * 1024];
+            for (int i = 0; i < 32; i++)
+            {
+                System.Security.Cryptography.RandomNumberGenerator.Fill(data);
+                mail.Write(data);
+            }
+            mail.Flush(flushToDisk: true);
+        }
+
+        string? view = null;
+        using var cancel = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
+        var capture = StrictLvmSnapshot.CaptureAsync(GetOrigin(disk), 8, "ext4", ["/mail"], archive,
+            cancel.Token, replace: true, confirmLayout: path => view = path);
+        bool inFlight = false;
+        while (!capture.IsCompleted)
+        {
+            if (Directory.EnumerateFiles(folder, "*.partial").Any(file => new FileInfo(file) is { Exists: true, Length: > 0 }))
+            {
+                inFlight = true;
+                cancel.Cancel();
+                break;
+            }
+            await Task.Delay(10, TestContext.Current.CancellationToken);
+        }
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => capture);
+        Assert.True(inFlight);
+        Assert.NotNull(view);
+        Assert.Null(MountTable.Read().At(view));
+        Assert.False(Directory.Exists(view));
+        Assert.Equal(["data"], disk.Volumes());
+        Assert.Equal(archive, Assert.Single(Directory.GetFileSystemEntries(folder)));
+        Assert.Equal("previous", File.ReadAllText(archive));
+    }
+
+    [Fact]
     public async Task An_overflowed_snapshot_is_rejected_and_cleaned_up()
     {
         Disks.Require(Disks.CanLvm, "Needs root, LVM and the kernel device mapper.");

@@ -61,6 +61,22 @@ public sealed class StrictSetTests
     }
 
     [Fact]
+    public async Task Named_pipes_in_a_mail_spool_are_preserved_without_reading_the_pipe()
+    {
+        string source = TestPlace.NewFolder("strict-spool");
+        string spool = Directory.CreateDirectory(Path.Combine(source, "mail", "public")).FullName;
+        Assert.Equal(0, Tool.Run("mkfifo", [Path.Combine(spool, "pickup")]).ExitCode);
+        string directory = TestPlace.NewFolder("strict-set");
+        string archive = Path.Combine(directory, StrictSet.ArchiveName);
+        await StrictArchive.WriteAsync(source, Metadata.Roots, archive, () => true, Token);
+        string digest = StrictSet.Seal(directory, Metadata, Token);
+        Assert.Equal("verified", Check(directory, digest));
+        string restored = TestPlace.NewFolder("strict-unpack");
+        Assert.Equal(0, Tool.Run("tar", ["-xzf", archive, "-C", restored]).ExitCode);
+        Assert.Equal(0x1000U, Native.InspectMode(Path.Combine(restored, "mail/public/pickup"), out _) & 0xf000);
+    }
+
+    [Fact]
     public void Pax_attributes_can_contain_embedded_line_breaks()
     {
         string source = TestPlace.NewFolder("strict-source");

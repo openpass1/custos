@@ -53,7 +53,9 @@ internal static partial class CarbonioInventory
 
         if (Native.IsRoot)
         {
-            return ReadOutput("runuser", ["--user", "zextras", "--", path, .. arguments], token);
+            return ReadOutput("runuser", ["--user", "zextras", "--", "/usr/bin/env", "-i", $"HOME={account.Home}",
+                "USER=zextras", "LOGNAME=zextras", "LC_ALL=C.UTF-8",
+                "PATH=/opt/zextras/bin:/opt/zextras/common/bin:/usr/bin:/bin", path, .. arguments], token);
         }
 
         return Native.geteuid() == account.Uid ? ReadOutput(path, arguments, token)
@@ -66,15 +68,32 @@ internal static partial class CarbonioInventory
         string[] arguments = debian
             ? ["-W", "-f=${db:Status-Status}\\t${Package}\\t${Version}\\n"]
             : ["-qa", "--qf", "installed\\t%{NAME}\\t%{VERSION}-%{RELEASE}\\n"];
-        return ReadOutput(debian ? "dpkg-query" : "rpm", arguments, token) is { } output ? ParsePackages(output) : null;
+        try
+        {
+            return ReadOutput(debian ? "dpkg-query" : "rpm", arguments, token) is { } output ? ParsePackages(output) : null;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            token.ThrowIfCancellationRequested();
+            return null;
+        }
     }
 
     internal static string? ReadOutput(string program, string[] arguments, CancellationToken token)
     {
         token.ThrowIfCancellationRequested();
-        if (Tool.Find(program) is not { } path || (Native.IsRoot && !CarbonioDatabasePaths.IsSystemExecutable(path)))
+        if (Tool.Find(program) is not { } path)
         {
             return null;
+        }
+
+        if (Native.IsRoot)
+        {
+            path = Native.ResolvePath(path);
+            if (!IsSystemExecutable(path))
+            {
+                return null;
+            }
         }
 
         var start = new ProcessStartInfo(path)
@@ -147,6 +166,26 @@ internal static partial class CarbonioInventory
         }
 
         return result.ToString();
+    }
+
+    internal static bool IsSystemExecutable(string path)
+    {
+        string real = Native.ResolvePath(path);
+        if (!File.Exists(real) || !Native.IsRegularFile(real))
+        {
+            return false;
+        }
+
+        // Check the installed executable as well as each directory that could replace it.
+        for (string? item = real; item is not null; item = Path.GetDirectoryName(item))
+        {
+            if (Native.Stat(item) is not { Uid: 0, Mode: var mode } || (mode & 0x12) != 0)
+            {
+                return false;
+            }
+        }
+
+        return true;
     }
 
     internal static string ReadFile(string path, int limit)

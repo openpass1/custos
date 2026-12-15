@@ -18,6 +18,10 @@ internal static partial class Commands
         {
             return Done(LinuxStrings.AppTaskHelp);
         }
+        if (args is ["inspect", "--carbonio", "--check-layout"])
+        {
+            return CheckCarbonioLayout();
+        }
         if (args is ["inspect", "--carbonio"])
         {
             return InspectCarbonio();
@@ -28,7 +32,8 @@ internal static partial class Commands
         }
 
         await using var session = await Session.OpenAsync().ConfigureAwait(false);
-        var task = await session.FindTaskAsync(options.TaskId).ConfigureAwait(false);
+        var task = options.Destination is null ? await session.FindTaskAsync(options.TaskId).ConfigureAwait(false)
+            : new TaskDefinition { Id = "", Revision = 0 };
         var replace = options.ReplaceId is { } id ? await session.FindTaskAsync(id).ConfigureAwait(false) : null;
         bool check = options.Action == "check";
         var request = options with
@@ -102,6 +107,9 @@ internal static partial class Commands
                     case "--from" when request.TaskId.Length == 0:
                         request = request with { TaskId = value };
                         break;
+                    case "--to" when request.Destination is null:
+                        request = request with { Destination = value };
+                        break;
                     case "--name" when request.Name is null:
                         request = request with { Name = value };
                         break;
@@ -123,7 +131,7 @@ internal static partial class Commands
                 return null;
             }
         }
-        return request.TaskId.Length > 0 && request.ValidOptions() ? request : null;
+        return (request.TaskId.Length > 0 || request.Destination is not null) && request.ValidOptions() ? request : null;
 
         static bool ValidArgument(string value) =>
             !string.IsNullOrWhiteSpace(value) && !value.StartsWith("--", StringComparison.Ordinal) && !value.Any(char.IsControl);

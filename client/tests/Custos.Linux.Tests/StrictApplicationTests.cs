@@ -53,9 +53,10 @@ public sealed class StrictApplicationTests
             });
         }
 
-        internal PreparedApplication Prepare(MountEntry? disk = null, bool trusted = true)
+        internal PreparedApplication Prepare(MountEntry? disk = null, bool trusted = true, Guid? fsId = null)
         {
-            var plan = StrictApplicationPlanner.Prepare(Template, Strict, "layout", new MountTable([Root, disk ?? Output]), _ => trusted);
+            var plan = StrictApplicationPlanner.Prepare(Template, Strict, "layout", new MountTable([Root, disk ?? Output]),
+                _ => trusted, _ => fsId ?? Guid.Parse(RunId));
             plan.Task.Application = new("carbonio", plan.Fingerprint);
             return plan;
         }
@@ -84,6 +85,8 @@ public sealed class StrictApplicationTests
         Assert.Equal(prepared.Fingerprint, lab.Prepare(remounted).Fingerprint);
         Assert.False(StrictApplicationRun.SameMount(prepared, task.Destinations[0].Path, new MountTable([lab.Root, remounted])));
         Assert.NotEqual(prepared.Fingerprint, lab.Prepare(lab.Output with { Source = "/dev/vg/other" }).Fingerprint);
+        Assert.NotEqual(prepared.Fingerprint, lab.Prepare(fsId: Guid.NewGuid()).Fingerprint);
+        Assert.Throws<ApplicationPlanException>(() => lab.Prepare(fsId: Guid.Empty));
         Assert.Throws<ApplicationPlanException>(() => lab.Prepare(trusted: false));
         Assert.Throws<ApplicationPlanException>(() => lab.Prepare(lab.Output with { FileSystem = "nfs" }));
         Assert.Throws<ApplicationPlanException>(() => lab.Prepare(lab.Output with { Root = "/bind" }));
@@ -108,6 +111,22 @@ public sealed class StrictApplicationTests
         Assert.False(StrictApplicationPlanner.CanStart(task, queued));
         task.Application = null;
         Assert.False(StrictApplicationPlanner.CanStart(task, queued));
+    }
+
+    [Fact]
+    public void A_local_destination_is_usable_offline_but_cannot_be_substituted_for_a_template()
+    {
+        var request = Cli.Commands.ParseApplication(["plan", "--carbonio", "--name", "Mail", "--to", "/mnt/backups/mail"], out _);
+        Assert.NotNull(request);
+        Assert.True(request.IsValid());
+        Assert.False((request with { TaskId = TaskDefinition.NewId() }).IsValid());
+        Assert.False((request with { Remote = true }).IsValid());
+        Assert.False((request with { Revision = 2 }).IsValid());
+        Assert.False((request with { Action = "check", Kind = null, Name = null }).IsValid());
+        var first = StrictApplicationPlanner.LocalTemplate(request.Destination!);
+        string id = Assert.Single(first.Destinations).Id;
+        Assert.Equal(id, StrictApplicationPlanner.LocalTemplate("/mnt/backups/mail").Destinations[0].Id);
+        Assert.NotEqual(id, StrictApplicationPlanner.LocalTemplate("/mnt/other/mail").Destinations[0].Id);
     }
 
     [Fact]

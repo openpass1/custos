@@ -902,7 +902,7 @@ static partial class LinuxStrings
     /// <summary>For each saved destination, use an existing dedicated directory owned by root with mode 0700 on another loc...</summary>
     public static string AppStrictDestinationError => Get(nameof(AppStrictDestinationError));
 
-    /// <summary>Check that the agent can run tar, gzip, lvs, lvcreate, lvremove, mount and umount.</summary>
+    /// <summary>Check that the agent can run tar, gzip, blkid, lvs, lvcreate, lvremove, mount and umount.</summary>
     public static string AppStrictToolsError => Get(nameof(AppStrictToolsError));
 
     /// <summary>Could not create or publish the backup. Check the service log before retrying.</summary>
@@ -910,6 +910,9 @@ static partial class LinuxStrings
 
     /// <summary>Only a local administrator can start this task individually and manually. Use sudo custos run ID.</summary>
     public static string AppStrictDenied => Get(nameof(AppStrictDenied));
+
+    /// <summary>Source layout confirmed. Mail volumes {0}, PostgreSQL databases {1}, archive roots {2}. No snapshot created.</summary>
+    public static string CliCarbonioLayoutOk => Get(nameof(CliCarbonioLayoutOk));
 
     /// <summary>Installed Carbonio, Mesh and PostgreSQL server packages</summary>
     public static string CliCarbonioPackages => Get(nameof(CliCarbonioPackages));

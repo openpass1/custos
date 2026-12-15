@@ -32,7 +32,8 @@ internal sealed partial class AgentService
         {
             return await ApplicationWorkerAsync(token =>
             {
-                var task = _config.GetTask(request.TaskId) ?? throw NotFound();
+                var task = request.Destination is { } path ? StrictApplicationPlanner.LocalTemplate(path)
+                    : _config.GetTask(request.TaskId) ?? throw NotFound();
                 if (task.Revision != request.Revision || (request.Action == "check") != (task.Application is not null))
                 {
                     throw new ApplicationPlanException("plan_changed");
@@ -87,7 +88,7 @@ internal sealed partial class AgentService
     private ApplicationResponse PlanApplication(ApplicationRequest request, TaskDefinition template, string user, CancellationToken token)
     {
         long revision = _config.ConfigRevision;
-        if (_config.GetTask(template.Id)?.Revision != template.Revision
+        if (request.Destination is null && _config.GetTask(template.Id)?.Revision != template.Revision
             || template.DbServers.Count > DatabaseAssessment.MaxSources
             || request.ReplaceId is { } replace && (_config.GetTask(replace) is not { Application: not null } previous
                 || previous.Revision != request.ReplaceRevision || (previous.Application.Kind == "carbonio") != (request.Kind == "carbonio")))

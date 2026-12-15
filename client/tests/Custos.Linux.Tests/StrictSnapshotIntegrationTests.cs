@@ -1,3 +1,4 @@
+using Custos.Linux.Analysis;
 using Custos.Service.Platform;
 
 namespace Custos.Linux.Tests;
@@ -23,6 +24,8 @@ public sealed class StrictSnapshotIntegrationTests
         await File.WriteAllTextAsync(Path.Combine(disk.MountPoint, "unrelated"), "outside the backup", cancellation);
         var mount = MountTable.Read().At(disk.MountPoint);
         Assert.NotNull(mount);
+        Assert.NotEqual(Guid.Empty, StrictApplicationPlanner.FileSystemId(mount));
+        Assert.Equal(Guid.Empty, StrictApplicationPlanner.FileSystemId(mount with { Minor = mount.Minor + 1 }));
         var origin = Lvm.Get(disk.Group, "data");
         Assert.NotNull(origin);
         var plan = Assert.Single(SnapshotPlan.Describe([mount], [origin], null));

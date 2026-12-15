@@ -246,7 +246,8 @@ internal static class StrictSet
             {
                 _symbols.Add(name);
             }
-            else if (!member.IsFile)
+            // A Postfix spool may include named pipes. GNU tar records the FIFO itself, never its stream.
+            else if (!member.IsFile && member.Type != '6')
             {
                 throw new InvalidDataException("Unexpected member type in strict archive.");
             }

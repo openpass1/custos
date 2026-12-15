@@ -28,6 +28,12 @@ public sealed class CarbonioInspectTests
     {
         Assert.Equal(0, await Commands.RunAsync(["application", "inspect", "--help"]));
         Assert.Contains("custos application inspect --carbonio", LinuxStrings.AppTaskHelp, StringComparison.Ordinal);
+        Assert.Contains("--check-layout", LinuxStrings.AppTaskHelp, StringComparison.Ordinal);
+        Assert.Equal(1, await Commands.RunAsync(["application", "inspect", "--carbonio", "--check-layout", "--output"]));
+        if (!Native.IsRoot)
+        {
+            Assert.Equal(1, await Commands.RunAsync(["application", "inspect", "--carbonio", "--check-layout"]));
+        }
         Assert.Contains("custos application inspect --carbonio", LinuxStrings.CliCarbonioUser, StringComparison.Ordinal);
     }
 

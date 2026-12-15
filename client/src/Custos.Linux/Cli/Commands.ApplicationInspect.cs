@@ -41,6 +41,40 @@ internal static partial class Commands
         return root && located && packages?.Keys.Any(k => k.StartsWith("carbonio-", StringComparison.Ordinal)) == true ? 0 : 2;
     }
 
+    // Explicitly opt in to querying local services, even when the VG has no free extents.
+    // The short report contains stage names and counts only, never paths, hosts or client output.
+    private static int CheckCarbonioLayout()
+    {
+        if (!Native.IsRoot)
+        {
+            return Fail(LinuxStrings.CliCarbonioRoot);
+        }
+
+        using var limit = new CancellationTokenSource(TimeSpan.FromMinutes(5));
+        try
+        {
+            var plan = CarbonioBackupPlan.Discover(Console.Out, checkSpace: false, limit.Token);
+            if (!plan.Source.CanSnapshot)
+            {
+                Console.WriteLine(LinuxStrings.CliCarbonioReserve);
+                return 2;
+            }
+            return 0;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or Win32Exception
+            or OperationCanceledException)
+        {
+            Console.Error.WriteLine(ex switch
+            {
+                CarbonioPostgresBindingException => LinuxStrings.AppStrictPostgresError,
+                CarbonioDatabaseException => LinuxStrings.AppStrictDatabaseError,
+                OperationCanceledException => LinuxStrings.AnalyzeTimeout,
+                _ => LinuxStrings.AppStrictInventoryError,
+            });
+            return 2;
+        }
+    }
+
     private static bool InspectCarbonioRoot(MountTable mounts)
     {
         if (!Native.IsRoot)

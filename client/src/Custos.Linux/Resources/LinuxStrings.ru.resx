@@ -858,13 +858,13 @@ ssh -N -o ExitOnForwardFailure=yes -L 127.0.0.1:{0}:127.0.0.1:{0} USER@SERVER
   </data>
   <data name="AppTaskHelp" xml:space="preserve">
     <value>custos application inspect --carbonio
-custos application plan --from ЗАДАНИЕ --name ИМЯ --carbonio [--replace ЗАДАНИЕ_ПРИЛОЖЕНИЯ] [--accept HEX] [--json]
+custos application plan (--from ЗАДАНИЕ | --to /backup/mail) --name ИМЯ --carbonio [--replace ЗАДАНИЕ_ПРИЛОЖЕНИЯ] [--accept HEX] [--json]
 custos application plan --from ЗАДАНИЕ --name ИМЯ (--wordpress /сайт | --dovecot /каталог-настроек) [--monitor] [--replace ЗАДАНИЕ_ПРИЛОЖЕНИЯ] [--accept HEX] [--json]
 custos application check ЗАДАНИЕ_ПРИЛОЖЕНИЯ [--json]
 
 Укажите имя или ID обычного задания. Просмотрите план, затем повторите команду с --accept и показанным отпечатком для сохранения. Ключ --replace меняет согласованное задание.
 
-Carbonio CE · Команда sudo custos application inspect --carbonio показывает корневой том LVM, локальные пакеты и почтовые тома. Снимок не создаётся, подключения к БД не проверяются. При планировании служба сама определяет источники на одном сервере. Из задания берутся только назначения. Для каждого нужен отдельный существующий каталог с владельцем root и правами 0700 на другой локальной файловой системе ext4 или XFS. Запускать задание может только локальный администратор вручную командой sudo custos run ID. Расписание, --all и --monitor отключены.
+Carbonio CE · Команда sudo custos application inspect --carbonio показывает корневой том LVM, локальные пакеты и почтовые тома. Снимок не создаётся, подключения к БД не проверяются. Добавьте --check-layout для опроса локальных служб и проверки состава источников даже при нулевом свободном месте в VG. При планировании служба сама определяет источники на одном сервере. Задайте локальную папку через --to или возьмите назначения из задания через --from. Для каждого нужен отдельный существующий каталог с владельцем root и правами 0700 на другой локальной файловой системе ext4 или XFS. Запускать задание может только локальный администратор вручную командой sudo custos run ID. Расписание, --all и --monitor отключены.
 
 WordPress и Dovecot · Служба использует сохранённые подключения к БД, локальные назначения, расписание и состояние включения. При включённом удалённом редактировании ключ --monitor разрешает запросить проверку готовности и отдельной командой запустить готовое задание из Monitor.
 
@@ -974,13 +974,16 @@ WordPress и Dovecot · Служба использует сохранённые
     <value>Для каждого назначения нужен отдельный существующий каталог с владельцем root и правами 0700 на другой локальной файловой системе ext4 или XFS. Весь путь должен принадлежать root, без символических ссылок и права записи для группы и остальных.</value>
   </data>
   <data name="AppStrictToolsError" xml:space="preserve">
-    <value>Проверьте, что службе доступны tar, gzip, lvs, lvcreate, lvremove, mount и umount.</value>
+    <value>Проверьте, что службе доступны tar, gzip, blkid, lvs, lvcreate, lvremove, mount и umount.</value>
   </data>
   <data name="AppStrictCaptureError" xml:space="preserve">
     <value>Не удалось создать или опубликовать копию. Перед повторным запуском проверьте журнал службы.</value>
   </data>
   <data name="AppStrictDenied" xml:space="preserve">
     <value>Только локальный администратор может вручную запустить это задание отдельно. Используйте sudo custos run ID.</value>
+  </data>
+  <data name="CliCarbonioLayoutOk" xml:space="preserve">
+    <value>Состав источников подтверждён. Почтовых томов {0}, баз PostgreSQL {1}, корней архива {2}. Снимок не создавался.</value>
   </data>
   <data name="CliCarbonioPackages" xml:space="preserve">
     <value>Установленные пакеты Carbonio, Mesh и сервера PostgreSQL</value>

@@ -858,13 +858,13 @@ Inspect mounts and database processes as administrator. Up to 16 local paths. --
   </data>
   <data name="AppTaskHelp" xml:space="preserve">
     <value>custos application inspect --carbonio
-custos application plan --from TASK --name NAME --carbonio [--replace APP_TASK] [--accept HEX] [--json]
+custos application plan (--from TASK | --to /backup/mail) --name NAME --carbonio [--replace APP_TASK] [--accept HEX] [--json]
 custos application plan --from TASK --name NAME (--wordpress /site | --dovecot /config-folder) [--monitor] [--replace APP_TASK] [--accept HEX] [--json]
 custos application check APP_TASK [--json]
 
 Specify a saved regular task by name or ID. Review the plan, then repeat the command with --accept and the displayed fingerprint to save it. Use --replace to revise an approved task.
 
-Carbonio CE · Run sudo custos application inspect --carbonio to inspect the root LVM volume, local packages and mailstore mounts. This does not test the databases or create a snapshot. The plan detects all sources on one server and uses only the saved destinations. Each must be a dedicated directory owned by root with mode 0700 on a separate local ext4 or XFS filesystem. Create it before planning. Only a local administrator can start this task manually with sudo custos run ID. No schedule, --all or --monitor.
+Carbonio CE · Run sudo custos application inspect --carbonio to inspect the root LVM volume, local packages and mailstore mounts. This does not test the databases or create a snapshot. Add --check-layout to explicitly query the local services and validate the source layout even without free VG space. Use --to for a local path without a template or --from for a saved task’s destinations. The plan detects the sources on one server. Each must be a dedicated directory owned by root with mode 0700 on a separate local ext4 or XFS filesystem. Create it before planning. Only a local administrator can start this task manually with sudo custos run ID. No schedule, --all or --monitor.
 
 WordPress and Dovecot · The agent uses the saved database connections, local destinations, schedule and enabled state. With remote editing enabled, --monitor allows Monitor to request a readiness check and separately start a ready task.
 
@@ -974,13 +974,16 @@ The unencrypted tar.gz archive contains mail, keys and other secrets. Use a dedi
     <value>For each saved destination, use an existing dedicated directory owned by root with mode 0700 on another local ext4 or XFS filesystem. The entire path must be owned by root, free of symbolic links and protected from group and other writes.</value>
   </data>
   <data name="AppStrictToolsError" xml:space="preserve">
-    <value>Check that the agent can run tar, gzip, lvs, lvcreate, lvremove, mount and umount.</value>
+    <value>Check that the agent can run tar, gzip, blkid, lvs, lvcreate, lvremove, mount and umount.</value>
   </data>
   <data name="AppStrictCaptureError" xml:space="preserve">
     <value>Could not create or publish the backup. Check the service log before retrying.</value>
   </data>
   <data name="AppStrictDenied" xml:space="preserve">
     <value>Only a local administrator can start this task individually and manually. Use sudo custos run ID.</value>
+  </data>
+  <data name="CliCarbonioLayoutOk" xml:space="preserve">
+    <value>Source layout confirmed. Mail volumes {0}, PostgreSQL databases {1}, archive roots {2}. No snapshot created.</value>
   </data>
   <data name="CliCarbonioPackages" xml:space="preserve">
     <value>Installed Carbonio, Mesh and PostgreSQL server packages</value>

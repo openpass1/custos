@@ -465,6 +465,34 @@ sudo custos application check Shop
   or the message and attachment. File verification alone cannot establish application recovery.
   See the [synthetic restore lab](tools/ci-application-restore.sh) on a disposable host.
 
+**Single-node Carbonio CE on Linux (experimental).** Run the CLI without the agent for inventory.
+The second command queries local services and checks the source layout even with no free VG space.
+Neither command creates a snapshot.
+
+```sh
+sudo custos application inspect --carbonio
+sudo custos application inspect --carbonio --check-layout
+```
+
+The whole running PostgreSQL cluster, MariaDB, LDAP, configuration and all mail stores must fit in
+one classic LVM root snapshot on ext4 or XFS. The volume group needs unallocated extents (`VFree`).
+Space reported by `df` inside the filesystem cannot be used for that reserve. On an isolated clone
+with the agent installed, prepare a dedicated root-owned directory (0700) on a separate local ext4
+or XFS filesystem with a UUID. Parents must be root-owned, free of links and protected from writes by
+other users. Use `--to` for one directory or `--from` to take only the destinations from an existing task.
+
+```sh
+sudo custos application plan --carbonio --name MailLab --to /mnt/backup/mail
+```
+
+Review all components and repeat the command with the printed `--accept` argument. Only a local
+administrator can start the task with `sudo custos run MailLab`. Wait for completion in `custos status`
+before running `sudo custos application check MailLab`. Monitor is read-only for this profile.
+The tar.gz includes unencrypted mail and keys. No automatic pruning. The snapshot is crash-consistent.
+Rehearse recovery on an isolated compatible host before relying on it. Check daemon recovery logs,
+LDAP login, old and new messages, attachments, sharing and a PostgreSQL-backed service.
+See the [lab guide in Russian](../docs/carbonio-lab.ru.md) and [component recovery test](tools/ci-strict-restore.sh).
+
 **Check backup paths.** Run `sudo custos test 'Documents'` to test a saved task by name or ID. The command shows queued
 and scanning states, detected conflicts and the path to the full report. Ctrl+C stops waiting while the service continues.
 Use `custos test --status 'Documents'` to read the current state or the last result. Exit code 0 means the configured task

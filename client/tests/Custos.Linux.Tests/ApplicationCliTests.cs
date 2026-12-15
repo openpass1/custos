@@ -34,6 +34,12 @@ public sealed class ApplicationCliTests
     [InlineData("plan --name app --from regular --carbonio --output /root/backup.tar.gz")]
     [InlineData("plan --name app --from regular --carbonio --command /bin/true")]
     [InlineData("check site --carbonio")]
+    [InlineData("plan --carbonio --name lab --to ../relative")]
+    [InlineData("plan --carbonio --name lab --to /")]
+    [InlineData("plan --carbonio --name lab --to /mnt/backup --to /other")]
+    [InlineData("plan --carbonio --name lab --to /mnt/backup --monitor")]
+    [InlineData("plan --carbonio --name lab --from template --to /mnt/backup")]
+    [InlineData("plan --name lab --to /mnt/backup --wordpress /site")]
     public void Ambiguous_or_incomplete_arguments_are_rejected_before_opening_a_session(string line)
     {
         Assert.Null(Commands.ParseApplication(line.Split(' ', StringSplitOptions.RemoveEmptyEntries), out _));

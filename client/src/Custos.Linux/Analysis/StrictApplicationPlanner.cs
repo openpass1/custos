@@ -16,6 +16,15 @@ internal sealed record StrictCapturePlan(VolumePart Source, string OriginUuid, s
 
 internal static class StrictApplicationPlanner
 {
+    // An isolated host need not enrol in Monitor just to specify a backup directory. Use a
+    // stable, machine-private destination ID for preview and confirmation. Never save a second task.
+    internal static TaskDefinition LocalTemplate(string path)
+    {
+        string digest = KeyFileProtector.SignPlan(Encoding.UTF8.GetBytes("custos/strict/destination/1\0" + path));
+        string id = Guid.ParseExact(digest[..32], "N").ToString("D");
+        return new TaskDefinition { Id = "", Revision = 0, Destinations = [new() { Id = id, Path = path }] };
+    }
+
     internal static bool CanStart(TaskDefinition task, QueuedRun run) =>
         task.Application is { Kind: "carbonio" } app
             ? run.Trigger == RunTriggers.Manual && run.StrictApproval == (task.Revision, app.PlanId)
@@ -26,7 +35,7 @@ internal static class StrictApplicationPlanner
     {
         token.ThrowIfCancellationRequested();
         if (!Native.IsRoot || !Lvm.Installed || Tool.Find("tar") is null || Tool.Find("gzip") is null
-            || Tool.Find("mount") is null || Tool.Find("umount") is null)
+            || Tool.Find("blkid") is null || Tool.Find("mount") is null || Tool.Find("umount") is null)
         {
             throw new ApplicationPlanException("storage", LinuxStrings.AppStrictToolsError);
         }
@@ -46,7 +55,7 @@ internal static class StrictApplicationPlanner
             var plan = CarbonioBackupPlan.Discover(TextWriter.Null, checkSpace: true, token);
             token.ThrowIfCancellationRequested();
             var strict = new StrictCapturePlan(plan.Source, plan.OriginUuid, [.. plan.ArchivePaths], plan.Components, plan.ConfirmLayout);
-            return Prepare(template, strict, plan.Fingerprint, MountTable.Read(), PrivateDirectory);
+            return Prepare(template, strict, plan.Fingerprint, MountTable.Read(), PrivateDirectory, FileSystemId);
         }
         catch (CarbonioDatabaseException)
         {
@@ -65,7 +74,7 @@ internal static class StrictApplicationPlanner
     }
 
     internal static PreparedApplication Prepare(TaskDefinition template, StrictCapturePlan strict, string fingerprint,
-        MountTable mounts, Func<string, bool> trusted)
+        MountTable mounts, Func<string, bool> trusted, Func<MountEntry, Guid> fileSystemId)
     {
         var source = strict.Source;
         if (!source.CanSnapshot || source.Volume is null || source.Mount != mounts.At("/") || source.Extents <= 0
@@ -116,6 +125,12 @@ internal static class StrictApplicationPlanner
                 throw DestinationError();
             }
 
+            var volumeId = fileSystemId(mount);
+            if (volumeId == Guid.Empty)
+            {
+                throw DestinationError();
+            }
+            facts.Write(volumeId.ToByteArray());
             var stamp = SourceMounts.Describe(mount);
             sessions.Add(path, [stamp]);
             task.Destinations.Add(new() { Id = dest.Id, Path = path });
@@ -128,6 +143,24 @@ internal static class StrictApplicationPlanner
             Sizes.Format(source.Volume.GroupFree), Sizes.Format(checked(source.Extents * source.Volume.ExtentSize)));
         return new(task, digest, new Dictionary<string, string>(StringComparer.Ordinal),
             [volume, .. strict.Components], new Dictionary<string, string>(StringComparer.Ordinal), sessions, strict);
+    }
+
+    // A replacement drive can reuse /dev/sdb1 and the same mount point between boots.
+    internal static Guid FileSystemId(MountEntry mount)
+    {
+        if (!mount.Source.StartsWith("/dev/", StringComparison.Ordinal))
+        {
+            return Guid.Empty;
+        }
+        string device = Native.ResolvePath(mount.Source);
+        if (!device.StartsWith("/dev/", StringComparison.Ordinal)
+            || !Native.IsBlockDevice(device, (int)mount.Major, (int)mount.Minor))
+        {
+            return Guid.Empty;
+        }
+        var (code, _) = Tool.Run("blkid", ["-p", "-s", "UUID", "-o", "value", "--", device],
+            out string value, TimeSpan.FromSeconds(15));
+        return code == 0 && Guid.TryParseExact(value.Trim(), "D", out var uuid) ? uuid : Guid.Empty;
     }
 
     private static ApplicationPlanException DestinationError() => new("storage", LinuxStrings.AppStrictDestinationError);

@@ -48,7 +48,7 @@ internal static class CarbonioDatabasePaths
     internal sealed record Layout(IReadOnlyList<string> MariaDb, IReadOnlyList<string> Ldap, IReadOnlyList<string> Postgres,
         string PostgresId, int PostgresPort, string[] Databases);
 
-    internal static Layout Discover(IEnumerable<string> packages, IReadOnlyList<CarbonioVolume> volumes, CancellationToken token)
+    internal static Layout Discover(IEnumerable<string> packages, IReadOnlyList<CarbonioVolume> volumes, TextWriter report, CancellationToken token)
     {
         if (!Native.IsRoot)
         {
@@ -57,6 +57,7 @@ internal static class CarbonioDatabasePaths
 
         try
         {
+            report.WriteLine("MariaDB / mysql + zimbra.volume");
             string mariaDb = CarbonioInventory.RunAsZextras("mysql",
                 ["--protocol=socket", "--batch", "--raw", "--skip-column-names", "--execute", MariaDbCommand], token)
                 ?? throw new IOException("Could not read persistent paths from the local Carbonio Mailstore MariaDB over its socket.");
@@ -65,12 +66,18 @@ internal static class CarbonioDatabasePaths
                 throw new IOException("Could not verify the Carbonio Mailstore schema on the local MariaDB socket.");
             }
 
+            report.WriteLine("MariaDB / InnoDB");
             var mariaPaths = ReadMariaDbPaths(mariaDb, token);
+            report.WriteLine("OpenLDAP / olcDbDirectory");
             var ldap = ReadLdapPaths("/opt/zextras/data/ldap/config", token);
+            report.WriteLine("PostgreSQL / postmaster");
             var cluster = FindPostgresCluster("/proc", token);
+            report.WriteLine("PostgreSQL / psql");
             string config = ReadPostgresConfiguration(cluster, token);
+            report.WriteLine("PostgreSQL / service-discover");
             var binding = CarbonioPostgresBinding.Verify(CarbonioPostgresBinding.ServiceDirectory, packages, cluster.Port,
                 config, localMailstore: true);
+            report.WriteLine("PostgreSQL / PGDATA + WAL");
             return new Layout(mariaPaths, ldap, ReadPostgresPaths(cluster.Data, config), binding.SystemId, cluster.Port,
                 binding.Databases);
         }
@@ -354,7 +361,7 @@ internal static class CarbonioDatabasePaths
             string[] state = CarbonioInventory.ReadFile(Path.Combine(cwd, "postmaster.pid"), 16384).Split('\n');
             if (state.Length < 8 || state[0] != pid.ToString(CultureInfo.InvariantCulture) || state[7].Trim() != "ready"
                 || !int.TryParse(state[3], NumberStyles.None, CultureInfo.InvariantCulture, out int port) || port is < 1 or > 65535
-                || !IsAbsolutePath(state[4]))
+                || !IsAbsolutePath(state[4]) || state[4].Contains(',', StringComparison.Ordinal))
             {
                 throw new IOException($"Could not confirm local PostgreSQL data and Unix socket for process {pid}.");
             }
@@ -381,7 +388,7 @@ internal static class CarbonioDatabasePaths
 
         string exe = Native.ResolvePath(Path.Combine(cluster.Process, "exe"));
         string bin = Path.GetDirectoryName(exe) ?? "";
-        if (Path.GetFileName(exe) is not ("postgres" or "postmaster") || !IsPostgresBinDirectory(bin) || !IsSystemExecutable(exe))
+        if (Path.GetFileName(exe) is not ("postgres" or "postmaster") || !IsPostgresBinDirectory(bin) || !CarbonioInventory.IsSystemExecutable(exe))
         {
             throw new IOException("Could not verify the installed PostgreSQL server executable.");
         }
@@ -400,7 +407,7 @@ internal static class CarbonioDatabasePaths
             client = "/usr/bin/psql";
         }
 
-        if (!IsSystemExecutable(client))
+        if (!CarbonioInventory.IsSystemExecutable(client))
         {
             throw new IOException("The psql client is required to confirm the configuration of local PostgreSQL.");
         }
@@ -527,26 +534,6 @@ internal static class CarbonioDatabasePaths
             _ => "",
         };
         return int.TryParse(version, NumberStyles.None, CultureInfo.InvariantCulture, out _);
-    }
-
-    internal static bool IsSystemExecutable(string path)
-    {
-        string real = Native.ResolvePath(path);
-        if (!File.Exists(real) || !Native.IsRegularFile(real))
-        {
-            return false;
-        }
-
-        // Check the installed executable as well as each directory that could replace it.
-        for (string? item = real; item is not null; item = Path.GetDirectoryName(item))
-        {
-            if (Native.Stat(item) is not { Uid: 0, Mode: var mode } || (mode & 0x12) != 0)
-            {
-                return false;
-            }
-        }
-
-        return true;
     }
 
     private static bool IsAbsolutePath(string path) => Path.IsPathFullyQualified(path) && !path.Any(char.IsControl);
