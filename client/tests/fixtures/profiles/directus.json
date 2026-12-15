@@ -1,0 +1,25 @@
+{
+  "schema": 1,
+  "id": "directus",
+  "revision": 1,
+  "name": "Directus",
+  "operations": [
+    {
+      "op": "database.json",
+      "version": 1,
+      "path": "config.json",
+      "keys": {
+        "engine": "DB_CLIENT",
+        "host": "DB_HOST",
+        "port": "DB_PORT",
+        "name": "DB_DATABASE"
+      }
+    },
+    { "op": "include.directory", "version": 1, "path": "uploads" },
+    { "op": "capture.logical", "version": 1 }
+  ],
+  "restore": {
+    "en": "Use the same Directus version on an isolated host. Restore config.json and uploads with their original permissions and import the database into an empty instance. Set CONFIG_PATH to the restored file. Check sign-in, linked items, file contents and anonymous access before reopening the service.",
+    "ru": "Установите ту же версию Directus на изолированном сервере. Верните config.json и uploads с исходными правами и импортируйте дамп в пустую базу. Укажите восстановленный файл в CONFIG_PATH. Проверьте вход, связанные записи, содержимое файлов и ограничения для анонимных пользователей, прежде чем открывать доступ."
+  }
+}
