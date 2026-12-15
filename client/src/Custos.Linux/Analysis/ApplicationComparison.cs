@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Custos.Linux.Profiles;
 using Custos.Service.Platform;
 
 namespace Custos.Linux.Analysis;
@@ -28,7 +29,7 @@ internal static class ApplicationComparison
                 Storage: { State: "found", Paths: { Length: <= 160 } facts, Volumes: { Length: <= 256 } volumes } }
                 || review.WordPress is not { Length: <= ApplicationInventory.MaxSites }
                 || review.Plans is not { Length: <= ApplicationInventory.MaxSites + 1 }
-                || review.Plans.Any(p => p is null || p.Kind is not ("wordpress" or "dovecot")
+                || review.Plans.Any(p => p is null || ProfileCatalog.Find(p.Kind) is not { IsStrict: false }
                     || !AnalysisRequest.ValidRoot(p.Root) || p.Paths is not { Length: <= 16 }
                     || p.Paths.Any(a => a is null || !AnalysisRequest.ValidRoot(a.Path)) || p.Issues is null)
                 || review.Plans.DistinctBy(p => (p.Kind, p.Root)).Count() != review.Plans.Length

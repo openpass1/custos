@@ -1,5 +1,6 @@
 using System.Security.Cryptography;
 using System.Text.Json;
+using Custos.Core.Model;
 
 namespace Custos.Linux.Profiles;
 
@@ -26,8 +27,7 @@ internal static class ProfileReader
             }
 
             string id = Text(root, "id", 48);
-            if (!char.IsAsciiLetterLower(id[0]) || id.EndsWith('-') || id.Contains("--", StringComparison.Ordinal)
-                || !id.All(c => char.IsAsciiLetterLower(c) || char.IsAsciiDigit(c) || c == '-'))
+            if (!ApplicationPolicy.IsValidId(id))
             {
                 throw new ProfileException("invalid_profile");
             }

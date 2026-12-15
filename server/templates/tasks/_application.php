@@ -3,7 +3,10 @@
 use Custos\Domain\ApplicationTasks;
 
 $readiness = $check['readiness'] ?? 'unknown';
-$carbonio = ($def['application']['kind'] ?? '') === 'carbonio';
+$reference = $def['application'];
+$supported = ApplicationTasks::supported($reference);
+$carbonio = $supported && $reference['kind'] === 'carbonio';
+$profile = $supported && $reference['version'] === ApplicationTasks::PROFILE_VERSION;
 ?>
 <section class="panel">
     <h2><?= e(t('application.title')) ?></h2>
@@ -11,14 +14,16 @@ $carbonio = ($def['application']['kind'] ?? '') === 'carbonio';
         <?= badge(match ($readiness) { 'ready' => 'success', 'blocked' => 'warning', default => 'unknown' }, t('application.readiness.' . $readiness)) ?>
         <?php if (isset($check['checked_at'])): ?><span class="note"><?= e(fmt_time($check['checked_at'])) ?></span><?php endif ?>
     </p>
-    <?php if (($def['application']['version'] ?? 0) !== 1): ?>
+    <?php if (!$supported): ?>
         <p><?= e(t('application.unsupported')) ?></p>
     <?php elseif ($check === null): ?>
         <p><?= e(t('application.no_check')) ?></p>
     <?php elseif ($check['reason'] !== null): ?>
         <p><?= e(t('application.reason.' . $check['reason'])) ?></p>
     <?php endif ?>
-    <?php if ($carbonio): ?>
+    <?php if ($profile): ?>
+        <p><?= e(t('application.profile.' . $reference['capture'])) ?></p>
+    <?php elseif ($carbonio): ?>
         <p><?= e(t('application.carbonio_scope')) ?></p>
     <?php else: ?>
         <p class="note"><?= e(t('application.local')) ?></p>
@@ -28,7 +33,7 @@ $carbonio = ($def['application']['kind'] ?? '') === 'carbonio';
             <?= csrf_field() . application_fields($check) ?>
             <button type="submit" class="secondary"><?= e(t('task.action.analyze')) ?></button>
         </form>
-    <?php elseif (!$carbonio && $check !== null && (!$check['remote'] || empty($agent['allow_remote_edit']))): ?>
+    <?php elseif (!$profile && !$carbonio && $check !== null && (!$check['remote'] || empty($agent['allow_remote_edit']))): ?>
         <p class="note"><?= e(t('application.remote_off')) ?></p>
     <?php endif ?>
     <?php if (!empty($check['destinations'])): ?>

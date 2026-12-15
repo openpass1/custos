@@ -8,18 +8,20 @@ using Custos.Service.Platform;
 namespace Custos.Linux.Tests;
 
 [Collection(ServiceGroup.Name)]
-public sealed class ApplicationServiceTests(ServiceFixture service)
+public sealed partial class ApplicationServiceTests(ServiceFixture service)
 {
     private Task<ApplicationResponse> Send(ApplicationRequest request) =>
         service.RequestAsync(ApplicationRequest.Method, request, ApplicationJson.Default.ApplicationRequest,
             ApplicationJson.Default.ApplicationResponse);
 
-    private async Task<ApplicationRequest> Template(ApplicationLab lab, bool mail = false)
+    private Task<ApplicationRequest> Template(ApplicationLab lab, bool mail = false) => CreateTemplate(service, lab, mail);
+
+    internal static async Task<ApplicationRequest> CreateTemplate(ServiceFixture agent, ApplicationLab lab, bool mail = false)
     {
         string bin = TestPlace.NewFolder("application-tools");
         Tool("mariadb", "printf '11.4-MariaDB\\tNULL\\t3411\\t0\\nshop\\nmail\\nother\\n'");
         Tool("mariadb-dump", "printf 'SELECT 1;\\n-- Dump completed on 2026-11-01 10:00:00\\n'");
-        var template = await service.SaveAsync(new TaskDefinition
+        var template = await agent.SaveAsync(new TaskDefinition
         {
             Name = "DB " + Path.GetFileName(lab.Root),
             Enabled = false,

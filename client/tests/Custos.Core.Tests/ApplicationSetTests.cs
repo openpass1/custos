@@ -299,7 +299,38 @@ public sealed class ApplicationSetTests : IDisposable
 
     private string Log() => string.Join(Environment.NewLine, _log.Lines.Select(line => line.Message));
 
-    private BackupResult Backup(Action<BackupProgress>? progress = null)
+    [Theory]
+    [InlineData("missing")]
+    [InlineData("path")]
+    [InlineData("identity")]
+    [InlineData("endpoint")]
+    [InlineData("extra")]
+    [InlineData("order")]
+    public void The_writer_refuses_an_unapproved_target_before_opening_any_store(string change)
+    {
+        Assert.SkipUnless(OperatingSystem.IsLinux() && !CustosEdition.IsLegacy, "Linux application sets");
+        _task.Destinations.Add(new TaskDestination { Path = _temp.Combine("second") });
+        var approved = Assert.IsType<ApplicationTargets>(ApplicationTargets.FromLocal(_task.Destinations));
+        var target = _task.Destinations[0];
+        switch (change)
+        {
+            case "path": target.Path = _temp.Combine("other"); break;
+            case "identity": target.Id = Guid.NewGuid().ToString(); break;
+            case "endpoint": target.Endpoint = "https://example.invalid"; break;
+            case "extra": _task.Destinations.Add(new TaskDestination { Path = _temp.Combine("other") }); break;
+            case "order": _task.Destinations.Reverse(); break;
+        }
+        var result = Backup(approved: approved, omitTargets: change == "missing");
+        Assert.Equal(RunStatuses.Error, result.Status);
+        Assert.Empty(result.ApplicationManifests);
+        Assert.Empty(_db.Dumped);
+        foreach (string path in new[] { "backup", "second", "other" })
+        {
+            Assert.False(Directory.Exists(_temp.Combine(path)));
+        }
+    }
+
+    private BackupResult Backup(Action<BackupProgress>? progress = null, ApplicationTargets? approved = null, bool omitTargets = false)
     {
         Assert.SkipUnless(OperatingSystem.IsLinux() && !CustosEdition.IsLegacy, "Linux application sets");
         using var pause = new PauseGate();
@@ -310,6 +341,7 @@ public sealed class ApplicationSetTests : IDisposable
             Trigger = RunTriggers.Manual,
             StartedAt = DateTimeOffset.UtcNow,
             ApplicationLinks = _links,
+            ApprovedTargets = omitTargets ? null : approved ?? ApplicationTargets.FromLocal(_task.Destinations),
             ApplicationPaths = _paths,
             ApplicationMounts = _task.Sources.Select(s => s.Path).Concat(_task.Destinations.Select(d => d.Path))
                 .ToDictionary(path => path, IReadOnlyList<SourceMount> (_) => [new SourceMount("/", "local", "first")], StringComparer.Ordinal),

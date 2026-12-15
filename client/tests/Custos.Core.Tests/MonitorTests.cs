@@ -140,6 +140,18 @@ public sealed class LinkStoreTests : IDisposable
     }
 
     [Fact]
+    public void Profile_deletion_is_reported_by_omission_without_exposing_a_stale_id()
+    {
+        var store = new LinkStore(_temp.Combine("config"), new XorProtector());
+        store.Load();
+        store.NoteChanged(new TaskChangeNote { TaskId = "profile", Revision = 2 });
+        store.NoteDeleted("ordinary");
+        store.NoteDeleted("profile", profile: true);
+        Assert.Empty(store.Get().Changed);
+        Assert.Equal(["ordinary"], store.Get().DeletedTaskIds);
+    }
+
+    [Fact]
     public void A_new_key_means_registering_again()
     {
         var store = new LinkStore(_temp.Combine("config"), new XorProtector());
@@ -602,6 +614,59 @@ public sealed class ServerConfigTests : IDisposable
         Assert.Equal(CredentialId, Assert.Single(_store.GetTasks()).Application!.CredentialId);
     }
 
+    [Theory]
+    [InlineData("logical")]
+    [InlineData("lvm")]
+    public void Profile_snapshots_hide_unnegotiated_tasks_and_only_project_the_approved_reference(string capture)
+    {
+        const string sentinel = "PRIVATE_MARKER";
+        bool strict = capture == "lvm";
+        if (!strict)
+        {
+            _store.SaveCredential(new Credential { Id = CredentialId, Kind = CredentialKinds.Db, User = sentinel }, "secret");
+        }
+        var app = new TaskDefinition
+        {
+            Id = TaskId, Name = "Example", BackupType = BackupTypes.Full, Comment = sentinel,
+            Application = new ApplicationReference("example", new string('A', 64), 2)
+            {
+                Capture = capture, CredentialId = strict ? null : CredentialId,
+            },
+            Schedule = new() { Type = ScheduleTypes.Manual, CatchUp = false },
+            Vss = new() { Enabled = true, OnFailure = VssFailureActions.Abort },
+            Destinations = [new TaskDestination { Path = "/backup/" + sentinel }],
+            ExtensionData = new() { [sentinel] = TaskJson("hidden", "local:admin") },
+        };
+        var task = _store.SaveApplication(app, null, _store.ConfigRevision, "local:admin", Now).Saved;
+        var notes = new LinkState
+        {
+            IncludeCarbonio = true,
+            Changed = [new() { TaskId = task.Id, Revision = task.Revision }],
+            Overwritten = [TaskJson(sentinel, "local:admin"), JsonSerializer.SerializeToElement(task, ConfigJsonContext.Default.TaskDefinition)],
+        };
+        Assert.Equal(Guid.Parse(task.Id), Assert.Single(_store.GetProfileTaskIds()));
+        string hidden = Encoding.UTF8.GetString(_store.BuildSnapshot(notes));
+        Assert.DoesNotContain(task.Id, hidden, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain(sentinel, hidden, StringComparison.Ordinal);
+        Assert.DoesNotContain(CredentialId, hidden, StringComparison.Ordinal);
+        notes.IncludeProfiles = true;
+        notes.IncludeCarbonio = false;
+        var snapshot = JsonNode.Parse(_store.BuildSnapshot(notes))!;
+        var shown = Assert.Single(snapshot["tasks"]!.AsArray())!;
+        var reference = shown["application"]!.AsObject();
+        Assert.Equal(4, reference.Count);
+        Assert.Equal(2, reference["version"]!.GetValue<int>());
+        Assert.Equal(capture, reference["capture"]!.GetValue<string>());
+        Assert.Equal("example", reference["kind"]!.GetValue<string>());
+        Assert.Equal(app.Application.PlanId, reference["plan_id"]!.GetValue<string>());
+        Assert.Empty(shown["destinations"]!.AsArray());
+        Assert.Empty(snapshot["overwritten"]!.AsArray());
+        Assert.Single(snapshot["changed"]!.AsArray());
+        Assert.DoesNotContain(sentinel, snapshot.ToJsonString(), StringComparison.Ordinal);
+        Assert.DoesNotContain(CredentialId, snapshot.ToJsonString(), StringComparison.Ordinal);
+        Assert.DoesNotContain(task.Destinations[0].Id, snapshot.ToJsonString(), StringComparison.Ordinal);
+    }
+
     private static JsonElement SftpTaskJson(string host, string? fingerprint) => JsonSerializer.SerializeToElement(new JsonObject
     {
         ["id"] = TaskId,
@@ -1016,6 +1081,122 @@ public sealed class ServerLinkTests : IDisposable
         await Beat(null);
         Assert.Equal(["dovecot"], Profiles());
         Assert.Equal(5, _host.Snapshots);
+    }
+
+    [Fact]
+    public async Task Profile_visibility_requires_a_signed_v2_answer_and_is_renegotiated_after_restart()
+    {
+        var id = Guid.NewGuid();
+        var ordinary = Guid.NewGuid();
+        var profile = new ApplicationStatus(id, 1, new string('C', 64), false, "ready", null, _time.Now,
+            [new(Guid.NewGuid(), "unknown", null, null, null, null)]);
+        _host.ApplicationChecks = [profile, profile with { TaskId = ordinary, Remote = true }];
+        _host.ProfileTaskIds = [id];
+        _host.Running = new() { TaskId = id.ToString(), RunId = Guid.NewGuid().ToString() };
+        _host.Queue = [id.ToString(), ordinary.ToString()];
+        _host.TaskPathChecks = [new(id, 1, _time.Now, 0, 0, false, false)];
+        _server.CarbonioVersion = 1;
+        var snapshots = new List<bool>();
+        _host.Snapshot = notes =>
+        {
+            snapshots.Add(notes.IncludeProfiles);
+            return "{}"u8.ToArray();
+        };
+        await Approved();
+
+        async Task<JsonNode> Beat(int? version)
+        {
+            _server.ProfileVersion = version;
+            _time.Advance(TimeSpan.FromSeconds(61));
+            await _link.StepAsync(Token);
+            return _server.To("agent/heartbeat").Last().Json;
+        }
+
+        void Hidden(JsonNode beat)
+        {
+            Assert.DoesNotContain(id.ToString(), beat.ToJsonString(), StringComparison.OrdinalIgnoreCase);
+            Assert.Equal(HeartbeatStates.Idle, beat["state"]!.GetValue<string>());
+            Assert.Null(beat["running"]);
+            Assert.Equal(ordinary.ToString(), Assert.Single(beat["queue"]!.AsArray())!.GetValue<string>());
+            Assert.Equal(ordinary.ToString(), Assert.Single(beat["application_checks"]!.AsArray())!["task_id"]!.GetValue<string>());
+        }
+
+        Hidden(await Beat(1));
+        Hidden(await Beat(2));
+        var visible = await Beat(2);
+        Assert.Equal(1, visible["application_version"]!.GetValue<int>());
+        Assert.Null(visible["profile_task_ids"]);
+        Assert.Equal(id.ToString(), visible["running"]!["task_id"]!.GetValue<string>());
+        Assert.False(visible["application_checks"]![0]!["remote"]!.GetValue<bool>());
+        Assert.Equal([false, true], snapshots);
+
+        // Even a previously acknowledged capability is forgotten on an unsigned answer.
+        _server.Reply = _ => new(200, """{"status":"approved","profile_version":2}""", Signed: false);
+        await Beat(2);
+        Assert.False(_link.Online);
+        _server.Reply = null;
+        Hidden(await Beat(2));
+
+        // A receipt on disk never authorizes the first heartbeat after a restart.
+        var reloaded = new LinkStore(_temp.Combine("config"), new XorProtector());
+        reloaded.Load();
+        Assert.True(reloaded.Get().SentProfiles);
+        Assert.False(reloaded.Get().IncludeProfiles);
+        using var restarted = new ServerLink(reloaded, _database, _host, _client, _time);
+        _server.ProfileVersion = null;
+        await restarted.StepAsync(Token);
+        Hidden(_server.To("agent/heartbeat").Last().Json);
+        Assert.False(reloaded.Get().SentProfiles);
+        Assert.Equal([false, true, false], snapshots);
+    }
+
+    [Fact]
+    public async Task Profile_run_reports_survive_the_outbox_but_do_not_go_to_an_older_server()
+    {
+        _host.ApplicationChecks = [];
+        _server.ProfileVersion = 2;
+        await Approved();
+        _host.CurrentProgress = new() { RunId = "profile", Phase = "copy", ProfileRun = true };
+        _link.Enqueue(RunReports.StartPath, """{"run_id":"profile"}"""u8.ToArray(), profileRun: true);
+        _link.Enqueue(RunReports.FinishPath, """{"run_id":"profile"}"""u8.ToArray(), profileRun: true);
+        await _link.StepAsync(Token);
+        Assert.Equal([RunReports.StartPath, RunReports.FinishPath, "agent/runs/progress"], _server.Reports().Select(r => r.Path));
+        Assert.All(_server.Reports(), report => Assert.Null(report.Json["profile_run"]));
+
+        _server.Requests.Clear();
+        _server.ProfileVersion = 3;
+        _link.Enqueue(RunReports.StartPath, """{"run_id":"hidden"}"""u8.ToArray(), profileRun: true);
+        _link.Enqueue(RunReports.FinishPath, """{"run_id":"hidden"}"""u8.ToArray(), profileRun: true);
+        _link.Enqueue(RunReports.StartPath, """{"run_id":"ordinary"}"""u8.ToArray());
+        _time.Advance(TimeSpan.FromSeconds(61));
+        await _link.StepAsync(Token);
+        Assert.Equal("ordinary", Assert.Single(_server.To(RunReports.StartPath)).Json["run_id"]!.GetValue<string>());
+        Assert.Empty(_server.To(RunReports.FinishPath));
+        Assert.Empty(_server.To("agent/runs/progress"));
+        Assert.Empty(_database.GetReports(10));
+        Assert.False(_store.Get().SentProfiles);
+    }
+
+    [Fact]
+    public async Task Profiles_cannot_offer_remote_control_even_if_a_stale_check_says_they_can()
+    {
+        var id = Guid.NewGuid();
+        string plan = new('D', 64);
+        _host.ApplicationChecks = [new(id, 4, plan, true, "ready", null, _time.Now, [])];
+        _host.ProfileTaskIds = [id];
+        _server.ProfileVersion = 2;
+        await Approved();
+        var payload = new JsonObject { ["task_id"] = id.ToString(), ["task_revision"] = 4, ["plan_id"] = plan };
+        _server.Command(CommandKinds.ApplicationAnalyze, payload, _time.Now.AddMinutes(4));
+        _server.Command(CommandKinds.TaskRun, payload, _time.Now.AddMinutes(4));
+        _time.Advance(TimeSpan.FromSeconds(61));
+        using var stop = CancellationTokenSource.CreateLinkedTokenSource(Token);
+        var loop = _link.RunAsync(stop.Token);
+        await Waiting.Until(() => _server.Reports().Count(r => r.Path.EndsWith("/result", StringComparison.Ordinal)) >= 2, "profile command results");
+        await stop.CancelAsync();
+        await loop;
+        Assert.Empty(_host.Executed);
+        Assert.All(_server.Reports(), r => Assert.Equal(CommandStatuses.Rejected, r.Json["status"]!.GetValue<string>()));
     }
 
     [Fact]

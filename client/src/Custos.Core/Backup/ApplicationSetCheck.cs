@@ -17,9 +17,7 @@ public static class ApplicationSetCheck
     public static string Check(string directory, string taskId, ApplicationReference expected, string manifestSha256, CancellationToken token) =>
         CheckCore(directory, taskId, expected, manifestSha256 ?? string.Empty, token);
 
-    internal static bool Supported(ApplicationReference? reference) =>
-        reference is { Version: 1, Kind: "wordpress" or "dovecot", PlanId.Length: 64 }
-        && reference.PlanId.All(c => c is >= '0' and <= '9' or >= 'A' and <= 'F');
+    internal static bool Supported(ApplicationReference? reference) => ApplicationPolicy.IsLogical(reference);
 
     private static string CheckCore(string directory, string taskId, ApplicationReference expected, string? digest, CancellationToken token)
     {
@@ -117,7 +115,7 @@ public static class ApplicationSetCheck
     /// <summary>At publication the file list and hashes come directly from the writer. Later they come from the pinned manifest.</summary>
     internal static bool Complete(string root, SetManifestHeader header, IEnumerable<ManifestFile> files, PauseGate? pause, CancellationToken token)
     {
-        if (header.BackupType != BackupTypes.Full || header.Status != RunStatuses.Success || header.InPlace
+        if (!Supported(header.Application) || header.BackupType != BackupTypes.Full || header.Status != RunStatuses.Success || header.InPlace
             || !header.HasUnixPaths || header.ParentFullRunId is not null || header.ParentFullSetName is not null
             || header.PreviousRunId is not null || header.SourceKind is not null || header.Remote is not null
             || string.IsNullOrEmpty(header.RunId) || header.Sources.Count == 0 || header.Databases.Count != 2)

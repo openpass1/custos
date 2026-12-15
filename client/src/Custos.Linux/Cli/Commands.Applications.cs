@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Text;
 using Custos.Linux.Analysis;
+using Custos.Linux.Profiles;
 using Custos.Service.Platform;
 
 namespace Custos.Linux.Cli;
@@ -20,7 +21,7 @@ internal static partial class Commands
         }
         foreach (var plan in review.Plans)
         {
-            string product = plan.Kind == "wordpress" ? "WordPress" : "Dovecot";
+            string product = Terminal(ProfileCatalog.Find(plan.Kind)?.Name ?? plan.Kind);
             output.AppendLine(CultureInfo.InvariantCulture, $"{product} · {Terminal(plan.Root)} · {AppWords(plan.State)}");
             foreach (var path in plan.Paths)
             {

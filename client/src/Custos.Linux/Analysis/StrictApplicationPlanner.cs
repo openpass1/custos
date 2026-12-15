@@ -34,9 +34,10 @@ internal static class StrictApplicationPlanner
         }
         return ProfileCatalog.Find(app.Kind) switch
         {
-            { IsStrict: true } => run.Trigger == RunTriggers.Manual && run.StrictApproval == (task.Revision, app.PlanId)
+            { IsStrict: true } => ApplicationPolicy.IsStrict(app) && run.Trigger == RunTriggers.Manual && run.StrictApproval == (task.Revision, app.PlanId)
                 && task.Schedule.Type == ScheduleTypes.Manual && !task.Schedule.CatchUp && task.Enabled,
-            { IsStrict: false } => run.StrictApproval is null,
+            { IsStrict: false } => ApplicationPolicy.IsLogical(app) && run.StrictApproval is null
+                && (run.Trigger != RunTriggers.Remote || ApplicationPolicy.CanRemote(app)),
             _ => false,
         };
     }
@@ -95,11 +96,8 @@ internal static class StrictApplicationPlanner
         facts.Write("custos/strict/1");
         facts.Write(fingerprint);
         facts.Write(strict.OriginUuid);
-        if (template.Destinations.Count is 0 or > 32)
-        {
-            throw DestinationError();
-        }
-        foreach (var dest in template.Destinations)
+        var targets = ApplicationTargets.FromLocal(template.Destinations) ?? throw DestinationError();
+        foreach (var dest in targets.Copy())
         {
             string path = Path.TrimEndingDirectorySeparator(dest.Path);
             if (dest.Kind != DestinationKinds.Local || dest.ProtectsFiles || dest.CredentialId is not null
@@ -122,7 +120,7 @@ internal static class StrictApplicationPlanner
             facts.Write(volumeId.ToByteArray());
             var stamp = SourceMounts.Describe(mount);
             sessions.Add(path, [stamp]);
-            task.Destinations.Add(new() { Id = dest.Id, Path = path });
+            task.Destinations.Add(dest);
             facts.Write(path);
             facts.Write(stamp.Point);
             facts.Write(stamp.Identity);
@@ -131,7 +129,7 @@ internal static class StrictApplicationPlanner
         string volume = LinuxStrings.Format(LinuxStrings.CliCarbonioPlan, source.Name, source.Mount.FileSystem,
             Sizes.Format(source.Volume.GroupFree), Sizes.Format(checked(source.Extents * source.Volume.ExtentSize)));
         return new(task, digest, new Dictionary<string, string>(StringComparer.Ordinal),
-            [volume, .. strict.Components], new Dictionary<string, string>(StringComparer.Ordinal), sessions, strict);
+            [volume, .. strict.Components], new Dictionary<string, string>(StringComparer.Ordinal), sessions, targets, strict);
     }
 
     // A replacement drive can reuse /dev/sdb1 and the same mount point between boots.

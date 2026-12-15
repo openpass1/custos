@@ -2,6 +2,7 @@ using System.Security.Cryptography;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using Custos.Core.Model;
+using Custos.Core.Backup;
 using Custos.Core.Monitor;
 using Custos.Linux.Analysis;
 using Custos.Linux.Profiles;
@@ -27,7 +28,7 @@ internal sealed record ApprovedApplication(ApprovalInput Input, TaskDefinition T
     internal TaskDefinition Shell()
     {
         var shell = Template.Clone();
-        shell.Application = new ApplicationReference(Input.Request.Kind!, Status.PlanId)
+        shell.Application = ApplicationPolicy.Reference(Input.Request.Kind!, Status.PlanId, ProfileCatalog.IsStrict(Input.Request.Kind)) with
         {
             CredentialId = shell.DbServers.SingleOrDefault()?.CredentialId,
         };
@@ -39,6 +40,8 @@ internal sealed record ApprovedApplication(ApprovalInput Input, TaskDefinition T
     {
         if (!ApplicationChecks.Matches(task, Status) || Status.Remote != Input.Request.Remote
             || Status.Destinations.Count != task.Destinations.Count || !Input.Request.IsValid()
+            || ApplicationTargets.FromLocal(Input.Destinations) is not { } allowed
+            || !allowed.Matches(Input.Destinations) || !allowed.Matches(Template.Destinations) || !allowed.Matches(task.Destinations)
             || Template.DbServers.Count != (ProfileCatalog.IsStrict(Input.Request.Kind) ? 0 : 1)
             || ProfileCatalog.IsStrict(Input.Request.Kind) && (Status.Remote || Input.AccountStamp is not null
                 || Template.Schedule.Type != ScheduleTypes.Manual || Template.Schedule.CatchUp)

@@ -1,5 +1,5 @@
 # Debian 12 supplies Dovecot 2.3. The application profile does not target 2.4.
-FROM debian:bookworm-slim
+FROM debian:bookworm-slim AS base
 RUN apt-get -o APT::Update::Error-Mode=any update \
     && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
         mariadb-server-core mariadb-client php-cli php-mysql php-xml php-mbstring \
@@ -7,4 +7,15 @@ RUN apt-get -o APT::Update::Error-Mode=any update \
     && rm -rf /var/lib/apt/lists/* \
     && useradd --uid 20000 --create-home lab \
     && install -d -o lab -g lab -m 0700 /sets /receipts
+USER lab
+
+# Use the same pristine application code on both servers. Never run the Docker entrypoint.
+FROM nextcloud:32.0.5-fpm@sha256:622ed3dd5d63a78c52c6879f98ef2fea9a6313a5e205189fc89b1412c893e732 AS distribution
+FROM base AS nextcloud
+USER root
+RUN apt-get -o APT::Update::Error-Mode=any update \
+    && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+        php-curl php-gd php-intl php-zip \
+    && rm -rf /var/lib/apt/lists/*
+COPY --from=distribution --chown=lab:lab /usr/src/nextcloud/ /nextcloud/
 USER lab

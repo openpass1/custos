@@ -6,7 +6,7 @@ using Custos.Linux.Profiles;
 namespace Custos.Linux.Analysis;
 
 /// <summary>One opt-in review. No catalog, credentials or identity guesses are retained between requests.</summary>
-internal sealed class ApplicationInventory(AnalysisRequest request, TaskDefinition? task)
+internal sealed class ApplicationInventory(AnalysisRequest request, IReadOnlyList<TaskDatabaseServer>? servers)
 {
     internal const int MaxSites = 8;
     private readonly List<ApplicationPlan> _plans = [];
@@ -15,9 +15,9 @@ internal sealed class ApplicationInventory(AnalysisRequest request, TaskDefiniti
     internal ApplicationPlan? SinglePlan => !_incomplete && _plans.Count == 1 ? _plans[0] : null;
 
     internal static ApplicationInventory ReadProfile(ApplicationProfile profile, string root,
-        TaskDefinition task, CancellationToken token)
+        IReadOnlyList<TaskDatabaseServer> servers, CancellationToken token)
     {
-        var scan = new ApplicationInventory(new AnalysisRequest([]), task);
+        var scan = new ApplicationInventory(new AnalysisRequest([]), servers);
         var files = new AppFiles(root, token);
         var definition = ProfileDiscovery.Read(profile, root, files);
         scan.Add(definition, files.Incomplete);
@@ -26,7 +26,7 @@ internal sealed class ApplicationInventory(AnalysisRequest request, TaskDefiniti
 
     internal static ApplicationInventory Read(AnalysisRequest request, TaskDefinition? task, CancellationToken token)
     {
-        var scan = new ApplicationInventory(request, task);
+        var scan = new ApplicationInventory(request, task?.DbServers);
         var roots = new HashSet<string>(StringComparer.Ordinal);
         foreach (string input in request.WordPress)
         {
@@ -101,11 +101,11 @@ internal sealed class ApplicationInventory(AnalysisRequest request, TaskDefiniti
         {
             return Unbound("transport_uncertain");
         }
-        if (task is null)
+        if (servers is null)
         {
             return Unbound("no_task");
         }
-        var matching = task.DbServers.Select((server, index) => (server, index))
+        var matching = servers.Select((server, index) => (server, index))
             .Where(item => AppEndpoints.Matches(database, item.server)).Take(2).ToArray();
         if (matching.Length != 1)
         {

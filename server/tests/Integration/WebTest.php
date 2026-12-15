@@ -1972,6 +1972,63 @@ final class WebTest extends TestCase
         }
     }
 
+    #[Depends('testLogin')]
+    public function testProfileCaptureAndHistoryAreVisibleWithoutCommandsOrPrivateData(): void
+    {
+        $client = new AgentClient(self::$base, TestEnv::agentKey(32));
+        $info = ['edition' => 'linux', 'application_version' => 1, 'agent_version' => '2.0.0', 'time_zone' => 'UTC'];
+        $this->assertTrue($client->register(explode('#', $this->connectionString(), 2)[1],
+            $info + ['hostname' => 'PROFILE-LAB', 'machine_guid' => Crypto::uuid4(), 'os' => 'Linux'])['ok']);
+        $agent = $client->agentId;
+        $this->assertSame(303, $this->post("/agents/$agent/approve", [])[0]);
+        $plan = str_repeat('56', 32);
+        $logical = ['id' => Crypto::uuid4(), 'name' => 'Office', 'enabled' => true, 'revision' => 2, 'backup_type' => 'full',
+            'application' => ['kind' => 'office-example', 'version' => 2, 'plan_id' => $plan,
+                'capture' => 'logical', 'credential_id' => 'PRIVATE_MARKER'],
+            'destinations' => [['id' => Crypto::uuid4(), 'path' => '/PRIVATE_MARKER']]];
+        $physical = ['id' => Crypto::uuid4(), 'name' => 'Storage', 'application' => [
+            'kind' => 'storage-2', 'version' => 2, 'plan_id' => $plan, 'capture' => 'lvm']] + $logical;
+        $config = $client->call('POST', 'agent/config', ['config_revision' => 2, 'settings' => ['allow_remote_edit' => true],
+            'tasks' => [$logical, $physical], 'overwritten' => [['revision' => 1] + $logical]]);
+        $this->assertSame(200, $config->status, $config->body);
+        $report = ['task_revision' => 2, 'plan_id' => $plan, 'remote' => true, 'readiness' => 'ready',
+            'destinations' => [['destination_id' => Crypto::uuid4(), 'state' => 'verified', 'path' => '/PRIVATE_MARKER']]];
+        $beat = fn() => $client->call('POST', 'agent/heartbeat', $info + [
+            'config_revision' => 2, 'state' => 'idle', 'application_checks' => [
+                ['task_id' => $logical['id']] + $report,
+                ['task_id' => $physical['id'], 'readiness' => 'blocked', 'reason' => 'storage'] + $report,
+            ]]);
+        $this->assertSame(200, $beat()->status);
+        $url = "/agents/$agent/tasks/" . $logical['id'];
+        $physicalUrl = "/agents/$agent/tasks/" . $physical['id'];
+        foreach ([$url, $physicalUrl, "/agents/$agent", '/tasks', "$url/versions?rev=1"] as $path) {
+            [$status, $page] = $this->http('GET', $path);
+            $this->assertSame(200, $status);
+            $this->assertStringNotContainsString('PRIVATE_MARKER', $page);
+            $this->assertStringNotContainsString('Для удалённой проверки включите', $page);
+            $this->assertStringNotContainsString("$url/versions/1/restore", $page);
+            if ($path !== $physicalUrl) {
+                $this->assertStringContainsString('office-example · Логическая копия', $page);
+            }
+            if ($path === $physicalUrl) {
+                $this->assertStringContainsString('storage-2 · Снимок LVM', $page);
+                $this->assertStringContainsString('Проверьте доступность хранилища', $page);
+            }
+            if ($path === $url || $path === $physicalUrl) {
+                $this->assertStringContainsString('только для просмотра', $page);
+                $this->assertStringContainsString($report['destinations'][0]['destination_id'], $page);
+            }
+            foreach (['edit', 'delete', 'run', 'analyze', 'pause', 'resume', 'stop', 'backup-restore'] as $action) {
+                $this->assertStringNotContainsString("$url/$action", $page);
+                $this->assertStringNotContainsString("$physicalUrl/$action", $page);
+            }
+        }
+        foreach (['versions/1/restore', 'run', 'analyze', 'stop'] as $action) {
+            $this->assertSame(303, $this->post("$url/$action", ['task_revision' => '2', 'plan_id' => $plan])[0]);
+        }
+        $this->assertSame([], $beat()->data()['commands']);
+    }
+
     /** POST with the CSRF token of the current session. */
     private function post(string $path, array $fields): array
     {

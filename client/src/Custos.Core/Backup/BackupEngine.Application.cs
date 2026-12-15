@@ -17,7 +17,8 @@ public sealed partial class BackupEngine
             || task.Sources.Count == 0 || task.Sources.Any(s => s.Kind is not (SourceKinds.Folder or SourceKinds.File)
                 || !s.Recursive || !Path.IsPathFullyQualified(s.Path) || PathVariables.HasVariables(s.Path)
                 || !run.Request.ApplicationPaths.TryGetValue(s.Path, out string? kind) || kind != s.Kind)
-            || task.Destinations.Any(d => d.Kind != DestinationKinds.Local || !Path.IsPathFullyQualified(d.Path) || d.ProtectsFiles)
+            || run.Request.ApprovedTargets?.Matches(task.Destinations) != true
+            || task.Events.Pre.Count != 0 || task.Events.Post.Count != 0
             || task.DbServers is not [{ AllDatabases: false, Include.Count: 1, Exclude.Count: 0 } server]
             || !DbEngines.IsSqlDump(server.Engine) || PathVariables.HasVariables(server.BinDir))
         {

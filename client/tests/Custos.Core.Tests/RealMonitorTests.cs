@@ -175,6 +175,47 @@ public sealed class RealMonitorTests : IDisposable
     }
 
     [Fact]
+    public async Task Linux_negotiates_a_read_only_profile_and_reports_verification_without_paths()
+    {
+        var server = Server();
+        var now = DateTimeOffset.UtcNow;
+        var app = ApplicationPolicy.Reference("office-example", new string('A', 64), strict: false);
+        var task = _config.SaveApplication(new TaskDefinition
+        {
+            Name = "Office", Application = app, BackupType = BackupTypes.Full,
+            Schedule = new() { Type = ScheduleTypes.Manual, CatchUp = false },
+            Destinations = [new TaskDestination { Path = "/private/fixture/target" }],
+        }, null, _config.ConfigRevision, "local:admin", now).Saved;
+        var run = Guid.NewGuid();
+        _host.ServerUrl = server.Url;
+        _host.ConfigRevision = _config.ConfigRevision;
+        _host.Snapshot = _config.BuildSnapshot;
+        _host.LinuxProfileLab = true;
+        _host.ProfileTaskIds = [Guid.Parse(task.Id)];
+        _host.ApplicationChecks = [new(Guid.Parse(task.Id), task.Revision, app.PlanId, false, "ready", null, now,
+            [new(Guid.Parse(task.Destinations[0].Id), "verified", now, run, now, run)])];
+        using var link = new ServerLink(_store, _database, _host, _client, _time);
+        link.Connect(server.Code, newServer: true);
+        await link.StepAsync(Token);
+        var agentId = _store.Get().AgentId ?? throw new InvalidOperationException(Describe(link));
+        Sql(server, $"UPDATE agents SET status = 'approved', approved_at = UTC_TIMESTAMP() WHERE id = '{agentId}'");
+        for (int i = 0; i < 2; i++)
+        {
+            _time.Advance(TimeSpan.FromSeconds(61));
+            await link.StepAsync(Token);
+            Assert.True(link.Online, Describe(link));
+        }
+        var snapshot = Sql(server, $"SELECT data FROM tasks WHERE agent_id = '{agentId}' AND id = '{task.Id}'");
+        Assert.Contains("office-example", snapshot, StringComparison.Ordinal);
+        Assert.Contains("logical", snapshot, StringComparison.Ordinal);
+        Assert.DoesNotContain("fixture", snapshot, StringComparison.Ordinal);
+        var checks = Sql(server, $"SELECT application_checks FROM agents WHERE id = '{agentId}'");
+        Assert.Contains("verified", checks, StringComparison.Ordinal);
+        Assert.Contains(run.ToString(), checks, StringComparison.Ordinal);
+        Assert.DoesNotContain("fixture", checks, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public async Task A_wrong_registration_key_is_refused_by_the_real_server()
     {
         var server = Server();

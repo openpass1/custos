@@ -131,7 +131,9 @@ final class ConfigSnapshots
                 }
             }
             foreach ($overwritten as $task) {
-                $task = self::retainProtection($known[$task['id']] ?? null, $task);
+                // A first snapshot can already contain an overwritten revision without the profile reference.
+                $old = $known[$task['id']] ?? null;
+                $task = self::retainProtection(ApplicationTasks::protectedTask($old) ? $old : ($tasks[$task['id']] ?? null), $task);
                 $this->addVersion($agentId, $task, true, $now);
                 $this->notices->add('task.conflict', $agentId, $task['id'], [
                     'name' => $task['name'], 'revision' => $task['revision'], 'by' => (string) $task['updated_by'],

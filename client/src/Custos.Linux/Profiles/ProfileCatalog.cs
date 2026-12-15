@@ -47,7 +47,15 @@ internal static class ProfileCatalog
             byte[] data = new byte[stream.Length];
             stream.ReadExactly(data);
             var profile = ProfileReader.Parse(data);
-            if (key != Prefix + profile.Id + ".json" || !Sources.TryAdd(profile.Id, data))
+            // Keep the fixed v1 meanings and permissions, even when reviewing a new revision.
+            bool compatible = profile.Id switch
+            {
+                "wordpress" => profile.Discovery == ProfileStep.WordPressConfig,
+                "dovecot" => profile.Discovery == ProfileStep.DovecotConfig,
+                "carbonio" => profile.Discovery == ProfileStep.CarbonioLayout,
+                _ => true,
+            };
+            if (!compatible || key != Prefix + profile.Id + ".json" || !Sources.TryAdd(profile.Id, data))
             {
                 throw new ProfileException("invalid_profile");
             }

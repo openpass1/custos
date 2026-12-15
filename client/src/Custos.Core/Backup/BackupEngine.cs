@@ -338,7 +338,17 @@ public sealed partial class BackupEngine
 
     private void PrepareTargets(RunContext run)
     {
-        foreach (var destination in run.Task.Destinations)
+        var destinations = run.Task.Destinations;
+        if (run.Task.Application is not null)
+        {
+            if (run.Request.ApprovedTargets is not { } allowed || !allowed.Matches(destinations))
+            {
+                throw new BackupException(Messages.CopyIncomplete);
+            }
+            // Never open a store with a mutable destination supplied by discovery or variable expansion.
+            destinations = allowed.Copy();
+        }
+        foreach (var destination in destinations)
         {
             var target = new Target(destination, DestinationStores.Label(destination));
             run.Targets.Add(target);
@@ -352,6 +362,7 @@ public sealed partial class BackupEngine
 
                 if (run.Task.Application is not null)
                 {
+                    SetManifest.CheckLocalPath("/", destination.Path);
                     RequireApplicationMounts(run, destination.Path, ReadMounts(destination.Path));
                 }
                 var store = _platform.OpenStore(destination, destination.Kind == DestinationKinds.Unc ? Session(destination.CredentialId) : null);
@@ -361,6 +372,10 @@ public sealed partial class BackupEngine
                 target.Root = store.Root;
                 if (run.Task.Application is not null)
                 {
+                    if (target.Root != destination.Path || store.Kind != DestinationKinds.Local)
+                    {
+                        throw new BackupException(Messages.CopyIncomplete);
+                    }
                     SetManifest.CheckLocalPath("/", target.Root);
                 }
                 target.SecurityFailed = !store.KeepsSecurity;

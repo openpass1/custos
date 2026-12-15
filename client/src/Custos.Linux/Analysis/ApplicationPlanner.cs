@@ -12,7 +12,7 @@ namespace Custos.Linux.Analysis;
 
 internal sealed record PreparedApplication(TaskDefinition Task, string Fingerprint,
     IReadOnlyDictionary<string, string> Links, string[] Notices, IReadOnlyDictionary<string, string> Paths,
-    IReadOnlyDictionary<string, IReadOnlyList<SourceMount>> Mounts, StrictCapturePlan? Strict = null);
+    IReadOnlyDictionary<string, IReadOnlyList<SourceMount>> Mounts, ApplicationTargets Targets, StrictCapturePlan? Strict = null);
 
 internal sealed class ApplicationPlanException(string reason, string? detail = null) : Exception(detail ?? reason)
 {
@@ -45,7 +45,8 @@ internal static class ApplicationPlanner
             // A probe can take several seconds. Reject changed facts, including link targets,
             // selected tools and mounts, before returning the task for approval or execution.
             var after = Prepare(profile, root, template, credential, token);
-            if (before.Prepared.Fingerprint != after.Prepared.Fingerprint)
+            if (before.Prepared.Fingerprint != after.Prepared.Fingerprint
+                || !before.Prepared.Targets.Matches(after.Prepared.Task.Destinations))
             {
                 throw new ApplicationPlanException("plan_changed");
             }
@@ -89,7 +90,8 @@ internal static class ApplicationPlanner
         CancellationToken token)
     {
         token.ThrowIfCancellationRequested();
-        var inventory = ApplicationInventory.ReadProfile(profile, root, template, token);
+        var targets = ApplicationTargets.FromLocal(template.Destinations) ?? throw new ApplicationPlanException("storage");
+        var inventory = ApplicationInventory.ReadProfile(profile, root, template.DbServers, token);
         if (inventory.SinglePlan is not { } plan || plan.Issues.Any(i => i is not ("wp_uploads_default" or "mail_template")))
         {
             throw new ApplicationPlanException("unavailable");
@@ -126,13 +128,13 @@ internal static class ApplicationPlanner
             facts.Write(notice);
         }
         var mounts = LinuxInventory.ReadMountTable(token) ?? throw new ApplicationPlanException("storage");
-        var (links, paths) = Storage(profile, plan, task, template.Destinations, mounts, facts, token);
+        var (links, paths) = Storage(profile, plan, task, targets.Copy(), mounts, facts, token);
         string? user = Database(template.DbServers[number - 1], database, task, credential, mounts, facts, token);
         facts.Flush();
         string fingerprint = Convert.ToHexString(SHA256.HashData(buffer.ToArray()));
         var volumes = task.Sources.Select(s => s.Path).Concat(task.Destinations.Select(d => d.Path))
             .ToDictionary(path => path, path => SourceMounts.Read(path, mounts), StringComparer.Ordinal);
-        return new(new(task, fingerprint, links, plan.Issues, paths, volumes), inventory, number, user);
+        return new(new(task, fingerprint, links, plan.Issues, paths, volumes, targets), inventory, number, user);
     }
 
     private static string? Database(TaskDatabaseServer saved, AppDatabase database, TaskDefinition task,

@@ -47,6 +47,7 @@ public sealed class StrictSetTests
         using var json = JsonDocument.Parse(bytes);
         Assert.Equal(Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(archive))), json.RootElement.GetProperty("archive_sha256").GetString());
         Assert.Equal(metadata.RunId, json.RootElement.GetProperty("metadata").GetProperty("run_id").GetString());
+        Assert.False(json.RootElement.GetProperty("metadata").TryGetProperty("capture", out _));
         Assert.Equal("verified", Check(directory, digest));
         Assert.Throws<IOException>(() => StrictSet.Seal(directory, metadata, Token));
         string replica = TestPlace.NewFolder("strict-set-copy");
@@ -58,6 +59,67 @@ public sealed class StrictSetTests
         File.AppendAllText(manifest, " ");
         Assert.Equal("mismatch", Check(directory, digest));
         Assert.Equal("verified", Check(replica, digest));
+    }
+
+    [Fact]
+    public void A_v2_receipt_is_bound_to_the_exact_profile_and_capture_even_after_profile_retirement()
+    {
+        var application = ApplicationPolicy.Reference("retired-mail-lab", Metadata.PlanId, strict: true);
+        var metadata = Metadata with { Kind = application.Kind, Capture = application.Capture };
+        string directory = Archive();
+        string digest = StrictSet.Seal(directory, metadata, Token);
+        string path = Path.Combine(directory, StrictSet.ManifestName);
+        using var json = JsonDocument.Parse(File.ReadAllBytes(path));
+        var fields = json.RootElement.GetProperty("metadata");
+        Assert.Equal(application.Kind, fields.GetProperty("kind").GetString());
+        Assert.Equal("lvm", fields.GetProperty("capture").GetString());
+        Assert.False(StrictSet.Supports(application));
+        Assert.Equal("verified", Verify(application));
+        Assert.Equal("mismatch", Verify(Expected));
+        Assert.Equal("mismatch", Verify(application with { Kind = "other-mail" }));
+        Assert.Equal("unknown", Verify(application with { Capture = "logical" }));
+        Assert.Equal("unknown", Verify(application with { Capture = null }));
+        Assert.Equal("unknown", Verify(application with { Version = 1 }));
+        Assert.Equal("unknown", Verify(application with { Kind = "carbonio" }));
+        Assert.Equal("unknown", Verify(application with { Kind = "../outside" }));
+        Assert.Equal("unknown", Verify(application with { CredentialId = Guid.NewGuid().ToString("D") }));
+
+        string Verify(ApplicationReference reference) => StrictSet.Check(directory, metadata.TaskId, reference, digest, Token);
+    }
+
+    [Theory]
+    [InlineData("carbonio", "lvm")]
+    [InlineData("wordpress", "lvm")]
+    [InlineData("dovecot", null)]
+    [InlineData("retired-mail-lab", null)]
+    [InlineData("retired-mail-lab", "logical")]
+    [InlineData("../outside", "lvm")]
+    public void Invalid_profile_metadata_is_neither_published_nor_accepted_with_a_matching_digest(string kind, string? capture)
+    {
+        var invalid = Metadata with { Kind = kind, Capture = capture };
+        string directory = Archive();
+        string path = Path.Combine(directory, StrictSet.ManifestName);
+        Assert.Throws<InvalidDataException>(() => StrictSet.Seal(directory, invalid, Token));
+        Assert.False(File.Exists(path));
+
+        StrictSet.Seal(directory, Metadata, Token);
+        var original = JsonSerializer.Deserialize(File.ReadAllBytes(path), StrictJson.Default.StrictManifest)!;
+        byte[] bytes = JsonSerializer.SerializeToUtf8Bytes(original with { Metadata = invalid }, StrictJson.Default.StrictManifest);
+        File.WriteAllBytes(path, bytes);
+        Assert.Equal("unknown", Check(directory, Convert.ToHexString(SHA256.HashData(bytes))));
+    }
+
+    [Fact]
+    public void Ambiguous_profile_metadata_is_not_verified()
+    {
+        string directory = Archive();
+        StrictSet.Seal(directory, Metadata, Token);
+        string path = Path.Combine(directory, StrictSet.ManifestName);
+        string original = File.ReadAllText(path);
+        string duplicate = original.Replace("\"kind\":", "\"kind\": \"wordpress\", \"kind\":", StringComparison.Ordinal);
+        File.WriteAllText(path, duplicate);
+        string digest = Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(path)));
+        Assert.Equal("incomplete", Check(directory, digest));
     }
 
     [Fact]

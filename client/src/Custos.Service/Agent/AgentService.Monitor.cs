@@ -156,7 +156,7 @@ internal sealed partial class AgentService : IMonitorHost
     // ---- What the configuration and the runs report -------------------------------------------------------------
 
     /// <summary>A change of the configuration here or by a command: noted for the next snapshot (A.6).</summary>
-    private void NoteConfigChange(TaskDefinition? saved = null, string? deletedTaskId = null)
+    private void NoteConfigChange(TaskDefinition? saved = null, string? deletedTaskId = null, bool deletedProfile = false)
     {
         SourceVolumeTaskChanged(saved, deletedTaskId);
         if (!ServerConfigured || _linkStore is null)
@@ -173,7 +173,7 @@ internal sealed partial class AgentService : IMonitorHost
 
             if (deletedTaskId is not null)
             {
-                _linkStore.NoteDeleted(deletedTaskId);
+                _linkStore.NoteDeleted(deletedTaskId, deletedProfile);
             }
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
@@ -184,15 +184,16 @@ internal sealed partial class AgentService : IMonitorHost
         _link!.ConfigChanged();
     }
 
-    private void ReportRunStart(RunRecord record, int taskRevision)
+    private void ReportRunStart(RunRecord record, int taskRevision, bool profileRun)
     {
         if (ServerConfigured)
         {
-            Queue(RunReports.StartPath, JsonSerializer.SerializeToUtf8Bytes(RunReports.Start(record, taskRevision), MonitorJsonContext.Default.RunStartBody));
+            Queue(RunReports.StartPath, JsonSerializer.SerializeToUtf8Bytes(RunReports.Start(record, taskRevision),
+                MonitorJsonContext.Default.RunStartBody), profileRun: profileRun);
         }
     }
 
-    private void ReportRunFinish(RunRecord record, BackupResult result, string logFile, bool application)
+    private void ReportRunFinish(RunRecord record, BackupResult result, string logFile, ApplicationReference? application)
     {
         if (result.Verify.Checks.Count > 0)
         {
@@ -208,18 +209,26 @@ internal sealed partial class AgentService : IMonitorHost
             return;
         }
 
-        Queue(RunReports.FinishPath, JsonSerializer.SerializeToUtf8Bytes(RunReports.Finish(record, result, logFile, application), MonitorJsonContext.Default.RunFinishBody));
-        if (!application)
+        var report = RunReports.Finish(record, result, logFile, application is not null);
+        bool profileRun = application?.Version == 2;
+        if (profileRun)
+        {
+            // Only A.4 carries per-destination status for these profiles.
+            report.Destinations.Clear();
+        }
+        Queue(RunReports.FinishPath, JsonSerializer.SerializeToUtf8Bytes(report, MonitorJsonContext.Default.RunFinishBody),
+            profileRun: profileRun);
+        if (application is null)
         {
             StartInventory(record.TaskId);
         }
     }
 
-    private void Queue(string path, byte[] body, string? key = null)
+    private void Queue(string path, byte[] body, string? key = null, bool profileRun = false)
     {
         try
         {
-            _link!.Enqueue(path, body, key);
+            _link!.Enqueue(path, body, key, profileRun);
         }
         catch (Microsoft.Data.Sqlite.SqliteException ex)
         {
@@ -275,8 +284,10 @@ internal sealed partial class AgentService : IMonitorHost
         return new HeartbeatBody
         {
             AgentVersion = info.Version,
+            Queue = [.. _queue.Snapshot(_ => null).Select(q => q.TaskId)],
 #if CUSTOS_LINUX
             LinuxClient = MachineInfo.LinuxClient(ProgramManagedByPackage, File.Exists),
+            ProfileTaskIds = _config.GetProfileTaskIds(),
             ApplicationChecks = HeartbeatApplicationChecks(configRevision),
 #endif
             Os = ReportedOs.Value,
@@ -286,7 +297,6 @@ internal sealed partial class AgentService : IMonitorHost
             ServiceStartedAt = info.StartedAt,
             State = current is null ? HeartbeatStates.Idle : current.Pause.IsPaused ? HeartbeatStates.Paused : HeartbeatStates.Running,
             Running = current is null ? null : new HeartbeatRun { RunId = current.RunId, TaskId = current.Task.Id, PausedAt = current.Pause.PausedAt },
-            Queue = [.. _queue.Snapshot(_ => null).Select(q => q.TaskId)],
             TaskPathChecks = checks,
         };
     }
@@ -334,6 +344,7 @@ internal sealed partial class AgentService : IMonitorHost
         string? file = current.Task.Application is null ? progress.CurrentFile : null;
         return new RunProgressBody
         {
+            ProfileRun = current.Task.Application?.Version == 2,
             RunId = current.RunId,
             Phase = progress.Phase,
             Percent = Math.Round(progress.Percent, 1),
@@ -416,7 +427,7 @@ internal sealed partial class AgentService : IMonitorHost
         if (task.Application is not null || command.HasApplicationReference)
         {
 #if CUSTOS_LINUX
-            if (task.Application is not null && ApplicationCommand(command) is { } reference
+            if (ApplicationPolicy.CanRemote(task.Application) && ApplicationCommand(command) is { } reference
                 && CanUseApplication(task, command.Kind, reference))
             {
                 return Enqueue(task, RunTriggers.Remote, null, ServerUser, applicationCommand: reference) is null
@@ -438,7 +449,7 @@ internal sealed partial class AgentService : IMonitorHost
             return CommandOutcome.Failed(Messages.Format(Messages.MonitorPayloadMissing, "task_id"));
         }
 
-        if (_config.GetTask(taskId)?.Application?.Kind == "carbonio")
+        if (_config.GetTask(taskId)?.Application is { } app && !ApplicationPolicy.CanRemote(app))
         {
             return new CommandOutcome(CommandStatuses.Rejected, null);
         }
@@ -453,7 +464,7 @@ internal sealed partial class AgentService : IMonitorHost
             return CommandOutcome.Failed(Messages.Format(Messages.MonitorPayloadMissing, "task_id"));
         }
 
-        if (_config.GetTask(taskId)?.Application?.Kind == "carbonio")
+        if (_config.GetTask(taskId)?.Application is { } app && !ApplicationPolicy.CanRemote(app))
         {
             return new CommandOutcome(CommandStatuses.Rejected, null);
         }
