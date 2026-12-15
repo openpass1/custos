@@ -1,0 +1,144 @@
+using System.Buffers.Binary;
+using System.Diagnostics;
+using System.Security.Cryptography;
+using Custos.Core.Remote;
+using Custos.Service.Platform;
+
+namespace Custos.Helper;
+
+/// <summary>Full file capture only. The tar headers are the inventory, from one walk of one immutable view.</summary>
+internal static class SnapshotExport
+{
+    internal delegate void Send(ReadOnlySpan<byte> data, CancellationToken token);
+
+    internal static async Task ExportAsync(SourcePolicy policy, byte[] policyHash, Send send, CancellationToken token)
+    {
+        token.ThrowIfCancellationRequested();
+        var mount = policy.CheckLive();
+        var origin = Lvm.Find(Lvm.List(out _), mount);
+        if (origin is null || !LogicalVolume.IsActiveClassicOrigin(origin.Attributes))
+        {
+            throw new IOException("A classic LVM origin is required.");
+        }
+
+        void ConfirmSource()
+        {
+            if (policy.CheckLive() != mount)
+            {
+                throw new IOException("The source mount changed.");
+            }
+        }
+
+        byte[]? receipt = null;
+        await StrictLvmSnapshot.ReadAsync(origin, policy.Extents, mount.FileSystem, policy.OriginUuid, async (view, cancellation) =>
+        {
+            ConfirmSource();
+            receipt = await SendArchiveAsync(view, policy, policyHash, send, cancellation).ConfigureAwait(false);
+            ConfirmSource();
+        }, token).ConfigureAwait(false);
+
+        // A syntactically complete tar can still come from an invalid snapshot. Nothing after
+        // the data frames is sent until the watchdog, final validation and cleanup have succeeded.
+        ConfirmSource();
+        token.ThrowIfCancellationRequested();
+        send(receipt ?? throw new IOException("Missing snapshot receipt."), token);
+    }
+
+    internal static async Task<byte[]> SendArchiveAsync(string view, SourcePolicy policy, byte[] policyHash,
+        Send send, CancellationToken token)
+    {
+        token.ThrowIfCancellationRequested();
+        SourcePolicy.CheckDirectory(view, policy.RelativeRoot);
+        if (policyHash.Length != SHA256.HashSizeInBytes)
+        {
+            throw new InvalidDataException();
+        }
+        send(SnapshotWire.Magic, token);
+        send(policyHash, token);
+
+        var start = new ProcessStartInfo(Tool.Find("tar") ?? throw new IOException("GNU tar is required."))
+        {
+            UseShellExecute = false,
+            RedirectStandardInput = true,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+            WorkingDirectory = view,
+        };
+        start.Environment.Clear();
+        start.Environment["LC_ALL"] = "C";
+        string[] arguments = ["--create", "--file=-", "--format=pax", "--numeric-owner", "--hard-dereference",
+            "--one-file-system", "--pax-option=delete=atime,delete=ctime", "--", policy.RelativeRoot];
+        foreach (string argument in arguments)
+        {
+            start.ArgumentList.Add(argument);
+        }
+
+        using var tar = Process.Start(start) ?? throw new IOException("Cannot start GNU tar.");
+        using var cancel = token.Register(() =>
+        {
+            try
+            {
+                tar.Kill();
+            }
+            catch (Exception ex) when (ex is InvalidOperationException or System.ComponentModel.Win32Exception)
+            {
+                // Already stopped. Reap the child below.
+            }
+        });
+        tar.StandardInput.Close();
+        var diagnostics = DrainAsync(tar.StandardError.BaseStream);
+        try
+        {
+            using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+            byte[] buffer = new byte[SnapshotWire.BlockLimit + sizeof(int)];
+            long total = 0;
+            int count;
+            while ((count = await tar.StandardOutput.BaseStream.ReadAsync(buffer.AsMemory(sizeof(int)), token).ConfigureAwait(false)) > 0)
+            {
+                total = checked(total + count);
+                hash.AppendData(buffer, sizeof(int), count);
+                BinaryPrimitives.WriteInt32BigEndian(buffer, count);
+                send(buffer.AsSpan(0, sizeof(int) + count), token);
+            }
+
+            await tar.WaitForExitAsync(token).ConfigureAwait(false);
+            bool warned = await diagnostics.ConfigureAwait(false);
+            token.ThrowIfCancellationRequested();
+            if (tar.ExitCode != 0 || warned || total == 0)
+            {
+                throw new IOException("GNU tar reported an incomplete archive.");
+            }
+            byte[] receipt = new byte[sizeof(int) + sizeof(long) + SHA256.HashSizeInBytes];
+            BinaryPrimitives.WriteInt64BigEndian(receipt.AsSpan(sizeof(int)), total);
+            hash.GetHashAndReset().CopyTo(receipt, sizeof(int) + sizeof(long));
+            return receipt;
+        }
+        finally
+        {
+            try
+            {
+                if (!tar.HasExited)
+                {
+                    tar.Kill();
+                }
+            }
+            catch (InvalidOperationException)
+            {
+                // The process exited concurrently.
+            }
+            await tar.WaitForExitAsync(CancellationToken.None).ConfigureAwait(false);
+            await diagnostics.ConfigureAwait(false);
+        }
+    }
+
+    private static async Task<bool> DrainAsync(Stream stream)
+    {
+        byte[] buffer = new byte[4096];
+        bool seen = false;
+        while (await stream.ReadAsync(buffer).ConfigureAwait(false) > 0)
+        {
+            seen = true;
+        }
+        return seen;
+    }
+}

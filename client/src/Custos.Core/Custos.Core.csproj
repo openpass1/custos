@@ -13,6 +13,7 @@
 
   <ItemGroup>
     <InternalsVisibleTo Include="Custos.Core.Tests" />
+    <InternalsVisibleTo Include="Custos.Linux.Tests" />
   </ItemGroup>
 
   <ItemGroup>
