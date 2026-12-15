@@ -10,6 +10,9 @@ public sealed class TarMember
     /// <summary>The name in the tar, relative ("var/www/site/index.php"), without a trailing "/".</summary>
     public required byte[] Name { get; init; }
 
+    /// <summary>Actual GNU sparse path from pax. Name still describes the stored data member.</summary>
+    public byte[]? GnuSparseName { get; init; }
+
     /// <summary>The type flag: '0' file, '1' hard link, '2' symbolic link, '5' folder…</summary>
     public required char Type { get; init; }
 
@@ -327,6 +330,7 @@ public sealed class TarParser(ITarSink sink)
         return new TarMember
         {
             Name = length == name.Length ? name : name[..length],
+            GnuSparseName = _pax?.GetValueOrDefault("GNU.sparse.name"),
             Type = type,
             Size = size,
             Mode = Convert.ToString(Octal(block.Slice(100, 8)) & 0xfff, 8),

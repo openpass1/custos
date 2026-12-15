@@ -90,7 +90,7 @@
 
 Команды:
   custos status            служба, задания и связь с сайтом
-  custos run &lt;задание&gt;     запустить задание сейчас (имя или id); custos run --all запускает все
+  custos run &lt;задание&gt;     запустить задание сейчас (имя или id); custos run --all пропускает Carbonio CE
   custos test &lt;задание&gt;    проверить пути и получить результат (параметры: test --help)
   custos paths &lt;задание&gt;   посмотреть или изменить сокращение путей (параметры: paths --help)
   custos stop [&lt;задание&gt;]  остановить текущий запуск (или запуск этого задания)
@@ -99,7 +99,7 @@
   custos cloud help        подключение облачных дисков
   custos update help       канал обновлений агента Linux
   custos analyze           анализ метаданных и источников БД (analyze --help)
-  custos application help  просмотр, согласование и проверка копий приложений
+  custos application help  анализ, согласование и проверка копий приложений
   custos snapshots         можно ли делать снимки томов заданий и что сделать, если нельзя
   custos connect '&lt;строка&gt;'  подключиться к сайту мониторинга (строка подключения с сайта)
   custos disconnect        отключиться от сайта
@@ -857,10 +857,18 @@ ssh -N -o ExitOnForwardFailure=yes -L 127.0.0.1:{0}:127.0.0.1:{0} USER@SERVER
     <value>Подтверждение отсутствует или устарело. Просмотрите план заново и повторите команду с актуальным значением --accept.</value>
   </data>
   <data name="AppTaskHelp" xml:space="preserve">
-    <value>custos application plan --from ЗАДАНИЕ --name ИМЯ (--wordpress /сайт | --dovecot /каталог-настроек) [--monitor] [--replace ЗАДАНИЕ_ПРИЛОЖЕНИЯ] [--accept HEX] [--json]
+    <value>custos application inspect --carbonio
+custos application plan --from ЗАДАНИЕ --name ИМЯ --carbonio [--replace ЗАДАНИЕ_ПРИЛОЖЕНИЯ] [--accept HEX] [--json]
+custos application plan --from ЗАДАНИЕ --name ИМЯ (--wordpress /сайт | --dovecot /каталог-настроек) [--monitor] [--replace ЗАДАНИЕ_ПРИЛОЖЕНИЯ] [--accept HEX] [--json]
 custos application check ЗАДАНИЕ_ПРИЛОЖЕНИЯ [--json]
 
-Укажите имя или ID обычного задания. Служба возьмёт из него подключения к БД, локальные назначения, расписание и состояние включения. Обе команды могут подключаться к сохранённым базам. Просмотрите план, затем повторите команду с --accept и показанным отпечатком для сохранения. Ключ --replace меняет согласованное задание, а --monitor при включённом удалённом редактировании разрешает запросить проверку и отдельной командой запустить готовое задание из Monitor. Локальная команда check читает наборы копий и может занять время. Код 2 означает, что нужно проверить задание или копию. До первого запуска для кода 0 достаточно готовности задания.</value>
+Укажите имя или ID обычного задания. Просмотрите план, затем повторите команду с --accept и показанным отпечатком для сохранения. Ключ --replace меняет согласованное задание.
+
+Carbonio CE · Команда sudo custos application inspect --carbonio показывает корневой том LVM, локальные пакеты и почтовые тома. Снимок не создаётся, подключения к БД не проверяются. При планировании служба сама определяет источники на одном сервере. Из задания берутся только назначения. Для каждого нужен отдельный существующий каталог с владельцем root и правами 0700 на другой локальной файловой системе ext4 или XFS. Запускать задание может только локальный администратор вручную командой sudo custos run ID. Расписание, --all и --monitor отключены.
+
+WordPress и Dovecot · Служба использует сохранённые подключения к БД, локальные назначения, расписание и состояние включения. При включённом удалённом редактировании ключ --monitor разрешает запросить проверку готовности и отдельной командой запустить готовое задание из Monitor.
+
+При планировании и проверке служба может подключаться к базам данных. Локальная команда check читает наборы копий и может занять время. Код 2 означает, что нужно проверить задание или копию. До первого запуска для кода 0 достаточно готовности задания.</value>
   </data>
   <data name="AppTaskConnecting" xml:space="preserve">
     <value>Служба подключится только к БД из сохранённого задания. Имя и адрес выбранной базы видны в локальном отчёте.</value>
@@ -936,5 +944,102 @@ custos application check ЗАДАНИЕ_ПРИЛОЖЕНИЯ [--json]
   </data>
   <data name="AppTaskNoRestore" xml:space="preserve">
     <value>Проверка набора не подтверждает работоспособность восстановленного приложения.</value>
+  </data>
+  <data name="AppStrictPlanning" xml:space="preserve">
+    <value>Проверяем локальные компоненты Carbonio CE, пути к базам, LVM и назначения. При просмотре плана снимок не создаётся.</value>
+  </data>
+  <data name="AppStrictChecking" xml:space="preserve">
+    <value>Проверяем локальную конфигурацию Carbonio CE и читаем наборы копий. Это может занять время.</value>
+  </data>
+  <data name="AppStrictManual" xml:space="preserve">
+    <value>Запуск доступен только локальному администратору вручную командой sudo custos run ID. Расписание, массовый запуск (--all), проверка и запуск из Monitor отключены.</value>
+  </data>
+  <data name="AppStrictRisk" xml:space="preserve">
+    <value>CUSTOS читает файлы и базы из единого физического снимка корневого тома (классический LVM, ext4 или XFS) без остановки служб. Состояние данных соответствует внезапному отключению питания. Прежде чем полагаться на копию, проверьте восстановление на изолированном клоне.
+Незашифрованный архив tar.gz содержит почту, ключи и другие секреты. Нужен отдельный каталог с владельцем root и правами 0700 на другой локальной файловой системе ext4 или XFS. Автоматическая ротация копий отключена.</value>
+  </data>
+  <data name="AppStrictInventoryError" xml:space="preserve">
+    <value>Не удалось подтвердить, что Carbonio CE работает на одном локальном сервере. Проверьте установленные пакеты и все почтовые тома командой sudo custos application inspect --carbonio.</value>
+  </data>
+  <data name="AppStrictStorageError" xml:space="preserve">
+    <value>Проверьте корневой том (ext4 или XFS на классическом LVM) и VFree командой sudo custos application inspect --carbonio. Все источники должны находиться на этом томе без вложенных точек монтирования. Проверьте отдельные точки монтирования назначений.</value>
+  </data>
+  <data name="AppStrictDatabaseError" xml:space="preserve">
+    <value>Не удалось подтвердить все локальные пути к базам. Проверьте сокет MariaDB, настройки LDAP и работающий кластер PostgreSQL на этом сервере.</value>
+  </data>
+  <data name="AppStrictPostgresError" xml:space="preserve">
+    <value>Не удалось подтвердить связь Carbonio CE с локальным кластером PostgreSQL. Проверьте пакеты, файлы HCL в /etc/zextras/service-discover и порт кластера.</value>
+  </data>
+  <data name="AppStrictDestinationError" xml:space="preserve">
+    <value>Для каждого назначения нужен отдельный существующий каталог с владельцем root и правами 0700 на другой локальной файловой системе ext4 или XFS. Весь путь должен принадлежать root, без символических ссылок и права записи для группы и остальных.</value>
+  </data>
+  <data name="AppStrictToolsError" xml:space="preserve">
+    <value>Проверьте, что службе доступны tar, gzip, lvs, lvcreate, lvremove, mount и umount.</value>
+  </data>
+  <data name="AppStrictCaptureError" xml:space="preserve">
+    <value>Не удалось создать или опубликовать копию. Перед повторным запуском проверьте журнал службы.</value>
+  </data>
+  <data name="AppStrictDenied" xml:space="preserve">
+    <value>Только локальный администратор может вручную запустить это задание отдельно. Используйте sudo custos run ID.</value>
+  </data>
+  <data name="CliCarbonioPackages" xml:space="preserve">
+    <value>Установленные пакеты Carbonio, Mesh и сервера PostgreSQL</value>
+  </data>
+  <data name="CliCarbonioPackageError" xml:space="preserve">
+    <value>Не удалось получить установленные пакеты через dpkg-query или rpm.</value>
+  </data>
+  <data name="CliCarbonioNoPackages" xml:space="preserve">
+    <value>Подходящие пакеты не найдены.</value>
+  </data>
+  <data name="CliCarbonioNoTools" xml:space="preserve">
+    <value>Не удалось найти zmvolume или учётную запись zextras. Выполните команду на узле почтового хранилища Carbonio.</value>
+  </data>
+  <data name="CliCarbonioUser" xml:space="preserve">
+    <value>Чтобы получить список почтовых томов, выполните sudo custos application inspect --carbonio или запустите команду от zextras.</value>
+  </data>
+  <data name="CliCarbonioVolumeError" xml:space="preserve">
+    <value>Не удалось получить полный список томов. Проверьте почтовое хранилище этого узла и выполните /opt/zextras/bin/zmvolume -l от zextras.</value>
+  </data>
+  <data name="CliCarbonioVolumes" xml:space="preserve">
+    <value>Тома почтового хранилища и их точки монтирования</value>
+  </data>
+  <data name="CliCarbonioCurrent" xml:space="preserve">
+    <value>текущий</value>
+  </data>
+  <data name="CliCarbonioPrevious" xml:space="preserve">
+    <value>не текущий</value>
+  </data>
+  <data name="CliCarbonioMissingPath" xml:space="preserve">
+    <value>Не удалось найти этот каталог на смонтированной файловой системе.</value>
+  </data>
+  <data name="CliCarbonioRoot" xml:space="preserve">
+    <value>Чтобы проверить корневой том LVM, выполните sudo custos application inspect --carbonio.</value>
+  </data>
+  <data name="CliCarbonioLvmError" xml:space="preserve">
+    <value>Не удалось получить сведения о корневом томе. Убедитесь, что пакет lvm2 установлен и команда sudo lvs работает.</value>
+  </data>
+  <data name="CliCarbonioReserve" xml:space="preserve">
+    <value>Для снимка нужно нераспределённое место в этой группе томов. На изолированном клоне расширьте группу и оставьте часть места нераспределённой. Свободное место внутри файловой системы для снимка не подходит.</value>
+  </data>
+  <data name="CliCarbonioRootFs" xml:space="preserve">
+    <value>Для этой копии нужна корневая файловая система ext4 или XFS на логическом томе LVM.</value>
+  </data>
+  <data name="CliCarbonioClassic" xml:space="preserve">
+    <value>Для этой копии нужен активный обычный том LVM (линейный или с чередованием).</value>
+  </data>
+  <data name="CliCarbonioOtherMount" xml:space="preserve">
+    <value>{0} расположен на другой точке монтирования или содержит вложенную. Снимок корневого тома не покрывает такую конфигурацию.</value>
+  </data>
+  <data name="CliCarbonioInvalidPath" xml:space="preserve">
+    <value>Не удалось подтвердить локальный путь для копирования {0}.</value>
+  </data>
+  <data name="CliCarbonioPlan" xml:space="preserve">
+    <value>Корневой том {0} ({1}) · VFree {2} · расчётный резерв снимка {3}</value>
+  </data>
+  <data name="CliCarbonioLayoutChanged" xml:space="preserve">
+    <value>При создании снимка изменились пути или точки монтирования Carbonio. Повторите копирование после завершения изменений.</value>
+  </data>
+  <data name="CliCarbonioSingleServer" xml:space="preserve">
+    <value>Не удалось подтвердить, что этот узел — единственный зарегистрированный сервер Carbonio. Проверьте zmhostname и zmprov -l gas от zextras.</value>
   </data>
 </root>

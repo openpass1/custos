@@ -3,6 +3,7 @@
 use Custos\Domain\ApplicationTasks;
 
 $readiness = $check['readiness'] ?? 'unknown';
+$carbonio = ($def['application']['kind'] ?? '') === 'carbonio';
 ?>
 <section class="panel">
     <h2><?= e(t('application.title')) ?></h2>
@@ -17,13 +18,17 @@ $readiness = $check['readiness'] ?? 'unknown';
     <?php elseif ($check['reason'] !== null): ?>
         <p><?= e(t('application.reason.' . $check['reason'])) ?></p>
     <?php endif ?>
-    <p class="note"><?= e(t('application.local')) ?></p>
+    <?php if ($carbonio): ?>
+        <p><?= e(t('application.carbonio_scope')) ?></p>
+    <?php else: ?>
+        <p class="note"><?= e(t('application.local')) ?></p>
+    <?php endif ?>
     <?php if (ApplicationTasks::canAnalyze($agent, $check)): ?>
         <form method="post" action="<?= e(url($taskUrl . '/analyze')) ?>">
             <?= csrf_field() . application_fields($check) ?>
             <button type="submit" class="secondary"><?= e(t('task.action.analyze')) ?></button>
         </form>
-    <?php elseif ($check !== null && (!$check['remote'] || empty($agent['allow_remote_edit']))): ?>
+    <?php elseif (!$carbonio && $check !== null && (!$check['remote'] || empty($agent['allow_remote_edit']))): ?>
         <p class="note"><?= e(t('application.remote_off')) ?></p>
     <?php endif ?>
     <?php if (!empty($check['destinations'])): ?>
@@ -55,6 +60,6 @@ $readiness = $check['readiness'] ?? 'unknown';
                 </tbody>
             </table>
         </div>
-        <p class="note"><?= e(t('application.scope')) ?></p>
+        <?php if (!$carbonio): ?><p class="note"><?= e(t('application.scope')) ?></p><?php endif ?>
     <?php endif ?>
 </section>

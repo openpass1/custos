@@ -99,7 +99,8 @@ public sealed partial class ConfigStore
                 writer.WriteStartArray("tasks");
                 foreach (var task in _tasks.Tasks)
                 {
-                    if (task.Application is null || ApplicationSetCheck.Supported(task.Application))
+                    if (task.Application is null || ApplicationSetCheck.Supported(task.Application)
+                        || notes.IncludeCarbonio && ApplicationChecks.IsStrict(task.Application))
                     {
                         JsonSerializer.Serialize(writer, SnapshotTask(task), ConfigJsonContext.Default.TaskDefinition);
                     }

@@ -86,6 +86,17 @@ internal sealed partial class AgentService(ServiceInfo info, AgentEvents events,
         try
         {
             Start();
+#if CUSTOS_LINUX
+            try
+            {
+                await StrictLvmSnapshot.RecoverAsync(stoppingToken).ConfigureAwait(false);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.ComponentModel.Win32Exception)
+            {
+                // Capture retries recovery under its own lock. An unavailable VG must not disable unrelated tasks.
+                Log(LogLineLevels.Warning, LinuxStrings.AppStrictStorageError);
+            }
+#endif
             if (SourceVolumesEnabled)
             {
                 foreach (var task in _config.GetTasks())
@@ -281,10 +292,10 @@ internal sealed partial class AgentService(ServiceInfo info, AgentEvents events,
         }
     }
 
-    public OkResult RunTask(string taskId, string user)
+    public OkResult RunTask(string taskId, string user, bool isAdmin = false)
     {
         var task = _config.GetTask(taskId) ?? throw NotFound();
-        string? refused = Enqueue(task, RunTriggers.Manual, null, user);
+        string? refused = Enqueue(task, RunTriggers.Manual, null, user, individualAdmin: isAdmin);
         return new OkResult { Ok = refused is null, Message = refused };
     }
 
@@ -358,7 +369,8 @@ internal sealed partial class AgentService(ServiceInfo info, AgentEvents events,
             current = _current;
         }
 
-        if (current is null || (taskId is not null && !SameId(taskId, current.Task.Id)) || current.Pause.IsPaused == paused)
+        if (current is null || (taskId is not null && !SameId(taskId, current.Task.Id)) || current.Pause.IsPaused == paused
+            || current.Task.Application?.Kind == "carbonio")
         {
             return new OkResult { Ok = false };
         }
@@ -1121,8 +1133,14 @@ internal sealed partial class AgentService(ServiceInfo info, AgentEvents events,
 
     /// <returns>Null if queued, otherwise why not, in words.</returns>
     private string? Enqueue(TaskDefinition task, string trigger, DateTimeOffset? scheduledFor, string? requestedBy, bool quiet = false,
-        ApplicationCommandReference? applicationCommand = null)
+        ApplicationCommandReference? applicationCommand = null, bool individualAdmin = false)
     {
+#if CUSTOS_LINUX
+        if (task.Application?.Kind == "carbonio" && (!individualAdmin || trigger != RunTriggers.Manual))
+        {
+            return LinuxStrings.AppStrictDenied;
+        }
+#endif
         bool busy;
         lock (_lock)
         {
@@ -1137,6 +1155,9 @@ internal sealed partial class AgentService(ServiceInfo info, AgentEvents events,
             RequestedBy = requestedBy,
             QueuedAt = DateTimeOffset.UtcNow,
             ApplicationCommand = applicationCommand,
+#if CUSTOS_LINUX
+            StrictApproval = task.Application is { Kind: "carbonio" } app ? (task.Revision, app.PlanId) : null,
+#endif
         };
         if (busy || !_queue.TryEnqueue(entry))
         {
@@ -1235,6 +1256,13 @@ internal sealed partial class AgentService(ServiceInfo info, AgentEvents events,
         }
 
 #if CUSTOS_LINUX
+        // Never start a different approval, even when an ID was reused while queued.
+        if (!Custos.Linux.Analysis.StrictApplicationPlanner.CanStart(task, queued))
+        {
+            Log(LogLineLevels.Warning, Messages.NotAllowed, task.Id);
+            PublishSnapshot();
+            return;
+        }
         // An ordinary entry cannot become a remote application run (or vice versa) while waiting.
         if (queued.Trigger == RunTriggers.Remote && (task.Application is not null || queued.ApplicationCommand is not null)
             && !CanStartRemoteApplication(task, queued))
@@ -1307,7 +1335,14 @@ internal sealed partial class AgentService(ServiceInfo info, AgentEvents events,
                 throw new BackupException(Messages.NotAllowed);
             }
 #endif
-            result = engine.Run(new BackupRequest
+            result =
+#if CUSTOS_LINUX
+                approved?.Strict is not null
+                ? StrictApplicationRun.RunAsync(approved, runId, log, progress => OnProgress(active, progress), cancel.Token)
+                    .GetAwaiter().GetResult()
+                :
+#endif
+                engine.Run(new BackupRequest
             {
 #if CUSTOS_LINUX
                 Task = approved?.Task ?? task,
@@ -1337,7 +1372,7 @@ internal sealed partial class AgentService(ServiceInfo info, AgentEvents events,
 #if CUSTOS_LINUX
         catch (Custos.Linux.Analysis.ApplicationPlanException ex)
         {
-            string message = ApplicationMessage(ex.Reason);
+            string message = ex.Detail ?? ApplicationMessage(ex.Reason);
             log.Write(RunLogLevel.Error, message);
             result = new BackupResult { BackupType = task.BackupType, Status = RunStatuses.Error, Errors = 1, ErrorMessage = message };
         }

@@ -1931,6 +1931,47 @@ final class WebTest extends TestCase
         $this->assertSame(0, (int) $this->db()->value("SELECT COUNT(*) FROM commands WHERE kind='log.fetch' AND agent_id=?", [$agent]));
     }
 
+    #[Depends('testLogin')]
+    public function testCarbonioExplainsTheLimitsOfVerificationAndHasNoControlsEvenWhileRunning(): void
+    {
+        $client = new AgentClient(self::$base, TestEnv::agentKey(31));
+        $info = ['edition' => 'linux', 'application_version' => 1, 'agent_version' => '2.0.0', 'time_zone' => 'UTC'];
+        $this->assertTrue($client->register(explode('#', $this->connectionString(), 2)[1],
+            $info + ['hostname' => 'MAIL-LAB', 'machine_guid' => Crypto::uuid4(), 'os' => 'Linux'])['ok']);
+        $agent = $client->agentId;
+        $task = Crypto::uuid4();
+        $dest = Crypto::uuid4();
+        $plan = str_repeat('C4', 32);
+        $url = "/agents/$agent/tasks/$task";
+        $this->assertSame(303, $this->post("/agents/$agent/approve", [])[0]);
+        $config = $client->call('POST', 'agent/config', ['config_revision' => 1, 'settings' => ['allow_remote_edit' => true],
+            'tasks' => [['id' => $task, 'name' => 'Mail pilot', 'enabled' => true, 'revision' => 1, 'backup_type' => 'full',
+                'application' => ['version' => 1, 'kind' => 'carbonio', 'plan_id' => $plan]]]]);
+        $this->assertSame(200, $config->status, $config->body);
+        $run = ['run_id' => Crypto::uuid4(), 'task_id' => $task];
+        foreach (['idle', 'running', 'paused'] as $state) {
+            $beat = $client->call('POST', 'agent/heartbeat', $info + [
+                'config_revision' => 1, 'state' => $state, 'running' => $state === 'idle' ? null : $run,
+                'application_checks' => [['task_id' => $task, 'task_revision' => 1, 'plan_id' => $plan, 'remote' => true,
+                    'readiness' => 'ready', 'destinations' => [['destination_id' => $dest, 'state' => 'verified']]]],
+            ]);
+            $this->assertSame(200, $beat->status, $beat->body);
+            foreach ([$url, "/agents/$agent"] as $path) {
+                [$status, $page] = $this->http('GET', $path);
+                $this->assertSame(200, $status);
+                $this->assertStringContainsString('Carbonio CE', $page);
+                foreach (['edit', 'delete', 'run', 'analyze', 'pause', 'resume', 'stop', 'backup-restore'] as $action) {
+                    $this->assertStringNotContainsString("$url/$action", $page);
+                }
+                if ($path === $url) {
+                    $this->assertStringContainsString($dest, $page);
+                    $this->assertStringContainsString('изолированном стенде', $page);
+                    $this->assertStringNotContainsString('Для удалённой проверки включите', $page);
+                }
+            }
+        }
+    }
+
     /** POST with the CSRF token of the current session. */
     private function post(string $path, array $fields): array
     {

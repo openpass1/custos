@@ -9,7 +9,7 @@ using Custos.Service.Platform;
 namespace Custos.Service.Agent;
 
 // Never serialize a password, an application config or a live scan. The template is narrowed to
-// one explicit database. Paths, accounts and verification receipts stay on the originating host.
+// one explicit database or a strict snapshot. Paths, accounts and verification receipts stay on the originating host.
 internal sealed record ApprovalInput(ApplicationRequest Request, string Fingerprint, string? AccountStamp,
     bool Enabled, ScheduleOptions Schedule, List<TaskDestination> Destinations)
 {
@@ -25,7 +25,7 @@ internal sealed record ApprovedApplication(ApprovalInput Input, TaskDefinition T
         var shell = Template.Clone();
         shell.Application = new ApplicationReference(Input.Request.Kind!, Status.PlanId)
         {
-            CredentialId = shell.DbServers.Single().CredentialId,
+            CredentialId = shell.DbServers.SingleOrDefault()?.CredentialId,
         };
         shell.DbServers.Clear();
         return shell;
@@ -34,7 +34,10 @@ internal sealed record ApprovedApplication(ApprovalInput Input, TaskDefinition T
     internal bool Matches(TaskDefinition task)
     {
         if (!ApplicationChecks.Matches(task, Status) || Status.Remote != Input.Request.Remote
-            || Status.Destinations.Count != task.Destinations.Count || Template.DbServers.Count != 1
+            || Status.Destinations.Count != task.Destinations.Count || !Input.Request.IsValid()
+            || Template.DbServers.Count != (Input.Request.Kind == "carbonio" ? 0 : 1)
+            || Input.Request.Kind == "carbonio" && (Status.Remote || Input.AccountStamp is not null
+                || Template.Schedule.Type != ScheduleTypes.Manual || Template.Schedule.CatchUp)
             || Template.Sources.Count != 0 || Template.Application is not null || Input.Sign() != Status.PlanId)
         {
             return false;

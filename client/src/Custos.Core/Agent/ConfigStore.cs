@@ -201,10 +201,14 @@ public sealed partial class ConfigStore
             {
                 throw new ConfigException(Messages.NotAllowed) { IsConflict = true };
             }
-            if (task.Application is not { Kind: "wordpress" or "dovecot", Version: 1, PlanId.Length: 64 } reference
+            if (task.Application is not { Kind: "wordpress" or "dovecot" or "carbonio", Version: 1, PlanId.Length: 64 } reference
                 || !reference.PlanId.All(Uri.IsHexDigit) || !Guid.TryParseExact(task.Id, "D", out _)
                 || task.Sources.Count != 0 || task.DbServers.Count != 0 || task.BackupType != BackupTypes.Full
                 || task.Destinations.Count is 0 or > 32 || task.Destinations.Any(d => d.Kind != DestinationKinds.Local || d.ProtectsFiles)
+                || reference.Kind == "carbonio" && (reference.CredentialId is not null
+                    || task.Schedule.Type != ScheduleTypes.Manual || task.Schedule.CatchUp || !task.Vss.Enabled
+                    || task.Vss.OnFailure != VssFailureActions.Abort)
+                || Find(task.Id)?.Application is { } previous && (previous.Kind == "carbonio") != (reference.Kind == "carbonio")
                 || (reference.CredentialId is { } id && FindCredential(id)?.Credential.Kind != CredentialKinds.Db)
                 || (baseRevision is null && _tasks.Tasks.Count(t => t.Application is not null) >= 128)
                 || _tasks.Tasks.Any(t => !string.Equals(t.Id, task.Id, StringComparison.OrdinalIgnoreCase)

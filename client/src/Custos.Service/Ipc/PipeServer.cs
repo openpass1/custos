@@ -490,7 +490,7 @@ internal sealed class PipeServer(ServiceInfo info, AgentService agent, AgentEven
             PipeProtocol.Methods.TaskTest =>
                 Ok(id, agent.QueueTaskTest(request.GetData(json.TaskRequest).TaskId)),
             PipeProtocol.Methods.TaskRun =>
-                Ok(id, agent.RunTask(request.GetData(json.TaskRequest).TaskId, user)),
+                Ok(id, agent.RunTask(request.GetData(json.TaskRequest).TaskId, user, identity.IsAdmin)),
             PipeProtocol.Methods.RunAll =>
                 Ok(id, agent.RunAll(user)),
             PipeProtocol.Methods.RunStop =>

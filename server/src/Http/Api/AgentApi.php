@@ -293,6 +293,8 @@ final class AgentApi
                 ? Monitor::DISABLED_HEARTBEAT_S
                 : $this->app->settings()->int('heartbeat_interval_s'),
             'want_config' => $wantConfig,
+            // Older Monitors reject an unknown application kind in the entire configuration snapshot.
+            ...($approved && ApplicationTasks::version($hb) === 1 ? ['carbonio_version' => 1] : []),
             'commands' => $approved ? $this->app->commands()->deliver(
                 $agent['id'], Agents::isLinux($hb) && $hb['remote_restore'], $hb['schedule_edit'], $hb['edition'], ApplicationTasks::version($hb)
             ) : [],

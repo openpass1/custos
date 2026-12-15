@@ -5,7 +5,7 @@ using Custos.Core.Monitor;
 namespace Custos.Linux.Analysis;
 
 // Only the local administrator can request a preview or confirm it. The agent resolves
-// all database credentials, tools and destinations from an existing, versioned task.
+// destinations from a versioned task and discovers physical sources locally for Carbonio CE.
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 internal sealed record ApplicationRequest(string Action, string TaskId, int Revision)
 {
@@ -26,11 +26,18 @@ internal sealed record ApplicationRequest(string Action, string TaskId, int Revi
 
     internal bool ValidOptions() => Action switch
     {
-        "plan" => Kind is "wordpress" or "dovecot" && Root is not null && AnalysisRequest.ValidRoot(Root)
+        "plan" => ValidProfile()
             && Name is { Length: > 0 and <= 200 } && Name.Trim() == Name && !Name.Any(char.IsControl)
             && (Accept is null || ValidDigest(Accept)),
         "check" => Kind is null && Root is null && Name is null && ReplaceId is null
             && ReplaceRevision is null && Accept is null && !Remote,
+        _ => false,
+    };
+
+    private bool ValidProfile() => Kind switch
+    {
+        "wordpress" or "dovecot" => Root is not null && AnalysisRequest.ValidRoot(Root),
+        "carbonio" => Root is null && !Remote,
         _ => false,
     };
 

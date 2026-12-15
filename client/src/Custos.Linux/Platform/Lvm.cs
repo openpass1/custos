@@ -11,6 +11,11 @@ internal sealed record LogicalVolume(
     /// <summary>"ubuntu-vg/ubuntu-lv", as the LVM tools take it.</summary>
     public string FullName => Group + "/" + Name;
 
+    // A conventional active LV or an active origin with existing classic snapshots.
+    // Reject partial / unhealthy LVs (the ninth lv_attr flag) as well as an unknown state.
+    internal static bool IsActiveClassicOrigin(string attributes) =>
+        attributes.Length >= 9 && attributes[4] == 'a' && attributes[8] == '-' && attributes[0] is '-' or 'o';
+
     public bool IsThin => Attributes.Length > 0 && Attributes[0] == 'V';
 
     public bool IsSnapshot => Attributes.Length > 0 && Attributes[0] is 's' or 'S';
@@ -21,7 +26,7 @@ internal sealed record LogicalVolume(
 /// <summary>
 /// The tools of LVM (lvs, lvcreate, lvremove), for the snapshots of the volumes the sources lie on. A snapshot keeps
 /// the blocks the volume changes while it exists, in the free room of the same volume group: without free room there
-/// is no snapshot. Every snapshot of CUSTOS is tagged «custos», so that one left by a crash is found again.
+/// is no snapshot. Ordinary backups and strict captures use separate tags and recovery routines.
 /// </summary>
 internal static class Lvm
 {
@@ -87,10 +92,10 @@ internal static class Lvm
         volumes.FirstOrDefault(v => v.Major == mount.Major && v.Minor == mount.Minor && v.Major >= 0);
 
     /// <summary>Creates a snapshot of <paramref name="origin"/> with this many extents of its group; null or the reason.</summary>
-    public static string? CreateSnapshot(LogicalVolume origin, string name, long extents)
+    public static string? CreateSnapshot(LogicalVolume origin, string name, long extents, string tag = Tag)
     {
         var (code, output) = Tool.Run("lvcreate",
-            ["--snapshot", "--name", name, "--extents", extents.ToString(CultureInfo.InvariantCulture), "--addtag", Tag, origin.FullName],
+            ["--snapshot", "--name", name, "--extents", extents.ToString(CultureInfo.InvariantCulture), "--addtag", tag, origin.FullName],
             TimeSpan.FromMinutes(5));
         return code == 0 ? null : Tool.Reason(output, "lvcreate", code);
     }

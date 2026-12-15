@@ -31,7 +31,7 @@ $command = function (string $action, string $class, string $iconName, ?string $c
         <?php foreach (array_diff($task['flags'], [$task['status'], 'ok', 'never', 'disabled']) as $flag): ?><?= badge($flag) ?><?php endforeach ?>
         <?php if (!empty($task['deleted'])): ?><?= badge('deleted', t('tasks.deleted')) ?><?php endif ?>
     </h1>
-    <?php if ($approved && empty($task['deleted'])): ?>
+    <?php if ($approved && empty($task['deleted']) && !ApplicationTasks::localOnly($task)): ?>
         <div class="page-tools">
             <?php if (!$isNew): ?>
                 <?php if ($running): ?>

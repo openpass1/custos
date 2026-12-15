@@ -32,7 +32,7 @@ internal sealed partial class AgentService
         && CanUseApplication(task, CommandKinds.TaskRun, reference);
 
     private bool CanUseApplication(TaskDefinition task, string kind, ApplicationCommandReference reference) =>
-        reference.ExpiresAt > DateTimeOffset.UtcNow && reference.ExpiresAt <= DateTimeOffset.UtcNow + ApplicationChecks.Lifetime
+        task.Application?.Kind != "carbonio" && reference.ExpiresAt > DateTimeOffset.UtcNow && reference.ExpiresAt <= DateTimeOffset.UtcNow + ApplicationChecks.Lifetime
         && CanUseApplicationBinding(reference.Binding)
         && ApplicationSummary(task) is { } status && ApplicationChecks.Matches(task, status)
         && ApplicationChecks.Allows(status, kind, reference.TaskId, reference.TaskRevision, reference.PlanId);

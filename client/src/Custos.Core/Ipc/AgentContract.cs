@@ -247,6 +247,10 @@ public sealed class QueuedRun
     /// <summary>Local delivery context for revalidation when this entry reaches the front of the queue.</summary>
     [JsonIgnore]
     public ApplicationCommandReference? ApplicationCommand { get; init; }
+
+    /// <summary>Individual privileged local request. Never supplied by a client or persisted.</summary>
+    [JsonIgnore]
+    public (int Revision, string PlanId)? StrictApproval { get; init; }
 }
 
 /// <summary>Bound to the approved plan, agent registration and expiry of one request from Monitor.</summary>
