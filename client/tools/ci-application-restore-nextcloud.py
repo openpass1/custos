@@ -111,7 +111,13 @@ def main(phase):
     print(f"Starting Nextcloud {phase} in a clean container", flush=True)
     os.umask(0o077)
     LAB.mkdir()
-    shutil.copytree("/nextcloud", SITE, symlinks=True)
+    # Take the pristine application code only. The image ships FPM-specific config
+    # fragments for its own entrypoint (APCu, /var/www/html, etc.). This CLI lab
+    # creates its own installation, then restores the entire saved config directory.
+    shutil.copytree("/nextcloud", SITE, symlinks=True,
+                    ignore=lambda root, _: ["config"] if root == "/nextcloud" else [])
+    (SITE / "config").mkdir()
+    (SITE / "config" / "CAN_INSTALL").touch()
     initialize()
     with serve(["mariadbd", "--no-defaults", "--datadir=/tmp/fixture/db", "--socket=/tmp/fixture/db.sock",
                 "--user=lab", "--port=14306", "--bind-address=127.0.0.1", "--pid-file=/tmp/fixture/db.pid",
