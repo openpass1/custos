@@ -43,6 +43,18 @@ final class Notices
         );
     }
 
+    /** Count the whole unread set, including failures older than the five dashboard previews.
+     * @return array{count: int, error: bool}
+     */
+    public function bell(): array
+    {
+        $row = $this->db->one(
+            "SELECT COUNT(*) AS n, MAX(kind IN ('command.failed', 'site.update_failed')) AS failed
+             FROM notices WHERE read_at IS NULL"
+        );
+        return ['count' => (int) $row['n'], 'error' => (bool) $row['failed']];
+    }
+
     public function unreadCount(): int
     {
         return (int) $this->db->value('SELECT COUNT(*) FROM notices WHERE read_at IS NULL');

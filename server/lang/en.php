@@ -4,6 +4,7 @@
 
 return [
     'lang.name' => 'English',
+    'product.name' => 'CUSTOS Control Panel',
     'format.datetime' => 'Y-m-d H:i',
     'format.datetime_seconds' => 'Y-m-d H:i:s',
     'format.day' => 'm-d',
@@ -239,9 +240,16 @@ return [
     'status.sent' => 'sent',
     'status.cancelled' => 'cancelled',
 
+    'dashboard.fleet' => 'Machine status',
+    'dashboard.fleet.empty' => 'No machines match this filter.',
+    'dashboard.fleet.last' => 'Last backup',
+    'dashboard.fleet.last_hint' => 'Latest backup across enabled tasks, including backups with warnings',
+    'notices.unread_errors' => 'Unread errors',
+    'dashboard.storage.used' => '{n}% used',
+    'nav.wall' => 'Wall display',
     'dashboard.title' => 'Home',
     'dashboard.machines' => 'Machines',
-    'dashboard.machines.online' => 'on line of all',
+    'dashboard.machines.online' => 'online',
     'dashboard.machines.pending' => 'awaiting approval: {n}',
     'dashboard.tasks' => 'Tasks',
     'dashboard.tasks.note' => 'ok {ok}, with warnings {warning}, errors {error}, missed {missed}, running {running}',
@@ -1280,9 +1288,9 @@ return [
     'client.github.none' => 'no releases yet',
     'client.github.stored' => 'a package of this version or newer is already on the server',
     'client.action.download' => 'Download {version} to the server',
-    'site.title' => 'Monitoring site',
-    'site.installer_managed' => 'To update CUSTOS Monitor, run the new Windows installer. It keeps the database, keys and registered machines.',
-    'site.hint' => 'The site updates itself: it downloads the release from GitHub, checks its checksum, keeps the old files and puts them back on any error. Settings, server keys and data stay as they are.',
+    'site.title' => 'Control Panel',
+    'site.installer_managed' => 'To update CUSTOS Control Panel, run the new Windows installer. It keeps the database, keys and registered machines.',
+    'site.hint' => 'The control panel downloads the release from GitHub, verifies its checksum and keeps the old files. It restores them automatically on error. Settings, server keys and data stay as they are.',
     'site.installed' => 'Installed',
     'site.latest' => 'Latest release',
     'site.latest.none' => 'not found yet',
@@ -1681,7 +1689,7 @@ return [
     'notify.snapshot.no_space' => '{task} — no snapshot of {mount}: the volume group {group} has no free room. Add a disk to the server and run: {command}',
     'notify.snapshot.overflowed' => '{task} — the snapshot of {mount} ran out of room in the volume group {group}. Add a disk to the server and run: {command}',
     'notify.test.subject' => '{server}: test message',
-    'notify.test.body' => 'A test message from CUSTOS Monitor "{server}". If you see it, problem messages will come here.',
+    'notify.test.body' => 'A test message from CUSTOS Control Panel "{server}". If you see it, problem messages will come here.',
     'notify.error.not_configured' => 'The channel is not set up: fill in all fields and save.',
 
     // ---- Stage 4: analytics, storages, integrations, profile ----

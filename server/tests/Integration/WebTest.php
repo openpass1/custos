@@ -308,6 +308,15 @@ final class WebTest extends TestCase
     {
         [$status, $home] = $this->http('GET', '/');
         $this->assertSame(200, $status);
+        $this->assertStringContainsString('Состояние машин', $home);
+        $this->assertStringContainsString('data-list-filter="fleet-list"', $home);
+        $this->assertStringContainsString('class="rail-contour"', $home);
+        $this->assertSame(2, substr_count($home, 'class="monitor-version"'));
+        $this->assertSame(1, substr_count($home, 'class="footer-donate"'));
+        $this->assertStringContainsString('href="/settings/integrations/wall"', $home);
+        $this->assertStringNotContainsString('/wall?token=', $home);
+        $this->assertSame(303, $this->anonymous('GET', '/settings/integrations/wall')[0]);
+        $this->assertStringStartsWith('/wall?token=', $this->http('GET', '/settings/integrations/wall')[2]['location']);
         $this->assertStringContainsString('Требует внимания', $home);
         $this->assertStringContainsString('Фоновые задачи (cron) ещё ни разу не запускались', $home);
         $this->assertMatchesRegularExpression('#href="/agents/([0-9a-f-]{36})/tasks/([0-9a-f-]{36})">\s*<strong>WEB-PC-01</strong> · Documents#', $home,
@@ -366,6 +375,16 @@ final class WebTest extends TestCase
         $live = json_decode($json, true);
         $this->assertSame(['summary', 'attention', 'running', 'notices', 'versions'], array_keys($live['parts']));
         $this->assertStringContainsString('Documents', $live['parts']['attention']);
+        $this->assertFalse($live['bellError']);
+        $this->assertStringContainsString('class="heatmap"', $live['parts']['attention']);
+        $this->assertMatchesRegularExpression('/data-flags="attention[^"]*"/', $live['parts']['attention']);
+        $this->assertSame(1, preg_match('/data-fleet-revision="([a-f0-9]{64})"/', $live['parts']['attention'], $revision));
+        $fresh = json_decode($this->http('GET', '/dashboard/live', null, ['X-Custos-Fleet: ' . $revision[1]])[1], true);
+        $this->assertArrayHasKey('summary', $fresh['parts']);
+        if (isset($fresh['parts']['attention'])) {
+            // A poll can cross the five-minute history boundary.
+            $this->assertStringNotContainsString($revision[1], $fresh['parts']['attention']);
+        }
         $this->assertSame(0, $live['bell'], 'the notice of the registration was settled by the approval');
 
         // A page with live parts asks for itself again (app.js): the same page with its parts, but a message after an
@@ -1784,6 +1803,23 @@ final class WebTest extends TestCase
         [, $page] = $this->http('GET', $form);
         $this->assertStringContainsString('option value="overview_fleet" selected', $page);
         $this->assertStringContainsString('name="wall_interval_seconds" value="300"', $page);
+    }
+
+    #[Depends('testLogin')]
+    public function testBellCapsOnlyTheDisplayedCount(): void
+    {
+        $this->post('/notices/read', []);
+        $notices = new \Custos\Domain\Notices($this->db());
+        for ($i = 0; $i < 110; $i++) {
+            $notices->add('site.updated', null, null, ['from' => '1.0', 'to' => '1.1']);
+        }
+        $this->assertMatchesRegularExpression('/data-bell="110" data-error="0"[^>]*>99\+<\/span>/', $this->http('GET', '/')[1]);
+        $notices->add('site.update_failed', null, null, ['to' => '1.2']);
+        $live = json_decode($this->http('GET', '/dashboard/live')[1], true);
+        $this->assertSame(111, $live['bell']);
+        $this->assertTrue($live['bellError']);
+        $this->post('/notices/read', []);
+        $this->assertStringContainsString('data-bell="0" data-error="0" aria-hidden="true" hidden', $this->http('GET', '/')[1]);
     }
 
     /** POST with the CSRF token of the current session. */

@@ -130,6 +130,7 @@ final class Web
         ['POST', '#^/settings/registration-key$#', SettingsController::class, 'regenerateKey', 'user'],
         ['GET', '#^/settings/notifications$#', NotificationsController::class, 'index', 'user'],
         ['POST', '#^/settings/notifications$#', NotificationsController::class, 'save', 'user'],
+        ['GET', '#^/settings/integrations/wall$#', IntegrationsController::class, 'openWall', 'user'],
         ['GET', '#^/settings/integrations$#', IntegrationsController::class, 'index', 'user'],
         ['POST', '#^/settings/integrations$#', IntegrationsController::class, 'save', 'user'],
         ['POST', '#^/settings/integrations/wall-display$#', IntegrationsController::class, 'saveWallDisplay', 'user'],

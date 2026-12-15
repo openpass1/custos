@@ -5,6 +5,7 @@
 
 return [
     'lang.name' => 'Русский',
+    'product.name' => 'Панель управления CUSTOS',
     'format.datetime' => 'd.m.Y H:i',
     'format.datetime_seconds' => 'd.m.Y H:i:s',
     'format.day' => 'd.m',
@@ -240,9 +241,16 @@ return [
     'status.sent' => 'отправлено',
     'status.cancelled' => 'отменено',
 
+    'dashboard.fleet' => 'Состояние машин',
+    'dashboard.fleet.empty' => 'По этому фильтру машин нет.',
+    'dashboard.fleet.last' => 'Последняя копия',
+    'dashboard.fleet.last_hint' => 'Последняя копия среди включённых заданий, включая копии с предупреждениями',
+    'notices.unread_errors' => 'Есть непрочитанные ошибки',
+    'dashboard.storage.used' => 'Занято {n}%',
+    'nav.wall' => 'Экран на стену',
     'dashboard.title' => 'Главная',
     'dashboard.machines' => 'Машины',
-    'dashboard.machines.online' => 'на связи из всех',
+    'dashboard.machines.online' => 'на связи',
     'dashboard.machines.pending' => 'ждут подтверждения: {n}',
     'dashboard.tasks' => 'Задания',
     'dashboard.tasks.note' => 'в норме {ok}, с предупреждениями {warning}, ошибки {error}, пропущено {missed}, выполняется {running}',
@@ -1281,9 +1289,9 @@ return [
     'client.github.none' => 'выпусков пока нет',
     'client.github.stored' => 'пакет этой или более новой версии уже на сервере',
     'client.action.download' => 'Скачать {version} на сервер',
-    'site.title' => 'Сайт мониторинга',
-    'site.installer_managed' => 'Для обновления CUSTOS Monitor запустите новую версию установщика Windows. База данных, ключи и подключённые машины сохранятся.',
-    'site.hint' => 'Сайт обновляется сам: скачивает выпуск с GitHub, сверяет контрольную сумму, сохраняет прежние файлы и при любой ошибке возвращает их. Настройки, ключи сервера и данные не меняются.',
+    'site.title' => 'Панель управления',
+    'site.installer_managed' => 'Для обновления панели управления CUSTOS запустите новую версию установщика Windows. База данных, ключи и подключённые машины сохранятся.',
+    'site.hint' => 'Панель загружает выпуск с GitHub, сверяет контрольную сумму и сохраняет прежние файлы. При ошибке она вернёт их автоматически. Настройки, ключи сервера и данные не меняются.',
     'site.installed' => 'Установлена',
     'site.latest' => 'Последний выпуск',
     'site.latest.none' => 'пока не найден',
@@ -1682,7 +1690,7 @@ return [
     'notify.snapshot.no_space' => '{task} — снимок тома {mount} не делается: в группе томов {group} нет свободного места. Добавьте в сервер диск и выполните: {command}',
     'notify.snapshot.overflowed' => '{task} — снимку тома {mount} не хватило места в группе томов {group}. Добавьте в сервер диск и выполните: {command}',
     'notify.test.subject' => '{server}: тестовое сообщение',
-    'notify.test.body' => 'Тестовое сообщение от CUSTOS Monitor «{server}». Если вы его видите, сообщения о проблемах будут приходить сюда.',
+    'notify.test.body' => 'Тестовое сообщение от панели управления CUSTOS «{server}». Если вы его видите, сообщения о проблемах будут приходить сюда.',
     'notify.error.not_configured' => 'Канал не настроен: заполните все поля и сохраните.',
 
     // ---- Stage 4: analytics, storages, integrations, profile ----
