@@ -59,10 +59,11 @@ final class Commands
     /** Queues a command and returns its id. */
     public function create(string $agentId, string $kind, object|array $payload, int $ttlSeconds, ?int $userId = null, ?string $login = null): string
     {
-        $payload = (object) $payload;
+        $payload = json_decode(json_encode((object) $payload, self::JSON_FLAGS), false);
         if (ApplicationTasks::bound($kind, $payload)) {
             throw new \DomainException('application.denied');
         }
+        $this->checkUnbound($agentId, $kind, $payload, self::taskIdOf($kind, $payload));
         return $this->insert($agentId, $kind, $payload, $ttlSeconds, $userId, $login);
     }
 
@@ -101,13 +102,7 @@ final class Commands
             if (ApplicationTasks::bound($kind, $payload)) {
                 return $this->queueApplication($agentId, $kind, $payload, $taskId, $user);
             }
-            if ($kind === 'task.upsert' && isset($payload->task->application)) {
-                throw new \DomainException('application.local');
-            }
-            if ($taskId !== null && self::needsTaskGuard($kind)
-                && ApplicationTasks::protectedTask($this->db->one('SELECT data FROM tasks WHERE agent_id = ? AND id = ?', [$agentId, $taskId]))) {
-                throw new \DomainException('application.local');
-            }
+            $this->checkUnbound($agentId, $kind, $payload, $taskId);
             $waiting = $this->db->all(
                 "SELECT id, payload FROM commands
                  WHERE agent_id = ? AND kind = ? AND status = 'queued' AND expires_at > ?" . ($taskId === null ? '' : ' AND task_id = ?')
@@ -135,7 +130,7 @@ final class Commands
                     }
                 }
             }
-            $id = $this->create($agentId, $kind, $payload, self::TTL[$kind], $user['id'] ?? null, $user['login'] ?? null);
+            $id = $this->insert($agentId, $kind, $payload, self::TTL[$kind], $user['id'] ?? null, $user['login'] ?? null);
             if (in_array($kind, ['task.upsert', 'update.install', 'sevenzip.update'], true)) {
                 foreach ($waiting as $row) {
                     $this->db->exec(
@@ -148,9 +143,18 @@ final class Commands
         });
     }
 
-    private static function needsTaskGuard(string $kind): bool
+    private function checkUnbound(string $agentId, string $kind, object $payload, ?string $taskId): void
     {
-        return in_array($kind, [...self::EDITS, ...RemoteRestore::COMMANDS, 'task.run', ApplicationTasks::ANALYZE], true);
+        if (($kind === 'task.upsert' && isset($payload->task->application))
+            || ($taskId !== null && self::guarded($kind, $this->db->one('SELECT data FROM tasks WHERE agent_id = ? AND id = ?', [$agentId, $taskId])))) {
+            throw new \DomainException('application.local');
+        }
+    }
+
+    private static function guarded(string $kind, ?array $task): bool
+    {
+        return in_array($kind, ['task.stop', 'task.pause', 'task.resume'], true)
+            ? ApplicationTasks::localOnly($task) : ApplicationTasks::protectedTask($task);
     }
 
     /** Serialize requests across web sessions. Local approval and the binding must still match the page the operator saw. */
@@ -283,9 +287,9 @@ final class Commands
                 // Recheck local approval, signed heartbeat capability and the entire binding at delivery.
                 // This stops a queued ordinary edit when the same task has since become protected.
                 $bound = ApplicationTasks::bound($row['kind'], $payload);
-                if ($bound || ($row['task_id'] !== null && self::needsTaskGuard($row['kind']))) {
+                if ($bound || $row['task_id'] !== null) {
                     $task = $this->db->one('SELECT * FROM tasks WHERE agent_id = ? AND id = ?', [$agentId, $row['task_id']]);
-                    if ($bound || ApplicationTasks::protectedTask($task)) {
+                    if ($bound || self::guarded($row['kind'], $task)) {
                         $agent ??= $this->db->one('SELECT * FROM agents WHERE id = ?', [$agentId]);
                         if (!$bound || $applicationVersion !== 1 || $edition !== Agents::LINUX || !$agent || !$task
                             || (array) $payload !== ApplicationTasks::payload($agent, $task, $row['kind'])) {

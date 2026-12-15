@@ -162,6 +162,9 @@ public sealed class HeartbeatAnswer
 
     public bool WantConfig { get; set; }
 
+    /// <summary>Profile accepted by this Monitor. Absent on servers that reject Carbonio in A.6.</summary>
+    public int? CarbonioVersion { get; set; }
+
     public List<MonitorCommand> Commands { get; set; } = [];
 }
 
@@ -522,6 +525,14 @@ public sealed class LinkState
     public DateTimeOffset? RegisteredAt { get; set; }
 
     public DateTimeOffset? LastInventoryAt { get; set; }
+
+    /// <summary>The projection acknowledged by this Monitor. Never authorizes the next snapshot.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool SentCarbonio { get; set; }
+
+    /// <summary>Only the signed heartbeat for this registration can enable this profile.</summary>
+    [JsonIgnore]
+    public bool IncludeCarbonio { get; set; }
 
     /// <summary>Tasks changed on this computer or by commands since the last configuration snapshot (A.6).</summary>
     public List<TaskChangeNote> Changed { get; set; } = [];

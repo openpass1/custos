@@ -124,6 +124,7 @@ public sealed class ServerLink : IDisposable
     private DateTimeOffset _retryAt = DateTimeOffset.MinValue;
     private DateTimeOffset _nextHeartbeat = DateTimeOffset.MinValue;
     private DateTimeOffset? _configDueAt;
+    private bool _includeCarbonio;
     private DateTimeOffset _nextProgress = DateTimeOffset.MinValue;
     private DateTimeOffset? _lastContact;
     private DateTimeOffset? _offlineSince;
@@ -253,6 +254,7 @@ public sealed class ServerLink : IDisposable
         {
             _retryAt = DateTimeOffset.MinValue;
             _nextHeartbeat = DateTimeOffset.MinValue;
+            _includeCarbonio = false;
             _failures = 0;
             _offlineSince = null;
             _lostReported = false;
@@ -283,6 +285,7 @@ public sealed class ServerLink : IDisposable
             _lostReported = false;
             _lastReported = null;
             _configDueAt = null;
+            _includeCarbonio = false;
         }
 
         Interlocked.Exchange(ref _waiting, -1);
@@ -540,7 +543,8 @@ public sealed class ServerLink : IDisposable
         var now = Now;
         Contact(now);
         string status = beat.Status is ServerLinkStates.Approved or ServerLinkStates.Pending or ServerLinkStates.Disabled ? beat.Status : ServerLinkStates.Pending;
-        if (_store.Get().Status != status)
+        var link = _store.Get();
+        if (link.Status != status)
         {
             _store.Update(s => s.Status = status);
             if (status == ServerLinkStates.Approved)
@@ -555,7 +559,9 @@ public sealed class ServerLink : IDisposable
             // the site takes effect within minutes (A.4).
             _interval = TimeSpan.FromSeconds(Math.Clamp(beat.HeartbeatIntervalS, 10, 3600));
             _nextHeartbeat = now + _interval;
-            if (beat.WantConfig && status == ServerLinkStates.Approved)
+            // A Monitor upgrade changes the full task list even when the local revision did not change.
+            _includeCarbonio = status == ServerLinkStates.Approved && state.ApplicationVersion == 1 && beat.CarbonioVersion == 1;
+            if (status == ServerLinkStates.Approved && (beat.WantConfig || link.SentCarbonio != _includeCarbonio))
             {
                 _configDueAt = now;
             }
@@ -654,15 +660,19 @@ public sealed class ServerLink : IDisposable
     /// <summary>The configuration snapshot when due (A.6). False when the round should end here.</summary>
     private async Task<bool> SendConfigAsync(CancellationToken cancellationToken)
     {
+        bool includeCarbonio;
         lock (_lock)
         {
             if (_configDueAt is not { } due || Now < due)
             {
                 return true;
             }
+
+            includeCarbonio = _includeCarbonio;
         }
 
         var notes = _store.Get();
+        notes.IncludeCarbonio = includeCarbonio;
         byte[] body = _host.BuildConfigSnapshot(notes);
         var answer = await CallAsync("agent/config", body, cancellationToken).ConfigureAwait(false);
         if (answer.Ok)
@@ -1076,6 +1086,7 @@ public sealed class ServerLink : IDisposable
         state.Status = null;
         state.RegisteredAt = null;
         state.LastInventoryAt = null;
+        state.SentCarbonio = false;
     }
 
     /// <summary>The report carries a whole log (not just <c>"log_gz_b64": null</c>).</summary>

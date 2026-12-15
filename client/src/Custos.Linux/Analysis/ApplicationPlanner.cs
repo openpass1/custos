@@ -11,11 +11,12 @@ namespace Custos.Linux.Analysis;
 
 internal sealed record PreparedApplication(TaskDefinition Task, string Fingerprint,
     IReadOnlyDictionary<string, string> Links, string[] Notices, IReadOnlyDictionary<string, string> Paths,
-    IReadOnlyDictionary<string, IReadOnlyList<SourceMount>> Mounts);
+    IReadOnlyDictionary<string, IReadOnlyList<SourceMount>> Mounts, StrictCapturePlan? Strict = null);
 
-internal sealed class ApplicationPlanException(string reason) : Exception(reason)
+internal sealed class ApplicationPlanException(string reason, string? detail = null) : Exception(detail ?? reason)
 {
     public string Reason { get; } = reason;
+    public string? Detail { get; } = detail;
 }
 
 /// <summary>Turn one explicit, bounded analysis into a standalone, reproducible pilot task.

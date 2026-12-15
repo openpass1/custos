@@ -171,6 +171,7 @@ public sealed class LinkStore
         ArgumentNullException.ThrowIfNull(sent);
         Update(state =>
         {
+            state.SentCarbonio = sent.IncludeCarbonio;
             foreach (var note in sent.Changed)
             {
                 state.Changed.RemoveAll(c => string.Equals(c.TaskId, note.TaskId, StringComparison.OrdinalIgnoreCase) && c.Revision == note.Revision);

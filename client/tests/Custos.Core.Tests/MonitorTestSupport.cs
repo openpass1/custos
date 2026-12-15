@@ -36,6 +36,8 @@ internal sealed class FakeMonitorServer : HttpMessageHandler
 
     public bool WantConfig { get; set; }
 
+    public int? CarbonioVersion { get; set; }
+
     public string? AgentId { get; private set; }
 
     public string? AgentPublicPem { get; private set; }
@@ -185,6 +187,10 @@ internal sealed class FakeMonitorServer : HttpMessageHandler
                 ["want_config"] = WantConfig && Status == "approved",
                 ["commands"] = commands,
             };
+            if (CarbonioVersion is { } version)
+            {
+                beat["carbonio_version"] = version;
+            }
             WantConfig = false;
             return new Answer(200, beat.ToJsonString());
         }

@@ -962,6 +962,63 @@ public sealed class ServerLinkTests : IDisposable
     }
 
     [Fact]
+    public async Task Carbonio_is_advertised_only_after_a_signed_capability_and_refreshes_the_same_revision_on_upgrade()
+    {
+        var config = new ConfigStore(_temp.Combine("tasks"), new XorProtector());
+        config.Load();
+        TaskDefinition Save(string profile) => config.SaveApplication(new TaskDefinition
+        {
+            Name = profile, BackupType = BackupTypes.Full,
+            Application = new ApplicationReference(profile, new string('A', 64)),
+            Schedule = new() { Type = ScheduleTypes.Manual, CatchUp = false },
+            Vss = new() { Enabled = true, OnFailure = VssFailureActions.Abort },
+            Destinations = [new TaskDestination { Path = "/backup/PRIVATE_MARKER/" + profile }],
+        }, null, config.ConfigRevision, "local:admin", _time.Now).Saved;
+        Save("dovecot");
+        var task = Save("carbonio");
+        var status = new ApplicationStatus(Guid.Parse(task.Id), task.Revision, task.Application!.PlanId, false, "ready",
+            null, _time.Now, [new(Guid.Parse(task.Destinations[0].Id), "unknown", null, null, null, null)]);
+        Assert.True(ApplicationChecks.Matches(task, status));
+        Assert.False(ApplicationChecks.Matches(task, status with { Remote = true }));
+        Assert.False(ApplicationChecks.Allows(status, CommandKinds.TaskRun, status.TaskId, status.TaskRevision, status.PlanId));
+        _host.ConfigRevision = config.ConfigRevision;
+        _host.ApplicationChecks = [status];
+        _host.Snapshot = config.BuildSnapshot;
+        await Approved();
+
+        async Task Beat(int? version)
+        {
+            _server.CarbonioVersion = version;
+            _time.Advance(TimeSpan.FromSeconds(61));
+            await _link.StepAsync(Token);
+        }
+        string[] Profiles()
+        {
+            var snapshot = _server.To("agent/config").Last().Json;
+            Assert.DoesNotContain("PRIVATE_MARKER", snapshot.ToJsonString(), StringComparison.Ordinal);
+            Assert.Equal(config.ConfigRevision, snapshot["config_revision"]!.GetValue<long>());
+            return [.. snapshot["tasks"]!.AsArray().Select(t => t!["application"]!["kind"]!.GetValue<string>())];
+        }
+
+        _server.WantConfig = true;
+        await Beat(null);
+        Assert.Equal(["dovecot"], Profiles());
+        var check = Assert.Single(_server.To("agent/heartbeat")).Json["application_checks"]![0]!;
+        Assert.Null(check["kind"]);
+        Assert.False(check["remote"]!.GetValue<bool>());
+        await Beat(1);
+        Assert.Equal(["dovecot", "carbonio"], Profiles());
+        await Beat(1);
+        Assert.Equal(2, _host.Snapshots);
+        await Beat(2);
+        Assert.Equal(["dovecot"], Profiles());
+        await Beat(1);
+        await Beat(null);
+        Assert.Equal(["dovecot"], Profiles());
+        Assert.Equal(5, _host.Snapshots);
+    }
+
+    [Fact]
     public async Task Pending_and_disabled_agents_keep_their_reports()
     {
         await Approved();

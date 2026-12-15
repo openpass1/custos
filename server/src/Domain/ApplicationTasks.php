@@ -10,7 +10,8 @@ use Custos\Infra\Db;
 final class ApplicationTasks
 {
     public const ANALYZE = 'application.analyze';
-    public const KINDS = ['wordpress', 'dovecot'];
+    private const REMOTE_KINDS = ['wordpress', 'dovecot'];
+    public const KINDS = [...self::REMOTE_KINDS, 'carbonio'];
     public const REASONS = ['plan_changed', 'database', 'storage', 'unavailable', 'checking', 'approval'];
     public const STATES = ['verified', 'missing', 'incomplete', 'mismatch', 'unknown'];
     private const READINESS = ['ready', 'blocked', 'unknown'];
@@ -26,6 +27,13 @@ final class ApplicationTasks
     public static function protectedTask(?array $task): bool
     {
         return isset($task['def']['application']) || isset(json_decode($task['data'] ?? '{}', true)['application']);
+    }
+
+    /** Viewing a profile does not grant remote control, even with remote=true in a heartbeat. */
+    public static function localOnly(?array $task): bool
+    {
+        $app = $task['def']['application'] ?? json_decode($task['data'] ?? '{}', true)['application'] ?? null;
+        return $app !== null && (($app['version'] ?? 0) !== 1 || !in_array($app['kind'] ?? null, self::REMOTE_KINDS, true));
     }
 
     /** A run can arrive after a later task revision or deletion. A missing start can still be matched by task ID. */
@@ -66,7 +74,10 @@ final class ApplicationTasks
             ],
             'destinations' => array_map(static fn(Input $d) => ['id' => $d->uuid('id')], $task->objects('destinations')),
         ];
-        if ($schedule !== null) {
+        if ($safe['application']['kind'] === 'carbonio' && $safe['application']['version'] === 1) {
+            // This pilot cannot run on a timer. Do not invent missed slots from a stale schedule.
+            $safe['schedule'] = ['type' => 'manual'];
+        } elseif ($schedule !== null) {
             $safe['schedule'] = [
                 'type' => $schedule->enum('type', TaskForm::SCHEDULE_TYPES),
                 'times' => array_values(array_filter($schedule->list('times'),
@@ -150,6 +161,9 @@ final class ApplicationTasks
         $ids = array_column($def['destinations'] ?? [], 'id');
         if ($ids !== [] && array_diff(array_column($check['destinations'], 'destination_id'), $ids)) {
             return null;
+        }
+        if (self::localOnly($task)) {
+            $check['remote'] = false;
         }
         return $check;
     }

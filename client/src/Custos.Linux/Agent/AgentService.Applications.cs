@@ -32,7 +32,8 @@ internal sealed partial class AgentService
         {
             return await ApplicationWorkerAsync(token =>
             {
-                var task = _config.GetTask(request.TaskId) ?? throw NotFound();
+                var task = request.Destination is { } path ? StrictApplicationPlanner.LocalTemplate(path)
+                    : _config.GetTask(request.TaskId) ?? throw NotFound();
                 if (task.Revision != request.Revision || (request.Action == "check") != (task.Application is not null))
                 {
                     throw new ApplicationPlanException("plan_changed");
@@ -40,12 +41,14 @@ internal sealed partial class AgentService
                 return request.Action == "check"
                     ? new ApplicationResponse("checked", Status: CheckApplication(task, remote: false, token))
                     : PlanApplication(request, task, user, token);
-            }, request.Action == "check" ? TimeSpan.FromMinutes(25) : TimeSpan.FromMinutes(1), closing).ConfigureAwait(false);
+            }, request.Action == "check" ? (_config.GetTask(request.TaskId)?.Application?.Kind == "carbonio"
+                ? TimeSpan.FromHours(24) : TimeSpan.FromMinutes(25))
+                : TimeSpan.FromMinutes(request.Kind == "carbonio" ? 5 : 1), closing).ConfigureAwait(false);
         }
         catch (ApplicationPlanException ex)
         {
             throw new AgentRequestException(ex.Reason == "plan_changed" ? PipeProtocol.Errors.Conflict : PipeProtocol.Errors.Invalid,
-                ApplicationMessage(ex.Reason));
+                ex.Detail ?? ApplicationMessage(ex.Reason));
         }
         catch (ConfigException ex)
         {
@@ -85,17 +88,17 @@ internal sealed partial class AgentService
     private ApplicationResponse PlanApplication(ApplicationRequest request, TaskDefinition template, string user, CancellationToken token)
     {
         long revision = _config.ConfigRevision;
-        if (_config.GetTask(template.Id)?.Revision != template.Revision
+        if (request.Destination is null && _config.GetTask(template.Id)?.Revision != template.Revision
             || template.DbServers.Count > DatabaseAssessment.MaxSources
             || request.ReplaceId is { } replace && (_config.GetTask(replace) is not { Application: not null } previous
-                || previous.Revision != request.ReplaceRevision))
+                || previous.Revision != request.ReplaceRevision || (previous.Application.Kind == "carbonio") != (request.Kind == "carbonio")))
         {
             throw new ApplicationPlanException("plan_changed");
         }
-        var prepared = ApplicationPlanner.Build(request.Kind!, request.Root!, template, Platform, _config.GetCredential, token);
+        var prepared = BuildApplication(request, template, token);
         var task = prepared.Task;
         task.Name = request.Name!;
-        string? credential = task.DbServers.Single().CredentialId;
+        string? credential = task.DbServers.SingleOrDefault()?.CredentialId;
         var input = new ApprovalInput(request with { Accept = null }, prepared.Fingerprint,
             _config.ApplicationAccountStamp(credential), task.Enabled, task.Schedule, task.Destinations);
         string planId = input.Sign();
@@ -169,16 +172,20 @@ internal sealed partial class AgentService
         }
     }
 
+    private PreparedApplication BuildApplication(ApplicationRequest request, TaskDefinition template, CancellationToken token) =>
+        request.Kind == "carbonio" ? StrictApplicationPlanner.Build(template, token)
+            : ApplicationPlanner.Build(request.Kind!, request.Root!, template, Platform, _config.GetCredential, token);
+
     private PreparedApplication RebuildApplication(ApprovedApplication plan, CancellationToken token)
     {
         var input = plan.Input;
         var request = input.Request;
-        var credential = plan.Template.DbServers.Single().CredentialId;
+        var credential = plan.Template.DbServers.SingleOrDefault()?.CredentialId;
         if (_config.ApplicationAccountStamp(credential) != input.AccountStamp)
         {
             throw new ApplicationPlanException("database");
         }
-        var fresh = ApplicationPlanner.Build(request.Kind!, request.Root!, plan.Template, Platform, _config.GetCredential, token);
+        var fresh = BuildApplication(request, plan.Template, token);
         if (fresh.Fingerprint != input.Fingerprint || _config.ApplicationAccountStamp(credential) != input.AccountStamp)
         {
             throw new ApplicationPlanException("plan_changed");
@@ -214,7 +221,7 @@ internal sealed partial class AgentService
         {
             return MissingApproval(task);
         }
-        if (plan is null || remote && (!plan.Status.Remote || !_config.GetSettings().AllowRemoteEdit))
+        if (plan is null || remote && (task.Application?.Kind == "carbonio" || !plan.Status.Remote || !_config.GetSettings().AllowRemoteEdit))
         {
             throw new ApplicationPlanException("approval");
         }
@@ -236,8 +243,10 @@ internal sealed partial class AgentService
                 var dest = task.Destinations.Single(d => Guid.Parse(d.Id) == receipt.DestinationId);
                 int index = plan.Status.Destinations.FindIndex(d => d.DestinationId == receipt.DestinationId);
                 var previous = plan.Status.Destinations[index];
-                string state = ApplicationSetCheck.Check(Path.Combine(dest.Path, receipt.SetName), task.Id,
-                    task.Application!, receipt.ManifestSha256, token);
+                string directory = Path.Combine(dest.Path, receipt.SetName);
+                string state = task.Application!.Kind == "carbonio"
+                    ? StrictSet.Check(directory, task.Id, task.Application, receipt.ManifestSha256, token)
+                    : ApplicationSetCheck.Check(directory, task.Id, task.Application, receipt.ManifestSha256, token);
                 var now = DateTimeOffset.UtcNow;
                 plan.Status.Destinations[index] = previous with
                 {
@@ -296,7 +305,7 @@ internal sealed partial class AgentService
                     continue;
                 }
 
-                // The engine re-reads every file and both dumps before publishing and pins its own manifest.
+                // Both delivery paths verify the staged set and pin their manifest independently of the destination.
                 if (target.SetName is not { Length: > 0 } name || Path.GetFileName(name) != name || name is "." or ".."
                     || !result.ApplicationManifests.TryGetValue(target.DestinationId, out string? digest))
                 {

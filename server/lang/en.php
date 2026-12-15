@@ -386,6 +386,8 @@ return [
     'application.title' => 'Application readiness',
     'application.wordpress' => 'WordPress',
     'application.dovecot' => 'Dovecot',
+    'application.carbonio' => 'Carbonio CE · manual runs on the machine only',
+    'application.carbonio_scope' => 'Check the plan and run the backup manually on the machine itself. Even a verified copy of a single physical snapshot does not guarantee that Carbonio CE services will start after recovery. Test a restore in an isolated environment.',
     'application.local' => 'Edit and approve the application backup plan on the machine itself.',
     'application.remote_off' => 'To check remotely, enable server management and allow remote checks for this task on the machine.',
     'application.denied' => 'Check or run unavailable. Refresh the page and check permissions on the machine.',

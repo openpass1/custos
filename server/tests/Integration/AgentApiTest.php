@@ -274,6 +274,69 @@ final class AgentApiTest extends TestCase
         $this->assertNull($agents->find($agentId)['application_checks']);
     }
 
+    public function testCarbonioIsManualAndLocalEvenWhenTheAgentIncorrectlyAllowsRemoteCommands(): void
+    {
+        $client = $this->approved(1);
+        $agentId = $client->agentId;
+        $commands = $this->app->commands();
+        $taskId = Crypto::uuid4();
+        $plan = str_repeat('C4', 32);
+        $binding = ['task_id' => $taskId, 'task_revision' => 3, 'plan_id' => $plan];
+        $task = ['backup_type' => 'full', 'application' => ['kind' => 'carbonio', 'version' => 1,
+            'plan_id' => $plan, 'mail_root' => '/private/zone'], 'sources' => [['path' => '/private/source']]]
+            + $this->task($taskId, 3);
+        $report = $binding + ['remote' => true, 'readiness' => 'ready',
+            'destinations' => [['destination_id' => Crypto::uuid4(), 'state' => 'verified']]];
+        $beat = fn() => $client->call('POST', 'agent/heartbeat', $this->heartbeat([
+            'edition' => 'linux', 'application_version' => 1, 'application_checks' => [$report],
+            'remote_restore' => true, 'schedule_edit' => true, 'config_revision' => 7,
+        ]));
+        $this->assertArrayNotHasKey('carbonio_version', $client->call('POST', 'agent/heartbeat', $this->heartbeat())->data());
+        // A server upgraded in place can already have the same revision without this task.
+        $this->assertOk($client->call('POST', 'agent/config', $this->snapshot(7, [])));
+        $answer = $beat()->data();
+        $this->assertSame(1, $answer['carbonio_version']);
+        $this->assertFalse($answer['want_config']);
+        $queued = [];
+        foreach (['task.stop', 'task.pause', 'task.resume', 'task.run'] as $kind) {
+            $queued[] = $commands->queue($agentId, $kind, ['task_id' => $taskId], null);
+        }
+        $this->assertOk($client->call('POST', 'agent/config', $this->snapshot(7, [$task])));
+        $this->assertSame([], $beat()->data()['commands']);
+        foreach ($queued as $command) {
+            $this->assertSame('cancelled', $commands->find($command)['status']);
+        }
+        $stored = $this->app->tasks()->find($agentId, $taskId);
+        $this->assertStringNotContainsString('/private/', $stored['data']);
+        $this->assertSame(['type' => 'manual'], Monitor::schedule($stored['data']));
+        $agent = $this->app->agents()->find($agentId);
+        $check = ApplicationTasks::check($agent, $stored);
+        $this->assertSame('verified', $check['destinations'][0]['state']);
+        $this->assertFalse($check['remote']);
+        $this->assertFalse(ApplicationTasks::canRun($agent, $check));
+        $this->assertFalse(ApplicationTasks::canAnalyze($agent, $check));
+        try {
+            $commands->create($agentId, 'task.schedule', ['task_id' => $taskId], 60);
+            $this->fail('A bulk schedule must not change Carbonio CE');
+        } catch (\DomainException $e) {
+            $this->assertSame('application.local', $e->getMessage());
+        }
+        foreach (['application.analyze', 'task.run', 'task.stop', 'task.pause', 'task.resume', 'task.enable',
+            'task.disable', 'task.schedule', 'task.delete', 'task.upsert', 'restore.start', 'restore.list'] as $kind) {
+            $payload = match ($kind) {
+                'task.run', 'application.analyze' => $binding,
+                'task.upsert' => ['task' => $this->task($taskId, 4)],
+                default => ['task_id' => $taskId],
+            };
+            try {
+                $commands->queue($agentId, $kind, $payload, ['id' => 1, 'login' => 'admin']);
+                $this->fail("Unexpected $kind for Carbonio CE");
+            } catch (\DomainException $e) {
+                $this->assertStringStartsWith('application.', $e->getMessage());
+            }
+        }
+    }
+
     public function testApplicationExpiryTemplatesAndClientRollbackCannotRemoveProtection(): void
     {
         $client = $this->approved(1);

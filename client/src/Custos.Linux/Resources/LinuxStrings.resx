@@ -90,7 +90,7 @@
 
 Usage:
   custos status            the service, the tasks and the connection to the site
-  custos run &lt;task&gt;        start a task now (its name or id); custos run --all starts every task
+  custos run &lt;task&gt;        start a task now (its name or id); custos run --all skips Carbonio CE
   custos test &lt;task&gt;       test saved paths and show the result (test --help for options)
   custos paths &lt;task&gt;      show or change path shortening (paths --help for options)
   custos stop [&lt;task&gt;]     stop the run in progress (or the run of that task)
@@ -99,7 +99,7 @@ Usage:
   custos cloud help        connect to cloud drives
   custos update help       manage the Linux agent update channel
   custos analyze           inspect local metadata and database sources (analyze --help)
-  custos application help  review, approve or check an application backup
+  custos application help  inspect, review, approve or check an application backup
   custos snapshots         whether the volumes of the tasks can have snapshots, and what to do if not
   custos connect '&lt;line&gt;'  connect to the monitoring site (the connection line from the site)
   custos disconnect        disconnect from the site
@@ -857,10 +857,18 @@ Inspect mounts and database processes as administrator. Up to 16 local paths. --
     <value>The approval is missing or invalid. Review the plan and repeat the command with its current --accept value.</value>
   </data>
   <data name="AppTaskHelp" xml:space="preserve">
-    <value>custos application plan --from TASK --name NAME (--wordpress /site | --dovecot /config-folder) [--monitor] [--replace APP_TASK] [--accept HEX] [--json]
+    <value>custos application inspect --carbonio
+custos application plan (--from TASK | --to /backup/mail) --name NAME --carbonio [--replace APP_TASK] [--accept HEX] [--json]
+custos application plan --from TASK --name NAME (--wordpress /site | --dovecot /config-folder) [--monitor] [--replace APP_TASK] [--accept HEX] [--json]
 custos application check APP_TASK [--json]
 
-Use a saved regular task by name or ID. The agent uses its database connections, local destinations, schedule and enabled state. Both commands may connect to saved databases. Review the plan first, then repeat it with --accept and the displayed fingerprint to save. Use --replace to revise an approved task and --monitor to allow Monitor to request a check and start ready tasks separately when remote editing is enabled. The local check reads backup sets and can take time. Exit code 2 means the task or a set needs attention. Before the first run, readiness alone is enough for exit code 0.</value>
+Specify a saved regular task by name or ID. Review the plan, then repeat the command with --accept and the displayed fingerprint to save it. Use --replace to revise an approved task.
+
+Carbonio CE · Run sudo custos application inspect --carbonio to inspect the root LVM volume, local packages and mailstore mounts. This does not test the databases or create a snapshot. Add --check-layout to explicitly query the local services and validate the source layout even without free VG space. Use --to for a local path without a template or --from for a saved task’s destinations. The plan detects the sources on one server. Each must be a dedicated directory owned by root with mode 0700 on a separate local ext4 or XFS filesystem. Create it before planning. Only a local administrator can start this task manually with sudo custos run ID. No schedule, --all or --monitor.
+
+WordPress and Dovecot · The agent uses the saved database connections, local destinations, schedule and enabled state. With remote editing enabled, --monitor allows Monitor to request a readiness check and separately start a ready task.
+
+Planning and checking may connect to databases. A local check reads backup sets and can take time. Exit code 2 means the task or a set needs attention. Before the first run, readiness alone is enough for exit code 0.</value>
   </data>
   <data name="AppTaskConnecting" xml:space="preserve">
     <value>The agent will only connect to databases specified in the saved task. The local report includes the selected database name and address.</value>
@@ -936,5 +944,105 @@ Use a saved regular task by name or ID. The agent uses its database connections,
   </data>
   <data name="AppTaskNoRestore" xml:space="preserve">
     <value>Verifying a set does not test the restored application.</value>
+  </data>
+  <data name="AppStrictPlanning" xml:space="preserve">
+    <value>Checking local Carbonio CE components, database paths, LVM and destinations. This preview does not create a snapshot.</value>
+  </data>
+  <data name="AppStrictChecking" xml:space="preserve">
+    <value>Checking the local Carbonio CE layout and reading backup sets. This can take time.</value>
+  </data>
+  <data name="AppStrictManual" xml:space="preserve">
+    <value>Only a local administrator can run this task manually with sudo custos run ID. Scheduling, bulk runs (--all) and remote checks and runs from Monitor are disabled.</value>
+  </data>
+  <data name="AppStrictRisk" xml:space="preserve">
+    <value>CUSTOS reads files and databases from one physical snapshot of the root volume (classic LVM, ext4 or XFS) while services keep running. Expect the state after a sudden power loss. Test recovery on an isolated clone before relying on this copy.
+The unencrypted tar.gz archive contains mail, keys and other secrets. Use a dedicated root-owned directory with mode 0700 on another local ext4 or XFS filesystem. Manage retention manually.</value>
+  </data>
+  <data name="AppStrictInventoryError" xml:space="preserve">
+    <value>Could not confirm a single local Carbonio CE server. Check the installed packages and all mailstore volumes with sudo custos application inspect --carbonio.</value>
+  </data>
+  <data name="AppStrictStorageError" xml:space="preserve">
+    <value>Check the root filesystem (ext4 or XFS on classic LVM) and VFree with sudo custos application inspect --carbonio. All sources must be on this volume without nested mounts. Check the separate destination mounts.</value>
+  </data>
+  <data name="AppStrictDatabaseError" xml:space="preserve">
+    <value>Could not confirm all local database paths. Check the MariaDB socket, LDAP configuration and the running PostgreSQL cluster on this server.</value>
+  </data>
+  <data name="AppStrictPostgresError" xml:space="preserve">
+    <value>Could not associate Carbonio CE with the local PostgreSQL cluster. Check the installed packages, HCL files in /etc/zextras/service-discover and the cluster port.</value>
+  </data>
+  <data name="AppStrictDestinationError" xml:space="preserve">
+    <value>For each saved destination, use an existing dedicated directory owned by root with mode 0700 on another local ext4 or XFS filesystem. The entire path must be owned by root, free of symbolic links and protected from group and other writes.</value>
+  </data>
+  <data name="AppStrictToolsError" xml:space="preserve">
+    <value>Check that the agent can run tar, gzip, blkid, lvs, lvcreate, lvremove, mount and umount.</value>
+  </data>
+  <data name="AppStrictCaptureError" xml:space="preserve">
+    <value>Could not create or publish the backup. Check the service log before retrying.</value>
+  </data>
+  <data name="AppStrictDenied" xml:space="preserve">
+    <value>Only a local administrator can start this task individually and manually. Use sudo custos run ID.</value>
+  </data>
+  <data name="CliCarbonioLayoutOk" xml:space="preserve">
+    <value>Source layout confirmed. Mail volumes {0}, PostgreSQL databases {1}, archive roots {2}. No snapshot created.</value>
+  </data>
+  <data name="CliCarbonioPackages" xml:space="preserve">
+    <value>Installed Carbonio, Mesh and PostgreSQL server packages</value>
+  </data>
+  <data name="CliCarbonioPackageError" xml:space="preserve">
+    <value>Could not read the installed packages with dpkg-query or rpm.</value>
+  </data>
+  <data name="CliCarbonioNoPackages" xml:space="preserve">
+    <value>No matching packages found.</value>
+  </data>
+  <data name="CliCarbonioNoTools" xml:space="preserve">
+    <value>Could not find zmvolume or the zextras account. Run this command on the Carbonio mailstore host.</value>
+  </data>
+  <data name="CliCarbonioUser" xml:space="preserve">
+    <value>To list mailstore volumes, run sudo custos application inspect --carbonio or use the zextras account.</value>
+  </data>
+  <data name="CliCarbonioVolumeError" xml:space="preserve">
+    <value>Could not read the full volume list. Check the local mailstore and run /opt/zextras/bin/zmvolume -l as zextras.</value>
+  </data>
+  <data name="CliCarbonioVolumes" xml:space="preserve">
+    <value>Mailstore volumes and their mounts</value>
+  </data>
+  <data name="CliCarbonioCurrent" xml:space="preserve">
+    <value>current</value>
+  </data>
+  <data name="CliCarbonioPrevious" xml:space="preserve">
+    <value>not current</value>
+  </data>
+  <data name="CliCarbonioMissingPath" xml:space="preserve">
+    <value>Could not locate this directory on a mounted filesystem.</value>
+  </data>
+  <data name="CliCarbonioRoot" xml:space="preserve">
+    <value>To inspect the root LVM volume, run sudo custos application inspect --carbonio.</value>
+  </data>
+  <data name="CliCarbonioLvmError" xml:space="preserve">
+    <value>Could not read root volume details. Check that lvm2 is installed and sudo lvs works.</value>
+  </data>
+  <data name="CliCarbonioReserve" xml:space="preserve">
+    <value>The snapshot needs unallocated space in this volume group. On an isolated clone, extend the group and leave space unallocated. Free space inside the filesystem cannot be used.</value>
+  </data>
+  <data name="CliCarbonioRootFs" xml:space="preserve">
+    <value>The backup requires an ext4 or XFS root filesystem on an LVM logical volume.</value>
+  </data>
+  <data name="CliCarbonioClassic" xml:space="preserve">
+    <value>This backup requires an active conventional LVM origin (linear or striped).</value>
+  </data>
+  <data name="CliCarbonioOtherMount" xml:space="preserve">
+    <value>{0} is on another mount or contains a nested mount. A root volume snapshot cannot capture this layout.</value>
+  </data>
+  <data name="CliCarbonioInvalidPath" xml:space="preserve">
+    <value>Cannot establish a local backup path for {0}.</value>
+  </data>
+  <data name="CliCarbonioPlan" xml:space="preserve">
+    <value>Root LV {0} ({1}) · VFree {2} · estimated snapshot reserve {3}</value>
+  </data>
+  <data name="CliCarbonioLayoutChanged" xml:space="preserve">
+    <value>Carbonio source paths or mounts changed while taking the snapshot. Repeat the backup after the layout stabilizes.</value>
+  </data>
+  <data name="CliCarbonioSingleServer" xml:space="preserve">
+    <value>Could not confirm a single registered Carbonio server matching this host. Check zmhostname and zmprov -l gas as zextras.</value>
   </data>
 </root>

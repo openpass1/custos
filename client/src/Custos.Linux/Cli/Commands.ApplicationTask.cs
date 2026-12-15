@@ -14,9 +14,17 @@ internal static partial class Commands
 {
     private static async Task<int> ApplicationAsync(string[] args)
     {
-        if (args is ["-h" or "--help" or "help"] or ["plan" or "check", "-h" or "--help"])
+        if (args is ["-h" or "--help" or "help"] or ["plan" or "check" or "inspect", "-h" or "--help"])
         {
             return Done(LinuxStrings.AppTaskHelp);
+        }
+        if (args is ["inspect", "--carbonio", "--check-layout"])
+        {
+            return CheckCarbonioLayout();
+        }
+        if (args is ["inspect", "--carbonio"])
+        {
+            return InspectCarbonio();
         }
         if (ParseApplication(args, out bool json) is not { } options)
         {
@@ -24,7 +32,8 @@ internal static partial class Commands
         }
 
         await using var session = await Session.OpenAsync().ConfigureAwait(false);
-        var task = await session.FindTaskAsync(options.TaskId).ConfigureAwait(false);
+        var task = options.Destination is null ? await session.FindTaskAsync(options.TaskId).ConfigureAwait(false)
+            : new TaskDefinition { Id = "", Revision = 0 };
         var replace = options.ReplaceId is { } id ? await session.FindTaskAsync(id).ConfigureAwait(false) : null;
         bool check = options.Action == "check";
         var request = options with
@@ -38,11 +47,18 @@ internal static partial class Commands
 
         if (!json)
         {
-            Console.WriteLine(check ? LinuxStrings.AppTaskChecking : LinuxStrings.AppTaskConnecting);
+            Console.WriteLine((check, request.Kind ?? task.Application?.Kind) switch
+            {
+                (true, "carbonio") => LinuxStrings.AppStrictChecking,
+                (false, "carbonio") => LinuxStrings.AppStrictPlanning,
+                (true, _) => LinuxStrings.AppTaskChecking,
+                _ => LinuxStrings.AppTaskConnecting,
+            });
         }
         var response = await WithProgramPasswordAsync(session, () => session.RequestAsync(ApplicationRequest.Method,
             request, ApplicationJson.Default.ApplicationRequest, ApplicationJson.Default.ApplicationResponse,
-            TimeSpan.FromMinutes(check ? 30 : 2))).ConfigureAwait(false);
+            check && task.Application?.Kind == "carbonio" ? TimeSpan.FromMinutes(1445)
+                : TimeSpan.FromMinutes(check ? 30 : request.Kind == "carbonio" ? 6 : 2))).ConfigureAwait(false);
 
         if (!MatchesApplication(request, task, response))
         {
@@ -79,6 +95,10 @@ internal static partial class Commands
             {
                 request = request with { Remote = true };
             }
+            else if (flag == "--carbonio" && request.Kind is null)
+            {
+                request = request with { Kind = "carbonio" };
+            }
             else if (++i < args.Length && ValidArgument(args[i]))
             {
                 string value = args[i];
@@ -86,6 +106,9 @@ internal static partial class Commands
                 {
                     case "--from" when request.TaskId.Length == 0:
                         request = request with { TaskId = value };
+                        break;
+                    case "--to" when request.Destination is null:
+                        request = request with { Destination = value };
                         break;
                     case "--name" when request.Name is null:
                         request = request with { Name = value };
@@ -108,7 +131,7 @@ internal static partial class Commands
                 return null;
             }
         }
-        return request.TaskId.Length > 0 && request.ValidOptions() ? request : null;
+        return (request.TaskId.Length > 0 || request.Destination is not null) && request.ValidOptions() ? request : null;
 
         static bool ValidArgument(string value) =>
             !string.IsNullOrWhiteSpace(value) && !value.StartsWith("--", StringComparison.Ordinal) && !value.Any(char.IsControl);
@@ -117,18 +140,22 @@ internal static partial class Commands
     internal static bool MatchesApplication(ApplicationRequest request, TaskDefinition task, ApplicationResponse response) =>
         (request.Action, request.Accept, response.State) switch
         {
-            ("check", null, "checked") => response.Task is null && response.Status is { } status
-                && ApplicationChecks.Matches(task, status) && status.Destinations.Count == task.Destinations.Count,
+            ("check", null, "checked") => response.Task is null && ApplicationChecks.Matches(task, response.Status),
             ("plan", null, "preview") => response.Status is null && ApplicationRequest.ValidDigest(response.PlanId)
-                && response.Task is { Application: null, Sources.Count: > 0, Destinations.Count: > 0,
-                    DbServers: [{ AllDatabases: false, Include.Count: 1 }] } preview && preview.Name == request.Name,
+                && response.Task is { Application: null, Sources.Count: > 0, Destinations.Count: > 0 } preview && preview.Name == request.Name
+                && (request.Kind == "carbonio" ? IsStrictTask(preview)
+                    : preview.DbServers is [{ AllDatabases: false, Include.Count: 1 }]),
             ("plan", { } plan, "saved") => response.Status is null && response.Task is
                 { Application: { Version: 1 } app, Sources.Count: 0, DbServers.Count: 0 } saved
                 && app.Kind == request.Kind && app.PlanId == plan && response.PlanId == plan && saved.Name == request.Name
+                && (app.Kind != "carbonio" || IsStrictTask(saved) && app.CredentialId is null)
                 && Guid.TryParseExact(saved.Id, "D", out var id) && id != Guid.Empty
                 && saved.Id != request.TaskId && (request.ReplaceId is null || saved.Id == request.ReplaceId),
             _ => false,
         };
+
+    private static bool IsStrictTask(TaskDefinition task) => task is
+        { Enabled: true, Schedule: { Type: ScheduleTypes.Manual, CatchUp: false }, DbServers.Count: 0, Destinations.Count: > 0 };
 
     internal static int ApplicationExit(ApplicationStatus status) =>
         status.Readiness == "ready" && status.Reason is null && status.Destinations.Count != 0
@@ -168,15 +195,27 @@ internal static partial class Commands
         var output = new StringBuilder();
         var plan = response.Task!;
         string name = Terminal(plan.Name);
+        bool strict = request.Kind == "carbonio";
         if (response.State == "saved")
         {
             output.AppendLine(LinuxStrings.Format(LinuxStrings.AppTaskSaved, name, plan.Id));
-            output.AppendLine("custos run " + plan.Id);
-            output.Append("custos application check ").Append(plan.Id);
+            if (strict)
+            {
+                output.AppendLine(LinuxStrings.AppStrictManual);
+            }
+            string command = strict ? "sudo custos " : "custos ";
+            output.Append(command).Append("run ").AppendLine(plan.Id);
+            output.Append(command).Append("application check ").Append(plan.Id);
             return output.ToString();
         }
 
-        string product = request.Kind == "wordpress" ? "WordPress" : "Dovecot";
+        string product = request.Kind switch
+        {
+            "wordpress" => "WordPress",
+            "dovecot" => "Dovecot",
+            "carbonio" => "Carbonio CE",
+            _ => throw new ArgumentOutOfRangeException(nameof(request)),
+        };
         output.AppendLine(LinuxStrings.Format(LinuxStrings.AppTaskPreview, product, name));
         if (request.ReplaceId is { } id)
         {
@@ -190,10 +229,13 @@ internal static partial class Commands
             output.Append("  ").AppendLine(Terminal(source.Path));
         }
 
-        var db = plan.DbServers.Single();
-        output.AppendLine(CultureInfo.InvariantCulture,
-            $"{LinuxStrings.AppDb} · {DbEngines.Title(db.Engine)} · {Terminal(DbEngines.Address(db))} · {Terminal(db.Include.Single())}");
-        output.AppendLine(DbEngines.IsMySqlFamily(db.Engine) ? LinuxStrings.AppServerAccounts : LinuxStrings.AppClusterGlobals);
+        if (!strict)
+        {
+            var db = plan.DbServers.Single();
+            output.AppendLine(CultureInfo.InvariantCulture,
+                $"{LinuxStrings.AppDb} · {DbEngines.Title(db.Engine)} · {Terminal(DbEngines.Address(db))} · {Terminal(db.Include.Single())}");
+            output.AppendLine(DbEngines.IsMySqlFamily(db.Engine) ? LinuxStrings.AppServerAccounts : LinuxStrings.AppClusterGlobals);
+        }
         output.AppendLine(LinuxStrings.AppTaskDestinations);
         foreach (var destination in plan.Destinations)
         {
@@ -201,10 +243,18 @@ internal static partial class Commands
         }
         foreach (string notice in response.Notices ?? [])
         {
-            output.AppendLine(CultureInfo.InvariantCulture, $"{LinuxStrings.AppNotice} · {AppWords(notice)}");
+            output.AppendLine(CultureInfo.InvariantCulture, $"{LinuxStrings.AppNotice} · {(strict ? Terminal(notice) : AppWords(notice))}");
         }
-        output.AppendLine(request.Remote ? LinuxStrings.AppTaskRemote : LinuxStrings.AppTaskLocal);
-        output.AppendLine(LinuxStrings.AppTaskRisk);
+        if (strict)
+        {
+            output.AppendLine(LinuxStrings.AppStrictManual);
+            output.AppendLine(LinuxStrings.AppStrictRisk);
+        }
+        else
+        {
+            output.AppendLine(request.Remote ? LinuxStrings.AppTaskRemote : LinuxStrings.AppTaskLocal);
+            output.AppendLine(LinuxStrings.AppTaskRisk);
+        }
         output.AppendLine().AppendLine(LinuxStrings.AppTaskAccept);
         output.Append("--accept ").Append(response.PlanId);
         return output.ToString();
@@ -213,6 +263,7 @@ internal static partial class Commands
     private static string DescribeApplicationCheck(TaskDefinition task, ApplicationStatus status)
     {
         var output = new StringBuilder();
+        bool strict = task.Application?.Kind == "carbonio";
         output.Append(Terminal(task.Name)).Append(" · ").Append(status.Readiness switch
         {
             "ready" => LinuxStrings.AppTaskReady,
@@ -229,6 +280,10 @@ internal static partial class Commands
             output.AppendLine(reason switch
             {
                 "plan_changed" => LinuxStrings.AppPlanChanged,
+                "database" when strict => LinuxStrings.AppStrictDatabaseError,
+                "storage" when strict => LinuxStrings.AppStrictStorageError,
+                "checking" when strict => LinuxStrings.AppStrictChecking,
+                "unavailable" when strict => LinuxStrings.AppStrictInventoryError,
                 "database" => LinuxStrings.AppDatabaseError,
                 "storage" => LinuxStrings.AppStorageError,
                 "approval" => LinuxStrings.AppApprovalError,
@@ -236,7 +291,7 @@ internal static partial class Commands
                 _ => LinuxStrings.AppPlanUnavailable,
             });
         }
-        output.AppendLine(status.Remote ? LinuxStrings.AppTaskRemote : LinuxStrings.AppTaskLocal);
+        output.AppendLine(strict ? LinuxStrings.AppStrictManual : status.Remote ? LinuxStrings.AppTaskRemote : LinuxStrings.AppTaskLocal);
         foreach (var item in status.Destinations)
         {
             string path = task.Destinations.First(d => Guid.TryParse(d.Id, out var id) && id == item.DestinationId).Path;

@@ -797,7 +797,7 @@ static partial class LinuxStrings
     /// <summary>The approval is missing or invalid. Review the plan and repeat the command with its current --accept value.</summary>
     public static string AppApprovalError => Get(nameof(AppApprovalError));
 
-    /// <summary>custos application plan --from TASK --name NAME (--wordpress /site | --dovecot /config-folder) [--monitor] ...</summary>
+    /// <summary>custos application inspect --carbonio</summary>
     public static string AppTaskHelp => Get(nameof(AppTaskHelp));
 
     /// <summary>The agent will only connect to databases specified in the saved task. The local report includes the selecte...</summary>
@@ -874,4 +874,103 @@ static partial class LinuxStrings
 
     /// <summary>Verifying a set does not test the restored application.</summary>
     public static string AppTaskNoRestore => Get(nameof(AppTaskNoRestore));
+
+    /// <summary>Checking local Carbonio CE components, database paths, LVM and destinations. This preview does not create a...</summary>
+    public static string AppStrictPlanning => Get(nameof(AppStrictPlanning));
+
+    /// <summary>Checking the local Carbonio CE layout and reading backup sets. This can take time.</summary>
+    public static string AppStrictChecking => Get(nameof(AppStrictChecking));
+
+    /// <summary>Only a local administrator can run this task manually with sudo custos run ID. Scheduling, bulk runs (--all...</summary>
+    public static string AppStrictManual => Get(nameof(AppStrictManual));
+
+    /// <summary>CUSTOS reads files and databases from one physical snapshot of the root volume (classic LVM, ext4 or XFS) w...</summary>
+    public static string AppStrictRisk => Get(nameof(AppStrictRisk));
+
+    /// <summary>Could not confirm a single local Carbonio CE server. Check the installed packages and all mailstore volumes...</summary>
+    public static string AppStrictInventoryError => Get(nameof(AppStrictInventoryError));
+
+    /// <summary>Check the root filesystem (ext4 or XFS on classic LVM) and VFree with sudo custos application inspect --car...</summary>
+    public static string AppStrictStorageError => Get(nameof(AppStrictStorageError));
+
+    /// <summary>Could not confirm all local database paths. Check the MariaDB socket, LDAP configuration and the running Po...</summary>
+    public static string AppStrictDatabaseError => Get(nameof(AppStrictDatabaseError));
+
+    /// <summary>Could not associate Carbonio CE with the local PostgreSQL cluster. Check the installed packages, HCL files ...</summary>
+    public static string AppStrictPostgresError => Get(nameof(AppStrictPostgresError));
+
+    /// <summary>For each saved destination, use an existing dedicated directory owned by root with mode 0700 on another loc...</summary>
+    public static string AppStrictDestinationError => Get(nameof(AppStrictDestinationError));
+
+    /// <summary>Check that the agent can run tar, gzip, blkid, lvs, lvcreate, lvremove, mount and umount.</summary>
+    public static string AppStrictToolsError => Get(nameof(AppStrictToolsError));
+
+    /// <summary>Could not create or publish the backup. Check the service log before retrying.</summary>
+    public static string AppStrictCaptureError => Get(nameof(AppStrictCaptureError));
+
+    /// <summary>Only a local administrator can start this task individually and manually. Use sudo custos run ID.</summary>
+    public static string AppStrictDenied => Get(nameof(AppStrictDenied));
+
+    /// <summary>Source layout confirmed. Mail volumes {0}, PostgreSQL databases {1}, archive roots {2}. No snapshot created.</summary>
+    public static string CliCarbonioLayoutOk => Get(nameof(CliCarbonioLayoutOk));
+
+    /// <summary>Installed Carbonio, Mesh and PostgreSQL server packages</summary>
+    public static string CliCarbonioPackages => Get(nameof(CliCarbonioPackages));
+
+    /// <summary>Could not read the installed packages with dpkg-query or rpm.</summary>
+    public static string CliCarbonioPackageError => Get(nameof(CliCarbonioPackageError));
+
+    /// <summary>No matching packages found.</summary>
+    public static string CliCarbonioNoPackages => Get(nameof(CliCarbonioNoPackages));
+
+    /// <summary>Could not find zmvolume or the zextras account. Run this command on the Carbonio mailstore host.</summary>
+    public static string CliCarbonioNoTools => Get(nameof(CliCarbonioNoTools));
+
+    /// <summary>To list mailstore volumes, run sudo custos application inspect --carbonio or use the zextras account.</summary>
+    public static string CliCarbonioUser => Get(nameof(CliCarbonioUser));
+
+    /// <summary>Could not read the full volume list. Check the local mailstore and run /opt/zextras/bin/zmvolume -l as zext...</summary>
+    public static string CliCarbonioVolumeError => Get(nameof(CliCarbonioVolumeError));
+
+    /// <summary>Mailstore volumes and their mounts</summary>
+    public static string CliCarbonioVolumes => Get(nameof(CliCarbonioVolumes));
+
+    /// <summary>current</summary>
+    public static string CliCarbonioCurrent => Get(nameof(CliCarbonioCurrent));
+
+    /// <summary>not current</summary>
+    public static string CliCarbonioPrevious => Get(nameof(CliCarbonioPrevious));
+
+    /// <summary>Could not locate this directory on a mounted filesystem.</summary>
+    public static string CliCarbonioMissingPath => Get(nameof(CliCarbonioMissingPath));
+
+    /// <summary>To inspect the root LVM volume, run sudo custos application inspect --carbonio.</summary>
+    public static string CliCarbonioRoot => Get(nameof(CliCarbonioRoot));
+
+    /// <summary>Could not read root volume details. Check that lvm2 is installed and sudo lvs works.</summary>
+    public static string CliCarbonioLvmError => Get(nameof(CliCarbonioLvmError));
+
+    /// <summary>The snapshot needs unallocated space in this volume group. On an isolated clone, extend the group and leave...</summary>
+    public static string CliCarbonioReserve => Get(nameof(CliCarbonioReserve));
+
+    /// <summary>The backup requires an ext4 or XFS root filesystem on an LVM logical volume.</summary>
+    public static string CliCarbonioRootFs => Get(nameof(CliCarbonioRootFs));
+
+    /// <summary>This backup requires an active conventional LVM origin (linear or striped).</summary>
+    public static string CliCarbonioClassic => Get(nameof(CliCarbonioClassic));
+
+    /// <summary>{0} is on another mount or contains a nested mount. A root volume snapshot cannot capture this layout.</summary>
+    public static string CliCarbonioOtherMount => Get(nameof(CliCarbonioOtherMount));
+
+    /// <summary>Cannot establish a local backup path for {0}.</summary>
+    public static string CliCarbonioInvalidPath => Get(nameof(CliCarbonioInvalidPath));
+
+    /// <summary>Root LV {0} ({1}) · VFree {2} · estimated snapshot reserve {3}</summary>
+    public static string CliCarbonioPlan => Get(nameof(CliCarbonioPlan));
+
+    /// <summary>Carbonio source paths or mounts changed while taking the snapshot. Repeat the backup after the layout stabi...</summary>
+    public static string CliCarbonioLayoutChanged => Get(nameof(CliCarbonioLayoutChanged));
+
+    /// <summary>Could not confirm a single registered Carbonio server matching this host. Check zmhostname and zmprov -l ga...</summary>
+    public static string CliCarbonioSingleServer => Get(nameof(CliCarbonioSingleServer));
 }

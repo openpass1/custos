@@ -5,7 +5,7 @@ using Custos.Core.Monitor;
 namespace Custos.Linux.Analysis;
 
 // Only the local administrator can request a preview or confirm it. The agent resolves
-// all database credentials, tools and destinations from an existing, versioned task.
+// versioned templates locally. Carbonio also accepts a dedicated local directory on an isolated host.
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 internal sealed record ApplicationRequest(string Action, string TaskId, int Revision)
 {
@@ -13,6 +13,7 @@ internal sealed record ApplicationRequest(string Action, string TaskId, int Revi
 
     public string? Kind { get; init; }
     public string? Root { get; init; }
+    public string? Destination { get; init; }
     public string? Name { get; init; }
     public string? ReplaceId { get; init; }
     public int? ReplaceRevision { get; init; }
@@ -20,17 +21,25 @@ internal sealed record ApplicationRequest(string Action, string TaskId, int Revi
     public bool Remote { get; init; }
 
     internal bool IsValid() =>
-        ValidId(TaskId) && Revision >= 0 && ValidOptions()
+        (Destination is null ? ValidId(TaskId) && Revision >= 0 : TaskId is "" && Revision == 0) && ValidOptions()
         && (ReplaceId is null ? ReplaceRevision is null
             : ValidId(ReplaceId) && ReplaceRevision >= 0 && !ReplaceId.Equals(TaskId, StringComparison.OrdinalIgnoreCase));
 
     internal bool ValidOptions() => Action switch
     {
-        "plan" => Kind is "wordpress" or "dovecot" && Root is not null && AnalysisRequest.ValidRoot(Root)
+        "plan" => ValidProfile()
             && Name is { Length: > 0 and <= 200 } && Name.Trim() == Name && !Name.Any(char.IsControl)
             && (Accept is null || ValidDigest(Accept)),
-        "check" => Kind is null && Root is null && Name is null && ReplaceId is null
+        "check" => Kind is null && Root is null && Destination is null && Name is null && ReplaceId is null
             && ReplaceRevision is null && Accept is null && !Remote,
+        _ => false,
+    };
+
+    private bool ValidProfile() => Kind switch
+    {
+        "wordpress" or "dovecot" => Destination is null && Root is not null && AnalysisRequest.ValidRoot(Root),
+        "carbonio" => Root is null && !Remote && (Destination is null
+            || TaskId is "" && AnalysisRequest.ValidRoot(Destination) && !Custos.Core.Backup.PathVariables.HasVariables(Destination)),
         _ => false,
     };
 

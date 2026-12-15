@@ -438,6 +438,10 @@ internal sealed partial class AgentService : IMonitorHost
             return CommandOutcome.Failed(Messages.Format(Messages.MonitorPayloadMissing, "task_id"));
         }
 
+        if (_config.GetTask(taskId)?.Application?.Kind == "carbonio")
+        {
+            return new CommandOutcome(CommandStatuses.Rejected, null);
+        }
         return Stop(taskId, ServerUser).Ok ? CommandOutcome.Done() : CommandOutcome.Done(Messages.MonitorNothingToStop);
     }
 
@@ -449,6 +453,10 @@ internal sealed partial class AgentService : IMonitorHost
             return CommandOutcome.Failed(Messages.Format(Messages.MonitorPayloadMissing, "task_id"));
         }
 
+        if (_config.GetTask(taskId)?.Application?.Kind == "carbonio")
+        {
+            return new CommandOutcome(CommandStatuses.Rejected, null);
+        }
         return SetPaused(taskId, paused, ServerUser).Ok ? CommandOutcome.Done() : CommandOutcome.Failed(Messages.MonitorTaskNotRunning);
     }
 

@@ -53,12 +53,17 @@ public static class ApplicationChecks
     private static bool IsPlanId(string id) =>
         id is { Length: 64 } && id.All(c => c is >= '0' and <= '9' or >= 'A' and <= 'F');
 
+    // The physical profile has its own verification path, separate from ordinary application sets.
+    internal static bool IsStrict(ApplicationReference? reference) =>
+        reference is { Kind: "carbonio", Version: 1 } && IsPlanId(reference.PlanId);
+
     /// <summary>Only publish closed status codes and IDs belonging to the current local revision.</summary>
     public static bool Matches(TaskDefinition task, ApplicationStatus? status)
     {
         ArgumentNullException.ThrowIfNull(task);
-        return task.Application is { } app && ApplicationSetCheck.Supported(app)
-            && status is not null && status.PlanId == app.PlanId && status.TaskRevision == task.Revision && task.Revision > 0
+        return task.Application is { } app && status is not null
+            && (ApplicationSetCheck.Supported(app) || (!status.Remote && IsStrict(app)))
+            && status.PlanId == app.PlanId && status.TaskRevision == task.Revision && task.Revision > 0
             && Guid.TryParseExact(task.Id, "D", out var id) && id != Guid.Empty && status.TaskId == id
             && status.Readiness is "ready" or "blocked" or "unknown"
             && status.Reason is null or "plan_changed" or "database" or "storage" or "unavailable" or "checking" or "approval"

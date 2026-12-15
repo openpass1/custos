@@ -83,7 +83,9 @@ $button = function (array $task, string $action, string $class, string $iconName
                             <?php endif ?>
                         </td>
                         <td class="nowrap" data-label="<?= e(t('tasks.col.next')) ?>"><?= e(fmt_unix($task['next_at'])) ?></td>
-                        <?php if ($approved): ?>
+                        <?php if ($approved && ApplicationTasks::localOnly($task)): ?>
+                            <td class="row-actions card-side"><a href="<?= e(url($taskBase($task))) ?>"><?= e(t('application.title')) ?></a></td>
+                        <?php elseif ($approved): ?>
                             <td class="row-actions card-side">
                                 <?php if ($busy): ?>
                                     <?= $button($task, 'stop', 'small danger', 'stop') ?>
