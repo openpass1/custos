@@ -52,7 +52,7 @@ $initial = $user === null ? '' : mb_strtoupper(mb_substr((string) $user['login']
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <meta name="color-scheme" content="<?= $theme === 'auto' ? 'light dark' : e($theme) ?>">
-    <title><?= e($title) ?> · <?= e($serverName) ?></title>
+    <title><?= e($title) ?> · <?= e($serverName === 'CUSTOS' ? t('product.name') : $serverName) ?></title>
     <?php include __DIR__ . '/_icons.php' ?>
     <?php foreach ($fonts as $font): ?>
         <link rel="preload" href="<?= e(url('/assets/fonts/' . $font . '.woff2')) ?>" as="font" type="font/woff2" crossorigin>
@@ -158,7 +158,7 @@ $initial = $user === null ? '' : mb_strtoupper(mb_substr((string) $user['login']
     <?= $content ?>
 </main>
 <footer data-version="<?= e(\Custos\App::VERSION) ?>">
-    <?php if ($user === null): ?>CUSTOS Monitor <?= e(\Custos\App::VERSION) ?><?php endif ?>
+    <?php if ($user === null): ?><?= e(t('product.name')) ?> <?= e(\Custos\App::VERSION) ?><?php endif ?>
     <?php /* A quiet link to the ways of supporting the project (DONATE.md of the repository). */ ?>
     <span class="footer-donate"><a href="https://github.com/<?= e(\Custos\Domain\Releases::DEFAULT_REPO) ?>/blob/main/DONATE.md" target="_blank" rel="noopener"><?= e(t('footer.donate')) ?></a></span>
     <?php /* app.js shows it when the system asks for less motion (Windows: animation effects off). */ ?>
