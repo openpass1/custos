@@ -92,7 +92,7 @@ final class AgentsController extends Controller
             ),
             'live' => self::REFRESH_S,
             'commands' => $this->app->commands()->forAgent($agent['id']),
-            'currentVersion' => $this->app->packages()->current(Packages::agentKind($agent)),
+            'currentVersion' => $this->app->packages()->currentFor($agent),
             // Only the standard edition takes 7-Zip from the site (Windows 7 and 8.1, macOS: nothing to offer).
             'latestSevenZip' => Packages::fits('7zip', $agent) ? $this->app->packages()->latestSevenZip() : null,
             'settings' => json_decode((string) $agent['settings'], true) ?: [],
@@ -354,7 +354,7 @@ final class AgentsController extends Controller
             return;
         }
         $packages = $this->app->packages();
-        $package = $kind === '7zip' ? $packages->latestSevenZip() : $packages->current($kind);
+        $package = $kind === '7zip' ? $packages->latestSevenZip() : $packages->currentFor($agent);
         if ($package === null) {
             $this->session->flash('error', $this->t($kind === '7zip' ? 'sevenzip.error.none' : 'updates.error.no_current'));
             return;

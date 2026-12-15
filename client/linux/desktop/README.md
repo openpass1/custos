@@ -54,7 +54,7 @@ the `custos-desktop` package. On a machine running 1.5.0 or an earlier preview, 
 locally. Later upgrades use the normal Monitor workflow.
 
 1. Under **Updates → Update packages**, download the shared ZIP from a release that includes Linux Desktop using
-   the **Linux agent** row. Assign it for deployment and confirm that the **Linux Desktop** row shows that version.
+   the **Linux** row. Assign it and check for **Agent and Desktop** under **For deployment**.
 2. Select the machine under **Machines** and choose **Update CUSTOS**. The machine needs HTTPS access to
    GitHub Releases to fetch its DEB or RPM. The selected Linux ZIP supplies the expected file size and SHA-256.
 3. Check the command result and the reported agent version in Monitor. Reopen the window once when upgrading from

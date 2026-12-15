@@ -165,6 +165,8 @@ $cronAge = $cronLastRun === '' ? null : time() - (int) strtotime($cronLastRun . 
                     <th><?= e(t('agent.sevenzip')) ?></th>
                 </tr></thead>
                 <tbody>
+                <?php $linux = $catalog[Agents::LINUX]['current'];
+                      $agentOnly = $linux !== null && !Packages::hasDesktopInstallers($linux); ?>
                 <?php foreach ($agents as $a): ?>
                     <tr>
                         <td><input type="checkbox" name="agent_ids[]" value="<?= e($a['id']) ?>" aria-label="<?= e(Agents::name($a)) ?>"<?= $a['status'] !== 'approved' ? ' disabled' : '' ?>></td>
@@ -174,6 +176,9 @@ $cronAge = $cronLastRun === '' ? null : time() - (int) strtotime($cronLastRun . 
                         <td><?= edition_badge($a) ?></td>
                         <td><?= e($a['agent_version'] === '' ? '—' : $a['agent_version']) ?>
                             <?php if (isset($custosOutdated[$a['id']])): ?><?= badge('warning', t('updates.old')) ?><?php endif ?>
+                            <?php if ($agentOnly && Packages::agentKind($a) === Agents::LINUX && ($a['linux_client'] ?? null) === 'desktop'): ?>
+                                <div class="note"><?= e(t('catalog.linux.unavailable')) ?></div>
+                            <?php endif ?>
                             <?php if (isset($waitingAgent[$a['id']])): ?><div class="note"><?= e(t('updates.waiting', ['version' => (string) ($waitingAgent[$a['id']]['data']['version'] ?? '')])) ?> <?= badge($waitingAgent[$a['id']]['status']) ?></div><?php endif ?></td>
                         <td><?= e($a['sevenzip_version'] ?? '—') ?>
                             <?php if (Packages::agentKind($a) !== 'agent'): ?><div class="note"><?= e(t('updates.sevenzip.' . Packages::agentKind($a))) ?></div><?php endif ?>

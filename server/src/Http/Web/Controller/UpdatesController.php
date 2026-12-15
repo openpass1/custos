@@ -21,7 +21,7 @@ use Custos\Http\Web\Controller;
  */
 final class UpdatesController extends Controller
 {
-    /** The machine list of the page (versions, updates on their way) refreshes this often (seconds). */
+    /** Refresh the site, downloaded packages and machine versions this often (seconds). */
     public const REFRESH_S = 15;
 
     public function index(): Response
@@ -40,11 +40,13 @@ final class UpdatesController extends Controller
             $current = $packages->current($kind);
             $stored = $packages->all($kind);
             $latest = $releases->latest($part);
-            $custosOutdated += array_column(Packages::outdated(Packages::fitting($kind, $agents), $current['version'] ?? null), null, 'id');
+            $custosOutdated += array_column(Packages::outdated(Packages::fitting($kind, $agents, $current), $current['version'] ?? null), null, 'id');
             $custosUpdateAvailable = $custosUpdateAvailable || $current !== null;
             $catalog[$kind] = [
                 'latest' => $latest,
-                'download' => $latest !== null && ($stored === [] || version_compare($latest['version'], $stored[0]['version'], '>')),
+                // A stored preview can be newer than the release selected in the stable channel.
+                'download' => $latest !== null && ($current === null || version_compare($latest['version'], $current['version'], '>'))
+                    && !in_array($latest['version'], array_column($stored, 'version'), true),
                 'packages' => $stored,
                 'current' => $current,
             ];
@@ -68,6 +70,7 @@ final class UpdatesController extends Controller
             'siteState' => $this->app->siteUpdate()->state(),
             'cronLastRun' => $settings->get('cron_last_run'),
             'catalog' => $catalog,
+            'showInstallers' => $this->query('installers') === '1',
             'showSavedFiles' => $this->query('saved') === '1',
             'savedInstallers' => $this->app->installers()->saved(),
             'desktopLatest' => $releases->latest('desktop'),
@@ -224,7 +227,7 @@ final class UpdatesController extends Controller
             $this->session->flash('error', $this->t($kind === '7zip' ? 'sevenzip.error.none' : 'updates.error.no_current'));
             return $this->redirect('/updates');
         }
-        $agents = Packages::fitting($kind, $this->installTargets());
+        $agents = Packages::fitting($kind, $this->installTargets(), $package);
         if ($this->post('target') === 'outdated') {
             $agents = Packages::outdated($agents, $package['version'], $kind === '7zip' ? 'sevenzip_version' : 'agent_version');
         }
@@ -291,7 +294,9 @@ final class UpdatesController extends Controller
                 if ($outdated) {
                     $targets = Packages::outdated($targets, $version);
                 }
-                $result = $packages->install($kind, $version, $targets, $this->user());
+                $compatible = Packages::fitting($kind, $targets, $package);
+                $unavailable += count($targets) - count($compatible);
+                $result = $packages->install($kind, $version, $compatible, $this->user());
                 $queued += count($result['queued']);
                 $current += count($result['skipped']);
                 if ($result['queued'] !== []) {
@@ -332,14 +337,14 @@ final class UpdatesController extends Controller
     public function sevenZipDownload(): Response
     {
         try {
-            $package = $this->app->updateWatch()->download($this->user()['login'], $params);
+            $package = $this->session->withoutLock(function () use (&$params): array {
+                return $this->app->updateWatch()->download($this->user()['login'], $params);
+            });
         } catch (\InvalidArgumentException $e) {
-            $this->session->flash('error', $this->t($e->getMessage(), $params ?? []));
-            return $this->redirect('/updates');
+            return $this->downloadResult(false, $this->t($e->getMessage(), $params ?? []));
         }
         $this->audit('sevenzip.download', 'update', $package['version'], ['version' => $package['version'], 'sha256' => $package['sha256']]);
-        $this->session->flash('info', $this->t('sevenzip.flash.stored', ['version' => $package['version']]));
-        return $this->redirect('/updates');
+        return $this->downloadResult(true, $this->t('sevenzip.flash.stored', ['version' => $package['version']]));
     }
 
     /** Manual upload of a 7-Zip installer, for a server without internet. */
@@ -426,24 +431,40 @@ final class UpdatesController extends Controller
                     in_array($part, Releases::PROGRAM_PARTS, true) ? $part : 'client', $this->post('release_selection'));
             });
         } catch (\InvalidArgumentException $e) {
-            $this->session->flash('error', $this->t($e->getMessage(), $params ?? []));
-            return $this->redirect('/updates');
+            return $this->downloadResult(false, $this->t($e->getMessage(), $params ?? []));
         }
         $this->audit('update.download', 'update', $package['version'], ['version' => $package['version'], 'edition' => self::edition($package['kind']), 'sha256' => $package['sha256']]);
-        if ($this->post('include_installers') !== '1'
-            || $this->saveInstallers($part === 'linux' ? 'desktop' : $part, $this->post('release_selection'), $package['version'])) {
-            $this->session->flash('info', $this->t($package['kind'] === 'agent' ? 'releases.flash.client_stored' : "releases.flash.{$package['kind']}_stored", ['version' => $package['version']]));
+        $message = $this->t($package['kind'] === 'agent' ? 'releases.flash.client_stored' : "releases.flash.{$package['kind']}_stored", ['version' => $package['version']]);
+        // Old tabs and scripts may still request both. The new page offers independent transfers.
+        if ($this->post('include_installers') === '1') {
+            [$ok, $notice] = $this->saveInstallers($part === 'linux' ? 'desktop' : $part, $this->post('release_selection'));
+            if (!$ok) {
+                return $this->downloadResult(false, $this->t('catalog.partial', ['version' => $package['version'], 'error' => $notice]));
+            }
+            $message .= ' ' . $notice;
         }
-        return $this->redirect('/updates');
+        return $this->downloadResult(true, $message);
     }
 
     public function installerDownload(string $part): Response
     {
-        $this->saveInstallers($part, $this->post('release_selection'));
-        return $this->redirect('/updates');
+        [$ok, $message] = $this->saveInstallers($part, $this->post('release_selection'));
+        return $this->downloadResult($ok, $message, true);
     }
 
-    private function saveInstallers(string $part, string $selection, ?string $zipVersion = null): bool
+    /** A fetch belongs to this tab alone. Never consume another tab's flash or leave one for a later F5. */
+    private function downloadResult(bool $ok, string $message, bool $installer = false): Response
+    {
+        if ($this->request->header('X-Custos-Download') === '1') {
+            return Response::json(200, ['ok' => $ok, 'message' => $message]);
+        }
+        $this->session->flash($ok ? 'info' : 'error', $message);
+        return $installer ? Response::redirect($this->view->url('/updates', ['installers' => '1']) . '#new-machines')
+            : $this->redirect('/updates');
+    }
+
+    /** @return array{bool, string} */
+    private function saveInstallers(string $part, string $selection): array
     {
         @set_time_limit(600);
         $params = [];
@@ -456,14 +477,10 @@ final class UpdatesController extends Controller
                 }
                 return $saved;
             });
-            $this->session->flash('info', $saved === [] ? $this->t('connect.already_saved')
-                : $this->t('install.saved', ['name' => implode(', ', $saved)]));
-            return true;
+            return [true, $saved === [] ? $this->t('connect.already_saved')
+                : $this->t('install.saved', ['name' => implode(', ', $saved)])];
         } catch (\InvalidArgumentException $e) {
-            $error = $this->t($e->getMessage(), $params);
-            $this->session->flash('error', $zipVersion === null ? $error
-                : $this->t('catalog.partial', ['version' => $zipVersion, 'error' => $error]));
-            return false;
+            return [false, $this->t($e->getMessage(), $params)];
         }
     }
 

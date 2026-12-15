@@ -194,14 +194,74 @@ const drawRing = (ring, p) => {
 })();
 
 // A form on its way: the button shows that the site is working, and a second click does not send the form again.
-// Browser downloads can leave the page in place. Server-side transfers redirect after the ZIP and installers
-// have finished, which can take several minutes. Keep these busy until navigation or a cancelled request.
+// Browser downloads can leave the page in place. A package transfer to Monitor can take several minutes.
 (() => {
     const ready = (form) => {
         form.removeAttribute('data-sending');
         for (const button of form.querySelectorAll('.busy')) {
             button.classList.remove('busy');
             button.removeAttribute('aria-busy');
+        }
+    };
+    const download = async (form) => {
+        const messages = form.closest('[data-downloading]').dataset;
+        const result = form.closest('tr').querySelector('.catalog-result');
+        const keys = form.dataset.serverDownload.split(' ');
+        const refresh = () => document.dispatchEvent(new CustomEvent('custos:refresh'));
+        const controller = new AbortController();
+        const show = (message, error = false) => {
+            result.setAttribute('role', error ? 'alert' : 'status');
+            result.textContent = message;
+        };
+        let finished = false;
+        const finish = (ok, message) => {
+            if (finished) return;
+            finished = true;
+            clearTimeout(limit);
+            document.removeEventListener('custos:catalog', check);
+            ready(form);
+            show(message, !ok);
+            if (ok) {
+                // Keep the old action disabled until the row with the saved version arrives.
+                form.querySelector('button').disabled = true;
+                setTimeout(() => {
+                    if (result.textContent === message) result.textContent = '';
+                    if (form.isConnected) form.querySelector('button').disabled = false;
+                }, 15000);
+            }
+            refresh();
+        };
+        // A proxy can close a long POST before PHP has finished. Only the exact saved files confirm it.
+        // Never repeat a POST automatically or infer success from a button disappearing on a channel change.
+        const check = ({ detail: files }) => {
+            if (keys.every(key => files.has(key))) finish(true, messages.saved);
+        };
+        let limit = setTimeout(() => {
+            controller.abort();
+            finish(false, messages.uncertain);
+        }, keys[0].startsWith('installer:') ? 610000 : 310000);
+        show(messages.downloading);
+        document.addEventListener('custos:catalog', check);
+        try {
+            const response = await fetch(form.action, {
+                method: 'POST', credentials: 'same-origin', cache: 'no-store', body: new FormData(form),
+                headers: { 'X-Custos-Download': '1' }, signal: controller.signal, redirect: 'error',
+            });
+            if (response.status >= 400 && response.status < 500 && response.status !== 408) {
+                finish(false, messages.rejected);
+                return;
+            }
+            if (!response.ok) throw new Error('HTTP ' + response.status);
+            const data = await response.json();
+            if (typeof data.ok !== 'boolean' || typeof data.message !== 'string') throw new Error('Invalid response');
+            finish(data.ok, data.message);
+        } catch {
+            if (finished) return;
+            show(messages.confirming);
+            // Allow four more normal polls, then leave the choice to retry with the operator.
+            clearTimeout(limit);
+            limit = setTimeout(() => finish(false, messages.uncertain), 60000);
+            refresh();
         }
     };
     document.addEventListener('submit', (event) => {
@@ -219,10 +279,9 @@ const drawRing = (ring, p) => {
             button.classList.add('busy');
             button.setAttribute('aria-busy', 'true');
         }
-        if (form.hasAttribute('data-server-download') && window.navigation) {
-            window.navigation.addEventListener('navigate', ({ signal }) => {
-                signal.addEventListener('abort', () => ready(form), { once: true });
-            }, { once: true });
+        if (form.hasAttribute('data-server-download') && window.fetch && window.AbortController) {
+            event.preventDefault();
+            download(form);
         } else {
             setTimeout(() => ready(form), 10000);
         }
@@ -610,7 +669,7 @@ document.addEventListener('change', (event) => {
         const field = event.target;
         if (field instanceof Element && field.matches('input, select, textarea')) {
             const part = field.closest('[data-part]');
-            if (part) {
+            if (part && part.dataset.part !== 'saved-files') {
                 part.setAttribute('data-touched', '');
             }
         }
@@ -657,7 +716,9 @@ document.addEventListener('change', (event) => {
         }
         const open = new Map(folds(part).map((el, i) => [foldKey(el, i), el.open]));
         const before = snapshot(part);
+        const receipt = part.querySelector('.catalog-result:not(:empty)');
         part.innerHTML = html;
+        if (receipt) part.querySelector('.catalog-result')?.replaceWith(receipt);
         last.set(part, html);
         folds(part).forEach((el, i) => {
             const was = open.get(foldKey(el, i));
@@ -740,9 +801,12 @@ document.addEventListener('change', (event) => {
         for (const el of doc.querySelectorAll('[data-nav-count]')) {
             counts[el.getAttribute('data-nav-count')] = parseInt(el.textContent, 10) || 0;
         }
-        return { parts, bell: bell ? parseInt(bell.textContent, 10) || 0 : undefined, counts };
+        const files = doc.getElementById('saved-files');
+        const saved = files && new Set([...files.querySelectorAll('[data-saved-file]')].map(el => el.dataset.savedFile));
+        return { parts, bell: bell ? parseInt(bell.textContent, 10) || 0 : undefined, counts, saved };
     };
 
+    let requested = false;
     const refresh = async () => {
         if (busy || document.hidden) {
             return;
@@ -750,10 +814,11 @@ document.addEventListener('change', (event) => {
         busy = true;
         try {
             const data = await fetchFresh();
-            if (data === null) {
+            if (data === null || requested) {
                 return;
             }
             offline(false);
+            if (data.saved) document.dispatchEvent(new CustomEvent('custos:catalog', { detail: data.saved }));
             // A question or a small form open over the page: its button may belong to a part, so nothing moves.
             if (document.querySelector('dialog[open]')) {
                 return;
@@ -774,9 +839,21 @@ document.addEventListener('change', (event) => {
             offline(true);
         } finally {
             busy = false;
+            if (requested) {
+                requested = false;
+                refresh();
+            }
         }
     };
 
+    // Discard a poll started before a completed transfer and coalesce concurrent completions.
+    document.addEventListener('custos:refresh', () => {
+        if (busy) requested = true;
+        else refresh();
+    });
+    document.addEventListener('submit', event => {
+        if (pressedOn && event.target.contains(pressedOn)) pressedOn = null;
+    });
     setInterval(refresh, every);
     document.addEventListener('visibilitychange', () => {
         if (!document.hidden) {
@@ -978,8 +1055,8 @@ document.addEventListener('change', (event) => {
     const tools = saved.querySelector('[data-saved-tools]');
     const search = saved.querySelector('[data-saved-search]');
     const bulk = document.getElementById('saved-files-delete');
-    const rows = [...saved.querySelectorAll('[data-saved-file]')];
-    const boxes = [...saved.querySelectorAll('input[name="files[]"]')];
+    let rows = [];
+    let boxes = [];
     const storageKey = 'custos-saved-files:' + window.location.pathname;
     const selected = () => boxes.filter(box => box.checked).map(box => box.value);
 
@@ -993,7 +1070,7 @@ document.addEventListener('change', (event) => {
         for (const group of saved.querySelectorAll('.catalog-files')) {
             group.hidden = !group.querySelector('[data-saved-file]:not([hidden])');
         }
-        saved.querySelector('[data-saved-no-matches]').hidden = rows.some(row => !row.hidden);
+        saved.querySelector('[data-saved-no-matches]').hidden = !rows.length || rows.some(row => !row.hidden);
     };
 
     if (tools) {
@@ -1006,14 +1083,23 @@ document.addEventListener('change', (event) => {
             bulk.dataset.confirm = confirmation.replace('{n}', n);
             submit.disabled = n === 0;
         };
-        for (const box of boxes) {
-            box.hidden = false;
-        }
-        tools.hidden = false;
+        const bindRows = () => {
+            const keep = new Set(selected());
+            rows = [...saved.querySelectorAll('[data-saved-file]')];
+            boxes = [...saved.querySelectorAll('input[name="files[]"]')];
+            for (const box of boxes) {
+                box.hidden = false;
+                box.checked = keep.has(box.value);
+            }
+            tools.hidden = !rows.length;
+            filter();
+            syncSelection();
+        };
+        document.addEventListener('custos:parts', bindRows);
         search.addEventListener('input', filter);
         saved.addEventListener('change', syncSelection);
         window.addEventListener('pageshow', syncSelection);
-        syncSelection();
+        bindRows();
     }
 
     document.addEventListener('submit', event => {

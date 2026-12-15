@@ -228,7 +228,7 @@ final class Agents
             ? (string) $agent['edition'] : null;
     }
 
-    /** The Linux installation is for display only. All variants still use the same edition for updates. */
+    /** A native desktop install needs a descriptor inside the common Linux update ZIP. */
     private static function linuxClient(array $info): ?string
     {
         $client = $info['linux_client'] ?? null;

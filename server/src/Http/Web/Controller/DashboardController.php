@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace Custos\Http\Web\Controller;
 
-use Custos\Domain\Agents;
+use Custos\Domain\Packages;
 use Custos\Domain\StorageAnalytics;
 use Custos\Http\Response;
 use Custos\Http\Web\Controller;
@@ -77,8 +77,7 @@ final class DashboardController extends Controller
                  WHERE status = 'approved' AND sevenzip_version IS NOT NULL AND edition = ''
                  GROUP BY sevenzip_version"
             )),
-            'currentVersion' => $app->packages()->current()['version'] ?? null,
-            'editionVersions' => array_combine(Agents::EDITIONS, array_map(fn($kind) => $app->packages()->current($kind)['version'] ?? null, Agents::EDITIONS)),
+            'currentPackages' => array_combine(Packages::PROGRAM_KINDS, array_map($app->packages()->current(...), Packages::PROGRAM_KINDS)),
             'latestSevenZip' => $app->updateWatch()->latestSevenZip()['version'] ?? null,
             'unread' => $app->notices()->unreadCount(),
         ];

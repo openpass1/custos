@@ -51,7 +51,7 @@ $copy = fn(string $id, string $value, int $size = 72): string => '<span class="c
 </section>
 <section class="panel" id="clients">
     <div class="connect-head"><h2><?= e(t('connect.download')) ?></h2>
-        <a href="<?= e(url('/updates')) ?>#package-catalog-title"><?= e(t('connect.manage')) ?> <?= icon('forward') ?></a></div>
+        <a href="<?= e(url('/updates', ['installers' => '1'])) ?>#new-machines"><?= e(t('connect.manage')) ?> <?= icon('forward') ?></a></div>
     <p class="hint"><?= e(t('connect.local')) ?></p>
     <div class="connect-platforms">
         <?php foreach (['Windows' => ['windows', 'legacy'], 'macOS' => ['macos'], 'Linux Desktop' => Installers::PARTS['desktop']] as $platform => $variants): ?>
@@ -74,7 +74,7 @@ $copy = fn(string $id, string $value, int $size = 72): string => '<span class="c
                             <?php if ($variant === 'macos'): ?><p class="note connect-permission"><?= e(t('connect.mac_access')) ?></p><?php endif ?>
                         <?php else: ?>
                             <p class="note"><?= e(t('connect.missing', ['variant' => t('connect.' . $variant)])) ?></p>
-                            <a href="<?= e(url('/updates')) ?>#package-catalog-title"><?= e(t('install.linux.to_updates')) ?></a>
+                            <a href="<?= e(url('/updates', ['installers' => '1'])) ?>#new-machines"><?= e(t('install.linux.to_updates')) ?></a>
                         <?php endif ?>
                     </div>
                 <?php endforeach ?>

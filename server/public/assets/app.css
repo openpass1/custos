@@ -760,11 +760,14 @@ dl.props dd { margin: 0; overflow-wrap: anywhere; }
 .package-catalog :is(th, td) { vertical-align: middle; }
 .package-catalog tbody th { min-width: 110px; }
 .catalog-versions { overflow-wrap: anywhere; }
-.catalog-stored button.link { display: inline-flex; min-height: 32px; text-align: left; }
+.package-catalog .catalog-action { width: 25%; overflow-wrap: anywhere; }
+.catalog-action > .note { display: inline-flex; align-items: center; gap: 5px; }
+.catalog-result:not(:empty) { font-size: 13px; margin-top: 5px; color: var(--md-on-surface-variant); }
+.catalog-result[role="alert"]:not(:empty) { color: var(--md-error); }
 .catalog-cell-label { display: none; }
 .catalog-disclosure > summary { color: var(--md-primary); font-weight: 500; }
 .catalog-disclosure > p { padding-top: var(--updates-gap); }
-#saved-files { scroll-margin-top: 76px; }
+#new-machines, #saved-files { scroll-margin-top: 76px; }
 .catalog-saved-tools {
     position: sticky; top: 64px; z-index: 1; background: var(--bg-here);
     display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; padding: 12px 0;
@@ -790,6 +793,8 @@ dl.props dd { margin: 0; overflow-wrap: anywhere; }
     }
     .package-catalog tbody :is(th, td) { min-width: 0; padding: 0; border: 0; overflow-wrap: anywhere; }
     .package-catalog :is(th, .catalog-action) { grid-column: 1 / -1; }
+    .package-catalog .catalog-action { width: auto; }
+    #new-machines .package-catalog tbody tr { grid-template-columns: repeat(2, minmax(0, 1fr)); }
     .catalog-cell-label { display: block; color: var(--md-on-surface-variant); font-size: 12px; }
 }
 
@@ -963,7 +968,6 @@ form.stack label.check, form.stack label .check { flex-direction: row; }
 .connect-platform .connect-permission { margin: 12px 0 0; }
 .connect-details { margin: 16px 0; }
 .connect-details summary { margin-bottom: 8px; }
-.catalog-action form:has([name="include_installers"]) { display: grid; gap: 8px; justify-items: start; }
 /* The steps after a command (page Install). */
 ol.steps { margin: 16px 0 12px; padding-left: 22px; }
 ol.steps li { margin: 4px 0; }
