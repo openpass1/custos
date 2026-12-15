@@ -41,6 +41,27 @@ public sealed class ApplicationDiscoveryTests
     }
 
     [Fact]
+    public void A_common_json_filename_is_insufficient_but_any_application_evidence_keeps_the_warning()
+    {
+        var profile = ProfileReader.Parse(System.Text.Encoding.UTF8.GetBytes(ProfileReaderTests.Example()));
+        string root = TestPlace.NewFolder("unrelated");
+        string path = Path.Combine(Directory.CreateDirectory(Path.Combine(root, "config")).FullName, "service.json");
+        AppDefinition? Find() => ProfileDiscovery.Find(profile, root, new AppFiles(root, Token));
+        foreach (string text in new[] { "{}", "[1]", "{", """{"driver":"mysql"}""", """{"DbHost":"localhost"}""",
+            """{"ignored":1,"ignored":2}""" })
+        {
+            File.WriteAllText(path, text);
+            Assert.Throws<ApplicationPlanException>(() => Find());
+        }
+        File.WriteAllText(path, """{"theme":"blue","mail":{"driver":"smtp"}}""");
+        Assert.Null(Find());
+        // Explicit selection must still refuse this same unrelated configuration.
+        Assert.Throws<ApplicationPlanException>(() => ProfileDiscovery.Read(profile, root, new AppFiles(root, Token)));
+        Directory.CreateDirectory(Path.Combine(root, "documents"));
+        Assert.Throws<ApplicationPlanException>(() => Find());
+    }
+
+    [Fact]
     public void One_opt_in_search_handles_different_apps_external_data_and_overlapping_scopes()
     {
         var lab = new ApplicationLab();

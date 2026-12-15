@@ -11,8 +11,11 @@ internal static class JsonDatabaseConfig
     private const int FileLimit = 256 * 1024; // Same byte budget as AppFiles.
     private static readonly UTF8Encoding Utf8 = new(false, true);
 
-    internal static AppDatabase? Parse(string? json, DatabaseKeys keys)
+    internal static AppDatabase? Parse(string? json, DatabaseKeys keys) => Parse(json, keys, out _);
+
+    internal static AppDatabase? Parse(string? json, DatabaseKeys keys, out bool unrelated)
     {
+        unrelated = false;
         if (json is null or { Length: 0 or > FileLimit } || keys is null)
         {
             return null;
@@ -36,8 +39,19 @@ internal static class JsonDatabaseConfig
             var root = document.RootElement;
             // Lookups require the exact spelling. A second spelling of a selected key would
             // let a case-insensitive consumer interpret a different endpoint.
-            if (root.ValueKind != JsonValueKind.Object || root.EnumerateObject().Count(p => fields.Contains(p.Name)) != fields.Count
-                || !root.TryGetProperty(keys.Port, out var port)
+            if (root.ValueKind != JsonValueKind.Object)
+            {
+                return null;
+            }
+            int matching = root.EnumerateObject().Count(p => fields.Contains(p.Name));
+            if (matching != fields.Count)
+            {
+                // A valid nonempty object with none of the mapped keys can be another
+                // product's config.json. Truncated, empty and partial inputs stay unresolved.
+                unrelated = matching == 0 && root.GetPropertyCount() > 0;
+                return null;
+            }
+            if (!root.TryGetProperty(keys.Port, out var port)
                 || port.ValueKind != JsonValueKind.Number || !port.TryGetInt32(out int number) || number is < 1 or > 65535)
             {
                 return null;

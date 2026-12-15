@@ -111,7 +111,13 @@ public sealed class ExternalProfileLabTests
     {
         await using var agent = new ServiceFixture();
         await agent.InitializeAsync();
-        var report = await agent.RequestAsync(AnalysisRequest.Method, new AnalysisRequest([]) { Discover = [Root] },
+        // A different product's valid JSON in the parent directory must not shadow the child.
+        if (!site)
+        {
+            string marker = Path.Combine("/work", profile.Config!.Path);
+            File.WriteAllText(marker, """{"theme":"green","cache":true}""");
+        }
+        var report = await agent.RequestAsync(AnalysisRequest.Method, new AnalysisRequest([]) { Discover = ["/work"] },
             AnalysisJson.Default.AnalysisRequest, AnalysisJson.Default.AnalysisReport);
         Assert.False(report.DatabaseConnectionAttempted || report.SnapshotCreated);
         var review = Assert.IsType<ApplicationReview>(report.Applications);

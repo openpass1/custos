@@ -115,8 +115,10 @@ internal sealed class ApplicationDiscovery(CancellationToken token)
             var pin = profile.Pin.Publisher is null ? null : profile.Pin;
             try
             {
-                var app = ProfileDiscovery.Read(profile, root, input);
-                _matches.Add(new(app with { Installed = pin }, [marker], input.Incomplete));
+                if (ProfileDiscovery.Find(profile, root, input) is { } app)
+                {
+                    _matches.Add(new(app with { Installed = pin }, [marker], input.Incomplete));
+                }
             }
             catch (ApplicationPlanException)
             {
