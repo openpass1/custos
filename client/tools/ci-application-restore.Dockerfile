@@ -15,6 +15,12 @@ USER root
 RUN groupadd --system admin && usermod -a -G admin lab
 USER lab
 
+# Separate database/agent server. The app container shares only loopback and its own /work volume.
+FROM signed AS profiles
+USER root
+RUN usermod -u 1000 lab && install -d -o lab -g lab -m 0700 /work /sets /receipts
+USER lab
+
 # Use the same pristine application code on both servers. Never run the Docker entrypoint.
 FROM nextcloud:32.0.5-fpm@sha256:622ed3dd5d63a78c52c6879f98ef2fea9a6313a5e205189fc89b1412c893e732 AS distribution
 FROM signed AS nextcloud

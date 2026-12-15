@@ -7,7 +7,10 @@ namespace Custos.Linux.Profiles;
 // operation, never by profile name, a script or a command supplied in JSON.
 internal static class ProfileDiscovery
 {
-    internal static AppDefinition Read(ApplicationProfile profile, string root, AppFiles files)
+    internal static AppDefinition Read(ApplicationProfile profile, string root, AppFiles files) =>
+        Find(profile, root, files) ?? throw new ApplicationPlanException("database");
+
+    internal static AppDefinition? Find(ApplicationProfile profile, string root, AppFiles files)
     {
         var definition = profile.Discovery switch
         {
@@ -17,6 +20,18 @@ internal static class ProfileDiscovery
             ProfileStep.JsonDatabase when profile.Config is { } config => Json(profile.Id, root, files, config),
             _ => throw new ApplicationPlanException("unavailable"),
         };
+        if (definition is null)
+        {
+            // A common filename alone must not end the search above real installations.
+            // Any required path or incomplete probe still warrants a blocked finding.
+            bool evidence = profile.Includes.Any(item => item.IsFile
+                ? files.HasFile(Path.Combine(root, item.Path)) : files.HasDirectory(Path.Combine(root, item.Path)));
+            if (!evidence && !files.Incomplete)
+            {
+                return null;
+            }
+            throw new ApplicationPlanException("database");
+        }
         var additional = profile.Includes.Select(item =>
             new AppPath(item.IsFile ? "profile_file" : "profile_directory", Path.Combine(root, item.Path)));
         return definition with { Kind = profile.Id, Paths = [.. definition.Paths, .. additional] };
@@ -27,12 +42,12 @@ internal static class ProfileDiscovery
             null, ["wp_config_unsupported"])
         : WordPressConfig.Parse(root, text);
 
-    private static AppDefinition Json(string id, string root, AppFiles files, ProfileConfig config)
+    private static AppDefinition? Json(string id, string root, AppFiles files, ProfileConfig config)
     {
         string path = Path.Combine(root, config.Path);
-        var db = JsonDatabaseConfig.Parse(files.Read(path), config.Keys)
-            ?? throw new ApplicationPlanException("database");
-        return new(id, root, [new("config", path)], db, []);
+        var db = JsonDatabaseConfig.Parse(files.Read(path), config.Keys, out bool unrelated);
+        if (unrelated) return null;
+        return new(id, root, [new("config", path)], db ?? throw new ApplicationPlanException("database"), []);
     }
 
     internal static (StrictCapturePlan Plan, string Fingerprint) Strict(ApplicationProfile profile, CancellationToken token)

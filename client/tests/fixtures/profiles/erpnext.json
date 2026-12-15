@@ -1,0 +1,26 @@
+{
+  "schema": 1,
+  "id": "erpnext",
+  "revision": 1,
+  "name": "ERPNext 15 · Frappe · MariaDB",
+  "operations": [
+    {
+      "op": "database.json",
+      "version": 1,
+      "path": "site_config.json",
+      "keys": {
+        "engine": "db_type",
+        "host": "db_host",
+        "port": "db_port",
+        "name": "db_name"
+      }
+    },
+    { "op": "include.directory", "version": 1, "path": "private" },
+    { "op": "include.directory", "version": 1, "path": "public" },
+    { "op": "capture.logical", "version": 1 }
+  ],
+  "restore": {
+    "en": "On an isolated bench with the same Frappe and ERPNext versions, restore MariaDB, site_config.json, private and public. Check the item group hierarchy and compare the public and private attachments.",
+    "ru": "На изолированном стенде с теми же версиями Frappe и ERPNext восстановите MariaDB, site_config.json и каталоги private и public. Проверьте иерархию групп товаров и сверьте открытое и закрытое вложения."
+  }
+}

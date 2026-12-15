@@ -209,7 +209,7 @@ public sealed class ApplicationRestoreLabTests
             Assert.Equal("database", Assert.Throws<ApplicationPlanException>(() => Plan()).Reason);
             server.Include = [database];
             Assert.All(template.Destinations, d => Assert.Empty(Directory.GetFileSystemEntries(d.Path)));
-            await BackupViaAgent(template, kind, $"{Lab}/{root}");
+            await BackupViaAgent(template, kind, $"{Lab}/{root}", kind == SignedSite ? "evidence.txt" : "custos-evidence.bin");
             return;
         }
         var prepared = Plan();
@@ -293,6 +293,12 @@ public sealed class ApplicationRestoreLabTests
                            {"op":"capture.logical","version":1}],
              "restore":{"en":"Verify the page and upload.","ru":"Проверьте страницу и файл."}}
             """u8.ToArray();
+        await InstallProfile(SignedSite, source);
+    }
+
+    internal static async Task InstallProfile(string kind, byte[] source)
+    {
+        Assert.False(TestPlace.Installed);
         using var key = ECDsa.Create(ECCurve.NamedCurves.nistP256);
         string publisher = Convert.ToHexString(SHA256.HashData(key.ExportSubjectPublicKeyInfo()));
         var request = new ProfileRequest("install", Package: SignedProfileTests.Sign(key, source), Trust: publisher);
@@ -302,7 +308,7 @@ public sealed class ApplicationRestoreLabTests
         Assert.Equal("preview", preview.State);
         Assert.Equal(source, preview.Source);
         Assert.Equal("installed", (await Submit(request with { Accept = preview.Approval })).State);
-        Assert.Equal(publisher, ProfileCatalog.Resolve(SignedSite)?.Pin.Publisher);
+        Assert.Equal(publisher, ProfileCatalog.Resolve(kind)?.Pin.Publisher);
 
         Task<ProfileResponse> Submit(ProfileRequest value) =>
             agent.RequestAsync(ProfileRequest.Method, value, ProfileJson.Default.ProfileRequest, ProfileJson.Default.ProfileResponse);
@@ -310,10 +316,11 @@ public sealed class ApplicationRestoreLabTests
 
     // Only the isolated fixture user belongs to the container's local admin group.
     // Use the ordinary IPC, approval, vault, queue and verification paths for the exported set.
-    private static async Task BackupViaAgent(TaskDefinition template, string kind, string root)
+    internal static async Task BackupViaAgent(TaskDefinition template, string kind, string root, string victimName,
+        string[]? expectedSources = null)
     {
         Assert.False(TestPlace.Installed);
-        template.Enabled = kind == SignedSite;
+        template.Enabled = kind != "nextcloud";
         template.Schedule = new() { Type = ScheduleTypes.Manual, CatchUp = false };
         template.Name = "Source";
         TaskDefinition saved;
@@ -330,6 +337,13 @@ public sealed class ApplicationRestoreLabTests
             var preview = await Send(first, request);
             Assert.True(Commands.MatchesApplication(request, source, preview));
             Assert.Equal(targets, preview.Task!.Destinations.Select(d => (d.Id, d.Path)));
+            if (expectedSources is not null)
+            {
+                Assert.Equal(expectedSources.Order(StringComparer.Ordinal),
+                    preview.Task.Sources.Select(s => s.Path).Order(StringComparer.Ordinal));
+                Assert.Equal(ProfileCatalog.Resolve(kind)!.Pin, preview.Profile);
+                Assert.Equal("custoslab", Assert.Single(Assert.Single(preview.Task.DbServers).Include));
+            }
             var accept = request with { Accept = preview.PlanId };
             var confirmed = await Send(first, accept);
             Assert.True(Commands.MatchesApplication(accept, source, confirmed));
@@ -358,7 +372,7 @@ public sealed class ApplicationRestoreLabTests
         File.WriteAllLines($"/receipts/{kind}.receipt", [saved.Id, saved.Application!.PlanId, receipt.ManifestSha256]);
 
         var victim = Assert.Single(SetCatalog.Scan(targets[1].Path, saved.Id));
-        File.Delete(Assert.Single(Directory.EnumerateFiles(victim.Location, kind == SignedSite ? "evidence.txt" : "custos-evidence.bin", SearchOption.AllDirectories)));
+        File.Delete(Assert.Single(Directory.EnumerateFiles(victim.Location, victimName, SearchOption.AllDirectories)));
         var damaged = (await Send(agent, check)).Status!;
         Assert.Equal(2, Commands.ApplicationExit(damaged));
         Assert.Equal("verified", Assert.Single(damaged.Destinations, d => d.DestinationId == Guid.Parse(targets[0].Id)).State);
@@ -371,18 +385,8 @@ public sealed class ApplicationRestoreLabTests
 
     private static void Restore(string kind, string database, string[] trees, LinuxBackupPlatform platform, CancellationToken token)
     {
-        var receipt = File.ReadAllLines($"/receipts/{kind}.receipt");
-        var sets = SetCatalog.Scan($"/sets/{kind}", receipt[0]);
-        var set = Assert.Single(sets);
-        Assert.Equal("verified", ApplicationSetCheck.Check(set.Location, receipt[0],
-            ApplicationPolicy.Reference(kind, receipt[1], strict: false), receipt[2], token));
-
         string target = TestPlace.NewFolder("restore");
-        var restore = new RestoreEngine(new Log()).Run(new RestoreRequest
-        {
-            Sets = sets, Set = set, TargetFolder = target, Access = new ArchiveAccess(platform.Archives, null),
-        }, token);
-        Assert.True(restore.Status == RunStatuses.Success, restore.ErrorMessage);
+        RestoreInto(kind, database, target, Lab, platform, token);
         if (kind == "nextcloud")
         {
             Assert.False(Directory.Exists(Path.Combine(target, "apps")));
@@ -393,11 +397,28 @@ public sealed class ApplicationRestoreLabTests
         {
             Directory.Move(Path.Combine(target, tree), Path.Combine(Lab, tree));
         }
+    }
+
+    internal static void RestoreInto(string kind, string database, string target, string output,
+        LinuxBackupPlatform platform, CancellationToken token)
+    {
+        var receipt = File.ReadAllLines($"/receipts/{kind}.receipt");
+        var sets = SetCatalog.Scan($"/sets/{kind}", receipt[0]);
+        var set = Assert.Single(sets);
+        Assert.Equal("verified", ApplicationSetCheck.Check(set.Location, receipt[0],
+            ApplicationPolicy.Reference(kind, receipt[1], strict: false), receipt[2], token));
+
+        var restore = new RestoreEngine(new Log()).Run(new RestoreRequest
+        {
+            Sets = sets, Set = set, TargetFolder = target, Access = new ArchiveAccess(platform.Archives, null),
+        }, token);
+        Assert.True(restore.Status == RunStatuses.Success, restore.ErrorMessage);
 
         // The worker imports only this dump. Server accounts are provisioned independently.
-        var dump = Assert.Single(set.Header.Databases, d => !d.IsUsers && d.Name == database);
+        var dump = Assert.Single(set.Header.Databases, d => !d.IsUsers);
+        Assert.Equal(database, dump.Name);
         Assert.True(dump.Ok);
-        File.Move(Path.Combine(target, dump.File!), $"{Lab}/{database}.sql");
+        File.Move(Path.Combine(target, dump.File!), Path.Combine(output, database + ".sql"));
     }
 
     private sealed class Log : IRunLog
