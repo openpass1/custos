@@ -98,7 +98,7 @@
   custos restore help      список наборов и восстановление
   custos cloud help        подключение облачных дисков
   custos update help       канал обновлений агента Linux
-  custos analyze           анализ метаданных и источников БД (analyze --help)
+  custos analyze           поиск приложений, анализ томов и БД (analyze --help)
   custos application help  анализ, согласование и проверка копий приложений
   custos profile help      встроенные профили и локальная проверка описания JSON
   custos snapshots         можно ли делать снимки томов заданий и что сделать, если нельзя
@@ -444,6 +444,9 @@ ssh -N -o ExitOnForwardFailure=yes -L 127.0.0.1:{0}:127.0.0.1:{0} USER@SERVER
   </data>
   <data name="AnalyzeUsage" xml:space="preserve">
     <value>custos analyze [--path /путь]... [--wordpress /сайт]... [--sites /каталог] [--dovecot /папка-конфигурации] [--compare отчёт.json] [--sqlite /файл | --task ИМЯ_ИЛИ_ID [--check-db]] [--json]
+custos analyze --discover [/каталог] [--path /путь]... [--compare отчёт.json] [--task ИМЯ_ИЛИ_ID [--check-db]] [--json]
+
+--discover ищет WordPress, Nextcloud и Dovecot в типовых каталогах. Чтобы ограничить поиск выбранным каталогом и его прямыми подкаталогами, укажите --discover /каталог. Для каждого дополнительного каталога повторите ключ с путём. Поиск не выполняет PHP, не создаёт заданий и не меняет назначения.
 Анализ томов и процессов СУБД для администратора. До 16 локальных путей. --sqlite проверяет только метаданные файла. --check-db открывает базы сохранённого задания, включая удалённые серверы. Выгрузка и восстановление не выполняются.</value>
   </data>
   <data name="AnalyzeBusy" xml:space="preserve">
@@ -638,6 +641,30 @@ ssh -N -o ExitOnForwardFailure=yes -L 127.0.0.1:{0}:127.0.0.1:{0} USER@SERVER
   <data name="AppPlans" xml:space="preserve">
     <value>Планы приложений для проверки</value>
   </data>
+  <data name="AppDiscovery" xml:space="preserve">
+    <value>Поиск приложений на сервере</value>
+  </data>
+  <data name="AppSearchRoots" xml:space="preserve">
+    <value>Область поиска · {0}</value>
+  </data>
+  <data name="AppDiscoveryEmpty" xml:space="preserve">
+    <value>В выбранных каталогах не обнаружено признаков поддерживаемых приложений.</value>
+  </data>
+  <data name="AppEvidence" xml:space="preserve">
+    <value>Признаки установки · {0}</value>
+  </data>
+  <data name="AppDiscoveryPartial" xml:space="preserve">
+    <value>Часть путей в области поиска не удалось проверить.</value>
+  </data>
+  <data name="AppDiscoveryLimit" xml:space="preserve">
+    <value>Достигнут предел числа каталогов или установок. Сузьте область поиска с помощью --discover /каталог.</value>
+  </data>
+  <data name="AppDiscoveryAmbiguous" xml:space="preserve">
+    <value>В одном каталоге найдены признаки разных приложений. Уточните корневой каталог каждого из них.</value>
+  </data>
+  <data name="AppMarkerChanged" xml:space="preserve">
+    <value>Изменились признаки установки</value>
+  </data>
   <data name="AppScope" xml:space="preserve">
     <value>Читаем выбранные настройки и метаданные. Без подключений и копирования.</value>
   </data>
@@ -676,6 +703,18 @@ ssh -N -o ExitOnForwardFailure=yes -L 127.0.0.1:{0}:127.0.0.1:{0} USER@SERVER
   </data>
   <data name="AppConfig" xml:space="preserve">
     <value>Настройки</value>
+  </data>
+  <data name="AppData" xml:space="preserve">
+    <value>Каталог данных</value>
+  </data>
+  <data name="AppThemes" xml:space="preserve">
+    <value>Темы оформления</value>
+  </data>
+  <data name="AppApps" xml:space="preserve">
+    <value>Приложения</value>
+  </data>
+  <data name="AppCustomApps" xml:space="preserve">
+    <value>Дополнительные приложения (уточните, используется ли каталог)</value>
   </data>
   <data name="AppContent" xml:space="preserve">
     <value>Содержимое сайта</value>
@@ -765,7 +804,7 @@ ssh -N -o ExitOnForwardFailure=yes -L 127.0.0.1:{0}:127.0.0.1:{0} USER@SERVER
     <value>Без видимых изменений</value>
   </data>
   <data name="AppBlocked" xml:space="preserve">
-    <value>Перед копированием нужна проверка данных</value>
+    <value>Состав копии не подтверждён</value>
   </data>
   <data name="AppDatabaseChanged" xml:space="preserve">
     <value>Изменилось имя базы или адрес сервера</value>
@@ -832,6 +871,45 @@ ssh -N -o ExitOnForwardFailure=yes -L 127.0.0.1:{0}:127.0.0.1:{0} USER@SERVER
   </data>
   <data name="AppMailSqlAmbiguous" xml:space="preserve">
     <value>Для почты найдено несколько возможных источников БД.</value>
+  </data>
+  <data name="AppNcFragments" xml:space="preserve">
+    <value>Дополнительные файлы *.config.php могут переопределять config.php. Уточните действующие настройки.</value>
+  </data>
+  <data name="AppNcRoot" xml:space="preserve">
+    <value>По найденным файлам нельзя подтвердить корневой каталог Nextcloud.</value>
+  </data>
+  <data name="AppNcPath" xml:space="preserve">
+    <value>Проверьте путь к каталогу. Возможна символьная ссылка или неподдерживаемое расположение.</value>
+  </data>
+  <data name="AppNcConfig" xml:space="preserve">
+    <value>Не удалось определить настройки по config.php без выполнения PHP.</value>
+  </data>
+  <data name="AppNcInstalled" xml:space="preserve">
+    <value>Не удалось подтвердить, что установка Nextcloud завершена.</value>
+  </data>
+  <data name="AppNcDatabase" xml:space="preserve">
+    <value>Уточните тип СУБД, имя базы, адрес и порт сервера.</value>
+  </data>
+  <data name="AppNcDataMarker" xml:space="preserve">
+    <value>Не удалось подтвердить наличие обычного файла .ncdata. Проверьте путь к данным и подключение тома.</value>
+  </data>
+  <data name="AppNcData" xml:space="preserve">
+    <value>Уточните путь к данным в параметре datadirectory.</value>
+  </data>
+  <data name="AppNcObjectStore" xml:space="preserve">
+    <value>Обнаружено объектное хранилище. Для полной копии сохраните и его содержимое.</value>
+  </data>
+  <data name="AppNcApps" xml:space="preserve">
+    <value>Проверьте все каталоги приложений из apps_paths.</value>
+  </data>
+  <data name="AppNcStorage" xml:space="preserve">
+    <value>Уточните дополнительные настройки хранилищ и шифрования.</value>
+  </data>
+  <data name="AppNcLive" xml:space="preserve">
+    <value>Режим обслуживания не подтверждён. Файлы и записи в базе могут меняться во время копирования.</value>
+  </data>
+  <data name="AppNcReview" xml:space="preserve">
+    <value>Для Nextcloud доступен только анализ. Проверьте активную конфигурацию (NEXTCLOUD_CONFIG_DIR), приложения, внешние хранилища, шифрование, ключи и согласованность файлов с базой.</value>
   </data>
   <data name="AppExpected" xml:space="preserve">
     <value>Ожидался том</value>

@@ -12,8 +12,9 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
-from worker import LAB, SITE, RECEIPTS, URL, initialize, serve, sql
+from worker import LAB, RECEIPTS, URL, initialize, serve, sql
 
+SITE = LAB / "www" / "site"
 NAME = "custos-evidence.bin"
 OWNER = "editor"
 READER = "reader"
@@ -73,16 +74,8 @@ def seed_site():
     occ("user:add", "--password-from-env", READER, env={**os.environ, "OC_PASS": "fixture-" + READER})
     exercise(True)
 
-    # Quiesce writes before discovery. Only extract non-secret values from this known lab instance.
+    # Quiesce writes before discovery. CUSTOS reads the native installation itself.
     occ("maintenance:mode", "--on")
-    fields = {key: occ("config:system:get", key) for key in ("dbtype", "dbname", "dbhost", "datadirectory")}
-    if fields.pop("datadirectory") != str(SITE / "data"):
-        raise RuntimeError("Unsupported data layout")
-    host, _, port = fields["dbhost"].partition(":")
-    fields.update(dbhost=host, dbport=int(port or occ("config:system:get", "dbport")))
-    if fields != dict(dbtype="mysql", dbname="cloud", dbhost="127.0.0.1", dbport=14306):
-        raise RuntimeError("Unexpected database configuration")
-    (SITE / "database.json").write_text(json.dumps(fields))
 
 
 def restore_site():
@@ -101,6 +94,22 @@ def restore_site():
         raise RuntimeError("Inconsistent recovered Nextcloud instance")
     occ("maintenance:mode", "--off")
     exercise(False)
+
+
+def check_stock_apps():
+    # The test profile does not archive shipped code. Refuse to rely on a clean
+    # installation if an app was added, removed or modified under apps/.
+    subprocess.run(["diff", "-qr", "--no-dereference", "/nextcloud/apps", SITE / "apps"],
+                   check=True, stdout=subprocess.DEVNULL)
+    print("PASS Nextcloud apps match the clean distribution", flush=True)
+
+
+def custos(phase):
+    subprocess.run(["/dotnet/dotnet", "/tests/Custos.Linux.Tests.dll", "-noColor", "-failSkips",
+                    "-method", "Custos.Linux.Tests.ApplicationRestoreLabTests.Transfer_nextcloud_with_the_test_only_profile"],
+                   env={**os.environ, "CUSTOS_NEXTCLOUD_LAB": phase}, check=True)
+    if not (LAB / f"{phase}.passed").is_file():
+        raise RuntimeError("The Nextcloud test did not run")
 
 
 def main(phase):
@@ -129,14 +138,15 @@ def main(phase):
         """)
         if phase == "backup":
             seed_site()
-        subprocess.run(["/dotnet/dotnet", "/tests/Custos.Linux.Tests.dll", "-noColor", "-failSkips",
-                        "-method", "Custos.Linux.Tests.ApplicationRestoreLabTests.Transfer_nextcloud_with_the_test_only_profile"],
-                       env={**os.environ, "CUSTOS_NEXTCLOUD_LAB": phase}, check=True)
-        if not (LAB / f"{phase}.passed").is_file():
-            raise RuntimeError("The Nextcloud test did not run")
+            check_stock_apps()
+        custos(phase)
         if phase == "restore":
             restore_site()
+            check_stock_apps()
+            custos("rediscover")
+            print("PASS Nextcloud rediscovered on the live restored site without database.json", flush=True)
         else:
+            print("PASS Nextcloud discovered in maintenance mode, five directories and MariaDB, no secrets in report", flush=True)
             print("PASS Nextcloud damaged second copy refused", flush=True)
 
 

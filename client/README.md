@@ -408,6 +408,13 @@ plan again using `--replace`. An agent predating the catalog cannot run these ne
 Only the operator selects destinations. Profiles cannot change them or run commands.
 Monitor shows the status of new profile IDs without granting remote control.
 
+**Discover Linux installations.** Run `sudo custos analyze --discover` to look for WordPress,
+Dovecot and Nextcloud in conventional locations. To replace the defaults, use
+`sudo custos analyze --discover /srv/sites --discover /etc/dovecot`. The agent checks each root
+and its immediate children. Review the installation markers, volumes, database details and
+gaps before planning a backup. Nextcloud supports discovery only.
+[Scope and report comparison (Russian)](../docs/application-profiles.ru.md#найти-установки-на-сервере).
+
 **WordPress and Dovecot plans for manual review.** Only application flags opt in to reading selected local
 configuration files. No application is launched. The report includes configured database names and endpoints.
 Keep it private. Passwords, configuration text and message bodies are omitted.

@@ -98,7 +98,7 @@ Usage:
   custos restore help      list and restore backup sets
   custos cloud help        connect to cloud drives
   custos update help       manage the Linux agent update channel
-  custos analyze           inspect local metadata and database sources (analyze --help)
+  custos analyze           find applications and inspect volumes and databases (analyze --help)
   custos application help  inspect, review, approve or check an application backup
   custos profile help      list built-in profiles and validate a JSON description offline
   custos snapshots         whether the volumes of the tasks can have snapshots, and what to do if not
@@ -444,6 +444,9 @@ Changing the channel, checking and installing require local administrator rights
   </data>
   <data name="AnalyzeUsage" xml:space="preserve">
     <value>custos analyze [--path /path]... [--wordpress /site]... [--sites /parent] [--dovecot /config-folder] [--compare report.json] [--sqlite /file | --task NAME_OR_ID [--check-db]] [--json]
+custos analyze --discover [/folder] [--path /path]... [--compare report.json] [--task NAME_OR_ID [--check-db]] [--json]
+
+--discover looks for WordPress, Nextcloud and Dovecot in standard locations. Use --discover /folder to search that directory and its immediate subdirectories instead. Repeat with a path for each additional location. Discovery does not execute PHP, create tasks or change destinations.
 Inspect mounts and database processes as administrator. Up to 16 local paths. --sqlite checks file metadata only. --check-db explicitly opens the saved task's databases, including remote servers. No exports or restore tests.</value>
   </data>
   <data name="AnalyzeBusy" xml:space="preserve">
@@ -638,6 +641,30 @@ Inspect mounts and database processes as administrator. Up to 16 local paths. --
   <data name="AppPlans" xml:space="preserve">
     <value>Application plans for review</value>
   </data>
+  <data name="AppDiscovery" xml:space="preserve">
+    <value>Local application discovery</value>
+  </data>
+  <data name="AppSearchRoots" xml:space="preserve">
+    <value>Search locations · {0}</value>
+  </data>
+  <data name="AppDiscoveryEmpty" xml:space="preserve">
+    <value>No supported applications identified in these locations.</value>
+  </data>
+  <data name="AppEvidence" xml:space="preserve">
+    <value>Identified by · {0}</value>
+  </data>
+  <data name="AppDiscoveryPartial" xml:space="preserve">
+    <value>Some paths in the search area could not be checked.</value>
+  </data>
+  <data name="AppDiscoveryLimit" xml:space="preserve">
+    <value>The search reached its limit for folders or installations. Try a narrower scope with --discover /folder.</value>
+  </data>
+  <data name="AppDiscoveryAmbiguous" xml:space="preserve">
+    <value>Several applications may share this folder. Check the installation roots.</value>
+  </data>
+  <data name="AppMarkerChanged" xml:space="preserve">
+    <value>Installation markers changed</value>
+  </data>
   <data name="AppScope" xml:space="preserve">
     <value>Reading selected configuration and filesystem metadata. No connection or backup requested.</value>
   </data>
@@ -676,6 +703,18 @@ Inspect mounts and database processes as administrator. Up to 16 local paths. --
   </data>
   <data name="AppConfig" xml:space="preserve">
     <value>Configuration</value>
+  </data>
+  <data name="AppData" xml:space="preserve">
+    <value>Data directory</value>
+  </data>
+  <data name="AppThemes" xml:space="preserve">
+    <value>Themes</value>
+  </data>
+  <data name="AppApps" xml:space="preserve">
+    <value>Applications</value>
+  </data>
+  <data name="AppCustomApps" xml:space="preserve">
+    <value>Additional apps directory (check whether in use)</value>
   </data>
   <data name="AppContent" xml:space="preserve">
     <value>Site content</value>
@@ -765,7 +804,7 @@ Inspect mounts and database processes as administrator. Up to 16 local paths. --
     <value>No changes observed</value>
   </data>
   <data name="AppBlocked" xml:space="preserve">
-    <value>Recheck data before copying</value>
+    <value>Backup sources unconfirmed</value>
   </data>
   <data name="AppDatabaseChanged" xml:space="preserve">
     <value>Database name or address changed</value>
@@ -832,6 +871,45 @@ Inspect mounts and database processes as administrator. Up to 16 local paths. --
   </data>
   <data name="AppMailSqlAmbiguous" xml:space="preserve">
     <value>Multiple mail database endpoints require review.</value>
+  </data>
+  <data name="AppNcFragments" xml:space="preserve">
+    <value>Additional *.config.php files may override config.php. Check the effective settings.</value>
+  </data>
+  <data name="AppNcRoot" xml:space="preserve">
+    <value>The installation markers do not confirm the Nextcloud root.</value>
+  </data>
+  <data name="AppNcPath" xml:space="preserve">
+    <value>Check the directory path for symbolic links or unsupported locations.</value>
+  </data>
+  <data name="AppNcConfig" xml:space="preserve">
+    <value>Could not determine settings from config.php without running PHP.</value>
+  </data>
+  <data name="AppNcInstalled" xml:space="preserve">
+    <value>Could not confirm that Nextcloud setup is complete.</value>
+  </data>
+  <data name="AppNcDatabase" xml:space="preserve">
+    <value>Confirm the database engine, name, server address and port.</value>
+  </data>
+  <data name="AppNcDataMarker" xml:space="preserve">
+    <value>Could not confirm .ncdata as a regular file. Check the data path and mount.</value>
+  </data>
+  <data name="AppNcData" xml:space="preserve">
+    <value>Check the data directory specified by datadirectory.</value>
+  </data>
+  <data name="AppNcObjectStore" xml:space="preserve">
+    <value>Object storage detected. A local copy alone cannot cover all files.</value>
+  </data>
+  <data name="AppNcApps" xml:space="preserve">
+    <value>Check every app directory in apps_paths.</value>
+  </data>
+  <data name="AppNcStorage" xml:space="preserve">
+    <value>Review additional storage and encryption settings.</value>
+  </data>
+  <data name="AppNcLive" xml:space="preserve">
+    <value>Maintenance mode is unconfirmed. Files and database records may change during copying.</value>
+  </data>
+  <data name="AppNcReview" xml:space="preserve">
+    <value>Nextcloud discovery is for review only. Check the active configuration (NEXTCLOUD_CONFIG_DIR), apps, external storage, encryption, keys and consistency of files and database.</value>
   </data>
   <data name="AppExpected" xml:space="preserve">
     <value>Expected mount</value>

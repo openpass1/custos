@@ -8,20 +8,48 @@ using Microsoft.Win32.SafeHandles;
 namespace Custos.Linux.Analysis;
 
 /// <summary>One bounded, read-only view of local configuration files. Never follow a link, including in the root.</summary>
-internal sealed partial class AppFiles(string root, CancellationToken token)
+internal sealed partial class AppFiles(string root, MountTable? mounts, CancellationToken token)
 {
+    internal AppFiles(string root, CancellationToken token) : this(root, LinuxInventory.ReadMountTable(token), token) { }
+
     private const int FileLimit = 256 * 1024;
     private const int MatchLimit = 128;
     private const uint Regular = 0x8000;
     private const uint Folder = 0x4000;
     private static readonly UTF8Encoding Utf8 = new(false, true);
-    private readonly MountTable? _mounts = LinuxInventory.ReadMountTable(token);
+    private readonly MountTable? _mounts = mounts;
     private readonly string _prefix = root.TrimEnd('/') + "/";
     private int _remaining = 1024 * 1024;
     private int _entriesLeft = 1024;
     private int _operationsLeft = 512;
 
     public bool Incomplete { get; private set; }
+
+    // Probe a fixed marker without opening its contents. Use the same component and
+    // mount checks as Read/Glob, including for the final component of a scope.
+    internal bool HasFile(string path) => HasKind(path, Regular);
+    internal bool HasDirectory(string path) => HasKind(path, Folder);
+
+    private bool HasKind(string path, uint expected)
+    {
+        token.ThrowIfCancellationRequested();
+        try
+        {
+            Validate(path, pattern: false, allowRoot: expected == Folder);
+            using var parent = OpenDirectory(Path.GetDirectoryName(path)!);
+            if (parent is null)
+            {
+                return false;
+            }
+            using var entry = Pin(parent, path, out uint kind);
+            return entry is not null && kind == expected;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException)
+        {
+            Incomplete = true;
+            return false;
+        }
+    }
 
     public string? Read(string absolutePath)
     {
@@ -72,7 +100,11 @@ internal sealed partial class AppFiles(string root, CancellationToken token)
     }
 
     /// <summary>Match only the last component. Return absolute names of regular files and directories.</summary>
-    public string[] Glob(string absolutePattern)
+    public string[] Glob(string absolutePattern) => Glob(absolutePattern, directoriesOnly: false);
+
+    internal string[] ChildDirectories() => Glob(Path.Combine(root, "*"), directoriesOnly: true);
+
+    private string[] Glob(string absolutePattern, bool directoriesOnly)
     {
         token.ThrowIfCancellationRequested();
         var matches = new List<string>();
@@ -100,8 +132,8 @@ internal sealed partial class AppFiles(string root, CancellationToken token)
                         throw new IOException();
                     }
 
-                    using var child = Pin(parent, path, out _);
-                    if (child is not null)
+                    using var child = Pin(parent, path, out uint kind);
+                    if (child is not null && (!directoriesOnly || kind == Folder))
                     {
                         matches.Add(path);
                     }
@@ -173,10 +205,10 @@ internal sealed partial class AppFiles(string root, CancellationToken token)
         }
     }
 
-    private void Validate(string path, bool pattern)
+    private void Validate(string path, bool pattern, bool allowRoot = false)
     {
         if (--_operationsLeft < 0 || !root.StartsWith('/') || root.Contains("//", StringComparison.Ordinal)
-            || !path.StartsWith(_prefix, StringComparison.Ordinal) || Utf8.GetByteCount(Path.GetFileName(path)) > 255
+            || (!(allowRoot && path == root) && !path.StartsWith(_prefix, StringComparison.Ordinal)) || Utf8.GetByteCount(Path.GetFileName(path)) > 255
             || path.Length >= 4096 || path.EndsWith('/') || path.Any(char.IsControl) || Utf8.GetByteCount(path) >= 4096
             || path.Contains("//", StringComparison.Ordinal) || path.Count(c => c == '/') > 64
             || path.Split('/').Any(piece => piece is "." or "..")

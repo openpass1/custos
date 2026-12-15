@@ -10,19 +10,31 @@ internal static partial class Commands
 {
     private static void WriteApplications(StringBuilder output, ApplicationReview review, StorageInventory storage)
     {
-        output.AppendLine().AppendLine(LinuxStrings.AppPlans);
+        bool discovery = review.Discover is not null;
+        output.AppendLine().AppendLine(discovery ? LinuxStrings.AppDiscovery : LinuxStrings.AppPlans);
+        if (discovery && review.SearchRoots is { Length: > 0 } roots)
+        {
+            output.AppendLine(LinuxStrings.Format(LinuxStrings.AppSearchRoots, string.Join(", ", roots.Select(Terminal))));
+        }
         if (review.Incomplete)
         {
             output.AppendLine(LinuxStrings.AppIncomplete);
+            foreach (string warning in review.SearchWarnings ?? [])
+            {
+                output.AppendLine("  " + AppWords(warning));
+            }
         }
-        if (review.Plans.Length == 0)
+        if (review.Plans.Length == 0 && !review.Incomplete)
         {
-            output.AppendLine(LinuxStrings.AppNoPlans);
+            output.AppendLine(discovery ? LinuxStrings.AppDiscoveryEmpty : LinuxStrings.AppNoPlans);
         }
         foreach (var plan in review.Plans)
         {
-            string product = Terminal(ProfileCatalog.Find(plan.Kind)?.Name ?? plan.Kind);
-            output.AppendLine(CultureInfo.InvariantCulture, $"{product} · {Terminal(plan.Root)} · {AppWords(plan.State)}");
+            output.AppendLine(CultureInfo.InvariantCulture, $"{Product(plan.Kind)} · {Terminal(plan.Root)} · {AppWords(plan.State)}");
+            if (plan.Evidence is { Length: > 0 } evidence)
+            {
+                output.AppendLine("  " + LinuxStrings.Format(LinuxStrings.AppEvidence, string.Join(", ", evidence.Select(Terminal))));
+            }
             foreach (var path in plan.Paths)
             {
                 var fact = storage.Paths.FirstOrDefault(item => item.Path == path.Path);
@@ -60,7 +72,8 @@ internal static partial class Commands
             foreach (var change in changes)
             {
                 string path = change.Path is { } value ? $" · {Terminal(value)}" : "";
-                output.AppendLine(CultureInfo.InvariantCulture, $"  {Terminal(change.Root)} · {AppWords(change.Change)}{path}");
+                string product = discovery ? Product(change.Kind) + " · " : "";
+                output.AppendLine(CultureInfo.InvariantCulture, $"  {product}{Terminal(change.Root)} · {AppWords(change.Change)}{path}");
                 if (change.Expected is { } expected)
                 {
                     output.AppendLine("    " + LinuxStrings.AppExpected + " · " + Mount(expected));
@@ -72,6 +85,8 @@ internal static partial class Commands
             }
         }
         output.AppendLine(LinuxStrings.AppNote).AppendLine();
+
+        static string Product(string kind) => kind == "nextcloud" ? "Nextcloud" : Terminal(ProfileCatalog.Find(kind)?.Name ?? kind);
     }
 
     private static string Mount(VolumeFact volume)
@@ -86,6 +101,10 @@ internal static partial class Commands
         "shared_database" => LinuxStrings.AppSharedDatabase,
         "site" => LinuxStrings.AppSite,
         "config" => LinuxStrings.AppConfig,
+        "data" => LinuxStrings.AppData,
+        "themes" => LinuxStrings.AppThemes,
+        "apps" => LinuxStrings.AppApps,
+        "custom_apps" => LinuxStrings.AppCustomApps,
         "content" => LinuxStrings.AppContent,
         "uploads" => LinuxStrings.AppUploads,
         "mail" => LinuxStrings.AppMail,
@@ -116,6 +135,10 @@ internal static partial class Commands
         "changed" => LinuxStrings.AppChanged,
         "unchanged" => LinuxStrings.AppUnchanged,
         "blocked" => LinuxStrings.AppBlocked,
+        "discovery_ambiguous" => LinuxStrings.AppDiscoveryAmbiguous,
+        "discovery_partial" => LinuxStrings.AppDiscoveryPartial,
+        "discovery_limit" => LinuxStrings.AppDiscoveryLimit,
+        "marker_changed" => LinuxStrings.AppMarkerChanged,
         "database_changed" => LinuxStrings.AppDatabaseChanged,
         "binding_changed" => LinuxStrings.AppBindingChanged,
         "observations_changed" => LinuxStrings.AppObservationsChanged,
@@ -138,6 +161,19 @@ internal static partial class Commands
         "mail_overrides" => LinuxStrings.AppMailOverrides,
         "mail_sql" => LinuxStrings.AppMailSql,
         "mail_sql_ambiguous" => LinuxStrings.AppMailSqlAmbiguous,
+        "nc_config_fragments" => LinuxStrings.AppNcFragments,
+        "nc_unconfirmed_root" => LinuxStrings.AppNcRoot,
+        "nc_path_unsafe" => LinuxStrings.AppNcPath,
+        "nc_config_unsupported" => LinuxStrings.AppNcConfig,
+        "nc_not_installed" => LinuxStrings.AppNcInstalled,
+        "nc_database_unknown" => LinuxStrings.AppNcDatabase,
+        "nc_data_unknown" => LinuxStrings.AppNcData,
+        "nc_data_marker" => LinuxStrings.AppNcDataMarker,
+        "nc_objectstore" => LinuxStrings.AppNcObjectStore,
+        "nc_apps_paths" => LinuxStrings.AppNcApps,
+        "nc_complex_storage" => LinuxStrings.AppNcStorage,
+        "nc_live" => LinuxStrings.AppNcLive,
+        "nc_review" => LinuxStrings.AppNcReview,
         _ => FactWords(code),
     };
 }

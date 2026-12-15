@@ -10,10 +10,13 @@ internal static class LinuxInventory
     // A conventional path is a hint, not proof that a particular application uses the directory.
     private static readonly string[] Hints = ["/var/www", "/etc/dovecot", "/etc/postfix", "/var/vmail", "/usr/local/mgr5/etc", "/opt/zextras"];
 
-    internal static AnalysisReport Collect(string[] paths, CancellationToken token)
+    internal static AnalysisReport Collect(string[] paths, CancellationToken token, bool overviewIfEmpty = true)
     {
         token.ThrowIfCancellationRequested();
-        return new AnalysisReport(DateTimeOffset.UtcNow, ReadStorage(paths, token),
+        var storage = paths.Length == 0 && !overviewIfEmpty
+            ? new StorageInventory("found", "selected", [], [])
+            : ReadStorage(paths, token);
+        return new AnalysisReport(DateTimeOffset.UtcNow, storage,
             DatabaseAssessment.Describe(DatabaseDiscovery.Read("/proc", token), token));
     }
 

@@ -1,4 +1,3 @@
-using System.Net;
 using System.Text;
 using System.Text.Json;
 using Custos.Linux.Profiles;
@@ -56,7 +55,7 @@ internal static class JsonDatabaseConfig
                 return null;
             }
 
-            return ExplicitHost(database.Host) ? database : null;
+            return AppEndpoints.ExplicitHost(database.Host) ? database : null;
 
             string? Literal(string key) =>
                 root.TryGetProperty(key, out var value) && value.ValueKind == JsonValueKind.String ? value.GetString() : null;
@@ -66,20 +65,5 @@ internal static class JsonDatabaseConfig
             // Invalid UTF-8/UTF-16, malformed JSON, unpaired escaped surrogate. Do not log input.
             return null;
         }
-    }
-
-    private static bool ExplicitHost(string host)
-    {
-        if (IPAddress.TryParse(host, out var address))
-        {
-            // IPAddress also accepts legacy IPv4 forms such as 127.1 and octal octets.
-            return !address.Equals(IPAddress.Any) && !address.Equals(IPAddress.IPv6Any)
-                && (host.Contains(':') || host == address.ToString());
-        }
-
-        // localhost may silently select a local socket. Keep DNS literal and never resolve it.
-        return host != "localhost" && host.Any(char.IsAsciiLetter)
-            && host.Split('.').All(label => label.Length is > 0 and <= 63 && label[0] != '-' && label[^1] != '-'
-                && label.All(c => char.IsAsciiLetterOrDigit(c) || c == '-'));
     }
 }
