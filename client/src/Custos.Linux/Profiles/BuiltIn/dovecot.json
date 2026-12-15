@@ -1,0 +1,20 @@
+{
+  "schema": 1,
+  "id": "dovecot",
+  "revision": 1,
+  "name": "Dovecot",
+  "operations": [
+    {
+      "op": "dovecot.config",
+      "version": 1
+    },
+    {
+      "op": "capture.logical",
+      "version": 1
+    }
+  ],
+  "restore": {
+    "en": "Restore the configuration, Maildir and database. Test login and read a message and its attachment over IMAP.",
+    "ru": "Восстановите конфигурацию, Maildir и базу. Проверьте вход, письмо и вложение через IMAP."
+  }
+}

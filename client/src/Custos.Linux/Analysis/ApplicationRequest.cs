@@ -1,6 +1,7 @@
 using System.Text.Json.Serialization;
 using Custos.Core.Model;
 using Custos.Core.Monitor;
+using Custos.Linux.Profiles;
 
 namespace Custos.Linux.Analysis;
 
@@ -35,10 +36,10 @@ internal sealed record ApplicationRequest(string Action, string TaskId, int Revi
         _ => false,
     };
 
-    private bool ValidProfile() => Kind switch
+    private bool ValidProfile() => ProfileCatalog.Find(Kind) switch
     {
-        "wordpress" or "dovecot" => Destination is null && Root is not null && AnalysisRequest.ValidRoot(Root),
-        "carbonio" => Root is null && !Remote && (Destination is null
+        { IsStrict: false } => Destination is null && Root is not null && AnalysisRequest.ValidRoot(Root),
+        { IsStrict: true } => Root is null && !Remote && (Destination is null
             || TaskId is "" && AnalysisRequest.ValidRoot(Destination) && !Custos.Core.Backup.PathVariables.HasVariables(Destination)),
         _ => false,
     };
@@ -49,7 +50,7 @@ internal sealed record ApplicationRequest(string Action, string TaskId, int Revi
 }
 
 internal sealed record ApplicationResponse(string State, string? PlanId = null, TaskDefinition? Task = null,
-    string[]? Notices = null, ApplicationStatus? Status = null);
+    string[]? Notices = null, ApplicationStatus? Status = null, ProfilePin? Profile = null);
 
 [JsonSourceGenerationOptions(PropertyNamingPolicy = JsonKnownNamingPolicy.SnakeCaseLower,
     DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull)]

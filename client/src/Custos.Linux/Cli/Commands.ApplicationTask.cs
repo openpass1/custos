@@ -6,6 +6,7 @@ using Custos.Core.Model;
 using Custos.Core.Monitor;
 using Custos.Core.Text;
 using Custos.Linux.Analysis;
+using Custos.Linux.Profiles;
 using Custos.Service.Platform;
 
 namespace Custos.Linux.Cli;
@@ -47,18 +48,18 @@ internal static partial class Commands
 
         if (!json)
         {
-            Console.WriteLine((check, request.Kind ?? task.Application?.Kind) switch
+            Console.WriteLine((check, ProfileCatalog.IsStrict(request.Kind ?? task.Application?.Kind)) switch
             {
-                (true, "carbonio") => LinuxStrings.AppStrictChecking,
-                (false, "carbonio") => LinuxStrings.AppStrictPlanning,
+                (true, true) => LinuxStrings.AppStrictChecking,
+                (false, true) => LinuxStrings.AppStrictPlanning,
                 (true, _) => LinuxStrings.AppTaskChecking,
                 _ => LinuxStrings.AppTaskConnecting,
             });
         }
         var response = await WithProgramPasswordAsync(session, () => session.RequestAsync(ApplicationRequest.Method,
             request, ApplicationJson.Default.ApplicationRequest, ApplicationJson.Default.ApplicationResponse,
-            check && task.Application?.Kind == "carbonio" ? TimeSpan.FromMinutes(1445)
-                : TimeSpan.FromMinutes(check ? 30 : request.Kind == "carbonio" ? 6 : 2))).ConfigureAwait(false);
+            check && ProfileCatalog.IsStrict(task.Application?.Kind) ? TimeSpan.FromMinutes(1445)
+                : TimeSpan.FromMinutes(check ? 30 : ProfileCatalog.IsStrict(request.Kind) ? 6 : 2))).ConfigureAwait(false);
 
         if (!MatchesApplication(request, task, response))
         {
@@ -113,7 +114,13 @@ internal static partial class Commands
                     case "--name" when request.Name is null:
                         request = request with { Name = value };
                         break;
-                    case "--wordpress" or "--dovecot" when request.Kind is null:
+                    case "--profile" when request.Kind is null:
+                        request = request with { Kind = value };
+                        break;
+                    case "--root" when request.Root is null:
+                        request = request with { Root = value };
+                        break;
+                    case "--wordpress" or "--dovecot" when request.Kind is null && request.Root is null:
                         request = request with { Kind = flag[2..], Root = value };
                         break;
                     case "--replace" when request.ReplaceId is null:
@@ -143,12 +150,14 @@ internal static partial class Commands
             ("check", null, "checked") => response.Task is null && ApplicationChecks.Matches(task, response.Status),
             ("plan", null, "preview") => response.Status is null && ApplicationRequest.ValidDigest(response.PlanId)
                 && response.Task is { Application: null, Sources.Count: > 0, Destinations.Count: > 0 } preview && preview.Name == request.Name
-                && (request.Kind == "carbonio" ? IsStrictTask(preview)
+                && ProfileCatalog.Find(request.Kind) is { } profile
+                && ProfileCatalog.Matches(request.Kind, response.Profile)
+                && (profile.IsStrict ? IsStrictTask(preview)
                     : preview.DbServers is [{ AllDatabases: false, Include.Count: 1 }]),
             ("plan", { } plan, "saved") => response.Status is null && response.Task is
                 { Application: { Version: 1 } app, Sources.Count: 0, DbServers.Count: 0 } saved
                 && app.Kind == request.Kind && app.PlanId == plan && response.PlanId == plan && saved.Name == request.Name
-                && (app.Kind != "carbonio" || IsStrictTask(saved) && app.CredentialId is null)
+                && ProfileCatalog.Find(app.Kind) is { } accepted && (!accepted.IsStrict || IsStrictTask(saved) && app.CredentialId is null)
                 && Guid.TryParseExact(saved.Id, "D", out var id) && id != Guid.Empty
                 && saved.Id != request.TaskId && (request.ReplaceId is null || saved.Id == request.ReplaceId),
             _ => false,
@@ -195,7 +204,7 @@ internal static partial class Commands
         var output = new StringBuilder();
         var plan = response.Task!;
         string name = Terminal(plan.Name);
-        bool strict = request.Kind == "carbonio";
+        bool strict = ProfileCatalog.IsStrict(request.Kind);
         if (response.State == "saved")
         {
             output.AppendLine(LinuxStrings.Format(LinuxStrings.AppTaskSaved, name, plan.Id));
@@ -209,14 +218,12 @@ internal static partial class Commands
             return output.ToString();
         }
 
-        string product = request.Kind switch
+        var profile = ProfileCatalog.Find(request.Kind) ?? throw new ArgumentOutOfRangeException(nameof(request));
+        output.AppendLine(LinuxStrings.Format(LinuxStrings.AppTaskPreview, Terminal(profile.Name), name));
+        if (response.Profile is { } pin)
         {
-            "wordpress" => "WordPress",
-            "dovecot" => "Dovecot",
-            "carbonio" => "Carbonio CE",
-            _ => throw new ArgumentOutOfRangeException(nameof(request)),
-        };
-        output.AppendLine(LinuxStrings.Format(LinuxStrings.AppTaskPreview, product, name));
+            output.AppendLine(LinuxStrings.Format(LinuxStrings.ProfileApproval, profile.Id, pin.Revision, pin.Sha256));
+        }
         if (request.ReplaceId is { } id)
         {
             output.AppendLine(LinuxStrings.Format(LinuxStrings.AppTaskReplace, id, request.ReplaceRevision));
@@ -263,7 +270,7 @@ internal static partial class Commands
     private static string DescribeApplicationCheck(TaskDefinition task, ApplicationStatus status)
     {
         var output = new StringBuilder();
-        bool strict = task.Application?.Kind == "carbonio";
+        bool strict = ProfileCatalog.IsStrict(task.Application?.Kind);
         output.Append(Terminal(task.Name)).Append(" · ").Append(status.Readiness switch
         {
             "ready" => LinuxStrings.AppTaskReady,

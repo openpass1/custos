@@ -99,6 +99,24 @@ jobs:
           echo "Newest glibc symbol: $newest"
           [ "$(printf '%s\n2.28\n' "$newest" | sort -V | tail -n 1)" = 2.28 ]
 
+      - name: Check embedded profiles and an offline example as an ordinary user
+        run: |
+          set -euo pipefail
+          custos profile list
+          custos profile operations
+          for id in wordpress dovecot carbonio; do
+            custos profile show "$id" | cmp - "client/src/Custos.Linux/Profiles/BuiltIn/$id.json"
+            custos profile show "$id" | custos profile validate
+          done
+          custos profile validate < client/tests/fixtures/profiles/office.json
+          if custos profile show office-example > /dev/null; then
+            echo "Validating a description installed it."
+            exit 1
+          fi
+          code=0
+          printf '%s' '{"schema":1,"exec":"invalid"}' | custos profile validate || code=$?
+          test "$code" = 2
+
       - name: Recover the installed agent after a failed upgrade
         if: matrix.core
         run: |

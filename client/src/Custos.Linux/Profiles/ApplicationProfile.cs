@@ -1,0 +1,59 @@
+namespace Custos.Linux.Profiles;
+
+// A revision of a description and a version of the operation ABI are independent.
+// Only agent code defines what an operation can do. Profiles cannot supply implementations.
+internal enum ProfileStep
+{
+    WordPressConfig,
+    DovecotConfig,
+    JsonDatabase,
+    CarbonioLayout,
+    IncludeDirectory,
+    IncludeFile,
+    LogicalCapture,
+    LvmCapture,
+}
+
+internal sealed record ProfileOperation(string Id, int Version, ProfileStep Step);
+
+internal static class ProfileOperations
+{
+    internal static IReadOnlyList<ProfileOperation> All { get; } = Array.AsReadOnly<ProfileOperation>(
+    [
+        new("wordpress.config", 1, ProfileStep.WordPressConfig),
+        new("dovecot.config", 1, ProfileStep.DovecotConfig),
+        new("database.json", 1, ProfileStep.JsonDatabase),
+        new("carbonio.layout", 1, ProfileStep.CarbonioLayout),
+        new("include.directory", 1, ProfileStep.IncludeDirectory),
+        new("include.file", 1, ProfileStep.IncludeFile),
+        new("capture.logical", 1, ProfileStep.LogicalCapture),
+        new("capture.lvm", 1, ProfileStep.LvmCapture),
+    ]);
+
+    internal static ProfileStep Resolve(string id, int version) =>
+        All.FirstOrDefault(o => o.Id == id && o.Version == version)?.Step
+            ?? throw new ProfileException("incompatible_operation");
+}
+
+internal sealed record ProfilePin(int Revision, string Sha256);
+internal sealed record DatabaseKeys(string Engine, string Host, string Port, string Name);
+internal sealed record ProfilePath(string Path, bool IsFile);
+internal sealed record ProfileConfig(string Path, DatabaseKeys Keys);
+
+// Compiled, immutable recipe. All mandatory inputs and the capture mode are known
+// before looking at a server. Scope, credentials and execution rights are never profile fields.
+internal sealed record ApplicationProfile(string Id, string Name, ProfilePin Pin, ProfileStep Discovery,
+    ProfileConfig? Config, IReadOnlyList<ProfilePath> Includes, ProfileStep Capture, string RestoreEn, string RestoreRu)
+{
+    internal int Revision => Pin.Revision;
+    internal string Digest => Pin.Sha256;
+    internal bool IsStrict => Capture == ProfileStep.LvmCapture;
+
+    internal bool FileRole(string role) => role == "profile_file"
+        || role == "config" && Discovery is ProfileStep.WordPressConfig or ProfileStep.JsonDatabase;
+}
+
+internal sealed class ProfileException(string code) : Exception(code)
+{
+    internal string Code { get; } = code;
+}
