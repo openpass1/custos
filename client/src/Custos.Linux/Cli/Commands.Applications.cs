@@ -31,6 +31,10 @@ internal static partial class Commands
         foreach (var plan in review.Plans)
         {
             output.AppendLine(CultureInfo.InvariantCulture, $"{Product(plan.Kind)} · {Terminal(plan.Root)} · {AppWords(plan.State)}");
+            if (plan.Installed is { } pin)
+            {
+                output.AppendLine("  " + LinuxStrings.Format(LinuxStrings.ProfileApproval, Terminal(plan.Kind), pin.Revision, Terminal(pin.Sha256)));
+            }
             if (plan.Evidence is { Length: > 0 } evidence)
             {
                 output.AppendLine("  " + LinuxStrings.Format(LinuxStrings.AppEvidence, string.Join(", ", evidence.Select(Terminal))));
@@ -101,6 +105,10 @@ internal static partial class Commands
         "shared_database" => LinuxStrings.AppSharedDatabase,
         "site" => LinuxStrings.AppSite,
         "config" => LinuxStrings.AppConfig,
+        "profile_storage" => LinuxStrings.ProfileStorage,
+        "profile_changed" => LinuxStrings.AppExternalChanged,
+        "profile_directory" => LinuxStrings.AppExternalDirectory,
+        "profile_file" => LinuxStrings.AppExternalFile,
         "data" => LinuxStrings.AppData,
         "themes" => LinuxStrings.AppThemes,
         "apps" => LinuxStrings.AppApps,

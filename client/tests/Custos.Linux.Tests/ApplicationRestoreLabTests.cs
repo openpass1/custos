@@ -1,3 +1,4 @@
+using System.Security.Cryptography;
 using System.Text.Json;
 using Custos.Core;
 using Custos.Core.Agent;
@@ -8,6 +9,7 @@ using Custos.Core.Model;
 using Custos.Core.Monitor;
 using Custos.Linux.Analysis;
 using Custos.Linux.Cli;
+using Custos.Linux.Profiles;
 using Custos.Service.Agent;
 using Custos.Service.Platform;
 
@@ -16,6 +18,7 @@ namespace Custos.Linux.Tests;
 /// <summary>Two separate, offline containers. Only the sets and test receipts cross the boundary.</summary>
 public sealed class ApplicationRestoreLabTests
 {
+    private const string SignedSite = "signed-site";
     private const string Lab = "/tmp/fixture";
     private const string CloudSite = Lab + "/www/site";
     private const string CloudData = Lab + "/storage/data";
@@ -28,6 +31,9 @@ public sealed class ApplicationRestoreLabTests
         Assert.SkipWhen(string.IsNullOrEmpty(phase), "Run tools/ci-application-restore.sh in CI.");
         Assert.True(phase is "backup" or "restore");
         Assert.False(TestPlace.IsRoot);
+        bool external = Environment.GetEnvironmentVariable("CUSTOS_SIGNED_PROFILE") == "1";
+        string site = external ? SignedSite : "wordpress";
+        Assert.Null(ProfileCatalog.Resolve(SignedSite));
 
         var config = new ConfigStore(DataFolders.Config, new KeyFileProtector());
         config.Load();
@@ -37,12 +43,12 @@ public sealed class ApplicationRestoreLabTests
         {
             var account = config.SaveCredential(new Credential { User = "copier", Kind = CredentialKinds.Db }, "backup-fixture");
             DetectSiteAndMail(token);
-            await Backup("wordpress", "site", "shop", account.Id, config, platform, token);
+            await Backup(site, "site", "shop", account.Id, config, platform, token, phase: external ? "backup" : null);
             await Backup("dovecot", "config", "mail", account.Id, config, platform, token);
         }
         else
         {
-            Restore("wordpress", "shop", ["site"], platform, token);
+            Restore(site, "shop", ["site"], platform, token);
             Restore("dovecot", "mail", ["config", "mail"], platform, token);
             DetectSiteAndMail(token);
         }
@@ -192,6 +198,7 @@ public sealed class ApplicationRestoreLabTests
         }
         if (phase == "backup")
         {
+            if (kind == SignedSite) await InstallSiteProfile();
             // A site may never pick a different DB on an otherwise approved server.
             var server = Assert.Single(template.DbServers);
             server.AllDatabases = true;
@@ -202,7 +209,7 @@ public sealed class ApplicationRestoreLabTests
             Assert.Equal("database", Assert.Throws<ApplicationPlanException>(() => Plan()).Reason);
             server.Include = [database];
             Assert.All(template.Destinations, d => Assert.Empty(Directory.GetFileSystemEntries(d.Path)));
-            await BackupCloudViaAgent(template);
+            await BackupViaAgent(template, kind, $"{Lab}/{root}");
             return;
         }
         var prepared = Plan();
@@ -277,12 +284,37 @@ public sealed class ApplicationRestoreLabTests
         File.WriteAllLines($"/receipts/{kind}.receipt", [task.Id, reference.PlanId, result.ApplicationManifests[kept.Id]]);
     }
 
-    // Only the isolated fixture user belongs to the container's local admin group.
-    // Use the ordinary IPC, approval, vault, queue and verification paths for the exported set.
-    private static async Task BackupCloudViaAgent(TaskDefinition template)
+    private static async Task InstallSiteProfile()
     {
         Assert.False(TestPlace.Installed);
-        template.Enabled = false;
+        byte[] source = """
+            {"schema":1,"id":"signed-site","revision":1,"name":"Site with required settings",
+             "operations":[{"op":"wordpress.config","version":1},{"op":"include.file","version":1,"path":"wp-settings.php"},
+                           {"op":"capture.logical","version":1}],
+             "restore":{"en":"Verify the page and upload.","ru":"Проверьте страницу и файл."}}
+            """u8.ToArray();
+        using var key = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+        string publisher = Convert.ToHexString(SHA256.HashData(key.ExportSubjectPublicKeyInfo()));
+        var request = new ProfileRequest("install", Package: SignedProfileTests.Sign(key, source), Trust: publisher);
+        await using var agent = new ServiceFixture();
+        await agent.InitializeAsync();
+        var preview = await Submit(request);
+        Assert.Equal("preview", preview.State);
+        Assert.Equal(source, preview.Source);
+        Assert.Equal("installed", (await Submit(request with { Accept = preview.Approval })).State);
+        Assert.Equal(publisher, ProfileCatalog.Resolve(SignedSite)?.Pin.Publisher);
+
+        Task<ProfileResponse> Submit(ProfileRequest value) =>
+            agent.RequestAsync(ProfileRequest.Method, value, ProfileJson.Default.ProfileRequest, ProfileJson.Default.ProfileResponse);
+    }
+
+    // Only the isolated fixture user belongs to the container's local admin group.
+    // Use the ordinary IPC, approval, vault, queue and verification paths for the exported set.
+    private static async Task BackupViaAgent(TaskDefinition template, string kind, string root)
+    {
+        Assert.False(TestPlace.Installed);
+        template.Enabled = kind == SignedSite;
+        template.Schedule = new() { Type = ScheduleTypes.Manual, CatchUp = false };
         template.Name = "Source";
         TaskDefinition saved;
         var targets = template.Destinations.Select(d => (d.Id, d.Path)).ToArray();
@@ -293,7 +325,7 @@ public sealed class ApplicationRestoreLabTests
             var source = await first.SaveAsync(template);
             var request = new ApplicationRequest("plan", source.Id, source.Revision)
             {
-                Kind = "nextcloud", Name = "Cloud", Root = CloudSite,
+                Kind = kind, Name = "Transfer", Root = root,
             };
             var preview = await Send(first, request);
             Assert.True(Commands.MatchesApplication(request, source, preview));
@@ -304,7 +336,7 @@ public sealed class ApplicationRestoreLabTests
             saved = confirmed.Task!;
             Assert.True(saved.Enabled);
             Assert.Equal(ScheduleTypes.Manual, saved.Schedule.Type);
-            Assert.True(ApplicationPolicy.RequiresManualApproval(saved.Application));
+            Assert.Equal(kind == "nextcloud", ApplicationPolicy.RequiresManualApproval(saved.Application));
             Assert.Equal(targets, saved.Destinations.Select(d => (d.Id, d.Path)));
         }
 
@@ -323,10 +355,10 @@ public sealed class ApplicationRestoreLabTests
         Assert.All(checkedSet.Status.Destinations, d => Assert.Equal("verified", d.State));
         var stored = ApplicationVault.Read(saved)!;
         var receipt = Assert.Single(stored.Receipts, r => r.DestinationId == Guid.Parse(targets[0].Id));
-        File.WriteAllLines("/receipts/nextcloud.receipt", [saved.Id, saved.Application!.PlanId, receipt.ManifestSha256]);
+        File.WriteAllLines($"/receipts/{kind}.receipt", [saved.Id, saved.Application!.PlanId, receipt.ManifestSha256]);
 
         var victim = Assert.Single(SetCatalog.Scan(targets[1].Path, saved.Id));
-        File.Delete(Assert.Single(Directory.EnumerateFiles(victim.Location, "custos-evidence.bin", SearchOption.AllDirectories)));
+        File.Delete(Assert.Single(Directory.EnumerateFiles(victim.Location, kind == SignedSite ? "evidence.txt" : "custos-evidence.bin", SearchOption.AllDirectories)));
         var damaged = (await Send(agent, check)).Status!;
         Assert.Equal(2, Commands.ApplicationExit(damaged));
         Assert.Equal("verified", Assert.Single(damaged.Destinations, d => d.DestinationId == Guid.Parse(targets[0].Id)).State);

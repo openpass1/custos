@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Net;
 using Custos.Core.Model;
+using Custos.Linux.Profiles;
 using Custos.Service.Platform;
 
 namespace Custos.Linux.Analysis;
@@ -8,6 +9,7 @@ namespace Custos.Linux.Analysis;
 // Only literal allowlisted facts pass out of the config readers. Never serialize the raw input.
 internal sealed record AppDefinition(string Kind, string Root, AppPath[] Paths, AppDatabase? Database, string[] Issues)
 {
+    internal ProfilePin? Installed { get; init; }
     internal NextcloudLayout? Nextcloud { get; init; }
 }
 internal sealed record AppPath(string Role, string Path);
@@ -25,6 +27,7 @@ internal sealed record ApplicationPlan(string Kind, string Root, AppPath[] Paths
     AppBinding? Binding, string State = "review")
 {
     public string[]? Evidence { get; init; }
+    public ProfilePin? Installed { get; init; }
 }
 internal sealed record AppBinding(string Endpoint, int? Source, string Visibility, string Selection, string Scope, string Grants);
 internal sealed record PlanChange(string Kind, string Root, string Change, string? Path = null,

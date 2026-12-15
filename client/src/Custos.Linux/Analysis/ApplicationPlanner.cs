@@ -29,7 +29,7 @@ internal static class ApplicationPlanner
 {
     internal static PreparedApplication Build(string kind, string root, TaskDefinition template,
         IBackupPlatform platform, Func<string, Credential?> credential, CancellationToken token) =>
-        Build(ProfileCatalog.Find(kind) ?? throw new ApplicationPlanException("unavailable"), root, template, platform, credential, token);
+        Build(ProfileCatalog.Resolve(kind) ?? throw new ApplicationPlanException("unavailable"), root, template, platform, credential, token);
 
     internal static PreparedApplication Build(ApplicationProfile profile, string root, TaskDefinition template,
         IBackupPlatform platform, Func<string, Credential?> credential, CancellationToken token)
@@ -111,6 +111,13 @@ internal static class ApplicationPlanner
         }
         var saved = template.DbServers[number - 1];
         var cloud = inventory.Nextcloud;
+        // A publisher may name application config fields but must not choose a database
+        // through a wildcard in the administrator's template.
+        if (profile.Pin.Publisher is not null && (saved.AllDatabases || saved.Include is not [var allowed]
+            || allowed != database.Name || saved.Exclude.Count != 0))
+        {
+            throw new ApplicationPlanException("database", LinuxStrings.AppExternalDatabase);
+        }
         if (profile.Discovery == ProfileStep.NextcloudConfig && (cloud is null || saved.AllDatabases
             || saved.Include is not [var selected] || selected != database.Name || saved.Exclude.Count != 0
             || string.IsNullOrEmpty(saved.CredentialId)))

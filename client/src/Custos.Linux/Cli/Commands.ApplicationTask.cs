@@ -150,15 +150,16 @@ internal static partial class Commands
             ("check", null, "checked") => response.Task is null && ApplicationChecks.Matches(task, response.Status),
             ("plan", null, "preview") => response.Status is null && ApplicationRequest.ValidDigest(response.PlanId)
                 && response.Task is { Application: null, Sources.Count: > 0, Destinations.Count: > 0 } preview && preview.Name == request.Name
-                && ProfileCatalog.Find(request.Kind) is { } profile
-                && ProfileCatalog.Matches(request.Kind, response.Profile)
-                && (profile.IsStrict ? IsStrictTask(preview)
+                && (ProfileCatalog.Find(request.Kind) is not null ? ProfileCatalog.Matches(request.Kind, response.Profile)
+                    : ProfileCatalog.IsExternalPin(request.Kind, response.Profile) && !request.Remote && request.Destination is null)
+                && (ProfileCatalog.IsStrict(request.Kind) ? IsStrictTask(preview)
                     : preview.DbServers is [{ AllDatabases: false, Include.Count: 1 }]),
             ("plan", { } plan, "saved") => response.Status is null && response.Task is
                 { Application: { } app, Sources.Count: 0, DbServers.Count: 0 } saved
                 && app.Kind == request.Kind && app.PlanId == plan && response.PlanId == plan && saved.Name == request.Name
-                && ProfileCatalog.Find(app.Kind) is { } accepted
-                && (accepted.IsStrict ? ApplicationPolicy.IsStrict(app) && IsStrictTask(saved) : ApplicationPolicy.IsLogical(app))
+                && (ProfileCatalog.Find(app.Kind) is not null
+                    || ProfileCatalog.IsExternalPin(app.Kind, response.Profile) && !request.Remote && request.Destination is null)
+                && (ProfileCatalog.IsStrict(app.Kind) ? ApplicationPolicy.IsStrict(app) && IsStrictTask(saved) : ApplicationPolicy.IsLogical(app))
                 && Guid.TryParseExact(saved.Id, "D", out var id) && id != Guid.Empty
                 && saved.Id != request.TaskId && (request.ReplaceId is null || saved.Id == request.ReplaceId),
             _ => false,
@@ -224,11 +225,15 @@ internal static partial class Commands
             return output.ToString();
         }
 
-        var profile = ProfileCatalog.Find(request.Kind) ?? throw new ArgumentOutOfRangeException(nameof(request));
-        output.AppendLine(LinuxStrings.Format(LinuxStrings.AppTaskPreview, Terminal(profile.Name), name));
+        string idLabel = request.Kind ?? throw new ArgumentOutOfRangeException(nameof(request));
+        output.AppendLine(LinuxStrings.Format(LinuxStrings.AppTaskPreview, Terminal(ProfileCatalog.Find(idLabel)?.Name ?? idLabel), name));
         if (response.Profile is { } pin)
         {
-            output.AppendLine(LinuxStrings.Format(LinuxStrings.ProfileApproval, profile.Id, pin.Revision, pin.Sha256));
+            output.AppendLine(LinuxStrings.Format(LinuxStrings.ProfileApproval, idLabel, pin.Revision, pin.Sha256));
+            if (pin.Publisher is { } publisher)
+            {
+                output.AppendLine(CultureInfo.InvariantCulture, $"{LinuxStrings.ProfilePublisher} · {Terminal(publisher)}");
+            }
         }
         if (request.ReplaceId is { } id)
         {

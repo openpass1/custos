@@ -31,6 +31,8 @@ jobs:
         with:
           dotnet-version: '11.0.x'
       - run: bash client/tools/ci-application-restore.sh
+      - name: Transfer WordPress with a signed profile to a fresh server
+        run: bash client/tools/ci-application-restore.sh signed
 
   nextcloud:
     name: Nextcloud with ${{ matrix.engine }}, separate data directory and clean restore

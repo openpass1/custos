@@ -9,13 +9,17 @@ RUN apt-get -o APT::Update::Error-Mode=any update \
     && install -d -o lab -g lab -m 0700 /sets /receipts
 USER lab
 
+# Exercise the agent's real local authorization. The container has no sudo, network or capabilities.
+FROM base AS signed
+USER root
+RUN groupadd --system admin && usermod -a -G admin lab
+USER lab
+
 # Use the same pristine application code on both servers. Never run the Docker entrypoint.
 FROM nextcloud:32.0.5-fpm@sha256:622ed3dd5d63a78c52c6879f98ef2fea9a6313a5e205189fc89b1412c893e732 AS distribution
-FROM base AS nextcloud
+FROM signed AS nextcloud
 USER root
-# Exercise the agent's real local authorization. The container has no sudo, network or capabilities.
-RUN groupadd --system admin && usermod -a -G admin lab \
-    && apt-get -o APT::Update::Error-Mode=any update \
+RUN apt-get -o APT::Update::Error-Mode=any update \
     && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
         php-curl php-gd php-intl php-zip \
     && rm -rf /var/lib/apt/lists/*

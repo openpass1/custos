@@ -100,7 +100,7 @@
   custos update help       канал обновлений агента Linux
   custos analyze           поиск приложений, анализ томов и БД (analyze --help)
   custos application help  анализ, согласование и проверка копий приложений
-  custos profile help      встроенные профили и локальная проверка описания JSON
+  custos profile help      проверка профилей и управление установленными редакциями
   custos snapshots         можно ли делать снимки томов заданий и что сделать, если нельзя
   custos connect '&lt;строка&gt;'  подключиться к сайту мониторинга (строка подключения с сайта)
   custos disconnect        отключиться от сайта
@@ -1158,14 +1158,22 @@ WordPress и Dovecot · Служба использует сохранённые
     <value>Не удалось подтвердить, что этот узел — единственный зарегистрированный сервер Carbonio. Проверьте zmhostname и zmprov -l gas от zextras.</value>
   </data>
   <data name="ProfileHelp" xml:space="preserve">
-    <value>custos profile list           список встроенных профилей приложений
-custos profile show ID        вывести исходный JSON встроенного профиля
-custos profile operations     список поддерживаемых операций и их версий
-custos profile validate       проверить одно описание JSON из стандартного ввода (UTF-8, до {0} байт)
+    <value>Локальные команды без службы и прав root
+  custos profile list            список встроенных профилей
+  custos profile show ID         вывести исходный JSON встроенного профиля
+  custos profile operations      список поддерживаемых операций и версий
+  custos profile validate        проверить описание JSON из стандартного ввода (UTF-8, до {0} байт)
+  custos profile inspect &lt; package.json    проверить подписанный пакет до {1} байт
+  custos profile show wordpress | custos profile validate
 
-custos profile show wordpress | custos profile validate
+Команды локального администратора
+  sudo custos profile installed                         список установленных редакций
+  sudo custos profile installed ID [--revision N]       исходный JSON профиля (по умолчанию последняя редакция)
+  sudo custos profile install --trust HEX [--accept HEX] &lt; package.json
+  sudo custos profile install --trust HEX [--accept HEX] --file PATH
 
-Команды работают локально без службы, сети и прав root. Проверяется только совместимость описания. Проверка не делает профиль доверенным, не устанавливает и не запускает его. Код 0 означает успех, 1 — ошибку команды или ввода-вывода, 2 — неверное или несовместимое описание.</value>
+Перед использованием --trust сверьте отпечаток ключа по независимому каналу. Действительная подпись сама по себе не подтверждает доверие. Сначала просмотрите изменения, затем повторите команду с тем же пакетом и полученным параметром --accept. Если у службы задан пароль, укажите обычный файл через --file вместо перенаправления ввода. Символические ссылки не принимаются.
+Код 0 означает успех, 1 — ошибку команды или ввода-вывода, 2 — отклонение описания, пакета или запроса.</value>
   </data>
   <data name="ProfileList" xml:space="preserve">
     <value>Встроенные профили · ID, редакция, название</value>
@@ -1208,9 +1216,111 @@ custos profile show wordpress | custos profile validate
     <value>Не удалось прочитать каталог встроенных профилей.</value>
   </data>
   <data name="ProfileIoError" xml:space="preserve">
-    <value>Не удалось прочитать стандартный ввод или записать данные в стандартный вывод.</value>
+    <value>Не удалось прочитать файл или стандартный ввод либо записать данные в стандартный вывод.</value>
   </data>
   <data name="ProfileApproval" xml:space="preserve">
     <value>Профиль {0} · редакция {1} · SHA-256 {2}</value>
+  </data>
+  <data name="ProfilePackageTooLarge" xml:space="preserve">
+    <value>Подписанный пакет превышает лимит в {0} байт.</value>
+  </data>
+  <data name="ProfilePackage" xml:space="preserve">
+    <value>Ожидается подписанный пакет профиля в формате JSON (UTF-8).</value>
+  </data>
+  <data name="ProfileSignature" xml:space="preserve">
+    <value>Подпись не соответствует профилю и открытому ключу.</value>
+  </data>
+  <data name="ProfileReserved" xml:space="preserve">
+    <value>Этот ID уже занят встроенным профилем.</value>
+  </data>
+  <data name="ProfileRestricted" xml:space="preserve">
+    <value>Эта операция доступна только встроенным профилям.</value>
+  </data>
+  <data name="ProfileUntrustedPublisher" xml:space="preserve">
+    <value>Ключ подписи не соответствует отпечатку из --trust. Проверьте источник пакета.</value>
+  </data>
+  <data name="ProfilePublisherChanged" xml:space="preserve">
+    <value>Установленная редакция подписана другим ключом.</value>
+  </data>
+  <data name="ProfileRevisionConflict" xml:space="preserve">
+    <value>Используйте более новую редакцию. Замена установленного профиля более ранней или изменённой редакцией с тем же номером запрещена.</value>
+  </data>
+  <data name="ProfileApprovalChanged" xml:space="preserve">
+    <value>Просмотр устарел или указан неверный код подтверждения. Снова проверьте пакет без --accept.</value>
+  </data>
+  <data name="ProfileLimit" xml:space="preserve">
+    <value>В локальном хранилище достигнут лимит профилей или редакций.</value>
+  </data>
+  <data name="ProfileStorage" xml:space="preserve">
+    <value>Не удалось открыть или проверить локальное хранилище профилей. Проверьте журнал службы.</value>
+  </data>
+  <data name="ProfileInstalledNotFound" xml:space="preserve">
+    <value>Подходящая редакция не установлена. Для просмотра списка выполните sudo custos profile installed.</value>
+  </data>
+  <data name="ProfileBadRequest" xml:space="preserve">
+    <value>Служба отклонила запрос профиля. Проверьте команду и версию службы.</value>
+  </data>
+  <data name="ProfileBadResponse" xml:space="preserve">
+    <value>Не удалось подтвердить соответствие ответа службы запрошенному профилю.</value>
+  </data>
+  <data name="ProfileUntrusted" xml:space="preserve">
+    <value>Подпись действительна. Ключ подписи не считается доверенным. Перед использованием --trust независимо сверьте отпечаток SHA-256. Профиль не установлен.</value>
+  </data>
+  <data name="ProfileInstalledList" xml:space="preserve">
+    <value>Установленные профили · ID, редакция, название, SHA-256 профиля, SHA-256 ключа подписи</value>
+  </data>
+  <data name="ProfilePublisher" xml:space="preserve">
+    <value>Отпечаток ключа подписи (SHA-256)</value>
+  </data>
+  <data name="ProfileName" xml:space="preserve">
+    <value>Название</value>
+  </data>
+  <data name="ProfileRevision" xml:space="preserve">
+    <value>Редакция</value>
+  </data>
+  <data name="ProfileConfigPath" xml:space="preserve">
+    <value>Файл конфигурации</value>
+  </data>
+  <data name="ProfileConfigKeys" xml:space="preserve">
+    <value>Ключи конфигурации БД</value>
+  </data>
+  <data name="ProfileSteps" xml:space="preserve">
+    <value>Порядок операций</value>
+  </data>
+  <data name="ProfileRestore" xml:space="preserve">
+    <value>Памятка автора по восстановлению</value>
+  </data>
+  <data name="ProfilePreview" xml:space="preserve">
+    <value>Просмотр перед установкой · изменения не сохранены</value>
+  </data>
+  <data name="ProfileFirst" xml:space="preserve">
+    <value>Первая установка профиля</value>
+  </data>
+  <data name="ProfileComparison" xml:space="preserve">
+    <value>Изменения относительно последней установленной редакции. Знак «-» обозначает прежнее значение, «+» — предлагаемое.</value>
+  </data>
+  <data name="ProfileTasks" xml:space="preserve">
+    <value>Назначения резервных копий выбирает администратор. Задания сохраняют согласованную редакцию, пока вы не проверите и не подтвердите новый план приложения с --replace.</value>
+  </data>
+  <data name="ProfileAccept" xml:space="preserve">
+    <value>Для установки повторите команду с тем же пакетом, добавив параметр ниже.</value>
+  </data>
+  <data name="ProfileInstalled" xml:space="preserve">
+    <value>Профиль установлен.</value>
+  </data>
+  <data name="ProfileUnchanged" xml:space="preserve">
+    <value>Эта редакция уже установлена. Ничего не изменилось.</value>
+  </data>
+  <data name="AppExternalDirectory" xml:space="preserve">
+    <value>Каталог профиля</value>
+  </data>
+  <data name="AppExternalFile" xml:space="preserve">
+    <value>Файл профиля</value>
+  </data>
+  <data name="AppExternalChanged" xml:space="preserve">
+    <value>Изменилась редакция установленного профиля или ключ автора.</value>
+  </data>
+  <data name="AppExternalDatabase" xml:space="preserve">
+    <value>Выберите в шаблоне только нужную базу по имени. Установленный профиль не может выбирать из нескольких баз.</value>
   </data>
 </root>
