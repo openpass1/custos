@@ -50,6 +50,7 @@ internal static class ApplicationPlanner
             // selected tools and mounts, before returning the task for approval or execution.
             var after = Prepare(profile, root, template, credential, token);
             if (before.Prepared.Fingerprint != after.Prepared.Fingerprint || before.Inventory.Nextcloud != after.Inventory.Nextcloud
+                || before.Inventory.LocalStorage != after.Inventory.LocalStorage
                 || !before.Prepared.Targets.Matches(after.Prepared.Task.Destinations))
             {
                 throw new ApplicationPlanException("plan_changed");
@@ -77,7 +78,8 @@ internal static class ApplicationPlanner
             return after.Prepared with
             {
                 Fingerprint = Convert.ToHexString(digest),
-                Guard = after.Inventory.Nextcloud?.Guard(platform, after.Prepared.Task.Clone().DbServers[0]),
+                Guard = after.Inventory.LocalStorage is { } local ? local.Confirm
+                    : after.Inventory.Nextcloud?.Guard(platform, after.Prepared.Task.Clone().DbServers[0]),
             };
         }
         catch (Exception ex) when (ex is ConfigException or BackupException or DbException)
@@ -100,6 +102,15 @@ internal static class ApplicationPlanner
         token.ThrowIfCancellationRequested();
         var targets = ApplicationTargets.FromLocal(template.Destinations) ?? throw new ApplicationPlanException("storage");
         var inventory = ApplicationInventory.ReadProfile(profile, root, template.DbServers, token);
+        if (inventory.SinglePlan?.Issues is [LocalStorageRules.Unknown or LocalStorageRules.Outside or LocalStorageRules.Override])
+        {
+            throw new ApplicationPlanException("storage", inventory.SinglePlan.Issues[0] switch
+            {
+                LocalStorageRules.Unknown => LinuxStrings.AppStorageUnconfirmed,
+                LocalStorageRules.Outside => LinuxStrings.AppStorageOutside,
+                _ => LinuxStrings.AppStorageOverride,
+            });
+        }
         if (inventory.SinglePlan is not { } plan || plan.Issues.Any(i => i is not ("wp_uploads_default" or "mail_template")))
         {
             throw new ApplicationPlanException("unavailable");
@@ -150,6 +161,11 @@ internal static class ApplicationPlanner
             facts.Write("settings");
             facts.Write(cloud.SettingsDigest);
         }
+        if (inventory.LocalStorage is { } storage)
+        {
+            facts.Write("local_storage");
+            facts.Write(storage.SettingsDigest);
+        }
         foreach (string notice in plan.Issues)
         {
             facts.Write("notice");
@@ -162,7 +178,8 @@ internal static class ApplicationPlanner
         string fingerprint = Convert.ToHexString(SHA256.HashData(buffer.ToArray()));
         var volumes = task.Sources.Select(s => s.Path).Concat(task.Destinations.Select(d => d.Path))
             .ToDictionary(path => path, path => SourceMounts.Read(path, mounts), StringComparer.Ordinal);
-        string[] notices = cloud is null ? plan.Issues : ["nc_offline", "nc_distribution"];
+        string[] notices = cloud is not null ? ["nc_offline", "nc_distribution"]
+            : inventory.LocalStorage is not null ? ["storage_review"] : plan.Issues;
         return new(new(task, fingerprint, links, notices, paths, volumes, targets), inventory, number, user);
     }
 

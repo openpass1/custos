@@ -1323,4 +1323,19 @@ Only compatibility was checked. This command did not grant trust, install or exe
   <data name="AppExternalDatabase" xml:space="preserve">
     <value>Select just the matching database by name in the template. Installed profiles cannot choose among several databases.</value>
   </data>
+  <data name="AppStorageUnconfirmed" xml:space="preserve">
+    <value>The settings file does not confirm local storage. Check the active storage settings for files and attachments.</value>
+  </data>
+  <data name="AppStorageOutside" xml:space="preserve">
+    <value>The selected folders may not contain all application data. Check external storage and the actual paths before copying.</value>
+  </data>
+  <data name="AppStorageOverride" xml:space="preserve">
+    <value>An override may change the storage location or database connection. Check the active settings.</value>
+  </data>
+  <data name="AppStorageReview" xml:space="preserve">
+    <value>The file matches the local storage rules. Check service and container overrides, cached settings and actual volumes. Stop all writers before the backup.</value>
+  </data>
+  <data name="AppStorageChanged" xml:space="preserve">
+    <value>Application settings or a required directory changed during the backup. No new copy was published.</value>
+  </data>
 </root>

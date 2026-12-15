@@ -36,7 +36,8 @@ public sealed class MixedFormatsLabTests
             await ApplicationRestoreLabTests.InstallProfile(id, source);
             var profile = ProfileReader.Parse(source);
             var root = Directory.CreateDirectory(Path.Combine(parent, folder)).FullName;
-            File.WriteAllText(Path.Combine(root, profile.Config!.Path), contents);
+            File.WriteAllText(Path.Combine(root, profile.Config!.Path),
+                id == "gitea" ? contents + DatabaseConfigTests.GitPaths(root) : contents);
             foreach (var entry in profile.Includes) Directory.CreateDirectory(Path.Combine(root, entry.Path));
             if (profile.Config.MarkerDirectory is { } marker)
             {

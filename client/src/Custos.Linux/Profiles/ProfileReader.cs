@@ -94,6 +94,12 @@ internal static class ProfileReader
                     config = config with { MarkerDirectory = RelativePath(item) };
                     continue;
                 }
+                if (type == ProfileStep.LocalStorage && config is { Storage: null } && includes.Count == 0)
+                {
+                    Fields(item, "op", "version", "fields");
+                    config = config with { Storage = LocalStorageRules.Read(discovery, item.GetProperty("fields")) };
+                    continue;
+                }
                 if (type is not (ProfileStep.IncludeFile or ProfileStep.IncludeDirectory))
                 {
                     throw new ProfileException("invalid_sequence");
@@ -105,6 +111,11 @@ internal static class ProfileReader
                     throw new ProfileException("invalid_path");
                 }
                 includes.Add(new(path, type == ProfileStep.IncludeFile));
+            }
+
+            if (config?.Storage is { } storage)
+            {
+                storage.ValidateSources(includes, config.MarkerDirectory);
             }
 
             // A marker may narrow recognition only inside an already declared

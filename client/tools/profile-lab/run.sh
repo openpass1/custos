@@ -2,7 +2,7 @@
 # Disposable Docker runner. Everything except the archive and receipts is new on restore.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
-[[ $# == 1 && $1 =~ ^(directus|erpnext|classicpress|gitea|grafana|bookstack|snipeit|ghost|wikijs|redmine|hedgedoc|firefly)$ ]] || exit 2
+[[ $# == 1 && $1 =~ ^(directus|erpnext|classicpress|gitea|grafana|bookstack|snipeit|ghost|wikijs|redmine|hedgedoc|firefly|invoice|kuma)$ ]] || exit 2
 app=$1
 lab=tools/profile-lab
 project=tests/Custos.Linux.Tests
@@ -74,7 +74,8 @@ fingerprint() {
         ghost) files=(config.production.json content) ;;
         wikijs) files=(config.yml content) ;;
         redmine) files=(database.yml files) ;;
-        firefly) files=(.env storage) ;;
+        firefly|invoice) files=(.env storage) ;;
+        kuma) files=(db-config.json upload) ;;
     esac
     docker exec -w /work/site "$LAB_CONTAINER" bash -ec \
         'set -o pipefail; find "$@" -type f -print0 | LC_ALL=C sort -z | xargs -0 sha256sum | sha256sum' \
@@ -87,6 +88,11 @@ echo "PASS $app source application and database"
 # The application and all writers have stopped. The database is the sole running service.
 before=$(fingerprint)
 transfer backup
+case "$app" in
+    gitea|bookstack|invoice)
+        echo "PASS $app config replaced during copy, no set published. Changed settings blocked a new run, both earlier copies verified."
+        ;;
+esac
 echo "PASS $app discovery, missing input or disallowed database refused, two targets, damaged copy detected"
 docker rm -fv "$LAB_CONTAINER" >/dev/null
 LAB_CONTAINER=

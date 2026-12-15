@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "id": "bookstack",
-  "revision": 2,
+  "revision": 3,
   "name": "BookStack",
   "operations": [
     {
@@ -16,6 +16,17 @@
       }
     },
     { "op": "match.directory", "version": 1, "path": "storage/uploads/files" },
+    {
+      "op": "guard.local_storage",
+      "version": 1,
+      "fields": {
+        "STORAGE_TYPE": "local",
+        "STORAGE_IMAGE_TYPE": "local_if_set",
+        "STORAGE_ATTACHMENT_TYPE": "local_if_set",
+        "LARAVEL_STORAGE_PATH": "absent",
+        "APP_CONFIG_CACHE": "absent"
+      }
+    },
     {
       "op": "include.directory",
       "version": 1,

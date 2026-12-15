@@ -5,16 +5,21 @@ using Custos.Linux.Profiles;
 
 namespace Custos.Linux.Analysis;
 
-// The only public result of a reader is a candidate database identity. It has no
+// Only a candidate database identity and fixed rejection codes may leave a reader. It has no
 // access to task objects, credentials, the network, archive paths or destinations.
 internal static class DatabaseConfig
 {
     private const int FileLimit = 256 * 1024;
     private static readonly UTF8Encoding Utf8 = new(false, true);
 
-    internal static AppDatabase? Parse(ProfileStep step, string? text, DatabaseKeys keys, out bool unrelated)
+    internal static AppDatabase? Parse(ProfileStep step, string? text, DatabaseKeys keys, out bool unrelated) =>
+        Parse(step, text, keys, out unrelated, null, "", out _);
+
+    internal static AppDatabase? Parse(ProfileStep step, string? text, DatabaseKeys keys, out bool unrelated,
+        ApplicationProfile? profile, string root, out string? issue)
     {
         unrelated = false;
+        issue = null;
         if (step == ProfileStep.JsonDatabase)
         {
             // Preserve the v1 semantics, in particular integer ports and flat keys.
@@ -52,6 +57,17 @@ internal static class DatabaseConfig
             || (step == ProfileStep.EnvDatabase && (Reserved(host) || Reserved(name))))
         {
             return null;
+        }
+
+        if (profile?.Config?.Storage is { } storage)
+        {
+            // Validate the same parsed assignments that supplied the DB. Do not fetch
+            // another document or retain the field dictionary beyond this call.
+            issue = storage.Check(fields, root, profile);
+            if (step == ProfileStep.EnvDatabase && host.Contains(':') && !(host.StartsWith('[') && host.EndsWith(']')))
+            {
+                return null;
+            }
         }
 
         int? port = null;

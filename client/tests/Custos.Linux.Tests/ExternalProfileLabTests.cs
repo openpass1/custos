@@ -36,7 +36,8 @@ public sealed class ExternalProfileLabTests
             "ghost" => ("config.production.json", new[] { "config.production.json", "content" }),
             "wikijs" => ("config.yml", new[] { "config.yml", "content" }),
             "redmine" => ("database.yml", new[] { "database.yml", "files" }),
-            "firefly" => (".env", new[] { ".env", "storage" }),
+            "firefly" or "invoice" => (".env", new[] { ".env", "storage" }),
+            "kuma" => ("db-config.json", new[] { "db-config.json", "upload" }),
             _ => throw new InvalidOperationException(),
         };
         bool site = kind == "classicpress";
@@ -109,6 +110,10 @@ public sealed class ExternalProfileLabTests
                 }
             }
             Assert.All(template.Destinations, d => Assert.Empty(Directory.GetFileSystemEntries(d.Path)));
+            if (parsed.Config?.Storage is not null)
+            {
+                ApplicationRestoreLabTests.ChangeConfigWhileCopying(Plan(), kind, Path.Combine(Root, marker), platform, token);
+            }
             await ApplicationRestoreLabTests.BackupViaAgent(template, kind, Root, marker, expected);
         }
         File.WriteAllText($"/tmp/{phase}.passed", kind);

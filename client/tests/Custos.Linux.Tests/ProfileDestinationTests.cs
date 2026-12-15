@@ -12,7 +12,7 @@ namespace Custos.Linux.Tests;
 [Collection("Application planner")]
 public sealed class ProfileDestinationTests
 {
-    private static readonly string[] FormatProfiles = ["gitea", "grafana", "bookstack", "snipeit", "ghost", "wikijs", "redmine", "hedgedoc", "firefly"];
+    private static readonly string[] FormatProfiles = ["gitea", "grafana", "bookstack", "snipeit", "ghost", "wikijs", "redmine", "hedgedoc", "firefly", "kuma", "invoice"];
 
     [Theory]
     [InlineData("destination")]
@@ -128,6 +128,7 @@ public sealed class ProfileDestinationTests
         string marker = Path.Combine(root, profile.Config.Path);
         string text = contents.Replace("MARKER", other, StringComparison.Ordinal).Replace("14306", "3411", StringComparison.Ordinal)
             .Replace("custoslab", "shop", StringComparison.Ordinal);
+        if (id == "gitea") text += DatabaseConfigTests.GitPaths(root);
         File.WriteAllText(marker, text);
         var template = TwoTargets();
         template.DbServers[0].Host = "127.0.0.1";
