@@ -370,7 +370,7 @@ internal sealed partial class AgentService(ServiceInfo info, AgentEvents events,
         }
 
         if (current is null || (taskId is not null && !SameId(taskId, current.Task.Id)) || current.Pause.IsPaused == paused
-            || ApplicationPolicy.IsStrict(current.Task.Application))
+            || ApplicationPolicy.RequiresManualApproval(current.Task.Application))
         {
             return new OkResult { Ok = false };
         }
@@ -1136,7 +1136,7 @@ internal sealed partial class AgentService(ServiceInfo info, AgentEvents events,
         ApplicationCommandReference? applicationCommand = null, bool individualAdmin = false)
     {
 #if CUSTOS_LINUX
-        if (ApplicationPolicy.IsStrict(task.Application) && (!individualAdmin || trigger != RunTriggers.Manual))
+        if (ApplicationPolicy.RequiresManualApproval(task.Application) && (!individualAdmin || trigger != RunTriggers.Manual))
         {
             return LinuxStrings.AppStrictDenied;
         }
@@ -1156,7 +1156,7 @@ internal sealed partial class AgentService(ServiceInfo info, AgentEvents events,
             QueuedAt = DateTimeOffset.UtcNow,
             ApplicationCommand = applicationCommand,
 #if CUSTOS_LINUX
-            StrictApproval = task.Application is { } app && ApplicationPolicy.IsStrict(app) ? (task.Revision, app.PlanId) : null,
+            StrictApproval = task.Application is { } app && ApplicationPolicy.RequiresManualApproval(app) ? (task.Revision, app.PlanId) : null,
 #endif
         };
         if (busy || !_queue.TryEnqueue(entry))
@@ -1348,6 +1348,7 @@ internal sealed partial class AgentService(ServiceInfo info, AgentEvents events,
                 Task = approved?.Task ?? task,
                 ApprovedTargets = approved?.Targets,
                 ApplicationMounts = approved?.Mounts,
+                ApplicationGuard = approved?.Guard,
                 ApplicationPaths = approved?.Paths ?? new Dictionary<string, string>(StringComparer.Ordinal),
                 ApplicationLinks = approved?.Links ?? new Dictionary<string, string>(StringComparer.Ordinal),
 #else

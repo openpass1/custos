@@ -6,6 +6,7 @@ internal enum ProfileStep
 {
     WordPressConfig,
     DovecotConfig,
+    NextcloudConfig,
     JsonDatabase,
     CarbonioLayout,
     IncludeDirectory,
@@ -22,6 +23,7 @@ internal static class ProfileOperations
     [
         new("wordpress.config", 1, ProfileStep.WordPressConfig),
         new("dovecot.config", 1, ProfileStep.DovecotConfig),
+        new("nextcloud.config", 1, ProfileStep.NextcloudConfig),
         new("database.json", 1, ProfileStep.JsonDatabase),
         new("carbonio.layout", 1, ProfileStep.CarbonioLayout),
         new("include.directory", 1, ProfileStep.IncludeDirectory),
@@ -50,7 +52,8 @@ internal sealed record ApplicationProfile(string Id, string Name, ProfilePin Pin
     internal bool IsStrict => Capture == ProfileStep.LvmCapture;
 
     internal bool FileRole(string role) => role == "profile_file"
-        || role == "config" && Discovery is ProfileStep.WordPressConfig or ProfileStep.JsonDatabase;
+        || role == "config" && Discovery is ProfileStep.WordPressConfig or ProfileStep.JsonDatabase
+        || Discovery == ProfileStep.NextcloudConfig && role is "version" or "settings" or "data_marker";
 }
 
 internal sealed class ProfileException(string code) : Exception(code)

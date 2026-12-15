@@ -16,9 +16,9 @@ namespace Custos.Linux.Tests;
 public sealed class ProfileExecutionTests
 {
     [Fact]
-    public async Task Fourth_profile_survives_restart_and_verifies_only_the_selected_targets()
+    public async Task Office_profile_survives_restart_and_verifies_only_the_selected_targets()
     {
-        Assert.SkipUnless(Environment.GetEnvironmentVariable("CUSTOS_PROFILE_LAB") == "1", "Run the fourth profile lab separately.");
+        Assert.SkipUnless(Environment.GetEnvironmentVariable("CUSTOS_PROFILE_LAB") == "1", "Run the Office profile lab separately.");
         Assert.False(TestPlace.Installed);
         const string id = "office-example";
         Assert.NotNull(ProfileCatalog.Find(id));

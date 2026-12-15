@@ -6,7 +6,10 @@ using Custos.Service.Platform;
 namespace Custos.Linux.Analysis;
 
 // Only literal allowlisted facts pass out of the config readers. Never serialize the raw input.
-internal sealed record AppDefinition(string Kind, string Root, AppPath[] Paths, AppDatabase? Database, string[] Issues);
+internal sealed record AppDefinition(string Kind, string Root, AppPath[] Paths, AppDatabase? Database, string[] Issues)
+{
+    internal NextcloudLayout? Nextcloud { get; init; }
+}
 internal sealed record AppPath(string Role, string Path);
 internal sealed record AppDatabase(string Family, string Host, int? Port, string Name, string? Socket = null);
 

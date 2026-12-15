@@ -13,6 +13,8 @@ internal sealed class ApplicationInventory(AnalysisRequest request, IReadOnlyLis
     private bool _incomplete;
     private string[]? _searchWarnings;
 
+    internal NextcloudLayout? Nextcloud { get; private set; }
+
     internal ApplicationPlan? SinglePlan => !_incomplete && _plans.Count == 1 ? _plans[0] : null;
 
     internal static ApplicationInventory ReadProfile(ApplicationProfile profile, string root,
@@ -21,6 +23,7 @@ internal sealed class ApplicationInventory(AnalysisRequest request, IReadOnlyLis
         var scan = new ApplicationInventory(new AnalysisRequest([]), servers);
         var files = new AppFiles(root, token);
         var definition = ProfileDiscovery.Read(profile, root, files);
+        scan.Nextcloud = definition.Nextcloud;
         scan.Add(definition, files.Incomplete);
         return scan;
     }
@@ -99,7 +102,7 @@ internal sealed class ApplicationInventory(AnalysisRequest request, IReadOnlyLis
             _incomplete = true;
             app = app with { Issues = [.. app.Issues, "config_incomplete"] };
         }
-        _plans.Add(new(app.Kind, app.Root, paths, app.Database, app.Issues, app.Database is { } db ? Match(db) : null) { Evidence = evidence });
+        _plans.Add(new(app.Kind, app.Root, paths, app.Database, app.Issues, app.Database is { } db && !app.Issues.Contains("nc_database_unknown") ? Match(db) : null) { Evidence = evidence });
     }
 
     internal string[] WithPaths(string[] paths) =>

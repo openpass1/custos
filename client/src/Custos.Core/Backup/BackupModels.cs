@@ -20,6 +20,10 @@ public sealed class BackupRequest
     /// Only the agent supplies these for the current run. They are never traversed by the scanner.</summary>
     public IReadOnlyDictionary<string, string> ApplicationLinks { get; init; } = new Dictionary<string, string>(StringComparer.Ordinal);
 
+    /// <summary>In-process consistency check, supplied by the agent for an offline capture.
+    /// No task, profile or destination can provide an implementation.</summary>
+    public Action<CancellationToken>? ApplicationGuard { get; init; }
+
     public required string RunId { get; init; }
 
     /// <summary>One of <see cref="RunTriggers"/>.</summary>

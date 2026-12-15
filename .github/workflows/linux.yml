@@ -85,7 +85,7 @@ jobs:
         run: sudo -E env "PATH=$PATH" "DOTNET_ROOT=${DOTNET_ROOT:-}" dotnet test --project tests/Custos.Linux.Tests/Custos.Linux.Tests.csproj -c Release --no-build
 
       # Embed a test-only profile in an independent build. Never modify the release catalog.
-      - name: Run a fourth profile through a service restart
+      - name: Run the Office test profile through a service restart
         run: |
           set -euo pipefail
           lab=$(mktemp -d "$RUNNER_TEMP/custos-profile.XXXXXXXX")
@@ -118,7 +118,7 @@ jobs:
           set -euo pipefail
           custos profile list
           custos profile operations
-          for id in wordpress dovecot carbonio; do
+          for id in wordpress dovecot carbonio nextcloud; do
             custos profile show "$id" | cmp - "client/src/Custos.Linux/Profiles/BuiltIn/$id.json"
             custos profile show "$id" | custos profile validate
           done

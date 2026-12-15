@@ -11,6 +11,9 @@ public sealed partial class BackupEngine
     {
         var task = run.Task;
         if (CustosEdition.IsLegacy || !OperatingSystem.IsLinux() || !ApplicationSetCheck.Supported(task.Application)
+            || ApplicationPolicy.RequiresManualApproval(task.Application)
+                && (run.Request.ApplicationGuard is null || run.Request.Trigger != RunTriggers.Manual
+                    || task.Schedule is not { Type: ScheduleTypes.Manual, CatchUp: false })
             || task.BackupType != BackupTypes.Full || IsArchive(task) || !SeparateSets(task)
             || !task.Layout.KeepTopDir || task.Layout.DeleteEmptyDirs
             || task.Filters is not { Include.Count: 0, Exclude.Count: 0, ExcludeDirs.Count: 0, SkipTemp: false, SkipHidden: false, SkipSystem: false }
@@ -76,6 +79,13 @@ public sealed partial class BackupEngine
             {
                 throw new BackupException(Messages.Format(Messages.SourceNotFound, path));
             }
+        }
+        // Stop before any destination publishes a set if the offline layout changed
+        // while the dumps or the files were being read.
+        if (copied)
+        {
+            run.Request.ApplicationGuard?.Invoke(run.Cancellation);
+            run.Cancellation.ThrowIfCancellationRequested();
         }
     }
 

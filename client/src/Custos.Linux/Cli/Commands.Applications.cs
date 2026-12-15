@@ -86,7 +86,7 @@ internal static partial class Commands
         }
         output.AppendLine(LinuxStrings.AppNote).AppendLine();
 
-        static string Product(string kind) => kind == "nextcloud" ? "Nextcloud" : Terminal(ProfileCatalog.Find(kind)?.Name ?? kind);
+        static string Product(string kind) => Terminal(ProfileCatalog.Find(kind)?.Name ?? kind);
     }
 
     private static string Mount(VolumeFact volume)
@@ -173,6 +173,8 @@ internal static partial class Commands
         "nc_apps_paths" => LinuxStrings.AppNcApps,
         "nc_complex_storage" => LinuxStrings.AppNcStorage,
         "nc_live" => LinuxStrings.AppNcLive,
+        "nc_distribution" => LinuxStrings.AppNcDistribution,
+        "nc_offline" => LinuxStrings.AppNcOffline,
         "nc_review" => LinuxStrings.AppNcReview,
         _ => FactWords(code),
     };

@@ -17,7 +17,7 @@ public sealed class ProfileReaderTests
     [Fact]
     public void Embedded_profiles_have_unique_ids_and_exact_versions()
     {
-        Assert.Equal(["carbonio", "dovecot", "wordpress"], ProfileCatalog.All.Select(p => p.Id));
+        Assert.Equal(["carbonio", "dovecot", "nextcloud", "wordpress"], ProfileCatalog.All.Select(p => p.Id));
         Assert.Distinct(ProfileOperations.All.Select(o => (o.Id, o.Version)));
         foreach (var profile in ProfileCatalog.All)
         {
@@ -27,6 +27,50 @@ public sealed class ProfileReaderTests
             Assert.Equal(profile.Id == "carbonio", parsed.IsStrict);
             bytes[0] = 0;
             Assert.NotEqual(0, ProfileCatalog.Source(profile.Id)[0]);
+        }
+    }
+
+    [Fact]
+    public void Nextcloud_requires_a_pin_and_treats_the_config_tree_as_a_directory()
+    {
+        var profile = ProfileCatalog.Find("nextcloud");
+        Assert.NotNull(profile);
+        Assert.Equal("Nextcloud", profile.Name);
+        Assert.Equal(1, profile.Revision);
+        Assert.False(ProfileCatalog.Matches(profile.Id, null));
+        Assert.True(ProfileCatalog.Matches(profile.Id, profile.Pin));
+        Assert.Equal(ProfileStep.NextcloudConfig, ProfileOperations.Resolve("nextcloud.config", 1));
+        Assert.Equal(ProfileStep.NextcloudConfig, profile.Discovery);
+        Assert.Equal(ProfileStep.LogicalCapture, profile.Capture);
+        Assert.Null(profile.Config);
+        Assert.Empty(profile.Includes);
+        Assert.True(profile.FileRole("version"));
+        Assert.False(profile.FileRole("config"));
+        Assert.False(profile.FileRole("data"));
+        Assert.NotEmpty(profile.RestoreRu);
+        Assert.NotEmpty(profile.RestoreEn);
+    }
+
+    [Fact]
+    public void Nextcloud_cannot_be_aliased_redefined_or_extended_with_parameters_or_paths()
+    {
+        Check((doc, _) => doc["id"] = "cloud-copy");
+        Check((_, steps) => steps[0]!["op"] = "wordpress.config");
+        Check((_, steps) => steps[0]!["version"] = 2);
+        Check((_, steps) => steps[0]!["path"] = "other/config.php");
+        Check((_, steps) => steps[1]!["destination"] = "other");
+        Check((_, steps) => steps[1]!["op"] = "capture.lvm");
+        Check((_, steps) => steps[1]!["version"] = 2);
+        foreach (string op in new[] { "include.file", "include.directory" })
+        {
+            Check((_, steps) => steps.Insert(1, new JsonObject { ["op"] = op, ["version"] = 1, ["path"] = "extra" }));
+        }
+
+        static void Check(Action<JsonNode, JsonArray> mutate)
+        {
+            var doc = JsonNode.Parse(ProfileCatalog.Source("nextcloud"))!;
+            mutate(doc, doc["operations"]!.AsArray());
+            Reject(doc);
         }
     }
 
@@ -125,10 +169,10 @@ public sealed class ProfileReaderTests
             steps.Insert(1, new JsonObject { ["op"] = "include.file", ["version"] = 1, ["path"] = $"item{i}" });
         }
         Reject(doc);
-
-        static void Reject(JsonNode doc) =>
-            Assert.Throws<ProfileException>(() => ProfileReader.Parse(Encoding.UTF8.GetBytes(doc.ToJsonString())));
     }
+
+    private static void Reject(JsonNode doc) =>
+        Assert.Throws<ProfileException>(() => ProfileReader.Parse(Encoding.UTF8.GetBytes(doc.ToJsonString())));
 
     [Theory]
     [InlineData("wordpress", "--wordpress /srv/site", "--profile wordpress --root /srv/site")]

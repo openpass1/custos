@@ -47,11 +47,12 @@ internal static class ProfileCatalog
             byte[] data = new byte[stream.Length];
             stream.ReadExactly(data);
             var profile = ProfileReader.Parse(data);
-            // Keep the fixed v1 meanings and permissions, even when reviewing a new revision.
+            // Keep the fixed built-in meanings and permissions, even when reviewing a new revision.
             bool compatible = profile.Id switch
             {
                 "wordpress" => profile.Discovery == ProfileStep.WordPressConfig,
                 "dovecot" => profile.Discovery == ProfileStep.DovecotConfig,
+                "nextcloud" => profile.Discovery == ProfileStep.NextcloudConfig,
                 "carbonio" => profile.Discovery == ProfileStep.CarbonioLayout,
                 _ => true,
             };

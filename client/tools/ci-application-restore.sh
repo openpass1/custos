@@ -12,19 +12,17 @@ cleanup() {
 trap cleanup EXIT
 target=base
 worker=/worker.py
-build=$PWD
-if [[ ${1:-} == nextcloud ]]; then
-    # Embed the sample in a throwaway copy. The distributable client has no test profiles.
-    target=nextcloud
+if [[ ${1:-} == nextcloud && $# -le 2 ]]; then
+    case "${2:-mariadb}" in
+        mariadb) target=nextcloud ;;
+        pg) target=nextcloud-pg ;;
+        *) exit 2 ;;
+    esac
     worker=/nc.py
-    mkdir "$stage/src"
-    git -C .. archive HEAD client/{Directory.Build.props,Directory.Packages.props,global.json,src/Custos.Core,src/Custos.Linux,src/Custos.Service,tests/Custos.Linux.Tests,tests/fixtures} helper/custos-helper | tar xf - -C "$stage/src"
-    build=$stage/src/client
-    cp tests/fixtures/profiles/nextcloud-lab.json "$build/src/Custos.Linux/Profiles/BuiltIn/"
 elif (($#)); then
     exit 2
 fi
-(cd "$build" && dotnet build "$project" -c Release)
+dotnet build "$project" -c Release
 
 sets=$(docker volume create)
 volumes+=("$sets")
@@ -37,14 +35,17 @@ mkdir -p "$stage/dotnet/host/fxr" "$stage/dotnet/shared/Microsoft.NETCore.App"
 cp "$runtime/dotnet" "$stage/dotnet/"
 cp -R "$runtime"/host/fxr/11.* "$stage/dotnet/host/fxr/"
 cp -R "$runtime"/shared/Microsoft.NETCore.App/11.* "$stage/dotnet/shared/Microsoft.NETCore.App/"
-cp -R "$build/$project/bin/Release/net11.0" "$stage/tests"
+cp -R "$project/bin/Release/net11.0" "$stage/tests"
 cp tools/ci-application-restore.py "$stage/worker.py"
 options=(--rm --network none --cap-drop=ALL --security-opt=no-new-privileges
          -v "$stage/dotnet:/dotnet:ro" -v "$stage/tests:/tests:ro" -v "$stage/worker.py:/worker.py:ro")
 seed=()
-if [[ $target == nextcloud ]]; then
+if [[ $target == nextcloud* ]]; then
     cp tools/ci-application-restore-nextcloud.py "$stage/nc.py"
     options+=(-v "$stage/nc.py:/nc.py:ro")
+    if [[ $target == nextcloud-pg ]]; then
+        options+=(-e CUSTOS_NEXTCLOUD_PG=1)
+    fi
 else
     curl --fail --silent --show-error --location --retry 3 \
         https://codeload.github.com/WordPress/WordPress/tar.gz/refs/tags/6.8.3 -o "$stage/wordpress.tar.gz"

@@ -1,0 +1,20 @@
+{
+  "schema": 1,
+  "id": "nextcloud",
+  "revision": 1,
+  "name": "Nextcloud",
+  "operations": [
+    {
+      "op": "nextcloud.config",
+      "version": 1
+    },
+    {
+      "op": "capture.logical",
+      "version": 1
+    }
+  ],
+  "restore": {
+    "en": "On one isolated server, install the same versions of Nextcloud and its apps. As administrator, enable maintenance mode and stop background jobs. Restore the saved directories to their original paths and import the database dump. While still isolated, disable maintenance mode and check the data, shares and permissions. Resume background jobs and allow user access only after these checks pass.",
+    "ru": "На одном изолированном сервере установите те же версии Nextcloud и приложений. От имени администратора включите режим обслуживания и остановите фоновые задания. Верните сохранённые каталоги на прежние места и загрузите дамп базы данных. В изолированной сети отключите режим обслуживания и проверьте данные, общие ресурсы и права доступа. Только после успешной проверки возобновите фоновые задания и откройте доступ пользователям."
+  }
+}

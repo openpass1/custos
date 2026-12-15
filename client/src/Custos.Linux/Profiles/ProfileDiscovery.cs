@@ -12,6 +12,7 @@ internal static class ProfileDiscovery
         var definition = profile.Discovery switch
         {
             ProfileStep.WordPressConfig => Site(root, files.Read(Path.Combine(root, "wp-config.php"))),
+            ProfileStep.NextcloudConfig => NextcloudLayout.Read(root, files),
             ProfileStep.DovecotConfig => DovecotConfig.Parse(root, files.Read, files.Glob),
             ProfileStep.JsonDatabase when profile.Config is { } config => Json(profile.Id, root, files, config),
             _ => throw new ApplicationPlanException("unavailable"),

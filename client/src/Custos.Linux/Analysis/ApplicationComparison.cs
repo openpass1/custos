@@ -30,8 +30,8 @@ internal static class ApplicationComparison
                 || review.WordPress is not { Length: <= ApplicationInventory.MaxSites }
                 || review.Plans is not { Length: <= ApplicationInventory.MaxSites + 1 }
                 || !ValidDiscovery(review)
-                || review.Plans.Any(p => p is null || !(review.Discover is not null && p.Kind == "nextcloud")
-                    && ProfileCatalog.Find(p.Kind) is not { IsStrict: false }
+                || review.Plans.Any(p => p is null || ProfileCatalog.Find(p.Kind) is not { IsStrict: false }
+                    || p.Kind == "nextcloud" && review.Discover is null
                     || !AnalysisRequest.ValidRoot(p.Root) || p.Paths is not { Length: <= 16 }
                     || p.Paths.Any(a => a is null || !AnalysisRequest.ValidRoot(a.Path)) || p.Issues is null)
                 || review.Plans.DistinctBy(p => (p.Kind, p.Root)).Count() != review.Plans.Length

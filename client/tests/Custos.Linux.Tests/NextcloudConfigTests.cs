@@ -1,4 +1,5 @@
 using Custos.Linux.Analysis;
+using Custos.Service.Platform;
 
 namespace Custos.Linux.Tests;
 
@@ -71,7 +72,7 @@ public sealed class NextcloudConfigTests
             """);
         Assert.Equal(new AppDatabase("postgresql", "sql.example.org", 5433, "nextcloud"), site.Database);
         Assert.Contains(new AppPath("data", "/mnt/storage/Данные"), site.Paths);
-        Assert.Equal(["nc_review", "nc_live"], site.Issues);
+        Assert.Equal(["nc_review", "nc_live", "nc_database_unknown"], site.Issues);
     }
 
     [Fact]
@@ -201,6 +202,198 @@ public sealed class NextcloudConfigTests
         Unsupported(Read("'x' => '" + '\0' + "'"));
         Unsupported(Read("'x' => " + new string('[', 8) + new string(']', 8)));
         Unsupported(Read("'x' => [" + string.Concat(Enumerable.Repeat("0,", 4096)) + "]"));
+    }
+
+    // Shape emitted by occ maintenance:install and maintenance:mode.
+    private const string Installed = """
+        <?php
+        $CONFIG = array (
+          'passwordsalt' => 'salt',
+          'secret' => 'not-in-report',
+          'trusted_domains' => array (0 => 'localhost', 1 => '127.0.0.1:18080'),
+          'datadirectory' => '/var/www/cloud/data',
+          'dbtype' => 'mysql',
+          'version' => '32.0.5.0',
+          'overwrite.cli.url' => 'http://localhost',
+          'dbname' => 'cloud',
+          'dbhost' => '127.0.0.1:14306',
+          'dbtableprefix' => 'oc_',
+          'mysql.utf8mb4' => true,
+          'dbuser' => 'user',
+          'dbpassword' => 'not-in-report',
+          'installed' => true,
+          'instanceid' => 'ocabcdefghij',
+          'maintenance' => true,
+        );
+        """;
+    private const string Release = """
+        <?php
+        $OC_Version = array(32,0,5,0);
+        $OC_VersionString = '32.0.5';
+        $OC_Edition = '';
+        $OC_Channel = 'stable';
+        $OC_VersionCanBeUpgradedFrom = array (
+          'nextcloud' => array ('31.0' => true, '32.0' => true),
+          'owncloud' => array ('10.15' => true),
+        );
+        $OC_Build = 'synthetic';
+        $vendor = 'nextcloud';
+        """;
+
+    private static ApplicationPlanException Refused(string? config, string? version = Release, string reason = "unavailable")
+    {
+        var failure = Assert.Throws<ApplicationPlanException>(() => NextcloudConfig.ForBackup(Root, config, version));
+        Assert.Equal(reason, failure.Reason);
+        Assert.DoesNotContain("not-in-report", failure.Message, StringComparison.Ordinal);
+        return failure;
+    }
+
+    [Fact]
+    public void Executable_profile_requires_the_instance_directory_and_matching_release()
+    {
+        var site = NextcloudConfig.ForBackup(Root + "/", Installed, Release);
+        Assert.Equal(Root, site.Root);
+        Assert.Empty(site.Issues);
+        Assert.Equal(new AppDatabase("mysql", "127.0.0.1", 14306, "cloud"), site.Database);
+        Assert.Equal([new AppPath("config", Root + "/config"), new("data", Root + "/data"),
+            new("appdata", Root + "/data/appdata_ocabcdefghij"), new("themes", Root + "/themes"),
+            new("apps", Root + "/apps"), new("version", Root + "/version.php")], site.Paths);
+
+        var review = NextcloudConfig.Parse(Root, Installed);
+        Assert.Equal(["nc_review"], review.Issues);
+        Assert.DoesNotContain(review.Paths, item => item.Role is "appdata" or "version");
+    }
+
+    [Fact]
+    public void Executable_profile_supports_a_sibling_data_directory_and_local_postgresql()
+    {
+        string config = Installed.Replace("'mysql'", "'pgsql'", StringComparison.Ordinal)
+            .Replace("127.0.0.1:14306", "[::1]:5432", StringComparison.Ordinal)
+            .Replace(Root + "/data", Root + "-data/", StringComparison.Ordinal)
+            .Replace("'mysql.utf8mb4' => true", "'dbport' => ''", StringComparison.Ordinal);
+        var site = NextcloudConfig.ForBackup(Root, config, Release);
+        Assert.Empty(site.Issues);
+        Assert.Equal(new AppDatabase("postgresql", "::1", 5432, "cloud"), site.Database);
+        Assert.Contains(new AppPath("data", Root + "-data"), site.Paths);
+        Assert.Contains(new AppPath("appdata", Root + "-data/appdata_ocabcdefghij"), site.Paths);
+    }
+
+    [Theory]
+    [InlineData("false")]
+    [InlineData("'true'")]
+    [InlineData("1")]
+    [InlineData("null")]
+    public void A_live_or_uncertain_instance_cannot_be_backed_up(string value)
+    {
+        string config = Installed.Replace("'maintenance' => true", "'maintenance' => " + value, StringComparison.Ordinal);
+        Assert.Equal(LinuxStrings.AppNcLive, Refused(config).Detail);
+    }
+
+    [Theory]
+    [InlineData("'installed' => true", "'installed' => 1")]
+    [InlineData("'secret' => 'not-in-report'", "'secret' => true")]
+    [InlineData("'passwordsalt' => 'salt',", "")]
+    [InlineData("ocabcdefghij", "xxabcdefghij")]
+    [InlineData("ocabcdefghij", "ocabcdefghi/")]
+    [InlineData("ocabcdefghij", "ocabcde")]
+    public void Backup_requires_complete_occ_installation_markers(string field, string replacement)
+    {
+        Assert.Equal(LinuxStrings.AppNcInstalled, Refused(Installed.Replace(field, replacement, StringComparison.Ordinal)).Detail);
+    }
+
+    [Theory]
+    [InlineData("32,0,5,0", "32,0,5,1")]
+    [InlineData("32,0,5,0", "32,0,5,0,1")]
+    [InlineData("32.0.5", "32.0.6")]
+    [InlineData("'stable'", "'beta'")]
+    [InlineData("'synthetic'", "getenv('BUILD')")]
+    [InlineData("'31.0' => true", "'31.0' => true, '31.0' => false")]
+    [InlineData("$vendor = 'nextcloud';", "$vendor = 'other';")]
+    [InlineData("$vendor = 'nextcloud';", "")]
+    [InlineData("<?php", "<?php include('other.php');")]
+    public void Require_complete_static_stable_release_manifest(string field, string replacement)
+    {
+        var version = Release.Replace(field, replacement, StringComparison.Ordinal);
+        Assert.Equal(LinuxStrings.AppNcVersion, Refused(Installed, version).Detail);
+    }
+
+    [Fact]
+    public void Only_version_32_is_qualified_even_if_both_files_agree()
+    {
+        var other = Installed.Replace("32.0.5.0", "33.0.5.0", StringComparison.Ordinal);
+        var version = Release.Replace("32", "33", StringComparison.Ordinal);
+        Assert.Equal(LinuxStrings.AppNcVersion, Refused(other, version).Detail);
+        Assert.Equal(LinuxStrings.AppNcVersion, Refused(Installed, null).Detail);
+        Assert.Equal(LinuxStrings.AppNcVersion, Refused(Installed, Release + "\n$vendor = 'nextcloud';").Detail);
+        Assert.Equal(LinuxStrings.AppNcConfig, Refused(null).Detail);
+        Assert.Equal(LinuxStrings.AppNcConfig, Refused(Installed + "\n$CONFIG['maintenance'] = false;").Detail);
+    }
+
+    [Theory]
+    [InlineData(Root)]
+    [InlineData("/var/www/")]
+    [InlineData(Root + "/apps")]
+    [InlineData(Root + "/config/subdir")]
+    [InlineData(Root + "/themes")]
+    [InlineData(Root + "/custom_apps")]
+    [InlineData(Root + "/data/users")]
+    [InlineData("/mnt/../etc")]
+    [InlineData("relative")]
+    public void Executable_profile_rejects_ambiguous_or_overlapping_data(string data)
+    {
+        Assert.Equal(LinuxStrings.AppNcData, Refused(Installed.Replace(Root + "/data", data, StringComparison.Ordinal)).Detail);
+    }
+
+    [Theory]
+    [InlineData("'apps_paths' => []")]
+    [InlineData("'objectstore' => []")]
+    [InlineData("'objectstore_multibucket' => []")]
+    [InlineData("'files_external_allow_create_new_local' => true")]
+    [InlineData("'external_storage' => []")]
+    [InlineData("'encryption.key_storage_root' => '/secrets'")]
+    [InlineData("'redis.cluster' => []")]
+    [InlineData("'not-in-report' => 'not-in-report'")]
+    [InlineData("'destination' => '/untrusted'")]
+    [InlineData("'destination' => getenv('TARGET')")]
+    public void Unknown_or_storage_overrides_cannot_extend_the_executable_profile(string setting)
+    {
+        string config = Installed.Replace("'mysql.utf8mb4' => true", setting, StringComparison.Ordinal);
+        Refused(config);
+    }
+
+    [Theory]
+    [InlineData("127.0.0.1:14306", "localhost:14306")]
+    [InlineData("127.0.0.1:14306", "127.0.0.1")]
+    [InlineData("127.0.0.1:14306", "127.0.0.1:014306")]
+    [InlineData("127.0.0.1:14306", "db.example.org:14306")]
+    [InlineData("127.0.0.1:14306", "localhost:/private/mysql.sock")]
+    [InlineData("'mysql'", "'sqlite3'")]
+    [InlineData("'cloud'", "'public.cloud'")]
+    [InlineData("'oc_'", "'custom_'")]
+    [InlineData("'dbuser' => 'user'", "'dbuser' => ''")]
+    [InlineData("'dbpassword' => 'not-in-report',", "")]
+    [InlineData("'mysql.utf8mb4' => true", "'dbport' => '14306'")]
+    [InlineData("'mysql.utf8mb4' => true", "'dbschema' => 'public'")]
+    [InlineData("'mysql.utf8mb4' => true", "'dbreplica' => []")]
+    [InlineData("'mysql.utf8mb4' => true", "'dbdriveroptions' => []")]
+    [InlineData("'mysql.utf8mb4' => true", "'dbsharding' => []")]
+    [InlineData("'mysql.utf8mb4' => true", "'pgsql_ssl' => []")]
+    public void Backup_rejects_unconfirmed_database_bindings(string field, string replacement)
+    {
+        var config = Installed.Replace(field, replacement, StringComparison.Ordinal);
+        Assert.Equal(LinuxStrings.AppNcEndpoint, Refused(config, reason: "database").Detail);
+    }
+
+    [Fact]
+    public void A_separate_dbport_is_inventory_evidence_but_not_an_executable_endpoint()
+    {
+        var config = Installed.Replace("'mysql'", "'pgsql'", StringComparison.Ordinal)
+            .Replace("127.0.0.1:14306", "127.0.0.1", StringComparison.Ordinal)
+            .Replace("'mysql.utf8mb4' => true", "'dbport' => '5433'", StringComparison.Ordinal);
+        var review = NextcloudConfig.Parse(Root, config);
+        Assert.Equal(new AppDatabase("postgresql", "127.0.0.1", 5433, "cloud"), review.Database);
+        Assert.Contains("nc_database_unknown", review.Issues);
+        Assert.Equal(LinuxStrings.AppNcEndpoint, Refused(config, reason: "database").Detail);
     }
 
     private static void Unsupported(AppDefinition site)

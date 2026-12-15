@@ -207,8 +207,9 @@ public sealed partial class ConfigStore
                 || task.Sources is not { Count: 0 } || task.DbServers is not { Count: 0 } || task.BackupType != BackupTypes.Full
                 || task.Events is not { Pre.Count: 0, Post.Count: 0 }
                 || ApplicationTargets.FromLocal(task.Destinations) is not { } targets || !targets.Matches(task.Destinations)
-                || strict && (task.Schedule is not { Type: ScheduleTypes.Manual, CatchUp: false }
-                    || task.Vss is not { Enabled: true, OnFailure: VssFailureActions.Abort })
+                || ApplicationPolicy.RequiresManualApproval(reference)
+                    && task.Schedule is not { Type: ScheduleTypes.Manual, CatchUp: false }
+                || strict && task.Vss is not { Enabled: true, OnFailure: VssFailureActions.Abort }
                 || Find(task.Id)?.Application is { } previous
                     && !(strict ? ApplicationPolicy.IsStrict(previous) : ApplicationPolicy.IsLogical(previous))
                 || (reference.CredentialId is { } id && FindCredential(id)?.Credential.Kind != CredentialKinds.Db)
