@@ -1233,6 +1233,21 @@
   <data name="RemoteConnectionLost" xml:space="preserve">
     <value>Соединение с сервером оборвалось: {0}</value>
   </data>
+  <data name="RemoteSourceInvalid" xml:space="preserve">
+    <value>Источник SSH вернул некорректный список папок или СУБД. Проверьте конфигурацию Helper.</value>
+  </data>
+  <data name="RemoteSourceMismatch" xml:space="preserve">
+    <value>Папки или СУБД на SSH-сервере отличаются от указанных в задании. Проверьте подключение и разрешения.</value>
+  </data>
+  <data name="RemoteListingIncomplete" xml:space="preserve">
+    <value>Список файлов по SSH может быть неполным. Проверьте исходные папки, подключение томов и права на чтение.</value>
+  </data>
+  <data name="RemoteRootEmptied" xml:space="preserve">
+    <value>В папке {0} на SSH-сервере исчезли все файлы. Проверьте, смонтирован ли том. Предыдущие копии сохранены.</value>
+  </data>
+  <data name="RemoteFilesMismatch" xml:space="preserve">
+    <value>Состав архива SSH отличается от списка файлов. Проверьте, не менялись ли исходные данные во время копирования, и повторите попытку.</value>
+  </data>
   <data name="RemoteNoRoots" xml:space="preserve">
     <value>Добавьте хотя бы одну папку, которую забирать.</value>
   </data>
@@ -1353,20 +1368,11 @@
   <data name="RemoteTarFailed" xml:space="preserve">
     <value>Файлы сервера: {0}</value>
   </data>
-  <data name="RemoteHelperSays" xml:space="preserve">
-    <value>custos-helper: {0}</value>
-  </data>
-  <data name="RemoteMoreLines" xml:space="preserve">
-    <value>… и ещё строк: {0}</value>
-  </data>
   <data name="RemoteTarWarning" xml:space="preserve">
     <value>Часть файлов изменилась или исчезла во время чтения.</value>
   </data>
   <data name="RemoteTarWritten" xml:space="preserve">
     <value>Файлы сервера забраны: файлов {0}, папок и ссылок {1} ({2})</value>
-  </data>
-  <data name="RemoteSetKeptNotCommitted" xml:space="preserve">
-    <value>custos-helper сообщил об ошибке. Набор сохранён, но помечен как ошибочный; старые наборы не удалялись, следующий запуск снова заберёт изменения.</value>
   </data>
   <data name="RestoreRemoteNeedsFolder" xml:space="preserve">
     <value>Копия Linux-сервера восстанавливается только в папку на этом компьютере: выберите папку.</value>
@@ -2271,5 +2277,23 @@
   </data>
   <data name="ReadmeFirebird" xml:space="preserve">
     <value>Используйте gbak -create с путём к новой базе.</value>
+  </data>
+  <data name="RemoteDbListFailed" xml:space="preserve">
+    <value>Не удалось проверить полный список баз. Проверьте работу СУБД и права доступа custos-helper.</value>
+  </data>
+  <data name="RemoteDbListPartial" xml:space="preserve">
+    <value>custos-helper пропустил базы с неподдерживаемыми именами. Чтобы копировать отдельные базы, выберите «Выбранные базы» и проверьте список. Для копирования всех баз сначала устраните проблему с именами.</value>
+  </data>
+  <data name="RemoteDbNamesSkipped" xml:space="preserve">
+    <value>{0} · custos-helper пропустил базы с неподдерживаемыми именами. В копию войдут только выбранные базы.</value>
+  </data>
+  <data name="RemoteDbSelectionMissing" xml:space="preserve">
+    <value>Не все выбранные базы найдены на сервере. Проверьте выбор баз и права доступа.</value>
+  </data>
+  <data name="RemoteDbListDisappeared" xml:space="preserve">
+    <value>{0} · В предыдущей копии были базы, а сейчас список для копирования пуст. Проверьте доступ и исключения.</value>
+  </data>
+  <data name="RemoteDbDumpFailed" xml:space="preserve">
+    <value>custos-helper не подтвердил полноту выгрузки. Проверьте утилиты СУБД и права доступа на сервере.</value>
   </data>
 </root>

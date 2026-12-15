@@ -1217,6 +1217,21 @@ static partial class Messages
     /// <summary>The connection to the server broke: {0}</summary>
     public static string RemoteConnectionLost => Get(nameof(RemoteConnectionLost));
 
+    /// <summary>The SSH source returned an invalid folder or database list. Check the helper configuration.</summary>
+    public static string RemoteSourceInvalid => Get(nameof(RemoteSourceInvalid));
+
+    /// <summary>The folders or database engines on the SSH server differ from the task. Check the connection and permissions.</summary>
+    public static string RemoteSourceMismatch => Get(nameof(RemoteSourceMismatch));
+
+    /// <summary>The SSH file list may be incomplete. Check the source folders, mounts and read permissions.</summary>
+    public static string RemoteListingIncomplete => Get(nameof(RemoteListingIncomplete));
+
+    /// <summary>No files remain in {0} on the SSH server. Check that the volume is mounted. Earlier copies have been kept.</summary>
+    public static string RemoteRootEmptied => Get(nameof(RemoteRootEmptied));
+
+    /// <summary>The SSH archive differs from the file list. Check for changes to the source during copying and try again.</summary>
+    public static string RemoteFilesMismatch => Get(nameof(RemoteFilesMismatch));
+
     /// <summary>Add at least one folder to take.</summary>
     public static string RemoteNoRoots => Get(nameof(RemoteNoRoots));
 
@@ -1337,20 +1352,11 @@ static partial class Messages
     /// <summary>Files of the server: {0}</summary>
     public static string RemoteTarFailed => Get(nameof(RemoteTarFailed));
 
-    /// <summary>custos-helper: {0}</summary>
-    public static string RemoteHelperSays => Get(nameof(RemoteHelperSays));
-
-    /// <summary>… and {0} more lines</summary>
-    public static string RemoteMoreLines => Get(nameof(RemoteMoreLines));
-
     /// <summary>Some files changed or disappeared while they were read.</summary>
     public static string RemoteTarWarning => Get(nameof(RemoteTarWarning));
 
     /// <summary>Files of the server taken: {0} files and {1} folders and links ({2})</summary>
     public static string RemoteTarWritten => Get(nameof(RemoteTarWritten));
-
-    /// <summary>custos-helper reported an error. The set is kept but marked as failed; old sets were not deleted, the next ...</summary>
-    public static string RemoteSetKeptNotCommitted => Get(nameof(RemoteSetKeptNotCommitted));
 
     /// <summary>A copy of a Linux server is restored only into a folder of this computer: choose one.</summary>
     public static string RestoreRemoteNeedsFolder => Get(nameof(RestoreRemoteNeedsFolder));
@@ -2251,4 +2257,22 @@ static partial class Messages
 
     /// <summary>Use gbak -create with a new database path.</summary>
     public static string ReadmeFirebird => Get(nameof(ReadmeFirebird));
+
+    /// <summary>Could not verify the full list of databases. Check the database service and the read permissions of custos-...</summary>
+    public static string RemoteDbListFailed => Get(nameof(RemoteDbListFailed));
+
+    /// <summary>custos-helper skipped unsupported database names. To back up specific databases, choose «Selected databases...</summary>
+    public static string RemoteDbListPartial => Get(nameof(RemoteDbListPartial));
+
+    /// <summary>{0} · custos-helper skipped unsupported database names. Only the selected databases will be copied.</summary>
+    public static string RemoteDbNamesSkipped => Get(nameof(RemoteDbNamesSkipped));
+
+    /// <summary>Some selected databases are missing from the server list. Check the selection and access permissions.</summary>
+    public static string RemoteDbSelectionMissing => Get(nameof(RemoteDbSelectionMissing));
+
+    /// <summary>{0} · No databases remain to back up, although the previous backup included databases. Check access and exc...</summary>
+    public static string RemoteDbListDisappeared => Get(nameof(RemoteDbListDisappeared));
+
+    /// <summary>custos-helper could not confirm a complete database export. Check the database tools and permissions on the...</summary>
+    public static string RemoteDbDumpFailed => Get(nameof(RemoteDbDumpFailed));
 }

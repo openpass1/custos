@@ -134,6 +134,40 @@ public sealed class RealRemoteTests : IDisposable
         Assert.Equal("first version\n", File.ReadAllText(Path.Combine(oldWww, "srv", "custos-test", "www", "site one", "data", "index.php")));
         Assert.True(File.Exists(Path.Combine(oldWww, "srv", "custos-test", "www", "gone.txt")));
         Assert.False(File.Exists(Path.Combine(oldWww, "srv", "custos-test", "www", "new.txt")));
+
+        // The real v1 helper reports the omission on stderr with code zero, including on the
+        // repeated db-list inside db-dump. Exercise both cases over the actual SSH channel.
+        if (server.Engines.FirstOrDefault() is { } provider)
+        {
+            string temporary = "custos test " + Guid.NewGuid().ToString("N");
+            string tool = provider == DbEngines.MariaDb ? "mariadb" : "mysql";
+            string sql = $"{tool} {Defaults(server)} -e";
+            Root(server, provider == DbEngines.PostgreSql ? $"runuser -u postgres -- createdb '{temporary}'"
+                : $"{sql} 'CREATE DATABASE `{temporary}`'");
+            try
+            {
+                var before = _store.GetBackupState(task.Id);
+                var incomplete = Run(task, Start.AddDays(2));
+                Assert.Equal(RunStatuses.Error, incomplete.Status);
+                Assert.Contains(Messages.RemoteDbListPartial, incomplete.ErrorMessage, StringComparison.Ordinal);
+                Assert.Equal(before, _store.GetBackupState(task.Id));
+                Assert.Equal(2, SetCatalog.Scan(_temp.Combine("Backup"), task.Id, new ArchiveAccess(_platform.Archives, null)).Count);
+
+                task.Sources[0].Databases = new RemoteDatabaseChoice
+                {
+                    AllDatabases = false,
+                    Include = [.. server.Engines.Select(e => RemoteDatabaseChoice.Key(e, "site_db"))],
+                };
+                var selected = Run(task, Start.AddDays(3));
+                Assert.True(selected.Status == RunStatuses.Warning, Log());
+                Assert.Contains(selected.Databases, db => db.Engine == provider && db.Name == "site_db" && db.Ok);
+            }
+            finally
+            {
+                Root(server, provider == DbEngines.PostgreSql ? $"runuser -u postgres -- dropdb '{temporary}'"
+                    : $"{sql} 'DROP DATABASE `{temporary}`'");
+            }
+        }
     }
 
     [Fact]

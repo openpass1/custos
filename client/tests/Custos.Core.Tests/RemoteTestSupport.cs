@@ -53,6 +53,9 @@ internal sealed class FakeLinuxServer : ISshConnector
     /// <summary>Databases by engine.</summary>
     public Dictionary<string, List<string>> Databases { get; } = [];
 
+    /// <summary>Exact protocol answers for malformed inventories and interrupted dumps.</summary>
+    public Dictionary<string, (byte[] Output, int Code, string Errors)> DatabaseReplies { get; } = new(StringComparer.Ordinal);
+
     /// <summary>Dumps that break off (exit code 2, no end line).</summary>
     public HashSet<string> BrokenDumps { get; } = new(StringComparer.Ordinal);
 
@@ -66,6 +69,12 @@ internal sealed class FakeLinuxServer : ISshConnector
     public long TarCutAfter { get; set; } = -1;
 
     public string? OmitFromTar { get; set; }
+
+    public Action? BeforeTar { get; set; }
+
+    public string? TruncatedStream { get; set; }
+
+    public (int Code, string Errors) ManifestExit { get; set; } = (0, string.Empty);
 
     /// <summary>What SSH.NET would hold unread while the tar is read (for the memory guard).</summary>
     public long TarBuffered { get; set; }
@@ -153,6 +162,11 @@ internal sealed class FakeLinuxServer : ISshConnector
     {
         Commands.Add(command);
         string[] words = command.Split(' ');
+        if (words[0].StartsWith("db-", StringComparison.Ordinal) && DatabaseReplies.TryGetValue(command, out var reply))
+        {
+            return reply;
+        }
+
         switch (words[0])
         {
             case "info":
@@ -170,7 +184,7 @@ internal sealed class FakeLinuxServer : ISshConnector
                 return (JsonSerializer.SerializeToUtf8Bytes(info), 0, string.Empty);
 
             case "db-list":
-                return (Encoding.UTF8.GetBytes(string.Join('\n', Databases.GetValueOrDefault(words[1]) ?? []) + "\n"), 0, string.Empty);
+                return (Encoding.UTF8.GetBytes(string.Concat(Databases[words[1]].Select(name => name + "\n"))), 0, string.Empty);
 
             case "db-dump":
             case "db-users":
@@ -182,17 +196,20 @@ internal sealed class FakeLinuxServer : ISshConnector
             }
 
             case "manifest":
-                return (Gzip(Manifest()), 0, string.Empty);
+                var listing = Gzip(Manifest());
+                return (TruncatedStream == "manifest" ? listing[..^4] : listing, ManifestExit.Code, ManifestExit.Errors);
 
             case "tar-since":
             {
+                BeforeTar?.Invoke();
                 byte[] tar = Tar(long.Parse(words[1], CultureInfo.InvariantCulture));
                 if (TarCutAfter >= 0 && tar.Length > TarCutAfter)
                 {
                     return (Gzip(tar[..(int)TarCutAfter]), 2, "tar: Read error: connection lost");
                 }
 
-                return (Gzip(tar), TarExit.Code, TarExit.Errors);
+                var payload = Gzip(tar);
+                return (TruncatedStream == "tar" ? payload[..^4] : payload, TarExit.Code, TarExit.Errors);
             }
 
             default:
@@ -269,7 +286,7 @@ internal sealed class FakeLinuxServer : ISshConnector
         return output.ToArray();
     }
 
-    private static byte[] Gzip(byte[] data)
+    public static byte[] Gzip(byte[] data)
     {
         using var output = new MemoryStream();
         using (var gzip = new GZipStream(output, CompressionLevel.Fastest, leaveOpen: true))

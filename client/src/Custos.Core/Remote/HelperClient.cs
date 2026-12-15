@@ -1,9 +1,9 @@
-using System.IO.Compression;
 using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using Custos.Core.Databases;
 using Custos.Core.Model;
+using ICSharpCode.SharpZipLib.GZip;
 
 namespace Custos.Core.Remote;
 
@@ -26,6 +26,22 @@ public sealed class HelperInfo
     public List<string> DbEngines { get; init; } = [];
 
     public List<HelperRoot> Roots { get; init; } = [];
+
+    /// <summary>When the client has a saved selection, another key's configuration must not silently replace it.</summary>
+    public void CheckScope(RemoteHelperSettings? settings)
+    {
+        if (settings is null)
+        {
+            return;
+        }
+
+        var expected = settings.Roots.Select(r => r.Trim().TrimEnd('/')).Where(r => r.Length > 0).ToHashSet(StringComparer.Ordinal);
+        if (!expected.SetEquals(Roots.Select(r => r.Path))
+            || !settings.DbEngines.ToHashSet(StringComparer.Ordinal).SetEquals(DbEngines))
+        {
+            throw new HelperException(Messages.RemoteSourceMismatch);
+        }
+    }
 }
 
 /// <summary>A root of helper.conf and the free space on its disk (null when unknown).</summary>
@@ -89,83 +105,111 @@ public sealed partial class HelperClient(ISshSession session, long memoryLimit =
                 Now = root.TryGetProperty("now", out var now) && now.ValueKind == JsonValueKind.Number ? now.GetInt64() : 0,
                 ConfigSha256 = Text(root, "config_sha256"),
             };
-            if (root.TryGetProperty("db_engines", out var engines) && engines.ValueKind == JsonValueKind.Array)
+            if (!root.TryGetProperty("db_engines", out var engines) || engines.ValueKind != JsonValueKind.Array
+                || !root.TryGetProperty("roots", out var roots) || roots.ValueKind != JsonValueKind.Array
+                || info.Now <= 0 || info.Now > DateTimeOffset.MaxValue.ToUnixTimeSeconds() || info.HelperVersion.Length == 0
+                || info.HelperVersion.Any(char.IsControl) || info.Hostname.Any(char.IsControl) || info.Os.Any(char.IsControl))
             {
-                info.DbEngines.AddRange(engines.EnumerateArray().Select(e => e.ValueKind == JsonValueKind.String ? e.GetString() : null)
-                    .OfType<string>().Where(DbEngines.IsSqlDump).Distinct(StringComparer.Ordinal));
+                throw new HelperException(Messages.RemoteSourceInvalid);
             }
 
-            if (root.TryGetProperty("roots", out var roots) && roots.ValueKind == JsonValueKind.Array)
+            foreach (var engine in engines.EnumerateArray())
             {
-                foreach (var item in roots.EnumerateArray().Where(r => r.ValueKind == JsonValueKind.Object))
+                if (engine.GetString() is not { } name || !DbEngines.IsSqlDump(name) || info.DbEngines.Contains(name, StringComparer.Ordinal))
                 {
-                    string path = Text(item, "path");
-                    long? free = item.TryGetProperty("free_bytes", out var bytes) && bytes.ValueKind == JsonValueKind.Number ? bytes.GetInt64() : null;
-                    if (path.StartsWith('/'))
-                    {
-                        info.Roots.Add(new HelperRoot(path, free));
-                    }
+                    throw new HelperException(Messages.RemoteSourceInvalid);
                 }
+                info.DbEngines.Add(name);
             }
 
-            if (info.Now <= 0 || info.Now > DateTimeOffset.MaxValue.ToUnixTimeSeconds() || info.HelperVersion.Length == 0)
+            foreach (var item in roots.EnumerateArray())
             {
-                throw new HelperException(Messages.Format(Messages.RemoteBadAnswer, "info", Brief(output)));
+                string path = Text(item, "path");
+                long? free = item.TryGetProperty("free_bytes", out var bytes) && bytes.ValueKind == JsonValueKind.Number ? bytes.GetInt64() : null;
+                if (path.Length == 0 || path != path.Trim() || path.EndsWith('/'))
+                {
+                    throw new HelperException(Messages.RemoteSourceInvalid);
+                }
+                info.Roots.Add(new HelperRoot(path, free));
+            }
+
+            if (info.Roots.Count > 0 && HelperSetup.Problem(new RemoteHelperSettings { Roots = [.. info.Roots.Select(r => r.Path)] }) is not null)
+            {
+                throw new HelperException(Messages.RemoteSourceInvalid);
             }
 
             return info;
         }
         catch (Exception ex) when (ex is JsonException or InvalidOperationException or FormatException)
         {
-            throw new HelperException(Messages.Format(Messages.RemoteBadAnswer, "info", Brief(output)), ex);
+            throw new HelperException(Messages.RemoteSourceInvalid, ex);
         }
     }
 
-    /// <summary>The databases of an engine that may be dumped (custos-helper leaves out the system ones itself).</summary>
-    public List<string> DbList(string engine, CancellationToken cancellationToken)
+    /// <summary>Protocol 1 skips unsupported names with a warning but exits 0. Only an explicit selection can
+    /// still be checked against that list. Never put untrusted output or stderr into a log or the wizard.</summary>
+    public (List<string> Names, bool SkippedNames) DbList(string engine, CancellationToken cancellationToken)
     {
         string operation = "db-list " + Word(engine);
         var (output, exit) = Small(operation, MaxDatabases * 66, cancellationToken);
-        Check(operation, exit, warningsAllowed: true);
-        var names = new List<string>();
-        foreach (string line in output.Split('\n'))
+        bool skipped = SkippedNameWarnings(exit.Errors);
+        if (exit.Code != 0 || (exit.Errors.Length != 0 && !skipped))
         {
-            string name = line.TrimEnd('\r');
-            if (name.Length == 0)
+            throw new HelperException(Messages.RemoteDbListFailed);
+        }
+
+        var names = new List<string>();
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        int start = 0;
+        while (start < output.Length)
+        {
+            int end = output.IndexOf('\n', start);
+            if (end < 0)
             {
-                continue;
+                throw new HelperException(Messages.RemoteDbListFailed);
             }
 
-            if (!DatabaseName().IsMatch(name) || names.Count >= MaxDatabases)
+            string name = output[start..end];
+            if (!DatabaseName().IsMatch(name) || names.Count >= MaxDatabases || !seen.Add(name))
             {
-                throw new HelperException(Messages.Format(Messages.RemoteBadAnswer, operation, Brief(name)));
+                throw new HelperException(Messages.RemoteDbListFailed);
             }
 
             names.Add(name);
+            start = end + 1;
         }
 
-        return names;
+        return (names, skipped);
     }
 
-    /// <summary>Everything in the roots. Exit code 1 (a warning) is allowed: its messages come back in the result.</summary>
-    public (List<RemoteEntry> Entries, string Warnings) Manifest(CancellationToken cancellationToken)
+    internal static bool SkippedNameWarnings(string errors)
     {
+        const string prefix = "custos-helper: warning: skipped database with an unsupported name: ";
+        return errors.Length > 0 && errors.TrimEnd('\n').Split('\n').All(line =>
+            line.StartsWith(prefix, StringComparison.Ordinal) && line.Length > prefix.Length && !line.Any(char.IsControl));
+    }
+
+    /// <summary>The listing must cover all the announced roots. Never treat a partial scan as a list of deletions.</summary>
+    public Dictionary<string, RemoteEntry> Manifest(HelperInfo info, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(info);
         using var stream = Start("manifest", cancellationToken);
-        List<RemoteEntry> entries;
         try
         {
-            entries = RemoteListing.Read(stream, cancellationToken);
-            // Whatever follows the gzip data (nothing, normally) is read away, so that the exit code comes.
+            var entries = RemoteListing.Read(stream, cancellationToken);
             stream.CopyTo(Stream.Null);
+            var exit = stream.WaitForExit();
+            if (exit.Code != 0 || !string.IsNullOrWhiteSpace(exit.Errors))
+            {
+                throw new HelperException(Messages.RemoteListingIncomplete);
+            }
+
+            return RemoteListing.Validate(info, entries);
         }
         catch (InvalidDataException ex)
         {
-            throw new HelperException(Messages.Format(Messages.RemoteBadAnswer, "manifest", ex.Message), ex);
+            throw new HelperException(Messages.RemoteListingIncomplete, ex);
         }
-
-        var exit = stream.WaitForExit();
-        Check("manifest", exit, warningsAllowed: true);
-        return (entries, exit.Code == 1 ? exit.Errors : string.Empty);
     }
 
     /// <summary>Starts a command whose output is read as a stream: dumps and the tar of the files.</summary>
@@ -192,7 +236,7 @@ public sealed partial class HelperClient(ISshSession session, long memoryLimit =
     }
 
     /// <summary>The dumps of one engine as a database client (section 6.2 shared with the dumps on Windows).</summary>
-    public IDbClient DbClient(string engine) => new RemoteDbClient(this, Word(engine));
+    public IDbClient DbClient(string engine, Action? onSkippedNames = null) => new RemoteDbClient(this, Word(engine), onSkippedNames);
 
     /// <summary>Throws for an exit code that means failure, with the message of custos-helper.</summary>
     public static void Check(string operation, SshExit exit, bool warningsAllowed)
@@ -251,7 +295,7 @@ public sealed partial class HelperClient(ISshSession session, long memoryLimit =
         DbEngines.IsSqlDump(engine) ? engine : throw new ArgumentException("Unknown engine: " + engine, nameof(engine));
 
     /// <summary>A name of a database as custos-helper gives it out.</summary>
-    private static readonly Regex DatabaseNameRegex = new("^[A-Za-z0-9_$-]+$", RegexOptions.CultureInvariant);
+    private static readonly Regex DatabaseNameRegex = new(@"\A[A-Za-z0-9_$][A-Za-z0-9_$-]{0,63}\z", RegexOptions.CultureInvariant);
 
     internal static Regex DatabaseName() => DatabaseNameRegex;
 
@@ -327,13 +371,27 @@ public sealed class RemoteStream(ISshCommand command, long memoryLimit) : Stream
 }
 
 /// <summary>The databases of one engine on the server, dumped through custos-helper (always with <c>gzip</c>).</summary>
-internal sealed class RemoteDbClient(HelperClient helper, string engine) : IDbClient
+internal sealed class RemoteDbClient(HelperClient helper, string engine, Action? onSkippedNames) : IDbClient
 {
+    private bool _skippedNames;
+
     public DbServerInfo Inspect(CancellationToken cancellationToken)
     {
         try
         {
-            return new DbServerInfo(string.Empty, helper.DbList(engine, cancellationToken), null);
+            var (names, skipped) = helper.DbList(engine, cancellationToken);
+            if (skipped)
+            {
+                if (onSkippedNames is null)
+                {
+                    throw new DbException(Messages.RemoteDbListPartial);
+                }
+
+                onSkippedNames();
+            }
+
+            _skippedNames = skipped;
+            return new DbServerInfo(string.Empty, names, null);
         }
         catch (Exception ex) when (ex is HelperException or SshFailedException or IOException)
         {
@@ -346,7 +404,8 @@ internal sealed class RemoteDbClient(HelperClient helper, string engine) : IDbCl
         try
         {
             string command = database is null ? $"db-users {engine} gzip" : $"db-dump {engine} {database} gzip";
-            return new Dump(helper.Start(command, cancellationToken));
+            // db-dump repeats db-list to validate its argument, while db-users never does.
+            return new Dump(helper.Start(command, cancellationToken), database is not null && _skippedNames);
         }
         catch (Exception ex) when (ex is SshFailedException or ArgumentException)
         {
@@ -354,7 +413,7 @@ internal sealed class RemoteDbClient(HelperClient helper, string engine) : IDbCl
         }
     }
 
-    private sealed class Dump(RemoteStream remote) : IDbDump
+    private sealed class Dump(RemoteStream remote, bool allowSkippedNames) : IDbDump
     {
         public Stream Output { get; } = new Inflated(remote);
 
@@ -363,11 +422,16 @@ internal sealed class RemoteDbClient(HelperClient helper, string engine) : IDbCl
             try
             {
                 var exit = remote.WaitForExit();
-                return new DbDumpExit(exit.Code, exit.Errors);
+                if (exit.Code != 0 || (exit.Errors.Length != 0 && !(allowSkippedNames && HelperClient.SkippedNameWarnings(exit.Errors))))
+                {
+                    return new DbDumpExit(exit.Code == 0 ? -1 : exit.Code, Messages.RemoteDbDumpFailed);
+                }
+
+                return new DbDumpExit(0, string.Empty);
             }
-            catch (SshFailedException ex)
+            catch (SshFailedException)
             {
-                return new DbDumpExit(-1, ex.Message);
+                return new DbDumpExit(-1, Messages.RemoteDbDumpFailed);
             }
         }
 
@@ -381,7 +445,9 @@ internal sealed class RemoteDbClient(HelperClient helper, string engine) : IDbCl
     /// <summary>The dump unpacked on the fly; damaged gzip data is a read error like a broken connection.</summary>
     private sealed class Inflated(Stream compressed) : Stream
     {
-        private readonly GZipStream _gzip = new(compressed, CompressionMode.Decompress, leaveOpen: true);
+        // GZipStream can return EOF for a truncated footer even when the last SQL marker is intact.
+        // This reader requires the trailer and checks both CRC and size.
+        private readonly GZipInputStream _gzip = new(compressed) { IsStreamOwner = false };
         private bool _ended;
 
         public override bool CanRead => true;
@@ -402,7 +468,7 @@ internal sealed class RemoteDbClient(HelperClient helper, string engine) : IDbCl
 
         public override int Read(Span<byte> buffer)
         {
-            if (_ended)
+            if (_ended || buffer.Length == 0)
             {
                 return 0;
             }
@@ -419,9 +485,9 @@ internal sealed class RemoteDbClient(HelperClient helper, string engine) : IDbCl
 
                 return read;
             }
-            catch (InvalidDataException ex)
+            catch (Exception ex) when (ex is IOException or InvalidDataException or ICSharpCode.SharpZipLib.SharpZipBaseException)
             {
-                throw new IOException(Messages.Format(Messages.RemoteBadAnswer, "gzip", ex.Message), ex);
+                throw new IOException(Messages.RemoteDbDumpFailed, ex);
             }
         }
 

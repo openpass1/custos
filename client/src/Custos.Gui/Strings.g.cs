@@ -2138,7 +2138,7 @@ static partial class Strings
     /// <summary>The key of the server is not confirmed: runs fail until «Test connection» is passed. Save anyway?</summary>
     public static string RemoteSaveUnconfirmed => Get(nameof(RemoteSaveUnconfirmed));
 
-    /// <summary>No connection: {0}</summary>
+    /// <summary>Check failed. {0}</summary>
     public static string RemoteTestFailed => Get(nameof(RemoteTestFailed));
 
     /// <summary>custos-helper {0}, {1}. Files: {2} ({3}); free on the server: {4}.</summary>

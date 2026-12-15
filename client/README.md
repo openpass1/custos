@@ -692,7 +692,7 @@ Task page «Sources» → «Linux server…». Specification: [`docs/CUSTOS-remo
 3. «Create key»: the service makes an ed25519 key; the private part stays with it (DPAPI) and never leaves.
 4. The block under the key is pasted whole into a root session on the server (after `sudo -i`); use «Copy» or «Save as
    file…». It creates the user `custos`, installs custos-helper (checking its SHA-256), its settings, sudo for
-   custos-helper only, and the key. Running it again is safe; after changes in the window, run it again.
+   custos-helper only, and the key. Running it again replaces the shared server configuration.
 5. «Test connection»: CUSTOS shows the server's key; compare it on the server
    (`for f in /etc/ssh/ssh_host_*_key.pub; do ssh-keygen -lf "$f"; done`) and confirm. Then the version of
    custos-helper, the databases, the number of files and the size are shown.
@@ -700,6 +700,16 @@ Task page «Sources» → «Linux server…». Specification: [`docs/CUSTOS-remo
    everything is ticked and new databases go into the backup by themselves; an unticked database switches the choice
    to «Selected databases», where only the ticked ones are dumped. The choice is kept in the task; the block on the
    server need not be run again after it.
+
+**Completeness checks in 2.0.** Helper v1 reads live files without a snapshot. A warning during enumeration or
+archiving, a mismatch between the listing and the tar, or loss of all regular files under a previously populated
+root stops the run. Check mounted volumes, permissions and concurrent writers. Comparison requires the previous
+listing to be readable. It cannot confirm disk identity.
+
+When the script reports skipped database names such as names containing spaces or Cyrillic, «All databases» fails.
+To take specific supported databases use «Selected databases» and verify the selection. Skips are reported as a
+warning in this mode. The `_users.sql` dump still includes roles and grants for the whole instance. All v1 keys
+share the same server configuration. Check other tasks using it before reinstalling.
 
 - A task with a Linux server has no other sources, no mirror, and the filters of the page do not apply.
 - The set: `files.tar` (all files or the changed ones), `db\<server>\<database>.sql`, `_users.sql` and

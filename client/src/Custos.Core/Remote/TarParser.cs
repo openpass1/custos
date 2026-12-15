@@ -107,6 +107,10 @@ public sealed class TarParser(ITarSink sink)
             switch (_state)
             {
                 case State.Ended:
+                    if (data.IndexOfAnyExcept((byte)0) >= 0)
+                    {
+                        throw new InvalidDataException(Messages.Format(Messages.RemoteTarDamaged, Position));
+                    }
                     Position += data.Length;
                     return;
 
@@ -201,7 +205,7 @@ public sealed class TarParser(ITarSink sink)
         long size = Size(_block.AsSpan(124, 12));
         if (type is 'x' or 'g' or 'L' or 'K')
         {
-            if (size > MaxExtended)
+            if (size > MaxExtended || _headers.WrittenCount > MaxExtended - size)
             {
                 throw new InvalidDataException(Messages.Format(Messages.RemoteTarDamaged, Position - BlockSize));
             }
@@ -224,7 +228,15 @@ public sealed class TarParser(ITarSink sink)
         }
 
         _headers.Write(_block.AsSpan());
-        var member = BuildMember(type, size);
+        TarMember member;
+        try
+        {
+            member = BuildMember(type, size);
+        }
+        catch (Exception ex) when (ex is OverflowException or FormatException)
+        {
+            throw new InvalidDataException(Messages.Format(Messages.RemoteTarDamaged, Position - BlockSize), ex);
+        }
         _pax = null;
         _longName = null;
         _longLink = null;
@@ -358,7 +370,7 @@ public sealed class TarParser(ITarSink sink)
         {
             int space = Array.IndexOf(data, (byte)' ', position);
             if (space < 0 || !int.TryParse(Encoding.ASCII.GetString(data, position, space - position), NumberStyles.None, CultureInfo.InvariantCulture, out int length)
-                || length <= space - position || position + length > data.Length || data[position + length - 1] != '\n')
+                || length <= space - position || length > data.Length - position || data[position + length - 1] != '\n')
             {
                 throw new InvalidDataException(Messages.Format(Messages.RemoteTarDamaged, -1));
             }
@@ -397,7 +409,11 @@ public sealed class TarParser(ITarSink sink)
             long value = field[0] & 0x7f;
             for (int i = 1; i < field.Length; i++)
             {
-                value = checked((value << 8) | field[i]);
+                if (value > long.MaxValue >> 8)
+                {
+                    throw new InvalidDataException(Messages.Format(Messages.RemoteTarDamaged, -1));
+                }
+                value = (value << 8) | field[i];
             }
 
             return value;

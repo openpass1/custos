@@ -1,6 +1,6 @@
 using System.Globalization;
-using System.IO.Compression;
 using System.Text;
+using ICSharpCode.SharpZipLib.GZip;
 
 namespace Custos.Core.Remote;
 
@@ -154,7 +154,7 @@ public static class RemoteListing
     public static List<RemoteEntry> Read(Stream gzipped, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(gzipped);
-        using var input = new GZipStream(gzipped, CompressionMode.Decompress, leaveOpen: true);
+        using var input = new GZipInputStream(gzipped) { IsStreamOwner = false };
         var entries = new List<RemoteEntry>();
         var fields = new byte[FieldsPerEntry][];
         int index = 0;
@@ -198,7 +198,7 @@ public static class RemoteListing
         {
             throw;
         }
-        catch (Exception ex) when (ex is FormatException or OverflowException)
+        catch (Exception ex) when (ex is FormatException or OverflowException or ICSharpCode.SharpZipLib.SharpZipBaseException)
         {
             throw new InvalidDataException(Messages.Format(Messages.RemoteListingBroken, ex.Message), ex);
         }
@@ -209,6 +209,50 @@ public static class RemoteListing
         }
 
         return entries;
+    }
+
+    // A valid tree is rooted at the announced directories. Checking the immediate parent of every
+    // entry also rules out descendants of links and avoids decoding arbitrary POSIX bytes as paths.
+    internal static Dictionary<string, RemoteEntry> Validate(HelperInfo info, List<RemoteEntry> entries)
+    {
+        var roots = info.Roots.Select(r => r.Path).ToHashSet(StringComparer.Ordinal);
+        var index = new Dictionary<string, RemoteEntry>(entries.Count, StringComparer.Ordinal);
+        long total = 0;
+        foreach (var item in entries)
+        {
+            if (!index.TryAdd(item.Key, item) || item.Size < 0 || item.Size > long.MaxValue - total
+                || item.Type is not ('f' or 'd' or 'l' or 'p' or 'c' or 'b'))
+            {
+                throw new HelperException(Messages.RemoteListingIncomplete);
+            }
+            total += item.Size;
+        }
+
+        foreach (string root in roots)
+        {
+            if (!index.TryGetValue(root, out var item) || !item.IsFolder)
+            {
+                throw new HelperException(Messages.Format(Messages.SourceNotFound, root));
+            }
+        }
+
+        foreach (var (key, item) in index)
+        {
+            if (roots.Contains(key))
+            {
+                continue;
+            }
+
+            ReadOnlySpan<byte> path = item.Path;
+            int slash = path.LastIndexOf((byte)'/');
+            if (slash <= 0 || path[(slash + 1)..].SequenceEqual("."u8) || path[(slash + 1)..].SequenceEqual(".."u8)
+                || !index.TryGetValue(RemotePath.Key(path[..slash]), out var parent) || !parent.IsFolder)
+            {
+                throw new HelperException(Messages.RemoteListingIncomplete);
+            }
+        }
+
+        return index;
     }
 
     private static void CheckField(MemoryStream field)

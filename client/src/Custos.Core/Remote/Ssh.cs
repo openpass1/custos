@@ -13,7 +13,7 @@ namespace Custos.Core.Remote;
 /// <param name="HostKeySha256">The pinned key of the server ("SHA256:…"); null when the wizard sees it the first time.</param>
 public sealed record SshTarget(string Host, int Port, string User, byte[] KeySeed, string? HostKeySha256);
 
-/// <summary>How a command on the server ended: its exit code and what it wrote to stderr (the last part of it).</summary>
+/// <summary>How a command on the server ended: its exit code and a bounded diagnostic from stderr.</summary>
 public readonly record struct SshExit(int Code, string Errors);
 
 /// <summary>Opens SSH connections. The service uses SSH.NET; tests may give a fake server.</summary>
@@ -226,9 +226,30 @@ public sealed class SshNetConnector : ISshConnector
         }
     }
 
+    // Drain both streams concurrently. SSH.NET buffers extended data even while stdout is
+    // blocked. A truncated diagnostic must never look like a known, ignorable warning.
+    internal static async Task<string> ReadErrorsAsync(Stream stream)
+    {
+        const int limit = 16 * 1024;
+        using var reader = new StreamReader(stream, Encoding.UTF8, detectEncodingFromByteOrderMarks: false, leaveOpen: true);
+        var buffer = new char[4096];
+        var errors = new StringBuilder();
+        bool truncated = false;
+        int read;
+        while ((read = await reader.ReadAsync(buffer.AsMemory()).ConfigureAwait(false)) > 0)
+        {
+            int take = Math.Min(read, limit - errors.Length);
+            errors.Append(buffer, 0, take);
+            truncated |= take != read;
+        }
+
+        string message = errors.ToString().Trim();
+        return truncated ? "…\n" + message : message;
+    }
+
     private sealed class Command : ISshCommand
     {
-        private const int KeptErrorChars = 16 * 1024;
+        private readonly Task<string> _errors;
 
         private readonly SshCommand _command;
         private readonly IAsyncResult _pending;
@@ -239,6 +260,7 @@ public sealed class SshNetConnector : ISshConnector
         {
             _command = command;
             _pending = command.BeginExecute();
+            _errors = ReadErrorsAsync(command.ExtendedOutputStream);
             Output = new Reader(command.OutputStream);
             _cancel = cancellationToken.Register(Stop);
         }
@@ -266,24 +288,12 @@ public sealed class SshNetConnector : ISshConnector
             {
                 _command.EndExecute(_pending);
                 _ended = true;
+                return new SshExit(_command.ExitStatus ?? -1, _errors.GetAwaiter().GetResult());
             }
             catch (Exception ex) when (ex is SshException or SocketException or IOException or InvalidOperationException)
             {
                 throw new SshFailedException(Messages.Format(Messages.RemoteConnectionLost, ex.Message), ex);
             }
-
-            string errors;
-            using (var reader = new StreamReader(_command.ExtendedOutputStream, Encoding.UTF8, detectEncodingFromByteOrderMarks: false))
-            {
-                errors = reader.ReadToEnd();
-            }
-
-            if (errors.Length > KeptErrorChars)
-            {
-                errors = errors[^KeptErrorChars..];
-            }
-
-            return new SshExit(_command.ExitStatus ?? -1, errors.Trim());
         }
 
         public void Dispose()
