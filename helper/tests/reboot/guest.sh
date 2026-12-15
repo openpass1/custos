@@ -18,7 +18,6 @@ stage=SETUP
 failed() {
     trap - ERR
     mark "FAILED $stage $1"
-    systemctl --no-block start poweroff.target
     exit 1
 }
 trap 'failed "$LINENO"' ERR
@@ -83,10 +82,9 @@ if [[ ! -e $state/previous-boot ]]; then
     printf '%s\n' "$boot_id" >"$state/previous-boot"
     stage=ENABLE
     systemctl enable "$timer"
-    sync
     umount "$source_dir"
+    sync
     mark ORPHANED
-    systemctl --no-block start reboot.target
     exit 0
 fi
 
@@ -101,14 +99,14 @@ own=$(own_snapshots)
 [[ $own =~ ^custos-helper-snap-[0-9a-f]{32}$ && $(volume_id "$own") == "$(cat "$state/orphan-uuid")" ]]
 mark REBOOTED
 stage=TIMER
-for ((i=0; i<300; i++)); do
+for ((i=0; i<100; i++)); do
     if [[ $(systemctl show "$timer" -p LastTriggerUSecMonotonic --value) =~ ^[1-9] \
         && $(systemctl show "$service" -p ExecMainExitTimestampMonotonic --value) =~ ^[1-9] ]]; then
         break
     fi
-    sleep 1
+    sleep 3
 done
-[[ $i -lt 300 && $(systemctl show "$service" -p Result --value) == success ]]
+[[ $i -lt 100 && $(systemctl show "$service" -p Result --value) == success ]]
 [[ $(systemctl show "$service" -p ExecMainStatus --value) == 0 ]]
 remaining=$(lvs --noheadings -o lv_uuid custoslab | tr -d '[:blank:]')
 [[ $(wc -l <<<"$remaining") == 2 && $remaining != *"$(cat "$state/orphan-uuid")"* ]]
@@ -122,4 +120,3 @@ mount -o ro,noload "/dev/custoslab/$foreign" "$control"
 umount "$control"
 umount "$source_dir"
 mark PASSED
-systemctl --no-block start poweroff.target

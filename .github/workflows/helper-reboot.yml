@@ -16,8 +16,7 @@ permissions:
 
 concurrency:
   group: helper-reboot-${{ github.ref }}
-  # Finish both boots of an active guest. Only the most recent pending revision needs to follow it.
-  cancel-in-progress: false
+  cancel-in-progress: true
 
 jobs:
   recovery:
