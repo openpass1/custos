@@ -57,14 +57,32 @@ public sealed class StrictLvmSnapshotReadTests
         Assert.Null(Lvm.CreateSnapshot(origin, unrelated, 4, "unrelated"));
         Assert.Null(Lvm.CreateSnapshot(origin, "foreign-name", 4, "custos-helper"));
         Assert.Null(Lvm.CreateSnapshot(origin, stale, 4, "custos-helper"));
-
-        await StrictLvmSnapshot.ReadAsync(origin, 8, "ext4", StrictLvmSnapshot.OriginUuid(origin), (_, _) =>
+        string[] retained = ["data", agent, unrelated, "foreign-name"];
+        void Check(string stage, string extra)
         {
-            Assert.DoesNotContain(stale, disk.Volumes());
+            var actual = disk.Volumes();
+            string[] expected = extra.Length == 0 ? retained : [.. retained, extra];
+            if (actual.Count == expected.Length && actual.ToHashSet(StringComparer.Ordinal).SetEquals(expected))
+            {
+                return;
+            }
+            // Only inspect the LVM command history for this disposable test VG.
+            const string history = "/etc/lvm/archive";
+            var commands = Directory.Exists(history)
+                ? Directory.EnumerateFiles(history, disk.Group + "_*.vg").Order(StringComparer.Ordinal)
+                    .SelectMany(file => File.ReadLines(file).Where(line => line.StartsWith("description =", StringComparison.Ordinal)))
+                : [];
+            Assert.Fail($"{stage}: expected {string.Join(", ", expected)}. Actual: {string.Join(", ", actual)}.\n"
+                + string.Join("\n", commands));
+        }
+        Check("Before recovery", stale);
+
+        await StrictLvmSnapshot.ReadAsync(origin, 8, "ext4", StrictLvmSnapshot.OriginUuid(origin), (view, _) =>
+        {
+            Check("During read", Path.GetFileName(view));
             return Task.CompletedTask;
         }, TestContext.Current.CancellationToken);
-        Assert.Equal(new[] { "data", agent, unrelated, "foreign-name" }.Order(StringComparer.Ordinal),
-            disk.Volumes().Order(StringComparer.Ordinal));
+        Check("After release", "");
     }
 
     [Fact]
