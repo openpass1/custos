@@ -53,7 +53,10 @@ jobs:
           $reader = 'client/tests/Custos.Core.Tests/bin/Release/net11.0/custos-snapshot-parser.exe'
           if (!(Test-Path $reader)) { exit 0 }
           $tool = Get-ChildItem 'C:\Program Files\Microsoft Visual Studio\*\*\VC\Tools\MSVC\*\bin\Hostx64\x64\dumpbin.exe' | Select-Object -Last 1
-          if ($tool) { & $tool.FullName /DEPENDENTS $reader }
+          if ($tool) {
+            & $tool.FullName /DEPENDENTS $reader
+            & $tool.FullName /IMPORTS:ole32.dll $reader
+          }
 
       - name: Install Inno Setup if missing
         shell: pwsh

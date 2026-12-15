@@ -48,6 +48,12 @@ internal static unsafe partial class WindowsIsolation
         {
             return 84;
         }
+        const int systemCallDisable = 4;
+        if (GetProcessMitigationPolicy(GetCurrentProcess(), systemCallDisable, out uint flags, sizeof(uint)) == 0
+            || (flags & 1u) == 0)
+        {
+            return 85;
+        }
         return 0;
     }
 
@@ -80,6 +86,9 @@ internal static unsafe partial class WindowsIsolation
 
     [LibraryImport("advapi32.dll")]
     private static partial int GetTokenInformation(SafeAccessTokenHandle token, int information, uint* values, int bytes, out int returned);
+
+    [LibraryImport("kernel32.dll")]
+    private static partial int GetProcessMitigationPolicy(nint process, int policy, out uint flags, nuint bytes);
 
     [LibraryImport("kernel32.dll")]
     private static partial int QueryInformationJobObject(nint job, int information, out JobLimits limits, int bytes, nint returned);
