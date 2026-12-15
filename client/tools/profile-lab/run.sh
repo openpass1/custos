@@ -2,7 +2,7 @@
 # Disposable Docker runner. Everything except the archive and receipts is new on restore.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
-[[ $# == 1 && $1 =~ ^(directus|erpnext|classicpress)$ ]] || exit 2
+[[ $# == 1 && $1 =~ ^(directus|erpnext|classicpress|gitea|grafana|bookstack|snipeit|ghost|wikijs)$ ]] || exit 2
 app=$1
 lab=tools/profile-lab
 project=tests/Custos.Linux.Tests
@@ -68,6 +68,11 @@ fingerprint() {
     case "$app" in
         directus) files=(config.json uploads) ;;
         erpnext) files=(site_config.json public private) ;;
+        gitea) files=(app.ini data) ;;
+        grafana) files=(grafana.ini data) ;;
+        bookstack|snipeit) files=(.env public storage) ;;
+        ghost) files=(config.production.json content) ;;
+        wikijs) files=(config.yml content) ;;
     esac
     docker exec -w /work/site "$LAB_CONTAINER" bash -ec \
         'set -o pipefail; find "$@" -type f -print0 | LC_ALL=C sort -z | xargs -0 sha256sum | sha256sum' \

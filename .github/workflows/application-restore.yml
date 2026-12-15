@@ -42,7 +42,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        app: [directus, erpnext, classicpress]
+        app: [directus, erpnext, classicpress, gitea, grafana, bookstack, snipeit, ghost, wikijs]
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:

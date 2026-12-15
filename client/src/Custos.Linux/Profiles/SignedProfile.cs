@@ -40,8 +40,8 @@ internal sealed record SignedProfile(ApplicationProfile Profile, byte[] Source, 
             }
             // ProfileReader permits only include.file / include.directory between
             // discovery and capture. Keep built-in-only operations out of this ABI.
-            if (profile.Discovery is not (ProfileStep.JsonDatabase or ProfileStep.WordPressConfig or ProfileStep.DovecotConfig)
-                || profile.Capture != ProfileStep.LogicalCapture)
+            if (profile.Capture != ProfileStep.LogicalCapture || (!profile.Discovery.IsDatabase()
+                && profile.Discovery is not (ProfileStep.WordPressConfig or ProfileStep.DovecotConfig)))
             {
                 throw new ProfileException("restricted_operation");
             }

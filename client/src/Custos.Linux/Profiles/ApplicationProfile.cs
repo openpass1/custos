@@ -8,6 +8,10 @@ internal enum ProfileStep
     DovecotConfig,
     NextcloudConfig,
     JsonDatabase,
+    NestedJsonDatabase,
+    IniDatabase,
+    EnvDatabase,
+    YamlDatabase,
     CarbonioLayout,
     IncludeDirectory,
     IncludeFile,
@@ -25,12 +29,19 @@ internal static class ProfileOperations
         new("dovecot.config", 1, ProfileStep.DovecotConfig),
         new("nextcloud.config", 1, ProfileStep.NextcloudConfig),
         new("database.json", 1, ProfileStep.JsonDatabase),
+        new("database.json", 2, ProfileStep.NestedJsonDatabase),
+        new("database.ini", 1, ProfileStep.IniDatabase),
+        new("database.env", 1, ProfileStep.EnvDatabase),
+        new("database.yaml", 1, ProfileStep.YamlDatabase),
         new("carbonio.layout", 1, ProfileStep.CarbonioLayout),
         new("include.directory", 1, ProfileStep.IncludeDirectory),
         new("include.file", 1, ProfileStep.IncludeFile),
         new("capture.logical", 1, ProfileStep.LogicalCapture),
         new("capture.lvm", 1, ProfileStep.LvmCapture),
     ]);
+
+    internal static bool IsDatabase(this ProfileStep step) => step is ProfileStep.JsonDatabase
+        or ProfileStep.NestedJsonDatabase or ProfileStep.IniDatabase or ProfileStep.EnvDatabase or ProfileStep.YamlDatabase;
 
     internal static ProfileStep Resolve(string id, int version) =>
         All.FirstOrDefault(o => o.Id == id && o.Version == version)?.Step
@@ -43,7 +54,7 @@ internal sealed record ProfilePin(int Revision, string Sha256)
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public string? Publisher { get; init; }
 }
-internal sealed record DatabaseKeys(string Engine, string Host, string Port, string Name);
+internal sealed record DatabaseKeys(string Engine, string Host, string? Port, string Name);
 internal sealed record ProfilePath(string Path, bool IsFile);
 internal sealed record ProfileConfig(string Path, DatabaseKeys Keys);
 
@@ -57,7 +68,7 @@ internal sealed record ApplicationProfile(string Id, string Name, ProfilePin Pin
     internal bool IsStrict => Capture == ProfileStep.LvmCapture;
 
     internal bool FileRole(string role) => role == "profile_file"
-        || role == "config" && Discovery is ProfileStep.WordPressConfig or ProfileStep.JsonDatabase
+        || role == "config" && (Discovery == ProfileStep.WordPressConfig || Discovery.IsDatabase())
         || Discovery == ProfileStep.NextcloudConfig && role is "version" or "settings" or "data_marker";
 }
 

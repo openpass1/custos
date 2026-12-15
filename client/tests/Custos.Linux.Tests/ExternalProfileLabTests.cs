@@ -9,7 +9,7 @@ using Custos.Service.Platform;
 
 namespace Custos.Linux.Tests;
 
-// A single unmodified agent for three different, separately installed applications.
+// A single unmodified agent for separately installed applications across all supported formats.
 // Only the lab knows the expected source lists, independently of the files it signs.
 public sealed class ExternalProfileLabTests
 {
@@ -30,6 +30,11 @@ public sealed class ExternalProfileLabTests
             "directus" => ("config.json", new[] { "config.json", "uploads" }),
             "erpnext" => ("site_config.json", new[] { "site_config.json", "private", "public" }),
             "classicpress" => ("wp-config.php", new[] { "site" }),
+            "gitea" => ("app.ini", new[] { "app.ini", "data" }),
+            "grafana" => ("grafana.ini", new[] { "grafana.ini", "data" }),
+            "bookstack" or "snipeit" => (".env", new[] { ".env", "public", "storage" }),
+            "ghost" => ("config.production.json", new[] { "config.production.json", "content" }),
+            "wikijs" => ("config.yml", new[] { "config.yml", "content" }),
             _ => throw new InvalidOperationException(),
         };
         bool site = kind == "classicpress";
@@ -111,11 +116,17 @@ public sealed class ExternalProfileLabTests
     {
         await using var agent = new ServiceFixture();
         await agent.InitializeAsync();
-        // A different product's valid JSON in the parent directory must not shadow the child.
+        // A different product’s valid configuration in the parent must not shadow the child.
         if (!site)
         {
             string marker = Path.Combine("/work", profile.Config!.Path);
-            File.WriteAllText(marker, """{"theme":"green","cache":true}""");
+            File.WriteAllText(marker, profile.Discovery switch
+            {
+                ProfileStep.IniDatabase => "[appearance]\ntheme = green\n",
+                ProfileStep.EnvDatabase => "APP_THEME=green\n",
+                ProfileStep.YamlDatabase => "theme: green\ncache: true\n",
+                _ => """{"theme":"green","cache":true}""",
+            });
         }
         var report = await agent.RequestAsync(AnalysisRequest.Method, new AnalysisRequest([]) { Discover = ["/work"] },
             AnalysisJson.Default.AnalysisRequest, AnalysisJson.Default.AnalysisReport);
