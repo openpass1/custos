@@ -39,7 +39,7 @@ YAML
         cp /work/site/database.yml config/database.yml
         printf "production:\n  attachments_storage_path: /work/site/files\n" > config/configuration.yml
         if [[ $1 == seed ]]; then
-            bundle exec rake db:migrate redmine:load_default_data </dev/null >/dev/null
+            bundle exec rake db:migrate </dev/null >/dev/null
         fi
         exec bundle exec ruby - "$1"
     ' lab "$1" < "$(dirname "$0")/redmine.rb"

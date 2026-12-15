@@ -21,11 +21,15 @@ raise 'Expected MariaDB 10.11' unless version.match?(/\A10\.11\..*MariaDB/i)
 admin = User.find_by!(login: 'admin')
 User.current = admin
 if phase == 'seed'
-  tracker = Tracker.sorted.first!
+  # Seed exactly the reference records this issue needs. The default-data rake
+  # task catches loader errors and can exit successfully with no trackers.
+  status = IssueStatus.create!(name: 'Open', is_closed: false, position: 1)
+  tracker = Tracker.create!(name: 'Support', default_status_id: status.id, position: 1)
+  priority = IssuePriority.create!(name: 'Normal', position: 1, is_default: true)
   project = Project.create!(name: 'CUSTOS recovery', identifier: identifier, is_public: false,
                             enabled_module_names: ['issue_tracking'], tracker_ids: [tracker.id])
   issue = Issue.create!(project: project, tracker: tracker, author: admin, status: tracker.default_status,
-                        priority: IssuePriority.default, subject: subject, description: marker)
+                        priority: priority, subject: subject, description: marker)
   Attachment.create!(container: issue, author: admin, filename: filename,
                      content_type: 'text/plain', file: StringIO.new(payload))
 end
@@ -35,6 +39,8 @@ raise 'Unexpected project access' if project.is_public? || project.visible?(User
 raise 'Issue tracking disabled' unless project.module_enabled?(:issue_tracking)
 issue = project.issues.sole
 raise 'Unexpected issue' unless issue.subject == subject && issue.description == marker && issue.author == admin
+raise 'Issue reference data mismatch' unless issue.tracker.name == 'Support' &&
+  issue.status.name == 'Open' && issue.priority.name == 'Normal'
 raise 'Unexpected issue visibility' unless issue.visible?(admin) && !issue.visible?(User.anonymous)
 attachment = issue.attachments.sole
 raise 'Unexpected attachment' unless attachment.filename == filename && attachment.author == admin

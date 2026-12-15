@@ -84,6 +84,9 @@ public sealed class DatabaseConfigTests
     [InlineData("gitea", Ini, "14306", "14306\nPORT=14307")]
     [InlineData("gitea", Ini, "14306", "014306")]
     [InlineData("bookstack", Dotenv, "14306", "65536")]
+    [InlineData("bookstack", Dotenv, "14306", "14306\nDATABASEURL=override")]
+    [InlineData("wikijs", Yaml, "14306", "14306\n  connectionURI: 'other'")]
+    [InlineData("gitea", Ini, "14306", "14306\ndbURL=override")]
     [InlineData("bookstack", Dotenv, "127.0.0.1", "127.0.0.1:14307")]
     [InlineData("bookstack", Dotenv, "custoslab", "NULL")]
     [InlineData("bookstack", Dotenv, "DB_HOST", "db_host")]
@@ -107,6 +110,23 @@ public sealed class DatabaseConfigTests
     public void Partial_and_ambiguous_values_cannot_silently_change_the_endpoint(string id, string valid, string from, string to)
     {
         Assert.Null(Read(id, valid.Replace(from, to, StringComparison.Ordinal), out bool unrelated));
+        Assert.False(unrelated);
+    }
+
+    [Theory]
+    [InlineData("dbURL")]
+    [InlineData("db_url")]
+    [InlineData("databaseURL")]
+    [InlineData("connectionString")]
+    public void A_connection_override_prevents_accepting_an_otherwise_complete_mapping(string alias)
+    {
+        const string input = """
+            {"production":{"db":{"dialect":"mariadb","host":"127.0.0.1","port":14306,"database":"custoslab"}}}
+            """;
+        Assert.Equal(new AppDatabase("mysql", "127.0.0.1", 14306, "custoslab"), Read("hedgedoc", input, out _));
+        var json = JsonNode.Parse(input)!;
+        json["production"]![alias] = "mysql://other.invalid:3306/other";
+        Assert.Null(Read("hedgedoc", json.ToJsonString(), out bool unrelated));
         Assert.False(unrelated);
     }
 

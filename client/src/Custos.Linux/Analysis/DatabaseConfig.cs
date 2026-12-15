@@ -100,10 +100,27 @@ internal static class DatabaseConfig
     {
         int start = path.LastIndexOf('.') + 1;
         if (!host.StartsWith(path[..start], StringComparison.OrdinalIgnoreCase)) return false;
-        string key = path[start..].ToLowerInvariant();
-        return key is "socket" or "socketpath" or "unix_socket" or "dsn" or "connectionstring" or "connection_url"
-            or "database_url" or "db_url" or "db_socket" or "db_host_file"
-            || key == "url" && (start > 0 || !host.Contains('.'));
+        return IsConnectionOverride(path[start..], allowSiteUrl: start == 0 && host.Contains('.'));
+    }
+
+    // Only normalize spellings for refusal. Positive mappings still require exact keys.
+    // For example, an application can use dbURL in preference to the whole db object.
+    internal static bool IsConnectionOverride(string name, bool allowSiteUrl)
+    {
+        string key = name.Replace("_", "", StringComparison.Ordinal).Replace("-", "", StringComparison.Ordinal).ToLowerInvariant();
+        if (key.StartsWith("database", StringComparison.Ordinal))
+        {
+            key = key[8..];
+            allowSiteUrl = false;
+        }
+        else if (key.StartsWith("db", StringComparison.Ordinal))
+        {
+            key = key[2..];
+            allowSiteUrl = false;
+        }
+        return key is "socket" or "socketpath" or "unixsocket" or "dsn" or "connectionstring"
+            or "connectionurl" or "connectionuri" or "hostfile" or "portfile" or "urlfile"
+            || !allowSiteUrl && key is "url" or "uri";
     }
 
     // Only descend into literal objects. Dotted property names must not alias

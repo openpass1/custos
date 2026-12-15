@@ -130,6 +130,10 @@ internal static class LiteralAssignments
     // Do not open referenced files or try to extract credentials from a DSN.
     private static bool OverridesEndpoint(string section, string key)
     {
+        if (DatabaseConfig.IsConnectionOverride(key, allowSiteUrl: !section.Equals("database", StringComparison.OrdinalIgnoreCase)))
+        {
+            return true;
+        }
         if (key.StartsWith("DB_", StringComparison.OrdinalIgnoreCase))
         {
             key = key[3..];
@@ -142,7 +146,6 @@ internal static class LiteralAssignments
         {
             return false;
         }
-        return key.ToUpperInvariant() is "URL" or "DSN" or "SOCKET" or "UNIX_SOCKET" or "CONNECTION_URL"
-            || key.EndsWith("_FILE", StringComparison.OrdinalIgnoreCase);
+        return key.EndsWith("_FILE", StringComparison.OrdinalIgnoreCase);
     }
 }

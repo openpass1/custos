@@ -239,7 +239,10 @@ PHP. Учитываются MySQL/MariaDB и PostgreSQL, локальные да
 - **Перед подтверждением** проверьте, какой файл действительно загружает служба и не переопределяют ли
   параметры запуска, кэш, переменные окружения или контейнеры выбранные значения. Агент читает
   указанный файл и не получает окружение процесса. Например, у Wiki.js проверьте `CONFIG_FILE`
-  и `DATABASE_URL`. Убедитесь, что все хранилища, ключи для расшифровки и вложения учтены.
+  и `DATABASE_URL`. У HedgeDoc проверьте `CMD_CONFIG_FILE` и `CMD_DB_URL`. Вариант
+  [`dbURL` в самом JSON](https://github.com/hedgedoc/hedgedoc/blob/1.12.3/lib/models/index.js#L24-L28)
+  перекрывает отдельные поля подключения. CUSTOS отклоняет такое сочетание.
+  Убедитесь, что все хранилища, ключи для расшифровки и вложения учтены.
   Если состав или выбранная база вызывают сомнения, отложите подтверждение.
 - У BookStack и Snipe-IT могут совпасть поля `.env` и оба каталога данных. Совпадение этих признаков
   не доказывает тип приложения. При нескольких совпадениях на одном корне агент показывает
@@ -288,6 +291,9 @@ PHP. Учитываются MySQL/MariaDB и PostgreSQL, локальные да
 | [Snipe-IT 8.3.4](../client/tests/fixtures/profiles/snipeit.json) | `.env`, учётная запись, модель оборудования, изготовитель, категория и документы |
 | [Ghost 5.130.6](../client/tests/fixtures/profiles/ghost.json) | `config.production.json`, публикация, файл по ссылке и на диске |
 | [Wiki.js 2.5.308](../client/tests/fixtures/profiles/wikijs.json) | `config.yml`, учётная запись, статья, вложение и локальный Markdown |
+| [Redmine 6.0.13](../client/tests/fixtures/profiles/redmine.json) | `database.yml`, закрытый проект, задача, автор, доступ гостя и SHA-256 вложения |
+| [HedgeDoc 1.12.3](../client/tests/fixtures/profiles/hedgedoc.json) | `config.json`, заметка и локальная иллюстрация на диске и по ссылке из Markdown |
+| [Firefly III 6.3.2](../client/tests/fixtures/profiles/firefly.json) | `.env`, вход, группа, счёт, файл и расшифровка заметки исходным ключом приложения |
 
 Для запуска на одноразовой Linux x64 с Docker, .NET 11 и доступом к дистрибутивам из корня проекта выполните
 
@@ -295,7 +301,7 @@ PHP. Учитываются MySQL/MariaDB и PostgreSQL, локальные да
 bash client/tools/profile-lab/run.sh directus
 bash client/tools/profile-lab/run.sh erpnext
 bash client/tools/profile-lab/run.sh classicpress
-for app in gitea grafana bookstack snipeit ghost wikijs; do
+for app in gitea grafana bookstack snipeit ghost wikijs redmine hedgedoc firefly; do
     bash client/tools/profile-lab/run.sh "$app" || exit 1
 done
 ```
@@ -304,9 +310,11 @@ done
 На стендах MariaDB 10.11 и локальные файлы. Сервис приложения остановлен на время копирования.
 Для Ghost это проверка совместимости в лаборатории. В рабочей установке следуйте
 [требованиям Ghost к MySQL 8](https://ghost.org/docs/faq/supported-databases/).
-В BookStack и Snipe-IT данные читаются через модели и службы Laravel. Проверка не охватывает
+В BookStack, Snipe-IT и Firefly III данные читаются через модели и службы Laravel. Проверка не охватывает
 веб-сервер и всю настройку развёртывания. Каталоги `public` и `storage` в стендах содержат
-данные. Код приложения предоставляет образ.
+данные. Код приложения предоставляет образ. У Redmine использованы модели Rails. Развёртывание подаёт
+тот же отдельный ключ Rails обоим экземплярам и подключает каталог вложений. Возврат внешних
+ключей из архива Redmine здесь не проверяется.
 Применяется штатная конфигурация без внешних хранилищ, переопределений БД, дополнительных приложений
 или пользовательских расширений. Для ERPNext требуется чистая установка тех же версий ERPNext и Frappe.
 Перенос всего окружения Bench, сторонних приложений и внешних фоновых служб здесь не проверяется.
