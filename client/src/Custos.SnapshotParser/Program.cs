@@ -14,7 +14,9 @@ internal static class Program
             var buffer = new byte[ParserWire.Block];
             var sink = new Metadata(output);
             var parser = new TarParser(sink);
+#if !CUSTOS_NATIVE_READER
             WarmUp();
+#endif
             if (OperatingSystem.IsLinux())
             {
                 LinuxIsolation.Enter();
@@ -80,6 +82,7 @@ internal static class Program
     private static FileStream Pipe(int fd, FileAccess access) =>
         new(new Microsoft.Win32.SafeHandles.SafeFileHandle(fd, ownsHandle: false), access, bufferSize: 1);
 
+#if !CUSTOS_NATIVE_READER
     private static void WarmUp()
     {
         foreach (var name in typeof(Program).Assembly.GetReferencedAssemblies())
@@ -99,6 +102,8 @@ internal static class Program
         parser.Complete();
         _ = RemotePath.ParseUnixTicks("0.5"u8);
     }
+
+#endif
 
     private sealed class Metadata(BinaryWriter writer) : ITarSink
     {

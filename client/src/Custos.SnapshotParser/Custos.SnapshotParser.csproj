@@ -12,6 +12,14 @@
     <TieredCompilation>false</TieredCompilation>
     <DefineConstants>$(DefineConstants);CUSTOS_PARSER</DefineConstants>
   </PropertyGroup>
+  <PropertyGroup Condition="'$(PublishAot)' == 'true'">
+    <PlatformTarget>x64</PlatformTarget>
+    <DefineConstants>$(DefineConstants);CUSTOS_NATIVE_READER</DefineConstants>
+    <OptimizationPreference>Size</OptimizationPreference>
+    <EventSourceSupport>false</EventSourceSupport>
+    <DebuggerSupport>false</DebuggerSupport>
+    <UseSystemResourceKeys>true</UseSystemResourceKeys>
+  </PropertyGroup>
   <ItemGroup>
     <Compile Include="../Custos.Core/Remote/TarParser.cs;../Custos.Core/Remote/RemotePath.Shared.cs;../Custos.Core/Remote/ParserWire.cs" Link="%(Filename)%(Extension)" />
     <RuntimeHostConfigurationOption Include="System.GC.HeapHardLimit" Value="134217728" />

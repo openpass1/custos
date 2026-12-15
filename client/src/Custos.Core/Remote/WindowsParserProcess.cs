@@ -77,7 +77,7 @@ internal sealed unsafe partial class WindowsParserProcess : IParserProcess
         nint desktop = 0;
         try
         {
-            StageFrameworkParser(executable, image);
+            StageNativeParser(executable, image);
             job = CreateJobObjectW(0, 0);
             const int extendedJobLimits = 9;
             const uint activeProcess = 8, processMemory = 0x100, killOnClose = 0x2000;
@@ -132,50 +132,17 @@ internal sealed unsafe partial class WindowsParserProcess : IParserProcess
         }
     }
 
-    private static void StageFrameworkParser(string executable, string image)
+    // The ordinary framework apphost depends on the interactive Windows shell. Use the
+    // native reader and expose only the single binary, never the SDK or the agent folder.
+    private static void StageNativeParser(string executable, string image)
     {
-        // For the framework-dependent pilot even the SDK may live under the runner's
-        // private home directory. Accept only the shared Microsoft.NETCore.App layout.
-        var runtime = new DirectoryInfo(RuntimeEnvironment.GetRuntimeDirectory());
-        if (runtime.Parent is not { Name: "Microsoft.NETCore.App", Parent: { Name: "shared", Parent: { } root } }
-            || !Version.TryParse(runtime.Name, out var version) || version.Major != Environment.Version.Major)
-        {
-            throw new UnauthorizedAccessException();
-        }
-        var framework = Directory.CreateDirectory(Path.Combine(image, "shared", "Microsoft.NETCore.App", runtime.Name));
-        string fxr = Path.Combine("host", "fxr", runtime.Name);
-        var host = Directory.CreateDirectory(Path.Combine(image, fxr));
-        Copy(Path.Combine(root.FullName, fxr, "hostfxr.dll"), host.FullName);
-        foreach (var library in runtime.EnumerateFiles("*.dll"))
-        {
-            Copy(library.FullName, framework.FullName);
-        }
-        // Some framework manifests list createdump.exe as a native dependency.
-        // The child-process policy still forbids executing it.
-        string dumper = Path.Combine(runtime.FullName, "createdump.exe");
-        if (File.Exists(dumper))
-        {
-            Copy(dumper, framework.FullName);
-        }
-        Copy(Path.Combine(runtime.FullName, "Microsoft.NETCore.App.deps.json"), framework.FullName);
-        Copy(Path.Combine(runtime.FullName, "Microsoft.NETCore.App.runtimeconfig.json"), framework.FullName);
-        foreach (string extension in new[] { ".exe", ".dll", ".deps.json", ".runtimeconfig.json" })
-        {
-            Copy(Path.ChangeExtension(executable, extension), image);
-        }
-
-        static void Copy(string source, string destination)
-        {
-            // New files inherit the image DACL. No hard links back to a trusted install.
-            using var input = File.OpenRead(source);
-            using var output = new FileStream(Path.Combine(destination, Path.GetFileName(source)), FileMode.CreateNew, FileAccess.Write);
-            input.CopyTo(output);
-        }
+        using var input = File.OpenRead(executable);
+        using var output = new FileStream(Path.Combine(image, Path.GetFileName(executable)), FileMode.CreateNew, FileAccess.Write);
+        input.CopyTo(output);
     }
 
-    // The .NET apphost imports USER32 even for a console program. LPAC cannot use the
-    // caller's desktop. Grant the temporary SID access only to a new, non-interactive
-    // desktop. Do not change the caller's desktop, station, ACLs or integrity level.
+    // No access to the user desktop. The temporary SID gets access only to this
+    // separate desktop, with neither hooks nor switching allowed.
     private static nint CreatePrivateDesktop(string name, SecurityIdentifier package)
     {
         using var owner = WindowsIdentity.GetCurrent();
@@ -233,7 +200,7 @@ internal sealed unsafe partial class WindowsParserProcess : IParserProcess
                 string local = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
                 string roaming = Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData);
                 string env = $"APPDATA={roaming}\0DOTNET_EnableDiagnostics=0\0DOTNET_PROCESSOR_COUNT=1\0" +
-                    $"DOTNET_ROOT={image}\0DOTNET_ROOT_X64={image}\0LOCALAPPDATA={local}\0" +
+                    $"LOCALAPPDATA={local}\0" +
                     $"SystemDrive={Path.GetPathRoot(systemRoot)?.TrimEnd('\\')}\0SystemRoot={systemRoot}\0" +
                     $"TEMP={image}\0TMP={image}\0USERPROFILE={profile}\0windir={systemRoot}\0\0";
                 fixed (char* commandLine = ("\"" + executable + "\"\0").ToCharArray())
@@ -324,7 +291,7 @@ internal sealed unsafe partial class WindowsParserProcess : IParserProcess
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            // The read-only image contains public program and runtime files only.
+            // The read-only image contains the public program only.
         }
     }
 
