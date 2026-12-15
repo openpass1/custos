@@ -150,6 +150,54 @@ public sealed class ProfileDestinationTests
         Assert.Empty(Directory.GetFileSystemEntries(other));
     }
 
+    [Fact]
+    public void A_storage_override_blocks_before_the_database_probe_and_never_redirects_the_approved_targets()
+    {
+        var token = TestContext.Current.CancellationToken;
+        string root = TestPlace.NewFolder("example");
+        string decoy = TestPlace.NewFolder("not-a-target");
+        var profile = ProfileReader.Parse(DatabaseConfigTests.Source("bookstack"));
+        Directory.CreateDirectory(Path.Combine(root, "public"));
+        Directory.CreateDirectory(Path.Combine(root, profile.Config!.MarkerDirectory!));
+        string marker = Path.Combine(root, ".env");
+        string local = DatabaseConfigTests.Dotenv.Replace("14306", "3411", StringComparison.Ordinal)
+            .Replace("custoslab", "shop", StringComparison.Ordinal) + $"DESTINATION={decoy}\n";
+        string remote = local + "STORAGE_ATTACHMENT_TYPE=private-s3-marker\n";
+        var template = TwoTargets();
+        template.DbServers[0].Host = "127.0.0.1";
+        template.DbServers[0].AllDatabases = false;
+        template.DbServers[0].Include = ["shop"];
+        var approved = template.Clone().Destinations;
+        int probes = 0;
+        PreparedApplication Build(Action? action = null) =>
+            ApplicationPlanner.Build(profile, root, template, new Probe(() =>
+            {
+                probes++;
+                action?.Invoke();
+            }), _ => null, token);
+
+        File.WriteAllText(marker, remote);
+        var refused = Assert.Throws<ApplicationPlanException>(() => Build());
+        Assert.Equal("storage", refused.Reason);
+        Assert.DoesNotContain("private-s3-marker", refused.ToString(), StringComparison.Ordinal);
+        Assert.Equal(0, probes);
+        File.WriteAllText(marker, local);
+        var initial = Build();
+        Assert.Equal(["storage_review"], initial.Notices);
+        Assert.NotNull(initial.Guard);
+        initial.Guard(token);
+        Assert.Throws<ApplicationPlanException>(() => Build(() => File.WriteAllText(marker, remote)));
+        Assert.Throws<BackupException>(() => initial.Guard(token));
+        File.WriteAllText(marker, local + "STORAGE_ATTACHMENT_TYPE=local\n");
+        var changed = Build();
+        Assert.NotEqual(initial.Fingerprint, changed.Fingerprint);
+        Assert.True(changed.Targets.Matches(approved));
+        Assert.True(initial.Targets.Matches(changed.Task.Destinations));
+        Assert.True(initial.Targets.Matches(template.Destinations));
+        Assert.All(approved, d => Assert.Empty(Directory.GetFileSystemEntries(d.Path)));
+        Assert.Empty(Directory.GetFileSystemEntries(decoy));
+    }
+
     [Theory]
     [InlineData(true)]
     [InlineData(false)]

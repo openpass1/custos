@@ -1243,4 +1243,13 @@ static partial class LinuxStrings
 
     /// <summary>Application settings or a required directory changed during the backup. No new copy was published.</summary>
     public static string AppStorageChanged => Get(nameof(AppStorageChanged));
+
+    /// <summary>Attachments may be outside the selected folders. Check the attachment storage settings.</summary>
+    public static string AppStorageAttachments => Get(nameof(AppStorageAttachments));
+
+    /// <summary>Images may be outside the selected folders. Check the image storage settings.</summary>
+    public static string AppStorageImages => Get(nameof(AppStorageImages));
+
+    /// <summary>Documents may be outside the selected folders. Check the storage settings for documents and private downloads.</summary>
+    public static string AppStorageDocuments => Get(nameof(AppStorageDocuments));
 }

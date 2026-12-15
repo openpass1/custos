@@ -1338,4 +1338,13 @@ Only compatibility was checked. This command did not grant trust, install or exe
   <data name="AppStorageChanged" xml:space="preserve">
     <value>Application settings or a required directory changed during the backup. No new copy was published.</value>
   </data>
+  <data name="AppStorageAttachments" xml:space="preserve">
+    <value>Attachments may be outside the selected folders. Check the attachment storage settings.</value>
+  </data>
+  <data name="AppStorageImages" xml:space="preserve">
+    <value>Images may be outside the selected folders. Check the image storage settings.</value>
+  </data>
+  <data name="AppStorageDocuments" xml:space="preserve">
+    <value>Documents may be outside the selected folders. Check the storage settings for documents and private downloads.</value>
+  </data>
 </root>

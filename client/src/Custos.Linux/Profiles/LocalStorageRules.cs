@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Custos.Service.Platform;
 
 namespace Custos.Linux.Profiles;
 
@@ -9,6 +10,20 @@ internal sealed class LocalStorageRules
     internal const string Unknown = "storage_unconfirmed";
     internal const string Outside = "storage_outside";
     internal const string Override = "storage_override";
+    internal const string Attachments = "storage_attachments";
+    internal const string Images = "storage_images";
+    internal const string Documents = "storage_documents";
+
+    internal static string? Explain(string code) => code switch
+    {
+        Unknown => LinuxStrings.AppStorageUnconfirmed,
+        Outside => LinuxStrings.AppStorageOutside,
+        Override => LinuxStrings.AppStorageOverride,
+        Attachments => LinuxStrings.AppStorageAttachments,
+        Images => LinuxStrings.AppStorageImages,
+        Documents => LinuxStrings.AppStorageDocuments,
+        _ => null,
+    };
 
     private readonly Dictionary<string, string> _rules = new(StringComparer.Ordinal);
 
@@ -113,7 +128,17 @@ internal sealed class LocalStorageRules
                 "marker" => value == Path.Combine(root, profile.Config!.MarkerDirectory!),
                 _ => false,
             };
-            if (!matches) return rule == "disabled" ? Override : Outside;
+            if (!matches)
+            {
+                return key switch
+                {
+                    "STORAGE_IMAGE_TYPE" => Images,
+                    "STORAGE_ATTACHMENT_TYPE" or "attachment.STORAGE_TYPE" => Attachments,
+                    "DOCUMENT_DISK" or "PROTECTED_DOWNLOAD_DISK" => Documents,
+                    "MULTI_DB_ENABLED" => Override,
+                    _ => Outside,
+                };
+            }
         }
         return null;
     }
@@ -121,9 +146,7 @@ internal sealed class LocalStorageRules
     private static bool IsAlternateDatabase(string key)
     {
         // Numbered connection settings may take precedence even with multi-DB mode disabled.
-        int end = key.Length;
-        while (end > 0 && char.IsAsciiDigit(key[end - 1])) end--;
-        return end < key.Length && (key.StartsWith("DB_", StringComparison.OrdinalIgnoreCase)
+        return char.IsAsciiDigit(key[^1]) && (key.StartsWith("DB_", StringComparison.OrdinalIgnoreCase)
             || key.StartsWith("DATABASE_", StringComparison.OrdinalIgnoreCase));
     }
 }

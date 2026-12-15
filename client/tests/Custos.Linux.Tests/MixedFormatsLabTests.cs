@@ -78,6 +78,22 @@ public sealed class MixedFormatsLabTests
         Assert.Equal([".env", "storage/uploads/files"], match.Evidence);
         Assert.DoesNotContain(scan, f => f.Definition.Root == unrelated);
 
+        // A plausible .env and the expected marker do not prove that attachments are local.
+        File.AppendAllText(Path.Combine(library, ".env"), "STORAGE_ATTACHMENT_TYPE=private-s3-marker\n");
+        var blocked = await agent.RequestAsync(AnalysisRequest.Method, new AnalysisRequest([]) { Discover = [library] },
+            AnalysisJson.Default.AnalysisRequest, AnalysisJson.Default.AnalysisReport);
+        Assert.False(blocked.DatabaseConnectionAttempted || blocked.SnapshotCreated);
+        var rejected = Assert.Single(blocked.Applications!.Plans);
+        Assert.Equal("blocked", rejected.State);
+        Assert.Contains(LocalStorageRules.Attachments, rejected.Issues);
+        Assert.Null(rejected.Database);
+        Assert.Null(rejected.Binding);
+        string details = JsonSerializer.Serialize(blocked, AnalysisJson.Default.AnalysisReport);
+        Assert.DoesNotContain("private-s3-marker", details, StringComparison.Ordinal);
+        Assert.DoesNotContain(decoy, details, StringComparison.Ordinal);
+        Assert.Empty(Directory.GetFileSystemEntries(decoy));
+        Assert.Empty((await agent.SnapshotAsync()).Tasks);
+
         Directory.CreateSymbolicLink(removed, decoy);
         var changed = new ApplicationDiscovery(TestContext.Current.CancellationToken).Find([library]);
         var untrusted = Assert.Single(changed, f => f.Definition.Kind == "snipeit");

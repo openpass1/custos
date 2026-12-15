@@ -102,14 +102,9 @@ internal static class ApplicationPlanner
         token.ThrowIfCancellationRequested();
         var targets = ApplicationTargets.FromLocal(template.Destinations) ?? throw new ApplicationPlanException("storage");
         var inventory = ApplicationInventory.ReadProfile(profile, root, template.DbServers, token);
-        if (inventory.SinglePlan?.Issues is [LocalStorageRules.Unknown or LocalStorageRules.Outside or LocalStorageRules.Override])
+        if (inventory.SinglePlan?.Issues is [var issue] && LocalStorageRules.Explain(issue) is { } detail)
         {
-            throw new ApplicationPlanException("storage", inventory.SinglePlan.Issues[0] switch
-            {
-                LocalStorageRules.Unknown => LinuxStrings.AppStorageUnconfirmed,
-                LocalStorageRules.Outside => LinuxStrings.AppStorageOutside,
-                _ => LinuxStrings.AppStorageOverride,
-            });
+            throw new ApplicationPlanException("storage", detail);
         }
         if (inventory.SinglePlan is not { } plan || plan.Issues.Any(i => i is not ("wp_uploads_default" or "mail_template")))
         {

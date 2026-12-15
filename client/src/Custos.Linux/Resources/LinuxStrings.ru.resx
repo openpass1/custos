@@ -1338,4 +1338,13 @@ WordPress и Dovecot · Служба использует сохранённые
   <data name="AppStorageChanged" xml:space="preserve">
     <value>При копировании изменились настройки приложения или обязательный каталог. Новая копия не опубликована.</value>
   </data>
+  <data name="AppStorageAttachments" xml:space="preserve">
+    <value>Вложения могут храниться за пределами выбранных каталогов. Проверьте настройки хранения вложений.</value>
+  </data>
+  <data name="AppStorageImages" xml:space="preserve">
+    <value>Изображения могут храниться за пределами выбранных каталогов. Проверьте настройки хранения изображений.</value>
+  </data>
+  <data name="AppStorageDocuments" xml:space="preserve">
+    <value>Документы могут храниться за пределами выбранных каталогов. Проверьте настройки хранения документов и закрытых файлов.</value>
+  </data>
 </root>

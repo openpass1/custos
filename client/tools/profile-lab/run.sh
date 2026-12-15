@@ -2,8 +2,15 @@
 # Disposable Docker runner. Everything except the archive and receipts is new on restore.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
-[[ $# == 1 && $1 =~ ^(directus|erpnext|classicpress|gitea|grafana|bookstack|snipeit|ghost|wikijs|redmine|hedgedoc|firefly|invoice|kuma)$ ]] || exit 2
+[[ $# == 1 && $1 =~ ^(directus|erpnext|classicpress|gitea|gitea-pg|grafana|bookstack|snipeit|ghost|wikijs|redmine|hedgedoc|firefly|invoice|kuma)$ ]] || exit 2
 app=$1
+export LAB_ENGINE=mysql
+build_target=profiles
+if [[ $app == gitea-pg ]]; then
+    app=gitea
+    LAB_ENGINE=postgres
+    build_target=profiles-pg
+fi
 lab=tools/profile-lab
 project=tests/Custos.Linux.Tests
 stage=$(mktemp -d)
@@ -28,7 +35,7 @@ cp "tests/fixtures/profiles/$app.json" "$stage/profile.json"
 cp "$lab/database.sh" "$stage/"
 chmod -R a+rX "$stage"
 image=custos-profile-lab
-docker build --target profiles -t "$image" - < tools/ci-application-restore.Dockerfile
+docker build --target "$build_target" -t "$image" - < tools/ci-application-restore.Dockerfile
 LAB_TOKEN=$(openssl rand -hex 16)
 export LAB_TOKEN LAB_CONTAINER LAB_VOLUME
 sets=$(docker volume create)
@@ -47,7 +54,7 @@ start_server() {
     LAB_CONTAINER=$(docker run -d --init --network none --cap-drop ALL --security-opt no-new-privileges \
         -v "$stage/dotnet:/dotnet:ro" -v "$stage/tests:/tests:ro" -v "$stage/database.sh:/database.sh:ro" \
         -v "$LAB_VOLUME:/work" -v "$sets:/sets:$mode" -v "$receipts:/receipts:$mode" "${options[@]}" \
-        "$image" bash /database.sh)
+        "$image" bash /database.sh "$LAB_ENGINE")
     for i in {1..100}; do
         if docker exec "$LAB_CONTAINER" test -f /tmp/ready 2>/dev/null; then return; fi
         if [[ $(docker inspect -f '{{.State.Running}}' "$LAB_CONTAINER") != true ]]; then break; fi
@@ -58,7 +65,7 @@ start_server() {
 }
 
 transfer() {
-    docker exec -e CUSTOS_EXTERNAL_LAB="$app" -e CUSTOS_EXTERNAL_PHASE="$1" "$LAB_CONTAINER" \
+    docker exec -e LAB_ENGINE -e CUSTOS_EXTERNAL_LAB="$app" -e CUSTOS_EXTERNAL_PHASE="$1" "$LAB_CONTAINER" \
         /dotnet/dotnet /tests/Custos.Linux.Tests.dll -noColor -class Custos.Linux.Tests.ExternalProfileLabTests -failSkips
     docker exec "$LAB_CONTAINER" grep -Fxq "$app" "/tmp/$1.passed"
 }
@@ -105,9 +112,14 @@ transfer restore
 [[ $(fingerprint) == "$before" ]]
 echo "PASS $app all selected file paths and SHA-256 match before application startup"
 docker exec "$LAB_CONTAINER" bash -ec '
-    mariadb --no-defaults --protocol=SOCKET --socket=/tmp/db.sock --user=loader \
-        --binary-mode custoslab < /work/custoslab.sql
+    if [[ $1 == postgres ]]; then
+        PGPASSWORD=Lab-Db-1-local /usr/lib/postgresql/15/bin/psql -Xqw -v ON_ERROR_STOP=1 \
+            -h 127.0.0.1 -p 15432 -U custoslab -d custoslab < /work/custoslab.sql
+    else
+        mariadb --no-defaults --protocol=SOCKET --socket=/tmp/db.sock --user=loader \
+            --binary-mode custoslab < /work/custoslab.sql
+    fi
     rm -- /work/custoslab.sql
-'
+' load "$LAB_ENGINE"
 bash "$lab/$app.sh" verify
 echo "PASS $app restored on a new server without an installed profile"

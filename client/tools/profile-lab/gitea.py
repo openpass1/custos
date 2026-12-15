@@ -1,4 +1,4 @@
-"""Cross-check a private issue in MariaDB, its uploaded attachment and the Git object."""
+"""Cross-check a private issue in SQL, its uploaded attachment and the Git object."""
 
 import base64
 import hashlib
@@ -54,7 +54,7 @@ if api("/version")["version"] != "1.24.6" or not api(repo)["private"]:
 issue = api(issue_path)
 document = api(file + "?ref=main")
 if issue["title"] != "Check manual.txt" or issue["body"] != "SHA-256 " + digest:
-    raise RuntimeError("The MariaDB issue does not match the test run")
+    raise RuntimeError("The restored issue does not match the test run")
 if document["encoding"] != "base64" or hashlib.sha256(base64.b64decode(document["content"])).hexdigest() != digest:
     raise RuntimeError("The Git file does not match the issue")
 if not Path("/work/site/data/repositories/labuser/handbook.git/HEAD").is_file():
