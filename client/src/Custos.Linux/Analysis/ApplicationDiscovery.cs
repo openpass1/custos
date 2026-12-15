@@ -94,14 +94,12 @@ internal sealed class ApplicationDiscovery(CancellationToken token)
         var markers = new AppFiles(root, _mounts, token);
         foreach (var profile in _profiles)
         {
-            // Derive the marker from the reviewed source operation. This also handles
-            // future database.json profiles with no product-specific scan code.
+            // Derive the marker from the reviewed operation, never from configuration values.
             string? marker = profile.Discovery switch
             {
                 ProfileStep.WordPressConfig => "wp-config.php",
                 ProfileStep.DovecotConfig => "dovecot.conf",
-                ProfileStep.JsonDatabase => profile.Config?.Path,
-                _ => null,
+                _ => profile.Config?.Path,
             };
             if (marker is null || !markers.HasFile(Path.Combine(root, marker)))
             {
@@ -117,7 +115,8 @@ internal sealed class ApplicationDiscovery(CancellationToken token)
             {
                 if (ProfileDiscovery.Find(profile, root, input) is { } app)
                 {
-                    _matches.Add(new(app with { Installed = pin }, [marker], input.Incomplete));
+                    string[] evidence = profile.Config?.MarkerDirectory is { } directory ? [marker, directory] : [marker];
+                    _matches.Add(new(app with { Installed = pin }, evidence, input.Incomplete));
                 }
             }
             catch (ApplicationPlanException)

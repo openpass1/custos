@@ -16,7 +16,7 @@ internal static class JsonDatabaseConfig
     internal static AppDatabase? Parse(string? json, DatabaseKeys keys, out bool unrelated)
     {
         unrelated = false;
-        if (json is null or { Length: 0 or > FileLimit } || keys is null)
+        if (json is null or { Length: 0 or > FileLimit } || keys?.Port is null)
         {
             return null;
         }

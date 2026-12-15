@@ -54,9 +54,9 @@ internal static class ProfileReader
             ProfileConfig? config = null;
             switch (discovery)
             {
-                case ProfileStep.JsonDatabase:
+                case var step when step.IsDatabase():
                     Fields(first, "op", "version", "path", "keys");
-                    config = new(RelativePath(first), Keys(first.GetProperty("keys")));
+                    config = new(RelativePath(first), Keys(first.GetProperty("keys"), discovery));
                     break;
                 case ProfileStep.WordPressConfig:
                 case ProfileStep.DovecotConfig:
@@ -75,7 +75,7 @@ internal static class ProfileReader
             {
                 ProfileStep.CarbonioLayout => capture == ProfileStep.LvmCapture && last == 1,
                 ProfileStep.NextcloudConfig => capture == ProfileStep.LogicalCapture && last == 1,
-                ProfileStep.JsonDatabase => capture == ProfileStep.LogicalCapture && last > 1,
+                _ when discovery.IsDatabase() => capture == ProfileStep.LogicalCapture && last > 1,
                 _ => capture == ProfileStep.LogicalCapture,
             };
             if (!compatible)
@@ -88,6 +88,12 @@ internal static class ProfileReader
             {
                 var item = operations[i];
                 var type = Step(item);
+                if (i == 1 && type == ProfileStep.MatchDirectory && config is not null)
+                {
+                    Fields(item, "op", "version", "path");
+                    config = config with { MarkerDirectory = RelativePath(item) };
+                    continue;
+                }
                 if (type is not (ProfileStep.IncludeFile or ProfileStep.IncludeDirectory))
                 {
                     throw new ProfileException("invalid_sequence");
@@ -99,6 +105,14 @@ internal static class ProfileReader
                     throw new ProfileException("invalid_path");
                 }
                 includes.Add(new(path, type == ProfileStep.IncludeFile));
+            }
+
+            // A marker may narrow recognition only inside an already declared
+            // source directory. It must not grant a new read or capture scope.
+            if (config?.MarkerDirectory is { } marker && (marker == config.Path || !includes.Any(item =>
+                !item.IsFile && (marker == item.Path || marker.StartsWith(item.Path + "/", StringComparison.Ordinal)))))
+            {
+                throw new ProfileException("invalid_path");
             }
 
             var pin = new ProfilePin(revision, Convert.ToHexString(SHA256.HashData(utf8)));
@@ -160,16 +174,33 @@ internal static class ProfileReader
         return text;
     }
 
-    private static DatabaseKeys Keys(JsonElement item)
+    private static DatabaseKeys Keys(JsonElement item, ProfileStep step)
     {
-        Fields(item, "engine", "host", "port", "name");
+        // Some INI loaders store the explicit TCP port in HOST. This syntax never
+        // selects a default port, and requires a host:port pair at discovery.
+        bool combined = step == ProfileStep.IniDatabase && !item.TryGetProperty("port", out _);
+        if (combined) Fields(item, "engine", "host", "name");
+        else Fields(item, "engine", "host", "port", "name");
+        int maxSegments = step switch
+        {
+            ProfileStep.NestedJsonDatabase or ProfileStep.YamlDatabase => 6,
+            ProfileStep.IniDatabase => 2,
+            _ => 1,
+        };
         var used = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        return new(Key("engine"), Key("host"), Key("port"), Key("name"));
+        return new(Key("engine"), Key("host"), combined ? null : Key("port"), Key("name"));
 
         string Key(string field)
         {
-            var key = Text(item, field, 64);
-            if (!char.IsAsciiLetter(key[0]) || !key.All(c => char.IsAsciiLetterOrDigit(c) || c is '_' or '-')
+            var key = Text(item, field, maxSegments == 1 ? 64 : 256);
+            var segments = key.Split('.');
+            if (segments.Length > maxSegments || segments.Any(part => part.Length is 0 or > 64
+                || !char.IsAsciiLetter(part[0]) || !part.All(c => char.IsAsciiLetterOrDigit(c) || c is '_' or '-'))
+                || (step != ProfileStep.JsonDatabase && (!KnownField(field, segments[^1])
+                    || segments.Any(part => part.EndsWith("key", StringComparison.OrdinalIgnoreCase)
+                        || step == ProfileStep.EnvDatabase && part.Contains('-'))))
+                || used.Any(other => other.StartsWith(key + ".", StringComparison.OrdinalIgnoreCase)
+                    || key.StartsWith(other + ".", StringComparison.OrdinalIgnoreCase))
                 || !used.Add(key) || key.Contains("pass", StringComparison.OrdinalIgnoreCase)
                 || key.Contains("secret", StringComparison.OrdinalIgnoreCase)
                 || key.Contains("token", StringComparison.OrdinalIgnoreCase)
@@ -179,6 +210,31 @@ internal static class ProfileReader
             }
             return key;
         }
+    }
+
+    // Do not turn a new reader into a way to display arbitrary scalar fields
+    // (for example APP_KEY) as database names. Extend the vocabulary deliberately.
+    private static readonly string[] FieldPrefixes = ["database", "db", "mysql", "postgresql", "postgres", "mariadb"];
+
+    private static bool KnownField(string role, string leaf)
+    {
+        string key = leaf.ToLowerInvariant();
+        foreach (string prefix in FieldPrefixes)
+        {
+            if (key.Length > prefix.Length && key.StartsWith(prefix, StringComparison.Ordinal))
+            {
+                key = key[prefix.Length..].TrimStart('_', '-');
+                break;
+            }
+        }
+        return role switch
+        {
+            "engine" => key is "type" or "engine" or "adapter" or "driver" or "client" or "connection" or "kind" or "dialect",
+            "host" => key is "host" or "hostname" or "server" or "address" or "addr",
+            "port" => key == "port",
+            "name" => key is "name" or "db" or "database" or "catalog" or "dbname",
+            _ => false,
+        };
     }
 
     private static string RelativePath(JsonElement item)

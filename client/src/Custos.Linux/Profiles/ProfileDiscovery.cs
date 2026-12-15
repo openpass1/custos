@@ -12,12 +12,19 @@ internal static class ProfileDiscovery
 
     internal static AppDefinition? Find(ApplicationProfile profile, string root, AppFiles files)
     {
+        // Test a distinguishing directory before reading a common .env/config.yml.
+        // A missing marker means no match. An unreadable one is inconclusive.
+        if (profile.Config?.MarkerDirectory is { } marker && !files.HasDirectory(Path.Combine(root, marker)))
+        {
+            if (files.Incomplete) throw new ApplicationPlanException("storage");
+            return null;
+        }
         var definition = profile.Discovery switch
         {
             ProfileStep.WordPressConfig => Site(root, files.Read(Path.Combine(root, "wp-config.php"))),
             ProfileStep.NextcloudConfig => NextcloudLayout.Read(root, files),
             ProfileStep.DovecotConfig => DovecotConfig.Parse(root, files.Read, files.Glob),
-            ProfileStep.JsonDatabase when profile.Config is { } config => Json(profile.Id, root, files, config),
+            _ when profile.Discovery.IsDatabase() && profile.Config is { } config => Database(profile, root, files, config),
             _ => throw new ApplicationPlanException("unavailable"),
         };
         if (definition is null)
@@ -42,12 +49,12 @@ internal static class ProfileDiscovery
             null, ["wp_config_unsupported"])
         : WordPressConfig.Parse(root, text);
 
-    private static AppDefinition? Json(string id, string root, AppFiles files, ProfileConfig config)
+    private static AppDefinition? Database(ApplicationProfile profile, string root, AppFiles files, ProfileConfig config)
     {
         string path = Path.Combine(root, config.Path);
-        var db = JsonDatabaseConfig.Parse(files.Read(path), config.Keys, out bool unrelated);
+        var db = DatabaseConfig.Parse(profile.Discovery, files.Read(path), config.Keys, out bool unrelated);
         if (unrelated) return null;
-        return new(id, root, [new("config", path)], db ?? throw new ApplicationPlanException("database"), []);
+        return new(profile.Id, root, [new("config", path)], db ?? throw new ApplicationPlanException("database"), []);
     }
 
     internal static (StrictCapturePlan Plan, string Fingerprint) Strict(ApplicationProfile profile, CancellationToken token)

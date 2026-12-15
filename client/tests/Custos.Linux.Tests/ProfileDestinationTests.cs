@@ -12,6 +12,8 @@ namespace Custos.Linux.Tests;
 [Collection("Application planner")]
 public sealed class ProfileDestinationTests
 {
+    private static readonly string[] FormatProfiles = ["gitea", "grafana", "bookstack", "snipeit", "ghost", "wikijs", "redmine", "hedgedoc", "firefly"];
+
     [Theory]
     [InlineData("destination")]
     [InlineData("destinations")]
@@ -33,7 +35,8 @@ public sealed class ProfileDestinationTests
     public void No_profile_object_accepts_delivery_or_execution_fields(string field)
     {
         foreach (byte[] bytes in ProfileCatalog.All.Select(p => ProfileCatalog.Source(p.Id))
-            .Append(Encoding.UTF8.GetBytes(ProfileReaderTests.Example())))
+            .Append(Encoding.UTF8.GetBytes(ProfileReaderTests.Example()))
+            .Concat(FormatProfiles.Select(DatabaseConfigTests.Source)))
         {
             var document = JsonNode.Parse(bytes)!;
             foreach (var obj in Objects(document))
@@ -108,6 +111,42 @@ public sealed class ProfileDestinationTests
         Assert.All(expected, d => Assert.Empty(Directory.GetFileSystemEntries(d.Path)));
         Assert.Empty(Directory.GetFileSystemEntries(other));
         Assert.False(File.Exists(Path.Combine(lab.Root, "executed")));
+    }
+
+    [Theory]
+    [InlineData("gitea", DatabaseConfigTests.Ini + "[backup]\ndestination=MARKER\n")]
+    [InlineData("bookstack", DatabaseConfigTests.Dotenv + "DESTINATION=MARKER\n")]
+    [InlineData("wikijs", DatabaseConfigTests.Yaml + "destination: MARKER\n")]
+    [InlineData("ghost", """{"destination":"MARKER","database":{"client":"mysql","connection":{"host":"127.0.0.1","port":14306,"database":"custoslab"}}}""")]
+    public void No_configuration_value_can_change_a_target_even_during_database_inspection(string id, string contents)
+    {
+        var root = TestPlace.NewFolder("example");
+        var other = TestPlace.NewFolder("unselected");
+        var profile = ProfileReader.Parse(DatabaseConfigTests.Source(id));
+        foreach (var item in profile.Includes) Directory.CreateDirectory(Path.Combine(root, item.Path));
+        if (profile.Config!.MarkerDirectory is { } directory) Directory.CreateDirectory(Path.Combine(root, directory));
+        string marker = Path.Combine(root, profile.Config.Path);
+        string text = contents.Replace("MARKER", other, StringComparison.Ordinal).Replace("14306", "3411", StringComparison.Ordinal)
+            .Replace("custoslab", "shop", StringComparison.Ordinal);
+        File.WriteAllText(marker, text);
+        var template = TwoTargets();
+        template.DbServers[0].Host = "127.0.0.1";
+        template.DbServers[0].AllDatabases = false;
+        template.DbServers[0].Include = ["shop"];
+        var expected = template.Clone().Destinations;
+        PreparedApplication Build(Probe probe) => ApplicationPlanner.Build(profile, root, template, probe, _ => null,
+            TestContext.Current.CancellationToken);
+
+        var prepared = Build(new Probe());
+        Assert.True(prepared.Targets.Matches(expected));
+        Assert.True(prepared.Targets.Matches(prepared.Task.Destinations));
+        Assert.Empty(prepared.Task.Events.Pre);
+        Assert.Empty(prepared.Task.Events.Post);
+        Assert.Throws<ApplicationPlanException>(() => Build(new Probe(() =>
+            File.WriteAllText(marker, text.Replace("shop", "other", StringComparison.Ordinal)))));
+        Assert.True(prepared.Targets.Matches(template.Destinations));
+        Assert.All(expected, d => Assert.Empty(Directory.GetFileSystemEntries(d.Path)));
+        Assert.Empty(Directory.GetFileSystemEntries(other));
     }
 
     [Theory]

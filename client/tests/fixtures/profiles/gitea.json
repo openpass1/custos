@@ -1,0 +1,25 @@
+{
+  "schema": 1,
+  "id": "gitea",
+  "revision": 2,
+  "name": "Gitea · MariaDB",
+  "operations": [
+    {
+      "op": "database.ini",
+      "version": 1,
+      "path": "app.ini",
+      "keys": {
+        "engine": "database.DB_TYPE",
+        "host": "database.HOST",
+        "name": "database.NAME"
+      }
+    },
+    { "op": "match.directory", "version": 1, "path": "data/repositories" },
+    { "op": "include.directory", "version": 1, "path": "data" },
+    { "op": "capture.logical", "version": 1 }
+  ],
+  "restore": {
+    "en": "On an isolated host with the same Gitea version, restore app.ini and data including repositories, then import MariaDB. Check the private repository, committed file, linked issue and anonymous access restrictions.",
+    "ru": "На изолированном сервере с той же версией Gitea верните app.ini и data вместе с репозиториями, затем импортируйте БД MariaDB. Проверьте закрытый репозиторий, файл в коммите, связанную задачу и ограничения для анонимных пользователей."
+  }
+}

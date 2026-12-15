@@ -1,0 +1,26 @@
+{
+  "schema": 1,
+  "id": "wikijs",
+  "revision": 2,
+  "name": "Wiki.js",
+  "operations": [
+    {
+      "op": "database.yaml",
+      "version": 1,
+      "path": "config.yml",
+      "keys": {
+        "engine": "db.type",
+        "host": "db.host",
+        "port": "db.port",
+        "name": "db.db"
+      }
+    },
+    { "op": "match.directory", "version": 1, "path": "content" },
+    { "op": "include.directory", "version": 1, "path": "content" },
+    { "op": "capture.logical", "version": 1 }
+  ],
+  "restore": {
+    "en": "On an isolated host, install the same Wiki.js 2 version. Restore config.yml and content with their original permissions and import the dump into an empty database. Point CONFIG_FILE to the restored file. Check the Local File System path, sign-in, a page and its attachment before reopening the site.",
+    "ru": "Установите ту же версию Wiki.js 2 на изолированном сервере. Верните config.yml и каталог content с исходными правами и импортируйте дамп в пустую базу. Укажите восстановленный файл в CONFIG_FILE. Перед открытием сайта проверьте путь в модуле Local File System, вход, страницу и её вложение."
+  }
+}

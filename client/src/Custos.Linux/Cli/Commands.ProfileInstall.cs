@@ -198,9 +198,11 @@ internal static partial class Commands
             _ => profile.Config?.Path,
         });
         Field(LinuxStrings.ProfileConfigKeys, profile => profile.Config?.Keys is { } keys
-            ? $"engine={keys.Engine}, host={keys.Host}, port={keys.Port}, name={keys.Name}" : null);
+            ? $"engine={keys.Engine}, host={keys.Host}, port={keys.Port ?? "host:port"}, name={keys.Name}" : null);
         text.AppendLine(LinuxStrings.ProfileSteps);
         Field(null, profile => Operation(profile.Discovery));
+        Field(null, profile => profile.Config?.MarkerDirectory is { } marker
+            ? Operation(ProfileStep.MatchDirectory) + " · " + marker : null);
         for (int i = 0; i < Math.Max(current.Includes.Count, previous?.Includes.Count ?? 0); i++)
         {
             Field(null, profile => i < profile.Includes.Count ? Include(profile.Includes[i]) : null);

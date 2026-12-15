@@ -13,6 +13,21 @@ public sealed class ProfileInstallCliTests
     private static readonly string Approval = new('D', 64);
     private static readonly string Other = new('A', 64);
 
+    [Theory]
+    [InlineData("ghost", "database.json v2", "host=database.connection.host")]
+    [InlineData("gitea", "database.ini v1", "port=host:port")]
+    [InlineData("bookstack", "database.env v1", "name=DB_DATABASE")]
+    [InlineData("bookstack", "database.env v1", "match.directory v1 · storage/uploads/files")]
+    [InlineData("wikijs", "database.yaml v1", "port=db.port")]
+    public async Task Inspection_prints_the_source_version_and_key_mapping(string id, string version, string field)
+    {
+        using var key = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+        var result = await Run(["inspect"], SignedProfileTests.Sign(key, DatabaseConfigTests.Source(id)));
+        Assert.Equal(0, result.Exit);
+        Assert.Contains(version, result.Text, StringComparison.Ordinal);
+        Assert.Contains(field, result.Text, StringComparison.Ordinal);
+    }
+
     [Fact]
     public async Task Inspection_verifies_the_signature_locally_and_does_not_confer_trust()
     {

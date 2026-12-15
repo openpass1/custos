@@ -1,0 +1,38 @@
+{
+  "schema": 1,
+  "id": "snipeit",
+  "revision": 2,
+  "name": "Snipe-IT",
+  "operations": [
+    {
+      "op": "database.env",
+      "version": 1,
+      "path": ".env",
+      "keys": {
+        "engine": "DB_CONNECTION",
+        "host": "DB_HOST",
+        "port": "DB_PORT",
+        "name": "DB_DATABASE"
+      }
+    },
+    { "op": "match.directory", "version": 1, "path": "storage/private_uploads/models" },
+    {
+      "op": "include.directory",
+      "version": 1,
+      "path": "public"
+    },
+    {
+      "op": "include.directory",
+      "version": 1,
+      "path": "storage"
+    },
+    {
+      "op": "capture.logical",
+      "version": 1
+    }
+  ],
+  "restore": {
+    "en": "Install the same Snipe-IT version on an isolated host. Restore the original .env including APP_KEY and both data directories with their permissions. Import the database into an empty instance. Check the account, equipment model, category, image and private file before reopening access.",
+    "ru": "Установите ту же версию Snipe-IT на изолированном сервере. Верните исходный .env с APP_KEY и оба каталога данных с прежними правами. Загрузите дамп в пустую базу. Проверьте учётную запись, модель оборудования, категорию, изображение и закрытый документ, прежде чем открывать доступ."
+  }
+}
