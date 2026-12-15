@@ -8,15 +8,22 @@ using System.Text.Json.Serialization;
 using Custos.Core.Model;
 using Custos.Core.Remote;
 using Custos.Linux.Analysis;
+using Custos.Linux.Profiles;
 
 namespace Custos.Service.Platform;
 
 internal sealed record StrictMetadata(string Kind, string TaskId, string PlanId, string RunId, DateTimeOffset CapturedAt,
-    string OriginUuid, string FileSystem, string[] Roots, string[] Components);
+    string OriginUuid, string FileSystem, string[] Roots, string[] Components)
+{
+    // Keep v1 manifests byte-compatible. New profiles explicitly bind their capture operation.
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Capture { get; init; }
+}
 
 internal sealed record StrictManifest(int SchemaVersion, string ArchiveSha256, long ArchiveBytes, long Entries, StrictMetadata Metadata);
 
-[JsonSourceGenerationOptions(PropertyNamingPolicy = JsonKnownNamingPolicy.SnakeCaseLower, WriteIndented = true)]
+[JsonSourceGenerationOptions(PropertyNamingPolicy = JsonKnownNamingPolicy.SnakeCaseLower, WriteIndented = true,
+    AllowDuplicateProperties = false)]
 [JsonSerializable(typeof(StrictManifest))]
 internal sealed partial class StrictJson : JsonSerializerContext;
 
@@ -27,6 +34,11 @@ internal static class StrictSet
     internal const string ManifestName = "strict.json";
     internal static readonly string[] Files = [ArchiveName, ManifestName];
     private const int ManifestLimit = 1024 * 1024;
+
+    // Only installed profiles may run. Verification of existing receipts must also work
+    // when the original profile has been retired or superseded.
+    internal static bool Supports(ApplicationReference? reference) =>
+        ApplicationPolicy.IsStrict(reference) && ProfileCatalog.IsStrict(reference?.Kind);
 
     internal static string Seal(string directory, StrictMetadata metadata, CancellationToken token) =>
         Seal(directory, metadata, token, out _);
@@ -86,7 +98,7 @@ internal static class StrictSet
     {
         token.ThrowIfCancellationRequested();
         if (!Path.IsPathFullyQualified(directory) || !ValidId(taskId)
-            || expected is not { Kind: "carbonio", Version: 1, CredentialId: null } || !ApplicationRequest.ValidDigest(expected.PlanId)
+            || !ApplicationPolicy.IsStrict(expected)
             || !ApplicationRequest.ValidDigest(manifestSha256))
         {
             return "unknown";
@@ -116,7 +128,8 @@ internal static class StrictSet
             {
                 return "unknown";
             }
-            if (manifest.Metadata.TaskId != taskId || manifest.Metadata.PlanId != expected.PlanId)
+            if (manifest.Metadata.TaskId != taskId || manifest.Metadata.PlanId != expected.PlanId
+                || manifest.Metadata.Kind != expected.Kind || manifest.Metadata.Capture != expected.Capture)
             {
                 return "mismatch";
             }
@@ -138,12 +151,24 @@ internal static class StrictSet
 
     private static bool ValidId(string? value) => Guid.TryParse(value, out var id) && id != Guid.Empty;
 
-    private static bool Valid(StrictMetadata? metadata) =>
-        metadata is { Kind: "carbonio", FileSystem: "ext4" or "xfs", Roots.Length: > 0, Components.Length: > 0 }
-        && ValidId(metadata.TaskId) && ValidId(metadata.RunId) && ApplicationRequest.ValidDigest(metadata.PlanId)
-        && metadata.CapturedAt != default && !string.IsNullOrWhiteSpace(metadata.OriginUuid)
-        && metadata.Components.All(c => !string.IsNullOrWhiteSpace(c))
-        && ValidRoots(metadata.Roots);
+    private static bool Valid(StrictMetadata? metadata)
+    {
+        if (metadata is not { FileSystem: "ext4" or "xfs", Roots.Length: > 0, Components.Length: > 0 }
+            || !ValidId(metadata.TaskId) || !ValidId(metadata.RunId) || metadata.CapturedAt == default
+            || string.IsNullOrWhiteSpace(metadata.OriginUuid) || metadata.Components.Any(string.IsNullOrWhiteSpace))
+        {
+            return false;
+        }
+        try
+        {
+            var reference = ApplicationPolicy.Reference(metadata.Kind, metadata.PlanId, strict: true);
+            return metadata.Capture == reference.Capture && ValidRoots(metadata.Roots);
+        }
+        catch (ArgumentException)
+        {
+            return false;
+        }
+    }
 
     private static bool ValidRoots(string[] roots)
     {

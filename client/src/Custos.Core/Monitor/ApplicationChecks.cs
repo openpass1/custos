@@ -1,5 +1,4 @@
 using System.Text.Json;
-using Custos.Core.Backup;
 using Custos.Core.Model;
 
 namespace Custos.Core.Monitor;
@@ -30,7 +29,7 @@ public static class ApplicationChecks
             || !payload.TryGetProperty("task_revision", out var rev) || rev.ValueKind != JsonValueKind.Number
             || !rev.TryGetInt32(out revision) || revision <= 0
             || !payload.TryGetProperty("plan_id", out var plan) || plan.ValueKind != JsonValueKind.String
-            || plan.GetString() is not { } value || !IsPlanId(value))
+            || plan.GetString() is not { } value || !ApplicationPolicy.IsPlanId(value))
         {
             return false;
         }
@@ -50,19 +49,14 @@ public static class ApplicationChecks
         && status.TaskId == taskId && status.TaskRevision == revision && status.PlanId == planId
         && (kind == CommandKinds.ApplicationAnalyze || (kind == CommandKinds.TaskRun && status.Readiness == "ready"));
 
-    private static bool IsPlanId(string id) =>
-        id is { Length: 64 } && id.All(c => c is >= '0' and <= '9' or >= 'A' and <= 'F');
-
-    // The physical profile has its own verification path, separate from ordinary application sets.
-    internal static bool IsStrict(ApplicationReference? reference) =>
-        reference is { Kind: "carbonio", Version: 1 } && IsPlanId(reference.PlanId);
+    internal static bool IsStrict(ApplicationReference? reference) => ApplicationPolicy.IsStrict(reference);
 
     /// <summary>Only publish closed status codes and IDs belonging to the current local revision.</summary>
     public static bool Matches(TaskDefinition task, ApplicationStatus? status)
     {
         ArgumentNullException.ThrowIfNull(task);
         return task.Application is { } app && status is not null
-            && (ApplicationSetCheck.Supported(app) || (!status.Remote && IsStrict(app)))
+            && (status.Remote ? ApplicationPolicy.CanRemote(app) : ApplicationPolicy.IsLogical(app) || IsStrict(app))
             && status.PlanId == app.PlanId && status.TaskRevision == task.Revision && task.Revision > 0
             && Guid.TryParseExact(task.Id, "D", out var id) && id != Guid.Empty && status.TaskId == id
             && status.Readiness is "ready" or "blocked" or "unknown"

@@ -338,8 +338,12 @@ function destination_label(array $d): string
 function task_summary(array $task, ?array $applicationCheck = null): string
 {
     if (isset($task['application'])) {
-        $kind = $task['application']['kind'] ?? '';
-        $label = in_array($kind, ApplicationTasks::KINDS, true) ? t('application.' . $kind) : t('application.title');
+        $app = $task['application'];
+        $label = match (true) {
+            !ApplicationTasks::supported($app) => t('application.title'),
+            $app['version'] === ApplicationTasks::PROFILE_VERSION => $app['kind'] . ' · ' . t('application.capture.' . $app['capture']),
+            default => t('application.' . $app['kind']),
+        };
         return $label . ' · ' . t('application.readiness.' . ($applicationCheck['readiness'] ?? 'unknown'));
     }
     $parts = [];

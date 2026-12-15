@@ -235,6 +235,11 @@ public static class SetManifest
         ArgumentNullException.ThrowIfNull(stream);
         ArgumentNullException.ThrowIfNull(header);
         ArgumentNullException.ThrowIfNull(files);
+        if (header.Application is not null && !ApplicationPolicy.IsLogical(header.Application))
+        {
+            throw new InvalidDataException("Invalid logical application marker.");
+        }
+
         using var writer = new Utf8JsonWriter(stream, HeaderOptions);
         var line = new ArrayBufferWriter<byte>(1024);
         using var lineWriter = new Utf8JsonWriter(line, new JsonWriterOptions { Encoder = TextEncoder });
@@ -253,6 +258,10 @@ public static class SetManifest
             writer.WriteString("kind", application.Kind);
             writer.WriteString("plan_id", application.PlanId);
             writer.WriteNumber("version", application.Version);
+            if (application.Capture is not null)
+            {
+                writer.WriteString("capture", application.Capture);
+            }
             writer.WriteEndObject();
         }
         writer.WriteString("task_name", header.TaskName);
@@ -581,7 +590,22 @@ public static class SetManifest
                         {
                             throw new InvalidDataException("Invalid application marker.");
                         }
-                        header.Application = new ApplicationReference(kind.GetString()!, id.GetString()!, number);
+                        // A v1 marker has exactly three fields. Never silently drop a capture
+                        // discriminator, a duplicate field or a local credential reference.
+                        bool explicitCapture = marker.TryGetProperty("capture", out var capture);
+                        if (marker.EnumerateObject().Count() != (explicitCapture ? 4 : 3)
+                            || explicitCapture && capture.ValueKind != JsonValueKind.String)
+                        {
+                            throw new InvalidDataException("Invalid application marker.");
+                        }
+                        header.Application = new ApplicationReference(kind.GetString()!, id.GetString()!, number)
+                        {
+                            Capture = explicitCapture ? capture.GetString() : null,
+                        };
+                        if (!ApplicationPolicy.IsLogical(header.Application))
+                        {
+                            throw new InvalidDataException("Invalid logical application marker.");
+                        }
                     }
                     continue;
                 }

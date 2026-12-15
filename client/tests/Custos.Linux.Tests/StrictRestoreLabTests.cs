@@ -49,7 +49,7 @@ public sealed class StrictRestoreLabTests
                 [destination] = SourceMounts.Read(destination, MountTable.Read()),
             };
             var prepared = new PreparedApplication(task, app.PlanId, new Dictionary<string, string>(StringComparer.Ordinal), [],
-                new Dictionary<string, string>(StringComparer.Ordinal), views, strict);
+                new Dictionary<string, string>(StringComparer.Ordinal), views, ApplicationTargets.FromLocal(task.Destinations)!, strict);
             var log = new StrictApplicationTests.Journal();
             var result = await StrictApplicationRun.CaptureAndDeliverAsync(prepared, TaskDefinition.NewId(), log, _ => { },
                 path => StrictApplicationRun.SameMount(prepared, path, MountTable.Read()), TestContext.Current.CancellationToken);

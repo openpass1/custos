@@ -38,13 +38,18 @@ internal static partial class StrictApplicationRun
         var strict = plan.Strict!;
         var task = plan.Task;
         var app = task.Application!;
-        string set = $"custos-{app.Kind}-{Guid.Parse(runId):N}";
+        if (!StrictSet.Supports(app) || !plan.Targets.Matches(task.Destinations))
+        {
+            return new BackupResult { BackupType = BackupTypes.Full, Status = RunStatuses.Error, Errors = 1, ErrorMessage = LinuxStrings.AppStrictDestinationError };
+        }
+        string prefix = app.Version == 1 ? "custos-carbonio" : "custos-application";
+        string set = $"{prefix}-{Guid.Parse(runId):N}";
         var result = new BackupResult { BackupType = BackupTypes.Full, SetName = set };
         var stages = new List<Stage>();
         bool capturing = false;
         try
         {
-            foreach (var target in task.Destinations)
+            foreach (var target in plan.Targets.Copy())
             {
                 token.ThrowIfCancellationRequested();
                 Require(target.Path);
@@ -72,7 +77,7 @@ internal static partial class StrictApplicationRun
             Require(first.Target.Path);
             Phase(BackupPhases.Verify);
             var metadata = new StrictMetadata(app.Kind, task.Id, app.PlanId, runId, captured.Value, strict.OriginUuid,
-                strict.Source.Mount.FileSystem, strict.Roots, strict.Components);
+                strict.Source.Mount.FileSystem, strict.Roots, strict.Components) { Capture = app.Capture };
             string digest = StrictSet.Seal(first.Path, metadata, token, out long entries);
             long bytes = new FileInfo(Path.Combine(first.Path, StrictSet.ArchiveName)).Length;
             result.SourceFiles = entries;

@@ -42,6 +42,30 @@ public sealed partial class ConfigStore
         }
     }
 
+    /// <summary>Local IDs for filtering a heartbeat before a server has acknowledged profile support.</summary>
+    public HashSet<Guid> GetProfileTaskIds()
+    {
+        lock (_lock)
+        {
+            var ids = new HashSet<Guid>();
+            foreach (var task in _tasks.Tasks)
+            {
+                if (task.Application is { Version: 2 } && Guid.TryParseExact(task.Id, "D", out var id))
+                {
+                    ids.Add(id);
+                }
+            }
+            return ids;
+        }
+    }
+
+    private static bool Visible(ApplicationReference application, LinkState notes) => application.Version switch
+    {
+        1 => ApplicationSetCheck.Supported(application) || notes.IncludeCarbonio && ApplicationChecks.IsStrict(application),
+        2 => notes.IncludeProfiles && (ApplicationSetCheck.Supported(application) || ApplicationChecks.IsStrict(application)),
+        _ => false,
+    };
+
     /// <summary>
     /// The configuration snapshot (A.6): every task, the accounts without secrets and the settings, read at one moment.
     /// </summary>
@@ -53,11 +77,17 @@ public sealed partial class ConfigStore
         {
             lock (_lock)
             {
+                var hidden = _tasks.Tasks.Where(t => t.Application is { } app && !Visible(app, notes))
+                    .Select(t => t.Id).ToHashSet(StringComparer.OrdinalIgnoreCase);
                 writer.WriteStartObject();
                 writer.WriteNumber("config_revision", _tasks.ConfigRevision);
                 writer.WriteStartArray("changed");
                 foreach (var note in notes.Changed)
                 {
+                    if (hidden.Contains(note.TaskId))
+                    {
+                        continue;
+                    }
                     writer.WriteStartObject();
                     writer.WriteString("task_id", note.TaskId);
                     writer.WriteNumber("revision", note.Revision);
@@ -99,8 +129,7 @@ public sealed partial class ConfigStore
                 writer.WriteStartArray("tasks");
                 foreach (var task in _tasks.Tasks)
                 {
-                    if (task.Application is null || ApplicationSetCheck.Supported(task.Application)
-                        || notes.IncludeCarbonio && ApplicationChecks.IsStrict(task.Application))
+                    if (!hidden.Contains(task.Id))
                     {
                         JsonSerializer.Serialize(writer, SnapshotTask(task), ConfigJsonContext.Default.TaskDefinition);
                     }
@@ -117,8 +146,10 @@ public sealed partial class ConfigStore
                 writer.WriteStartArray("overwritten");
                 foreach (var task in notes.Overwritten)
                 {
-                    if (task.ValueKind == JsonValueKind.Object && task.TryGetProperty("application", out var reference)
-                        && reference.ValueKind != JsonValueKind.Null)
+                    if (task.ValueKind == JsonValueKind.Object
+                        && (task.TryGetProperty("application", out var reference) && reference.ValueKind != JsonValueKind.Null
+                            || task.TryGetProperty("id", out var id) && id.ValueKind == JsonValueKind.String
+                                && Find(id.GetString()!)?.Application is not null))
                     {
                         continue;
                     }
@@ -145,7 +176,10 @@ public sealed partial class ConfigStore
         {
             Id = task.Id,
             Revision = task.Revision,
-            Application = new ApplicationReference(application.Kind, application.PlanId, application.Version),
+            Application = new ApplicationReference(application.Kind, application.PlanId, application.Version)
+            {
+                Capture = application.Version == 2 ? application.Capture : null,
+            },
             UpdatedAt = task.UpdatedAt,
             UpdatedBy = task.UpdatedBy,
             Name = task.Name,

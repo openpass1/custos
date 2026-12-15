@@ -97,12 +97,19 @@ internal sealed partial class AgentService
             throw new ApplicationPlanException("plan_changed");
         }
         var profile = ProfileCatalog.Find(request.Kind) ?? throw new ApplicationPlanException("unavailable");
+        // Freeze the administrator's choice before discovery. Neither discovery nor the
+        // resulting mutable task is a source of authority for a destination.
+        var targets = ApplicationTargets.FromLocal(template.Destinations) ?? throw new ApplicationPlanException("storage");
         var prepared = BuildApplication(profile, request, template, token);
         var task = prepared.Task;
+        if (!targets.Matches(task.Destinations))
+        {
+            throw new ApplicationPlanException("plan_changed");
+        }
         task.Name = request.Name!;
         string? credential = task.DbServers.SingleOrDefault()?.CredentialId;
         var input = new ApprovalInput(request with { Accept = null }, prepared.Fingerprint,
-            _config.ApplicationAccountStamp(credential), task.Enabled, task.Schedule, task.Destinations) { Profile = profile.Pin };
+            _config.ApplicationAccountStamp(credential), task.Enabled, task.Schedule, targets.Copy()) { Profile = profile.Pin };
         string planId = input.Sign();
         if (revision != _config.ConfigRevision || credential is not null && input.AccountStamp is null
             || request.Accept is not null && request.Accept != planId)
@@ -203,14 +210,22 @@ internal sealed partial class AgentService
         {
             throw new ApplicationPlanException("database");
         }
+        var targets = ApplicationTargets.FromLocal(input.Destinations);
+        if (input.Sign() != plan.Status.PlanId || targets is null || !targets.Matches(plan.Template.Destinations))
+        {
+            throw new ApplicationPlanException("plan_changed");
+        }
         var fresh = BuildApplication(profile, request, plan.Template, token);
-        if (fresh.Fingerprint != input.Fingerprint || _config.ApplicationAccountStamp(credential) != input.AccountStamp)
+        if (fresh.Fingerprint != input.Fingerprint || _config.ApplicationAccountStamp(credential) != input.AccountStamp
+            || !targets.Matches(fresh.Task.Destinations) || (fresh.Strict is not null) != profile.IsStrict)
         {
             throw new ApplicationPlanException("plan_changed");
         }
         fresh.Task.Revision = plan.Template.Revision;
-        fresh.Task.Application = new ApplicationReference(request.Kind!, plan.Status.PlanId);
-        return fresh;
+        fresh.Task.Application = ApplicationPolicy.Reference(profile.Id, plan.Status.PlanId, profile.IsStrict);
+        // Delivery gets fresh objects from the authenticated input, not a path returned by a planner.
+        fresh.Task.Destinations = targets.Copy();
+        return fresh with { Targets = targets };
     }
 
     private PreparedApplication PrepareApplicationRun(TaskDefinition task, CancellationToken token)
@@ -239,7 +254,7 @@ internal sealed partial class AgentService
         {
             return MissingApproval(task);
         }
-        if (plan is null || remote && (ProfileCatalog.IsStrict(task.Application?.Kind) || !plan.Status.Remote || !_config.GetSettings().AllowRemoteEdit))
+        if (plan is null || remote && (!ApplicationPolicy.CanRemote(task.Application) || !plan.Status.Remote || !_config.GetSettings().AllowRemoteEdit))
         {
             throw new ApplicationPlanException("approval");
         }

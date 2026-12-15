@@ -74,6 +74,7 @@ public sealed class ServerLink : IDisposable
 {
     public const string InventoryPath = "agent/inventory";
     public const string InventoryKey = "inventory";
+    private const string ProfileReportPrefix = "profile-v2:";
 
     /// <summary>A snapshot goes this long after the last local change (A.6).</summary>
     public static readonly TimeSpan ConfigDelay = TimeSpan.FromSeconds(10);
@@ -125,6 +126,7 @@ public sealed class ServerLink : IDisposable
     private DateTimeOffset _nextHeartbeat = DateTimeOffset.MinValue;
     private DateTimeOffset? _configDueAt;
     private bool _includeCarbonio;
+    private volatile bool _includeProfiles;
     private DateTimeOffset _nextProgress = DateTimeOffset.MinValue;
     private DateTimeOffset? _lastContact;
     private DateTimeOffset? _offlineSince;
@@ -219,8 +221,14 @@ public sealed class ServerLink : IDisposable
     }
 
     /// <summary>Queues a report (runs/start, runs/finish, inventory, a command result); it is sent strictly in order.</summary>
-    public void Enqueue(string path, byte[] body, string? key = null)
+    public void Enqueue(string path, byte[] body, string? key = null, bool profileRun = false)
     {
+        // Keep the capability requirement across restarts and task deletion without changing A.5.
+        // A unique local key preserves each report individually in the existing outbox.
+        if (profileRun)
+        {
+            key = ProfileReportPrefix + Guid.NewGuid().ToString("N");
+        }
         _database.AddReport(path, body, key);
         Interlocked.Exchange(ref _waiting, -1);
         Wake();
@@ -255,6 +263,7 @@ public sealed class ServerLink : IDisposable
             _retryAt = DateTimeOffset.MinValue;
             _nextHeartbeat = DateTimeOffset.MinValue;
             _includeCarbonio = false;
+            _includeProfiles = false;
             _failures = 0;
             _offlineSince = null;
             _lostReported = false;
@@ -286,6 +295,7 @@ public sealed class ServerLink : IDisposable
             _lastReported = null;
             _configDueAt = null;
             _includeCarbonio = false;
+            _includeProfiles = false;
         }
 
         Interlocked.Exchange(ref _waiting, -1);
@@ -482,6 +492,8 @@ public sealed class ServerLink : IDisposable
             lock (_lock)
             {
                 _nextHeartbeat = DateTimeOffset.MinValue;
+                _includeCarbonio = false;
+                _includeProfiles = false;
             }
 
             _host.Report(LinkEvent.Info, Messages.Format(Messages.MonitorRegistered, Host(url), answer.AgentId,
@@ -517,10 +529,12 @@ public sealed class ServerLink : IDisposable
         int epoch = Volatile.Read(ref _registrationEpoch);
         string? restoreBinding = RestoreBinding;
         var state = _host.DescribeState();
-        if (_store.Get().Status != ServerLinkStates.Approved || state.ApplicationVersion != 1)
+        bool approved = _store.Get().Status == ServerLinkStates.Approved && state.ApplicationVersion == 1;
+        if (!approved)
         {
             state.ApplicationChecks = null;
         }
+        ProjectProfiles(state, approved && _includeProfiles);
         var body = JsonSerializer.SerializeToUtf8Bytes(state, MonitorJsonContext.Default.HeartbeatBody);
         var answer = await CallAsync("agent/heartbeat", body, cancellationToken).ConfigureAwait(false);
         if (epoch != Volatile.Read(ref _registrationEpoch))
@@ -529,6 +543,7 @@ public sealed class ServerLink : IDisposable
         }
         if (!answer.Ok)
         {
+            _includeProfiles = false;
             Failed(answer);
             return false;
         }
@@ -561,7 +576,9 @@ public sealed class ServerLink : IDisposable
             _nextHeartbeat = now + _interval;
             // A Monitor upgrade changes the full task list even when the local revision did not change.
             _includeCarbonio = status == ServerLinkStates.Approved && state.ApplicationVersion == 1 && beat.CarbonioVersion == 1;
-            if (status == ServerLinkStates.Approved && (beat.WantConfig || link.SentCarbonio != _includeCarbonio))
+            _includeProfiles = status == ServerLinkStates.Approved && state.ApplicationVersion == 1 && beat.ProfileVersion == 2;
+            if (status == ServerLinkStates.Approved && (beat.WantConfig || link.SentCarbonio != _includeCarbonio
+                || link.SentProfiles != _includeProfiles))
             {
                 _configDueAt = now;
             }
@@ -589,6 +606,34 @@ public sealed class ServerLink : IDisposable
         return status == ServerLinkStates.Approved;
     }
 
+    private static void ProjectProfiles(HeartbeatBody state, bool include)
+    {
+        if (state.ProfileTaskIds is not { Count: > 0 } ids)
+        {
+            return;
+        }
+
+        if (state.ApplicationChecks is { } checks)
+        {
+            // This same projection determines which requests can be authorized by Offered().
+            state.ApplicationChecks = [.. checks.Where(c => !ids.Contains(c.TaskId) || include && !c.Remote)];
+        }
+        if (!include)
+        {
+            bool Hidden(string id) => Guid.TryParse(id, out var taskId) && ids.Contains(taskId);
+            state.Queue = [.. state.Queue.Where(id => !Hidden(id))];
+            if (state.Running is { } running && Hidden(running.TaskId))
+            {
+                state.Running = null;
+                state.State = HeartbeatStates.Idle;
+            }
+            if (state.TaskPathChecks is { } paths)
+            {
+                state.TaskPathChecks = [.. paths.Where(p => !ids.Contains(p.TaskId))];
+            }
+        }
+    }
+
     /// <summary>Identity of the currently registered agent at a pinned monitoring server.</summary>
     public string? RestoreBinding => _store.Get() is { AgentId: { } id, ServerPublicKey: { } key }
         ? id + ":" + Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(key))) : null;
@@ -612,6 +657,12 @@ public sealed class ServerLink : IDisposable
 
             foreach (var report in reports)
             {
+                if (report.Key?.StartsWith(ProfileReportPrefix, StringComparison.Ordinal) == true && !_includeProfiles)
+                {
+                    // This Monitor cannot display these runs. Keep local history, and let ordinary reports through.
+                    _database.DeleteReport(report.Seq);
+                    continue;
+                }
                 byte[] body = report.Body;
                 while (true)
                 {
@@ -660,7 +711,7 @@ public sealed class ServerLink : IDisposable
     /// <summary>The configuration snapshot when due (A.6). False when the round should end here.</summary>
     private async Task<bool> SendConfigAsync(CancellationToken cancellationToken)
     {
-        bool includeCarbonio;
+        bool includeCarbonio, includeProfiles;
         lock (_lock)
         {
             if (_configDueAt is not { } due || Now < due)
@@ -669,10 +720,12 @@ public sealed class ServerLink : IDisposable
             }
 
             includeCarbonio = _includeCarbonio;
+            includeProfiles = _includeProfiles;
         }
 
         var notes = _store.Get();
         notes.IncludeCarbonio = includeCarbonio;
+        notes.IncludeProfiles = includeProfiles;
         byte[] body = _host.BuildConfigSnapshot(notes);
         var answer = await CallAsync("agent/config", body, cancellationToken).ConfigureAwait(false);
         if (answer.Ok)
@@ -715,6 +768,10 @@ public sealed class ServerLink : IDisposable
         }
 
         _nextProgress = now + ProgressInterval;
+        if (progress.ProfileRun && !_includeProfiles)
+        {
+            return;
+        }
         var answer = await CallAsync("agent/runs/progress", JsonSerializer.SerializeToUtf8Bytes(progress, MonitorJsonContext.Default.RunProgressBody), cancellationToken).ConfigureAwait(false);
         if (answer.Status == 0 || !answer.Authentic)
         {
@@ -963,6 +1020,7 @@ public sealed class ServerLink : IDisposable
     /// <summary>No answer, or none with a valid signature: retry after 1, 2, 5, 10, 10… minutes (A.11).</summary>
     private void Unreachable(MonitorAnswer answer)
     {
+        _includeProfiles = false;
         var now = Now;
         bool lost = false;
         TimeSpan since;
@@ -1087,6 +1145,7 @@ public sealed class ServerLink : IDisposable
         state.RegisteredAt = null;
         state.LastInventoryAt = null;
         state.SentCarbonio = false;
+        state.SentProfiles = false;
     }
 
     /// <summary>The report carries a whole log (not just <c>"log_gz_b64": null</c>).</summary>

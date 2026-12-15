@@ -387,6 +387,10 @@ return [
     'application.wordpress' => 'WordPress',
     'application.dovecot' => 'Dovecot',
     'application.carbonio' => 'Carbonio CE · manual runs on the machine only',
+    'application.capture.logical' => 'Logical backup',
+    'application.capture.lvm' => 'LVM snapshot',
+    'application.profile.logical' => 'This profile is read-only in Monitor. Edit the plan and schedule, check readiness and run the backup on the machine itself.',
+    'application.profile.lvm' => 'This profile is read-only in Monitor. Check the plan and start the backup manually on the machine itself. Verifying the snapshot files does not guarantee that services will start after recovery.',
     'application.carbonio_scope' => 'Check the plan and run the backup manually on the machine itself. Even a verified copy of a single physical snapshot does not guarantee that Carbonio CE services will start after recovery. Test a restore in an isolated environment.',
     'application.local' => 'Edit and approve the application backup plan on the machine itself.',
     'application.remote_off' => 'To check remotely, enable server management and allow remote checks for this task on the machine.',
@@ -1054,6 +1058,7 @@ return [
 
     'versions.title' => 'Version history of "{name}"',
     'versions.hint' => 'Every task version the agent has sent: changes on the machine and from the site. "Restore this version" sends it to the agent as a new edit.',
+    'versions.application_hint' => 'Compare versions of the application task here. Make changes on the machine itself.',
     'versions.empty' => 'No versions yet.',
     'versions.list' => 'Versions',
     'versions.col.when' => 'When',

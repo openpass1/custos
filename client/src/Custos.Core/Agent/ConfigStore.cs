@@ -201,14 +201,16 @@ public sealed partial class ConfigStore
             {
                 throw new ConfigException(Messages.NotAllowed) { IsConflict = true };
             }
-            if (task.Application is not { Kind: "wordpress" or "dovecot" or "carbonio", Version: 1, PlanId.Length: 64 } reference
-                || !reference.PlanId.All(Uri.IsHexDigit) || !Guid.TryParseExact(task.Id, "D", out _)
-                || task.Sources.Count != 0 || task.DbServers.Count != 0 || task.BackupType != BackupTypes.Full
-                || task.Destinations.Count is 0 or > 32 || task.Destinations.Any(d => d.Kind != DestinationKinds.Local || d.ProtectsFiles)
-                || reference.Kind == "carbonio" && (reference.CredentialId is not null
-                    || task.Schedule.Type != ScheduleTypes.Manual || task.Schedule.CatchUp || !task.Vss.Enabled
-                    || task.Vss.OnFailure != VssFailureActions.Abort)
-                || Find(task.Id)?.Application is { } previous && (previous.Kind == "carbonio") != (reference.Kind == "carbonio")
+            bool strict = ApplicationPolicy.IsStrict(task.Application);
+            if (task.Application is not { } reference || !strict && !ApplicationPolicy.IsLogical(reference)
+                || !Guid.TryParseExact(task.Id, "D", out _)
+                || task.Sources is not { Count: 0 } || task.DbServers is not { Count: 0 } || task.BackupType != BackupTypes.Full
+                || task.Events is not { Pre.Count: 0, Post.Count: 0 }
+                || ApplicationTargets.FromLocal(task.Destinations) is not { } targets || !targets.Matches(task.Destinations)
+                || strict && (task.Schedule is not { Type: ScheduleTypes.Manual, CatchUp: false }
+                    || task.Vss is not { Enabled: true, OnFailure: VssFailureActions.Abort })
+                || Find(task.Id)?.Application is { } previous
+                    && !(strict ? ApplicationPolicy.IsStrict(previous) : ApplicationPolicy.IsLogical(previous))
                 || (reference.CredentialId is { } id && FindCredential(id)?.Credential.Kind != CredentialKinds.Db)
                 || (baseRevision is null && _tasks.Tasks.Count(t => t.Application is not null) >= 128)
                 || _tasks.Tasks.Any(t => !string.Equals(t.Id, task.Id, StringComparison.OrdinalIgnoreCase)

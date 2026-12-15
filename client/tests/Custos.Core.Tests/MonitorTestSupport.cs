@@ -38,6 +38,8 @@ internal sealed class FakeMonitorServer : HttpMessageHandler
 
     public int? CarbonioVersion { get; set; }
 
+    public int? ProfileVersion { get; set; }
+
     public string? AgentId { get; private set; }
 
     public string? AgentPublicPem { get; private set; }
@@ -191,6 +193,10 @@ internal sealed class FakeMonitorServer : HttpMessageHandler
             {
                 beat["carbonio_version"] = version;
             }
+            if (ProfileVersion is { } profileVersion)
+            {
+                beat["profile_version"] = profileVersion;
+            }
             WantConfig = false;
             return new Answer(200, beat.ToJsonString());
         }
@@ -233,6 +239,14 @@ internal sealed class FakeMonitorHost : IMonitorHost
 
     public List<ApplicationStatus>? ApplicationChecks { get; set; }
 
+    public HashSet<Guid>? ProfileTaskIds { get; set; }
+
+    public bool LinuxProfileLab { get; set; }
+
+    public HeartbeatRun? Running { get; set; }
+
+    public List<string> Queue { get; set; } = [];
+
     public int InventoryRequests { get; private set; }
 
     public int Snapshots { get; private set; }
@@ -246,9 +260,10 @@ internal sealed class FakeMonitorHost : IMonitorHost
 
     public RegisterBody DescribeMachine(string publicKeyPem) => new()
     {
-        Hostname = "TESTPC",
-        MachineGuid = "6b2c3a51-8a3f-4e2b-9c41-0a1b2c3d4e5f",
-        Os = "Windows 11 Pro 24H2 (build 26100)",
+        Hostname = LinuxProfileLab ? "LINUX-PROFILES" : "TESTPC",
+        MachineGuid = LinuxProfileLab ? "6c3e6f4a-28d0-468c-887a-e86dcb6fc59c" : "6b2c3a51-8a3f-4e2b-9c41-0a1b2c3d4e5f",
+        Edition = LinuxProfileLab ? "linux" : CustosEdition.Wire,
+        Os = LinuxProfileLab ? "Debian 13" : "Windows 11 Pro 24H2 (build 26100)",
         AgentVersion = "0.3.0",
         ApplicationVersion = ApplicationChecks is null ? null : 1,
         TimeZone = "UTC",
@@ -259,11 +274,16 @@ internal sealed class FakeMonitorHost : IMonitorHost
     {
         AgentVersion = "0.3.0",
         ApplicationVersion = ApplicationChecks is null ? null : 1,
-        Os = HeartbeatOs,
+        Edition = LinuxProfileLab ? "linux" : CustosEdition.Wire,
+        Os = LinuxProfileLab ? "Debian 13" : HeartbeatOs,
         SevenzipVersion = "24.09",
         ConfigRevision = ConfigRevision,
         TaskPathChecks = TaskPathChecks,
         ApplicationChecks = ApplicationChecks,
+        ProfileTaskIds = ProfileTaskIds,
+        Running = Running,
+        State = Running is null ? HeartbeatStates.Idle : HeartbeatStates.Running,
+        Queue = Queue,
         TimeZone = "UTC",
         ServiceStartedAt = new DateTimeOffset(2026, 11, 12, 8, 0, 0, TimeSpan.Zero),
     };

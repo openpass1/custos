@@ -38,7 +38,8 @@ internal sealed record ApplicationRequest(string Action, string TaskId, int Revi
 
     private bool ValidProfile() => ProfileCatalog.Find(Kind) switch
     {
-        { IsStrict: false } => Destination is null && Root is not null && AnalysisRequest.ValidRoot(Root),
+        { IsStrict: false } => Destination is null && Root is not null && AnalysisRequest.ValidRoot(Root)
+            && (!Remote || ApplicationPolicy.AllowsRemoteProfile(Kind)),
         { IsStrict: true } => Root is null && !Remote && (Destination is null
             || TaskId is "" && AnalysisRequest.ValidRoot(Destination) && !Custos.Core.Backup.PathVariables.HasVariables(Destination)),
         _ => false,

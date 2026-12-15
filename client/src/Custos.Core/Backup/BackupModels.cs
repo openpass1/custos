@@ -7,6 +7,9 @@ public sealed class BackupRequest
 {
     public required TaskDefinition Task { get; init; }
 
+    /// <summary>Separate immutable authority supplied by the approving agent, never by a profile.</summary>
+    public ApplicationTargets? ApprovedTargets { get; init; }
+
     /// <summary>Exact in-session mounts at the final application preflight. Never taken from a saved task.</summary>
     public IReadOnlyDictionary<string, IReadOnlyList<SourceMount>>? ApplicationMounts { get; init; }
 

@@ -130,6 +130,10 @@ public sealed class HeartbeatBody
 
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public List<ApplicationStatus>? ApplicationChecks { get; set; }
+
+    /// <summary>Local routing information. A.4 carries neither profile identities nor capabilities to run them.</summary>
+    [JsonIgnore]
+    public HashSet<Guid>? ProfileTaskIds { get; set; }
 }
 
 public sealed record HeartbeatTaskPathCheck(Guid TaskId, int TaskRevision, DateTimeOffset CheckedAt, long Issues,
@@ -164,6 +168,9 @@ public sealed class HeartbeatAnswer
 
     /// <summary>Profile accepted by this Monitor. Absent on servers that reject Carbonio in A.6.</summary>
     public int? CarbonioVersion { get; set; }
+
+    /// <summary>Version of application profile references accepted in A.6. Does not grant control.</summary>
+    public int? ProfileVersion { get; set; }
 
     public List<MonitorCommand> Commands { get; set; } = [];
 }
@@ -319,6 +326,9 @@ public sealed class RunStartBody
 /// <summary><c>POST agent/runs/progress</c> (A.5).</summary>
 public sealed class RunProgressBody
 {
+    [JsonIgnore]
+    public bool ProfileRun { get; set; }
+
     public required string RunId { get; set; }
 
     public required string Phase { get; set; }
@@ -533,6 +543,13 @@ public sealed class LinkState
     /// <summary>Only the signed heartbeat for this registration can enable this profile.</summary>
     [JsonIgnore]
     public bool IncludeCarbonio { get; set; }
+
+    /// <summary>Last acknowledged projection. A fresh signed heartbeat is required after every restart.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool SentProfiles { get; set; }
+
+    [JsonIgnore]
+    public bool IncludeProfiles { get; set; }
 
     /// <summary>Tasks changed on this computer or by commands since the last configuration snapshot (A.6).</summary>
     public List<TaskChangeNote> Changed { get; set; } = [];

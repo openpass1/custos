@@ -328,13 +328,16 @@ public sealed class AgentDatabase : IFileStateStore
     public List<QueuedReport> GetReports(int limit)
     {
         using var connection = Open();
-        using var command = Command(connection, "SELECT seq, path, body, created_at FROM outbox ORDER BY seq LIMIT $limit");
+        using var command = Command(connection, "SELECT seq, path, body, created_at, coalesce_key FROM outbox ORDER BY seq LIMIT $limit");
         command.Parameters.AddWithValue("$limit", limit);
         using var reader = command.ExecuteReader();
         var reports = new List<QueuedReport>();
         while (reader.Read())
         {
-            reports.Add(new QueuedReport(reader.GetInt64(0), reader.GetString(1), (byte[])reader.GetValue(2), ParseTime(reader.GetString(3))));
+            reports.Add(new QueuedReport(reader.GetInt64(0), reader.GetString(1), (byte[])reader.GetValue(2), ParseTime(reader.GetString(3)))
+            {
+                Key = reader.IsDBNull(4) ? null : reader.GetString(4),
+            });
         }
 
         return reports;
@@ -693,4 +696,7 @@ public sealed class AgentDatabase : IFileStateStore
 }
 
 /// <summary>A report waiting for the monitoring server: <c>POST {Path}</c> with <see cref="Body"/>.</summary>
-public sealed record QueuedReport(long Seq, string Path, byte[] Body, DateTimeOffset CreatedAt);
+public sealed record QueuedReport(long Seq, string Path, byte[] Body, DateTimeOffset CreatedAt)
+{
+    internal string? Key { get; init; }
+}

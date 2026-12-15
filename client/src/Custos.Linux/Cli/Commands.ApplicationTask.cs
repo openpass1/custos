@@ -155,9 +155,10 @@ internal static partial class Commands
                 && (profile.IsStrict ? IsStrictTask(preview)
                     : preview.DbServers is [{ AllDatabases: false, Include.Count: 1 }]),
             ("plan", { } plan, "saved") => response.Status is null && response.Task is
-                { Application: { Version: 1 } app, Sources.Count: 0, DbServers.Count: 0 } saved
+                { Application: { } app, Sources.Count: 0, DbServers.Count: 0 } saved
                 && app.Kind == request.Kind && app.PlanId == plan && response.PlanId == plan && saved.Name == request.Name
-                && ProfileCatalog.Find(app.Kind) is { } accepted && (!accepted.IsStrict || IsStrictTask(saved) && app.CredentialId is null)
+                && ProfileCatalog.Find(app.Kind) is { } accepted
+                && (accepted.IsStrict ? ApplicationPolicy.IsStrict(app) && IsStrictTask(saved) : ApplicationPolicy.IsLogical(app))
                 && Guid.TryParseExact(saved.Id, "D", out var id) && id != Guid.Empty
                 && saved.Id != request.TaskId && (request.ReplaceId is null || saved.Id == request.ReplaceId),
             _ => false,

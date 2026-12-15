@@ -405,6 +405,8 @@ See the [example](tests/fixtures/profiles/office.json) and [format guide in Russ
 Select a built-in profile by ID, for example `sudo custos application plan --from WebMail --name Shop --profile wordpress --root /var/www/shop`.
 New approvals include the profile revision and SHA-256 of the original JSON. After a change, review the
 plan again using `--replace`. An agent predating the catalog cannot run these new approvals.
+Only the operator selects destinations. Profiles cannot change them or run commands.
+Monitor shows the status of new profile IDs without granting remote control.
 
 **WordPress and Dovecot plans for manual review.** Only application flags opt in to reading selected local
 configuration files. No application is launched. The report includes configured database names and endpoints.

@@ -10,8 +10,10 @@ use Custos\Infra\Db;
 final class ApplicationTasks
 {
     public const ANALYZE = 'application.analyze';
+    public const PROFILE_VERSION = 2;
     private const REMOTE_KINDS = ['wordpress', 'dovecot'];
-    public const KINDS = [...self::REMOTE_KINDS, 'carbonio'];
+    private const V1_KINDS = [...self::REMOTE_KINDS, 'carbonio'];
+    private const CAPTURES = ['logical', 'lvm'];
     public const REASONS = ['plan_changed', 'database', 'storage', 'unavailable', 'checking', 'approval'];
     public const STATES = ['verified', 'missing', 'incomplete', 'mismatch', 'unknown'];
     private const READINESS = ['ready', 'blocked', 'unknown'];
@@ -21,6 +23,24 @@ final class ApplicationTasks
     public static function version(array $agent): int
     {
         return Agents::isLinux($agent) && (int) ($agent['application_version'] ?? 0) === 1 ? 1 : 0;
+    }
+
+    /** Match ProfileReader's ID grammar. The server never loads a profile or interprets its ID as a path. */
+    public static function supported(mixed $app): bool
+    {
+        if (!is_array($app)) {
+            return false;
+        }
+        $kind = $app['kind'] ?? null;
+        if (!is_string($kind) || !is_string($app['plan_id'] ?? null) || !preg_match(self::PLAN_ID, $app['plan_id'])) {
+            return false;
+        }
+        return match ($app['version'] ?? null) {
+            1 => in_array($kind, self::V1_KINDS, true),
+            self::PROFILE_VERSION => strlen($kind) <= 48 && preg_match('/\A[a-z][a-z0-9]*(?:-[a-z0-9]+)*\z/', $kind)
+                && !in_array($kind, self::V1_KINDS, true) && in_array($app['capture'] ?? null, self::CAPTURES, true),
+            default => false,
+        };
     }
 
     /** Both a board row and a raw task row use this guard, including unrecognised future references. */
@@ -63,19 +83,29 @@ final class ApplicationTasks
     public static function snapshot(Input $task): array
     {
         $application = $task->object('application');
+        $version = $application->int('version');
+        $profile = $version === self::PROFILE_VERSION;
+        $reference = [
+            'version' => $version,
+            'kind' => $profile ? $application->string('kind', 48) : $application->enum('kind', self::V1_KINDS),
+            'plan_id' => self::planId($application),
+        ];
+        if ($profile) {
+            $reference['capture'] = $application->enum('capture', self::CAPTURES);
+            if (!self::supported($reference)) {
+                throw new InvalidInput('invalid or reserved application profile ID');
+            }
+        }
         $schedule = $task->object('schedule', true);
         $safe = [
             'id' => $task->uuid('id'), 'name' => $task->string('name'), 'enabled' => $task->bool('enabled'),
             'revision' => $task->int('revision'), 'backup_type' => $task->enum('backup_type', TaskForm::BACKUP_TYPES, true),
-            'application' => [
-                'version' => $application->int('version'),
-                'kind' => $application->enum('kind', self::KINDS),
-                'plan_id' => self::planId($application),
-            ],
-            'destinations' => array_map(static fn(Input $d) => ['id' => $d->uuid('id')], $task->objects('destinations')),
+            'application' => $reference,
+            // Profile destination IDs appear only in the bounded heartbeat report.
+            'destinations' => $profile ? [] : array_map(static fn(Input $d) => ['id' => $d->uuid('id')], $task->objects('destinations')),
         ];
-        if ($safe['application']['kind'] === 'carbonio' && $safe['application']['version'] === 1) {
-            // This pilot cannot run on a timer. Do not invent missed slots from a stale schedule.
+        if (($reference['kind'] === 'carbonio' && $version === 1) || ($reference['capture'] ?? null) === 'lvm') {
+            // Physical captures cannot run on a timer. Do not invent missed slots from a stale schedule.
             $safe['schedule'] = ['type' => 'manual'];
         } elseif ($schedule !== null) {
             $safe['schedule'] = [
@@ -150,8 +180,7 @@ final class ApplicationTasks
             $checks = json_decode($checks, true);
         }
         $check = $checks[$task['id']] ?? null;
-        if (($app['version'] ?? 0) !== 1 || !in_array($app['kind'] ?? null, self::KINDS, true)
-            || !is_string($app['plan_id'] ?? null) || !preg_match(self::PLAN_ID, $app['plan_id'])
+        if (!self::supported($app)
             || ($check['task_id'] ?? null) !== $task['id'] || ($check['task_revision'] ?? null) !== (int) $task['revision']
             || ($check['plan_id'] ?? null) !== $app['plan_id'] || !is_bool($check['remote'] ?? null)
             || !in_array($check['readiness'] ?? null, self::READINESS, true)

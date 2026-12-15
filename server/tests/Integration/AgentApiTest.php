@@ -276,39 +276,74 @@ final class AgentApiTest extends TestCase
 
     public function testCarbonioIsManualAndLocalEvenWhenTheAgentIncorrectlyAllowsRemoteCommands(): void
     {
+        $this->checkLocalProfile(['kind' => 'carbonio', 'version' => 1], true);
+    }
+
+    public function testLogicalProfileKeepsItsScheduleButCannotBeControlledByMonitor(): void
+    {
+        $this->checkLocalProfile(['kind' => 'office-example', 'version' => 2, 'capture' => 'logical'], false);
+    }
+
+    public function testPhysicalProfileIsManualAndCannotBeControlledByMonitor(): void
+    {
+        $this->checkLocalProfile(['kind' => 'mail-2', 'version' => 2, 'capture' => 'lvm'], true);
+    }
+
+    private function checkLocalProfile(array $profile, bool $manual): void
+    {
         $client = $this->approved(1);
         $agentId = $client->agentId;
         $commands = $this->app->commands();
         $taskId = Crypto::uuid4();
         $plan = str_repeat('C4', 32);
         $binding = ['task_id' => $taskId, 'task_revision' => 3, 'plan_id' => $plan];
-        $task = ['backup_type' => 'full', 'application' => ['kind' => 'carbonio', 'version' => 1,
-            'plan_id' => $plan, 'mail_root' => '/private/zone'], 'sources' => [['path' => '/private/source']]]
-            + $this->task($taskId, 3);
+        $reference = $profile + ['plan_id' => $plan];
+        $task = ['backup_type' => 'full', 'application' => $reference + ['mail_root' => '/private/zone',
+            'credential_id' => Crypto::uuid4(), 'secret' => '/private/secret'], 'sources' => [['path' => '/private/source']],
+            'destinations' => [['id' => Crypto::uuid4(), 'path' => '/private/route']],
+            'db_servers' => [['name' => '/private/database']]] + $this->task($taskId, 3);
         $report = $binding + ['remote' => true, 'readiness' => 'ready',
-            'destinations' => [['destination_id' => Crypto::uuid4(), 'state' => 'verified']]];
+            'destinations' => [['destination_id' => $task['destinations'][0]['id'], 'state' => 'verified']]];
         $beat = fn() => $client->call('POST', 'agent/heartbeat', $this->heartbeat([
             'edition' => 'linux', 'application_version' => 1, 'application_checks' => [$report],
             'remote_restore' => true, 'schedule_edit' => true, 'config_revision' => 7,
         ]));
-        $this->assertArrayNotHasKey('carbonio_version', $client->call('POST', 'agent/heartbeat', $this->heartbeat())->data());
+        $legacy = $client->call('POST', 'agent/heartbeat', $this->heartbeat())->data();
+        $this->assertArrayNotHasKey('carbonio_version', $legacy);
+        $this->assertArrayNotHasKey('profile_version', $legacy);
         // A server upgraded in place can already have the same revision without this task.
         $this->assertOk($client->call('POST', 'agent/config', $this->snapshot(7, [])));
         $answer = $beat()->data();
         $this->assertSame(1, $answer['carbonio_version']);
+        $this->assertSame(2, $answer['profile_version']);
         $this->assertFalse($answer['want_config']);
         $queued = [];
         foreach (['task.stop', 'task.pause', 'task.resume', 'task.run'] as $kind) {
             $queued[] = $commands->queue($agentId, $kind, ['task_id' => $taskId], null);
         }
-        $this->assertOk($client->call('POST', 'agent/config', $this->snapshot(7, [$task])));
+        $older = ['revision' => 2] + $task;
+        $oldest = ['revision' => 1] + $task;
+        unset($oldest['application']);
+        $this->assertOk($client->call('POST', 'agent/config', $this->snapshot(7, [$task], null, [$older, $oldest])));
         $this->assertSame([], $beat()->data()['commands']);
         foreach ($queued as $command) {
             $this->assertSame('cancelled', $commands->find($command)['status']);
         }
         $stored = $this->app->tasks()->find($agentId, $taskId);
         $this->assertStringNotContainsString('/private/', $stored['data']);
-        $this->assertSame(['type' => 'manual'], Monitor::schedule($stored['data']));
+        $schedule = Monitor::schedule($stored['data']);
+        $this->assertSame($manual ? 'manual' : 'daily', $schedule['type']);
+        $this->assertSame($manual ? [] : ['00:00'], $schedule['times'] ?? []);
+        $history = $this->app->taskEdits();
+        $this->assertCount(3, $history->versions($agentId, $taskId));
+        foreach ([1, 2, 3] as $revision) {
+            $version = $history->version($agentId, $taskId, $revision);
+            $this->assertStringNotContainsString('/private/', $version['data']);
+            $this->assertEquals($revision === 1 ? ['version' => 0] : $reference, $version['task']['application']);
+            if ($revision !== 1 && $profile['version'] === 2) {
+                $this->assertSame([], $version['task']['destinations']);
+            }
+        }
         $agent = $this->app->agents()->find($agentId);
         $check = ApplicationTasks::check($agent, $stored);
         $this->assertSame('verified', $check['destinations'][0]['state']);
@@ -317,7 +352,7 @@ final class AgentApiTest extends TestCase
         $this->assertFalse(ApplicationTasks::canAnalyze($agent, $check));
         try {
             $commands->create($agentId, 'task.schedule', ['task_id' => $taskId], 60);
-            $this->fail('A bulk schedule must not change Carbonio CE');
+            $this->fail('A bulk schedule must not change a local profile');
         } catch (\DomainException $e) {
             $this->assertSame('application.local', $e->getMessage());
         }
@@ -330,10 +365,30 @@ final class AgentApiTest extends TestCase
             };
             try {
                 $commands->queue($agentId, $kind, $payload, ['id' => 1, 'login' => 'admin']);
-                $this->fail("Unexpected $kind for Carbonio CE");
+                $this->fail("Unexpected $kind for a local profile");
             } catch (\DomainException $e) {
                 $this->assertStringStartsWith('application.', $e->getMessage());
             }
+        }
+    }
+
+    public function testCustomProfileRequiresAnUnreservedAsciiIdAndAKnownCapture(): void
+    {
+        $client = $this->approved(1);
+        $id = Crypto::uuid4();
+        $reference = ['version' => 2, 'kind' => 'office-example', 'capture' => 'logical', 'plan_id' => str_repeat('5A', 32)];
+        $send = fn(array $app) => $client->call('POST', 'agent/config',
+            $this->snapshot(1, [['application' => $app] + $this->task($id, 1)]));
+        foreach (['x', 'a1-2-b', str_repeat('a', 48)] as $kind) {
+            $this->assertOk($send(['kind' => $kind] + $reference));
+        }
+        foreach (['', 'a--b', 'a-', '-a', '2-app', 'A', 'а', 'a_b', 'a.b', 'a/b', "a\n", str_repeat('a', 49),
+            'wordpress', 'dovecot', 'carbonio'] as $kind) {
+            $this->assertSame(400, $send(['kind' => $kind] + $reference)->status, $kind);
+        }
+        foreach ([['capture' => null], ['capture' => 'script'], ['version' => 1], ['version' => 3],
+            ['plan_id' => 'invalid']] as $invalid) {
+            $this->assertSame(400, $send($invalid + $reference)->status);
         }
     }
 

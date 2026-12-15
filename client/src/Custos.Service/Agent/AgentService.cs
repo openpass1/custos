@@ -370,7 +370,7 @@ internal sealed partial class AgentService(ServiceInfo info, AgentEvents events,
         }
 
         if (current is null || (taskId is not null && !SameId(taskId, current.Task.Id)) || current.Pause.IsPaused == paused
-            || current.Task.Application?.Kind == "carbonio")
+            || ApplicationPolicy.IsStrict(current.Task.Application))
         {
             return new OkResult { Ok = false };
         }
@@ -509,7 +509,7 @@ internal sealed partial class AgentService(ServiceInfo info, AgentEvents events,
         }
 
         Log(LogLineLevels.Info, Messages.Format(Messages.TaskDeletedBy, removed.Name, user), taskId);
-        NoteConfigChange(deletedTaskId: removed.Id);
+        NoteConfigChange(deletedTaskId: removed.Id, deletedProfile: removed.Application?.Version == 2);
         PublishSnapshot();
         return OkResult.Instance;
     }
@@ -1136,7 +1136,7 @@ internal sealed partial class AgentService(ServiceInfo info, AgentEvents events,
         ApplicationCommandReference? applicationCommand = null, bool individualAdmin = false)
     {
 #if CUSTOS_LINUX
-        if (task.Application?.Kind == "carbonio" && (!individualAdmin || trigger != RunTriggers.Manual))
+        if (ApplicationPolicy.IsStrict(task.Application) && (!individualAdmin || trigger != RunTriggers.Manual))
         {
             return LinuxStrings.AppStrictDenied;
         }
@@ -1156,7 +1156,7 @@ internal sealed partial class AgentService(ServiceInfo info, AgentEvents events,
             QueuedAt = DateTimeOffset.UtcNow,
             ApplicationCommand = applicationCommand,
 #if CUSTOS_LINUX
-            StrictApproval = task.Application is { Kind: "carbonio" } app ? (task.Revision, app.PlanId) : null,
+            StrictApproval = task.Application is { } app && ApplicationPolicy.IsStrict(app) ? (task.Revision, app.PlanId) : null,
 #endif
         };
         if (busy || !_queue.TryEnqueue(entry))
@@ -1310,7 +1310,7 @@ internal sealed partial class AgentService(ServiceInfo info, AgentEvents events,
             db.SaveRun(record);
             return true;
         });
-        ReportRunStart(record, task.Revision);
+        ReportRunStart(record, task.Revision, task.Application?.Version == 2);
         lock (_lock)
         {
             _current = active;
@@ -1346,6 +1346,7 @@ internal sealed partial class AgentService(ServiceInfo info, AgentEvents events,
             {
 #if CUSTOS_LINUX
                 Task = approved?.Task ?? task,
+                ApprovedTargets = approved?.Targets,
                 ApplicationMounts = approved?.Mounts,
                 ApplicationPaths = approved?.Paths ?? new Dictionary<string, string>(StringComparer.Ordinal),
                 ApplicationLinks = approved?.Links ?? new Dictionary<string, string>(StringComparer.Ordinal),
@@ -1455,7 +1456,7 @@ internal sealed partial class AgentService(ServiceInfo info, AgentEvents events,
             Sizes.Format(result.BytesWritten), Sizes.FormatDuration(finishedAt - startedAt)));
         AfterRun(task);
         RecordSourceVolume(task, result.SourceVolumeBytes);
-        ReportRunFinish(record, result, file.Path, task.Application is not null);
+        ReportRunFinish(record, result, file.Path, task.Application);
         ReportToEventLog(task, result);
         NotePowerAction(task, result);
 

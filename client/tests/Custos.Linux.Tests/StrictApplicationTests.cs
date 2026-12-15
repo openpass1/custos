@@ -155,6 +155,88 @@ public sealed class StrictApplicationTests
     }
 
     [Fact]
+    public async Task An_uninstalled_or_mismatched_profile_cannot_touch_a_strict_destination()
+    {
+        var lab = new Lab();
+        var plan = lab.Prepare();
+        string id = plan.Task.Application!.PlanId;
+        var retired = ApplicationPolicy.Reference("retired-mail-lab", id, strict: true);
+        Assert.True(ApplicationPolicy.IsStrict(retired));
+        Assert.True(StrictSet.Supports(plan.Task.Application));
+        ApplicationReference[] invalid =
+        [
+            retired,
+            retired with { Kind = "../outside" },
+            retired with { Kind = "carbonio" },
+            new("wordpress", id),
+            new("carbonio", id) { Capture = "logical" },
+            new("carbonio", id) { CredentialId = TaskDefinition.NewId() },
+        ];
+        foreach (var reference in invalid)
+        {
+            plan.Task.Application = reference;
+            var result = await StrictApplicationRun.DeliverAsync(plan, lab.RunId, lab.Log, _ => { }, lab.Capture,
+                _ => throw new InvalidOperationException("The destination was checked before validating the profile."), Token);
+            Assert.Equal(RunStatuses.Error, result.Status);
+        }
+        Assert.Equal(0, lab.Calls);
+        Assert.All(plan.Task.Destinations, d => Assert.Empty(Directory.GetFileSystemEntries(d.Path)));
+    }
+
+    [Fact]
+    public async Task Changed_delivery_fields_are_rejected_before_visiting_any_destination()
+    {
+        var lab = new Lab();
+        var plan = lab.Prepare();
+        string other = TestPlace.NewFolder("unapproved");
+        Action<List<TaskDestination>>[] changes =
+        [
+            d => d[0].Path = other,
+            d => d[1].Id = TaskDefinition.NewId(),
+            d => d[1].Host = "unapproved.example",
+            d => d[0].CredentialId = TaskDefinition.NewId(),
+            d => d.Reverse(),
+            d => d.Clear(),
+        ];
+        foreach (var change in changes)
+        {
+            plan.Task.Destinations = plan.Targets.Copy();
+            change(plan.Task.Destinations);
+            var result = await StrictApplicationRun.DeliverAsync(plan, lab.RunId, lab.Log, _ => { }, lab.Capture,
+                _ => throw new InvalidOperationException("The substituted destination was visited."), Token);
+            Assert.Equal(RunStatuses.Error, result.Status);
+        }
+        Assert.Equal(0, lab.Calls);
+        Assert.Empty(Directory.GetFileSystemEntries(other));
+        Assert.All(plan.Targets.Copy(), d => Assert.Empty(Directory.GetFileSystemEntries(d.Path)));
+    }
+
+    [Fact]
+    public async Task A_change_during_capture_cannot_redirect_a_replica()
+    {
+        var lab = new Lab();
+        var plan = lab.Prepare();
+        var approved = plan.Targets.Copy();
+        string other = TestPlace.NewFolder("unapproved");
+        Task Capture(string output, Action<string> mounted, CancellationToken token)
+        {
+            plan.Task.Destinations[1].Path = other;
+            plan.Task.Destinations[1].Id = TaskDefinition.NewId();
+            return lab.Capture(output, mounted, token);
+        }
+
+        var result = await StrictApplicationRun.DeliverAsync(plan, lab.RunId, lab.Log, _ => { }, Capture,
+            path => approved.Exists(d => d.Path == path), Token);
+        Assert.Equal(RunStatuses.Success, result.Status);
+        Assert.Empty(Directory.GetFileSystemEntries(other));
+        foreach (var destination in approved)
+        {
+            Assert.Contains(destination.Id, result.ApplicationManifests.Keys);
+            Assert.Single(Directory.GetFileSystemEntries(destination.Path));
+        }
+    }
+
+    [Fact]
     public async Task One_capture_supplies_both_copies_and_never_overwrites_a_published_set()
     {
         var lab = new Lab();

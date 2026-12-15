@@ -7,6 +7,10 @@ namespace Custos.Core.Model;
 /// <summary>Local approval reference. The agent keeps the actual application inputs outside tasks.json.</summary>
 public sealed record ApplicationReference(string Kind, string PlanId, int Version = 1)
 {
+    // Version 1 derives the operation from the kind. Version 2 always names it explicitly.
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Capture { get; init; }
+
     // Local reference for protecting accounts in use. Omitted from Monitor and set metadata.
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? CredentialId { get; init; }
