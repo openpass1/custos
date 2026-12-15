@@ -18,7 +18,19 @@ public sealed class SnapshotIsolationTests
         using var reply = new BinaryReader(child.Output, Encoding.UTF8, leaveOpen: true);
         try
         {
-            Assert.Equal(ParserWire.Version, reply.ReadInt32());
+            int version = reply.ReadInt32();
+            if (version != ParserWire.Version)
+            {
+                // Only this locally built test process, before any input. Keep the production
+                // protocol closed. Limit startup diagnostics and remove control characters.
+                child.Input.Close();
+                var prefix = BitConverter.GetBytes(version);
+                byte[] startup = [.. prefix, .. reply.ReadBytes(768)];
+                string reason = new(Encoding.ASCII.GetString(startup).Where(c => char.IsAsciiLetterOrDigit(c)
+                    || c is ' ' or '.' or ',' or '(' or ')' or '-').ToArray());
+                Assert.True(child.WaitForExit(2000));
+                Assert.Fail($"Reader startup 0x{child.ExitCode:X8}. {reason}");
+            }
         }
         catch (EndOfStreamException)
         {

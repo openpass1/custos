@@ -1,5 +1,7 @@
 using System.Runtime.InteropServices;
 using System.Runtime.Versioning;
+using System.Security.Principal;
+using Custos.Core.Remote;
 using Microsoft.Win32.SafeHandles;
 
 namespace Custos.SnapshotParser;
@@ -47,7 +49,7 @@ internal static unsafe partial class WindowsIsolation
             {
                 return 82;
             }
-            if (TokenValue(token, tokenCapabilities) != 0)
+            if (!HasOnlyRuntimeCapability(token, tokenCapabilities))
             {
                 return 83;
             }
@@ -69,10 +71,24 @@ internal static unsafe partial class WindowsIsolation
         return 0;
     }
 
+    private static bool HasOnlyRuntimeCapability(SafeAccessTokenHandle token, int information)
+    {
+        // TOKEN_GROUPS, Win64. Exactly one SID_AND_ATTRIBUTES. Anything else,
+        // including an extra capability or a truncated reply, is a refusal.
+        const int capacity = 256;
+        uint* group = stackalloc uint[capacity / sizeof(uint)];
+        const uint enabled = 4;
+        if (GetTokenInformation(token, information, group, capacity, out int length) == 0
+            || length < 24 || group[0] != 1 || (group[4] & enabled) == 0)
+        {
+            return false;
+        }
+        nint sid = *(nint*)(group + 2);
+        return sid != 0 && new SecurityIdentifier(sid).Value == ParserWire.WindowsCom;
+    }
+
     private static uint TokenValue(SafeAccessTokenHandle token, int information)
     {
-        // A Boolean DWORD or the count at the start of TOKEN_GROUPS. A longer list
-        // is also a refusal. There are no allowed capabilities, including loopback.
         uint* values = stackalloc uint[16];
         if (GetTokenInformation(token, information, values, 16 * sizeof(uint), out int length) == 0 || length < sizeof(uint))
         {

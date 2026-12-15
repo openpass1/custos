@@ -147,7 +147,16 @@ internal sealed unsafe partial class WindowsParserProcess : IParserProcess
             {
                 const nuint handleList = 0x20002, mitigationPolicy = 0x20007, securityCapabilities = 0x20009, jobList = 0x2000D,
                     childProcessPolicy = 0x2000E, allPackagesPolicy = 0x2000F;
-                var capabilities = new SecurityCapabilities { AppContainerSid = sid };
+                // Only the OS COM infrastructure needed by the Native AOT finalizer.
+                // No network, user libraries, registry read or application-data capabilities.
+                var com = new SecurityIdentifier(ParserWire.WindowsCom);
+                byte[] bytesCom = new byte[com.BinaryLength];
+                com.GetBinaryForm(bytesCom, 0);
+                byte* comSid = stackalloc byte[bytesCom.Length];
+                bytesCom.CopyTo(new Span<byte>(comSid, bytesCom.Length));
+                const uint enabled = 4;
+                var allowed = new Capability { Sid = comSid, Attributes = enabled };
+                var capabilities = new SecurityCapabilities { AppContainerSid = sid, Capabilities = &allowed, Count = 1 };
                 nint* handles = stackalloc nint[] { input, output };
                 uint noChildren = 1, optOutOfAllApplicationPackages = 1;
                 // No USER/GDI access or desktop ACL changes. The native reader needs only the pipes.
@@ -290,6 +299,15 @@ internal sealed unsafe partial class WindowsParserProcess : IParserProcess
     private struct SecurityCapabilities
     {
         [FieldOffset(0)] internal nint AppContainerSid;
+        [FieldOffset(8)] internal Capability* Capabilities;
+        [FieldOffset(16)] internal uint Count;
+    }
+
+    [StructLayout(LayoutKind.Explicit, Size = 16)]
+    private struct Capability
+    {
+        [FieldOffset(0)] internal byte* Sid;
+        [FieldOffset(8)] internal uint Attributes;
     }
 
     [StructLayout(LayoutKind.Explicit, Size = 112)]
