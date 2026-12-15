@@ -106,6 +106,16 @@ public sealed partial class BackupEngine
 
     private void Execute(RunContext run)
     {
+        if (run.Request.Snapshot is { } grant)
+        {
+            run.Task = grant.Verify(run.Task);
+        }
+        else if (run.Task.Sources.Any(s => s.SnapshotGrantId is not null))
+        {
+            // A serialized reference cannot authorize a pull, or fall back to the Bash protocol.
+            throw new BackupException(Messages.SnapshotRequired);
+        }
+
         if (run.Task.Application is not null)
         {
             CheckApplicationInputs(run);
@@ -194,7 +204,7 @@ public sealed partial class BackupEngine
         }
 
         Phase(BackupPhases.Copy);
-        run.VerifyNew = task.Application is not null || VerifyDue(run);
+        run.VerifyNew = run.Request.Snapshot is not null || task.Application is not null || VerifyDue(run);
         _diagnostics?.Write($"Copy: format={task.Archive.Format}, verify_new={run.VerifyNew}, snapshot_requested={task.Vss.Enabled}");
         if (IsArchive(task))
         {
@@ -263,8 +273,13 @@ public sealed partial class BackupEngine
             return;
         }
 
-        ApplyRetention(run);
-        RemoveLeftovers(run);
+        // The pilot accepts only new dated sets. Success reported by a remote peer must
+        // never cause an earlier, known-good backup to be expired.
+        if (run.Request.Snapshot is null)
+        {
+            ApplyRetention(run);
+            RemoveLeftovers(run);
+        }
         CheckProtection(run);
         CleanMirrorBins(run);
     }

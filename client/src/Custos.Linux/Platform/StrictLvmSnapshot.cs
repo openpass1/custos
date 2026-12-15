@@ -11,6 +11,15 @@ internal static partial class StrictLvmSnapshot
     private static readonly SnapshotScope Helper = new("custos-helper");
     private const uint PrivateMode = 0x1c0; // 0700
 
+    // Keep the agent's exception types and diagnostics intact. Only the standalone helper
+    // translates these local failure reasons to wire statuses, never by parsing tool output.
+    internal enum Failure { Policy, UnsafeEnvironment, SourceChanged, NoSpace, InvalidSnapshot, CleanupFailed }
+
+    internal static Failure? FailureOf(Exception error) => error.Data[typeof(Failure)] as Failure?;
+
+    private static IOException Error(Failure reason, string message, Exception? inner = null) =>
+        new(message, inner) { Data = { [typeof(Failure)] = reason } };
+
     // The SSH helper and the agent may run concurrently. Their locks, mount points, LV names and
     // recovery tags must all be disjoint, including after a reboot when /run has been cleared.
     private sealed class SnapshotScope(string tag)
@@ -29,6 +38,22 @@ internal static partial class StrictLvmSnapshot
 
     internal static string OriginUuid(LogicalVolume origin) => ReadOrigin(origin).Uuid;
 
+    /// <summary>A local timer skips a live export, even when it cannot see the export's private mounts.</summary>
+    internal static async Task RecoverHelperAsync(CancellationToken token)
+    {
+        token.ThrowIfCancellationRequested();
+        if (!Native.IsRoot)
+        {
+            throw new UnauthorizedAccessException("Helper snapshot recovery requires root.");
+        }
+
+        using var runLock = await TryAcquireLockAsync(Helper, wait: false, token).ConfigureAwait(false);
+        if (runLock is not null)
+        {
+            RecoverLeftovers(Helper, token);
+        }
+    }
+
     private static VolumeState ReadOrigin(LogicalVolume origin)
     {
         if (!IsLvmName(origin.Group) || !IsLvmName(origin.Name))
@@ -39,7 +64,7 @@ internal static partial class StrictLvmSnapshot
         if (ReadVolumes([origin.FullName]) is not [{ IsClassicOrigin: true } current] || current.FullName != origin.FullName
             || current.Major != origin.Major || current.Minor != origin.Minor || current.Size != origin.Size)
         {
-            throw new IOException($"The source {origin.FullName} is no longer an active classic LVM volume of the expected size.");
+            throw Error(Failure.SourceChanged, $"The source {origin.FullName} is no longer an active classic LVM volume of the expected size.");
         }
         return current;
     }
@@ -55,7 +80,7 @@ internal static partial class StrictLvmSnapshot
         ArgumentNullException.ThrowIfNull(read);
         if (extents <= 0 || string.IsNullOrEmpty(expectedOriginUuid) || !IsLvmUuid(expectedOriginUuid))
         {
-            throw new IOException("The helper requires a positive snapshot extent count and an origin UUID.");
+            throw Error(Failure.Policy, "The helper requires a positive snapshot extent count and an origin UUID.");
         }
 
         await WithSnapshotAsync(Helper, origin, extents, fileSystem, expectedOriginUuid, null, null,
@@ -85,7 +110,7 @@ internal static partial class StrictLvmSnapshot
         var current = ReadOrigin(origin);
         if (expectedOriginUuid is not null && current.Uuid != expectedOriginUuid)
         {
-            throw new IOException($"The UUID of {origin.FullName} changed after the capture was approved.");
+            throw Error(Failure.SourceChanged, $"The UUID of {origin.FullName} changed after the capture was approved.");
         }
 
         extents = SnapshotExtents(origin, current, fileSystem, extents, automaticExtents);
@@ -98,7 +123,15 @@ internal static partial class StrictLvmSnapshot
         void Cleanup()
         {
             cleanupAttempted = true;
-            RemoveSnapshot(scope, fullName, mountPoint, current.Uuid, snapshotUuid);
+            try
+            {
+                RemoveSnapshot(scope, fullName, mountPoint, current.Uuid, snapshotUuid);
+            }
+            catch (Exception error)
+            {
+                error.Data[typeof(Failure)] = Failure.CleanupFailed;
+                throw;
+            }
         }
 
         if (Native.mkdir(mountPoint, PrivateMode) != 0)
@@ -110,6 +143,12 @@ internal static partial class StrictLvmSnapshot
         {
             if (Lvm.CreateSnapshot(origin, name, extents, scope.Tag) is { } problem)
             {
+                // Another LV may have claimed the reserve since the preflight check.
+                if (scope == Helper && Lvm.Get(origin.Group, origin.Name) is { } now
+                    && now.Major == current.Major && now.Minor == current.Minor && extents > now.GroupFree / now.ExtentSize)
+                {
+                    throw Error(Failure.NoSpace, problem);
+                }
                 throw new IOException(problem);
             }
 
@@ -154,16 +193,28 @@ internal static partial class StrictLvmSnapshot
                 throw new IOException($"The mounted snapshot {fullName} could not be verified.");
             }
 
-            bool SnapshotValid() => VolumesStillValid() && SnapshotMountAt(mountPoint, fileSystem, snapshot)?.MountId == mount.MountId;
+            bool SnapshotValid()
+            {
+                try
+                {
+                    return VolumesStillValid() && SnapshotMountAt(mountPoint, fileSystem, snapshot)?.MountId == mount.MountId;
+                }
+                catch (Exception error)
+                {
+                    error.Data[typeof(Failure)] = Failure.InvalidSnapshot;
+                    throw;
+                }
+            }
+
             token.ThrowIfCancellationRequested();
             confirmLayout?.Invoke(mountPoint);
             token.ThrowIfCancellationRequested();
             if (!SnapshotValid())
             {
-                throw new IOException($"The snapshot {fullName} became invalid before reading.");
+                throw Error(Failure.InvalidSnapshot, $"The snapshot {fullName} became invalid before reading.");
             }
 
-            await ReadGuardedAsync(mountPoint, SnapshotValid, Cleanup, read, token).ConfigureAwait(false);
+            await ReadGuardedAsync(scope, mountPoint, SnapshotValid, Cleanup, read, token).ConfigureAwait(false);
         }
         catch (Exception captureError) when (!cleanupAttempted)
         {
@@ -173,14 +224,14 @@ internal static partial class StrictLvmSnapshot
             }
             catch (Exception cleanupError)
             {
-                throw new IOException($"Snapshot capture failed: {captureError.Message} Cleanup also failed: {cleanupError.Message}",
+                throw Error(Failure.CleanupFailed, $"Snapshot capture failed: {captureError.Message} Cleanup also failed: {cleanupError.Message}",
                     new AggregateException(captureError, cleanupError));
             }
             throw;
         }
     }
 
-    private static async Task ReadGuardedAsync(string mountPoint, Func<bool> snapshotValid, Action cleanup,
+    private static async Task ReadGuardedAsync(SnapshotScope scope, string mountPoint, Func<bool> snapshotValid, Action cleanup,
         Func<string, Func<bool>, CancellationToken, Task> read, CancellationToken token)
     {
         using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(token);
@@ -224,7 +275,7 @@ internal static partial class StrictLvmSnapshot
                 await nextCheck.ConfigureAwait(false);
                 if (!reader.IsCompleted && !Validate(final: false))
                 {
-                    throw new IOException("The strict snapshot became invalid during reading.");
+                    throw Error(Failure.InvalidSnapshot, "The strict snapshot became invalid during reading.");
                 }
             }
         }
@@ -241,19 +292,37 @@ internal static partial class StrictLvmSnapshot
             }
             catch (Exception readerError)
             {
-                throw new IOException($"{failure.Message} The snapshot reader also failed: {readerError.Message}",
+                var combined = new IOException($"{failure.Message} The snapshot reader also failed: {readerError.Message}",
                     new AggregateException(failure, readerError));
+                if ((FailureOf(readerError) ?? FailureOf(failure)) is { } reason)
+                {
+                    combined.Data[typeof(Failure)] = reason;
+                }
+                throw combined;
             }
             throw;
         }
 
-        await reader.ConfigureAwait(false);
+        try
+        {
+            await reader.ConfigureAwait(false);
+        }
+        catch (Exception failure) when (scope == Helper && !finished && !token.IsCancellationRequested)
+        {
+            // A read error can be the first symptom of a full COW area, before the next
+            // watchdog tick. Check the LV while it still exists, then let the caller clean up.
+            if (!Validate(final: false))
+            {
+                failure.Data[typeof(Failure)] = Failure.InvalidSnapshot;
+            }
+            throw;
+        }
         if (!finished)
         {
             token.ThrowIfCancellationRequested();
             if (!Validate(final: true))
             {
-                throw new IOException("The strict snapshot became invalid during reading.");
+                throw Error(Failure.InvalidSnapshot, "The strict snapshot became invalid during reading.");
             }
         }
     }
@@ -271,7 +340,7 @@ internal static partial class StrictLvmSnapshot
         var mount = ReadMounts().FirstOrDefault(entry => entry.Root == "/" && entry.FileSystem == fileSystem && IsSameDevice(entry, current));
         if (mount is null)
         {
-            throw new IOException($"The source {origin.FullName} is no longer mounted as {fileSystem}.");
+            throw Error(Failure.SourceChanged, $"The source {origin.FullName} is no longer mounted as {fileSystem}.");
         }
 
         if (limit == 0)
@@ -280,15 +349,19 @@ internal static partial class StrictLvmSnapshot
         }
 
         return limit <= available.GroupFree / available.ExtentSize ? limit
-            : throw new IOException($"The volume group {available.Group} has insufficient free extents for the requested snapshot.");
+            : throw Error(Failure.NoSpace, $"The volume group {available.Group} has insufficient free extents for the requested snapshot.");
     }
 
-    private static async Task<SafeFileHandle> AcquireLockAsync(SnapshotScope scope, CancellationToken token)
+    private static async Task<SafeFileHandle> AcquireLockAsync(SnapshotScope scope, CancellationToken token) =>
+        await TryAcquireLockAsync(scope, wait: true, token).ConfigureAwait(false)
+            ?? throw new IOException("Cannot lock the strict snapshot directory.");
+
+    private static async Task<SafeFileHandle?> TryAcquireLockAsync(SnapshotScope scope, bool wait, CancellationToken token)
     {
         using var run = Native.open("/run", Native.DirectoryPathFlags);
         if (run.IsInvalid || Native.Stat(run) is not { Uid: 0 } stat || (stat.Mode & 0x12) != 0)
         {
-            throw new IOException("The Linux runtime directory is inaccessible or not controlled by root.");
+            throw Error(Failure.UnsafeEnvironment, "The Linux runtime directory is inaccessible or not controlled by root.");
         }
 
         _ = mkdirat(run, scope.DirectoryName, PrivateMode);
@@ -297,7 +370,7 @@ internal static partial class StrictLvmSnapshot
         {
             if (handle.IsInvalid || Native.Stat(handle) is not { Uid: 0 } directory || (directory.Mode & 0xfff) != PrivateMode)
             {
-                throw new IOException($"The strict snapshot directory {scope.RunDirectory} is inaccessible or does not have root-only access.");
+                throw Error(Failure.UnsafeEnvironment, $"The strict snapshot directory {scope.RunDirectory} is inaccessible or does not have root-only access.");
             }
 
             // flock applies to this directory inode. Keep it in place across runs, so contenders use the same lock.
@@ -311,6 +384,11 @@ internal static partial class StrictLvmSnapshot
                 }
 
                 int error = Marshal.GetLastPInvokeError();
+                if (error == 11 && !wait) // EAGAIN: another process still holds this inode.
+                {
+                    handle.Dispose();
+                    return null;
+                }
                 if (error is not (4 or 11)) // EINTR, EAGAIN
                 {
                     throw new IOException("Cannot lock the strict snapshot directory.", new Win32Exception(error));
@@ -327,6 +405,19 @@ internal static partial class StrictLvmSnapshot
     }
 
     private static void RecoverLeftovers(SnapshotScope scope, CancellationToken token)
+    {
+        try
+        {
+            RecoverOwnedSnapshots(scope, token);
+        }
+        catch (Exception error) when (error is not OperationCanceledException)
+        {
+            error.Data[typeof(Failure)] = Failure.CleanupFailed;
+            throw;
+        }
+    }
+
+    private static void RecoverOwnedSnapshots(SnapshotScope scope, CancellationToken token)
     {
         token.ThrowIfCancellationRequested();
         var volumes = ReadVolumes([], scope);

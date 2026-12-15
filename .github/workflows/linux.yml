@@ -10,10 +10,12 @@ on:
     branches: [main]
     paths:
       - 'client/**'
+      - 'helper/systemd/**'
       - '.github/workflows/linux.yml'
   pull_request:
     paths:
       - 'client/**'
+      - 'helper/systemd/**'
       - '.github/workflows/linux.yml'
   workflow_dispatch:
 
@@ -54,9 +56,13 @@ jobs:
       - name: Tools for the tests of snapshots
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y -qq lvm2 btrfs-progs xfsprogs > /dev/null
+          sudo apt-get install -y -qq lvm2 btrfs-progs xfsprogs util-linux openssh-client > /dev/null
+          if ! test -x /usr/sbin/sshd; then
+            sudo apt-get install -y -qq openssh-server > /dev/null
+          fi
+          sudo systemd-analyze verify helper/systemd/custos-helper-recover.{service,timer}
 
-      - name: Exercise the standalone snapshot helper with a reading, disconnected and stalled peer
+      - name: Exercise Helper over loopback SSH, restore both keys and recover interrupted LVM snapshots
         working-directory: client
         run: |
           set -euo pipefail
@@ -65,11 +71,20 @@ jobs:
           dotnet publish src/Custos.Helper -r linux-${{ matrix.arch }} --self-contained -c Release -o "$lab" \
             -p:PublishSingleFile=true -p:EnableCompressionInSingleFile=true -p:DebugType=None
           sudo mkdir -m 0700 /etc/custos /etc/custos/helper.d
-          trap 'sudo rmdir /etc/custos/helper.d /etc/custos' EXIT
-          sudo -E env "PATH=$PATH" "DOTNET_ROOT=${DOTNET_ROOT:-}" CUSTOS_HELPER_LAB="$lab/custos-helper" \
+          created_run=no
+          cleanup_lab() {
+            if test "$created_run" = yes; then sudo rmdir /run/sshd; fi
+            sudo rmdir /etc/custos/helper.d /etc/custos
+          }
+          trap cleanup_lab EXIT
+          if ! sudo test -d /run/sshd; then
+            sudo mkdir -m 0755 /run/sshd
+            created_run=yes
+          fi
+          sudo -E env "PATH=$PATH" "DOTNET_ROOT=${DOTNET_ROOT:-}" CUSTOS_HELPER_LAB="$lab/custos-helper" CUSTOS_HELPER_SSH_LAB=1 \
             dotnet tests/Custos.Linux.Tests/bin/Release/net11.0/Custos.Linux.Tests.dll -failSkips \
             -class Custos.Linux.Tests.HelperProcessTests -class Custos.Linux.Tests.StrictLvmSnapshotReadTests \
-            -class Custos.Linux.Tests.HelperSnapshotTests
+            -class Custos.Linux.Tests.HelperSnapshotTests -class Custos.Linux.Tests.HelperSshLabTests
 
       - name: Build 7z.so and SQLite in AlmaLinux 8
         run: bash client/linux/build-native-linux.sh client/artifacts-linux/native-${{ matrix.arch }}

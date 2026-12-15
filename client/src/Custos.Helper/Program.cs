@@ -1,6 +1,4 @@
-using System.ComponentModel;
 using System.Runtime.InteropServices;
-using System.Text.Json;
 using Custos.Core.Remote;
 using Custos.Service.Platform;
 
@@ -15,54 +13,107 @@ internal static class Program
     internal static bool Allowed(string[] args, string? operation) => args is [var id] && id.Length == 32
         && Guid.TryParseExact(id, "N", out _) && operation == SnapshotWire.Command;
 
+    // Only the local timer supplies this literal argv. SSH_ORIGINAL_COMMAND is never an argv
+    // source. Refuse even empty SSH variables, independently of the forced key's pinned id.
+    internal static bool LocalRecovery(string[] args, IEnumerable<string> environmentNames) =>
+        args is ["--recover"] && !environmentNames.Any(name => name.StartsWith("SSH_", StringComparison.Ordinal));
+
     private static async Task<int> Main(string[] args)
     {
-        if (!Allowed(args, Environment.GetEnvironmentVariable("SSH_ORIGINAL_COMMAND")))
-        {
-            return 64;
-        }
-
+        int stopped = 0;
+        var stage = SnapshotStatus.UnsafeEnvironment;
         try
         {
+            var environment = Environment.GetEnvironmentVariables().Keys.Cast<string>();
+            bool recover = LocalRecovery(args, environment);
+            if (!recover && !Allowed(args, Environment.GetEnvironmentVariable("SSH_ORIGINAL_COMMAND")))
+            {
+                return (int)SnapshotStatus.Refused;
+            }
             if (!Native.IsRoot || !PrivateMounts())
             {
-                return 78;
+                return (int)SnapshotStatus.UnsafeEnvironment;
             }
 
             Directory.SetCurrentDirectory("/");
             // Also require an empty environment at launch. Tool children inherit only these two values.
-            foreach (string key in Environment.GetEnvironmentVariables().Keys)
+            foreach (string key in environment)
             {
                 Environment.SetEnvironmentVariable(key, null);
             }
             Environment.SetEnvironmentVariable("LC_ALL", "C");
             Environment.SetEnvironmentVariable("PATH", "/usr/sbin:/usr/bin:/sbin:/bin");
 
-            var (policy, hash) = SourcePolicy.Load(args[0]);
-            using var stop = new CancellationTokenSource(TimeSpan.FromSeconds(policy.TimeoutSeconds));
+            using var stop = new CancellationTokenSource();
+            void RequestStop(SnapshotStatus reason)
+            {
+                if (Interlocked.CompareExchange(ref stopped, (int)reason, 0) == 0)
+                {
+                    stop.Cancel();
+                }
+            }
+
             void Stop(PosixSignalContext context)
             {
                 context.Cancel = true;
-                stop.Cancel();
+                RequestStop(SnapshotStatus.Interrupted);
             }
 
             using var hup = PosixSignalRegistration.Create(PosixSignal.SIGHUP, Stop);
             using var term = PosixSignalRegistration.Create(PosixSignal.SIGTERM, Stop);
             using var interrupt = PosixSignalRegistration.Create(PosixSignal.SIGINT, Stop);
+            using var deadline = new CancellationTokenSource();
+            using var timer = deadline.Token.Register(() => RequestStop(SnapshotStatus.TimedOut));
+            if (recover)
+            {
+                if (!Lvm.Installed)
+                {
+                    return (int)SnapshotStatus.Unsupported;
+                }
+                stage = SnapshotStatus.CleanupFailed;
+                deadline.CancelAfter(TimeSpan.FromMinutes(3));
+                await StrictLvmSnapshot.RecoverHelperAsync(stop.Token).ConfigureAwait(false);
+                return Volatile.Read(ref stopped);
+            }
+
+            stage = SnapshotStatus.Policy;
+            var (policy, hash) = SourcePolicy.Load(args[0]);
+            deadline.CancelAfter(TimeSpan.FromSeconds(policy.TimeoutSeconds));
+            stage = SnapshotStatus.TransferFailed;
             using var output = new PipeOutput();
-            await SnapshotExport.ExportAsync(policy, hash, output.Send, stop.Token).ConfigureAwait(false);
-            return 0;
+            stage = SnapshotStatus.CreateFailed;
+            await SnapshotExport.ExportAsync(policy, SnapshotWire.BoundHash(args[0], hash), output.Send, stop.Token).ConfigureAwait(false);
+            return Volatile.Read(ref stopped);
         }
-        catch (OperationCanceledException)
+#pragma warning disable CA1031 // An unhandled exception would print private paths or tool diagnostics to the peer.
+        catch (Exception error)
+#pragma warning restore CA1031
         {
-            return 75;
+            return (int)StatusOf(error, stage, (SnapshotStatus)Volatile.Read(ref stopped));
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException or JsonException
-            or ArgumentException or Win32Exception or InvalidOperationException or OverflowException)
+    }
+
+    internal static SnapshotStatus StatusOf(Exception error, SnapshotStatus stage, SnapshotStatus stopped)
+    {
+        var failure = StrictLvmSnapshot.FailureOf(error);
+        // A timeout or broken SSH connection must not conceal a failed release of the LV.
+        if (failure == StrictLvmSnapshot.Failure.CleanupFailed)
         {
-            // Paths, tool output and policy details stay on the source.
-            return 74;
+            return SnapshotStatus.CleanupFailed;
         }
+        if (stopped != SnapshotStatus.Success)
+        {
+            return stopped;
+        }
+        return failure switch
+        {
+            StrictLvmSnapshot.Failure.UnsafeEnvironment => SnapshotStatus.UnsafeEnvironment,
+            StrictLvmSnapshot.Failure.Policy => SnapshotStatus.Policy,
+            StrictLvmSnapshot.Failure.SourceChanged => SnapshotStatus.SourceChanged,
+            StrictLvmSnapshot.Failure.NoSpace => SnapshotStatus.NoSpace,
+            StrictLvmSnapshot.Failure.InvalidSnapshot => SnapshotStatus.InvalidSnapshot,
+            _ => error.Data[typeof(SnapshotStatus)] as SnapshotStatus? ?? stage,
+        };
     }
 
     private static bool PrivateMounts()

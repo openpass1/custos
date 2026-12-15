@@ -32,6 +32,11 @@ public static class RemoteReadme
         Line(text, Messages.Format(Messages.RemoteReadmeTitle, server, header.SetName,
             header.StartedAt.ToLocalTime().ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture)));
         text.Append('\n');
+        if (header.Remote?.SnapshotMount is { } mount)
+        {
+            Line(text, Messages.Format(Messages.SnapshotReadme, mount));
+            return text.ToString();
+        }
         Lines(text, Messages.RemoteReadmeIntro, string.Empty);
 
         if (tars.Count > 0)

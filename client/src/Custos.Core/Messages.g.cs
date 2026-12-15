@@ -1217,6 +1217,78 @@ static partial class Messages
     /// <summary>The connection to the server broke: {0}</summary>
     public static string RemoteConnectionLost => Get(nameof(RemoteConnectionLost));
 
+    /// <summary>Cannot verify the previous snapshot backup. Check that the last set is available.</summary>
+    public static string SnapshotHistory => Get(nameof(SnapshotHistory));
+
+    /// <summary>Could not connect to Helper. Check the SSH connection and key permissions.</summary>
+    public static string SnapshotConnect => Get(nameof(SnapshotConnect));
+
+    /// <summary>The SSH host key differs from the approved key. The snapshot was not requested.</summary>
+    public static string SnapshotHostKey => Get(nameof(SnapshotHostKey));
+
+    /// <summary>This task requires a separate approval for an SSH snapshot. Check the task, key and permissions.</summary>
+    public static string SnapshotRequired => Get(nameof(SnapshotRequired));
+
+    /// <summary>Requesting a read-only LVM snapshot over SSH.</summary>
+    public static string SnapshotStarted => Get(nameof(SnapshotStarted));
+
+    /// <summary>Received the files from the LVM snapshot. The helper confirmed its release.</summary>
+    public static string SnapshotReceived => Get(nameof(SnapshotReceived));
+
+    /// <summary>The server refused the snapshot operation. Check the SSH key and Helper version.</summary>
+    public static string SnapshotRefused => Get(nameof(SnapshotRefused));
+
+    /// <summary>The server could not verify the permission for this key. Check its local policy.</summary>
+    public static string SnapshotPolicy => Get(nameof(SnapshotPolicy));
+
+    /// <summary>The source folder or volume has changed. Check the mount and the approved source.</summary>
+    public static string SnapshotChanged => Get(nameof(SnapshotChanged));
+
+    /// <summary>This source requires a classic LVM volume with ext4 or XFS. Live files were not read.</summary>
+    public static string SnapshotUnsupported => Get(nameof(SnapshotUnsupported));
+
+    /// <summary>Insufficient free space in the source LVM volume group for the snapshot. Check the reserved size and free e...</summary>
+    public static string SnapshotNoSpace => Get(nameof(SnapshotNoSpace));
+
+    /// <summary>The server could not create or mount the LVM snapshot. Check LVM and mount permissions.</summary>
+    public static string SnapshotCreation => Get(nameof(SnapshotCreation));
+
+    /// <summary>The LVM snapshot became unavailable. Check its reserved space and the source volume.</summary>
+    public static string SnapshotLvmLost => Get(nameof(SnapshotLvmLost));
+
+    /// <summary>The server could not confirm snapshot cleanup. Check temporary LVM snapshots before retrying.</summary>
+    public static string SnapshotCleanup => Get(nameof(SnapshotCleanup));
+
+    /// <summary>The server could not finish reading the snapshot. Check access to the files and GNU tar.</summary>
+    public static string SnapshotRead => Get(nameof(SnapshotRead));
+
+    /// <summary>The server interrupted the snapshot operation.</summary>
+    public static string SnapshotInterrupted => Get(nameof(SnapshotInterrupted));
+
+    /// <summary>The helper could not complete the transfer. Check the SSH connection.</summary>
+    public static string SnapshotTransfer => Get(nameof(SnapshotTransfer));
+
+    /// <summary>The server time limit for the snapshot expired. Check the transfer speed and the allowed duration.</summary>
+    public static string SnapshotTimeout => Get(nameof(SnapshotTimeout));
+
+    /// <summary>The server did not start Helper with the required permissions and mount isolation.</summary>
+    public static string SnapshotUnsafe => Get(nameof(SnapshotUnsafe));
+
+    /// <summary>SSH transfer ended without confirmation. Snapshot cleanup is unknown.</summary>
+    public static string SnapshotUnconfirmed => Get(nameof(SnapshotUnconfirmed));
+
+    /// <summary>The receiving client timed out. Snapshot cleanup is unknown.</summary>
+    public static string SnapshotDeadline => Get(nameof(SnapshotDeadline));
+
+    /// <summary>The data exceeded the limit approved on the receiving computer.</summary>
+    public static string SnapshotLimit => Get(nameof(SnapshotLimit));
+
+    /// <summary>The client could not verify the snapshot data or the final receipt. No new backup was accepted.</summary>
+    public static string SnapshotInvalid => Get(nameof(SnapshotInvalid));
+
+    /// <summary>Files are relative to the source mount {0}. Inspect the archive in an empty, isolated folder before restori...</summary>
+    public static string SnapshotReadme => Get(nameof(SnapshotReadme));
+
     /// <summary>The SSH source returned an invalid folder or database list. Check the helper configuration.</summary>
     public static string RemoteSourceInvalid => Get(nameof(RemoteSourceInvalid));
 

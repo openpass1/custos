@@ -1,4 +1,5 @@
 using Custos.Service.Platform;
+using Failure = Custos.Service.Platform.StrictLvmSnapshot.Failure;
 
 namespace Custos.Linux.Tests;
 
@@ -78,6 +79,12 @@ public sealed class StrictLvmSnapshotReadTests
         }, token);
         Check();
 
+        // A timer has neither an approved policy nor a request to create a fresh view.
+        Assert.Null(Lvm.CreateSnapshot(origin, stale, 4, "custos-helper"));
+        await StrictLvmSnapshot.RecoverHelperAsync(token);
+        await StrictLvmSnapshot.RecoverHelperAsync(token);
+        Check();
+
         // Only a subsequent recovery by the agent is allowed to remove its own orphan.
         await StrictLvmSnapshot.RecoverAsync(token);
         Assert.Equal(new[] { "data", unrelated, "foreign-name" }.Order(StringComparer.Ordinal),
@@ -129,11 +136,17 @@ public sealed class StrictLvmSnapshotReadTests
             StrictLvmSnapshot.ReadAsync(origin, extents, fs, expected, (_, _) =>
                 throw new InvalidOperationException("The reader must not run."), TestContext.Current.CancellationToken);
 
-        await Assert.ThrowsAsync<IOException>(() => Attempt(0, "ext4", uuid));
-        await Assert.ThrowsAsync<IOException>(() => Attempt(8, "ext4", string.Empty));
-        await Assert.ThrowsAsync<IOException>(() => Attempt(8, "ext4", changedUuid));
-        await Assert.ThrowsAsync<IOException>(() => Attempt(8, "xfs", uuid));
-        await Assert.ThrowsAsync<IOException>(() => Attempt(origin.GroupFree / origin.ExtentSize + 1, "ext4", uuid));
+        async Task RefusedAsync(long extents, string fs, string expected, Failure reason)
+        {
+            var failure = await Assert.ThrowsAsync<IOException>(() => Attempt(extents, fs, expected));
+            Assert.Equal(reason, StrictLvmSnapshot.FailureOf(failure));
+        }
+
+        await RefusedAsync(0, "ext4", uuid, Failure.Policy);
+        await RefusedAsync(8, "ext4", string.Empty, Failure.Policy);
+        await RefusedAsync(8, "ext4", changedUuid, Failure.SourceChanged);
+        await RefusedAsync(8, "xfs", uuid, Failure.SourceChanged);
+        await RefusedAsync(origin.GroupFree / origin.ExtentSize + 1, "ext4", uuid, Failure.NoSpace);
         Assert.Equal(["data"], disk.Volumes());
     }
 
@@ -174,13 +187,76 @@ public sealed class StrictLvmSnapshotReadTests
         using var disk = new Disks.LvmVolume(320, 128);
         var origin = GetOrigin(disk);
         string? view = null;
-        await Assert.ThrowsAsync<IOException>(() => StrictLvmSnapshot.ReadAsync(origin, 8, "ext4",
+        var failure = await Assert.ThrowsAsync<IOException>(() => StrictLvmSnapshot.ReadAsync(origin, 8, "ext4",
             StrictLvmSnapshot.OriginUuid(origin), (root, _) =>
             {
                 view = root;
                 Disks.Run("umount", "--", root);
                 return Task.CompletedTask;
             }, TestContext.Current.CancellationToken));
+        Assert.Equal(Failure.InvalidSnapshot, StrictLvmSnapshot.FailureOf(failure));
+        AssertReleased(disk, view);
+    }
+
+    [Fact]
+    public async Task Overflow_is_detected_even_when_the_reader_fails_before_the_watchdog_ticks()
+    {
+        Disks.Require(Disks.CanLvm, "Needs root, LVM and the kernel device mapper.");
+        using var disk = new Disks.LvmVolume(320, 128);
+        var origin = GetOrigin(disk);
+        string? view = null;
+        var failure = await Assert.ThrowsAsync<IOException>(() => StrictLvmSnapshot.ReadAsync(origin, 2, "ext4",
+            StrictLvmSnapshot.OriginUuid(origin), (root, _) =>
+            {
+                view = root;
+                using var changed = File.Create(Path.Combine(disk.MountPoint, "changes"));
+                byte[] block = new byte[1024 * 1024];
+                for (int i = 0; i < 32; i++)
+                {
+                    changed.Write(block);
+                }
+                changed.Flush(flushToDisk: true);
+                throw new IOException("An archive read failed.");
+            }, TestContext.Current.CancellationToken));
+        Assert.Equal(Failure.InvalidSnapshot, StrictLvmSnapshot.FailureOf(failure));
+        AssertReleased(disk, view);
+    }
+
+    [Fact]
+    public async Task Cleanup_failure_takes_priority_over_a_failed_reader_and_recovery_refuses_foreign_mounts()
+    {
+        Disks.Require(Disks.CanLvm, "Needs root, LVM and the kernel device mapper.");
+        using var disk = new Disks.LvmVolume(320, 128);
+        var origin = GetOrigin(disk);
+        string foreign = TestPlace.NewFolder("helper-foreign");
+        File.WriteAllText(Path.Combine(foreign, "marker"), "unrelated");
+        string? view = null;
+        try
+        {
+            var failure = await Assert.ThrowsAsync<IOException>(() => StrictLvmSnapshot.ReadAsync(origin, 8, "ext4",
+                StrictLvmSnapshot.OriginUuid(origin), (root, _) =>
+                {
+                    Disks.Run("umount", "--", root);
+                    Disks.Run("mount", "--bind", foreign, root);
+                    view = root;
+                    throw new IOException("Broken pipe");
+                }, TestContext.Current.CancellationToken));
+            Assert.NotNull(view);
+            Assert.Equal(Failure.CleanupFailed, StrictLvmSnapshot.FailureOf(failure));
+            Assert.Equal(2, Assert.IsType<AggregateException>(failure.InnerException).InnerExceptions.Count);
+            var retry = await Assert.ThrowsAsync<IOException>(() =>
+                StrictLvmSnapshot.RecoverHelperAsync(TestContext.Current.CancellationToken));
+            Assert.Equal(Failure.CleanupFailed, StrictLvmSnapshot.FailureOf(retry));
+            Assert.Equal("unrelated", File.ReadAllText(Path.Combine(view, "marker")));
+        }
+        finally
+        {
+            if (view is not null && MountTable.Read().At(view) is not null)
+            {
+                Disks.Try("umount", "--", view);
+            }
+            await StrictLvmSnapshot.RecoverHelperAsync(CancellationToken.None);
+        }
         AssertReleased(disk, view);
     }
 

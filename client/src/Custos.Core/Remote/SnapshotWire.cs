@@ -1,9 +1,27 @@
+using System.Security.Cryptography;
+using System.Text;
+
 namespace Custos.Core.Remote;
 
-/// <summary>Experimental full file transfer. The final zero-length frame means that the view has been released.</summary>
+/// <summary>One forced operation with a per-key permission, followed by a receipt after cleanup.</summary>
 internal static class SnapshotWire
 {
     internal const string Command = "snapshot-v2";
     internal const int BlockLimit = 64 * 1024;
-    internal static ReadOnlySpan<byte> Magic => "CUSTOS-SNAPSHOT-2\n"u8;
+    internal static ReadOnlySpan<byte> Magic => "CUSTOS-SNAPSHOT-2.1\n"u8;
+
+    // Bind the receipt stream to this exact permission, even when two policies have identical bytes.
+    // This detects configuration mix-ups. Authentication still relies on both SSH keys.
+    internal static byte[] BoundHash(string id, ReadOnlySpan<byte> policyHash)
+    {
+        if (id.Length != 32 || !Guid.TryParseExact(id, "N", out _) || policyHash.Length != 32)
+        {
+            throw new InvalidDataException();
+        }
+        Span<byte> data = stackalloc byte[Magic.Length + 64];
+        Magic.CopyTo(data);
+        Encoding.ASCII.GetBytes(id, data[Magic.Length..]);
+        policyHash.CopyTo(data[^32..]);
+        return SHA256.HashData(data);
+    }
 }

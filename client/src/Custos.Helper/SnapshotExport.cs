@@ -14,18 +14,41 @@ internal static class SnapshotExport
     internal static async Task ExportAsync(SourcePolicy policy, byte[] policyHash, Send send, CancellationToken token)
     {
         token.ThrowIfCancellationRequested();
-        var mount = policy.CheckLive();
-        var origin = Lvm.Find(Lvm.List(out _), mount);
+        var mount = ReadSource(policy);
+        if (!Lvm.Installed || Tool.Find("lvcreate") is null || Tool.Find("lvremove") is null
+            || Tool.Find("mount") is null || Tool.Find("umount") is null || Tool.Find("tar") is null)
+        {
+            throw new IOException("A required system tool is missing.") { Data = { [typeof(SnapshotStatus)] = SnapshotStatus.Unsupported } };
+        }
+        var volumes = Lvm.List(out string? problem);
+        if (problem is not null)
+        {
+            throw new IOException(problem);
+        }
+        var origin = Lvm.Find(volumes, mount);
         if (origin is null || !LogicalVolume.IsActiveClassicOrigin(origin.Attributes))
         {
-            throw new IOException("A classic LVM origin is required.");
+            throw new IOException("A classic LVM origin is required.") { Data = { [typeof(SnapshotStatus)] = SnapshotStatus.Unsupported } };
         }
 
         void ConfirmSource()
         {
-            if (policy.CheckLive() != mount)
+            if (ReadSource(policy) != mount)
             {
-                throw new IOException("The source mount changed.");
+                throw new IOException("The source mount changed.") { Data = { [typeof(SnapshotStatus)] = SnapshotStatus.SourceChanged } };
+            }
+        }
+
+        void Write(ReadOnlySpan<byte> bytes, CancellationToken cancellation)
+        {
+            try
+            {
+                send(bytes, cancellation);
+            }
+            catch (Exception error)
+            {
+                error.Data[typeof(SnapshotStatus)] = SnapshotStatus.TransferFailed;
+                throw;
             }
         }
 
@@ -33,7 +56,15 @@ internal static class SnapshotExport
         await StrictLvmSnapshot.ReadAsync(origin, policy.Extents, mount.FileSystem, policy.OriginUuid, async (view, cancellation) =>
         {
             ConfirmSource();
-            receipt = await SendArchiveAsync(view, policy, policyHash, send, cancellation).ConfigureAwait(false);
+            try
+            {
+                receipt = await SendArchiveAsync(view, policy, policyHash, Write, cancellation).ConfigureAwait(false);
+            }
+            catch (Exception error)
+            {
+                error.Data[typeof(SnapshotStatus)] ??= SnapshotStatus.ArchiveFailed;
+                throw;
+            }
             ConfirmSource();
         }, token).ConfigureAwait(false);
 
@@ -41,14 +72,35 @@ internal static class SnapshotExport
         // the data frames is sent until the watchdog, final validation and cleanup have succeeded.
         ConfirmSource();
         token.ThrowIfCancellationRequested();
-        send(receipt ?? throw new IOException("Missing snapshot receipt."), token);
+        Write(receipt ?? throw new IOException("Missing snapshot receipt."), token);
+    }
+
+    private static MountEntry ReadSource(SourcePolicy policy)
+    {
+        try
+        {
+            return policy.CheckLive();
+        }
+        catch (Exception error)
+        {
+            error.Data[typeof(SnapshotStatus)] = SnapshotStatus.SourceChanged;
+            throw;
+        }
     }
 
     internal static async Task<byte[]> SendArchiveAsync(string view, SourcePolicy policy, byte[] policyHash,
         Send send, CancellationToken token)
     {
         token.ThrowIfCancellationRequested();
-        SourcePolicy.CheckDirectory(view, policy.RelativeRoot);
+        try
+        {
+            SourcePolicy.CheckDirectory(view, policy.RelativeRoot);
+        }
+        catch (IOException error)
+        {
+            error.Data[typeof(SnapshotStatus)] = SnapshotStatus.SourceChanged;
+            throw;
+        }
         if (policyHash.Length != SHA256.HashSizeInBytes)
         {
             throw new InvalidDataException();

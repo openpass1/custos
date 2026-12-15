@@ -156,6 +156,10 @@ public sealed class TaskSource
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public int? SpeedLimitKbps { get; set; }
 
+    /// <summary>Local permission reference. Its presence requires the snapshot protocol even if approval is missing.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? SnapshotGrantId { get; set; }
+
     /// <summary>The settings of helper.conf the wizard wrote into the install block; only the wizard needs them.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public RemoteHelperSettings? Helper { get; set; }

@@ -1,0 +1,10 @@
+[Unit]
+Description=Check for interrupted CUSTOS Helper snapshots after boot and while idle
+
+[Timer]
+OnBootSec=2min
+OnUnitInactiveSec=5min
+AccuracySec=15s
+
+[Install]
+WantedBy=timers.target
