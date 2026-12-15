@@ -91,6 +91,8 @@ public sealed class DatabaseConfigTests
     [InlineData("wikijs", Yaml, "custoslab", "false")]
     [InlineData("wikijs", Yaml, "14306", "true")]
     [InlineData("wikijs", Yaml, "14306", "0")]
+    [InlineData("wikijs", Yaml, "14306", "14306\n  socket: /tmp/other")]
+    [InlineData("ghost", Nested, "14306", "14306,\"url\":\"other\"")]
     [InlineData("ghost", Nested, "14306", "14e3")]
     [InlineData("ghost", Nested, "14306", "14306.0")]
     [InlineData("ghost", Nested, "14306", "[14306]")]
@@ -106,6 +108,29 @@ public sealed class DatabaseConfigTests
     {
         Assert.Null(Read(id, valid.Replace(from, to, StringComparison.Ordinal), out bool unrelated));
         Assert.False(unrelated);
+    }
+
+    [Fact]
+    public void Literal_adapter_and_numeric_port_are_selected_only_from_the_named_environment()
+    {
+        var doc = JsonNode.Parse(Source("wikijs"))!;
+        doc["operations"]![0]!["keys"] = new JsonObject
+        {
+            ["engine"] = "production.adapter", ["host"] = "production.host",
+            ["port"] = "production.port", ["name"] = "production.database",
+        };
+        var profile = ProfileReader.Parse(JsonSerializer.SerializeToUtf8Bytes(doc));
+        const string input = """
+            development:
+              database: other
+            production:
+              adapter: mysql2
+              database: archive
+              host: db.example.org
+              port: 3307
+            """;
+        Assert.Equal(new AppDatabase("mysql", "db.example.org", 3307, "archive"),
+            DatabaseConfig.Parse(profile.Discovery, input, profile.Config!.Keys, out _));
     }
 
     [Fact]

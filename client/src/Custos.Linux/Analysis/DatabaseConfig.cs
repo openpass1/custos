@@ -9,6 +9,9 @@ namespace Custos.Linux.Analysis;
 // access to task objects, credentials, the network, archive paths or destinations.
 internal static class DatabaseConfig
 {
+    private const int FileLimit = 256 * 1024;
+    private static readonly UTF8Encoding Utf8 = new(false, true);
+
     internal static AppDatabase? Parse(ProfileStep step, string? text, DatabaseKeys keys, out bool unrelated)
     {
         unrelated = false;
@@ -24,7 +27,7 @@ internal static class DatabaseConfig
             ProfileStep.IniDatabase => IniConfig.Parse(text),
             ProfileStep.EnvDatabase => EnvConfig.Parse(text),
             ProfileStep.YamlDatabase => YamlConfig.Parse(text, out typed),
-            ProfileStep.NestedJsonDatabase => ReadObjects(text, keys, typed),
+            ProfileStep.NestedJsonDatabase => ReadObjects(text, keys),
             _ => null,
         };
         if (fields is null || fields.Count == 0)
@@ -39,6 +42,10 @@ internal static class DatabaseConfig
             string?[] paths = [keys.Engine, keys.Host, keys.Name, keys.Port];
             unrelated = !paths.Any(path => path is not null && fields.Keys.Any(field =>
                 First(field).Equals(First(path), StringComparison.OrdinalIgnoreCase)));
+            return null;
+        }
+        if (step == ProfileStep.YamlDatabase && fields.Keys.Any(path => Alternative(path, keys.Host)))
+        {
             return null;
         }
         if (typed.Contains(keys.Engine) || typed.Contains(keys.Host) || typed.Contains(keys.Name)
@@ -76,24 +83,40 @@ internal static class DatabaseConfig
             && AppEndpoints.Parse(family, host, name, port) is { Port: not null, Socket: null } database
             && AppEndpoints.ExplicitHost(database.Host) ? database : null;
 
-        static string First(string path) => path.IndexOf('.') is int i and >= 0 ? path[..i] : path;
+        static string First(string path)
+        {
+            int dot = path.IndexOf('.');
+            return dot < 0 ? path : path[..dot];
+        }
         static bool Reserved(string value) => value.ToLowerInvariant() is "true" or "false" or "null" or "empty";
         static bool ValidPort(string literal, out int port) =>
             int.TryParse(literal, NumberStyles.None, CultureInfo.InvariantCulture, out port)
                 && port is >= 1 and <= 65535 && literal[0] != '0' && literal.Length <= 5 && literal.All(char.IsAsciiDigit);
     }
 
+    // A site may have its own top-level URL. A URL next to a selected database
+    // address, or a socket/DSN on the same connection path, needs manual review.
+    private static bool Alternative(string path, string host)
+    {
+        int start = path.LastIndexOf('.') + 1;
+        if (!host.StartsWith(path[..start], StringComparison.OrdinalIgnoreCase)) return false;
+        string key = path[start..].ToLowerInvariant();
+        return key is "socket" or "socketpath" or "unix_socket" or "dsn" or "connectionstring" or "connection_url"
+            or "database_url" or "db_url" or "db_socket" or "db_host_file"
+            || key == "url" && (start > 0 || !host.Contains('.'));
+    }
+
     // Only descend into literal objects. Dotted property names must not alias
     // nested paths. No arrays as selectors, JSONPath, includes or substitution.
-    private static Dictionary<string, string>? ReadObjects(string? text, DatabaseKeys keys, HashSet<string> typed)
+    private static Dictionary<string, string>? ReadObjects(string? text, DatabaseKeys keys)
     {
-        if (text is null or { Length: 0 or > 262144 } || keys.Port is null)
+        if (text is null or { Length: 0 or > FileLimit } || keys.Port is null)
         {
             return null;
         }
         try
         {
-            if (new UTF8Encoding(false, true).GetByteCount(text) > 256 * 1024) return null;
+            if (Utf8.GetByteCount(text) > FileLimit) return null;
             using var doc = JsonDocument.Parse(text, new JsonDocumentOptions { MaxDepth = 8, AllowDuplicateProperties = false });
             var values = new Dictionary<string, string>(StringComparer.Ordinal);
             int budget = 1024;
@@ -115,7 +138,6 @@ internal static class DatabaseConfig
                     {
                         if (path == keys.Port && value.ValueKind == JsonValueKind.Number)
                         {
-                            typed.Add(path);
                             values.Add(path, value.GetRawText());
                         }
                         else if (value.ValueKind == JsonValueKind.String)
@@ -129,11 +151,7 @@ internal static class DatabaseConfig
                         // Only the presence of unrelated fields matters. Never retain their values.
                         if (prefix.Length == 0) values.Add(path, "");
                         if (value.ValueKind == JsonValueKind.Object && !Visit(value, path + ".")) return false;
-                        if (keys.Host.StartsWith(prefix, StringComparison.Ordinal)
-                            && key.ToLowerInvariant() is "socket" or "socketpath" or "dsn" or "connectionstring" or "database_url")
-                        {
-                            return false;
-                        }
+                        if (Alternative(path, keys.Host)) return false;
                     }
                 }
                 return true;

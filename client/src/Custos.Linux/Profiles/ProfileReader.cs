@@ -200,10 +200,12 @@ internal static class ProfileReader
 
     // Do not turn a new reader into a way to display arbitrary scalar fields
     // (for example APP_KEY) as database names. Extend the vocabulary deliberately.
+    private static readonly string[] FieldPrefixes = ["database", "db", "mysql", "postgresql", "postgres", "mariadb"];
+
     private static bool KnownField(string role, string leaf)
     {
         string key = leaf.ToLowerInvariant();
-        foreach (string prefix in new[] { "database", "db", "mysql", "postgresql", "postgres", "mariadb" })
+        foreach (string prefix in FieldPrefixes)
         {
             if (key.Length > prefix.Length && key.StartsWith(prefix, StringComparison.Ordinal))
             {
@@ -213,7 +215,7 @@ internal static class ProfileReader
         }
         return role switch
         {
-            "engine" => key is "type" or "engine" or "driver" or "client" or "connection" or "kind" or "dialect",
+            "engine" => key is "type" or "engine" or "adapter" or "driver" or "client" or "connection" or "kind" or "dialect",
             "host" => key is "host" or "hostname" or "server" or "address" or "addr",
             "port" => key == "port",
             "name" => key is "name" or "db" or "database" or "catalog" or "dbname",
