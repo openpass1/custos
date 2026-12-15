@@ -198,7 +198,16 @@ internal sealed unsafe partial class WindowsParserProcess : IParserProcess
                 // Any diagnostics on stdout invalidate the parser protocol. Never inherit
                 // the service's stderr, standard input, command line or environment.
                 string systemRoot = Environment.GetFolderPath(Environment.SpecialFolder.Windows);
-                string env = $"DOTNET_EnableDiagnostics=0\0DOTNET_ROOT={image}\0DOTNET_ROOT_X64={image}\0SystemRoot={systemRoot}\0\0";
+                // Windows rewrites the profile variables when creating an AppContainer.
+                // Omitting them makes CreateProcessW fail with ERROR_ENVVAR_NOT_FOUND.
+                // Supply known folders only, never copy the caller's environment block.
+                string profile = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+                string local = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+                string roaming = Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData);
+                string env = $"APPDATA={roaming}\0DOTNET_EnableDiagnostics=0\0DOTNET_PROCESSOR_COUNT=1\0" +
+                    $"DOTNET_ROOT={image}\0DOTNET_ROOT_X64={image}\0LOCALAPPDATA={local}\0" +
+                    $"SystemDrive={Path.GetPathRoot(systemRoot)?.TrimEnd('\\')}\0SystemRoot={systemRoot}\0" +
+                    $"TEMP={image}\0TMP={image}\0USERPROFILE={profile}\0windir={systemRoot}\0\0";
                 fixed (char* commandLine = ("\"" + executable + "\"\0").ToCharArray())
                 fixed (char* environment = env)
                 {

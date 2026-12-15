@@ -25,7 +25,11 @@ internal static class Program
             }
             else if (OperatingSystem.IsWindows())
             {
-                WindowsIsolation.Enter();
+                int failure = WindowsIsolation.CheckConfinement();
+                if (failure != 0)
+                {
+                    return failure;
+                }
             }
             else
             {

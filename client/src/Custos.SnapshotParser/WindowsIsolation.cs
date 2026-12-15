@@ -9,7 +9,9 @@ namespace Custos.SnapshotParser;
 [SupportedOSPlatform("windows")]
 internal static unsafe partial class WindowsIsolation
 {
-    internal static void Enter()
+    // Only the test launcher reads this pre-input failure code. No paths, process
+    // identifiers, worker diagnostics or tokens are written to either pipe.
+    internal static int CheckConfinement()
     {
         const uint tokenQuery = 8;
         const int tokenIsAppContainer = 29;
@@ -21,14 +23,21 @@ internal static unsafe partial class WindowsIsolation
 
         if (!Environment.Is64BitProcess || OpenProcessToken(GetCurrentProcess(), tokenQuery, out var token) == 0)
         {
-            throw new UnauthorizedAccessException();
+            return 80;
         }
         using (token)
         {
-            if (TokenValue(token, tokenIsAppContainer) != 1 || TokenValue(token, tokenIsLessPrivilegedAppContainer) != 1
-                || TokenValue(token, tokenCapabilities) != 0)
+            if (TokenValue(token, tokenIsAppContainer) != 1)
             {
-                throw new UnauthorizedAccessException();
+                return 81;
+            }
+            if (TokenValue(token, tokenIsLessPrivilegedAppContainer) != 1)
+            {
+                return 82;
+            }
+            if (TokenValue(token, tokenCapabilities) != 0)
+            {
+                return 83;
             }
         }
 
@@ -37,8 +46,9 @@ internal static unsafe partial class WindowsIsolation
             || (job.Flags & required) != required || job.ProcessCount != 1
             || job.ProcessMemory is 0 or > 512UL * 1024 * 1024)
         {
-            throw new UnauthorizedAccessException();
+            return 84;
         }
+        return 0;
     }
 
     private static uint TokenValue(SafeAccessTokenHandle token, int information)
@@ -48,7 +58,7 @@ internal static unsafe partial class WindowsIsolation
         uint* values = stackalloc uint[16];
         if (GetTokenInformation(token, information, values, 16 * sizeof(uint), out int length) == 0 || length < sizeof(uint))
         {
-            throw new UnauthorizedAccessException();
+            return uint.MaxValue;
         }
         return values[0];
     }
