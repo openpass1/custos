@@ -428,6 +428,7 @@ SnapshotPolicy	The server could not verify the permission for this key. Check it
 SnapshotChanged	The source folder or volume has changed. Check the mount and the approved source.	Исходная папка или том изменились. Проверьте монтирование и разрешённый источник.
 SnapshotUnsupported	This layout does not support the requested snapshot. Live files were not read.	Для текущей разметки запрошенный способ создания снимка недоступен. Чтение без снимка отключено.
 SnapshotNoSpace	Insufficient free space in the source LVM volume group for the snapshot. Check the reserved size and free extents.	В группе томов LVM на сервере недостаточно места для снимка. Проверьте размер резерва и свободное место в группе томов.
+SnapshotNativeNoSpace	The source has insufficient space for a snapshot. Check free space and quotas.	На исходном томе недостаточно места для снимка. Проверьте свободное место и квоты.
 SnapshotCreation	The server could not create or access the snapshot. Check the source volume and permissions.	Сервер не смог создать или подключить снимок. Проверьте состояние исходного тома и права доступа.
 SnapshotLvmLost	The snapshot became unavailable. Check available space and the source volume.	Снимок стал недоступен. Проверьте свободное место и состояние исходного тома.
 SnapshotCleanup	The server could not confirm snapshot cleanup. Check its temporary snapshots before retrying.	Сервер не подтвердил освобождение снимка. Перед повтором проверьте временные снимки на сервере.

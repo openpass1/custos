@@ -1278,6 +1278,9 @@ Load a database into an empty one: tables already there get in the way.</value>
   <data name="SnapshotNoSpace" xml:space="preserve">
     <value>Insufficient free space in the source LVM volume group for the snapshot. Check the reserved size and free extents.</value>
   </data>
+  <data name="SnapshotNativeNoSpace" xml:space="preserve">
+    <value>The source has insufficient space for a snapshot. Check free space and quotas.</value>
+  </data>
   <data name="SnapshotCreation" xml:space="preserve">
     <value>The server could not create or access the snapshot. Check the source volume and permissions.</value>
   </data>

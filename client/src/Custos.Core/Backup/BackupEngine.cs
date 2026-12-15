@@ -463,6 +463,13 @@ public sealed partial class BackupEngine
         var task = run.Task;
         run.BackupType = task.BackupType;
         run.State = _store.GetBackupState(task.Id);
+        // Even after changing every source and destination, a local or Bash task must not
+        // take over a snapshot task's history or submit its sets to standard retention.
+        if (run.Request.Snapshot is null && (run.State.HasSnapshotHistory ||
+            run.ActiveTargets.SelectMany(t => t.Sets).Any(s => s.Header.Remote?.SnapshotMount is not null)))
+        {
+            throw new BackupException(Messages.SnapshotRequired);
+        }
         if (run.BackupType is BackupTypes.Full or BackupTypes.Mirror)
         {
             return;

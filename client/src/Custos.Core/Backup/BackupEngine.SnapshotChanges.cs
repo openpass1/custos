@@ -11,8 +11,8 @@ public sealed partial class BackupEngine
 {
     // SSH runs have no local file stamps. Keep an ordered receipt per successful full set in the
     // same transaction as LastRunId. A reserved, non-absolute key never contains a server filename.
-    private const string SnapshotPrefix = ":custos/ssh/v2/";
-    private const string OlderPrefix = ":custos/ssh/seen/";
+    private const string SnapshotPrefix = TaskBackupState.SnapshotNamespace + "v2/";
+    private const string OlderPrefix = TaskBackupState.SnapshotNamespace + "seen/";
     private const int HexLength = 64;
     internal const int MaxSnapshotReceipts = 4096;
     internal const int MaxRotationSelections = 128;

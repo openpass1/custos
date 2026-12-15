@@ -301,6 +301,38 @@ public sealed class SnapshotReviewTests : IDisposable
     }
 
     [Fact]
+    public void Replacing_the_source_and_destination_cannot_convert_snapshot_history_to_standard_retention()
+    {
+        string path = _temp.Combine("db", "agent.db");
+        _store = new AgentDatabase(path);
+        Site("v1");
+        Success();
+        _store = new AgentDatabase(path);
+        string id = Last;
+        string folder = Root;
+        string previous = Assert.Single(Directory.EnumerateFiles(Root, "*.zip"));
+        byte[] expected = SHA256.HashData(File.ReadAllBytes(previous));
+        string local = Directory.CreateDirectory(_temp.Combine("other-source")).FullName;
+        File.WriteAllText(Path.Combine(local, "example"), "sample");
+        _task.Sources = [new TaskSource { Path = local }];
+        _task.Destinations[0].Path = _temp.Combine("other-target");
+        var request = new BackupRequest
+        {
+            Task = _task, RunId = TaskDefinition.NewId(), Trigger = RunTriggers.Manual, StartedAt = DateTimeOffset.UtcNow,
+        };
+        using var gate = new PauseGate();
+        BackupResult Local() => new BackupEngine(_platform, _store, _log).Run(request, gate, TestContext.Current.CancellationToken);
+        Assert.Equal(Messages.SnapshotRequired, Local().ErrorMessage);
+        Assert.Equal(id, Last);
+        SqliteConnection.ClearAllPools();
+        _store = new MemoryFileStateStore();
+        _task.Destinations[0].Path = folder;
+        Assert.Equal(Messages.SnapshotRequired, Local().ErrorMessage);
+        Assert.Equal(expected, SHA256.HashData(File.ReadAllBytes(previous)));
+        Assert.Single(Directory.EnumerateFiles(folder, "*.zip"));
+    }
+
+    [Fact]
     public void Rotation_is_an_independent_local_plan_only_for_chosen_unprotected_verified_ZIPs()
     {
         Site("v1");

@@ -205,20 +205,29 @@ public sealed class StrictLvmSnapshotReadTests
         using var disk = new Disks.LvmVolume(320, 128);
         var origin = GetOrigin(disk);
         string? view = null;
+        // Overwrite existing, synced blocks. Allocating a new zero-filled file need not
+        // change the same set of origin blocks on every kernel and storage stack.
+        string path = Path.Combine(disk.MountPoint, "changes");
+        void Overwrite(byte value)
+        {
+            using var changed = File.OpenWrite(path);
+            byte[] block = new byte[1024 * 1024];
+            Array.Fill(block, value);
+            for (int i = 0; i < 32; i++)
+            {
+                changed.Write(block);
+            }
+            changed.Flush(flushToDisk: true);
+        }
+        Overwrite(0x33);
         var failure = await Assert.ThrowsAsync<IOException>(() => StrictLvmSnapshot.ReadAsync(origin, 2, "ext4",
             StrictLvmSnapshot.OriginUuid(origin), (root, _) =>
             {
                 view = root;
-                using var changed = File.Create(Path.Combine(disk.MountPoint, "changes"));
-                byte[] block = new byte[1024 * 1024];
-                for (int i = 0; i < 32; i++)
-                {
-                    changed.Write(block);
-                }
-                changed.Flush(flushToDisk: true);
+                Overwrite(0x77);
                 throw new IOException("An archive read failed.");
             }, TestContext.Current.CancellationToken));
-        Assert.Equal(Failure.InvalidSnapshot, StrictLvmSnapshot.FailureOf(failure));
+        Assert.True(view is not null && StrictLvmSnapshot.FailureOf(failure) == Failure.InvalidSnapshot, failure.ToString());
         AssertReleased(disk, view);
     }
 

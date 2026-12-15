@@ -1262,6 +1262,9 @@ static partial class Messages
     /// <summary>Insufficient free space in the source LVM volume group for the snapshot. Check the reserved size and free e...</summary>
     public static string SnapshotNoSpace => Get(nameof(SnapshotNoSpace));
 
+    /// <summary>The source has insufficient space for a snapshot. Check free space and quotas.</summary>
+    public static string SnapshotNativeNoSpace => Get(nameof(SnapshotNativeNoSpace));
+
     /// <summary>The server could not create or access the snapshot. Check the source volume and permissions.</summary>
     public static string SnapshotCreation => Get(nameof(SnapshotCreation));
 

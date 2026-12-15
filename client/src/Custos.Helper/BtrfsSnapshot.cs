@@ -30,13 +30,15 @@ internal static partial class StrictLvmSnapshot
     {
         fixed (byte* pointer = arguments)
         {
-            if (BtrfsIoctl(directory, request, pointer) != 0)
+            // GET_SUBVOL_INFO can return the positive btrfs_search_slot result
+            // after copying a valid structure. ioctl signals an error with -1.
+            if (BtrfsIoctl(directory, request, pointer) < 0)
             {
                 int error = Marshal.GetLastPInvokeError();
-                var failure = new IOException("Btrfs operation failed.", new Win32Exception(error));
+                var failure = new IOException($"Btrfs operation 0x{request:X8} failed.", new Win32Exception(error));
                 if (error is 28 or 122) // ENOSPC, EDQUOT
                 {
-                    failure.Data[typeof(SnapshotStatus)] = SnapshotStatus.NoSpace;
+                    failure.Data[typeof(SnapshotStatus)] = SnapshotStatus.NativeNoSpace;
                 }
                 throw failure;
             }

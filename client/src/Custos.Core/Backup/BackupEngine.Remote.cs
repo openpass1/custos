@@ -105,11 +105,6 @@ public sealed partial class BackupEngine
             PrepareSnapshot(run, remote, target, grant);
             return;
         }
-        if (run.ActiveTargets.SelectMany(t => t.Sets).Any(s => s.Header.Remote?.SnapshotMount is not null))
-        {
-            throw new BackupException(Messages.SnapshotRequired);
-        }
-
         remote.Session = ConnectRemote(run, target, where);
         remote.Helper = new HelperClient(remote.Session);
         HelperInfo info;

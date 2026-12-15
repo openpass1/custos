@@ -133,7 +133,7 @@ public sealed class SnapshotSessionTests : IDisposable
             (70, Messages.SnapshotLvmLost, true), (71, Messages.SnapshotCleanup, true),
             (72, Messages.SnapshotRead, false), (73, Messages.SnapshotInterrupted, false),
             (74, Messages.SnapshotTransfer, false), (75, Messages.SnapshotTimeout, false),
-            (78, Messages.SnapshotUnsafe, false), (-1, Messages.SnapshotUnconfirmed, false),
+            (76, Messages.SnapshotNativeNoSpace, true), (78, Messages.SnapshotUnsafe, false), (-1, Messages.SnapshotUnconfirmed, false),
             (255, Messages.SnapshotUnconfirmed, false),
         })
         {

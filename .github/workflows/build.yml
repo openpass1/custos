@@ -42,6 +42,10 @@ jobs:
         with:
           dotnet-version: '11.0.x'
 
+      - name: Verify the isolated Helper reader on Windows
+        working-directory: client
+        run: dotnet test --project tests/Custos.Core.Tests/Custos.Core.Tests.csproj -c Release --filter-class Custos.Core.Tests.SnapshotIsolationTests
+
       - name: Install Inno Setup if missing
         shell: pwsh
         run: |

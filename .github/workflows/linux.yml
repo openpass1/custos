@@ -68,6 +68,7 @@ jobs:
           sudo systemd-analyze verify helper/systemd/custos-helper-recover.{service,timer}
 
       - name: Exercise Helper over loopback SSH, restore both keys and recover interrupted LVM snapshots
+        id: helper
         working-directory: client
         run: |
           set -euo pipefail
@@ -92,6 +93,7 @@ jobs:
             -class Custos.Linux.Tests.HelperSnapshotTests -class Custos.Linux.Tests.HelperSshLabTests
 
       - name: Exercise Helper on a disposable Btrfs subvolume in a private mount namespace
+        if: ${{ !cancelled() && steps.helper.outcome != 'skipped' }}
         working-directory: client
         run: |
           sudo -E env "PATH=$PATH" "DOTNET_ROOT=${DOTNET_ROOT:-}" CUSTOS_HELPER_BTRFS_LAB=1 \
@@ -99,7 +101,7 @@ jobs:
             -failSkips -class Custos.Linux.Tests.HelperNativeSnapshotTests
 
       - name: Exercise Helper on a disposable file-backed ZFS pool
-        if: matrix.core
+        if: ${{ !cancelled() && matrix.core && steps.helper.outcome != 'skipped' }}
         working-directory: client
         run: |
           if ! sudo modprobe zfs; then

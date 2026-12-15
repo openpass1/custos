@@ -1,0 +1,50 @@
+name: Helper recovery after reboot
+
+on:
+  pull_request:
+    paths:
+      - 'client/src/Custos.Helper/**'
+      - 'client/src/Custos.Linux/Platform/*.cs'
+      - 'client/src/Custos.Core/Remote/Snapshot*.cs'
+      - 'helper/systemd/**'
+      - 'helper/tests/reboot/**'
+      - '.github/workflows/helper-reboot.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: helper-reboot-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  recovery:
+    name: Ubuntu guest with two private file-backed disks
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: '11.0.x'
+
+      - name: Build the pilot and verify the timer
+        working-directory: client
+        run: |
+          systemd-analyze verify ../helper/systemd/custos-helper-recover.{service,timer}
+          dotnet publish src/Custos.Helper -r linux-x64 --self-contained -c Release -o "$RUNNER_TEMP/pilot" \
+            -p:PublishSingleFile=true -p:EnableCompressionInSingleFile=true -p:DebugType=None
+
+      - name: Install QEMU from Ubuntu
+        run: |
+          sudo apt-get -o Dir::Etc::sourcelist=/etc/apt/sources.list.d/ubuntu.sources -o Dir::Etc::sourceparts=- update -qq
+          sudo apt-get install -y --no-install-recommends -qq qemu-system-x86 > /dev/null
+
+      - name: Interrupt the helper and verify independent recovery after guest restart
+        env:
+          CUSTOS_HELPER_REBOOT_LAB: '1'
+        run: bash helper/tests/reboot/run.sh "$RUNNER_TEMP/pilot/custos-helper"

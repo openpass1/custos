@@ -9,7 +9,7 @@ using Microsoft.Win32.SafeHandles;
 
 namespace Custos.Core.Remote;
 
-/// <summary>Start the parser as a fresh, profileless low-privilege AppContainer (LPAC).
+/// <summary>Start the parser in a fresh, temporary low-privilege AppContainer (LPAC).
 /// Only two anonymous pipes are inherited. The process has no networking capabilities,
 /// no access to the agent's environment, and no ACL grants on the agent or its data.</summary>
 [SupportedOSPlatform("windows")]
@@ -18,12 +18,14 @@ internal sealed unsafe partial class WindowsParserProcess : IParserProcess
     private readonly SafeProcessHandle _process;
     private readonly SafeFileHandle _job;
     private readonly string _image;
+    private readonly string _profile;
 
-    private WindowsParserProcess(SafeProcessHandle process, SafeFileHandle job, string image, Stream input, Stream output)
+    private WindowsParserProcess(SafeProcessHandle process, SafeFileHandle job, string image, string profile, Stream input, Stream output)
     {
         _process = process;
         _job = job;
         _image = image;
+        _profile = profile;
         Input = input;
         Output = output;
     }
@@ -39,12 +41,22 @@ internal sealed unsafe partial class WindowsParserProcess : IParserProcess
             throw new UnauthorizedAccessException();
         }
 
-        // Deriving an ephemeral SID needs no persistent profile or registry entries.
+        // A derived SID alone does not provision the AppContainer namespace on
+        // every Windows host. Register a fresh empty profile, never reuse one.
         string name = "Custos.Parser." + Guid.NewGuid().ToString("N");
-        Marshal.ThrowExceptionForHR(DeriveAppContainerSidFromAppContainerName(name, out nint sid));
+        int status = CreateAppContainerProfile(name, name, name, 0, 0, out nint sid);
+        if (status != 0)
+        {
+            throw new Win32Exception(status, $"Cannot provision parser isolation (0x{status:X8}).");
+        }
         try
         {
             return Start(executable, name, sid);
+        }
+        catch
+        {
+            _ = DeleteAppContainerProfile(name);
+            throw;
         }
         finally
         {
@@ -80,7 +92,7 @@ internal sealed unsafe partial class WindowsParserProcess : IParserProcess
                 input.ClientSafePipeHandle.DangerousGetHandle(), output.ClientSafePipeHandle.DangerousGetHandle());
             input.DisposeLocalCopyOfClientHandle();
             output.DisposeLocalCopyOfClientHandle();
-            return new WindowsParserProcess(process, job, image, input, output);
+            return new WindowsParserProcess(process, job, image, name, input, output);
         }
         catch
         {
@@ -190,8 +202,16 @@ internal sealed unsafe partial class WindowsParserProcess : IParserProcess
                 fixed (char* commandLine = ("\"" + executable + "\"\0").ToCharArray())
                 fixed (char* environment = env)
                 {
-                    Check(CreateProcessW(executable, commandLine, 0, 0, 1, unicodeEnvironment | extendedStartupInfo | noWindow,
-                        environment, image, in startup, out var child) != 0);
+                    if (!File.Exists(executable))
+                    {
+                        throw new IOException("The staged parser executable is unavailable.");
+                    }
+                    if (CreateProcessW(executable, commandLine, 0, 0, 1, unicodeEnvironment | extendedStartupInfo | noWindow,
+                        environment, image, in startup, out var child) == 0)
+                    {
+                        int code = Marshal.GetLastPInvokeError();
+                        throw new Win32Exception(code, $"Cannot start the isolated parser (Win32 {code}).");
+                    }
                     using var thread = new SafeFileHandle(child.Thread, ownsHandle: true);
                     return new SafeProcessHandle(child.Process, ownsHandle: true);
                 }
@@ -243,9 +263,16 @@ internal sealed unsafe partial class WindowsParserProcess : IParserProcess
             Kill();
             _ = WaitForSingleObject(_process, 5000);
             _process.Dispose();
-            Input.Dispose();
-            Output.Dispose();
-            Cleanup(_image);
+            try
+            {
+                Input.Dispose();
+                Output.Dispose();
+            }
+            finally
+            {
+                _ = DeleteAppContainerProfile(_profile);
+                Cleanup(_image);
+            }
         }
     }
 
@@ -302,7 +329,11 @@ internal sealed unsafe partial class WindowsParserProcess : IParserProcess
     }
 
     [LibraryImport("userenv.dll", StringMarshalling = StringMarshalling.Utf16)]
-    private static partial int DeriveAppContainerSidFromAppContainerName(string name, out nint sid);
+    private static partial int CreateAppContainerProfile(string name, string display, string description, nint capabilities,
+        uint capabilityCount, out nint sid);
+
+    [LibraryImport("userenv.dll", StringMarshalling = StringMarshalling.Utf16)]
+    private static partial int DeleteAppContainerProfile(string name);
 
     [LibraryImport("advapi32.dll")]
     private static partial nint FreeSid(nint sid);

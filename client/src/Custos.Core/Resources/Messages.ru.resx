@@ -1278,6 +1278,9 @@
   <data name="SnapshotNoSpace" xml:space="preserve">
     <value>В группе томов LVM на сервере недостаточно места для снимка. Проверьте размер резерва и свободное место в группе томов.</value>
   </data>
+  <data name="SnapshotNativeNoSpace" xml:space="preserve">
+    <value>На исходном томе недостаточно места для снимка. Проверьте свободное место и квоты.</value>
+  </data>
   <data name="SnapshotCreation" xml:space="preserve">
     <value>Сервер не смог создать или подключить снимок. Проверьте состояние исходного тома и права доступа.</value>
   </data>

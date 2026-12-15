@@ -1,0 +1,14 @@
+[Unit]
+Description=CUSTOS Helper disposable reboot test
+ConditionKernelCommandLine=custos.rebootlab=1
+After=local-fs.target systemd-udev-trigger.service lvm2-monitor.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/libexec/custos-reboot-lab
+TimeoutStartSec=10min
+StandardOutput=null
+StandardError=null
+
+[Install]
+WantedBy=multi-user.target

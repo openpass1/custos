@@ -7,7 +7,7 @@ internal sealed class SnapshotFailure(string message, SnapshotStatus? status = n
     internal SnapshotStatus? Status { get; } = status;
 
     internal bool IsSnapshotError => Status is SnapshotStatus.SourceChanged or SnapshotStatus.Unsupported
-        or SnapshotStatus.NoSpace or SnapshotStatus.CreateFailed or SnapshotStatus.InvalidSnapshot or SnapshotStatus.CleanupFailed;
+        or SnapshotStatus.NoSpace or SnapshotStatus.NativeNoSpace or SnapshotStatus.CreateFailed or SnapshotStatus.InvalidSnapshot or SnapshotStatus.CleanupFailed;
 
     internal static void CheckExit(SshExit exit)
     {
@@ -20,6 +20,7 @@ internal sealed class SnapshotFailure(string message, SnapshotStatus? status = n
             SnapshotStatus.SourceChanged => Messages.SnapshotChanged,
             SnapshotStatus.Unsupported => Messages.SnapshotUnsupported,
             SnapshotStatus.NoSpace => Messages.SnapshotNoSpace,
+            SnapshotStatus.NativeNoSpace => Messages.SnapshotNativeNoSpace,
             SnapshotStatus.CreateFailed => Messages.SnapshotCreation,
             SnapshotStatus.InvalidSnapshot => Messages.SnapshotLvmLost,
             SnapshotStatus.CleanupFailed => Messages.SnapshotCleanup,
