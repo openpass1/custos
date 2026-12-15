@@ -5,6 +5,15 @@ namespace Custos.SnapshotParser;
 
 internal static class Program
 {
+#if CUSTOS_NATIVE_WINDOWS
+    // With CustomNativeMain the Native AOT bootstrapper initializes the runtime on
+    // the first reverse P/Invoke. Let the x64 CRT call this exported wmain directly.
+    // The regular managed entrypoint would initialize COM before the token checks.
+    [System.Runtime.InteropServices.UnmanagedCallersOnly(EntryPoint = "wmain")]
+    private static unsafe int WindowsMain(int argc, char** argv)
+        => argc == 1 && argv != null ? Main() : 78;
+#endif
+
     private static int Main()
     {
         try

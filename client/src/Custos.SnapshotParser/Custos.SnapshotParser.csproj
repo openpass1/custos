@@ -20,8 +20,12 @@
     <DebuggerSupport>false</DebuggerSupport>
     <UseSystemResourceKeys>true</UseSystemResourceKeys>
   </PropertyGroup>
-  <!-- Native AOT links the COM support library even for a console application. Do not
-       initialize its windowing dependencies in the loader. The parser never uses COM. -->
+  <!-- The generated executable entrypoint initializes a COM apartment before Main.
+       Use Native AOT's split initialization and a CRT entrypoint without COM. -->
+  <PropertyGroup Condition="'$(PublishAot)' == 'true' and '$(RuntimeIdentifier)' == 'win-x64'">
+    <CustomNativeMain>true</CustomNativeMain>
+    <DefineConstants>$(DefineConstants);CUSTOS_NATIVE_WINDOWS</DefineConstants>
+  </PropertyGroup>
   <ItemGroup Condition="'$(PublishAot)' == 'true' and '$(RuntimeIdentifier)' == 'win-x64'">
     <LinkerArg Include="/DELAYLOAD:ole32.dll" />
     <SdkNativeLibrary Include="delayimp.lib" />

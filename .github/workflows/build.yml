@@ -46,54 +46,6 @@ jobs:
         working-directory: client
         run: dotnet test --project tests/Custos.Core.Tests/Custos.Core.Tests.csproj -c Release --filter-class Custos.Core.Tests.SnapshotIsolationTests
 
-      - name: Check Windows reader imports if startup fails
-        if: failure()
-        shell: pwsh
-        run: |
-          $reader = 'client/tests/Custos.Core.Tests/bin/Release/net11.0/custos-snapshot-parser.exe'
-          if (!(Test-Path $reader)) { exit 0 }
-          $tool = Get-ChildItem 'C:\Program Files\Microsoft Visual Studio\*\*\VC\Tools\MSVC\*\bin\Hostx64\x64\dumpbin.exe' | Select-Object -Last 1
-          if ($tool) {
-            & $tool.FullName /DEPENDENTS $reader
-            & $tool.FullName /IMPORTS:ole32.dll $reader
-          }
-
-          # Run a standalone copy of the launcher, with no input, to locate failures before Main.
-          # This probe is built only on the runner. The reader still rejects incomplete isolation.
-          $probe = Join-Path $env:RUNNER_TEMP 'reader-start'
-          dotnet new console --no-restore -o $probe
-          @'
-          using Custos.Core.Remote;
-          if (!OperatingSystem.IsWindows()) return;
-          foreach (int mask in new[] { 0,1,2,4,8,16,32,64,3,19,35,67,51,115,127 })
-          {
-              WindowsParserProcess.Probe = mask;
-              try
-              {
-                  using var p = WindowsParserProcess.Start(Path.GetFullPath(args[0]));
-                  p.Input.Close();
-                  if (p.WaitForExit(8000))
-                      Console.WriteLine($"Reader probe {mask} exit 0x{p.ExitCode:X8}, handshake {p.Output.ReadByte() >= 0}");
-                  else
-                      Console.WriteLine($"Reader probe {mask} timed out");
-              }
-              catch(Exception ex) { Console.WriteLine($"Reader probe {mask} error 0x{ex.HResult:X8}"); }
-          }
-          '@ | Set-Content "$probe/Program.cs"
-          $contract = Get-Content 'client/src/Custos.Core/Remote/ParserProcess.cs' -Raw
-          $contract.Substring(0,$contract.IndexOf('internal sealed class ParserProcess')) | Set-Content "$probe/Contract.cs"
-          $launch = Get-Content 'client/src/Custos.Core/Remote/WindowsParserProcess.cs' -Raw
-          $launch = $launch.Replace('private readonly SafeProcessHandle _process;', 'internal static int Probe; private readonly SafeProcessHandle _process;')
-          $launch = $launch.Replace('Attribute(attributes, allPackagesPolicy,', 'if ((Probe & 1) == 0) Attribute(attributes, allPackagesPolicy,')
-          $launch = $launch.Replace('Attribute(attributes, mitigationPolicy,', 'if ((Probe & 2) == 0) Attribute(attributes, mitigationPolicy,')
-          $launch = $launch.Replace('environment, image, in startup', 'environment, (Probe & 4) == 0 ? image : Environment.SystemDirectory, in startup')
-          $launch = $launch.Replace('extendedStartupInfo | detachedProcess,', 'extendedStartupInfo | ((Probe & 8) == 0 ? detachedProcess : 0x08000000u),')
-          $launch = $launch.Replace('Attribute(attributes, childProcessPolicy,', 'if ((Probe & 16) == 0) Attribute(attributes, childProcessPolicy,')
-          $launch = $launch.Replace('Attribute(attributes, jobList,', 'if ((Probe & 32) == 0) Attribute(attributes, jobList,')
-          $launch = $launch.Replace('fixed (char* commandLine =', 'if ((Probe & 64) != 0) env = "ALLUSERSPROFILE=C:\\ProgramData\0ProgramData=C:\\ProgramData\0PATH=" + Environment.SystemDirectory + "\0" + env; fixed (char* commandLine =')
-          $launch | Set-Content "$probe/Launcher.cs"
-          dotnet run --project $probe -p:AllowUnsafeBlocks=true -- "$reader"
-
       - name: Install Inno Setup if missing
         shell: pwsh
         run: |
