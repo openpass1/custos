@@ -10,7 +10,7 @@ using Policy = SshHelper::Custos.Helper.SourcePolicy;
 namespace Custos.Linux.Tests;
 
 /// <summary>Opt-in only on a disposable runner. No SSH account, service or persistent installation.</summary>
-[Collection(ServiceGroup.Name)]
+[Collection(HelperLabGroup.Name)]
 public sealed class HelperProcessTests
 {
     [Fact]

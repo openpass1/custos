@@ -2,7 +2,15 @@ using Custos.Service.Platform;
 
 namespace Custos.Linux.Tests;
 
-[Collection(ServiceGroup.Name)]
+// Do not start the service fixture here. Its own startup recovery can (correctly) remove
+// a simulated orphan of the agent before the Helper test even starts.
+[CollectionDefinition(Name, DisableParallelization = true)]
+public sealed class HelperLabGroup
+{
+    public const string Name = "Standalone snapshot helper";
+}
+
+[Collection(HelperLabGroup.Name)]
 public sealed class StrictLvmSnapshotReadTests
 {
     [Theory]
@@ -58,31 +66,55 @@ public sealed class StrictLvmSnapshotReadTests
         Assert.Null(Lvm.CreateSnapshot(origin, "foreign-name", 4, "custos-helper"));
         Assert.Null(Lvm.CreateSnapshot(origin, stale, 4, "custos-helper"));
         string[] retained = ["data", agent, unrelated, "foreign-name"];
-        void Check(string stage, string extra)
-        {
-            var actual = disk.Volumes();
-            string[] expected = extra.Length == 0 ? retained : [.. retained, extra];
-            if (actual.Count == expected.Length && actual.ToHashSet(StringComparer.Ordinal).SetEquals(expected))
-            {
-                return;
-            }
-            // Only inspect the LVM command history for this disposable test VG.
-            const string history = "/etc/lvm/archive";
-            var commands = Directory.Exists(history)
-                ? Directory.EnumerateFiles(history, disk.Group + "_*.vg").Order(StringComparer.Ordinal)
-                    .SelectMany(file => File.ReadLines(file).Where(line => line.StartsWith("description =", StringComparison.Ordinal)))
-                : [];
-            Assert.Fail($"{stage}: expected {string.Join(", ", expected)}. Actual: {string.Join(", ", actual)}.\n"
-                + string.Join("\n", commands));
-        }
-        Check("Before recovery", stale);
+        void Check(params string[] extra) => Assert.Equal(retained.Concat(extra).Order(StringComparer.Ordinal),
+            disk.Volumes().Order(StringComparer.Ordinal));
 
+        Check(stale);
+        var token = TestContext.Current.CancellationToken;
         await StrictLvmSnapshot.ReadAsync(origin, 8, "ext4", StrictLvmSnapshot.OriginUuid(origin), (view, _) =>
         {
-            Check("During read", Path.GetFileName(view));
+            Check(Path.GetFileName(view));
             return Task.CompletedTask;
-        }, TestContext.Current.CancellationToken);
-        Check("After release", "");
+        }, token);
+        Check();
+
+        // Only a subsequent recovery by the agent is allowed to remove its own orphan.
+        await StrictLvmSnapshot.RecoverAsync(token);
+        Assert.Equal(new[] { "data", unrelated, "foreign-name" }.Order(StringComparer.Ordinal),
+            disk.Volumes().Order(StringComparer.Ordinal));
+    }
+
+    [Fact]
+    public async Task Agent_and_helper_read_different_generations_of_the_same_volume_concurrently()
+    {
+        Disks.Require(Disks.CanLvm, "Needs root, LVM and the kernel device mapper.");
+        using var disk = new Disks.LvmVolume(320, 128);
+        var origin = GetOrigin(disk);
+        string uuid = StrictLvmSnapshot.OriginUuid(origin);
+        string file = Path.Combine(disk.MountPoint, "record");
+        string archive = Path.Combine(TestPlace.NewFolder("agent-copy"), "data.tar.gz");
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
+        timeout.CancelAfter(TimeSpan.FromSeconds(60));
+        File.WriteAllText(file, "first");
+        await StrictLvmSnapshot.ReadAsync(origin, 8, "ext4", uuid, async (helper, token) =>
+        {
+            File.WriteAllText(file, "second");
+            await StrictLvmSnapshot.CaptureAsync(origin, 8, "ext4", ["/record"], archive, token,
+                expectedOriginUuid: uuid, confirmLayout: agent =>
+                {
+                    File.WriteAllText(file, "third");
+                    Assert.Equal("first", File.ReadAllText(Path.Combine(helper, "record")));
+                    Assert.Equal("second", File.ReadAllText(Path.Combine(agent, "record")));
+                    Assert.Equal(3, disk.Volumes().Count);
+                });
+            Assert.Equal(new[] { "data", Path.GetFileName(helper) }.Order(StringComparer.Ordinal),
+                disk.Volumes().Order(StringComparer.Ordinal));
+            Assert.Equal("first", File.ReadAllText(Path.Combine(helper, "record")));
+        }, timeout.Token);
+
+        Assert.Equal("third", File.ReadAllText(file));
+        Assert.Equal("second", Disks.Run("tar", "-xOzf", archive, "--", "record"));
+        Assert.Equal(["data"], disk.Volumes());
     }
 
     [Fact]

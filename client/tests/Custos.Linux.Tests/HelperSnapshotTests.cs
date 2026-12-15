@@ -15,7 +15,7 @@ using HelperTable = SshHelper::Custos.Service.Platform.MountTable;
 
 namespace Custos.Linux.Tests;
 
-[Collection(ServiceGroup.Name)]
+[Collection(HelperLabGroup.Name)]
 public sealed class HelperSnapshotTests
 {
     private static CancellationToken Token => TestContext.Current.CancellationToken;
