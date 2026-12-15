@@ -27,8 +27,9 @@
     <DefineConstants>$(DefineConstants);CUSTOS_NATIVE_WINDOWS</DefineConstants>
   </PropertyGroup>
   <ItemGroup Condition="'$(PublishAot)' == 'true' and '$(RuntimeIdentifier)' == 'win-x64'">
-    <LinkerArg Include="/DELAYLOAD:ole32.dll" />
-    <SdkNativeLibrary Include="delayimp.lib" />
+    <!-- Some runtime waits query apartment state. Resolve these through the Windows
+         core API sets rather than the desktop OLE library under Win32k lockdown. -->
+    <SdkNativeLibrary Include="onecore.lib" />
   </ItemGroup>
   <ItemGroup>
     <Compile Include="../Custos.Core/Remote/TarParser.cs;../Custos.Core/Remote/RemotePath.Shared.cs;../Custos.Core/Remote/ParserWire.cs" Link="%(Filename)%(Extension)" />

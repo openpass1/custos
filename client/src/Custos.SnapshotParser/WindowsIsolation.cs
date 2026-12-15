@@ -9,6 +9,18 @@ namespace Custos.SnapshotParser;
 [SupportedOSPlatform("windows")]
 internal static unsafe partial class WindowsIsolation
 {
+    internal static FileStream OpenPipe(FileAccess access)
+    {
+        nint handle = GetStdHandle(access == FileAccess.Read ? -10 : -11);
+        var pipe = new SafeFileHandle(handle, ownsHandle: false);
+        const uint fileTypePipe = 3;
+        if (pipe.IsInvalid || GetFileType(pipe) != fileTypePipe)
+        {
+            throw new UnauthorizedAccessException();
+        }
+        return new FileStream(pipe, access, bufferSize: 1);
+    }
+
     // Only the test launcher reads this pre-input failure code. No paths, process
     // identifiers, worker diagnostics or tokens are written to either pipe.
     internal static int CheckConfinement()
@@ -77,6 +89,12 @@ internal static unsafe partial class WindowsIsolation
         [FieldOffset(40)] internal uint ProcessCount;
         [FieldOffset(112)] internal ulong ProcessMemory;
     }
+
+    [LibraryImport("kernel32.dll")]
+    private static partial nint GetStdHandle(int handle);
+
+    [LibraryImport("kernel32.dll")]
+    private static partial uint GetFileType(SafeFileHandle handle);
 
     [LibraryImport("kernel32.dll")]
     private static partial nint GetCurrentProcess();

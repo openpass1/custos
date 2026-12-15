@@ -18,8 +18,16 @@ internal static class Program
     {
         try
         {
-            using var input = new BinaryReader(OperatingSystem.IsWindows() ? Console.OpenStandardInput() : Pipe(0, FileAccess.Read));
-            using var output = new BinaryWriter(new BufferedStream(OperatingSystem.IsWindows() ? Console.OpenStandardOutput() : Pipe(1, FileAccess.Write), ParserWire.Block));
+            if (OperatingSystem.IsWindows())
+            {
+                int failure = WindowsIsolation.CheckConfinement();
+                if (failure != 0)
+                {
+                    return failure;
+                }
+            }
+            using var input = new BinaryReader(OperatingSystem.IsWindows() ? WindowsIsolation.OpenPipe(FileAccess.Read) : Pipe(0, FileAccess.Read));
+            using var output = new BinaryWriter(new BufferedStream(OperatingSystem.IsWindows() ? WindowsIsolation.OpenPipe(FileAccess.Write) : Pipe(1, FileAccess.Write), ParserWire.Block));
             var buffer = new byte[ParserWire.Block];
             var sink = new Metadata(output);
             var parser = new TarParser(sink);
@@ -34,15 +42,7 @@ internal static class Program
             {
                 MacIsolation.Enter();
             }
-            else if (OperatingSystem.IsWindows())
-            {
-                int failure = WindowsIsolation.CheckConfinement();
-                if (failure != 0)
-                {
-                    return failure;
-                }
-            }
-            else
+            else if (!OperatingSystem.IsWindows())
             {
                 return 78;
             }
