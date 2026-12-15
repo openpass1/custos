@@ -4,7 +4,9 @@ $app = "$env:ProgramFiles\CUSTOS Monitor"
 $php = "$app\php\php.exe"
 $monitorIcon = "$app\monitor.ico"
 $monitorShortcut = "$app\Monitor.url"
-$monitorMenuLink = Join-Path ([Environment]::GetFolderPath('CommonPrograms')) 'CUSTOS Monitor\CUSTOS Monitor.lnk'
+$programs = [Environment]::GetFolderPath('CommonPrograms')
+$monitorMenuLink = Join-Path $programs 'CUSTOS Control Panel\CUSTOS Control Panel.lnk'
+$legacyMenuLink = Join-Path $programs 'CUSTOS Monitor\CUSTOS Monitor.lnk'
 $monitorUninstallKey = 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\{6FA92506-0EC8-4BBE-BC28-8BAB28D5AD19}_is1'
 $env:PHPRC = "$app\php\php.ini"
 $env:OPENSSL_CONF = "$app\php\extras\ssl\openssl.cnf"
@@ -35,31 +37,33 @@ function Wait-Health {
         } catch { }
         Start-Sleep 2
     }
-    throw 'Monitor did not report healthy database and scheduled maintenance'
+    throw 'CUSTOS Control Panel did not report healthy database and scheduled maintenance'
 }
 function Check-MonitorIcons($url) {
     $hash = (Get-FileHash -LiteralPath $monitorIcon).Hash
     if ($hash -ne (Get-FileHash -LiteralPath "$PSScriptRoot\monitor.ico").Hash -or
         $hash -eq (Get-FileHash -LiteralPath "$PSScriptRoot\..\..\client\src\Custos.Gui\Resources\custos.ico").Hash) {
-        throw 'Setup did not install the distinct Monitor icon'
+        throw 'Setup did not install the distinct Control Panel icon'
     }
-    if (!(Test-Path -LiteralPath $monitorMenuLink -PathType Leaf)) { throw 'Monitor Start Menu shortcut is missing' }
+    if (!(Test-Path -LiteralPath $monitorMenuLink -PathType Leaf)) { throw 'Control Panel Start menu shortcut is missing' }
+    if (Test-Path -LiteralPath $legacyMenuLink) { throw 'Upgrade left a duplicate Start menu shortcut' }
     $link = (New-Object -ComObject WScript.Shell).CreateShortcut($monitorMenuLink)
     if ($link.TargetPath -ne $monitorShortcut -or $link.IconLocation -notmatch ('^{0},\s*0$' -f [regex]::Escape($monitorIcon))) {
-        throw 'Monitor Start Menu shortcut has an incorrect target or icon'
+        throw 'Control Panel Start menu shortcut has an incorrect target or icon'
     }
     $shortcut = Get-Content -LiteralPath $monitorShortcut
     if ($shortcut -notcontains '[InternetShortcut]' -or $shortcut -notcontains "URL=$url" -or
         $shortcut -notcontains "IconFile=$monitorIcon" -or $shortcut -notcontains 'IconIndex=0') {
-        throw 'Monitor URL shortcut has an incorrect address or icon'
+        throw 'Control Panel URL shortcut has an incorrect address or icon'
     }
-    if ((Get-ItemPropertyValue -LiteralPath $monitorUninstallKey -Name DisplayIcon) -ne $monitorIcon) {
-        throw 'Monitor uninstall entry has an incorrect icon'
+    $entry = Get-ItemProperty -LiteralPath $monitorUninstallKey
+    if ($entry.DisplayName -ne 'CUSTOS Control Panel' -or $entry.DisplayIcon -ne $monitorIcon) {
+        throw 'Control Panel uninstall entry has an incorrect name or icon'
     }
 }
 function Check-MonitorIconsRemoved {
-    foreach ($path in $monitorIcon,$monitorShortcut,$monitorMenuLink,$monitorUninstallKey) {
-        if (Test-Path -LiteralPath $path) { throw "Uninstall left Monitor icon or shortcut state at $path" }
+    foreach ($path in $monitorIcon,$monitorShortcut,$monitorMenuLink,$legacyMenuLink,$monitorUninstallKey) {
+        if (Test-Path -LiteralPath $path) { throw "Uninstall left Control Panel icon or shortcut state at $path" }
     }
 }
 if (!$env:RUNNER_TEMP -or (Test-Path $app) -or (Get-Service CustosService -ErrorAction SilentlyContinue)) {
@@ -137,7 +141,7 @@ try {
     if ($calendar.Content -notmatch 'class="analytics-month"' -or
         $planner.Content -notmatch 'data-page-size' -or
         $planner.Content -notmatch 'value="50"' -or $planner.Content -notmatch 'value="all"') {
-        throw 'Monitor Setup did not serve the calendar and planner'
+        throw 'Control Panel setup did not serve the calendar and planner'
     }
     $asset = [regex]::Match($planner.Content, 'src="(/assets/storage-planner\.js[^"]*)"').Groups[1].Value
     if (!$asset) { throw 'Planner script reference is missing' }
@@ -164,6 +168,11 @@ try {
     for ($i = 0; $i -lt 30 -and (Check agent) -ne '1'; $i++) { Start-Sleep 2 }
     if ((Check agent) -ne '1') { throw 'The Windows client did not register' }
 
+    # Recreate the previous installer's shortcut and remembered group before an in-place upgrade.
+    New-Item -ItemType Directory -Path (Split-Path $legacyMenuLink) | Out-Null
+    Move-Item -LiteralPath $monitorMenuLink -Destination $legacyMenuLink
+    Set-ItemProperty -LiteralPath $monitorUninstallKey -Name 'Inno Setup: Icon Group' -Value 'CUSTOS Monitor'
+    Set-ItemProperty -LiteralPath $monitorUninstallKey -Name DisplayName -Value 'CUSTOS Monitor'
     Install $Installer
     Wait-Health
     Check runtime
@@ -173,9 +182,9 @@ try {
     Install $uninstall
     Check-MonitorIconsRemoved
     if ((Get-Service CustosService).Status -ne 'Running') { throw 'Uninstall affected the Windows client' }
-    if (Get-Service CustosMonitorWeb,CustosMonitorDB -ErrorAction SilentlyContinue) { throw 'Monitor services still registered' }
+    if (Get-Service CustosMonitorWeb,CustosMonitorDB -ErrorAction SilentlyContinue) { throw 'Control Panel services still registered' }
     if (Get-ScheduledTask -TaskName 'CUSTOS Monitor maintenance' -ErrorAction SilentlyContinue) { throw 'Maintenance task still registered' }
-    if (!(Test-Path "$app\data\keys\server.key")) { throw 'Uninstall removed the Monitor key' }
+    if (!(Test-Path "$app\data\keys\server.key")) { throw 'Uninstall removed the Control Panel key' }
 
     # Exercise the other first-install choice on the same disposable runner.
     Move-Item "$app\data" "$env:RUNNER_TEMP\monitor-local-data"
@@ -188,8 +197,15 @@ try {
     if (!(Check connection).StartsWith("$address#")) { throw 'Incorrect LAN connection string' }
     $health = Invoke-RestMethod "$address/api/health" -NoProxy
     $rule = Get-NetFirewallRule -Name 'CustosMonitorPrivate'
-    if ($health.status -ne 'ok' -or $rule.Enabled -ne 'True' -or
+    if ($health.status -ne 'ok' -or $rule.Enabled -ne 'True' -or $rule.DisplayName -ne 'CUSTOS Control Panel' -or
         (Get-NetTCPConnection -LocalPort 33317 -State Listen).LocalAddress -ne '127.0.0.1') { throw 'Incorrect LAN listeners or firewall rule' }
+    Set-NetFirewallRule -Name 'CustosMonitorPrivate' -NewDisplayName 'CUSTOS Monitor'
+    Install $Installer
+    Wait-Health
+    Check-MonitorIcons $address
+    if ((Get-NetFirewallRule -Name 'CustosMonitorPrivate').DisplayName -ne 'CUSTOS Control Panel') {
+        throw 'Upgrade did not rename the LAN firewall rule'
+    }
     Install $uninstall
     Check-MonitorIconsRemoved
     if (Get-NetFirewallRule -Name 'CustosMonitorPrivate' -ErrorAction SilentlyContinue) { throw 'Uninstall left the firewall rule' }

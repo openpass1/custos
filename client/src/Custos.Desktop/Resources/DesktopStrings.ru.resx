@@ -41,10 +41,10 @@
     <value>Сменить сервер…</value>
   </data>
   <data name="MonitorSwitchConfirm" xml:space="preserve">
-    <value>Сменить сервер мониторинга с {0} на {1}? Ещё не отправленные на прежний сервер отчёты будут удалены.</value>
+    <value>Сменить адрес панели управления с {0} на {1}? Неотправленные отчёты для прежнего сервера будут удалены.</value>
   </data>
   <data name="MonitorConnectionChanged" xml:space="preserve">
-    <value>Подключение к Monitor изменилось. Проверьте текущий сервер и повторите действие.</value>
+    <value>Подключение к панели управления изменилось. Проверьте текущий адрес и повторите действие.</value>
   </data>
   <data name="InterfaceLanguage" xml:space="preserve">
     <value>Язык интерфейса</value>

@@ -4,8 +4,8 @@
 
 ## Supported versions
 
-Security fixes go into the latest release of each part: CUSTOS for Windows (`client-v…` releases) and CUSTOS Monitor
-(`server-v…` releases). Please update before reporting a problem in an older version.
+Security fixes go into the latest releases of CUSTOS for Windows (`client-v…`) and CUSTOS Control Panel
+(`server-v…`). Please update before reporting a problem in an older version.
 
 ## Reporting a vulnerability
 
@@ -26,8 +26,8 @@ the Windows service and its pipe, passwords kept for tasks, update packages, and
 
 ## По-русски
 
-Исправления безопасности выходят в последнем выпуске каждой части: CUSTOS для Windows (выпуски `client-v…`) и
-CUSTOS Monitor (выпуски `server-v…`).
+Исправления безопасности выходят в последних версиях CUSTOS для Windows (выпуски `client-v…`) и
+Панели управления CUSTOS (выпуски `server-v…`).
 
 Об уязвимости, пожалуйста, не пишите в открытые Issues. Откройте вкладку
 [Security](https://github.com/openpass1/custos/security), нажмите **Report a vulnerability** и опишите проблему,

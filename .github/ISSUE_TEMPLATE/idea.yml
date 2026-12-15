@@ -8,7 +8,7 @@ body:
       label: Part / Часть
       options:
         - Windows program / Программа для Windows
-        - Monitoring site / Сайт мониторинга
+        - Control Panel / Панель управления
         - custos-helper (Linux)
         - Documentation / Документация
     validations:

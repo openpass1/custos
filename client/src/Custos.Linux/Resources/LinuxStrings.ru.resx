@@ -89,7 +89,7 @@
     <value>CUSTOS для Linux {0}
 
 Команды:
-  custos status            служба, задания и связь с сайтом
+  custos status            служба, задания и связь с панелью управления
   custos run &lt;задание&gt;     запустить задание сейчас (имя или id); custos run --all пропускает Carbonio CE
   custos test &lt;задание&gt;    проверить пути и получить результат (параметры: test --help)
   custos paths &lt;задание&gt;   посмотреть или изменить сокращение путей (параметры: paths --help)
@@ -102,11 +102,11 @@
   custos application help  анализ, согласование и проверка копий приложений
   custos profile help      проверка профилей и управление установленными редакциями
   custos snapshots         можно ли делать снимки томов заданий и что сделать, если нельзя
-  custos connect '&lt;строка&gt;'  подключиться к сайту мониторинга (строка подключения с сайта)
-  custos disconnect        отключиться от сайта
+  custos connect '&lt;строка&gt;'  подключиться по строке из панели управления
+  custos disconnect        отключиться от панели управления
   custos version           версия
 
-Полный редактор заданий доступен в CUSTOS Monitor. Журнал службы: /var/log/custos.</value>
+Полный редактор заданий доступен в Панели управления CUSTOS. Журнал службы: /var/log/custos.</value>
   </data>
   <data name="CliUnknownCommand" xml:space="preserve">
     <value>неизвестная команда «{0}»; список: custos help</value>
@@ -124,10 +124,10 @@
     <value>CUSTOS {0}, служба работает с {1}</value>
   </data>
   <data name="CliStatusSite" xml:space="preserve">
-    <value>Сайт мониторинга: {0}</value>
+    <value>Панель управления: {0}</value>
   </data>
   <data name="CliNoTasks" xml:space="preserve">
-    <value>Заданий пока нет. Создайте задание в CUSTOS Monitor или в окне CUSTOS.</value>
+    <value>Заданий пока нет. Создайте задание в Панели управления CUSTOS или в окне CUSTOS.</value>
   </data>
   <data name="CliTasks" xml:space="preserve">
     <value>Задания (последний запуск → следующий):</value>
@@ -239,25 +239,25 @@ custos paths &lt;имя или ID задания&gt; --shorten on|off
     <value>Останавливаю.</value>
   </data>
   <data name="CliConnectWhat" xml:space="preserve">
-    <value>укажите строку подключения с сайта: custos connect '&lt;строка&gt;'</value>
+    <value>укажите строку подключения из панели управления: custos connect '&lt;строка&gt;'</value>
   </data>
   <data name="CliConnectBadLine" xml:space="preserve">
-    <value>это не строка подключения сайта (адрес#ключ#отпечаток); скопируйте её с сайта ещё раз</value>
+    <value>неверная строка подключения (адрес#ключ#отпечаток). Скопируйте её заново из панели управления</value>
   </data>
   <data name="CliConnectPending" xml:space="preserve">
-    <value>Одобрите компьютер на сайте (раздел «Компьютеры»), после этого он получит задания.</value>
+    <value>Подтвердите компьютер в разделе «Машины» панели управления, чтобы он получил задания.</value>
   </data>
   <data name="CliDisconnected" xml:space="preserve">
-    <value>Отключено от сайта.</value>
+    <value>Компьютер отключён от панели управления.</value>
   </data>
   <data name="CliSiteOff" xml:space="preserve">
-    <value>не подключён</value>
+    <value>не подключена</value>
   </data>
   <data name="CliSiteApproved" xml:space="preserve">
-    <value>подключён</value>
+    <value>на связи</value>
   </data>
   <data name="CliSitePending" xml:space="preserve">
-    <value>ждёт одобрения на сайте</value>
+    <value>ожидается подтверждение</value>
   </data>
   <data name="CliSiteConnecting" xml:space="preserve">
     <value>подключается</value>
@@ -440,7 +440,7 @@ ssh -N -o ExitOnForwardFailure=yes -L 127.0.0.1:{0}:127.0.0.1:{0} USER@SERVER
     <value>пароль программы не введён</value>
   </data>
   <data name="DesktopUpdateUnavailable" xml:space="preserve">
-    <value>Это обновление Linux предназначено только для агента из архива. В Monitor выберите выпуск Linux с пакетами рабочего стола для управляемого обновления.</value>
+    <value>Это обновление Linux предназначено только для агента из архива. В панели управления выберите выпуск Linux с пакетами рабочего стола для управляемого обновления.</value>
   </data>
   <data name="AnalyzeUsage" xml:space="preserve">
     <value>custos analyze [--path /путь]... [--wordpress /сайт]... [--sites /каталог] [--dovecot /папка-конфигурации] [--compare отчёт.json] [--sqlite /файл | --task ИМЯ_ИЛИ_ID [--check-db]] [--json]
@@ -978,7 +978,7 @@ Carbonio CE · Команда sudo custos application inspect --carbonio пок�
 
 Nextcloud 32.0.5 · Используйте --profile nextcloud --root /путь --from ЗАДАНИЕ. Сначала включите обслуживание и остановите запись. Выберите одну базу и локальные назначения. Запуск вручную на сервере. Работу сайта возобновляет администратор.
 
-WordPress и Dovecot · Служба использует сохранённые подключения к БД, локальные назначения, расписание и состояние включения. При включённом удалённом редактировании ключ --monitor разрешает запросить проверку готовности и отдельной командой запустить готовое задание из Monitor.
+WordPress и Dovecot · Служба использует сохранённые подключения к БД, локальные назначения, расписание и состояние включения. При включённом удалённом редактировании ключ --monitor позволяет из панели управления запросить проверку готовности и отдельной командой запустить готовое задание.
 
 При планировании и проверке служба может подключаться к базам данных. Локальная команда check читает наборы копий и может занять время. Код 2 означает, что нужно проверить задание или копию. До первого запуска для кода 0 достаточно готовности задания.</value>
   </data>
@@ -1010,10 +1010,10 @@ WordPress и Dovecot · Служба использует сохранённые
     <value>Локальные назначения</value>
   </data>
   <data name="AppTaskRemote" xml:space="preserve">
-    <value>При включённом удалённом редактировании из Monitor можно проверить готовность без чтения копий и отдельно запустить готовое задание.</value>
+    <value>При включённом удалённом редактировании из панели управления можно проверить готовность без чтения копий и отдельно запустить готовое задание.</value>
   </data>
   <data name="AppTaskLocal" xml:space="preserve">
-    <value>Проверки и запуск из Monitor отключены.</value>
+    <value>Проверки и запуск из панели управления отключены.</value>
   </data>
   <data name="AppTaskRisk" xml:space="preserve">
     <value>Полная выгрузка базы, настройки и права доступа могут содержать секреты. Защитите каждое назначение. Полные копии записываются обычными файлами без шифрования, снимков и автоматического удаления старых копий. После восстановления проверьте пути и создайте символьные ссылки вручную.</value>
@@ -1064,7 +1064,7 @@ WordPress и Dovecot · Служба использует сохранённые
     <value>Проверяем локальную конфигурацию Carbonio CE и читаем наборы копий. Это может занять время.</value>
   </data>
   <data name="AppStrictManual" xml:space="preserve">
-    <value>Локальный администратор запускает задание отдельно командой sudo custos run ID или подтверждает запуск в Linux Desktop. Расписание, массовый запуск (--all), проверка и запуск из Monitor отключены.</value>
+    <value>Локальный администратор запускает задание отдельно командой sudo custos run ID или подтверждает запуск в Linux Desktop. Расписание, массовый запуск (--all), проверка и запуск из панели управления отключены.</value>
   </data>
   <data name="AppStrictRisk" xml:space="preserve">
     <value>CUSTOS читает файлы и базы из единого физического снимка корневого тома (классический LVM, ext4 или XFS) без остановки служб. Состояние данных соответствует внезапному отключению питания. Прежде чем полагаться на копию, проверьте восстановление на изолированном клоне.

@@ -19,7 +19,7 @@ unchanged from the official 7-Zip installer, see [client/installer/7-zip.json](c
 libraries listed in [client/THIRD-PARTY-NOTICES.txt](client/THIRD-PARTY-NOTICES.txt) and the .NET Desktop Runtime
 installer by Microsoft. They keep their authors' signatures where they have them.
 
-The monitoring site (CUSTOS Monitor) and custos-helper are scripts (PHP and bash) and are not code-signed. Check them,
+CUSTOS Control Panel and custos-helper are scripts (PHP and bash) and are not code-signed. Check them,
 like every file of a release, with `SHA256SUMS.txt` (see [Checking a download](README.md#checking-a-download)).
 
 ## How signed files are made
@@ -68,7 +68,7 @@ Right-click the file in Explorer → Properties → Digital Signatures. The sign
 репозитория: `Custos.exe`, `CustosService.exe`, `Custos.Updater.exe`, `Custos.Core.dll` (в установщике и в пакете
 обновления `custos-<версия>.zip`). Файлы других авторов этот проект не подписывает: `7z.dll` из официального
 установщика 7-Zip, библиотеки из [client/THIRD-PARTY-NOTICES.txt](client/THIRD-PARTY-NOTICES.txt) и установщик .NET
-Desktop Runtime от Microsoft; у них остаются подписи их авторов, если они есть. Сайт мониторинга и custos-helper — это
+Desktop Runtime от Microsoft; у них остаются подписи их авторов, если они есть. Панель управления CUSTOS и custos-helper — это
 скрипты (PHP и bash), их проверяют по `SHA256SUMS.txt`.
 
 **Как получаются подписанные файлы.** Каждый выпуск собирает GitHub Actions из исходного кода этого репозитория

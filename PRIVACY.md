@@ -15,8 +15,9 @@ The program sends data only:
   sent there, and whether it is encrypted, is set in each task.
 - **To the cloud drive service while you add a cloud account.** This is the sign-in (OAuth) at Google, Yandex or
   Dropbox.
-- **To the monitoring site that you connect it to** (Settings → Monitoring server). It sends the state of the
-  computer, its tasks, and the results and logs of its runs, as described in [docs/protocol.md](docs/protocol.md).
+- **To CUSTOS Control Panel, if connected** (Settings → All settings… → Control Panel, called **Monitoring server**
+  in 1.x). It sends the state of the computer, its tasks, and the results and logs of its runs, as described in
+  [docs/protocol.md](docs/protocol.md).
 - **To GitHub, when an administrator presses the 7-Zip update button.** The program downloads 7-Zip from
   [github.com/ip7z/7zip](https://github.com/ip7z/7zip).
 - **To GitHub, once a day. This is on by default.** The service asks `api.github.com` whether a new CUSTOS version is
@@ -25,7 +26,7 @@ The program sends data only:
     the computer's IP address, as with any web request.
   - A new version is downloaded only when an administrator presses **Update**.
   - To turn the check off, go to **Settings → Updates** and clear **Check GitHub for new versions once a day**.
-  - When connected to Monitor, the service gets the update version from the site. For a managed Linux Desktop
+  - When connected to the panel, the service gets the update version from the site. For a managed Linux Desktop
     upgrade, the packaged service downloads the matching DEB or RPM from GitHub Releases. GitHub receives the
     client's IP address and the requested package name, which identifies its version, format and architecture.
 
@@ -37,7 +38,9 @@ encrypted with Windows DPAPI. Logs and the run history are kept there too.
 
 The installer shows a short version of this section before it installs the program.
 
-## CUSTOS Monitor (the site)
+<a id="custos-monitor-the-site"></a>
+
+## CUSTOS Control Panel (the site)
 
 The site runs on your server and keeps its data in your database. It sends data only:
 
@@ -70,7 +73,8 @@ The data that you keep at a cloud drive, a remote server or Telegram falls under
   Яндекс Диск и Dropbox; Linux-серверы через custos-helper; серверы баз данных для дампов. Что туда уходит и шифруется
   ли, задаётся в каждом задании.
 - **В облачный сервис, пока вы добавляете учётную запись облака.** Это вход (OAuth) в Google, Яндекс или Dropbox.
-- **На сайт мониторинга, к которому вы её подключили** («Настройки» → «Сервер мониторинга»). Она отправляет состояние
+- **В Панель управления CUSTOS, если она подключена** («Настройки» → «Все настройки…» → «Панель управления»,
+  в версиях 1.x — «Сервер мониторинга»). Программа отправляет состояние
   компьютера, его задания, итоги и журналы запусков, как описано в [docs/protocol.md](docs/protocol.md).
 - **На GitHub, когда администратор нажимает кнопку обновления 7-Zip.** Программа скачивает 7-Zip с
   [github.com/ip7z/7zip](https://github.com/ip7z/7zip).
@@ -81,7 +85,7 @@ The data that you keep at a cloud drive, a remote server or Telegram falls under
   - Новая версия скачивается, только когда администратор нажмёт «Обновить».
   - Чтобы выключить проверку, откройте «Настройки» → «Обновления» и снимите «Проверять новые версии на GitHub раз в
     день».
-  - При подключении к Monitor служба получает версию обновления с сайта. Для обновления Linux Desktop пакетная
+  - При подключении к панели служба получает версию обновления с сайта. Для обновления Linux Desktop пакетная
     служба скачивает DEB или RPM из GitHub Releases. GitHub получает IP-адрес машины и имя запрошенного файла,
     по которому видны версия, формат пакета и архитектура.
 
@@ -93,7 +97,9 @@ The data that you keep at a cloud drive, a remote server or Telegram falls under
 
 Краткую версию этого раздела установщик показывает до установки программы.
 
-### CUSTOS Monitor (сайт)
+<a id="custos-monitor-сайт"></a>
+
+### Панель управления CUSTOS (сайт)
 
 Сайт работает на вашем сервере и хранит данные в вашей базе. Он отправляет данные только:
 

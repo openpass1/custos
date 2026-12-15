@@ -1,5 +1,5 @@
 <?php
-// CUSTOS Monitor configuration.
+// CUSTOS Control Panel configuration.
 // Copy this file to config.php next to it and fill in the values. config.php is not overwritten by updates.
 
 return [

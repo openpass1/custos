@@ -167,6 +167,7 @@ final class WebTest extends TestCase
         [$status, $body] = $this->post('/login', ['login' => 'admin', 'password' => 'wrong']);
         $this->assertSame(200, $status);
         $this->assertStringContainsString('Неверный логин или пароль', $body);
+        $this->assertStringContainsString('Панель управления CUSTOS ' . \Custos\App::VERSION, $body);
 
         [$status] = $this->http('POST', '/login', ['login' => 'admin', 'password' => self::PASSWORD]);
         $this->assertSame(400, $status, 'a form without the CSRF token is refused');
@@ -323,6 +324,12 @@ final class WebTest extends TestCase
         [$status, $tasks] = $this->http('GET', '/tasks');
         $this->assertSame(200, $status);
         $this->assertStringContainsString('<h1>Задания</h1>', $tasks);
+        $this->assertStringContainsString('aria-label="Машины и задания"', $tasks);
+        $this->assertStringContainsString('href="/agents/' . $agentId . '/tasks/new"', $tasks);
+        $this->assertStringContainsString('action="/agents/' . $agentId . '/tasks/' . $taskId . '/run"', $tasks);
+        $this->assertStringContainsString('name="back" value="tasks"', $tasks);
+        $this->assertMatchesRegularExpression('#class="note task-desc" title="[^"]+ · [^"]+">[^<]+</div>#', $tasks);
+        $this->assertDoesNotMatchRegularExpression('#class="note task-desc" title="[^"]+">[^<]* · без сжатия#', $tasks);
         $this->assertMatchesRegularExpression('#aria-current="page">(?:(?!</a>).)*<span class="nav-label">Машины</span>#', $tasks,
             'the task list belongs to the machines in the menu');
         // What the menu needs to answer a click at once (app.js): the name of each section, both forms of its icon,
@@ -348,6 +355,7 @@ final class WebTest extends TestCase
         $this->assertSame($sorted, $ranks);
         [, $agents] = $this->http('GET', '/agents');
         $this->assertStringContainsString('href="/tasks"', $agents, 'the machine list links to all tasks');
+        $this->assertMatchesRegularExpression('#data-search="web-pc-01 [^"]*documents#', $agents);
 
         [$status, $day] = $this->http('GET', '/runs?hours=24');
         $this->assertSame(200, $status);
@@ -386,7 +394,7 @@ final class WebTest extends TestCase
         [, $machine] = $this->http('GET', "/agents/$agentId");
         $this->assertStringContainsString('class="toasts"', $machine, 'the message waits for the page the person opens');
         foreach (['/agents' => ['pending', 'chips', 'list'], "/agents/$agentId/tasks/$taskId" => ['head', 'state', 'problems', 'slots', 'runs', 'commands'],
-                  '/tasks' => ['chips', 'list'], '/runs' => ['list'], '/problems' => ['open', 'closed'], '/notices' => ['head', 'list'],
+                  '/tasks' => ['create-task', 'chips', 'list'], '/runs' => ['list'], '/problems' => ['open', 'closed'], '/notices' => ['head', 'list'],
                   '/updates' => ['site', 'machines', 'package-agent', 'package-linux', 'package-7zip', 'installer-client', 'installer-desktop', 'saved-files'],
                   "/agents/$agentId/settings" => ['state', 'form']] as $path => $parts) {
             [$status, $page] = $this->http('GET', $path, null, ['X-Custos-Live: 1']);
@@ -493,6 +501,15 @@ final class WebTest extends TestCase
 
             $db->exec('UPDATE agents SET allow_remote_edit = 0 WHERE id = ?', [$row['agent_id']]);
             $this->assertStringNotContainsString('/edit#task-destinations', $page());
+            $this->assertStringContainsString('Посмотреть настройки', $page());
+            [, $allTasks] = $this->http('GET', '/tasks');
+            $this->assertStringNotContainsString('/agents/' . $row['agent_id'] . '/tasks/new', $allTasks);
+            $this->assertStringNotContainsString('action="' . $url . '/delete"', $allTasks);
+            $this->assertStringContainsString('href="' . $url . '/edit"', $allTasks, 'settings can still be inspected');
+            [$code, , $headers] = $this->post("$url/disable", ['back' => 'tasks']);
+            $this->assertSame(303, $code);
+            $this->assertStringEndsWith('/tasks', $headers['location']);
+            $this->assertStringContainsString('агент отклонит изменения', $this->http('GET', '/tasks')[1]);
             $report['unresolved_issues'] = 0;
             $publish([$report]);
             $this->assertStringContainsString('Все конфликты учтены сокращением', $page());
@@ -745,11 +762,11 @@ final class WebTest extends TestCase
     public function testReleasesFromTheSite(): void
     {
         [, $notices] = $this->http('GET', '/notices');
-        $this->assertStringContainsString('Вышла новая версия сайта 9.9.0 (установлена ' . \Custos\App::VERSION . ')', $notices);
+        $this->assertStringContainsString('Доступна версия панели 9.9.0 (установлена ' . \Custos\App::VERSION . ')', $notices);
         $this->assertStringContainsString('Вышла программа CUSTOS 1.2.3.', $notices);
 
         [, $updates] = $this->http('GET', '/updates');
-        $this->assertStringContainsString('Обновить сайт до 9.9.0', $updates);
+        $this->assertStringContainsString('Обновить панель до 9.9.0', $updates);
         $this->assertStringContainsString('https://github.example/releases/server-v9.9.0', $updates);
         $this->assertStringNotContainsString('9.10.0', $updates, 'pre-releases are skipped');
         $this->assertStringContainsString('action="/updates/releases/client"', $updates);
@@ -838,7 +855,7 @@ final class WebTest extends TestCase
 
         [$status] = $this->post('/updates/releases/check', []);
         $this->assertSame(303, $status);
-        $this->assertStringContainsString('Вышла версия сайта 9.9.0.', $this->http('GET', '/updates')[1]);
+        $this->assertStringContainsString('Вышла версия панели 9.9.0.', $this->http('GET', '/updates')[1]);
 
         // Queued, shown, and taken back before any cron pass could run it.
         [$status] = $this->post('/updates/site/install', ['release_selection' => 'stable:9.9.0:stable']);
@@ -846,12 +863,12 @@ final class WebTest extends TestCase
         [, $updates] = $this->http('GET', '/updates');
         $this->assertStringContainsString('Обновление до 9.9.0 начнётся в течение минуты.', $updates);
         $this->assertStringContainsString('Обновление до 9.9.0 ждёт запуска', $updates);
-        $this->assertStringNotContainsString('Обновить сайт до 9.9.0', $updates, 'one update at a time');
+        $this->assertStringNotContainsString('Обновить панель до 9.9.0', $updates, 'one update at a time');
         [$status] = $this->post('/updates/site/cancel', []);
         $this->assertSame(303, $status);
         [, $updates] = $this->http('GET', '/updates');
         $this->assertStringContainsString('Обновление до 9.9.0 отменено', $updates);
-        $this->assertStringContainsString('Обновить сайт до 9.9.0', $updates);
+        $this->assertStringContainsString('Обновить панель до 9.9.0', $updates);
         [, $audit] = $this->http('GET', '/audit');
         $this->assertStringContainsString('запрошено обновление сайта', $audit);
         $this->assertStringContainsString('отменено обновление сайта', $audit);
@@ -872,7 +889,7 @@ final class WebTest extends TestCase
         try {
             [$status, $page, $headers] = $this->http('GET', '/agents');
             $this->assertSame(503, $status);
-            $this->assertStringContainsString('Сайт обновляется до версии 9.9.0', $page);
+            $this->assertStringContainsString('Панель обновляется до версии 9.9.0', $page);
             $this->assertSame('1', $headers['x-custos-maintenance'] ?? null);
             $this->assertSame('30', $headers['retry-after'] ?? null);
             [$status, $json] = $this->http('POST', '/api/v1/heartbeat', '{}');
@@ -970,7 +987,7 @@ final class WebTest extends TestCase
         $this->assertSame(0, $code, $output);
         [, $updates] = $this->http('GET', '/updates');
         $this->assertStringContainsString('Выбран стабильный канал выпусков GitHub.', $updates);
-        $this->assertStringContainsString('Обновить сайт до 9.9.0', $updates);
+        $this->assertStringContainsString('Обновить панель до 9.9.0', $updates);
         $this->assertStringContainsString('action="/updates/releases/linux"', $updates, 'a stored but unassigned preview does not hide the stable ZIP');
         $this->assertStringNotContainsString('action="/updates/linux/1.2.5/current"', explode('id="saved-files"', $updates)[0]);
         $this->assertSame(303, $this->post('/updates/linux/1.2.5/current', [])[0]);
@@ -1105,6 +1122,7 @@ final class WebTest extends TestCase
         [, $home, $headers] = $this->http('GET', '/');
         $this->assertStringContainsString('<html lang="en" data-theme="dark"', $home);
         $this->assertSame('en', $headers['content-language']);
+        $this->assertStringContainsString('CUSTOS Control Panel', $home);
         $this->assertStringContainsString('Results for 30 days', $home);
         $this->assertMatchesRegularExpression('/name="theme" value="dark" aria-pressed="true"/', $home);
         // The colour scheme: a form sends only it, the theme and language stay; an unknown one is the base scheme.
@@ -1514,8 +1532,11 @@ final class WebTest extends TestCase
         $this->assertSame(200, $config->status, $config->body);
         $this->assertSame(404, $this->http('GET', $url)[0]);
         $this->assertStringNotContainsString($url, $this->http('GET', $taskUrl)[1]);
+        $this->assertStringNotContainsString($url, $this->http('GET', '/tasks')[1]);
         $this->assertSame(200, $heartbeat()->status);
         $this->assertStringContainsString($url, $this->http('GET', $taskUrl)[1]);
+        $this->assertStringContainsString($url, $this->http('GET', '/tasks')[1]);
+        $this->assertStringContainsString("href=\"/agents/$agent/tasks/$otherTask\"", $this->http('GET', $taskUrl)[1]);
         $this->assertSame(303, $this->anonymous('GET', $url)[0]);
         $this->assertSame(400, $this->http('POST', "$url/list", [])[0]);
         $this->assertSame(303, $this->post("$url/list", [])[0]);
@@ -1930,7 +1951,10 @@ final class WebTest extends TestCase
         $ready = ['readiness' => 'ready', 'reason' => null];
         $this->assertSame(200, $beat($ready)->status);
         $this->assertStringContainsString("$url/run", $this->http('GET', $url)[1]);
-        $this->assertSame(303, $this->post("$url/run", $fields)[0]);
+        $this->assertStringContainsString("$url/run", $this->http('GET', '/tasks')[1]);
+        [$code, , $headers] = $this->post("$url/run", $fields + ['back' => 'tasks']);
+        $this->assertSame(303, $code);
+        $this->assertStringEndsWith('/tasks', $headers['location']);
         $run = $beat($ready)->data()['commands'][0];
         $this->assertSame('task.run', $run['kind']);
         $this->assertSame($commands[0]['payload'], $run['payload']);
@@ -1989,7 +2013,7 @@ final class WebTest extends TestCase
                     'readiness' => 'ready', 'destinations' => [['destination_id' => $dest, 'state' => 'verified']]]],
             ]);
             $this->assertSame(200, $beat->status, $beat->body);
-            foreach ([$url, "/agents/$agent"] as $path) {
+            foreach ([$url, "/agents/$agent", '/tasks'] as $path) {
                 [$status, $page] = $this->http('GET', $path);
                 $this->assertSame(200, $status);
                 $this->assertStringContainsString('Carbonio CE', $page);

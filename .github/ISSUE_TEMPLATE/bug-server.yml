@@ -1,6 +1,6 @@
-name: Bug on the monitoring site / Ошибка на сайте мониторинга
-description: Something in CUSTOS Monitor does not work as it should. / Что-то на сайте CUSTOS Monitor работает не так.
-title: "[Site] "
+name: Control Panel bug / Ошибка в панели управления
+description: CUSTOS Control Panel (formerly Monitor) / Панель управления CUSTOS (ранее Monitor)
+title: "[Control Panel] "
 labels: [bug]
 body:
   - type: markdown
@@ -11,7 +11,7 @@ body:
   - type: input
     id: version
     attributes:
-      label: Site version / Версия сайта
+      label: Control Panel version / Версия панели управления
       description: Shown at the bottom of every page. / Видна внизу каждой страницы.
       placeholder: 1.0.0
     validations:

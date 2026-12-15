@@ -1,4 +1,4 @@
-/* CUSTOS Monitor in Material Design 3.
+/* CUSTOS Control Panel in Material Design 3.
    Colours: the M3 "tonal spot" scheme of the site's blue (#2457c5) with neutral grey surfaces (its neutral palettes at
    chroma 0 and 2, without the blue-violet tint), the same "neutral grey" as the trial Windows window; green and amber
    are harmonised to the blue for "ok" and "warning". Four more schemes of the program window (graphite, blue, warm,
@@ -687,6 +687,30 @@ td.row-actions { width: 1%; white-space: nowrap; text-align: right; vertical-ali
 td.row-actions > form, td.row-actions > details { display: inline-block; vertical-align: middle; margin-left: 4px; }
 td.pills { line-height: 28px; }
 .task-desc { max-width: 34ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* Allow for both rail widths. Keep the task and its actions together when seven columns no longer fit. */
+#task-list { container-type: inline-size; }
+@media (min-width: 641px) {
+    #task-list td:first-child { overflow-wrap: anywhere; }
+    #task-list td:nth-child(2) { white-space: normal; overflow-wrap: anywhere; }
+    #task-list .task-desc { max-width: min(34ch, 21cqw); }
+    @container (max-width: 1100px) {
+        #task-list :is(th, td) { padding-inline: 4px; }
+        #task-list td .note:not(.task-desc) { white-space: normal; }
+    }
+    @container (max-width: 960px) {
+        #task-list table, #task-list tbody { display: block; }
+        #task-list thead { display: none; }
+        #task-list tr[data-key] { display: grid; align-items: start; gap: 8px 12px; padding-block: 12px;
+            grid-template-columns: repeat(2, minmax(0, 1fr)) minmax(0, 1.25fr) auto; }
+        #task-list tr[data-key] + tr { border-top: 1px solid var(--md-outline-variant); }
+        #task-list td { padding: 0; border: 0; min-width: 0; white-space: normal; overflow-wrap: anywhere; }
+        #task-list td:first-child { grid-column: span 2; }
+        #task-list .task-desc { max-width: none; }
+        #task-list .card-side { grid-area: 1 / 3; align-self: center; }
+        #task-list .row-actions { grid-area: 1 / 4; width: auto; white-space: nowrap; }
+        #task-list td[data-label]::before { content: attr(data-label); display: block; color: var(--md-on-surface-variant); font-size: 12px; }
+    }
+}
 .panel > .table-wrap:first-child { margin-top: -4px; }
 form.stack > .table-wrap { align-self: stretch; min-width: 0; }
 table.compact td { padding: 6px 8px; }
@@ -915,6 +939,9 @@ button.chip[aria-pressed="true"] { --btn-bg: var(--md-secondary-container); --bt
 button.chip[aria-pressed="true"] b { color: inherit; }
 button.chip[disabled] { opacity: .45; }
 .chips { display: flex; flex-wrap: wrap; gap: 8px; }
+@media (max-width: 839px) {
+    .list-tools button.chip:disabled[aria-pressed="false"] { display: none; }
+}
 
 /* ---------------------------------------------------------------------------------------------------------------------
    Fields: outlined; the label sits in a notch of the frame (app.js moves the text of a short label there; a long one
@@ -1114,6 +1141,18 @@ h2.with-link { display: flex; flex-wrap: wrap; align-items: baseline; justify-co
 .tabs a:active { background: color-mix(in srgb, var(--md-on-surface) 12%, transparent); }
 .tabs a.active { color: var(--md-primary); }
 .tabs a.active::after { content: ""; position: absolute; left: 12px; right: 12px; bottom: 0; height: 3px; border-radius: 3px 3px 0 0; background: var(--md-primary); }
+.fleet-head { margin-bottom: 16px; }
+.fleet-views { margin: 0; border: 0; }
+.fleet-views a { padding: 0 12px; font-size: clamp(18px, 2.2vw, 24px); font-weight: 400; }
+.fleet-views h1 { font: inherit; }
+.fleet-views a.active { font-weight: 500; }
+.fleet-picker > .dropdown-menu { max-height: min(52vh, 26rem); max-width: min(24rem, 85vw); overflow: auto; overscroll-behavior: contain; white-space: normal; }
+.fleet-picker > .dropdown-menu > strong { padding: 8px 16px; }
+.fleet-picker .menu-item { flex: none; flex-wrap: wrap; white-space: normal; overflow-wrap: anywhere; padding-block: 8px; gap: 2px 8px; }
+.fleet-picker .menu-item small { color: var(--md-on-surface-variant); }
+.fleet-picker .menu-item .badge { margin-left: auto; }
+.crumbs details.fleet-picker > summary { --btn-bg: transparent; --btn-fg: var(--md-primary); min-height: 36px; padding: 0 8px; gap: 4px; }
+.crumbs details.fleet-picker { margin-left: auto; }
 
 .pager { display: flex; flex-wrap: wrap; gap: 4px; margin: 16px 0; }
 .pager a, .pager span { display: inline-flex; align-items: center; justify-content: center; min-width: 36px; height: 36px; padding: 0 8px; border-radius: 18px;
@@ -1282,7 +1321,7 @@ a.heat:hover { position: relative; z-index: 1; transform: scale(1.25); outline: 
 .list-tools { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px 16px; margin-bottom: 16px; }
 .list-tools-end { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; }
 .list-tools-end form { display: inline-flex; margin: 0; }
-input.list-search { width: 15rem; max-width: 100%; }
+input.list-search { width: 18rem; max-width: 100%; }
 .versions-grid { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); gap: 0 16px; align-items: start; }
 .machine-list { display: flex; flex-direction: column; gap: 6px; width: 100%; max-height: 320px; overflow-y: auto; padding: 10px 14px; border: 1px solid var(--md-outline-variant); border-radius: 12px; }
 form.stack .machine-list label { flex-direction: row; }

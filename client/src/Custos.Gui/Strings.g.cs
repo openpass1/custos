@@ -41,7 +41,7 @@ static partial class Strings
     /// <summary>The service closed the connection.</summary>
     public static string ProblemConnectionLost => Get(nameof(ProblemConnectionLost));
 
-    /// <summary>Server not connected — working standalone</summary>
+    /// <summary>Control Panel disconnected — running independently</summary>
     public static string ServerNotConnected => Get(nameof(ServerNotConnected));
 
     /// <summary>administrator</summary>
@@ -290,7 +290,7 @@ static partial class Strings
     /// <summary>{0}, {1}</summary>
     public static string CardChangedBy => Get(nameof(CardChangedBy));
 
-    /// <summary>monitoring site ({0})</summary>
+    /// <summary>Control Panel ({0})</summary>
     public static string CardChangedOnServer => Get(nameof(CardChangedOnServer));
 
     /// <summary>Time</summary>
@@ -1205,7 +1205,7 @@ static partial class Strings
     /// <summary>Backup diagnostics (Debug)</summary>
     public static string DebugLogging => Get(nameof(DebugLogging));
 
-    /// <summary>New runs log timings, sizes, memory use and error codes under Run history. If Monitor is connected, it can ...</summary>
+    /// <summary>New runs log timings, sizes, memory use and error codes under Run history. If connected, the Control Panel ...</summary>
     public static string DebugLoggingHelp => Get(nameof(DebugLoggingHelp));
 
     /// <summary>Keep logs, days:</summary>
@@ -1328,7 +1328,7 @@ static partial class Strings
     /// <summary>Once more:</summary>
     public static string PasswordAgain => Get(nameof(PasswordAgain));
 
-    /// <summary>At least {0} characters. Only a hash of it is kept. If it is forgotten, remove it on the monitoring site, o...</summary>
+    /// <summary>At least {0} characters. Only a hash of it is kept. If it is forgotten, remove it in the Control Panel, or ...</summary>
     public static string PasswordSetNote => Get(nameof(PasswordSetNote));
 
     /// <summary>The two passwords differ.</summary>
@@ -1802,7 +1802,7 @@ static partial class Strings
     /// <summary>The check is off.</summary>
     public static string UpdatesOff => Get(nameof(UpdatesOff));
 
-    /// <summary>This computer is connected to a monitoring site: new versions come from the site.</summary>
+    /// <summary>This computer receives CUSTOS updates through the Control Panel.</summary>
     public static string UpdatesManagedBySite => Get(nameof(UpdatesManagedBySite));
 
     /// <summary>Archiver</summary>
@@ -2156,19 +2156,19 @@ static partial class Strings
     /// <summary>Schedule, archive, destinations and retention are set on the other pages, as for any task.</summary>
     public static string RemoteNextPages => Get(nameof(RemoteNextPages));
 
-    /// <summary>Server: connected — {0}</summary>
+    /// <summary>Control Panel connected — {0}</summary>
     public static string ServerOnline => Get(nameof(ServerOnline));
 
-    /// <summary>Server: waiting for approval on the site — {0}</summary>
+    /// <summary>Awaiting approval in the Control Panel — {0}</summary>
     public static string ServerPending => Get(nameof(ServerPending));
 
-    /// <summary>Server: this computer is disabled on the site — {0}</summary>
+    /// <summary>Computer disabled in the Control Panel — {0}</summary>
     public static string ServerDisabled => Get(nameof(ServerDisabled));
 
-    /// <summary>Server: connecting to {0}…</summary>
+    /// <summary>Connecting to the Control Panel at {0}…</summary>
     public static string ServerConnecting => Get(nameof(ServerConnecting));
 
-    /// <summary>No connection to the server for {0} min</summary>
+    /// <summary>No connection to the Control Panel for {0} min</summary>
     public static string ServerOffline => Get(nameof(ServerOffline));
 
     /// <summary>{0} report waiting to be sent</summary>
@@ -2180,10 +2180,10 @@ static partial class Strings
     /// <summary>{0} reports waiting to be sent</summary>
     public static string ServerReportsMany => Get(nameof(ServerReportsMany));
 
-    /// <summary>Server {0}: {1}</summary>
+    /// <summary>Control Panel at {0}: {1}</summary>
     public static string ServerProblem => Get(nameof(ServerProblem));
 
-    /// <summary>Monitoring server</summary>
+    /// <summary>Control Panel</summary>
     public static string SettingsServer => Get(nameof(SettingsServer));
 
     /// <summary>(«{0}»)</summary>
@@ -2192,7 +2192,7 @@ static partial class Strings
     /// <summary>Connection line:</summary>
     public static string ServerLineLabel => Get(nameof(ServerLineLabel));
 
-    /// <summary>The line is copied on the site: Settings → Connecting agents. It holds the address of the site and the regi...</summary>
+    /// <summary>In the CUSTOS Control Panel, go to Connect → Desktop client and copy the connection line. It contains the a...</summary>
     public static string ServerLineHelp => Get(nameof(ServerLineHelp));
 
     /// <summary>Connect</summary>
@@ -2201,13 +2201,13 @@ static partial class Strings
     /// <summary>Reset the binding to the server…</summary>
     public static string ServerResetButton => Get(nameof(ServerResetButton));
 
-    /// <summary>Forget the server {0}? The program goes on working on its own; reports not yet sent are dropped. To connect...</summary>
+    /// <summary>Forget the server at {0}? The program will continue to run independently. Unsent reports will be deleted. T...</summary>
     public static string ServerResetConfirm => Get(nameof(ServerResetConfirm));
 
-    /// <summary>The connection line is accepted; the computer registers on the server now. If the server asks for approval,...</summary>
+    /// <summary>Connection line accepted. This computer is registering with the server. If approval is required, open Machi...</summary>
     public static string ServerConnectDone => Get(nameof(ServerConnectDone));
 
-    /// <summary>Only an administrator of this computer can connect it to a server or reset the binding.</summary>
+    /// <summary>Only an administrator of this computer can connect it to the Control Panel or reset the connection.</summary>
     public static string ServerAdminOnly => Get(nameof(ServerAdminOnly));
 
     /// <summary>Key fingerprints: server {0}, this computer {1}</summary>
@@ -2219,10 +2219,10 @@ static partial class Strings
     /// <summary>Reports waiting to be sent: {0}</summary>
     public static string ServerWaiting => Get(nameof(ServerWaiting));
 
-    /// <summary>Paste the connection line from the site (Settings → Connecting agents).</summary>
+    /// <summary>Paste the connection line from the Control Panel (Connect → Desktop client).</summary>
     public static string ServerLineRequired => Get(nameof(ServerLineRequired));
 
-    /// <summary>This does not look like a connection line. Copy it on the site whole (Settings → Connecting agents): the ad...</summary>
+    /// <summary>This connection line is invalid. In the Control Panel, go to Connect → Desktop client and copy the entire l...</summary>
     public static string ServerLineBad => Get(nameof(ServerLineBad));
 
     /// <summary>Server: {0}</summary>
@@ -2231,13 +2231,13 @@ static partial class Strings
     /// <summary>Paste from the clipboard</summary>
     public static string ServerPasteTip => Get(nameof(ServerPasteTip));
 
-    /// <summary>The clipboard holds no text. Copy the connection line on the site (Settings → Connecting agents) and press ...</summary>
+    /// <summary>The clipboard contains no text. In the Control Panel, go to Connect → Desktop client, copy the connection l...</summary>
     public static string ServerPasteEmpty => Get(nameof(ServerPasteEmpty));
 
     /// <summary>Allow the server to change tasks</summary>
     public static string AllowRemoteEdit => Get(nameof(AllowRemoteEdit));
 
-    /// <summary>When it is on, tasks, accounts and settings can be changed from the site. When it is off, the site only sho...</summary>
+    /// <summary>Allow changes to tasks, accounts and settings from the Control Panel. If this is off, you can still view th...</summary>
     public static string AllowRemoteEditHelp => Get(nameof(AllowRemoteEditHelp));
 
     /// <summary>SFTP server</summary>

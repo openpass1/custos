@@ -1,6 +1,6 @@
 <?php
 
-// Installs CUSTOS Monitor or completes an existing installation. Safe to run again: existing keys, users
+// Installs CUSTOS Control Panel or completes an existing installation. Safe to run again: existing keys, users
 // and the registration key are kept.
 //
 //   php bin/install.php                       asks for the first administrator's login and password

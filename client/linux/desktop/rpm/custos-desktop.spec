@@ -25,7 +25,7 @@ Recommends:     cifs-utils, lvm2, btrfs-progs, xfsprogs, xdg-desktop-portal, gtk
 
 %description
 CUSTOS runs scheduled backups through its systemd service. The desktop client
-manages tasks, shows logs and connects the agent to CUSTOS Monitor.
+manages tasks, shows logs and connects the agent to the CUSTOS Control Panel.
 
 %install
 mkdir -p "%{buildroot}"

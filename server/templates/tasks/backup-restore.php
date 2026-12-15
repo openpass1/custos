@@ -7,7 +7,8 @@ use Custos\Domain\Agents;
 $taskUrl = '/agents/' . $agent['id'] . '/tasks/' . $task['id'];
 $restoreUrl = $taskUrl . '/backup-restore';
 ?>
-<p class="crumbs"><a href="<?= e(url('/agents/' . $agent['id'])) ?>"><?= e(Agents::name($agent)) ?></a> ›
+<p class="crumbs"><a href="<?= e(url('/tasks')) ?>" data-list-return><?= e(t('tasks.list.link')) ?></a> ·
+    <a href="<?= e(url('/agents/' . $agent['id'])) ?>"><?= e(Agents::name($agent)) ?></a> ›
     <a href="<?= e(url($taskUrl)) ?>"><?= e($task['name']) ?></a></p>
 <h1><?= e(t('restore.title')) ?></h1>
 <p><?= e(t('restore.intro')) ?></p>

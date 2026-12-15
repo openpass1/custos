@@ -51,7 +51,7 @@ $initial = $user === null ? '' : mb_strtoupper(mb_substr((string) $user['login']
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <meta name="color-scheme" content="<?= $theme === 'auto' ? 'light dark' : e($theme) ?>">
-    <title><?= e($title) ?> · <?= e($serverName) ?></title>
+    <title><?= e($title) ?> · <?= e($serverName === 'CUSTOS' ? t('product.name') : $serverName) ?></title>
     <?php include __DIR__ . '/_icons.php' ?>
     <?php foreach ($fonts as $font): ?>
         <link rel="preload" href="<?= e(url('/assets/fonts/' . $font . '.woff2')) ?>" as="font" type="font/woff2" crossorigin>
@@ -64,7 +64,8 @@ $initial = $user === null ? '' : mb_strtoupper(mb_substr((string) $user['login']
         <script src="<?= e(asset($script)) ?>" defer></script>
     <?php endforeach ?>
 </head>
-<body class="<?= $user === null ? 'no-user' : 'with-rail' ?>" data-icons="<?= e(asset('icons.svg')) ?>">
+<body class="<?= $user === null ? 'no-user' : 'with-rail' ?>" data-icons="<?= e(asset('icons.svg')) ?>"
+      <?php if ($user !== null): ?>data-list-session="<?= e(substr(hash('sha256', 'lists:' . $view->session->csrf()), 0, 16)) ?>"<?php endif ?>>
 <?php if ($user !== null): ?>
 <nav class="rail" aria-label="<?= e(t('nav.menu')) ?>">
     <a class="brand" href="<?= e(url('/')) ?>" title="<?= e($serverName) ?>"><span class="brand-mark"><img src="<?= e($brandIconUrl) ?>" alt="" width="24" height="24"></span><span class="brand-name"><?= e($serverName) ?></span></a>
@@ -150,7 +151,7 @@ $initial = $user === null ? '' : mb_strtoupper(mb_substr((string) $user['login']
     <?php endif ?>
     <?= $content ?>
 </main>
-<footer data-version="<?= e(\Custos\App::VERSION) ?>">CUSTOS Monitor <?= e(\Custos\App::VERSION) ?>
+<footer data-version="<?= e(\Custos\App::VERSION) ?>"><?= e(t('product.name')) ?> <?= e(\Custos\App::VERSION) ?>
     <?php /* A quiet link to the ways of supporting the project (DONATE.md of the repository). */ ?>
     <span class="footer-donate"><a href="https://github.com/<?= e(\Custos\Domain\Releases::DEFAULT_REPO) ?>/blob/main/DONATE.md" target="_blank" rel="noopener"><?= e(t('footer.donate')) ?></a></span>
     <?php /* app.js shows it when the system asks for less motion (Windows: animation effects off). */ ?>

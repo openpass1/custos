@@ -1,4 +1,4 @@
-// CUSTOS Monitor: small helpers for the pages. No build step, no dependencies.
+// CUSTOS Control Panel: small helpers for the pages. No build step, no dependencies.
 'use strict';
 
 // Less motion: Windows with its animation effects off, or "reduce motion" on another system. app.css then shows
@@ -1658,11 +1658,61 @@ document.addEventListener('DOMContentLoaded', () => {
 // the choices are live parts (they come again from the server every few seconds): the choice made and the search typed
 // are applied to them again each time.
 (() => {
+    // Keep the search in this tab, out of server logs and links copied to other people. Each sign-in has its own
+    // list state. Opening a list from the dashboard or main menu still shows the whole fleet.
+    const key = 'custos:fleet:' + document.body.dataset.listSession + ':';
+    const read = id => {
+        try {
+            const state = JSON.parse(sessionStorage.getItem(key + id));
+            return state && Date.now() - state.at < 1800000 ? state : null;
+        } catch { return null; }
+    };
+    const rememberLinks = () => {
+        for (const link of document.querySelectorAll('a[data-list-return]')) {
+            const url = new URL(link.href);
+            const state = read(url.pathname.endsWith('/agents') ? 'agent-list' : 'task-list');
+            url.search = '';
+            url.hash = '';
+            if (state) {
+                if (state.group && /^(none|[0-9]+)$/.test(state.group)) {
+                    url.searchParams.set('group', state.group);
+                }
+                url.hash = 'return';
+            }
+            link.href = url.href;
+        }
+    };
+    window.addEventListener('pageshow', rememberLinks);
+    document.addEventListener('custos:parts', rememberLinks);
     for (const tools of document.querySelectorAll('[data-list-filter]')) {
         const id = tools.getAttribute('data-list-filter');
         const search = tools.querySelector('[data-list-search]');
         const pressed = tools.querySelector('[data-filter][aria-pressed="true"]');
         let filter = pressed ? pressed.getAttribute('data-filter') || '' : '';
+        let selected = '';
+        let posted = false;
+        const save = () => {
+            const row = selected && [...document.querySelectorAll('tr[data-key]')].find(el => el.dataset.key === selected && !el.hidden);
+            const state = { filter, search: search?.value || '', group: new URLSearchParams(location.search).get('group'),
+                selected, top: row ? row.getBoundingClientRect().top : null, posted, at: Date.now() };
+            try {
+                history.replaceState({ list: state, key: key + id }, '');
+                sessionStorage.setItem(key + id, JSON.stringify(state));
+            } catch { /* Navigation still works with storage disabled. */ }
+        };
+        document.addEventListener('click', event => {
+            const row = event.target.closest('tr[data-key]');
+            if (row && document.getElementById(id)?.contains(row)) {
+                selected = row.dataset.key;
+            }
+        }, true);
+        document.addEventListener('submit', event => {
+            if (!event.defaultPrevented && event.target.elements.back?.value === 'tasks') {
+                selected = event.target.closest('tr[data-key]')?.dataset.key || '';
+                posted = true;
+            }
+        });
+        window.addEventListener('pagehide', save);
         const apply = () => {
             for (const chip of tools.querySelectorAll('[data-filter]')) {
                 chip.setAttribute('aria-pressed', String((chip.getAttribute('data-filter') || '') === filter));
@@ -1699,20 +1749,45 @@ document.addEventListener('DOMContentLoaded', () => {
             if (chip && !chip.disabled) {
                 filter = chip.getAttribute('data-filter') || '';
                 apply();
+                save();
             }
         });
         if (search) {
-            search.addEventListener('input', apply);
+            search.addEventListener('input', () => {
+                apply();
+                save();
+            });
             search.addEventListener('keydown', (event) => {
                 if (event.key === 'Escape' && search.value !== '') {
                     search.value = '';
                     apply();
+                    save();
                 }
             });
         }
-        // The browser may bring back the search text when the page is opened again with "Back".
+        const restore = () => {
+            const last = read(id);
+            const state = history.state?.key === key + id ? history.state.list
+                : (location.hash === '#return' || last?.posted) ? last : null;
+            if (state) {
+                if (search) search.value = state.search;
+                filter = state.filter;
+                selected = state.selected;
+                posted = false;
+            }
+            apply();
+            if (last?.posted) {
+                try { sessionStorage.removeItem(key + id); } catch { /* Optional. */ }
+            }
+            if (state && Number.isFinite(state.top)) {
+                requestAnimationFrame(() => {
+                    const row = [...document.querySelectorAll('tr[data-key]')].find(el => el.dataset.key === selected && !el.hidden);
+                    if (row) window.scrollBy(0, row.getBoundingClientRect().top - state.top);
+                });
+            }
+        };
+        window.addEventListener('pageshow', restore);
         apply();
-        window.addEventListener('pageshow', apply);
         document.addEventListener('custos:parts', apply);
     }
 })();

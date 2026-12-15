@@ -4,7 +4,7 @@
 #
 #   bash install.sh ['<connection line>'] [--archive custos-linux-x64.tar.gz | --url <address of the archive>]
 #
-# The connection line (address#key#fingerprint, from the monitoring site) connects the agent to the site; without it the
+# The connection line (address#key#fingerprint, from the CUSTOS Control Panel) connects the agent to the panel; without it the
 # agent works on its own until «custos connect '<line>'». Without --archive or --url the archive of this processor is
 # downloaded from the newest release of CUSTOS on GitHub. Settings, the database and the logs (/var/lib/custos,
 # /var/log/custos) are kept when the program is installed again.
@@ -240,9 +240,9 @@ Next:
   custos status       the service and its tasks
   custos snapshots    whether the disks can have snapshots
   custos help         all commands
-Tasks are created on the monitoring site. To remove CUSTOS: $program/uninstall.sh" "
+Create tasks in the CUSTOS Control Panel. To remove CUSTOS: $program/uninstall.sh" "
 Дальше:
   custos status       служба и её задания
   custos snapshots    можно ли делать снимки дисков
   custos help         все команды
-Задания создаются на сайте мониторинга. Удалить CUSTOS: $program/uninstall.sh"
+Создавайте задания в Панели управления CUSTOS. Удалить CUSTOS: $program/uninstall.sh"

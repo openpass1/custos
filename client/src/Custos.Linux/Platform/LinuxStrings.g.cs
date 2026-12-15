@@ -95,10 +95,10 @@ static partial class LinuxStrings
     /// <summary>CUSTOS {0}, the service runs since {1}</summary>
     public static string CliStatusService => Get(nameof(CliStatusService));
 
-    /// <summary>Monitoring site: {0}</summary>
+    /// <summary>Control Panel: {0}</summary>
     public static string CliStatusSite => Get(nameof(CliStatusSite));
 
-    /// <summary>No tasks yet. Create a task in CUSTOS Monitor or the CUSTOS desktop app.</summary>
+    /// <summary>No tasks yet. Create a task in the CUSTOS Control Panel or the CUSTOS desktop app.</summary>
     public static string CliNoTasks => Get(nameof(CliNoTasks));
 
     /// <summary>Tasks (last run → next run):</summary>
@@ -203,16 +203,16 @@ static partial class LinuxStrings
     /// <summary>Stopping.</summary>
     public static string CliStopping => Get(nameof(CliStopping));
 
-    /// <summary>give the connection line from the site: custos connect '&lt;line&gt;'</summary>
+    /// <summary>provide the connection line from the Control Panel: custos connect '&lt;line&gt;'</summary>
     public static string CliConnectWhat => Get(nameof(CliConnectWhat));
 
-    /// <summary>this is not a connection line of the site (address#key#fingerprint); copy it again from the site</summary>
+    /// <summary>invalid connection line (address#key#fingerprint). Copy it again from the Control Panel</summary>
     public static string CliConnectBadLine => Get(nameof(CliConnectBadLine));
 
-    /// <summary>Approve the computer on the site (Computers), then it gets its tasks.</summary>
+    /// <summary>Approve the computer under Machines in the Control Panel so it can receive tasks.</summary>
     public static string CliConnectPending => Get(nameof(CliConnectPending));
 
-    /// <summary>Disconnected from the site.</summary>
+    /// <summary>Disconnected from the Control Panel.</summary>
     public static string CliDisconnected => Get(nameof(CliDisconnected));
 
     /// <summary>not connected</summary>
@@ -221,7 +221,7 @@ static partial class LinuxStrings
     /// <summary>connected</summary>
     public static string CliSiteApproved => Get(nameof(CliSiteApproved));
 
-    /// <summary>waiting for approval on the site</summary>
+    /// <summary>waiting for approval</summary>
     public static string CliSitePending => Get(nameof(CliSitePending));
 
     /// <summary>connecting</summary>
@@ -380,7 +380,7 @@ static partial class LinuxStrings
     /// <summary>no program password was entered</summary>
     public static string CliUpdatePasswordCancelled => Get(nameof(CliUpdatePasswordCancelled));
 
-    /// <summary>This Linux update contains only the archive agent. In Monitor, select a Linux release that includes desktop...</summary>
+    /// <summary>This Linux update contains only the archive agent. In the Control Panel, select a Linux release that includ...</summary>
     public static string DesktopUpdateUnavailable => Get(nameof(DesktopUpdateUnavailable));
 
     /// <summary>custos analyze [--path /path]... [--wordpress /site]... [--sites /parent] [--dovecot /config-folder] [--com...</summary>
@@ -932,10 +932,10 @@ static partial class LinuxStrings
     /// <summary>Local destinations</summary>
     public static string AppTaskDestinations => Get(nameof(AppTaskDestinations));
 
-    /// <summary>With remote editing enabled, Monitor can check readiness without reading backup sets and separately start a...</summary>
+    /// <summary>With remote editing enabled, the Control Panel can check readiness without reading backup sets and separate...</summary>
     public static string AppTaskRemote => Get(nameof(AppTaskRemote));
 
-    /// <summary>Remote checks and runs from Monitor are disabled.</summary>
+    /// <summary>Remote checks and runs from the Control Panel are disabled.</summary>
     public static string AppTaskLocal => Get(nameof(AppTaskLocal));
 
     /// <summary>The full database, configuration and grants can contain secrets. Protect each destination. Full copies are ...</summary>

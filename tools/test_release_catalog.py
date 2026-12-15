@@ -34,6 +34,19 @@ class CatalogTests(unittest.TestCase):
         get_patch.start()
         self.addCleanup(get_patch.stop)
 
+    def test_control_panel_keeps_package_names_ids_and_older_release_labels(self):
+        group = catalog.make_catalog()["groups"][-1]
+        self.assertEqual(group["label"]["en"], "CUSTOS Monitor")
+        self.publish("server-v2.0.0", ["CUSTOS-Monitor-Setup-2.0.0-x64.exe"])
+        group = catalog.make_catalog()["groups"][-1]
+        self.assertEqual(group["label"], {"en": "CUSTOS Control Panel", "ru": "Панель управления CUSTOS"})
+        self.assertEqual(group["id"], "monitor")
+        windows, linux = group["variants"]
+        self.assertEqual(windows["id"], "monitor-windows")
+        self.assertEqual(windows["label"]["ru"], "Панель управления для Windows")
+        self.assertEqual(windows["files"][0]["name"], "CUSTOS-Monitor-Setup-2.0.0-x64.exe")
+        self.assertEqual(linux["label"]["en"], "Monitor for Linux")
+
     def publish(self, tag, names, **status):
         base = f"{catalog.REPO}/releases/download/{tag}/"
         assets = []

@@ -45,7 +45,7 @@ if (is_file($updateDir . '/maintenance.json')) {
     echo <<<HTML
         <!doctype html>
         <html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-        <meta http-equiv="refresh" content="5"><title>CUSTOS Monitor</title>
+        <meta http-equiv="refresh" content="5"><title>Панель управления CUSTOS · CUSTOS Control Panel</title>
         <style>
         body { font: 16px/1.5 system-ui, sans-serif; margin: 0; min-height: 100vh; display: grid; place-items: center;
                background: #f6f7f9; color: #1d2430; }
@@ -55,9 +55,9 @@ if (is_file($updateDir . '/maintenance.json')) {
         @media (prefers-color-scheme: dark) { body { background: #12161d; color: #e6e9ee; } p { color: #a9b1bf; } }
         </style></head>
         <body><main>
-        <h1>Сайт обновляется{$toRu}</h1>
+        <h1>Панель обновляется{$toRu}</h1>
         <p>Обычно это занимает меньше минуты. Страница откроется сама. Машины подождут и пришлют данные позже.</p>
-        <h1 lang="en">The site is being updated{$toEn}</h1>
+        <h1 lang="en">The control panel is being updated{$toEn}</h1>
         <p lang="en">This usually takes less than a minute. The page will open by itself. Machines wait and send their data later.</p>
         </main></body></html>
         HTML;
@@ -67,7 +67,7 @@ if (is_file($updateDir . '/maintenance.json')) {
 if (!is_file($root . '/vendor/autoload.php')) {
     http_response_code(500);
     header('Content-Type: text/plain; charset=utf-8');
-    echo "CUSTOS Monitor is not installed: vendor/autoload.php is missing.\n";
+    echo "CUSTOS Control Panel is not installed: vendor/autoload.php is missing.\n";
     exit;
 }
 require $root . '/vendor/autoload.php';
@@ -78,7 +78,7 @@ try {
     error_log('CUSTOS: ' . $e->getMessage());
     http_response_code(500);
     header('Content-Type: text/plain; charset=utf-8');
-    echo "CUSTOS Monitor is not configured. See server/INSTALL.md.\n";
+    echo "CUSTOS Control Panel is not configured. See server/INSTALL.md.\n";
     exit;
 }
 

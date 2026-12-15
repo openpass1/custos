@@ -331,11 +331,8 @@ function destination_label(array $d): string
     };
 }
 
-/**
- * A task in human language (7.6), so that a wrong setting is easy to spot:
- * "Инкрементальная копия D:\Data → \\fileserver\docs · ежедневно 00:00 · без сжатия · хранить 12 полных копий · VSS".
- */
-function task_summary(array $task, ?array $applicationCheck = null): string
+/** Compact description for lists which already show the schedule and last run. */
+function task_route(array $task, ?array $applicationCheck = null): string
 {
     if (isset($task['application'])) {
         $app = $task['application'];
@@ -346,7 +343,6 @@ function task_summary(array $task, ?array $applicationCheck = null): string
         };
         return $label . ' · ' . t('application.readiness.' . ($applicationCheck['readiness'] ?? 'unknown'));
     }
-    $parts = [];
     $sources = array_map(fn($s) => (string) ($s['path'] ?? ''), array_filter((array) ($task['sources'] ?? []), 'is_array'));
     $destinations = array_map('destination_label', array_filter((array) ($task['destinations'] ?? []), 'is_array'));
     $type = (string) ($task['backup_type'] ?? '');
@@ -358,7 +354,17 @@ function task_summary(array $task, ?array $applicationCheck = null): string
     if ($databases !== '') {
         $sources[] = t('summary.databases', ['servers' => $databases]);
     }
-    $parts[] = trim($head . ' ' . implode(', ', $sources) . ($destinations === [] ? '' : ' → ' . implode(', ', $destinations)));
+    return trim($head . ' ' . implode(', ', $sources) . ($destinations === [] ? '' : ' → ' . implode(', ', $destinations)));
+}
+
+/** Full description for task details, history and the list tooltip. */
+function task_summary(array $task, ?array $applicationCheck = null): string
+{
+    $route = task_route($task, $applicationCheck);
+    if (isset($task['application'])) {
+        return $route;
+    }
+    $parts = [$route];
     $parts[] = schedule_label($task['schedule'] ?? null);
 
     $archive = (array) ($task['archive'] ?? []);

@@ -89,7 +89,7 @@
     <value>CUSTOS for Linux {0}
 
 Usage:
-  custos status            the service, the tasks and the connection to the site
+  custos status            the service, tasks and Control Panel connection
   custos run &lt;task&gt;        start a task now (its name or id); custos run --all skips Carbonio CE
   custos test &lt;task&gt;       test saved paths and show the result (test --help for options)
   custos paths &lt;task&gt;      show or change path shortening (paths --help for options)
@@ -102,11 +102,11 @@ Usage:
   custos application help  inspect, review, approve or check an application backup
   custos profile help      check profiles offline and manage installed revisions
   custos snapshots         whether the volumes of the tasks can have snapshots, and what to do if not
-  custos connect '&lt;line&gt;'  connect to the monitoring site (the connection line from the site)
-  custos disconnect        disconnect from the site
+  custos connect '&lt;line&gt;'  connect using the connection line from the Control Panel
+  custos disconnect        disconnect from the Control Panel
   custos version           the version
 
-The full task editor is in CUSTOS Monitor. Service log: /var/log/custos.</value>
+The full task editor is in the CUSTOS Control Panel. Service log: /var/log/custos.</value>
   </data>
   <data name="CliUnknownCommand" xml:space="preserve">
     <value>unknown command «{0}»; custos help lists them</value>
@@ -124,10 +124,10 @@ The full task editor is in CUSTOS Monitor. Service log: /var/log/custos.</value>
     <value>CUSTOS {0}, the service runs since {1}</value>
   </data>
   <data name="CliStatusSite" xml:space="preserve">
-    <value>Monitoring site: {0}</value>
+    <value>Control Panel: {0}</value>
   </data>
   <data name="CliNoTasks" xml:space="preserve">
-    <value>No tasks yet. Create a task in CUSTOS Monitor or the CUSTOS desktop app.</value>
+    <value>No tasks yet. Create a task in the CUSTOS Control Panel or the CUSTOS desktop app.</value>
   </data>
   <data name="CliTasks" xml:space="preserve">
     <value>Tasks (last run → next run):</value>
@@ -239,16 +239,16 @@ custos paths &lt;task name or ID&gt; --shorten on|off
     <value>Stopping.</value>
   </data>
   <data name="CliConnectWhat" xml:space="preserve">
-    <value>give the connection line from the site: custos connect '&lt;line&gt;'</value>
+    <value>provide the connection line from the Control Panel: custos connect '&lt;line&gt;'</value>
   </data>
   <data name="CliConnectBadLine" xml:space="preserve">
-    <value>this is not a connection line of the site (address#key#fingerprint); copy it again from the site</value>
+    <value>invalid connection line (address#key#fingerprint). Copy it again from the Control Panel</value>
   </data>
   <data name="CliConnectPending" xml:space="preserve">
-    <value>Approve the computer on the site (Computers), then it gets its tasks.</value>
+    <value>Approve the computer under Machines in the Control Panel so it can receive tasks.</value>
   </data>
   <data name="CliDisconnected" xml:space="preserve">
-    <value>Disconnected from the site.</value>
+    <value>Disconnected from the Control Panel.</value>
   </data>
   <data name="CliSiteOff" xml:space="preserve">
     <value>not connected</value>
@@ -257,7 +257,7 @@ custos paths &lt;task name or ID&gt; --shorten on|off
     <value>connected</value>
   </data>
   <data name="CliSitePending" xml:space="preserve">
-    <value>waiting for approval on the site</value>
+    <value>waiting for approval</value>
   </data>
   <data name="CliSiteConnecting" xml:space="preserve">
     <value>connecting</value>
@@ -440,7 +440,7 @@ Changing the channel, checking and installing require local administrator rights
     <value>no program password was entered</value>
   </data>
   <data name="DesktopUpdateUnavailable" xml:space="preserve">
-    <value>This Linux update contains only the archive agent. In Monitor, select a Linux release that includes desktop packages for managed updates.</value>
+    <value>This Linux update contains only the archive agent. In the Control Panel, select a Linux release that includes desktop packages for managed updates.</value>
   </data>
   <data name="AnalyzeUsage" xml:space="preserve">
     <value>custos analyze [--path /path]... [--wordpress /site]... [--sites /parent] [--dovecot /config-folder] [--compare report.json] [--sqlite /file | --task NAME_OR_ID [--check-db]] [--json]
@@ -978,7 +978,7 @@ Carbonio CE · Run sudo custos application inspect --carbonio to inspect the roo
 
 Nextcloud 32.0.5 · Use --profile nextcloud --root /path --from TASK. Enable maintenance mode and stop all writers first. Choose one database and local destinations. Manual local runs only. The administrator resumes service.
 
-WordPress and Dovecot · The agent uses the saved database connections, local destinations, schedule and enabled state. With remote editing enabled, --monitor allows Monitor to request a readiness check and separately start a ready task.
+WordPress and Dovecot · The agent uses the saved database connections, local destinations, schedule and enabled state. With remote editing enabled, --monitor allows the Control Panel to request a readiness check and separately start a ready task.
 
 Planning and checking may connect to databases. A local check reads backup sets and can take time. Exit code 2 means the task or a set needs attention. Before the first run, readiness alone is enough for exit code 0.</value>
   </data>
@@ -1010,10 +1010,10 @@ Planning and checking may connect to databases. A local check reads backup sets 
     <value>Local destinations</value>
   </data>
   <data name="AppTaskRemote" xml:space="preserve">
-    <value>With remote editing enabled, Monitor can check readiness without reading backup sets and separately start a ready task.</value>
+    <value>With remote editing enabled, the Control Panel can check readiness without reading backup sets and separately start a ready task.</value>
   </data>
   <data name="AppTaskLocal" xml:space="preserve">
-    <value>Remote checks and runs from Monitor are disabled.</value>
+    <value>Remote checks and runs from the Control Panel are disabled.</value>
   </data>
   <data name="AppTaskRisk" xml:space="preserve">
     <value>The full database, configuration and grants can contain secrets. Protect each destination. Full copies are plain files without encryption, snapshots or automatic pruning. Recreate symbolic links manually after reviewing the restored paths.</value>
@@ -1064,7 +1064,7 @@ Planning and checking may connect to databases. A local check reads backup sets 
     <value>Checking the local Carbonio CE layout and reading backup sets. This can take time.</value>
   </data>
   <data name="AppStrictManual" xml:space="preserve">
-    <value>A local administrator must start this task separately with sudo custos run ID or confirm it in Linux Desktop. Scheduling, bulk runs (--all) and remote checks and runs from Monitor are disabled.</value>
+    <value>A local administrator must start this task separately with sudo custos run ID or confirm it in Linux Desktop. Scheduling, bulk runs (--all) and remote checks and runs from the Control Panel are disabled.</value>
   </data>
   <data name="AppStrictRisk" xml:space="preserve">
     <value>CUSTOS reads files and databases from one physical snapshot of the root volume (classic LVM, ext4 or XFS) while services keep running. Expect the state after a sudden power loss. Test recovery on an isolated clone before relying on this copy.

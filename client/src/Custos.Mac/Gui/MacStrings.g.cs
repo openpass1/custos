@@ -164,10 +164,10 @@ static partial class MacStrings
     /// <summary>Linux server {0}</summary>
     public static string SourceLinux => Get(nameof(SourceLinux));
 
-    /// <summary>Linux servers are set up in CUSTOS for Windows or on the monitoring site; the task keeps them as they are.</summary>
+    /// <summary>Set up Linux servers in CUSTOS for Windows or in the CUSTOS Control Panel. The task keeps the existing sett...</summary>
     public static string SourceRemoteKept => Get(nameof(SourceRemoteKept));
 
-    /// <summary>Database servers ({0}) are set up in CUSTOS for Windows or on the monitoring site; the task keeps them as t...</summary>
+    /// <summary>Set up database servers ({0}) in CUSTOS for Windows or in the CUSTOS Control Panel. The task keeps the exis...</summary>
     public static string DatabasesKept => Get(nameof(DatabasesKept));
 
     /// <summary>The service reads the files as root. For the folders of users (Desktop, Documents, Mail) macOS needs Full D...</summary>
@@ -266,10 +266,10 @@ static partial class MacStrings
     /// <summary>Change server…</summary>
     public static string ChangeMonitor => Get(nameof(ChangeMonitor));
 
-    /// <summary>Change the monitoring server from {0} to {1}? Reports waiting to be sent to the previous server will be del...</summary>
+    /// <summary>Change the Control Panel address from {0} to {1}? Reports waiting to be sent to the previous server will be...</summary>
     public static string ChangeMonitorConfirm => Get(nameof(ChangeMonitorConfirm));
 
-    /// <summary>The monitoring connection changed. Check the current server and try again.</summary>
+    /// <summary>The Control Panel connection has changed. Check the current address and try again.</summary>
     public static string MonitorChanged => Get(nameof(MonitorChanged));
 
     /// <summary>Interface language</summary>

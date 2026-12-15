@@ -7,7 +7,8 @@ use Custos\Domain\Agents;
 
 $taskUrl = $isNew ? null : '/agents/' . $agent['id'] . '/tasks/' . $task['id'];
 ?>
-<p class="crumbs"><a href="<?= e(url('/agents')) ?>"><?= e(t('agents.title')) ?></a> ›
+<p class="crumbs"><a href="<?= e(url('/tasks')) ?>" data-list-return><?= e(t('tasks.list.link')) ?></a> ·
+    <a href="<?= e(url('/agents')) ?>" data-list-return><?= e(t('agents.title')) ?></a> ›
     <a href="<?= e(url('/agents/' . $agent['id'])) ?>"><?= e(Agents::name($agent)) ?></a>
     <?php if ($taskUrl !== null): ?>› <a href="<?= e(url($taskUrl)) ?>"><?= e((string) ($task['name'] ?? '')) ?></a><?php endif ?></p>
 <h1><?= e($isNew ? t('task_form.title.new') : t('task_form.title.edit', ['name' => (string) ($task['name'] ?? '')])) ?></h1>

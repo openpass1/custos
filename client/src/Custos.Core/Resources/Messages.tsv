@@ -151,7 +151,7 @@ TriggerSchedule	on schedule	по расписанию
 TriggerCatchUp	catch-up for {0}	догоняющий за {0}
 TriggerManual	manually	вручную
 TriggerManualBy	manually, {0}	вручную, {0}
-TriggerRemote	by the monitoring server	командой с сервера
+TriggerRemote	from the Control Panel	по команде из панели управления
 ConfigTaskExists	A task with this id already exists: «{0}».	Задание с таким идентификатором уже есть: «{0}».
 ConfigTaskGone	The task was deleted meanwhile.	Задание тем временем удалено.
 ConfigTaskChanged	The task was changed meanwhile by {0}. Close the editor and open the task again.	Задание тем временем изменил {0}. Закройте редактор и откройте задание снова.
@@ -486,8 +486,8 @@ ConfigSshBadOfficeIp	«{0}» is not an IP address or a network (203.0.113.10, 20
 RemoteKeyCreated	New SSH key {0} made by {1}.	Создан ключ SSH {0}, создал {1}.
 RemoteTestTooLong	The server did not finish answering in {0} minutes.	Сервер не закончил отвечать за {0} мин.
 
-# Monitoring server (section 8, appendix A)
-MonitorCodeBad	The registration code must start with a key of {0} letters and digits (as on the site: K7QHM-2XARV-…).	Код регистрации должен начинаться с ключа из {0} букв и цифр (как на сайте: K7QHM-2XARV-…).
+# CUSTOS Control Panel (section 8, appendix A)
+MonitorCodeBad	The registration code must start with a key of {0} letters and digits (as in the Control Panel: K7QHM-2XARV-…).	Код регистрации должен начинаться с ключа из {0} букв и цифр (как в панели управления, например K7QHM-2XARV-…).
 MonitorCodeBadFingerprint	After «#» the code must have the fingerprint of the server key: 16 characters 0–9 and A–F (3F2A-91C0-77DE-0B14).	После «#» в коде должен быть отпечаток ключа сервера: 16 знаков 0–9 и A–F (3F2A-91C0-77DE-0B14).
 MonitorCodeUnreadable	The stored registration code cannot be read on this computer: paste the connection line again.	Сохранённый код регистрации не читается на этом компьютере: вставьте строку подключения заново.
 MonitorNoConnection	no connection: {0}	нет связи: {0}
@@ -495,7 +495,7 @@ MonitorTimeout	the server did not answer in time	сервер не ответи�
 MonitorUnsigned	{0} without a valid signature of the server	{0} без верной подписи сервера
 MonitorAnswerTooBig	the answer is larger than {0} MB	ответ больше {0} МБ
 MonitorDownloadTooBig	the file is larger than {0} MB	файл больше {0} МБ
-MonitorKeyRejected	The server did not accept the registration key. Check the code on the site (Settings → Agents) and enter it again.	Ключ регистрации не подошёл. Проверьте код на сайте (Настройки → Агенты) и введите его заново.
+MonitorKeyRejected	The server rejected the registration key. Check the code in the Control Panel under Connect → Desktop client and enter it again.	Ключ регистрации не подошёл. Проверьте код в панели управления («Подключение» → «Клиент с интерфейсом») и введите его заново.
 MonitorCheckMac	the answer is not confirmed by the registration key	ответ не подтверждён ключом регистрации
 MonitorCheckBody	the answer has no agent id or no server key	в ответе нет номера агента или ключа сервера
 MonitorCheckSignature	the answer is not signed by the key it carries	ответ не подписан ключом, который в нём пришёл
@@ -506,7 +506,7 @@ MonitorKeyUnreadable	The key of the agent cannot be read ({0}); a new one was ma
 MonitorStepFailed	Connection to the server: internal error ({0}); trying again in a minute.	Связь с сервером: внутренняя ошибка ({0}); новая попытка через минуту.
 MonitorRegistered	Registered on the server {0}: agent {1}, server key {2}.	Компьютер зарегистрирован на сервере {0}: агент {1}, ключ сервера {2}.
 MonitorApproved	The server approved this computer: reports and commands go now.	Сервер подтвердил этот компьютер: отчёты и команды теперь идут.
-MonitorLogTooLarge	The server did not take the whole log of a run (too large): the report goes without it; the log can be requested from the site later.	Сервер не принял полный журнал запуска (слишком большой): отчёт уходит без него, журнал можно запросить с сайта позже.
+MonitorLogTooLarge	The run log was too large for the server to accept. The report will be sent without it. You can request the log later in the Control Panel.	Сервер не принял полный журнал запуска из-за его размера. Отчёт отправится без журнала. Позже его можно запросить из панели управления.
 MonitorLogTooLargeProxy	The web server did not take the whole log of a run (413 without a signature): the report goes without it. Check client_max_body_size in nginx (at least 10m).	Веб-сервер не принял полный журнал запуска (413 без подписи): отчёт уходит без него. Проверьте client_max_body_size в nginx (не меньше 10m).
 MonitorConfigRefused	The server did not take the configuration of this computer: {0}.	Сервер не принял настройки этого компьютера: {0}.
 MonitorCommandBadId	A command of the server without a valid id ({0}, {1}) was ignored.	Команда сервера без правильного номера ({0}, {1}) пропущена.
@@ -514,25 +514,25 @@ MonitorCommandExpired	the command expired before it reached this computer	сро
 MonitorCommandUnknown	unknown command «{0}»: this version of the program cannot do it	неизвестная команда «{0}»: эта версия программы её не умеет
 MonitorRemoteEditOff	«Allow the server to change tasks» is off on this computer	на этом компьютере выключено «Разрешить серверу менять задания»
 MonitorCommandNotDone	Command of the server {0}: {1} ({2}).	Команда сервера {0}: {1} ({2}).
-MonitorNotConnected	The computer is not connected to a monitoring server.	Компьютер не подключён к серверу мониторинга.
-MonitorUnknownAgent	The server does not know this computer (it was deleted on the site?): registering again with the stored code.	Сервер не знает этот компьютер (его удалили на сайте?): регистрация заново по сохранённому коду.
+MonitorNotConnected	This computer is not connected to the CUSTOS Control Panel.	Компьютер не подключён к Панели управления CUSTOS.
+MonitorUnknownAgent	The server does not recognize this computer. It may have been removed from the Control Panel. Registering again with the saved code.	Сервер не узнаёт этот компьютер. Возможно, его удалили из панели управления. Повторная регистрация по сохранённому коду.
 MonitorRateLimited	The server asked to wait {0} s before the next request.	Сервер попросил подождать {0} с перед следующим запросом.
 MonitorClockSkew	the clock of this computer differs from the server by more than 5 minutes (server time {0}). Set the time right (Windows time synchronization).	часы этого компьютера расходятся с сервером больше чем на 5 минут (время сервера {0}). Поправьте время (синхронизация времени Windows).
-MonitorConnectionLost	No connection to the monitoring server {0} for {1} min: {2}. The reports wait on this computer and will be sent later.	Нет связи с сервером мониторинга {0} уже {1} мин: {2}. Отчёты ждут на этом компьютере и будут отправлены позже.
-MonitorConnectionRestored	The connection to the monitoring server {0} is back after {1} min.	Связь с сервером мониторинга {0} восстановлена через {1} мин.
+MonitorConnectionLost	No connection to the Control Panel at {0} for {1} min. Reason: {2}. Reports are saved on this computer and will be sent later.	Нет связи с панелью управления по адресу {0} уже {1} мин. Причина: {2}. Отчёты хранятся на этом компьютере и будут отправлены позже.
+MonitorConnectionRestored	Connection to the Control Panel at {0} restored after {1} min.	Связь с панелью управления по адресу {0} восстановлена через {1} мин.
 MonitorReportDropped	The server refused the report {0}: {1}. It is not sent again.	Сервер отклонил отчёт {0}: {1}. Повторно он не отправляется.
 MonitorStateDetail	{0}: {1}	{0}: {1}
-MonitorStateOff	Not connected to a monitoring server.	Сервер мониторинга не подключён.
+MonitorStateOff	Not connected to the Control Panel.	Панель управления не подключена.
 MonitorStateNoCode	The server address is set, but there is no registration code: paste the connection line in the settings.	Адрес сервера задан, но нет кода регистрации: вставьте строку подключения в настройках.
-MonitorStateConnecting	Connecting to the monitoring server…	Подключение к серверу мониторинга…
+MonitorStateConnecting	Connecting to the Control Panel…	Подключение к панели управления…
 MonitorStateKeyRejected	The registration key was not accepted	Ключ регистрации не подошёл
 MonitorStateRefused	The answer of the server failed a check	Ответ сервера не прошёл проверку
-MonitorStatePending	The computer is registered and waits for approval on the site.	Компьютер зарегистрирован и ждёт подтверждения на сайте.
-MonitorStateApproved	Connected to the monitoring server.	Связь с сервером мониторинга есть.
-MonitorStateDisabled	The computer is disabled on the site: it works on its own and only checks in now and then.	Компьютер отключён на сайте: работает автономно и лишь изредка сообщает о себе.
-MonitorStateForbidden	The server does not take agents from the address of this computer (Settings → Security on the site)	Сервер не принимает агентов с адреса этого компьютера (Настройки → Безопасность на сайте)
+MonitorStatePending	This computer is registered and awaiting approval in the Control Panel.	Компьютер зарегистрирован и ждёт подтверждения в панели управления.
+MonitorStateApproved	Connected to the Control Panel.	Связь с панелью управления установлена.
+MonitorStateDisabled	This computer is disabled in the Control Panel. It works independently and checks in occasionally.	Компьютер отключён в панели управления. Он работает автономно и лишь изредка сообщает о себе.
+MonitorStateForbidden	The server does not accept agents from this address. Check Settings → Security in the Control Panel	Сервер не принимает агентов с адреса этого компьютера. Проверьте раздел «Настройки» → «Безопасность» в панели управления
 MonitorStateClockSkew	The clocks differ	Расходится время
-MonitorStateOffline	No connection to the monitoring server	Нет связи с сервером мониторинга
+MonitorStateOffline	No connection to the Control Panel	Нет связи с панелью управления
 MonitorTaskNotObject	The task of the command is not an object.	Задание в команде — не объект.
 MonitorTaskUnreadable	The task of the command cannot be read: {0}	Задание в команде не читается: {0}
 MonitorTaskBadId	«{0}» is not a valid id (UUID).	«{0}» — неправильный номер (UUID).
@@ -544,30 +544,30 @@ MonitorSettingBad	The setting {0} cannot be «{1}».	Настройка {0} не
 MonitorSetupUnreadable	The server settings from the installer were not taken: {0}	Настройки сервера из установщика не приняты: {0}
 MonitorByInstaller	the installer	установщик
 MonitorUrlBad	«{0}» is not an address of a server: it must start with http:// or https:// (http://custos.example.lan).	«{0}» — не адрес сервера: он должен начинаться с http:// или https:// (http://custos.example.lan).
-MonitorConnectedBy	Monitoring server {0} set by {1}: registering.	Сервер мониторинга {0} задан ({1}): идёт регистрация.
-MonitorResetBy	The binding to the monitoring server was reset by {0}: the program works on its own.	Привязка к серверу мониторинга сброшена ({0}): программа работает автономно.
-MonitorNotAllowed	Only an administrator of this computer can connect it to a server or disconnect it.	Подключить компьютер к серверу или отключить от него может только администратор этого компьютера.
+MonitorConnectedBy	Control Panel address set to {0} by {1}. Registering this computer.	Задан адрес панели управления {0} ({1}). Идёт регистрация компьютера.
+MonitorResetBy	Control Panel connection reset by {0}. The program now runs independently.	Привязка к панели управления сброшена ({0}). Программа работает автономно.
+MonitorNotAllowed	Only an administrator of this computer can connect it to the Control Panel or disconnect it.	Подключить компьютер к панели управления или отключить его может только администратор этого компьютера.
 MonitorPayloadMissing	The command has no «{0}».	В команде нет «{0}».
 MonitorNothingToStop	the task was not running or queued	задание не выполнялось и не стояло в очереди
 MonitorTaskNotRunning	the task is not running	задание сейчас не выполняется
 MonitorTaskEnabled	Task «{0}» enabled by the server.	Задание «{0}» включено командой с сервера.
 MonitorTaskDisabled	Task «{0}» disabled by the server.	Задание «{0}» отключено командой с сервера.
 MonitorSecretUnreadable	The password of the account {0} cannot be decrypted with the key of this agent: {1}	Пароль учётной записи {0} не расшифровывается ключом этого агента: {1}
-MonitorTaskOverwritten	Task «{0}»: the change from the site replaced revision {1} made here ({2}); the site keeps that version.	Задание «{0}»: правка с сайта заменила версию {1}, сделанную здесь ({2}); эта версия сохранена на сайте.
-MonitorTaskCreated	Task «{0}» created from the site by {1}.	Задание «{0}» создано с сайта, автор {1}.
-MonitorTaskChanged	Task «{0}» changed from the site by {1}.	Задание «{0}» изменено с сайта, автор {1}.
-MonitorSettingsChanged	Settings changed from the site: {0}.	Настройки изменены с сайта: {0}.
+MonitorTaskOverwritten	Task «{0}»: an edit in the Control Panel replaced local revision {1} ({2}). The Control Panel retains that revision.	Задание «{0}»: правка в панели управления заменила локальную версию {1} ({2}). Эта версия сохранена в панели.
+MonitorTaskCreated	Task «{0}» created in the Control Panel by {1}.	Задание «{0}» создано в панели управления, автор {1}.
+MonitorTaskChanged	Task «{0}» changed in the Control Panel by {1}.	Задание «{0}» изменено в панели управления, автор {1}.
+MonitorSettingsChanged	Settings changed in the Control Panel: {0}.	Настройки изменены в панели управления: {0}.
 MonitorLogGone	the log of this run is no longer kept on the computer	журнал этого запуска на компьютере уже не хранится
 MonitorInventoryFailed	The list of copies in the destinations was not made: {0}	Список копий в хранилищах не составлен: {0}
 MonitorPackageBadCommand	the command has no proper version, SHA-256 or signature	в команде нет правильной версии, SHA-256 или подписи
 MonitorPackageBadSignature	the signature of the server does not match: the file is not taken	подпись сервера не сходится: файл не принят
 MonitorPackageBadHash	the SHA-256 of the downloaded file differs from the one in the command	SHA-256 скачанного файла не совпадает с указанным в команде
 MonitorDownloadFailed	the download failed: {0}	не удалось скачать: {0}
-MonitorSevenZipDownloading	Downloading 7-Zip {0} from the monitoring server…	Скачивание 7-Zip {0} с сервера мониторинга…
+MonitorSevenZipDownloading	Downloading 7-Zip {0} from the Control Panel…	Загрузка 7-Zip {0} из панели управления…
 MonitorUpdateSame	version {0} is already installed	версия {0} уже установлена
 MonitorUpdateConsole	the service runs in a console window: updates are installed only to the installed service	служба запущена в окне консоли: обновления ставятся только в установленную службу
 MonitorUpdateBusy	another update is being installed	уже устанавливается другое обновление
-MonitorUpdateDownloading	Downloading the update of CUSTOS to {0} from the monitoring server…	Скачивание обновления CUSTOS до {0} с сервера мониторинга…
+MonitorUpdateDownloading	Downloading the update to CUSTOS {0} from the Control Panel…	Загрузка обновления до CUSTOS {0} из панели управления…
 MonitorUpdateWaiting	The update to {0} is checked; it is installed when the task in progress ends.	Обновление до {0} проверено; оно установится, когда закончится текущее задание.
 MonitorUpdateRestoreRunning	a restore is running; the update can be sent again when it is over	идёт восстановление; обновление можно отправить ещё раз, когда оно закончится
 MonitorUpdateInstalling	Installing the update from {0} to {1}: the service stops for a minute and starts again.	Установка обновления с {0} до {1}: служба остановится на минуту и запустится снова.
@@ -597,7 +597,7 @@ ProgramVerified	{0}: SHA-256 matches the release on GitHub.	{0}: SHA-256 сов�
 ProgramUpdateBy	Update to CUSTOS {0} from GitHub started ({1}).	Запущено обновление до CUSTOS {0} с GitHub ({1}).
 ProgramUpdateStarted	CUSTOS {0} is being installed. The service restarts in about a minute; the window connects again by itself.	Устанавливается CUSTOS {0}. Примерно через минуту служба перезапустится, окно подключится само.
 ProgramNotAllowed	Only administrators may update CUSTOS.	Обновлять CUSTOS могут только администраторы.
-ProgramManagedBySite	This computer is connected to a monitoring site: new versions of CUSTOS come from the site.	Компьютер подключён к сайту мониторинга: новые версии CUSTOS приходят с сайта.
+ProgramManagedBySite	This computer receives CUSTOS updates through the Control Panel.	Этот компьютер получает обновления через Панель управления CUSTOS.
 ProgramManagedByPackage	Update CUSTOS using the system package manager.	Обновляйте CUSTOS через пакетный менеджер системы.
 ProgramUpdateChannelChanged	The update channel changed. Check for updates again.	Канал обновлений изменился. Проверьте наличие обновлений ещё раз.
 ProgramInvalidUpdateChannel	The stable and preview channels are available for a standalone agent.	Каналы stable и preview доступны для автономной службы.
@@ -674,7 +674,7 @@ MonitorPackageNotLegacy	This package is for Windows 10 and later; CUSTOS for Win
 MonitorPackageLegacy	This package is CUSTOS for Windows 7 and 8.1; this computer runs the edition for Windows 10 and later.	Это пакет CUSTOS для Windows 7 и 8.1, а на этом компьютере версия для Windows 10 и новее.
 MonitorPackageNotMac	This package is not CUSTOS for macOS; a Mac installs only its own packages (custos-macos-….zip).	Это не пакет CUSTOS для macOS, а Mac ставит только свои пакеты (custos-macos-….zip).
 MonitorPackageMac	This package is CUSTOS for macOS; it is not installed on Windows.	Это пакет CUSTOS для macOS, на Windows он не ставится.
-SevenZipRemoteNotInLegacy	CUSTOS for Windows 7 and 8.1 does not take 7-Zip from the site (the site keeps the 64-bit 7-Zip). Update 7z.dll with the button in the CUSTOS settings.	CUSTOS для Windows 7 и 8.1 не берёт 7-Zip с сайта (на сайте 64-битный 7-Zip). Обновите 7z.dll кнопкой в настройках CUSTOS.
+SevenZipRemoteNotInLegacy	CUSTOS for Windows 7 and 8.1 cannot use the 64-bit 7-Zip available in the Control Panel. Update 7z.dll in the CUSTOS settings.	Для Windows 7 и 8.1 не подходит 64-битная версия 7-Zip из панели управления. Обновите 7z.dll кнопкой в настройках CUSTOS.
 SevenZipNot32Bit	{0} is not a 32-bit 7z.dll. CUSTOS for Windows 7 and 8.1 needs 7z.dll from the 32-bit 7-Zip (7zXXXX.exe, without -x64).	{0} — не 32-битный 7z.dll. CUSTOS для Windows 7 и 8.1 нужен 7z.dll из 32-битного 7-Zip (7zXXXX.exe, без -x64).
 SevenZipMissingLegacy	7z.dll was not found: {0}. Tasks with 7z cannot run; reinstall CUSTOS or put 7z.dll from 32-bit 7-Zip there.	Не найден 7z.dll: {0}. Задания с 7z выполнить нельзя; переустановите CUSTOS или положите туда 7z.dll из 32-битного 7-Zip.
 

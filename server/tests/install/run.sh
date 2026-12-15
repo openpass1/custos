@@ -79,7 +79,7 @@ docker exec "$name" bash /var/www/custos/server/install.sh --update --force --pa
     | tee /tmp/"$name"-force.txt
 grep -q 'Updating with bin/update.php' /tmp/"$name"-force.txt || fail "--update --force did not use bin/update.php."
 grep -q 'The site is updated' /tmp/"$name"-force.txt || fail "bin/update.php did not install the package again."
-grep -q '^==> Done: CUSTOS Monitor' /tmp/"$name"-force.txt || fail "--update --force did not finish."
+grep -q '^==> Done: CUSTOS Control Panel' /tmp/"$name"-force.txt || fail "--update --force did not finish."
 health=$(in_box 'curl -s http://localhost/api/health')
 [[ "$health" == *'"status":"ok"'* ]] || fail "/api/health is not ok after the update: $health"
 
@@ -94,7 +94,7 @@ newer="$old.1"
 docker cp "$work/custos-server-$newer.zip" "$name:/opt/custos-server-$newer.zip"
 docker exec "$name" bash /opt/install.sh --update --package="/opt/custos-server-$newer.zip" | tee /tmp/"$name"-newer.txt
 grep -qF "The site is updated: $old -> $newer" /tmp/"$name"-newer.txt || fail "The site was not updated to $newer."
-grep -qF "==> Done: CUSTOS Monitor $old -> $newer" /tmp/"$name"-newer.txt || fail "--update to $newer did not finish."
+grep -qF "==> Done: CUSTOS Control Panel $old -> $newer" /tmp/"$name"-newer.txt || fail "--update to $newer did not finish."
 [ "$(in_box "sed -nE \"s/.*const VERSION = '([^']+)'.*/\\1/p\" /var/www/custos/server/src/App.php")" = "$newer" ] \
     || fail "The files of the site are not $newer."
 health=$(in_box 'curl -s http://localhost/api/health')
