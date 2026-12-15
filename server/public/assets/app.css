@@ -687,6 +687,30 @@ td.row-actions { width: 1%; white-space: nowrap; text-align: right; vertical-ali
 td.row-actions > form, td.row-actions > details { display: inline-block; vertical-align: middle; margin-left: 4px; }
 td.pills { line-height: 28px; }
 .task-desc { max-width: 34ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* Allow for both rail widths. Keep the task and its actions together when seven columns no longer fit. */
+#task-list { container-type: inline-size; }
+@media (min-width: 641px) {
+    #task-list td:first-child { overflow-wrap: anywhere; }
+    #task-list td:nth-child(2) { white-space: normal; overflow-wrap: anywhere; }
+    #task-list .task-desc { max-width: min(34ch, 21cqw); }
+    @container (max-width: 1100px) {
+        #task-list :is(th, td) { padding-inline: 4px; }
+        #task-list td .note:not(.task-desc) { white-space: normal; }
+    }
+    @container (max-width: 960px) {
+        #task-list table, #task-list tbody { display: block; }
+        #task-list thead { display: none; }
+        #task-list tr[data-key] { display: grid; align-items: start; gap: 8px 12px; padding-block: 12px;
+            grid-template-columns: repeat(2, minmax(0, 1fr)) minmax(0, 1.25fr) auto; }
+        #task-list tr[data-key] + tr { border-top: 1px solid var(--md-outline-variant); }
+        #task-list td { padding: 0; border: 0; min-width: 0; white-space: normal; overflow-wrap: anywhere; }
+        #task-list td:first-child { grid-column: span 2; }
+        #task-list .task-desc { max-width: none; }
+        #task-list .card-side { grid-area: 1 / 3; align-self: center; }
+        #task-list .row-actions { grid-area: 1 / 4; width: auto; white-space: nowrap; }
+        #task-list td[data-label]::before { content: attr(data-label); display: block; color: var(--md-on-surface-variant); font-size: 12px; }
+    }
+}
 .panel > .table-wrap:first-child { margin-top: -4px; }
 form.stack > .table-wrap { align-self: stretch; min-width: 0; }
 table.compact td { padding: 6px 8px; }
@@ -915,6 +939,9 @@ button.chip[aria-pressed="true"] { --btn-bg: var(--md-secondary-container); --bt
 button.chip[aria-pressed="true"] b { color: inherit; }
 button.chip[disabled] { opacity: .45; }
 .chips { display: flex; flex-wrap: wrap; gap: 8px; }
+@media (max-width: 839px) {
+    .list-tools button.chip:disabled[aria-pressed="false"] { display: none; }
+}
 
 /* ---------------------------------------------------------------------------------------------------------------------
    Fields: outlined; the label sits in a notch of the frame (app.js moves the text of a short label there; a long one

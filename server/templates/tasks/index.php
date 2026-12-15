@@ -61,7 +61,7 @@ $dots = ['' => '', 'bad' => 'bad', 'warning' => 'warn', 'running' => 'info', 'ot
                         <tr data-flags="<?= e($task['group']) ?>" data-search="<?= e($search) ?>" data-key="t<?= e($task['agent_id'] . '/' . $task['id']) ?>"
                             data-sig="<?= e(implode('|', [$task['status'], implode(',', $task['flags']), (string) $task['last_run_id'], $task['queued'] ? 'q' : ''])) ?>">
                             <td><a href="<?= e(url('/agents/' . $task['agent_id'] . '/tasks/' . $task['id'])) ?>"><strong><?= e($task['name']) ?></strong></a>
-                                <div class="note task-desc" title="<?= e($summary) ?>"><?= e($summary) ?></div></td>
+                                <div class="note task-desc" title="<?= e($summary) ?>"><?= e(task_route($task['def'], $check)) ?></div></td>
                             <td class="nowrap" data-label="<?= e(t('agents.col.name')) ?>"><a href="<?= e(url('/agents/' . $agent['id'])) ?>"><?= e($agent['name']) ?></a>
                                 <?php if ($agent['status'] === 'disabled'): ?><div class="note"><?= e(t('status.disabled')) ?></div>
                                 <?php elseif (!$agent['online']): ?><div class="note"><?= e(t('status.offline')) ?></div><?php endif ?>
@@ -77,7 +77,7 @@ $dots = ['' => '', 'bad' => 'bad', 'warning' => 'warn', 'running' => 'info', 'ot
                             <td class="nowrap" data-label="<?= e(t('tasks.col.last_run')) ?>">
                                 <?php if ($task['last_run_id'] !== null): ?>
                                     <a href="<?= e(url('/runs/' . $task['last_run_id'])) ?>"><?= e(fmt_time($task['last_run_at'])) ?></a>
-                                    <?php if ($task['last_run_status'] !== $task['status'] && !$running): ?><?= badge($task['last_run_status']) ?><?php endif ?>
+                                    <?php if (!$running && $task['last_run_status'] !== ($task['status'] === 'ok' ? 'success' : $task['status'])): ?><?= badge($task['last_run_status']) ?><?php endif ?>
                                     <?php if ($task['last_run_status'] !== 'success' && $task['last_success_at'] !== null): ?>
                                         <div class="note"><?= e(t('tasks.last_success_note', ['time' => fmt_time($task['last_success_at'])])) ?></div>
                                     <?php endif ?>

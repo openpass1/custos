@@ -328,6 +328,8 @@ final class WebTest extends TestCase
         $this->assertStringContainsString('href="/agents/' . $agentId . '/tasks/new"', $tasks);
         $this->assertStringContainsString('action="/agents/' . $agentId . '/tasks/' . $taskId . '/run"', $tasks);
         $this->assertStringContainsString('name="back" value="tasks"', $tasks);
+        $this->assertMatchesRegularExpression('#class="note task-desc" title="[^"]+ · [^"]+">[^<]+</div>#', $tasks);
+        $this->assertDoesNotMatchRegularExpression('#class="note task-desc" title="[^"]+">[^<]* · без сжатия#', $tasks);
         $this->assertMatchesRegularExpression('#aria-current="page">(?:(?!</a>).)*<span class="nav-label">Машины</span>#', $tasks,
             'the task list belongs to the machines in the menu');
         // What the menu needs to answer a click at once (app.js): the name of each section, both forms of its icon,
