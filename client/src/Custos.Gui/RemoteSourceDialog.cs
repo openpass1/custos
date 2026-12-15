@@ -208,10 +208,22 @@ internal sealed class RemoteSourceDialog : DialogForm
             return true;
         }
 
-        if (!result.Ok)
+        // The databases of the server join the list: ticked under «All databases», for ticking under «Selected databases».
+        var rows = DbRows();
+        var known = rows.Select(r => r.Item.Key).ToHashSet(StringComparer.Ordinal);
+        var engines = _engines.Where(e => e.Checked).Select(e => (string)e.Tag!).ToHashSet(StringComparer.Ordinal);
+        foreach (var databases in result.Databases.Where(d => engines.Contains(d.Engine)))
+        {
+            rows.AddRange(databases.Names.Where(n => known.Add(RemoteDatabaseChoice.Key(databases.Engine, n)))
+                .Select(n => (new DbItem(databases.Engine, n), _dbAll.Checked)));
+        }
+
+        ShowDatabases(rows);
+
+        if (!result.Ok || result.Databases.Any(d => d.Error is not null))
         {
             _testResult.ForeColor = Glyphs.ErrorText;
-            _testResult.Text = Strings.Format(Strings.RemoteTestFailed, result.Error);
+            _testResult.Text = Strings.Format(Strings.RemoteTestFailed, result.Error ?? Messages.RemoteDbListFailed);
             return false;
         }
 
@@ -222,21 +234,8 @@ internal sealed class RemoteSourceDialog : DialogForm
         };
         foreach (var databases in result.Databases)
         {
-            lines.Add(DbEngines.Title(databases.Engine) + ": " + (databases.Error
-                ?? (databases.Names.Count == 0 ? Strings.RemoteTestNoDatabases : string.Join(", ", databases.Names))));
+            lines.Add(DbEngines.Title(databases.Engine) + ": " + (databases.Names.Count == 0 ? Strings.RemoteTestNoDatabases : string.Join(", ", databases.Names)));
         }
-
-        // The databases of the server join the list: ticked under «All databases», for ticking under «Selected databases».
-        var rows = DbRows();
-        var known = rows.Select(r => r.Item.Key).ToHashSet(StringComparer.Ordinal);
-        var engines = _engines.Where(e => e.Checked).Select(e => (string)e.Tag!).ToHashSet(StringComparer.Ordinal);
-        foreach (var databases in result.Databases.Where(d => d.Error is null && engines.Contains(d.Engine)))
-        {
-            rows.AddRange(databases.Names.Where(n => known.Add(RemoteDatabaseChoice.Key(databases.Engine, n)))
-                .Select(n => (new DbItem(databases.Engine, n), _dbAll.Checked)));
-        }
-
-        ShowDatabases(rows);
 
         if (result.HelperOutdated)
         {

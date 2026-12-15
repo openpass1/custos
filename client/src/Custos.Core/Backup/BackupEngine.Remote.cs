@@ -1,5 +1,4 @@
 using System.Globalization;
-using System.IO.Compression;
 using System.Security.Cryptography;
 using Custos.Core.Archives;
 using Custos.Core.Databases;
@@ -7,6 +6,7 @@ using Custos.Core.Destinations;
 using Custos.Core.Model;
 using Custos.Core.Remote;
 using Custos.Core.Text;
+using ICSharpCode.SharpZipLib.GZip;
 
 namespace Custos.Core.Backup;
 
@@ -30,7 +30,6 @@ public sealed partial class BackupEngine
     public const long RemoteOverlapSeconds = 600;
 
     private const int RemoteAttempts = 3;
-    private const int MaxWarningLines = 20;
 
     public static bool IsRemote(TaskDefinition task)
     {
@@ -139,32 +138,24 @@ public sealed partial class BackupEngine
             BackupTypes.Differential => RemoteSetHeader(run, run.State.FullRunId),
             _ => null,
         };
-        PlanRemoteDatabases(run, info, source);
-
-        Phase(BackupPhases.Scan);
-        bool completeListing;
         try
         {
-            var (entries, warnings) = remote.Helper.Manifest(run.Cancellation);
-            remote.Listing = entries;
-            completeListing = string.IsNullOrWhiteSpace(warnings);
-            WarnLines(run, warnings);
-            // A missing root is not an empty directory. Do not advance the chain or rotate good sets away.
-            var roots = info.Roots.Select(r => r.Path).ToHashSet(StringComparer.Ordinal);
-            foreach (var entry in entries.Where(e => e.IsFolder))
-            {
-                roots.Remove(entry.Key);
-            }
+            info.CheckScope(source.Helper);
+        }
+        catch (HelperException ex)
+        {
+            throw new BackupException(ex.Message, ex);
+        }
+        PlanRemoteDatabases(run, info, source, last);
 
-            if (roots.Count > 0)
-            {
-                throw new HelperException(Messages.Format(Messages.SourceNotFound, roots.First()));
-            }
-
+        Phase(BackupPhases.Scan);
+        try
+        {
             if (info.Roots.Count == 0 && (info.DbEngines.Count == 0 || last?.Remote?.Roots.Count > 0))
             {
                 throw new HelperException(Messages.RemoteNoRoots);
             }
+            remote.Index = remote.Helper.Manifest(info, run.Cancellation);
         }
         catch (Exception ex) when (ex is HelperException or SshFailedException or IOException)
         {
@@ -207,20 +198,16 @@ public sealed partial class BackupEngine
             }
         }
 
-        if (completeListing)
-        {
-            run.Result.SourceVolumeBytes = run.Result.SourceBytes;
-        }
-
+        run.Result.SourceVolumeBytes = run.Result.SourceBytes;
         remote.FilesChanged = last?.Remote is { } changedSince
             ? remote.Listing.Count(e => !e.IsFolder && e.CTimeTicks > (changedSince.ServerNow - RemoteOverlapSeconds) * TimeSpan.TicksPerSecond)
             : remote.Listing.Count(e => !e.IsFolder);
-        if (completeListing && previousFiles is not null)
+        if (previousFiles is not null)
         {
-            var current = remote.Listing.Select(e => e.Key).ToHashSet(StringComparer.Ordinal);
-            remote.FilesDeleted = previousFiles.Count(f => f.Posix?.Type is "f" or "l" && !current.Contains(RemotePath.Key(f)));
+            CheckRemoteRoots(remote, last!.Remote!, previousFiles);
+            remote.FilesDeleted = previousFiles.Count(f => f.Posix?.Type is "f" or "l" && !remote.Index.ContainsKey(RemotePath.Key(f)));
             // Files removed and empty directories added or removed need a new dated manifest too.
-            remote.TreeChanged = previousFiles.Count != current.Count || previousFiles.Any(f => !current.Contains(RemotePath.Key(f)));
+            remote.TreeChanged = previousFiles.Count != remote.Index.Count || previousFiles.Any(f => !remote.Index.ContainsKey(RemotePath.Key(f)));
         }
         run.Result.Remote = new RemoteResult
         {
@@ -239,6 +226,25 @@ public sealed partial class BackupEngine
             remote.Planned.Count, Sizes.Format(run.BytesToCopy), since,
             remote.FilesDeleted is { } deleted ? Messages.Format(Messages.RemoteDeletedPart, deleted) : string.Empty));
         Report(force: true);
+    }
+
+    // Protocol 1 has no mount IDs. A bare mount directory may still be present after an
+    // unmount. Compare each root separately, even on a full run or when another root grew.
+    private static void CheckRemoteRoots(RemoteRun remote, ManifestRemote previous, List<ManifestFile> previousFiles)
+    {
+        foreach (string root in previous.Roots)
+        {
+            if (!remote.Info!.Roots.Any(r => r.Path == root))
+            {
+                throw new BackupException(Messages.Format(Messages.SourceNotFound, root));
+            }
+
+            if (!remote.Listing.Any(e => e.IsFile && RemotePath.IsUnder(RemotePath.Display(e.Path), root))
+                && previousFiles.Any(f => f.Posix?.Type == "f" && RemotePath.IsUnder(f.Path, root)))
+            {
+                throw new BackupException(Messages.Format(Messages.RemoteRootEmptied, root));
+            }
+        }
     }
 
     private ISshSession ConnectRemote(RunContext run, SshTarget target, string where)
@@ -282,7 +288,7 @@ public sealed partial class BackupEngine
             .FirstOrDefault(h => h.Remote is not null && string.Equals(h.RunId, runId, StringComparison.OrdinalIgnoreCase));
     }
 
-    private static bool CanReuseRemoteFiles(List<RemoteEntry> listing, List<ManifestFile> basis, long since)
+    private static bool CanReuseRemoteFiles(Dictionary<string, RemoteEntry>.ValueCollection listing, List<ManifestFile> basis, long since)
     {
         var byPath = new Dictionary<string, int>(basis.Count, StringComparer.Ordinal);
         for (int i = 0; i < basis.Count; i++)
@@ -351,7 +357,7 @@ public sealed partial class BackupEngine
     /// The dumps of every engine of helper.conf: the databases custos-helper lists (it leaves out the system ones and
     /// <c>db_exclude</c>), as chosen in the task: all but the unticked ones, or only the ticked ones.
     /// </summary>
-    private void PlanRemoteDatabases(RunContext run, HelperInfo info, TaskSource source)
+    private void PlanRemoteDatabases(RunContext run, HelperInfo info, TaskSource source, SetManifestHeader? last)
     {
         var choice = source.Databases;
         string address = source.Host ?? string.Empty;
@@ -375,7 +381,8 @@ public sealed partial class BackupEngine
             var server = new TaskDatabaseServer { Engine = engine, Host = address, BinDir = string.Empty };
             string where = string.Concat(DbEngines.Title(engine), " ", source.Host);
             var chosen = choice is { AllDatabases: false } ? RemoteDatabaseChoice.Names(choice.Include, engine) : null;
-            var client = run.Remote!.Helper!.DbClient(engine);
+            var client = run.Remote!.Helper!.DbClient(engine, chosen is null ? null :
+                () => Warn(run, Messages.Format(Messages.RemoteDbNamesSkipped, DbEngines.Title(engine))));
             try
             {
                 var listed = client.Inspect(run.Cancellation).Databases;
@@ -404,10 +411,23 @@ public sealed partial class BackupEngine
             }
             catch (DbException ex)
             {
-                DbFailed(run, Messages.Format(Messages.DbServerUnavailable, where, ex.Message));
-                foreach (string name in chosen ?? [])
+                // There is no trustworthy inventory. Stop before opening a set or advancing the chain.
+                throw new BackupException(Messages.Format(Messages.DbServerUnavailable, where, ex.Message), ex);
+            }
+        }
+
+        // A successful yet empty list can also mean the database account lost visibility. A users dump
+        // must not replace the last usable copy of an entire engine. Respect intentional exclusions.
+        if (choice?.AllDatabases != false && last is not null)
+        {
+            var excluded = (choice?.Exclude ?? []).ToHashSet(StringComparer.Ordinal);
+            var configuredExclusions = (source.Helper?.DbExclude ?? []).ToHashSet(StringComparer.Ordinal);
+            foreach (var group in last.Databases.Where(d => d.Name is not null && d.Ok != false).GroupBy(d => d.Engine))
+            {
+                if (!run.Dumps.Any(d => d.Server.Engine == group.Key && d.Database is not null)
+                    && group.Any(d => !excluded.Contains(RemoteDatabaseChoice.Key(d.Engine, d.Name!)) && !configuredExclusions.Contains(d.Name!)))
                 {
-                    run.Dumps.Add(new PlannedDump(server, null, string.Empty, name, null, where) { Address = address, Ok = false, Error = ex.Message });
+                    throw new BackupException(Messages.Format(Messages.RemoteDbListDisappeared, DbEngines.Title(group.Key)));
                 }
             }
         }
@@ -529,12 +549,10 @@ public sealed partial class BackupEngine
         bool exact = remote.TarDone;
         setFiles = 0;
         setBytes = 0;
-        var files = new List<ManifestFile>(remote.Listing.Count + remote.Stored.Count);
-        var listed = new HashSet<string>(StringComparer.Ordinal);
+        var files = new List<ManifestFile>(remote.Listing.Count);
         foreach (var entry in remote.Listing)
         {
             string key = entry.Key;
-            listed.Add(key);
             bool inSet;
             string? hash = null;
             if (exact)
@@ -558,24 +576,6 @@ public sealed partial class BackupEngine
                 entry.Link.Length > 0 ? RemotePath.Display(entry.Link) : null, RemotePath.FromUnixTicks(entry.CTimeTicks))));
         }
 
-        if (exact)
-        {
-            // Made after the list was read, but in the tar: listed too, so that the set says what it holds.
-            foreach (var (key, stored) in remote.Stored.Where(s => !listed.Contains(s.Key)))
-            {
-                var member = stored.Member;
-                if (member.IsFile)
-                {
-                    setFiles++;
-                    setBytes += member.Size;
-                }
-
-                files.Add(Entry(member.AbsolutePath, member.IsFile ? member.Size : 0, member.MTimeTicks, true, stored.Sha256, new ManifestPosix(
-                    TypeLetter(member.Type), member.Mode, member.Uid, member.Gid, member.User, member.Group,
-                    member.Link.Length > 0 ? RemotePath.Display(member.Link) : null, RemotePath.FromUnixTicks(member.MTimeTicks))));
-            }
-        }
-
         return files;
 
         static ManifestFile Entry(byte[] path, long size, long mtime, bool inSet, string? hash, ManifestPosix posix)
@@ -590,14 +590,15 @@ public sealed partial class BackupEngine
     }
 
     /// <summary>The letter of <c>find %y</c> for a tar type flag.</summary>
-    private static string TypeLetter(char type) => type switch
+    private static char TypeLetter(char type) => type switch
     {
-        '5' => "d",
-        '2' => "l",
-        '6' => "p",
-        '3' => "c",
-        '4' => "b",
-        _ => "f",
+        '5' => 'd',
+        '2' => 'l',
+        '6' => 'p',
+        '3' => 'c',
+        '4' => 'b',
+        '0' or '\0' or '7' => 'f',
+        _ => '\0',
     };
 
     private static ManifestRemote ManifestRemoteOf(RunContext run)
@@ -632,30 +633,6 @@ public sealed partial class BackupEngine
         }
     }
 
-    /// <summary>The messages of custos-helper (a file changed while read, a root skipped): one warning, the lines in the log.</summary>
-    private void WarnLines(RunContext run, string text)
-    {
-        var lines = text.Replace("\r", string.Empty, StringComparison.Ordinal).Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
-        if (lines.Length == 0)
-        {
-            return;
-        }
-
-        lock (_sync)
-        {
-            run.Result.Warnings++;
-            foreach (string line in lines.Take(MaxWarningLines))
-            {
-                _log.Write(RunLogLevel.Warning, Messages.Format(Messages.RemoteHelperSays, line));
-            }
-
-            if (lines.Length > MaxWarningLines)
-            {
-                _log.Write(RunLogLevel.Warning, Messages.Format(Messages.RemoteMoreLines, lines.Length - MaxWarningLines));
-            }
-        }
-    }
-
     /// <summary>The tar is in: its end and the exit code of custos-helper decide how the run ends.</summary>
     private void RemoteTarDone(RunContext run, RemoteTarStream tar)
     {
@@ -670,21 +647,19 @@ public sealed partial class BackupEngine
             throw new IOException(ex.Message, ex);
         }
 
-        // The helper scans the server twice. A root can disappear after the manifest was read,
-        // and GNU tar still emits a well-formed archive when told to ignore unreadable files.
-        if (exit.Code is 0 or 1)
+        // A well-formed tar alone cannot prove completeness. GNU tar may return a warning
+        // after a read error or a concurrent write. Neither case may advance the chain.
+        if (exit.Code != 0 || !string.IsNullOrWhiteSpace(exit.Errors))
         {
-            foreach (var root in remote.Info!.Roots)
-            {
-                if (!remote.Stored.TryGetValue(root.Path, out var item) || !item.Member.IsFolder)
-                {
-                    throw new IOException(Messages.Format(Messages.SourceNotFound, root.Path));
-                }
-            }
+            throw new IOException(Messages.Format(Messages.RemoteTarFailed, exit.Code == 1
+                ? Messages.RemoteTarWarning : Messages.RemoteFilesMismatch));
+        }
 
-            if (exit.Code == 0 && remote.Planned.FirstOrDefault(key => !remote.Stored.ContainsKey(key)) is { } missing)
+        foreach (var (key, entry) in remote.Index)
+        {
+            if ((entry.IsFolder || remote.Planned.Contains(key)) && !remote.Stored.ContainsKey(key))
             {
-                throw new IOException(Messages.Format(Messages.SourceNotFound, RemotePath.Display(missing)));
+                throw new IOException(Messages.Format(Messages.SourceNotFound, RemotePath.Display(key)));
             }
         }
 
@@ -700,22 +675,6 @@ public sealed partial class BackupEngine
             }
 
             _progress.CurrentFile = null;
-        }
-
-        if (exit.Code == 1)
-        {
-            WarnLines(run, exit.Errors.Length > 0 ? exit.Errors : Messages.RemoteTarWarning);
-        }
-        else if (exit.Code != 0)
-        {
-            lock (_sync)
-            {
-                run.RemoteErrors++;
-                run.Result.Errors++;
-                string message = Messages.Format(Messages.RemoteHelperFailed, "tar-since", exit.Code, HelperClient.Brief(exit.Errors));
-                run.Result.ErrorMessage ??= message;
-                _log.Write(RunLogLevel.Error, message);
-            }
         }
 
         _log.Write(RunLogLevel.Info, Messages.Format(Messages.RemoteTarWritten, remote.StoredFiles, remote.Stored.Count - remote.StoredFiles, Sizes.Format(tar.Bytes)));
@@ -754,7 +713,9 @@ public sealed partial class BackupEngine
         public HelperInfo? Info { get; set; }
 
         /// <summary>Every entry of the roots, from <c>manifest</c>.</summary>
-        public List<RemoteEntry> Listing { get; set; } = [];
+        public Dictionary<string, RemoteEntry> Index { get; set; } = new(StringComparer.Ordinal);
+
+        public Dictionary<string, RemoteEntry>.ValueCollection Listing => Index.Values;
 
         /// <summary>The files and links the tar is going to hold (by their ctime), by key.</summary>
         public HashSet<string> Planned { get; } = new(StringComparer.Ordinal);
@@ -795,7 +756,7 @@ public sealed partial class BackupEngine
     {
         private readonly BackupEngine _engine;
         private readonly RunContext _run;
-        private readonly GZipStream _gzip;
+        private readonly GZipInputStream _gzip;
         private readonly TarParser _parser;
         private readonly IncrementalHash _hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
         private TarMember? _member;
@@ -806,7 +767,7 @@ public sealed partial class BackupEngine
             _engine = engine;
             _run = run;
             Remote = remote;
-            _gzip = new GZipStream(remote, CompressionMode.Decompress, leaveOpen: true);
+            _gzip = new GZipInputStream(remote) { IsStreamOwner = false };
             _parser = new TarParser(this);
         }
 
@@ -849,9 +810,9 @@ public sealed partial class BackupEngine
                     _parser.Write(buffer[..read]);
                 }
             }
-            catch (InvalidDataException ex)
+            catch (Exception ex) when (ex is InvalidDataException or ICSharpCode.SharpZipLib.SharpZipBaseException)
             {
-                throw new IOException(Messages.Format(Messages.RemoteTarFailed, ex.Message), ex);
+                throw new IOException(Messages.Format(Messages.RemoteTarFailed, Messages.RemoteFilesMismatch), ex);
             }
             catch (IOException ex)
             {
@@ -894,6 +855,16 @@ public sealed partial class BackupEngine
 
         public void MemberStart(TarMember member, ReadOnlySpan<byte> header)
         {
+            var remote = _run.Remote!;
+            string key = member.Key;
+            if (!remote.Index.TryGetValue(key, out var item) || remote.Stored.ContainsKey(key)
+                || TypeLetter(member.Type) != item.Type || member.GnuSparseName is not null
+                || (item.IsFile && member.Size != item.Size)
+                || (item.Type == 'l' && !item.Link.AsSpan().SequenceEqual(member.Link)))
+            {
+                throw new InvalidDataException(Messages.RemoteFilesMismatch);
+            }
+
             _member = member;
             if (member.IsFile)
             {

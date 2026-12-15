@@ -770,6 +770,14 @@ public sealed class DialogTests
         dialog.Pin(Samples.ServerKey);
         Assert.False(dialog.ShowTest(new Custos.Core.Ipc.RemoteTestResult
         {
+            Error = Core.Messages.RemoteDbListPartial,
+            Databases = [new Custos.Core.Ipc.RemoteDatabases { Engine = DbEngines.MariaDb, Names = ["site_db"], Error = Core.Messages.RemoteDbListPartial }],
+        }));
+        Assert.Contains(Sta.Find<Label>(dialog), l => l.ForeColor == Glyphs.ErrorText
+            && l.Text == Strings.Format(Strings.RemoteTestFailed, Core.Messages.RemoteDbListPartial));
+        Assert.Contains(Sta.Find<CheckedListBox>(dialog).Single().Items.Cast<object>(), i => i.ToString() == "site_db");
+        Assert.False(dialog.ShowTest(new Custos.Core.Ipc.RemoteTestResult
+        {
             Ok = true,
             HostKeySha256 = Samples.ServerKey,
             HelperVersion = "1.0.0",

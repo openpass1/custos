@@ -1233,6 +1233,21 @@ Load a database into an empty one: tables already there get in the way.</value>
   <data name="RemoteConnectionLost" xml:space="preserve">
     <value>The connection to the server broke: {0}</value>
   </data>
+  <data name="RemoteSourceInvalid" xml:space="preserve">
+    <value>The SSH source returned an invalid folder or database list. Check the helper configuration.</value>
+  </data>
+  <data name="RemoteSourceMismatch" xml:space="preserve">
+    <value>The folders or database engines on the SSH server differ from the task. Check the connection and permissions.</value>
+  </data>
+  <data name="RemoteListingIncomplete" xml:space="preserve">
+    <value>The SSH file list may be incomplete. Check the source folders, mounts and read permissions.</value>
+  </data>
+  <data name="RemoteRootEmptied" xml:space="preserve">
+    <value>No files remain in {0} on the SSH server. Check that the volume is mounted. Earlier copies have been kept.</value>
+  </data>
+  <data name="RemoteFilesMismatch" xml:space="preserve">
+    <value>The SSH archive differs from the file list. Check for changes to the source during copying and try again.</value>
+  </data>
   <data name="RemoteNoRoots" xml:space="preserve">
     <value>Add at least one folder to take.</value>
   </data>
@@ -1353,20 +1368,11 @@ Load a database into an empty one: tables already there get in the way.</value>
   <data name="RemoteTarFailed" xml:space="preserve">
     <value>Files of the server: {0}</value>
   </data>
-  <data name="RemoteHelperSays" xml:space="preserve">
-    <value>custos-helper: {0}</value>
-  </data>
-  <data name="RemoteMoreLines" xml:space="preserve">
-    <value>… and {0} more lines</value>
-  </data>
   <data name="RemoteTarWarning" xml:space="preserve">
     <value>Some files changed or disappeared while they were read.</value>
   </data>
   <data name="RemoteTarWritten" xml:space="preserve">
     <value>Files of the server taken: {0} files and {1} folders and links ({2})</value>
-  </data>
-  <data name="RemoteSetKeptNotCommitted" xml:space="preserve">
-    <value>custos-helper reported an error. The set is kept but marked as failed; old sets were not deleted, the next run takes the changes again.</value>
   </data>
   <data name="RestoreRemoteNeedsFolder" xml:space="preserve">
     <value>A copy of a Linux server is restored only into a folder of this computer: choose one.</value>
@@ -2271,5 +2277,23 @@ is missing on the new server gets the number of the old one. To see what a tar h
   </data>
   <data name="ReadmeFirebird" xml:space="preserve">
     <value>Use gbak -create with a new database path.</value>
+  </data>
+  <data name="RemoteDbListFailed" xml:space="preserve">
+    <value>Could not verify the full list of databases. Check the database service and the read permissions of custos-helper.</value>
+  </data>
+  <data name="RemoteDbListPartial" xml:space="preserve">
+    <value>custos-helper skipped unsupported database names. To back up specific databases, choose «Selected databases» and check the selection. For a full backup, resolve the unsupported names first.</value>
+  </data>
+  <data name="RemoteDbNamesSkipped" xml:space="preserve">
+    <value>{0} · custos-helper skipped unsupported database names. Only the selected databases will be copied.</value>
+  </data>
+  <data name="RemoteDbSelectionMissing" xml:space="preserve">
+    <value>Some selected databases are missing from the server list. Check the selection and access permissions.</value>
+  </data>
+  <data name="RemoteDbListDisappeared" xml:space="preserve">
+    <value>{0} · No databases remain to back up, although the previous backup included databases. Check access and exclusions.</value>
+  </data>
+  <data name="RemoteDbDumpFailed" xml:space="preserve">
+    <value>custos-helper could not confirm a complete database export. Check the database tools and permissions on the server.</value>
   </data>
 </root>

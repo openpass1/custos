@@ -175,7 +175,7 @@ public sealed partial class BackupEngine
             run.Result.NothingToDo = true;
             _log.Write(RunLogLevel.Info, Messages.NothingChanged);
             // A quiet source must not postpone checks of older backups indefinitely.
-            if (run.SourceErrors == 0 && run.UnreadableFolders == 0 && run.DbErrors == 0 && run.RemoteErrors == 0)
+            if (run.SourceErrors == 0 && run.UnreadableFolders == 0 && run.DbErrors == 0)
             {
                 foreach (var target in run.ActiveTargets)
                 {
@@ -229,10 +229,10 @@ public sealed partial class BackupEngine
             return;
         }
 
-        if (run.DbErrors > 0 || run.RemoteErrors > 0)
+        if (run.DbErrors > 0)
         {
             // The set stays, marked as an error; the next run takes the changes again and nothing is deleted.
-            _log.Write(RunLogLevel.Warning, run.DbErrors > 0 ? Messages.DbSetKeptNotCommitted : Messages.RemoteSetKeptNotCommitted);
+            _log.Write(RunLogLevel.Warning, Messages.DbSetKeptNotCommitted);
             return;
         }
 
@@ -1380,7 +1380,7 @@ public sealed partial class BackupEngine
 
     /// <summary>The status a set is written with: an error when a dump failed (the set is kept all the same).</summary>
     private static string SetStatus(RunContext run) =>
-        run.DbErrors > 0 || run.RemoteErrors > 0 ? RunStatuses.Error : run.Result.Warnings > 0 ? RunStatuses.Warning : RunStatuses.Success;
+        run.DbErrors > 0 ? RunStatuses.Error : run.Result.Warnings > 0 ? RunStatuses.Warning : RunStatuses.Success;
 
     /// <summary>A path of a source that would land in the «db» folder of the set, which belongs to the dumps.</summary>
     private static bool IsInDbFolder(string relativePath) =>
@@ -1645,7 +1645,7 @@ public sealed partial class BackupEngine
         FinishDatabases(run);
         foreach (var target in run.Targets)
         {
-            bool invalid = run.DbErrors > 0 || run.RemoteErrors > 0 || result.Verify.Checks.Any(check =>
+            bool invalid = run.DbErrors > 0 || result.Verify.Checks.Any(check =>
                 !check.Ok && check.DestinationId == target.Destination.Id && (check.RunId == run.Request.RunId || result.NothingToDo));
             result.Destinations.Add(new DestinationResult
             {
@@ -1873,9 +1873,6 @@ public sealed partial class BackupEngine
 
         /// <summary>A Linux server as the source (stage 2a); null for the other tasks.</summary>
         public RemoteRun? Remote { get; set; }
-
-        /// <summary>custos-helper ended the tar with an error: the set is kept, nothing is committed.</summary>
-        public int RemoteErrors { get; set; }
 
         /// <summary>Folders of the sources that could not be read: their files look deleted, but are not.</summary>
         public int UnreadableFolders { get; set; }

@@ -738,7 +738,7 @@ RemoteKeyChangedShort	The key of the server has changed!	Ключ сервера
 RemoteKeyConfirm	The server {0} shows the key\n{1}\n\nTrust it only if it is the key of your server. On the server the keys are shown by:\nfor f in /etc/ssh/ssh_host_*_key.pub; do ssh-keygen -lf "$f"; done\n\nTrust this key?	Сервер {0} показывает ключ\n{1}\n\nДоверяйте ему, только если это ключ вашего сервера. На сервере ключи показывает команда:\nfor f in /etc/ssh/ssh_host_*_key.pub; do ssh-keygen -lf "$f"; done\n\nДоверять этому ключу?
 RemoteKeyChanged	{0}\n\nTrust the new key only if you know why it changed.	{0}\n\nДоверяйте новому ключу, только если знаете, почему он изменился.
 RemoteSaveUnconfirmed	The key of the server is not confirmed: runs fail until «Test connection» is passed. Save anyway?	Ключ сервера не подтверждён: запуски будут завершаться ошибкой, пока не пройдена «Проверка подключения». Всё равно сохранить?
-RemoteTestFailed	No connection: {0}	Нет подключения: {0}
+RemoteTestFailed	Check failed. {0}	Проверка не пройдена. {0}
 RemoteTestOk	custos-helper {0}, {1}. Files: {2} ({3}); free on the server: {4}.	custos-helper {0}, {1}. Файлов: {2} ({3}); свободно на сервере: {4}.
 RemoteTestNoDatabases	no databases	баз нет
 RemoteTestOutdated	custos-helper {0} is older than {1}: run the block on the server again.	custos-helper {0} старше {1}: выполните блок на сервере ещё раз.

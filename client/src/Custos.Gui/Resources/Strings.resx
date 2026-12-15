@@ -2184,7 +2184,7 @@ Trust the new key only if you know why it changed.</value>
     <value>The key of the server is not confirmed: runs fail until «Test connection» is passed. Save anyway?</value>
   </data>
   <data name="RemoteTestFailed" xml:space="preserve">
-    <value>No connection: {0}</value>
+    <value>Check failed. {0}</value>
   </data>
   <data name="RemoteTestOk" xml:space="preserve">
     <value>custos-helper {0}, {1}. Files: {2} ({3}); free on the server: {4}.</value>

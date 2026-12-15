@@ -2184,7 +2184,7 @@ for f in /etc/ssh/ssh_host_*_key.pub; do ssh-keygen -lf "$f"; done
     <value>Ключ сервера не подтверждён: запуски будут завершаться ошибкой, пока не пройдена «Проверка подключения». Всё равно сохранить?</value>
   </data>
   <data name="RemoteTestFailed" xml:space="preserve">
-    <value>Нет подключения: {0}</value>
+    <value>Проверка не пройдена. {0}</value>
   </data>
   <data name="RemoteTestOk" xml:space="preserve">
     <value>custos-helper {0}, {1}. Файлов: {2} ({3}); свободно на сервере: {4}.</value>

@@ -87,7 +87,43 @@ internal static class DatabaseFormCheck
             bool passwordRequired = MissingPassword(context, folder);
             Console.WriteLine($"Database forms: SQLite={sqlite}, SQL Server={sql}, Oracle={oracle}, MongoDB={mongo}, Firebird={firebird}, "
                 + $"original={originalKept}, password required={passwordRequired}.");
-            return choice.Options.Count == 8 && sqlite && sql && oracle && mongo && firebird && originalKept && passwordRequired;
+            return choice.Options.Count == 8 && sqlite && sql && oracle && mongo && firebird && originalKept && passwordRequired
+                && RemoteInventory(context);
+        }
+        finally
+        {
+            dialog.Close();
+        }
+    }
+
+    private static bool RemoteInventory(EditorContext context)
+    {
+        var source = new TaskSource { Helper = new RemoteHelperSettings { Roots = ["/srv"], DbEngines = [DbEngines.MariaDb] } };
+        var dialog = new RemoteSourceDialog(context, source);
+        try
+        {
+            var list = dialog.Items.OfType<CheckListItem>().Single();
+            var result = new RemoteTestResult
+            {
+                Error = Core.Messages.RemoteDbListPartial,
+                Databases = [new RemoteDatabases { Engine = DbEngines.MariaDb, Names = ["site_db"], Error = Core.Messages.RemoteDbListPartial }],
+            };
+            dialog.ShowTest(result);
+            var status = dialog.Items.OfType<NoteItem>().Single(n => n.Text == Strings.Format(Strings.RemoteTestFailed, result.Error));
+            bool failed = status.IsVisible && status.IsError && list.Items.Single().On;
+
+            // Older services could return a positive connection result with an unreadable database list.
+            result.Ok = true;
+            result.Error = null;
+            result.Databases[0].Error = "PRIVATE";
+            dialog.ShowTest(result);
+            failed &= status.IsError && !status.Text.Contains("PRIVATE", StringComparison.Ordinal);
+
+            result.Databases[0].Error = null;
+            result.Warnings = Core.Messages.Format(Core.Messages.RemoteDbNamesSkipped, "MariaDB");
+            dialog.ShowTest(result);
+            return failed && status.IsCaution && status.Text.Contains(result.Warnings, StringComparison.Ordinal)
+                && list.Items.Count == 1;
         }
         finally
         {
