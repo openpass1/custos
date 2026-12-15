@@ -1,0 +1,12 @@
+[Unit]
+Description=Recover interrupted CUSTOS Helper snapshots
+After=local-fs.target lvm2-monitor.service
+
+[Service]
+Type=oneshot
+User=root
+WorkingDirectory=/
+# Use the exporter's shared /run lock. Never create a private /run or remove the lock.
+ExecStart=/usr/bin/env -i PATH=/usr/sbin:/usr/bin:/sbin:/bin LC_ALL=C /usr/bin/unshare --mount --propagation private /opt/custos-helper/custos-helper --recover
+TimeoutStartSec=5min
+NoNewPrivileges=yes

@@ -118,6 +118,9 @@ public sealed class ManifestRemote
 
     public string ConfigSha256 { get; set; } = string.Empty;
 
+    /// <summary>For a v2 full set, paths in the tar are relative to this locally approved mount.</summary>
+    public string? SnapshotMount { get; set; }
+
     /// <summary>The roots of helper.conf: one tar each when restoring.</summary>
     public List<string> Roots { get; set; } = [];
 
@@ -815,6 +818,10 @@ public static class SetManifest
         writer.WriteNumber("server_now", remote.ServerNow);
         writer.WriteNumber("since", remote.Since);
         writer.WriteString("config_sha256", remote.ConfigSha256);
+        if (remote.SnapshotMount is { } mount)
+        {
+            writer.WriteString("snapshot_mount", mount);
+        }
         writer.WriteStartArray("roots");
         foreach (string root in remote.Roots)
         {
@@ -897,6 +904,7 @@ public static class SetManifest
                 case "server_now": remote.ServerNow = number ?? 0; break;
                 case "since": remote.Since = number ?? 0; break;
                 case "config_sha256": remote.ConfigSha256 = text; break;
+                case "snapshot_mount": remote.SnapshotMount = text; break;
                 case "server_free_bytes": remote.ServerFreeBytes = number; break;
                 case "files_changed": remote.FilesChanged = number; break;
                 case "files_deleted": remote.FilesDeleted = number; break;

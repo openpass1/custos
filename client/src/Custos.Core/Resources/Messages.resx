@@ -1233,6 +1233,78 @@ Load a database into an empty one: tables already there get in the way.</value>
   <data name="RemoteConnectionLost" xml:space="preserve">
     <value>The connection to the server broke: {0}</value>
   </data>
+  <data name="SnapshotHistory" xml:space="preserve">
+    <value>Cannot verify the previous snapshot backup. Check that the last set is available.</value>
+  </data>
+  <data name="SnapshotConnect" xml:space="preserve">
+    <value>Could not connect to Helper. Check the SSH connection and key permissions.</value>
+  </data>
+  <data name="SnapshotHostKey" xml:space="preserve">
+    <value>The SSH host key differs from the approved key. The snapshot was not requested.</value>
+  </data>
+  <data name="SnapshotRequired" xml:space="preserve">
+    <value>This task requires a separate approval for an SSH snapshot. Check the task, key and permissions.</value>
+  </data>
+  <data name="SnapshotStarted" xml:space="preserve">
+    <value>Requesting a read-only LVM snapshot over SSH.</value>
+  </data>
+  <data name="SnapshotReceived" xml:space="preserve">
+    <value>Received the files from the LVM snapshot. The helper confirmed its release.</value>
+  </data>
+  <data name="SnapshotRefused" xml:space="preserve">
+    <value>The server refused the snapshot operation. Check the SSH key and Helper version.</value>
+  </data>
+  <data name="SnapshotPolicy" xml:space="preserve">
+    <value>The server could not verify the permission for this key. Check its local policy.</value>
+  </data>
+  <data name="SnapshotChanged" xml:space="preserve">
+    <value>The source folder or volume has changed. Check the mount and the approved source.</value>
+  </data>
+  <data name="SnapshotUnsupported" xml:space="preserve">
+    <value>This source requires a classic LVM volume with ext4 or XFS. Live files were not read.</value>
+  </data>
+  <data name="SnapshotNoSpace" xml:space="preserve">
+    <value>Insufficient free space in the source LVM volume group for the snapshot. Check the reserved size and free extents.</value>
+  </data>
+  <data name="SnapshotCreation" xml:space="preserve">
+    <value>The server could not create or mount the LVM snapshot. Check LVM and mount permissions.</value>
+  </data>
+  <data name="SnapshotLvmLost" xml:space="preserve">
+    <value>The LVM snapshot became unavailable. Check its reserved space and the source volume.</value>
+  </data>
+  <data name="SnapshotCleanup" xml:space="preserve">
+    <value>The server could not confirm snapshot cleanup. Check temporary LVM snapshots before retrying.</value>
+  </data>
+  <data name="SnapshotRead" xml:space="preserve">
+    <value>The server could not finish reading the snapshot. Check access to the files and GNU tar.</value>
+  </data>
+  <data name="SnapshotInterrupted" xml:space="preserve">
+    <value>The server interrupted the snapshot operation.</value>
+  </data>
+  <data name="SnapshotTransfer" xml:space="preserve">
+    <value>The helper could not complete the transfer. Check the SSH connection.</value>
+  </data>
+  <data name="SnapshotTimeout" xml:space="preserve">
+    <value>The server time limit for the snapshot expired. Check the transfer speed and the allowed duration.</value>
+  </data>
+  <data name="SnapshotUnsafe" xml:space="preserve">
+    <value>The server did not start Helper with the required permissions and mount isolation.</value>
+  </data>
+  <data name="SnapshotUnconfirmed" xml:space="preserve">
+    <value>SSH transfer ended without confirmation. Snapshot cleanup is unknown.</value>
+  </data>
+  <data name="SnapshotDeadline" xml:space="preserve">
+    <value>The receiving client timed out. Snapshot cleanup is unknown.</value>
+  </data>
+  <data name="SnapshotLimit" xml:space="preserve">
+    <value>The data exceeded the limit approved on the receiving computer.</value>
+  </data>
+  <data name="SnapshotInvalid" xml:space="preserve">
+    <value>The client could not verify the snapshot data or the final receipt. No new backup was accepted.</value>
+  </data>
+  <data name="SnapshotReadme" xml:space="preserve">
+    <value>Files are relative to the source mount {0}. Inspect the archive in an empty, isolated folder before restoring. This file snapshot does not confirm application or database consistency.</value>
+  </data>
   <data name="RemoteSourceInvalid" xml:space="preserve">
     <value>The SSH source returned an invalid folder or database list. Check the helper configuration.</value>
   </data>

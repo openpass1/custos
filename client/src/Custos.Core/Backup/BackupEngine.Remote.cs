@@ -100,6 +100,16 @@ public sealed partial class BackupEngine
         var remote = new RemoteRun(source);
         run.Remote = remote;
         var target = new SshTarget(source.Host ?? string.Empty, source.Port ?? 22, source.User ?? "custos", _platform.GetSshKey(source.CredentialId), source.HostKeySha256);
+        if (run.Request.Snapshot is { } grant)
+        {
+            PrepareSnapshot(run, remote, target, grant);
+            return;
+        }
+        if (run.ActiveTargets.SelectMany(t => t.Sets).Any(s => s.Header.Remote?.SnapshotMount is not null))
+        {
+            throw new BackupException(Messages.SnapshotRequired);
+        }
+
         remote.Session = ConnectRemote(run, target, where);
         remote.Helper = new HelperClient(remote.Session);
         HelperInfo info;
@@ -460,6 +470,10 @@ public sealed partial class BackupEngine
         }
 
         Report(force: true);
+        if (run.Request.Snapshot is { } grant)
+        {
+            return OpenSnapshot(run, grant);
+        }
         try
         {
             var stream = remote.Helper!.StartTar(remote.Since, Math.Max(0, remote.Source.SpeedLimitKbps ?? 0), run.Cancellation);
@@ -547,6 +561,10 @@ public sealed partial class BackupEngine
     {
         var remote = run.Remote!;
         bool exact = remote.TarDone;
+        if (run.Request.Snapshot is not null && !exact)
+        {
+            throw new BackupException(Messages.SnapshotUnconfirmed);
+        }
         setFiles = 0;
         setBytes = 0;
         var files = new List<ManifestFile>(remote.Listing.Count);
@@ -617,6 +635,7 @@ public sealed partial class BackupEngine
             ServerNow = info.Now,
             Since = remote.Since,
             ConfigSha256 = info.ConfigSha256,
+            SnapshotMount = run.Request.Snapshot?.Mount,
             Roots = [.. info.Roots.Select(r => r.Path)],
             ServerFreeBytes = run.Result.Remote?.ServerFreeBytes,
             FilesChanged = remote.FilesChanged,
@@ -663,6 +682,12 @@ public sealed partial class BackupEngine
             }
         }
 
+        FinishRemoteTar(run, tar);
+    }
+
+    private void FinishRemoteTar(RunContext run, RemoteTarStream tar)
+    {
+        var remote = run.Remote!;
         lock (_sync)
         {
             remote.TarDone = true;
@@ -693,7 +718,7 @@ public sealed partial class BackupEngine
                 remote.StoredFiles++;
                 remote.StoredBytes += member.Size;
                 _progress.FilesDone++;
-                if (run.Request.LogEveryFile)
+                if (run.Request.LogEveryFile && run.Request.Snapshot is null)
                 {
                     _log.Write(RunLogLevel.Detail, Messages.Format(Messages.FileCopied, RemotePath.Display(member.AbsolutePath), Sizes.Format(member.Size)));
                 }
@@ -711,6 +736,8 @@ public sealed partial class BackupEngine
         public HelperClient? Helper { get; set; }
 
         public HelperInfo? Info { get; set; }
+
+        public (ManifestRemote Header, List<ManifestFile> Files)? PreviousSnapshot { get; set; }
 
         /// <summary>Every entry of the roots, from <c>manifest</c>.</summary>
         public Dictionary<string, RemoteEntry> Index { get; set; } = new(StringComparer.Ordinal);
@@ -756,8 +783,10 @@ public sealed partial class BackupEngine
     {
         private readonly BackupEngine _engine;
         private readonly RunContext _run;
-        private readonly GZipInputStream _gzip;
-        private readonly TarParser _parser;
+        private readonly GZipInputStream? _gzip;
+        private readonly TarParser? _parser;
+        private readonly SnapshotReceiver.Reader? _snapshot;
+        private readonly CancellationTokenSource? _deadline;
         private readonly IncrementalHash _hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
         private TarMember? _member;
         private bool _ended;
@@ -769,6 +798,15 @@ public sealed partial class BackupEngine
             Remote = remote;
             _gzip = new GZipInputStream(remote) { IsStreamOwner = false };
             _parser = new TarParser(this);
+        }
+
+        public RemoteTarStream(BackupEngine engine, RunContext run, RemoteStream remote, SnapshotGrant grant, CancellationTokenSource deadline)
+        {
+            _engine = engine;
+            _run = run;
+            Remote = remote;
+            _deadline = deadline;
+            _snapshot = new SnapshotReceiver.Reader(remote, grant.RelativeRoot, grant.Pin, grant.ByteLimit, this, deadline.Token);
         }
 
         public RemoteStream Remote { get; }
@@ -799,15 +837,20 @@ public sealed partial class BackupEngine
                 return 0;
             }
 
+            if (_snapshot is not null)
+            {
+                return ReadSnapshot(buffer);
+            }
+
             _run.Pause.WaitWhilePaused(_run.Cancellation);
             _run.Cancellation.ThrowIfCancellationRequested();
             int read;
             try
             {
-                read = _gzip.Read(buffer);
+                read = _gzip!.Read(buffer);
                 if (read > 0)
                 {
-                    _parser.Write(buffer[..read]);
+                    _parser!.Write(buffer[..read]);
                 }
             }
             catch (Exception ex) when (ex is InvalidDataException or ICSharpCode.SharpZipLib.SharpZipBaseException)
@@ -827,7 +870,7 @@ public sealed partial class BackupEngine
             }
 
             _ended = true;
-            if (!_parser.Ended)
+            if (!_parser!.Ended)
             {
                 // Cut off: custos-helper failed, or the connection broke. Its own message says more, if it has one.
                 string reason = Messages.Format(Messages.RemoteTarCut, _parser.Position);
@@ -853,10 +896,41 @@ public sealed partial class BackupEngine
             return 0;
         }
 
+        private int ReadSnapshot(Span<byte> buffer)
+        {
+            var deadline = _deadline!.Token;
+            try
+            {
+                _run.Pause.WaitWhilePaused(deadline);
+                int read = _snapshot!.Read(buffer);
+                if (read > 0)
+                {
+                    Bytes += read;
+                    _engine.SourceRead(read);
+                    return read;
+                }
+
+                _ended = true;
+                _engine.CompleteSnapshot(_run, this);
+                return 0;
+            }
+            catch (Exception ex) when (IsTransferError(ex))
+            {
+                throw SnapshotError(_run, ex, deadline);
+            }
+        }
+
         public void MemberStart(TarMember member, ReadOnlySpan<byte> header)
         {
             var remote = _run.Remote!;
             string key = member.Key;
+            if (_snapshot is not null)
+            {
+                // The receiver already checked the member, its parent and its uniqueness.
+                RecordSnapshotEntry(_run, member);
+                _member = member;
+                return;
+            }
             if (!remote.Index.TryGetValue(key, out var item) || remote.Stored.ContainsKey(key)
                 || TypeLetter(member.Type) != item.Type || member.GnuSparseName is not null
                 || (item.IsFile && member.Size != item.Size)
@@ -902,7 +976,9 @@ public sealed partial class BackupEngine
         {
             if (disposing)
             {
-                _gzip.Dispose();
+                _gzip?.Dispose();
+                _snapshot?.Dispose();
+                _deadline?.Dispose();
                 Remote.Dispose();
                 _hash.Dispose();
             }

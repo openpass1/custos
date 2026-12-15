@@ -1233,6 +1233,78 @@
   <data name="RemoteConnectionLost" xml:space="preserve">
     <value>Соединение с сервером оборвалось: {0}</value>
   </data>
+  <data name="SnapshotHistory" xml:space="preserve">
+    <value>Не удалось проверить предыдущую копию со снимка. Проверьте доступность последней копии.</value>
+  </data>
+  <data name="SnapshotConnect" xml:space="preserve">
+    <value>Не удалось подключиться к Helper. Проверьте соединение SSH и разрешение для ключа.</value>
+  </data>
+  <data name="SnapshotHostKey" xml:space="preserve">
+    <value>Ключ SSH сервера отличается от подтверждённого. Запрос снимка не отправлен.</value>
+  </data>
+  <data name="SnapshotRequired" xml:space="preserve">
+    <value>Для задания требуется отдельное разрешение на снимок по SSH. Проверьте задание, ключ и права доступа.</value>
+  </data>
+  <data name="SnapshotStarted" xml:space="preserve">
+    <value>Запрошен снимок LVM для чтения по SSH.</value>
+  </data>
+  <data name="SnapshotReceived" xml:space="preserve">
+    <value>Файлы со снимка LVM получены. Helper подтвердил освобождение снимка.</value>
+  </data>
+  <data name="SnapshotRefused" xml:space="preserve">
+    <value>Сервер отклонил запрос снимка. Проверьте ключ SSH и версию Helper.</value>
+  </data>
+  <data name="SnapshotPolicy" xml:space="preserve">
+    <value>Сервер не смог проверить разрешение для этого ключа. Проверьте настройки доступа на сервере.</value>
+  </data>
+  <data name="SnapshotChanged" xml:space="preserve">
+    <value>Исходная папка или том изменились. Проверьте монтирование и разрешённый источник.</value>
+  </data>
+  <data name="SnapshotUnsupported" xml:space="preserve">
+    <value>Для этого источника нужен классический том LVM с ext4 или XFS. Чтение без снимка отключено.</value>
+  </data>
+  <data name="SnapshotNoSpace" xml:space="preserve">
+    <value>В группе томов LVM на сервере недостаточно места для снимка. Проверьте размер резерва и свободное место в группе томов.</value>
+  </data>
+  <data name="SnapshotCreation" xml:space="preserve">
+    <value>Сервер не смог создать или подключить снимок LVM. Проверьте состояние LVM и права на монтирование.</value>
+  </data>
+  <data name="SnapshotLvmLost" xml:space="preserve">
+    <value>Снимок LVM стал недоступен. Проверьте резерв для изменений и состояние исходного тома.</value>
+  </data>
+  <data name="SnapshotCleanup" xml:space="preserve">
+    <value>Сервер не подтвердил освобождение снимка. Перед повтором проверьте временные снимки LVM.</value>
+  </data>
+  <data name="SnapshotRead" xml:space="preserve">
+    <value>Сервер не смог завершить чтение снимка. Проверьте доступ к файлам и наличие GNU tar.</value>
+  </data>
+  <data name="SnapshotInterrupted" xml:space="preserve">
+    <value>Сервер прервал работу со снимком.</value>
+  </data>
+  <data name="SnapshotTransfer" xml:space="preserve">
+    <value>Helper не смог завершить передачу данных. Проверьте соединение SSH.</value>
+  </data>
+  <data name="SnapshotTimeout" xml:space="preserve">
+    <value>Истекло время работы со снимком на сервере. Проверьте скорость передачи и допустимую длительность.</value>
+  </data>
+  <data name="SnapshotUnsafe" xml:space="preserve">
+    <value>На сервере у Helper нет необходимых прав или изолированной области монтирования.</value>
+  </data>
+  <data name="SnapshotUnconfirmed" xml:space="preserve">
+    <value>Передача по SSH завершилась без подтверждения. Неизвестно, освобождён ли снимок.</value>
+  </data>
+  <data name="SnapshotDeadline" xml:space="preserve">
+    <value>Истекло время ожидания на клиенте. Неизвестно, освобождён ли снимок на сервере.</value>
+  </data>
+  <data name="SnapshotLimit" xml:space="preserve">
+    <value>Объём данных превысил лимит, заданный на принимающей машине.</value>
+  </data>
+  <data name="SnapshotInvalid" xml:space="preserve">
+    <value>Клиент не смог проверить данные снимка или итоговое подтверждение. Новая копия отклонена.</value>
+  </data>
+  <data name="SnapshotReadme" xml:space="preserve">
+    <value>Пути в архиве указаны относительно точки монтирования {0}. Перед восстановлением проверьте архив в отдельной пустой папке. Снимок файлов не гарантирует согласованность приложений и баз данных.</value>
+  </data>
   <data name="RemoteSourceInvalid" xml:space="preserve">
     <value>Источник SSH вернул некорректный список папок или СУБД. Проверьте конфигурацию Helper.</value>
   </data>
