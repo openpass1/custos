@@ -26,6 +26,10 @@ public static class ApplicationPolicy
         && (reference is { Version: 1, Kind: "carbonio", Capture: null }
             || reference is { Version: 2, Capture: "lvm" } && IsValidId(reference.Kind) && !Reserved(reference.Kind));
 
+    // Capture mode and permission to run unattended are independent.
+    public static bool RequiresManualApproval(ApplicationReference? reference) =>
+        IsStrict(reference) || reference is { Kind: "nextcloud", Version: 2 };
+
     public static bool AllowsRemoteProfile(string? kind) => kind is "wordpress" or "dovecot";
 
     public static bool CanRemote(ApplicationReference? reference) => reference is { Version: 1 } && IsLogical(reference);

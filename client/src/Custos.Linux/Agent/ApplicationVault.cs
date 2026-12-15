@@ -43,8 +43,9 @@ internal sealed record ApprovedApplication(ApprovalInput Input, TaskDefinition T
             || ApplicationTargets.FromLocal(Input.Destinations) is not { } allowed
             || !allowed.Matches(Input.Destinations) || !allowed.Matches(Template.Destinations) || !allowed.Matches(task.Destinations)
             || Template.DbServers.Count != (ProfileCatalog.IsStrict(Input.Request.Kind) ? 0 : 1)
-            || ProfileCatalog.IsStrict(Input.Request.Kind) && (Status.Remote || Input.AccountStamp is not null
-                || Template.Schedule.Type != ScheduleTypes.Manual || Template.Schedule.CatchUp)
+            || ApplicationPolicy.RequiresManualApproval(task.Application)
+                && (Status.Remote || Template.Schedule.Type != ScheduleTypes.Manual || Template.Schedule.CatchUp)
+            || ProfileCatalog.IsStrict(Input.Request.Kind) && Input.AccountStamp is not null
             || Template.Sources.Count != 0 || Template.Application is not null || Input.Sign() != Status.PlanId)
         {
             return false;

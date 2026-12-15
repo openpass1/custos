@@ -47,6 +47,10 @@ internal static class ProfileReader
             // One source, zero or more bounded additions, then exactly one compatible capture.
             var first = operations[0];
             var discovery = Step(first);
+            if ((id == "nextcloud") != (discovery == ProfileStep.NextcloudConfig))
+            {
+                throw new ProfileException("invalid_profile");
+            }
             ProfileConfig? config = null;
             switch (discovery)
             {
@@ -56,6 +60,7 @@ internal static class ProfileReader
                     break;
                 case ProfileStep.WordPressConfig:
                 case ProfileStep.DovecotConfig:
+                case ProfileStep.NextcloudConfig:
                 case ProfileStep.CarbonioLayout:
                     Fields(first, "op", "version");
                     break;
@@ -69,6 +74,7 @@ internal static class ProfileReader
             bool compatible = discovery switch
             {
                 ProfileStep.CarbonioLayout => capture == ProfileStep.LvmCapture && last == 1,
+                ProfileStep.NextcloudConfig => capture == ProfileStep.LogicalCapture && last == 1,
                 ProfileStep.JsonDatabase => capture == ProfileStep.LogicalCapture && last > 1,
                 _ => capture == ProfileStep.LogicalCapture,
             };

@@ -148,7 +148,7 @@ internal sealed class ApplicationDiscovery(CancellationToken token)
 
     private void ReadNextcloud(string root, bool occ)
     {
-        // Nextcloud is analysis-only. It is intentionally not an executable catalog entry.
+        // Inventory accepts partial evidence. Planning independently requires the complete offline layout.
         var input = new AppFiles(root, _mounts, token);
         string? version = input.Read(Path.Combine(root, "version.php"));
         bool config = input.HasFile(Path.Combine(root, "config/config.php"));

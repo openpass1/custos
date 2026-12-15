@@ -79,7 +79,7 @@ public sealed record DbLocalAccess(string? Socket, string? RunAs = null, string?
 /// that would ask for a password fails instead of waiting.
 /// </summary>
 /// <param name="local">A server of this computer reached without a password (Linux), or null for host and port.</param>
-public sealed class ProcessDbClient(TaskDatabaseServer server, DbAccount? account, Encoding? consoleEncoding = null, DbLocalAccess? local = null) : IDbClient
+public sealed partial class ProcessDbClient(TaskDatabaseServer server, DbAccount? account, Encoding? consoleEncoding = null, DbLocalAccess? local = null) : IDbClient
 {
     /// <summary>Longest a connection check or the list of users may take.</summary>
     public static readonly TimeSpan QueryTimeout = TimeSpan.FromSeconds(60);

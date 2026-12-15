@@ -412,8 +412,20 @@ Monitor shows the status of new profile IDs without granting remote control.
 Dovecot and Nextcloud in conventional locations. To replace the defaults, use
 `sudo custos analyze --discover /srv/sites --discover /etc/dovecot`. The agent checks each root
 and its immediate children. Review the installation markers, volumes, database details and
-gaps before planning a backup. Nextcloud supports discovery only.
+gaps before planning a backup.
 [Scope and report comparison (Russian)](../docs/application-profiles.ru.md#найти-установки-на-сервере).
+
+**Nextcloud on Linux.** The built-in `nextcloud` profile covers a single offline 32.0.5 instance with
+local storage. Stop all writers including background jobs and enable maintenance mode yourself.
+Confirm that the site uses a single static `config/config.php`, standard apps and a local TCP database
+with an explicit port in `dbhost`. Use a saved template with exactly that database selected, a saved
+account and protected local destinations. Preview with
+`sudo custos application plan --profile nextcloud --root /var/www/nextcloud --from CloudDB --name Cloud`.
+Review before repeating with the returned `--accept` value. Run `sudo custos run Cloud` individually and
+wait for completion in `custos status` before `sudo custos application check Cloud`. Restore the original
+maintenance and job state yourself after success, cancellation or failure. Keep the matching distribution
+for recovery. Config files and dumps contain secrets. Restore tests use MariaDB and PostgreSQL.
+See [supported layouts and recovery (Russian)](../docs/application-profiles.ru.md#профиль-nextcloud).
 
 **WordPress and Dovecot plans for manual review.** Only application flags opt in to reading selected local
 configuration files. No application is launched. The report includes configured database names and endpoints.

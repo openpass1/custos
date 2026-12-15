@@ -224,6 +224,20 @@ internal static unsafe partial class Native
 
     public static (uint Uid, uint Gid, uint Mode)? Stat(SafeFileHandle file) => Stat((int)file.DangerousGetHandle(), "", AtEmptyPath, out _);
 
+    // stx_ino at 32 and stx_ctime at 96 are common to Linux x64 and arm64.
+    // A transient marker for a single capture, never a persistent filesystem identity.
+    internal static (ulong Inode, long Seconds, uint Nanoseconds) ChangeStamp(SafeFileHandle file)
+    {
+        const uint fields = 0x100 | 0x80; // STATX_INO | STATX_CTIME
+        byte* buffer = stackalloc byte[256];
+        if (statx((int)file.DangerousGetHandle(), "", AtEmptyPath, fields, buffer) != 0
+            || (*(uint*)buffer & fields) != fields)
+        {
+            throw new IOException();
+        }
+        return (*(ulong*)(buffer + 32), *(long*)(buffer + 96), *(uint*)(buffer + 104));
+    }
+
     private static (uint Uid, uint Gid, uint Mode)? Stat(int directory, string path, int flags, out int error)
     {
         // struct statx (the same on every processor): stx_mask u32, stx_blksize u32, stx_attributes u64, stx_nlink u32,

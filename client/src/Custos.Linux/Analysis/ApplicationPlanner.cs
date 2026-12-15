@@ -12,7 +12,10 @@ namespace Custos.Linux.Analysis;
 
 internal sealed record PreparedApplication(TaskDefinition Task, string Fingerprint,
     IReadOnlyDictionary<string, string> Links, string[] Notices, IReadOnlyDictionary<string, string> Paths,
-    IReadOnlyDictionary<string, IReadOnlyList<SourceMount>> Mounts, ApplicationTargets Targets, StrictCapturePlan? Strict = null);
+    IReadOnlyDictionary<string, IReadOnlyList<SourceMount>> Mounts, ApplicationTargets Targets, StrictCapturePlan? Strict = null)
+{
+    internal Action<CancellationToken>? Guard { get; init; }
+}
 
 internal sealed class ApplicationPlanException(string reason, string? detail = null) : Exception(detail ?? reason)
 {
@@ -41,11 +44,12 @@ internal static class ApplicationPlanner
         try
         {
             var before = Prepare(profile, root, template, credential, token);
+            before.Inventory.Nextcloud?.CheckStock(token);
             var info = Inspect(before, platform, token);
             // A probe can take several seconds. Reject changed facts, including link targets,
             // selected tools and mounts, before returning the task for approval or execution.
             var after = Prepare(profile, root, template, credential, token);
-            if (before.Prepared.Fingerprint != after.Prepared.Fingerprint
+            if (before.Prepared.Fingerprint != after.Prepared.Fingerprint || before.Inventory.Nextcloud != after.Inventory.Nextcloud
                 || !before.Prepared.Targets.Matches(after.Prepared.Task.Destinations))
             {
                 throw new ApplicationPlanException("plan_changed");
@@ -70,7 +74,11 @@ internal static class ApplicationPlanner
 
             token.ThrowIfCancellationRequested();
             byte[] digest = Hash(after.Prepared.Fingerprint + (info.CaseSensitiveNames ? "1" : "0") + info.DataDir);
-            return after.Prepared with { Fingerprint = Convert.ToHexString(digest) };
+            return after.Prepared with
+            {
+                Fingerprint = Convert.ToHexString(digest),
+                Guard = after.Inventory.Nextcloud?.Guard(platform, after.Prepared.Task.Clone().DbServers[0]),
+            };
         }
         catch (Exception ex) when (ex is ConfigException or BackupException or DbException)
         {
@@ -101,12 +109,20 @@ internal static class ApplicationPlanner
         {
             throw new ApplicationPlanException("database");
         }
+        var saved = template.DbServers[number - 1];
+        var cloud = inventory.Nextcloud;
+        if (profile.Discovery == ProfileStep.NextcloudConfig && (cloud is null || saved.AllDatabases
+            || saved.Include is not [var selected] || selected != database.Name || saved.Exclude.Count != 0
+            || string.IsNullOrEmpty(saved.CredentialId)))
+        {
+            throw new ApplicationPlanException("database", LinuxStrings.AppNcSource);
+        }
         var task = new TaskDefinition
         {
             Id = template.Id,
             Name = template.Name,
-            Enabled = template.Enabled,
-            Schedule = template.Clone().Schedule,
+            Enabled = cloud is not null || template.Enabled,
+            Schedule = cloud is null ? template.Clone().Schedule : new() { Type = ScheduleTypes.Manual, CatchUp = false },
             BackupType = BackupTypes.Full,
             Layout = new() { SeparateFolders = true, KeepTopDir = true },
             Filters = new() { Exclude = [], SkipSystem = false, SkipTemp = false },
@@ -122,6 +138,11 @@ internal static class ApplicationPlanner
         facts.Write("custos/application/1");
         facts.Write(plan.Kind);
         facts.Write(plan.Root);
+        if (cloud is not null)
+        {
+            facts.Write("settings");
+            facts.Write(cloud.SettingsDigest);
+        }
         foreach (string notice in plan.Issues)
         {
             facts.Write("notice");
@@ -129,12 +150,13 @@ internal static class ApplicationPlanner
         }
         var mounts = LinuxInventory.ReadMountTable(token) ?? throw new ApplicationPlanException("storage");
         var (links, paths) = Storage(profile, plan, task, targets.Copy(), mounts, facts, token);
-        string? user = Database(template.DbServers[number - 1], database, task, credential, mounts, facts, token);
+        string? user = Database(saved, database, task, credential, mounts, facts, token);
         facts.Flush();
         string fingerprint = Convert.ToHexString(SHA256.HashData(buffer.ToArray()));
         var volumes = task.Sources.Select(s => s.Path).Concat(task.Destinations.Select(d => d.Path))
             .ToDictionary(path => path, path => SourceMounts.Read(path, mounts), StringComparer.Ordinal);
-        return new(new(task, fingerprint, links, plan.Issues, paths, volumes, targets), inventory, number, user);
+        string[] notices = cloud is null ? plan.Issues : ["nc_offline", "nc_distribution"];
+        return new(new(task, fingerprint, links, notices, paths, volumes, targets), inventory, number, user);
     }
 
     private static string? Database(TaskDatabaseServer saved, AppDatabase database, TaskDefinition task,
@@ -200,7 +222,7 @@ internal static class ApplicationPlanner
     private static DbServerInfo Inspect(Draft draft, IBackupPlatform platform, CancellationToken token)
     {
         using var budget = CancellationTokenSource.CreateLinkedTokenSource(token);
-        budget.CancelAfter(TimeSpan.FromSeconds(12));
+        budget.CancelAfter(TimeSpan.FromSeconds(draft.Inventory.Nextcloud is null ? 12 : 30));
         try
         {
             budget.Token.ThrowIfCancellationRequested();
@@ -210,7 +232,9 @@ internal static class ApplicationPlanner
             {
                 throw new ApplicationPlanException("database");
             }
-            var info = platform.CreateDbClient(server, account).Inspect(budget.Token);
+            var client = platform.CreateDbClient(server, account);
+            var info = client.Inspect(budget.Token);
+            draft.Inventory.Nextcloud?.CheckDatabase(client, budget.Token);
             budget.Token.ThrowIfCancellationRequested();
             return info;
         }
@@ -237,7 +261,8 @@ internal static class ApplicationPlanner
             var fact = Resolve(path.Path, file);
             string target = fact.Resolved!;
             // Literal additions cannot use a link to turn a relative selection into an external source.
-            if (path.Role is "profile_file" or "profile_directory" && (fact.Links.Length != 0 || target != path.Path))
+            if ((profile.Discovery == ProfileStep.NextcloudConfig || path.Role is "profile_file" or "profile_directory")
+                && (fact.Links.Length != 0 || target != path.Path))
             {
                 throw new ApplicationPlanException("storage");
             }
@@ -285,7 +310,8 @@ internal static class ApplicationPlanner
         {
             if (destination.Kind != DestinationKinds.Local || destination.ProtectsFiles
                 || !Guid.TryParseExact(destination.Id, "D", out var id) || id == Guid.Empty || !ids.Add(id)
-                || Resolve(destination.Path, file: false) is not { Resolved: { } path, Links: [] })
+                || Resolve(destination.Path, file: false) is not { Resolved: { } path, Links: [] }
+                || profile.Discovery == ProfileStep.NextcloudConfig && Overlap(path, plan.Root))
             {
                 throw new ApplicationPlanException("storage");
             }

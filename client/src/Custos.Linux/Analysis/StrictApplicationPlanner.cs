@@ -34,7 +34,9 @@ internal static class StrictApplicationPlanner
         }
         return ProfileCatalog.Find(app.Kind) switch
         {
-            { IsStrict: true } => ApplicationPolicy.IsStrict(app) && run.Trigger == RunTriggers.Manual && run.StrictApproval == (task.Revision, app.PlanId)
+            { } profile when ApplicationPolicy.RequiresManualApproval(app) =>
+                (profile.IsStrict ? ApplicationPolicy.IsStrict(app) : ApplicationPolicy.IsLogical(app))
+                && run.Trigger == RunTriggers.Manual && run.StrictApproval == (task.Revision, app.PlanId)
                 && task.Schedule.Type == ScheduleTypes.Manual && !task.Schedule.CatchUp && task.Enabled,
             { IsStrict: false } => ApplicationPolicy.IsLogical(app) && run.StrictApproval is null
                 && (run.Trigger != RunTriggers.Remote || ApplicationPolicy.CanRemote(app)),

@@ -25,6 +25,8 @@ internal sealed partial class AppFiles(string root, MountTable? mounts, Cancella
 
     public bool Incomplete { get; private set; }
 
+    internal AppFiles At(string directory) => new(directory, _mounts, token);
+
     // Probe a fixed marker without opening its contents. Use the same component and
     // mount checks as Read/Glob, including for the final component of a scope.
     internal bool HasFile(string path) => HasKind(path, Regular);
@@ -51,8 +53,11 @@ internal sealed partial class AppFiles(string root, MountTable? mounts, Cancella
         }
     }
 
-    public string? Read(string absolutePath)
+    public string? Read(string absolutePath) => Read(absolutePath, tracked: false, out _);
+
+    internal string? Read(string absolutePath, bool tracked, out (ulong Inode, long Seconds, uint Nanoseconds) stamp)
     {
+        stamp = default;
         token.ThrowIfCancellationRequested();
         try
         {
@@ -74,6 +79,10 @@ internal sealed partial class AppFiles(string root, MountTable? mounts, Cancella
                 throw new IOException();
             }
 
+            if (tracked)
+            {
+                stamp = Native.ChangeStamp(file);
+            }
             using var stream = Native.OpenRegularFile(file, 4096);
             long size = stream.Length;
             if (size > FileLimit || size > _remaining)
@@ -85,12 +94,12 @@ internal sealed partial class AppFiles(string root, MountTable? mounts, Cancella
             byte[] data = new byte[size];
             stream.ReadExactly(data);
             token.ThrowIfCancellationRequested();
-            if (stream.ReadByte() != -1)
+            if (stream.ReadByte() != -1 || tracked && Native.ChangeStamp(file) != stamp)
             {
                 throw new IOException(); // File grew. Never parse only the prefix.
             }
 
-            return Utf8.GetString(data.AsSpan().StartsWith(Encoding.UTF8.Preamble) ? data.AsSpan(3) : data);
+            return Utf8.GetString(!tracked && data.AsSpan().StartsWith(Encoding.UTF8.Preamble) ? data.AsSpan(3) : data);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException)
         {
@@ -251,7 +260,7 @@ internal sealed partial class AppFiles(string root, MountTable? mounts, Cancella
         }
     }
 
-    private SafeFileHandle? Pin(SafeFileHandle? parent, string path, out uint kind)
+    private SafeFileHandle? Pin(SafeFileHandle? parent, string path, out uint kind, bool allowLinkMetadata = false)
     {
         kind = 0;
         // Check the mount before lookup. O_PATH on one component does not trigger a dormant automount.
@@ -280,7 +289,8 @@ internal sealed partial class AppFiles(string root, MountTable? mounts, Cancella
 
             string? line = File.ReadLines(Descriptor(file, "fdinfo")).FirstOrDefault(l => l.StartsWith("mnt_id:", StringComparison.Ordinal));
             if (line is null || !uint.TryParse(line.AsSpan(7), CultureInfo.InvariantCulture, out uint id) || id != mount.MountId
-                || Native.Stat(file) is not { } stat || (stat.Mode & 0xf000) is not (Regular or Folder))
+                || Native.Stat(file) is not { } stat || ((stat.Mode & 0xf000) is not (Regular or Folder)
+                    && !(allowLinkMetadata && (stat.Mode & 0xf000) == Symlink)))
             {
                 throw new IOException();
             }

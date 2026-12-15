@@ -909,7 +909,37 @@ Inspect mounts and database processes as administrator. Up to 16 local paths. --
     <value>Maintenance mode is unconfirmed. Files and database records may change during copying.</value>
   </data>
   <data name="AppNcReview" xml:space="preserve">
-    <value>Nextcloud discovery is for review only. Check the active configuration (NEXTCLOUD_CONFIG_DIR), apps, external storage, encryption, keys and consistency of files and database.</value>
+    <value>Discovery does not confirm backup readiness. Check the active config location, apps, external storage and encryption. Planning requires an offline site.</value>
+  </data>
+  <data name="AppNcVersion" xml:space="preserve">
+    <value>Check that version.php, occ and the installed version match the tested Nextcloud 32.0.5 distribution.</value>
+  </data>
+  <data name="AppNcOverrides" xml:space="preserve">
+    <value>The profile cannot confirm all settings in config.php. Check for unsupported overrides.</value>
+  </data>
+  <data name="AppNcEndpoint" xml:space="preserve">
+    <value>This profile requires a loopback TCP address with port in dbhost and the oc_ table prefix.</value>
+  </data>
+  <data name="AppNcSource" xml:space="preserve">
+    <value>Choose one matching database by name and a saved account in the source task.</value>
+  </data>
+  <data name="AppNcDatabaseLayout" xml:space="preserve">
+    <value>Could not confirm local Nextcloud storage in the database. Check read permissions, the data path, installed apps, encryption and external mounts.</value>
+  </data>
+  <data name="AppNcStock" xml:space="preserve">
+    <value>The apps tree differs from the clean Nextcloud 32.0.5 distribution. Back up local changes separately before proceeding.</value>
+  </data>
+  <data name="AppNcOffline" xml:space="preserve">
+    <value>Confirm a single offline server, default config directory, maintenance mode and stopped writers including background jobs. Resume service yourself after success, cancellation or failure.</value>
+  </data>
+  <data name="AppNcDistribution" xml:space="preserve">
+    <value>The stock apps directory matches the tested Nextcloud 32.0.5 distribution. Keep this release for recovery. Stock code is not archived.</value>
+  </data>
+  <data name="AppNcCaptureChanged" xml:space="preserve">
+    <value>Could not reconfirm the offline installation after copying. No set was published. Check Nextcloud before resuming service.</value>
+  </data>
+  <data name="AppNcResume" xml:space="preserve">
+    <value>CUSTOS never changes maintenance mode. After checking the result, resume service and background jobs if you stopped them.</value>
   </data>
   <data name="AppExpected" xml:space="preserve">
     <value>Expected mount</value>
@@ -945,6 +975,8 @@ custos application check APP_TASK [--json]
 Specify a saved regular task by name or ID. Review the plan, then repeat the command with --accept and the displayed fingerprint to save it. Use --replace to revise an approved task.
 
 Carbonio CE · Run sudo custos application inspect --carbonio to inspect the root LVM volume, local packages and mailstore mounts. This does not test the databases or create a snapshot. Add --check-layout to explicitly query the local services and validate the source layout even without free VG space. Use --to for a local path without a template or --from for a saved task’s destinations. The plan detects the sources on one server. Each must be a dedicated directory owned by root with mode 0700 on a separate local ext4 or XFS filesystem. Create it before planning. Only a local administrator can start this task manually with sudo custos run ID. No schedule, --all or --monitor.
+
+Nextcloud 32.0.5 · Use --profile nextcloud --root /path --from TASK. Enable maintenance mode and stop all writers first. Choose one database and local destinations. Manual local runs only. The administrator resumes service.
 
 WordPress and Dovecot · The agent uses the saved database connections, local destinations, schedule and enabled state. With remote editing enabled, --monitor allows Monitor to request a readiness check and separately start a ready task.
 

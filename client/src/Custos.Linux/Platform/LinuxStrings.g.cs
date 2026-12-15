@@ -845,8 +845,38 @@ static partial class LinuxStrings
     /// <summary>Maintenance mode is unconfirmed. Files and database records may change during copying.</summary>
     public static string AppNcLive => Get(nameof(AppNcLive));
 
-    /// <summary>Nextcloud discovery is for review only. Check the active configuration (NEXTCLOUD_CONFIG_DIR), apps, extern...</summary>
+    /// <summary>Discovery does not confirm backup readiness. Check the active config location, apps, external storage and e...</summary>
     public static string AppNcReview => Get(nameof(AppNcReview));
+
+    /// <summary>Check that version.php, occ and the installed version match the tested Nextcloud 32.0.5 distribution.</summary>
+    public static string AppNcVersion => Get(nameof(AppNcVersion));
+
+    /// <summary>The profile cannot confirm all settings in config.php. Check for unsupported overrides.</summary>
+    public static string AppNcOverrides => Get(nameof(AppNcOverrides));
+
+    /// <summary>This profile requires a loopback TCP address with port in dbhost and the oc_ table prefix.</summary>
+    public static string AppNcEndpoint => Get(nameof(AppNcEndpoint));
+
+    /// <summary>Choose one matching database by name and a saved account in the source task.</summary>
+    public static string AppNcSource => Get(nameof(AppNcSource));
+
+    /// <summary>Could not confirm local Nextcloud storage in the database. Check read permissions, the data path, installed...</summary>
+    public static string AppNcDatabaseLayout => Get(nameof(AppNcDatabaseLayout));
+
+    /// <summary>The apps tree differs from the clean Nextcloud 32.0.5 distribution. Back up local changes separately before...</summary>
+    public static string AppNcStock => Get(nameof(AppNcStock));
+
+    /// <summary>Confirm a single offline server, default config directory, maintenance mode and stopped writers including b...</summary>
+    public static string AppNcOffline => Get(nameof(AppNcOffline));
+
+    /// <summary>The stock apps directory matches the tested Nextcloud 32.0.5 distribution. Keep this release for recovery. ...</summary>
+    public static string AppNcDistribution => Get(nameof(AppNcDistribution));
+
+    /// <summary>Could not reconfirm the offline installation after copying. No set was published. Check Nextcloud before re...</summary>
+    public static string AppNcCaptureChanged => Get(nameof(AppNcCaptureChanged));
+
+    /// <summary>CUSTOS never changes maintenance mode. After checking the result, resume service and background jobs if you...</summary>
+    public static string AppNcResume => Get(nameof(AppNcResume));
 
     /// <summary>Expected mount</summary>
     public static string AppExpected => Get(nameof(AppExpected));

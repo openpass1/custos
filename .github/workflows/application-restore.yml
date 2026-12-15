@@ -7,7 +7,6 @@ on:
       - 'client/src/Custos.Linux/**'
       - 'client/src/Custos.Service/**'
       - 'client/tests/Custos.Linux.Tests/ApplicationRestoreLabTests.cs'
-      - 'client/tests/fixtures/profiles/nextcloud-lab.json'
       - 'client/tools/ci-application-restore*'
       - '.github/workflows/application-restore.yml'
   workflow_dispatch:
@@ -34,7 +33,15 @@ jobs:
       - run: bash client/tools/ci-application-restore.sh
 
   nextcloud:
-    name: Nextcloud 32, MariaDB and a read-only share on a clean server
+    name: Nextcloud with ${{ matrix.engine }}, separate data directory and clean restore
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - engine: MariaDB
+            db: mariadb
+          - engine: PostgreSQL 15
+            db: pg
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
@@ -44,4 +51,4 @@ jobs:
       - uses: actions/setup-dotnet@v5
         with:
           dotnet-version: '11.0.x'
-      - run: bash client/tools/ci-application-restore.sh nextcloud
+      - run: bash client/tools/ci-application-restore.sh nextcloud "${{ matrix.db }}"

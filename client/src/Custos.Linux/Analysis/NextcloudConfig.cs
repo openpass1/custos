@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Text;
+using Custos.Service.Platform;
 
 namespace Custos.Linux.Analysis;
 
@@ -35,11 +36,9 @@ internal static class NextcloudConfig
             issues.Add("nc_complex_storage");
         }
 
-        if (settings.GetValueOrDefault("datadirectory") is string data && AnalysisRequest.ValidRoot(data)
-            && Encoding.UTF8.GetByteCount(data) < 4096 && data.Count(c => c == '/') <= 64
-            && data.All(c => char.IsLetterOrDigit(c) || c is '/' or '-' or '_' or '.' or ' ' or '+' or '@' or '(' or ')'))
+        if (DataDirectory(settings) is { } data)
         {
-            paths.Add(new("data", Path.TrimEndingDirectorySeparator(data)));
+            paths.Add(new("data", data));
         }
         else
         {
@@ -56,12 +55,84 @@ internal static class NextcloudConfig
         }
 
         var database = Database(settings);
-        if (database is null)
+        if (database is null || settings.GetValueOrDefault("dbport") is not (null or ""))
         {
             issues.Add("nc_database_unknown");
         }
         return new("nextcloud", root, [.. paths], database, [.. issues]);
     }
+
+    // The executable profile is deliberately narrower than the inventory. Checking a marker
+    // or a PHP literal never proves that the DB, apps or directories actually exist.
+    internal static AppDefinition ForBackup(string root, string? text, string? version)
+    {
+        if (!AnalysisRequest.ValidRoot(root))
+        {
+            throw new ApplicationPlanException("unavailable", LinuxStrings.AppNcRoot);
+        }
+        root = Path.TrimEndingDirectorySeparator(root);
+        var settings = PhpSettings.Read(text) ?? throw new ApplicationPlanException("unavailable", LinuxStrings.AppNcConfig);
+        if (settings.GetValueOrDefault("installed") is not true
+            || settings.GetValueOrDefault("instanceid") is not string { Length: 12 } id
+            || !id.StartsWith("oc", StringComparison.Ordinal) || !id.All(c => char.IsAsciiLetterLower(c) || char.IsAsciiDigit(c))
+            || settings.GetValueOrDefault("passwordsalt") is not true || settings.GetValueOrDefault("secret") is not true)
+        {
+            throw new ApplicationPlanException("unavailable", LinuxStrings.AppNcInstalled);
+        }
+        if (settings.GetValueOrDefault("maintenance") is not true)
+        {
+            throw new ApplicationPlanException("unavailable", LinuxStrings.AppNcLive);
+        }
+        if (settings.GetValueOrDefault("version") is not string installed || !PhpSettings.Matches(version, installed))
+        {
+            throw new ApplicationPlanException("unavailable", LinuxStrings.AppNcVersion);
+        }
+        if (settings.ContainsKey("objectstore") || settings.ContainsKey("objectstore_multibucket"))
+        {
+            throw new ApplicationPlanException("unavailable", LinuxStrings.AppNcObjectStore);
+        }
+        if (settings.ContainsKey("apps_paths"))
+        {
+            throw new ApplicationPlanException("unavailable", LinuxStrings.AppNcApps);
+        }
+        if (settings.ContainsKey("complex_storage"))
+        {
+            throw new ApplicationPlanException("unavailable", LinuxStrings.AppNcStorage);
+        }
+        if (settings.ContainsKey("unsupported"))
+        {
+            throw new ApplicationPlanException("unavailable", LinuxStrings.AppNcOverrides);
+        }
+        if (DataDirectory(settings) is not { } data || data == root || root.StartsWith(data + "/", StringComparison.Ordinal)
+            || (data.StartsWith(root + "/", StringComparison.Ordinal) && data != Path.Combine(root, "data")))
+        {
+            throw new ApplicationPlanException("unavailable", LinuxStrings.AppNcData);
+        }
+
+        // Nextcloud 32 ConnectionFactory::createConnectionParams splits dbhost. A separate
+        // dbport on its own does not select that port. Never bind a guessed source DB.
+        if (Database(settings) is not { Port: int port } db
+            || settings.GetValueOrDefault("dbuser") is not true || settings.GetValueOrDefault("dbpassword") is not true
+            || settings.GetValueOrDefault("dbtableprefix") is not "oc_"
+            || (settings.TryGetValue("dbport", out var separate) && separate is not "")
+            || settings.GetValueOrDefault("dbhost") is not string host
+            || (host != FormattableString.Invariant($"127.0.0.1:{port}") && host != FormattableString.Invariant($"[::1]:{port}"))
+            || db.Name.Contains('.') || Encoding.UTF8.GetByteCount(db.Name) > (db.Family == "mysql" ? 64 : 63))
+        {
+            throw new ApplicationPlanException("database", LinuxStrings.AppNcEndpoint);
+        }
+
+        return new("nextcloud", root,
+            [new("config", Path.Combine(root, "config")), new("data", data), new("appdata", Path.Combine(data, "appdata_" + id)),
+             new("themes", Path.Combine(root, "themes")), new("apps", Path.Combine(root, "apps")),
+             new("version", Path.Combine(root, "version.php"))], db, []);
+    }
+
+    private static string? DataDirectory(Dictionary<string, object?> settings) =>
+        settings.GetValueOrDefault("datadirectory") is string data && AnalysisRequest.ValidRoot(data)
+        && Encoding.UTF8.GetByteCount(data) < 4096 && data.Count(c => c == '/') <= 64
+        && data.All(c => char.IsLetterOrDigit(c) || c is '/' or '-' or '_' or '.' or ' ' or '+' or '@' or '(' or ')')
+            ? Path.TrimEndingDirectorySeparator(data) : null;
 
     private static AppDatabase? Database(Dictionary<string, object?> settings)
     {
@@ -71,7 +142,7 @@ internal static class NextcloudConfig
             "pgsql" => "postgresql",
             _ => null,
         };
-        if (family is null || settings.ContainsKey("dbreplica") || settings.ContainsKey("dbdriveroptions")
+        if (family is null || settings.ContainsKey("unsupported_db")
             || settings.GetValueOrDefault("dbhost") is not string host || host.Contains('/')
             || settings.GetValueOrDefault("dbname") is not string name || name.StartsWith('-') || name is "." or "..")
         {
@@ -99,8 +170,8 @@ internal static class NextcloudConfig
         return db is not null && (db.Host == "localhost" || AppEndpoints.ExplicitHost(db.Host)) ? db : null;
     }
 
-    // Only the one assignment emitted by Nextcloud is accepted. Parse all nested values
-    // for syntax and duplicates, but keep only the literal top-level fields needed above.
+    // Both files are bounded PHP data documents. Parse all nested values for syntax and
+    // duplicates but keep only selected literals. No expressions, imports or trailing code.
     private ref struct PhpSettings(ReadOnlySpan<char> input)
     {
         private const int FileLimit = 256 * 1024;
@@ -112,12 +183,14 @@ internal static class NextcloudConfig
         {
             try
             {
-                if (text is null or { Length: > FileLimit } || text.Contains('\0') || Utf8.GetByteCount(text) > FileLimit)
+                var parser = Start(text);
+                if (!parser.Assign("$CONFIG"))
                 {
                     return null;
                 }
-                var parser = new PhpSettings(text.AsSpan().TrimStart('\uFEFF'));
-                return parser.Document();
+                Dictionary<string, object?> settings = new(StringComparer.Ordinal);
+                parser.ReadArray(1, settings);
+                return parser.End() ? settings : null;
             }
             catch (Exception ex) when (ex is InvalidDataException or EncoderFallbackException)
             {
@@ -125,29 +198,95 @@ internal static class NextcloudConfig
             }
         }
 
-        private Dictionary<string, object?> Document()
+        private static PhpSettings Start(string? text)
         {
+            if (text is null or { Length: > FileLimit } || text.Contains('\0') || Utf8.GetByteCount(text) > FileLimit)
+            {
+                throw new InvalidDataException();
+            }
             // Before the opening tag, comment delimiters are plain output. Do not let
             // them hide a preceding PHP block or a second assignment.
-            if (!_input.StartsWith("<?php", StringComparison.Ordinal) || _input.Length <= 5 || !Space(_input[5]))
+            var source = text.AsSpan().TrimStart('\uFEFF');
+            if (!source.StartsWith("<?php", StringComparison.Ordinal) || source.Length <= 5 || !Space(source[5]))
             {
                 throw new InvalidDataException();
             }
-            _input = _input[5..];
-            if (!Take("$CONFIG") || !Take("="))
+            return new PhpSettings(source[5..]);
+        }
+
+        internal static bool Matches(string? version, string installed)
+        {
+            try
             {
-                throw new InvalidDataException();
+                var parser = Start(version);
+                return parser.Release(installed);
             }
-            Dictionary<string, object?> settings = new(StringComparer.Ordinal);
-            ReadArray(1, settings);
+            catch (Exception ex) when (ex is InvalidDataException or EncoderFallbackException)
+            {
+                return false;
+            }
+        }
+
+        // Match the complete stable release manifest. The fourth number is part of the
+        // installed version even though it does not appear in the human-facing label.
+        private bool Release(string installed)
+        {
+            if (!Assign("$OC_Version"))
+            {
+                return false;
+            }
+            string end = ArrayEnd();
+            if (Value(1) is not 32L || !Take(",") || Value(1) is not long minor || minor < 0
+                || !Take(",") || Value(1) is not long patch || patch < 0
+                || !Take(",") || Value(1) is not long revision || revision < 0)
+            {
+                return false;
+            }
+            Take(",");
+            string label = FormattableString.Invariant($"32.{minor}.{patch}");
+            if (installed != FormattableString.Invariant($"{label}.{revision}") || !Take(end) || !Take(";")
+                || !Assign("$OC_VersionString") || Value(1) as string != label || !Take(";")
+                || !Assign("$OC_Edition") || Value(1) is not "" || !Take(";")
+                || !Assign("$OC_Channel") || Value(1) is not "stable" || !Take(";")
+                || !Assign("$OC_VersionCanBeUpgradedFrom"))
+            {
+                return false;
+            }
+            end = ArrayEnd();
+            HashSet<string> vendors = new(StringComparer.Ordinal);
+            while (!Take(end))
+            {
+                if (Value(1) is not string vendor || vendor is not ("nextcloud" or "owncloud")
+                    || !vendors.Add(vendor) || !Take("=>"))
+                {
+                    return false;
+                }
+                ReadArray(2);
+                if (!Take(","))
+                {
+                    if (!Take(end))
+                    {
+                        return false;
+                    }
+                    break;
+                }
+            }
+            return vendors.Contains("nextcloud") && Take(";")
+                && Assign("$OC_Build") && Value(1) is string { Length: > 0 } && Take(";")
+                && Assign("$vendor") && Value(1) is "nextcloud" && End();
+        }
+
+        private bool Assign(string name) => Take(name) && Take("=");
+
+        private bool End()
+        {
             bool terminated = Take(";");
             bool closed = Take("?>");
-            if (!(terminated || closed) || !_input.Trim().IsEmpty)
-            {
-                throw new InvalidDataException();
-            }
-            return settings;
+            return (terminated || closed) && _input.Trim().IsEmpty;
         }
+
+        private string ArrayEnd() =>
+            Take("[") ? "]" : (Take("array") || Take("ARRAY")) && Take("(") ? ")" : throw new InvalidDataException();
 
         private void ReadArray(int depth, Dictionary<string, object?>? settings = null)
         {
@@ -155,7 +294,7 @@ internal static class NextcloudConfig
             {
                 throw new InvalidDataException();
             }
-            string end = Take("[") ? "]" : (Take("array") || Take("ARRAY")) && Take("(") ? ")" : throw new InvalidDataException();
+            string end = ArrayEnd();
             HashSet<string> keys = new(StringComparer.OrdinalIgnoreCase);
             bool unkeyed = false;
             while (!Take(end))
@@ -180,19 +319,7 @@ internal static class NextcloudConfig
                     object? value = Value(depth);
                     if (settings is not null)
                     {
-                        switch (key)
-                        {
-                            case "installed" or "maintenance" or "datadirectory" or "dbtype" or "dbhost" or "dbport" or "dbname":
-                                settings.Add(key, value);
-                                break;
-                            case "apps_paths" or "objectstore" or "objectstore_multibucket" or "dbreplica" or "dbdriveroptions":
-                                settings.Add(key, null);
-                                break;
-                            case "files_external_allow_create_new_local" or "encryption.key_storage_root"
-                                or "encryption.legacy_format_support" or "encryption.legacy_key_support" or "encryption.skip_signature_check":
-                                settings["complex_storage"] = null;
-                                break;
-                        }
+                        Keep(settings, key, value);
                     }
                 }
                 else
@@ -212,6 +339,44 @@ internal static class NextcloudConfig
                     }
                     return;
                 }
+            }
+        }
+
+        private static void Keep(Dictionary<string, object?> settings, string key, object? value)
+        {
+            switch (key)
+            {
+                case "installed" or "maintenance" or "datadirectory" or "dbtype" or "dbhost" or "dbport" or "dbname"
+                    or "version" or "instanceid" or "dbtableprefix":
+                    settings.Add(key, value);
+                    break;
+                case "passwordsalt" or "secret" or "dbuser" or "dbpassword":
+                    settings.Add(key, value is string s && !string.IsNullOrWhiteSpace(s));
+                    break;
+                case "apps_paths" or "objectstore" or "objectstore_multibucket":
+                    settings.Add(key, null);
+                    break;
+                case "trusted_domains" or "overwrite.cli.url" or "mysql.utf8mb4":
+                    break;
+                default:
+                    // Unknown settings never expand the executable profile. Classify them
+                    // for diagnostics without returning arbitrary keys or values.
+                    if (key.StartsWith("db", StringComparison.Ordinal) || key == "pgsql_ssl")
+                    {
+                        settings["unsupported_db"] = null;
+                    }
+                    else if (key.StartsWith("encryption", StringComparison.Ordinal)
+                        || key.StartsWith("files_external", StringComparison.Ordinal)
+                        || key.StartsWith("external_storage", StringComparison.Ordinal)
+                        || key.StartsWith("objectstore", StringComparison.Ordinal))
+                    {
+                        settings["complex_storage"] = null;
+                    }
+                    else
+                    {
+                        settings["unsupported"] = null;
+                    }
+                    break;
             }
         }
 

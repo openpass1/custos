@@ -206,14 +206,19 @@ internal static partial class Commands
         var plan = response.Task!;
         string name = Terminal(plan.Name);
         bool strict = ProfileCatalog.IsStrict(request.Kind);
+        bool offline = ProfileCatalog.Find(request.Kind)?.Discovery == ProfileStep.NextcloudConfig;
         if (response.State == "saved")
         {
             output.AppendLine(LinuxStrings.Format(LinuxStrings.AppTaskSaved, name, plan.Id));
-            if (strict)
+            if (strict || offline)
             {
                 output.AppendLine(LinuxStrings.AppStrictManual);
             }
-            string command = strict ? "sudo custos " : "custos ";
+            if (offline)
+            {
+                output.AppendLine(LinuxStrings.AppNcResume);
+            }
+            string command = strict || offline ? "sudo custos " : "custos ";
             output.Append(command).Append("run ").AppendLine(plan.Id);
             output.Append(command).Append("application check ").Append(plan.Id);
             return output.ToString();
@@ -260,7 +265,7 @@ internal static partial class Commands
         }
         else
         {
-            output.AppendLine(request.Remote ? LinuxStrings.AppTaskRemote : LinuxStrings.AppTaskLocal);
+            output.AppendLine(offline ? LinuxStrings.AppStrictManual : request.Remote ? LinuxStrings.AppTaskRemote : LinuxStrings.AppTaskLocal);
             output.AppendLine(LinuxStrings.AppTaskRisk);
         }
         output.AppendLine().AppendLine(LinuxStrings.AppTaskAccept);
@@ -299,7 +304,12 @@ internal static partial class Commands
                 _ => LinuxStrings.AppPlanUnavailable,
             });
         }
-        output.AppendLine(strict ? LinuxStrings.AppStrictManual : status.Remote ? LinuxStrings.AppTaskRemote : LinuxStrings.AppTaskLocal);
+        output.AppendLine(ApplicationPolicy.RequiresManualApproval(task.Application) ? LinuxStrings.AppStrictManual
+            : status.Remote ? LinuxStrings.AppTaskRemote : LinuxStrings.AppTaskLocal);
+        if (ProfileCatalog.Find(task.Application?.Kind)?.Discovery == ProfileStep.NextcloudConfig)
+        {
+            output.AppendLine(LinuxStrings.AppNcResume);
+        }
         foreach (var item in status.Destinations)
         {
             string path = task.Destinations.First(d => Guid.TryParse(d.Id, out var id) && id == item.DestinationId).Path;

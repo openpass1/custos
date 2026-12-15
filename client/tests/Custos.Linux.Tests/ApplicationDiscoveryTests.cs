@@ -32,8 +32,8 @@ public sealed class ApplicationDiscoveryTests
         File.WriteAllText(Path.Combine(root, "version.php"), "<?php $OC_VersionCanBeUpgradedFrom = ['nextcloud' => []];");
         File.WriteAllText(Path.Combine(root, "config/config.php"), $$"""
             <?php $CONFIG = [
-            'installed' => true, 'dbtype' => 'pgsql', 'dbhost' => 'db.internal',
-            'dbport' => '5432', 'dbname' => 'documents', 'secret' => 'secret-for-test',
+            'installed' => true, 'dbtype' => 'pgsql', 'dbhost' => 'db.internal:5432',
+            'dbport' => '', 'dbname' => 'documents', 'secret' => 'secret-for-test',
             'datadirectory' => '{{data}}', 'destination' => '/ignored-delivery'
             ];
             """);
@@ -69,7 +69,7 @@ public sealed class ApplicationDiscoveryTests
         Assert.DoesNotContain("ignored-delivery", rendered, StringComparison.Ordinal);
         Assert.DoesNotContain("mail-secret", rendered, StringComparison.Ordinal);
         Assert.DoesNotContain("wp-secret", rendered, StringComparison.Ordinal);
-        Assert.Null(ProfileCatalog.Find("nextcloud"));
+        Assert.Equal(ProfileStep.NextcloudConfig, ProfileCatalog.Find("nextcloud")!.Discovery);
     }
 
     [Fact]

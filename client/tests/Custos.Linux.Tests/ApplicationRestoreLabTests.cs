@@ -5,8 +5,10 @@ using Custos.Core.Archives;
 using Custos.Core.Backup;
 using Custos.Core.Databases;
 using Custos.Core.Model;
+using Custos.Core.Monitor;
 using Custos.Linux.Analysis;
 using Custos.Linux.Cli;
+using Custos.Service.Agent;
 using Custos.Service.Platform;
 
 namespace Custos.Linux.Tests;
@@ -16,9 +18,11 @@ public sealed class ApplicationRestoreLabTests
 {
     private const string Lab = "/tmp/fixture";
     private const string CloudSite = Lab + "/www/site";
+    private const string CloudData = Lab + "/storage/data";
+    private static bool CloudPostgres => Environment.GetEnvironmentVariable("CUSTOS_NEXTCLOUD_PG") == "1";
 
     [Fact]
-    public void Transfer_wordpress_and_dovecot_between_disposable_servers()
+    public async Task Transfer_wordpress_and_dovecot_between_disposable_servers()
     {
         string? phase = Environment.GetEnvironmentVariable("CUSTOS_APPLICATION_LAB");
         Assert.SkipWhen(string.IsNullOrEmpty(phase), "Run tools/ci-application-restore.sh in CI.");
@@ -33,8 +37,8 @@ public sealed class ApplicationRestoreLabTests
         {
             var account = config.SaveCredential(new Credential { User = "copier", Kind = CredentialKinds.Db }, "backup-fixture");
             DetectSiteAndMail(token);
-            Backup("wordpress", "site", "shop", account.Id, config, platform, token);
-            Backup("dovecot", "config", "mail", account.Id, config, platform, token);
+            await Backup("wordpress", "site", "shop", account.Id, config, platform, token);
+            await Backup("dovecot", "config", "mail", account.Id, config, platform, token);
         }
         else
         {
@@ -61,46 +65,48 @@ public sealed class ApplicationRestoreLabTests
     }
 
     [Fact]
-    public void Transfer_nextcloud_with_the_test_only_profile()
+    public async Task Transfer_nextcloud_with_the_builtin_profile()
     {
         string? phase = Environment.GetEnvironmentVariable("CUSTOS_NEXTCLOUD_LAB");
-        Assert.SkipWhen(string.IsNullOrEmpty(phase), "Run the Nextcloud lab with its own catalog.");
-        Assert.True(phase is "backup" or "restore" or "rediscover");
+        Assert.SkipWhen(string.IsNullOrEmpty(phase), "Run tools/ci-application-restore.sh nextcloud.");
+        Assert.True(phase is "before" or "apps" or "external" or "encryption" or "core-encryption"
+            or "storage" or "backup" or "after" or "restore" or "rediscover" or "guard" or "cancel");
         Assert.False(TestPlace.IsRoot);
 
         var token = TestContext.Current.CancellationToken;
-        if (phase == "rediscover")
-        {
-            // The worker has replaced the directories, imported the dump and brought the site online.
-            DiscoverNextcloud(live: true, token);
-            File.WriteAllText($"{Lab}/rediscover.passed", phase);
-            return;
-        }
-
         var config = new ConfigStore(DataFolders.Config, new KeyFileProtector());
         config.Load();
         var platform = new LinuxBackupPlatform(config, new ShadowCopies(DataFolders.PendingShadowsFile));
-        const string kind = "nextcloud-lab";
-        if (phase == "backup")
-        {
-            var db = DiscoverNextcloud(live: false, token);
-            // Test-only bridge to the existing database.json operation. The operator's
-            // account, endpoint, selected database and both targets stay independent.
-            File.WriteAllText($"{CloudSite}/database.json", JsonSerializer.Serialize(new
-            {
-                dbtype = db.Family, dbhost = db.Host, dbport = db.Port, dbname = db.Name,
-            }));
-            var account = config.SaveCredential(new Credential { User = "copier", Kind = CredentialKinds.Db }, "backup-fixture");
-            Backup(kind, "www/site", "cloud", account.Id, config, platform, token);
-        }
-        else
+        const string kind = "nextcloud";
+        if (phase == "restore")
         {
             Restore(kind, "cloud", ["config", "data", "custom_apps", "themes"], platform, token);
         }
+        else if (phase == "rediscover")
+        {
+            // The worker has replaced the directories, imported the dump and brought the site online.
+            DiscoverNextcloud(live: true, token);
+        }
+        else
+        {
+            if (phase is "before" or "backup" or "after")
+            {
+                DiscoverNextcloud(live: phase != "backup", token);
+            }
+            string? refusal = phase switch
+            {
+                "backup" or "guard" or "cancel" => null,
+                "apps" => "storage",
+                _ => "unavailable",
+            };
+            var account = config.SaveCredential(new Credential { User = "copier", Kind = CredentialKinds.Db }, "backup-fixture");
+            await Backup(kind, "www/site", "cloud", account.Id, config, platform, token, refusal, phase);
+        }
+        Assert.False(File.Exists($"{CloudSite}/database.json"));
         File.WriteAllText($"{Lab}/{phase}.passed", phase);
     }
 
-    private static AppDatabase DiscoverNextcloud(bool live, CancellationToken token)
+    private static void DiscoverNextcloud(bool live, CancellationToken token)
     {
         Assert.False(File.Exists($"{CloudSite}/database.json"));
         var request = new AnalysisRequest([]) { Discover = [Lab + "/www"] };
@@ -124,14 +130,12 @@ public sealed class ApplicationRestoreLabTests
         foreach (string role in new[] { "config", "data", "apps", "custom_apps", "themes" })
         {
             string path = Assert.Single(plan.Paths, p => p.Role == role).Path;
-            Assert.Equal($"{CloudSite}/{role}", path);
+            Assert.Equal(role == "data" ? CloudData : $"{CloudSite}/{role}", path);
             Assert.Equal(path, Assert.Single(report.Storage.Paths, p => p.Path == path).Resolved);
         }
         var db = Assert.IsType<AppDatabase>(plan.Database);
-        Assert.Equal(new AppDatabase("mysql", "127.0.0.1", 14306, "cloud"), db);
+        Assert.Equal(new AppDatabase(CloudPostgres ? "postgresql" : "mysql", "127.0.0.1", CloudPostgres ? 15432 : 14306, "cloud"), db);
         Assert.Equal("no_task", plan.Binding?.Endpoint);
-        Assert.False(File.Exists($"{CloudSite}/database.json"));
-        return db;
     }
 
     // The test installation stores its random salt and secret as base64 literals.
@@ -158,10 +162,12 @@ public sealed class ApplicationRestoreLabTests
         }
     }
 
-    private static void Backup(string kind, string root, string database, string credentialId, ConfigStore config,
-        LinuxBackupPlatform platform, CancellationToken token)
+    private static async Task Backup(string kind, string root, string database, string credentialId, ConfigStore config,
+        LinuxBackupPlatform platform, CancellationToken token, string? refusal = null, string? phase = null)
     {
-        var kept = new TaskDestination { Path = Directory.CreateDirectory($"/sets/{kind}").FullName };
+        bool interrupt = phase is "guard" or "cancel";
+        bool postgres = kind == "nextcloud" && CloudPostgres;
+        var kept = new TaskDestination { Path = refusal is null && !interrupt ? Directory.CreateDirectory($"/sets/{kind}").FullName : TestPlace.NewFolder(kind) };
         var disposable = new TaskDestination { Path = TestPlace.NewFolder(kind) };
         var template = new TaskDefinition
         {
@@ -170,23 +176,89 @@ public sealed class ApplicationRestoreLabTests
             [
                 new TaskDatabaseServer
                 {
-                    Engine = DbEngines.MariaDb, Host = "127.0.0.1", Port = 14306, BinDir = "/usr/bin",
+                    Engine = postgres ? DbEngines.PostgreSql : DbEngines.MariaDb, Host = "127.0.0.1",
+                    Port = postgres ? 15432 : 14306, BinDir = postgres ? "/usr/lib/postgresql/15/bin" : "/usr/bin",
                     CredentialId = credentialId, AllDatabases = false, Include = [database],
                 },
             ],
             Destinations = [kept, disposable],
         };
-        var prepared = ApplicationPlanner.Build(kind, $"{Lab}/{root}", template, platform, config.GetCredential, token);
+        PreparedApplication Plan() => ApplicationPlanner.Build(kind, $"{Lab}/{root}", template, platform, config.GetCredential, token);
+        if (refusal is not null)
+        {
+            Assert.Equal(refusal, Assert.Throws<ApplicationPlanException>(() => Plan()).Reason);
+            Assert.All(template.Destinations, d => Assert.Empty(Directory.GetFileSystemEntries(d.Path)));
+            return;
+        }
+        if (phase == "backup")
+        {
+            // A site may never pick a different DB on an otherwise approved server.
+            var server = Assert.Single(template.DbServers);
+            server.AllDatabases = true;
+            server.Include = [];
+            Assert.Equal("database", Assert.Throws<ApplicationPlanException>(() => Plan()).Reason);
+            server.AllDatabases = false;
+            server.Include = [database, "another"];
+            Assert.Equal("database", Assert.Throws<ApplicationPlanException>(() => Plan()).Reason);
+            server.Include = [database];
+            Assert.All(template.Destinations, d => Assert.Empty(Directory.GetFileSystemEntries(d.Path)));
+            await BackupCloudViaAgent(template);
+            return;
+        }
+        var prepared = Plan();
         var task = prepared.Task;
         var reference = ApplicationPolicy.Reference(kind, prepared.Fingerprint, strict: false) with { CredentialId = credentialId };
+        if (kind == "nextcloud")
+        {
+            Assert.Equal(2, reference.Version);
+            Assert.Equal("logical", reference.Capture);
+            Assert.Equal(ScheduleTypes.Manual, task.Schedule.Type);
+            Assert.False(task.Schedule.CatchUp);
+            Assert.NotNull(prepared.Guard);
+            string[] expected = [CloudData, $"{CloudSite}/config", $"{CloudSite}/custom_apps", $"{CloudSite}/themes", $"{CloudSite}/version.php"];
+            Assert.Equal(expected.Order(StringComparer.Ordinal), task.Sources.Select(s => s.Path).Order(StringComparer.Ordinal));
+            Assert.Equal(SourceKinds.File, Assert.Single(task.Sources, s => s.Path == $"{CloudSite}/version.php").Kind);
+        }
         task.Application = reference;
         using var gate = new PauseGate();
-        var result = new BackupEngine(platform, new MemoryFileStateStore(), new Log()).Run(new BackupRequest
+        using var cancel = CancellationTokenSource.CreateLinkedTokenSource(token);
+        bool interrupted = false;
+        void OnProgress(BackupProgress progress)
+        {
+            if (interrupt && !interrupted && progress.Phase == BackupPhases.Copy)
+            {
+                interrupted = true;
+                if (phase == "cancel")
+                {
+                    cancel.Cancel();
+                    return;
+                }
+                // A writer could re-enable the site and put the original settings back.
+                // Replacing the inode with identical bytes must still invalidate this capture.
+                string path = $"{CloudSite}/config/config.php";
+                File.Copy(path, path + ".replacement");
+                File.Move(path + ".replacement", path, overwrite: true);
+            }
+        }
+        var result = new BackupEngine(platform, new MemoryFileStateStore(), new Log(), OnProgress).Run(new BackupRequest
         {
             Task = task, ApprovedTargets = prepared.Targets, ApplicationLinks = prepared.Links, ApplicationPaths = prepared.Paths, ApplicationMounts = prepared.Mounts,
+            ApplicationGuard = prepared.Guard,
             RunId = Guid.NewGuid().ToString(),
             Trigger = RunTriggers.Manual, StartedAt = DateTimeOffset.UtcNow,
-        }, gate, token);
+        }, gate, cancel.Token);
+        if (interrupt)
+        {
+            Assert.True(interrupted);
+            Assert.Equal(phase == "cancel" ? RunStatuses.Aborted : RunStatuses.Error, result.Status);
+            if (phase == "guard")
+            {
+                Assert.Equal(LinuxStrings.AppNcCaptureChanged, result.ErrorMessage);
+            }
+            Assert.Empty(result.ApplicationManifests);
+            Assert.All(task.Destinations, d => Assert.Empty(SetCatalog.Scan(d.Path, task.Id)));
+            return;
+        }
         Assert.True(result.Status == RunStatuses.Success, result.ErrorMessage);
 
         // Delete only from the second copy. The original source and the good destination remain available.
@@ -197,13 +269,72 @@ public sealed class ApplicationRestoreLabTests
         string file = kind switch
         {
             "wordpress" => "evidence.txt",
-            "nextcloud-lab" => "custos-evidence.bin",
             _ => "dovecot.conf",
         };
         File.Delete(Assert.Single(Directory.EnumerateFiles(victim.Location, file, SearchOption.AllDirectories)));
         Assert.Equal("incomplete", CheckVictim());
         // The digest belongs to the source agent. Never read a replacement receipt from the destination.
         File.WriteAllLines($"/receipts/{kind}.receipt", [task.Id, reference.PlanId, result.ApplicationManifests[kept.Id]]);
+    }
+
+    // Only the isolated fixture user belongs to the container's local admin group.
+    // Use the ordinary IPC, approval, vault, queue and verification paths for the exported set.
+    private static async Task BackupCloudViaAgent(TaskDefinition template)
+    {
+        Assert.False(TestPlace.Installed);
+        template.Enabled = false;
+        template.Name = "Source";
+        TaskDefinition saved;
+        var targets = template.Destinations.Select(d => (d.Id, d.Path)).ToArray();
+        await using (var first = new ServiceFixture())
+        {
+            await first.InitializeAsync();
+            Assert.True(first.Hello.IsAdmin);
+            var source = await first.SaveAsync(template);
+            var request = new ApplicationRequest("plan", source.Id, source.Revision)
+            {
+                Kind = "nextcloud", Name = "Cloud", Root = CloudSite,
+            };
+            var preview = await Send(first, request);
+            Assert.True(Commands.MatchesApplication(request, source, preview));
+            Assert.Equal(targets, preview.Task!.Destinations.Select(d => (d.Id, d.Path)));
+            var accept = request with { Accept = preview.PlanId };
+            var confirmed = await Send(first, accept);
+            Assert.True(Commands.MatchesApplication(accept, source, confirmed));
+            saved = confirmed.Task!;
+            Assert.True(saved.Enabled);
+            Assert.Equal(ScheduleTypes.Manual, saved.Schedule.Type);
+            Assert.True(ApplicationPolicy.RequiresManualApproval(saved.Application));
+            Assert.Equal(targets, saved.Destinations.Select(d => (d.Id, d.Path)));
+        }
+
+        await using var agent = new ServiceFixture();
+        await agent.InitializeAsync();
+        var loaded = Assert.Single((await agent.SnapshotAsync()).Tasks, t => t.Id == saved.Id);
+        Assert.Equal(saved.Application, loaded.Application);
+        var run = await agent.RunAsync(saved.Id);
+        Assert.True(run.Status == RunStatuses.Success, run.ErrorMessage);
+        var check = new ApplicationRequest("check", saved.Id, saved.Revision);
+        var checkedSet = await Send(agent, check);
+        Assert.True(Commands.MatchesApplication(check, saved, checkedSet));
+        Assert.False(checkedSet.Status!.Remote);
+        Assert.Equal(0, Commands.ApplicationExit(checkedSet.Status));
+        Assert.Equal(2, checkedSet.Status.Destinations.Count);
+        Assert.All(checkedSet.Status.Destinations, d => Assert.Equal("verified", d.State));
+        var stored = ApplicationVault.Read(saved)!;
+        var receipt = Assert.Single(stored.Receipts, r => r.DestinationId == Guid.Parse(targets[0].Id));
+        File.WriteAllLines("/receipts/nextcloud.receipt", [saved.Id, saved.Application!.PlanId, receipt.ManifestSha256]);
+
+        var victim = Assert.Single(SetCatalog.Scan(targets[1].Path, saved.Id));
+        File.Delete(Assert.Single(Directory.EnumerateFiles(victim.Location, "custos-evidence.bin", SearchOption.AllDirectories)));
+        var damaged = (await Send(agent, check)).Status!;
+        Assert.Equal(2, Commands.ApplicationExit(damaged));
+        Assert.Equal("verified", Assert.Single(damaged.Destinations, d => d.DestinationId == Guid.Parse(targets[0].Id)).State);
+        Assert.Equal("incomplete", Assert.Single(damaged.Destinations, d => d.DestinationId == Guid.Parse(targets[1].Id)).State);
+
+        static Task<ApplicationResponse> Send(ServiceFixture service, ApplicationRequest request) =>
+            service.RequestAsync(ApplicationRequest.Method, request, ApplicationJson.Default.ApplicationRequest,
+                ApplicationJson.Default.ApplicationResponse);
     }
 
     private static void Restore(string kind, string database, string[] trees, LinuxBackupPlatform platform, CancellationToken token)
@@ -220,6 +351,12 @@ public sealed class ApplicationRestoreLabTests
             Sets = sets, Set = set, TargetFolder = target, Access = new ArchiveAccess(platform.Archives, null),
         }, token);
         Assert.True(restore.Status == RunStatuses.Success, restore.ErrorMessage);
+        if (kind == "nextcloud")
+        {
+            Assert.False(Directory.Exists(Path.Combine(target, "apps")));
+            Assert.False(File.Exists(Path.Combine(target, "database.json")));
+            File.Move(Path.Combine(target, "version.php"), $"{Lab}/version.php");
+        }
         foreach (string tree in trees)
         {
             Directory.Move(Path.Combine(target, tree), Path.Combine(Lab, tree));
