@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "id": "firefly",
-  "revision": 1,
+  "revision": 2,
   "name": "Firefly III",
   "operations": [
     {
@@ -15,6 +15,7 @@
         "name": "DB_DATABASE"
       }
     },
+    { "op": "match.directory", "version": 1, "path": "storage/upload" },
     {
       "op": "include.directory",
       "version": 1,

@@ -124,7 +124,8 @@ public sealed class ProfileDestinationTests
         var other = TestPlace.NewFolder("unselected");
         var profile = ProfileReader.Parse(DatabaseConfigTests.Source(id));
         foreach (var item in profile.Includes) Directory.CreateDirectory(Path.Combine(root, item.Path));
-        string marker = Path.Combine(root, profile.Config!.Path);
+        if (profile.Config!.MarkerDirectory is { } directory) Directory.CreateDirectory(Path.Combine(root, directory));
+        string marker = Path.Combine(root, profile.Config.Path);
         string text = contents.Replace("MARKER", other, StringComparison.Ordinal).Replace("14306", "3411", StringComparison.Ordinal)
             .Replace("custoslab", "shop", StringComparison.Ordinal);
         File.WriteAllText(marker, text);

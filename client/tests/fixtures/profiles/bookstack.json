@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "id": "bookstack",
-  "revision": 1,
+  "revision": 2,
   "name": "BookStack",
   "operations": [
     {
@@ -15,6 +15,7 @@
         "name": "DB_DATABASE"
       }
     },
+    { "op": "match.directory", "version": 1, "path": "storage/uploads/files" },
     {
       "op": "include.directory",
       "version": 1,

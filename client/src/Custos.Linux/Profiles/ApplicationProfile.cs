@@ -13,6 +13,7 @@ internal enum ProfileStep
     EnvDatabase,
     YamlDatabase,
     CarbonioLayout,
+    MatchDirectory,
     IncludeDirectory,
     IncludeFile,
     LogicalCapture,
@@ -34,6 +35,7 @@ internal static class ProfileOperations
         new("database.env", 1, ProfileStep.EnvDatabase),
         new("database.yaml", 1, ProfileStep.YamlDatabase),
         new("carbonio.layout", 1, ProfileStep.CarbonioLayout),
+        new("match.directory", 1, ProfileStep.MatchDirectory),
         new("include.directory", 1, ProfileStep.IncludeDirectory),
         new("include.file", 1, ProfileStep.IncludeFile),
         new("capture.logical", 1, ProfileStep.LogicalCapture),
@@ -56,7 +58,7 @@ internal sealed record ProfilePin(int Revision, string Sha256)
 }
 internal sealed record DatabaseKeys(string Engine, string Host, string? Port, string Name);
 internal sealed record ProfilePath(string Path, bool IsFile);
-internal sealed record ProfileConfig(string Path, DatabaseKeys Keys);
+internal sealed record ProfileConfig(string Path, DatabaseKeys Keys, string? MarkerDirectory = null);
 
 // Compiled, immutable recipe. All mandatory inputs and the capture mode are known
 // before looking at a server. Scope, credentials and execution rights are never profile fields.

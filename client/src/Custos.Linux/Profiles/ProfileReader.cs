@@ -88,6 +88,12 @@ internal static class ProfileReader
             {
                 var item = operations[i];
                 var type = Step(item);
+                if (i == 1 && type == ProfileStep.MatchDirectory && config is not null)
+                {
+                    Fields(item, "op", "version", "path");
+                    config = config with { MarkerDirectory = RelativePath(item) };
+                    continue;
+                }
                 if (type is not (ProfileStep.IncludeFile or ProfileStep.IncludeDirectory))
                 {
                     throw new ProfileException("invalid_sequence");
@@ -99,6 +105,14 @@ internal static class ProfileReader
                     throw new ProfileException("invalid_path");
                 }
                 includes.Add(new(path, type == ProfileStep.IncludeFile));
+            }
+
+            // A marker may narrow recognition only inside an already declared
+            // source directory. It must not grant a new read or capture scope.
+            if (config?.MarkerDirectory is { } marker && (marker == config.Path || !includes.Any(item =>
+                !item.IsFile && (marker == item.Path || marker.StartsWith(item.Path + "/", StringComparison.Ordinal)))))
+            {
+                throw new ProfileException("invalid_path");
             }
 
             var pin = new ProfilePin(revision, Convert.ToHexString(SHA256.HashData(utf8)));

@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "id": "wikijs",
-  "revision": 1,
+  "revision": 2,
   "name": "Wiki.js",
   "operations": [
     {
@@ -15,6 +15,7 @@
         "name": "db.db"
       }
     },
+    { "op": "match.directory", "version": 1, "path": "content" },
     { "op": "include.directory", "version": 1, "path": "content" },
     { "op": "capture.logical", "version": 1 }
   ],

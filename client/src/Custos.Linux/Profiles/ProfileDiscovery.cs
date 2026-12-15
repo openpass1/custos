@@ -12,6 +12,13 @@ internal static class ProfileDiscovery
 
     internal static AppDefinition? Find(ApplicationProfile profile, string root, AppFiles files)
     {
+        // Test a distinguishing directory before reading a common .env/config.yml.
+        // A missing marker means no match. An unreadable one is inconclusive.
+        if (profile.Config?.MarkerDirectory is { } marker && !files.HasDirectory(Path.Combine(root, marker)))
+        {
+            if (files.Incomplete) throw new ApplicationPlanException("storage");
+            return null;
+        }
         var definition = profile.Discovery switch
         {
             ProfileStep.WordPressConfig => Site(root, files.Read(Path.Combine(root, "wp-config.php"))),

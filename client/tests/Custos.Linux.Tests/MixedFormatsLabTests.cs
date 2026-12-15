@@ -15,7 +15,13 @@ public sealed class MixedFormatsLabTests
         Assert.False(TestPlace.Installed);
         string parent = TestPlace.NewFolder("mixed");
         string decoy = TestPlace.NewFolder("decoy");
-        File.WriteAllText(Path.Combine(parent, ".env"), $"THEME=green\nDESTINATION={decoy}\n");
+        // Generic Laravel folders and a complete set of DB fields do not
+        // identify an app, even with just one of these profiles installed.
+        string unrelated = Path.Combine(parent, "panel");
+        Directory.CreateDirectory(Path.Combine(unrelated, "public"));
+        Directory.CreateDirectory(Path.Combine(unrelated, "storage"));
+        File.WriteAllText(Path.Combine(unrelated, ".env"), DatabaseConfigTests.Dotenv);
+        File.WriteAllText(Path.Combine(parent, ".env"), $"DB_CONNECTION=mysql\nDESTINATION={decoy}\n");
         var applications = new[]
         {
             ("gitea", "git", DatabaseConfigTests.Ini),
@@ -32,6 +38,10 @@ public sealed class MixedFormatsLabTests
             var root = Directory.CreateDirectory(Path.Combine(parent, folder)).FullName;
             File.WriteAllText(Path.Combine(root, profile.Config!.Path), contents);
             foreach (var entry in profile.Includes) Directory.CreateDirectory(Path.Combine(root, entry.Path));
+            if (profile.Config.MarkerDirectory is { } marker)
+            {
+                Directory.CreateDirectory(Path.Combine(root, marker));
+            }
         }
 
         await using var agent = new ServiceFixture();
@@ -56,5 +66,21 @@ public sealed class MixedFormatsLabTests
         Assert.DoesNotContain(decoy, json, StringComparison.Ordinal);
         Assert.Empty(Directory.GetFileSystemEntries(decoy));
         Assert.Empty((await agent.SnapshotAsync()).Tasks);
+
+        // A single real marker leaves one candidate. A link cannot stand in for the other.
+        var library = Path.Combine(parent, "library");
+        string removed = Path.Combine(library, "storage/private_uploads/models");
+        Directory.Delete(removed);
+        var scan = new ApplicationDiscovery(TestContext.Current.CancellationToken).Find([parent]);
+        var match = Assert.Single(scan, x => x.Definition.Root == library);
+        Assert.Equal("bookstack", match.Definition.Kind);
+        Assert.Equal([".env", "storage/uploads/files"], match.Evidence);
+        Assert.DoesNotContain(scan, f => f.Definition.Root == unrelated);
+
+        Directory.CreateSymbolicLink(removed, decoy);
+        var changed = new ApplicationDiscovery(TestContext.Current.CancellationToken).Find([library]);
+        var untrusted = Assert.Single(changed, f => f.Definition.Kind == "snipeit");
+        Assert.True(untrusted.Incomplete);
+        Assert.Null(untrusted.Definition.Database);
     }
 }

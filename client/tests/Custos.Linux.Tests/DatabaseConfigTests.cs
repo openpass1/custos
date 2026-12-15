@@ -130,6 +130,49 @@ public sealed class DatabaseConfigTests
         Assert.False(unrelated);
     }
 
+    [Theory]
+    [InlineData("../storage")]
+    [InlineData("/tmp")]
+    [InlineData("storage/../other")]
+    [InlineData("storage-sibling")]
+    [InlineData("other")]
+    [InlineData(".env")]
+    public void A_marker_cannot_grant_access_to_an_extra_source(string path)
+    {
+        var doc = JsonNode.Parse(Source("bookstack"))!;
+        doc["operations"]![1]!["path"] = path;
+        Assert.Throws<ProfileException>(() => ProfileReader.Parse(JsonSerializer.SerializeToUtf8Bytes(doc)));
+    }
+
+    [Fact]
+    public void Marker_is_bounded_and_required_again_when_planning()
+    {
+        var doc = JsonNode.Parse(Source("bookstack"))!;
+        var steps = doc["operations"]!.AsArray();
+        steps.Insert(2, steps[1]!.DeepClone());
+        Assert.Throws<ProfileException>(() => ProfileReader.Parse(JsonSerializer.SerializeToUtf8Bytes(doc)));
+        steps.RemoveAt(1);
+        var marker = steps[1]!;
+        steps.RemoveAt(1);
+        steps.Insert(2, marker);
+        Assert.Throws<ProfileException>(() => ProfileReader.Parse(JsonSerializer.SerializeToUtf8Bytes(doc)));
+
+        var profile = ProfileReader.Parse(Source("bookstack"));
+        string root = TestPlace.NewFolder("marker");
+        File.WriteAllText(Path.Combine(root, ".env"), Dotenv);
+        Directory.CreateDirectory(Path.Combine(root, "public"));
+        Directory.CreateDirectory(Path.Combine(root, "storage"));
+        AppDefinition Read() => ProfileDiscovery.Read(profile, root, new AppFiles(root, TestContext.Current.CancellationToken));
+        Assert.Throws<ApplicationPlanException>(Read);
+        var path = Path.Combine(root, "storage/uploads/files");
+        Directory.CreateDirectory(path);
+        var app = Read();
+        Assert.Equal(3, app.Paths.Length);
+        Assert.DoesNotContain(app.Paths, p => p.Path == path);
+        Directory.Delete(path);
+        Assert.Throws<ApplicationPlanException>(Read);
+    }
+
     [Fact]
     public void Literal_adapter_and_numeric_port_are_selected_only_from_the_named_environment()
     {

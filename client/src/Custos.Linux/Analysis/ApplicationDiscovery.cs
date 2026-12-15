@@ -115,7 +115,8 @@ internal sealed class ApplicationDiscovery(CancellationToken token)
             {
                 if (ProfileDiscovery.Find(profile, root, input) is { } app)
                 {
-                    _matches.Add(new(app with { Installed = pin }, [marker], input.Incomplete));
+                    string[] evidence = profile.Config?.MarkerDirectory is { } directory ? [marker, directory] : [marker];
+                    _matches.Add(new(app with { Installed = pin }, evidence, input.Incomplete));
                 }
             }
             catch (ApplicationPlanException)

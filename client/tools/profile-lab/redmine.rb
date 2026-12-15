@@ -18,6 +18,11 @@ db = ActiveRecord::Base.connection_db_config
 raise 'Unexpected DB' unless db.adapter == 'mysql2' && db.database == 'custoslab'
 version = ActiveRecord::Base.connection.select_value('SELECT VERSION()')
 raise 'Expected MariaDB 10.11' unless version.match?(/\A10\.11\..*MariaDB/i)
+# Resolve the singleton before creating an issue can enqueue mailer jobs. A
+# second thread entering User.anonymous concurrently could race the first one.
+User.anonymous if phase == 'seed' && !AnonymousUser.unscoped.exists?
+guest = AnonymousUser.unscoped.sole
+raise 'Expected a guest' if guest.logged? || guest.admin?
 admin = User.find_by!(login: 'admin')
 User.current = admin
 if phase == 'seed'
@@ -35,13 +40,13 @@ if phase == 'seed'
 end
 
 project = Project.find_by!(identifier: identifier)
-raise 'Unexpected project access' if project.is_public? || project.visible?(User.anonymous)
+raise 'Unexpected project access' if project.is_public? || project.visible?(guest)
 raise 'Issue tracking disabled' unless project.module_enabled?(:issue_tracking)
 issue = project.issues.sole
 raise 'Unexpected issue' unless issue.subject == subject && issue.description == marker && issue.author == admin
 raise 'Issue reference data mismatch' unless issue.tracker.name == 'Support' &&
   issue.status.name == 'Open' && issue.priority.name == 'Normal'
-raise 'Unexpected issue visibility' unless issue.visible?(admin) && !issue.visible?(User.anonymous)
+raise 'Unexpected issue visibility' unless issue.visible?(admin) && !issue.visible?(guest)
 attachment = issue.attachments.sole
 raise 'Unexpected attachment' unless attachment.filename == filename && attachment.author == admin
 raise 'Attachment size mismatch' unless attachment.filesize == payload.bytesize

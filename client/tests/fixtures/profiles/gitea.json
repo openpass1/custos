@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "id": "gitea",
-  "revision": 1,
+  "revision": 2,
   "name": "Gitea · MariaDB",
   "operations": [
     {
@@ -14,6 +14,7 @@
         "name": "database.NAME"
       }
     },
+    { "op": "match.directory", "version": 1, "path": "data/repositories" },
     { "op": "include.directory", "version": 1, "path": "data" },
     { "op": "capture.logical", "version": 1 }
   ],
