@@ -15,6 +15,7 @@ public sealed class ExternalProfileLabTests
 {
     private const string Root = "/work/site";
     private const string Database = "custoslab";
+    private static bool Postgres => Environment.GetEnvironmentVariable("LAB_ENGINE") == "postgres";
 
     [Fact]
     public async Task Transfer_an_application_between_clean_servers()
@@ -36,7 +37,8 @@ public sealed class ExternalProfileLabTests
             "ghost" => ("config.production.json", new[] { "config.production.json", "content" }),
             "wikijs" => ("config.yml", new[] { "config.yml", "content" }),
             "redmine" => ("database.yml", new[] { "database.yml", "files" }),
-            "firefly" => (".env", new[] { ".env", "storage" }),
+            "firefly" or "invoice" => (".env", new[] { ".env", "storage" }),
+            "kuma" => ("db-config.json", new[] { "db-config.json", "upload" }),
             _ => throw new InvalidOperationException(),
         };
         bool site = kind == "classicpress";
@@ -62,7 +64,8 @@ public sealed class ExternalProfileLabTests
             }
             // The common DB engine also produces server-wide grants and instructions.
             // Never hand them to the application or import them into the replacement instance.
-            string[] ancillary = [Path.Combine(target, "db/README.txt"), Path.Combine(target, "db/mariadb/_users.sql")];
+            string provider = Postgres ? DbEngines.PostgreSql : DbEngines.MariaDb;
+            string[] ancillary = [Path.Combine(target, "db/README.txt"), Path.Combine(target, $"db/{provider}/_users.sql")];
             Assert.Equal(ancillary.Order(StringComparer.Ordinal),
                 Directory.EnumerateFiles(target, "*", SearchOption.AllDirectories).Order(StringComparer.Ordinal));
             foreach (string file in ancillary) File.Delete(file);
@@ -82,7 +85,8 @@ public sealed class ExternalProfileLabTests
                 Name = "Restricted", Enabled = true,
                 DbServers = [new TaskDatabaseServer
                 {
-                    Engine = DbEngines.MariaDb, Host = "127.0.0.1", Port = 14306, BinDir = "/usr/bin",
+                    Engine = Postgres ? DbEngines.PostgreSql : DbEngines.MariaDb, Host = "127.0.0.1",
+                    Port = Postgres ? 15432 : 14306, BinDir = Postgres ? "/usr/lib/postgresql/15/bin" : "/usr/bin",
                     CredentialId = account.Id, AllDatabases = false, Include = [Database],
                 }],
                 Destinations = [new() { Path = Directory.CreateDirectory($"/sets/{kind}").FullName },
@@ -109,6 +113,10 @@ public sealed class ExternalProfileLabTests
                 }
             }
             Assert.All(template.Destinations, d => Assert.Empty(Directory.GetFileSystemEntries(d.Path)));
+            if (parsed.Config?.Storage is not null)
+            {
+                ApplicationRestoreLabTests.ChangeConfigWhileCopying(Plan(), kind, Path.Combine(Root, marker), platform, token);
+            }
             await ApplicationRestoreLabTests.BackupViaAgent(template, kind, Root, marker, expected);
         }
         File.WriteAllText($"/tmp/{phase}.passed", kind);
@@ -137,7 +145,7 @@ public sealed class ExternalProfileLabTests
         Assert.False(review.Incomplete);
         var plan = Assert.Single(review.Plans, p => p.Kind == kind);
         Assert.Equal(Root, plan.Root);
-        Assert.Equal(new AppDatabase("mysql", "127.0.0.1", 14306, Database), plan.Database);
+        Assert.Equal(new AppDatabase(Postgres ? "postgresql" : "mysql", "127.0.0.1", Postgres ? 15432 : 14306, Database), plan.Database);
         Assert.Equal(profile.Digest, plan.Installed?.Sha256);
         Assert.Equal(ProfileCatalog.Resolve(kind)!.Pin, plan.Installed);
         Assert.DoesNotContain("Lab-Db-1-local", JsonSerializer.Serialize(report, AnalysisJson.Default.AnalysisReport),

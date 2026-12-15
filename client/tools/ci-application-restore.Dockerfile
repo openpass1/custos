@@ -21,6 +21,16 @@ USER root
 RUN usermod -u 1000 lab && install -d -o lab -g lab -m 0700 /work /sets /receipts
 USER lab
 
+# Same signed profile and lab identity, with only PostgreSQL running at test time.
+FROM profiles AS profiles-pg
+USER root
+RUN apt-get -o APT::Update::Error-Mode=any update \
+    && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends postgresql-common \
+    && echo 'create_main_cluster = false' >> /etc/postgresql-common/createcluster.conf \
+    && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends postgresql-15 postgresql-client-15 \
+    && rm -rf /var/lib/apt/lists/*
+USER lab
+
 # Use the same pristine application code on both servers. Never run the Docker entrypoint.
 FROM nextcloud:32.0.5-fpm@sha256:622ed3dd5d63a78c52c6879f98ef2fea9a6313a5e205189fc89b1412c893e732 AS distribution
 FROM signed AS nextcloud

@@ -135,6 +135,8 @@ internal static partial class Commands
         "server_accounts" => LinuxStrings.AppServerAccounts,
         "cluster_globals" => LinuxStrings.AppClusterGlobals,
         "config_incomplete" => LinuxStrings.AppConfigIncomplete,
+        _ when LocalStorageRules.Explain(code) is { } explanation => explanation,
+        "storage_review" => LinuxStrings.AppStorageReview,
         "path_unconfirmed" => LinuxStrings.AppPathUnconfirmed,
         "probe_incomplete" => LinuxStrings.AppProbeIncomplete,
         "added" => LinuxStrings.AppAdded,

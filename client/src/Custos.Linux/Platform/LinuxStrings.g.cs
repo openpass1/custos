@@ -1228,4 +1228,28 @@ static partial class LinuxStrings
 
     /// <summary>Select just the matching database by name in the template. Installed profiles cannot choose among several d...</summary>
     public static string AppExternalDatabase => Get(nameof(AppExternalDatabase));
+
+    /// <summary>The settings file does not confirm local storage. Check the active storage settings for files and attachments.</summary>
+    public static string AppStorageUnconfirmed => Get(nameof(AppStorageUnconfirmed));
+
+    /// <summary>The selected folders may not contain all application data. Check external storage and the actual paths befo...</summary>
+    public static string AppStorageOutside => Get(nameof(AppStorageOutside));
+
+    /// <summary>An override may change the storage location or database connection. Check the active settings.</summary>
+    public static string AppStorageOverride => Get(nameof(AppStorageOverride));
+
+    /// <summary>The file matches the local storage rules. Check service and container overrides, cached settings and actual...</summary>
+    public static string AppStorageReview => Get(nameof(AppStorageReview));
+
+    /// <summary>Application settings or a required directory changed during the backup. No new copy was published.</summary>
+    public static string AppStorageChanged => Get(nameof(AppStorageChanged));
+
+    /// <summary>Attachments may be outside the selected folders. Check the attachment storage settings.</summary>
+    public static string AppStorageAttachments => Get(nameof(AppStorageAttachments));
+
+    /// <summary>Images may be outside the selected folders. Check the image storage settings.</summary>
+    public static string AppStorageImages => Get(nameof(AppStorageImages));
+
+    /// <summary>Documents may be outside the selected folders. Check the storage settings for documents and private downloads.</summary>
+    public static string AppStorageDocuments => Get(nameof(AppStorageDocuments));
 }

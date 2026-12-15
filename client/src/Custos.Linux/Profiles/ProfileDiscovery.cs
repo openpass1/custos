@@ -52,9 +52,20 @@ internal static class ProfileDiscovery
     private static AppDefinition? Database(ApplicationProfile profile, string root, AppFiles files, ProfileConfig config)
     {
         string path = Path.Combine(root, config.Path);
-        var db = DatabaseConfig.Parse(profile.Discovery, files.Read(path), config.Keys, out bool unrelated);
+        string? text = files.Read(path, tracked: config.Storage is not null, out var stamp);
+        var db = DatabaseConfig.Parse(profile.Discovery, text, config.Keys, out bool unrelated, profile, root, out string? issue);
         if (unrelated) return null;
-        return new(profile.Id, root, [new("config", path)], db ?? throw new ApplicationPlanException("database"), []);
+        if (db is null) throw new ApplicationPlanException("database");
+        if (issue is not null)
+        {
+            // Keep the finding visible for remediation, without a usable DB binding.
+            return new(profile.Id, root, [new("config", path)], null, [issue]);
+        }
+        return new(profile.Id, root, [new("config", path)], db, [])
+        {
+            LocalStorage = config.Storage is null ? null : new LocalStorageWitness(root, path, config.MarkerDirectory,
+                stamp, LocalStorageWitness.Digest(text!)),
+        };
     }
 
     internal static (StrictCapturePlan Plan, string Fingerprint) Strict(ApplicationProfile profile, CancellationToken token)

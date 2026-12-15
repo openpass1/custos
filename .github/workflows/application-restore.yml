@@ -42,7 +42,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        app: [directus, erpnext, classicpress, gitea, grafana, bookstack, snipeit, ghost, wikijs, redmine, hedgedoc, firefly]
+        app: [directus, erpnext, classicpress, gitea, gitea-pg, grafana, bookstack, snipeit, ghost, wikijs, redmine, hedgedoc, firefly, kuma, invoice]
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
@@ -53,6 +53,19 @@ jobs:
         with:
           dotnet-version: '11.0.x'
       - run: bash client/tools/profile-lab/run.sh "${{ matrix.app }}"
+
+  refusals:
+    name: Odoo 19 and Paperless-ngx configuration boundaries
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: '11.0.x'
+      - run: bash client/tools/profile-lab/refusals.sh
 
   nextcloud:
     name: Nextcloud with ${{ matrix.engine }}, separate data directory and clean restore

@@ -1,8 +1,8 @@
 {
   "schema": 1,
   "id": "gitea",
-  "revision": 2,
-  "name": "Gitea · MariaDB",
+  "revision": 3,
+  "name": "Gitea · MariaDB / PostgreSQL",
   "operations": [
     {
       "op": "database.ini",
@@ -15,11 +15,43 @@
       }
     },
     { "op": "match.directory", "version": 1, "path": "data/repositories" },
+    {
+      "op": "guard.local_storage",
+      "version": 1,
+      "fields": {
+        "server.APP_DATA_PATH": "directory",
+        "repository.ROOT": "marker",
+        "storage.STORAGE_TYPE": "local_if_set",
+        "storage.PATH": "absent",
+        "attachment.STORAGE_TYPE": "local_if_set",
+        "attachment.PATH": "absent",
+        "lfs.STORAGE_TYPE": "local_if_set",
+        "lfs.PATH": "absent",
+        "packages.STORAGE_TYPE": "local_if_set",
+        "packages.PATH": "absent",
+        "avatar.STORAGE_TYPE": "local_if_set",
+        "avatar.PATH": "absent",
+        "repo-avatar.STORAGE_TYPE": "local_if_set",
+        "repo-avatar.PATH": "absent",
+        "repo-archive.STORAGE_TYPE": "local_if_set",
+        "repo-archive.PATH": "absent",
+        "server.LFS_CONTENT_PATH": "absent",
+        "picture.AVATAR_UPLOAD_PATH": "absent",
+        "picture.REPOSITORY_AVATAR_UPLOAD_PATH": "absent",
+        "security.SECRET_KEY_URI": "absent",
+        "security.INTERNAL_TOKEN_URI": "absent",
+        "server.LFS_JWT_SECRET_URI": "absent",
+        "oauth2.JWT_SECRET_URI": "absent",
+        "oauth2.JWT_SIGNING_PRIVATE_KEY_FILE": "absent",
+        "picture.AVATAR_STORAGE_TYPE": "local_if_set",
+        "picture.REPOSITORY_AVATAR_STORAGE_TYPE": "local_if_set"
+      }
+    },
     { "op": "include.directory", "version": 1, "path": "data" },
     { "op": "capture.logical", "version": 1 }
   ],
   "restore": {
-    "en": "On an isolated host with the same Gitea version, restore app.ini and data including repositories, then import MariaDB. Check the private repository, committed file, linked issue and anonymous access restrictions.",
-    "ru": "На изолированном сервере с той же версией Gitea верните app.ini и data вместе с репозиториями, затем импортируйте БД MariaDB. Проверьте закрытый репозиторий, файл в коммите, связанную задачу и ограничения для анонимных пользователей."
+    "en": "On an isolated host with the same Gitea version, restore app.ini and data including repositories, then import the application database into the same database engine. Check the private repository, committed file, linked issue and anonymous access restrictions.",
+    "ru": "На изолированном сервере с той же версией Gitea верните app.ini и data вместе с репозиториями, затем импортируйте базу приложения в такую же СУБД. Проверьте закрытый репозиторий, файл в коммите, связанную задачу и ограничения для анонимных пользователей."
   }
 }

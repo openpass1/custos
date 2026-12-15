@@ -14,6 +14,7 @@ internal sealed class ApplicationInventory(AnalysisRequest request, IReadOnlyLis
     private string[]? _searchWarnings;
 
     internal NextcloudLayout? Nextcloud { get; private set; }
+    internal LocalStorageWitness? LocalStorage { get; private set; }
 
     internal ApplicationPlan? SinglePlan => !_incomplete && _plans.Count == 1 ? _plans[0] : null;
 
@@ -24,6 +25,7 @@ internal sealed class ApplicationInventory(AnalysisRequest request, IReadOnlyLis
         var files = new AppFiles(root, token);
         var definition = ProfileDiscovery.Read(profile, root, files);
         scan.Nextcloud = definition.Nextcloud;
+        scan.LocalStorage = definition.LocalStorage;
         scan.Add(definition, files.Incomplete);
         return scan;
     }

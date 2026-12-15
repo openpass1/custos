@@ -284,6 +284,37 @@ public sealed class ApplicationRestoreLabTests
         File.WriteAllLines($"/receipts/{kind}.receipt", [task.Id, reference.PlanId, result.ApplicationManifests[kept.Id]]);
     }
 
+    internal static void ChangeConfigWhileCopying(PreparedApplication prepared, string kind, string config,
+        LinuxBackupPlatform platform, CancellationToken token)
+    {
+        var task = prepared.Task;
+        task.Application = ApplicationPolicy.Reference(kind, prepared.Fingerprint, strict: false)
+            with { CredentialId = task.DbServers[0].CredentialId };
+        using var gate = new PauseGate();
+        Assert.NotNull(prepared.Guard);
+        prepared.Guard(token);
+        bool changed = false;
+        var engine = new BackupEngine(platform, new MemoryFileStateStore(), new Log(), progress =>
+        {
+            if (changed || progress.Phase != BackupPhases.Copy) return;
+            changed = true;
+            // Put the same bytes back on a new inode before the engine reads this file.
+            File.Copy(config, config + ".new");
+            File.Move(config + ".new", config, overwrite: true);
+        });
+        var result = engine.Run(new BackupRequest
+        {
+            Task = task, ApprovedTargets = prepared.Targets, ApplicationLinks = prepared.Links,
+            ApplicationPaths = prepared.Paths, ApplicationMounts = prepared.Mounts, ApplicationGuard = prepared.Guard,
+            RunId = Guid.NewGuid().ToString(), Trigger = RunTriggers.Manual, StartedAt = DateTimeOffset.UtcNow,
+        }, gate, token);
+        Assert.True(changed);
+        Assert.Equal(RunStatuses.Error, result.Status);
+        Assert.Equal(LinuxStrings.AppStorageChanged, result.ErrorMessage);
+        Assert.Empty(result.ApplicationManifests);
+        Assert.All(task.Destinations, d => Assert.Empty(SetCatalog.Scan(d.Path, task.Id)));
+    }
+
     private static async Task InstallSiteProfile()
     {
         Assert.False(TestPlace.Installed);
@@ -367,6 +398,36 @@ public sealed class ApplicationRestoreLabTests
         Assert.Equal(0, Commands.ApplicationExit(checkedSet.Status));
         Assert.Equal(2, checkedSet.Status.Destinations.Count);
         Assert.All(checkedSet.Status.Destinations, d => Assert.Equal("verified", d.State));
+        if (ProfileCatalog.Resolve(kind)?.Config?.Storage is not null)
+        {
+            string file = Path.Combine(root, victimName);
+            byte[] original = File.ReadAllBytes(file);
+            try
+            {
+                string change = kind switch
+                {
+                    "bookstack" => "\nSTORAGE_ATTACHMENT_TYPE=s3\n",
+                    "gitea" => "\n[attachment]\nSTORAGE_TYPE=minio\n",
+                    "invoice" => "\nDB_HOST1=elsewhere.invalid\n",
+                    _ => throw new InvalidOperationException(),
+                };
+                File.AppendAllText(file, change);
+                var blocked = await Send(agent, check);
+                Assert.Equal("blocked", blocked.Status!.Readiness);
+                Assert.Equal("storage", blocked.Status.Reason);
+                Assert.Equal(RunStatuses.Error, (await agent.RunAsync(saved.Id)).Status);
+            }
+            finally
+            {
+                File.WriteAllBytes(file, original);
+            }
+            var restored = await Send(agent, check);
+            Assert.Equal(0, Commands.ApplicationExit(restored.Status!));
+            Assert.All(restored.Status!.Destinations, d => Assert.Equal("verified", d.State));
+            Assert.All(targets, d => Assert.Single(SetCatalog.Scan(d.Path, saved.Id)));
+            Assert.Equal(targets, (await agent.SnapshotAsync()).Tasks.Single(t => t.Id == saved.Id)
+                .Destinations.Select(d => (d.Id, d.Path)));
+        }
         var stored = ApplicationVault.Read(saved)!;
         var receipt = Assert.Single(stored.Receipts, r => r.DestinationId == Guid.Parse(targets[0].Id));
         File.WriteAllLines($"/receipts/{kind}.receipt", [saved.Id, saved.Application!.PlanId, receipt.ManifestSha256]);

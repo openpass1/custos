@@ -1323,4 +1323,28 @@ WordPress и Dovecot · Служба использует сохранённые
   <data name="AppExternalDatabase" xml:space="preserve">
     <value>Выберите в шаблоне только нужную базу по имени. Установленный профиль не может выбирать из нескольких баз.</value>
   </data>
+  <data name="AppStorageUnconfirmed" xml:space="preserve">
+    <value>Файл настроек не подтверждает локальное хранение. Проверьте, где приложение хранит файлы и вложения.</value>
+  </data>
+  <data name="AppStorageOutside" xml:space="preserve">
+    <value>Часть данных может находиться за пределами выбранных каталогов. Перед копированием проверьте внешние хранилища и фактические пути.</value>
+  </data>
+  <data name="AppStorageOverride" xml:space="preserve">
+    <value>Отдельная настройка может изменить место хранения данных или подключение к базе. Проверьте действующие параметры приложения.</value>
+  </data>
+  <data name="AppStorageReview" xml:space="preserve">
+    <value>Файл соответствует условиям локального хранения. Сверьте настройки службы и контейнера, кэш настроек и реальные тома. Перед копированием остановите запись в приложение.</value>
+  </data>
+  <data name="AppStorageChanged" xml:space="preserve">
+    <value>При копировании изменились настройки приложения или обязательный каталог. Новая копия не опубликована.</value>
+  </data>
+  <data name="AppStorageAttachments" xml:space="preserve">
+    <value>Вложения могут храниться за пределами выбранных каталогов. Проверьте настройки хранения вложений.</value>
+  </data>
+  <data name="AppStorageImages" xml:space="preserve">
+    <value>Изображения могут храниться за пределами выбранных каталогов. Проверьте настройки хранения изображений.</value>
+  </data>
+  <data name="AppStorageDocuments" xml:space="preserve">
+    <value>Документы могут храниться за пределами выбранных каталогов. Проверьте настройки хранения документов и закрытых файлов.</value>
+  </data>
 </root>

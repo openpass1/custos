@@ -1,0 +1,38 @@
+{
+  "schema": 1,
+  "id": "invoice",
+  "revision": 1,
+  "name": "Invoice Ninja",
+  "operations": [
+    {
+      "op": "database.env",
+      "version": 1,
+      "path": ".env",
+      "keys": {
+        "engine": "DB_CONNECTION",
+        "host": "DB_HOST",
+        "port": "DB_PORT",
+        "name": "DB_DATABASE"
+      }
+    },
+    { "op": "match.directory", "version": 1, "path": "storage/app" },
+    {
+      "op": "guard.local_storage",
+      "version": 1,
+      "fields": {
+        "FILESYSTEM_DISK": "local",
+        "PROTECTED_DOWNLOAD_DISK": "local",
+        "DOCUMENT_DISK": "local",
+        "MULTI_DB_ENABLED": "disabled",
+        "LARAVEL_STORAGE_PATH": "absent",
+        "APP_CONFIG_CACHE": "absent"
+      }
+    },
+    { "op": "include.directory", "version": 1, "path": "storage" },
+    { "op": "capture.logical", "version": 1 }
+  ],
+  "restore": {
+    "en": "Install the same self-hosted Invoice Ninja version in isolation. Keep workers, scheduled tasks and mail delivery disabled. Restore the original .env including APP_KEY and storage with its permissions. Import the dump into an empty database. Check company access, client contacts, totals, stored PDF files and attachments before resuming service.",
+    "ru": "Установите ту же версию Invoice Ninja на изолированный сервер. Отключите фоновые процессы, расписание и отправку почты. Верните исходный .env с APP_KEY и каталог storage с прежними правами. Загрузите дамп в пустую базу. Перед запуском проверьте доступ к компании, контакты клиентов, суммы счетов, сохранённые PDF и вложения."
+  }
+}

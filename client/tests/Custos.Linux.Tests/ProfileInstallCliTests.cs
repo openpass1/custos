@@ -17,6 +17,8 @@ public sealed class ProfileInstallCliTests
     [InlineData("ghost", "database.json v2", "host=database.connection.host")]
     [InlineData("gitea", "database.ini v1", "port=host:port")]
     [InlineData("bookstack", "database.env v1", "name=DB_DATABASE")]
+    [InlineData("bookstack", "guard.local_storage v1", "STORAGE_ATTACHMENT_TYPE=local_if_set")]
+    [InlineData("gitea", "guard.local_storage v1", "repository.ROOT=marker")]
     [InlineData("bookstack", "database.env v1", "match.directory v1 · storage/uploads/files")]
     [InlineData("wikijs", "database.yaml v1", "port=db.port")]
     public async Task Inspection_prints_the_source_version_and_key_mapping(string id, string version, string field)

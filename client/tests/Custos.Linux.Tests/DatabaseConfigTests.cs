@@ -10,7 +10,9 @@ namespace Custos.Linux.Tests;
 public sealed class DatabaseConfigTests
 {
     internal const string Ini = "[database]\nDB_TYPE=mysql\nHOST=127.0.0.1:14306\nNAME=custoslab\nPASSWD=private-marker\n";
-    internal const string Dotenv = "DB_CONNECTION=mysql\nDB_HOST=127.0.0.1\nDB_PORT=14306\nDB_DATABASE=custoslab\nAPP_KEY=private-marker\n";
+    internal const string Dotenv = "DB_CONNECTION=mysql\nDB_HOST=127.0.0.1\nDB_PORT=14306\nDB_DATABASE=custoslab\nAPP_KEY=private-marker\nSTORAGE_TYPE=local\n";
+    internal static string GitPaths(string root) =>
+        $"[server]\nAPP_DATA_PATH={root}/data\n[repository]\nROOT={root}/data/repositories\n";
     internal const string Yaml = "db:\n  type: mariadb\n  host: 127.0.0.1\n  port: 14306\n  db: custoslab\n  pass: private-marker\n";
     internal const string Nested = """{"database":{"client":"mysql","connection":{"host":"127.0.0.1","port":14306,"database":"custoslab","password":"private-marker"}}}""";
 

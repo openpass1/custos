@@ -11,6 +11,7 @@ internal sealed record AppDefinition(string Kind, string Root, AppPath[] Paths, 
 {
     internal ProfilePin? Installed { get; init; }
     internal NextcloudLayout? Nextcloud { get; init; }
+    internal LocalStorageWitness? LocalStorage { get; init; }
 }
 internal sealed record AppPath(string Role, string Path);
 internal sealed record AppDatabase(string Family, string Host, int? Port, string Name, string? Socket = null);

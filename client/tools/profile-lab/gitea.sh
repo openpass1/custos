@@ -17,13 +17,16 @@ app=$(docker run -d --init --network "container:$LAB_CONTAINER" --user 1000:1000
         umask 077
         test -z "$(ls -A /work/site)"
         mkdir /work/site/data
+        port=14306
+        if [ "$2" = postgres ]; then port=15432; fi
         cat > "$GITEA_APP_INI" <<INI
 RUN_MODE = prod
 RUN_USER = git
 
 [database]
-DB_TYPE = mysql
-HOST = 127.0.0.1:14306
+DB_TYPE = $2
+HOST = 127.0.0.1:$port
+SSL_MODE = disable
 NAME = custoslab
 USER = custoslab
 PASSWD = Lab-Db-1-local
@@ -70,7 +73,7 @@ INI
     fi
     unset LAB_TOKEN
     exec "$gitea" --config "$GITEA_APP_INI" web
-' lab "$1")
+' lab "$1" "$LAB_ENGINE")
 cleanup() {
     if (( $? != 0 )); then docker logs --tail 30 "$app" >&2 || true; fi
     docker rm -fv "$app" >/dev/null

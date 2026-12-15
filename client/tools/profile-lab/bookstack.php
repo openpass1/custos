@@ -4,6 +4,7 @@ use BookStack\Entities\Models\Page;
 use BookStack\Entities\Repos\BookRepo;
 use BookStack\Entities\Repos\PageRepo;
 use BookStack\Uploads\AttachmentService;
+use BookStack\Uploads\FileStorage;
 use BookStack\Uploads\Image;
 use BookStack\Uploads\ImageService;
 use BookStack\Users\Models\User;
@@ -13,6 +14,13 @@ use Symfony\Component\HttpFoundation\File\UploadedFile;
 function check($ok, string $step): void
 {
     if (!$ok) throw new RuntimeException("BookStack check failed: $step");
+}
+
+function checkLocalCopy(string $path, string $directory, string $expected): void
+{
+    $resolved = realpath($path);
+    check($resolved !== false && str_starts_with($resolved, "$directory/") && is_file($resolved)
+        && hash_file('sha256', $resolved) === hash('sha256', $expected), 'local upload under ' . $directory);
 }
 
 $root = '/work/site';
@@ -53,6 +61,14 @@ $app->useStoragePath("$root/storage");
 $app->usePublicPath("$root/public");
 $kernel = $app->make(Kernel::class);
 $kernel->bootstrap();
+check(!$app->configurationIsCached() && !file_exists($app->getCachedConfigPath()), 'uncached configuration');
+// BookStack maps local attachments to a secure disk, while gallery images use the public disk.
+check(config('filesystems.images') === 'local' && config('filesystems.disks.local.driver') === 'local'
+    && config('filesystems.disks.local.root') === "$root/public", 'local images');
+check(config('filesystems.attachments') === 'local'
+    && config('filesystems.disks.local_secure_attachments.driver') === 'local'
+    && rtrim(config('filesystems.disks.local_secure_attachments.root'), '/') === "$root/storage/uploads/files",
+    'local private attachments');
 check(config('database.default') === 'mysql' && config('database.connections.mysql.database') === 'custoslab'
     && (int) config('database.connections.mysql.port') === 14306, 'native .env');
 if ($seed) {
@@ -79,10 +95,12 @@ $page = Page::query()->visible()->where('name', 'Maintenance')->sole();
 check(!$page->draft && $page->book->name === 'Operations' && str_contains($page->html, "Reviewed $marker"), 'page');
 check($page->revisions()->count() === 2 && str_contains($page->revisions()->get()->last()->html, "Original $marker"), 'history');
 $file = $page->attachments()->sole();
+checkLocalCopy(app(FileStorage::class)->getSystemPath($file->path), "$root/storage/uploads/files", $attachment);
 $stream = $files->streamAttachmentFromStorage($file);
 check($file->name === 'evidence.txt' && is_resource($stream)
     && hash('sha256', stream_get_contents($stream)) === hash('sha256', $attachment), 'attachment SHA-256');
 fclose($stream);
 $image = Image::query()->where('uploaded_to', $page->id)->where('name', 'diagram.png')->sole();
+checkLocalCopy(public_path(ltrim($image->path, '/')), "$root/public/uploads/images", $png);
 check(hash('sha256', $images->getImageData($image)) === hash('sha256', $png), 'image SHA-256');
-echo "PASS BookStack book, page, two revisions, private attachment and image SHA-256\n";
+echo "PASS BookStack uncached local disks, book, page, two revisions, private attachment and image SHA-256\n";
