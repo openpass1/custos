@@ -1217,6 +1217,18 @@ static partial class Messages
     /// <summary>The connection to the server broke: {0}</summary>
     public static string RemoteConnectionLost => Get(nameof(RemoteConnectionLost));
 
+    /// <summary>The isolated archive reader is unavailable or stopped responding. No new backup was accepted.</summary>
+    public static string SnapshotIsolation => Get(nameof(SnapshotIsolation));
+
+    /// <summary>The source has changed substantially. Review and approve the changes on the receiving computer before retry...</summary>
+    public static string SnapshotReviewRequired => Get(nameof(SnapshotReviewRequired));
+
+    /// <summary>The previous approval is no longer valid. Review the current changes on the receiving computer.</summary>
+    public static string SnapshotReviewChanged => Get(nameof(SnapshotReviewChanged));
+
+    /// <summary>Cannot verify the stored snapshot data. Check the backup and the isolated archive reader.</summary>
+    public static string SnapshotReplayFailed => Get(nameof(SnapshotReplayFailed));
+
     /// <summary>Cannot verify the previous snapshot backup. Check that the last set is available.</summary>
     public static string SnapshotHistory => Get(nameof(SnapshotHistory));
 
@@ -1229,10 +1241,10 @@ static partial class Messages
     /// <summary>This task requires a separate approval for an SSH snapshot. Check the task, key and permissions.</summary>
     public static string SnapshotRequired => Get(nameof(SnapshotRequired));
 
-    /// <summary>Requesting a read-only LVM snapshot over SSH.</summary>
+    /// <summary>Requesting a read-only snapshot over SSH.</summary>
     public static string SnapshotStarted => Get(nameof(SnapshotStarted));
 
-    /// <summary>Received the files from the LVM snapshot. The helper confirmed its release.</summary>
+    /// <summary>Received the files from the snapshot. Helper confirmed its release.</summary>
     public static string SnapshotReceived => Get(nameof(SnapshotReceived));
 
     /// <summary>The server refused the snapshot operation. Check the SSH key and Helper version.</summary>
@@ -1244,19 +1256,22 @@ static partial class Messages
     /// <summary>The source folder or volume has changed. Check the mount and the approved source.</summary>
     public static string SnapshotChanged => Get(nameof(SnapshotChanged));
 
-    /// <summary>This source requires a classic LVM volume with ext4 or XFS. Live files were not read.</summary>
+    /// <summary>This layout does not support the requested snapshot. Live files were not read.</summary>
     public static string SnapshotUnsupported => Get(nameof(SnapshotUnsupported));
 
     /// <summary>Insufficient free space in the source LVM volume group for the snapshot. Check the reserved size and free e...</summary>
     public static string SnapshotNoSpace => Get(nameof(SnapshotNoSpace));
 
-    /// <summary>The server could not create or mount the LVM snapshot. Check LVM and mount permissions.</summary>
+    /// <summary>The source has insufficient space for a snapshot. Check free space and quotas.</summary>
+    public static string SnapshotNativeNoSpace => Get(nameof(SnapshotNativeNoSpace));
+
+    /// <summary>The server could not create or access the snapshot. Check the source volume and permissions.</summary>
     public static string SnapshotCreation => Get(nameof(SnapshotCreation));
 
-    /// <summary>The LVM snapshot became unavailable. Check its reserved space and the source volume.</summary>
+    /// <summary>The snapshot became unavailable. Check available space and the source volume.</summary>
     public static string SnapshotLvmLost => Get(nameof(SnapshotLvmLost));
 
-    /// <summary>The server could not confirm snapshot cleanup. Check temporary LVM snapshots before retrying.</summary>
+    /// <summary>The server could not confirm snapshot cleanup. Check its temporary snapshots before retrying.</summary>
     public static string SnapshotCleanup => Get(nameof(SnapshotCleanup));
 
     /// <summary>The server could not finish reading the snapshot. Check access to the files and GNU tar.</summary>

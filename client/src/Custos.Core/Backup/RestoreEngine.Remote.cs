@@ -51,7 +51,15 @@ public sealed partial class RestoreEngine
         }
 
         var header = request.Set.Header;
-        var listing = SetCatalog.ReadManifest(request.Set, request.Access).Files;
+        var manifest = SetCatalog.ReadManifest(request.Set, request.Access);
+        var listing = manifest.Files;
+        var snapshot = SnapshotReplay.ForStored(header, manifest.Header, listing);
+        if (chain.Count != 1 && chain.Any(set => set.Header.Remote?.SnapshotMount is not null))
+        {
+            // A snapshot is one independent full set. Replaying only part of it in a v1
+            // chain could skip the root, the last block or the whole-stream digest.
+            throw new InvalidDataException(Messages.SnapshotReplayFailed);
+        }
         var state = new RemoteRestore();
         foreach (var file in listing)
         {
@@ -71,8 +79,16 @@ public sealed partial class RestoreEngine
                 cancellationToken.ThrowIfCancellationRequested();
                 var set = chain[i];
                 bool selected = i == chain.Count - 1;
-                var files = selected ? listing
-                    : SetCatalog.ReadManifest(set, request.Access).Files;
+                var files = listing;
+                if (!selected)
+                {
+                    var earlier = SetCatalog.ReadManifest(set, request.Access);
+                    if (SnapshotReplay.ForStored(set.Header, earlier.Header, earlier.Files) is not null)
+                    {
+                        throw new InvalidDataException(Messages.SnapshotReplayFailed);
+                    }
+                    files = earlier.Files;
+                }
                 var candidates = new Dictionary<string, string?>(StringComparer.Ordinal);
                 foreach (var file in files.Where(f => f.InSet))
                 {
@@ -87,7 +103,7 @@ public sealed partial class RestoreEngine
                     }
                 }
 
-                ReadSetTar(request, set, state, candidates, result, cancellationToken);
+                ReadSetTar(request, set, state, candidates, result, snapshot, cancellationToken);
                 if (state.WriteError is not null)
                 {
                     break;
@@ -97,7 +113,18 @@ public sealed partial class RestoreEngine
             if (state.WriteError is null)
             {
                 ReportMissing(state, result);
-                FinishTars(request, state, result);
+                if (snapshot is not null && (result.FilesFailed > 0 || state.Wanted.Count != 0))
+                {
+                    state.WriteError = Messages.SnapshotReplayFailed;
+                }
+                else
+                {
+                    if (snapshot is not null)
+                    {
+                        cancellationToken.ThrowIfCancellationRequested();
+                    }
+                    FinishTars(request, state, result);
+                }
             }
         }
         finally
@@ -131,7 +158,7 @@ public sealed partial class RestoreEngine
         _progress.CurrentFile = null;
         Report(force: true);
         var lines = dumps.Count > 0 ? CheckDumps(request, dumps, result) : [];
-        if (state.WriteError is null)
+        if (state.WriteError is null && (snapshot is null || result.FilesFailed == 0))
         {
             WriteRemoteReadme(request, folder, state, lines);
         }
@@ -199,11 +226,12 @@ public sealed partial class RestoreEngine
     }
 
     /// <summary>Streams files.tar of a set through the router: what is still wanted is copied into the tars.</summary>
-    private void ReadSetTar(RestoreRequest request, StoredSet set, RemoteRestore state, Dictionary<string, string?> candidates, RestoreResult result, CancellationToken cancellationToken)
+    private void ReadSetTar(RestoreRequest request, StoredSet set, RemoteRestore state, Dictionary<string, string?> candidates,
+        RestoreResult result, SnapshotReplay? snapshot, CancellationToken cancellationToken)
     {
         _progress.CurrentFile = set.Header.SetName;
         Report(force: true);
-        using var router = new TarRouterStream(this, state, candidates, result);
+        using var router = new TarRouterStream(this, state, candidates, result, snapshot, cancellationToken);
         string? problem = null;
         try
         {
@@ -211,7 +239,11 @@ public sealed partial class RestoreEngine
             {
                 using var reader = request.Access.Open(set);
                 var entry = reader.Entries.FirstOrDefault(e => !e.IsFolder && string.Equals(ArchivePaths.ToZip(e.Path), BackupEngine.RemoteTarName, StringComparison.Ordinal));
-                if (entry is null)
+                if (snapshot is not null && reader.Entries.Count(e => !e.IsFolder && ArchivePaths.ToZip(e.Path) == BackupEngine.RemoteTarName) != 1)
+                {
+                    problem = Messages.SnapshotReplayFailed;
+                }
+                else if (entry is null)
                 {
                     problem = Messages.VerifyFileMissing;
                 }
@@ -232,7 +264,8 @@ public sealed partial class RestoreEngine
                 using var input = store.OpenRead(store.Combine(set.Location, BackupEngine.RemoteTarName));
                 var buffer = new byte[BufferSize];
                 int read;
-                while ((read = input.Read(buffer, 0, buffer.Length)) > 0 && state.WriteError is null)
+                while (state.WriteError is null && (snapshot is null || router.Broken is null)
+                    && (read = input.Read(buffer, 0, buffer.Length)) > 0)
                 {
                     cancellationToken.ThrowIfCancellationRequested();
                     router.Write(buffer, 0, read);
@@ -246,6 +279,20 @@ public sealed partial class RestoreEngine
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
             problem = ex.Message;
+        }
+
+        if (snapshot is not null)
+        {
+            if (problem is null && state.WriteError is null)
+            {
+                router.CompleteSnapshot();
+                problem = router.Problem;
+            }
+            if (problem is not null)
+            {
+                state.WriteError ??= Messages.Format(Messages.RestoreRemoteTarProblem, set.Header.SetName, problem);
+            }
+            return;
         }
 
         router.EndOfTar();
@@ -282,6 +329,7 @@ public sealed partial class RestoreEngine
             try
             {
                 output.Close(request.WriteSession);
+                result.FilesRestored += output.PendingFiles;
                 result.Bytes += output.Length;
                 _log.Write(RunLogLevel.Info, Messages.Format(Messages.RestoreRemoteTarWritten, output.Path, output.Members, Sizes.Format(output.Length)));
             }
@@ -359,6 +407,9 @@ public sealed partial class RestoreEngine
 
         public long Members { get; set; }
 
+        /// <summary>For v2 the entire tar must be accepted before a file counts as restored.</summary>
+        public long PendingFiles { get; set; }
+
         public long Length { get; private set; }
 
         /// <summary>Whether a path belongs into this tar (the tar without a root takes everything).</summary>
@@ -417,7 +468,8 @@ public sealed partial class RestoreEngine
     /// Follows files.tar of one set and copies every member still wanted (header blocks, data, padding) into the tar
     /// of its root. A file whose SHA-256 differs from the manifest is cut out again and counts as failed.
     /// </summary>
-    private sealed class TarRouterStream(RestoreEngine engine, RemoteRestore state, Dictionary<string, string?> candidates, RestoreResult result) : TarFeedStream
+    private sealed class TarRouterStream(RestoreEngine engine, RemoteRestore state, Dictionary<string, string?> candidates,
+        RestoreResult result, SnapshotReplay? snapshot, CancellationToken token) : TarFeedStream(snapshot, token)
     {
         private static readonly byte[] Zeros = new byte[TarParser.BlockSize];
 
@@ -456,7 +508,7 @@ public sealed partial class RestoreEngine
             _expected = member.IsFile ? hash : null;
             if (_counted)
             {
-                engine._progress.CurrentFile = RemotePath.Display(member.AbsolutePath);
+                engine._progress.CurrentFile = IsSnapshot ? BackupEngine.RemoteTarName : RemotePath.Display(member.AbsolutePath);
                 engine.Report(force: false);
             }
 
@@ -511,19 +563,29 @@ public sealed partial class RestoreEngine
                 return;
             }
 
-            string display = RemotePath.Display(member.AbsolutePath);
             if (_expected is not null && !string.Equals(SetManifest.ToHex(_hash.GetHashAndReset()), _expected, StringComparison.OrdinalIgnoreCase))
             {
+                if (IsSnapshot)
+                {
+                    _output = null;
+                    _member = null;
+                    state.WriteError = Messages.SnapshotReplayFailed;
+                    return;
+                }
                 Cut();
-                engine.Failed(result, Messages.Format(Messages.RestoreFileFailed, display, Messages.VerifyContentDiffers));
+                engine.Failed(result, Messages.Format(Messages.RestoreFileFailed, RemotePath.Display(member.AbsolutePath), Messages.VerifyContentDiffers));
             }
             else
             {
                 _output.Members++;
-                if (_counted)
+                if (_counted && IsSnapshot)
+                {
+                    _output.PendingFiles++;
+                }
+                else if (_counted)
                 {
                     result.FilesRestored++;
-                    engine._log.Write(RunLogLevel.Detail, Messages.Format(Messages.RestoreFileDone, display, Sizes.Format(member.Size)));
+                    engine._log.Write(RunLogLevel.Detail, Messages.Format(Messages.RestoreFileDone, RemotePath.Display(member.AbsolutePath), Sizes.Format(member.Size)));
                 }
             }
 

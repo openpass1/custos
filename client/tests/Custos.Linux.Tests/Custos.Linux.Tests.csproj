@@ -16,6 +16,7 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <ProjectReference Include="../../src/Custos.SnapshotParser/Custos.SnapshotParser.csproj" Aliases="SnapshotParser" />
     <ProjectReference Include="../../src/Custos.Helper/Custos.Helper.csproj" Aliases="SshHelper" />
     <ProjectReference Include="..\..\src\Custos.Linux\Custos.Linux.csproj" />
   </ItemGroup>

@@ -105,11 +105,6 @@ public sealed partial class BackupEngine
             PrepareSnapshot(run, remote, target, grant);
             return;
         }
-        if (run.ActiveTargets.SelectMany(t => t.Sets).Any(s => s.Header.Remote?.SnapshotMount is not null))
-        {
-            throw new BackupException(Messages.SnapshotRequired);
-        }
-
         remote.Session = ConnectRemote(run, target, where);
         remote.Helper = new HelperClient(remote.Session);
         HelperInfo info;
@@ -591,7 +586,8 @@ public sealed partial class BackupEngine
 
             files.Add(Entry(entry.Path, entry.IsFile ? entry.Size : 0, entry.MTimeTicks, inSet, hash, new ManifestPosix(
                 entry.Type.ToString(), entry.Mode, entry.Uid, entry.Gid, entry.User, entry.Group,
-                entry.Link.Length > 0 ? RemotePath.Display(entry.Link) : null, RemotePath.FromUnixTicks(entry.CTimeTicks))));
+                entry.Link.Length == 0 ? null : run.Request.Snapshot is null ? RemotePath.Display(entry.Link) : RemotePath.Key(entry.Link),
+                RemotePath.FromUnixTicks(entry.CTimeTicks))));
         }
 
         return files;
@@ -636,6 +632,8 @@ public sealed partial class BackupEngine
             Since = remote.Since,
             ConfigSha256 = info.ConfigSha256,
             SnapshotMount = run.Request.Snapshot?.Mount,
+            SnapshotTarSha256 = remote.SnapshotTarSha256,
+            SnapshotMethod = run.Request.Snapshot?.Method,
             Roots = [.. info.Roots.Select(r => r.Path)],
             ServerFreeBytes = run.Result.Remote?.ServerFreeBytes,
             FilesChanged = remote.FilesChanged,
@@ -763,6 +761,8 @@ public sealed partial class BackupEngine
 
         /// <summary>Size of the tar itself.</summary>
         public long TarBytes { get; set; }
+
+        public string? SnapshotTarSha256 { get; set; }
 
         /// <summary>The tar was read to its end.</summary>
         public bool TarDone { get; set; }
@@ -911,6 +911,7 @@ public sealed partial class BackupEngine
                 }
 
                 _ended = true;
+                _run.Remote!.SnapshotTarSha256 = _snapshot.Digest;
                 _engine.CompleteSnapshot(_run, this);
                 return 0;
             }

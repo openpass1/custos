@@ -17,5 +17,6 @@ internal enum SnapshotStatus
     Interrupted = 73,
     TransferFailed = 74,
     TimedOut = 75,
+    NativeNoSpace = 76,
     UnsafeEnvironment = 78,
 }

@@ -1,0 +1,369 @@
+#if !CUSTOS_LEGACY
+using System.ComponentModel;
+using System.IO.Pipes;
+using System.Runtime.InteropServices;
+using System.Runtime.Versioning;
+using System.Security.AccessControl;
+using System.Security.Principal;
+using Microsoft.Win32.SafeHandles;
+
+namespace Custos.Core.Remote;
+
+/// <summary>Start the parser in a fresh, temporary low-privilege AppContainer (LPAC).
+/// Only two anonymous pipes are inherited. The process has no networking capabilities,
+/// no access to the agent's environment, and no ACL grants on the agent or its data.</summary>
+[SupportedOSPlatform("windows")]
+internal sealed unsafe partial class WindowsParserProcess : IParserProcess
+{
+    private readonly SafeProcessHandle _process;
+    private readonly SafeFileHandle _job;
+    private readonly string _image;
+    private readonly string _profile;
+
+    private WindowsParserProcess(SafeProcessHandle process, SafeFileHandle job, string image, string profile, Stream input, Stream output)
+    {
+        _process = process;
+        _job = job;
+        _image = image;
+        _profile = profile;
+        Input = input;
+        Output = output;
+    }
+
+    public Stream Input { get; }
+    public Stream Output { get; }
+
+    internal static IParserProcess Start(string executable)
+    {
+        if (!Environment.Is64BitProcess || !Path.IsPathFullyQualified(executable)
+            || !string.Equals(Path.GetFileName(executable), "custos-snapshot-parser.exe", StringComparison.OrdinalIgnoreCase))
+        {
+            throw new UnauthorizedAccessException();
+        }
+
+        // A derived SID alone does not provision the AppContainer namespace on
+        // every Windows host. Register a fresh empty profile, never reuse one.
+        string name = "Custos.Parser." + Guid.NewGuid().ToString("N");
+        int status = CreateAppContainerProfile(name, name, name, 0, 0, out nint sid);
+        if (status != 0)
+        {
+            throw new Win32Exception(status, $"Cannot provision parser isolation (0x{status:X8}).");
+        }
+        try
+        {
+            return Start(executable, name, sid);
+        }
+        catch
+        {
+            _ = DeleteAppContainerProfile(name);
+            throw;
+        }
+        finally
+        {
+            FreeSid(sid);
+        }
+    }
+
+    private static WindowsParserProcess Start(string executable, string name, nint sid)
+    {
+        string image = Path.Combine(Path.GetTempPath(), name);
+        CreateImageDirectory(image, new SecurityIdentifier(sid));
+        AnonymousPipeServerStream? input = null;
+        AnonymousPipeServerStream? output = null;
+        SafeFileHandle? job = null;
+        SafeProcessHandle? process = null;
+        try
+        {
+            StageNativeParser(executable, image);
+            job = CreateJobObjectW(0, 0);
+            const int extendedJobLimits = 9;
+            const uint activeProcess = 8, processMemory = 0x100, killOnClose = 0x2000;
+            var limits = new JobLimits
+            {
+                Flags = activeProcess | processMemory | killOnClose,
+                ProcessCount = 1,
+                ProcessMemory = 512UL * 1024 * 1024,
+            };
+            Check(!job.IsInvalid && SetInformationJobObject(job, extendedJobLimits, in limits, sizeof(JobLimits)) != 0);
+
+            input = new AnonymousPipeServerStream(PipeDirection.Out, HandleInheritability.Inheritable);
+            output = new AnonymousPipeServerStream(PipeDirection.In, HandleInheritability.Inheritable);
+            process = Launch(Path.Combine(image, Path.GetFileName(executable)), image, sid, job.DangerousGetHandle(),
+                input.ClientSafePipeHandle.DangerousGetHandle(), output.ClientSafePipeHandle.DangerousGetHandle());
+            input.DisposeLocalCopyOfClientHandle();
+            output.DisposeLocalCopyOfClientHandle();
+            return new WindowsParserProcess(process, job, image, name, input, output);
+        }
+        catch
+        {
+            job?.Dispose();
+            process?.Dispose();
+            input?.Dispose();
+            output?.Dispose();
+            Cleanup(image);
+            throw;
+        }
+    }
+
+    // Apply the DACL at creation, reject an existing path and never grant access to
+    // the original application directory, the system runtime or the full test output.
+    private static void CreateImageDirectory(string directory, SecurityIdentifier package)
+    {
+        var security = new DirectorySecurity();
+        security.SetAccessRuleProtection(isProtected: true, preserveInheritance: false);
+        const InheritanceFlags inherit = InheritanceFlags.ContainerInherit | InheritanceFlags.ObjectInherit;
+        using var owner = WindowsIdentity.GetCurrent();
+        security.AddAccessRule(new FileSystemAccessRule(owner.User ?? throw new UnauthorizedAccessException(),
+            FileSystemRights.FullControl, inherit, PropagationFlags.None, AccessControlType.Allow));
+        security.AddAccessRule(new FileSystemAccessRule(package, FileSystemRights.ReadAndExecute,
+            inherit, PropagationFlags.None, AccessControlType.Allow));
+        fixed (byte* descriptor = security.GetSecurityDescriptorBinaryForm())
+        {
+            var attributes = new SecurityAttributes { Length = sizeof(SecurityAttributes), Descriptor = descriptor };
+            Check(CreateDirectoryW(directory, in attributes) != 0);
+        }
+    }
+
+    // The ordinary framework apphost depends on the interactive Windows shell. Use the
+    // native reader and expose only the single binary, never the SDK or the agent folder.
+    private static void StageNativeParser(string executable, string image)
+    {
+        using var input = File.OpenRead(executable);
+        using var output = new FileStream(Path.Combine(image, Path.GetFileName(executable)), FileMode.CreateNew, FileAccess.Write);
+        input.CopyTo(output);
+    }
+
+    private static SafeProcessHandle Launch(string executable, string image, nint sid, nint job, nint input, nint output)
+    {
+        const int count = 6;
+        nuint bytes = 0;
+        _ = InitializeProcThreadAttributeList(0, count, 0, ref bytes);
+        Check(bytes is > 0 and <= 65536);
+        nint attributes = (nint)NativeMemory.Alloc(bytes);
+        try
+        {
+            Check(InitializeProcThreadAttributeList(attributes, count, 0, ref bytes) != 0);
+            try
+            {
+                const nuint handleList = 0x20002, mitigationPolicy = 0x20007, securityCapabilities = 0x20009, jobList = 0x2000D,
+                    childProcessPolicy = 0x2000E, allPackagesPolicy = 0x2000F;
+                // Only the OS COM infrastructure needed by the Native AOT finalizer.
+                // No network, user libraries, registry read or application-data capabilities.
+                var com = new SecurityIdentifier(ParserWire.WindowsCom);
+                byte[] bytesCom = new byte[com.BinaryLength];
+                com.GetBinaryForm(bytesCom, 0);
+                byte* comSid = stackalloc byte[bytesCom.Length];
+                bytesCom.CopyTo(new Span<byte>(comSid, bytesCom.Length));
+                const uint enabled = 4;
+                var allowed = new Capability { Sid = comSid, Attributes = enabled };
+                var capabilities = new SecurityCapabilities { AppContainerSid = sid, Capabilities = &allowed, Count = 1 };
+                nint* handles = stackalloc nint[] { input, output };
+                uint noChildren = 1, optOutOfAllApplicationPackages = 1;
+                // No USER/GDI access or desktop ACL changes. The native reader needs only the pipes.
+                ulong denyWin32k = 1UL << 28;
+                Attribute(attributes, mitigationPolicy, &denyWin32k, sizeof(ulong));
+                Attribute(attributes, securityCapabilities, &capabilities, sizeof(SecurityCapabilities));
+                Attribute(attributes, allPackagesPolicy, &optOutOfAllApplicationPackages, sizeof(uint));
+                Attribute(attributes, childProcessPolicy, &noChildren, sizeof(uint));
+                Attribute(attributes, handleList, handles, 2 * sizeof(nint));
+                Attribute(attributes, jobList, &job, sizeof(nint));
+
+                const int startWithHandles = 0x100;
+                // CREATE_NO_WINDOW still starts a console host. The parser has only the inherited
+                // pipes and must not attempt to allocate a console or start any other process.
+                const uint unicodeEnvironment = 0x400, extendedStartupInfo = 0x80000, detachedProcess = 0x8;
+                var startup = new Startup
+                {
+                    Size = sizeof(Startup), Attributes = attributes, Flags = startWithHandles,
+                    Input = input, Output = output, Error = output,
+                };
+                // Any diagnostics on stdout invalidate the parser protocol. Never inherit
+                // the service's stderr, standard input, command line or environment.
+                string systemRoot = Environment.GetFolderPath(Environment.SpecialFolder.Windows);
+                // Windows rewrites the profile variables when creating an AppContainer.
+                // Omitting them makes CreateProcessW fail with ERROR_ENVVAR_NOT_FOUND.
+                // Supply known folders only, never copy the caller's environment block.
+                string profile = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+                string local = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+                string roaming = Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData);
+                string env = $"APPDATA={roaming}\0DOTNET_EnableDiagnostics=0\0DOTNET_PROCESSOR_COUNT=1\0" +
+                    $"LOCALAPPDATA={local}\0" +
+                    $"SystemDrive={Path.GetPathRoot(systemRoot)?.TrimEnd('\\')}\0SystemRoot={systemRoot}\0" +
+                    $"TEMP={image}\0TMP={image}\0USERPROFILE={profile}\0windir={systemRoot}\0\0";
+                fixed (char* commandLine = ("\"" + executable + "\"\0").ToCharArray())
+                fixed (char* environment = env)
+                {
+                    if (!File.Exists(executable))
+                    {
+                        throw new IOException("The staged parser executable is unavailable.");
+                    }
+                    if (CreateProcessW(executable, commandLine, 0, 0, 1, unicodeEnvironment | extendedStartupInfo | detachedProcess,
+                        environment, image, in startup, out var child) == 0)
+                    {
+                        int code = Marshal.GetLastPInvokeError();
+                        throw new Win32Exception(code, $"Cannot start the isolated parser (Win32 {code}).");
+                    }
+                    using var thread = new SafeFileHandle(child.Thread, ownsHandle: true);
+                    return new SafeProcessHandle(child.Process, ownsHandle: true);
+                }
+            }
+            finally
+            {
+                DeleteProcThreadAttributeList(attributes);
+            }
+        }
+        finally
+        {
+            NativeMemory.Free((void*)attributes);
+        }
+    }
+
+    private static void Attribute(nint list, nuint key, void* value, int bytes) =>
+        Check(UpdateProcThreadAttribute(list, 0, key, value, (nuint)bytes, 0, 0) != 0);
+
+    private static void Check(bool success)
+    {
+        if (!success)
+        {
+            throw new Win32Exception(Marshal.GetLastPInvokeError());
+        }
+    }
+
+    public void Kill() => _job.Dispose();
+
+    public bool WaitForExit(int milliseconds) => WaitForSingleObject(_process, unchecked((uint)milliseconds)) switch
+    {
+        0 => true,
+        258 => false,
+        _ => throw new Win32Exception(Marshal.GetLastPInvokeError()),
+    };
+
+    public int ExitCode
+    {
+        get
+        {
+            Check(GetExitCodeProcess(_process, out int code) != 0);
+            return code;
+        }
+    }
+
+    public void Dispose()
+    {
+        if (!_process.IsClosed)
+        {
+            Kill();
+            _ = WaitForSingleObject(_process, 5000);
+            _process.Dispose();
+            try
+            {
+                Input.Dispose();
+                Output.Dispose();
+            }
+            finally
+            {
+                _ = DeleteAppContainerProfile(_profile);
+                Cleanup(_image);
+            }
+        }
+    }
+
+    private static void Cleanup(string directory)
+    {
+        try
+        {
+            Directory.Delete(directory, recursive: true);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            // The read-only image contains the public program only.
+        }
+    }
+
+    // Win64 ABI layouts. Only fields used above are exposed.
+    [StructLayout(LayoutKind.Explicit, Size = 144)]
+    private struct JobLimits
+    {
+        [FieldOffset(16)] internal uint Flags;
+        [FieldOffset(40)] internal uint ProcessCount;
+        [FieldOffset(112)] internal ulong ProcessMemory;
+    }
+
+    [StructLayout(LayoutKind.Explicit, Size = 24)]
+    private struct SecurityAttributes
+    {
+        [FieldOffset(0)] internal int Length;
+        [FieldOffset(8)] internal void* Descriptor;
+    }
+
+    [StructLayout(LayoutKind.Explicit, Size = 24)]
+    private struct SecurityCapabilities
+    {
+        [FieldOffset(0)] internal nint AppContainerSid;
+        [FieldOffset(8)] internal Capability* Capabilities;
+        [FieldOffset(16)] internal uint Count;
+    }
+
+    [StructLayout(LayoutKind.Explicit, Size = 16)]
+    private struct Capability
+    {
+        [FieldOffset(0)] internal byte* Sid;
+        [FieldOffset(8)] internal uint Attributes;
+    }
+
+    [StructLayout(LayoutKind.Explicit, Size = 112)]
+    private struct Startup
+    {
+        [FieldOffset(0)] internal int Size;
+        [FieldOffset(60)] internal int Flags;
+        [FieldOffset(80)] internal nint Input;
+        [FieldOffset(88)] internal nint Output;
+        [FieldOffset(96)] internal nint Error;
+        [FieldOffset(104)] internal nint Attributes;
+    }
+
+    [StructLayout(LayoutKind.Explicit, Size = 24)]
+    private struct Child
+    {
+        [FieldOffset(0)] internal nint Process;
+        [FieldOffset(8)] internal nint Thread;
+    }
+
+    [LibraryImport("userenv.dll", StringMarshalling = StringMarshalling.Utf16)]
+    private static partial int CreateAppContainerProfile(string name, string display, string description, nint capabilities,
+        uint capabilityCount, out nint sid);
+
+    [LibraryImport("userenv.dll", StringMarshalling = StringMarshalling.Utf16)]
+    private static partial int DeleteAppContainerProfile(string name);
+
+    [LibraryImport("advapi32.dll")]
+    private static partial nint FreeSid(nint sid);
+
+    [LibraryImport("kernel32.dll", SetLastError = true)]
+    private static partial SafeFileHandle CreateJobObjectW(nint attributes, nint name);
+
+    [LibraryImport("kernel32.dll", SetLastError = true)]
+    private static partial int SetInformationJobObject(SafeFileHandle job, int information, in JobLimits limits, int bytes);
+
+    [LibraryImport("kernel32.dll", SetLastError = true, StringMarshalling = StringMarshalling.Utf16)]
+    private static partial int CreateDirectoryW(string directory, in SecurityAttributes attributes);
+
+    [LibraryImport("kernel32.dll", SetLastError = true)]
+    private static partial int InitializeProcThreadAttributeList(nint list, int count, int flags, ref nuint bytes);
+
+    [LibraryImport("kernel32.dll", SetLastError = true)]
+    private static partial int UpdateProcThreadAttribute(nint list, uint flags, nuint key, void* value, nuint bytes, nint previous, nint returned);
+
+    [LibraryImport("kernel32.dll")]
+    private static partial void DeleteProcThreadAttributeList(nint list);
+
+    [LibraryImport("kernel32.dll", SetLastError = true, StringMarshalling = StringMarshalling.Utf16)]
+    private static partial int CreateProcessW(string application, char* command, nint processAttributes, nint threadAttributes,
+        int inherit, uint flags, char* environment, string workDirectory, in Startup startup, out Child child);
+
+    [LibraryImport("kernel32.dll", SetLastError = true)]
+    private static partial uint WaitForSingleObject(SafeProcessHandle process, uint milliseconds);
+
+    [LibraryImport("kernel32.dll", SetLastError = true)]
+    private static partial int GetExitCodeProcess(SafeProcessHandle process, out int code);
+}
+#endif

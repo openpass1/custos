@@ -16,6 +16,10 @@ public sealed record TaskBackupState(
     string? LastRunId = null,
     string? SourceMounts = null)
 {
+    // A non-absolute internal namespace, never a path from a local scan or remote archive.
+    internal const string SnapshotNamespace = ":custos/ssh/";
+    internal bool HasSnapshotHistory { get; init; }
+
     public static readonly TaskBackupState Empty = new(null, null, null, 0);
 }
 
@@ -82,6 +86,7 @@ public sealed class MemoryFileStateStore : IFileStateStore
                 CompressionRatio = run.CompressionRatio ?? state.CompressionRatio,
                 LastRunId = run.RunId,
                 SourceMounts = run.SourceMounts,
+                HasSnapshotHistory = copy.Keys.Any(k => k.StartsWith(TaskBackupState.SnapshotNamespace, StringComparison.Ordinal)),
             };
             if (run.BackupType == Model.BackupTypes.Full)
             {

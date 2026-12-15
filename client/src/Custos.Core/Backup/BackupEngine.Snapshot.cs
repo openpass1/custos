@@ -20,7 +20,7 @@ public sealed partial class BackupEngine
         };
         foreach (var set in run.ActiveTargets.SelectMany(t => t.Sets))
         {
-            if (set.Header.Remote is not { } prior || prior.SnapshotMount != grant.Mount
+            if (set.Header.Remote is not { } prior || prior.SnapshotMount != grant.Mount || (prior.SnapshotMethod ?? "lvm") != grant.Method
                 || prior.HostKeySha256 != target.HostKeySha256 || prior.ConfigSha256 != info.ConfigSha256
                 || prior.Roots is not [var root] || root != info.Roots[0].Path)
             {
@@ -96,6 +96,10 @@ public sealed partial class BackupEngine
         {
             return new BackupException(Messages.SnapshotDeadline);
         }
+        if (error is IOException && error.Message == Messages.SnapshotIsolation)
+        {
+            return new BackupException(Messages.SnapshotIsolation);
+        }
         if (error is InvalidDataException)
         {
             string message = error.Message;
@@ -134,6 +138,7 @@ public sealed partial class BackupEngine
             remote.FilesDeleted = previous.Files.Count(f => f.Posix?.Type is "f" or "l" && !remote.Index.ContainsKey(RemotePath.Key(f)));
             run.Result.Remote!.FilesDeleted = remote.FilesDeleted;
         }
+        CheckSnapshotChanges(run);
         run.Result.SourceVolumeBytes = run.Result.SourceBytes;
         lock (_sync)
         {

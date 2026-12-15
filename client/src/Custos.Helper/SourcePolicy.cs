@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Security.Cryptography;
 using System.Text.Json;
 using System.Text.Json.Serialization;
@@ -6,7 +7,7 @@ using Microsoft.Win32.SafeHandles;
 
 namespace Custos.Helper;
 
-/// <summary>One root and one explicitly approved classical LVM origin per forced SSH key.</summary>
+/// <summary>One root and one explicitly approved LV, Btrfs subvolume or ZFS dataset per forced SSH key.</summary>
 internal sealed record SourcePolicy(string Mount, string Root, string FileSystem, string OriginUuid, long Extents, int TimeoutSeconds)
 {
     internal string RelativeRoot => Path.GetRelativePath(Mount, Root);
@@ -71,18 +72,32 @@ internal sealed record SourcePolicy(string Mount, string Root, string FileSystem
 
         if (!Canonical(policy.Mount) || !Canonical(policy.Root) || policy.Root == policy.Mount
             || !policy.Root.StartsWith(policy.Mount == "/" ? "/" : policy.Mount + "/", StringComparison.Ordinal)
-            || policy.FileSystem is not ("ext4" or "xfs") || string.IsNullOrWhiteSpace(policy.OriginUuid)
-            || policy.Extents <= 0 || policy.TimeoutSeconds is < 10 or > 3600)
+            || !policy.ValidOrigin() || policy.TimeoutSeconds is < 10 or > 3600)
         {
             throw new InvalidDataException();
         }
         return policy;
     }
 
+    internal bool ValidOrigin() => FileSystem switch
+    {
+        "ext4" or "xfs" => Extents > 0 && !string.IsNullOrWhiteSpace(OriginUuid),
+        "btrfs" => Extents == 0 && Guid.TryParseExact(OriginUuid, "D", out var uuid)
+            && uuid != Guid.Empty && uuid.ToString("D") == OriginUuid,
+        "zfs" => Extents == 0 && IsZfsGuid(OriginUuid),
+        _ => false,
+    };
+
+    internal static bool IsZfsGuid(string value) =>
+        ulong.TryParse(value, NumberStyles.None, CultureInfo.InvariantCulture, out ulong guid)
+        && guid > 0 && value == guid.ToString(CultureInfo.InvariantCulture);
+
     internal MountEntry CheckMount(MountTable table)
     {
         var mount = table.Of(Root);
-        if (mount is not { Root: "/", MountId: > 0 } || mount.MountPoint != Mount || mount.FileSystem != FileSystem
+        if (mount is not { MountId: > 0 } || mount.MountPoint != Mount || mount.FileSystem != FileSystem
+            || FileSystem != "btrfs" && mount.Root != "/"
+            || FileSystem == "zfs" && (RelativeRoot == ".zfs" || RelativeRoot.StartsWith(".zfs/", StringComparison.Ordinal))
             || table.Entries.Count(m => m.MountPoint == Mount) != 1 || table.Below(Root).Any())
         {
             throw new IOException("The approved filesystem does not cover the whole root.");

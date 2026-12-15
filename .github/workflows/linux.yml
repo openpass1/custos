@@ -55,7 +55,12 @@ jobs:
 
       - name: Tools for the tests of snapshots
         run: |
-          sudo apt-get update -qq
+          # Only Ubuntu packages are needed here. Unrelated third-party feeds can be unavailable.
+          apt_sources=()
+          if test -f /etc/apt/sources.list.d/ubuntu.sources; then
+            apt_sources=(-o Dir::Etc::sourcelist=/etc/apt/sources.list.d/ubuntu.sources -o Dir::Etc::sourceparts=-)
+          fi
+          sudo apt-get "${apt_sources[@]}" update -qq
           sudo apt-get install -y -qq lvm2 btrfs-progs xfsprogs util-linux openssh-client > /dev/null
           if ! test -x /usr/sbin/sshd; then
             sudo apt-get install -y -qq openssh-server > /dev/null
@@ -63,6 +68,7 @@ jobs:
           sudo systemd-analyze verify helper/systemd/custos-helper-recover.{service,timer}
 
       - name: Exercise Helper over loopback SSH, restore both keys and recover interrupted LVM snapshots
+        id: helper
         working-directory: client
         run: |
           set -euo pipefail
@@ -85,6 +91,28 @@ jobs:
             dotnet tests/Custos.Linux.Tests/bin/Release/net11.0/Custos.Linux.Tests.dll -failSkips \
             -class Custos.Linux.Tests.HelperProcessTests -class Custos.Linux.Tests.StrictLvmSnapshotReadTests \
             -class Custos.Linux.Tests.HelperSnapshotTests -class Custos.Linux.Tests.HelperSshLabTests
+
+      - name: Exercise Helper on a disposable Btrfs subvolume in a private mount namespace
+        if: ${{ !cancelled() && steps.helper.outcome != 'skipped' }}
+        working-directory: client
+        run: |
+          sudo -E env "PATH=$PATH" "DOTNET_ROOT=${DOTNET_ROOT:-}" CUSTOS_HELPER_BTRFS_LAB=1 \
+            unshare --mount --propagation private dotnet tests/Custos.Linux.Tests/bin/Release/net11.0/Custos.Linux.Tests.dll \
+            -failSkips -class Custos.Linux.Tests.HelperNativeSnapshotTests
+
+      - name: Exercise Helper on a disposable file-backed ZFS pool
+        if: ${{ !cancelled() && matrix.core && steps.helper.outcome != 'skipped' }}
+        working-directory: client
+        run: |
+          if ! sudo modprobe zfs; then
+            sudo apt-get install -y -qq "linux-modules-extra-$(uname -r)" > /dev/null
+            sudo modprobe zfs
+          fi
+          sudo apt-get install -y -qq zfsutils-linux > /dev/null
+          sudo zfs version
+          sudo -E env "PATH=$PATH" "DOTNET_ROOT=${DOTNET_ROOT:-}" CUSTOS_HELPER_ZFS_LAB=1 \
+            unshare --mount --propagation private dotnet tests/Custos.Linux.Tests/bin/Release/net11.0/Custos.Linux.Tests.dll \
+            -failSkips -class Custos.Linux.Tests.HelperNativeSnapshotTestsZfs
 
       - name: Build 7z.so and SQLite in AlmaLinux 8
         run: bash client/linux/build-native-linux.sh client/artifacts-linux/native-${{ matrix.arch }}

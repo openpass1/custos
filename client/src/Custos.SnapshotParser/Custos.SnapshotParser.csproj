@@ -1,0 +1,48 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- This process must not link the service, Core, profile runtime, credentials, SSH or storage drivers. -->
+  <PropertyGroup>
+    <TargetFramework>net11.0</TargetFramework>
+    <OutputType>Exe</OutputType>
+    <AssemblyName>custos-snapshot-parser</AssemblyName>
+    <RootNamespace>Custos.SnapshotParser</RootNamespace>
+    <PlatformTarget>AnyCPU</PlatformTarget>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <InvariantGlobalization>true</InvariantGlobalization>
+    <EnableUnsafeBinaryFormatterSerialization>false</EnableUnsafeBinaryFormatterSerialization>
+    <TieredCompilation>false</TieredCompilation>
+    <DefineConstants>$(DefineConstants);CUSTOS_PARSER</DefineConstants>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(PublishAot)' == 'true'">
+    <PlatformTarget>x64</PlatformTarget>
+    <DefineConstants>$(DefineConstants);CUSTOS_NATIVE_READER</DefineConstants>
+    <OptimizationPreference>Size</OptimizationPreference>
+    <EventSourceSupport>false</EventSourceSupport>
+    <DebuggerSupport>false</DebuggerSupport>
+    <UseSystemResourceKeys>true</UseSystemResourceKeys>
+  </PropertyGroup>
+  <!-- The generated executable entrypoint initializes a COM apartment before Main.
+       Use Native AOT's split initialization and a CRT entrypoint without COM. -->
+  <PropertyGroup Condition="'$(PublishAot)' == 'true' and '$(RuntimeIdentifier)' == 'win-x64'">
+    <CustomNativeMain>true</CustomNativeMain>
+    <DefineConstants>$(DefineConstants);CUSTOS_NATIVE_WINDOWS</DefineConstants>
+  </PropertyGroup>
+  <!-- Native AOT references the COM wait APIs even without apartment initialization.
+       Use the Windows core COM API set. The desktop OLE32 facade pulls in USER32
+       before the entry point and cannot initialize under Win32k lockdown. -->
+  <Target Name="ImportCoreComApiSet" BeforeTargets="LinkNative"
+          Condition="'$(PublishAot)' == 'true' and '$(RuntimeIdentifier)' == 'win-x64'">
+    <PropertyGroup>
+      <CoreComImport>$(NativeIntermediateOutputPath)core-com.lib</CoreComImport>
+    </PropertyGroup>
+    <Exec Command="&quot;$(CppLibCreator)&quot; /nologo /machine:x64 /def:&quot;$(MSBuildProjectDirectory)/core-com.def&quot; /out:&quot;$(CoreComImport)&quot;" />
+    <ItemGroup>
+      <LinkerArg Remove="&quot;ole32.lib&quot;" />
+      <CustomLinkerArg Include="&quot;$(CoreComImport)&quot;" />
+      <NativeLibrary Include="$(CoreComImport)" />
+    </ItemGroup>
+  </Target>
+  <ItemGroup>
+    <Compile Include="../Custos.Core/Remote/TarParser.cs;../Custos.Core/Remote/RemotePath.Shared.cs;../Custos.Core/Remote/ParserWire.cs" Link="%(Filename)%(Extension)" />
+    <RuntimeHostConfigurationOption Include="System.GC.HeapHardLimit" Value="134217728" />
+  </ItemGroup>
+</Project>

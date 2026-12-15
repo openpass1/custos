@@ -42,6 +42,19 @@ jobs:
         with:
           dotnet-version: '11.0.x'
 
+      - name: Verify the isolated Helper reader on Windows
+        working-directory: client
+        run: dotnet test --project tests/Custos.Core.Tests/Custos.Core.Tests.csproj -c Release --filter-class Custos.Core.Tests.SnapshotIsolationTests
+
+      - name: Inspect the Windows reader imports on startup failure
+        if: failure()
+        shell: pwsh
+        run: |
+          $reader = 'client/tests/Custos.Core.Tests/bin/Release/net11.0/custos-snapshot-parser.exe'
+          if (!(Test-Path $reader)) { exit 0 }
+          $tool = Get-ChildItem 'C:\Program Files\Microsoft Visual Studio\*\*\VC\Tools\MSVC\*\bin\Hostx64\x64\dumpbin.exe' | Select-Object -Last 1
+          if ($tool) { & $tool.FullName /DEPENDENTS $reader }
+
       - name: Install Inno Setup if missing
         shell: pwsh
         run: |

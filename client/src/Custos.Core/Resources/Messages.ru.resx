@@ -1233,6 +1233,18 @@
   <data name="RemoteConnectionLost" xml:space="preserve">
     <value>Соединение с сервером оборвалось: {0}</value>
   </data>
+  <data name="SnapshotIsolation" xml:space="preserve">
+    <value>Изолированный обработчик архива недоступен или перестал отвечать. Новая копия отклонена.</value>
+  </data>
+  <data name="SnapshotReviewRequired" xml:space="preserve">
+    <value>В источнике много изменений или есть признаки отката. Сверьте список и подтвердите изменения на принимающей машине.</value>
+  </data>
+  <data name="SnapshotReviewChanged" xml:space="preserve">
+    <value>Подтверждение устарело или уже использовано. Сверьте текущие изменения на принимающей машине.</value>
+  </data>
+  <data name="SnapshotReplayFailed" xml:space="preserve">
+    <value>Не удалось проверить сохранённые данные снимка. Проверьте целостность копии и доступность изолированного обработчика.</value>
+  </data>
   <data name="SnapshotHistory" xml:space="preserve">
     <value>Не удалось проверить предыдущую копию со снимка. Проверьте доступность последней копии.</value>
   </data>
@@ -1246,10 +1258,10 @@
     <value>Для задания требуется отдельное разрешение на снимок по SSH. Проверьте задание, ключ и права доступа.</value>
   </data>
   <data name="SnapshotStarted" xml:space="preserve">
-    <value>Запрошен снимок LVM для чтения по SSH.</value>
+    <value>Запрошен снимок для чтения по SSH.</value>
   </data>
   <data name="SnapshotReceived" xml:space="preserve">
-    <value>Файлы со снимка LVM получены. Helper подтвердил освобождение снимка.</value>
+    <value>Файлы со снимка получены. Helper подтвердил освобождение снимка.</value>
   </data>
   <data name="SnapshotRefused" xml:space="preserve">
     <value>Сервер отклонил запрос снимка. Проверьте ключ SSH и версию Helper.</value>
@@ -1261,19 +1273,22 @@
     <value>Исходная папка или том изменились. Проверьте монтирование и разрешённый источник.</value>
   </data>
   <data name="SnapshotUnsupported" xml:space="preserve">
-    <value>Для этого источника нужен классический том LVM с ext4 или XFS. Чтение без снимка отключено.</value>
+    <value>Для текущей разметки запрошенный способ создания снимка недоступен. Чтение без снимка отключено.</value>
   </data>
   <data name="SnapshotNoSpace" xml:space="preserve">
     <value>В группе томов LVM на сервере недостаточно места для снимка. Проверьте размер резерва и свободное место в группе томов.</value>
   </data>
+  <data name="SnapshotNativeNoSpace" xml:space="preserve">
+    <value>На исходном томе недостаточно места для снимка. Проверьте свободное место и квоты.</value>
+  </data>
   <data name="SnapshotCreation" xml:space="preserve">
-    <value>Сервер не смог создать или подключить снимок LVM. Проверьте состояние LVM и права на монтирование.</value>
+    <value>Сервер не смог создать или подключить снимок. Проверьте состояние исходного тома и права доступа.</value>
   </data>
   <data name="SnapshotLvmLost" xml:space="preserve">
-    <value>Снимок LVM стал недоступен. Проверьте резерв для изменений и состояние исходного тома.</value>
+    <value>Снимок стал недоступен. Проверьте свободное место и состояние исходного тома.</value>
   </data>
   <data name="SnapshotCleanup" xml:space="preserve">
-    <value>Сервер не подтвердил освобождение снимка. Перед повтором проверьте временные снимки LVM.</value>
+    <value>Сервер не подтвердил освобождение снимка. Перед повтором проверьте временные снимки на сервере.</value>
   </data>
   <data name="SnapshotRead" xml:space="preserve">
     <value>Сервер не смог завершить чтение снимка. Проверьте доступ к файлам и наличие GNU tar.</value>

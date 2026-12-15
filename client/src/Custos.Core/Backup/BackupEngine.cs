@@ -463,6 +463,13 @@ public sealed partial class BackupEngine
         var task = run.Task;
         run.BackupType = task.BackupType;
         run.State = _store.GetBackupState(task.Id);
+        // Even after changing every source and destination, a local or Bash task must not
+        // take over a snapshot task's history or submit its sets to standard retention.
+        if (run.Request.Snapshot is null && (run.State.HasSnapshotHistory ||
+            run.ActiveTargets.SelectMany(t => t.Sets).Any(s => s.Header.Remote?.SnapshotMount is not null)))
+        {
+            throw new BackupException(Messages.SnapshotRequired);
+        }
         if (run.BackupType is BackupTypes.Full or BackupTypes.Mirror)
         {
             return;
@@ -1492,6 +1499,10 @@ public sealed partial class BackupEngine
         double? ratio = IsArchive(run.Task) && run.StoredBytes > 0 ? (double)run.ArchiveBytes / run.StoredBytes : null;
         string? mounts = run.SourceMounts is { Count: > 0 }
             ? System.Text.Json.JsonSerializer.Serialize(run.SourceMounts, Json.ConfigJsonContext.Default.SourceMountMap) : null;
+        if (run.Request.Snapshot is not null)
+        {
+            RecordSnapshotHistory(run, files);
+        }
         _store.CommitRun(run.Task.Id, new CommittedRun(run.Request.RunId, run.BackupType, run.SetName, run.Request.StartedAt, run.Verified, ratio, mounts), files);
         run.Committed = true;
     }

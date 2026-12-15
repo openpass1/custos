@@ -15,7 +15,7 @@ internal sealed class SnapshotGrant
     private readonly byte[] _pin;
 
     private SnapshotGrant(TaskDefinition task, byte[] seed, string mount, string root, ReadOnlySpan<byte> policyHash,
-        long byteLimit, TimeSpan timeout)
+        long byteLimit, TimeSpan timeout, string method)
     {
         _taskHash = Fingerprint(task);
         _publicKey = SshKeys.PublicKeyLine(seed, string.Empty);
@@ -24,9 +24,26 @@ internal sealed class SnapshotGrant
         RelativeRoot = root;
         ByteLimit = byteLimit;
         Timeout = timeout;
+        Method = method;
+
+        // A decision applies only to this receiver, task and set of source permissions.
+        // Length-prefixed strings cannot collide even if path components contain separators.
+        using var buffer = new MemoryStream();
+        using var writer = new BinaryWriter(buffer);
+        writer.Write(_taskHash);
+        writer.Write(_publicKey);
+        writer.Write(_pin);
+        writer.Write(mount);
+        writer.Write(root);
+        writer.Write(byteLimit);
+        writer.Write(timeout.Ticks);
+        writer.Write(method);
+        ReviewScope = Convert.ToHexString(SHA256.HashData(buffer.ToArray()));
     }
 
     internal string Mount { get; }
+    internal string ReviewScope { get; }
+    internal string Method { get; }
     internal string RelativeRoot { get; }
     internal long ByteLimit { get; }
     internal TimeSpan Timeout { get; }
@@ -38,11 +55,11 @@ internal sealed class SnapshotGrant
         SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(task, ConfigJsonContext.Default.TaskDefinition));
 
     internal static SnapshotGrant Approve(TaskDefinition task, byte[] seed, string mount, string relativeRoot,
-        ReadOnlySpan<byte> policyHash, long byteLimit, TimeSpan timeout)
+        ReadOnlySpan<byte> policyHash, long byteLimit, TimeSpan timeout, string method = "lvm")
     {
         ArgumentNullException.ThrowIfNull(task);
         if (CustosEdition.IsLegacy || seed is not { Length: SshKeys.SeedLength } || policyHash.Length != 32
-            || byteLimit <= 0 || timeout < TimeSpan.FromSeconds(1) || timeout > TimeSpan.FromHours(2)
+            || method is not ("lvm" or "btrfs" or "zfs") || byteLimit <= 0 || timeout < TimeSpan.FromSeconds(1) || timeout > TimeSpan.FromHours(2)
             || string.IsNullOrEmpty(mount) || !mount.StartsWith('/') || mount != "/" && !Canonical(mount[1..])
             || !Canonical(relativeRoot) || mount.Length + relativeRoot.Length >= 4096
             || task.Application is not null || task.BackupType != BackupTypes.Full || task.DbServers.Count != 0
@@ -58,7 +75,7 @@ internal sealed class SnapshotGrant
             throw new BackupException(Messages.SnapshotRequired);
         }
 
-        return new SnapshotGrant(task, seed, mount, relativeRoot, policyHash, byteLimit, timeout);
+        return new SnapshotGrant(task, seed, mount, relativeRoot, policyHash, byteLimit, timeout, method);
     }
 
     private static bool Canonical(string? value) => value is { Length: > 0 and <= 4096 }

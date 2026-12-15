@@ -15,20 +15,12 @@ internal static class SnapshotExport
     {
         token.ThrowIfCancellationRequested();
         var mount = ReadSource(policy);
-        if (!Lvm.Installed || Tool.Find("lvcreate") is null || Tool.Find("lvremove") is null
-            || Tool.Find("mount") is null || Tool.Find("umount") is null || Tool.Find("tar") is null)
+        bool native = mount.FileSystem is "btrfs" or "zfs";
+        if (Tool.Find("mount") is null || Tool.Find("umount") is null || Tool.Find("tar") is null
+            || mount.FileSystem == "zfs" && Tool.Find("zfs") is null
+            || !native && (!Lvm.Installed || Tool.Find("lvcreate") is null || Tool.Find("lvremove") is null))
         {
             throw new IOException("A required system tool is missing.") { Data = { [typeof(SnapshotStatus)] = SnapshotStatus.Unsupported } };
-        }
-        var volumes = Lvm.List(out string? problem);
-        if (problem is not null)
-        {
-            throw new IOException(problem);
-        }
-        var origin = Lvm.Find(volumes, mount);
-        if (origin is null || !LogicalVolume.IsActiveClassicOrigin(origin.Attributes))
-        {
-            throw new IOException("A classic LVM origin is required.") { Data = { [typeof(SnapshotStatus)] = SnapshotStatus.Unsupported } };
         }
 
         void ConfirmSource()
@@ -53,7 +45,7 @@ internal static class SnapshotExport
         }
 
         byte[]? receipt = null;
-        await StrictLvmSnapshot.ReadAsync(origin, policy.Extents, mount.FileSystem, policy.OriginUuid, async (view, cancellation) =>
+        async Task ReadAsync(string view, CancellationToken cancellation)
         {
             ConfirmSource();
             try
@@ -66,7 +58,26 @@ internal static class SnapshotExport
                 throw;
             }
             ConfirmSource();
-        }, token).ConfigureAwait(false);
+        }
+
+        if (native)
+        {
+            await StrictLvmSnapshot.ReadNativeAsync(policy, mount, ReadAsync, token).ConfigureAwait(false);
+        }
+        else
+        {
+            var volumes = Lvm.List(out string? problem);
+            if (problem is not null)
+            {
+                throw new IOException(problem);
+            }
+            var origin = Lvm.Find(volumes, mount);
+            if (origin is null || !LogicalVolume.IsActiveClassicOrigin(origin.Attributes))
+            {
+                throw new IOException("A classic LVM origin is required.") { Data = { [typeof(SnapshotStatus)] = SnapshotStatus.Unsupported } };
+            }
+            await StrictLvmSnapshot.ReadAsync(origin, policy.Extents, mount.FileSystem, policy.OriginUuid, ReadAsync, token).ConfigureAwait(false);
+        }
 
         // A syntactically complete tar can still come from an invalid snapshot. Nothing after
         // the data frames is sent until the watchdog, final validation and cleanup have succeeded.

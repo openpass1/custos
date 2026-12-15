@@ -10,6 +10,9 @@ public sealed class BackupRequest
     // Trusted executor only. No server message, reference in a task or imported profile grants authority by itself.
     internal Remote.SnapshotGrant? Snapshot { get; init; }
 
+    /// <summary>A one-use decision by this receiver. Never loaded from a task or SSH response.</summary>
+    internal Remote.SnapshotReview.Approval? SnapshotApproval { get; init; }
+
     /// <summary>Separate immutable authority supplied by the approving agent, never by a profile.</summary>
     public ApplicationTargets? ApprovedTargets { get; init; }
 
@@ -57,6 +60,9 @@ public sealed class BackupRequest
 /// <summary>What a run did (the fields of <c>runs/finish</c>, A.5).</summary>
 public sealed class BackupResult
 {
+    /// <summary>Local evidence for a blocked transfer. Do not copy filenames into logs or agent reports.</summary>
+    internal Remote.SnapshotReview? SnapshotReview { get; set; }
+
     /// <summary>One of <see cref="RunStatuses"/>.</summary>
     public string Status { get; set; } = RunStatuses.Success;
 

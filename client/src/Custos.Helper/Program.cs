@@ -66,13 +66,9 @@ internal static class Program
             using var timer = deadline.Token.Register(() => RequestStop(SnapshotStatus.TimedOut));
             if (recover)
             {
-                if (!Lvm.Installed)
-                {
-                    return (int)SnapshotStatus.Unsupported;
-                }
                 stage = SnapshotStatus.CleanupFailed;
                 deadline.CancelAfter(TimeSpan.FromMinutes(3));
-                await StrictLvmSnapshot.RecoverHelperAsync(stop.Token).ConfigureAwait(false);
+                await StrictLvmSnapshot.RecoverAllHelperAsync(stop.Token).ConfigureAwait(false);
                 return Volatile.Read(ref stopped);
             }
 
