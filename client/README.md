@@ -391,7 +391,7 @@ In schema version 1, `not_found`, `unknown` and `unsupported` distinguish absenc
 evidence and lack of support. The `snapshot` field is an estimate per mount. Review local paths and volume names
 before sharing the output. The report stays local.
 
-**Built-in Linux application profiles.** Listing and validating descriptions work offline without root or a running agent.
+**Linux application profiles.** Listing built-in profiles and validating descriptions work offline without root or a running agent.
 
 ```sh
 custos profile list
@@ -407,6 +407,12 @@ New approvals include the profile revision and SHA-256 of the original JSON. Aft
 plan again using `--replace`. An agent predating the catalog cannot run these new approvals.
 Only the operator selects destinations. Profiles cannot change them or run commands.
 Monitor shows the status of new profile IDs without granting remote control.
+
+**[Install signed profiles (Russian)](../docs/application-profiles.ru.md#установка-и-обновление).**
+Use `custos profile inspect < package.json` to verify a signature offline. Confirm the publisher's
+key fingerprint over an independent channel. A local administrator can preview and approve the changes.
+Run `sudo custos profile installed` to list installed revisions. Existing tasks keep their approved revision
+until you review and approve a new plan with `--replace`.
 
 **Discover Linux installations.** Run `sudo custos analyze --discover` to look for WordPress,
 Dovecot and Nextcloud in conventional locations. To replace the defaults, use

@@ -18,6 +18,7 @@ internal sealed class ApplicationDiscovery(CancellationToken token)
     private readonly Dictionary<string, bool> _seen = new(StringComparer.Ordinal);
     private readonly List<Finding> _matches = [];
     private readonly HashSet<string> _warnings = new(StringComparer.Ordinal);
+    private ApplicationProfile[] _profiles = [];
 
     internal static bool ValidRoots(string[] roots) => roots.Length <= MaxRoots
         && roots.All(AnalysisRequest.ValidRoot);
@@ -29,6 +30,14 @@ internal sealed class ApplicationDiscovery(CancellationToken token)
 
     internal IReadOnlyList<Finding> Find(string[] selected)
     {
+        // Keep one consistent set of definitions for the whole report. Installed
+        // profiles cannot add search roots or make discovery contact a server.
+        var installed = InstalledProfiles.Store.Active(out bool incomplete);
+        _profiles = [.. ProfileCatalog.All, .. installed];
+        if (incomplete)
+        {
+            _warnings.Add("profile_storage");
+        }
         foreach (string root in Roots(selected))
         {
             token.ThrowIfCancellationRequested();
@@ -83,7 +92,7 @@ internal sealed class ApplicationDiscovery(CancellationToken token)
 
         int start = _matches.Count;
         var markers = new AppFiles(root, _mounts, token);
-        foreach (var profile in ProfileCatalog.All)
+        foreach (var profile in _profiles)
         {
             // Derive the marker from the reviewed source operation. This also handles
             // future database.json profiles with no product-specific scan code.
@@ -103,15 +112,16 @@ internal sealed class ApplicationDiscovery(CancellationToken token)
                 break;
             }
             var input = new AppFiles(root, _mounts, token);
+            var pin = profile.Pin.Publisher is null ? null : profile.Pin;
             try
             {
                 var app = ProfileDiscovery.Read(profile, root, input);
-                _matches.Add(new(app, [marker], input.Incomplete));
+                _matches.Add(new(app with { Installed = pin }, [marker], input.Incomplete));
             }
             catch (ApplicationPlanException)
             {
                 // A marker with an unreadable or ambiguous configuration still needs review.
-                _matches.Add(new(new(profile.Id, root, [new("config", Path.Combine(root, marker))], null, []), [marker], true));
+                _matches.Add(new(new(profile.Id, root, [new("config", Path.Combine(root, marker))], null, []) { Installed = pin }, [marker], true));
             }
         }
         bool occ = markers.HasFile(Path.Combine(root, "occ"));

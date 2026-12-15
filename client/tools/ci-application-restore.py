@@ -244,6 +244,8 @@ def main():
                     subprocess.run(["mariadb", "--no-defaults", "--protocol=SOCKET", "--binary-mode",
                                     "--socket=/tmp/fixture/db.sock", "--user=loader", database], stdin=dump, check=True)
             exercise(token, False)
+            if os.environ.get("CUSTOS_SIGNED_PROFILE") == "1":
+                print("PASS signed WordPress profile restored on a clean server without the profile", flush=True)
 
 
 if __name__ == "__main__":

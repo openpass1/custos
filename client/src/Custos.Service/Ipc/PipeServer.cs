@@ -7,6 +7,7 @@ using Custos.Core.Ipc;
 using Custos.Service.Agent;
 #if CUSTOS_LINUX
 using Custos.Linux.Analysis;
+using Custos.Linux.Profiles;
 #endif
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
@@ -40,6 +41,7 @@ internal sealed class PipeServer(ServiceInfo info, AgentService agent, AgentEven
 #if CUSTOS_LINUX
         AnalysisRequest.Method,
         ApplicationRequest.Method,
+        ProfileRequest.Method,
 #endif
         PipeProtocol.Methods.RestoreList,
         PipeProtocol.Methods.RestoreStart,
@@ -402,7 +404,7 @@ internal sealed class PipeServer(ServiceInfo info, AgentService agent, AgentEven
                         or PipeProtocol.Methods.RemoteCreateKey ? Messages.NotAllowed
 #endif
 #if CUSTOS_LINUX
-                    : method is AnalysisRequest.Method or ApplicationRequest.Method ? Messages.NotAllowed
+                    : method is AnalysisRequest.Method or ApplicationRequest.Method or ProfileRequest.Method ? Messages.NotAllowed
 #endif
                     : AdminOnlyMethods.Contains(method) ? Messages.RestoreNotAllowed
                     : Messages.NotAllowed;
@@ -417,6 +419,9 @@ internal sealed class PipeServer(ServiceInfo info, AgentService agent, AgentEven
                 response = method switch
                 {
 #if CUSTOS_LINUX
+                    ProfileRequest.Method => PipeMessage.Success(requestId,
+                        await agent.ProfilesAsync(request.GetData(ProfileJson.Default.ProfileRequest), connection.Closing).ConfigureAwait(false),
+                        ProfileJson.Default.ProfileResponse),
                     ApplicationRequest.Method => PipeMessage.Success(requestId,
                         await agent.ApplicationAsync(request.GetData(ApplicationJson.Default.ApplicationRequest), identity.User, connection.Closing).ConfigureAwait(false),
                         ApplicationJson.Default.ApplicationResponse),

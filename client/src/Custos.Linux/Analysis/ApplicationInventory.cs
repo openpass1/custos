@@ -102,7 +102,7 @@ internal sealed class ApplicationInventory(AnalysisRequest request, IReadOnlyLis
             _incomplete = true;
             app = app with { Issues = [.. app.Issues, "config_incomplete"] };
         }
-        _plans.Add(new(app.Kind, app.Root, paths, app.Database, app.Issues, app.Database is { } db && !app.Issues.Contains("nc_database_unknown") ? Match(db) : null) { Evidence = evidence });
+        _plans.Add(new(app.Kind, app.Root, paths, app.Database, app.Issues, app.Database is { } db && !app.Issues.Contains("nc_database_unknown") ? Match(db) : null) { Evidence = evidence, Installed = app.Installed });
     }
 
     internal string[] WithPaths(string[] paths) =>

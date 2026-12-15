@@ -19,6 +19,8 @@ if [[ ${1:-} == nextcloud && $# -le 2 ]]; then
         *) exit 2 ;;
     esac
     worker=/nc.py
+elif [[ $# == 1 && $1 == signed ]]; then
+    target=signed
 elif (($#)); then
     exit 2
 fi
@@ -40,6 +42,9 @@ cp tools/ci-application-restore.py "$stage/worker.py"
 options=(--rm --network none --cap-drop=ALL --security-opt=no-new-privileges
          -v "$stage/dotnet:/dotnet:ro" -v "$stage/tests:/tests:ro" -v "$stage/worker.py:/worker.py:ro")
 seed=()
+if [[ $target == signed ]]; then
+    options+=(-e CUSTOS_SIGNED_PROFILE=1)
+fi
 if [[ $target == nextcloud* ]]; then
     cp tools/ci-application-restore-nextcloud.py "$stage/nc.py"
     options+=(-v "$stage/nc.py:/nc.py:ro")

@@ -1079,7 +1079,7 @@ static partial class LinuxStrings
     /// <summary>Could not confirm a single registered Carbonio server matching this host. Check zmhostname and zmprov -l ga...</summary>
     public static string CliCarbonioSingleServer => Get(nameof(CliCarbonioSingleServer));
 
-    /// <summary>custos profile list           list built-in application profiles</summary>
+    /// <summary>Offline commands (no service or root required)</summary>
     public static string ProfileHelp => Get(nameof(ProfileHelp));
 
     /// <summary>Built-in profiles · ID, revision, name</summary>
@@ -1121,9 +1121,111 @@ static partial class LinuxStrings
     /// <summary>Could not read the built-in profile catalogue.</summary>
     public static string ProfileCatalogError => Get(nameof(ProfileCatalogError));
 
-    /// <summary>Could not read standard input or write standard output.</summary>
+    /// <summary>Could not read the file or standard input, or write standard output.</summary>
     public static string ProfileIoError => Get(nameof(ProfileIoError));
 
     /// <summary>Profile {0} · revision {1} · SHA-256 {2}</summary>
     public static string ProfileApproval => Get(nameof(ProfileApproval));
+
+    /// <summary>The signed package exceeds the limit of {0} bytes.</summary>
+    public static string ProfilePackageTooLarge => Get(nameof(ProfilePackageTooLarge));
+
+    /// <summary>Expected a signed profile package in UTF-8 JSON format.</summary>
+    public static string ProfilePackage => Get(nameof(ProfilePackage));
+
+    /// <summary>The signature does not match the profile and public key.</summary>
+    public static string ProfileSignature => Get(nameof(ProfileSignature));
+
+    /// <summary>A built-in profile already uses this ID.</summary>
+    public static string ProfileReserved => Get(nameof(ProfileReserved));
+
+    /// <summary>This operation is reserved for built-in profiles.</summary>
+    public static string ProfileRestricted => Get(nameof(ProfileRestricted));
+
+    /// <summary>The signing key differs from the fingerprint specified with --trust. Check the source of the package.</summary>
+    public static string ProfileUntrustedPublisher => Get(nameof(ProfileUntrustedPublisher));
+
+    /// <summary>An installed revision uses a different signing key.</summary>
+    public static string ProfilePublisherChanged => Get(nameof(ProfilePublisherChanged));
+
+    /// <summary>Use a newer revision. An older revision or another profile with the same revision cannot replace an install...</summary>
+    public static string ProfileRevisionConflict => Get(nameof(ProfileRevisionConflict));
+
+    /// <summary>The preview is out of date or the approval code is invalid. Review the package again without --accept.</summary>
+    public static string ProfileApprovalChanged => Get(nameof(ProfileApprovalChanged));
+
+    /// <summary>The local profile store has reached its limit.</summary>
+    public static string ProfileLimit => Get(nameof(ProfileLimit));
+
+    /// <summary>Could not access or verify the local profile store. Check the service log.</summary>
+    public static string ProfileStorage => Get(nameof(ProfileStorage));
+
+    /// <summary>No matching revision is installed. Run sudo custos profile installed to list revisions.</summary>
+    public static string ProfileInstalledNotFound => Get(nameof(ProfileInstalledNotFound));
+
+    /// <summary>The agent rejected the profile request. Check the command and service version.</summary>
+    public static string ProfileBadRequest => Get(nameof(ProfileBadRequest));
+
+    /// <summary>Could not confirm that the service response matches the requested profile.</summary>
+    public static string ProfileBadResponse => Get(nameof(ProfileBadResponse));
+
+    /// <summary>Signature verified. The signing key is untrusted. Check the SHA-256 fingerprint independently before using ...</summary>
+    public static string ProfileUntrusted => Get(nameof(ProfileUntrusted));
+
+    /// <summary>Installed profiles · ID, revision, name, profile SHA-256, signing key SHA-256</summary>
+    public static string ProfileInstalledList => Get(nameof(ProfileInstalledList));
+
+    /// <summary>Signing key fingerprint (SHA-256)</summary>
+    public static string ProfilePublisher => Get(nameof(ProfilePublisher));
+
+    /// <summary>Name</summary>
+    public static string ProfileName => Get(nameof(ProfileName));
+
+    /// <summary>Revision</summary>
+    public static string ProfileRevision => Get(nameof(ProfileRevision));
+
+    /// <summary>Configuration file</summary>
+    public static string ProfileConfigPath => Get(nameof(ProfileConfigPath));
+
+    /// <summary>Database keys</summary>
+    public static string ProfileConfigKeys => Get(nameof(ProfileConfigKeys));
+
+    /// <summary>Operations in order</summary>
+    public static string ProfileSteps => Get(nameof(ProfileSteps));
+
+    /// <summary>Publisher’s restore notes</summary>
+    public static string ProfileRestore => Get(nameof(ProfileRestore));
+
+    /// <summary>Installation preview · no changes saved</summary>
+    public static string ProfilePreview => Get(nameof(ProfilePreview));
+
+    /// <summary>First installation of this profile</summary>
+    public static string ProfileFirst => Get(nameof(ProfileFirst));
+
+    /// <summary>Changes since the last installed revision. A minus sign marks the previous value and a plus sign marks the ...</summary>
+    public static string ProfileComparison => Get(nameof(ProfileComparison));
+
+    /// <summary>The administrator chooses backup destinations. Existing tasks keep their approved revision until you review...</summary>
+    public static string ProfileTasks => Get(nameof(ProfileTasks));
+
+    /// <summary>To install, repeat the same command with the same package and add the following option.</summary>
+    public static string ProfileAccept => Get(nameof(ProfileAccept));
+
+    /// <summary>Profile installed.</summary>
+    public static string ProfileInstalled => Get(nameof(ProfileInstalled));
+
+    /// <summary>This exact revision is already installed. No changes were made.</summary>
+    public static string ProfileUnchanged => Get(nameof(ProfileUnchanged));
+
+    /// <summary>Profile directory</summary>
+    public static string AppExternalDirectory => Get(nameof(AppExternalDirectory));
+
+    /// <summary>Profile file</summary>
+    public static string AppExternalFile => Get(nameof(AppExternalFile));
+
+    /// <summary>The installed profile revision or publisher changed.</summary>
+    public static string AppExternalChanged => Get(nameof(AppExternalChanged));
+
+    /// <summary>Select just the matching database by name in the template. Installed profiles cannot choose among several d...</summary>
+    public static string AppExternalDatabase => Get(nameof(AppExternalDatabase));
 }

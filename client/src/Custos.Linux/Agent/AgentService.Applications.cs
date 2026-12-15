@@ -23,6 +23,10 @@ internal sealed partial class AgentService
         _ => LinuxStrings.AppPlanUnavailable,
     };
 
+    // Serialize catalog changes with the complete preview/accept operation for a task.
+    internal Task<ProfileResponse> ProfilesAsync(ProfileRequest request, CancellationToken closing) =>
+        ApplicationWorkerAsync(token => InstalledProfiles.Store.Handle(request, token), TimeSpan.FromMinutes(1), closing);
+
     internal async Task<ApplicationResponse> ApplicationAsync(ApplicationRequest request, string user, CancellationToken closing)
     {
         if (!request.IsValid())
@@ -96,7 +100,7 @@ internal sealed partial class AgentService
         {
             throw new ApplicationPlanException("plan_changed");
         }
-        var profile = ProfileCatalog.Find(request.Kind) ?? throw new ApplicationPlanException("unavailable");
+        var profile = ProfileCatalog.Resolve(request.Kind) ?? throw new ApplicationPlanException("unavailable");
         // Freeze the administrator's choice before discovery. Neither discovery nor the
         // resulting mutable task is a source of authority for a destination.
         var targets = ApplicationTargets.FromLocal(template.Destinations) ?? throw new ApplicationPlanException("storage");
@@ -156,7 +160,7 @@ internal sealed partial class AgentService
                 ApplicationVault.Forget(change.Previous);
             }
         }
-        return new("saved", planId, OnTaskSaved(change, user), prepared.Notices);
+        return new("saved", planId, OnTaskSaved(change, user), prepared.Notices, Profile: profile.Pin);
     }
 
     private static List<ApplicationDestination> EmptyDestinations(TaskDefinition task) =>
@@ -201,7 +205,7 @@ internal sealed partial class AgentService
     {
         var input = plan.Input;
         var request = input.Request;
-        if (ProfileCatalog.Find(request.Kind) is not { } profile || !ProfileCatalog.Matches(request.Kind, input.Profile))
+        if (ProfileCatalog.Resolve(request.Kind, input.Profile) is not { } profile || !ProfileCatalog.Matches(request.Kind, input.Profile))
         {
             throw new ApplicationPlanException("plan_changed");
         }

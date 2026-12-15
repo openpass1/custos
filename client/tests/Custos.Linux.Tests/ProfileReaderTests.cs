@@ -89,8 +89,11 @@ public sealed class ProfileReaderTests
         Assert.NotEmpty(profile.RestoreEn);
         Assert.NotEqual(profile.Pin, ProfileReader.Parse([.. bytes, 32]).Pin);
         Assert.Null(ProfileCatalog.Find(profile.Id));
-        Assert.Null(Commands.ParseApplication(["plan", "--profile", profile.Id, "--root", "/srv/site",
+        // The CLI can pass a syntactically valid ID to the agent but cannot activate a file.
+        Assert.NotNull(Commands.ParseApplication(["plan", "--profile", profile.Id, "--root", "/srv/site",
             "--name", "App", "--from", "base"], out _));
+        Assert.Null(ProfileCatalog.Resolve(profile.Id));
+        Assert.False(ProfileCatalog.Matches(profile.Id, profile.Pin));
     }
 
     [Theory]

@@ -37,7 +37,12 @@ internal static class ProfileOperations
             ?? throw new ProfileException("incompatible_operation");
 }
 
-internal sealed record ProfilePin(int Revision, string Sha256);
+internal sealed record ProfilePin(int Revision, string Sha256)
+{
+    // Omit for built-ins so the original approval bytes remain identical.
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public string? Publisher { get; init; }
+}
 internal sealed record DatabaseKeys(string Engine, string Host, string Port, string Name);
 internal sealed record ProfilePath(string Path, bool IsFile);
 internal sealed record ProfileConfig(string Path, DatabaseKeys Keys);

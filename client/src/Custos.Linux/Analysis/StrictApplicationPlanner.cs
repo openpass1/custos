@@ -32,7 +32,7 @@ internal static class StrictApplicationPlanner
         {
             return run.StrictApproval is null;
         }
-        return ProfileCatalog.Find(app.Kind) switch
+        return ProfileCatalog.Resolve(app.Kind) switch
         {
             { } profile when ApplicationPolicy.RequiresManualApproval(app) =>
                 (profile.IsStrict ? ApplicationPolicy.IsStrict(app) : ApplicationPolicy.IsLogical(app))

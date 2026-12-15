@@ -30,7 +30,8 @@ internal static class ApplicationComparison
                 || review.WordPress is not { Length: <= ApplicationInventory.MaxSites }
                 || review.Plans is not { Length: <= ApplicationInventory.MaxSites + 1 }
                 || !ValidDiscovery(review)
-                || review.Plans.Any(p => p is null || ProfileCatalog.Find(p.Kind) is not { IsStrict: false }
+                || review.Plans.Any(p => p is null || (p.Installed is null ? ProfileCatalog.Find(p.Kind) is not { IsStrict: false }
+                    : review.Discover is null || !ProfileCatalog.IsExternalPin(p.Kind, p.Installed))
                     || p.Kind == "nextcloud" && review.Discover is null
                     || !AnalysisRequest.ValidRoot(p.Root) || p.Paths is not { Length: <= 16 }
                     || p.Paths.Any(a => a is null || !AnalysisRequest.ValidRoot(a.Path)) || p.Issues is null)
@@ -90,6 +91,10 @@ internal static class ApplicationComparison
             var differences = new HashSet<PlanChange>();
             void Change(string reason, string? path = null) => differences.Add(new(plan.Kind, plan.Root, reason, path));
 
+            if (old.Installed != plan.Installed)
+            {
+                Change("profile_changed");
+            }
             if (!(old.Evidence ?? []).SequenceEqual(plan.Evidence ?? [], StringComparer.Ordinal))
             {
                 Change("marker_changed");

@@ -5,8 +5,8 @@ using Custos.Linux.Profiles;
 
 namespace Custos.Linux.Analysis;
 
-// Only the local administrator can request a preview or confirm it. The agent resolves
-// versioned templates locally. Carbonio also accepts a dedicated local directory on an isolated host.
+// Validate the envelope without requiring the CLI to read the agent's private
+// catalog. The agent must resolve an installed ID before looking at any source.
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 internal sealed record ApplicationRequest(string Action, string TaskId, int Revision)
 {
@@ -42,7 +42,8 @@ internal sealed record ApplicationRequest(string Action, string TaskId, int Revi
             && (!Remote || ApplicationPolicy.AllowsRemoteProfile(Kind)),
         { IsStrict: true } => Root is null && !Remote && (Destination is null
             || TaskId is "" && AnalysisRequest.ValidRoot(Destination) && !Custos.Core.Backup.PathVariables.HasVariables(Destination)),
-        _ => false,
+        null => ProfileCatalog.IsExternalId(Kind) && Destination is null && !Remote
+            && Root is not null && AnalysisRequest.ValidRoot(Root),
     };
 
     internal static bool ValidDigest(string? text) => text is { Length: 64 } && text.All(char.IsAsciiHexDigitUpper);

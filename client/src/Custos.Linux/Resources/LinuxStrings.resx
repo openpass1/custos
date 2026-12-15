@@ -100,7 +100,7 @@ Usage:
   custos update help       manage the Linux agent update channel
   custos analyze           find applications and inspect volumes and databases (analyze --help)
   custos application help  inspect, review, approve or check an application backup
-  custos profile help      list built-in profiles and validate a JSON description offline
+  custos profile help      check profiles offline and manage installed revisions
   custos snapshots         whether the volumes of the tasks can have snapshots, and what to do if not
   custos connect '&lt;line&gt;'  connect to the monitoring site (the connection line from the site)
   custos disconnect        disconnect from the site
@@ -1158,14 +1158,22 @@ The unencrypted tar.gz archive contains mail, keys and other secrets. Use a dedi
     <value>Could not confirm a single registered Carbonio server matching this host. Check zmhostname and zmprov -l gas as zextras.</value>
   </data>
   <data name="ProfileHelp" xml:space="preserve">
-    <value>custos profile list           list built-in application profiles
-custos profile show ID        write the original built-in profile JSON to standard output
-custos profile operations     list supported operations and versions
-custos profile validate       check one JSON description from standard input (UTF-8, up to {0} bytes)
+    <value>Offline commands (no service or root required)
+  custos profile list            list built-in profiles
+  custos profile show ID         print the original built-in profile JSON
+  custos profile operations      list supported operations and versions
+  custos profile validate        check a UTF-8 JSON description on stdin, up to {0} bytes
+  custos profile inspect &lt; package.json    verify a signed package, up to {1} bytes
+  custos profile show wordpress | custos profile validate
 
-custos profile show wordpress | custos profile validate
+Local administrator commands
+  sudo custos profile installed                         list installed revisions
+  sudo custos profile installed ID [--revision N]       print the exact profile JSON (latest by default)
+  sudo custos profile install --trust HEX [--accept HEX] &lt; package.json
+  sudo custos profile install --trust HEX [--accept HEX] --file PATH
 
-These commands work offline without the agent or root privileges. Validation checks compatibility only. It does not establish trust, install or execute a profile. Exit codes are 0 for success, 1 for command or I/O errors and 2 for an invalid or incompatible description.</value>
+Check the key fingerprint independently before using --trust. A valid signature alone does not establish trust. Preview first, then repeat with the same package and the displayed --accept value. If the agent requires a password, use --file with a regular file instead of redirecting stdin. Symbolic links are refused.
+Exit codes are 0 for success, 1 for command or I/O errors and 2 for a rejected description, package or request.</value>
   </data>
   <data name="ProfileList" xml:space="preserve">
     <value>Built-in profiles · ID, revision, name</value>
@@ -1208,9 +1216,111 @@ Only compatibility was checked. This command did not grant trust, install or exe
     <value>Could not read the built-in profile catalogue.</value>
   </data>
   <data name="ProfileIoError" xml:space="preserve">
-    <value>Could not read standard input or write standard output.</value>
+    <value>Could not read the file or standard input, or write standard output.</value>
   </data>
   <data name="ProfileApproval" xml:space="preserve">
     <value>Profile {0} · revision {1} · SHA-256 {2}</value>
+  </data>
+  <data name="ProfilePackageTooLarge" xml:space="preserve">
+    <value>The signed package exceeds the limit of {0} bytes.</value>
+  </data>
+  <data name="ProfilePackage" xml:space="preserve">
+    <value>Expected a signed profile package in UTF-8 JSON format.</value>
+  </data>
+  <data name="ProfileSignature" xml:space="preserve">
+    <value>The signature does not match the profile and public key.</value>
+  </data>
+  <data name="ProfileReserved" xml:space="preserve">
+    <value>A built-in profile already uses this ID.</value>
+  </data>
+  <data name="ProfileRestricted" xml:space="preserve">
+    <value>This operation is reserved for built-in profiles.</value>
+  </data>
+  <data name="ProfileUntrustedPublisher" xml:space="preserve">
+    <value>The signing key differs from the fingerprint specified with --trust. Check the source of the package.</value>
+  </data>
+  <data name="ProfilePublisherChanged" xml:space="preserve">
+    <value>An installed revision uses a different signing key.</value>
+  </data>
+  <data name="ProfileRevisionConflict" xml:space="preserve">
+    <value>Use a newer revision. An older revision or another profile with the same revision cannot replace an installed profile.</value>
+  </data>
+  <data name="ProfileApprovalChanged" xml:space="preserve">
+    <value>The preview is out of date or the approval code is invalid. Review the package again without --accept.</value>
+  </data>
+  <data name="ProfileLimit" xml:space="preserve">
+    <value>The local profile store has reached its limit.</value>
+  </data>
+  <data name="ProfileStorage" xml:space="preserve">
+    <value>Could not access or verify the local profile store. Check the service log.</value>
+  </data>
+  <data name="ProfileInstalledNotFound" xml:space="preserve">
+    <value>No matching revision is installed. Run sudo custos profile installed to list revisions.</value>
+  </data>
+  <data name="ProfileBadRequest" xml:space="preserve">
+    <value>The agent rejected the profile request. Check the command and service version.</value>
+  </data>
+  <data name="ProfileBadResponse" xml:space="preserve">
+    <value>Could not confirm that the service response matches the requested profile.</value>
+  </data>
+  <data name="ProfileUntrusted" xml:space="preserve">
+    <value>Signature verified. The signing key is untrusted. Check the SHA-256 fingerprint independently before using --trust. No profile was installed.</value>
+  </data>
+  <data name="ProfileInstalledList" xml:space="preserve">
+    <value>Installed profiles · ID, revision, name, profile SHA-256, signing key SHA-256</value>
+  </data>
+  <data name="ProfilePublisher" xml:space="preserve">
+    <value>Signing key fingerprint (SHA-256)</value>
+  </data>
+  <data name="ProfileName" xml:space="preserve">
+    <value>Name</value>
+  </data>
+  <data name="ProfileRevision" xml:space="preserve">
+    <value>Revision</value>
+  </data>
+  <data name="ProfileConfigPath" xml:space="preserve">
+    <value>Configuration file</value>
+  </data>
+  <data name="ProfileConfigKeys" xml:space="preserve">
+    <value>Database keys</value>
+  </data>
+  <data name="ProfileSteps" xml:space="preserve">
+    <value>Operations in order</value>
+  </data>
+  <data name="ProfileRestore" xml:space="preserve">
+    <value>Publisher’s restore notes</value>
+  </data>
+  <data name="ProfilePreview" xml:space="preserve">
+    <value>Installation preview · no changes saved</value>
+  </data>
+  <data name="ProfileFirst" xml:space="preserve">
+    <value>First installation of this profile</value>
+  </data>
+  <data name="ProfileComparison" xml:space="preserve">
+    <value>Changes since the last installed revision. A minus sign marks the previous value and a plus sign marks the proposed value.</value>
+  </data>
+  <data name="ProfileTasks" xml:space="preserve">
+    <value>The administrator chooses backup destinations. Existing tasks keep their approved revision until you review and approve a new application plan with --replace.</value>
+  </data>
+  <data name="ProfileAccept" xml:space="preserve">
+    <value>To install, repeat the same command with the same package and add the following option.</value>
+  </data>
+  <data name="ProfileInstalled" xml:space="preserve">
+    <value>Profile installed.</value>
+  </data>
+  <data name="ProfileUnchanged" xml:space="preserve">
+    <value>This exact revision is already installed. No changes were made.</value>
+  </data>
+  <data name="AppExternalDirectory" xml:space="preserve">
+    <value>Profile directory</value>
+  </data>
+  <data name="AppExternalFile" xml:space="preserve">
+    <value>Profile file</value>
+  </data>
+  <data name="AppExternalChanged" xml:space="preserve">
+    <value>The installed profile revision or publisher changed.</value>
+  </data>
+  <data name="AppExternalDatabase" xml:space="preserve">
+    <value>Select just the matching database by name in the template. Installed profiles cannot choose among several databases.</value>
   </data>
 </root>
