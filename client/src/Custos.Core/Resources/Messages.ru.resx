@@ -471,7 +471,7 @@
     <value>вручную, {0}</value>
   </data>
   <data name="TriggerRemote" xml:space="preserve">
-    <value>командой с сервера</value>
+    <value>по команде из панели управления</value>
   </data>
   <data name="ConfigTaskExists" xml:space="preserve">
     <value>Задание с таким идентификатором уже есть: «{0}».</value>
@@ -1442,7 +1442,7 @@
     <value>Сервер не закончил отвечать за {0} мин.</value>
   </data>
   <data name="MonitorCodeBad" xml:space="preserve">
-    <value>Код регистрации должен начинаться с ключа из {0} букв и цифр (как на сайте: K7QHM-2XARV-…).</value>
+    <value>Код регистрации должен начинаться с ключа из {0} букв и цифр (как в панели управления, например K7QHM-2XARV-…).</value>
   </data>
   <data name="MonitorCodeBadFingerprint" xml:space="preserve">
     <value>После «#» в коде должен быть отпечаток ключа сервера: 16 знаков 0–9 и A–F (3F2A-91C0-77DE-0B14).</value>
@@ -1466,7 +1466,7 @@
     <value>файл больше {0} МБ</value>
   </data>
   <data name="MonitorKeyRejected" xml:space="preserve">
-    <value>Ключ регистрации не подошёл. Проверьте код на сайте (Настройки → Агенты) и введите его заново.</value>
+    <value>Ключ регистрации не подошёл. Проверьте код в панели управления («Подключение» → «Клиент с интерфейсом») и введите его заново.</value>
   </data>
   <data name="MonitorCheckMac" xml:space="preserve">
     <value>ответ не подтверждён ключом регистрации</value>
@@ -1499,7 +1499,7 @@
     <value>Сервер подтвердил этот компьютер: отчёты и команды теперь идут.</value>
   </data>
   <data name="MonitorLogTooLarge" xml:space="preserve">
-    <value>Сервер не принял полный журнал запуска (слишком большой): отчёт уходит без него, журнал можно запросить с сайта позже.</value>
+    <value>Сервер не принял полный журнал запуска из-за его размера. Отчёт отправится без журнала. Позже его можно запросить из панели управления.</value>
   </data>
   <data name="MonitorLogTooLargeProxy" xml:space="preserve">
     <value>Веб-сервер не принял полный журнал запуска (413 без подписи): отчёт уходит без него. Проверьте client_max_body_size в nginx (не меньше 10m).</value>
@@ -1523,10 +1523,10 @@
     <value>Команда сервера {0}: {1} ({2}).</value>
   </data>
   <data name="MonitorNotConnected" xml:space="preserve">
-    <value>Компьютер не подключён к серверу мониторинга.</value>
+    <value>Компьютер не подключён к Панели управления CUSTOS.</value>
   </data>
   <data name="MonitorUnknownAgent" xml:space="preserve">
-    <value>Сервер не знает этот компьютер (его удалили на сайте?): регистрация заново по сохранённому коду.</value>
+    <value>Сервер не узнаёт этот компьютер. Возможно, его удалили из панели управления. Повторная регистрация по сохранённому коду.</value>
   </data>
   <data name="MonitorRateLimited" xml:space="preserve">
     <value>Сервер попросил подождать {0} с перед следующим запросом.</value>
@@ -1535,10 +1535,10 @@
     <value>часы этого компьютера расходятся с сервером больше чем на 5 минут (время сервера {0}). Поправьте время (синхронизация времени Windows).</value>
   </data>
   <data name="MonitorConnectionLost" xml:space="preserve">
-    <value>Нет связи с сервером мониторинга {0} уже {1} мин: {2}. Отчёты ждут на этом компьютере и будут отправлены позже.</value>
+    <value>Нет связи с панелью управления по адресу {0} уже {1} мин. Причина: {2}. Отчёты хранятся на этом компьютере и будут отправлены позже.</value>
   </data>
   <data name="MonitorConnectionRestored" xml:space="preserve">
-    <value>Связь с сервером мониторинга {0} восстановлена через {1} мин.</value>
+    <value>Связь с панелью управления по адресу {0} восстановлена через {1} мин.</value>
   </data>
   <data name="MonitorReportDropped" xml:space="preserve">
     <value>Сервер отклонил отчёт {0}: {1}. Повторно он не отправляется.</value>
@@ -1547,13 +1547,13 @@
     <value>{0}: {1}</value>
   </data>
   <data name="MonitorStateOff" xml:space="preserve">
-    <value>Сервер мониторинга не подключён.</value>
+    <value>Панель управления не подключена.</value>
   </data>
   <data name="MonitorStateNoCode" xml:space="preserve">
     <value>Адрес сервера задан, но нет кода регистрации: вставьте строку подключения в настройках.</value>
   </data>
   <data name="MonitorStateConnecting" xml:space="preserve">
-    <value>Подключение к серверу мониторинга…</value>
+    <value>Подключение к панели управления…</value>
   </data>
   <data name="MonitorStateKeyRejected" xml:space="preserve">
     <value>Ключ регистрации не подошёл</value>
@@ -1562,22 +1562,22 @@
     <value>Ответ сервера не прошёл проверку</value>
   </data>
   <data name="MonitorStatePending" xml:space="preserve">
-    <value>Компьютер зарегистрирован и ждёт подтверждения на сайте.</value>
+    <value>Компьютер зарегистрирован и ждёт подтверждения в панели управления.</value>
   </data>
   <data name="MonitorStateApproved" xml:space="preserve">
-    <value>Связь с сервером мониторинга есть.</value>
+    <value>Связь с панелью управления установлена.</value>
   </data>
   <data name="MonitorStateDisabled" xml:space="preserve">
-    <value>Компьютер отключён на сайте: работает автономно и лишь изредка сообщает о себе.</value>
+    <value>Компьютер отключён в панели управления. Он работает автономно и лишь изредка сообщает о себе.</value>
   </data>
   <data name="MonitorStateForbidden" xml:space="preserve">
-    <value>Сервер не принимает агентов с адреса этого компьютера (Настройки → Безопасность на сайте)</value>
+    <value>Сервер не принимает агентов с адреса этого компьютера. Проверьте раздел «Настройки» → «Безопасность» в панели управления</value>
   </data>
   <data name="MonitorStateClockSkew" xml:space="preserve">
     <value>Расходится время</value>
   </data>
   <data name="MonitorStateOffline" xml:space="preserve">
-    <value>Нет связи с сервером мониторинга</value>
+    <value>Нет связи с панелью управления</value>
   </data>
   <data name="MonitorTaskNotObject" xml:space="preserve">
     <value>Задание в команде — не объект.</value>
@@ -1613,13 +1613,13 @@
     <value>«{0}» — не адрес сервера: он должен начинаться с http:// или https:// (http://custos.example.lan).</value>
   </data>
   <data name="MonitorConnectedBy" xml:space="preserve">
-    <value>Сервер мониторинга {0} задан ({1}): идёт регистрация.</value>
+    <value>Задан адрес панели управления {0} ({1}). Идёт регистрация компьютера.</value>
   </data>
   <data name="MonitorResetBy" xml:space="preserve">
-    <value>Привязка к серверу мониторинга сброшена ({0}): программа работает автономно.</value>
+    <value>Привязка к панели управления сброшена ({0}). Программа работает автономно.</value>
   </data>
   <data name="MonitorNotAllowed" xml:space="preserve">
-    <value>Подключить компьютер к серверу или отключить от него может только администратор этого компьютера.</value>
+    <value>Подключить компьютер к панели управления или отключить его может только администратор этого компьютера.</value>
   </data>
   <data name="MonitorPayloadMissing" xml:space="preserve">
     <value>В команде нет «{0}».</value>
@@ -1640,16 +1640,16 @@
     <value>Пароль учётной записи {0} не расшифровывается ключом этого агента: {1}</value>
   </data>
   <data name="MonitorTaskOverwritten" xml:space="preserve">
-    <value>Задание «{0}»: правка с сайта заменила версию {1}, сделанную здесь ({2}); эта версия сохранена на сайте.</value>
+    <value>Задание «{0}»: правка в панели управления заменила локальную версию {1} ({2}). Эта версия сохранена в панели.</value>
   </data>
   <data name="MonitorTaskCreated" xml:space="preserve">
-    <value>Задание «{0}» создано с сайта, автор {1}.</value>
+    <value>Задание «{0}» создано в панели управления, автор {1}.</value>
   </data>
   <data name="MonitorTaskChanged" xml:space="preserve">
-    <value>Задание «{0}» изменено с сайта, автор {1}.</value>
+    <value>Задание «{0}» изменено в панели управления, автор {1}.</value>
   </data>
   <data name="MonitorSettingsChanged" xml:space="preserve">
-    <value>Настройки изменены с сайта: {0}.</value>
+    <value>Настройки изменены в панели управления: {0}.</value>
   </data>
   <data name="MonitorLogGone" xml:space="preserve">
     <value>журнал этого запуска на компьютере уже не хранится</value>
@@ -1670,7 +1670,7 @@
     <value>не удалось скачать: {0}</value>
   </data>
   <data name="MonitorSevenZipDownloading" xml:space="preserve">
-    <value>Скачивание 7-Zip {0} с сервера мониторинга…</value>
+    <value>Загрузка 7-Zip {0} из панели управления…</value>
   </data>
   <data name="MonitorUpdateSame" xml:space="preserve">
     <value>версия {0} уже установлена</value>
@@ -1682,7 +1682,7 @@
     <value>уже устанавливается другое обновление</value>
   </data>
   <data name="MonitorUpdateDownloading" xml:space="preserve">
-    <value>Скачивание обновления CUSTOS до {0} с сервера мониторинга…</value>
+    <value>Загрузка обновления до CUSTOS {0} из панели управления…</value>
   </data>
   <data name="MonitorUpdateWaiting" xml:space="preserve">
     <value>Обновление до {0} проверено; оно установится, когда закончится текущее задание.</value>
@@ -1772,7 +1772,7 @@
     <value>Обновлять CUSTOS могут только администраторы.</value>
   </data>
   <data name="ProgramManagedBySite" xml:space="preserve">
-    <value>Компьютер подключён к сайту мониторинга: новые версии CUSTOS приходят с сайта.</value>
+    <value>Этот компьютер получает обновления через Панель управления CUSTOS.</value>
   </data>
   <data name="ProgramManagedByPackage" xml:space="preserve">
     <value>Обновляйте CUSTOS через пакетный менеджер системы.</value>
@@ -1991,7 +1991,7 @@
     <value>Это пакет CUSTOS для macOS, на Windows он не ставится.</value>
   </data>
   <data name="SevenZipRemoteNotInLegacy" xml:space="preserve">
-    <value>CUSTOS для Windows 7 и 8.1 не берёт 7-Zip с сайта (на сайте 64-битный 7-Zip). Обновите 7z.dll кнопкой в настройках CUSTOS.</value>
+    <value>Для Windows 7 и 8.1 не подходит 64-битная версия 7-Zip из панели управления. Обновите 7z.dll кнопкой в настройках CUSTOS.</value>
   </data>
   <data name="SevenZipNot32Bit" xml:space="preserve">
     <value>{0} — не 32-битный 7z.dll. CUSTOS для Windows 7 и 8.1 нужен 7z.dll из 32-битного 7-Zip (7zXXXX.exe, без -x64).</value>

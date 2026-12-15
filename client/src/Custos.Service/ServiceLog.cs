@@ -183,14 +183,14 @@ internal static partial class ServiceLog
     [LoggerMessage(EventId = CustosEventIds.ServerConnectionRestored, Level = LogLevel.Information, Message = "{Text}")]
     public static partial void ServerConnectionRestored(ILogger logger, string text);
 
-    [LoggerMessage(EventId = 1102, Message = "Monitoring server: {Text}")]
+    [LoggerMessage(EventId = 1102, Message = "CUSTOS Control Panel: {Text}")]
     public static partial void MonitorMessage(ILogger logger, LogLevel level, string text);
 
-    [LoggerMessage(EventId = 1103, Level = LogLevel.Error, Message = "The connection to the monitoring server stopped")]
+    [LoggerMessage(EventId = 1103, Level = LogLevel.Error, Message = "The connection to the CUSTOS Control Panel stopped")]
     public static partial void MonitorCrashed(ILogger logger, Exception exception);
 
     [LoggerMessage(EventId = CustosEventIds.UpdateInstalled, Level = LogLevel.Information,
-        Message = "CUSTOS updated from {Old} to {New} by the monitoring server")]
+        Message = "CUSTOS updated from {Old} to {New} by the CUSTOS Control Panel")]
     public static partial void UpdateInstalled(ILogger logger, string old, string @new);
 
     [LoggerMessage(EventId = CustosEventIds.UpdateRejected, Level = LogLevel.Error,

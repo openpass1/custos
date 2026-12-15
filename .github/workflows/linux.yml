@@ -205,7 +205,7 @@ jobs:
       - name: Make the update package
         run: bash client/linux/build-linux.sh package "$VERSION" client/artifacts-linux
 
-      - name: Verify the update package for Monitor
+      - name: Verify the update package for the control panel
         run: python3 client/tests/check-update-package.py linux "$VERSION" "client/artifacts-linux/custos-linux-$VERSION.zip"
 
       # Each in a container without systemd: install.sh --packages-only, then the service started by hand.

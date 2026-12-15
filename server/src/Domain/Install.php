@@ -153,8 +153,8 @@ final class Install
         $site = rtrim($this->siteUrl, '/');
         if ($package === null) {
             return self::refusal(
-                "the monitoring site $site has no CUSTOS for Linux yet: upload its package (custos-linux-….zip) under Updates, or download it there from GitHub",
-                "на сайте мониторинга $site ещё нет CUSTOS для Linux: загрузите его пакет (custos-linux-….zip) в разделе «Обновления» или скачайте его там с GitHub"
+                "the control panel at $site has no CUSTOS for Linux yet: upload its package (custos-linux-….zip) under Updates, or download it there from GitHub",
+                "в панели управления $site ещё нет CUSTOS для Linux: загрузите его пакет (custos-linux-….zip) в разделе «Обновления» или скачайте его там с GitHub"
             );
         }
         $sums = self::archiveSums($package);
@@ -183,7 +183,7 @@ final class Install
     /** A script that only explains why it cannot install, in English and Russian like install.sh. */
     private static function refusal(string $english, string $russian): string
     {
-        return "#!/bin/bash\n# CUSTOS for Linux from the monitoring site: nothing to install yet.\n"
+        return "#!/bin/bash\n# CUSTOS for Linux from the control panel: nothing to install yet.\n"
             . "case \"\${LC_ALL:-\${LC_MESSAGES:-\${LANG:-}}}\" in ru*) echo " . self::quote("Ошибка: $russian") . " >&2 ;; "
             . "*) echo " . self::quote("Error: $english") . " >&2 ;; esac\nexit 1\n";
     }

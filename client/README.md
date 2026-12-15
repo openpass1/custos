@@ -16,7 +16,7 @@ On **Windows 10** with an x64 CPU below x86-64-v2, install the x86 Legacy editio
 and update packages are listed in the [Legacy guide](#edition-for-windows-7-and-81).
 
 In the main window, create a task, add a source and a destination, then choose a schedule. Save the task, run it once
-and check the result. [Connect to CUSTOS Monitor](#monitoring-server) if you want to manage the machine remotely.
+and check the result. [Connect to CUSTOS Control Panel](#monitoring-server) if you want to manage the machine remotely.
 
 ### Test your first restore on Windows
 
@@ -89,7 +89,7 @@ Copy them with the context menu or Ctrl+C (Command+C on macOS). Open a run log b
 Administrators can enable **Backup diagnostics (Debug)** in **Logs and copying** under **Settings**. In the standard
 desktop clients, open **All settings…** first. New run logs include stage timings, file and data volumes, destination
 details, memory use and error codes. For 7z they also show the compression plan and the results of 7-Zip calls.
-Connected agents can send the log to Monitor.
+Connected agents can send the log to the panel.
 
 ## Projects
 
@@ -104,7 +104,7 @@ Specification:
 | `src/Custos.Service` | `CustosService.exe` | Windows service (LocalSystem): does all the work — queue, runs, VSS, share logons, database |
 | `src/Custos.Windows`, `src/Custos.Desktop` | `Custos.exe` | Avalonia window and tray interface of the current Windows edition |
 | `src/Custos.Gui` | `Custos.exe` | Windows Forms tray interface of the legacy edition |
-| `src/Custos.Updater` | `Custos.Updater.exe` | Installs an update (from the monitoring server or GitHub): stops the service, replaces the files, starts it again, rolls back on failure |
+| `src/Custos.Updater` | `Custos.Updater.exe` | Installs an update (from the panel or GitHub): stops the service, replaces the files, starts it again, rolls back on failure |
 | `tests/Custos.Core.Tests` | | xUnit tests of the core; `tests/fixtures` holds sample files for them |
 | `tests/Custos.Gui.Tests` | | Window tests: open the real windows with made-up data (run on Windows only) |
 | `src/Custos.Mac` | `Custos.app` | CUSTOS for macOS: one program that is both the service (`Custos agent`, started by launchd as root) and the window with the menu bar icon (Avalonia). The service is the code of `src/Custos.Service` with a macOS platform layer. See [macOS](#macos) |
@@ -125,8 +125,8 @@ cd client
 powershell -ExecutionPolicy Bypass -File .\build.ps1
 ```
 
-The installer appears in `artifacts\installer\CUSTOS-Setup-<version>.exe`, the update package for the monitoring
-server in `artifacts\update\custos-<version>.zip` (the program files and `manifest.json` with the SHA-256 of each).
+The installer appears in `artifacts\installer\CUSTOS-Setup-<version>.exe`, the update package for the panel
+in `artifacts\update\custos-<version>.zip` (the program files and `manifest.json` with the SHA-256 of each).
 Options: `-SkipTests`, `-SkipInstaller`, `-Version 0.4.1`, `-TestUpdateVersion 0.4.1.1` (also builds the same code
 with a higher version into `artifacts\update-test\custos-0.4.1.1-test.zip`, to try an update from the server on a
 machine installed from this very build). The standard installer and update ZIP include the runtime, so existing
@@ -147,7 +147,7 @@ without unpacking: the update package `custos-0.4.<run number>.zip` and a test u
 installed over an older one from the server. The update package has the version of the installer of the same run: it
 updates machines that run an older build. The test update is the same code with a higher version, to try an update
 from the site on a machine that was just installed from this run. The page of a run says the same above the files.
-The job `monitor` checks the whole protocol against a real CUSTOS Monitor (`server/`, PHP's own web server and
+The job `monitor` checks the whole protocol against a running CUSTOS Control Panel instance (`server/`, PHP's own web server and
 MariaDB). The job `destinations` runs whole backups into real servers on the runner: OpenSSH, vsftpd with and without
 TLS, Apache WebDAV over http and https, MinIO with Object Lock ([`tools/ci-destinations.sh`](tools/ci-destinations.sh);
 the same script starts the servers on a development machine and prints the `CUSTOS_TEST_*` variables the tests read).
@@ -178,7 +178,7 @@ Windows 7 and 8.1 and .NET 6 get no more fixes from Microsoft, so use it only wh
   the program and on the site. 7z.dll is the 32-bit one: the button «Check for a 7-Zip update» downloads the 32-bit
   7-Zip from GitHub, and by hand 7z.dll is taken from the 32-bit 7-Zip (`7zXXXX.exe`, without `-x64`).
 - **Works the same:** local, network and USB folders, SFTP, FTP/FTPS, WebDAV, S3 with Object Lock, VSS, MySQL, MariaDB, PostgreSQL,
-  custos-helper, scripts, the monitoring server, export and import, Cobian import. Connections over TLS use TLS 1.2
+  custos-helper, scripts, the control panel, export and import, Cobian import. Connections over TLS use TLS 1.2
   (Windows 7 offers only TLS 1.0 unless asked; neither knows TLS 1.3).
 - **Shadow copies.** The service accesses VSS through the WMI interface built into Windows. Shadow copies
   work without installing .NET Framework 4 separately.
@@ -187,7 +187,7 @@ Windows 7 and 8.1 and .NET 6 get no more fixes from Microsoft, so use it only wh
 - **Updates.** On a standalone machine, an administrator can select **Stable** (the default) or **Preview**
   in **Settings → Updates** and press **OK**. Preview includes published pre-releases. Both channels use
   `client-legacy-vX.Y.Z` releases with a matching `custos-legacy-X.Y.Z.zip`. For managed machines, choose
-  the channel and the Legacy package for distribution on the Monitor **Updates** page.
+  the channel and the Legacy package for distribution on the **Updates** page in the panel.
 - **Journal.** Each entry shows its full local date and time, including seconds, in both the main journal
   and individual run logs.
 - **File names and paths.** Use **Test** on a task or **Check access** for a destination. For a file backup,
@@ -205,7 +205,7 @@ Windows 7 and 8.1 and .NET 6 get no more fixes from Microsoft, so use it only wh
 CUSTOS for macOS runs on Macs with Apple silicon (M1 and newer) and on Macs with Intel, with macOS 15 Sequoia or
 newer. One installer serves both: it puts on the Mac the program built for its processor. It does the same
 work as on Windows: the service makes the copies on schedule, also when nobody is logged in, and the window with the
-icon in the menu bar only shows and sends commands. The tasks, the destinations, the monitoring site and the export
+icon in the menu bar only shows and sends commands. The tasks, the destinations, the control panel and the export
 file are the same, so a task can move between Windows and a Mac.
 
 **Install.** Run `Custos-<version>.pkg` from the release. The program is not signed by Apple yet (that needs an Apple
@@ -230,7 +230,7 @@ an update: check it after each update.
   after it. A USB disk is found by its name under `/Volumes`.
 - The window can connect Google Drive, Yandex Disk and Dropbox from **All settings → Accounts** or while adding a
   destination. If the build needs your own OAuth application, configure it in the sign-in window. Database and Linux
-  server (custos-helper) sources can be imported with a task. Monitor preserves them when editing.
+  server (custos-helper) sources can be imported with a task. The panel preserves them when editing.
 - Scripts before and after a run are run as root by `/bin/sh` (`.zsh` files by `/bin/zsh`). Shutdown, restart or
   sleep after a run work as on Windows, and the Mac does not fall asleep during a run.
 - 7-Zip comes inside the program (`7z.so`, built from the same pinned 7-Zip sources); there is no 7-Zip update button
@@ -238,7 +238,7 @@ an update: check it after each update.
 
 **Settings.** Change the interface language in **All settings → Look**. The window and its menu reload in the
 selected language. The journal shows the full local date and time. The backup service has its own log language.
-In **All settings → Monitoring server**, paste the Monitor connection line. When connected, the page shows the
+In **All settings → Control Panel**, paste the connection string from the panel. When connected, the page shows the
 address and key fingerprints. Choose **Change server…** to edit the connection.
 
 **Menu bar.** Administrators can start, stop and restart the service from the CUSTOS icon. macOS asks for
@@ -246,7 +246,7 @@ administrator authorization. The permission to edit tasks does not grant access 
 
 **Updates.** For an independent Mac, select **Stable** or **Preview** in **All settings → Updates** and save.
 The service checks GitHub for packages for macOS. It installs the verified package after an administrator chooses
-**Update**. A Mac connected to Monitor receives the macOS package selected on the **Updates** page of Monitor.
+**Update**. A Mac connected to the panel receives the macOS package selected on its **Updates** page.
 The installer restarts the service and the menu bar app. An open window reopens for the active user when upgrading
 from a version that records this preference. Save any open edits before installing a new version.
 
@@ -291,17 +291,17 @@ installer, the update package and the pictures of the windows for 14 days.
 
 The desktop package installs the Linux agent and adds CUSTOS to the applications menu. Use the `.deb` on
 Ubuntu 22.04 or newer, Debian 12 or newer, or a compatible Linux Mint release. Use the `.rpm` on Fedora or Rocky Linux.
-Set up and run local backup tasks from the window. Connecting to Monitor is optional for local backups. See the
+Set up and run local backup tasks from the window. Connecting to the panel is optional for local backups. See the
 [desktop guide](linux/desktop/README.md) for downloads, installation and setup.
 
 ## CUSTOS for Linux
 
 The Linux agent is a systemd service for backups, archives, schedules, retention and verification. For a headless
-installation, create and edit the server's tasks in CUSTOS Monitor.
+installation, create and edit the server's tasks in CUSTOS Control Panel.
 Use Ubuntu 22.04 or newer, Debian 12 or newer, version 8 or newer of RHEL, AlmaLinux, Rocky Linux or Oracle Linux,
 or openSUSE Leap 15.6 or 16. The agent requires systemd and glibc, and ships for x86-64-v2 and ARM64 (aarch64).
 
-**Install from Monitor.** First download or upload the Linux update package under
+**Install from the panel.** First download or upload the Linux update package under
 **Updates**. Then open **Connect** (or **Machines** → **Add a machine**), copy the command for Linux and run it on the
 Linux machine:
 
@@ -319,7 +319,7 @@ allowed for agents. The packages the program needs
 
 **Install from a GitHub release archive.** Download `custos-linux-x64.tar.gz` or `custos-linux-arm64.tar.gz` and
 `SHA256SUMS.txt` from the same [release](https://github.com/openpass1/custos/releases). In the download directory,
-check the archive, extract its installer and give it the connection string copied from **Connect** in Monitor.
+check the archive, extract its installer and give it the connection string copied from **Connect** in the panel.
 For ARM64, change the archive name in the first line.
 
 ```sh
@@ -406,7 +406,7 @@ Select a built-in profile by ID, for example `sudo custos application plan --fro
 New approvals include the profile revision and SHA-256 of the original JSON. After a change, review the
 plan again using `--replace`. An agent predating the catalog cannot run these new approvals.
 Only the operator selects destinations. Profiles cannot change them or run commands.
-Monitor shows the status of new profile IDs without granting remote control.
+The panel shows the status of new profile IDs without granting remote control.
 
 **[Install signed profiles (Russian)](../docs/application-profiles.ru.md#установка-и-обновление).**
 Use `custos profile inspect < package.json` to verify a signature offline. Confirm the publisher's
@@ -496,7 +496,7 @@ sudo custos application check Shop
   with the new settings and approve again with `--replace Shop`. Accounts referenced by an approved plan
   are protected against replacement. Approval is machine-bound. Approve again on a new host.
 - For remote actions, add `--monitor` to both preview and approval and allow remote editing on the machine.
-  Monitor shows readiness and individual destination results. A remote check updates readiness. Starting
+  The panel shows readiness and individual destination results. A remote check updates readiness. Starting
   a backup requires a separate action. Scope changes, approval and restore stay local.
 - Local `application check` also rereads the last verified set at each destination using the manifest
   digest held by the agent. This can take time. A failed check preserves the last successful verification
@@ -529,7 +529,7 @@ sudo custos application plan --carbonio --name MailLab --to /mnt/backup/mail
 
 Review all components and repeat the command with the printed `--accept` argument. Only a local
 administrator can start the task with `sudo custos run MailLab`. Wait for completion in `custos status`
-before running `sudo custos application check MailLab`. Monitor is read-only for this profile.
+before running `sudo custos application check MailLab`. The panel is read-only for this profile.
 The tar.gz includes unencrypted mail and keys. No automatic pruning. The snapshot is crash-consistent.
 Rehearse recovery on an isolated compatible host before relying on it. Check daemon recovery logs,
 LDAP login, old and new messages, attachments, sharing and a PostgreSQL-backed service.
@@ -569,8 +569,8 @@ restores to the selected date and leaves existing files alone by default. Use `-
 locations. `--dumps-to /srv/dumps` puts saved database dumps in a separate folder. Use `custos restore help` for encrypted
 archives and the exit codes. `start` shows progress until the restore finishes. Ctrl+C requests cancellation of that restore.
 
-**Restore from the monitoring site.** In CUSTOS Monitor, open an existing task on an approved Linux machine.
-Choose **More** → **Restore backup files** → **Find available backups**, then select a backup
+**Restore from CUSTOS Control Panel.** Open an existing task on an approved Linux machine.
+Choose **Restore backup files** (under **More** in 1.x) → **Find available backups**, then select a backup
 set and choose **Restore**. The agent must allow the site to change tasks. Use **Request status** to get the current
 progress or result and **Stop restore** to request cancellation.
 
@@ -581,7 +581,7 @@ in that directory. The agent uses the task's saved account and archive password,
 enter a password for this restore.
 
 **Cloud drives.** On the desktop, [connect accounts in the CUSTOS window](linux/desktop/README.md#connect-a-cloud-drive).
-On a headless server, connect each account from the terminal, then select it as a destination in CUSTOS Monitor.
+On a headless server, connect each account from the terminal, then select it as a destination in the panel.
 `custos cloud list` shows the connected accounts and their IDs. To renew access without changing tasks,
 pass `--account <id>` to the login command.
 
@@ -605,7 +605,7 @@ application, follow the [registration steps](#custos-applications-at-the-service
 with `sudo custos cloud app gdrive` (or `yadisk` or `dropbox`). Google Drive and Yandex Disk require the app secret.
 The terminal hides the code and secret as you type. The service keeps the account tokens on the Linux server.
 
-**Updates.** For a Monitor-managed agent, use the `custos-linux-<version>.zip` package in **Updates**. The service
+**Updates.** For an agent managed through the panel, use the `custos-linux-<version>.zip` package in **Updates**. The service
 rolls back the update if the new version fails to start. For a standalone agent, run `custos update channel` to see
 its channel. To change it, run `sudo custos update channel stable` or `sudo custos update channel preview`. Use
 `sudo custos update check` to check for a release and `sudo custos update install` to install it. Running the install
@@ -725,7 +725,7 @@ works on a server: archives and backups without compression, mirror, retention, 
   (`SHA256:…`). Compare it with what `ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub` shows on the server, and
   confirm. The same goes for an FTPS, WebDAV or S3 certificate that Windows does not trust (self-signed). If the key or
   the certificate changes later, the task stops before sending anything and says so in its log: confirm the new one in
-  the destination window only if you know why it changed. A key cannot be confirmed from the monitoring site.
+  the destination window only if you know why it changed. A key cannot be confirmed from the panel.
 - **7z** is written only where the program can go back to the start of the file: a folder, a network folder, a USB
   disk, SFTP. For FTP, WebDAV and S3 choose ZIP or a backup without compression.
 - **Speed limit** is set on the destination in KB/s (network folders and servers); 0 means no limit.
@@ -805,8 +805,8 @@ checks and restore work as they do with a folder.
   by itself. If the browser is open on another computer or could not return, copy the code from the service's page
   (or the address from the browser's address bar) into «Code or address» and press «Connect». CUSTOS never sees or
   keeps the cloud password: only an access token is kept, encrypted for this computer.
-- **An account is connected on each computer separately.** It cannot be sent from the monitoring site: in a task on
-  the site one of the accounts already connected on that machine is chosen. A template has no account: when it is
+- **An account is connected on each computer separately.** The panel can only select accounts
+  already connected on that machine. A template has no account: when it is
   applied, the account of the same service connected on the machine is used (if there are several, set the
   destination in the machine's task first).
 - **Disconnecting.** Revoke the access of the CUSTOS application in the settings of the service's account (Google:
@@ -883,12 +883,16 @@ be connected only with your own application. For a desktop application the Googl
 secret (it can be taken out of the program); the sign-in is protected by PKCE. It is kept in GitHub secrets so that it
 does not end up in the public repository.
 
-## Monitoring server
+<a id="monitoring-server"></a>
+
+## CUSTOS Control Panel
+
+In 1.x clients, the **Control Panel** section is called **Monitoring server**.
 
 Connecting is optional: CUSTOS works fully without a server. Connecting needs the connection line. It is copied on the
-**Connect** page in CUSTOS Monitor, also available from **Machines → Add a machine**. The line contains the site
+**Connect** page in the panel, also available from **Machines → Add a machine**. The line contains the site
 address, the registration code and the server key fingerprint: `http://custos.example.lan#K7QHM-2XARV-4NTB6-EWZ3P-LC5DQ#3F2A-91C0-77DE-0B14`.
-Paste the line in the installer or open **Settings → All settings… → Monitoring server**, use the paste button in the
+Paste the line in the installer or open **Settings → All settings… → Control Panel**, use the paste button in the
 connection field, then select **Connect** as an administrator. The fingerprint verifies the server on first
 contact. Once connected, the page shows the address and both key fingerprints. In the standard Windows client,
 choose **Change server…** to enter another address. Confirming the change discards reports queued for the old
@@ -899,10 +903,10 @@ service sends only heartbeats; after approval it sends run reports, progress, a 
 inventory of backups (every 6 hours). If the server cannot be reached, the reports wait in a queue (`custos.db`, up to
 10,000) and go out in order when the connection is back. The standard desktop status bar shows a green indicator
 for an approved machine in contact, an amber indicator when the connection needs attention, or a muted cloud when
-Monitor is unconfigured. The settings show the address and last contact.
+the panel connection is not configured. The settings show the address and last contact.
 
-- **Allow the server to change tasks** in **Monitoring server** is on by default. It controls remote edits to tasks,
-  accounts and settings, including new start times from **Optimization → Schedule planner** in Monitor. To apply
+- **Allow the server to change tasks** in **Control Panel** is on by default. It controls remote edits to tasks,
+  accounts and settings, including new start times from **Optimization → Schedule planner** in the panel. To apply
   start times, use a standard client 1.6.2 or newer or Legacy 1.1.1 or newer. The client keeps any newer task edits.
   Remote starts, stops, log requests and updates remain available with this permission off.
 - **Update from the server:** the package `custos-<version>.zip` from a build is uploaded to the site («Updates») and
@@ -917,12 +921,14 @@ Monitor is unconfigured. The settings show the address and last contact.
 - **A machine switched off on the site** works on its own and sends only heartbeats, at the interval the server sets
   (5 minutes), so after it is switched on again on the site the connection returns within a few minutes.
 
-## New versions from GitHub (without a monitoring server)
+<a id="new-versions-from-github-without-a-monitoring-server"></a>
+
+## New versions from GitHub (without the control panel)
 
 On a standalone Windows machine the service checks GitHub daily, starting a few minutes after it starts.
 An administrator can choose **Stable** (the default) or **Preview** in **All settings → Updates**.
 Preview also offers published pre-releases. Both channels select a release with a package for the installed
-edition. A machine connected to Monitor receives the package selected on its server.
+edition. A machine connected to the panel receives the package selected on its server.
 
 - When an update is available, the main window shows the version, an **Update** button and a link to the release notes.
 - «Update» is for administrators only. The service downloads the package `custos-X.Y.Z.zip` of the same release,
@@ -931,7 +937,7 @@ edition. A machine connected to Monitor receives the package selected on its ser
   previous version back if the new one fails. A package that does not match the sum is deleted and not installed.
 - **Settings → All settings… → Updates → Check GitHub for new versions once a day** (on by default) and the «Check now» button. The
   same place shows when the last check was and what it found. With the box unticked the service never asks GitHub.
-- **A computer connected to a monitoring server never asks GitHub**, even with the box ticked: the site installs its
+- **A computer connected to the panel never asks GitHub**, even with the box ticked: the site installs its
   updates.
 
 Each check is written to the service log (`C:\ProgramData\CUSTOS\logs\service-YYYYMMDD.log`, lines `GitHub: …`); the
@@ -989,7 +995,7 @@ entered at the bottom of the import window.
 - Variables such as `%USERPROFILE%` in paths are taken from the profile of the one who created the task. If that
   profile is not on the computer (after a reinstall, local Windows accounts are new), the profile of the one who
   imports is used.
-- If the computer is connected to a monitoring server, imported tasks go to the site as an ordinary local edit.
+- If the computer is connected to the panel, imported tasks go to the site as an ordinary local edit.
 
 ## Moving from Cobian Backup
 
@@ -1048,11 +1054,11 @@ CUSTOS → «Settings» → «Rights and protection» (only an administrator of 
 - **«Program password»**: «Set…», «Change…», «Remove password». When a password is set, it must be entered to change
   tasks and settings, to restore, and to export and import tasks, even by an administrator. Once entered, it is not
   asked again for 30 minutes after the last change or until the main window is closed. The password can also be set
-  and removed on the monitoring site (machine → «Agent settings»). Only its hash is kept (PBKDF2-SHA256). This
+  and removed in the panel (machine → «Agent settings»). Only its hash is kept (PBKDF2-SHA256). This
   protects against accidental edits and outsiders, not against a Windows administrator.
 
-**If the password is forgotten.** The easiest way is to remove it on the monitoring site. Without a site, on the
-computer itself, with administrator rights:
+**If the password is forgotten.** The easiest way is to remove it in the panel. If the machine is not connected,
+use the following steps on the computer itself with administrator rights.
 
 1. Open a command prompt as administrator (in PowerShell type `cmd` first) and stop the service:
    `net stop CustosService`.
@@ -1075,9 +1081,9 @@ as you save. The service has its own log language. Every journal entry shows its
 | `C:\ProgramData\CUSTOS\config\tasks.json`, `settings.json`, `credentials.json` | Tasks, settings, accounts (passwords encrypted with DPAPI). Only SYSTEM and Administrators may read the folder |
 | `C:\ProgramData\CUSTOS\db\custos.db` | Run history (kept 365 days by default) and file states for incremental and differential backups |
 | `C:\ProgramData\CUSTOS\logs\` | Service log; `journal\` holds the journal of every day (the lines of the «Log» tab), `runs\YYYY-MM\` one log file per run. Kept 180 days by default |
-| `C:\ProgramData\CUSTOS\config\server.json`, `agent.key` | The monitoring server, its pinned key and the registration code (DPAPI); the agent's own RSA key (DPAPI) |
+| `C:\ProgramData\CUSTOS\config\server.json`, `agent.key` | The control panel address, the pinned server key and the registration code (DPAPI); the agent's own RSA key (DPAPI) |
 | `C:\ProgramData\CUSTOS\updates\` | The 7-Zip installer downloaded by the update button and the new `7z.dll` until the service restarts; update packages from the server or GitHub and the backup of the previous version. Only SYSTEM and Administrators may read the folder |
-| `C:\ProgramData\CUSTOS\config\program-update.json` | The last check of GitHub for a new version of the program (computers without a monitoring server) |
+| `C:\ProgramData\CUSTOS\config\program-update.json` | The last check of GitHub for a new version of the program (computers without a panel connection) |
 | `%APPDATA%\CUSTOS\window.json` (standard), `ui.json` (Legacy) | Window layout and preferences for this Windows user |
 | `%APPDATA%\CUSTOS\last-known.json` | The theme and the tray mode the service gave last, so the interface starts in them before the service answers |
 | `%APPDATA%\CUSTOS\desktop-errors.log` | Unexpected errors of the standard Windows window |
@@ -1088,7 +1094,7 @@ as you save. The service has its own log language. Every journal entry shows its
 The interface starts with Windows only in the tray (`Custos.exe --tray`, set by the installer); started from the
 Start menu or by the installer it also opens its window. A second start only brings the running copy to the front.
 Use the tray menu to start, stop or restart the service in the standard edition. Windows asks for administrator
-approval. After an update from GitHub or Monitor, each session with the new client returns to the open window
+approval. After an update from GitHub or the panel, each session with the new client returns to the open window
 or the tray as the user left it. This applies on the first update **from** a version that supports it.
 
 ## Diagnostics
@@ -1101,7 +1107,7 @@ or the tray as the user left it. This applies on the first update **from** a ver
 - To collect and copy diagnostics for a backup, see [Copy and diagnose a run](#copy-and-diagnose-a-run).
 - Windows event log "Application", source `CUSTOS`: 1000 service started, 1001 service stopped,
   2000-2005 runs, 2006-2008 shutdown or sleep after a run (done, cancelled, failed), 3002 7z.dll missing or unusable,
-  3003/3004 7-Zip updated / update failed, 1100/1101 monitoring server lost for 5 minutes / back, 4000/4001 update
+  3003/3004 7-Zip updated / update failed, 1100/1101 connection to the panel lost for 5 minutes / restored, 4000/4001 update
   installed / failed (from the server or GitHub), 9000 unexpected error (details in the log file). Full list in
   section 6.10 of the specification.
 - For a connection failure, take the full local date and time from the daily journal or events 1100 and 1101.

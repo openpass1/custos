@@ -27,7 +27,7 @@ w(f"    - uuid: {uid('template')}")
 w(f"      template: {q(T)}")
 w(f"      name: {q(T)}")
 w("      description: |")
-for line in """Monitoring of CUSTOS backups through CUSTOS Monitor (the PHP site).
+for line in """Backup monitoring through CUSTOS Control Panel.
 One HTTP request a minute (/api/zabbix/status) feeds every item; machines and tasks are discovered once an hour.
 Set the host macros {$CUSTOS.URL} (site address without a trailing slash) and {$CUSTOS.TOKEN} (Settings → Zabbix and wall screen).
 status_code of a task: 0 ok, 1 running or paused, 2 warning or anomaly, 3 missed while the machine was off, 4 no recent successful copy, 5 missed, 6 error, 9 disabled or not run yet.
@@ -201,7 +201,7 @@ w("          type: SECRET_TEXT")
 w(f"          description: {q('Zabbix token from the site: Settings → Zabbix and wall screen.')}")
 w("        - macro: '{$CUSTOS.URL}'")
 w("          value: 'http://custos.lan'")
-w(f"          description: {q('Address of the monitoring site without a trailing slash, as in config.php.')}")
+w(f"          description: {q('Address of CUSTOS Control Panel without a trailing slash, as in config.php.')}")
 out = pathlib.Path(__file__).resolve().parent.parent / "zabbix" / "custos_template.yaml"
 out.write_text("\n".join(L) + "\n", encoding="utf-8")
 print(f"Written {out}")

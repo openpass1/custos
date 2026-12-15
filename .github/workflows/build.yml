@@ -70,10 +70,10 @@ jobs:
           CUSTOS_DROPBOX_CLIENT_ID: ${{ vars.CUSTOS_DROPBOX_CLIENT_ID }}
         run: .\build.ps1 -Configuration Release -Version 0.5.${{ github.run_number }} -TestUpdateVersion 0.5.${{ github.run_number }}.1
 
-      - name: Verify the standard update package for Monitor
+      - name: Verify the standard update package for the control panel
         run: python client/tests/check-update-package.py standard 0.5.${{ github.run_number }} client/artifacts/update/custos-0.5.${{ github.run_number }}.zip
 
-      - name: Verify the test update package for Monitor
+      - name: Verify the test update package for the control panel
         run: python client/tests/check-update-package.py standard 0.5.${{ github.run_number }}.1 client/artifacts/update-test/custos-0.5.${{ github.run_number }}.1-test.zip
 
       - name: Check that the previous service can start the staged updater
@@ -244,7 +244,7 @@ jobs:
         working-directory: client
         run: .\build.ps1 -Configuration Release -Legacy -Version 0.5.${{ github.run_number }}
 
-      - name: Verify the x86 Legacy update package for Monitor
+      - name: Verify the x86 Legacy update package for the control panel
         run: python client/tests/check-update-package.py legacy 0.5.${{ github.run_number }} client/artifacts-legacy/update/custos-legacy-0.5.${{ github.run_number }}.zip
 
       # A silent setup answers "install anyway" to its question about Windows 10 and later.
@@ -453,7 +453,7 @@ jobs:
           CUSTOS_REQUIRE_DESTINATIONS: '1'
         run: dotnet test --project tests/Custos.Core.Tests/Custos.Core.Tests.csproj -c Release --filter "FullyQualifiedName~DestinationStoreTests|FullyQualifiedName~RealDestinationTests"
 
-  # The protocol against a real CUSTOS Monitor (server/): registration, approval, the configuration snapshot, run
+  # The protocol against a real CUSTOS Control Panel (server/): registration, approval, the configuration snapshot, run
   # reports with a log, progress, the inventory and a command (RealMonitorTests). The server runs on PHP's own web
   # server with MariaDB (client/tools/ci-monitor.sh).
   monitor:
@@ -484,7 +484,7 @@ jobs:
           tools: composer:v2
           coverage: none
 
-      - name: Start the monitoring server
+      - name: Start the control panel
         run: bash client/tools/ci-monitor.sh
 
       - name: Test the protocol against it

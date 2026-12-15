@@ -32,10 +32,10 @@ static partial class DesktopStrings
     /// <summary>Change server…</summary>
     public static string MonitorChangeServer => Get(nameof(MonitorChangeServer));
 
-    /// <summary>Change the monitoring server from {0} to {1}? Reports not yet sent to the old server will be discarded.</summary>
+    /// <summary>Change the Control Panel address from {0} to {1}? Reports waiting to be sent to the previous server will be...</summary>
     public static string MonitorSwitchConfirm => Get(nameof(MonitorSwitchConfirm));
 
-    /// <summary>The monitoring connection changed. Review the current server and try again.</summary>
+    /// <summary>The Control Panel connection has changed. Check the current address and try again.</summary>
     public static string MonitorConnectionChanged => Get(nameof(MonitorConnectionChanged));
 
     /// <summary>Interface language</summary>

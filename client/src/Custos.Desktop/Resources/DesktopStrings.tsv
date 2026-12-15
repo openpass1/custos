@@ -10,8 +10,8 @@ Now	now	сейчас
 HistoryCount	{0}: {1} runs	{0}: запусков {1}
 SettingsAll	All settings…	Все настройки…
 MonitorChangeServer	Change server…	Сменить сервер…
-MonitorSwitchConfirm	Change the monitoring server from {0} to {1}? Reports not yet sent to the old server will be discarded.	Сменить сервер мониторинга с {0} на {1}? Ещё не отправленные на прежний сервер отчёты будут удалены.
-MonitorConnectionChanged	The monitoring connection changed. Review the current server and try again.	Подключение к Monitor изменилось. Проверьте текущий сервер и повторите действие.
+MonitorSwitchConfirm	Change the Control Panel address from {0} to {1}? Reports waiting to be sent to the previous server will be deleted.	Сменить адрес панели управления с {0} на {1}? Неотправленные отчёты для прежнего сервера будут удалены.
+MonitorConnectionChanged	The Control Panel connection has changed. Check the current address and try again.	Подключение к панели управления изменилось. Проверьте текущий адрес и повторите действие.
 InterfaceLanguage	Interface language	Язык интерфейса
 InterfaceLanguageSaveFailed	The interface language could not be saved in your CUSTOS settings.	Не удалось сохранить язык интерфейса в ваших настройках CUSTOS.
 LinuxServiceSettingsReadOnly	The service settings are read-only.	Настройки службы доступны только для просмотра.

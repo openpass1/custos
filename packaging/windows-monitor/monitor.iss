@@ -1,12 +1,12 @@
 ﻿[Setup]
 AppId={{6FA92506-0EC8-4BBE-BC28-8BAB28D5AD19}
-AppName=CUSTOS Monitor
+AppName=CUSTOS Control Panel
 AppVersion={#MonitorVersion}
 VersionInfoVersion={#MonitorVersion}
 AppPublisher=CUSTOS
 DefaultDirName={autopf}\CUSTOS Monitor
 DisableDirPage=yes
-DefaultGroupName=CUSTOS Monitor
+DefaultGroupName=CUSTOS Control Panel
 PrivilegesRequired=admin
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
@@ -14,7 +14,7 @@ MinVersion=10.0
 Compression=lzma2/fast
 SolidCompression=yes
 OutputBaseFilename=CUSTOS-Monitor-Setup-{#MonitorVersion}-x64
-UninstallDisplayName=CUSTOS Monitor
+UninstallDisplayName=CUSTOS Control Panel
 SetupIconFile=monitor.ico
 UninstallDisplayIcon={app}\monitor.ico
 CloseApplications=no
@@ -24,8 +24,8 @@ Name: "en"; MessagesFile: "compiler:Default.isl"
 Name: "ru"; MessagesFile: "compiler:Languages\Russian.isl"
 
 [CustomMessages]
-en.Account=Monitor administrator
-ru.Account=Администратор Monitor
+en.Account=CUSTOS Control Panel administrator
+ru.Account=Администратор панели управления CUSTOS
 en.AccountHint=Choose a password for the admin account.
 ru.AccountHint=Задайте пароль учётной записи admin.
 en.Password=Password (at least 8 characters)
@@ -34,8 +34,8 @@ en.Repeat=Confirm password
 ru.Repeat=Подтверждение пароля
 en.BadPassword=Enter the same password of at least eight characters in both fields.
 ru.BadPassword=Введите одинаковый пароль длиной не менее восьми символов в оба поля.
-en.Failed=Monitor setup could not finish. See the monitor-setup.log file in the application folder.
-ru.Failed=Установку Monitor завершить не удалось. Подробности в файле monitor-setup.log в папке программы.
+en.Failed=CUSTOS Control Panel setup could not finish. See monitor-setup.log in the application folder.
+ru.Failed=Не удалось установить панель управления CUSTOS. Подробности в файле monitor-setup.log в папке программы.
 
 en.Lan=Allow computers on the local network to connect over HTTP
 ru.Lan=Разрешить подключение по HTTP из локальной сети
@@ -56,7 +56,7 @@ Source: "config.php"; DestDir: "{app}\site\config"; Flags: ignoreversion
 Source: "README.md"; DestDir: "{app}"; Flags: ignoreversion
 
 [Icons]
-Name: "{group}\CUSTOS Monitor"; Filename: "{app}\Monitor.url"; IconFilename: "{app}\monitor.ico"
+Name: "{group}\CUSTOS Control Panel"; Filename: "{app}\Monitor.url"; IconFilename: "{app}\monitor.ico"
 
 [Code]
 var
@@ -80,6 +80,9 @@ end;
 
 procedure InitializeWizard;
 begin
+  // Inno remembers the old default group on upgrade. Keep custom groups.
+  if WizardGroupValue = 'CUSTOS Monitor' then
+    WizardForm.GroupEdit.Text := 'CUSTOS Control Panel';
   Account := CreateInputQueryPage(wpWelcome, CustomMessage('Account'), CustomMessage('AccountHint'), '');
   Account.Add(CustomMessage('Password'), True);
   Account.Add(CustomMessage('Repeat'), True);
@@ -124,6 +127,23 @@ begin
   if FileExists(ExpandConstant('{app}\manage.ps1')) and not Manage('Stop') then Result := CustomMessage('Failed');
 end;
 
+procedure RemoveOldShortcut(const Folder: String);
+var
+  Link: String;
+  Shell, Shortcut: Variant;
+begin
+  Link := AddBackslash(Folder) + 'CUSTOS Monitor.lnk';
+  if not FileExists(Link) then Exit;
+  try
+    Shell := CreateOleObject('WScript.Shell');
+    Shortcut := Shell.CreateShortcut(Link);
+    if CompareText(Shortcut.TargetPath, ExpandConstant('{app}\Monitor.url')) = 0 then
+      DeleteFile(Link);
+  except
+    Log('Could not inspect the previous Start menu shortcut.');
+  end;
+end;
+
 procedure CurStepChanged(Step: TSetupStep);
 var
   Ok: Boolean;
@@ -138,6 +158,11 @@ begin
       SetupFailed := True;
       if not WasInstalled then Manage('Remove');
       RaiseException(CustomMessage('Failed'));
+    end;
+    if WasInstalled then begin
+      RemoveOldShortcut(ExpandConstant('{group}'));
+      RemoveOldShortcut(ExpandConstant('{commonprograms}\CUSTOS Monitor'));
+      RemoveDir(ExpandConstant('{commonprograms}\CUSTOS Monitor'));
     end;
   end;
 end;

@@ -8,6 +8,8 @@
  * and a change confirmed by the agent show up without reloading. The charts are history and come with the page only.
  */
 use Custos\Domain\ApplicationTasks;
+use Custos\Domain\TaskEdits;
+use Custos\Domain\TaskForm;
 
 $def = $task['def'];
 $application = isset($def['application']);
@@ -15,6 +17,8 @@ $check = $application ? ApplicationTasks::check($agent, $task) : null;
 $taskUrl = '/agents/' . $agent['id'] . '/tasks/' . $task['id'];
 $isNew = !empty($task['new']);
 $approved = $agent['status'] === 'approved';
+$editable = !TaskEdits::remoteEditOff($agent);
+$canSave = $editable && TaskForm::editError($def, $agent['edition'] ?? '') === null;
 $running = in_array($task['status'], ['running', 'paused'], true);
 // A button that sends a command to the task, with a question first when given.
 $command = function (string $action, string $class, string $iconName, ?string $confirm = null) use ($taskUrl, $check): string {
@@ -23,9 +27,25 @@ $command = function (string $action, string $class, string $iconName, ?string $c
         . e(t('task.action.' . $action)) . '</button></form>';
 };
 ?>
-<p class="crumbs"><a href="<?= e(url('/agents')) ?>"><?= e(t('agents.title')) ?></a> ›
-    <a href="<?= e(url('/agents/' . $agent['id'])) ?>"><?= e($agent['name']) ?></a></p>
 <div data-part="head">
+<div class="crumbs">
+    <a href="<?= e(url('/agents')) ?>" data-list-return><?= e(t('agents.title')) ?></a> ›
+    <a href="<?= e(url('/agents/' . $agent['id'])) ?>"><?= e($agent['name']) ?></a> ·
+    <a href="<?= e(url('/tasks')) ?>" data-list-return><?= e(t('tasks.list.link')) ?></a>
+    <?php $others = array_filter($siblings, static fn($s) => $s['id'] !== $task['id']); ?>
+    <?php if ($others !== []): ?>
+        <details class="dropdown fleet-picker">
+            <summary><?= e(t('tasks.siblings')) ?><?= icon('chevron') ?></summary>
+            <div class="dropdown-menu">
+                <?php foreach ($others as $sibling): ?>
+                    <a class="menu-item" href="<?= e(url('/agents/' . $agent['id'] . '/tasks/' . $sibling['id'])) ?>">
+                        <?= e($sibling['name']) ?><?= badge($sibling['status']) ?>
+                    </a>
+                <?php endforeach ?>
+            </div>
+        </details>
+    <?php endif ?>
+</div>
 <div class="page-head">
     <h1><?= e($task['name']) ?> <?= badge($task['status']) ?>
         <?php foreach (array_diff($task['flags'], [$task['status'], 'ok', 'never', 'disabled']) as $flag): ?><?= badge($flag) ?><?php endforeach ?>
@@ -37,27 +57,33 @@ $command = function (string $action, string $class, string $iconName, ?string $c
                 <?php if ($running): ?>
                     <?= $task['status'] === 'paused' ? $command('resume', '', 'play') : $command('pause', 'secondary', 'pause') ?>
                     <?= $command('stop', 'danger', 'stop', t('task.confirm.stop')) ?>
-                <?php elseif (!$application || ApplicationTasks::canRun($agent, $check)): ?>
+                <?php elseif (!$task['queued'] && (!$application || ApplicationTasks::canRun($agent, $check))): ?>
                     <?= $command('run', '', 'play') ?>
                 <?php endif ?>
             <?php endif ?>
             <?php if (!$application): ?>
-                <a class="button-link" href="<?= e(url($taskUrl . '/edit')) ?>"><?= icon('pencil') ?><?= e(t('task.action.edit')) ?></a>
+                <a class="button-link" href="<?= e(url($taskUrl . '/edit')) ?>"><?= icon($canSave ? 'pencil' : 'sliders') ?><?= e(t($canSave ? 'task.action.edit' : 'task.action.view')) ?></a>
                 <?php if (!$isNew): ?>
+                    <?php if (\Custos\Domain\Agents::canRemoteRestore($agent)): ?>
+                        <a class="button-link" href="<?= e(url($taskUrl . '/backup-restore')) ?>"><?= icon('restore') ?><?= e(t('restore.title')) ?></a>
+                    <?php endif ?>
                     <details class="dropdown">
                         <summary><?= e(t('common.more')) ?><?= icon('chevron') ?></summary>
                         <div class="dropdown-menu">
-                            <?= !empty($def['enabled']) ? $command('disable', 'menu-item', 'power', t('task.confirm.disable')) : $command('enable', 'menu-item', 'power') ?>
-                            <a class="menu-item" href="<?= e(url('/agents/' . $agent['id'] . '/tasks/new', ['from' => $task['id']])) ?>"><?= icon('copy') ?><?= e(t('task.action.clone')) ?></a>
-                            <?php if (\Custos\Domain\Agents::canRemoteRestore($agent)): ?>
-                                <a class="menu-item" href="<?= e(url($taskUrl . '/backup-restore')) ?>"><?= icon('restore') ?><?= e(t('restore.title')) ?></a>
+                            <?php if ($editable): ?>
+                                <?= !empty($def['enabled']) ? $command('disable', 'menu-item', 'power', t('task.confirm.disable')) : $command('enable', 'menu-item', 'power') ?>
+                            <?php endif ?>
+                            <?php if ($canSave): ?>
+                                <a class="menu-item" href="<?= e(url('/agents/' . $agent['id'] . '/tasks/new', ['from' => $task['id']])) ?>"><?= icon('copy') ?><?= e(t('task.action.clone')) ?></a>
                             <?php endif ?>
                             <a class="menu-item" href="<?= e(url('/templates/new', ['agent' => $agent['id'], 'task' => $task['id']])) ?>"><?= icon('template') ?><?= e(t('task.action.template')) ?></a>
                             <?php if ($versionCount > 0): ?>
                                 <a class="menu-item" href="<?= e(url($taskUrl . '/versions')) ?>"><?= icon('clock') ?><?= e(t('task.action.history')) ?></a>
                             <?php endif ?>
-                            <div class="menu-sep"></div>
-                            <?= $command('delete', 'menu-item danger', 'trash', t('task.confirm.delete', ['name' => $task['name']])) ?>
+                            <?php if ($editable): ?>
+                                <div class="menu-sep"></div>
+                                <?= $command('delete', 'menu-item danger', 'trash', t('task.confirm.delete', ['name' => $task['name']])) ?>
+                            <?php endif ?>
                         </div>
                     </details>
                 <?php endif ?>

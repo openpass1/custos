@@ -41,10 +41,10 @@
     <value>Change server…</value>
   </data>
   <data name="MonitorSwitchConfirm" xml:space="preserve">
-    <value>Change the monitoring server from {0} to {1}? Reports not yet sent to the old server will be discarded.</value>
+    <value>Change the Control Panel address from {0} to {1}? Reports waiting to be sent to the previous server will be deleted.</value>
   </data>
   <data name="MonitorConnectionChanged" xml:space="preserve">
-    <value>The monitoring connection changed. Review the current server and try again.</value>
+    <value>The Control Panel connection has changed. Check the current address and try again.</value>
   </data>
   <data name="InterfaceLanguage" xml:space="preserve">
     <value>Interface language</value>

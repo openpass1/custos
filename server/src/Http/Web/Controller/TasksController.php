@@ -57,6 +57,7 @@ final class TasksController extends Controller
             <=> [$rank[$b['group']], mb_strtolower($b['agent']['name']), mb_strtolower($b['name'])]);
         return $this->render('tasks/index', [
             'section' => 'agents',
+            'agents' => $board->agents,
             'tasks' => $rows,
             'counts' => $counts,
             'hasAgents' => $board->agents !== [],
@@ -111,6 +112,7 @@ final class TasksController extends Controller
             'agent' => $agent,
             'task' => $task,
             'chart' => $chart,
+            'siblings' => $board->tasksOf($agentId),
             'scripts' => count($chart) >= 2 ? ['vendor/chart.umd.min.js'] : [],
             'problems' => $db->all(
                 'SELECT * FROM problems WHERE agent_id = ? AND task_id = ? ORDER BY closed_at IS NULL DESC, opened_at DESC LIMIT 20',
@@ -143,7 +145,12 @@ final class TasksController extends Controller
             return $this->notFound();
         }
         $kind = self::COMMANDS[$action];
-        $back = '/agents/' . $agent['id'] . '/tasks/' . $task['id'];
+        $agentUrl = '/agents/' . $agent['id'];
+        $back = match ($this->post('back')) {
+            'tasks' => '/tasks',
+            'agent' => $agentUrl,
+            default => $agentUrl . '/tasks/' . $task['id'],
+        };
         if ($error = $this->refusal($agent, $kind)) {
             $this->session->flash('error', $error);
             return $this->redirect($back);
@@ -168,7 +175,7 @@ final class TasksController extends Controller
         $this->audit('command', 'agent', $agent['id'], ['name' => Agents::name($agent), 'command' => $kind, 'task' => $task['name']]
             + (isset($payload['plan_id']) ? $payload : []));
         $this->session->flash('info', $this->t('commands.flash.queued', ['command' => $this->t('command.' . $kind), 'task' => $task['name']]));
-        return $this->redirect($action === 'delete' || $this->post('back') === 'agent' ? '/agents/' . $agent['id'] : $back);
+        return $this->redirect($action === 'delete' && $back !== '/tasks' ? $agentUrl : $back);
     }
 
     public function edit(string $agentId, string $taskId): Response

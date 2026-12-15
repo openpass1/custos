@@ -30,7 +30,7 @@ def labels(en, ru=None):
 
 
 # Expected names identify the installer a visitor can use, including its architecture.
-# GitHub also publishes ZIP files intended solely for updates through Monitor.
+# GitHub also publishes ZIP files intended solely for updates through the control panel.
 GROUPS = {
     "windows": labels("Windows"),
     "macos": labels("macOS"),
@@ -177,9 +177,15 @@ def make_catalog(known_tags=()):
         for file_spec in file_specs:
             version_key, metadata, details = resolve(streams[stream], file_spec)
             if version_key not in rows:
+                # The product name changes in 2.0. Keep the actual 1.x labels, permanent IDs and filenames.
+                title = label
+                if group == "monitor" and version_key[0] >= 2:
+                    groups[group]["label"] = labels("CUSTOS Control Panel", "Панель управления CUSTOS")
+                    platform = {"monitor-windows": "Windows", "monitor-linux": "Linux"}[variant]
+                    title = labels(f"Control Panel for {platform}", f"Панель управления для {platform}")
                 guides = {lang: f"{REPO}/blob/{metadata['tag']}/{path}" for lang, path in guide_paths.items()}
                 rows[version_key] = {
-                    'id': variant, 'label': label, **metadata,
+                    'id': variant, 'label': title, **metadata,
                     'guideUrl': guides['en'], 'guides': guides, 'files': [],
                 }
             rows[version_key]['files'].append(details)

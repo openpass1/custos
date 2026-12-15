@@ -476,6 +476,7 @@ public sealed class DialogTests
         settings.Show();
         Sta.Pump();
 
+        Assert.Equal(culture == "ru-RU" ? "Панель управления" : "Control Panel", Strings.SettingsServer);
         Assert.True(Sta.Shows(settings, Strings.SettingsServer));
         var connect = Assert.Single(Sta.Find<Button>(settings), b => b.Text == Strings.ServerConnectButton);
         Assert.False(connect.Enabled);

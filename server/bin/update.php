@@ -128,7 +128,7 @@ if (isset($options['package'])) {
             : "The package is older than the installed version $installed. Nothing to do.");
         exit(0);
     }
-    if (!$yes && strtolower(Cli::prompt("Update the site to {$info['version']}? [y/N] ")) !== 'y') {
+    if (!$yes && strtolower(Cli::prompt("Update the control panel to {$info['version']}? [y/N] ")) !== 'y') {
         Cli::fail('Nothing changed.');
     }
     $ok = $updater->installFile((string) realpath($file), $by, $force);
@@ -142,9 +142,9 @@ if (isset($options['package'])) {
     $error = $app->settings()->get('releases_check_error');
     if ($error !== '') {
         if ($releases->newerSite() === null) {
-            Cli::fail('Could not confirm the newest Monitor release: ' . $error);
+            Cli::fail('Could not confirm the latest CUSTOS Control Panel release: ' . $error);
         }
-        Cli::warn('Could not check every Monitor tag: ' . $error);
+        Cli::warn('Could not check every CUSTOS Control Panel tag: ' . $error);
     }
     $latest = $releases->latest('server');
     if ($latest === null) {
@@ -160,7 +160,7 @@ if (isset($options['package'])) {
     if (isset($options['check'])) {
         exit(0);
     }
-    if (!$yes && strtolower(Cli::prompt("Update the site to {$latest['version']}? [y/N] ")) !== 'y') {
+    if (!$yes && strtolower(Cli::prompt("Update the control panel to {$latest['version']}? [y/N] ")) !== 'y') {
         Cli::fail('Nothing changed.');
     }
     $ok = $updater->installRelease($latest, $by);

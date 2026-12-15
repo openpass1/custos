@@ -458,7 +458,7 @@ static partial class Messages
     /// <summary>manually, {0}</summary>
     public static string TriggerManualBy => Get(nameof(TriggerManualBy));
 
-    /// <summary>by the monitoring server</summary>
+    /// <summary>from the Control Panel</summary>
     public static string TriggerRemote => Get(nameof(TriggerRemote));
 
     /// <summary>A task with this id already exists: «{0}».</summary>
@@ -1421,7 +1421,7 @@ static partial class Messages
     /// <summary>The server did not finish answering in {0} minutes.</summary>
     public static string RemoteTestTooLong => Get(nameof(RemoteTestTooLong));
 
-    /// <summary>The registration code must start with a key of {0} letters and digits (as on the site: K7QHM-2XARV-…).</summary>
+    /// <summary>The registration code must start with a key of {0} letters and digits (as in the Control Panel: K7QHM-2XARV...</summary>
     public static string MonitorCodeBad => Get(nameof(MonitorCodeBad));
 
     /// <summary>After «#» the code must have the fingerprint of the server key: 16 characters 0–9 and A–F (3F2A-91C0-77DE-0...</summary>
@@ -1445,7 +1445,7 @@ static partial class Messages
     /// <summary>the file is larger than {0} MB</summary>
     public static string MonitorDownloadTooBig => Get(nameof(MonitorDownloadTooBig));
 
-    /// <summary>The server did not accept the registration key. Check the code on the site (Settings → Agents) and enter it...</summary>
+    /// <summary>The server rejected the registration key. Check the code in the Control Panel under Connect → Desktop clien...</summary>
     public static string MonitorKeyRejected => Get(nameof(MonitorKeyRejected));
 
     /// <summary>the answer is not confirmed by the registration key</summary>
@@ -1478,7 +1478,7 @@ static partial class Messages
     /// <summary>The server approved this computer: reports and commands go now.</summary>
     public static string MonitorApproved => Get(nameof(MonitorApproved));
 
-    /// <summary>The server did not take the whole log of a run (too large): the report goes without it; the log can be requ...</summary>
+    /// <summary>The run log was too large for the server to accept. The report will be sent without it. You can request the...</summary>
     public static string MonitorLogTooLarge => Get(nameof(MonitorLogTooLarge));
 
     /// <summary>The web server did not take the whole log of a run (413 without a signature): the report goes without it. C...</summary>
@@ -1502,10 +1502,10 @@ static partial class Messages
     /// <summary>Command of the server {0}: {1} ({2}).</summary>
     public static string MonitorCommandNotDone => Get(nameof(MonitorCommandNotDone));
 
-    /// <summary>The computer is not connected to a monitoring server.</summary>
+    /// <summary>This computer is not connected to the CUSTOS Control Panel.</summary>
     public static string MonitorNotConnected => Get(nameof(MonitorNotConnected));
 
-    /// <summary>The server does not know this computer (it was deleted on the site?): registering again with the stored code.</summary>
+    /// <summary>The server does not recognize this computer. It may have been removed from the Control Panel. Registering a...</summary>
     public static string MonitorUnknownAgent => Get(nameof(MonitorUnknownAgent));
 
     /// <summary>The server asked to wait {0} s before the next request.</summary>
@@ -1514,10 +1514,10 @@ static partial class Messages
     /// <summary>the clock of this computer differs from the server by more than 5 minutes (server time {0}). Set the time r...</summary>
     public static string MonitorClockSkew => Get(nameof(MonitorClockSkew));
 
-    /// <summary>No connection to the monitoring server {0} for {1} min: {2}. The reports wait on this computer and will be ...</summary>
+    /// <summary>No connection to the Control Panel at {0} for {1} min. Reason: {2}. Reports are saved on this computer and ...</summary>
     public static string MonitorConnectionLost => Get(nameof(MonitorConnectionLost));
 
-    /// <summary>The connection to the monitoring server {0} is back after {1} min.</summary>
+    /// <summary>Connection to the Control Panel at {0} restored after {1} min.</summary>
     public static string MonitorConnectionRestored => Get(nameof(MonitorConnectionRestored));
 
     /// <summary>The server refused the report {0}: {1}. It is not sent again.</summary>
@@ -1526,13 +1526,13 @@ static partial class Messages
     /// <summary>{0}: {1}</summary>
     public static string MonitorStateDetail => Get(nameof(MonitorStateDetail));
 
-    /// <summary>Not connected to a monitoring server.</summary>
+    /// <summary>Not connected to the Control Panel.</summary>
     public static string MonitorStateOff => Get(nameof(MonitorStateOff));
 
     /// <summary>The server address is set, but there is no registration code: paste the connection line in the settings.</summary>
     public static string MonitorStateNoCode => Get(nameof(MonitorStateNoCode));
 
-    /// <summary>Connecting to the monitoring server…</summary>
+    /// <summary>Connecting to the Control Panel…</summary>
     public static string MonitorStateConnecting => Get(nameof(MonitorStateConnecting));
 
     /// <summary>The registration key was not accepted</summary>
@@ -1541,22 +1541,22 @@ static partial class Messages
     /// <summary>The answer of the server failed a check</summary>
     public static string MonitorStateRefused => Get(nameof(MonitorStateRefused));
 
-    /// <summary>The computer is registered and waits for approval on the site.</summary>
+    /// <summary>This computer is registered and awaiting approval in the Control Panel.</summary>
     public static string MonitorStatePending => Get(nameof(MonitorStatePending));
 
-    /// <summary>Connected to the monitoring server.</summary>
+    /// <summary>Connected to the Control Panel.</summary>
     public static string MonitorStateApproved => Get(nameof(MonitorStateApproved));
 
-    /// <summary>The computer is disabled on the site: it works on its own and only checks in now and then.</summary>
+    /// <summary>This computer is disabled in the Control Panel. It works independently and checks in occasionally.</summary>
     public static string MonitorStateDisabled => Get(nameof(MonitorStateDisabled));
 
-    /// <summary>The server does not take agents from the address of this computer (Settings → Security on the site)</summary>
+    /// <summary>The server does not accept agents from this address. Check Settings → Security in the Control Panel</summary>
     public static string MonitorStateForbidden => Get(nameof(MonitorStateForbidden));
 
     /// <summary>The clocks differ</summary>
     public static string MonitorStateClockSkew => Get(nameof(MonitorStateClockSkew));
 
-    /// <summary>No connection to the monitoring server</summary>
+    /// <summary>No connection to the Control Panel</summary>
     public static string MonitorStateOffline => Get(nameof(MonitorStateOffline));
 
     /// <summary>The task of the command is not an object.</summary>
@@ -1592,13 +1592,13 @@ static partial class Messages
     /// <summary>«{0}» is not an address of a server: it must start with http:// or https:// (http://custos.example.lan).</summary>
     public static string MonitorUrlBad => Get(nameof(MonitorUrlBad));
 
-    /// <summary>Monitoring server {0} set by {1}: registering.</summary>
+    /// <summary>Control Panel address set to {0} by {1}. Registering this computer.</summary>
     public static string MonitorConnectedBy => Get(nameof(MonitorConnectedBy));
 
-    /// <summary>The binding to the monitoring server was reset by {0}: the program works on its own.</summary>
+    /// <summary>Control Panel connection reset by {0}. The program now runs independently.</summary>
     public static string MonitorResetBy => Get(nameof(MonitorResetBy));
 
-    /// <summary>Only an administrator of this computer can connect it to a server or disconnect it.</summary>
+    /// <summary>Only an administrator of this computer can connect it to the Control Panel or disconnect it.</summary>
     public static string MonitorNotAllowed => Get(nameof(MonitorNotAllowed));
 
     /// <summary>The command has no «{0}».</summary>
@@ -1619,16 +1619,16 @@ static partial class Messages
     /// <summary>The password of the account {0} cannot be decrypted with the key of this agent: {1}</summary>
     public static string MonitorSecretUnreadable => Get(nameof(MonitorSecretUnreadable));
 
-    /// <summary>Task «{0}»: the change from the site replaced revision {1} made here ({2}); the site keeps that version.</summary>
+    /// <summary>Task «{0}»: an edit in the Control Panel replaced local revision {1} ({2}). The Control Panel retains that ...</summary>
     public static string MonitorTaskOverwritten => Get(nameof(MonitorTaskOverwritten));
 
-    /// <summary>Task «{0}» created from the site by {1}.</summary>
+    /// <summary>Task «{0}» created in the Control Panel by {1}.</summary>
     public static string MonitorTaskCreated => Get(nameof(MonitorTaskCreated));
 
-    /// <summary>Task «{0}» changed from the site by {1}.</summary>
+    /// <summary>Task «{0}» changed in the Control Panel by {1}.</summary>
     public static string MonitorTaskChanged => Get(nameof(MonitorTaskChanged));
 
-    /// <summary>Settings changed from the site: {0}.</summary>
+    /// <summary>Settings changed in the Control Panel: {0}.</summary>
     public static string MonitorSettingsChanged => Get(nameof(MonitorSettingsChanged));
 
     /// <summary>the log of this run is no longer kept on the computer</summary>
@@ -1649,7 +1649,7 @@ static partial class Messages
     /// <summary>the download failed: {0}</summary>
     public static string MonitorDownloadFailed => Get(nameof(MonitorDownloadFailed));
 
-    /// <summary>Downloading 7-Zip {0} from the monitoring server…</summary>
+    /// <summary>Downloading 7-Zip {0} from the Control Panel…</summary>
     public static string MonitorSevenZipDownloading => Get(nameof(MonitorSevenZipDownloading));
 
     /// <summary>version {0} is already installed</summary>
@@ -1661,7 +1661,7 @@ static partial class Messages
     /// <summary>another update is being installed</summary>
     public static string MonitorUpdateBusy => Get(nameof(MonitorUpdateBusy));
 
-    /// <summary>Downloading the update of CUSTOS to {0} from the monitoring server…</summary>
+    /// <summary>Downloading the update to CUSTOS {0} from the Control Panel…</summary>
     public static string MonitorUpdateDownloading => Get(nameof(MonitorUpdateDownloading));
 
     /// <summary>The update to {0} is checked; it is installed when the task in progress ends.</summary>
@@ -1751,7 +1751,7 @@ static partial class Messages
     /// <summary>Only administrators may update CUSTOS.</summary>
     public static string ProgramNotAllowed => Get(nameof(ProgramNotAllowed));
 
-    /// <summary>This computer is connected to a monitoring site: new versions of CUSTOS come from the site.</summary>
+    /// <summary>This computer receives CUSTOS updates through the Control Panel.</summary>
     public static string ProgramManagedBySite => Get(nameof(ProgramManagedBySite));
 
     /// <summary>Update CUSTOS using the system package manager.</summary>
@@ -1970,7 +1970,7 @@ static partial class Messages
     /// <summary>This package is CUSTOS for macOS; it is not installed on Windows.</summary>
     public static string MonitorPackageMac => Get(nameof(MonitorPackageMac));
 
-    /// <summary>CUSTOS for Windows 7 and 8.1 does not take 7-Zip from the site (the site keeps the 64-bit 7-Zip). Update 7z...</summary>
+    /// <summary>CUSTOS for Windows 7 and 8.1 cannot use the 64-bit 7-Zip available in the Control Panel. Update 7z.dll in t...</summary>
     public static string SevenZipRemoteNotInLegacy => Get(nameof(SevenZipRemoteNotInLegacy));
 
     /// <summary>{0} is not a 32-bit 7z.dll. CUSTOS for Windows 7 and 8.1 needs 7z.dll from the 32-bit 7-Zip (7zXXXX.exe, wi...</summary>

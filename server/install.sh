@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# CUSTOS Monitor: installs the monitoring site on a clean Debian or Ubuntu server, or updates an installed one.
+# CUSTOS Control Panel: installs the monitoring site on a clean Debian or Ubuntu server, or updates an installed one.
 # Copyright (C) 2026 CUSTOS contributors. Licensed under GPL-3.0.
 #
 #   bash install.sh             install: nginx, MariaDB, PHP, the site, cron; asks for the site address and the
@@ -43,7 +43,7 @@ usage() {
     cat <<'EOF'
 Usage: bash install.sh [options]
 
-Installs CUSTOS Monitor on a clean Debian 12/13 or Ubuntu 24.04/26.04 server, desktop editions too (a newer Debian
+Installs CUSTOS Control Panel on a clean Debian 12/13 or Ubuntu 24.04/26.04 server, desktop editions too (a newer Debian
 or Ubuntu asks whether to go on): nginx, MariaDB, PHP-FPM, the site in /var/www/custos (run by the user "custos"),
 its database and the cron job. With --update, updates a site that is already installed.
 
@@ -185,7 +185,7 @@ download_release() {
                 break;
             }
         }')
-    [ -n "$line" ] || die "No published CUSTOS Monitor release found on github.com/$REPO. Download custos-server-<version>.zip by hand and pass --package=FILE."
+    [ -n "$line" ] || die "No published CUSTOS Control Panel release found on github.com/$REPO. Download custos-server-<version>.zip by hand and pass --package=FILE."
     IFS=$'\t' read -r name url api_url sums_url sums_api_url <<< "$line"
     if [ -n "${GITHUB_TOKEN:-}" ]; then
         # A private repository serves release files only through the API.
@@ -201,13 +201,13 @@ download_release() {
     printf '%s\n' "$workdir/$name"
 }
 
-# Copies the package where the site user can read it and checks that it is a CUSTOS Monitor package.
+# Copies the package where the site user can read it and checks that it is a CUSTOS Control Panel package.
 prepare_package() {
     local source=$1 target="$workdir/custos-server.zip"
     [ "$source" = "$target" ] || cp "$source" "$target"
     chmod 644 "$target"
     unzip -l "$target" server/src/App.php > /dev/null 2>&1 \
-        || die "$source is not a CUSTOS Monitor package (no server/src/App.php inside)."
+        || die "$source is not a CUSTOS Control Panel package (no server/src/App.php inside)."
     printf '%s\n' "$target"
 }
 
@@ -227,7 +227,7 @@ if [ "$mode" = update ]; then
         dir=$(sed -n 's/^DIR=//p' "$STATE_FILE")
     fi
     [ -f "$dir/server/bin/migrate.php" ] \
-        || die "No CUSTOS Monitor in $dir (no server/bin/migrate.php). Give the folder that holds server/ with --dir=."
+        || die "No CUSTOS Control Panel in $dir (no server/bin/migrate.php). Give the folder that holds server/ with --dir=."
     [ "$user_given" = true ] || site_user=$(stat -c %U "$dir/server")
     if [ -z "$php_version" ] && [ -f "$STATE_FILE" ]; then
         php_version=$(sed -n 's/^PHP=//p' "$STATE_FILE")
@@ -281,7 +281,7 @@ if [ "$mode" = update ]; then
     if [ -f "$STATE_FILE" ] && [ -d "/etc/php/$php_version/fpm" ]; then
         service_reload "php$php_version-fpm" || true
     fi
-    say "Done: CUSTOS Monitor ${old:-?} -> $new. The version is shown at the bottom of every page of the site."
+    say "Done: CUSTOS Control Panel ${old:-?} -> $new. The version is shown at the bottom of every page of the site."
     exit 0
 fi
 
@@ -321,7 +321,7 @@ esac
 ok "System: ${PRETTY_NAME:-$ID $VERSION_ID}"
 
 if [ -f "$dir/server/config/config.php" ]; then
-    say "CUSTOS Monitor is already installed in $dir: checking and completing the installation. Settings, keys, the database and users stay. To update, use --update."
+    say "CUSTOS Control Panel is already installed in $dir: checking and completing the installation. Settings, keys, the database and users stay. To update, use --update."
 fi
 
 # The site address.
@@ -414,7 +414,7 @@ if [ -n "$old" ] && [ "$(printf '%s\n%s\n' "$old" "$new" | sort -V | tail -n 1)"
     warn "The site in $dir is $old, newer than the package ($new): its files are left as they are."
 else
     runuser -u "$site_user" -- unzip -o -q "$zip" -d "$dir"
-    ok "CUSTOS Monitor $new unpacked into $dir/server"
+    ok "CUSTOS Control Panel $new unpacked into $dir/server"
 fi
 
 config="$dir/server/config/config.php"
@@ -468,7 +468,7 @@ fi
 
 say "PHP-FPM and nginx"
 cat > "/etc/php/$php_version/fpm/pool.d/custos.conf" <<EOF
-; CUSTOS Monitor, written by install.sh
+; CUSTOS Control Panel, written by install.sh
 [custos]
 user = $site_user
 group = $site_user
@@ -500,7 +500,7 @@ if [ -f "$site_conf" ] && grep -q 'managed by Certbot' "$site_conf"; then
     ok "nginx site $site_conf has a certificate from Certbot and is left as it is"
 else
     cat > "$site_conf" <<EOF
-# CUSTOS Monitor, written by install.sh
+# CUSTOS Control Panel, written by install.sh
 server {
     listen 80$default_server;
 $listen_v6
@@ -552,7 +552,7 @@ else
 fi
 
 cron_line="* * * * * $site_user $php_bin $dir/server/bin/cron.php"
-printf '# CUSTOS Monitor background jobs, written by install.sh\n%s\n' "$cron_line" > /etc/cron.d/custos
+printf '# CUSTOS Control Panel background jobs, written by install.sh\n%s\n' "$cron_line" > /etc/cron.d/custos
 chmod 644 /etc/cron.d/custos
 as_site_user "$php_bin" bin/cron.php > /dev/null || warn "The first run of bin/cron.php failed; see $dir/server/var/log."
 ok "Cron job /etc/cron.d/custos runs bin/cron.php every minute"
@@ -572,16 +572,16 @@ if [ "$https" = true ]; then
 fi
 
 mkdir -p "$(dirname "$STATE_FILE")"
-printf '# Written by the CUSTOS Monitor install.sh; used by install.sh --update.\nDIR=%s\nPHP=%s\n' "$dir" "$php_version" > "$STATE_FILE"
+printf '# Written by the CUSTOS Control Panel install.sh; used by install.sh --update.\nDIR=%s\nPHP=%s\n' "$dir" "$php_version" > "$STATE_FILE"
 
 connection=$(sed -nE 's/^[[:space:]]*Connection string:[[:space:]]+//p' "$workdir/install.txt" | tail -n 1)
 cat <<EOF
 
-==> CUSTOS Monitor is installed
+==> CUSTOS Control Panel is installed
 
   Site:               $url
   Connection string:  ${connection:-on the site, Settings → Connecting agents}
-                      (paste it into the program: Settings → Monitoring server)
+                      (paste it into the program: Settings → Control Panel, or Monitoring server in 1.x)
   Files:              $dir/server (settings in config/config.php, keys in config/keys)
   Database:           $DB_NAME, user $DB_USER, password in config/config.php
   Update later:       bash install.sh --update

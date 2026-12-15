@@ -8,7 +8,7 @@ zabbix_export:
       template: 'CUSTOS by HTTP'
       name: 'CUSTOS by HTTP'
       description: |
-        Monitoring of CUSTOS backups through CUSTOS Monitor (the PHP site).
+        Backup monitoring through CUSTOS Control Panel.
         One HTTP request a minute (/api/zabbix/status) feeds every item; machines and tasks are discovered once an hour.
         Set the host macros {$CUSTOS.URL} (site address without a trailing slash) and {$CUSTOS.TOKEN} (Settings → Zabbix and wall screen).
         status_code of a task: 0 ok, 1 running or paused, 2 warning or anomaly, 3 missed while the machine was off, 4 no recent successful copy, 5 missed, 6 error, 9 disabled or not run yet.
@@ -456,4 +456,4 @@ zabbix_export:
           description: 'Zabbix token from the site: Settings → Zabbix and wall screen.'
         - macro: '{$CUSTOS.URL}'
           value: 'http://custos.lan'
-          description: 'Address of the monitoring site without a trailing slash, as in config.php.'
+          description: 'Address of CUSTOS Control Panel without a trailing slash, as in config.php.'

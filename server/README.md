@@ -1,20 +1,23 @@
-# CUSTOS Monitor
+# CUSTOS Control Panel
 
-The monitoring server for CUSTOS backup agents: PHP 8.3+ without a framework, MariaDB 10.11+ (or MySQL 8.0+),
-nginx with PHP-FPM. The specification is `docs/CUSTOS-monitor.md`, the agent protocol is `docs/protocol.md`.
+Use the panel to manage and monitor CUSTOS backup agents. On GitHub, look for **CUSTOS Control Panel**
+for version 2.0 and later or **CUSTOS Monitor** for version 1.x.
+
+The panel runs on PHP 8.3+ without a framework, MariaDB 10.11+ (or MySQL 8.0+) and nginx with PHP-FPM.
+See `docs/CUSTOS-monitor.md` for the specification and `docs/protocol.md` for the agent protocol.
 For CloudPanel or plain nginx, see [INSTALL.md](INSTALL.md) (Russian) or [INSTALL.en.md](INSTALL.en.md) (English).
-On Windows 10 or 11 x64, use the [offline Monitor installer](https://github.com/openpass1/custos/blob/main/packaging/windows-monitor/README.md).
+On Windows 10 or 11 x64, use the [offline CUSTOS Control Panel installer](https://github.com/openpass1/custos/blob/main/packaging/windows-monitor/README.md).
 For the Optimization calendar, schedule planner and backup verification, see the [operator guide](INSTALL.en.md#shared-storage-load).
 
 Open the task editor to configure path shortening for supported plain file backups. The task page shows the current
-path check once the agent reports it, including unresolved conflicts and incomplete checks. Monitor 1.5.4 can set
+path check once the agent reports it, including unresolved conflicts and incomplete checks. CUSTOS Monitor 1.5.4 can set
 shortening on clients starting with 1.7.2. Path check reports require client 1.7.3 or Windows Legacy 1.1.3.
 
-An agent can send the optional integer `task_revision` on each destination in `agent/inventory`. Monitor ignores
+An agent can send the optional integer `task_revision` on each destination in `agent/inventory`. The panel ignores
 entries for a different revision or a removed destination, keeping entries for other tasks in the same report.
 Older agents still work. For local folders and UNC shares their reported path also protects against a delayed
 inventory after a move. Other stores report a display label, so detecting a delayed report reliably needs the
-revision. After upgrading Monitor, refresh inventory to bind existing checks and free space to each destination.
+revision. After upgrading the panel, refresh inventory to bind existing checks and free space to each destination.
 
 Stage 1 is done: login, users, CSRF, login rate limiting, IP allow-lists, audit log, server keys, the whole agent
 API with signed requests and responses, machine approval, the machine page, run history and run logs.
@@ -38,7 +41,7 @@ default), CSV export of runs, the Zabbix endpoints with the template in `zabbix/
 the English interface and the site icon. Database dumps reported by agents (`databases` in `runs/finish`) are kept and
 shown on the run page; tasks that only dump databases need no file sources.
 
-Monitor also recognises Microsoft SQL Server, SQLite, Firebird, Oracle Database (schema exports) and MongoDB in
+The panel also recognises Microsoft SQL Server, SQLite, Firebird, Oracle Database (schema exports) and MongoDB in
 task summaries and run reports. Configure the database sources on the client. The web editor keeps those settings
 when editing the rest of the task. Templates use the target machine's own account IDs and encrypted secrets.
 Legacy receives only tasks using the original MySQL, MariaDB and PostgreSQL providers. A mixed task is never

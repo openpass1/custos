@@ -10,6 +10,7 @@
  * Every block that the agent changes is a live part (data-part): the page refreshes it by itself (app.js).
  */
 use Custos\Domain\Agents;
+use Custos\Domain\TaskEdits;
 
 $machine = $agent; // the live parts below replace $agent with the board's copy of the machine
 $online = $state['online'];
@@ -34,7 +35,8 @@ $post = function (string $action, string $label, string $class, ?string $iconNam
         . ($iconName === null ? '' : icon($iconName)) . e($label) . '</button></form>';
 };
 ?>
-<p class="crumbs"><a href="<?= e(url('/agents')) ?>"><?= e(t('agents.title')) ?></a></p>
+<p class="crumbs"><a href="<?= e(url('/agents')) ?>" data-list-return><?= e(t('agents.title')) ?></a> ·
+    <a href="<?= e(url('/tasks')) ?>" data-list-return><?= e(t('tasks.list.link')) ?></a></p>
 <div data-part="head">
 <div class="page-head">
     <h1><?= e($name) ?>
@@ -53,7 +55,11 @@ $post = function (string $action, string $label, string $class, ?string $iconNam
             <?= $post('delete', t('agents.action.reject'), 'danger', null, t('agents.confirm.reject', ['name' => $name])) ?>
         <?php else: ?>
             <?php if ($approved): ?>
-                <a class="button-link primary" href="<?= e(url($base . '/tasks/new')) ?>"><?= icon('plus') ?><?= e(t('agent.action.add_task')) ?></a>
+                <?php if (TaskEdits::remoteEditOff($agent)): ?>
+                    <span class="note"><?= e(t('tasks.read_only')) ?></span>
+                <?php else: ?>
+                    <a class="button-link primary" href="<?= e(url($base . '/tasks/new')) ?>"><?= icon('plus') ?><?= e(t('agent.action.add_task')) ?></a>
+                <?php endif ?>
                 <a class="button-link" href="<?= e(url($base . '/settings')) ?>"><?= icon('sliders') ?><?= e(t('agent.action.settings')) ?></a>
             <?php else: ?>
                 <?= $post('enable', t('agents.action.enable'), '', 'power') ?>

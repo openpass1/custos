@@ -1,22 +1,24 @@
 <?php
 /**
  * @var list<array> $tasks tasks from the board with group and agent, in list order @var array<string, int> $counts by group
- * @var bool $hasAgents
+ * @var array $agents @var bool $hasAgents
  *
  * All tasks of all machines, opened from the "Tasks" tile of the dashboard. The quick choices are the parts of that
  * tile (plus the disabled tasks, which the tile does not count); they and the search work in the page (app.js), and
  * the choices and the list are live parts.
  */
+use Custos\Domain\ApplicationTasks;
 use Custos\Http\Web\Controller\TasksController;
 
+include __DIR__ . '/_actions.php';
 $dots = ['' => '', 'bad' => 'bad', 'warning' => 'warn', 'running' => 'info', 'other' => 'muted', 'ok' => 'ok', 'disabled' => ''];
 ?>
-<h1><?= e(t('tasks.list.title')) ?></h1>
+<?php $taskView = true; include __DIR__ . '/../agents/_views.php'; ?>
 
 <?php if ($tasks === []): ?>
     <div data-part="list">
         <p class="empty"><?= e(t($hasAgents ? 'tasks.list.empty' : 'agents.empty')) ?>
-            <?php if (!$hasAgents): ?><a href="<?= e(url('/settings')) ?>"><?= e(t('agents.empty.link')) ?></a><?php endif ?></p>
+            <?php if (!$hasAgents): ?><a href="<?= e(url('/install')) ?>"><?= e(t('agents.empty.link')) ?></a><?php endif ?></p>
     </div>
 <?php else: ?>
     <div class="list-tools" data-list-filter="task-list">
@@ -29,7 +31,6 @@ $dots = ['' => '', 'bad' => 'bad', 'warning' => 'warn', 'running' => 'info', 'ot
         </div>
         <div class="list-tools-end">
             <input type="search" class="list-search" data-list-search placeholder="<?= e(t('tasks.list.search')) ?>" aria-label="<?= e(t('tasks.list.search')) ?>">
-            <a href="<?= e(url('/agents')) ?>"><?= e(t('tasks.list.machines')) ?></a>
         </div>
     </div>
 
@@ -45,13 +46,15 @@ $dots = ['' => '', 'bad' => 'bad', 'warning' => 'warn', 'running' => 'info', 'ot
                         <th><?= e(t('tasks.col.schedule')) ?></th>
                         <th><?= e(t('tasks.col.last_run')) ?></th>
                         <th><?= e(t('tasks.col.next')) ?></th>
+                        <th><span class="visually-hidden"><?= e(t('agent.actions')) ?></span></th>
                     </tr>
                     </thead>
                     <tbody data-group>
                     <?php foreach ($tasks as $task): ?>
                         <?php
                         $agent = $task['agent'];
-                        $summary = task_summary($task['def'], \Custos\Domain\ApplicationTasks::check($agent, $task));
+                        $check = ApplicationTasks::check($agent, $task);
+                        $summary = task_summary($task['def'], $check);
                         $running = in_array($task['status'], ['running', 'paused'], true);
                         $search = mb_strtolower(implode(' ', [$task['name'], $agent['name'], $agent['hostname'], (string) $agent['group_name']]));
                         ?>
@@ -83,6 +86,7 @@ $dots = ['' => '', 'bad' => 'bad', 'warning' => 'warn', 'running' => 'info', 'ot
                                 <?php endif ?>
                             </td>
                             <td class="nowrap" data-label="<?= e(t('tasks.col.next')) ?>"><?= e(fmt_unix($task['next_at'])) ?></td>
+                            <td class="row-actions card-end"><?php $taskActions($agent, $task, $check, 'tasks'); ?></td>
                         </tr>
                     <?php endforeach ?>
                     </tbody>

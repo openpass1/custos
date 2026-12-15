@@ -1,6 +1,6 @@
 {
     "name": "custos/monitor",
-    "description": "CUSTOS Monitor: central monitoring and management of CUSTOS backup agents",
+    "description": "CUSTOS Control Panel for managing and monitoring CUSTOS backup agents",
     "type": "project",
     "license": "GPL-3.0-only",
     "require": {

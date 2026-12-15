@@ -1,4 +1,4 @@
-/* CUSTOS Monitor in Material Design 3.
+/* CUSTOS Control Panel in Material Design 3.
    Colours: the M3 "tonal spot" scheme of the site's blue (#2457c5) with neutral grey surfaces (its neutral palettes at
    chroma 0 and 2, without the blue-violet tint), the same "neutral grey" as the trial Windows window; green and amber
    are harmonised to the blue for "ok" and "warning". Four more schemes of the program window (graphite, blue, warm,
@@ -1114,6 +1114,18 @@ h2.with-link { display: flex; flex-wrap: wrap; align-items: baseline; justify-co
 .tabs a:active { background: color-mix(in srgb, var(--md-on-surface) 12%, transparent); }
 .tabs a.active { color: var(--md-primary); }
 .tabs a.active::after { content: ""; position: absolute; left: 12px; right: 12px; bottom: 0; height: 3px; border-radius: 3px 3px 0 0; background: var(--md-primary); }
+.fleet-head { margin-bottom: 16px; }
+.fleet-views { margin: 0; border: 0; }
+.fleet-views a { padding: 0 12px; font-size: clamp(18px, 2.2vw, 24px); font-weight: 400; }
+.fleet-views h1 { font: inherit; }
+.fleet-views a.active { font-weight: 500; }
+.fleet-picker > .dropdown-menu { max-height: min(52vh, 26rem); max-width: min(24rem, 85vw); overflow: auto; overscroll-behavior: contain; white-space: normal; }
+.fleet-picker > .dropdown-menu > strong { padding: 8px 16px; }
+.fleet-picker .menu-item { flex: none; flex-wrap: wrap; white-space: normal; overflow-wrap: anywhere; padding-block: 8px; gap: 2px 8px; }
+.fleet-picker .menu-item small { color: var(--md-on-surface-variant); }
+.fleet-picker .menu-item .badge { margin-left: auto; }
+.crumbs details.fleet-picker > summary { --btn-bg: transparent; --btn-fg: var(--md-primary); min-height: 36px; padding: 0 8px; gap: 4px; }
+.crumbs details.fleet-picker { margin-left: auto; }
 
 .pager { display: flex; flex-wrap: wrap; gap: 4px; margin: 16px 0; }
 .pager a, .pager span { display: inline-flex; align-items: center; justify-content: center; min-width: 36px; height: 36px; padding: 0 8px; border-radius: 18px;
@@ -1282,7 +1294,7 @@ a.heat:hover { position: relative; z-index: 1; transform: scale(1.25); outline: 
 .list-tools { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px 16px; margin-bottom: 16px; }
 .list-tools-end { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; }
 .list-tools-end form { display: inline-flex; margin: 0; }
-input.list-search { width: 15rem; max-width: 100%; }
+input.list-search { width: 18rem; max-width: 100%; }
 .versions-grid { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); gap: 0 16px; align-items: start; }
 .machine-list { display: flex; flex-direction: column; gap: 6px; width: 100%; max-height: 320px; overflow-y: auto; padding: 10px 14px; border: 1px solid var(--md-outline-variant); border-radius: 12px; }
 form.stack .machine-list label { flex-direction: row; }

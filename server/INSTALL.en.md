@@ -1,8 +1,10 @@
-# Installing CUSTOS Monitor on CloudPanel, step by step
+# Installing CUSTOS Control Panel on CloudPanel, step by step
 
 [Русская версия](INSTALL.md)
 
-On Windows 10 or 11 x64, download `CUSTOS-Monitor-Setup-<version>-x64.exe` from the **CUSTOS Monitor** release. Setup works offline. To connect agents from other computers, select local-network access in the installer. [Install and upgrade Monitor on Windows](https://github.com/openpass1/custos/blob/main/packaging/windows-monitor/README.md)
+Starting with version 2.0, GitHub releases are named **CUSTOS Control Panel**. For 1.x releases, look for **CUSTOS Monitor**.
+
+On Windows 10 or 11 x64, download `CUSTOS-Monitor-Setup-<version>-x64.exe` from the panel release. The **CUSTOS Control Panel** installer works offline. To connect agents from other computers, select local-network access in the installer. [Install and upgrade the panel on Windows](https://github.com/openpass1/custos/blob/main/packaging/windows-monitor/README.md)
 
 On a clean Debian 12/13 or Ubuntu 24.04/26.04 server, use the [installer for systems without CloudPanel](#without-cloudpanel). For CloudPanel, follow the steps below.
 
@@ -27,7 +29,7 @@ Two rules:
 
 ## Part 1. Download the package (on your computer)
 
-**Step 1.** Open the releases page: https://github.com/openpass1/custos/releases. Find the latest **CUSTOS Monitor** release (not "CUSTOS for Windows"), open **Assets** and download `custos-server-X.Y.Z.zip`, where X.Y.Z is the version.
+**Step 1.** Open the releases page: https://github.com/openpass1/custos/releases. Find the latest **CUSTOS Control Panel** release (**CUSTOS Monitor** for 1.x), open **Assets** and download `custos-server-X.Y.Z.zip`, where X.Y.Z is the version.
 
 ✅ A file such as `custos-server-1.5.2.zip` is downloaded. Do not unpack it on your computer.
 
@@ -177,7 +179,7 @@ Add a cron job that runs every minute:
   * * * * * /usr/bin/php8.4 /home/custos/htdocs/custos.lan/server/bin/cron.php
 ```
 
-The **Connection string** contains the server address and registration code. Paste it into the monitoring settings on the agent. Later, you can copy it again from **Connect**.
+The **Connection string** contains the server address and registration code. In the client settings, paste it under **Control Panel**. In 1.x clients, this section is called **Monitoring server**. Later, you can copy it again from **Connect**.
 
 If a line starts with `[error]`, fix what it says and run `php8.4 bin/install.php --language=en` again. Running it again breaks nothing.
 
@@ -267,7 +269,7 @@ nginx -T 2>/dev/null | grep client_max_body_size
 
 **Connect an agent.** Open **Connect** or choose **Machines → Add a machine**. Under **Desktop client**, copy the
 connection string for Windows, macOS or [Linux Desktop](../client/linux/desktop/README.md#connect-to-custos-monitor).
-Paste it into the monitoring settings on the agent. For a headless Linux server, save the
+In the client settings, paste it under **Control Panel** (**Monitoring server** in 1.x). For a headless Linux server, save the
 `custos-linux-<version>.zip` package under **Updates**, then run the command from **Headless Linux server** on
 the server. Approve the machine under **Machines**. [Linux agent requirements and commands](../client/README.md#custos-for-linux)
 
@@ -279,27 +281,27 @@ the server. Approve the machine under **Machines**. [Linux agent requirements an
 
 Open **Optimization**. The **Storage** filter defaults to **All storage**. Select a destination, such as your NAS. The selection carries over between **Load calendar**, **Schedule planner** and **Duration**.
 
-**Load calendar.** The calendar shows reported runs for the past 30 days and a 90-day forecast starting today. Day indicators flag runs, overlaps or gaps of up to 10 minutes on shared storage, and runs past the end of the backup window. Select a date to see the runs on a timeline in Monitor's time zone. Each bar spans the whole run, from preparation through verification. The forecast estimates duration from the median of up to seven recent successful runs of the same backup type in the past 90 days. If there is no estimate, only the start is shown. Under **Backup window**, drag the sliders or enter hours and minutes, then select **Save**. The window can cross midnight. Matching start and end times mean all day.
+**Load calendar.** The calendar shows reported runs for the past 30 days and a 90-day forecast starting today. Day indicators flag runs, overlaps or gaps of up to 10 minutes on shared storage, and runs past the end of the backup window. Select a date to see the runs on a timeline in the panel's time zone. Each bar spans the whole run, from preparation through verification. The forecast estimates duration from the median of up to seven recent successful runs of the same backup type in the past 90 days. If there is no estimate, only the start is shown. Under **Backup window**, drag the sliders or enter hours and minutes, then select **Save**. The window can cross midnight. Matching start and end times mean all day.
 
-**Schedule planner.** You can change start times for enabled tasks that run on a daily, weekly or monthly schedule. Manual and interval tasks have no fixed start time. To send changes, approve the machine in Monitor and enable **Allow the server to change tasks** in the agent settings. The command requires standard agent 1.6.2 or later, or Windows Legacy 1.1.1 or later.
+**Schedule planner.** You can change start times for enabled tasks that run on a daily, weekly or monthly schedule. Manual and interval tasks have no fixed start time. To send changes, approve the machine in the panel and enable **Allow the server to change tasks** in the agent settings. The command requires standard agent 1.6.2 or later, or Windows Legacy 1.1.1 or later.
 
 1. Select the machines and choose **Arrange selected**. The arrow beside a machine arranges its tasks. The arrow beside a single start arranges just that start. To set a time yourself, expand the machine and drag the marker on its 24-hour ruler or enter the exact time. The ruler uses the machine's local time. Hover over the task name or focus it to see its schedule, time zone and estimated duration.
-2. Review the draft. Monitor checks the next 90 days against the backup window, other runs on the machine and the shared storage used by the task. If the duration is unknown or the run does not fit, the planner shows the reason below the list. Choose **Reset draft** to start over.
+2. Review the draft. The panel checks the next 90 days against the backup window, other runs on the machine and the shared storage used by the task. If the duration is unknown or the run does not fit, the planner shows the reason below the list. Choose **Reset draft** to start over.
 3. Select **Apply changes**, compare the old and new times and confirm. The days and frequency stay the same. Check the command status for each task. If someone has since edited the task on the machine, the agent keeps that edit.
 
-For the latest change, choose **Undo changes** in the notification or under **Latest schedule changes** in the planner. Monitor cancels commands still in the queue and sends a reverse command for edits already applied. Later, open **Settings → Schedule change history**. It keeps the last three changes for each machine and the last three bulk changes. Expand an entry, compare the current and previous times, choose **Restore** and confirm. If a schedule has changed since you opened the page or another command is still pending, refresh the page and check the schedules before retrying.
+For the latest change, choose **Undo changes** in the notification or under **Latest schedule changes** in the planner. The panel cancels commands still in the queue and sends a reverse command for edits already applied. Later, open **Settings → Schedule change history**. It keeps the last three changes for each machine and the last three bulk changes. Expand an entry, compare the current and previous times, choose **Restore** and confirm. If a schedule has changed since you opened the page or another command is still pending, refresh the page and check the schedules before retrying.
 
 **Duration.** Find tasks whose latest successful run took at least 25% and five minutes longer than usual. The comparison needs at least three previous successful runs of the same backup type. The report shows the source sizes and the number of other tasks running at the same time.
 
-**Backup verification.** This tab lists every task that verifies new or stored copies, including local destinations. For each destination, check the last successful write, the creation date of the newest verified copy, the date of the last successful verification and how many copies failed verification. **No report** means Monitor has no data for that field.
+**Backup verification.** This tab lists every task that verifies new or stored copies, including local destinations. For each destination, check the last successful write, the creation date of the newest verified copy, the date of the last successful verification and how many copies failed verification. **No report** means the panel has no data for that field.
 
 **Settings → Group destinations.** Network folders on the same host are already grouped. If machines reach one NAS by hostname, IP address or a mount, assign those entries the same group name and save each entry. The calendar and planner will then account for them as one NAS.
 
 ## Part 9. Telegram and email notifications (optional)
 
-Monitor sends one message when a problem opens. Causes include a failed task, a scheduled run missed while the machine was on, a storage destination projected to fill up, or a Linux volume without space for a snapshot.
+The panel sends one message when a problem opens. Causes include a failed task, a scheduled run missed while the machine was on, a storage destination projected to fill up, or a Linux volume without space for a snapshot.
 
-Open **Problems** to see the machine, task, dates and notification status. Viewing the page clears the unread count for your account. Another occurrence will appear in the count again. When a task runs successfully or with warnings after a failure, Monitor moves its failure record to **Closed**. To delete an individual record for all users, select **Delete** and confirm. A new failure will create a new record.
+Open **Problems** to see the machine, task, dates and notification status. Viewing the page clears the unread count for your account. Another occurrence will appear in the count again. When a task runs successfully or with warnings after a failure, the panel moves its failure record to **Closed**. To delete an individual record for all users, select **Delete** and confirm. A new failure will create a new record.
 
 **Telegram.**
 
@@ -426,23 +428,25 @@ If the error is different, send its full text or a screenshot.
 
 On **Updates**, choose **Stable** or **Preview** under **GitHub release channel** and select **Save channel**.
 Stable is the default. Preview also includes published pre-releases. Both skip drafts. Switching to Stable
-cancels a queued Monitor pre-release update that has yet to start. Choose which stored packages to deploy
+cancels a queued pre-release update for the panel that has yet to start. Choose which stored packages to deploy
 separately under **For deployment**.
 
-### Update Monitor itself
+<a id="update-monitor-itself"></a>
 
-**Monitor on Windows.** Run the new EXE as an administrator. Setup keeps the database, settings, server keys and machine registrations. [Upgrade on Windows](https://github.com/openpass1/custos/blob/main/packaging/windows-monitor/README.md)
+### Update the panel
 
-**From the site.** Once a day the site looks at the CUSTOS releases on GitHub, and the bell tells about a new version.
+**On Windows.** Run the new CUSTOS Control Panel installer as an administrator. Setup keeps the database, settings, server keys and machine registrations. [Upgrade on Windows](https://github.com/openpass1/custos/blob/main/packaging/windows-monitor/README.md)
 
-1. Open Management → Updates. The "Monitoring site" block shows the installed version and the released one; "What is new" leads to the release page.
-2. Press **Update the site to X.Y.Z** and confirm.
+**In a browser.** The panel checks GitHub for new CUSTOS releases once a day. The bell notifies you when a new version is available.
 
-✅ Within a minute cron starts the update. For about a minute the site shows "The site is being updated", then it opens by itself; the new version is shown at the bottom of the page, and the "Monitoring site" block says "The site was updated from … to …".
+1. Open Management → Updates. The **Control Panel** section shows the installed and available versions. In 1.x this section is called **Monitoring site**. "What is new" opens the release page.
+2. Press **Update the control panel to X.Y.Z** and confirm.
 
-What happens meanwhile: the site downloads the package and checks its checksum, checks the PHP version, disk space and file permissions, moves the old files to `server/var/update/backup`, puts the new ones in place, applies the database migrations and checks that the new version works. If the migrations change tables, a copy of those tables is taken first. On any error the site puts the old files and tables back by itself and says in the "Monitoring site" block what happened (details under "Steps"). While the site shows the maintenance page, agents are told "being updated" and try again in a minute; their reports are not lost.
+✅ Within a minute cron starts the update. For about a minute the site shows "The control panel is being updated", then it opens by itself. The new version appears at the bottom of the page, and the **Control Panel** section says "The control panel was updated from … to …".
 
-- **A server without internet:** download `custos-server-X.Y.Z.zip` from the releases page on your computer. In the "Monitoring site" block unfold "Update from a file", choose the file and press **Upload and update**. The daily check of the releases can be turned off in the same block.
+The panel downloads the package and checks its checksum, checks the PHP version, disk space and file permissions, moves the old files to `server/var/update/backup`, puts the new ones in place, applies the database migrations and checks that the new version works. If the migrations change tables, a copy of those tables is taken first. If an error occurs, the panel restores the previous files and tables and reports the error under **Control Panel**. See "Steps" for details. While the site shows the maintenance page, agents are told "being updated" and try again in a minute without losing their reports.
+
+- **A server without internet:** download `custos-server-X.Y.Z.zip` from the releases page on your computer. Under **Control Panel**, expand "Update from a file", choose the file and press **Upload and update**. The daily check of the releases can be turned off in the same block.
 - If cron does not work, the update does not start, and the page says so. Fix cron (step 12) or update over SSH.
 - If the site says "No permission to change …", some files were once unpacked as root. Run the command the site shows (`chown -R …`) as root and press the button again.
 
@@ -453,7 +457,7 @@ cd ~/htdocs/custos.lan/server
 php8.4 bin/update.php
 ```
 
-The script uses the same GitHub release channel as the site. It shows the installed and the new version and asks `Update the site to X.Y.Z? [y/N]`. Answer `y` and press Enter.
+The script uses the same GitHub release channel as the site. It shows the installed and the new version and asks `Update the control panel to X.Y.Z? [y/N]`. Answer `y` and press Enter.
 
 ✅ At the end: `[ok] The site is updated: … -> …`. The script does the same as the button on the site and puts the old version back by itself on an error, too.
 
@@ -464,7 +468,7 @@ The script uses the same GitHub release channel as the site. It shows the instal
   ```
   Replace `X.Y.Z` with the version of the downloaded ZIP.
 - **Return to the previous version** (the one installed before the last update): `php8.4 bin/update.php --rollback`. If the update changed database tables, the script lists them and warns that what was written to them after the update is lost.
-- **The site keeps showing "The site is being updated".** Wait 2 minutes: if the update was interrupted (for example, the server was restarted), cron puts the old version back by itself. If the page stays, run `php8.4 bin/update.php --check` in the `server` folder and send what it prints.
+- **The site keeps showing "The control panel is being updated".** Wait 2 minutes: if the update was interrupted (for example, the server was restarted), cron puts the old version back by itself. If the page stays, run `php8.4 bin/update.php --check` in the `server` folder and send what it prints.
 
 **If you already extracted the archive over an existing installation.** Update the database schema after replacing the files. As the site user, open the site's `server` directory and run:
 
@@ -486,11 +490,11 @@ Downloading a package, assigning it for deployment and sending the update comman
    containing `manifest.json`. Get the package from a release that includes files for the platform.
 2. If the version is not yet assigned, select **Assign <version>** in the table or under **Stored files**. Check the **For deployment** column.
 3. Under **Machines**, choose all outdated machines, individual machines or a group, then select **Update CUSTOS**. Checking a machine in the table switches the target to the selected machines.
-   Monitor picks the assigned package for each edition. It skips machines already on that version or a newer
+   The panel picks the assigned package for each edition. It skips machines already on that version or a newer
    one. Check the command result and the reported version in the machine table.
 
-Monitor shows download progress and the result in the package row. The list refreshes automatically.
-If the connection drops, Monitor checks the stored files before you decide whether to retry.
+The panel shows download progress and the result in the package row. The list refreshes automatically.
+If the connection drops, the panel checks the stored files before you decide whether to retry.
 
 **Example for Linux Desktop installed with DEB/RPM.** In the **Linux** row, download and assign the shared
 `custos-linux-<version>.zip` from a release that includes Linux Desktop packages. Check for **Agent and Desktop**
@@ -499,12 +503,12 @@ Select the machine and choose **Update CUSTOS**. The client downloads the matchi
 from GitHub Releases and verifies its size and SHA-256 against the metadata in the ZIP.
 
 If the machine cannot reach GitHub, install the downloaded DEB/RPM locally. An upgrade from 1.5.0 or earlier
-also requires an initial local installation. For a service installed separately from an archive, this Monitor
+also requires an initial local installation. For a service installed separately from an archive, this panel
 command updates only the service. [Linux Desktop guide](../client/linux/desktop/README.md#update-or-remove-the-package)
 
 **First installation.** Open **Installers for new machines** to download the Windows EXE, macOS PKG or
-Linux Desktop DEB/RPM to the server. Monitor fetches only missing files for the selected release.
-Command-line installation of the Linux agent uses the ZIP. For an offline Monitor, use **Upload a file**
+Linux Desktop DEB/RPM to the server. The panel fetches only missing files for the selected release.
+Command-line installation of the Linux agent uses the ZIP. For an offline panel, use **Upload a file**
 with the original EXE, PKG, DEB or RPM filename. **Connect → Desktop client** offers the newest locally saved
 installer for each format and architecture. Use **Stored files → Client installers** to remove individual installers. Saving or deleting
 an installer does not change the update ZIP assigned to registered machines.
@@ -521,13 +525,13 @@ newest stored installer to machines running the standard Windows client.
 
 Keep a record of the site URL and the nginx and cron configuration. For HTTPS, keep a valid certificate and key or arrange to issue a new certificate for the same name.
 
-To move Monitor or recover after a server loss, use the [Monitor recovery guide](RECOVERY.en.md).
+To move the panel or recover after a server loss, use the [panel recovery guide](RECOVERY.en.md).
 
 ## Without CloudPanel
 
 ### Debian and Ubuntu: one command
 
-On a clean Debian 12, Debian 13, Ubuntu 24.04 or Ubuntu 26.04 server (the desktop edition works too), the script `install.sh` installs everything: nginx, MariaDB, PHP, the site user `custos`, the database with a random password, `config.php`, the nginx site and cron. Download `install.sh` and `SHA256SUMS.txt` from the same current **CUSTOS Monitor** [release](https://github.com/openpass1/custos/releases). On Debian, log in as root (`su -`) before entering the download directory and omit `sudo`. On Ubuntu, enter the download directory and use `sudo` as shown:
+On a clean Debian 12, Debian 13, Ubuntu 24.04 or Ubuntu 26.04 server (the desktop edition works too), the script `install.sh` installs everything: nginx, MariaDB, PHP, the site user `custos`, the database with a random password, `config.php`, the nginx site and cron. Download `install.sh` and `SHA256SUMS.txt` from the same current **CUSTOS Control Panel** [release](https://github.com/openpass1/custos/releases) (**CUSTOS Monitor** for 1.x). On Debian, log in as root (`su -`) before entering the download directory and omit `sudo`. On Ubuntu, enter the download directory and use `sudo` as shown:
 
 ```bash
 awk '$2 == "install.sh"' SHA256SUMS.txt | sha256sum --check - &&
@@ -536,10 +540,10 @@ awk '$2 == "install.sh"' SHA256SUMS.txt | sha256sum --check - &&
 
 The script asks for the site address (it suggests `http://server-IP`) and the login and password of the first administrator.
 
-✅ At the end, a block `CUSTOS Monitor is installed`: the site address, the connection string for the program, where the files are. The site is in `/var/www/custos/server`, the database password is in `config/config.php`.
+✅ When installation finishes, the script shows the panel address, the client connection string and the file locations. The site is in `/var/www/custos/server`, the database password is in `config/config.php`.
 
 - Running it again is safe: settings, keys, the database and users stay.
-- Updating: with "Update the site to …" under Updates, or `sudo bash install.sh --update`. The script downloads the newest release, checks its SHA-256 and installs it with `bin/update.php`, like the button of the site: if anything fails, the old version comes back by itself. Without access to GitHub: `sudo bash install.sh --update --package=custos-server-1.5.2.zip`.
+- Updating: with "Update the control panel to …" under Updates, or `sudo bash install.sh --update`. The script downloads the newest release, checks its SHA-256 and installs it with `bin/update.php`, like the button of the site: if anything fails, the old version comes back by itself. Without access to GitHub: `sudo bash install.sh --update --package=custos-server-1.5.2.zip`.
 - HTTPS: if the site has a public name that points to this server, add `--https`. The Let's Encrypt certificate renews by itself.
 - If the server cannot reach GitHub, download the package (step 1), put it next to the script and run `sudo bash install.sh --package=custos-server-1.5.2.zip` (with the name of your file).
 - All options: `bash install.sh --help`.
