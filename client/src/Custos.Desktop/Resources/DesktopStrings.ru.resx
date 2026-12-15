@@ -16,6 +16,18 @@
   <data name="Tasks" xml:space="preserve">
     <value>Задания</value>
   </data>
+  <data name="ApplicationProfile" xml:space="preserve">
+    <value>Профиль приложения · {0}</value>
+  </data>
+  <data name="ApplicationManual" xml:space="preserve">
+    <value>Задание запускает локальный администратор отдельно от остальных.</value>
+  </data>
+  <data name="ApplicationSkipped" xml:space="preserve">
+    <value>Задание «{0}» пропущено. Для запуска выберите его отдельно.</value>
+  </data>
+  <data name="ApplicationConfirm" xml:space="preserve">
+    <value>Запустить «{0}» ({1}) сейчас? Убедитесь, что приложение готово к копированию и запись остановлена, если это требуется.</value>
+  </data>
   <data name="Now" xml:space="preserve">
     <value>сейчас</value>
   </data>

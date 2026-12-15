@@ -986,7 +986,7 @@ static partial class LinuxStrings
     /// <summary>Checking the local Carbonio CE layout and reading backup sets. This can take time.</summary>
     public static string AppStrictChecking => Get(nameof(AppStrictChecking));
 
-    /// <summary>Only a local administrator can run this task manually with sudo custos run ID. Scheduling, bulk runs (--all...</summary>
+    /// <summary>A local administrator must start this task separately with sudo custos run ID or confirm it in Linux Deskto...</summary>
     public static string AppStrictManual => Get(nameof(AppStrictManual));
 
     /// <summary>CUSTOS reads files and databases from one physical snapshot of the root volume (classic LVM, ext4 or XFS) w...</summary>
@@ -1013,7 +1013,7 @@ static partial class LinuxStrings
     /// <summary>Could not create or publish the backup. Check the service log before retrying.</summary>
     public static string AppStrictCaptureError => Get(nameof(AppStrictCaptureError));
 
-    /// <summary>Only a local administrator can start this task individually and manually. Use sudo custos run ID.</summary>
+    /// <summary>A local administrator must check the current task and run it separately with sudo custos run ID or Linux De...</summary>
     public static string AppStrictDenied => Get(nameof(AppStrictDenied));
 
     /// <summary>Source layout confirmed. Mail volumes {0}, PostgreSQL databases {1}, archive roots {2}. No snapshot created.</summary>

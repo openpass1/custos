@@ -339,10 +339,38 @@ public sealed class EmptyRequest
     public static readonly EmptyRequest Instance = new();
 }
 
+/// <summary>The exact application plan the local administrator chose to run individually.</summary>
+public sealed record IndividualRunApproval(int Revision, string PlanId);
+
 /// <summary>A request about one task.</summary>
 public sealed class TaskRequest
 {
     public required string TaskId { get; set; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public IndividualRunApproval? Approval { get; init; }
+
+    /// <summary>A bulk selection must never turn into a series of individual approvals.</summary>
+    public static TaskRequest? ForRun(TaskDefinition task, bool individual)
+    {
+        if (!ApplicationPolicy.RequiresManualApproval(task.Application))
+        {
+            return new TaskRequest { TaskId = task.Id };
+        }
+
+        return individual ? new TaskRequest
+        {
+            TaskId = task.Id,
+            Approval = new IndividualRunApproval(task.Revision, task.Application!.PlanId),
+        } : null;
+    }
+
+    /// <summary>The service checks a fresh task and the authenticated caller, including for old clients.</summary>
+    public bool MatchesRun(TaskDefinition task, bool isAdmin) =>
+        string.Equals(TaskId, task.Id, StringComparison.OrdinalIgnoreCase)
+        && (ApplicationPolicy.RequiresManualApproval(task.Application)
+            ? isAdmin && Approval is { } approval && approval.Revision == task.Revision && approval.PlanId == task.Application!.PlanId
+            : Approval is null);
 }
 
 /// <summary>Parameters of <see cref="PipeProtocol.Methods.HistoryGet"/>.</summary>

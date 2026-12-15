@@ -2,6 +2,10 @@
 # Columns: key, English, Russian (TAB-separated). After a change run: python tools/make-strings.py
 # ---- Main window
 Tasks	Tasks	Задания
+ApplicationProfile	Application profile · {0}	Профиль приложения · {0}
+ApplicationManual	A local administrator must start this task separately.	Задание запускает локальный администратор отдельно от остальных.
+ApplicationSkipped	Skipped “{0}”. Select it separately to start it.	Задание «{0}» пропущено. Для запуска выберите его отдельно.
+ApplicationConfirm	Start “{0}” ({1}) now? Check that the application is ready for backup and that writes have stopped if required.	Запустить «{0}» ({1}) сейчас? Убедитесь, что приложение готово к копированию и запись остановлена, если это требуется.
 Now	now	сейчас
 HistoryCount	{0}: {1} runs	{0}: запусков {1}
 SettingsAll	All settings…	Все настройки…

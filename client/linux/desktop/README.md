@@ -107,6 +107,13 @@ VMs, the agent continues with a warning. If your task requires a snapshot, enabl
 
 ## Manage tasks
 
+The task card shows the application profile. The local service holds its sources.
+Nextcloud and strict snapshot profiles, including Carbonio CE, require an individual run.
+Select just that task, prepare the application and confirm the run as a local administrator.
+When several tasks are selected, the client skips these tasks and tells you which ones.
+If the task or the approved plan changed, review them before retrying.
+Keep the client and service on matching versions. In a terminal, use `sudo custos run ID`.
+
 Select a task to edit, clone, switch on or off, or delete it. A clone starts switched off. The menu next to
 **Create** imports and exports CUSTOS task files. Export requires a Linux administrator account. If an imported
 task has incompatible paths, CUSTOS keeps those paths for editing and switches the task off.

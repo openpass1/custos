@@ -2,6 +2,7 @@ using System.Text;
 using System.Text.Json;
 using Custos.Core.Agent;
 using Custos.Core.Backup;
+using Custos.Core.Ipc;
 using Custos.Core.Json;
 using Custos.Core.Model;
 using Custos.Core.Monitor;
@@ -11,6 +12,46 @@ namespace Custos.Core.Tests;
 public sealed class ApplicationPolicyTests
 {
     private static readonly string Plan = new('A', 64);
+
+    [Theory]
+    [InlineData("carbonio", true)]
+    [InlineData("archive", true)]
+    [InlineData("nextcloud", false)]
+    public void Only_an_individual_admin_run_of_the_selected_revision_and_plan_is_accepted(string kind, bool strict)
+    {
+        var task = Shell(ApplicationPolicy.Reference(kind, Plan, strict));
+        task.Revision = 8;
+        var old = new TaskRequest { TaskId = task.Id };
+        Assert.False(old.MatchesRun(task, isAdmin: true));
+        Assert.Null(TaskRequest.ForRun(task, individual: false));
+        var request = Assert.IsType<TaskRequest>(TaskRequest.ForRun(task, individual: true));
+        var json = JsonSerializer.Serialize(request, IpcJsonContext.Default.TaskRequest);
+        var received = JsonSerializer.Deserialize(json, IpcJsonContext.Default.TaskRequest)!;
+        Assert.False(received.MatchesRun(task, isAdmin: false));
+        Assert.True(received.MatchesRun(task, isAdmin: true));
+        task.Revision++;
+        Assert.False(received.MatchesRun(task, isAdmin: true));
+        task.Revision--;
+        task.Application = task.Application! with { PlanId = new string('B', 64) };
+        Assert.False(received.MatchesRun(task, isAdmin: true));
+        task.Application = null;
+        Assert.False(received.MatchesRun(task, isAdmin: true));
+        Assert.True(old.MatchesRun(task, isAdmin: false));
+    }
+
+    [Theory]
+    [InlineData("wordpress")]
+    [InlineData("dovecot")]
+    [InlineData("bookstack")]
+    public void Ordinary_runs_keep_the_task_id_only_contract(string kind)
+    {
+        var task = Shell(ApplicationPolicy.Reference(kind, Plan, strict: false));
+        var request = Assert.IsType<TaskRequest>(TaskRequest.ForRun(task, individual: false));
+        Assert.True(request.MatchesRun(task, isAdmin: false));
+        Assert.Single(JsonSerializer.SerializeToElement(request, IpcJsonContext.Default.TaskRequest).EnumerateObject());
+        task.Application = ApplicationPolicy.Reference("nextcloud", Plan, strict: false);
+        Assert.False(request.MatchesRun(task, isAdmin: true));
+    }
 
     [Theory]
     [InlineData("wordpress", false, 1, null, true)]

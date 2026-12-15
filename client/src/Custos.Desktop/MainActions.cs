@@ -231,11 +231,35 @@ internal sealed class MainActions(MainWindow window, MainViewModel vm)
     {
         var snapshot = Monitor.Snapshot;
         var current = snapshot?.Current;
+        // Count the original selection, even if every other task in it is already running.
+        bool individual = vm.Selection.Count == 1;
         var tasks = vm.SelectedDefinitions.Where(t => !IsWaiting(t, snapshot) && !(current is not null && Describe.SameId(t.Id, current.TaskId))).ToList();
         var messages = new List<string>();
         foreach (var task in tasks)
         {
-            var result = await Monitor.RunControlAsync(PipeProtocol.Methods.TaskRun, task.Id);
+            var request = TaskRequest.ForRun(task, individual);
+            if (request is null)
+            {
+                messages.Add(Strings.Format(DesktopStrings.ApplicationSkipped, task.Name));
+                continue;
+            }
+
+            if (request.Approval is not null)
+            {
+                if (Monitor.Status.Hello?.IsAdmin != true)
+                {
+                    vm.Snack(DesktopStrings.ApplicationManual);
+                    return;
+                }
+
+                if (!await Dialogs.Ask(window, Strings.Format(DesktopStrings.ApplicationConfirm, task.Name, task.Application!.Kind), Strings.ToolRun))
+                {
+                    return;
+                }
+            }
+
+            var result = await Monitor.RequestAsync(PipeProtocol.Methods.TaskRun, request,
+                IpcJsonContext.Default.TaskRequest, IpcJsonContext.Default.OkResult);
             if (!result.Ok && result.Message is { } message)
             {
                 messages.Add(tasks.Count == 1 ? message : task.Name + ": " + message);

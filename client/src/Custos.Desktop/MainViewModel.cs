@@ -742,15 +742,28 @@ internal sealed class MainViewModel : Observable, IDisposable
         }
 
         var state = snapshot.States.FirstOrDefault(s => Describe.SameId(s.TaskId, task.Id));
-        var rows = new List<CardRow> { new(Strings.CardSources, Describe.Sources(task)) };
-        if (TaskRow.ShowsSourceVolume && task.Sources.Count > 0)
+        var rows = new List<CardRow>();
+        if (task.Application is { } application)
         {
-            rows.Add(new(null, Strings.Format(DesktopStrings.CardSourceVolume, _selected!.VolumeCardText)));
+            // The local service holds the actual sources. The public task intentionally has empty lists.
+            rows.Add(new(Strings.CardSources, Strings.Format(DesktopStrings.ApplicationProfile, application.Kind)));
+            if (ApplicationPolicy.RequiresManualApproval(application))
+            {
+                rows.Add(new(null, DesktopStrings.ApplicationManual, Accent: true));
+            }
         }
-
-        if (Describe.Databases(task) is { } databases)
+        else
         {
-            rows.Add(new(Strings.CardDatabases, databases));
+            rows.Add(new(Strings.CardSources, Describe.Sources(task)));
+            if (TaskRow.ShowsSourceVolume && task.Sources.Count > 0)
+            {
+                rows.Add(new(null, Strings.Format(DesktopStrings.CardSourceVolume, _selected!.VolumeCardText)));
+            }
+
+            if (Describe.Databases(task) is { } databases)
+            {
+                rows.Add(new(Strings.CardDatabases, databases));
+            }
         }
 
         rows.Add(new(Strings.CardDestinations, task.Destinations.Count == 0 ? Strings.CardNone

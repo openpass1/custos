@@ -127,7 +127,8 @@ internal static class Program
         File.Delete(cobian);
         if (!MenuWorks() | !EditorWorks() | !NewTaskWorks() | !SelectionWorks() | !ToolbarWorks(folder)
             | !OfflineAppearanceWorks() | !UpdateChannelWorks() | !JournalTimestampsIncludeDate()
-            | !MonitorIndicatorWorks() | !PathCheckCardWorks() | !BackupControlsWork() | !SchedulingWorks() | !ConnectionFormCheck.Run() | !cobianWorks)
+            | !MonitorIndicatorWorks() | !PathCheckCardWorks() | !ApplicationSelectionWorks(folder)
+            | !BackupControlsWork() | !SchedulingWorks() | !ConnectionFormCheck.Run() | !cobianWorks)
         {
             return 1;
         }
@@ -172,6 +173,51 @@ internal static class Program
 
         Console.WriteLine("Journal rows retain their local dates across midnight in English and Russian.");
         return true;
+    }
+
+    private static bool ApplicationSelectionWorks(string folder)
+    {
+        var window = App.CreateMainWindow(demo: true);
+        var vm = window.ViewModel;
+        try
+        {
+            window.Show();
+            vm.Start();
+            var snapshot = DemoData.Snapshot();
+            var task = snapshot.Tasks.First(t => t.Name == "Old archive");
+            task.Name = "Nextcloud";
+            task.Enabled = true;
+            task.Sources.Clear();
+            task.Destinations[0].Path = "/mnt/backup";
+            task.Application = ApplicationPolicy.Reference("nextcloud", new string('A', 64), strict: false);
+            snapshot.Version++;
+            vm.Monitor.SimulateSnapshot(snapshot);
+            Pump();
+            var single = vm.Tasks.Single(t => t.TaskId == task.Id);
+            var busy = vm.Tasks.Single(t => t.TaskId == snapshot.Current!.TaskId);
+            vm.SelectedTask = single;
+            vm.ShowCard = true;
+            Pump();
+            bool card = vm.Card is { } info
+                && info.Rows.Any(row => row.Key == Strings.CardSources && row.Value == Strings.Format(DesktopStrings.ApplicationProfile, "nextcloud"))
+                && info.Rows.Any(row => row.Value == DesktopStrings.ApplicationManual)
+                && info.Rows.All(row => !row.Value.Contains(task.Application.PlanId, StringComparison.Ordinal));
+            Save(window, Path.Combine(folder, "application-task.png"));
+
+            // Only the protected row is idle, but the user's selection is still a batch.
+            vm.Select([single, busy]);
+            var actions = new MainActions(window, vm);
+            bool skipped = actions.RunAsync().IsCompletedSuccessfully
+                && vm.SnackText == Strings.Format(DesktopStrings.ApplicationSkipped, task.Name);
+            vm.Select([single]);
+            bool denied = actions.RunAsync().IsCompletedSuccessfully && vm.SnackText == DesktopStrings.ApplicationManual;
+            Console.WriteLine($"Application tasks: profile card={card}, protected row skipped in mixed selection={skipped}, no admin={denied}.");
+            return card && skipped && denied;
+        }
+        finally
+        {
+            Close(window);
+        }
     }
 
     private static bool PathCheckCardWorks()

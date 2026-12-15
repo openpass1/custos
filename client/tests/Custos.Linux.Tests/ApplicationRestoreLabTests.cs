@@ -5,6 +5,7 @@ using Custos.Core.Agent;
 using Custos.Core.Archives;
 using Custos.Core.Backup;
 using Custos.Core.Databases;
+using Custos.Core.Ipc;
 using Custos.Core.Model;
 using Custos.Core.Monitor;
 using Custos.Linux.Analysis;
@@ -389,7 +390,7 @@ public sealed class ApplicationRestoreLabTests
         await agent.InitializeAsync();
         var loaded = Assert.Single((await agent.SnapshotAsync()).Tasks, t => t.Id == saved.Id);
         Assert.Equal(saved.Application, loaded.Application);
-        var run = await agent.RunAsync(saved.Id);
+        var run = kind == "nextcloud" ? await RunNextcloud(agent, loaded) : await agent.RunAsync(saved.Id);
         Assert.True(run.Status == RunStatuses.Success, run.ErrorMessage);
         var check = new ApplicationRequest("check", saved.Id, saved.Revision);
         var checkedSet = await Send(agent, check);
@@ -442,6 +443,34 @@ public sealed class ApplicationRestoreLabTests
         static Task<ApplicationResponse> Send(ServiceFixture service, ApplicationRequest request) =>
             service.RequestAsync(ApplicationRequest.Method, request, ApplicationJson.Default.ApplicationRequest,
                 ApplicationJson.Default.ApplicationResponse);
+    }
+
+    private static async Task<RunRecord> RunNextcloud(ServiceFixture agent, TaskDefinition task)
+    {
+        // The ordinary template in this lab is disabled. Neither Run All nor a plain ID is an approval.
+        Assert.False((await agent.RequestAsync(PipeProtocol.Methods.RunAll, EmptyRequest.Instance,
+            IpcJsonContext.Default.EmptyRequest, IpcJsonContext.Default.OkResult)).Ok);
+        foreach (var approval in new IndividualRunApproval?[]
+        {
+            null,
+            new(task.Revision - 1, task.Application!.PlanId),
+            new(task.Revision, new string('0', 64)),
+        })
+        {
+            var answer = await agent.RequestAsync(PipeProtocol.Methods.TaskRun, new TaskRequest { TaskId = task.Id, Approval = approval },
+                IpcJsonContext.Default.TaskRequest, IpcJsonContext.Default.OkResult);
+            Assert.False(answer.Ok);
+            Assert.Equal(LinuxStrings.AppStrictDenied, answer.Message);
+        }
+
+        var before = await agent.SnapshotAsync();
+        Assert.Null(before.Current);
+        Assert.Empty(before.Queue);
+        Assert.Null(before.States.Single(s => s.TaskId == task.Id).LastRun);
+        Assert.Equal(0, await Commands.RunAsync(["run", task.Id]));
+        var complete = await ServiceFixture.WaitAsync(agent.SnapshotAsync, s => s.Current is null && s.Queue.Count == 0
+            && s.States.Single(t => t.TaskId == task.Id).LastRun is { Status: not null });
+        return complete.States.Single(t => t.TaskId == task.Id).LastRun!;
     }
 
     private static void Restore(string kind, string database, string[] trees, LinuxBackupPlatform platform, CancellationToken token)
