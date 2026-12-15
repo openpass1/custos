@@ -160,7 +160,9 @@ internal sealed unsafe partial class WindowsParserProcess : IParserProcess
                 Attribute(attributes, jobList, &job, sizeof(nint));
 
                 const int startWithHandles = 0x100;
-                const uint unicodeEnvironment = 0x400, extendedStartupInfo = 0x80000, noWindow = 0x8000000;
+                // CREATE_NO_WINDOW still starts a console host. The parser has only the inherited
+                // pipes and must not attempt to allocate a console or start any other process.
+                const uint unicodeEnvironment = 0x400, extendedStartupInfo = 0x80000, detachedProcess = 0x8;
                 var startup = new Startup
                 {
                     Size = sizeof(Startup), Attributes = attributes, Flags = startWithHandles,
@@ -186,7 +188,7 @@ internal sealed unsafe partial class WindowsParserProcess : IParserProcess
                     {
                         throw new IOException("The staged parser executable is unavailable.");
                     }
-                    if (CreateProcessW(executable, commandLine, 0, 0, 1, unicodeEnvironment | extendedStartupInfo | noWindow,
+                    if (CreateProcessW(executable, commandLine, 0, 0, 1, unicodeEnvironment | extendedStartupInfo | detachedProcess,
                         environment, image, in startup, out var child) == 0)
                     {
                         int code = Marshal.GetLastPInvokeError();
