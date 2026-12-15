@@ -11,6 +11,7 @@ namespace Custos.Core.Tests;
 public sealed class SnapshotSessionTests : IDisposable
 {
     private static readonly byte[] Policy = SHA256.HashData("local policy"u8);
+    internal static ReadOnlySpan<byte> TestPolicy => Policy;
     private static readonly string HostKey = SshKeys.Fingerprint(new byte[32]);
     private readonly TempFolder _temp = new();
     private readonly TestPlatform _platform = new();
@@ -64,12 +65,14 @@ public sealed class SnapshotSessionTests : IDisposable
     private string Log() => string.Join(Environment.NewLine, _log.Lines.Select(l => l.Message));
 
     [Theory]
-    [InlineData(ArchiveFormats.Zip)]
-    [InlineData(ArchiveFormats.None)]
-    public void Restore_after_failed_runs_uses_the_previous_verified_set(string format)
+    [InlineData(ArchiveFormats.Zip, "lvm")]
+    [InlineData(ArchiveFormats.None, "lvm")]
+    [InlineData(ArchiveFormats.Zip, "btrfs")]
+    [InlineData(ArchiveFormats.None, "zfs")]
+    public void Restore_after_failed_runs_uses_the_previous_verified_set(string format, string method)
     {
         _task.Archive.Format = format;
-        var grant = Approve();
+        var grant = SnapshotGrant.Approve(_task, _seed, "/srv", "site", Policy, 1_000_000, TimeSpan.FromSeconds(30), method);
         _peer.Bytes = Frame(_id);
         var first = Run(grant);
         Assert.True(first.Status == RunStatuses.Success, Log());
@@ -77,7 +80,10 @@ public sealed class SnapshotSessionTests : IDisposable
         Assert.Equal(1, first.SourceFiles);
         Assert.Equal(6, first.SourceBytes);
         Assert.Contains(Messages.SnapshotReceived, Log(), StringComparison.Ordinal);
-        Assert.Equal("/srv", Assert.Single(Sets()).Header.Remote!.SnapshotMount);
+        var remote = Assert.Single(Sets()).Header.Remote!;
+        Assert.Equal("/srv", remote.SnapshotMount);
+        Assert.Equal(method, remote.SnapshotMethod);
+        Assert.Equal(64, remote.SnapshotTarSha256!.Length);
 
         // A good tar and a complete receipt are insufficient if the process failed.
         _peer.Exit = new SshExit(71, "untrusted diagnostic");
@@ -226,7 +232,11 @@ public sealed class SnapshotSessionTests : IDisposable
                 writer.WriteEntry(new PaxTarEntry(TarEntryType.RegularFile, "site/record") { DataStream = data });
             }
         }
-        byte[] bytes = tar.ToArray();
+        return FrameTar(id, tar.ToArray());
+    }
+
+    internal static byte[] FrameTar(string id, byte[] bytes)
+    {
         using var wire = new MemoryStream();
         wire.Write(SnapshotWire.Magic);
         wire.Write(SnapshotWire.BoundHash(id, Policy));
@@ -241,7 +251,7 @@ public sealed class SnapshotSessionTests : IDisposable
         return wire.ToArray();
     }
 
-    private sealed class Peer : ISshConnector, ISshSession
+    internal sealed class Peer : ISshConnector, ISshSession
     {
         public byte[] Bytes { get; set; } = [];
         public string HostKeySha256 { get; set; } = HostKey;

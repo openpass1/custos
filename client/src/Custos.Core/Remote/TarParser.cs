@@ -187,6 +187,12 @@ public sealed class TarParser(ITarSink sink)
     {
         if (_block.AsSpan().IndexOfAnyExcept((byte)0) < 0)
         {
+#if CUSTOS_PARSER
+            if (_headers.WrittenCount != 0)
+            {
+                throw new InvalidDataException();
+            }
+#endif
             if (++_zeroBlocks == 2)
             {
                 _state = State.Ended;
@@ -195,6 +201,12 @@ public sealed class TarParser(ITarSink sink)
             return;
         }
 
+#if CUSTOS_PARSER
+        if (_zeroBlocks != 0)
+        {
+            throw new InvalidDataException();
+        }
+#endif
         _zeroBlocks = 0;
         if (!ChecksumFits(_block))
         {
@@ -205,6 +217,14 @@ public sealed class TarParser(ITarSink sink)
         long size = Size(_block.AsSpan(124, 12));
         if (type is 'x' or 'g' or 'L' or 'K')
         {
+#if CUSTOS_PARSER
+            // Only a single, per-member extension dialect. Never ignore a global override.
+            if (size == 0 || type == 'g' || _pax is not null || type == 'x' && _headers.WrittenCount != 0
+                || type == 'L' && _longName is not null || type == 'K' && _longLink is not null)
+            {
+                throw new InvalidDataException();
+            }
+#endif
             if (size > MaxExtended || _headers.WrittenCount > MaxExtended - size)
             {
                 throw new InvalidDataException(Messages.Format(Messages.RemoteTarDamaged, Position - BlockSize));
@@ -327,6 +347,12 @@ public sealed class TarParser(ITarSink sink)
         }
 
         int length = name.Length;
+#if CUSTOS_PARSER
+        if (length == 0 || name[0] == '/' || name.AsSpan().IndexOf("//"u8) >= 0 || type != '5' && name[^1] == '/')
+        {
+            throw new InvalidDataException();
+        }
+#endif
         while (length > 1 && name[length - 1] == '/')
         {
             length--;
@@ -382,6 +408,13 @@ public sealed class TarParser(ITarSink sink)
             }
 
             string key = Encoding.UTF8.GetString(data, space + 1, equals - space - 1);
+#if CUSTOS_PARSER
+            if (key.Length == 0 || records.Count >= 128 || records.ContainsKey(key)
+                || key.StartsWith("GNU.sparse", StringComparison.Ordinal))
+            {
+                throw new InvalidDataException();
+            }
+#endif
             records[key] = data[(equals + 1)..(position + length - 1)];
             position += length;
         }

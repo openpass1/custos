@@ -28,8 +28,10 @@ internal static class SnapshotReceiver
         private readonly byte[] _pin;
         private readonly long _limit;
         private readonly CancellationToken _token;
-        private readonly Inventory _inventory;
-        private readonly TarParser _parser;
+        private readonly string _root;
+        private readonly ITarSink? _sink;
+        private IsolatedTarParser? _parser;
+        internal string? Digest { get; private set; }
         private readonly IncrementalHash _hash;
         private long _total;
         private int _remaining;
@@ -48,8 +50,8 @@ internal static class SnapshotReceiver
             _pin = policyHash.ToArray();
             _limit = byteLimit;
             _token = token;
-            _inventory = new Inventory(Encoding.UTF8.GetBytes(relativeRoot), sink);
-            _parser = new TarParser(_inventory);
+            _root = relativeRoot;
+            _sink = sink;
             _hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
         }
 
@@ -89,13 +91,19 @@ internal static class SnapshotReceiver
                         throw new InvalidDataException(Messages.SnapshotInvalid);
                     }
                     CheckExit();
-                    _parser.Complete();
-                    if (!_inventory.HasRoot || _total % TarParser.BlockSize != 0
-                        || BinaryPrimitives.ReadInt64BigEndian(header) != _total
-                        || !CryptographicOperations.FixedTimeEquals(header[8..], _hash.GetHashAndReset()))
+                    if (_parser is null)
                     {
                         throw new InvalidDataException(Messages.SnapshotInvalid);
                     }
+                    _parser.Complete();
+                    byte[] digest = _hash.GetHashAndReset();
+                    if (_total % TarParser.BlockSize != 0
+                        || BinaryPrimitives.ReadInt64BigEndian(header) != _total
+                        || !CryptographicOperations.FixedTimeEquals(header[8..], digest))
+                    {
+                        throw new InvalidDataException(Messages.SnapshotInvalid);
+                    }
+                    Digest = Convert.ToHexString(digest);
                     _ended = true;
                     return 0;
                 }
@@ -112,6 +120,7 @@ internal static class SnapshotReceiver
             int count = Math.Min(buffer.Length, _remaining);
             var data = buffer[..count];
             ReadWire(data);
+            _parser ??= new IsolatedTarParser(_sink, _root, _token);
             _parser.Write(data);
             _hash.AppendData(data);
             _remaining -= count;
@@ -143,17 +152,22 @@ internal static class SnapshotReceiver
             SnapshotFailure.CheckExit(exit);
         }
 
-        public void Dispose() => _hash.Dispose();
+        public void Dispose()
+        {
+            _parser?.Dispose();
+            _hash.Dispose();
+        }
     }
 
-    private sealed class Inventory(byte[] root, ITarSink? sink) : ITarSink
+    internal sealed class Inventory(byte[] root, ITarSink? sink) : ITarSink
     {
         // GNU tar emits each directory before its children. No ambiguity about duplicate
         // names, traversal through a link or a top-level sibling of the approved root.
         private readonly Dictionary<string, bool> _entries = new(StringComparer.Ordinal);
         // Bound both the dictionary and the sum of its keys, independently of the payload budget.
         private int _remainingNameBytes = 32 * 1024 * 1024;
-        private const int MaxMembers = 250_000;
+        private int _remainingMetadataBytes = 32 * 1024 * 1024;
+        internal const int MaxMembers = 250_000;
 
         public bool HasRoot { get; private set; }
 
@@ -166,6 +180,11 @@ internal static class SnapshotReceiver
                 throw new InvalidDataException(Messages.RemoteFilesMismatch);
             }
 
+            _remainingMetadataBytes -= member.Link.Length + Encoding.UTF8.GetByteCount(member.User) + Encoding.UTF8.GetByteCount(member.Group);
+            if (_remainingMetadataBytes < 0 || path[^1] == (byte)'/' || path.IndexOf("//"u8) >= 0)
+            {
+                throw new InvalidDataException(Messages.SnapshotLimit);
+            }
             if (!HasRoot)
             {
                 if (!member.IsFolder || !path.SequenceEqual(root))

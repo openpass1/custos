@@ -1,5 +1,7 @@
 using System.Buffers.Binary;
 using System.Net.Sockets;
+using System.Reflection;
+using System.Runtime.CompilerServices;
 using System.Security.Cryptography;
 using System.Text;
 using Renci.SshNet;
@@ -42,7 +44,7 @@ public interface ISshCommand : IDisposable
     /// <summary>Its stdout. Ends when the command ends.</summary>
     Stream Output { get; }
 
-    /// <summary>Bytes received from the server and not read yet. SSH.NET keeps them in memory without a limit.</summary>
+    /// <summary>Bytes received from the server and not read yet. For snapshot-v2 this is a bounded queue.</summary>
     long Buffered { get; }
 
     /// <summary>Waits for the end, after <see cref="Output"/> was read to its end.</summary>
@@ -195,12 +197,27 @@ public sealed class SshNetConnector : ISshConnector
 
     private sealed class Session(SshClient client, PrivateKeyFile keyFile, string hostKey) : ISshSession
     {
+#if !CUSTOS_LEGACY
+        private CancellationTokenSource? _closing;
+#endif
+
         public string HostKeySha256 { get; } = hostKey;
 
         public ISshCommand Start(string command, CancellationToken cancellationToken)
         {
             try
             {
+                if (command == SnapshotWire.Command)
+                {
+#if CUSTOS_LEGACY
+                    throw new SshFailedException(Messages.SnapshotRefused);
+#else
+                    cancellationToken.ThrowIfCancellationRequested();
+                    SnapshotCommand.CheckVersion();
+                    _closing ??= new CancellationTokenSource();
+                    return new SnapshotCommand(client.CreateCommand(command, Encoding.UTF8), cancellationToken, _closing.Token);
+#endif
+                }
                 var ssh = client.CreateCommand(command, Encoding.UTF8);
                 return new Command(ssh, cancellationToken);
             }
@@ -212,6 +229,15 @@ public sealed class SshNetConnector : ISshConnector
 
         public void Dispose()
         {
+#if !CUSTOS_LEGACY
+            // Disconnect may wait for the SSH message loop, including a receive callback
+            // waiting on a full pipe. Wake it before touching the connection.
+            if (Interlocked.Exchange(ref _closing, null) is { } closing)
+            {
+                closing.Cancel();
+                closing.Dispose();
+            }
+#endif
             try
             {
                 client.Disconnect();
@@ -225,6 +251,275 @@ public sealed class SshNetConnector : ISshConnector
             keyFile.Dispose();
         }
     }
+
+#if !CUSTOS_LEGACY
+    // SSH.NET 2026.0.1 appends inbound data to two unbounded PipeStreams on its message
+    // loop. Polling Length on the next Read cannot protect a paused or slow receiver.
+    // This adapter is for one execution only. Recheck SshCommand on any dependency upgrade.
+    internal sealed class SnapshotCommand : ISshCommand
+    {
+        private readonly SshCommand _command;
+        private readonly SnapshotPipe _output = new();
+        private readonly SnapshotDiagnostics _errors;
+        private readonly CancellationTokenSource _stop;
+        private readonly CancellationTokenRegistration _cancel;
+        private readonly CancellationTokenRegistration _close;
+        private readonly Task _completion = Task.CompletedTask;
+
+        internal static void CheckVersion()
+        {
+            var version = typeof(SshCommand).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>();
+            if (version?.InformationalVersion != "2026.0.1.1+eaa52dba95")
+            {
+                throw new SshFailedException(Messages.SnapshotConnect);
+            }
+        }
+
+        [UnsafeAccessor(UnsafeAccessorKind.Method, Name = "set_OutputStream")]
+        private static extern void SetOutput(SshCommand command, Stream output);
+
+        [UnsafeAccessor(UnsafeAccessorKind.Method, Name = "set_ExtendedOutputStream")]
+        private static extern void SetDiagnostics(SshCommand command, Stream errors);
+
+        internal SnapshotCommand(SshCommand command, CancellationToken token, CancellationToken closing)
+        {
+            _command = command;
+            _stop = CancellationTokenSource.CreateLinkedTokenSource(token);
+            _errors = new SnapshotDiagnostics(_stop);
+            try
+            {
+                // Before the channel opens. Both callbacks in the pinned version use these
+                // properties directly. Subsequent executions would replace them.
+                command.OutputStream.Dispose();
+                command.ExtendedOutputStream.Dispose();
+                try
+                {
+                    SetOutput(command, _output);
+                    SetDiagnostics(command, _errors);
+                }
+                catch (MemberAccessException)
+                {
+                    throw new SshFailedException(Messages.SnapshotConnect);
+                }
+                CheckStreams();
+                _cancel = _stop.Token.Register(Stop);
+                _close = closing.Register(_output.Abort);
+                _stop.Token.ThrowIfCancellationRequested();
+                _completion = command.ExecuteAsync();
+                CheckStreams();
+                _stop.Token.ThrowIfCancellationRequested();
+            }
+            catch
+            {
+                Dispose();
+                throw;
+            }
+        }
+
+        private void CheckStreams()
+        {
+            if (!ReferenceEquals(_command.OutputStream, _output) || !ReferenceEquals(_command.ExtendedOutputStream, _errors))
+            {
+                throw new SshFailedException(Messages.SnapshotConnect);
+            }
+        }
+
+        public Stream Output => _output;
+        public long Buffered => _output.Length;
+
+        public SshExit WaitForExit()
+        {
+            try
+            {
+                _completion.WaitAsync(_stop.Token).GetAwaiter().GetResult();
+                _stop.Token.ThrowIfCancellationRequested();
+                return new SshExit(_command.ExitStatus ?? -1, _errors.Marker);
+            }
+            catch (Exception ex) when (ex is SshException or SocketException or IOException or InvalidOperationException)
+            {
+                throw new SshFailedException(Messages.SnapshotUnconfirmed);
+            }
+        }
+
+        private void Stop()
+        {
+            // Always release the SSH thread first. SIGTERM lets Helper release its snapshot.
+            _output.Abort();
+            try
+            {
+                _command.CancelAsync(forceKill: false, millisecondsTimeout: 500);
+            }
+            catch (Exception ex) when (ex is SshException or SocketException or IOException or InvalidOperationException)
+            {
+                // The session has already gone away.
+            }
+        }
+
+        public void Dispose()
+        {
+            _output.Abort();
+            _cancel.Dispose();
+            _close.Dispose();
+            if (!_completion.IsCompleted)
+            {
+                Stop();
+            }
+            try
+            {
+                _command.Dispose();
+            }
+            finally
+            {
+                _output.Dispose();
+                _errors.Dispose();
+                _stop.Dispose();
+            }
+        }
+    }
+
+    // A single producer (SSH.NET) and consumer. Closing the channel after a normal
+    // transfer signals EOF but still permits reading the final buffered receipt.
+    internal sealed class SnapshotPipe : Stream
+    {
+        internal const int Capacity = 4 * 1024 * 1024;
+        private readonly byte[] _buffer = new byte[Capacity];
+        private readonly object _gate = new();
+        private int _head;
+        private int _count;
+        private bool _ended;
+        private bool _aborted;
+
+        public override long Length
+        {
+            get
+            {
+                lock (_gate)
+                {
+                    return _count;
+                }
+            }
+        }
+
+        public override void Write(byte[] buffer, int offset, int count) => Write(buffer.AsSpan(offset, count));
+
+        public override void Write(ReadOnlySpan<byte> buffer)
+        {
+            lock (_gate)
+            {
+                while (!buffer.IsEmpty && !_ended && !_aborted)
+                {
+                    if (_count == Capacity)
+                    {
+                        System.Threading.Monitor.Wait(_gate);
+                        continue;
+                    }
+
+                    int tail = (_head + _count) % Capacity;
+                    int take = Math.Min(buffer.Length, Math.Min(Capacity - _count, Capacity - tail));
+                    buffer[..take].CopyTo(_buffer.AsSpan(tail));
+                    buffer = buffer[take..];
+                    _count += take;
+                    System.Threading.Monitor.PulseAll(_gate);
+                }
+            }
+        }
+
+        public override int Read(byte[] buffer, int offset, int count) => Read(buffer.AsSpan(offset, count));
+
+        public override int Read(Span<byte> buffer)
+        {
+            lock (_gate)
+            {
+                while (!_ended && !_aborted && _count == 0 && !buffer.IsEmpty)
+                {
+                    System.Threading.Monitor.Wait(_gate);
+                }
+                if (_aborted)
+                {
+                    throw new IOException(Messages.SnapshotUnconfirmed);
+                }
+
+                int take = Math.Min(buffer.Length, Math.Min(_count, Capacity - _head));
+                _buffer.AsSpan(_head, take).CopyTo(buffer);
+                _head = (_head + take) % Capacity;
+                _count -= take;
+                System.Threading.Monitor.PulseAll(_gate);
+                return take;
+            }
+        }
+
+        internal void Abort()
+        {
+            lock (_gate)
+            {
+                _aborted = true;
+                System.Threading.Monitor.PulseAll(_gate);
+            }
+        }
+
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing)
+            {
+                lock (_gate)
+                {
+                    _ended = true;
+                    System.Threading.Monitor.PulseAll(_gate);
+                }
+            }
+            base.Dispose(disposing);
+        }
+
+        public override bool CanRead => true;
+        public override bool CanWrite => true;
+        public override bool CanSeek => false;
+        public override long Position { get => throw new NotSupportedException(); set => throw new NotSupportedException(); }
+        public override void Flush() { }
+        public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+        public override void SetLength(long value) => throw new NotSupportedException();
+    }
+
+    // Even whitespace on stderr invalidates a successful snapshot. A numeric failure
+    // code can still identify the cause. Never decode or buffer text from the source.
+    internal sealed class SnapshotDiagnostics(CancellationTokenSource stop) : Stream
+    {
+        internal const int Limit = 16 * 1024;
+        private int _bytes;
+        internal string Marker => Volatile.Read(ref _bytes) == 0 ? string.Empty : "!";
+
+        public override void Write(byte[] buffer, int offset, int count) => Write(buffer.AsSpan(offset, count));
+
+        public override void Write(ReadOnlySpan<byte> buffer)
+        {
+            if (_bytes <= Limit)
+            {
+                _bytes += Math.Min(Limit + 1, buffer.Length);
+                if (_bytes > Limit)
+                {
+                    // This is the SSH receive callback. Never wait here for a reply.
+                    try
+                    {
+                        _ = stop.CancelAsync();
+                    }
+                    catch (ObjectDisposedException)
+                    {
+                        // Already closing.
+                    }
+                }
+            }
+        }
+
+        public override bool CanRead => false;
+        public override bool CanWrite => true;
+        public override bool CanSeek => false;
+        public override long Length => throw new NotSupportedException();
+        public override long Position { get => throw new NotSupportedException(); set => throw new NotSupportedException(); }
+        public override int Read(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+        public override void Flush() { }
+        public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+        public override void SetLength(long value) => throw new NotSupportedException();
+    }
+#endif
 
     // Drain both streams concurrently. SSH.NET buffers extended data even while stdout is
     // blocked. A truncated diagnostic must never look like a known, ignorable warning.

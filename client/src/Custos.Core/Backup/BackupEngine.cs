@@ -1492,6 +1492,10 @@ public sealed partial class BackupEngine
         double? ratio = IsArchive(run.Task) && run.StoredBytes > 0 ? (double)run.ArchiveBytes / run.StoredBytes : null;
         string? mounts = run.SourceMounts is { Count: > 0 }
             ? System.Text.Json.JsonSerializer.Serialize(run.SourceMounts, Json.ConfigJsonContext.Default.SourceMountMap) : null;
+        if (run.Request.Snapshot is not null)
+        {
+            RecordSnapshotHistory(run, files);
+        }
         _store.CommitRun(run.Task.Id, new CommittedRun(run.Request.RunId, run.BackupType, run.SetName, run.Request.StartedAt, run.Verified, ratio, mounts), files);
         run.Committed = true;
     }

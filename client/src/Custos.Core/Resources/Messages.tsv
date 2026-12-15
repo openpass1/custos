@@ -413,20 +413,24 @@ RemoteHostKeyChanged	{0}: THE KEY OF THE SERVER HAS CHANGED. Expected {1}, the s
 RemoteKeyRefused	{0}: the server does not accept the key of CUSTOS for the user «{1}». If the task has an office IP, the key works only from that address: check which address this computer goes out to the internet from, add it to «Office IP» separated by a comma and run the install block on the server again. Otherwise run the install block from the task on the server again.	{0}: сервер не принимает ключ CUSTOS для пользователя «{1}». Если в задании указан «IP офиса», ключ работает только с этого адреса: проверьте, с какого адреса этот компьютер выходит в интернет, допишите его в «IP офиса» через запятую и выполните блок установки на сервере ещё раз. Иначе просто выполните на сервере блок установки из задания ещё раз.
 RemoteUnreachable	{0}: no connection: {1}	{0}: нет соединения: {1}
 RemoteConnectionLost	The connection to the server broke: {0}	Соединение с сервером оборвалось: {0}
+SnapshotIsolation	The isolated archive reader is unavailable or stopped responding. No new backup was accepted.	Изолированный обработчик архива недоступен или перестал отвечать. Новая копия отклонена.
+SnapshotReviewRequired	The source has changed substantially. Review and approve the changes on the receiving computer before retrying.	В источнике много изменений или есть признаки отката. Сверьте список и подтвердите изменения на принимающей машине.
+SnapshotReviewChanged	The previous approval is no longer valid. Review the current changes on the receiving computer.	Подтверждение устарело или уже использовано. Сверьте текущие изменения на принимающей машине.
+SnapshotReplayFailed	Cannot verify the stored snapshot data. Check the backup and the isolated archive reader.	Не удалось проверить сохранённые данные снимка. Проверьте целостность копии и доступность изолированного обработчика.
 SnapshotHistory	Cannot verify the previous snapshot backup. Check that the last set is available.	Не удалось проверить предыдущую копию со снимка. Проверьте доступность последней копии.
 SnapshotConnect	Could not connect to Helper. Check the SSH connection and key permissions.	Не удалось подключиться к Helper. Проверьте соединение SSH и разрешение для ключа.
 SnapshotHostKey	The SSH host key differs from the approved key. The snapshot was not requested.	Ключ SSH сервера отличается от подтверждённого. Запрос снимка не отправлен.
 SnapshotRequired	This task requires a separate approval for an SSH snapshot. Check the task, key and permissions.	Для задания требуется отдельное разрешение на снимок по SSH. Проверьте задание, ключ и права доступа.
-SnapshotStarted	Requesting a read-only LVM snapshot over SSH.	Запрошен снимок LVM для чтения по SSH.
-SnapshotReceived	Received the files from the LVM snapshot. The helper confirmed its release.	Файлы со снимка LVM получены. Helper подтвердил освобождение снимка.
+SnapshotStarted	Requesting a read-only snapshot over SSH.	Запрошен снимок для чтения по SSH.
+SnapshotReceived	Received the files from the snapshot. Helper confirmed its release.	Файлы со снимка получены. Helper подтвердил освобождение снимка.
 SnapshotRefused	The server refused the snapshot operation. Check the SSH key and Helper version.	Сервер отклонил запрос снимка. Проверьте ключ SSH и версию Helper.
 SnapshotPolicy	The server could not verify the permission for this key. Check its local policy.	Сервер не смог проверить разрешение для этого ключа. Проверьте настройки доступа на сервере.
 SnapshotChanged	The source folder or volume has changed. Check the mount and the approved source.	Исходная папка или том изменились. Проверьте монтирование и разрешённый источник.
-SnapshotUnsupported	This source requires a classic LVM volume with ext4 or XFS. Live files were not read.	Для этого источника нужен классический том LVM с ext4 или XFS. Чтение без снимка отключено.
+SnapshotUnsupported	This layout does not support the requested snapshot. Live files were not read.	Для текущей разметки запрошенный способ создания снимка недоступен. Чтение без снимка отключено.
 SnapshotNoSpace	Insufficient free space in the source LVM volume group for the snapshot. Check the reserved size and free extents.	В группе томов LVM на сервере недостаточно места для снимка. Проверьте размер резерва и свободное место в группе томов.
-SnapshotCreation	The server could not create or mount the LVM snapshot. Check LVM and mount permissions.	Сервер не смог создать или подключить снимок LVM. Проверьте состояние LVM и права на монтирование.
-SnapshotLvmLost	The LVM snapshot became unavailable. Check its reserved space and the source volume.	Снимок LVM стал недоступен. Проверьте резерв для изменений и состояние исходного тома.
-SnapshotCleanup	The server could not confirm snapshot cleanup. Check temporary LVM snapshots before retrying.	Сервер не подтвердил освобождение снимка. Перед повтором проверьте временные снимки LVM.
+SnapshotCreation	The server could not create or access the snapshot. Check the source volume and permissions.	Сервер не смог создать или подключить снимок. Проверьте состояние исходного тома и права доступа.
+SnapshotLvmLost	The snapshot became unavailable. Check available space and the source volume.	Снимок стал недоступен. Проверьте свободное место и состояние исходного тома.
+SnapshotCleanup	The server could not confirm snapshot cleanup. Check its temporary snapshots before retrying.	Сервер не подтвердил освобождение снимка. Перед повтором проверьте временные снимки на сервере.
 SnapshotRead	The server could not finish reading the snapshot. Check access to the files and GNU tar.	Сервер не смог завершить чтение снимка. Проверьте доступ к файлам и наличие GNU tar.
 SnapshotInterrupted	The server interrupted the snapshot operation.	Сервер прервал работу со снимком.
 SnapshotTransfer	The helper could not complete the transfer. Check the SSH connection.	Helper не смог завершить передачу данных. Проверьте соединение SSH.

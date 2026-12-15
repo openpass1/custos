@@ -1,0 +1,19 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- This process must not link the service, Core, profile runtime, credentials, SSH or storage drivers. -->
+  <PropertyGroup>
+    <TargetFramework>net11.0</TargetFramework>
+    <OutputType>Exe</OutputType>
+    <AssemblyName>custos-snapshot-parser</AssemblyName>
+    <RootNamespace>Custos.SnapshotParser</RootNamespace>
+    <PlatformTarget>AnyCPU</PlatformTarget>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <InvariantGlobalization>true</InvariantGlobalization>
+    <EnableUnsafeBinaryFormatterSerialization>false</EnableUnsafeBinaryFormatterSerialization>
+    <TieredCompilation>false</TieredCompilation>
+    <DefineConstants>$(DefineConstants);CUSTOS_PARSER</DefineConstants>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="../Custos.Core/Remote/TarParser.cs;../Custos.Core/Remote/RemotePath.Shared.cs;../Custos.Core/Remote/ParserWire.cs" Link="%(Filename)%(Extension)" />
+    <RuntimeHostConfigurationOption Include="System.GC.HeapHardLimit" Value="134217728" />
+  </ItemGroup>
+</Project>

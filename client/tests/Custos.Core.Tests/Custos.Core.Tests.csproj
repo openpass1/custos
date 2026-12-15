@@ -11,6 +11,7 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <ProjectReference Include="../../src/Custos.SnapshotParser/Custos.SnapshotParser.csproj" Aliases="SnapshotParser" />
     <ProjectReference Include="..\..\src\Custos.Core\Custos.Core.csproj" />
   </ItemGroup>
 

@@ -1233,6 +1233,18 @@ Load a database into an empty one: tables already there get in the way.</value>
   <data name="RemoteConnectionLost" xml:space="preserve">
     <value>The connection to the server broke: {0}</value>
   </data>
+  <data name="SnapshotIsolation" xml:space="preserve">
+    <value>The isolated archive reader is unavailable or stopped responding. No new backup was accepted.</value>
+  </data>
+  <data name="SnapshotReviewRequired" xml:space="preserve">
+    <value>The source has changed substantially. Review and approve the changes on the receiving computer before retrying.</value>
+  </data>
+  <data name="SnapshotReviewChanged" xml:space="preserve">
+    <value>The previous approval is no longer valid. Review the current changes on the receiving computer.</value>
+  </data>
+  <data name="SnapshotReplayFailed" xml:space="preserve">
+    <value>Cannot verify the stored snapshot data. Check the backup and the isolated archive reader.</value>
+  </data>
   <data name="SnapshotHistory" xml:space="preserve">
     <value>Cannot verify the previous snapshot backup. Check that the last set is available.</value>
   </data>
@@ -1246,10 +1258,10 @@ Load a database into an empty one: tables already there get in the way.</value>
     <value>This task requires a separate approval for an SSH snapshot. Check the task, key and permissions.</value>
   </data>
   <data name="SnapshotStarted" xml:space="preserve">
-    <value>Requesting a read-only LVM snapshot over SSH.</value>
+    <value>Requesting a read-only snapshot over SSH.</value>
   </data>
   <data name="SnapshotReceived" xml:space="preserve">
-    <value>Received the files from the LVM snapshot. The helper confirmed its release.</value>
+    <value>Received the files from the snapshot. Helper confirmed its release.</value>
   </data>
   <data name="SnapshotRefused" xml:space="preserve">
     <value>The server refused the snapshot operation. Check the SSH key and Helper version.</value>
@@ -1261,19 +1273,19 @@ Load a database into an empty one: tables already there get in the way.</value>
     <value>The source folder or volume has changed. Check the mount and the approved source.</value>
   </data>
   <data name="SnapshotUnsupported" xml:space="preserve">
-    <value>This source requires a classic LVM volume with ext4 or XFS. Live files were not read.</value>
+    <value>This layout does not support the requested snapshot. Live files were not read.</value>
   </data>
   <data name="SnapshotNoSpace" xml:space="preserve">
     <value>Insufficient free space in the source LVM volume group for the snapshot. Check the reserved size and free extents.</value>
   </data>
   <data name="SnapshotCreation" xml:space="preserve">
-    <value>The server could not create or mount the LVM snapshot. Check LVM and mount permissions.</value>
+    <value>The server could not create or access the snapshot. Check the source volume and permissions.</value>
   </data>
   <data name="SnapshotLvmLost" xml:space="preserve">
-    <value>The LVM snapshot became unavailable. Check its reserved space and the source volume.</value>
+    <value>The snapshot became unavailable. Check available space and the source volume.</value>
   </data>
   <data name="SnapshotCleanup" xml:space="preserve">
-    <value>The server could not confirm snapshot cleanup. Check temporary LVM snapshots before retrying.</value>
+    <value>The server could not confirm snapshot cleanup. Check its temporary snapshots before retrying.</value>
   </data>
   <data name="SnapshotRead" xml:space="preserve">
     <value>The server could not finish reading the snapshot. Check access to the files and GNU tar.</value>

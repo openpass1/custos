@@ -64,17 +64,18 @@ public sealed class HelperSshLabTests
         BackupAndRestore(docs, second, token);
         AssertReleased(disk);
 
-        // A transport failure must clean up by itself, before another request can run orphan recovery.
-        await DisconnectAsync(first, Path.Combine(site.Policy.Root, "large"), token);
-        using (var cleanup = CancellationTokenSource.CreateLinkedTokenSource(token))
+        // Both failures must clean up by themselves, before another request can run orphan recovery.
+        foreach (bool cancel in new[] { false, true })
         {
+            await InterruptPausedReaderAsync(first, Path.Combine(site.Policy.Root, "large"), cancel, token);
+            using var cleanup = CancellationTokenSource.CreateLinkedTokenSource(token);
             cleanup.CancelAfter(TimeSpan.FromSeconds(60));
             while (disk.Volumes().Count != 1 || SnapshotFolders().Any())
             {
                 await Task.Delay(200, cleanup.Token);
             }
+            AssertReleased(disk);
         }
-        AssertReleased(disk);
 
         // Revoke only the first public key. Neither a cached session nor a daemon restart is involved.
         daemon.Authorize(docs);
@@ -109,27 +110,52 @@ public sealed class HelperSshLabTests
         Assert.True(string.IsNullOrEmpty(status.Errors));
     }
 
-    private static async Task DisconnectAsync(SshTarget target, string path, CancellationToken token)
+    private static async Task InterruptPausedReaderAsync(SshTarget target, string path, bool cancel, CancellationToken token)
     {
         using (var file = File.Create(path))
         {
             file.SetLength(64L * 1024 * 1024);
         }
-        // Close the connection first. Sending a command cancellation would exercise a different failure.
+        using var stop = CancellationTokenSource.CreateLinkedTokenSource(token);
         var session = SshNetConnector.Instance.Connect(target, token);
         ISshCommand? command = null;
         try
         {
-            command = session.Start(SnapshotWire.Command, token);
+            command = session.Start(SnapshotWire.Command, stop.Token);
             var magic = new byte[SnapshotWire.Magic.Length];
             await command.Output.ReadExactlyAsync(magic, token);
             Assert.Equal(SnapshotWire.Magic.ToArray(), magic);
+
+            // Leave SSH.NET receiving while the destination is paused. The window must fill
+            // and stay bounded with the snapshot still live, well before the Helper timeout.
+            const long window = 4L * 1024 * 1024;
+            using var fill = CancellationTokenSource.CreateLinkedTokenSource(token);
+            fill.CancelAfter(TimeSpan.FromSeconds(10));
+            while (command.Buffered < window)
+            {
+                await Task.Delay(20, fill.Token);
+            }
+            await Task.Delay(100, fill.Token);
+            Assert.Equal(window, command.Buffered);
             Assert.NotEmpty(SnapshotFolders());
+            if (cancel)
+            {
+                await stop.CancelAsync().WaitAsync(TimeSpan.FromSeconds(5), token);
+                Assert.Throws<IOException>(() => command.Output.ReadByte());
+            }
         }
         finally
         {
-            session.Dispose();
-            command?.Dispose();
+            // In the disconnect case the session must release the blocked receive callback
+            // on its own. Disposing the command first would hide a deadlock here.
+            try
+            {
+                await Task.Run(session.Dispose, CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(5), token);
+            }
+            finally
+            {
+                command?.Dispose();
+            }
         }
     }
 
