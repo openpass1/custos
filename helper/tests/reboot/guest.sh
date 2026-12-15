@@ -6,6 +6,7 @@ export LC_ALL=C PATH=/usr/sbin:/usr/bin:/sbin:/bin
 [[ $(cat /proc/1/comm) == systemd && $(cat /sys/class/dmi/id/product_name) == CUSTOS-REBOOT-LAB ]]
 grep -qw 'custos[.]rebootlab=1' /proc/cmdline
 trap 'printf "\nCUSTOS LAB FAILED GUARD %s\n" "$LINENO" >/dev/ttyS0' ERR
+printf '\nCUSTOS LAB BOOT\n' >/dev/ttyS0
 udevadm settle --timeout=60
 [[ $(findmnt -rn -o MAJ:MIN /) == "$(cat /sys/class/block/vda/dev)" ]]
 [[ $(cat /sys/class/block/vda/serial) == CUSTOSROOT && $(cat /sys/class/block/vdb/serial) == CUSTOSDATA ]]

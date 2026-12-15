@@ -19,13 +19,15 @@ internal sealed unsafe partial class WindowsParserProcess : IParserProcess
     private readonly SafeFileHandle _job;
     private readonly string _image;
     private readonly string _profile;
+    private readonly nint _desktop;
 
-    private WindowsParserProcess(SafeProcessHandle process, SafeFileHandle job, string image, string profile, Stream input, Stream output)
+    private WindowsParserProcess(SafeProcessHandle process, SafeFileHandle job, string image, string profile, nint desktop, Stream input, Stream output)
     {
         _process = process;
         _job = job;
         _image = image;
         _profile = profile;
+        _desktop = desktop;
         Input = input;
         Output = output;
     }
@@ -72,6 +74,7 @@ internal sealed unsafe partial class WindowsParserProcess : IParserProcess
         AnonymousPipeServerStream? output = null;
         SafeFileHandle? job = null;
         SafeProcessHandle? process = null;
+        nint desktop = 0;
         try
         {
             StageFrameworkParser(executable, image);
@@ -88,15 +91,20 @@ internal sealed unsafe partial class WindowsParserProcess : IParserProcess
 
             input = new AnonymousPipeServerStream(PipeDirection.Out, HandleInheritability.Inheritable);
             output = new AnonymousPipeServerStream(PipeDirection.In, HandleInheritability.Inheritable);
-            process = Launch(Path.Combine(image, Path.GetFileName(executable)), image, sid, job.DangerousGetHandle(),
+            desktop = CreatePrivateDesktop(name, new SecurityIdentifier(sid));
+            process = Launch(Path.Combine(image, Path.GetFileName(executable)), image, name, sid, job.DangerousGetHandle(),
                 input.ClientSafePipeHandle.DangerousGetHandle(), output.ClientSafePipeHandle.DangerousGetHandle());
             input.DisposeLocalCopyOfClientHandle();
             output.DisposeLocalCopyOfClientHandle();
-            return new WindowsParserProcess(process, job, image, name, input, output);
+            return new WindowsParserProcess(process, job, image, name, desktop, input, output);
         }
         catch
         {
             job?.Dispose();
+            if (desktop != 0)
+            {
+                _ = CloseDesktop(desktop);
+            }
             process?.Dispose();
             input?.Dispose();
             output?.Dispose();
@@ -165,7 +173,27 @@ internal sealed unsafe partial class WindowsParserProcess : IParserProcess
         }
     }
 
-    private static SafeProcessHandle Launch(string executable, string image, nint sid, nint job, nint input, nint output)
+    // The .NET apphost imports USER32 even for a console program. LPAC cannot use the
+    // caller's desktop. Grant the temporary SID access only to a new, non-interactive
+    // desktop. Do not change the caller's desktop, station, ACLs or integrity level.
+    private static nint CreatePrivateDesktop(string name, SecurityIdentifier package)
+    {
+        using var owner = WindowsIdentity.GetCurrent();
+        string user = owner.User?.Value ?? throw new UnauthorizedAccessException();
+        const uint access = 0x87; // read/write objects, create windows and menus, no hooks or switching
+        var sd = new RawSecurityDescriptor($"D:P(A;;GA;;;{user})(A;;0x00000087;;;{package.Value})S:(ML;;NW;;;LW)");
+        byte[] bytes = new byte[sd.BinaryLength];
+        sd.GetBinaryForm(bytes, 0);
+        fixed (byte* descriptor = bytes)
+        {
+            var attributes = new SecurityAttributes { Length = sizeof(SecurityAttributes), Descriptor = descriptor };
+            nint handle = CreateDesktopW(name, 0, 0, 0, access, in attributes);
+            Check(handle != 0);
+            return handle;
+        }
+    }
+
+    private static SafeProcessHandle Launch(string executable, string image, string desktop, nint sid, nint job, nint input, nint output)
     {
         const int count = 5;
         nuint bytes = 0;
@@ -210,7 +238,9 @@ internal sealed unsafe partial class WindowsParserProcess : IParserProcess
                     $"TEMP={image}\0TMP={image}\0USERPROFILE={profile}\0windir={systemRoot}\0\0";
                 fixed (char* commandLine = ("\"" + executable + "\"\0").ToCharArray())
                 fixed (char* environment = env)
+                fixed (char* desktopName = desktop)
                 {
+                    startup.Desktop = desktopName;
                     if (!File.Exists(executable))
                     {
                         throw new IOException("The staged parser executable is unavailable.");
@@ -279,6 +309,7 @@ internal sealed unsafe partial class WindowsParserProcess : IParserProcess
             }
             finally
             {
+                _ = CloseDesktop(_desktop);
                 _ = DeleteAppContainerProfile(_profile);
                 Cleanup(_image);
             }
@@ -323,6 +354,7 @@ internal sealed unsafe partial class WindowsParserProcess : IParserProcess
     private struct Startup
     {
         [FieldOffset(0)] internal int Size;
+        [FieldOffset(16)] internal char* Desktop;
         [FieldOffset(60)] internal int Flags;
         [FieldOffset(80)] internal nint Input;
         [FieldOffset(88)] internal nint Output;
@@ -336,6 +368,12 @@ internal sealed unsafe partial class WindowsParserProcess : IParserProcess
         [FieldOffset(0)] internal nint Process;
         [FieldOffset(8)] internal nint Thread;
     }
+
+    [LibraryImport("user32.dll", SetLastError = true, StringMarshalling = StringMarshalling.Utf16)]
+    private static partial nint CreateDesktopW(string name, nint device, nint mode, uint flags, uint access, in SecurityAttributes attributes);
+
+    [LibraryImport("user32.dll")]
+    private static partial int CloseDesktop(nint handle);
 
     [LibraryImport("userenv.dll", StringMarshalling = StringMarshalling.Utf16)]
     private static partial int CreateAppContainerProfile(string name, string display, string description, nint capabilities,

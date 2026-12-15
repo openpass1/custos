@@ -1,7 +1,7 @@
 FROM ubuntu:24.04 AS guest
 ENV DEBIAN_FRONTEND=noninteractive
 RUN apt-get update && apt-get install -y --no-install-recommends \
-      systemd-sysv udev linux-image-virtual initramfs-tools kmod lvm2 e2fsprogs util-linux mount tar \
+      systemd-sysv udev linux-image-virtual initramfs-tools busybox-initramfs kmod lvm2 e2fsprogs util-linux mount tar \
       libstdc++6 libssl3t64 zlib1g \
     && rm -r /var/lib/apt/lists/* \
     && printf 'MODULES=list\nCOMPRESS=gzip\nRESUME=none\n' >/etc/initramfs-tools/conf.d/zz-custos-lab \

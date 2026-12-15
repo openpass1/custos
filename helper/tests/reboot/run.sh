@@ -29,14 +29,22 @@ for artifact in boot/{kernel,initrd,root.img}; do
 done
 cp --sparse=always boot/root.img os.img
 truncate -s 384M data.img
-echo "CUSTOS LAB starting isolated QEMU"
+# Prefer hardware virtualization only if already available to this runner user.
+# No change to host permissions, networking or the guest's disk mapping.
+acceleration=tcg
+processor=max
+if [[ -c /dev/kvm && -r /dev/kvm && -w /dev/kvm ]]; then
+    acceleration=kvm
+    processor=host
+fi
+echo "CUSTOS LAB starting isolated QEMU ($acceleration)"
 result=0
 timeout --kill-after=20s 13m qemu-system-x86_64 \
     -no-user-config -nodefaults -display none -monitor none -nic none -serial file:serial.log \
     -sandbox on,obsolete=deny,elevateprivileges=deny,spawn=deny,resourcecontrol=deny \
-    -machine q35,accel=tcg -cpu max -smp 2 -m 1536 -smbios type=1,product=CUSTOS-REBOOT-LAB \
+    -machine "q35,accel=$acceleration" -cpu "$processor" -smp 2 -m 1536 -smbios type=1,product=CUSTOS-REBOOT-LAB \
     -kernel boot/kernel -initrd boot/initrd \
-    -append 'root=/dev/vda rw rootwait console=ttyS0,115200 quiet loglevel=0 systemd.show_status=false custos.rebootlab=1' \
+    -append 'root=/dev/vda rw rootwait console=ttyS0,115200 loglevel=4 systemd.show_status=error custos.rebootlab=1' \
     -drive file=os.img,format=raw,if=none,id=os -device virtio-blk-pci,drive=os,serial=CUSTOSROOT \
     -drive file=data.img,format=raw,if=none,id=data -device virtio-blk-pci,drive=data,serial=CUSTOSDATA \
     </dev/null >qemu.log 2>&1 || result=$?
@@ -49,6 +57,10 @@ for stage in STARTED ORPHANED REBOOTED RECOVERED PASSED; do
     if ! grep -axq "CUSTOS LAB $stage" console; then
         echo "CUSTOS LAB missing $stage (QEMU exit $result)"
         if [[ -s qemu.log ]]; then diagnostics qemu.log; fi
+        # Only fixed diagnostics. No console lines are copied from the guest into Actions.
+        for word in 'Kernel panic' 'ALERT!' '(initramfs)' 'Failed to start' 'Emergency Mode' 'Timed out waiting for device' 'CUSTOS LAB BOOT'; do
+            if grep -aFq "$word" console; then echo "CUSTOS LAB observed $word"; fi
+        done
         exit 1
     fi
     echo "CUSTOS LAB $stage"
