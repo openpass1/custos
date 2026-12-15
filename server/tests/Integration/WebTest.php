@@ -386,7 +386,8 @@ final class WebTest extends TestCase
         [, $machine] = $this->http('GET', "/agents/$agentId");
         $this->assertStringContainsString('class="toasts"', $machine, 'the message waits for the page the person opens');
         foreach (['/agents' => ['pending', 'chips', 'list'], "/agents/$agentId/tasks/$taskId" => ['head', 'state', 'problems', 'slots', 'runs', 'commands'],
-                  '/tasks' => ['chips', 'list'], '/runs' => ['list'], '/problems' => ['open', 'closed'], '/notices' => ['head', 'list'], '/updates' => ['site', 'machines'],
+                  '/tasks' => ['chips', 'list'], '/runs' => ['list'], '/problems' => ['open', 'closed'], '/notices' => ['head', 'list'],
+                  '/updates' => ['site', 'machines', 'package-agent', 'package-linux', 'package-7zip', 'installer-client', 'installer-desktop', 'saved-files'],
                   "/agents/$agentId/settings" => ['state', 'form']] as $path => $parts) {
             [$status, $page] = $this->http('GET', $path, null, ['X-Custos-Live: 1']);
             $this->assertSame(200, $status, $path);
@@ -762,9 +763,13 @@ final class WebTest extends TestCase
         $fixture = TestEnv::dir() . '/telegram/' . $exe;
         $this->assertSame(303, $this->post('/updates/upload', ['package' => new \CURLFile($fixture, 'application/octet-stream', $old)])[0]);
         $form = self::formFields($updates, '/updates/releases/client');
-        $this->assertContains(['include_installers', '1'], $form);
+        $this->assertStringNotContainsString('include_installers', $updates);
+        $this->assertStringNotContainsString('data-package="desktop"', $updates);
+        $this->assertStringContainsString('data-server-download="agent:1.2.3"', $updates);
+        $this->assertStringContainsString('data-server-download="installer:' . $exe . '"', $updates);
         $this->assertStringContainsString('Скачать ZIP 1.2.3', $updates);
-        // Break only the EXE during the default combined download.
+        // An older page can still request the combined download. Break only the EXE.
+        $form[] = ['include_installers', '1'];
         $good = file_get_contents($fixture);
         try {
             file_put_contents($fixture, 'truncated');
@@ -784,14 +789,29 @@ final class WebTest extends TestCase
         $this->assertSame('1.2.3, 1.0.1', $catalog->evaluate('string(//tr[@data-package="agent"]/td[2]/span[@class="catalog-versions"])'));
         $windows = '//tr[@data-package="agent"]';
         $this->assertSame('Назначить 1.2.3', $catalog->evaluate("normalize-space($windows/td[4])"));
-        $this->assertSame('Скачать EXE 1.2.3', $catalog->evaluate("normalize-space($windows/td[2]//button)"));
-        $this->assertStringContainsString('EXE · 1.0.1', $catalog->evaluate("normalize-space($windows/td[2])"));
+        $installers = '//details[@id="new-machines"]//tr[@data-part="installer-client"]';
+        $this->assertSame('Скачать EXE 1.2.3', $catalog->evaluate("normalize-space($installers/td[3]//button)"));
+        $this->assertStringContainsString('EXE · 1.0.1', $catalog->evaluate("normalize-space($installers/td[2])"));
+        $this->assertStringNotContainsString('EXE', $catalog->evaluate("normalize-space($windows)"));
         $this->assertStringContainsString("/install/files/$old", $this->http('GET', '/install')[1]);
 
         // Retry only the installer. Neither downloading nor removing it changes the assigned ZIP.
         $retry = '/updates/installers/client';
-        $this->assertSame(303, $this->http('POST', $retry, self::encode(self::formFields($updates, $retry)))[0]);
+        $ajax = ['X-Custos-Download: 1'];
+        $this->assertSame(400, $this->http('POST', $retry, [], $ajax)[0]);
+        $fields = self::formFields($updates, $retry);
+        [$status, $bad] = $this->http('POST', $retry, self::encode($fields) . '&release_selection=stale', $ajax);
+        $this->assertSame(200, $status);
+        $this->assertFalse(json_decode($bad, true)['ok']);
+        [$status, $answer] = $this->http('POST', $retry, self::encode($fields), $ajax);
+        $this->assertSame(200, $status);
+        $this->assertTrue(json_decode($answer, true)['ok']);
+        $this->assertStringContainsString($exe, json_decode($answer, true)['message']);
+        [, $fresh] = $this->http('GET', '/updates', null, ['X-Custos-Live: 1']);
+        $this->assertStringContainsString('data-saved-file="installer:' . $exe . '"', $fresh);
+        $this->assertStringNotContainsString('action="/updates/installers/client"', $fresh);
         [, $updates] = $this->http('GET', '/updates');
+        $this->assertStringNotContainsString('class="toasts"', $updates, 'an asynchronous result is not replayed after F5');
         $this->assertStringNotContainsString('action="/updates/installers/client"', $updates);
         $this->assertStringNotContainsString('action="/updates/releases/client"', $updates);
         $this->assertStringContainsString('EXE · 1.2.3, 1.0.1', $updates);
@@ -803,8 +823,15 @@ final class WebTest extends TestCase
         $this->assertSame(303, $this->post('/updates/installers/delete', ['file' => $old])[0]);
         $this->assertSame('1.0.1', $this->db()->value("SELECT version FROM agent_updates WHERE kind = 'agent' AND is_current = 1"));
 
-        $this->assertSame(303, $this->post('/updates/releases/linux', ['release_selection' => 'stable:1.2.3:stable'])[0]);
+        $this->assertSame(303, $this->post('/updates/installers/delete', ['file' => 'unknown', 'return_to_saved' => '1'])[0]);
+        $linux = '/updates/releases/linux';
+        [$status, $answer] = $this->http('POST', $linux, self::encode(self::formFields($updates, $linux)), $ajax);
+        $this->assertSame(200, $status);
+        $this->assertTrue(json_decode($answer, true)['ok']);
+        $this->assertStringContainsString('1.2.3', json_decode($answer, true)['message']);
         [, $updates] = $this->http('GET', '/updates');
+        $this->assertStringContainsString('class="toasts"', $updates, 'another form keeps its flash message');
+        $this->assertStringContainsString('data-saved-file="linux:1.2.3"', $updates);
         $this->assertStringNotContainsString('action="/updates/releases/linux"', $updates, 'the Linux package is on the server now');
         $this->assertStringContainsString('Будет установлена версия 1.2.3, самая новая на сайте', $this->http('GET', '/install?tab=linux')[1]);
         $this->assertSame(303, $this->post('/updates/linux/1.2.3/delete', [])[0]);
@@ -944,7 +971,10 @@ final class WebTest extends TestCase
         [, $updates] = $this->http('GET', '/updates');
         $this->assertStringContainsString('Выбран стабильный канал выпусков GitHub.', $updates);
         $this->assertStringContainsString('Обновить сайт до 9.9.0', $updates);
-        $this->assertStringNotContainsString('action="/updates/releases/linux"', $updates, 'do not offer a downgrade');
+        $this->assertStringContainsString('action="/updates/releases/linux"', $updates, 'a stored but unassigned preview does not hide the stable ZIP');
+        $this->assertStringNotContainsString('action="/updates/linux/1.2.5/current"', explode('id="saved-files"', $updates)[0]);
+        $this->assertSame(303, $this->post('/updates/linux/1.2.5/current', [])[0]);
+        $this->assertStringNotContainsString('action="/updates/releases/linux"', $this->http('GET', '/updates')[1], 'do not offer a downgrade');
         $this->assertStringNotContainsString('action="/updates/releases/macos"', $updates);
         $this->assertStringNotContainsString('action="/updates/releases/legacy"', $updates);
         $this->assertSame(303, $this->post('/updates/releases/linux', ['release_selection' => 'preview:1.2.5:preview'])[0]);
@@ -1630,7 +1660,7 @@ final class WebTest extends TestCase
         $db->exec("UPDATE agent_updates SET is_current = 0 WHERE kind = 'linux'");
         $this->assertSame(303, $submit(['target' => 'group', 'group_id' => (string) $group, 'agent_ids' => $fixtures])[0]);
         $this->assertSame([$ids['agent']], array_keys($queued()), 'group selection ignores submitted checkboxes and skips an edition with no current package');
-        $this->assertStringContainsString('Нет текущего пакета для редакции машины: 1.', $this->http('GET', '/updates')[1]);
+        $this->assertStringContainsString('Нет подходящего пакета для раздачи. Пропущено машин · 1.', $this->http('GET', '/updates')[1]);
         $clear();
 
         $this->assertSame(303, $this->post('/updates/linux/1.0.1/current', [])[0]);
@@ -1696,7 +1726,10 @@ final class WebTest extends TestCase
         $exe = 'CUSTOS-Setup-1.2.3.exe';
         $deb = 'custos-desktop_1.2.3_amd64.deb';
         $this->assertSame(404, $this->http('GET', "/install/files/$exe")[0]);
-        $this->post('/updates/installers/client', ['release_selection' => 'stale']);
+        $this->assertStringContainsString('/updates?installers=1#new-machines', $this->http('GET', '/install')[1]);
+        [, , $headers] = $this->post('/updates/installers/client', ['release_selection' => 'stale']);
+        $this->assertSame('/updates?installers=1#new-machines', $headers['location'] ?? null);
+        $this->assertStringContainsString('id="new-machines" open', $this->http('GET', '/updates?installers=1')[1]);
         $this->assertSame(404, $this->http('GET', "/install/files/$exe")[0]);
         $this->post('/updates/releases/client', $selection + ['include_installers' => '1']);
         $arm = 'custos-desktop_1.2.3_arm64.deb';

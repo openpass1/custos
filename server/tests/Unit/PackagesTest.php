@@ -55,6 +55,32 @@ final class PackagesTest extends TestCase
         $this->assertSame(['agent', 'legacy', 'macos', 'linux'], Packages::PROGRAM_KINDS);
     }
 
+    public function testLinuxDesktopRequiresTheExactDescriptorOnlyWhenChoosingAConcreteZip(): void
+    {
+        $agents = array_map(fn($type) => ['edition' => 'linux', 'linux_client' => $type],
+            ['cli', 'cli_gui', null, 'future', 'desktop']);
+        $descriptor = ['path' => 'linux-desktop-packages.json', 'sha256' => str_repeat('AB', 32)];
+        $archive = ['path' => 'custos-linux-x64.tar.gz', 'sha256' => str_repeat('0', 64)];
+        $package = static fn(array $entries, string $version = '1.8.0') => [
+            'kind' => 'linux', 'version' => $version, 'manifest' => json_encode([
+                'edition' => 'linux', 'version' => $version, 'min_protocol' => 1, 'files' => [$archive, ...$entries],
+            ]),
+        ];
+        $this->assertSame($agents, Packages::fitting('linux', $agents), 'edition lookup');
+        $this->assertSame($agents, Packages::fitting('linux', $agents, $package([$descriptor])));
+        foreach ([
+            $package([]),
+            $package([$descriptor], '1.8.0-rc1'),
+            ['version' => '1.8.1'] + $package([$descriptor]),
+            $package([['sha256' => 'bad'] + $descriptor]),
+            $package([$descriptor, $descriptor]),
+            $package([$descriptor, ['path' => strtoupper($descriptor['path'])] + $descriptor]),
+        ] as $invalid) {
+            $this->assertFalse(Packages::hasDesktopInstallers($invalid));
+            $this->assertSame(array_slice($agents, 0, 4), Packages::fitting('linux', $agents, $invalid));
+        }
+    }
+
     public function testALinuxServerTakesOnlyLinuxPackagesAndNo7Zip(): void
     {
         $standard = ['id' => 's', 'status' => 'approved', 'agent_version' => '1.0.0', 'edition' => ''];

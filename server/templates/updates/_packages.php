@@ -13,16 +13,14 @@ $labels = [
 $downloadSevenZip = isset($github['version']) && !empty($github['url']) && !empty($github['sha256'])
     && ($storedSevenZip === null || version_compare($github['version'], $storedSevenZip['version'], '>'));
 $rows = $catalog + [
-    'desktop' => [
-        'latest' => $desktopLatest, 'download' => false,
-        'packages' => array_values(array_filter($catalog[Agents::LINUX]['packages'], Packages::hasDesktopInstallers(...))),
-        'current' => $catalog[Agents::LINUX]['current'],
-    ],
     '7zip' => ['latest' => $github, 'download' => $downloadSevenZip, 'packages' => $sevenZipPackages, 'current' => $storedSevenZip],
 ];
-if ($rows['desktop']['current'] !== null && !Packages::hasDesktopInstallers($rows['desktop']['current'])) {
-    $rows['desktop']['current'] = null;
-}
+$installerRows = [
+    'client' => ['agent', $catalog['agent']['latest']],
+    'legacy' => ['legacy', $catalog['legacy']['latest']],
+    'macos' => ['macos', $catalog['macos']['latest']],
+    'desktop' => ['desktop', $desktopLatest],
+];
 $returnToSaved = '<input type="hidden" name="return_to_saved" value="1">';
 $format = static fn(string $name): string => strtoupper(pathinfo($name, PATHINFO_EXTENSION));
 $assign = function (string $kind, string $version, bool $fromSaved = false) use ($returnToSaved): void {
@@ -33,9 +31,13 @@ $assign = function (string $kind, string $version, bool $fromSaved = false) use 
     </form>
 <?php };
 ?>
-<section class="panel updates-panel" aria-labelledby="package-catalog-title">
+<section class="panel updates-panel" aria-labelledby="package-catalog-title"
+         data-downloading="<?= e(t('catalog.downloading')) ?>" data-confirming="<?= e(t('catalog.confirming')) ?>"
+         data-saved="<?= e(t('catalog.confirmed')) ?>" data-uncertain="<?= e(t('catalog.uncertain')) ?>"
+         data-rejected="<?= e(t('catalog.rejected')) ?>">
     <h2 id="package-catalog-title"><?= e(t('catalog.title')) ?></h2>
-    <p class="hint"><?= e(t('catalog.purpose')) ?> <a href="<?= e(url('/install')) ?>#clients"><?= e(t('nav.install')) ?></a>.</p>
+    <p class="hint"><?= e(t('catalog.purpose')) ?></p>
+    <p class="note bad-text" data-live-offline hidden role="status"><?= e(t('catalog.offline')) ?></p>
     <details class="catalog-disclosure">
         <summary><?= e(t('catalog.upload')) ?></summary>
         <form method="post" action="<?= e(url('/updates/upload')) ?>" enctype="multipart/form-data" class="stack" data-package-upload>
@@ -64,23 +66,10 @@ $assign = function (string $kind, string $version, bool $fromSaved = false) use 
         <tbody role="rowgroup">
         <?php foreach ($rows as $kind => $row): ?>
             <?php $version = $row['current']['version'] ?? null;
-                  $stored = $row['packages'][0]['version'] ?? null;
                   $release = $row['latest'];
                   $part = $kind === 'agent' ? 'client' : $kind;
-                  $mediaPart = $part === 'linux' ? 'desktop' : $part;
-                  $mediaRelease = $part === 'linux' ? $desktopLatest : $release;
-                  $localMedia = [];
-                  foreach ($savedInstallers as $file) {
-                      if (in_array($file['variant'], Installers::PARTS[$part] ?? [], true)) {
-                          $localMedia[$format($file['name'])][$file['version']] = $file['version'];
-                      }
-                  }
-                  $media = Releases::installerNames($mediaPart, $mediaRelease);
-                  $missing = array_diff($media, array_keys($savedInstallers));
-                  $missingFormats = implode('/', array_unique(array_map($format, $missing)));
-                  $bundle = $missing !== [] && $mediaRelease !== null && $release !== null
-                      && $selection($mediaRelease) === $selection($release); ?>
-            <tr role="row" data-package="<?= e($kind) ?>">
+                  $offer = $release['version'] ?? $row['packages'][0]['version'] ?? null; ?>
+            <tr role="row" data-package="<?= e($kind) ?>" data-part="package-<?= e($kind) ?>">
                 <th scope="row" role="rowheader"><?= e($labels[$kind]) ?></th>
                 <td role="cell">
                     <span class="catalog-cell-label"><?= e(t('client.github')) ?></span>
@@ -89,28 +78,19 @@ $assign = function (string $kind, string $version, bool $fromSaved = false) use 
                             <a href="<?= e($release['url']) ?>" target="_blank" rel="noopener noreferrer"><?= e($release['version']) ?></a>
                         <?php else: ?><strong><?= e($release['version']) ?></strong><?php endif ?>
                         <?= $preview($release) ?>
-                        <?php if ($kind === 'desktop'): ?><div class="note">DEB / RPM</div><?php endif ?>
                     <?php else: ?>—<?php endif ?>
                 </td>
                 <td role="cell" class="catalog-stored wrap-actions">
                     <span class="catalog-cell-label"><?= e(t('sevenzip.stored')) ?></span>
-                    <?php if ($row['packages'] === [] && $localMedia === []): ?>—
-                    <?php elseif ($row['packages'] !== []): ?>
+                    <?php if ($row['packages'] === []): ?>—
+                    <?php else: ?>
                         <?= $kind === '7zip' ? 'EXE' : 'ZIP' ?> ·
                         <span class="catalog-versions"><?= e(implode(', ', array_column($row['packages'], 'version'))) ?></span>
-                    <?php endif ?>
-                    <?php if ($kind === 'desktop' && $row['packages'] !== []): ?><div class="note"><?= e(t('catalog.desktop.shared')) ?></div><?php endif ?>
-                    <?php foreach ($localMedia as $type => $versions): ?>
-                        <div class="note"><?= e($type) ?> · <?= e(implode(', ', $versions)) ?></div>
-                    <?php endforeach ?>
-                    <?php if ($kind === 'desktop' && count($media) > 1): ?>
-                        <div class="note"><?= e(t('connect.stored', ['version' => $mediaRelease['version'], 'stored' => count($media) - count($missing), 'total' => count($media)])) ?></div>
-                    <?php endif ?>
-                    <?php if ($missing !== [] && !$row['download'] && $kind !== 'linux'): ?>
-                        <form method="post" action="<?= e(url('/updates/installers/' . $mediaPart)) ?>" data-server-download>
-                            <?= csrf_field() ?><input type="hidden" name="release_selection" value="<?= $selection($mediaRelease) ?>">
-                            <button type="submit" class="link"><?= e(t('catalog.download', ['format' => $missingFormats, 'version' => $mediaRelease['version']])) ?></button>
-                        </form>
+                        <?php if ($kind === Agents::LINUX): ?>
+                            <?php $desktop = array_filter($row['packages'], Packages::hasDesktopInstallers(...)); ?>
+                            <div class="note"><?= $desktop === [] ? e(t('catalog.linux.cli'))
+                                : e(t('catalog.linux.desktop', ['versions' => implode(', ', array_column($desktop, 'version'))])) ?></div>
+                        <?php endif ?>
                     <?php endif ?>
                 </td>
                 <td role="cell">
@@ -118,98 +98,160 @@ $assign = function (string $kind, string $version, bool $fromSaved = false) use 
                     <?php if ($version !== null): ?>
                         <strong><?= e($version) ?></strong>
                         <?php if ($kind === '7zip'): ?><div class="note"><?= e(t('catalog.sevenzip.automatic')) ?></div><?php endif ?>
-                        <?php if ($kind === 'desktop'): ?><div class="note"><?= e(t('catalog.desktop.shared')) ?></div><?php endif ?>
+                        <?php if ($kind === Agents::LINUX): ?>
+                            <div class="note"><?= e(t(Packages::hasDesktopInstallers($row['current']) ? 'catalog.linux.both' : 'catalog.linux.cli')) ?></div>
+                        <?php endif ?>
                     <?php else: ?>—<?php endif ?>
                 </td>
-                <td class="catalog-action wrap-actions" role="cell">
+                <td class="catalog-action" role="cell">
                     <?php if ($row['download']): ?>
-                        <form method="post" action="<?= e(url($kind === '7zip' ? '/updates/sevenzip/download' : "/updates/releases/$part")) ?>" data-server-download>
+                        <form method="post" action="<?= e(url($kind === '7zip' ? '/updates/sevenzip/download' : "/updates/releases/$part")) ?>"
+                              data-server-download="<?= e($kind . ':' . $release['version']) ?>">
                             <?= csrf_field() ?>
                             <?php if ($kind !== '7zip'): ?><input type="hidden" name="release_selection" value="<?= $selection($release) ?>"><?php endif ?>
-                            <?php if ($bundle): ?>
-                                <label class="check"><input type="checkbox" name="include_installers" value="1" checked> <?= e(t('connect.include', ['format' => $missingFormats])) ?></label>
-                            <?php endif ?>
                             <button type="submit" class="secondary"><?= e(t('catalog.download', ['format' => $kind === '7zip' ? 'EXE' : 'ZIP', 'version' => $release['version']])) ?></button>
                         </form>
-                    <?php elseif ($kind !== '7zip' && $kind !== 'desktop' && $stored !== null && ($version === null || version_compare($stored, $version, '>'))): ?>
-                        <?php $assign($kind, $stored) ?>
-                    <?php elseif ($kind === 'desktop' && $localMedia !== []): ?>
-                        <a href="<?= e(url('/install')) ?>#clients"><?= e(t('connect.download')) ?></a>
+                    <?php elseif ($kind !== '7zip' && $offer !== null && ($version === null || version_compare($offer, $version, '>'))): ?>
+                        <?php $assign($kind, $offer) ?>
+                    <?php elseif ($version !== null && $version === $offer): ?>
+                        <span class="note"><?= icon('check') ?> <?= e(t('catalog.ready')) ?></span>
                     <?php else: ?>—<?php endif ?>
+                    <div class="catalog-result" role="status"></div>
                 </td>
             </tr>
         <?php endforeach ?>
         </tbody>
     </table>
 
-    <?php $savedRows = array_filter(array_diff_key($rows, ['desktop' => true]), fn($row) => $row['packages'] !== []); ?>
+    <details class="catalog-disclosure" id="new-machines"<?= $showInstallers ? ' open' : '' ?>>
+        <summary><?= e(t('catalog.new')) ?></summary>
+        <div class="updates-flow">
+            <p class="hint"><?= e(t('catalog.new.hint')) ?> <a href="<?= e(url('/install')) ?>#clients"><?= e(t('nav.install')) ?></a>.</p>
+            <p class="note"><?= e(t('catalog.new.linux')) ?></p>
+            <table class="package-catalog" role="table" aria-label="<?= e(t('catalog.new')) ?>">
+                <thead role="rowgroup"><tr role="row">
+                    <th scope="col" role="columnheader"><?= e(t('catalog.platform')) ?></th>
+                    <th scope="col" role="columnheader"><?= e(t('client.github')) ?></th>
+                    <th scope="col" role="columnheader"><?= e(t('sevenzip.stored')) ?></th>
+                    <th scope="col" role="columnheader"><?= e(t('catalog.action')) ?></th>
+                </tr></thead>
+                <tbody role="rowgroup">
+                <?php foreach ($installerRows as $part => [$kind, $release]): ?>
+                    <?php $localMedia = [];
+                          foreach ($savedInstallers as $file) {
+                              if (in_array($file['variant'], Installers::PARTS[$part], true)) {
+                                  $localMedia[$format($file['name'])][$file['version']] = $file['version'];
+                              }
+                          }
+                          $media = Releases::installerNames($part, $release);
+                          $missing = array_diff($media, array_keys($savedInstallers));
+                          $missingFormats = implode('/', array_unique(array_map($format, $missing)));
+                          $wanted = array_map(fn($name) => 'installer:' . $name, $missing); ?>
+                    <tr role="row" data-part="installer-<?= e($part) ?>">
+                        <th scope="row" role="rowheader"><?= e($labels[$kind]) ?></th>
+                        <td role="cell">
+                            <span class="catalog-cell-label"><?= e(t('client.github')) ?></span>
+                            <?php if ($media !== []): ?>
+                                <?= e($release['version']) ?> <?= $preview($release) ?>
+                            <?php else: ?>—<?php endif ?>
+                        </td>
+                        <td role="cell">
+                            <span class="catalog-cell-label"><?= e(t('sevenzip.stored')) ?></span>
+                            <?php if ($localMedia === []): ?>—<?php endif ?>
+                            <?php foreach ($localMedia as $type => $versions): ?>
+                                <div><?= e($type) ?> · <?= e(implode(', ', $versions)) ?></div>
+                            <?php endforeach ?>
+                            <?php if (count($media) > 1): ?>
+                                <div class="note"><?= e(t('connect.stored', ['version' => $release['version'], 'stored' => count($media) - count($missing), 'total' => count($media)])) ?></div>
+                            <?php endif ?>
+                        </td>
+                        <td class="catalog-action" role="cell">
+                            <?php if ($missing !== []): ?>
+                                <form method="post" action="<?= e(url('/updates/installers/' . $part)) ?>"
+                                      data-server-download="<?= e(implode(' ', $wanted)) ?>">
+                                    <?= csrf_field() ?><input type="hidden" name="release_selection" value="<?= $selection($release) ?>">
+                                    <button type="submit" class="secondary"><?= e(t('catalog.download', ['format' => $missingFormats, 'version' => $release['version']])) ?></button>
+                                </form>
+                            <?php elseif ($media !== []): ?>
+                                <span class="note"><?= icon('check') ?> <?= e(t('catalog.stored')) ?></span>
+                            <?php else: ?>—<?php endif ?>
+                            <div class="catalog-result" role="status"></div>
+                        </td>
+                    </tr>
+                <?php endforeach ?>
+                </tbody>
+            </table>
+        </div>
+    </details>
+
+    <?php $savedRows = array_filter($rows, fn($row) => $row['packages'] !== []); ?>
     <details class="catalog-disclosure" id="saved-files"<?= $showSavedFiles ? ' open' : '' ?>>
         <summary><?= e(t('catalog.saved')) ?></summary>
-        <?php if ($savedRows !== [] || $savedInstallers !== []): ?>
-            <div class="catalog-saved-tools" data-saved-tools hidden>
-                <input type="search" data-saved-search aria-label="<?= e(t('catalog.saved.search')) ?>"
-                       placeholder="<?= e(t('catalog.saved.search')) ?>">
-                <form id="saved-files-delete" method="post" action="<?= e(url('/updates/saved/delete')) ?>"
-                      class="buttons wrap-actions" data-confirm="<?= e(t('catalog.saved.confirm', ['n' => '{n}'])) ?>">
-                    <?= csrf_field() ?><?= $returnToSaved ?>
-                    <span class="note" data-saved-count="<?= e(t('catalog.saved.count', ['n' => '{n}'])) ?>" role="status"></span>
-                    <button type="submit" class="danger" disabled><?= e(t('catalog.saved.delete')) ?></button>
-                </form>
-            </div>
-            <p class="note" data-saved-no-matches role="status" hidden><?= e(t('catalog.saved.no_matches')) ?></p>
-        <?php endif ?>
-        <?php foreach ($savedRows as $kind => $row): ?>
-            <section class="updates-flow catalog-files" aria-label="<?= e($labels[$kind]) ?>">
-                <h3><?= e($labels[$kind]) ?></h3>
-                <ul>
-                <?php foreach ($row['packages'] as $package): ?>
-                    <?php $version = $package['version']; $active = $version === ($row['current']['version'] ?? null); ?>
-                    <?php $fileKey = $kind . ':' . $version; $name = $package['file_name']; ?>
-                    <li data-saved-file="<?= e($fileKey) ?>" data-saved-name="<?= e($name) ?>" tabindex="-1">
-                        <div class="catalog-file">
-                            <?php if (!$active): ?>
+        <div class="catalog-saved-tools" data-saved-tools hidden>
+            <input type="search" data-saved-search aria-label="<?= e(t('catalog.saved.search')) ?>"
+                   placeholder="<?= e(t('catalog.saved.search')) ?>">
+            <form id="saved-files-delete" method="post" action="<?= e(url('/updates/saved/delete')) ?>"
+                  class="buttons wrap-actions" data-confirm="<?= e(t('catalog.saved.confirm', ['n' => '{n}'])) ?>">
+                <?= csrf_field() ?><?= $returnToSaved ?>
+                <span class="note" data-saved-count="<?= e(t('catalog.saved.count', ['n' => '{n}'])) ?>" role="status"></span>
+                <button type="submit" class="danger" disabled><?= e(t('catalog.saved.delete')) ?></button>
+            </form>
+        </div>
+        <p class="note" data-saved-no-matches role="status" hidden><?= e(t('catalog.saved.no_matches')) ?></p>
+        <div class="updates-flow" data-part="saved-files">
+            <?php foreach ($savedRows as $kind => $row): ?>
+                <section class="updates-flow catalog-files" aria-label="<?= e($labels[$kind]) ?>">
+                    <h3><?= e($labels[$kind]) ?></h3>
+                    <ul>
+                    <?php foreach ($row['packages'] as $package): ?>
+                        <?php $version = $package['version']; $active = $version === ($row['current']['version'] ?? null); ?>
+                        <?php $fileKey = $kind . ':' . $version; $name = $package['file_name']; ?>
+                        <li data-saved-file="<?= e($fileKey) ?>" data-saved-name="<?= e($name) ?>" tabindex="-1">
+                            <div class="catalog-file">
+                                <?php if (!$active): ?>
+                                    <input type="checkbox" form="saved-files-delete" name="files[]" value="<?= e($fileKey) ?>"
+                                           aria-label="<?= e(t('catalog.saved.pick', ['name' => $name])) ?>" hidden>
+                                <?php endif ?>
+                                <div class="catalog-file-info">
+                                    <strong><?= e($version) ?></strong> <?php if ($active): ?><?= badge('ok', t('catalog.distribution')) ?><?php endif ?>
+                                    <div class="note"><?= e($name) ?> · <?= e(fmt_bytes($package['size'])) ?></div>
+                                    <div class="note"><?= e(fmt_time($package['uploaded_at'])) ?> · <?= e($package['uploaded_by']) ?></div>
+                                    <div class="note mono">SHA-256 <?= e($package['sha256']) ?></div>
+                                </div>
+                            </div>
+                            <div class="buttons wrap-actions">
+                                <?php if (!$active && $kind !== '7zip'): ?><?php $assign($kind, $version, true) ?><?php endif ?>
+                                <?php $deleteKey = in_array($kind, Agents::EDITIONS, true) ? 'updates.confirm.delete_' . $kind : 'updates.confirm.delete'; ?>
+                                <form method="post" action="<?= e(url('/updates/' . $kind . '/' . $version . '/delete')) ?>"
+                                      data-confirm="<?= e(t($deleteKey, ['version' => $kind === '7zip' ? "7-Zip $version" : $version])) ?>">
+                                    <?= csrf_field() ?><?= $returnToSaved ?><button type="submit" class="link danger-link"><?= e(t('updates.action.delete')) ?></button>
+                                </form>
+                            </div>
+                        </li>
+                    <?php endforeach ?>
+                    </ul>
+                </section>
+            <?php endforeach ?>
+            <?php if ($savedInstallers !== []): ?>
+                <section class="updates-flow catalog-files"><h3><?= e(t('connect.installers')) ?></h3><ul>
+                    <?php foreach ($savedInstallers as $file): ?>
+                        <?php $name = $file['name']; $fileKey = 'installer:' . $name; ?>
+                        <li data-saved-file="<?= e($fileKey) ?>" data-saved-name="<?= e($name) ?>" tabindex="-1">
+                            <div class="catalog-file">
                                 <input type="checkbox" form="saved-files-delete" name="files[]" value="<?= e($fileKey) ?>"
                                        aria-label="<?= e(t('catalog.saved.pick', ['name' => $name])) ?>" hidden>
-                            <?php endif ?>
-                            <div class="catalog-file-info">
-                                <strong><?= e($version) ?></strong> <?php if ($active): ?><?= badge('ok', t('catalog.distribution')) ?><?php endif ?>
-                                <div class="note"><?= e($name) ?> · <?= e(fmt_bytes($package['size'])) ?></div>
-                                <div class="note"><?= e(fmt_time($package['uploaded_at'])) ?> · <?= e($package['uploaded_by']) ?></div>
-                                <div class="note mono">SHA-256 <?= e($package['sha256']) ?></div>
+                                <a class="catalog-file-info" href="<?= e(url('/install/files/' . $name)) ?>"><?= e($name) ?></a>
                             </div>
-                        </div>
-                        <div class="buttons wrap-actions">
-                            <?php if (!$active && $kind !== '7zip'): ?><?php $assign($kind, $version, true) ?><?php endif ?>
-                            <?php $deleteKey = in_array($kind, Agents::EDITIONS, true) ? 'updates.confirm.delete_' . $kind : 'updates.confirm.delete'; ?>
-                            <form method="post" action="<?= e(url('/updates/' . $kind . '/' . $version . '/delete')) ?>"
-                                  data-confirm="<?= e(t($deleteKey, ['version' => $kind === '7zip' ? "7-Zip $version" : $version])) ?>">
-                                <?= csrf_field() ?><?= $returnToSaved ?><button type="submit" class="link danger-link"><?= e(t('updates.action.delete')) ?></button>
-                            </form>
-                        </div>
-                    </li>
-                <?php endforeach ?>
-                </ul>
-            </section>
-        <?php endforeach ?>
-        <?php if ($savedInstallers !== []): ?>
-            <section class="updates-flow catalog-files"><h3><?= e(t('connect.installers')) ?></h3><ul>
-                <?php foreach ($savedInstallers as $file): ?>
-                    <?php $name = $file['name']; $fileKey = 'installer:' . $name; ?>
-                    <li data-saved-file="<?= e($fileKey) ?>" data-saved-name="<?= e($name) ?>" tabindex="-1">
-                        <div class="catalog-file">
-                            <input type="checkbox" form="saved-files-delete" name="files[]" value="<?= e($fileKey) ?>"
-                                   aria-label="<?= e(t('catalog.saved.pick', ['name' => $name])) ?>" hidden>
-                            <a class="catalog-file-info" href="<?= e(url('/install/files/' . $name)) ?>"><?= e($name) ?></a>
-                        </div>
-                        <form method="post" action="<?= e(url('/updates/installers/delete')) ?>"
-                              data-confirm="<?= e(t('connect.confirm_delete', ['name' => $name])) ?>">
-                            <?= csrf_field() ?><?= $returnToSaved ?><input type="hidden" name="file" value="<?= e($name) ?>">
-                            <button type="submit" class="link danger-link"><?= e(t('updates.action.delete')) ?></button>
-                        </form></li>
-                <?php endforeach ?>
-            </ul></section>
-        <?php endif ?>
-        <?php if ($savedRows === [] && $savedInstallers === []): ?><p class="note"><?= e(t('catalog.saved.empty')) ?></p><?php endif ?>
+                            <form method="post" action="<?= e(url('/updates/installers/delete')) ?>"
+                                  data-confirm="<?= e(t('connect.confirm_delete', ['name' => $name])) ?>">
+                                <?= csrf_field() ?><?= $returnToSaved ?><input type="hidden" name="file" value="<?= e($name) ?>">
+                                <button type="submit" class="link danger-link"><?= e(t('updates.action.delete')) ?></button>
+                            </form></li>
+                    <?php endforeach ?>
+                </ul></section>
+            <?php endif ?>
+            <?php if ($savedRows === [] && $savedInstallers === []): ?><p class="note"><?= e(t('catalog.saved.empty')) ?></p><?php endif ?>
+        </div>
     </details>
 
     <details class="catalog-disclosure">

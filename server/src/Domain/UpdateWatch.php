@@ -159,7 +159,7 @@ final class UpdateWatch
         if ($current === null) {
             return 0;
         }
-        $outdated = Packages::outdated(Packages::fitting($kind, $this->agents()), $current['version']);
+        $outdated = Packages::outdated(Packages::fitting($kind, $this->agents(), $current), $current['version']);
         $count = count($outdated);
         $setting = $kind . '_outdated_notified';
         [$version, $notified] = array_pad(explode('|', $this->settings->get($setting)), 2, '0');
@@ -191,6 +191,6 @@ final class UpdateWatch
 
     private function agents(): array
     {
-        return $this->db->all("SELECT id, hostname, display_name, status, agent_version, edition, sevenzip_version FROM agents WHERE status = 'approved'");
+        return $this->db->all("SELECT id, hostname, display_name, status, agent_version, edition, linux_client, sevenzip_version FROM agents WHERE status = 'approved'");
     }
 }

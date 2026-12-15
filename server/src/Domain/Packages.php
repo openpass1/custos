@@ -32,6 +32,7 @@ final class Packages
     public const PROGRAM_KINDS = ['agent', Agents::LEGACY, Agents::MACOS, Agents::LINUX];
     /** The agent version stored by the fake agent and real agents before the first heartbeat: no version known. */
     private const UNKNOWN = '';
+    private const DESKTOP_DESCRIPTOR = 'linux-desktop-packages.json';
 
     public function __construct(
         private readonly Db $db,
@@ -57,10 +58,19 @@ final class Packages
         return $edition === '' ? 'agent' : $edition;
     }
 
-    /** Whether a package of this kind is for this machine: its edition's program; 7-Zip only for the standard one. */
-    public static function fits(string $kind, array $agent): bool
+    /** Without a specific ZIP this selects the edition only, including older agents that never reported a variant. */
+    public static function fits(string $kind, array $agent, ?array $package = null): bool
     {
-        return $kind === '7zip' ? self::agentKind($agent) === 'agent' : $kind === self::agentKind($agent);
+        return self::targets($kind, $package)($agent);
+    }
+
+    /** Read the stored manifest once per batch. Only a native desktop install needs the DEB/RPM descriptor. */
+    private static function targets(string $kind, ?array $package): \Closure
+    {
+        $edition = $kind === '7zip' ? 'agent' : $kind;
+        $desktop = $kind !== Agents::LINUX || $package === null || self::hasDesktopInstallers($package);
+        return static fn(array $agent): bool => self::agentKind($agent) === $edition
+            && ($desktop || ($agent['linux_client'] ?? null) !== 'desktop');
     }
 
     /**
@@ -69,9 +79,9 @@ final class Packages
      * @param list<array> $agents
      * @return list<array>
      */
-    public static function fitting(string $kind, array $agents): array
+    public static function fitting(string $kind, array $agents, ?array $package = null): array
     {
-        return array_values(array_filter($agents, fn($a) => self::fits($kind, $a)));
+        return array_values(array_filter($agents, self::targets($kind, $package)));
     }
 
     public function all(string $kind): array
@@ -92,6 +102,13 @@ final class Packages
         return $this->db->one('SELECT * FROM agent_updates WHERE kind = ? AND is_current = 1', [$kind]);
     }
 
+    public function currentFor(array $agent): ?array
+    {
+        $kind = self::agentKind($agent);
+        $current = $this->current($kind);
+        return $current !== null && self::fits($kind, $agent, $current) ? $current : null;
+    }
+
     /** The newest 7-Zip installer the server has. */
     public function latestSevenZip(): ?array
     {
@@ -101,21 +118,65 @@ final class Packages
     /** Whether this stored Linux ZIP advertises signed checksums for the desktop installers. */
     public static function hasDesktopInstallers(array $package): bool
     {
-        $manifest = json_decode((string) $package['manifest'], true);
-        foreach ((array) ($manifest['files'] ?? []) as $entry) {
-            if (is_array($entry) && ($entry['path'] ?? null) === 'linux-desktop-packages.json'
-                && is_string($entry['sha256'] ?? null) && preg_match('/^[a-f0-9]{64}$/iD', $entry['sha256'])) {
-                return true;
+        $json = (string) ($package['manifest'] ?? '');
+        return strlen($json) <= 256 * 1024
+            && self::desktopHash(json_decode($json, true), (string) ($package['version'] ?? '')) !== null;
+    }
+
+    private static function desktopHash(mixed $manifest, string $version): ?string
+    {
+        if (($manifest['edition'] ?? null) !== Agents::LINUX || ($manifest['version'] ?? null) !== $version
+            || !preg_match('/^\d{1,5}(?:\.\d{1,5}){2}$/D', $version) || ($manifest['min_protocol'] ?? null) !== 1
+            || !is_array($manifest['files'] ?? null) || !array_is_list($manifest['files'])) {
+            return null;
+        }
+        $hash = null;
+        foreach ($manifest['files'] as $entry) {
+            $path = $entry['path'] ?? null;
+            if (is_string($path) && strcasecmp($path, self::DESKTOP_DESCRIPTOR) === 0) {
+                if ($hash !== null || $path !== self::DESKTOP_DESCRIPTOR || !is_string($entry['sha256'] ?? null)
+                    || !preg_match('/^[a-f0-9]{64}$/iD', $entry['sha256'])) {
+                    return null;
+                }
+                $hash = strtolower($entry['sha256']);
             }
         }
-        return false;
+        return $hash;
+    }
+
+    /** Check the advertised descriptor once, before signing. DesktopUpdatePackage checks the actual download. */
+    private static function validDesktopDescriptor(ZipReader $zip, string $version, string $hash): bool
+    {
+        try {
+            $json = $zip->size(self::DESKTOP_DESCRIPTOR) <= 16 * 1024 ? $zip->read(self::DESKTOP_DESCRIPTOR) : null;
+        } catch (\RuntimeException) {
+            return false;
+        }
+        if ($json === null || !hash_equals($hash, hash('sha256', $json))) {
+            return false;
+        }
+        $data = json_decode($json, true);
+        $files = $data['packages'] ?? null;
+        if (($data['version'] ?? null) !== $version || count($data) !== 2
+            || !is_array($files) || count($files) !== count(Installers::PARTS['desktop'])) {
+            return false;
+        }
+        foreach (Installers::PARTS['desktop'] as $variant) {
+            $file = $files[sprintf(Installers::FILES[$variant], $version)] ?? null;
+            if (!is_array($file) || count($file) !== 2 || !is_int($file['size'] ?? null)
+                || $file['size'] < 1 || $file['size'] > 500 * 1024 * 1024
+                || !is_string($file['sha256'] ?? null) || !preg_match('/^[a-f0-9]{64}$/D', $file['sha256'])) {
+                return false;
+            }
+        }
+        return true;
     }
 
     /** Path of the stored file, or null when the package or its file is missing. */
-    public function file(string $kind, string $version): ?string
+    public function file(string $kind, string $version, ?array $agent = null): ?string
     {
         $row = $this->find($kind, $version);
-        if ($row === null) {
+        if ($row === null || ($agent !== null && !self::fits($kind, $agent, $row))) {
             return null;
         }
         $path = $this->dir . '/' . $kind . '/' . $row['file_name'];
@@ -177,6 +238,10 @@ final class Packages
         // CUSTOS for Linux installs from the archive of its processor (Install, the update script of the agent).
         if ($kind === Agents::LINUX && Install::archiveSums(['manifest' => $json]) === []) {
             throw new \InvalidArgumentException('updates.error.linux_archive');
+        }
+        if ($kind === Agents::LINUX && ($hash = self::desktopHash($manifest, $version)) !== null
+            && !self::validDesktopDescriptor($zip, $version, $hash)) {
+            throw new \InvalidArgumentException('updates.error.manifest');
         }
         // A download can finish while another request is saving the same version.
         $lock = hash('sha256', 'custos-package:' . $this->db->value('SELECT DATABASE()') . ":$kind:$version");
@@ -314,9 +379,10 @@ final class Packages
         $package = $this->find($kind, $version) ?? throw new \InvalidArgumentException('updates.error.unknown');
         $field = $kind === '7zip' ? 'sevenzip_version' : 'agent_version';
         $result = ['queued' => [], 'skipped' => []];
+        $fits = self::targets($kind, $package);
         foreach ($agents as $agent) {
             $have = (string) ($agent[$field] ?? '');
-            if ($agent['status'] !== 'approved' || !self::fits($kind, $agent) || ($have !== '' && version_compare($have, $version, '>='))) {
+            if ($agent['status'] !== 'approved' || !$fits($agent) || ($have !== '' && version_compare($have, $version, '>='))) {
                 $result['skipped'][] = $agent;
                 continue;
             }

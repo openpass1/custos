@@ -161,7 +161,7 @@ final class AgentApi
                 'commandResult' => $this->ok(fn() => $this->app->commands()->result($agent['id'], $params[0], $input)),
                 'inventory' => $this->ok(fn() => $this->app->reports()->inventory($agent['id'], $input)),
                 // Each edition downloads the packages of its own kind (A.10).
-                'downloadUpdate' => $this->package(Packages::agentKind($agent), $params[0]),
+                'downloadUpdate' => $this->package(Packages::agentKind($agent), $params[0], $agent),
                 'downloadSevenZip' => $this->package('7zip', $params[0]),
             };
         } catch (InvalidInput $e) {
@@ -303,9 +303,9 @@ final class AgentApi
     }
 
     /** GET agent/updates/{version} and agent/sevenzip/{version}: the package itself, not signed (A.10). */
-    private function package(string $kind, string $version): Response
+    private function package(string $kind, string $version, ?array $agent = null): Response
     {
-        $file = preg_match('/^[0-9A-Za-z.+-]{1,32}$/', $version) ? $this->app->packages()->file($kind, $version) : null;
+        $file = preg_match('/^[0-9A-Za-z.+-]{1,32}$/', $version) ? $this->app->packages()->file($kind, $version, $agent) : null;
         if ($file === null) {
             // Not 404: to an agent 404 means only unknown_agent (A.11).
             throw ApiError::badRequest("No package $version on this server");

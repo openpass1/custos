@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Custos\Tests\Integration;
 
 use Custos\App;
+use Custos\Domain\Installers;
 use Custos\Domain\Packages;
 use Custos\Domain\RegistrationKey;
 use Custos\Domain\TaskDiff;
@@ -505,6 +506,56 @@ final class ManagementTest extends TestCase
         $this->agentPass(['linux' => true, 'once_run' => true, 'snapshot' => 'low_space']);
         $this->assertSame([], $problems(), 'little room is only shown on the machine page');
         $this->assertSame(4, (int) $this->app->db()->value("SELECT COUNT(*) FROM problems WHERE agent_id = ? AND closed_by = 'snapshot_ok'", [$agent['id']]));
+    }
+
+    public function testLinuxDesktopPackagesForQueueDownloadAndNotices(): void
+    {
+        $agent = $this->approvedAgent(['linux' => true]);
+        $this->app->settings()->set('sevenzip_check', '0');
+        $packages = $this->app->packages();
+        $packages->addAgent($this->package('1.8.0', 1, 'linux'), 'admin');
+        $packages->setCurrent('1.8.0', 'linux');
+        $client = $this->client();
+        $this->assertTrue($client->download('agent/updates/1.8.0')['ok'], 'old agents can still download the CLI archive');
+        $this->app->db()->exec("UPDATE agents SET linux_client = 'desktop' WHERE id = ?", [$agent['id']]);
+        $agent = $this->app->agents()->find($agent['id']);
+        $this->assertNull($packages->currentFor($agent));
+        $this->assertSame(['queued' => [], 'skipped' => [$agent]], $packages->install('linux', '1.8.0', [$agent], self::USER));
+        $this->assertFalse($client->download('agent/updates/1.8.0')['ok'], 'a previously queued download is also checked');
+        $this->assertSame(0, $this->app->updateWatch()->pass(time())['linux_outdated']);
+
+        $assets = [];
+        foreach (Installers::PARTS['desktop'] as $variant) {
+            $assets[sprintf(Installers::FILES[$variant], '1.8.1')] = ['size' => 42, 'sha256' => hash('sha256', $variant)];
+        }
+        $descriptor = json_encode(['version' => '1.8.1', 'packages' => $assets]);
+        $zip = TestEnv::dir() . '/linux-desktop-' . uniqid() . '.zip';
+        $write = static function (string $contents, string $hash) use ($zip): void {
+            \Custos\Tests\ZipWriter::write($zip, [
+                'manifest.json' => json_encode(['edition' => 'linux', 'version' => '1.8.1', 'min_protocol' => 1, 'files' => [
+                    ['path' => 'custos-linux-x64.tar.gz', 'sha256' => hash('sha256', 'archive')],
+                    ['path' => 'linux-desktop-packages.json', 'sha256' => $hash],
+                ]]),
+                'custos-linux-x64.tar.gz' => 'archive', 'linux-desktop-packages.json' => $contents,
+            ]);
+        };
+        $incomplete = json_encode(['version' => '1.8.1', 'packages' => array_slice($assets, 0, 3)]);
+        foreach ([[$descriptor, str_repeat('0', 64)], [$incomplete, hash('sha256', $incomplete)]] as [$contents, $hash]) {
+            $write($contents, $hash);
+            try {
+                $packages->addAgent($zip, 'admin');
+                $this->fail('an invalid desktop descriptor must not be signed');
+            } catch (\InvalidArgumentException $e) {
+                $this->assertSame('updates.error.manifest', $e->getMessage());
+            }
+        }
+        $write($descriptor, hash('sha256', $descriptor));
+        $packages->addAgent($zip, 'admin');
+        $packages->setCurrent('1.8.1', 'linux');
+        $this->assertSame('1.8.1', $packages->currentFor($agent)['version']);
+        $this->assertSame(1, $this->app->updateWatch()->pass(time())['linux_outdated']);
+        $this->assertCount(1, $packages->install('linux', '1.8.1', [$agent], self::USER)['queued']);
+        $this->assertSame(file_get_contents($zip), $client->download('agent/updates/1.8.1')['body']);
     }
 
     public function testSevenZipReleasesOnGitHub(): void

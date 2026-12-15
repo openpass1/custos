@@ -489,20 +489,22 @@ Downloading a package, assigning it for deployment and sending the update comman
    Monitor picks the assigned package for each edition. It skips machines already on that version or a newer
    one. Check the command result and the reported version in the machine table.
 
-**Example for Linux Desktop installed with DEB/RPM.** In the **Linux agent** row, download and assign the shared
-`custos-linux-<version>.zip` from a release that includes Linux Desktop packages. Check that the same version
-appears **For deployment** in the **Linux Desktop** row. Select the machine and choose **Update CUSTOS**.
-The client downloads the matching DEB or RPM over HTTPS from GitHub Releases and verifies it against the metadata
-in the ZIP.
+Monitor shows download progress and the result in the package row. The list refreshes automatically.
+If the connection drops, Monitor checks the stored files before you decide whether to retry.
+
+**Example for Linux Desktop installed with DEB/RPM.** In the **Linux** row, download and assign the shared
+`custos-linux-<version>.zip` from a release that includes Linux Desktop packages. Check for **Agent and Desktop**
+under **For deployment**. Agent-only ZIPs cannot update a packaged Desktop installation.
+Select the machine and choose **Update CUSTOS**. The client downloads the matching DEB or RPM over HTTPS
+from GitHub Releases and verifies its size and SHA-256 against the metadata in the ZIP.
 
 If the machine cannot reach GitHub, install the downloaded DEB/RPM locally. An upgrade from 1.5.0 or earlier
 also requires an initial local installation. For a service installed separately from an archive, this Monitor
 command updates only the service. [Linux Desktop guide](../client/linux/desktop/README.md#update-or-remove-the-package)
 
-**First installation.** Keep **Also download EXE** checked for Windows, **PKG** for macOS or **DEB/RPM**
-for Linux Desktop. If you already have the ZIP, use the link under **On the server** to fetch a missing
-installer, for example **Download EXE 1.7.3**. The link disappears once the file is saved. You can assign
-the ZIP to connected machines without the installer. For an offline Monitor, use **Upload a file**
+**First installation.** Open **Installers for new machines** to download the Windows EXE, macOS PKG or
+Linux Desktop DEB/RPM to the server. Monitor fetches only missing files for the selected release.
+Command-line installation of the Linux agent uses the ZIP. For an offline Monitor, use **Upload a file**
 with the original EXE, PKG, DEB or RPM filename. **Connect → Desktop client** offers the newest locally saved
 installer for each format and architecture. Use **Stored files → Client installers** to remove individual installers. Saving or deleting
 an installer does not change the update ZIP assigned to registered machines.
