@@ -5,26 +5,26 @@ using Microsoft.Win32.SafeHandles;
 
 namespace Custos.Service.Platform;
 
-/// <summary>Holds one classic LVM snapshot and its read-only view for a strict archive.</summary>
+/// <summary>Holds one verified, read-only view of a classic LVM snapshot until its reader has stopped.</summary>
 internal static partial class StrictLvmSnapshot
 {
-    private const string DirectoryName = "custos-strict-lvm";
-    private const string RunDirectory = "/run/" + DirectoryName;
-    private const string SnapshotTag = "custos-strict";
-    private const string SnapshotPrefix = "custos-strict-snap-";
+    private static readonly SnapshotScope Helper = new("custos-helper");
     private const uint PrivateMode = 0x1c0; // 0700
 
-    /// <summary>Recover even after a reboot, when /run has been cleared but the LV still exists.</summary>
-    internal static async Task RecoverAsync(CancellationToken token)
+    // The SSH helper and the agent may run concurrently. Their locks, mount points, LV names and
+    // recovery tags must all be disjoint, including after a reboot when /run has been cleared.
+    private sealed class SnapshotScope(string tag)
     {
-        token.ThrowIfCancellationRequested();
-        if (!Native.IsRoot || !Lvm.Installed)
-        {
-            return;
-        }
+        internal string Tag { get; } = tag;
+        internal string DirectoryName { get; } = tag + "-lvm";
+        internal string RunDirectory => "/run/" + DirectoryName;
+        internal string Prefix { get; } = tag + "-snap-";
 
-        using var runLock = await AcquireLockAsync(token).ConfigureAwait(false);
-        RecoverLeftovers(token);
+        internal bool IsSnapshotName(string name) =>
+            name.StartsWith(Prefix, StringComparison.Ordinal) && Guid.TryParseExact(name.AsSpan(Prefix.Length), "N", out _);
+
+        internal bool Owns(VolumeState volume) => volume.Attributes.StartsWith('s') && IsSnapshotName(volume.Name)
+            && IsLvmUuid(volume.OriginUuid) && volume.Tags.Split(',').Contains(Tag, StringComparer.Ordinal);
     }
 
     internal static string OriginUuid(LogicalVolume origin) => ReadOrigin(origin).Uuid;
@@ -36,7 +36,7 @@ internal static partial class StrictLvmSnapshot
             throw new IOException("Invalid LVM volume name.");
         }
 
-        if (ReadVolumes(origin.FullName) is not [{ IsClassicOrigin: true } current] || current.FullName != origin.FullName
+        if (ReadVolumes([origin.FullName]) is not [{ IsClassicOrigin: true } current] || current.FullName != origin.FullName
             || current.Major != origin.Major || current.Minor != origin.Minor || current.Size != origin.Size)
         {
             throw new IOException($"The source {origin.FullName} is no longer an active classic LVM volume of the expected size.");
@@ -44,9 +44,28 @@ internal static partial class StrictLvmSnapshot
         return current;
     }
 
-    internal static async Task CaptureAsync(LogicalVolume origin, long extents, string fileSystem,
-        IReadOnlyList<string> absolutePaths, string outputPath, CancellationToken token, bool replace = false,
-        Action<string>? confirmLayout = null, string? expectedOriginUuid = null)
+    /// <summary>
+    /// Run one SSH reader with an explicit COW reservation and a pinned origin. The reader must close
+    /// all handles and stop its child processes on cancellation. Report success only after this method returns.
+    /// </summary>
+    internal static async Task ReadAsync(LogicalVolume origin, long extents, string fileSystem, string expectedOriginUuid,
+        Func<string, CancellationToken, Task> read, CancellationToken token)
+    {
+        token.ThrowIfCancellationRequested();
+        ArgumentNullException.ThrowIfNull(read);
+        if (extents <= 0 || string.IsNullOrEmpty(expectedOriginUuid) || !IsLvmUuid(expectedOriginUuid))
+        {
+            throw new IOException("The helper requires a positive snapshot extent count and an origin UUID.");
+        }
+
+        await WithSnapshotAsync(Helper, origin, extents, fileSystem, expectedOriginUuid, null, null,
+            (root, _, cancellation) => read(root, cancellation), token).ConfigureAwait(false);
+        token.ThrowIfCancellationRequested();
+    }
+
+    private static async Task WithSnapshotAsync(SnapshotScope scope, LogicalVolume origin, long extents, string fileSystem,
+        string? expectedOriginUuid, Action<string>? confirmLayout, Func<MountEntry, LogicalVolume, long>? automaticExtents,
+        Func<string, Func<bool>, CancellationToken, Task> read, CancellationToken token)
     {
         token.ThrowIfCancellationRequested();
         if (!Native.IsRoot)
@@ -59,8 +78,8 @@ internal static partial class StrictLvmSnapshot
             throw new IOException("Strict snapshots require an ext4 or XFS classic LVM volume.");
         }
 
-        using var runLock = await AcquireLockAsync(token).ConfigureAwait(false);
-        RecoverLeftovers(token);
+        using var runLock = await AcquireLockAsync(scope, token).ConfigureAwait(false);
+        RecoverLeftovers(scope, token);
 
         token.ThrowIfCancellationRequested();
         var current = ReadOrigin(origin);
@@ -69,17 +88,17 @@ internal static partial class StrictLvmSnapshot
             throw new IOException($"The UUID of {origin.FullName} changed after the capture was approved.");
         }
 
-        extents = SnapshotExtents(origin, current, fileSystem, extents);
+        extents = SnapshotExtents(origin, current, fileSystem, extents, automaticExtents);
         token.ThrowIfCancellationRequested();
-        string name = SnapshotPrefix + Guid.NewGuid().ToString("N");
+        string name = scope.Prefix + Guid.NewGuid().ToString("N");
         string fullName = origin.Group + "/" + name;
-        string mountPoint = Path.Combine(RunDirectory, name);
+        string mountPoint = Path.Combine(scope.RunDirectory, name);
         string? snapshotUuid = null;
         bool cleanupAttempted = false;
         void Cleanup()
         {
             cleanupAttempted = true;
-            RemoveSnapshot(fullName, mountPoint, current.Uuid, snapshotUuid);
+            RemoveSnapshot(scope, fullName, mountPoint, current.Uuid, snapshotUuid);
         }
 
         if (Native.mkdir(mountPoint, PrivateMode) != 0)
@@ -89,15 +108,15 @@ internal static partial class StrictLvmSnapshot
 
         try
         {
-            if (Lvm.CreateSnapshot(origin, name, extents, SnapshotTag) is { } problem)
+            if (Lvm.CreateSnapshot(origin, name, extents, scope.Tag) is { } problem)
             {
                 throw new IOException(problem);
             }
 
-            var snapshot = ReadVolumes(fullName).SingleOrDefault();
+            var snapshot = ReadVolumes([fullName]).SingleOrDefault();
             snapshotUuid = snapshot?.Uuid;
             token.ThrowIfCancellationRequested();
-            if (snapshot is not { IsOwnedSnapshot: true, IsUsableSnapshot: true }
+            if (snapshot is not { IsUsableSnapshot: true } || !scope.Owns(snapshot)
                 || snapshot.FullName != fullName || snapshot.OriginUuid != current.Uuid)
             {
                 throw new IOException($"The new snapshot {fullName} could not be verified.");
@@ -107,9 +126,9 @@ internal static partial class StrictLvmSnapshot
             {
                 // Include source identity to detect a changed or replaced LV and check the COW usage even while the
                 // device stays active. LVM can invalidate a snapshot without removing its mount.
-                var volumes = ReadVolumes(current.FullName, snapshot.FullName);
+                var volumes = ReadVolumes([current.FullName, snapshot.FullName]);
                 return volumes.Any(volume => volume.IsClassicOrigin && volume.SameDevice(current) && volume.Size == current.Size)
-                    && volumes.Any(volume => volume.IsOwnedSnapshot && volume.IsUsableSnapshot
+                    && volumes.Any(volume => scope.Owns(volume) && volume.IsUsableSnapshot
                         && volume.SameDevice(snapshot) && volume.OriginUuid == current.Uuid);
             }
 
@@ -141,10 +160,10 @@ internal static partial class StrictLvmSnapshot
             token.ThrowIfCancellationRequested();
             if (!SnapshotValid())
             {
-                throw new IOException($"The snapshot {fullName} became invalid before archiving.");
+                throw new IOException($"The snapshot {fullName} became invalid before reading.");
             }
 
-            await WriteArchiveAsync(mountPoint, absolutePaths, outputPath, SnapshotValid, Cleanup, replace, token).ConfigureAwait(false);
+            await ReadGuardedAsync(mountPoint, SnapshotValid, Cleanup, read, token).ConfigureAwait(false);
         }
         catch (Exception captureError) when (!cleanupAttempted)
         {
@@ -161,12 +180,13 @@ internal static partial class StrictLvmSnapshot
         }
     }
 
-    private static async Task WriteArchiveAsync(string mountPoint, IReadOnlyList<string> absolutePaths, string outputPath,
-        Func<bool> snapshotValid, Action cleanup, bool replace, CancellationToken token)
+    private static async Task ReadGuardedAsync(string mountPoint, Func<bool> snapshotValid, Action cleanup,
+        Func<string, Func<bool>, CancellationToken, Task> read, CancellationToken token)
     {
-        using var archiveCancellation = CancellationTokenSource.CreateLinkedTokenSource(token);
-        // Concurrent watchdog and final check must agree. Latch a failure even if lvs throws, and release
-        // the snapshot before rename so a cleanup failure never overwrites an earlier good archive.
+        using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(token);
+        // The watchdog and the final check must agree. Latch a failure even if lvs throws.
+        // The agent must release the snapshot before renaming its archive. The SSH reader
+        // cannot finalize the snapshot itself, so we always finish here upon its return.
         var gate = new Lock();
         bool valid = true, finished = false;
         bool Validate(bool final)
@@ -188,50 +208,58 @@ internal static partial class StrictLvmSnapshot
             }
         }
 
-        Task archive = StrictArchive.WriteAsync(mountPoint, absolutePaths, outputPath, () => Validate(final: true),
-            archiveCancellation.Token, replace);
+        // Keep checking even when a reader does synchronous work before its first await.
+        Task reader = Task.Run(() => read(mountPoint, () => Validate(final: true), cancellation.Token), cancellation.Token);
         using var checks = new PeriodicTimer(TimeSpan.FromSeconds(20));
         try
         {
-            while (!archive.IsCompleted)
+            while (!reader.IsCompleted)
             {
-                Task<bool> nextCheck = checks.WaitForNextTickAsync(archiveCancellation.Token).AsTask();
-                if (await Task.WhenAny(archive, nextCheck).ConfigureAwait(false) == archive)
+                Task<bool> nextCheck = checks.WaitForNextTickAsync(cancellation.Token).AsTask();
+                if (await Task.WhenAny(reader, nextCheck).ConfigureAwait(false) == reader)
                 {
                     break;
                 }
 
                 await nextCheck.ConfigureAwait(false);
-                if (!archive.IsCompleted && !Validate(final: false))
+                if (!reader.IsCompleted && !Validate(final: false))
                 {
-                    throw new IOException("The strict snapshot became invalid during archiving.");
+                    throw new IOException("The strict snapshot became invalid during reading.");
                 }
             }
         }
         catch (Exception failure)
         {
-            // Wait for the writer to kill and close tar before attempting to unmount its source.
-            await archiveCancellation.CancelAsync().ConfigureAwait(false);
+            // Wait for the reader to stop and close its files before trying to unmount the source.
             try
             {
-                await archive.ConfigureAwait(false);
+                await Task.WhenAll(cancellation.CancelAsync(), reader).ConfigureAwait(false);
             }
             catch (OperationCanceledException)
             {
-                // The writer stopped in response to the cancellation above.
+                // The reader stopped in response to the cancellation above.
             }
-            catch (Exception archiveError)
+            catch (Exception readerError)
             {
-                throw new IOException($"{failure.Message} The archive writer also failed: {archiveError.Message}",
-                    new AggregateException(failure, archiveError));
+                throw new IOException($"{failure.Message} The snapshot reader also failed: {readerError.Message}",
+                    new AggregateException(failure, readerError));
             }
             throw;
         }
 
-        await archive.ConfigureAwait(false);
+        await reader.ConfigureAwait(false);
+        if (!finished)
+        {
+            token.ThrowIfCancellationRequested();
+            if (!Validate(final: true))
+            {
+                throw new IOException("The strict snapshot became invalid during reading.");
+            }
+        }
     }
 
-    private static long SnapshotExtents(LogicalVolume origin, VolumeState current, string fileSystem, long limit)
+    private static long SnapshotExtents(LogicalVolume origin, VolumeState current, string fileSystem, long limit,
+        Func<MountEntry, LogicalVolume, long>? automaticExtents)
     {
         var volumes = Lvm.List(out string? problem, origin.FullName);
         if (volumes is not [var available] || available.FullName != origin.FullName || available.Size != current.Size
@@ -248,15 +276,14 @@ internal static partial class StrictLvmSnapshot
 
         if (limit == 0)
         {
-            var plan = SnapshotPlan.Describe([mount], [available], problem).Single();
-            return plan.CanSnapshot ? plan.Extents : throw new IOException(plan.Problem);
+            return automaticExtents?.Invoke(mount, available) ?? throw new IOException("An explicit snapshot size is required.");
         }
 
         return limit <= available.GroupFree / available.ExtentSize ? limit
             : throw new IOException($"The volume group {available.Group} has insufficient free extents for the requested snapshot.");
     }
 
-    private static async Task<SafeFileHandle> AcquireLockAsync(CancellationToken token)
+    private static async Task<SafeFileHandle> AcquireLockAsync(SnapshotScope scope, CancellationToken token)
     {
         using var run = Native.open("/run", Native.DirectoryPathFlags);
         if (run.IsInvalid || Native.Stat(run) is not { Uid: 0 } stat || (stat.Mode & 0x12) != 0)
@@ -264,13 +291,13 @@ internal static partial class StrictLvmSnapshot
             throw new IOException("The Linux runtime directory is inaccessible or not controlled by root.");
         }
 
-        _ = mkdirat(run, DirectoryName, PrivateMode);
-        var handle = Native.openat(run, DirectoryName, Native.DirectoryPathFlags & ~Native.PathOnly);
+        _ = mkdirat(run, scope.DirectoryName, PrivateMode);
+        var handle = Native.openat(run, scope.DirectoryName, Native.DirectoryPathFlags & ~Native.PathOnly);
         try
         {
             if (handle.IsInvalid || Native.Stat(handle) is not { Uid: 0 } directory || (directory.Mode & 0xfff) != PrivateMode)
             {
-                throw new IOException($"The strict snapshot directory {RunDirectory} is inaccessible or does not have root-only access.");
+                throw new IOException($"The strict snapshot directory {scope.RunDirectory} is inaccessible or does not have root-only access.");
             }
 
             // flock applies to this directory inode. Keep it in place across runs, so contenders use the same lock.
@@ -299,14 +326,14 @@ internal static partial class StrictLvmSnapshot
         }
     }
 
-    private static void RecoverLeftovers(CancellationToken token)
+    private static void RecoverLeftovers(SnapshotScope scope, CancellationToken token)
     {
         token.ThrowIfCancellationRequested();
-        var volumes = ReadVolumes();
-        var snapshots = volumes.Where(volume => volume.IsOwnedSnapshot).ToArray();
-        foreach (var mount in ReadMounts().Where(entry => entry.MountPoint.StartsWith(RunDirectory + "/", StringComparison.Ordinal)))
+        var volumes = ReadVolumes([], scope);
+        var snapshots = volumes.Where(scope.Owns).ToArray();
+        foreach (var mount in ReadMounts().Where(entry => entry.MountPoint.StartsWith(scope.RunDirectory + "/", StringComparison.Ordinal)))
         {
-            if (!snapshots.Any(volume => mount.MountPoint == Path.Combine(RunDirectory, volume.Name) && IsSnapshotMount(mount, volume)))
+            if (!snapshots.Any(volume => mount.MountPoint == Path.Combine(scope.RunDirectory, volume.Name) && IsSnapshotMount(mount, volume)))
             {
                 throw new IOException($"Cannot identify the mount at {mount.MountPoint} as a strict snapshot.");
             }
@@ -315,23 +342,23 @@ internal static partial class StrictLvmSnapshot
         foreach (var snapshot in snapshots)
         {
             token.ThrowIfCancellationRequested();
-            RemoveSnapshot(snapshot.FullName, Path.Combine(RunDirectory, snapshot.Name), snapshot.OriginUuid, snapshot.Uuid);
+            RemoveSnapshot(scope, snapshot.FullName, Path.Combine(scope.RunDirectory, snapshot.Name), snapshot.OriginUuid, snapshot.Uuid);
         }
 
-        foreach (string directory in Directory.EnumerateDirectories(RunDirectory).Where(path => IsSnapshotName(Path.GetFileName(path))))
+        foreach (string directory in Directory.EnumerateDirectories(scope.RunDirectory).Where(path => scope.IsSnapshotName(Path.GetFileName(path))))
         {
             token.ThrowIfCancellationRequested();
-            if (!volumes.Exists(v => v.Name == Path.GetFileName(directory) && !v.IsOwnedSnapshot))
+            if (!volumes.Exists(v => v.Name == Path.GetFileName(directory) && !scope.Owns(v)))
             {
                 RemoveDirectory(directory);
             }
         }
     }
 
-    private static void RemoveSnapshot(string fullName, string mountPoint, string originUuid, string? snapshotUuid)
+    private static void RemoveSnapshot(SnapshotScope scope, string fullName, string mountPoint, string originUuid, string? snapshotUuid)
     {
-        var snapshot = ReadVolumes().SingleOrDefault(volume => volume.FullName == fullName);
-        if (snapshot is not null && (!snapshot.IsOwnedSnapshot || snapshot.OriginUuid != originUuid
+        var snapshot = ReadVolumes([], scope).SingleOrDefault(volume => volume.FullName == fullName);
+        if (snapshot is not null && (!scope.Owns(snapshot) || snapshot.OriginUuid != originUuid
             || snapshotUuid is not null && snapshot.Uuid != snapshotUuid))
         {
             throw new IOException($"Refusing to remove an unrecognized or replaced strict snapshot: {fullName}.");
@@ -359,8 +386,8 @@ internal static partial class StrictLvmSnapshot
             // lvremove applies --select under its VG lock. A reused LV name is insufficient, even if
             // the replacement appeared between checking the mount table and invoking lvremove.
             RunChecked("lvremove", ["--force", "--yes", "--select",
-                $"lv_uuid={snapshot.Uuid} && origin_uuid={originUuid} && lv_tags={SnapshotTag}", fullName]);
-            if (ReadVolumes().Any(volume => volume.FullName == fullName || volume.Uuid == snapshot.Uuid))
+                $"lv_uuid={snapshot.Uuid} && origin_uuid={originUuid} && lv_tags={scope.Tag}", fullName]);
+            if (ReadVolumes([], scope).Any(volume => volume.FullName == fullName || volume.Uuid == snapshot.Uuid))
             {
                 throw new IOException($"Cannot remove the strict snapshot {fullName}.");
             }
@@ -369,7 +396,7 @@ internal static partial class StrictLvmSnapshot
         RemoveDirectory(mountPoint);
     }
 
-    private static List<VolumeState> ReadVolumes(params string[] names)
+    private static List<VolumeState> ReadVolumes(string[] names, SnapshotScope? scope = null)
     {
         var (code, error) = Tool.Run("lvs",
             ["--noheadings", "--nosuffix", "--units", "b", "--separator", "|", "-o",
@@ -384,7 +411,7 @@ internal static partial class StrictLvmSnapshot
         foreach (string line in report.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
         {
             string[] fields = line.Split('|', StringSplitOptions.TrimEntries);
-            if (names.Length == 0 && fields.Length >= 2 && !IsSnapshotName(fields[1]))
+            if (scope is not null && fields.Length >= 2 && !scope.IsSnapshotName(fields[1]))
             {
                 // Recovery only needs volumes in our name space, including our snapshot if its tag was removed.
                 continue;
@@ -440,9 +467,6 @@ internal static partial class StrictLvmSnapshot
     private static bool IsSnapshotMount(MountEntry entry, VolumeState volume) =>
         entry.Root == "/" && entry.FileSystem is "ext4" or "xfs" && IsSameDevice(entry, volume);
 
-    private static bool IsSnapshotName(string name) =>
-        name.StartsWith(SnapshotPrefix, StringComparison.Ordinal) && Guid.TryParseExact(name.AsSpan(SnapshotPrefix.Length), "N", out _);
-
     private static bool IsLvmName(string name) => name.Length > 0 && !name.StartsWith('-') && name is not ("." or "..")
         && name.All(c => char.IsAsciiLetterOrDigit(c) || c is '+' or '_' or '.' or '-');
 
@@ -476,8 +500,6 @@ internal static partial class StrictLvmSnapshot
         internal string FullName => Group + "/" + Name;
         private bool Active => Attributes.Length >= 9 && Attributes[4] == 'a' && Attributes[8] == '-' && Major > 0 && Minor >= 0;
         internal bool IsClassicOrigin => Major > 0 && Minor >= 0 && LogicalVolume.IsActiveClassicOrigin(Attributes);
-        internal bool IsOwnedSnapshot => Attributes.StartsWith('s') && IsSnapshotName(Name) && IsLvmUuid(OriginUuid)
-            && Tags.Split(',').Contains(SnapshotTag, StringComparer.Ordinal);
         internal bool IsUsableSnapshot => Active && Percent is >= 0 and < 100;
         internal bool SameDevice(VolumeState other) =>
             FullName == other.FullName && Uuid == other.Uuid && Major == other.Major && Minor == other.Minor;
