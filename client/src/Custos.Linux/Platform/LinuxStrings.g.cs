@@ -578,6 +578,30 @@ static partial class LinuxStrings
     /// <summary>Application plans for review</summary>
     public static string AppPlans => Get(nameof(AppPlans));
 
+    /// <summary>Local application discovery</summary>
+    public static string AppDiscovery => Get(nameof(AppDiscovery));
+
+    /// <summary>Search locations · {0}</summary>
+    public static string AppSearchRoots => Get(nameof(AppSearchRoots));
+
+    /// <summary>No supported applications identified in these locations.</summary>
+    public static string AppDiscoveryEmpty => Get(nameof(AppDiscoveryEmpty));
+
+    /// <summary>Identified by · {0}</summary>
+    public static string AppEvidence => Get(nameof(AppEvidence));
+
+    /// <summary>Some paths in the search area could not be checked.</summary>
+    public static string AppDiscoveryPartial => Get(nameof(AppDiscoveryPartial));
+
+    /// <summary>The search reached its limit for folders or installations. Try a narrower scope with --discover /folder.</summary>
+    public static string AppDiscoveryLimit => Get(nameof(AppDiscoveryLimit));
+
+    /// <summary>Several applications may share this folder. Check the installation roots.</summary>
+    public static string AppDiscoveryAmbiguous => Get(nameof(AppDiscoveryAmbiguous));
+
+    /// <summary>Installation markers changed</summary>
+    public static string AppMarkerChanged => Get(nameof(AppMarkerChanged));
+
     /// <summary>Reading selected configuration and filesystem metadata. No connection or backup requested.</summary>
     public static string AppScope => Get(nameof(AppScope));
 
@@ -616,6 +640,18 @@ static partial class LinuxStrings
 
     /// <summary>Configuration</summary>
     public static string AppConfig => Get(nameof(AppConfig));
+
+    /// <summary>Data directory</summary>
+    public static string AppData => Get(nameof(AppData));
+
+    /// <summary>Themes</summary>
+    public static string AppThemes => Get(nameof(AppThemes));
+
+    /// <summary>Applications</summary>
+    public static string AppApps => Get(nameof(AppApps));
+
+    /// <summary>Additional apps directory (check whether in use)</summary>
+    public static string AppCustomApps => Get(nameof(AppCustomApps));
 
     /// <summary>Site content</summary>
     public static string AppContent => Get(nameof(AppContent));
@@ -704,7 +740,7 @@ static partial class LinuxStrings
     /// <summary>No changes observed</summary>
     public static string AppUnchanged => Get(nameof(AppUnchanged));
 
-    /// <summary>Recheck data before copying</summary>
+    /// <summary>Backup sources unconfirmed</summary>
     public static string AppBlocked => Get(nameof(AppBlocked));
 
     /// <summary>Database name or address changed</summary>
@@ -772,6 +808,45 @@ static partial class LinuxStrings
 
     /// <summary>Multiple mail database endpoints require review.</summary>
     public static string AppMailSqlAmbiguous => Get(nameof(AppMailSqlAmbiguous));
+
+    /// <summary>Additional *.config.php files may override config.php. Check the effective settings.</summary>
+    public static string AppNcFragments => Get(nameof(AppNcFragments));
+
+    /// <summary>The installation markers do not confirm the Nextcloud root.</summary>
+    public static string AppNcRoot => Get(nameof(AppNcRoot));
+
+    /// <summary>Check the directory path for symbolic links or unsupported locations.</summary>
+    public static string AppNcPath => Get(nameof(AppNcPath));
+
+    /// <summary>Could not determine settings from config.php without running PHP.</summary>
+    public static string AppNcConfig => Get(nameof(AppNcConfig));
+
+    /// <summary>Could not confirm that Nextcloud setup is complete.</summary>
+    public static string AppNcInstalled => Get(nameof(AppNcInstalled));
+
+    /// <summary>Confirm the database engine, name, server address and port.</summary>
+    public static string AppNcDatabase => Get(nameof(AppNcDatabase));
+
+    /// <summary>Could not confirm .ncdata as a regular file. Check the data path and mount.</summary>
+    public static string AppNcDataMarker => Get(nameof(AppNcDataMarker));
+
+    /// <summary>Check the data directory specified by datadirectory.</summary>
+    public static string AppNcData => Get(nameof(AppNcData));
+
+    /// <summary>Object storage detected. A local copy alone cannot cover all files.</summary>
+    public static string AppNcObjectStore => Get(nameof(AppNcObjectStore));
+
+    /// <summary>Check every app directory in apps_paths.</summary>
+    public static string AppNcApps => Get(nameof(AppNcApps));
+
+    /// <summary>Review additional storage and encryption settings.</summary>
+    public static string AppNcStorage => Get(nameof(AppNcStorage));
+
+    /// <summary>Maintenance mode is unconfirmed. Files and database records may change during copying.</summary>
+    public static string AppNcLive => Get(nameof(AppNcLive));
+
+    /// <summary>Nextcloud discovery is for review only. Check the active configuration (NEXTCLOUD_CONFIG_DIR), apps, extern...</summary>
+    public static string AppNcReview => Get(nameof(AppNcReview));
 
     /// <summary>Expected mount</summary>
     public static string AppExpected => Get(nameof(AppExpected));

@@ -19,12 +19,17 @@ internal sealed record AnalysisRequest(string[] Paths)
     public string? Sites { get; init; }
     public string? Dovecot { get; init; }
 
+    // null keeps the legacy opt-in boundary. An explicit empty list selects the built-in roots.
+    public string[]? Discover { get; init; }
+
     [JsonIgnore]
-    internal bool HasApplications => WordPress.Length != 0 || Sites is not null || Dovecot is not null;
+    internal bool HasApplications => Discover is not null || WordPress.Length != 0 || Sites is not null || Dovecot is not null;
 
     internal bool IsValid() => Paths is { Length: <= MaxPaths } && Paths.All(ValidPath)
         && WordPress is { Length: <= ApplicationInventory.MaxSites } && WordPress.All(ValidRoot)
         && (Sites is null || ValidRoot(Sites)) && (Dovecot is null || ValidRoot(Dovecot))
+        && (Discover is null || WordPress.Length == 0 && Sites is null && Dovecot is null
+            && ApplicationDiscovery.ValidRoots(Discover))
         && (!HasApplications || SqliteFile is null)
         && (TaskId is null ? Revision is null && !CheckDatabases
             : Guid.TryParseExact(TaskId, "D", out _) && Revision >= 0 && SqliteFile is null)

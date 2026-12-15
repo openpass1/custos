@@ -29,7 +29,9 @@ internal static class ApplicationComparison
                 Storage: { State: "found", Paths: { Length: <= 160 } facts, Volumes: { Length: <= 256 } volumes } }
                 || review.WordPress is not { Length: <= ApplicationInventory.MaxSites }
                 || review.Plans is not { Length: <= ApplicationInventory.MaxSites + 1 }
-                || review.Plans.Any(p => p is null || ProfileCatalog.Find(p.Kind) is not { IsStrict: false }
+                || !ValidDiscovery(review)
+                || review.Plans.Any(p => p is null || !(review.Discover is not null && p.Kind == "nextcloud")
+                    && ProfileCatalog.Find(p.Kind) is not { IsStrict: false }
                     || !AnalysisRequest.ValidRoot(p.Root) || p.Paths is not { Length: <= 16 }
                     || p.Paths.Any(a => a is null || !AnalysisRequest.ValidRoot(a.Path)) || p.Issues is null)
                 || review.Plans.DistinctBy(p => (p.Kind, p.Root)).Count() != review.Plans.Length
@@ -47,8 +49,26 @@ internal static class ApplicationComparison
         }
     }
 
+    private static bool ValidDiscovery(ApplicationReview review)
+    {
+        if (review.Discover is not { } selected)
+        {
+            return review.SearchRoots is null && review.Plans.All(p => p is { Evidence: null });
+        }
+        return ApplicationDiscovery.ValidRoots(selected) && review.Sites is null && review.Dovecot is null
+            && review.WordPress.Length == 0 && review.SearchRoots is { } roots
+            && ApplicationDiscovery.Roots(selected).SequenceEqual(roots, StringComparer.Ordinal)
+            && review.Plans.All(p => p is { Evidence.Length: > 0 and <= 4 }
+                && p.Evidence.All(marker => marker is { Length: > 0 and <= 512 })
+                && roots.Any(root => p.Root == root || Path.GetDirectoryName(p.Root) == root));
+    }
+
     internal static bool SameScope(AnalysisRequest request, ApplicationReview review) =>
-        request.Sites == review.Sites && request.Dovecot == review.Dovecot &&
+        (request.Discover is { } selected
+            ? review.Discover is not null && (review.Discover.Length == 0) == (selected.Length == 0)
+                && review.SearchRoots is { } roots && ApplicationDiscovery.Roots(selected).SequenceEqual(roots, StringComparer.Ordinal)
+            : review.Discover is null)
+        && request.Sites == review.Sites && request.Dovecot == review.Dovecot &&
         request.WordPress.ToHashSet(StringComparer.Ordinal).SetEquals(review.WordPress);
 
     internal static AnalysisReport Compare(AnalysisReport previous, AnalysisReport current)
@@ -70,6 +90,10 @@ internal static class ApplicationComparison
             var differences = new HashSet<PlanChange>();
             void Change(string reason, string? path = null) => differences.Add(new(plan.Kind, plan.Root, reason, path));
 
+            if (!(old.Evidence ?? []).SequenceEqual(plan.Evidence ?? [], StringComparer.Ordinal))
+            {
+                Change("marker_changed");
+            }
             if (old.Database != plan.Database)
             {
                 Change("database_changed");
@@ -138,7 +162,11 @@ internal static class ApplicationComparison
         }
         foreach (var old in before.Plans.Where(p => !after.Plans.Any(a => a.Kind == p.Kind && a.Root == p.Root)))
         {
-            changes.Add(new(old.Kind, old.Root, after.Incomplete ? "not_observed" : "removed"));
+            // Recognizing an application at a search root suppresses descent into
+            // that tree. Its previously visible children may still be there.
+            bool skipped = after.SearchRoots is { } roots && !roots.Contains(old.Root, StringComparer.Ordinal)
+                && after.Plans.Any(p => p.Root == Path.GetDirectoryName(old.Root));
+            changes.Add(new(old.Kind, old.Root, after.Incomplete || skipped ? "not_observed" : "removed"));
         }
         return current with { Applications = after with { Plans = [.. plans], Changes = [.. changes] } };
     }

@@ -17,12 +17,48 @@ internal static partial class Commands
             return Done(LinuxStrings.AnalyzeUsage);
         }
 
+        if (ParseAnalysis(args) is not { } options)
+        {
+            return Fail(LinuxStrings.AnalyzeUsage);
+        }
+
+        var (request, task, check, compare, json) = options;
+        var baseline = compare is null ? null : ApplicationComparison.Load(compare);
+        if (compare is not null && (baseline?.Applications is not { } review || !ApplicationComparison.SameScope(request, review)))
+        {
+            return Fail(LinuxStrings.AppBadBaseline);
+        }
+
+        await using var session = await Session.OpenAsync().ConfigureAwait(false);
+        if (task is not null)
+        {
+            var saved = await session.FindTaskAsync(task).ConfigureAwait(false);
+            request = request with { TaskId = saved.Id, Revision = saved.Revision, CheckDatabases = check };
+        }
+        var report = await WithProgramPasswordAsync(session, () => session.RequestAsync(AnalysisRequest.Method,
+            request, AnalysisJson.Default.AnalysisRequest, AnalysisJson.Default.AnalysisReport)).ConfigureAwait(false);
+        if (request.HasApplications && (report.Applications is not { } apps || !ApplicationComparison.SameScope(request, apps)))
+        {
+            return Fail(LinuxStrings.AppUnavailable);
+        }
+        if (baseline is not null)
+        {
+            report = ApplicationComparison.Compare(baseline, report);
+        }
+        return Done(json ? JsonSerializer.Serialize(report, AnalysisJson.Default.AnalysisReport) : FormatAnalysis(report));
+    }
+
+    internal sealed record AnalysisOptions(AnalysisRequest Request, string? Task, bool Check, string? Compare, bool Json);
+
+    internal static AnalysisOptions? ParseAnalysis(string[] args)
+    {
         bool json = false;
         bool check = false;
         string? task = null;
         string? sqlite = null;
         var paths = new List<string>();
         var wordpress = new List<string>();
+        List<string>? discover = null;
         string? sites = null;
         string? dovecot = null;
         string? compare = null;
@@ -30,6 +66,19 @@ internal static partial class Commands
         {
             switch (args[i])
             {
+                case "--discover":
+                    // A bare flag selects the agent's defaults. Never broaden a list of explicit roots.
+                    bool explicitRoot = i + 1 < args.Length && !args[i + 1].StartsWith("--", StringComparison.Ordinal);
+                    if (discover is not null && (!explicitRoot || discover.Count == 0))
+                    {
+                        return null;
+                    }
+                    discover ??= [];
+                    if (explicitRoot)
+                    {
+                        discover.Add(args[++i]);
+                    }
+                    break;
                 case "--wordpress" when i + 1 < args.Length:
                     wordpress.Add(args[++i]);
                     break;
@@ -39,7 +88,7 @@ internal static partial class Commands
                 case "--dovecot" when dovecot is null && i + 1 < args.Length:
                     dovecot = args[++i];
                     break;
-                case "--compare" when compare is null && i + 1 < args.Length:
+                case "--compare" when compare is null && i + 1 < args.Length && !args[i + 1].StartsWith("--", StringComparison.Ordinal):
                     compare = args[++i];
                     break;
                 case "--json" when !json:
@@ -58,42 +107,21 @@ internal static partial class Commands
                     paths.Add(args[++i]);
                     break;
                 default:
-                    return Fail(LinuxStrings.AnalyzeUsage);
+                    return null;
             }
         }
 
         var request = new AnalysisRequest([.. paths])
         {
             SqliteFile = sqlite, WordPress = [.. wordpress], Sites = sites, Dovecot = dovecot,
+            Discover = discover?.ToArray(),
         };
-        if (!request.IsValid() || compare is not null && !request.HasApplications || task is "" || check && task is null || sqlite is not null && task is not null)
+        if (!request.IsValid() || compare is not null && (!request.HasApplications || string.IsNullOrWhiteSpace(compare))
+            || task is "" || check && task is null || sqlite is not null && task is not null)
         {
-            return Fail(LinuxStrings.AnalyzeUsage);
+            return null;
         }
-
-        var baseline = compare is null ? null : ApplicationComparison.Load(compare);
-        if (compare is not null && (baseline?.Applications is not { } review || !ApplicationComparison.SameScope(request, review)))
-        {
-            return Fail(LinuxStrings.AppBadBaseline);
-        }
-
-        await using var session = await Session.OpenAsync().ConfigureAwait(false);
-        if (task is not null)
-        {
-            var saved = await session.FindTaskAsync(task).ConfigureAwait(false);
-            request = request with { TaskId = saved.Id, Revision = saved.Revision, CheckDatabases = check };
-        }
-        var report = await WithProgramPasswordAsync(session, () => session.RequestAsync(AnalysisRequest.Method,
-            request, AnalysisJson.Default.AnalysisRequest, AnalysisJson.Default.AnalysisReport)).ConfigureAwait(false);
-        if (request.HasApplications && report.Applications is null)
-        {
-            return Fail(LinuxStrings.AppUnavailable);
-        }
-        if (baseline is not null)
-        {
-            report = ApplicationComparison.Compare(baseline, report);
-        }
-        return Done(json ? JsonSerializer.Serialize(report, AnalysisJson.Default.AnalysisReport) : FormatAnalysis(report));
+        return new(request, task, check, compare, json);
     }
 
     // A reference report may also contain arbitrary terminal control characters.

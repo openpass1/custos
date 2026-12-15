@@ -12,17 +12,38 @@ internal sealed record AppDatabase(string Family, string Host, int? Port, string
 
 internal sealed record ApplicationReview(string[] WordPress, string? Sites, string? Dovecot, bool Incomplete, ApplicationPlan[] Plans)
 {
+    public string[]? Discover { get; init; }
+    public string[]? SearchRoots { get; init; }
+    public string[]? SearchWarnings { get; init; }
     public PlanChange[]? Changes { get; init; }
 }
 
 internal sealed record ApplicationPlan(string Kind, string Root, AppPath[] Paths, AppDatabase? Database, string[] Issues,
-    AppBinding? Binding, string State = "review");
+    AppBinding? Binding, string State = "review")
+{
+    public string[]? Evidence { get; init; }
+}
 internal sealed record AppBinding(string Endpoint, int? Source, string Visibility, string Selection, string Scope, string Grants);
 internal sealed record PlanChange(string Kind, string Root, string Change, string? Path = null,
     VolumeFact? Expected = null, VolumeFact? Actual = null);
 
 internal static class AppEndpoints
 {
+    internal static bool ExplicitHost(string host)
+    {
+        if (IPAddress.TryParse(host, out var address))
+        {
+            // IPAddress also accepts legacy IPv4 forms such as 127.1 and octal octets.
+            return !address.Equals(IPAddress.Any) && !address.Equals(IPAddress.IPv6Any)
+                && (host.Contains(':') || host == address.ToString());
+        }
+
+        // localhost may silently select a local socket. Keep DNS literal and never resolve it.
+        return host != "localhost" && host.Any(char.IsAsciiLetter)
+            && host.Split('.').All(label => label.Length is > 0 and <= 63 && label[0] != '-' && label[^1] != '-'
+                && label.All(c => char.IsAsciiLetterOrDigit(c) || c == '-'));
+    }
+
     internal static AppDatabase? Parse(string family, string host, string name, int? port = null, string? socket = null)
     {
         if (family is not ("mysql" or "postgresql") || name.Length is 0 or > 128 ||

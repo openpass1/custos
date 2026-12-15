@@ -42,7 +42,8 @@ internal sealed partial class AgentService
                 }
                 var apps = request.HasApplications ? ApplicationInventory.Read(request, task, token) : null;
                 string[] paths = request.SqliteFile is { } file ? [.. request.Paths, file] : request.Paths;
-                var report = LinuxInventory.Collect(apps?.WithPaths(paths) ?? paths, token);
+                var report = LinuxInventory.Collect(apps?.WithPaths(paths) ?? paths, token,
+                    overviewIfEmpty: request.Discover is null);
                 if (task is null)
                 {
                     if (apps is not null)

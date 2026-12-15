@@ -11,6 +11,7 @@ internal sealed class ApplicationInventory(AnalysisRequest request, IReadOnlyLis
     internal const int MaxSites = 8;
     private readonly List<ApplicationPlan> _plans = [];
     private bool _incomplete;
+    private string[]? _searchWarnings;
 
     internal ApplicationPlan? SinglePlan => !_incomplete && _plans.Count == 1 ? _plans[0] : null;
 
@@ -27,6 +28,17 @@ internal sealed class ApplicationInventory(AnalysisRequest request, IReadOnlyLis
     internal static ApplicationInventory Read(AnalysisRequest request, TaskDefinition? task, CancellationToken token)
     {
         var scan = new ApplicationInventory(request, task?.DbServers);
+        if (request.Discover is { } selected)
+        {
+            var discovery = new ApplicationDiscovery(token);
+            foreach (var match in discovery.Find(selected))
+            {
+                scan.Add(match.Definition, match.Incomplete, match.Evidence);
+            }
+            scan._searchWarnings = discovery.Warnings;
+            scan._incomplete |= scan._searchWarnings.Length > 0;
+            return scan;
+        }
         var roots = new HashSet<string>(StringComparer.Ordinal);
         foreach (string input in request.WordPress)
         {
@@ -79,7 +91,7 @@ internal sealed class ApplicationInventory(AnalysisRequest request, IReadOnlyLis
         Add(ProfileDiscovery.Site(root, text), incomplete);
     }
 
-    private void Add(AppDefinition app, bool incomplete)
+    private void Add(AppDefinition app, bool incomplete, string[]? evidence = null)
     {
         var paths = app.Paths.Where(p => AnalysisRequest.ValidRoot(p.Path)).Distinct().Take(16).ToArray();
         if (incomplete || paths.Length != app.Paths.Distinct().Count())
@@ -87,7 +99,7 @@ internal sealed class ApplicationInventory(AnalysisRequest request, IReadOnlyLis
             _incomplete = true;
             app = app with { Issues = [.. app.Issues, "config_incomplete"] };
         }
-        _plans.Add(new(app.Kind, app.Root, paths, app.Database, app.Issues, app.Database is { } db ? Match(db) : null));
+        _plans.Add(new(app.Kind, app.Root, paths, app.Database, app.Issues, app.Database is { } db ? Match(db) : null) { Evidence = evidence });
     }
 
     internal string[] WithPaths(string[] paths) =>
@@ -180,14 +192,22 @@ internal sealed class ApplicationInventory(AnalysisRequest request, IReadOnlyLis
             {
                 issues.Add("probe_incomplete");
             }
+            bool blocked = issues.Contains("path_unconfirmed") ||
+                request.Discover is not null && issues.Any(code => code is not
+                    ("wp_uploads_default" or "mail_template" or "nc_review" or "nc_live" or "shared_database"));
             plans.Add(plan with
             {
                 Issues = [.. issues.Distinct(StringComparer.Ordinal)],
-                State = issues.Contains("path_unconfirmed") ? "blocked" : "review",
+                State = blocked ? "blocked" : "review",
             });
         }
         var review = new ApplicationReview([.. request.WordPress.Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal)],
-            request.Sites, request.Dovecot, _incomplete, [.. plans]);
+            request.Sites, request.Dovecot, _incomplete, [.. plans])
+        {
+            Discover = request.Discover,
+            SearchRoots = request.Discover is { } selected ? ApplicationDiscovery.Roots(selected) : null,
+            SearchWarnings = _searchWarnings,
+        };
         return report with { Applications = review, Mode = request.CheckDatabases ? "database_check" : "application_config" };
     }
 }
