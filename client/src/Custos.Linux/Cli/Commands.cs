@@ -176,7 +176,7 @@ internal static partial class Commands
         }
 
         var task = await session.FindTaskAsync(string.Join(' ', rest)).ConfigureAwait(false);
-        var result = await session.RequestAsync(PipeProtocol.Methods.TaskRun, new TaskRequest { TaskId = task.Id },
+        var result = await session.RequestAsync(PipeProtocol.Methods.TaskRun, TaskRequest.ForRun(task, individual: true)!,
             IpcJsonContext.Default.TaskRequest, IpcJsonContext.Default.OkResult).ConfigureAwait(false);
         return result.Ok ? Done(result.Message ?? LinuxStrings.Format(LinuxStrings.CliTaskQueued, task.Name))
             : Fail(result.Message ?? LinuxStrings.CliNothingQueued);

@@ -1064,7 +1064,7 @@ Planning and checking may connect to databases. A local check reads backup sets 
     <value>Checking the local Carbonio CE layout and reading backup sets. This can take time.</value>
   </data>
   <data name="AppStrictManual" xml:space="preserve">
-    <value>Only a local administrator can run this task manually with sudo custos run ID. Scheduling, bulk runs (--all) and remote checks and runs from Monitor are disabled.</value>
+    <value>A local administrator must start this task separately with sudo custos run ID or confirm it in Linux Desktop. Scheduling, bulk runs (--all) and remote checks and runs from Monitor are disabled.</value>
   </data>
   <data name="AppStrictRisk" xml:space="preserve">
     <value>CUSTOS reads files and databases from one physical snapshot of the root volume (classic LVM, ext4 or XFS) while services keep running. Expect the state after a sudden power loss. Test recovery on an isolated clone before relying on this copy.
@@ -1092,7 +1092,7 @@ The unencrypted tar.gz archive contains mail, keys and other secrets. Use a dedi
     <value>Could not create or publish the backup. Check the service log before retrying.</value>
   </data>
   <data name="AppStrictDenied" xml:space="preserve">
-    <value>Only a local administrator can start this task individually and manually. Use sudo custos run ID.</value>
+    <value>A local administrator must check the current task and run it separately with sudo custos run ID or Linux Desktop.</value>
   </data>
   <data name="CliCarbonioLayoutOk" xml:space="preserve">
     <value>Source layout confirmed. Mail volumes {0}, PostgreSQL databases {1}, archive roots {2}. No snapshot created.</value>

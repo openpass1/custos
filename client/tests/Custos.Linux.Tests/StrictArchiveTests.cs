@@ -4,6 +4,7 @@ using System.IO.Compression;
 using System.Security.Cryptography;
 using System.Text;
 using Custos.Service.Platform;
+using Microsoft.Win32.SafeHandles;
 
 namespace Custos.Linux.Tests;
 
@@ -137,6 +138,49 @@ public sealed class StrictArchiveTests
         Assert.Equal("new backup", ReadArchive(output)["message"].Value);
         Assert.Equal(UnixFileMode.UserRead | UnixFileMode.UserWrite, File.GetUnixFileMode(output));
         Assert.Equal(output, Assert.Single(Directory.EnumerateFileSystemEntries(Path.GetDirectoryName(output)!)));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_finished_writer_releases_the_lock_even_when_the_directory_close_is_delayed(bool valid)
+    {
+        string snapshot = SnapshotWithMessage();
+        string output = Target();
+        CancellationToken token = TestContext.Current.CancellationToken;
+        SafeFileHandle? held = null;
+        bool retained = false;
+        try
+        {
+            // Hold the open file description past disposal, like a concurrent fork before exec.
+            var first = StrictArchive.WriteAsync(snapshot, ["/message"], output, () => valid, false, handle =>
+            {
+                held = handle;
+                handle.DangerousAddRef(ref retained);
+                return true;
+            }, token);
+            if (valid)
+            {
+                await first;
+            }
+            else
+            {
+                var failure = await Assert.ThrowsAsync<IOException>(() => first);
+                Assert.Contains("snapshot is no longer valid", failure.Message, StringComparison.Ordinal);
+                Assert.False(File.Exists(output));
+            }
+
+            Assert.True(retained);
+            await StrictArchive.WriteAsync(snapshot, ["/message"], output, () => true, true, _ => true, token);
+            Assert.Equal("new backup", ReadArchive(output)["message"].Value);
+        }
+        finally
+        {
+            if (retained)
+            {
+                held!.DangerousRelease();
+            }
+        }
     }
 
     [Fact]

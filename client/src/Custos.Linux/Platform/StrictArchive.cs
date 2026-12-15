@@ -61,18 +61,22 @@ internal static partial class StrictArchive
         if (recoverInterrupted)
         {
             LockDirectory(directoryHandle, directory);
-            token.ThrowIfCancellationRequested();
-            RemoveInterruptedArchive(directoryHandle, directory, temporaryName, temporary, writer);
-        }
-
-        if (!replace && Path.Exists(targetAlias))
-        {
-            throw AlreadyExists(target);
         }
 
         bool created = false;
         try
         {
+            if (recoverInterrupted)
+            {
+                token.ThrowIfCancellationRequested();
+                RemoveInterruptedArchive(directoryHandle, directory, temporaryName, temporary, writer);
+            }
+
+            if (!replace && Path.Exists(targetAlias))
+            {
+                throw AlreadyExists(target);
+            }
+
             var file = new FileStream(temporary, new FileStreamOptions
             {
                 Mode = FileMode.CreateNew,
@@ -140,6 +144,20 @@ internal static partial class StrictArchive
             }
 
             throw;
+        }
+        finally
+        {
+            if (recoverInterrupted)
+            {
+                // flock belongs to the open file description. Even O_CLOEXEC descriptors can be held
+                // briefly by a concurrent fork. Release after publication or cleanup, before close.
+                const int unlock = 8; // LOCK_UN
+                const int interrupted = 4; // EINTR
+                while (Lock(directoryHandle, unlock) != 0 && Marshal.GetLastPInvokeError() == interrupted)
+                {
+                    // Retry only an interrupted unlock. Closing the handle remains the fallback.
+                }
+            }
         }
     }
 

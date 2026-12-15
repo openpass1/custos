@@ -292,9 +292,15 @@ internal sealed partial class AgentService(ServiceInfo info, AgentEvents events,
         }
     }
 
-    public OkResult RunTask(string taskId, string user, bool isAdmin = false)
+    public OkResult RunTask(TaskRequest request, string user, bool isAdmin = false)
     {
-        var task = _config.GetTask(taskId) ?? throw NotFound();
+        var task = _config.GetTask(request.TaskId) ?? throw NotFound();
+#if CUSTOS_LINUX
+        if (!request.MatchesRun(task, isAdmin))
+        {
+            return new OkResult { Ok = false, Message = LinuxStrings.AppStrictDenied };
+        }
+#endif
         string? refused = Enqueue(task, RunTriggers.Manual, null, user, individualAdmin: isAdmin);
         return new OkResult { Ok = refused is null, Message = refused };
     }

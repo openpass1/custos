@@ -8,6 +8,18 @@ static partial class DesktopStrings
     /// <summary>Tasks</summary>
     public static string Tasks => Get(nameof(Tasks));
 
+    /// <summary>Application profile · {0}</summary>
+    public static string ApplicationProfile => Get(nameof(ApplicationProfile));
+
+    /// <summary>A local administrator must start this task separately.</summary>
+    public static string ApplicationManual => Get(nameof(ApplicationManual));
+
+    /// <summary>Skipped “{0}”. Select it separately to start it.</summary>
+    public static string ApplicationSkipped => Get(nameof(ApplicationSkipped));
+
+    /// <summary>Start “{0}” ({1}) now? Check that the application is ready for backup and that writes have stopped if requi...</summary>
+    public static string ApplicationConfirm => Get(nameof(ApplicationConfirm));
+
     /// <summary>now</summary>
     public static string Now => Get(nameof(Now));
 

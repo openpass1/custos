@@ -16,6 +16,18 @@
   <data name="Tasks" xml:space="preserve">
     <value>Tasks</value>
   </data>
+  <data name="ApplicationProfile" xml:space="preserve">
+    <value>Application profile · {0}</value>
+  </data>
+  <data name="ApplicationManual" xml:space="preserve">
+    <value>A local administrator must start this task separately.</value>
+  </data>
+  <data name="ApplicationSkipped" xml:space="preserve">
+    <value>Skipped “{0}”. Select it separately to start it.</value>
+  </data>
+  <data name="ApplicationConfirm" xml:space="preserve">
+    <value>Start “{0}” ({1}) now? Check that the application is ready for backup and that writes have stopped if required.</value>
+  </data>
   <data name="Now" xml:space="preserve">
     <value>now</value>
   </data>
