@@ -2,6 +2,7 @@ using Custos.Core.Backup;
 using Custos.Core.Databases;
 using Custos.Core.Model;
 using Custos.Linux.Analysis;
+using Custos.Linux.Profiles;
 
 namespace Custos.Linux.Tests;
 
@@ -76,6 +77,47 @@ public sealed class ApplicationPlannerTests
 
         internal void Refused(string reason = "database") =>
             Assert.Equal(reason, Assert.Throws<ApplicationPlanException>(() => Build()).Reason);
+    }
+
+    [Fact]
+    public void A_new_recipe_selects_only_its_declared_files_and_one_known_database()
+    {
+        var f = new Fixture();
+        var profile = ProfileReader.Parse(System.Text.Encoding.UTF8.GetBytes(ProfileReaderTests.Example()));
+        string root = TestPlace.NewFolder("example");
+        string config = Path.Combine(Directory.CreateDirectory(Path.Combine(root, "config")).FullName, "service.json");
+        string documents = Directory.CreateDirectory(Path.Combine(root, "documents")).FullName;
+        string settings = Path.Combine(root, "office.ini");
+        File.WriteAllText(settings, "example");
+        File.WriteAllText(Path.Combine(root, "excluded"), "outside the plan");
+        const string data = """{"driver":"mariadb","dbhost":"127.0.0.1","dbport":3411,"dbname":"shop","password":"ignored"}""";
+        File.WriteAllText(config, data);
+
+        PreparedApplication Build() => ApplicationPlanner.Build(profile, root, f.Template, f,
+            _ => null, TestContext.Current.CancellationToken);
+        var plan = Build();
+        Assert.Equal([config, documents, settings], plan.Task.Sources.Select(s => s.Path));
+        Assert.Equal([SourceKinds.File, SourceKinds.Folder, SourceKinds.File], plan.Task.Sources.Select(s => s.Kind));
+        Assert.Equal("shop", Assert.Single(Assert.Single(plan.Task.DbServers).Include));
+        Assert.Null(plan.Task.DbServers[0].CredentialId);
+        Assert.Equal(1, f.Calls);
+        Assert.Null(ProfileCatalog.Find(profile.Id));
+
+        File.WriteAllText(config, data.Replace("3411", "3413", StringComparison.Ordinal));
+        Assert.Equal("database", Assert.Throws<ApplicationPlanException>(Build).Reason);
+        Assert.Equal(1, f.Calls);
+
+        File.WriteAllText(config, data);
+        f.OnInspect = () => File.WriteAllText(config, data.Replace("shop", "other", StringComparison.Ordinal));
+        Assert.Equal("plan_changed", Assert.Throws<ApplicationPlanException>(Build).Reason);
+        Assert.Equal(2, f.Calls);
+
+        File.WriteAllText(config, data);
+        File.Move(settings, settings + ".old");
+        Assert.Equal("storage", Assert.Throws<ApplicationPlanException>(Build).Reason);
+        File.CreateSymbolicLink(settings, settings + ".old");
+        Assert.Equal("storage", Assert.Throws<ApplicationPlanException>(Build).Reason);
+        Assert.Equal(2, f.Calls);
     }
 
     [Fact]

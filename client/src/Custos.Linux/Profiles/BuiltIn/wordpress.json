@@ -1,0 +1,20 @@
+{
+  "schema": 1,
+  "id": "wordpress",
+  "revision": 1,
+  "name": "WordPress",
+  "operations": [
+    {
+      "op": "wordpress.config",
+      "version": 1
+    },
+    {
+      "op": "capture.logical",
+      "version": 1
+    }
+  ],
+  "restore": {
+    "en": "Restore the site, uploads and database. Check a page and an uploaded file over HTTP.",
+    "ru": "Восстановите сайт, загрузки и базу. Проверьте страницу и загруженный файл через HTTP."
+  }
+}

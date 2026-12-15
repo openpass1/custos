@@ -797,7 +797,7 @@ static partial class LinuxStrings
     /// <summary>The approval is missing or invalid. Review the plan and repeat the command with its current --accept value.</summary>
     public static string AppApprovalError => Get(nameof(AppApprovalError));
 
-    /// <summary>custos application inspect --carbonio</summary>
+    /// <summary>custos application plan --profile ID [--root PATH] --name NAME (--from TASK | --to PATH) [--replace APP_TAS...</summary>
     public static string AppTaskHelp => Get(nameof(AppTaskHelp));
 
     /// <summary>The agent will only connect to databases specified in the saved task. The local report includes the selecte...</summary>
@@ -973,4 +973,52 @@ static partial class LinuxStrings
 
     /// <summary>Could not confirm a single registered Carbonio server matching this host. Check zmhostname and zmprov -l ga...</summary>
     public static string CliCarbonioSingleServer => Get(nameof(CliCarbonioSingleServer));
+
+    /// <summary>custos profile list           list built-in application profiles</summary>
+    public static string ProfileHelp => Get(nameof(ProfileHelp));
+
+    /// <summary>Built-in profiles · ID, revision, name</summary>
+    public static string ProfileList => Get(nameof(ProfileList));
+
+    /// <summary>Supported operations · ID, version</summary>
+    public static string ProfileOperations => Get(nameof(ProfileOperations));
+
+    /// <summary>Unknown built-in profile. Use custos profile list to see available IDs.</summary>
+    public static string ProfileNotFound => Get(nameof(ProfileNotFound));
+
+    /// <summary>Compatible description · {0} · revision {1} · SHA-256 {2}</summary>
+    public static string ProfileValid => Get(nameof(ProfileValid));
+
+    /// <summary>The profile description exceeds the limit of {0} bytes.</summary>
+    public static string ProfileTooLarge => Get(nameof(ProfileTooLarge));
+
+    /// <summary>Provide one JSON document encoded as UTF-8 on standard input.</summary>
+    public static string ProfileJson => Get(nameof(ProfileJson));
+
+    /// <summary>Remove duplicate property names from the JSON object.</summary>
+    public static string ProfileDuplicate => Get(nameof(ProfileDuplicate));
+
+    /// <summary>This version of CUSTOS does not support the profile schema.</summary>
+    public static string ProfileSchema => Get(nameof(ProfileSchema));
+
+    /// <summary>Check the operation ID and version against custos profile operations.</summary>
+    public static string ProfileOperation => Get(nameof(ProfileOperation));
+
+    /// <summary>Check the order and composition of the profile operations.</summary>
+    public static string ProfileSequence => Get(nameof(ProfileSequence));
+
+    /// <summary>The profile contains an invalid path.</summary>
+    public static string ProfilePath => Get(nameof(ProfilePath));
+
+    /// <summary>The description does not match the application profile format.</summary>
+    public static string ProfileInvalid => Get(nameof(ProfileInvalid));
+
+    /// <summary>Could not read the built-in profile catalogue.</summary>
+    public static string ProfileCatalogError => Get(nameof(ProfileCatalogError));
+
+    /// <summary>Could not read standard input or write standard output.</summary>
+    public static string ProfileIoError => Get(nameof(ProfileIoError));
+
+    /// <summary>Profile {0} · revision {1} · SHA-256 {2}</summary>
+    public static string ProfileApproval => Get(nameof(ProfileApproval));
 }

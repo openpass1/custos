@@ -391,6 +391,21 @@ In schema version 1, `not_found`, `unknown` and `unsupported` distinguish absenc
 evidence and lack of support. The `snapshot` field is an estimate per mount. Review local paths and volume names
 before sharing the output. The report stays local.
 
+**Built-in Linux application profiles.** Listing and validating descriptions work offline without root or a running agent.
+
+```sh
+custos profile list
+custos profile operations
+custos profile show wordpress | custos profile validate
+custos profile validate < example.json
+```
+
+Validation checks format and supported operation versions. It cannot install a description or probe services.
+See the [example](tests/fixtures/profiles/office.json) and [format guide in Russian](../docs/application-profiles.ru.md).
+Select a built-in profile by ID, for example `sudo custos application plan --from WebMail --name Shop --profile wordpress --root /var/www/shop`.
+New approvals include the profile revision and SHA-256 of the original JSON. After a change, review the
+plan again using `--replace`. An agent predating the catalog cannot run these new approvals.
+
 **WordPress and Dovecot plans for manual review.** Only application flags opt in to reading selected local
 configuration files. No application is launched. The report includes configured database names and endpoints.
 Keep it private. Passwords, configuration text and message bodies are omitted.

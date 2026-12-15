@@ -4,6 +4,7 @@ using Custos.Service.Platform;
 
 namespace Custos.Linux.Tests;
 
+[Collection("Application planner")]
 public sealed class AppFilesTests
 {
     private static CancellationToken Token => TestContext.Current.CancellationToken;

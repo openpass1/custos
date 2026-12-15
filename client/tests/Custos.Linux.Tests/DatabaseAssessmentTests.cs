@@ -10,6 +10,7 @@ using Microsoft.Data.Sqlite;
 
 namespace Custos.Linux.Tests;
 
+[Collection("Application planner")]
 public sealed class DatabaseAssessmentTests
 {
     private static CancellationToken Token => TestContext.Current.CancellationToken;

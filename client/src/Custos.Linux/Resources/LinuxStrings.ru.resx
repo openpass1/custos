@@ -100,6 +100,7 @@
   custos update help       канал обновлений агента Linux
   custos analyze           анализ метаданных и источников БД (analyze --help)
   custos application help  анализ, согласование и проверка копий приложений
+  custos profile help      встроенные профили и локальная проверка описания JSON
   custos snapshots         можно ли делать снимки томов заданий и что сделать, если нельзя
   custos connect '&lt;строка&gt;'  подключиться к сайту мониторинга (строка подключения с сайта)
   custos disconnect        отключиться от сайта
@@ -857,7 +858,8 @@ ssh -N -o ExitOnForwardFailure=yes -L 127.0.0.1:{0}:127.0.0.1:{0} USER@SERVER
     <value>Подтверждение отсутствует или устарело. Просмотрите план заново и повторите команду с актуальным значением --accept.</value>
   </data>
   <data name="AppTaskHelp" xml:space="preserve">
-    <value>custos application inspect --carbonio
+    <value>custos application plan --profile ID [--root ПУТЬ] --name ИМЯ (--from ЗАДАНИЕ | --to ПУТЬ) [--replace ЗАДАНИЕ] [--accept HEX] [--json]
+custos application inspect --carbonio
 custos application plan (--from ЗАДАНИЕ | --to /backup/mail) --name ИМЯ --carbonio [--replace ЗАДАНИЕ_ПРИЛОЖЕНИЯ] [--accept HEX] [--json]
 custos application plan --from ЗАДАНИЕ --name ИМЯ (--wordpress /сайт | --dovecot /каталог-настроек) [--monitor] [--replace ЗАДАНИЕ_ПРИЛОЖЕНИЯ] [--accept HEX] [--json]
 custos application check ЗАДАНИЕ_ПРИЛОЖЕНИЯ [--json]
@@ -1044,5 +1046,61 @@ WordPress и Dovecot · Служба использует сохранённые
   </data>
   <data name="CliCarbonioSingleServer" xml:space="preserve">
     <value>Не удалось подтвердить, что этот узел — единственный зарегистрированный сервер Carbonio. Проверьте zmhostname и zmprov -l gas от zextras.</value>
+  </data>
+  <data name="ProfileHelp" xml:space="preserve">
+    <value>custos profile list           список встроенных профилей приложений
+custos profile show ID        вывести исходный JSON встроенного профиля
+custos profile operations     список поддерживаемых операций и их версий
+custos profile validate       проверить одно описание JSON из стандартного ввода (UTF-8, до {0} байт)
+
+custos profile show wordpress | custos profile validate
+
+Команды работают локально без службы, сети и прав root. Проверяется только совместимость описания. Проверка не делает профиль доверенным, не устанавливает и не запускает его. Код 0 означает успех, 1 — ошибку команды или ввода-вывода, 2 — неверное или несовместимое описание.</value>
+  </data>
+  <data name="ProfileList" xml:space="preserve">
+    <value>Встроенные профили · ID, редакция, название</value>
+  </data>
+  <data name="ProfileOperations" xml:space="preserve">
+    <value>Поддерживаемые операции · ID, версия</value>
+  </data>
+  <data name="ProfileNotFound" xml:space="preserve">
+    <value>Встроенный профиль не найден. Посмотрите доступные ID командой custos profile list.</value>
+  </data>
+  <data name="ProfileValid" xml:space="preserve">
+    <value>Совместимое описание · {0} · редакция {1} · SHA-256 {2}
+Проверена только совместимость. Команда не добавила профиль в доверенные, не установила и не запустила его.</value>
+  </data>
+  <data name="ProfileTooLarge" xml:space="preserve">
+    <value>Описание профиля превышает лимит в {0} байт.</value>
+  </data>
+  <data name="ProfileJson" xml:space="preserve">
+    <value>Передайте через стандартный ввод один документ JSON в кодировке UTF-8.</value>
+  </data>
+  <data name="ProfileDuplicate" xml:space="preserve">
+    <value>Уберите повторяющиеся имена полей в объекте JSON.</value>
+  </data>
+  <data name="ProfileSchema" xml:space="preserve">
+    <value>Эта версия CUSTOS не поддерживает указанную схему профиля.</value>
+  </data>
+  <data name="ProfileOperation" xml:space="preserve">
+    <value>Сверьте ID и версию операции со списком из команды custos profile operations.</value>
+  </data>
+  <data name="ProfileSequence" xml:space="preserve">
+    <value>Проверьте состав и порядок операций в профиле.</value>
+  </data>
+  <data name="ProfilePath" xml:space="preserve">
+    <value>В описании профиля указан недопустимый путь.</value>
+  </data>
+  <data name="ProfileInvalid" xml:space="preserve">
+    <value>Описание не соответствует формату профиля приложения.</value>
+  </data>
+  <data name="ProfileCatalogError" xml:space="preserve">
+    <value>Не удалось прочитать каталог встроенных профилей.</value>
+  </data>
+  <data name="ProfileIoError" xml:space="preserve">
+    <value>Не удалось прочитать стандартный ввод или записать данные в стандартный вывод.</value>
+  </data>
+  <data name="ProfileApproval" xml:space="preserve">
+    <value>Профиль {0} · редакция {1} · SHA-256 {2}</value>
   </data>
 </root>

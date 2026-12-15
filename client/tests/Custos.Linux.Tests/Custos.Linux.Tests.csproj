@@ -27,6 +27,7 @@
 
   <ItemGroup>
     <Compile Include="..\fixtures\UnixFileBackupTests.cs" Link="UnixFileBackupTests.cs" />
+    <EmbeddedResource Include="../fixtures/profiles/office.json" LogicalName="Examples.office.json" />
     <Using Include="Xunit" />
   </ItemGroup>
 

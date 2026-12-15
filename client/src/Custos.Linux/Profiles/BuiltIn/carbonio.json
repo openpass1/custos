@@ -1,0 +1,20 @@
+{
+  "schema": 1,
+  "id": "carbonio",
+  "revision": 1,
+  "name": "Carbonio CE",
+  "operations": [
+    {
+      "op": "carbonio.layout",
+      "version": 1
+    },
+    {
+      "op": "capture.lvm",
+      "version": 1
+    }
+  ],
+  "restore": {
+    "en": "Recover all services from one snapshot in isolation. Test login, mail, attachments, sharing and application data.",
+    "ru": "Восстановите все службы из одного снимка в изолированной сети. Проверьте вход, письма, вложения, общие папки и данные приложений."
+  }
+}

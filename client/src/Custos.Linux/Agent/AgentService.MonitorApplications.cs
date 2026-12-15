@@ -1,6 +1,7 @@
 using Custos.Core.Ipc;
 using Custos.Core.Model;
 using Custos.Core.Monitor;
+using Custos.Linux.Profiles;
 
 namespace Custos.Service.Agent;
 
@@ -32,7 +33,7 @@ internal sealed partial class AgentService
         && CanUseApplication(task, CommandKinds.TaskRun, reference);
 
     private bool CanUseApplication(TaskDefinition task, string kind, ApplicationCommandReference reference) =>
-        task.Application?.Kind != "carbonio" && reference.ExpiresAt > DateTimeOffset.UtcNow && reference.ExpiresAt <= DateTimeOffset.UtcNow + ApplicationChecks.Lifetime
+        ProfileCatalog.Find(task.Application?.Kind) is { IsStrict: false } && reference.ExpiresAt > DateTimeOffset.UtcNow && reference.ExpiresAt <= DateTimeOffset.UtcNow + ApplicationChecks.Lifetime
         && CanUseApplicationBinding(reference.Binding)
         && ApplicationSummary(task) is { } status && ApplicationChecks.Matches(task, status)
         && ApplicationChecks.Allows(status, kind, reference.TaskId, reference.TaskRevision, reference.PlanId);

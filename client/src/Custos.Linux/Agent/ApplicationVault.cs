@@ -4,6 +4,7 @@ using System.Text.Json.Serialization;
 using Custos.Core.Model;
 using Custos.Core.Monitor;
 using Custos.Linux.Analysis;
+using Custos.Linux.Profiles;
 using Custos.Service.Platform;
 
 namespace Custos.Service.Agent;
@@ -13,6 +14,9 @@ namespace Custos.Service.Agent;
 internal sealed record ApprovalInput(ApplicationRequest Request, string Fingerprint, string? AccountStamp,
     bool Enabled, ScheduleOptions Schedule, List<TaskDestination> Destinations)
 {
+    // Null is omitted to preserve the HMAC of tasks approved before the catalog existed.
+    public ProfilePin? Profile { get; init; }
+
     internal string Sign() => KeyFileProtector.SignPlan(JsonSerializer.SerializeToUtf8Bytes(this, ApprovalJson.Default.ApprovalInput));
 }
 
@@ -35,8 +39,8 @@ internal sealed record ApprovedApplication(ApprovalInput Input, TaskDefinition T
     {
         if (!ApplicationChecks.Matches(task, Status) || Status.Remote != Input.Request.Remote
             || Status.Destinations.Count != task.Destinations.Count || !Input.Request.IsValid()
-            || Template.DbServers.Count != (Input.Request.Kind == "carbonio" ? 0 : 1)
-            || Input.Request.Kind == "carbonio" && (Status.Remote || Input.AccountStamp is not null
+            || Template.DbServers.Count != (ProfileCatalog.IsStrict(Input.Request.Kind) ? 0 : 1)
+            || ProfileCatalog.IsStrict(Input.Request.Kind) && (Status.Remote || Input.AccountStamp is not null
                 || Template.Schedule.Type != ScheduleTypes.Manual || Template.Schedule.CatchUp)
             || Template.Sources.Count != 0 || Template.Application is not null || Input.Sign() != Status.PlanId)
         {

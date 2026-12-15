@@ -66,6 +66,7 @@ internal sealed class ApplicationLab
     }
 }
 
+[Collection("Application planner")]
 public sealed class ApplicationPlanTests
 {
     private static string Json(AnalysisReport report) => JsonSerializer.Serialize(report, AnalysisJson.Default.AnalysisReport);
@@ -101,7 +102,9 @@ public sealed class ApplicationPlanTests
         var original = lab.Inspect();
         string file = Path.Combine(lab.Root, "approved.json");
         File.WriteAllText(file, Json(original));
-        var baseline = ApplicationComparison.Load(file)!;
+        Assert.Equal("found", original.Storage.State);
+        Assert.False(original.Applications!.Incomplete);
+        var baseline = Assert.IsType<AnalysisReport>(ApplicationComparison.Load(file));
         Assert.True(ApplicationComparison.SameScope(lab.Request, baseline.Applications!));
         Assert.False(ApplicationComparison.SameScope(lab.Request with { Sites = "/srv" }, baseline.Applications!));
         lab.AddSite("two", 3412);

@@ -5,6 +5,7 @@ using Custos.Core.Ipc;
 using Custos.Core.Model;
 using Custos.Core.Monitor;
 using Custos.Linux.Analysis;
+using Custos.Linux.Profiles;
 using Custos.Service.Platform;
 
 namespace Custos.Service.Agent;
@@ -41,9 +42,9 @@ internal sealed partial class AgentService
                 return request.Action == "check"
                     ? new ApplicationResponse("checked", Status: CheckApplication(task, remote: false, token))
                     : PlanApplication(request, task, user, token);
-            }, request.Action == "check" ? (_config.GetTask(request.TaskId)?.Application?.Kind == "carbonio"
+            }, request.Action == "check" ? (ProfileCatalog.IsStrict(_config.GetTask(request.TaskId)?.Application?.Kind)
                 ? TimeSpan.FromHours(24) : TimeSpan.FromMinutes(25))
-                : TimeSpan.FromMinutes(request.Kind == "carbonio" ? 5 : 1), closing).ConfigureAwait(false);
+                : TimeSpan.FromMinutes(ProfileCatalog.IsStrict(request.Kind) ? 5 : 1), closing).ConfigureAwait(false);
         }
         catch (ApplicationPlanException ex)
         {
@@ -91,16 +92,17 @@ internal sealed partial class AgentService
         if (request.Destination is null && _config.GetTask(template.Id)?.Revision != template.Revision
             || template.DbServers.Count > DatabaseAssessment.MaxSources
             || request.ReplaceId is { } replace && (_config.GetTask(replace) is not { Application: not null } previous
-                || previous.Revision != request.ReplaceRevision || (previous.Application.Kind == "carbonio") != (request.Kind == "carbonio")))
+                || previous.Revision != request.ReplaceRevision || ProfileCatalog.IsStrict(previous.Application.Kind) != ProfileCatalog.IsStrict(request.Kind)))
         {
             throw new ApplicationPlanException("plan_changed");
         }
-        var prepared = BuildApplication(request, template, token);
+        var profile = ProfileCatalog.Find(request.Kind) ?? throw new ApplicationPlanException("unavailable");
+        var prepared = BuildApplication(profile, request, template, token);
         var task = prepared.Task;
         task.Name = request.Name!;
         string? credential = task.DbServers.SingleOrDefault()?.CredentialId;
         var input = new ApprovalInput(request with { Accept = null }, prepared.Fingerprint,
-            _config.ApplicationAccountStamp(credential), task.Enabled, task.Schedule, task.Destinations);
+            _config.ApplicationAccountStamp(credential), task.Enabled, task.Schedule, task.Destinations) { Profile = profile.Pin };
         string planId = input.Sign();
         if (revision != _config.ConfigRevision || credential is not null && input.AccountStamp is null
             || request.Accept is not null && request.Accept != planId)
@@ -110,7 +112,7 @@ internal sealed partial class AgentService
         token.ThrowIfCancellationRequested();
         if (request.Accept is null)
         {
-            return new("preview", planId, task, prepared.Notices);
+            return new("preview", planId, task, prepared.Notices, Profile: profile.Pin);
         }
 
         task.Id = request.ReplaceId ?? TaskDefinition.NewId();
@@ -156,10 +158,21 @@ internal sealed partial class AgentService
     private static ApplicationStatus MissingApproval(TaskDefinition task) => new(Guid.Parse(task.Id), task.Revision,
         task.Application!.PlanId, false, "blocked", "approval", null, EmptyDestinations(task));
 
-    private static ApplicationStatus? ApplicationSummary(TaskDefinition task) =>
-        task.Application is null || !Guid.TryParseExact(task.Id, "D", out _)
-            || task.Destinations.Any(d => !Guid.TryParseExact(d.Id, "D", out _))
-            ? null : ApplicationVault.Read(task)?.Status ?? MissingApproval(task);
+    private static ApplicationStatus? ApplicationSummary(TaskDefinition task)
+    {
+        if (task.Application is null || !Guid.TryParseExact(task.Id, "D", out _)
+            || task.Destinations.Any(d => !Guid.TryParseExact(d.Id, "D", out _)))
+        {
+            return null;
+        }
+        var plan = ApplicationVault.Read(task);
+        return plan is null ? MissingApproval(task) : CurrentStatus(plan);
+    }
+
+    // Preserve receipts for previously written sets even when a new capture needs approval.
+    internal static ApplicationStatus CurrentStatus(ApprovedApplication plan) =>
+        ProfileCatalog.Matches(plan.Input.Request.Kind, plan.Input.Profile) ? plan.Status
+            : plan.Status with { Readiness = "blocked", Reason = "plan_changed" };
 
     private Task<ApplicationStatus> AnalyzeApplicationAsync(TaskDefinition task, CancellationToken token) =>
         ApplicationWorkerAsync(t => CheckApplication(task, remote: true, t), TimeSpan.FromMinutes(1), token);
@@ -172,20 +185,25 @@ internal sealed partial class AgentService
         }
     }
 
-    private PreparedApplication BuildApplication(ApplicationRequest request, TaskDefinition template, CancellationToken token) =>
-        request.Kind == "carbonio" ? StrictApplicationPlanner.Build(template, token)
-            : ApplicationPlanner.Build(request.Kind!, request.Root!, template, Platform, _config.GetCredential, token);
+    private PreparedApplication BuildApplication(ApplicationProfile profile, ApplicationRequest request,
+        TaskDefinition template, CancellationToken token) =>
+        profile.IsStrict ? StrictApplicationPlanner.Build(profile, template, token)
+            : ApplicationPlanner.Build(profile, request.Root!, template, Platform, _config.GetCredential, token);
 
     private PreparedApplication RebuildApplication(ApprovedApplication plan, CancellationToken token)
     {
         var input = plan.Input;
         var request = input.Request;
+        if (ProfileCatalog.Find(request.Kind) is not { } profile || !ProfileCatalog.Matches(request.Kind, input.Profile))
+        {
+            throw new ApplicationPlanException("plan_changed");
+        }
         var credential = plan.Template.DbServers.SingleOrDefault()?.CredentialId;
         if (_config.ApplicationAccountStamp(credential) != input.AccountStamp)
         {
             throw new ApplicationPlanException("database");
         }
-        var fresh = BuildApplication(request, plan.Template, token);
+        var fresh = BuildApplication(profile, request, plan.Template, token);
         if (fresh.Fingerprint != input.Fingerprint || _config.ApplicationAccountStamp(credential) != input.AccountStamp)
         {
             throw new ApplicationPlanException("plan_changed");
@@ -221,7 +239,7 @@ internal sealed partial class AgentService
         {
             return MissingApproval(task);
         }
-        if (plan is null || remote && (task.Application?.Kind == "carbonio" || !plan.Status.Remote || !_config.GetSettings().AllowRemoteEdit))
+        if (plan is null || remote && (ProfileCatalog.IsStrict(task.Application?.Kind) || !plan.Status.Remote || !_config.GetSettings().AllowRemoteEdit))
         {
             throw new ApplicationPlanException("approval");
         }
@@ -244,7 +262,7 @@ internal sealed partial class AgentService
                 int index = plan.Status.Destinations.FindIndex(d => d.DestinationId == receipt.DestinationId);
                 var previous = plan.Status.Destinations[index];
                 string directory = Path.Combine(dest.Path, receipt.SetName);
-                string state = task.Application!.Kind == "carbonio"
+                string state = ProfileCatalog.IsStrict(task.Application!.Kind)
                     ? StrictSet.Check(directory, task.Id, task.Application, receipt.ManifestSha256, token)
                     : ApplicationSetCheck.Check(directory, task.Id, task.Application, receipt.ManifestSha256, token);
                 var now = DateTimeOffset.UtcNow;

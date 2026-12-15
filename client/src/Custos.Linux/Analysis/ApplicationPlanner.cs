@@ -6,6 +6,7 @@ using Custos.Core.Backup;
 using Custos.Core.Databases;
 using Custos.Core.Model;
 using Custos.Service.Platform;
+using Custos.Linux.Profiles;
 
 namespace Custos.Linux.Analysis;
 
@@ -24,22 +25,26 @@ internal sealed class ApplicationPlanException(string reason, string? detail = n
 internal static class ApplicationPlanner
 {
     internal static PreparedApplication Build(string kind, string root, TaskDefinition template,
+        IBackupPlatform platform, Func<string, Credential?> credential, CancellationToken token) =>
+        Build(ProfileCatalog.Find(kind) ?? throw new ApplicationPlanException("unavailable"), root, template, platform, credential, token);
+
+    internal static PreparedApplication Build(ApplicationProfile profile, string root, TaskDefinition template,
         IBackupPlatform platform, Func<string, Credential?> credential, CancellationToken token)
     {
         token.ThrowIfCancellationRequested();
-        if (!StaticPath(root) || kind is not ("wordpress" or "dovecot"))
+        if (!StaticPath(root) || profile.Capture != ProfileStep.LogicalCapture)
         {
             throw new ApplicationPlanException("unavailable");
         }
 
-        var request = kind == "wordpress" ? new AnalysisRequest([]) { WordPress = [root] } : new AnalysisRequest([]) { Dovecot = root };
+        root = Path.TrimEndingDirectorySeparator(root);
         try
         {
-            var before = Prepare(request, template, credential, token);
+            var before = Prepare(profile, root, template, credential, token);
             var info = Inspect(before, platform, token);
             // A probe can take several seconds. Reject changed facts, including link targets,
             // selected tools and mounts, before returning the task for approval or execution.
-            var after = Prepare(request, template, credential, token);
+            var after = Prepare(profile, root, template, credential, token);
             if (before.Prepared.Fingerprint != after.Prepared.Fingerprint)
             {
                 throw new ApplicationPlanException("plan_changed");
@@ -80,11 +85,11 @@ internal static class ApplicationPlanner
 
     private sealed record Draft(PreparedApplication Prepared, ApplicationInventory Inventory, int Number, string? User);
 
-    private static Draft Prepare(AnalysisRequest request, TaskDefinition template, Func<string, Credential?> credential,
+    private static Draft Prepare(ApplicationProfile profile, string root, TaskDefinition template, Func<string, Credential?> credential,
         CancellationToken token)
     {
         token.ThrowIfCancellationRequested();
-        var inventory = ApplicationInventory.Read(request, template, token);
+        var inventory = ApplicationInventory.ReadProfile(profile, root, template, token);
         if (inventory.SinglePlan is not { } plan || plan.Issues.Any(i => i is not ("wp_uploads_default" or "mail_template")))
         {
             throw new ApplicationPlanException("unavailable");
@@ -121,7 +126,7 @@ internal static class ApplicationPlanner
             facts.Write(notice);
         }
         var mounts = LinuxInventory.ReadMountTable(token) ?? throw new ApplicationPlanException("storage");
-        var (links, paths) = Storage(plan, task, template.Destinations, mounts, facts, token);
+        var (links, paths) = Storage(profile, plan, task, template.Destinations, mounts, facts, token);
         string? user = Database(template.DbServers[number - 1], database, task, credential, mounts, facts, token);
         facts.Flush();
         string fingerprint = Convert.ToHexString(SHA256.HashData(buffer.ToArray()));
@@ -215,7 +220,7 @@ internal static class ApplicationPlanner
         }
     }
 
-    private static (Dictionary<string, string> Links, SortedDictionary<string, string> Paths) Storage(ApplicationPlan plan, TaskDefinition task,
+    private static (Dictionary<string, string> Links, SortedDictionary<string, string> Paths) Storage(ApplicationProfile profile, ApplicationPlan plan, TaskDefinition task,
         List<TaskDestination> destinations, MountTable mounts, BinaryWriter facts, CancellationToken token)
     {
         if (destinations.Count is 0 or > 32)
@@ -226,9 +231,14 @@ internal static class ApplicationPlanner
         var roots = new SortedDictionary<string, string>(StringComparer.Ordinal);
         foreach (var path in plan.Paths.OrderBy(p => p.Role, StringComparer.Ordinal).ThenBy(p => p.Path, StringComparer.Ordinal))
         {
-            bool file = plan.Kind == "wordpress" && path.Role == "config";
+            bool file = profile.FileRole(path.Role);
             var fact = Resolve(path.Path, file);
             string target = fact.Resolved!;
+            // Literal additions cannot use a link to turn a relative selection into an external source.
+            if (path.Role is "profile_file" or "profile_directory" && (fact.Links.Length != 0 || target != path.Path))
+            {
+                throw new ApplicationPlanException("storage");
+            }
             if (target != plan.Root && SnapshotPlan.Inside(plan.Root, target))
             {
                 // A content or mail location above the application would silently sweep in its siblings.

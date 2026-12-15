@@ -1,6 +1,7 @@
 using Custos.Core.Databases;
 using Custos.Core.Model;
 using Custos.Service.Platform;
+using Custos.Linux.Profiles;
 
 namespace Custos.Linux.Analysis;
 
@@ -12,6 +13,16 @@ internal sealed class ApplicationInventory(AnalysisRequest request, TaskDefiniti
     private bool _incomplete;
 
     internal ApplicationPlan? SinglePlan => !_incomplete && _plans.Count == 1 ? _plans[0] : null;
+
+    internal static ApplicationInventory ReadProfile(ApplicationProfile profile, string root,
+        TaskDefinition task, CancellationToken token)
+    {
+        var scan = new ApplicationInventory(new AnalysisRequest([]), task);
+        var files = new AppFiles(root, token);
+        var definition = ProfileDiscovery.Read(profile, root, files);
+        scan.Add(definition, files.Incomplete);
+        return scan;
+    }
 
     internal static ApplicationInventory Read(AnalysisRequest request, TaskDefinition? task, CancellationToken token)
     {
@@ -65,11 +76,7 @@ internal sealed class ApplicationInventory(AnalysisRequest request, TaskDefiniti
 
     private void Site(string root, string? text, bool incomplete)
     {
-        var site = text is null
-            ? new AppDefinition("wordpress", root, [new("site", root), new("config", Path.Combine(root, "wp-config.php"))],
-                null, ["wp_config_unsupported"])
-            : WordPressConfig.Parse(root, text);
-        Add(site, incomplete);
+        Add(ProfileDiscovery.Site(root, text), incomplete);
     }
 
     private void Add(AppDefinition app, bool incomplete)

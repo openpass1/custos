@@ -1,6 +1,7 @@
 using Custos.Core.Ipc;
 using Custos.Core.Model;
 using Custos.Linux.Analysis;
+using Custos.Linux.Profiles;
 using Custos.Service.Agent;
 using Custos.Service.Platform;
 
@@ -53,6 +54,8 @@ public sealed class ApplicationServiceTests(ServiceFixture service)
         var request = await Template(new ApplicationLab());
         var preview = await Send(request);
         Assert.Equal("preview", preview.State);
+        var profile = Assert.IsType<ProfilePin>(preview.Profile);
+        Assert.Equal(ProfileCatalog.Find(request.Kind)!.Pin, profile);
         Assert.Equal(preview.PlanId, (await Send(request)).PlanId);
         Assert.Equal("shop", Assert.Single(Assert.Single(preview.Task!.DbServers).Include));
         var accepted = request with { Accept = preview.PlanId };
@@ -61,7 +64,16 @@ public sealed class ApplicationServiceTests(ServiceFixture service)
         var shell = (await Send(accepted)).Task!;
         Assert.Empty(shell.Sources);
         Assert.Empty(shell.DbServers);
-        Assert.False(ApplicationVault.Read(shell)!.Status.Remote);
+        var stored = ApplicationVault.Read(shell)!;
+        Assert.False(stored.Status.Remote);
+        Assert.Equal(profile, stored.Input.Profile);
+        var different = stored.Input with { Profile = profile with { Revision = profile.Revision + 1 } };
+        Assert.NotEqual(preview.PlanId, different.Sign());
+        await Assert.ThrowsAsync<ServiceRequestException>(() => Send(accepted with { Accept = different.Sign() }));
+        var stale = AgentService.CurrentStatus(stored with { Input = different });
+        Assert.Equal("blocked", stale.Readiness);
+        Assert.Equal("plan_changed", stale.Reason);
+        Assert.Same(stored.Status.Destinations, stale.Destinations);
         var ordinary = shell.Clone();
         ordinary.Application = null;
         await Assert.ThrowsAsync<ServiceRequestException>(() => service.SaveAsync(ordinary, ordinary.Revision));

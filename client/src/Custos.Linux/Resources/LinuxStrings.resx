@@ -100,6 +100,7 @@ Usage:
   custos update help       manage the Linux agent update channel
   custos analyze           inspect local metadata and database sources (analyze --help)
   custos application help  inspect, review, approve or check an application backup
+  custos profile help      list built-in profiles and validate a JSON description offline
   custos snapshots         whether the volumes of the tasks can have snapshots, and what to do if not
   custos connect '&lt;line&gt;'  connect to the monitoring site (the connection line from the site)
   custos disconnect        disconnect from the site
@@ -857,7 +858,8 @@ Inspect mounts and database processes as administrator. Up to 16 local paths. --
     <value>The approval is missing or invalid. Review the plan and repeat the command with its current --accept value.</value>
   </data>
   <data name="AppTaskHelp" xml:space="preserve">
-    <value>custos application inspect --carbonio
+    <value>custos application plan --profile ID [--root PATH] --name NAME (--from TASK | --to PATH) [--replace APP_TASK] [--accept HEX] [--json]
+custos application inspect --carbonio
 custos application plan (--from TASK | --to /backup/mail) --name NAME --carbonio [--replace APP_TASK] [--accept HEX] [--json]
 custos application plan --from TASK --name NAME (--wordpress /site | --dovecot /config-folder) [--monitor] [--replace APP_TASK] [--accept HEX] [--json]
 custos application check APP_TASK [--json]
@@ -1044,5 +1046,61 @@ The unencrypted tar.gz archive contains mail, keys and other secrets. Use a dedi
   </data>
   <data name="CliCarbonioSingleServer" xml:space="preserve">
     <value>Could not confirm a single registered Carbonio server matching this host. Check zmhostname and zmprov -l gas as zextras.</value>
+  </data>
+  <data name="ProfileHelp" xml:space="preserve">
+    <value>custos profile list           list built-in application profiles
+custos profile show ID        write the original built-in profile JSON to standard output
+custos profile operations     list supported operations and versions
+custos profile validate       check one JSON description from standard input (UTF-8, up to {0} bytes)
+
+custos profile show wordpress | custos profile validate
+
+These commands work offline without the agent or root privileges. Validation checks compatibility only. It does not establish trust, install or execute a profile. Exit codes are 0 for success, 1 for command or I/O errors and 2 for an invalid or incompatible description.</value>
+  </data>
+  <data name="ProfileList" xml:space="preserve">
+    <value>Built-in profiles · ID, revision, name</value>
+  </data>
+  <data name="ProfileOperations" xml:space="preserve">
+    <value>Supported operations · ID, version</value>
+  </data>
+  <data name="ProfileNotFound" xml:space="preserve">
+    <value>Unknown built-in profile. Use custos profile list to see available IDs.</value>
+  </data>
+  <data name="ProfileValid" xml:space="preserve">
+    <value>Compatible description · {0} · revision {1} · SHA-256 {2}
+Only compatibility was checked. This command did not grant trust, install or execute the profile.</value>
+  </data>
+  <data name="ProfileTooLarge" xml:space="preserve">
+    <value>The profile description exceeds the limit of {0} bytes.</value>
+  </data>
+  <data name="ProfileJson" xml:space="preserve">
+    <value>Provide one JSON document encoded as UTF-8 on standard input.</value>
+  </data>
+  <data name="ProfileDuplicate" xml:space="preserve">
+    <value>Remove duplicate property names from the JSON object.</value>
+  </data>
+  <data name="ProfileSchema" xml:space="preserve">
+    <value>This version of CUSTOS does not support the profile schema.</value>
+  </data>
+  <data name="ProfileOperation" xml:space="preserve">
+    <value>Check the operation ID and version against custos profile operations.</value>
+  </data>
+  <data name="ProfileSequence" xml:space="preserve">
+    <value>Check the order and composition of the profile operations.</value>
+  </data>
+  <data name="ProfilePath" xml:space="preserve">
+    <value>The profile contains an invalid path.</value>
+  </data>
+  <data name="ProfileInvalid" xml:space="preserve">
+    <value>The description does not match the application profile format.</value>
+  </data>
+  <data name="ProfileCatalogError" xml:space="preserve">
+    <value>Could not read the built-in profile catalogue.</value>
+  </data>
+  <data name="ProfileIoError" xml:space="preserve">
+    <value>Could not read standard input or write standard output.</value>
+  </data>
+  <data name="ProfileApproval" xml:space="preserve">
+    <value>Profile {0} · revision {1} · SHA-256 {2}</value>
   </data>
 </root>

@@ -51,6 +51,8 @@
   </Target>
 
   <ItemGroup>
+    <!-- Only reviewed definitions shipped in the binary can be selected by an agent. -->
+    <EmbeddedResource Include="Profiles/BuiltIn/*.json" LogicalName="Custos.Profiles.%(Filename).json" />
     <EmbeddedResource Include="Agent/DesktopPackageUpdate.sh" LogicalName="Custos.Linux.DesktopPackageUpdate.sh" />
     <InternalsVisibleTo Include="Custos.Linux.Tests" />
   </ItemGroup>

@@ -6,6 +6,7 @@ using Custos.Core.Ipc;
 using Custos.Core.Model;
 using Custos.Core.Text;
 using Custos.Service.Platform;
+using Custos.Linux.Profiles;
 
 namespace Custos.Linux.Analysis;
 
@@ -25,13 +26,22 @@ internal static class StrictApplicationPlanner
         return new TaskDefinition { Id = "", Revision = 0, Destinations = [new() { Id = id, Path = path }] };
     }
 
-    internal static bool CanStart(TaskDefinition task, QueuedRun run) =>
-        task.Application is { Kind: "carbonio" } app
-            ? run.Trigger == RunTriggers.Manual && run.StrictApproval == (task.Revision, app.PlanId)
-                && task.Schedule.Type == ScheduleTypes.Manual && !task.Schedule.CatchUp && task.Enabled
-            : run.StrictApproval is null;
+    internal static bool CanStart(TaskDefinition task, QueuedRun run)
+    {
+        if (task.Application is not { } app)
+        {
+            return run.StrictApproval is null;
+        }
+        return ProfileCatalog.Find(app.Kind) switch
+        {
+            { IsStrict: true } => run.Trigger == RunTriggers.Manual && run.StrictApproval == (task.Revision, app.PlanId)
+                && task.Schedule.Type == ScheduleTypes.Manual && !task.Schedule.CatchUp && task.Enabled,
+            { IsStrict: false } => run.StrictApproval is null,
+            _ => false,
+        };
+    }
 
-    internal static PreparedApplication Build(TaskDefinition template, CancellationToken token)
+    internal static PreparedApplication Build(ApplicationProfile profile, TaskDefinition template, CancellationToken token)
     {
         token.ThrowIfCancellationRequested();
         if (!Native.IsRoot || !Lvm.Installed || Tool.Find("tar") is null || Tool.Find("gzip") is null
@@ -40,36 +50,15 @@ internal static class StrictApplicationPlanner
             throw new ApplicationPlanException("storage", LinuxStrings.AppStrictToolsError);
         }
 
-        bool checkingVolume = true;
+        var (strict, fingerprint) = ProfileDiscovery.Strict(profile, token);
         try
         {
-            var mounts = MountTable.Read();
-            // Report insufficient extents even on a host where database discovery would also fail.
-            var origin = CarbonioBackupPlan.SelectVolume([], mounts, Lvm.List(out var error), error, checkSpace: false);
-            if (!origin.CanSnapshot)
-            {
-                throw new ApplicationPlanException("storage", LinuxStrings.CliCarbonioReserve);
-            }
-
-            checkingVolume = false;
-            var plan = CarbonioBackupPlan.Discover(TextWriter.Null, checkSpace: true, token);
-            token.ThrowIfCancellationRequested();
-            var strict = new StrictCapturePlan(plan.Source, plan.OriginUuid, [.. plan.ArchivePaths], plan.Components, plan.ConfirmLayout);
-            return Prepare(template, strict, plan.Fingerprint, MountTable.Read(), PrivateDirectory, FileSystemId);
-        }
-        catch (CarbonioDatabaseException)
-        {
-            throw new ApplicationPlanException("database", LinuxStrings.AppStrictDatabaseError);
-        }
-        catch (CarbonioPostgresBindingException)
-        {
-            throw new ApplicationPlanException("database", LinuxStrings.AppStrictPostgresError);
+            return Prepare(template, strict, fingerprint, MountTable.Read(), PrivateDirectory, FileSystemId);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or System.ComponentModel.Win32Exception)
         {
             token.ThrowIfCancellationRequested();
-            throw checkingVolume ? new ApplicationPlanException("storage", LinuxStrings.AppStrictStorageError)
-                : new ApplicationPlanException("unavailable", LinuxStrings.AppStrictInventoryError);
+            throw new ApplicationPlanException("storage", LinuxStrings.AppStrictStorageError);
         }
     }
 
