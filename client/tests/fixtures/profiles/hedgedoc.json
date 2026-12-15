@@ -1,0 +1,25 @@
+{
+  "schema": 1,
+  "id": "hedgedoc",
+  "revision": 1,
+  "name": "HedgeDoc",
+  "operations": [
+    {
+      "op": "database.json",
+      "version": 2,
+      "path": "config.json",
+      "keys": {
+        "engine": "production.db.dialect",
+        "host": "production.db.host",
+        "port": "production.db.port",
+        "name": "production.db.database"
+      }
+    },
+    { "op": "include.directory", "version": 1, "path": "uploads" },
+    { "op": "capture.logical", "version": 1 }
+  ],
+  "restore": {
+    "en": "On an isolated host, install the same HedgeDoc version. Restore config.json and uploads with their original permissions and import the dump into an empty database. Check CMD_CONFIG_FILE, the local uploads path and the database connection before startup. Open a note and verify its embedded image.",
+    "ru": "Установите ту же версию HedgeDoc на изолированном сервере. Верните config.json и каталог uploads с исходными правами и импортируйте дамп в пустую базу. Перед запуском проверьте CMD_CONFIG_FILE, путь к локальным файлам и подключение к базе. Откройте заметку и проверьте встроенное изображение."
+  }
+}

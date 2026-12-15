@@ -27,7 +27,7 @@ public sealed class ExternalProfileLabTests
         Assert.True(phase is "backup" or "restore");
         (string marker, string[] paths) = kind switch
         {
-            "directus" => ("config.json", new[] { "config.json", "uploads" }),
+            "directus" or "hedgedoc" => ("config.json", new[] { "config.json", "uploads" }),
             "erpnext" => ("site_config.json", new[] { "site_config.json", "private", "public" }),
             "classicpress" => ("wp-config.php", new[] { "site" }),
             "gitea" => ("app.ini", new[] { "app.ini", "data" }),
@@ -35,6 +35,8 @@ public sealed class ExternalProfileLabTests
             "bookstack" or "snipeit" => (".env", new[] { ".env", "public", "storage" }),
             "ghost" => ("config.production.json", new[] { "config.production.json", "content" }),
             "wikijs" => ("config.yml", new[] { "config.yml", "content" }),
+            "redmine" => ("database.yml", new[] { "database.yml", "files" }),
+            "firefly" => (".env", new[] { ".env", "storage" }),
             _ => throw new InvalidOperationException(),
         };
         bool site = kind == "classicpress";

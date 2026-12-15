@@ -1,0 +1,46 @@
+# The two disposable containers share no process state. Only Rails writes records
+# and stores the uploaded file. The verification phase never seeds or migrates.
+require 'digest'
+require 'stringio'
+require './config/environment'
+
+phase = ARGV.fetch(0)
+marker = Digest::SHA256.hexdigest(ENV.delete('LAB_TOKEN'))
+payload = "CUSTOS Redmine attachment\n#{marker}\n".b
+subject = "Recovery #{marker}"
+identifier = 'custos-recovery'
+filename = 'evidence.txt'
+folder = '/work/site/files'
+
+raise 'Unexpected Rails environment' unless Rails.env.production?
+raise 'Unexpected attachment root' unless Attachment.storage_path == folder
+db = ActiveRecord::Base.connection_db_config
+raise 'Unexpected DB' unless db.adapter == 'mysql2' && db.database == 'custoslab'
+version = ActiveRecord::Base.connection.select_value('SELECT VERSION()')
+raise 'Expected MariaDB 10.11' unless version.match?(/\A10\.11\..*MariaDB/i)
+admin = User.find_by!(login: 'admin')
+User.current = admin
+if phase == 'seed'
+  tracker = Tracker.sorted.first!
+  project = Project.create!(name: 'CUSTOS recovery', identifier: identifier, is_public: false,
+                            enabled_module_names: ['issue_tracking'], tracker_ids: [tracker.id])
+  issue = Issue.create!(project: project, tracker: tracker, author: admin, status: tracker.default_status,
+                        priority: IssuePriority.default, subject: subject, description: marker)
+  Attachment.create!(container: issue, author: admin, filename: filename,
+                     content_type: 'text/plain', file: StringIO.new(payload))
+end
+
+project = Project.find_by!(identifier: identifier)
+raise 'Unexpected project access' if project.is_public? || project.visible?(User.anonymous)
+raise 'Issue tracking disabled' unless project.module_enabled?(:issue_tracking)
+issue = project.issues.sole
+raise 'Unexpected issue' unless issue.subject == subject && issue.description == marker && issue.author == admin
+raise 'Unexpected issue visibility' unless issue.visible?(admin) && !issue.visible?(User.anonymous)
+attachment = issue.attachments.sole
+raise 'Unexpected attachment' unless attachment.filename == filename && attachment.author == admin
+raise 'Attachment size mismatch' unless attachment.filesize == payload.bytesize
+path = File.realpath(attachment.diskfile)
+raise 'Unexpected file location' unless path.start_with?(folder + '/') && path == attachment.diskfile
+expected = Digest::SHA256.hexdigest(payload)
+raise 'Attachment digest mismatch' unless attachment.digest == expected && Digest::SHA256.file(path).hexdigest == expected
+puts "Redmine #{phase} OK · private project, issue, author, guest restrictions, attachment SHA-256"

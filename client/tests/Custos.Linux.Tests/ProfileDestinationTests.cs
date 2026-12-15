@@ -12,7 +12,7 @@ namespace Custos.Linux.Tests;
 [Collection("Application planner")]
 public sealed class ProfileDestinationTests
 {
-    private static readonly string[] FormatProfiles = ["gitea", "grafana", "bookstack", "snipeit", "ghost", "wikijs"];
+    private static readonly string[] FormatProfiles = ["gitea", "grafana", "bookstack", "snipeit", "ghost", "wikijs", "redmine", "hedgedoc", "firefly"];
 
     [Theory]
     [InlineData("destination")]

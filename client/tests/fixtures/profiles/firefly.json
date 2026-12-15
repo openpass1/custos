@@ -1,0 +1,32 @@
+{
+  "schema": 1,
+  "id": "firefly",
+  "revision": 1,
+  "name": "Firefly III",
+  "operations": [
+    {
+      "op": "database.env",
+      "version": 1,
+      "path": ".env",
+      "keys": {
+        "engine": "DB_CONNECTION",
+        "host": "DB_HOST",
+        "port": "DB_PORT",
+        "name": "DB_DATABASE"
+      }
+    },
+    {
+      "op": "include.directory",
+      "version": 1,
+      "path": "storage"
+    },
+    {
+      "op": "capture.logical",
+      "version": 1
+    }
+  ],
+  "restore": {
+    "en": "Install the same Firefly III version on an isolated host. Restore the original .env including APP_KEY and the storage directory with its permissions. Import the database into an empty instance. Check user access, accounts and attachments in storage/upload before reopening access.",
+    "ru": "Установите ту же версию Firefly III на изолированном сервере. Верните исходный .env с APP_KEY и каталог storage с прежними правами. Загрузите дамп в пустую базу. Проверьте вход, счета и вложения в storage/upload, прежде чем открывать доступ."
+  }
+}

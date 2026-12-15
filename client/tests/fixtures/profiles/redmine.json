@@ -1,0 +1,25 @@
+{
+  "schema": 1,
+  "id": "redmine",
+  "revision": 1,
+  "name": "Redmine",
+  "operations": [
+    {
+      "op": "database.yaml",
+      "version": 1,
+      "path": "database.yml",
+      "keys": {
+        "engine": "production.adapter",
+        "host": "production.host",
+        "port": "production.port",
+        "name": "production.database"
+      }
+    },
+    { "op": "include.directory", "version": 1, "path": "files" },
+    { "op": "capture.logical", "version": 1 }
+  ],
+  "restore": {
+    "en": "On an isolated host, install the same Redmine version. Import the dump into an empty database. Copy database.yml into config/ and restore files with the original permissions. Configure attachments_storage_path to point to files and provide SECRET_KEY_BASE separately. Check a private project, issue and attachment before reopening access.",
+    "ru": "Установите ту же версию Redmine на изолированном сервере. Импортируйте дамп в пустую базу. Скопируйте database.yml в config/ и восстановите каталог files с исходными правами. Укажите его в attachments_storage_path и отдельно задайте SECRET_KEY_BASE. До открытия доступа проверьте закрытый проект, задачу и вложение."
+  }
+}
