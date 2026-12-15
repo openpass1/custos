@@ -10,6 +10,7 @@ using Custos.Core;
 using Custos.Core.Archives;
 using Custos.Core.Backup;
 using Custos.Core.Model;
+using Custos.Core.Monitor;
 using Custos.Core.Remote;
 using Custos.Service.Platform;
 using Policy = SshHelper::Custos.Helper.SourcePolicy;
@@ -166,30 +167,44 @@ public sealed class HelperSshLabTests
             Destinations = [new TaskDestination { Kind = DestinationKinds.Local, Path = destination }],
             Verify = new VerifyOptions { EveryRuns = 1 },
         };
-        var log = new SilentLog();
+        var log = new LabLog();
         using var gate = new PauseGate();
-        var result = new BackupEngine(platform, new MemoryFileStateStore(), log).Run(new BackupRequest
+        var request = new BackupRequest
         {
             Task = task, RunId = Guid.NewGuid().ToString(), Trigger = RunTriggers.Manual, StartedAt = DateTimeOffset.UtcNow,
             Snapshot = SnapshotGrant.Approve(task, source.Seed, source.Policy.Mount, source.Policy.RelativeRoot,
                 source.Hash, 16 * 1024 * 1024, TimeSpan.FromSeconds(60)),
-        }, gate, token);
-        var sets = SetCatalog.Scan(destination, task.Id);
+        };
+        var result = new BackupEngine(platform, new MemoryFileStateStore(), log).Run(request, gate, token);
+        // Folder-only scanning would miss both a valid ZIP and an archive published by mistake.
+        var access = new ArchiveAccess(platform.Archives, null);
+        var sets = SetCatalog.Scan(destination, task.Id, access);
         if (noSpace)
         {
             Assert.Equal(RunStatuses.Error, result.Status);
             Assert.True(result.VssFailed);
             Assert.Equal(Messages.SnapshotNoSpace, result.ErrorMessage);
+            Assert.Contains(Messages.SnapshotNoSpace, log.Errors);
             Assert.Empty(sets);
+            Assert.Empty(Directory.EnumerateFiles(destination, "*.zip", SearchOption.AllDirectories));
+            var report = RunReports.Finish(new RunRecord
+            {
+                RunId = request.RunId, TaskId = task.Id, TaskName = task.Name, Trigger = request.Trigger,
+                BackupType = result.BackupType, StartedAt = request.StartedAt, Status = result.Status,
+                ErrorMessage = result.ErrorMessage, Errors = result.Errors, Remote = result.Remote,
+            }, result, null);
+            Assert.Equal(RunStatuses.Error, report.Status);
+            Assert.Equal(Messages.SnapshotNoSpace, report.ErrorMessage);
             return;
         }
 
         Assert.True(result.Status == RunStatuses.Success, result.ErrorMessage);
+        Assert.True(Assert.Single(result.Verify.Checks).Ok);
         var set = Assert.Single(sets);
         string restored = TestPlace.NewFolder("ssh-restore");
         var restore = new RestoreEngine(log).Run(new RestoreRequest
         {
-            Sets = sets, Set = set, TargetFolder = restored, Access = new ArchiveAccess(platform.Archives, null),
+            Sets = sets, Set = set, TargetFolder = restored, Access = access,
         }, token);
         Assert.Equal(RunStatuses.Success, restore.Status);
         string root = source.Policy.RelativeRoot;
@@ -201,9 +216,17 @@ public sealed class HelperSshLabTests
         Assert.Equal(source.Marker, record.Value);
     }
 
-    private sealed class SilentLog : IRunLog
+    private sealed class LabLog : IRunLog
     {
-        public void Write(RunLogLevel level, string message) { }
+        public List<string> Errors { get; } = [];
+
+        public void Write(RunLogLevel level, string message)
+        {
+            if (level == RunLogLevel.Error)
+            {
+                Errors.Add(message);
+            }
+        }
     }
 
     private sealed class Source : IDisposable
