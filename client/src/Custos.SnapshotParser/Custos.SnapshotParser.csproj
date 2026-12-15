@@ -26,11 +26,21 @@
     <CustomNativeMain>true</CustomNativeMain>
     <DefineConstants>$(DefineConstants);CUSTOS_NATIVE_WINDOWS</DefineConstants>
   </PropertyGroup>
-  <ItemGroup Condition="'$(PublishAot)' == 'true' and '$(RuntimeIdentifier)' == 'win-x64'">
-    <!-- Some runtime waits query apartment state. Resolve these through the Windows
-         core API sets rather than the desktop OLE library under Win32k lockdown. -->
-    <SdkNativeLibrary Include="onecore.lib" />
-  </ItemGroup>
+  <!-- Native AOT references the COM wait APIs even without apartment initialization.
+       Use the Windows core COM API set. The desktop OLE32 facade pulls in USER32
+       before the entry point and cannot initialize under Win32k lockdown. -->
+  <Target Name="ImportCoreComApiSet" BeforeTargets="LinkNative"
+          Condition="'$(PublishAot)' == 'true' and '$(RuntimeIdentifier)' == 'win-x64'">
+    <PropertyGroup>
+      <CoreComImport>$(NativeIntermediateOutputPath)core-com.lib</CoreComImport>
+    </PropertyGroup>
+    <Exec Command="&quot;$(CppLibCreator)&quot; /nologo /machine:x64 /def:&quot;$(MSBuildProjectDirectory)/core-com.def&quot; /out:&quot;$(CoreComImport)&quot;" />
+    <ItemGroup>
+      <LinkerArg Remove="&quot;ole32.lib&quot;" />
+      <CustomLinkerArg Include="&quot;$(CoreComImport)&quot;" />
+      <NativeLibrary Include="$(CoreComImport)" />
+    </ItemGroup>
+  </Target>
   <ItemGroup>
     <Compile Include="../Custos.Core/Remote/TarParser.cs;../Custos.Core/Remote/RemotePath.Shared.cs;../Custos.Core/Remote/ParserWire.cs" Link="%(Filename)%(Extension)" />
     <RuntimeHostConfigurationOption Include="System.GC.HeapHardLimit" Value="134217728" />
