@@ -30,7 +30,6 @@ internal static unsafe partial class WindowsIsolation
         const uint tokenQuery = 8;
         const int tokenIsAppContainer = 29;
         const int tokenCapabilities = 30;
-        const int tokenIsLessPrivilegedAppContainer = 46;
         const int extendedJobLimits = 9;
         const uint activeProcess = 8, processMemory = 0x100, killOnClose = 0x2000;
         const uint required = activeProcess | processMemory | killOnClose;
@@ -39,19 +38,22 @@ internal static unsafe partial class WindowsIsolation
         {
             return 80;
         }
+        // Record independent failures without requesting any data from the receiver.
+        const int package = 1, privileges = 2, capabilities = 4, limits = 8, desktop = 16;
+        int failures = 0;
         using (token)
         {
             if (TokenValue(token, tokenIsAppContainer) != 1)
             {
-                return 81;
+                failures |= package;
             }
-            if (TokenValue(token, tokenIsLessPrivilegedAppContainer) != 1)
+            if (!IsLessPrivileged(token))
             {
-                return 82;
+                failures |= privileges;
             }
             if (!HasOnlyRuntimeCapability(token, tokenCapabilities))
             {
-                return 83;
+                failures |= capabilities;
             }
         }
 
@@ -60,16 +62,72 @@ internal static unsafe partial class WindowsIsolation
             || (job.Flags & required) != required || job.ProcessCount != 1
             || job.ProcessMemory is 0 or > 512UL * 1024 * 1024)
         {
-            return 84;
+            failures |= limits;
         }
         const int systemCallDisable = 4;
         if (GetProcessMitigationPolicy(GetCurrentProcess(), systemCallDisable, out uint flags, sizeof(uint)) == 0
             || (flags & 1u) == 0)
         {
-            return 85;
+            failures |= desktop;
         }
-        return 0;
+        return failures == 0 ? 0 : 0x100 | failures;
     }
+
+    private static bool IsLessPrivileged(SafeAccessTokenHandle token)
+    {
+        const int tokenIsLessPrivilegedAppContainer = 46;
+        if (TokenValue(token, tokenIsLessPrivilegedAppContainer) == 1)
+        {
+            return true;
+        }
+
+        // Some Windows builds do not surface the LPAC flag via GetTokenInformation.
+        // Check the OS-issued token attribute for exclusion from ALL APPLICATION PACKAGES.
+        // Neither a normal AppContainer nor a failed query counts as confirmation.
+        const string attribute = "WIN://NOALLAPPPKG";
+        const int capacity = 512;
+        byte* data = stackalloc byte[capacity];
+        fixed (char* name = attribute)
+        {
+            var key = new UnicodeName
+            {
+                Length = (ushort)(attribute.Length * sizeof(char)),
+                MaximumLength = (ushort)((attribute.Length + 1) * sizeof(char)),
+                Buffer = name,
+            };
+            if (NtQuerySecurityAttributesToken(token, in key, 1, data, capacity, out int length) != 0
+                || length is < 56 or > capacity)
+            {
+                return false;
+            }
+            // TOKEN_SECURITY_ATTRIBUTES_INFORMATION and one TOKEN_SECURITY_ATTRIBUTE_V1, Win64.
+            if (*(ushort*)data != 1 || *(uint*)(data + 4) != 1)
+            {
+                return false;
+            }
+            byte* item = *(byte**)(data + 8);
+            if (item < data + 16 || item > data + length - 40 || *(ushort*)(item + 16) == 0)
+            {
+                return false;
+            }
+            var found = *(UnicodeName*)item;
+            return found.Length == key.Length && found.Buffer >= (char*)data
+                && found.Buffer <= (char*)(data + length - key.Length)
+                && new ReadOnlySpan<char>(found.Buffer, attribute.Length).SequenceEqual(attribute.AsSpan());
+        }
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct UnicodeName
+    {
+        internal ushort Length;
+        internal ushort MaximumLength;
+        internal char* Buffer;
+    }
+
+    [LibraryImport("ntdll.dll")]
+    private static partial int NtQuerySecurityAttributesToken(SafeAccessTokenHandle token, in UnicodeName name,
+        uint count, byte* data, int bytes, out int returned);
 
     private static bool HasOnlyRuntimeCapability(SafeAccessTokenHandle token, int information)
     {
