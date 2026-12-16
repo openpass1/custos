@@ -12,9 +12,10 @@ here=$(cd "$(dirname "$0")" && pwd)
 . /etc/os-release
 echo "== $PRETTY_NAME, $(getconf GNU_LIBC_VERSION)"
 packages=(bash "$here/install.sh" --packages-only)
-# Leap's CDN can stall on deltainfo for backports/SLE. Give each official HTTPS
-# endpoint one bounded refresh, before any RPM transaction. Keep the release,
-# paths, enabled repositories and install.sh's signature policy on both attempts.
+# Keep a full first attempt. On Leap 15.6 both URLs can redirect to the same
+# stalled Backports/SLE delta metadata. Only this disposable smoke container
+# can retry without those two optional update channels after a timeout.
+# Keep the signed distribution repositories and the actual installer in use.
 if [ "$ID" = opensuse-leap ]; then
   for host in cdn.opensuse.org download.opensuse.org; do
     for repo in /etc/zypp/repos.d/*.repo; do
@@ -25,8 +26,17 @@ if [ "$ID" = opensuse-leap ]; then
     if timeout -k 10s 180s zypper -n --gpg-auto-import-keys refresh; then
       break
     else
-      echo "Leap metadata refresh failed via $host (exit $?)" >&2
+      status=$?
+      echo "Leap metadata refresh failed via $host (exit $status)" >&2
       [ "$host" = cdn.opensuse.org ] || exit 1
+      if [ "$status" = 124 ] && [ "$VERSION_ID" = 15.6 ] && [ -f /.dockerenv ]; then
+        for channel in repo-backports-update repo-sle-update; do
+          if grep -Fqx "[$channel]" /etc/zypp/repos.d/*.repo; then
+            echo "Leap smoke retry without $channel in this container" >&2
+            zypper -n modifyrepo --disable "$channel"
+          fi
+        done
+      fi
     fi
   done
   # install.sh also refreshes metadata and downloads packages. Bound that call
