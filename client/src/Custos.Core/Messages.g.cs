@@ -1322,6 +1322,27 @@ static partial class Messages
     /// <summary>A selected database could not be exported and verified by Helper. No new backup set was published.</summary>
     public static string SnapshotDatabaseFailed => Get(nameof(SnapshotDatabaseFailed));
 
+    /// <summary>SQLite journal or WAL files already exist at the destination. Restore into an empty folder to avoid mixing ...</summary>
+    public static string SnapshotSqliteSidecar => Get(nameof(SnapshotSqliteSidecar));
+
+    /// <summary>One of the backup destinations has insufficient space. Check its free space before the next run.</summary>
+    public static string HelperDestinationFull => Get(nameof(HelperDestinationFull));
+
+    /// <summary>Helper needs more temporary space under /var/tmp on the source to prepare SQLite. The new set was discarded.</summary>
+    public static string SnapshotSqliteNoSpace => Get(nameof(SnapshotSqliteNoSpace));
+
+    /// <summary>The source cannot start the isolated SQLite worker. Check Python 3, sqlite3, ctypes and libseccomp on the s...</summary>
+    public static string SnapshotSqliteUnavailable => Get(nameof(SnapshotSqliteUnavailable));
+
+    /// <summary>Helper could not obtain a verified SQLite copy from the file snapshot. The new set was discarded. Check the...</summary>
+    public static string SnapshotSqliteFailed => Get(nameof(SnapshotSqliteFailed));
+
+    /// <summary>SQLite and the folder contents came from a single filesystem snapshot. Receiver interval in UTC {0}.</summary>
+    public static string SnapshotSqliteInterval => Get(nameof(SnapshotSqliteInterval));
+
+    /// <summary>The .sqlite files include committed changes from WAL. The original databases and their sidecars were exclud...</summary>
+    public static string SnapshotReadmeSqlite => Get(nameof(SnapshotReadmeSqlite));
+
     /// <summary>Receiver times in UTC. File snapshot and transfer {0}. Database exports {1}. They have independent consiste...</summary>
     public static string SnapshotIntervals => Get(nameof(SnapshotIntervals));
 

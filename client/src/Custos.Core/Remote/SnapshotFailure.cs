@@ -32,6 +32,8 @@ internal sealed class SnapshotFailure(string message, SnapshotStatus? status = n
             SnapshotStatus.UnsafeEnvironment => Messages.SnapshotUnsafe,
             SnapshotStatus.MixedVolumes => Messages.SnapshotMixedVolumes,
             SnapshotStatus.DatabaseFailed => Messages.SnapshotDatabaseFailed,
+            SnapshotStatus.SqliteNoSpace => Messages.SnapshotSqliteNoSpace,
+            SnapshotStatus.SqliteUnavailable => Messages.SnapshotSqliteUnavailable,
             _ => throw new InvalidDataException(Messages.SnapshotUnconfirmed),
         };
         if (text is not null)

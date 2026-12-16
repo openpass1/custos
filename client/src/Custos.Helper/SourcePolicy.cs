@@ -24,6 +24,25 @@ internal sealed record SourcePolicy(string Mount, string Root, string FileSystem
     internal string[] RelativeRoots => Scope?.RelativeRoots(Mount) ?? [RelativeRoot];
     internal string[] RelativeExcludes => Scope?.RelativeExcludes(Mount) ?? [];
 
+    // Implicit omissions do not alter the operator's masks recorded in the grant. In particular,
+    // even a pre-SQLite key for /var must not see a different export's private work directory.
+    internal string[] ArchiveExcludes()
+    {
+        var masks = new List<string>(RelativeExcludes);
+        foreach (string root in SelectedRoots)
+        {
+            if (SnapshotScope.SqliteWork.StartsWith(root + "/", StringComparison.OrdinalIgnoreCase))
+            {
+                masks.Add(Path.GetRelativePath(Mount, root + SnapshotScope.SqliteWork[root.Length..]));
+            }
+        }
+        if (Scope is { } scope && SnapshotScope.Sqlite(scope.Engine))
+        {
+            masks.AddRange(SnapshotScope.SqliteExclusions(scope.RelativeSqliteFiles(Mount)));
+        }
+        return [.. masks];
+    }
+
     internal static (SourcePolicy Policy, byte[] Hash) Load(string id)
     {
         if (!Guid.TryParseExact(id, "N", out _))
@@ -93,7 +112,7 @@ internal sealed record SourcePolicy(string Mount, string Root, string FileSystem
             && !path.Any(char.IsControl) && path == Path.TrimEndingDirectorySeparator(Path.GetFullPath(path));
 
         Scope?.Validate(Root);
-        if (!Canonical(Mount) || SelectedRoots.Any(path => !Canonical(path) || path == Mount
+        if (!Canonical(Mount) || SelectedRoots.Any(path => !Canonical(path) || path == Mount || SnapshotScope.IsSqliteWork(path)
                 || !path.StartsWith(Mount == "/" ? "/" : Mount + "/", StringComparison.Ordinal))
             || !ValidOrigin() || TimeoutSeconds is < 10 or > 3600
             || DatabaseIds?.Length != Scope?.Databases.Length
@@ -134,13 +153,34 @@ internal sealed record SourcePolicy(string Mount, string Root, string FileSystem
     // Exclusions filter the archive, never the checks for nested or redirected mounts.
     internal static void CheckCoverage(MountTable table, MountEntry source, string[] roots, bool extended)
     {
+        var work = table.Of(SnapshotScope.SqliteWork);
         foreach (string root in roots)
         {
+            if (SnapshotScope.IsSqliteWork(root))
+            {
+                throw new InvalidDataException();
+            }
             if (table.Of(root) != source || table.Below(root).Any())
             {
                 throw CoverageError(extended);
             }
+            // A second mount of the same volume can expose the private tree under an alias
+            // which the canonical tar mask would not catch. Refuse an overlapping alias.
+            if (work is not null && work != source && work.Major == source.Major && work.Minor == source.Minor)
+            {
+                string path = OnDisk(source, root);
+                string hidden = OnDisk(work, SnapshotScope.SqliteWork);
+                if (path.Equals(hidden, StringComparison.OrdinalIgnoreCase)
+                    || path.StartsWith(hidden + "/", StringComparison.OrdinalIgnoreCase)
+                    || hidden.StartsWith(path + "/", StringComparison.OrdinalIgnoreCase))
+                {
+                    throw new IOException("An alternate mount exposes private Helper data.");
+                }
+            }
         }
+
+        static string OnDisk(MountEntry mount, string path) =>
+            Path.GetFullPath(Path.GetRelativePath(mount.MountPoint, path), mount.Root);
     }
 
     internal static IOException CoverageError(bool extended) => extended

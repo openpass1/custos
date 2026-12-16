@@ -19,6 +19,18 @@ VERSION = '2.0.0'
 
 
 class SelectionTests(unittest.TestCase):
+    def test_sqlite_installs_only_the_confirmed_order_and_no_destination(self):
+        check = code['check_policy']
+        paths = ['/site/Проект A/data.db', '/site/Проект B/data.db']
+        encoded = base64.b64encode(('CUSTOS-SCOPE-2\n1\n/site\n0\nsqlite\n0\n' + '\n'.join(paths)).encode())
+        scope = {'Roots': ['/site'], 'Excludes': [], 'Engine': 'sqlite', 'Port': 0, 'Databases': paths}
+        policy = {'Root': '/site', 'Scope': scope, 'DatabaseIds': ['a' * 64, 'b' * 64]}
+        check(json.dumps(policy), encoded)
+        for changes in [{'Port': 3306}, {'Engine': 'mysql'}, {'Databases': paths[::-1]},
+                        {'Databases': [paths[0], '/else/data.db']}, {'Destination': '/else'}]:
+            with self.subTest(changes=changes), self.assertRaises(SystemExit):
+                check(json.dumps({**policy, 'Scope': {**scope, **changes}}), encoded)
+
     def test_exact_sources_only(self):
         check = code['check_policy']
         encoded = base64.b64encode('CUSTOS-SCOPE-2\n2\n/site\n/conf\n1\n/site/*/cache\npostgresql\n5432\nshop\nСклад'.encode())

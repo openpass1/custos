@@ -10,6 +10,7 @@ internal static class SnapshotWire
     internal const int BlockLimit = 64 * 1024;
     internal static ReadOnlySpan<byte> Magic => "CUSTOS-SNAPSHOT-2.1\n"u8;
     internal static ReadOnlySpan<byte> DatabaseMagic => "CUSTOS-SQL-2.2\n"u8;
+    internal static ReadOnlySpan<byte> SqliteMagic => "CUSTOS-SQLITE-2.3\n"u8;
     internal const string DatabaseCommand = "snapshot-db-v2:";
 
     internal static bool ValidId(string? id) => id is { Length: 64 }
@@ -19,15 +20,18 @@ internal static class SnapshotWire
         operation is { Length: 79 } && operation.StartsWith(DatabaseCommand, StringComparison.Ordinal)
             && ValidId(operation[DatabaseCommand.Length..]) ? operation[DatabaseCommand.Length..] : null;
 
-    internal static byte[] DatabasePin(ReadOnlySpan<byte> pin, string id)
+    internal static byte[] DatabasePin(ReadOnlySpan<byte> pin, string id) => ExportPin(DatabaseMagic, pin, id);
+    internal static byte[] SqlitePin(ReadOnlySpan<byte> pin, string id) => ExportPin(SqliteMagic, pin, id);
+
+    private static byte[] ExportPin(ReadOnlySpan<byte> magic, ReadOnlySpan<byte> pin, string id)
     {
         if (pin.Length != 32 || !ValidId(id))
         {
             throw new InvalidDataException();
         }
-        Span<byte> data = stackalloc byte[DatabaseMagic.Length + 64];
-        DatabaseMagic.CopyTo(data);
-        pin.CopyTo(data[DatabaseMagic.Length..]);
+        Span<byte> data = stackalloc byte[magic.Length + 64];
+        magic.CopyTo(data);
+        pin.CopyTo(data[magic.Length..]);
         Convert.FromHexString(id).CopyTo(data[^32..]);
         return SHA256.HashData(data);
     }

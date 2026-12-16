@@ -30,13 +30,20 @@ $connections = $reply['connections'] ?? (isset($reply['connection']) ? [$reply['
                 </div>
                 <div>
                     <?php if ($scope['engine']): ?>
-                        <strong><?= e(['postgresql' => 'PostgreSQL', 'mysql' => 'MySQL', 'mariadb' => 'MariaDB'][$scope['engine']]) ?>
-                            · <?= e(t('workspace.db_port', ['port' => $scope['port']])) ?></strong>
+                        <?php if ($scope['engine'] === 'sqlite'): ?>
+                            <strong><?= e(t('workspace.scope_sqlite_files')) ?> · <?= count($scope['databases']) ?></strong>
+                            <span class="note"><?= e(t('workspace.scope_sqlite_limit')) ?></span>
+                        <?php else: ?>
+                            <strong><?= e(['postgresql' => 'PostgreSQL', 'mysql' => 'MySQL', 'mariadb' => 'MariaDB'][$scope['engine']]) ?>
+                                · <?= e(t('workspace.db_port', ['port' => $scope['port']])) ?></strong>
+                        <?php endif ?>
                         <?php foreach ($scope['databases'] as $name): ?><code><?= e($name) ?></code><?php endforeach ?>
                     <?php else: ?><strong><?= e(t('workspace.scope_none')) ?></strong><?php endif ?>
                 </div>
             </div>
-            <?php if ($scope['engine']): ?><p class="hint"><?= e(t('workspace.scope_timing')) ?></p><?php endif ?>
+            <?php if ($scope['engine']): ?>
+                <p class="hint"><?= e(t($scope['engine'] === 'sqlite' ? 'workspace.scope_sqlite_timing' : 'workspace.scope_timing')) ?></p>
+            <?php endif ?>
         <?php else: ?>
             <p><?= e(t('workspace.source')) ?> · <code><?= e($connection['root']) ?></code>
                 <?php if (!empty($connection['file_system'])): ?> · <?= e($connection['file_system']) ?> · <?= e($connection['mount'] ?? '') ?><?php endif ?></p>

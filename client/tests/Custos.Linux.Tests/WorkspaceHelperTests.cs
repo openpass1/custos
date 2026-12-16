@@ -2,7 +2,9 @@ using System.Diagnostics;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using Custos.Core;
 using Custos.Core.Agent;
+using Custos.Core.Backup;
 using Custos.Core.Ipc;
 using Custos.Core.Model;
 using Custos.Core.Monitor;
@@ -28,6 +30,86 @@ public sealed class WorkspaceHelperTests
 
     private static SnapshotScope Selection => new([Root, "/srv/mail"], [Root + "/cache/*.tmp", "/srv/mail/log/?.log"],
         "postgresql", 5433, ["Склад 1С", "files.2"]);
+
+    private const string SqliteFile = Root + "/данные проекта/private-source.sqlite";
+    private static SnapshotScope SqliteSelection => new([Root, "/srv/mail"], [Root + "/cache/*", "/srv/mail/old/?"],
+        "sqlite", 0, [SqliteFile, "/srv/mail/архив/Копия 1.sqlite"]);
+
+    [Fact]
+    public void SQLite_history_keeps_actionable_reasons_and_destination_status_without_echoing_file_errors()
+    {
+        string unsafeError = Messages.SnapshotSqliteFailed + " " + SqliteFile;
+        var result = new BackupResult
+        {
+            BackupType = BackupTypes.Full, Status = RunStatuses.Error, Errors = 1, ErrorMessage = unsafeError,
+        };
+        // A failure before the first database was opened still belongs to the SQLite grant.
+        HelperCoordinator.ProtectSqliteResult(null, result);
+        HelperCoordinator.ProtectSqliteResult(Selection, result);
+        Assert.Equal(unsafeError, result.ErrorMessage);
+        HelperCoordinator.ProtectSqliteResult(SqliteSelection, result);
+        Assert.Equal(Messages.HelperCheckLog, result.ErrorMessage);
+        result.ErrorMessage = RunReports.SafeSqliteReason(unsafeError, outOfSpace: true);
+        HelperCoordinator.ProtectSqliteResult(SqliteSelection, result);
+        Assert.Equal(Messages.HelperDestinationFull, result.ErrorMessage);
+
+        result.ErrorMessage = Messages.SnapshotSqliteFailed;
+        result.OutOfSpace = true;
+        result.Databases.Add(new DatabaseResult { Engine = DbEngines.Sqlite, Name = "#1", Error = unsafeError });
+        result.Databases.Add(new DatabaseResult { Engine = DbEngines.Sqlite, Name = "#2", Error = Messages.DumpNotTaken });
+        result.Destinations.Add(new DestinationResult
+        {
+            DestinationId = Id, SetName = "SQLite copy", Status = RunStatuses.Error, Error = SqliteFile,
+        });
+        HelperCoordinator.ProtectSqliteResult(SqliteSelection, result);
+        var history = new HistoryResult
+        {
+            Runs = [new RunRecord
+            {
+                RunId = TaskDefinition.NewId(), TaskId = TaskId, TaskName = "SQLite", StartedAt = DateTimeOffset.UtcNow,
+                Trigger = RunTriggers.Remote, BackupType = result.BackupType, Errors = result.Errors, Status = result.Status,
+                ErrorMessage = result.ErrorMessage, Databases = result.Databases, Destinations = result.Destinations,
+            }],
+        };
+        string json = JsonSerializer.Serialize(history, IpcJsonContext.Default.HistoryResult);
+        Assert.DoesNotContain("private-source.sqlite", json, StringComparison.Ordinal);
+        var run = Assert.Single(JsonSerializer.Deserialize(json, IpcJsonContext.Default.HistoryResult)!.Runs);
+        Assert.Equal(RunStatuses.Error, run.Status);
+        Assert.Equal(1, run.Errors);
+        Assert.Equal(Messages.SnapshotSqliteFailed, run.ErrorMessage);
+        Assert.Equal(Messages.HelperCheckLog, run.Databases[0].Error);
+        Assert.Equal(Messages.DumpNotTaken, run.Databases[1].Error);
+        var destination = Assert.Single(run.Destinations);
+        Assert.Equal(Id, destination.DestinationId);
+        Assert.Equal("SQLite copy", destination.SetName);
+        Assert.Equal(Messages.HelperCheckLog, destination.Error);
+    }
+
+    private static SnapshotScope[] InvalidSqliteSelections()
+    {
+        var files = SqliteSelection;
+        return
+        [
+            files with { Port = 5432 },
+            files with { Databases = [] },
+            files with { Databases = [SqliteFile, "other_database"] },
+            files with { Databases = [Root] },
+            files with { Databases = [Root + "-other/db.sqlite"] },
+            files with { Databases = [Root + "/../out.db"] },
+            files with { Databases = [Root + "/*.db"] },
+            files with { Databases = [SqliteFile, SqliteFile] },
+            files with { Databases = [SqliteFile + "/child.db", SqliteFile] },
+            files with { Databases = [SqliteFile, SqliteFile + "-wal/child.db"] },
+            files with { Roots = [Root, "/srv/mail", SnapshotScope.SqliteWork + "/private"] },
+            files with { Roots = [Root, "/srv/mail", "/var/tmp"], Databases = [SnapshotScope.SqliteWork + "/db.sqlite"] },
+            files with { Databases = [SqliteFile + "-WAL"] },
+            files with { Databases = [SqliteFile + "-shm"] },
+            files with { Databases = [SqliteFile + "-Journal"] },
+            files with { Excludes = [SqliteFile] },
+            files with { Excludes = [Root + "/данные*"] },
+            files with { Excludes = [Root + "/*/private-?ource.sqlite"] },
+        ];
+    }
 
     // Same near-limit selection as the PHP installer test. Escaping all non-ASCII characters
     // would exceed 48 KiB even though this is a valid source selection of less than 8 KiB.
@@ -118,7 +200,21 @@ public sealed class WorkspaceHelperTests
     }
 
     [Fact]
-    public async Task The_agent_can_prepare_and_replay_a_large_Cyrillic_scope_without_a_second_credential()
+    public void SQLite_files_must_belong_to_the_selected_tree_and_survive_all_user_masks()
+    {
+        Assert.True(AgentService.TryReadHelper(Prepare(SqliteSelection, false), out var request, out _, out var plan));
+        Assert.True(SqliteSelection.SameAs(request.Scope));
+        Assert.Null(plan);
+        foreach (var invalid in InvalidSqliteSelections())
+        {
+            Assert.False(AgentService.TryReadHelper(Prepare(invalid, false), out _, out _, out _));
+        }
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task The_agent_can_prepare_and_replay_a_Cyrillic_scope_without_a_second_credential(bool sqlite)
     {
         string folder = TestPlace.NewFolder("helper-scope");
         string file = Path.Combine(folder, "operations.db");
@@ -126,7 +222,7 @@ public sealed class WorkspaceHelperTests
         var store = new ConfigStore(folder, protector);
         store.Load();
         var coordinator = new HelperCoordinator(folder, protector, store, SshNetConnector.Instance, (_, _) => null);
-        var scope = LargeSelection();
+        var scope = sqlite ? SqliteSelection : LargeSelection();
         var helper = Prepare(scope, false, scope.Roots[0]);
         var command = new MonitorCommand
         {
@@ -154,7 +250,7 @@ public sealed class WorkspaceHelperTests
         var bytes = Reply(replay);
         Assert.Equal(Reply(initial), bytes);
         Assert.True(bytes.Length <= 48 * 1024);
-        Assert.Contains("1С Документы", Encoding.UTF8.GetString(bytes), StringComparison.Ordinal);
+        Assert.Contains(scope.Databases[^1], Encoding.UTF8.GetString(bytes), StringComparison.Ordinal);
         Assert.Single(store.GetCredentials());
     }
 
@@ -175,10 +271,22 @@ public sealed class WorkspaceHelperTests
             signing_key_sha256 = Pin.ToUpperInvariant(), release = "2.0.0", offline = i % 2 == 0 ? "1" : "0",
             reserve_mi_b = "1024", timeout_seconds = "1800",
         });
-        var text = await Php(protocol, new { forms, actor = Operator },
+        var invalid = InvalidSqliteSelections().Select(scope => JsonSerializer.SerializeToElement(scope, Wire));
+        var text = await Php(protocol, new { forms, actor = Operator, invalid },
             """
+            foreach ($cases['invalid'] as $scope) {
+                try {
+                    \Custos\Domain\WorkspaceHelperScope::encode($scope, $scope['roots'][0]);
+                } catch (\DomainException) {
+                    continue;
+                }
+                throw new Exception('Accepted an invalid SQLite source');
+            }
             $commands = [];
             foreach ($cases['forms'] as $form) {
+                if ($form['database_engine'] === 'sqlite' && $form['offline'] === '1') {
+                    unset($form['database_port']); // A disabled input is omitted by the browser.
+                }
                 $payload = \Custos\Domain\WorkspaceProtocol::request('prepare', $form, null);
                 $payload['helper']['operator_id'] = $cases['actor'];
                 $commands[] = $payload;
@@ -218,6 +326,21 @@ public sealed class WorkspaceHelperTests
             Assert.DoesNotContain("internal-", reply.GetRawText(), StringComparison.Ordinal);
             Assert.DoesNotContain("credential_id", reply.GetRawText(), StringComparison.Ordinal);
             Assert.DoesNotContain("database_ids", reply.GetRawText(), StringComparison.Ordinal);
+            if (connection.Scope?.Engine == "sqlite")
+            {
+                if (result.Ok && request.Action is "prepare" or "check" or "confirm" or "plan" or "list")
+                {
+                    var item = request.Action == "list" ? reply.GetProperty("connections")[0] : reply.GetProperty("connection");
+                    var scope = item.GetProperty("scope").Deserialize<SnapshotScope>(Wire);
+                    Assert.True(connection.Scope.SameAs(scope));
+                }
+                else
+                {
+                    Assert.DoesNotContain("private-source.sqlite", reply.GetRawText(), StringComparison.Ordinal);
+                    Assert.False(reply.TryGetProperty("connection", out _));
+                    Assert.False(reply.TryGetProperty("scope", out _));
+                }
+            }
             var envelope = new CommandResultBody
             {
                 Status = result.Ok ? "done" : "failed",
@@ -239,6 +362,8 @@ public sealed class WorkspaceHelperTests
             new([Root, "/srv/mail"], [], "mysql", 3306, ["Учёт 1С"]),
             new([Root], [], "mariadb", 3306, ["Учёт 1С"]),
             Selection,
+            new([Root], [], "sqlite", 0, [SqliteFile]),
+            SqliteSelection,
         ];
         var commands = await PrepareRequests(protocol, selections);
         for (int i = 0; i < commands.Length; i++)
@@ -310,6 +435,11 @@ public sealed class WorkspaceHelperTests
                 $changed = $case['workspace'];
                 $changed['helper']['connection']['scope']['destination'] = '/other';
                 $reject($changed);
+                if ($input['scope']['engine'] === 'sqlite') {
+                    $changed = $case['workspace'];
+                    $changed['helper']['connection']['scope']['databases'][0] = $input['root'] . '/different.sqlite';
+                    $reject($changed);
+                }
             }
             """);
     }
@@ -347,8 +477,10 @@ public sealed class WorkspaceHelperTests
 [Collection(ServiceGroup.Name)]
 public sealed class WorkspaceHelperServiceTests(ServiceFixture service)
 {
-    [Fact]
-    public async Task Only_a_local_admin_can_prepare_an_install_block_and_the_new_key_never_enters_Bash()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Only_a_local_admin_can_prepare_an_install_block_and_the_new_key_never_enters_Bash(bool sqlite)
     {
         var json = IpcJsonContext.Default;
         Task<HelperResult> Send(HelperRequest body) => service.RequestAsync(PipeProtocol.Methods.HelperWorkspace, body,
@@ -358,6 +490,11 @@ public sealed class WorkspaceHelperServiceTests(ServiceFixture service)
             Action = "prepare", Host = "linux.invalid", Root = "/srv/team", Offline = true,
             SigningKeySha256 = new string('b', 64),
         };
+        const string file = "/srv/team/db/local-private.sqlite";
+        if (sqlite)
+        {
+            prepare.Scope = new SnapshotScope([prepare.Root], [], DbEngines.Sqlite, 0, [file]);
+        }
         if (!service.Hello.IsAdmin)
         {
             var denied = await Assert.ThrowsAsync<ServiceRequestException>(() => Send(prepare));
@@ -365,13 +502,37 @@ public sealed class WorkspaceHelperServiceTests(ServiceFixture service)
             return;
         }
         var before = await service.SnapshotAsync();
+        if (sqlite)
+        {
+            var scope = prepare.Scope!;
+            prepare.Scope = scope with { Databases = [file + "-wal"] };
+            var invalid = await Send(prepare);
+            Assert.False(invalid.Ok);
+            Assert.Null(invalid.Connection);
+            Assert.Empty(invalid.InstallBlock);
+            Assert.DoesNotContain("local-private.sqlite", invalid.Error, StringComparison.Ordinal);
+            prepare.Scope = scope;
+        }
         var result = await Send(prepare);
         Assert.True(result.Ok, result.Error);
         var record = Assert.IsType<HelperConnection>(result.Connection);
         Assert.Contains(record.Id, result.InstallBlock, StringComparison.Ordinal);
         Assert.False(record.Confirmed);
         var list = new HelperRequest { Action = "list" };
-        Assert.Contains((await Send(list)).Connections, c => c.Id == record.Id);
+        var stored = Assert.Single((await Send(list)).Connections, c => c.Id == record.Id);
+        if (sqlite)
+        {
+            Assert.Equal(file, Assert.Single(record.Scope!.Databases));
+            Assert.Equal(file, Assert.Single(stored.Scope!.Databases));
+            Assert.Equal(DbEngines.Sqlite, stored.Scope.Engine);
+            Assert.Equal(0, stored.Scope.Port);
+            Assert.DoesNotContain("local-private.sqlite", JsonSerializer.Serialize(await service.SnapshotAsync(), json.AgentSnapshot),
+                StringComparison.Ordinal);
+        }
+        else
+        {
+            Assert.Null(stored.Scope);
+        }
         var source = record.ToSource();
         source.SnapshotGrantId = null;
         var bash = await service.RequestAsync(PipeProtocol.Methods.RemoteTest, new RemoteTestRequest { Source = source },

@@ -73,6 +73,7 @@ internal static class Program
                 stage = SnapshotStatus.CleanupFailed;
                 deadline.CancelAfter(TimeSpan.FromMinutes(3));
                 await StrictLvmSnapshot.RecoverAllHelperAsync(stop.Token).ConfigureAwait(false);
+                SnapshotSqlite.Recover();
                 return Volatile.Read(ref stopped);
             }
 
@@ -103,7 +104,9 @@ internal static class Program
             byte[] pin = SnapshotWire.BoundHash(args[0], hash);
             if (SnapshotWire.DatabaseId(operation) is { } databaseId)
             {
-                if (policy.DatabaseIds is null || !policy.DatabaseIds.Contains(databaseId, StringComparer.Ordinal))
+                // SQLite is only available as part of the one file snapshot, never by a separate request.
+                if (SnapshotScope.Sqlite(policy.Scope?.Engine) || policy.DatabaseIds is null
+                    || !policy.DatabaseIds.Contains(databaseId, StringComparer.Ordinal))
                 {
                     return (int)SnapshotStatus.Refused;
                 }
@@ -127,8 +130,8 @@ internal static class Program
     internal static SnapshotStatus StatusOf(Exception error, SnapshotStatus stage, SnapshotStatus stopped)
     {
         var failure = StrictLvmSnapshot.FailureOf(error);
-        // A timeout or broken SSH connection must not conceal a failed release of the LV.
-        if (failure == StrictLvmSnapshot.Failure.CleanupFailed)
+        // A timeout or broken SSH connection must not conceal a failed cleanup.
+        if (failure == StrictLvmSnapshot.Failure.CleanupFailed || error.Data[typeof(SnapshotStatus)] is SnapshotStatus.CleanupFailed)
         {
             return SnapshotStatus.CleanupFailed;
         }

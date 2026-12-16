@@ -6,7 +6,7 @@ using Custos.Service.Platform;
 
 namespace Custos.Helper;
 
-/// <summary>Full file capture only. The tar headers are the inventory, from one walk of one immutable view.</summary>
+/// <summary>One immutable view. Optional SQLite images precede the tar on the same SSH stream.</summary>
 internal static class SnapshotExport
 {
     internal delegate void Send(ReadOnlySpan<byte> data, CancellationToken token);
@@ -49,6 +49,21 @@ internal static class SnapshotExport
         async Task ReadAsync(string view, CancellationToken cancellation)
         {
             ConfirmSource();
+            if (SnapshotScope.Sqlite(policy.Scope?.Engine))
+            {
+                // Refuse the whole selection before disclosing even the first image if a root
+                // was replaced by a link between the live checks and the snapshot.
+                CheckView(view, policy.RelativeRoots, policyHash);
+                try
+                {
+                    await SnapshotSqlite.ExportAsync(view, policy, policyHash, Write, cancellation).ConfigureAwait(false);
+                }
+                catch (Exception error)
+                {
+                    error.Data[typeof(SnapshotStatus)] ??= SnapshotStatus.DatabaseFailed;
+                    throw;
+                }
+            }
             try
             {
                 receipt = await SendArchiveAsync(view, policy, policyHash, Write, cancellation).ConfigureAwait(false);
@@ -102,13 +117,8 @@ internal static class SnapshotExport
         }
     }
 
-    internal static async Task<byte[]> SendArchiveAsync(string view, SourcePolicy policy, byte[] policyHash,
-        Send send, CancellationToken token)
+    private static void CheckView(string view, string[] roots, byte[] policyHash)
     {
-        token.ThrowIfCancellationRequested();
-        policy.Validate();
-        var roots = policy.RelativeRoots;
-        var excludes = policy.RelativeExcludes;
         try
         {
             foreach (string root in roots)
@@ -125,6 +135,16 @@ internal static class SnapshotExport
         {
             throw new InvalidDataException();
         }
+    }
+
+    internal static async Task<byte[]> SendArchiveAsync(string view, SourcePolicy policy, byte[] policyHash,
+        Send send, CancellationToken token)
+    {
+        token.ThrowIfCancellationRequested();
+        policy.Validate();
+        var roots = policy.RelativeRoots;
+        CheckView(view, roots, policyHash);
+        var excludes = policy.ArchiveExcludes();
         send(SnapshotWire.Magic, token);
         send(policyHash, token);
 

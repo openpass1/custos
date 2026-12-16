@@ -91,6 +91,14 @@ public sealed partial class BackupEngine
                 member.Link.Length > 0 ? RemotePath.Key(member.Link) : null, member.Mode, member.Uid, member.Gid, member.User, member.Group));
         }
         var (tree, payload) = FingerprintSnapshot(current, run.Cancellation);
+        // Keep the existing file-only rollback signal independent of routine SQLite writes.
+        // Bind both sets of bytes to the same approval, even with no ordinary files.
+        string? sqlite = null;
+        if (remote.Exports?.Sqlite == true)
+        {
+            sqlite = AddSqliteImages(current, ManifestDatabases(run));
+            tree = RunHash(tree + sqlite);
+        }
         if (remote.SnapshotTarSha256 is not { Length: HexLength } tarHash)
         {
             throw new BackupException(Messages.SnapshotUnconfirmed);
@@ -103,8 +111,12 @@ public sealed partial class BackupEngine
             {
                 throw new BackupException(Messages.SnapshotHistory);
             }
-            var before = ReadSnapshotTree(previous.Files, history[^1], run.Cancellation);
+            var before = ReadSnapshotTree(previous.Files, history[^1], run.Cancellation, previous.Sqlite);
             bool rollback = payload != history[^1].Payload && (older.Contains(payload) || history.Any(r => r.Payload == payload));
+            if (sqlite is not null && older.Contains(sqlite))
+            {
+                rollback |= before.Any(pair => pair.Value.Kind == 'b' && current.GetValueOrDefault(pair.Key) != pair.Value);
+            }
             // Exclude the attempted run's identity and wall clock. Reordering the tar must not
             // change what was approved, but even a one-byte edit anywhere must invalidate it.
             string binding = history[^1].Key + receipt.Scope + tree;
@@ -127,6 +139,10 @@ public sealed partial class BackupEngine
             older.Add(history[0].Payload);
             history.RemoveAt(0);
         }
+        if (sqlite is not null)
+        {
+            older.Add(sqlite);
+        }
         history.Add(receipt);
         run.LastState = new Dictionary<string, FileStamp>(history.Count + older.Count, StringComparer.Ordinal);
         foreach (string value in older)
@@ -139,7 +155,30 @@ public sealed partial class BackupEngine
         }
     }
 
-    private static Dictionary<string, SnapshotItem> ReadSnapshotTree(List<ManifestFile> files, SnapshotReceipt receipt, CancellationToken token)
+    // A real path key starts with '/' or NUL. The synthetic keys are stable, disjoint
+    // and safe to show in a review without revealing database names.
+    private static string AddSqliteImages(Dictionary<string, SnapshotItem> entries, List<ManifestDatabase> images)
+    {
+        if (images.Count is < 1 or > 64)
+        {
+            throw new BackupException(Messages.SnapshotHistory);
+        }
+        var digest = new StringBuilder("sqlite-v2/");
+        for (int i = 0; i < images.Count; i++)
+        {
+            if (images[i] is not { Engine: DbEngines.Sqlite, Ok: true, Bytes: > 0, Sha256: { Length: HexLength } hash } db
+                || !hash.All(Uri.IsHexDigit) || !entries.TryAdd(FormattableString.Invariant($"SQLite #{i + 1}"),
+                    new SnapshotItem('b', db.Bytes.Value, hash, null, "", 0, 0, "", "")))
+            {
+                throw new BackupException(Messages.SnapshotHistory);
+            }
+            digest.Append(hash);
+        }
+        return RunHash(digest.ToString());
+    }
+
+    private static Dictionary<string, SnapshotItem> ReadSnapshotTree(List<ManifestFile> files, SnapshotReceipt receipt,
+        CancellationToken token, List<ManifestDatabase>? sqlite = null)
     {
         if (files.Count is < 1 or > SnapshotReceiver.Inventory.MaxMembers)
         {
@@ -157,7 +196,12 @@ public sealed partial class BackupEngine
                 throw new BackupException(Messages.SnapshotHistory);
             }
         }
-        if (FingerprintSnapshot(entries, token) != (receipt.Tree, receipt.Payload))
+        var (tree, payload) = FingerprintSnapshot(entries, token);
+        if (sqlite is not null)
+        {
+            tree = RunHash(tree + AddSqliteImages(entries, sqlite));
+        }
+        if (tree != receipt.Tree || payload != receipt.Payload)
         {
             throw new BackupException(Messages.SnapshotHistory);
         }
@@ -220,14 +264,16 @@ public sealed partial class BackupEngine
         foreach (var (key, prior) in before)
         {
             previousBytes += prior.Size;
-            original += prior.Kind == 'd' ? 0 : 1;
+            // Busy databases can all change every run. Only filesystem entries
+            // participate in the mass edit threshold, while volume loss includes both.
+            original += prior.Kind is 'd' or 'b' ? 0 : 1;
             current.TryGetValue(key, out var item);
             if (item == prior)
             {
                 continue;
             }
             changes.Add(new SnapshotDifference(key, prior, item));
-            if (prior.Kind != 'd')
+            if (prior.Kind is not ('d' or 'b'))
             {
                 affected++;
                 removed += item is null ? 1 : 0;

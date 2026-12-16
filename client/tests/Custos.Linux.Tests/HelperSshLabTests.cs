@@ -27,6 +27,243 @@ public sealed class HelperSshLabTests
     private const int PostgresPort = 55291;
 
     [Fact]
+    public async Task SQLite_WAL_and_files_restore_from_one_SSH_snapshot_while_the_live_data_changes()
+    {
+        Assert.SkipUnless(Environment.GetEnvironmentVariable("CUSTOS_HELPER_SSH_SQLITE_LAB") == "1"
+            && Environment.GetEnvironmentVariable("CUSTOS_HELPER_SSH_LAB") == "1", "Needs the disposable SQLite and SSH lab.");
+        string? executable = Environment.GetEnvironmentVariable("CUSTOS_HELPER_LAB");
+        Assert.NotNull(executable);
+        Assert.True(Path.IsPathFullyQualified(executable) && File.Exists(executable));
+        Assert.True(Disks.CanLvm && !TestPlace.Installed);
+        Assert.Equal("tmpfs", MountTable.Read().At("/var/tmp")?.FileSystem);
+        Assert.NotEqual(Assert.IsType<string>(new FileInfo("/proc/1/ns/mnt").LinkTarget),
+            Assert.IsType<string>(new FileInfo("/proc/self/ns/mnt").LinkTarget));
+        using var limit = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
+        limit.CancelAfter(TimeSpan.FromMinutes(3));
+        var token = limit.Token;
+
+        using var disk = new Disks.LvmVolume(320, 128);
+        string Folder(string path) => Directory.CreateDirectory(Path.Combine(disk.MountPoint, path)).FullName;
+        string[] roots = [Folder("site"), Folder("data"), Folder("configs")];
+        string[] folders = [Folder("site/store"), Folder("data/Проект 2")];
+        string[] databases = [.. folders.Select(folder => Path.Combine(folder, "state.sqlite"))];
+        string changing = Path.Combine(roots[2], "record");
+        File.WriteAllText(changing, "before");
+        File.WriteAllText(databases[1] + ".txt", "neighbour");
+        File.WriteAllText(Path.Combine(roots[0], "draft.tmp"), "excluded");
+        Disks.Run("chown", ["--", "65534:65534", .. folders]);
+        var scope = new SnapshotScope(roots, [roots[0] + "/*.tmp"], DbEngines.Sqlite, 0, databases);
+
+        // The large, compressible first image exceeds the SSH window. Both markers are present
+        // ONLY in committed WAL frames. Keep the two connections open until after the restore.
+        using var writer = StartSqliteLab("""
+            import os, sqlite3, sys
+            assert os.geteuid() != 0
+            handles = []
+            for n, path in enumerate(sys.argv[1:]):
+                db = sqlite3.connect(path)
+                handles.append(db)
+                db.execute("CREATE TABLE inventory(label TEXT)")
+                if n == 0:
+                    db.execute("CREATE TABLE payload(bytes BLOB)")
+                    db.execute("INSERT INTO payload VALUES (zeroblob(9437184))")
+                db.commit()
+                assert db.execute("PRAGMA journal_mode=WAL").fetchone()[0] == "wal"
+                db.execute("PRAGMA wal_autocheckpoint=0")
+                db.execute("INSERT INTO inventory VALUES (?)", ("before-" + str(n),))
+                db.commit()
+                plain = sqlite3.connect("file:" + path + "?mode=ro&immutable=1", uri=True)
+                assert plain.execute("SELECT COUNT(*) FROM inventory").fetchone()[0] == 0
+                plain.close()
+            print("ready", flush=True)
+            if sys.stdin.readline().strip() == "advance":
+                handles[1].execute("UPDATE inventory SET label='after'")
+                handles[1].commit()
+                print(handles[1].execute("SELECT label FROM inventory").fetchone()[0], flush=True)
+                sys.stdin.readline()
+            for db in handles:
+                db.close()
+            """, databases);
+        using var stop = KillOnStop(writer, token);
+        try
+        {
+            Assert.Equal("ready", await writer.StandardOutput.ReadLineAsync(token));
+            foreach (string file in databases)
+            {
+                Assert.True(new FileInfo(file + "-wal").Length > 32);
+                Assert.True(File.Exists(file + "-shm"));
+            }
+            var policy = Policy.Parse(Snapshots.PreparePolicy(scope.Encode(), "64", "90", token));
+            using var site = new Source(policy, "site-data");
+            using var other = new Source(policy with { Root = Folder("unrelated"), Scope = null, DatabaseIds = null }, "private");
+            using var daemon = new LabDaemon();
+            await daemon.StartAsync(executable, site, other, token);
+            var target = daemon.Target(site);
+            using (var session = SshNetConnector.Instance.Connect(target, token))
+            {
+                Refused(session, SnapshotWire.DatabaseCommand + policy.DatabaseIds![0], 64, token);
+                using var query = session.Start(SnapshotSetup.InfoCommand, token);
+                byte[] metadata = new byte[SnapshotSetup.InfoLimit + 1];
+                int size = await query.Output.ReadAtLeastAsync(metadata, metadata.Length, false, token);
+                Assert.Equal(0, query.WaitForExit().Code);
+                var info = SnapshotSetup.ParseInfo(metadata.AsSpan(0, size), site.Id, site.Policy.Root, scope);
+                Assert.Equal(policy.DatabaseIds, info.DatabaseIds);
+                Assert.Equal(Convert.ToHexString(site.Hash), info.PolicySha256);
+            }
+
+            var probe = new FirstFramePlatform(() =>
+            {
+                Assert.NotEmpty(SnapshotFolders());
+                writer.StandardInput.WriteLine("advance");
+                writer.StandardInput.Flush();
+                Assert.Equal("after", writer.StandardOutput.ReadLine());
+                File.WriteAllText(changing, "after");
+            });
+            var restored = BackupAndRestore(site, target, token, scope: scope, receiver: probe);
+            Assert.True(restored.HasValue);
+            Assert.Equal(1, probe.Transfers);
+            Assert.Equal("after", File.ReadAllText(changing));
+            AssertReleased(disk);
+            Assert.False(Directory.Exists(Path.Combine(SnapshotScope.SqliteWork, "work")));
+            var (set, folder) = restored.Value;
+            var remote = Assert.IsType<ManifestRemote>(set.Header.Remote);
+            Assert.Equal("2.3", remote.HelperVersion);
+            Assert.False(string.IsNullOrEmpty(remote.SnapshotWindow));
+            Assert.Equal(remote.SnapshotWindow, remote.DatabaseWindow);
+            Assert.Equal(2, remote.SnapshotDatabaseCount);
+            Assert.Equal(policy.RelativeExcludes, remote.SnapshotExcludes);
+            Assert.Equal(3, Directory.GetFiles(folder, "*.tar", SearchOption.AllDirectories).Length);
+            var files = new Dictionary<string, string>(StringComparer.Ordinal);
+            foreach (string root in policy.RelativeRoots)
+            {
+                using var input = File.OpenRead(Path.Combine(folder, RestoreEngine.TarName(root)));
+                foreach (var (path, body) in HelperSnapshotTests.Contents(input))
+                {
+                    Assert.StartsWith(root + "/", path, StringComparison.Ordinal);
+                    files.Add(path, body);
+                }
+            }
+            foreach (string forbidden in SnapshotScope.SqliteExclusions(scope.RelativeSqliteFiles(policy.Mount)))
+            {
+                Assert.DoesNotContain(forbidden, files.Keys);
+            }
+            Assert.Equal(3, files.Count);
+            Assert.Equal("site-data", files["site/record"]);
+            Assert.Equal("neighbour", files["data/Проект 2/state.sqlite.txt"]);
+            Assert.Equal("before", files["configs/record"]);
+            Assert.Equal(2, set.Header.Databases.Count);
+            string[] images = Directory.GetFiles(folder, "*.sqlite", SearchOption.AllDirectories);
+            Assert.Equal(2, images.Length);
+            for (int i = 0; i < databases.Length; i++)
+            {
+                var row = Assert.Single(set.Header.Databases, db => db.Name == databases[i]);
+                Assert.Equal(DbEngines.Sqlite, row.Engine);
+                Assert.True(row.Ok);
+                Assert.NotNull(row.File);
+                string path = row.File.Replace('\\', '/');
+                Assert.StartsWith("db/sqlite/", path, StringComparison.Ordinal);
+                string restoredFile = Path.Combine(folder, path);
+                Assert.Contains(restoredFile, images);
+                Assert.Equal(i == 0 ? "before-0" : "before-1", await CheckRestoredSqliteAsync(restoredFile, token));
+            }
+        }
+        finally
+        {
+            if (!writer.HasExited)
+            {
+                writer.StandardInput.Close();
+            }
+            await writer.WaitForExitAsync(CancellationToken.None);
+        }
+        Assert.Equal(0, writer.ExitCode);
+    }
+
+    // Test only. The receiver never opens databases. Verify just these synthetic restored
+    // images in an unprivileged process with no paths or SQL supplied by the source.
+    private static async Task<string> CheckRestoredSqliteAsync(string path, CancellationToken token)
+    {
+        using var reader = StartSqliteLab("""
+            import os, sqlite3, sys
+            assert os.geteuid() != 0
+            image = sys.stdin.buffer.read()
+            assert image[18:20] == b"\x01\x01"
+            db = sqlite3.connect(":memory:")
+            db.deserialize(image)
+            db.execute("PRAGMA trusted_schema=OFF")
+            db.execute("PRAGMA query_only=ON")
+            assert db.execute("PRAGMA quick_check(1)").fetchall() == [("ok",)]
+            rows = db.execute("SELECT label FROM inventory").fetchall()
+            assert len(rows) == 1
+            print(rows[0][0])
+            """, []);
+        using var stop = KillOnStop(reader, token);
+        using var input = File.OpenRead(path);
+        await input.CopyToAsync(reader.StandardInput.BaseStream, token);
+        reader.StandardInput.Close();
+        string? value = await reader.StandardOutput.ReadLineAsync(token);
+        await reader.WaitForExitAsync(token);
+        Assert.Equal(0, reader.ExitCode);
+        return Assert.IsType<string>(value);
+    }
+
+    private static Process StartSqliteLab(string script, string[] paths)
+    {
+        var start = new ProcessStartInfo("/usr/bin/setpriv")
+        {
+            WorkingDirectory = "/", UseShellExecute = false, RedirectStandardInput = true,
+            RedirectStandardOutput = true, StandardInputEncoding = new UTF8Encoding(false),
+            ArgumentList =
+            {
+                "--reuid=65534", "--regid=65534", "--clear-groups", "--no-new-privs",
+                "/usr/bin/python3", "-I", "-S", "-c", script,
+            },
+        };
+        start.Environment.Clear();
+        start.Environment["LC_ALL"] = "C.UTF-8";
+        foreach (string path in paths)
+        {
+            start.ArgumentList.Add(path);
+        }
+        return Process.Start(start)!;
+    }
+
+    // This observes an actual SSH.NET channel. Hold the consumer until the server has begun
+    // sending the first database, then change both the second live database and a live file.
+    private sealed class FirstFramePlatform(Action afterFirstBytes) : LocalBackupPlatform, ISshConnector
+    {
+        public int Transfers { get; private set; }
+        public override ISshConnector Ssh => this;
+
+        public ISshSession Connect(SshTarget target, CancellationToken cancellationToken) =>
+            new Session(SshNetConnector.Instance.Connect(target, cancellationToken), this, afterFirstBytes);
+
+        private sealed class Session(ISshSession inner, FirstFramePlatform owner, Action change) : ISshSession
+        {
+            public string HostKeySha256 => inner.HostKeySha256;
+            public void Dispose() => inner.Dispose();
+            public ISshCommand Start(string command, CancellationToken cancellationToken)
+            {
+                Assert.Equal(SnapshotWire.Command, command);
+                Assert.Equal(1, ++owner.Transfers);
+                var channel = inner.Start(command, cancellationToken);
+                try
+                {
+                    Assert.True(SpinWait.SpinUntil(() => channel.Buffered > 0 || cancellationToken.IsCancellationRequested,
+                        TimeSpan.FromSeconds(30)), "No SQLite frame arrived over SSH.");
+                    cancellationToken.ThrowIfCancellationRequested();
+                    change();
+                    return channel;
+                }
+                catch
+                {
+                    channel.Dispose();
+                    throw;
+                }
+            }
+        }
+    }
+
+    [Fact]
     public async Task One_SSH_grant_restores_three_roots_four_exclusions_and_five_of_six_Postgres_databases()
     {
         Assert.SkipUnless(Environment.GetEnvironmentVariable("CUSTOS_HELPER_SSH_POSTGRES_LAB") == "1"
@@ -172,17 +409,7 @@ public sealed class HelperSshLabTests
         };
         start.Environment.Clear();
         using var process = Process.Start(start)!;
-        using var stop = token.Register(() =>
-        {
-            try
-            {
-                process.Kill(entireProcessTree: true);
-            }
-            catch (InvalidOperationException)
-            {
-                // psql already exited.
-            }
-        });
+        using var stop = KillOnStop(process, token);
         var output = process.StandardOutput.ReadToEndAsync(token);
         var errors = process.StandardError.ReadToEndAsync(token);
         await process.StandardInput.WriteLineAsync(sql.AsMemory(), token);
@@ -191,6 +418,19 @@ public sealed class HelperSshLabTests
         Assert.True(process.ExitCode == 0, await errors);
         return (await output).Trim();
     }
+
+    private static CancellationTokenRegistration KillOnStop(Process process, CancellationToken token) =>
+        token.Register(() =>
+        {
+            try
+            {
+                process.Kill(entireProcessTree: true);
+            }
+            catch (InvalidOperationException)
+            {
+                // The lab process already exited.
+            }
+        });
 
     [Fact]
     public async Task Forced_keys_isolate_their_roots_and_a_failed_snapshot_never_publishes_a_backup()
@@ -355,9 +595,9 @@ public sealed class HelperSshLabTests
     }
 
     private static (StoredSet Set, string Folder)? BackupAndRestore(Source source, SshTarget target, CancellationToken token,
-        bool noSpace = false, SnapshotScope? scope = null)
+        bool noSpace = false, SnapshotScope? scope = null, LocalBackupPlatform? receiver = null)
     {
-        var platform = new LocalBackupPlatform();
+        var platform = receiver ?? new LocalBackupPlatform();
         platform.SshKeySeeds["key"] = source.Seed;
         string destination = TestPlace.NewFolder("ssh-copy");
         var task = new TaskDefinition

@@ -16,10 +16,10 @@ internal sealed class SnapshotReplay
     internal string? Digest { get; }
     internal bool Missing => _remaining is { Count: > 0 };
 
-    private SnapshotReplay(string[] roots, string[] excludes, bool extended, string? digest, List<ManifestFile>? listing,
-        long remaining = long.MaxValue)
+    private SnapshotReplay(string mount, string[] roots, string[] excludes, bool extended, string? digest, List<ManifestFile>? listing,
+        long remaining = long.MaxValue, string[]? relativeSqliteFiles = null)
     {
-        Selection = new SnapshotReceiver.Selection(roots, excludes, extended);
+        Selection = new SnapshotReceiver.Selection(roots, excludes, extended, relativeSqliteFiles, mount);
         Digest = digest;
         if (listing is null)
         {
@@ -62,7 +62,8 @@ internal sealed class SnapshotReplay
                 throw new InvalidDataException(Messages.SnapshotReplayFailed);
             }
         }
-        if (absolute.Any(root => !_remaining.TryGetValue(root, out var item) || item.Posix?.Type != "d"))
+        if (absolute.Concat(Selection.SqliteParents.Select(p => "/" + p))
+            .Any(root => !_remaining.TryGetValue(root, out var item) || item.Posix?.Type != "d"))
         {
             throw new InvalidDataException(Messages.SnapshotReplayFailed);
         }
@@ -78,7 +79,8 @@ internal sealed class SnapshotReplay
         {
             throw new BackupException(Messages.SnapshotReplayFailed);
         }
-        return new SnapshotReplay(grant.RelativeRoots, grant.RelativeExcludes, grant.Scope is not null, digest, null);
+        return new SnapshotReplay(grant.Mount, grant.RelativeRoots, grant.RelativeExcludes, grant.Scope is not null, digest, null,
+            relativeSqliteFiles: grant.Scope?.RelativeSqliteFiles(grant.Mount));
     }
 
     internal static SnapshotReplay? ForStored(SetManifestHeader catalog, SetManifestHeader actual, List<ManifestFile> listing)
@@ -87,6 +89,13 @@ internal sealed class SnapshotReplay
         var now = actual.Remote;
         if (!IsSnapshot(before) && !IsSnapshot(now))
         {
+            if ((catalog.SourceKind == SourceKinds.Ssh || actual.SourceKind == SourceKinds.Ssh)
+                && (catalog.Databases.Any(d => SnapshotScope.Sqlite(d.Engine)) || actual.Databases.Any(d => SnapshotScope.Sqlite(d.Engine))))
+            {
+                // Bash never produced SQLite files. Do not lose their validation by
+                // dropping all snapshot fields from a remote manifest.
+                throw new InvalidDataException(Messages.SnapshotReplayFailed);
+            }
             return null;
         }
 
@@ -104,8 +113,21 @@ internal sealed class SnapshotReplay
             throw new InvalidDataException(Messages.SnapshotReplayFailed);
         }
 
-        return new SnapshotReplay([.. now.Roots.Select(r => r[1..])], [.. now.SnapshotExcludes ?? []],
-            now.SnapshotExcludes is not null, now.SnapshotTarSha256, listing, remaining);
+        string[]? sqliteFiles = null;
+        if (now.HelperVersion == "2.3")
+        {
+            // Database names are absolute Unix paths. The tar is relative to the approved
+            // mount. Rebuild the same selection before using any path from a stored set.
+            string prefix = now.SnapshotMount == "/" ? "" : now.SnapshotMount;
+            var scope = new SnapshotScope([.. now.Roots.Select(r => prefix + r)],
+                [.. now.SnapshotExcludes!.Select(e => prefix + "/" + e)], DbEngines.Sqlite, 0,
+                [.. actual.Databases.Select(db => db.Name!)]);
+            scope.Validate(scope.Roots[0]);
+            sqliteFiles = scope.RelativeSqliteFiles(now.SnapshotMount);
+        }
+
+        return new SnapshotReplay(now.SnapshotMount, [.. now.Roots.Select(r => r[1..])], [.. now.SnapshotExcludes ?? []],
+            now.SnapshotExcludes is not null, now.SnapshotTarSha256, listing, remaining, sqliteFiles);
 
         static bool Absolute(string path) => path is { Length: >= 2 and <= 4096 } && path.StartsWith('/')
             && !path.Any(char.IsControl) && path[1..].Split('/').All(s => s is not ("" or "." or ".."));
@@ -113,7 +135,7 @@ internal sealed class SnapshotReplay
 
     internal static bool IsSnapshot(ManifestRemote? remote) => remote is not null
         && (remote.SnapshotMount is not null || remote.SnapshotMethod is not null || remote.SnapshotTarSha256 is not null
-            || remote.SnapshotExcludes is not null || remote.SnapshotDatabaseCount is not null || remote.HelperVersion == "2.2"
+            || remote.SnapshotExcludes is not null || remote.SnapshotDatabaseCount is not null || remote.HelperVersion is "2.2" or "2.3"
             || remote.SnapshotWindow is not null || remote.DatabaseWindow is not null);
 
     private static bool DigestValid(string? digest) => digest is { Length: 64 } && digest.All(Uri.IsHexDigit);
@@ -138,7 +160,8 @@ internal sealed class SnapshotReplay
         {
             return false;
         }
-        if (now.HelperVersion != "2.2")
+        bool sqlite = now.HelperVersion == "2.3";
+        if (!sqlite && now.HelperVersion != "2.2")
         {
             return now.Roots.Count == 1 && before.SnapshotExcludes is null && now.SnapshotExcludes is null
                 && now.SnapshotDatabaseCount is null && actual.Databases.Count == 0;
@@ -149,6 +172,7 @@ internal sealed class SnapshotReplay
             || !before.SnapshotExcludes.SequenceEqual(now.SnapshotExcludes, StringComparer.Ordinal)
             || now.Roots.Count == 1 && now.SnapshotExcludes.Count == 0 && actual.Databases.Count == 0
             || now.SnapshotDatabaseCount is not (>= 0 and <= 64) || actual.Databases.Count != now.SnapshotDatabaseCount
+            || sqlite && (actual.Databases.Count == 0 || now.SnapshotWindow != now.DatabaseWindow)
             || before.Host != now.Host || before.ConfigSha256 != now.ConfigSha256)
         {
             return false;
@@ -162,10 +186,12 @@ internal sealed class SnapshotReplay
         {
             var db = actual.Databases[i];
             var expected = catalog.Databases[i];
-            if (db.Engine != actual.Databases[0].Engine || db.Server != now.Host || db.Name is not { } name
+            if (db.Engine != actual.Databases[0].Engine || SnapshotScope.Sqlite(db.Engine) != sqlite
+                || db.Server != now.Host || db.Name is not { } name
                 || !SnapshotScope.ValidDatabase(db.Engine, name) || !names.Add(name)
-                || db.File != $"{DbTools.SetFolder}/{db.Engine}/{DbTools.FileName(name, used)}.sql"
+                || db.File != SnapshotDatabaseClient.SetPath(db.Engine, name, used)
                 || db.Ok != true || db.Error is not null || db.Bytes is not > 0 || db.Bytes > remaining || !DigestValid(db.Sha256)
+                || sqlite && (db.Bytes > SnapshotDatabaseClient.MaxSqliteBytes || db.Bytes.Value % 512 != 0)
                 || expected.Name != name || expected.Engine != db.Engine || expected.Server != db.Server || expected.File != db.File
                 || expected.Ok != db.Ok || expected.Error != db.Error || expected.Bytes != db.Bytes || expected.Sha256 != db.Sha256)
             {

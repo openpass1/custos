@@ -615,6 +615,24 @@ Off: the contents of /srv/data go straight into &lt;backup&gt;/…</value>
   <data name="SnapshotTiming" xml:space="preserve">
     <value>Each database is dumped separately. The dumps and the file snapshot can reflect different points in time.</value>
   </data>
+  <data name="SnapshotSqlitePaths" xml:space="preserve">
+    <value>Enter full paths inside the selected folders, one per line. Each database and its WAL can total up to 1 GiB.</value>
+  </data>
+  <data name="SnapshotSqliteFiles" xml:space="preserve">
+    <value>SQLite files</value>
+  </data>
+  <data name="SnapshotSqliteHint" xml:space="preserve">
+    <value>Enter up to 64 distinct database files. Do not list -wal, -shm or -journal files. The selection does not grant access to any additional folders.</value>
+  </data>
+  <data name="SnapshotSqliteTiming" xml:space="preserve">
+    <value>SQLite uses the same snapshot as the other files. Each database is saved separately with committed changes from its WAL. The original databases and their sidecar files are omitted from the folder backup.</value>
+  </data>
+  <data name="SnapshotSqliteDetails" xml:space="preserve">
+    <value>SQLite · {0} selected</value>
+  </data>
+  <data name="SnapshotBadSqlite" xml:space="preserve">
+    <value>Enter 1 to 64 distinct database paths inside the selected folders. Check that the exclusions do not match a database or its parent folders. Do not list -wal, -shm or -journal files.</value>
+  </data>
   <data name="SnapshotBadRoots" xml:space="preserve">
     <value>Check the folder count and paths. Use distinct absolute paths with no wildcards, trailing slash or nested folders.</value>
   </data>
@@ -730,7 +748,7 @@ Off: the contents of /srv/data go straight into &lt;backup&gt;/…</value>
     <value>This permission only covers files. Database dumps are excluded.</value>
   </data>
   <data name="SnapshotMigrationManual" xml:space="preserve">
-    <value>The existing database selection cannot be transferred automatically. Choose one local database engine and list exact names.</value>
+    <value>The existing database selection cannot be transferred automatically. Choose one local database engine and enter exact database names or file paths for SQLite.</value>
   </data>
   <data name="SnapshotMigrationFiles" xml:space="preserve">
     <value>I want a files-only copy without the database dumps from the Bash task.</value>

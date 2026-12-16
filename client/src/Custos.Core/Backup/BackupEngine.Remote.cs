@@ -347,7 +347,12 @@ public sealed partial class BackupEngine
 
             try
             {
-                return SetCatalog.ReadManifest(set, run.Access?.WithStore(target.Store), target.Store).Files;
+                var manifest = SetCatalog.ReadManifest(set, run.Access?.WithStore(target.Store), target.Store);
+                if (header.Remote?.HelperVersion == "2.3")
+                {
+                    _ = SnapshotReplay.ForStored(header, manifest.Header, manifest.Files);
+                }
+                return manifest.Files;
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException or ArchiveException or System.Text.Json.JsonException or FormatException)
             {
@@ -637,7 +642,7 @@ public sealed partial class BackupEngine
             SnapshotExcludes = run.Request.Snapshot is { Scope: not null } grant ? [.. grant.RelativeExcludes] : null,
             SnapshotDatabaseCount = run.Request.Snapshot?.Scope?.Databases.Length,
             SnapshotWindow = remote.SnapshotWindow,
-            DatabaseWindow = remote.Exports?.Window,
+            DatabaseWindow = remote.Exports?.Sqlite == true ? remote.SnapshotWindow : remote.Exports?.Window,
             Roots = [.. info.Roots.Select(r => r.Path)],
             ServerFreeBytes = run.Result.Remote?.ServerFreeBytes,
             FilesChanged = remote.FilesChanged,
@@ -742,7 +747,7 @@ public sealed partial class BackupEngine
 
         public HelperInfo? Info { get; set; }
 
-        public (ManifestRemote Header, List<ManifestFile> Files)? PreviousSnapshot { get; set; }
+        public (ManifestRemote Header, List<ManifestFile> Files, List<ManifestDatabase>? Sqlite)? PreviousSnapshot { get; set; }
 
         /// <summary>Every entry of the roots, from <c>manifest</c>.</summary>
         public Dictionary<string, RemoteEntry> Index { get; set; } = new(StringComparer.Ordinal);
@@ -814,7 +819,8 @@ public sealed partial class BackupEngine
             Remote = remote;
             _deadline = deadline;
             _snapshot = new SnapshotReceiver.Reader(remote, grant.RelativeRoots, grant.RelativeExcludes,
-                grant.Pin, grant.ByteLimit - (run.Remote!.Exports?.Bytes ?? 0), this, deadline.Token);
+                grant.Pin, grant.ByteLimit - (run.Remote!.Exports?.Bytes ?? 0), this, deadline.Token,
+                grant.Scope?.RelativeSqliteFiles(grant.Mount), grant.Mount);
         }
 
         public RemoteStream Remote { get; }

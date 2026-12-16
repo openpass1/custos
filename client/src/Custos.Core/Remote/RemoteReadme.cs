@@ -53,8 +53,16 @@ public static class RemoteReadme
                 }
                 if (header.Remote.SnapshotWindow is { } files && header.Remote.DatabaseWindow is { } databases)
                 {
-                    Line(text, Messages.Format(Messages.SnapshotIntervals, files, databases));
-                    Line(text, Messages.SnapshotReadmeSql);
+                    if (header.Remote.HelperVersion == "2.3")
+                    {
+                        Line(text, Messages.Format(Messages.SnapshotSqliteInterval, files));
+                        Line(text, Messages.SnapshotReadmeSqlite);
+                    }
+                    else
+                    {
+                        Line(text, Messages.Format(Messages.SnapshotIntervals, files, databases));
+                        Line(text, Messages.SnapshotReadmeSql);
+                    }
                     foreach (var (db, path, finished) in dumps)
                     {
                         if (finished)

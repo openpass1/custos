@@ -10,7 +10,7 @@ $value = static fn(string $key, string $default = ''): string => e($form[$key] ?
     <a href="<?= e(url($machine)) ?>"><?= e(Agents::name($agent)) ?></a> ›
     <a href="<?= e(url($base)) ?>"><?= e(t('workspace.title')) ?></a></p>
 <h1><?= e(t('workspace.add')) ?></h1>
-<?php if ($error): ?><p class="alert alert-bad" role="alert"><?= e(t($error)) ?></p><?php endif ?>
+<?php if ($error): ?><p class="alert alert-bad" role="alert"><?= e($error) ?></p><?php endif ?>
 <form class="workspace workspace-scope-setup stack" method="post" action="<?= e(url($base . '/prepare')) ?>">
     <?= csrf_field() ?>
     <input type="hidden" name="revision" value="<?= e($revision) ?>">
@@ -39,23 +39,33 @@ $value = static fn(string $key, string $default = ''): string => e($form[$key] ?
                     <label><?= e(t('workspace.scope_engine')) ?>
                         <select name="database_engine">
                             <option value=""><?= e(t('workspace.scope_none')) ?></option>
-                            <?php foreach (['postgresql' => 'PostgreSQL', 'mariadb' => 'MariaDB', 'mysql' => 'MySQL'] as $engine => $display): ?>
+                            <?php foreach (['postgresql' => 'PostgreSQL', 'mariadb' => 'MariaDB', 'mysql' => 'MySQL', 'sqlite' => 'SQLite'] as $engine => $display): ?>
                                 <option value="<?= e($engine) ?>"<?= ($form['database_engine'] ?? '') === $engine ? ' selected' : '' ?>><?= e($display) ?></option>
                             <?php endforeach ?>
                         </select>
                     </label>
-                    <label><?= e(t('workspace.scope_port')) ?>
+                    <label data-server-db><?= e(t('workspace.scope_port')) ?>
                         <input type="number" name="database_port" min="1" max="65535" value="<?= $value('database_port') ?>">
                     </label>
                 </div>
-                <p class="note"><?= e(t('workspace.scope_engine_hint')) ?></p>
+                <p class="note" data-server-db><?= e(t('workspace.scope_engine_hint')) ?></p>
+                <p class="note" data-sqlite hidden><?= e(t('workspace.scope_sqlite_limit')) ?></p>
             </div>
-            <label><?= e(t('workspace.scope_names')) ?>
-                <textarea name="databases" rows="3" spellcheck="false" placeholder="<?= e(t('workspace.scope_example')) ?>"><?= $value('databases') ?></textarea>
-                <span class="note"><?= e(t('workspace.scope_names_hint')) ?></span>
+            <label>
+                <span data-server-db><?= e(t('workspace.scope_names')) ?></span>
+                <span data-sqlite hidden><?= e(t('workspace.scope_sqlite_files')) ?></span>
+                <textarea name="databases" rows="3" spellcheck="false" placeholder="<?= e(t('workspace.scope_example')) ?>"
+                    data-sqlite-example="/srv/data/site.sqlite&#10;/srv/projects/index.db"><?= $value('databases') ?></textarea>
+                <span class="note" data-server-db><?= e(t('workspace.scope_names_hint')) ?></span>
+                <span class="note" data-sqlite hidden><?= e(t('workspace.scope_sqlite_files_hint')) ?></span>
             </label>
         </div>
-        <p class="hint" data-scope-timing><?= e(t('workspace.scope_timing')) ?></p>
+        <p class="hint" data-scope-timing hidden><?= e(t('workspace.scope_timing')) ?></p>
+        <p class="hint" data-sqlite hidden><?= e(t('workspace.scope_sqlite_timing')) ?></p>
+        <noscript>
+            <p>PostgreSQL, MariaDB, MySQL · <?= e(t('workspace.scope_timing')) ?></p>
+            <p>SQLite · <?= e(t('workspace.scope_sqlite_files_hint')) ?> <?= e(t('workspace.scope_sqlite_limit')) ?> <?= e(t('workspace.scope_sqlite_timing')) ?></p>
+        </noscript>
     </section>
     <section class="panel stack">
         <h2><?= e(t('workspace.scope_install')) ?></h2>

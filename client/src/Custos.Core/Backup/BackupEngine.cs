@@ -316,7 +316,7 @@ public sealed partial class BackupEngine
                 || run.Dumps.Any(d => !d.InSet || d.Ok != true || d.Bytes <= 0 || d.Sha256?.Length != 64)
                 || grant.DatabaseIds.Length > 0 && run.Remote?.Exports?.Window is null))
         {
-            throw new BackupException(Messages.SnapshotDatabaseFailed);
+            throw new BackupException(SnapshotDumpError(run));
         }
         if (run.Request.WorkspaceDatabaseGuard is not null
             && (run.DbErrors != 0 || !run.Dumps.Select(d => d.Database).SequenceEqual(run.Task.DbServers[0].Include, StringComparer.Ordinal)
@@ -865,7 +865,7 @@ public sealed partial class BackupEngine
             if (free is { } available && available < needed)
             {
                 run.Result.OutOfSpace = true;
-                FailTarget(run, target, Messages.Format(Messages.NotEnoughSpace, target.Label, Sizes.Format(needed), Sizes.Format(available)));
+                FailTarget(run, target, Messages.Format(Messages.NotEnoughSpace, target.Label, Sizes.Format(needed), Sizes.Format(available)), outOfSpace: true);
             }
         }
     }
@@ -1688,6 +1688,7 @@ public sealed partial class BackupEngine
         }
 
         run.Snapshots.Dispose();
+        run.Remote?.Exports?.Dispose();
         run.Remote?.Session?.Dispose();
         foreach (var session in _sessions.Values)
         {
@@ -1757,7 +1758,7 @@ public sealed partial class BackupEngine
         _log.Write(RunLogLevel.Error, message);
     }
 
-    private void FailTarget(RunContext run, Target target, string message)
+    private void FailTarget(RunContext run, Target target, string message, bool outOfSpace = false)
     {
         lock (_sync)
         {
@@ -1766,12 +1767,14 @@ public sealed partial class BackupEngine
                 return;
             }
 
+            string reason = run.Request.Snapshot?.Scope?.Engine == DbEngines.Sqlite
+                ? Monitor.RunReports.SafeSqliteReason(message, outOfSpace) ?? Messages.HelperCheckLog : message;
             target.Failed = true;
-            target.Error = message;
+            target.Error = reason;
             run.Result.Errors++;
             target.Progress.State = DestinationStates.Failed;
-            target.Progress.Error = message;
-            run.Result.ErrorMessage ??= message;
+            target.Progress.Error = reason;
+            run.Result.ErrorMessage ??= reason;
             _log.Write(RunLogLevel.Error, message);
             _diagnostics?.Write($"Destination failed: index={run.Targets.IndexOf(target) + 1}, kind={target.Destination.Kind}, completed={target.Completed}");
             Report(force: true);

@@ -1338,6 +1338,27 @@ Load a database into an empty one: tables already there get in the way.</value>
   <data name="SnapshotDatabaseFailed" xml:space="preserve">
     <value>A selected database could not be exported and verified by Helper. No new backup set was published.</value>
   </data>
+  <data name="SnapshotSqliteSidecar" xml:space="preserve">
+    <value>SQLite journal or WAL files already exist at the destination. Restore into an empty folder to avoid mixing versions.</value>
+  </data>
+  <data name="HelperDestinationFull" xml:space="preserve">
+    <value>One of the backup destinations has insufficient space. Check its free space before the next run.</value>
+  </data>
+  <data name="SnapshotSqliteNoSpace" xml:space="preserve">
+    <value>Helper needs more temporary space under /var/tmp on the source to prepare SQLite. The new set was discarded.</value>
+  </data>
+  <data name="SnapshotSqliteUnavailable" xml:space="preserve">
+    <value>The source cannot start the isolated SQLite worker. Check Python 3, sqlite3, ctypes and libseccomp on the source.</value>
+  </data>
+  <data name="SnapshotSqliteFailed" xml:space="preserve">
+    <value>Helper could not obtain a verified SQLite copy from the file snapshot. The new set was discarded. Check the source database and its journal.</value>
+  </data>
+  <data name="SnapshotSqliteInterval" xml:space="preserve">
+    <value>SQLite and the folder contents came from a single filesystem snapshot. Receiver interval in UTC {0}.</value>
+  </data>
+  <data name="SnapshotReadmeSqlite" xml:space="preserve">
+    <value>The .sqlite files include committed changes from WAL. The original databases and their sidecars were excluded from the tar files. Open each copy in an empty, isolated folder. Do not mix it with older WAL, SHM or journal files.</value>
+  </data>
   <data name="SnapshotIntervals" xml:space="preserve">
     <value>Receiver times in UTC. File snapshot and transfer {0}. Database exports {1}. They have independent consistency points.</value>
   </data>

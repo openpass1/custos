@@ -68,6 +68,12 @@ public sealed partial class RestoreEngine
         }
 
         var dumps = PlanDumps(request, result);
+        if (SnapshotSqliteTargetError(request, dumps) is { } problem)
+        {
+            Failed(result, problem);
+            result.Status = RunStatuses.Error;
+            return result;
+        }
         try
         {
             PlanTars(request, folder, header.Remote?.Roots ?? [], state, result);
@@ -249,6 +255,9 @@ public sealed partial class RestoreEngine
             {
                 throw new InvalidDataException();
             }
+            // A writer may have created a journal while the archive was being read.
+            // Recheck all outputs before publishing even the first tar.
+            state.WriteError = SnapshotSqliteTargetError(request, dumps);
         }
         catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException or ArchiveException)
         {
@@ -300,7 +309,7 @@ public sealed partial class RestoreEngine
         {
             if (outcome != ExtractOutcome.Ok || !pending.TryGetValue(plan, out var output) || !verified.Add(plan)
                 || output.Length != plan.File.Size || !string.Equals(output.Finish(), plan.File.Sha256, StringComparison.OrdinalIgnoreCase)
-                || !request.WriteSession.Run(() => DumpCheck.HasEndLine(plan.Database!.Engine, ReadTail(output.Temp))))
+                || !request.WriteSession.Run(() => CompleteSnapshotDump(plan, output.Temp)))
             {
                 throw new InvalidDataException();
             }
@@ -311,6 +320,69 @@ public sealed partial class RestoreEngine
                 pending.Remove(plan);
             }
         }
+    }
+
+    private static bool CompleteSnapshotDump(Planned plan, string temporary)
+    {
+        string engine = plan.Database!.Engine;
+        if (!SnapshotScope.Sqlite(engine))
+        {
+            return DumpCheck.HasEndLine(engine, ReadTail(temporary));
+        }
+
+        // The database is untrusted. Never open it with a SQLite library on the receiver.
+        using var stream = File.OpenRead(temporary);
+        Span<byte> header = stackalloc byte[100];
+        stream.ReadExactly(header);
+        return stream.Length == plan.File.Size && SnapshotDatabaseClient.ValidSqlite(header, stream.Length);
+    }
+
+    private static string? SnapshotSqliteTargetError(RestoreRequest request, List<Planned> dumps)
+    {
+        if (request.Set.Header.Remote?.HelperVersion != "2.3")
+        {
+            return null;
+        }
+
+        try
+        {
+            return request.WriteSession.Run<string?>(() =>
+            {
+                foreach (var plan in dumps)
+                {
+                    SetManifest.CheckLocalPath(request.DumpsFolder ?? request.TargetFolder!, plan.Destination);
+                    if (HasSqliteSidecar(plan.Destination))
+                    {
+                        return Messages.SnapshotSqliteSidecar;
+                    }
+                }
+                return null;
+            });
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return Messages.SnapshotReplayFailed;
+        }
+    }
+
+    // A previous database may have a hot journal or WAL under this name. Do not
+    // remove it or let it be replayed into the clean copy. Directories, broken
+    // links and unreadable entries must not count as an absent file either.
+    private static bool HasSqliteSidecar(string destination)
+    {
+        foreach (string suffix in new[] { "-wal", "-shm", "-journal" })
+        {
+            try
+            {
+                _ = File.GetAttributes(destination + suffix);
+                return true;
+            }
+            catch (Exception ex) when (ex is FileNotFoundException or DirectoryNotFoundException)
+            {
+                // This suffix is absent.
+            }
+        }
+        return false;
     }
 
     private void PublishSnapshotDumps(RestoreRequest request, RemoteRestore state, RestoreResult result)

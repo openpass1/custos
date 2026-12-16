@@ -4,7 +4,9 @@ using System.Text.Json;
 using Custos.Core.Agent;
 using Custos.Core.Backup;
 using Custos.Core.Ipc;
+using Custos.Core.Json;
 using Custos.Core.Model;
+using Custos.Core.Monitor;
 using Custos.Core.Remote;
 
 namespace Custos.Core.Tests;
@@ -120,11 +122,21 @@ public sealed class HelperWorkspaceTests : IDisposable
         HelperPermission = (task.Revision, task.Sources.Single().SnapshotGrantId!),
     };
 
-    [Fact]
-    public void The_operator_selection_and_first_verified_policy_are_pinned_across_restart_and_approval()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void The_operator_selection_and_first_verified_policy_are_pinned_across_restart_and_approval(bool sqlite)
     {
         var scope = new SnapshotScope(["/srv/site", "/srv/mail"], ["/srv/site/cache/*", "/srv/mail/tmp"],
             "postgresql", 5433, ["Бухгалтерия 1С", "files"]);
+        if (sqlite)
+        {
+            scope = scope with
+            {
+                Engine = "sqlite", Port = 0,
+                Databases = ["/srv/site/data/private-billing.sqlite", "/srv/mail/Архив почты/Копия 1.sqlite"],
+            };
+        }
         string[] ids = [new string('a', 64), new string('b', 64)];
         var request = NewConnection();
         request.Scope = SnapshotScope.Decode(scope.Encode());
@@ -152,6 +164,15 @@ public sealed class HelperWorkspaceTests : IDisposable
         _endpoint.Peer.Bytes = Metadata(scope with { Excludes = [] }, ids);
         Assert.False(Call(confirm).Ok);
         Assert.False(Assert.Single(Call(new HelperRequest { Action = "list" }).Connections).Confirmed);
+        // An older helper could return a valid identity for just the first folder.
+        Assert.True(Call(probe).Ok);
+        _endpoint.Peer.Bytes = JsonSerializer.SerializeToUtf8Bytes(new
+        {
+            Protocol = 2, GrantId = connection.Id, connection.Root, Mount = "/srv", FileSystem = "ext4",
+            PolicySha256 = Convert.ToHexString(SnapshotSessionTests.TestPolicy), TimeoutSeconds = 1800, Extents = 256,
+        });
+        Assert.False(Call(confirm).Ok);
+        Assert.False(Assert.Single(Call(new HelperRequest { Action = "list" }).Connections).Confirmed);
         Assert.True(Call(probe).Ok);
         _endpoint.Peer.Bytes = Metadata(scope, ids);
         var connected = Call(confirm);
@@ -166,6 +187,10 @@ public sealed class HelperWorkspaceTests : IDisposable
         Assert.Equal(Messages.SnapshotChanged, Call(check).Error);
         _endpoint.Peer.Bytes = Metadata(scope, ids, new string('E', 64));
         Assert.Equal(Messages.SnapshotChanged, Call(check).Error);
+        _endpoint.Peer.Bytes = Metadata(scope with { Databases = [scope.Databases[1], scope.Databases[0]] }, ids);
+        var reordered = Call(check);
+        Assert.False(reordered.Ok);
+        Assert.DoesNotContain(scope.Databases[0], reordered.Error, StringComparison.Ordinal);
         _endpoint.Peer.Bytes = Metadata(scope, ids);
         var plan = new HelperRequest { Action = "plan", ConnectionId = connection.Id, Scope = scope };
         Assert.False(Call(plan, Selection).Ok);
@@ -196,8 +221,73 @@ public sealed class HelperWorkspaceTests : IDisposable
         Assert.Equal(["site", "mail"], grant.RelativeRoots);
         Assert.Equal(["site/cache/*", "mail/tmp"], grant.RelativeExcludes);
 
+        if (sqlite)
+        {
+            Assert.Equal(["site/data/private-billing.sqlite", "mail/Архив почты/Копия 1.sqlite"], grant.Scope!.RelativeSqliteFiles("/srv"));
+            Assert.DoesNotContain("private-billing.sqlite", JsonSerializer.Serialize(saved, IpcJsonContext.Default.HelperResult), StringComparison.Ordinal);
+            Assert.DoesNotContain(scope.Encode(), JsonSerializer.Serialize(saved, IpcJsonContext.Default.HelperResult), StringComparison.Ordinal);
+            var document = JsonSerializer.SerializeToElement(task, ConfigJsonContext.Default.TaskDefinition);
+            var publicConfig = JsonElement.Parse(_store.BuildSnapshot(new LinkState { Overwritten = [document] }));
+            Assert.DoesNotContain("private-billing.sqlite", publicConfig.GetRawText(), StringComparison.Ordinal);
+            Assert.DoesNotContain(connection.CredentialId, publicConfig.GetRawText(), StringComparison.Ordinal);
+            Assert.Empty(publicConfig.GetProperty("overwritten").EnumerateArray());
+            var visible = Assert.Single(publicConfig.GetProperty("tasks").EnumerateArray());
+            Assert.True(visible.GetProperty("workspace_helper").GetBoolean());
+            Assert.Empty(visible.GetProperty("sources").EnumerateArray());
+            Assert.Empty(visible.GetProperty("destinations").EnumerateArray());
+            var edited = task.Clone();
+            edited.Destinations[0].Path += "-other";
+            Assert.Throws<ConfigException>(() => _store.SaveTask(edited, task.Revision, _actor, _time.Current));
+            Assert.Throws<ConfigException>(() => _store.UpsertFromServer(document, task.Revision, [], _time.Current));
+            Assert.Null(_coordinator.Authorize(edited, Entry(task)));
+            _workspace = "another-panel";
+            Assert.Empty(Call(new HelperRequest { Action = "list" }).Connections);
+            Assert.False(Call(new HelperRequest { Action = "run", TaskId = task.Id }).Ok);
+            _workspace = "machine";
+
+            var redirected = scope with { Databases = ["/srv/site/data/other.sqlite", scope.Databases[1]] };
+            registry.Save(original with { Scope = redirected, Source = original.Source! with { Scope = redirected } });
+            Assert.Null(_coordinator.Authorize(task, Entry(task)));
+        }
         registry.Save(changed);
         Assert.Null(_coordinator.Authorize(task, Entry(task)));
+    }
+
+    [Theory]
+    [InlineData(RunStatuses.Success)]
+    [InlineData(RunStatuses.Error)]
+    public void Public_SQLite_finish_reports_keep_the_reason_without_database_names_or_file_paths(string status)
+    {
+        const string file = "/srv/private-backup/Счета/main.sqlite";
+        var record = new RunRecord
+        {
+            RunId = TaskDefinition.NewId(), TaskId = TaskDefinition.NewId(), TaskName = "SQLite",
+            StartedAt = _time.Current, Trigger = RunTriggers.Remote, BackupType = BackupTypes.Full,
+            Status = status, Errors = status == RunStatuses.Error ? 1 : 0,
+            ErrorMessage = status == RunStatuses.Error ? Messages.SnapshotSqliteFailed : null,
+            Databases = [new DatabaseResult { Engine = "sqlite", Name = file, Error = file, Bytes = 4096 }],
+            Destinations = [new DestinationResult { DestinationId = file, SetName = file, Status = status, Error = file }],
+            Verify = new RunVerify { FailedSets = [file] },
+        };
+        var result = new BackupResult { BackupType = BackupTypes.Full };
+        var report = RunReports.FinishHelper(record, result);
+        Assert.Equal(status, report.Status);
+        Assert.Equal(record.ErrorMessage, report.ErrorMessage);
+        Assert.Null(report.Databases);
+        Assert.Empty(report.Destinations);
+        Assert.Null(report.LogTail);
+        Assert.Null(report.LogGzB64);
+        Assert.DoesNotContain("private-backup", JsonSerializer.Serialize(report, MonitorJsonContext.Default.RunFinishBody), StringComparison.Ordinal);
+        if (status == RunStatuses.Error)
+        {
+            record.ErrorMessage += " " + file;
+            Assert.Equal(Messages.HelperCheckLog, RunReports.FinishHelper(record, result).ErrorMessage);
+            foreach (string reason in new[] { Messages.SnapshotSqliteUnavailable, Messages.SnapshotSqliteNoSpace, Messages.HelperDestinationFull })
+            {
+                record.ErrorMessage = reason;
+                Assert.Equal(reason, RunReports.FinishHelper(record, result).ErrorMessage);
+            }
+        }
     }
 
     [Fact]
@@ -206,6 +296,13 @@ public sealed class HelperWorkspaceTests : IDisposable
         var request = NewConnection();
         request.Scope = new([request.Root, "/other"], ["/unexpected/tmp"], "", 0, []);
         Assert.False(Call(request).Ok);
+        request.Scope = new([request.Root], [], DbEngines.Sqlite, 0, [request.Root + "/private.sqlite-wal"]);
+        var wire = JsonSerializer.SerializeToUtf8Bytes(request, IpcJsonContext.Default.HelperRequest);
+        var denied = Call(JsonSerializer.Deserialize(wire, IpcJsonContext.Default.HelperRequest)!);
+        Assert.False(denied.Ok);
+        Assert.Equal(Messages.HelperParameters, denied.Error);
+        Assert.Empty(denied.InstallBlock);
+        Assert.Null(denied.Connection);
         string segment = new('\'', 243);
         string[] roots = [request.Root, .. Enumerable.Range(0, 8).Select(i => $"/srv/r{i}/{segment}/{segment}/{segment}/{segment}")];
         request.Scope = new(roots, [], "", 0, []);

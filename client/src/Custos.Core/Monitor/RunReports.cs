@@ -99,6 +99,16 @@ public static class RunReports
             return report;
         }
 
+        report.ErrorMessage = SafeHelperReason(record.ErrorMessage) ?? Messages.HelperCheckLog;
+        return report;
+    }
+
+    public static string? SafeHelperReason(string? reason)
+    {
+        if (reason is null)
+        {
+            return null;
+        }
         // Resolve resources in the active language, without placeholders or string interpolation.
         string[] reasons =
         [
@@ -108,11 +118,26 @@ public static class RunReports
             Messages.SnapshotChanged, Messages.SnapshotUnsupported, Messages.SnapshotNoSpace, Messages.SnapshotNativeNoSpace,
             Messages.SnapshotCreation, Messages.SnapshotLvmLost, Messages.SnapshotCleanup, Messages.SnapshotRead,
             Messages.SnapshotInterrupted, Messages.SnapshotTransfer, Messages.SnapshotTimeout, Messages.SnapshotUnsafe,
-            Messages.SnapshotMixedVolumes, Messages.SnapshotDatabaseFailed,
+            Messages.SnapshotMixedVolumes, Messages.SnapshotDatabaseFailed, Messages.SnapshotSqliteFailed,
+            Messages.SnapshotSqliteNoSpace, Messages.SnapshotSqliteUnavailable, Messages.HelperDestinationFull,
             Messages.SnapshotUnconfirmed, Messages.SnapshotDeadline, Messages.SnapshotLimit, Messages.SnapshotInvalid,
         ];
-        report.ErrorMessage = Array.Find(reasons, text => text == record.ErrorMessage) ?? Messages.HelperCheckLog;
-        return report;
+        return Array.Find(reasons, text => text == reason) ?? Messages.HelperCheckLog;
+    }
+
+    // History and progress also reach other local sessions. Keep useful, fixed client
+    // diagnostics without copying an exception that could contain a SQLite path.
+    internal static string? SafeSqliteReason(string? reason, bool outOfSpace = false)
+    {
+        if (reason is null || reason == Messages.ServiceStopping || reason == Messages.RunAborted
+            || reason == Messages.DumpNotTaken || reason == Messages.ArchivePasswordNotSet
+            || reason == Messages.SevenZipEncodingMemory || reason == Messages.CopyIncomplete)
+        {
+            return reason;
+        }
+
+        string? safe = SafeHelperReason(reason);
+        return outOfSpace && safe == Messages.HelperCheckLog ? Messages.HelperDestinationFull : safe;
     }
 
     /// <summary>Machine status is visible beyond the operator who may list databases.

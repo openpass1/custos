@@ -17,6 +17,7 @@ use Custos\Infra\Crypto;
 use Custos\Infra\Time;
 use Custos\Tests\TestEnv;
 use Custos\Tools\AgentClient;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\RunTestsInSeparateProcesses;
 use PHPUnit\Framework\TestCase;
 
@@ -299,12 +300,24 @@ final class WorkspaceTest extends TestCase
         $this->assertSame([], $this->heartbeat());
     }
 
-    public function testRemoteHelperScopeIsClosedAndVisibleBeforeInstallAndBeforeSaving(): void
+    public static function remoteSelections(): array
+    {
+        return [
+            'PostgreSQL' => ['postgresql', '5432', ['1С Склад', '1С Бухгалтерия']],
+            'SQLite' => ['sqlite', '', ['/srv/Проекты отдела/Рабочие данные.sqlite', '/srv/media/catalog.db']],
+        ];
+    }
+
+    #[DataProvider('remoteSelections')]
+    public function testRemoteHelperScopeIsClosedAndVisibleBeforeInstallAndBeforeSaving(string $engine, string $port, array $names): void
     {
         $form = ['host' => 'files.test', 'port' => '22', 'root' => "/srv/Проекты отдела\r\n/srv/media",
-            'excludes' => "/srv/media/cache\r\n/srv/Проекты отдела/*.tmp", 'database_engine' => 'postgresql',
-            'database_port' => '5432', 'databases' => "1С Склад\r\n1С Бухгалтерия", 'release' => '2.0.0',
+            'excludes' => "/srv/media/cache\r\n/srv/Проекты отдела/*.tmp", 'database_engine' => $engine,
+            'database_port' => $port, 'databases' => implode("\r\n", $names), 'release' => '2.0.0',
             'signing_key_sha256' => hash('sha256', 'publisher'), 'reserve_mi_b' => '1024', 'timeout_seconds' => '1800'];
+        if ($engine === 'sqlite') {
+            unset($form['database_port']);
+        }
         $request = ['revision' => $this->revision, 'request_id' => Crypto::uuid4(), 'current' => self::PASSWORD] + $form;
         $this->grant(['check']);
         $this->login('operator');
@@ -317,6 +330,14 @@ final class WorkspaceTest extends TestCase
         $this->assertSame('no-store', $page->headers['Cache-Control']);
         $this->assertStringContainsString('name="database_engine"', $page->body);
         $this->assertStringNotContainsString('name="destination"', $page->body);
+        $this->assertStringContainsString('value="sqlite"', $page->body);
+        if ($engine === 'sqlite') {
+            $failed = $this->post($this->base . '/prepare', ['excludes' => "/srv/media/cache\r\n/srv/media/*.db"] + $request);
+            $this->assertSame(422, $failed->status);
+            $this->assertStringContainsString($this->app->lang()->get('workspace.scope_sqlite_excluded', ['line' => 2]), $failed->body);
+            $this->assertStringContainsString('value="sqlite" selected', $failed->body);
+            $this->assertStringContainsString($names[1], $failed->body);
+        }
         $this->assertSame(403, $this->post($this->base . '/prepare', ['current' => 'wrong'] + $request)->status);
         foreach ([['destination' => '/forged'], ['scope' => '{}'], ['excludes' => '/srv/media2/cache'],
             ['database_engine' => ''], ['databases' => 'password=raw']] as $change) {
@@ -331,8 +352,8 @@ final class WorkspaceTest extends TestCase
         $this->assertSame('workspace.helper', $command['kind']);
         $wire = $command['payload']['helper'];
         $this->assertSame(['roots' => ['/srv/Проекты отдела', '/srv/media'],
-            'excludes' => ['/srv/media/cache', '/srv/Проекты отдела/*.tmp'], 'engine' => 'postgresql',
-            'port' => 5432, 'databases' => ['1С Склад', '1С Бухгалтерия']], $wire['scope']);
+            'excludes' => ['/srv/media/cache', '/srv/Проекты отдела/*.tmp'], 'engine' => $engine,
+            'port' => (int) $port, 'databases' => $names], $wire['scope']);
         $this->assertArrayNotHasKey('destination', $wire);
         $this->assertArrayNotHasKey('database', $command['payload']);
         $this->assertSame($wire['root'], $wire['scope']['roots'][0]);
@@ -345,9 +366,12 @@ final class WorkspaceTest extends TestCase
             . "$script\nCUSTOS_SNAPSHOT_INSTALL_EOF\n";
         $connection = ['host' => 'files.test', 'port' => 22, 'root' => $wire['root'], 'scope' => $wire['scope'],
             'id' => $grant, 'confirmed' => false];
+        $changed = $connection;
+        $changed['scope']['databases'] = array_reverse($names);
+        $this->reply($prepare, ['helper' => ['ok' => true, 'connection' => $changed, 'install_block' => $block]], 400);
         $this->reply($prepare, ['helper' => ['ok' => true, 'connection' => $connection, 'install_block' => $block]]);
         $page = $this->get($this->base, ['operation' => $prepare])->body;
-        $this->assertStringContainsString('1С Склад', $page);
+        $this->assertStringContainsString($names[0], $page);
         $this->assertStringContainsString('/srv/media/cache', $page);
         $this->assertStringContainsString($source, $page);
         $confirmed = ['confirmed' => true, 'host_key_sha256' => 'SHA256:' . str_repeat('a', 43),
@@ -356,7 +380,7 @@ final class WorkspaceTest extends TestCase
         $this->heartbeat();
         $this->reply($list, ['helper' => ['ok' => true, 'connections' => [['mount' => '/other'] + $confirmed]]], 400);
         $this->reply($list, ['helper' => ['ok' => true, 'connections' => [$confirmed]]]);
-        $this->assertStringContainsString('1С Склад', $this->get($this->base, ['operation' => $list])->body);
+        $this->assertStringContainsString($names[0], $this->get($this->base, ['operation' => $list])->body);
         $options = ['connection_id' => $grant, 'name' => 'Ночной архив', 'destination' => '/srv/backup', 'hour' => '-1'];
         $this->post($this->base . '/plan', ['request_id' => Crypto::uuid4(), 'revision' => $this->revision, 'root' => '/new'] + $options);
         $this->assertSame([], $this->heartbeat());
@@ -369,12 +393,23 @@ final class WorkspaceTest extends TestCase
         $this->reply($plan, ['helper' => ['destination' => '/elsewhere'] + $data], 400);
         $this->reply($plan, ['helper' => $data]);
         $page = $this->get($this->base, ['operation' => $plan])->body;
-        foreach (['/srv/Проекты отдела', '/srv/media/cache', '/srv/Проекты отдела/*.tmp', '1С Склад', '1С Бухгалтерия',
-            'PostgreSQL', '5432', '/srv/backup', '/workspace/save'] as $visible) {
+        foreach (['/srv/Проекты отдела', '/srv/media/cache', '/srv/Проекты отдела/*.tmp', ...$names,
+            '/srv/backup', '/workspace/save'] as $visible) {
             $this->assertStringContainsString($visible, $page);
         }
+        if ($engine === 'sqlite') {
+            $this->assertStringContainsString($this->app->lang()->get('workspace.scope_sqlite_limit'), $page);
+            $this->assertStringContainsString($this->app->lang()->get('workspace.scope_sqlite_timing'), $page);
+            $this->assertStringContainsString('db/sqlite/', $page);
+            $this->assertStringContainsString('WAL', $page);
+            $this->assertStringNotContainsString($this->app->lang()->get('workspace.db_port', ['port' => 0]), $page);
+            $this->assertStringNotContainsString($this->app->lang()->get('workspace.scope_timing'), $page);
+        } else {
+            $this->assertStringContainsString('PostgreSQL', $page);
+            $this->assertStringContainsString('5432', $page);
+        }
         $this->assertStringNotContainsString($data['confirmation'], $page);
-        $this->assertStringNotContainsString('1С Склад', implode('', $this->app->db()->column('SELECT details FROM audit_log')));
+        $this->assertStringNotContainsString($names[0], implode('', $this->app->db()->column('SELECT details FROM audit_log')));
         $this->login('owner');
         $this->assertSame(404, $this->get($this->base, ['operation' => $prepare])->status);
         $this->grant(['check']);

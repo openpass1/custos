@@ -42,6 +42,9 @@ public sealed class HelperProcessTests
         Assert.Equal(HelperStatus.NoSpace, Status());
         failure.Data[typeof(HelperFailure)] = HelperFailure.InvalidSnapshot;
         Assert.Equal(HelperStatus.InvalidSnapshot, Status());
+        failure.Data[typeof(HelperStatus)] = HelperStatus.CleanupFailed;
+        Assert.Equal(HelperStatus.CleanupFailed, Status(HelperStatus.Interrupted));
+        failure.Data.Remove(typeof(HelperStatus));
         failure.Data[typeof(HelperFailure)] = HelperFailure.CleanupFailed;
         Assert.Equal(HelperStatus.CleanupFailed, Status(HelperStatus.TimedOut));
         Assert.Equal(HelperStatus.CleanupFailed, Status(HelperStatus.Interrupted));

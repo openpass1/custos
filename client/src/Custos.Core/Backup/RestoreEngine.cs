@@ -640,6 +640,10 @@ public sealed partial class RestoreEngine(IRunLog log, Action<RestoreProgress>? 
     {
         request.WriteSession.Run(() =>
         {
+            if (planned.Database?.Engine == DbEngines.Sqlite && HasSqliteSidecar(planned.Destination))
+            {
+                throw new IOException(Messages.SnapshotSqliteSidecar);
+            }
             if (File.Exists(planned.Destination))
             {
                 File.SetAttributes(planned.Destination, FileAttributes.Normal);
