@@ -30,7 +30,7 @@
                     <?php endif ?></td>
                 <td><?php if ($c['result_at'] !== null && $c['status'] !== 'cancelled'): ?><span class="note"><?= e(fmt_time($c['result_at'])) ?></span><?php endif ?>
                     <?php if ((string) $c['result_message'] !== ''): ?><div class="<?= $c['status'] === 'done' ? 'note' : 'bad-text' ?>"><?= e((string) $c['result_message']) ?></div><?php endif ?></td>
-                <td><?php if ($c['status'] === 'queued'): ?>
+                <td><?php if ($c['status'] === 'queued' && ordinary_controls($agent)): ?>
                         <form method="post" action="<?= e(url('/agents/' . $agent['id'] . '/commands/' . $c['id'] . '/cancel')) ?>">
                             <?= csrf_field() ?><input type="hidden" name="back" value="<?= e($back) ?>">
                             <button type="submit" class="link"><?= e(t('commands.cancel')) ?></button>

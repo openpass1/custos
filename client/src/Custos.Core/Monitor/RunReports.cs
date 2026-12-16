@@ -87,6 +87,33 @@ public static class RunReports
         };
     }
 
+    /// <summary>Helper 2.0 reports expose counters and a bounded reason. Never forward a server
+    /// response, exception text, local paths or the log, even when a message starts with a known reason.</summary>
+    public static RunFinishBody FinishHelper(RunRecord record, BackupResult result)
+    {
+        ArgumentNullException.ThrowIfNull(record);
+        var report = Finish(record, result, null, application: true);
+        report.Destinations.Clear();
+        if (report.Status == RunStatuses.Success || report.Status == RunStatuses.Aborted && record.ErrorMessage is null)
+        {
+            return report;
+        }
+
+        // Resolve resources in the active language, without placeholders or string interpolation.
+        string[] reasons =
+        [
+            Messages.SnapshotRequired, Messages.SnapshotReviewRequired, Messages.SnapshotReviewChanged,
+            Messages.SnapshotHistory, Messages.SnapshotReplayFailed, Messages.SnapshotIsolation,
+            Messages.SnapshotConnect, Messages.SnapshotHostKey, Messages.SnapshotRefused, Messages.SnapshotPolicy,
+            Messages.SnapshotChanged, Messages.SnapshotUnsupported, Messages.SnapshotNoSpace, Messages.SnapshotNativeNoSpace,
+            Messages.SnapshotCreation, Messages.SnapshotLvmLost, Messages.SnapshotCleanup, Messages.SnapshotRead,
+            Messages.SnapshotInterrupted, Messages.SnapshotTransfer, Messages.SnapshotTimeout, Messages.SnapshotUnsafe,
+            Messages.SnapshotUnconfirmed, Messages.SnapshotDeadline, Messages.SnapshotLimit, Messages.SnapshotInvalid,
+        ];
+        report.ErrorMessage = Array.Find(reasons, text => text == record.ErrorMessage) ?? Messages.HelperCheckLog;
+        return report;
+    }
+
     /// <summary>The last lines of a text file, or null if it cannot be read.</summary>
     public static string? Tail(string file, int lines)
     {

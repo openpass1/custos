@@ -207,7 +207,7 @@ public sealed class SshNetConnector : ISshConnector
         {
             try
             {
-                if (command == SnapshotWire.Command)
+                if (command is SnapshotWire.Command or SnapshotSetup.InfoCommand)
                 {
 #if CUSTOS_LEGACY
                     throw new SshFailedException(Messages.SnapshotRefused);

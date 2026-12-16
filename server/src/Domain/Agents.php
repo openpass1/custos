@@ -62,12 +62,13 @@ final class Agents
                 $this->db->exec(
                     'UPDATE agents SET hostname = ?, machine_guid = ?, os = ?, agent_version = ?, edition = ?, linux_client = ?,
                                        cloud_destinations = ?, remote_restore = ?, schedule_edit = ?, time_zone = ?, last_ip = ?,
-                                       application_version = ?, application_checks = NULL
+                                       application_version = ?, application_checks = NULL, workspace = NULL, workspace_revoked = 0
                      WHERE id = ?',
                     [$info['hostname'], $info['machine_guid'], $info['os'], $info['agent_version'], $info['edition'] ?? '', self::linuxClient($info),
                      $cloudDestinations, $remoteRestore, (bool) ($info['schedule_edit'] ?? false), $info['time_zone'], $ip, ApplicationTasks::version($info), $existing['id']]
                 );
                 $this->cancelApplicationCommands($existing['id']);
+                Workspace::invalidate($this->db, $existing['id']);
                 return $existing;
             }
             $previous = $this->db->one(
@@ -103,10 +104,12 @@ final class Agents
     {
         $this->monitor->presence($id, $status, time());
         $version = ApplicationTasks::version($hb);
+        $caps = self::isLinux($hb) ? WorkspaceProtocol::capabilities($hb['workspace'] ?? null) : null;
         $this->db->exec(
             'UPDATE agents SET last_heartbeat_at = ?, last_ip = ?, os = COALESCE(?, os), agent_version = ?, edition = ?, linux_client = ?, cloud_destinations = ?, remote_restore = ?,
                                schedule_edit = ?, sevenzip_version = ?, time_zone = ?, service_started_at = ?, state = ?, running = ?, queue = ?, task_path_checks = ?,
-                               application_version = ?, application_checks = CASE WHEN config_revision = ? THEN ? ELSE NULL END
+                               application_version = ?, application_checks = CASE WHEN config_revision = ? THEN ? ELSE NULL END, workspace = ?,
+                               workspace_managed = IF(?, 1, workspace_managed), workspace_revoked = ?
              WHERE id = ?',
             [
                 Time::now(), $ip, trim($hb['os'] ?? '') ?: null, $hb['agent_version'], $hb['edition'] ?? '', self::linuxClient($hb),
@@ -120,6 +123,8 @@ final class Agents
                 $version, $hb['config_revision'] ?? null,
                 $version === 1 && $status === 'approved' && isset($hb['application_checks'])
                     ? json_encode($hb['application_checks'], JSON_THROW_ON_ERROR) : null,
+                $caps && $status === 'approved' ? json_encode($caps, JSON_THROW_ON_ERROR) : null,
+                $caps !== null, $caps === null && $status === 'approved' && self::isLinux($hb) && ($hb['workspace_revoked'] ?? false),
                 $id,
             ]
         );
@@ -267,6 +272,8 @@ final class Agents
             }
             $this->db->exec('DELETE FROM agents WHERE id = ?', [$newId]);
             $this->cancelApplicationCommands($oldId);
+            Workspace::invalidate($this->db, $oldId);
+            $this->db->exec('DELETE FROM workspace_access WHERE agent_id = ?', [$oldId]);
             // Restore and guarded schedule commands belong to the previous registration, even though task history moves across.
             $this->db->exec("UPDATE commands SET status = 'cancelled', result_at = ?
                 WHERE agent_id = ? AND (kind LIKE 'restore.%' OR kind = 'task.schedule') AND status IN ('queued', 'delivered')", [Time::now(), $oldId]);
@@ -276,7 +283,7 @@ final class Agents
                         hostname = ?, machine_guid = ?, public_key = ?, key_sha256 = ?, key_fingerprint = ?, os = ?,
                         agent_version = ?, edition = ?, linux_client = ?, cloud_destinations = ?, remote_restore = ?, schedule_edit = ?, time_zone = ?, last_ip = ?, last_heartbeat_at = ?,
                         service_started_at = ?, state = ?, running = ?, queue = ?, task_path_checks = ?, config_revision = NULL,
-                        application_version = ?, application_checks = NULL
+                        application_version = ?, application_checks = NULL, workspace = NULL, workspace_revoked = 0
                  WHERE id = ?",
                 [
                     $newId, Time::now(), $new['hostname'], $new['machine_guid'], $new['public_key'], $new['key_sha256'],
@@ -303,8 +310,9 @@ final class Agents
     {
         if ($disabled) {
             // Problems of a disabled machine close (6.7), and nothing is expected from it any more.
-            $this->db->exec("UPDATE agents SET status = 'disabled', application_checks = NULL WHERE id = ? AND status = 'approved'", [$id]);
+            $this->db->exec("UPDATE agents SET status = 'disabled', application_checks = NULL, workspace = NULL, workspace_revoked = 0 WHERE id = ? AND status = 'approved'", [$id]);
             $this->cancelApplicationCommands($id);
+            Workspace::invalidate($this->db, $id);
             $this->monitor->sweep($id, time());
         } elseif ($this->db->exec("UPDATE agents SET status = 'approved' WHERE id = ? AND status = 'disabled'", [$id]) > 0) {
             $this->monitor->watchFrom($id, null, time());

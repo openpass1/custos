@@ -40,13 +40,16 @@ $post = function (string $action, string $label, string $class, ?string $iconNam
 <div data-part="head">
 <div class="page-head">
     <h1><?= e($name) ?>
-        <button type="button" class="icon-button" data-dialog="agent-rename" title="<?= e(t('agents.action.rename')) ?>" aria-label="<?= e(t('agents.action.rename')) ?>"><?= icon('pencil') ?></button>
+        <?php if (!$limited): ?><button type="button" class="icon-button" data-dialog="agent-rename" title="<?= e(t('agents.action.rename')) ?>" aria-label="<?= e(t('agents.action.rename')) ?>"><?= icon('pencil') ?></button><?php endif ?>
         <?php if ($pending): ?><?= badge('pending') ?>
         <?php elseif ($status === 'disabled'): ?><?= badge('disabled') ?>
         <?php else: ?><?= $online ? badge('online') : badge('offline') ?><?php endif ?>
     </h1>
     <div class="page-tools">
-        <?php if ($pending): ?>
+        <?php if ($limited): ?>
+            <?php if ($workspace !== null): ?><a class="button-link" href="<?= e(url($base . '/workspace')) ?>"><?= icon('folder') ?><?= e(t('workspace.title')) ?></a><?php endif ?>
+            <span class="note"><?= e(t('workspace.limited')) ?></span>
+        <?php elseif ($pending): ?>
             <?= $post('approve', t($replaces === null ? 'agents.action.approve' : 'agents.action.approve_new'), '', 'check') ?>
             <?php if ($replaces !== null): ?>
                 <?= $post('replace', t('agents.action.replace', ['name' => Agents::name($replaces)]), 'secondary', null,
@@ -59,6 +62,9 @@ $post = function (string $action, string $label, string $class, ?string $iconNam
                     <span class="note"><?= e(t('tasks.read_only')) ?></span>
                 <?php else: ?>
                     <a class="button-link primary" href="<?= e(url($base . '/tasks/new')) ?>"><?= icon('plus') ?><?= e(t('agent.action.add_task')) ?></a>
+                <?php endif ?>
+                <?php if ($workspace !== null): ?>
+                    <a class="button-link" href="<?= e(url($base . '/workspace')) ?>"><?= icon('folder') ?><?= e(t('workspace.title')) ?></a>
                 <?php endif ?>
                 <a class="button-link" href="<?= e(url($base . '/settings')) ?>"><?= icon('sliders') ?><?= e(t('agent.action.settings')) ?></a>
             <?php else: ?>
@@ -106,14 +112,14 @@ $post = function (string $action, string $label, string $class, ?string $iconNam
 <?php elseif ($status === 'disabled'): ?>
     <div class="alert alert-muted"><?= e(t('agent.disabled.hint')) ?></div>
 <?php endif ?>
-<?php if ($agentOld): ?>
+<?php if ($agentOld && !$limited): ?>
     <div class="alert alert-info with-action">
         <span><?= e(t('agent.update.available', ['version' => $currentVersion['version'], 'have' => (string) $agent['agent_version'] !== '' ? $agent['agent_version'] : '—'])) ?></span>
         <?= $post('update', t('agent.action.update', ['version' => $currentVersion['version']]), 'secondary', 'refresh',
             t('agent.confirm.update', ['version' => $currentVersion['version']])) ?>
     </div>
 <?php endif ?>
-<?php if ($sevenZipOld): ?>
+<?php if ($sevenZipOld && !$limited): ?>
     <div class="alert alert-info with-action">
         <span><?= e(t('agent.sevenzip.available', ['version' => $latestSevenZip['version'], 'have' => $agent['sevenzip_version'] ?? '—'])) ?></span>
         <?= $post('sevenzip', t('agent.action.sevenzip', ['version' => $latestSevenZip['version']]), 'secondary', 'refresh',
@@ -161,7 +167,7 @@ $post = function (string $action, string $label, string $class, ?string $iconNam
         <p class="note"><?= e(t('agents.rereg', ['name' => Agents::name($replaces)])) ?>
             <a href="<?= e(url('/agents/' . $replaces['id'])) ?>"><?= e(t('agent.open_old')) ?></a></p>
     <?php endif ?>
-    <?php if ($credentials !== []): ?>
+    <?php if (!$limited && $credentials !== []): ?>
         <h3><?= e(t('agent.credentials')) ?></h3>
         <div class="table-wrap">
             <table>

@@ -11,6 +11,7 @@ using Custos.Core.Json;
 using Custos.Core.Model;
 using Custos.Core.Updates;
 using Custos.Gui;
+using Custos.Desktop;
 
 namespace Custos.Mac.Gui;
 
@@ -98,6 +99,9 @@ internal sealed class SettingsWindow : Window
         removePassword.OnClick(RemovePasswordAsync, ShowError);
         var addAccount = Ui.Tonal("person_add", Strings.ButtonAddAccount, () => { });
         addAccount.OnClick(AddAccountAsync, ShowError);
+        var snapshot = Ui.Tonal("lan", DesktopStrings.SnapshotManage, () => { });
+        snapshot.OnClick(() => SnapshotSourceDialog.OpenAsync(this, monitor, manage: true), ShowError);
+        snapshot.IsVisible = _isAdmin;
         _editAccount = Ui.Text(Strings.ButtonEdit, () => { });
         _editAccount.OnClick(EditAccountAsync, ShowError);
         _deleteAccount = Ui.Text(Strings.ButtonRemove, () => { });
@@ -134,7 +138,8 @@ internal sealed class SettingsWindow : Window
                 Ui.Title(Strings.SettingsAccounts),
                 Ui.Note(MacStrings.SettingsAccountsNote),
                 _accounts,
-                Ui.Actions(addAccount, _editAccount, _deleteAccount))),
+                Ui.Actions(addAccount, _editAccount, _deleteAccount),
+                snapshot)),
             (Strings.SettingsRights, "shield", Ui.Page(
                 Ui.Title(Strings.SettingsRights),
                 _allowAll,

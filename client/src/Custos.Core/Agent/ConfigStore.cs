@@ -197,10 +197,7 @@ public sealed partial class ConfigStore
         ArgumentNullException.ThrowIfNull(task);
         lock (_lock)
         {
-            if (_tasks.ConfigRevision != expectedConfigRevision)
-            {
-                throw new ConfigException(Messages.NotAllowed) { IsConflict = true };
-            }
+            CheckConfigRevision(expectedConfigRevision);
             bool strict = ApplicationPolicy.IsStrict(task.Application);
             if (task.Application is not { } reference || !strict && !ApplicationPolicy.IsLogical(reference)
                 || !Guid.TryParseExact(task.Id, "D", out _)
@@ -223,34 +220,39 @@ public sealed partial class ConfigStore
         }
     }
 
-    private TaskChange SaveTaskCore(TaskDefinition task, int? baseRevision, string updatedBy, DateTimeOffset now, bool application)
+    // Both preview and commit take this path under _lock. Only a fresh approval can change
+    // a protected task. In particular removing the reference from the submitted copy is not an edit.
+    private (TaskDefinition Copy, TaskDefinition? Existing) PrepareTask(TaskDefinition task, int? baseRevision, bool application, bool snapshot)
+    {
+        var copy = task.Clone();
+        Normalize(copy);
+        Validate(copy, application: application, snapshot: snapshot);
+        var existing = Find(copy.Id);
+        if (existing is not null && baseRevision is null)
+        {
+            throw new ConfigException(Messages.Format(Messages.ConfigTaskExists, existing.Name)) { IsConflict = true };
+        }
+
+        if (existing is null && baseRevision is not null)
+        {
+            throw new ConfigException(Messages.ConfigTaskGone) { IsNotFound = true };
+        }
+
+        if (existing is not null && existing.Revision != baseRevision)
+        {
+            throw new ConfigException(Messages.Format(Messages.ConfigTaskChanged, existing.UpdatedBy ?? "?")) { IsConflict = true };
+        }
+
+        return (copy, existing);
+    }
+
+    private TaskChange SaveTaskCore(TaskDefinition task, int? baseRevision, string updatedBy, DateTimeOffset now, bool application,
+        Action<TaskDefinition>? beforeWrite = null)
     {
         ArgumentNullException.ThrowIfNull(task);
         lock (_lock)
         {
-            var copy = task.Clone();
-            Normalize(copy);
-            Validate(copy);
-            var existing = Find(copy.Id);
-            if ((copy.Application is not null) != application || existing is not null && (existing.Application is not null) != application)
-            {
-                throw new ConfigException(Messages.NotAllowed);
-            }
-            if (existing is not null && baseRevision is null)
-            {
-                throw new ConfigException(Messages.Format(Messages.ConfigTaskExists, existing.Name)) { IsConflict = true };
-            }
-
-            if (existing is null && baseRevision is not null)
-            {
-                throw new ConfigException(Messages.ConfigTaskGone) { IsNotFound = true };
-            }
-
-            if (existing is not null && existing.Revision != baseRevision)
-            {
-                throw new ConfigException(Messages.Format(Messages.ConfigTaskChanged, existing.UpdatedBy ?? "?")) { IsConflict = true };
-            }
-
+            var (copy, existing) = PrepareTask(task, baseRevision, application, snapshot: beforeWrite is not null);
             copy.Revision = (existing?.Revision ?? 0) + 1;
             copy.UpdatedAt = Truncate(now);
             copy.UpdatedBy = updatedBy;
@@ -265,6 +267,15 @@ public sealed partial class ConfigStore
                 tasks.Add(copy);
             }
 
+            if (beforeWrite is not null)
+            {
+                var previous = _tasks;
+                beforeWrite(copy.Clone());
+                if (!ReferenceEquals(previous, _tasks))
+                {
+                    throw new ConfigException(Messages.NotAllowed) { IsConflict = true };
+                }
+            }
             WriteTasks(tasks);
             return new TaskChange(copy.Clone(), existing?.Clone());
         }
@@ -282,7 +293,7 @@ public sealed partial class ConfigStore
                 return null;
             }
 
-            if (existing.Application is not null && !allowApplication)
+            if (IsProtected(existing) && !allowApplication)
             {
                 throw new ConfigException(Messages.NotAllowed);
             }
@@ -297,7 +308,9 @@ public sealed partial class ConfigStore
     /// exported tasks): ids are kept, so the sets made before are found again. A task with an id already here replaces it;
     /// an account with an id already here stays as it is and only takes a secret it does not have.
     /// </param>
-    public List<TaskChange> Import(IReadOnlyList<TaskDefinition> tasks, IReadOnlyList<(Credential Credential, string? Password)> credentials, string updatedBy, DateTimeOffset now, bool keepIds = false)
+    /// <param name="cloudApps">Optional cloud drive applications from the same export, applied only after validation.</param>
+    public List<TaskChange> Import(IReadOnlyList<TaskDefinition> tasks, IReadOnlyList<(Credential Credential, string? Password)> credentials,
+        string updatedBy, DateTimeOffset now, bool keepIds = false, Cloud.CloudAppsFile? cloudApps = null)
     {
         ArgumentNullException.ThrowIfNull(tasks);
         ArgumentNullException.ThrowIfNull(credentials);
@@ -308,6 +321,14 @@ public sealed partial class ConfigStore
             {
                 var copy = CopyCredential(credential);
                 ValidateCredential(copy);
+                if (IsSnapshotKey(copy) || IsSnapshotKey(copy.Id))
+                {
+                    throw new ConfigException(Messages.HelperLocalOnly);
+                }
+                if (ProtectedCredential(copy.Id))
+                {
+                    throw new ConfigException(Messages.NotAllowed);
+                }
                 int index = stored.FindIndex(c => string.Equals(c.Credential.Id, copy.Id, StringComparison.OrdinalIgnoreCase));
                 if (index < 0)
                 {
@@ -316,10 +337,6 @@ public sealed partial class ConfigStore
                 }
 
                 var existing = stored[index];
-                if (ApplicationUsesCredential(copy.Id))
-                {
-                    throw new ConfigException(Messages.NotAllowed);
-                }
                 if (!keepIds || existing.Credential.Kind != copy.Kind)
                 {
                     throw new ConfigException(Messages.Format(Messages.ConfigCredentialExists, copy.DisplayName)) { IsConflict = true };
@@ -342,10 +359,6 @@ public sealed partial class ConfigStore
                 Validate(copy, known);
                 int index = list.FindIndex(t => string.Equals(t.Id, copy.Id, StringComparison.OrdinalIgnoreCase));
                 var previous = keepIds && index >= 0 && !imported.Contains(copy.Id) ? list[index] : null;
-                if (copy.Application is not null || previous?.Application is not null)
-                {
-                    throw new ConfigException(Messages.NotAllowed);
-                }
                 if (previous is null && index >= 0)
                 {
                     copy.Id = TaskDefinition.NewId();
@@ -367,6 +380,10 @@ public sealed partial class ConfigStore
                 changes.Add(new TaskChange(copy.Clone(), previous?.Clone()));
             }
 
+            if (keepIds && cloudApps is not null)
+            {
+                TakeCloudApps(cloudApps);
+            }
             // Accounts first: a task must never point to an account that is not stored.
             WriteCredentials(stored, bump: false);
             WriteTasks(list);
@@ -501,11 +518,13 @@ public sealed partial class ConfigStore
             ValidateCredential(copy);
             var list = new List<StoredCredential>(_credentials.Credentials);
             var existing = FindCredential(copy.Id);
-            if (ApplicationUsesCredential(copy.Id))
+            if (IsSnapshotKey(copy) || ProtectedCredential(copy.Id))
             {
                 throw new ConfigException(Messages.NotAllowed);
             }
-            if (copy.Kind == CredentialKinds.SshKey && (existing?.Credential.Kind != CredentialKinds.SshKey || password is not null))
+            if ((copy.Kind == CredentialKinds.SshKey || existing?.Credential.Kind == CredentialKinds.SshKey)
+                && (copy.Kind != existing?.Credential.Kind || password is not null
+                    || copy.PublicKey is not null && copy.PublicKey != existing?.Credential.PublicKey))
             {
                 // The private key is made by the agent and never comes in from outside (CUSTOS-remote-pull.md 4.1).
                 throw new ConfigException(Messages.ConfigSshKeyOnlyMade);
@@ -580,12 +599,18 @@ public sealed partial class ConfigStore
 
     /// <summary>The password of an account, or null if it has none.</summary>
     /// <exception cref="ConfigException">No such account, or its password cannot be decrypted on this machine.</exception>
-    public string? GetPassword(string credentialId)
+    public string? GetPassword(string credentialId) => ReadSecret(credentialId, ssh: false);
+
+    private string? ReadSecret(string credentialId, bool ssh)
     {
         StoredCredential stored;
         lock (_lock)
         {
             stored = FindCredential(credentialId) ?? throw new ConfigException(Messages.CredentialNotFound) { IsNotFound = true };
+            if (ssh ? stored.Credential.Kind != CredentialKinds.SshKey : IsSnapshotKey(stored.Credential))
+            {
+                throw new ConfigException(Messages.NotAllowed);
+            }
         }
 
         if (stored.SecretDpapi is null)
@@ -639,7 +664,7 @@ public sealed partial class ConfigStore
     /// <exception cref="ConfigException">No such key, or it cannot be decrypted on this machine.</exception>
     public byte[] GetSshKey(string credentialId)
     {
-        string? secret = GetPassword(credentialId);
+        string? secret = ReadSecret(credentialId, ssh: true);
         try
         {
             byte[] seed = secret is null ? [] : Convert.FromBase64String(secret);
@@ -701,8 +726,10 @@ public sealed partial class ConfigStore
         return kinds;
     }
 
-    private void Validate(TaskDefinition task, Dictionary<string, string>? knownCredentials = null)
+    private void Validate(TaskDefinition task, Dictionary<string, string>? knownCredentials = null, bool application = false, bool snapshot = false)
     {
+        ValidateAuthority(task, application, snapshot);
+
         if (string.IsNullOrWhiteSpace(task.Name))
         {
             throw new ConfigException(Messages.ConfigNameRequired);

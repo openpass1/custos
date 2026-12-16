@@ -16,17 +16,22 @@ internal static partial class StrictLvmSnapshot
         return output.TrimEnd('\n');
     }
 
-    private static void CheckZfs(Lease lease, SourcePolicy? policy)
+    private static void CheckDatasetName(string dataset)
     {
         // A single, literal filesystem name. In particular no option, snapshot, bookmark,
         // comma list or snapshot range may reach zfs destroy.
-        string dataset = lease.OriginName;
         if (dataset.Length is 0 or > 255 || !char.IsAsciiLetter(dataset[0])
             || dataset.Split('/').Any(s => s is "" or "." or ".."
                 || !s.All(c => char.IsAsciiLetterOrDigit(c) || c is '_' or '-' or '.' or ':')))
         {
             throw new IOException("Invalid ZFS dataset name.");
         }
+    }
+
+    private static void CheckZfs(Lease lease, SourcePolicy? policy)
+    {
+        string dataset = lease.OriginName;
+        CheckDatasetName(dataset);
         bool found = false;
         string listing = QueryZfs("list", "-H", "-p", "-r", "-t", "filesystem", "-o", "name,guid,mountpoint", dataset);
         foreach (string line in listing.Split('\n'))

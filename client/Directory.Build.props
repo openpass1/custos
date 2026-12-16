@@ -35,6 +35,8 @@
 
   <PropertyGroup Condition="'$(CustosLegacy)' != 'true'">
     <CustosTargetFramework>net11.0</CustosTargetFramework>
+    <!-- Opt-in only for installed-service smoke tests of the modern packages. -->
+    <DefineConstants Condition="'$(CustosCheckInstalledParser)' == 'true'">$(DefineConstants);CUSTOS_CHECK_INSTALLED_PARSER</DefineConstants>
     <CustosWindowsTargetFramework>net11.0-windows</CustosWindowsTargetFramework>
     <CustosRuntimeIdentifier>win-x64</CustosRuntimeIdentifier>
     <!-- 64-bit Intel/AMD only (7z.dll x64). Built elsewhere (the macOS client, tests on Linux) the assemblies stay

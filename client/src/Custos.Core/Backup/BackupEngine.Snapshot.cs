@@ -139,6 +139,7 @@ public sealed partial class BackupEngine
             run.Result.Remote!.FilesDeleted = remote.FilesDeleted;
         }
         CheckSnapshotChanges(run);
+        run.Request.SnapshotGuard?.Invoke();
         run.Result.SourceVolumeBytes = run.Result.SourceBytes;
         lock (_sync)
         {

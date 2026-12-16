@@ -64,7 +64,7 @@ final class Templates
      */
     public function save(?int $id, array $task, array $credentials, string $login): int
     {
-        if (isset($task['application'])) {
+        if ((isset($task['application']) || Workspace::protectedDefinition($task))) {
             throw new \InvalidArgumentException('application.local');
         }
         $refs = TaskForm::credentialRefs($task);
@@ -170,7 +170,7 @@ final class Templates
     {
         $map = fn(string $id) => self::machineId($template, $agentId, $id);
         $task = $template['task'];
-        if (isset($task['application'])) {
+        if ((isset($task['application']) || Workspace::protectedDefinition($task))) {
             throw new \InvalidArgumentException('application.local');
         }
         $task['id'] = $map((string) $template['uuid']);
@@ -210,6 +210,8 @@ final class Templates
             $command = null;
             if ($agent['status'] !== 'approved') {
                 $error = ['key' => 'templates.apply.not_approved', 'params' => []];
+            } elseif (!empty($agent['workspace_managed']) && empty($user['workspace_owner'])) {
+                $error = ['key' => 'workspace.denied', 'params' => []];
             } elseif (TaskEdits::remoteEditOff($agent)) {
                 $error = ['key' => 'templates.apply.remote_edit_off', 'params' => []];
             } elseif (($reason = TaskForm::editError($template['task'], $agent['edition'] ?? '')) !== null) {

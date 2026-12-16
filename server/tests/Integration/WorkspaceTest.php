@@ -1,0 +1,363 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Custos\Tests\Integration;
+
+use Custos\App;
+use Custos\Domain\Commands;
+use Custos\Domain\RegistrationKey;
+use Custos\Domain\TaskForm;
+use Custos\Domain\WorkspaceProtocol;
+use Custos\Http\Request;
+use Custos\Http\Response;
+use Custos\Infra\Config;
+use Custos\Infra\Crypto;
+use Custos\Infra\Time;
+use Custos\Tests\TestEnv;
+use Custos\Tools\AgentClient;
+use PHPUnit\Framework\Attributes\RunTestsInSeparateProcesses;
+use PHPUnit\Framework\TestCase;
+
+/** Real web handlers and session, approved agent and signed responses. HTTPS is supplied by the test transport. */
+#[RunTestsInSeparateProcesses]
+final class WorkspaceTest extends TestCase
+{
+    private App $app;
+    private AgentClient $client;
+    private string $base;
+    private string $revision;
+    private int $operator;
+    private const PASSWORD = 'test-panel-password';
+
+    protected function setUp(): void
+    {
+        TestEnv::app($this);
+        $url = 'https://custos.test';
+        $app = $this->app = new App(Config::fromArray(['url' => $url] + TestEnv::config(), dirname(__DIR__, 2)));
+        $app->users()->create('owner', self::PASSWORD);
+        $this->operator = $app->users()->create('operator', self::PASSWORD);
+        $client = $this->client = new AgentClient($url, TestEnv::agentKey(1), null, null, TestEnv::transport($app));
+        $code = RegistrationKey::code($app->settings()->get('registration_key'), $app->keys()->fingerprint());
+        $registered = $client->register($code, ['hostname' => 'EXEC-01', 'machine_guid' => Crypto::uuid4(), 'edition' => 'linux',
+            'os' => 'Ubuntu 24.04', 'agent_version' => '2.0.0', 'time_zone' => 'UTC']);
+        $this->assertTrue($registered['ok'], $registered['reason']);
+        $app->agents()->approve($client->agentId);
+        $this->base = '/agents/' . $client->agentId . '/workspace';
+        $this->revision = hash('sha256', 'local grant');
+        $this->heartbeat();
+        $this->config(1, []);
+        $this->login('owner');
+    }
+
+    protected function tearDown(): void
+    {
+        if (session_status() === PHP_SESSION_ACTIVE) {
+            session_destroy();
+        }
+    }
+
+    private function config(int $revision, array $tasks): void
+    {
+        $result = $this->client->call('POST', 'agent/config', [
+            'config_revision' => $revision, 'settings' => ['allow_remote_edit' => true], 'credentials' => [],
+            'tasks' => $tasks, 'deleted_task_ids' => [], 'changed' => [], 'overwritten' => [],
+        ]);
+        $this->assertTrue($result->ok(), $result->describe());
+    }
+
+    private function heartbeat(array $override = []): array
+    {
+        $res = $this->client->call('POST', 'agent/heartbeat', $override + [
+            'agent_version' => '2.0.0', 'edition' => 'linux', 'config_revision' => 1, 'state' => 'idle',
+            'time_zone' => 'UTC', 'running' => null, 'queue' => [],
+            'workspace' => ['version' => 1, 'revision' => $this->revision, 'browse' => true, 'check' => true, 'helper' => true],
+        ]);
+        $this->assertTrue($res->ok(), $res->describe());
+        return $res->data()['commands'];
+    }
+
+    private function get(string $path, array $query = [], bool $https = true): Response
+    {
+        $response = $this->app->handle(new Request('GET', $path, https: $https, query: $query));
+        $this->assertNotSame(500, $response->status, $response->body);
+        return $response;
+    }
+
+    private function post(string $path, array $data = [], bool $https = true): Response
+    {
+        $data += ['_csrf' => $_SESSION['csrf']];
+        $response = $this->app->handle(new Request('POST', $path, https: $https, post: $data));
+        $this->assertNotSame(500, $response->status, $response->body);
+        return $response;
+    }
+
+    private function login(string $name): void
+    {
+        if (isset($_SESSION['user_id'])) {
+            $this->post('/logout');
+        }
+        $this->get('/login');
+        $this->assertSame(303, $this->post('/login', ['login' => $name, 'password' => self::PASSWORD])->status);
+    }
+
+    private function send(string $action, array $data = []): string
+    {
+        $response = $this->post($this->base . '/' . $action,
+            $data + ['revision' => $this->revision, 'request_id' => Crypto::uuid4(), 'current' => self::PASSWORD]);
+        $this->assertSame(303, $response->status, $response->body);
+        $this->assertStringStartsWith($this->base . '?operation=', $response->headers['Location'], json_encode($_SESSION['flash'] ?? []));
+        return explode('=', $response->headers['Location'])[1];
+    }
+
+    private function reply(string $id, array $data, int $expected = 200, string $status = 'done'): void
+    {
+        $res = $this->client->call('POST', "agent/commands/$id/result", [
+            'status' => $status, 'workspace' => $data + ['revision' => $this->revision], 'message' => 'NEVER-LOG',
+        ]);
+        $this->assertSame($expected, $res->status, $res->describe());
+    }
+
+    private function grant(array $rights): void
+    {
+        $res = $this->post($this->base . '/grant', ['user_id' => (string) $this->operator, 'revision' => $this->revision,
+            'current' => self::PASSWORD] + array_fill_keys($rights, '1'));
+        $this->assertSame(303, $res->status, $res->body);
+    }
+
+    public function testRealRoutesExplicitConsentNoReplayOrUnprivilegedAccess(): void
+    {
+        $this->assertStringContainsString($this->base, $this->get('/agents/' . $this->client->agentId)->body);
+        $this->assertStringContainsString('workspace/list', $this->get($this->base)->body);
+        $this->assertSame(403, $this->get($this->base, https: false)->status);
+        $this->assertSame(403, $this->post($this->base . '/check', ['path' => '/srv'], false)->status);
+        $this->assertSame(400, $this->post($this->base . '/list', ['_csrf' => 'invalid'])->status);
+        $this->assertSame(403, $this->post($this->base . '/grant', ['current' => 'bad'])->status);
+        $this->login('operator');
+        $this->assertSame(403, $this->get($this->base)->status);
+        foreach (['grant', ...WorkspaceProtocol::ACTIONS] as $action) {
+            $this->assertSame(403, $this->post($this->base . '/' . $action, ['revision' => $this->revision])->status, $action);
+        }
+        $this->assertSame(403, $this->post('/users/1/password', ['password' => 'new-password'])->status);
+        $this->assertSame(403, $this->post('/users/1/disable')->status);
+        $this->login('owner');
+        $this->grant(['browse']);
+        $this->login('operator');
+        $this->assertSame(403, $this->post($this->base . '/grant')->status);
+        $this->assertSame(403, $this->post($this->base . '/check')->status);
+
+        $form = ['path' => '/srv', 'request_id' => Crypto::uuid4()];
+        $id = $this->send('list', $form);
+        $this->assertSame($id, $this->send('list', $form));
+        $this->assertSame([], $this->app->commands()->forAgent($this->client->agentId));
+        $this->assertFalse($this->app->commands()->cancel($this->client->agentId, $id));
+        $this->reply($id, ['entries' => [], 'truncated' => false], 400);
+        $first = $this->heartbeat();
+        $this->assertCount(1, $first);
+        $this->assertSame($first, $this->heartbeat(), 'A dropped heartbeat must not allocate another operation.');
+        $this->assertSame($id, $first[0]['id']);
+        $this->assertSame(['revision' => $this->revision, 'path' => '/srv'], $first[0]['payload']);
+        $this->reply($id, ['entries' => [['name' => 'x', 'path' => '/elsewhere/x']], 'truncated' => false], 400);
+        $this->reply($id, ['entries' => [['name' => '<demo>', 'path' => '/srv/<demo>']], 'truncated' => true]);
+        $this->reply($id, ['entries' => [], 'truncated' => false]);
+        $this->assertSame([], $this->heartbeat());
+        $this->assertSame($id, $this->send('list', $form));
+        $page = $this->get($this->base, ['operation' => $id])->body;
+        $this->assertStringContainsString('/srv/&lt;demo&gt;', $page);
+        $this->assertStringNotContainsString('NEVER-LOG', $page);
+        $this->assertNull($this->app->commands()->find($id)['result_message']);
+        $this->assertStringNotContainsString('/srv', json_encode($this->app->db()->column('SELECT details FROM audit_log')));
+        $waiting = $this->send('list', ['path' => '']);
+        $this->login('owner');
+        $this->assertSame(404, $this->get($this->base, ['operation' => $id])->status);
+        $this->grant([]);
+        $this->assertSame([], $this->heartbeat());
+        $this->assertSame('cancelled', $this->app->commands()->find($waiting)['status']);
+        $this->assertNull($this->app->commands()->find($id)['result_data']);
+    }
+
+    public function testCheckIsIndependentOfListingsAndRevocationIsRechecked(): void
+    {
+        $agentId = $this->client->agentId;
+        $commands = $this->app->commands();
+        $form = ['revision' => $this->revision, 'request_id' => Crypto::uuid4(), 'path' => '/srv/backup'];
+        foreach ([['path' => '/'], ['path' => '/srv/../etc'], ['path' => 'https://test'], ['destination' => '/srv'],
+            ['path' => '//mnt'], ['path' => "/srv/\n"], ['script' => 'invalid'], ['revision' => str_repeat('0', 64)]] as $extra) {
+            $this->post($this->base . '/check', $extra + $form);
+        }
+        $this->assertSame([], $this->heartbeat());
+        $id = $this->send('check', $form);
+        $this->post($this->base . '/check', ['path' => '/srv/else'] + $form);
+        $this->assertCount(1, $this->heartbeat());
+        $data = ['path' => '/srv/backup', 'volume' => hash('sha256', 'volume'), 'free_bytes' => 131072];
+        $this->reply($id, ['path' => '/different'] + $data, 400);
+        $this->reply($id, ['secret' => 'never'] + $data, 400);
+        $this->reply($id, $data);
+        $page = $this->get($this->base, ['operation' => $id])->body;
+        $this->assertStringContainsString($data['volume'], $page);
+        $this->assertStringContainsString('/srv/backup', $page);
+        $this->assertSame(0, $this->app->db()->value('SELECT COUNT(*) FROM tasks'));
+
+        $waiting = $this->send('check', ['path' => '/srv/backup']);
+        $this->heartbeat();
+        $this->app->db()->exec('UPDATE commands SET expires_at = ? WHERE id = ?', [Time::db(time() - 1), $waiting]);
+        $this->reply($waiting, $data, 400);
+        $commands->expire(time());
+        $this->assertSame('expired', $commands->find($waiting)['status']);
+        $this->assertSame([], $this->heartbeat());
+        $this->grant(['check']);
+        $this->login('operator');
+        $this->assertStringNotContainsString('workspace/list', $this->get($this->base)->body);
+        $id = $this->send('check', ['path' => '/srv/backup']);
+        $this->assertCount(1, $this->heartbeat());
+        $this->revision = hash('sha256', 'new permission');
+        $this->assertSame([], $this->heartbeat());
+        $this->assertSame('cancelled', $commands->find($id)['status']);
+        $this->reply($id, $data, 400);
+        $this->assertSame(403, $this->get($this->base)->status);
+        $this->login('owner');
+        $this->grant(['check']);
+        $this->post("/users/{$this->operator}/password", ['password' => self::PASSWORD]);
+        $this->assertNull($this->app->db()->value('SELECT user_id FROM workspace_access'));
+        $this->assertSame([], $this->heartbeat(['workspace' => null]));
+        $this->assertStringNotContainsString('workspace/check', $this->get($this->base)->body);
+        $this->assertSame(403, $this->post($this->base . '/check', $form)->status);
+        $this->assertSame([], $this->heartbeat(['edition' => '']));
+        $this->assertSame(403, $this->get($this->base)->status);
+        $this->expectException(\DomainException::class);
+        $commands->create($agentId, 'workspace.check', $form, 300);
+    }
+
+    public function testHelperConfirmationIsSingleUseScopedAndNeverAcceptsABrowserTask(): void
+    {
+        $grant = bin2hex(random_bytes(16));
+        $connection = ['id' => $grant, 'host' => 'db.test', 'root' => '/srv/data', 'port' => 22, 'confirmed' => true,
+            'host_key_sha256' => 'SHA256:' . str_repeat('a', 43), 'mount' => '/', 'file_system' => 'ext4', 'checked_utc' => '2026-02-14T12:06:54Z'];
+        $this->grant(['helper', 'check']);
+        $list = $this->send('connections');
+        $helper = $this->heartbeat()[0]['payload']['helper'];
+        $this->assertSame('list', $helper['action']);
+        $this->assertMatchesRegularExpression('/^[a-f0-9]{64}$/', $helper['operator_id']);
+        $this->reply($list, ['helper' => ['ok' => true, 'connections' => [$connection + ['credential_id' => 'NO']]]], 400);
+        $this->reply($list, ['helper' => ['ok' => true, 'connections' => [$connection]]]);
+        $this->assertStringContainsString('db.test', $this->get($this->base, ['operation' => $list])->body);
+        $options = ['connection_id' => $grant, 'name' => 'Почта', 'destination' => '/srv/backup', 'hour' => '-1'];
+        $form = ['revision' => $this->revision, 'request_id' => Crypto::uuid4()];
+        $this->post($this->base . '/plan', $form + $options + ['task' => '{}']);
+        $this->post($this->base . '/plan', $form + $options + ['operator_id' => 'forged']);
+        $this->assertSame([], $this->heartbeat());
+        $plan = $this->send('plan', $options);
+        $planCommand = $this->heartbeat()[0];
+        $this->assertSame($helper['operator_id'], $planCommand['payload']['helper']['operator_id']);
+        $token = bin2hex(random_bytes(16));
+        $data = ['ok' => true, 'confirmation' => $token, 'connection' => $connection, 'name' => 'Почта', 'destination' => '/srv/backup', 'hour' => -1];
+        $this->reply($plan, ['helper' => ['destination' => '/other'] + $data], 400);
+        $this->reply($plan, ['helper' => $data]);
+        $page = $this->get($this->base, ['operation' => $plan])->body;
+        $this->assertStringContainsString('/workspace/save', $page);
+        $this->assertStringNotContainsString($token, $page);
+        $this->assertStringNotContainsString($helper['operator_id'], $page);
+        $this->login('operator');
+        $this->assertSame(404, $this->get($this->base, ['operation' => $plan])->status);
+        $this->post($this->base . '/save', $form + ['parent' => $plan, 'current' => self::PASSWORD]);
+        $this->assertSame([], $this->heartbeat());
+        $this->login('owner');
+        $this->assertSame(403, $this->post($this->base . '/save', $form + ['parent' => $plan])->status);
+        $save = $this->send('save', $form + ['parent' => $plan]);
+        $this->assertSame($save, $this->send('save', $form + ['parent' => $plan]));
+        $this->assertSame($token, $this->heartbeat()[0]['payload']['helper']['confirmation']);
+        $taskId = Crypto::uuid4();
+        $this->reply($save, ['helper' => ['ok' => true, 'task_id' => $taskId]]);
+        $this->post($this->base . '/save', ['revision' => $this->revision, 'request_id' => Crypto::uuid4(), 'parent' => $plan, 'current' => self::PASSWORD]);
+        $this->assertSame([], $this->heartbeat());
+        $this->assertStringNotContainsString($token, json_encode($this->app->db()->all('SELECT * FROM commands')));
+        $this->assertStringNotContainsString($token, json_encode($this->app->db()->all('SELECT * FROM audit_log')));
+
+        $this->config(2, [['id' => $taskId, 'name' => 'Почта', 'enabled' => true, 'revision' => 1,
+            'workspace_helper' => true, 'sources' => [['snapshot_grant_id' => $grant]],
+            'schedule' => ['type' => 'daily', 'times' => ['06:00'], 'unknown' => 'never'],
+            'destinations' => [['path' => '/private']]]]);
+        $agent = $this->client->agentId;
+        $task = $this->app->tasks()->find($agent, $taskId);
+        $this->assertStringNotContainsString('private', $task['data']);
+        $this->assertStringNotContainsString('never', $task['data']);
+        $this->assertStringNotContainsString($grant, $task['data']);
+        $this->assertStringContainsString('06:00', $task['data']);
+        $this->assertSame('application.local', TaskForm::editError(json_decode($task['data'], true), 'linux'));
+        $this->assertStringContainsString('#helper-' . $taskId, $this->get("/agents/$agent/tasks/$taskId")->body);
+        foreach (['run', 'stop', 'delete', 'enable', 'disable'] as $action) {
+            $this->assertSame(403, $this->post("/agents/$agent/tasks/$taskId/$action")->status);
+        }
+        $this->login('operator');
+        $this->assertSame(403, $this->post($this->base . '/run', ['task_id' => $taskId, 'current' => self::PASSWORD] + $form)->status);
+        $this->login('owner');
+        $run = $this->send('run', ['task_id' => $taskId]);
+        $this->assertSame($taskId, $this->heartbeat()[0]['payload']['helper']['task_id']);
+        $this->reply($run, ['helper' => ['ok' => true]]);
+        $this->assertStringContainsString('/tasks/' . $taskId, $this->get($this->base, ['operation' => $run])->body);
+        $this->assertSame([], $this->heartbeat());
+    }
+
+    public function testOlderMutationPathsStayClosedUntilTwoPartyRelease(): void
+    {
+        $agent = $this->client->agentId;
+        $commands = $this->app->commands();
+        $owner = $this->app->users()->find(1);
+        $operator = $this->app->users()->find($this->operator);
+        $this->grant(['browse', 'check', 'helper']);
+        $group = $this->app->groups()->create('restricted');
+        $this->app->agents()->setGroup($agent, $group);
+        foreach (['/analytics/plan/apply', '/analytics/plan/undo', '/templates/1/apply'] as $path) {
+            $this->assertSame(403, $this->post($path, [], false)->status);
+        }
+        $this->login('operator');
+        $this->assertSame(403, $this->post("/groups/$group/delete")->status);
+        $this->assertSame(403, $this->post("/groups/$group/rename", ['name' => 'changed'])->status);
+        foreach (['/settings', '/install', "/agents/$agent/settings"] as $path) {
+            $this->assertSame(403, $this->get($path)->status);
+        }
+        foreach (['/settings', '/updates/upload', "/agents/$agent/disable", "/agents/$agent/tasks/new", "/agents/$agent/inventory",
+            "/agents/$agent/settings", $this->base . '/release'] as $path) {
+            $this->assertSame(403, $this->post($path)->status, $path);
+        }
+        $this->assertSame(403, $this->post($this->base . '/plan', ['revision' => $this->revision, 'request_id' => Crypto::uuid4(),
+            'hour' => '6', 'destination' => '/srv/backup', 'connection_id' => bin2hex(random_bytes(16)), 'name' => 'daily'])->status);
+        foreach (['task.upsert', 'settings.update', 'update.install', 'restore.start', 'inventory.refresh'] as $kind) {
+            try {
+                $commands->queue($agent, $kind, [], $operator);
+                $this->fail('Queued ' . $kind);
+            } catch (\DomainException $e) {
+                $this->assertSame('workspace.denied', $e->getMessage());
+            }
+        }
+        $this->assertSame([], $this->heartbeat());
+        $commands->queue($agent, 'inventory.refresh', [], $owner);
+        $wire = $this->heartbeat();
+        $this->assertSame('inventory.refresh', $wire[0]['kind']);
+        $this->assertSame($this->revision, $wire[0]['workspace_revision']);
+        $pending = $commands->queue($agent, 'inventory.refresh', [], $owner);
+        $this->revision = hash('sha256', 'rotated');
+        $this->assertSame([], $this->heartbeat());
+        $this->assertSame('cancelled', $commands->find($pending)['status']);
+        $this->login('owner');
+        $this->heartbeat(['workspace' => null]);
+        $this->assertSame(403, $this->post($this->base . '/release', ['current' => self::PASSWORD])->status);
+        $this->assertStringNotContainsString('workspace/release', $this->get($this->base)->body);
+        $this->heartbeat(['workspace' => null, 'workspace_revoked' => true]);
+        $this->assertStringContainsString('workspace/release', $this->get($this->base)->body);
+        $this->assertSame(403, $this->post($this->base . '/release')->status);
+        $this->app->db()->exec('UPDATE agents SET last_heartbeat_at = ? WHERE id = ?', [Time::db(time() - 180), $agent]);
+        $this->assertSame(403, $this->post($this->base . '/release', ['current' => self::PASSWORD])->status);
+        $this->heartbeat(['workspace' => null, 'workspace_revoked' => true]);
+        $this->assertSame(303, $this->post($this->base . '/release', ['current' => self::PASSWORD])->status);
+        $this->assertSame(0, $this->app->db()->value('SELECT COUNT(*) FROM workspace_access'));
+        $this->login('operator');
+        $this->assertSame(303, $this->post("/agents/$agent/inventory")->status);
+        $ordinary = $this->heartbeat(['workspace' => null]);
+        $this->assertSame('inventory.refresh', $ordinary[0]['kind']);
+        $this->assertArrayNotHasKey('workspace_revision', $ordinary[0]);
+        $ordinaryId = $commands->queue($agent, 'inventory.refresh', [], $operator);
+        $this->assertSame([], $this->heartbeat(), 'A command queued by a previous operator before opt-in must not execute.');
+        $this->assertSame('cancelled', $commands->find($ordinaryId)['status']);
+    }
+}

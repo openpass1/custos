@@ -4,6 +4,7 @@ using Avalonia.Layout;
 using Custos.Core;
 using Custos.Core.Archives.SevenZip;
 using Custos.Core.Backup;
+using Custos.Core.Ipc;
 using Custos.Core.Model;
 using Custos.Core.Scheduling;
 using Custos.Core.Text;
@@ -161,7 +162,15 @@ internal sealed class BasicPage : EditorPage
         _mirrorSafe.OnChange = () => _safeDays.IsEnabled = _mirrorSafe.On && _mirror.On;
         _name.OnChange = () => Context.SetShape(taskName: _name.Value);
         Context.ShapeChanged += (_, _) => ShowMirrorLocked();
-        Context.RemoteChanged += (_, _) => ShowMirrorLocked();
+        Context.RemoteChanged += (_, _) =>
+        {
+            _incremental.IsEnabled = _differential.IsEnabled = !Context.HasSnapshotSource;
+            if (Context.HasSnapshotSource)
+            {
+                _full.On = true;
+            }
+            ShowMirrorLocked();
+        };
         _forceEvery.OnChange = () =>
         {
             _forceEveryRuns.IsEnabled = _forceEvery.On;
@@ -292,7 +301,8 @@ internal sealed class BasicPage : EditorPage
     /// then it stays on, so that it can be seen, and saving says what to change.</summary>
     private void ShowMirrorLocked()
     {
-        string? reason = Context.HasRemoteSource ? Strings.MirrorRemoteNote
+        string? reason = Context.HasSnapshotSource ? DesktopStrings.SnapshotRules
+            : Context.HasRemoteSource ? Strings.MirrorRemoteNote
             : Context.Protecting is { } protecting ? Strings.Format(Strings.MirrorProtectedNote, TaskDescriber.Destination(protecting))
             : Context.CloudDrive is { } cloud ? Strings.Format(Strings.MirrorCloudNote, TaskDescriber.Destination(cloud))
             : null;
@@ -316,6 +326,8 @@ internal sealed class SourcesPage : EditorPage
     private readonly CardsItem _cards = new(Strings.ErrorNoSources);
     private readonly ButtonItem _add;
     private readonly ButtonItem _addLinux;
+    private readonly ButtonItem _addSnapshot;
+    private HelperConnection? _checked;
     private readonly NoteItem _remoteNote;
     private readonly SwitchItem _keepTopDir = new(Strings.KeepTopDir,
         Lines(Core.CustosEdition.IsLinux ? DesktopStrings.LinuxKeepTopDirHelp : Strings.KeepTopDirHelp));
@@ -341,20 +353,25 @@ internal sealed class SourcesPage : EditorPage
             Action = BrowseExcludedFolderAsync,
         };
         _add = ButtonItem.Of("add", Strings.SourceAddTitle, () => Safe.Run(AddSourceAsync));
-        _addLinux = ButtonItem.Of("dns", Strings.SourceAddLinux, () => Safe.Run(AddLinuxServerAsync));
+        _addLinux = ButtonItem.Of("dns", DesktopStrings.SnapshotBashAdd, () => Safe.Run(AddLinuxServerAsync));
+        _addSnapshot = new ButtonItem("dns", DesktopStrings.SnapshotAdd, () => SnapshotAsync(null))
+        {
+            IsVisible = Context.IsNew,
+            Failed = ex => Safe.Run(() => Dialogs.Show(Context.Owner, ex.Message)),
+        };
         Add(_cards);
-        Add(new RowItem(_add, _addLinux));
+        Add(new RowItem(_add, _addSnapshot, _addLinux));
         _remoteNote = Note(Strings.SourcesRemoteNote, visible: false);
         Add(_keepTopDir);
-        Heading(Strings.FiltersHeading);
-        Note(Strings.FiltersNote);
+        var heading = Heading(Strings.FiltersHeading);
+        var note = Note(Strings.FiltersNote);
         Add(_exclude);
         Add(_excludeDirs);
         Add(_skipHidden);
         Add(_skipSystem);
         Add(_skipTemp);
         Add(_include);
-        _fileOptions = [_keepTopDir, _exclude, _excludeDirs, _skipHidden, _skipSystem, _skipTemp, _include];
+        _fileOptions = [_keepTopDir, heading, note, _exclude, _excludeDirs, _skipHidden, _skipSystem, _skipTemp, _include];
         Context.CredentialsChanged += (_, _) => Fill();
     }
 
@@ -382,6 +399,13 @@ internal sealed class SourcesPage : EditorPage
         }
 
         task.Sources = [.. _sources];
+        if (Context.HasSnapshotSource)
+        {
+            // The grant covers the whole directory. Never suggest the disabled local filters take effect.
+            task.Filters = new TaskFilters { Exclude = [], SkipSystem = false, SkipTemp = false };
+            task.ForceFull = new ForceFullOptions();
+            return null;
+        }
         task.Layout.KeepTopDir = _keepTopDir.On;
         var filters = task.Filters;
         if (!string.Equals(_exclude.Text, string.Join("; ", filters.Exclude), StringComparison.Ordinal))
@@ -427,7 +451,7 @@ internal sealed class SourcesPage : EditorPage
 
     private CardItem Card(TaskSource source, int index)
     {
-        Action edit = () => Safe.Run(() => EditSourceAsync(index));
+        Action edit = () => Safe.Run(() => EditSourceAsync(index), ex => Safe.Run(() => Dialogs.Show(Context.Owner, ex.Message)));
         Action delete = () =>
         {
             _sources.RemoveAt(index);
@@ -435,6 +459,14 @@ internal sealed class SourcesPage : EditorPage
         };
         if (source.Kind == SourceKinds.Ssh)
         {
+            if (source.SnapshotGrantId is { } grant)
+            {
+                return new CardItem("dns", Describe.SnapshotSource(source), _checked?.Id == grant ? _checked.Root : source.User)
+                {
+                    Edit = edit,
+                    Delete = Context.IsNew ? delete : null,
+                };
+            }
             string key = Context.FindCredential(source.CredentialId)?.DisplayName ?? Strings.AccountUnknown;
             return new CardItem("dns", DesktopStrings.LinuxServer + " " + source.Host, source.Path + " · " + key) { Edit = edit, Delete = delete };
         }
@@ -462,18 +494,45 @@ internal sealed class SourcesPage : EditorPage
     private void UpdateButtons()
     {
         // A Linux server is the only source of its task (CUSTOS-remote-pull.md 4.1); the filters are custos-helper's.
-        bool remote = _sources.Any(s => s.Kind == SourceKinds.Ssh);
+        var server = _sources.FirstOrDefault(s => s.Kind == SourceKinds.Ssh);
+        Context.SetRemoteSource(server);
+        bool remote = Context.HasRemoteSource;
         _add.IsEnabled = !remote;
         _addLinux.IsEnabled = _sources.Count == 0;
-        _remoteNote.IsVisible = remote;
+        _addSnapshot.IsEnabled = _sources.Count == 0 && Context.Monitor.Status.Hello?.IsAdmin == true;
+        _remoteNote.Show(Context.HasSnapshotSource ? DesktopStrings.SnapshotRules
+            : remote ? DesktopStrings.SnapshotLive + Environment.NewLine + Strings.SourcesRemoteNote : null);
         foreach (var item in _fileOptions)
         {
             item.IsEnabled = !remote;
+            item.IsVisible = !Context.HasSnapshotSource;
         }
 
-        Context.HasRemoteSource = remote;
         Context.Reads = (_sources.Count > 0,
             _sources.Any(s => s.Kind is SourceKinds.Folder or SourceKinds.File && !SourceDialog.IsNetworkPath(s.Path)));
+    }
+
+    private async Task SnapshotAsync(int? index)
+    {
+        var original = index is { } i ? _sources.ElementAtOrDefault(i) : null;
+        if (index.HasValue ? original?.SnapshotGrantId is null : !Context.IsNew || _sources.Count != 0)
+        {
+            return;
+        }
+        if (await SnapshotSourceDialog.OpenAsync(Context.Owner, Context.Monitor, original) is not { Source: { } source } dialog)
+        {
+            return;
+        }
+        if (index is { } edit && ReferenceEquals(original, _sources.ElementAtOrDefault(edit)))
+        {
+            _sources[edit] = source;
+        }
+        else if (!index.HasValue && _sources.Count == 0)
+        {
+            _sources.Add(source);
+        }
+        _checked = dialog.Selected;
+        Fill();
     }
 
     private async Task AddLinuxServerAsync()
@@ -500,6 +559,12 @@ internal sealed class SourcesPage : EditorPage
     {
         if (index >= _sources.Count)
         {
+            return;
+        }
+
+        if (_sources[index].SnapshotGrantId is not null)
+        {
+            await SnapshotAsync(index);
             return;
         }
 
@@ -560,6 +625,10 @@ internal sealed class DatabasesPage : EditorPage
 
     public override string? SaveTo(TaskDefinition task)
     {
+        if (Context.HasSnapshotSource && _servers.Count != 0)
+        {
+            return DesktopStrings.SnapshotNoDatabases;
+        }
         task.DbServers = [.. _servers];
         return null;
     }
@@ -601,7 +670,8 @@ internal sealed class DatabasesPage : EditorPage
     private void UpdateButtons()
     {
         _add.IsEnabled = !Context.HasRemoteSource;
-        _remoteNote.IsVisible = Context.HasRemoteSource;
+        _remoteNote.Show(Context.HasSnapshotSource ? DesktopStrings.SnapshotNoDatabases
+            : Context.HasRemoteSource ? Strings.DatabasesRemoteNote : null);
     }
 
     private async Task AddServerAsync()
@@ -690,7 +760,7 @@ internal sealed class DestinationsPage : EditorPage
 
     public override string? SaveTo(TaskDefinition task)
     {
-        if (task.Enabled && _destinations.Count == 0)
+        if ((task.Enabled || Context.HasSnapshotSource) && _destinations.Count == 0)
         {
             return Strings.ErrorNoDestinations;
         }
@@ -698,6 +768,10 @@ internal sealed class DestinationsPage : EditorPage
         // The dialog checks what it saves; this catches tasks that came in from elsewhere (the server, a file).
         foreach (var destination in _destinations)
         {
+            if (Context.HasSnapshotSource && PathVariables.HasVariables(destination.Path))
+            {
+                return DesktopStrings.SnapshotDestinationPath;
+            }
             if (!DestinationKinds.IsSupported(destination.Kind))
             {
                 continue;
@@ -709,7 +783,7 @@ internal sealed class DestinationsPage : EditorPage
                 destination.Path = DestinationKinds.UsbFolder(destination.Path);
             }
 
-            if ((task.Enabled || !Core.CustosEdition.IsLinux) && DestinationDialog.Check(destination) is { } problem)
+            if ((task.Enabled || Context.HasSnapshotSource || !Core.CustosEdition.IsLinux) && DestinationDialog.Check(destination) is { } problem)
             {
                 return TaskDescriber.Destination(destination) + ": " + problem;
             }
@@ -1236,6 +1310,7 @@ internal sealed class ArchivePage : EditorPage
         _dictionary.OnChange = UpdateCompression;
         _threads.OnChange = UpdateCompression;
         Context.ShapeChanged += (_, _) => UpdateControls();
+        Context.RemoteChanged += (_, _) => UpdateSnapshot();
 
         // A cloud drive added to a task that keeps plain files: ZIP is the default there (section 6.3).
         Context.ZipWanted += (_, _) =>
@@ -1285,8 +1360,22 @@ internal sealed class ArchivePage : EditorPage
         _verifyRuns.Value = task.Verify.EveryRuns;
         _verifyDays.Value = task.Verify.StoredEveryDays;
         ShowPasswordState();
-        UpdateControls();
+        UpdateSnapshot();
         Shown();
+    }
+
+    private void UpdateSnapshot()
+    {
+        _verifyRuns.IsEnabled = !Context.HasSnapshotSource;
+        if (Context.HasSnapshotSource)
+        {
+            _verifyRuns.Value = 1;
+            if (_sevenZip.On)
+            {
+                _zip.On = true;
+            }
+        }
+        UpdateControls();
     }
 
     public override string? SaveTo(TaskDefinition task)
@@ -1297,7 +1386,7 @@ internal sealed class ArchivePage : EditorPage
         }
 
         var archive = task.Archive;
-        if (Context.IsNew || ReadFields() != _loadedFields || Context.IsMirror && archive.Format != ArchiveFormats.None)
+        if (Context.IsNew || Context.HasSnapshotSource || ReadFields() != _loadedFields || Context.IsMirror && archive.Format != ArchiveFormats.None)
         {
             archive.Format = Context.IsMirror ? ArchiveFormats.None : SelectedFormat;
             archive.Level = Math.Max(0, _level.Selected);
@@ -1360,8 +1449,9 @@ internal sealed class ArchivePage : EditorPage
         // 7z is not offered while a destination takes files from start to end only (section 6.5). A task that has
         // both keeps its choice visible, with the reason why it cannot be saved like that.
         string? stream = Context.StreamOnlyDestination;
-        _sevenZip.IsEnabled = !mirror && (stream is null || _sevenZip.On);
-        _sevenZipStream.Show(stream is null || mirror ? null : Strings.Format(Strings.ArchiveSevenZipNeedsSeek, stream));
+        _sevenZip.IsEnabled = !mirror && !Context.HasSnapshotSource && (stream is null || _sevenZip.On);
+        _sevenZipStream.Show(Context.HasSnapshotSource ? DesktopStrings.SnapshotRules
+            : stream is null || mirror ? null : Strings.Format(Strings.ArchiveSevenZipNeedsSeek, stream));
         Context.SetShape(archiveFormat: mirror ? ArchiveFormats.None : SelectedFormat);
         bool packed = !_none.On && !mirror;
         _level.IsEnabled = packed;
@@ -1385,7 +1475,8 @@ internal sealed class ArchivePage : EditorPage
 
     private async Task SetPasswordAsync()
     {
-        var dialog = new ArchivePasswordDialog(Context.Monitor, _passwordId, Context.TaskName.Length > 0 ? Context.TaskName : _taskName);
+        var dialog = new ArchivePasswordDialog(Context.Monitor, Context.HasSnapshotSource ? null : _passwordId,
+            Context.TaskName.Length > 0 ? Context.TaskName : _taskName);
         if (await dialog.ShowAsync(Context.Owner) && dialog.SavedId is { } id)
         {
             _passwordId = id;
@@ -1504,8 +1595,12 @@ internal sealed class RetentionPage : EditorPage
         // 6.6), so its rules are off, kept as they are for when that changes. A Linux server always makes sets.
         bool mirror = Context.IsMirror;
         bool shared = !mirror && !Context.SeparateFolders && Context.ArchiveFormat == ArchiveFormats.None && !Context.HasRemoteSource;
-        bool off = mirror || shared;
-        _mirrorNote.IsVisible = mirror;
+        bool off = mirror || shared || Context.HasSnapshotSource;
+        if (Context.HasSnapshotSource && !_keepAll.On)
+        {
+            _keepAll.On = true;
+        }
+        _mirrorNote.Show(Context.HasSnapshotSource ? DesktopStrings.SnapshotRules : mirror ? Strings.RetentionMirrorNote : null);
         _sharedNote.IsVisible = shared;
         _keepAll.IsEnabled = _byCount.IsEnabled = _byAge.IsEnabled = _gfs.IsEnabled = !off;
         _keepFull.IsEnabled = _byCount.On && !off;
@@ -1554,6 +1649,13 @@ internal sealed class EventsPage : EditorPage
 
         // Without events before the backup there is nothing whose failure could stop it.
         _pre.Changed += () => _abortOnPre.IsEnabled = _pre.Count > 0;
+        var snapshotNote = Note(DesktopStrings.SnapshotNoEvents, Tone.Caution, visible: false);
+        Context.RemoteChanged += (_, _) =>
+        {
+            snapshotNote.IsVisible = Context.HasSnapshotSource;
+            _pre.Add.IsEnabled = _post.Add.IsEnabled = !Context.HasSnapshotSource;
+            _after.IsEnabled = !Context.HasSnapshotSource || _after.Selected > 0;
+        };
     }
 
     public override void LoadFrom(TaskDefinition task)
@@ -1565,10 +1667,15 @@ internal sealed class EventsPage : EditorPage
         _abortOnPre.IsEnabled = _pre.Count > 0;
         _unknownAfter = events.After;
         _after.Load(Math.Max(0, Array.IndexOf(AfterValues, events.After)));
+        _after.IsEnabled = !Context.HasSnapshotSource || _after.Selected > 0;
     }
 
     public override string? SaveTo(TaskDefinition task)
     {
+        if (Context.HasSnapshotSource && (_pre.Count > 0 || _post.Count > 0 || _after.Selected > 0))
+        {
+            return DesktopStrings.SnapshotNoEvents;
+        }
         var events = task.Events;
         events.Pre = _pre.Events;
         events.Post = _post.Events;
@@ -1591,8 +1698,11 @@ internal sealed class EventsPage : EditorPage
         {
             _context = context;
             items.Add(_cards);
-            items.Add(ButtonItem.Of("add", Strings.EventAddTitle, () => Safe.Run(AddAsync)));
+            Add = ButtonItem.Of("add", Strings.EventAddTitle, () => Safe.Run(AddAsync));
+            items.Add(Add);
         }
+
+        public ButtonItem Add { get; }
 
         public event Action? Changed;
 
@@ -1756,10 +1866,12 @@ internal sealed class AdvancedPage : EditorPage
     {
         bool remote = Context.HasRemoteSource;
         var reads = Context.Reads;
-        string? vss = remote ? Strings.AdvancedVssRemote
+        string? vss = Context.HasSnapshotSource ? DesktopStrings.SnapshotRequired
+            : remote ? Strings.AdvancedVssRemote
             : (reads.Any || Context.DbServerCount > 0) && !reads.Local ? Strings.AdvancedVssNoLocal
             : null;
         _vss.IsEnabled = vss is null;
+        _vss.IsVisible = _vssFailure.IsVisible = !Context.HasSnapshotSource;
         _vssNote.Show(vss);
         _vssFailure.IsEnabled = _vss.On && vss is null;
 

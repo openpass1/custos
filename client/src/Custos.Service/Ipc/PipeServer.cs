@@ -43,6 +43,7 @@ internal sealed class PipeServer(ServiceInfo info, AgentService agent, AgentEven
         ApplicationRequest.Method,
         ProfileRequest.Method,
 #endif
+        PipeProtocol.Methods.HelperWorkspace,
         PipeProtocol.Methods.RestoreList,
         PipeProtocol.Methods.RestoreStart,
         PipeProtocol.Methods.RestoreStatus,
@@ -406,6 +407,7 @@ internal sealed class PipeServer(ServiceInfo info, AgentService agent, AgentEven
 #if CUSTOS_LINUX
                     : method is AnalysisRequest.Method or ApplicationRequest.Method or ProfileRequest.Method ? Messages.NotAllowed
 #endif
+                    : method == PipeProtocol.Methods.HelperWorkspace ? Messages.NotAllowed
                     : AdminOnlyMethods.Contains(method) ? Messages.RestoreNotAllowed
                     : Messages.NotAllowed;
                 response = PipeMessage.Failure(requestId, PipeProtocol.Errors.Forbidden, refusal);
@@ -528,6 +530,10 @@ internal sealed class PipeServer(ServiceInfo info, AgentService agent, AgentEven
                 PipeMessage.Success(id, agent.TestDatabase(request.GetData(json.DbTestRequest), identity.Sid), json.DbTestResult),
             PipeProtocol.Methods.RemoteCreateKey =>
                 PipeMessage.Success(id, new CredentialSaveResult { Credential = agent.CreateSshKey(request.GetData(json.RemoteKeyRequest), user) }, json.CredentialSaveResult),
+#if !CUSTOS_LEGACY
+            PipeProtocol.Methods.HelperWorkspace =>
+                PipeMessage.Success(id, agent.HandleLocalHelper(request.GetData(json.HelperRequest), user, identity.Sid), json.HelperResult),
+#endif
             PipeProtocol.Methods.RemoteTest =>
                 PipeMessage.Success(id, agent.TestRemote(request.GetData(json.RemoteTestRequest)), json.RemoteTestResult),
             PipeProtocol.Methods.SettingsSave =>
@@ -604,7 +610,7 @@ internal sealed class PipeServer(ServiceInfo info, AgentService agent, AgentEven
     }
 
     private PipeMessage ServerConnect(long id, ServerConnectRequest request, string user) =>
-        Ok(id, agent.ConnectServer(request.ServerUrl, request.Code, user));
+        Ok(id, agent.ConnectServer(request.ServerUrl, request.Code, user, request.WorkspaceRoots, request.WorkspaceHelper));
 
     private static PipeMessage Ok(long id, OkResult result) => PipeMessage.Success(id, result, IpcJsonContext.Default.OkResult);
 

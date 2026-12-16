@@ -109,6 +109,7 @@ public sealed partial class BackupEngine
         if (run.Request.Snapshot is { } grant)
         {
             run.Task = grant.Verify(run.Task);
+            run.Request.SnapshotGuard?.Invoke();
         }
         else if (run.Task.Sources.Any(s => s.SnapshotGrantId is not null))
         {
@@ -1315,6 +1316,7 @@ public sealed partial class BackupEngine
                     {
                         VerifyNewFolder(run, target);
                     }
+                    run.Request.SnapshotGuard?.Invoke();
 
                     using var writer = store.BeginWrite(store.Combine(target.WriteFolder, SetManifest.FileName), TempSuffix, StoreWriteMode.Stream);
                     writer.Durable = true;

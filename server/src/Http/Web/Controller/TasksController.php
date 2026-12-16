@@ -112,6 +112,8 @@ final class TasksController extends Controller
             'agent' => $agent,
             'task' => $task,
             'chart' => $chart,
+            'workspace' => isset($task['def']['workspace_helper'])
+                ? (new \Custos\Domain\Workspace($db))->access($this->app->agents()->find($agentId), (int) $this->user()['id']) : null,
             'siblings' => $board->tasksOf($agentId),
             'scripts' => count($chart) >= 2 ? ['vendor/chart.umd.min.js'] : [],
             'problems' => $db->all(
@@ -143,6 +145,9 @@ final class TasksController extends Controller
         [$agent, $task] = $this->load($agentId, $taskId);
         if ($agent === null || $task === null) {
             return $this->notFound();
+        }
+        if (\Custos\Domain\Workspace::protectedTask($task)) {
+            return Response::text($this->t('workspace.denied'), 403);
         }
         $kind = self::COMMANDS[$action];
         $agentUrl = '/agents/' . $agent['id'];

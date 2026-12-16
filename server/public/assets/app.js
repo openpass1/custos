@@ -359,6 +359,53 @@ document.addEventListener('click', (event) => {
     }
 });
 
+// The operator chooses directories on the receiving computer. This form does not send
+// paths to the panel, and no server response or URL parameter preselects a permission.
+(() => {
+    const box = document.getElementById('install-workspace');
+    if (!box) return;
+    const mode = box.querySelector('select');
+    const paths = box.querySelector('textarea');
+    const helper = box.querySelector('input[type="checkbox"]');
+    const warning = box.querySelector('[role="alert"]');
+    const commands = ['install-curl', 'install-wget'].map(id => ({
+        field: document.getElementById(id),
+        button: document.querySelector('[data-copy="' + id + '"]'),
+    }));
+    const bytes = value => new TextEncoder().encode(value).length;
+    function valid(path) {
+        const parts = path.split('/').slice(1);
+        return path.startsWith('/') && parts.length <= 64 && bytes(path) <= 1024
+            && !/[\p{Cc}\p{Cf}\\\uFFFD]/u.test(path)
+            && !/^\/(boot|dev|etc|proc|root|run|sys|opt\/custos|var\/(lib|log)\/custos)(\/|$)/.test(path)
+            && parts.every(p => p !== '' && p !== '.' && p !== '..' && p.trim() === p && bytes(p) <= 255);
+    }
+    function refresh() {
+        const grant = mode.value === 'grant';
+        paths.parentElement.hidden = helper.parentElement.hidden = !grant;
+        const roots = paths.value.split('\n').filter(line => line !== '');
+        const bad = grant && (roots.length < 1 || roots.length > 8 || roots.some((p, i) =>
+            !valid(p) || roots.some((other, j) => i !== j && (p === other || p.startsWith(other + '/')))));
+        paths.setAttribute('aria-invalid', bad ? 'true' : 'false');
+        warning.hidden = !bad;
+        let suffix = '';
+        if (grant && !bad) {
+            suffix = ' -s --' + roots.map(path => " --workspace-root '" + path.replaceAll("'", "'\\''") + "'").join('');
+            if (helper.checked) suffix += ' --workspace-helper';
+        } else if (mode.value === 'off') {
+            suffix = ' -s -- --workspace-off';
+        }
+        for (const {field, button} of commands) {
+            field.value = bad ? '' : field.defaultValue + suffix;
+            button.disabled = bad;
+        }
+    }
+    box.hidden = false;
+    box.addEventListener('input', refresh);
+    window.addEventListener('pageshow', refresh);
+    refresh();
+})();
+
 document.addEventListener('click', async (event) => {
     const button = event.target.closest('[data-copy]');
     if (!button) {
@@ -770,6 +817,7 @@ document.addEventListener('change', (event) => {
         // 401: the session has ended; 403 on the wall screen: its token was replaced; 503 with X-Custos-Maintenance:
         // the site is being updated. The page shows why (the update page reloads itself until the site is back).
         if (response.status === 401 || (response.status === 403 && block.hasAttribute('data-live-public'))
+            || ([403, 404].includes(response.status) && block.querySelector('.workspace'))
             || (response.status === 503 && response.headers.get('X-Custos-Maintenance'))) {
             window.location.reload();
             return null;

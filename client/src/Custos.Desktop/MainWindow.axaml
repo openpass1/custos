@@ -307,6 +307,10 @@
                       <TextBlock Grid.Column="1" Margin="10,1,0,0" Classes="small" Text="{Binding Error}" TextWrapping="Wrap" />
                     </Grid>
                   </Border>
+                  <Button Theme="{StaticResource TextButton}" Content="{x:Static p:DesktopStrings.SnapshotMigrate}"
+                          IsVisible="{Binding CanMigrateSnapshot}" Click="OnMigrateSnapshot" />
+                  <Button Theme="{StaticResource TextButton}" Content="{x:Static p:DesktopStrings.SnapshotReview}"
+                          IsVisible="{Binding CanReviewSnapshot}" Click="OnReviewSnapshot" />
                   <StackPanel IsVisible="{Binding HasPathCheck}" Spacing="4" Margin="0,6,0,0">
                     <TextBlock Classes="key" Text="{x:Static p:DesktopStrings.PathCheckTitle}" />
                     <Grid ColumnDefinitions="Auto,*">

@@ -171,6 +171,11 @@ internal sealed class SettingsDialog : FormDialog
         }
 
         Items.Add(new RowItem([.. accountButtons]));
+        if (_isAdmin)
+        {
+            Items.Add(new ButtonItem("dns", DesktopStrings.SnapshotManage, () => SnapshotSourceDialog.OpenAsync(this, monitor, manage: true),
+                ButtonLook.Outlined) { Failed = failed });
+        }
         if (!_canEdit)
         {
             Items.Add(new NoteItem(DesktopStrings.LinuxServiceSettingsReadOnly));

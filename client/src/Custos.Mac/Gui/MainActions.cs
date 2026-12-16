@@ -3,6 +3,7 @@ using Avalonia.Platform.Storage;
 using Custos.Core.Ipc;
 using Custos.Core.Model;
 using Custos.Core.Transfer;
+using Custos.Desktop;
 using Custos.Gui;
 
 namespace Custos.Mac.Gui;
@@ -34,6 +35,41 @@ internal sealed class MainActions(MainWindow window, MainViewModel vm)
     public Task ConfigurePathsAsync() => EditAsync(Strings.PageDestinations);
 
     public Task ConfigureArchiveAsync() => EditAsync(Strings.PageArchive);
+
+    public async Task MigrateSnapshotAsync()
+    {
+        if (vm.Card is not { CanMigrateSnapshot: true } card || !await Monitor.EnsureUnlockedAsync()
+            || Monitor.Snapshot?.Tasks.FirstOrDefault(t => Describe.SameId(t.Id, card.TaskId)) is not
+                { Sources: [{ Kind: SourceKinds.Ssh, SnapshotGrantId: null } bash] } old)
+        {
+            return;
+        }
+        if (await SnapshotSourceDialog.OpenAsync(window, Monitor, bash) is { Source: { } source })
+        {
+            var draft = SnapshotWorkspace.Draft(UniqueName(Strings.Format(DesktopStrings.SnapshotDraft, old.Name)), source);
+            await OpenDraftAsync(draft, Strings.PageDestinations);
+        }
+    }
+
+    public async Task ReviewSnapshotAsync()
+    {
+        if (vm.Card is { CanReviewSnapshot: true } card && await Monitor.EnsureUnlockedAsync()
+            && Monitor.Snapshot?.Tasks.FirstOrDefault(t => Describe.SameId(t.Id, card.TaskId)) is
+                { Sources: [{ SnapshotGrantId: not null }] } task)
+        {
+            await SnapshotWorkspace.RetryAsync(window, Monitor, task, vm.Snack);
+        }
+    }
+
+    private async Task OpenDraftAsync(TaskDefinition draft, string? page = null)
+    {
+        var editor = new TaskEditorWindow(Monitor, draft, isNew: true, page);
+        await editor.ShowDialog(window);
+        if (editor.Saved is { } saved)
+        {
+            vm.SelectWhenShown(saved.Id);
+        }
+    }
 
     private async Task EditAsync(string? page)
     {
@@ -85,6 +121,14 @@ internal sealed class MainActions(MainWindow window, MainViewModel vm)
             destination.Id = TaskDefinition.NewId();
         }
 
+        if (copy.Sources.Any(s => s.SnapshotGrantId is not null))
+        {
+            if (await Monitor.EnsureUnlockedAsync())
+            {
+                await OpenDraftAsync(copy);
+            }
+            return;
+        }
         var result = await Monitor.RequestAsync(PipeProtocol.Methods.TaskSave, new TaskSaveRequest { Task = copy },
             IpcJsonContext.Default.TaskSaveRequest, IpcJsonContext.Default.TaskSaveResult);
         vm.SelectWhenShown(result.Task.Id);
@@ -111,6 +155,16 @@ internal sealed class MainActions(MainWindow window, MainViewModel vm)
             return;
         }
 
+        if (task.Sources.Any(s => s.SnapshotGrantId is not null))
+        {
+            if (await Monitor.EnsureUnlockedAsync())
+            {
+                var change = task.Clone();
+                change.Enabled = !change.Enabled;
+                await new TaskEditorWindow(Monitor, change, isNew: false).ShowDialog(window);
+            }
+            return;
+        }
         var result = await Monitor.RequestAsync(PipeProtocol.Methods.TasksEnable, new TasksEnableRequest { TaskIds = [task.Id], Enabled = !task.Enabled },
             IpcJsonContext.Default.TasksEnableRequest, IpcJsonContext.Default.TasksEnableResult);
         if (result.Problems.Count > 0)
@@ -126,6 +180,10 @@ internal sealed class MainActions(MainWindow window, MainViewModel vm)
             return;
         }
 
+        if (await SnapshotWorkspace.CheckSourceAsync(window, Monitor, selected.TaskId))
+        {
+            return;
+        }
         var result = await Monitor.RequestAsync(PipeProtocol.Methods.TaskTest, new TaskRequest { TaskId = selected.TaskId },
             IpcJsonContext.Default.TaskRequest, IpcJsonContext.Default.OkResult);
         if (!result.Ok)
@@ -324,6 +382,10 @@ internal sealed class MainActions(MainWindow window, MainViewModel vm)
             return;
         }
 
+        if (await SnapshotWorkspace.ExportAsync(window, snapshot) is not { } request)
+        {
+            return;
+        }
         string? password = null;
         if (await Dialogs.Ask(window, Strings.ExportSecretsNote, Strings.ExportIncludeSecrets, Strings.ExportPasswordSkip, Strings.ExportTitle))
         {
@@ -345,7 +407,7 @@ internal sealed class MainActions(MainWindow window, MainViewModel vm)
             return;
         }
 
-        var request = new TasksExportRequest { Password = password, AllAccounts = true };
+        request.Password = password;
         var result = await Monitor.RequestAsync(PipeProtocol.Methods.TasksExport, request, IpcJsonContext.Default.TasksExportRequest, IpcJsonContext.Default.TasksExportResult);
         try
         {

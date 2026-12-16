@@ -186,3 +186,69 @@ DbFindNothing	No servers found. Choose the database engine and tools folder manu
 RestoreDumpsNote	Select a folder to restore database files under db with README.txt. Import the files using the database tools. Without a folder, CUSTOS skips the databases.	Выберите папку для восстановления файлов баз данных. CUSTOS поместит их в подпапку db вместе с инструкцией README.txt. Для импорта используйте средства СУБД. Без папки CUSTOS пропустит базы.
 DbToolsFound	Tools found, server status unknown	Найдены утилиты, состояние сервера неизвестно
 DbToolsMissing	Choose the tools folder	Укажите папку с утилитами
+# ---- SSH snapshot source, managed by the local service
+SnapshotAdd	Linux with snapshot…	Linux со снимком…
+SnapshotBashAdd	Linux without snapshot…	Linux без снимка…
+SnapshotLive	Bash reads live files. They can change during the backup.	Bash читает файлы без снимка. Во время копирования они могут измениться.
+SnapshotSource	{0} · SSH {1} · Helper 2.0	{0} · SSH {1} · Helper 2.0
+SnapshotRequired	This task requires a snapshot on the server. It stops if the snapshot fails.	Заданию нужен снимок на сервере. Если создать или прочитать его не удастся, задание остановится.
+SnapshotRules	The entire allowed folder is read from a snapshot. Each backup is a full ZIP or folder and is verified. Earlier copies are kept.	Разрешённая папка целиком читается из снимка. Каждая копия полная, в ZIP или отдельной папке, с обязательной проверкой. Предыдущие копии сохраняются.
+SnapshotNoDatabases	Dumps of databases require a separate task. Remove any database servers from this task.	Для выгрузки баз данных нужно отдельное задание. Уберите из этого задания все подключения к базам.
+SnapshotNoEvents	Remove all events and select no action after the backup to use a snapshot over SSH.	Для снимка по SSH удалите все события и отключите действие после копирования.
+SnapshotDestinationPath	Use a fixed destination path without variables.	Укажите постоянный путь назначения без переменных.
+SnapshotToggle	To change the state, an administrator must open and confirm each snapshot task separately.	Чтобы включить или выключить такое задание, администратор должен отдельно подтвердить его настройки.
+SnapshotTitle	Linux server · Helper 2.0	Linux-сервер · Helper 2.0
+SnapshotPermission	Connection	Подключение
+SnapshotNew	New permission for one folder	Новое разрешение для одной папки
+SnapshotIntro	Choose one folder inside a volume. The service will create a separate SSH key. The server receives only the public key and read permission.	Укажите одну папку внутри тома. Служба создаст отдельный ключ SSH. На сервер попадут только открытый ключ и разрешение на чтение.
+SnapshotRoot	Folder on server	Папка на сервере
+SnapshotEnterRoot	Enter a server address and an absolute folder path below the mount point.	Укажите адрес сервера и полный путь к папке внутри тома.
+SnapshotPackage	Signed package	Подписанный пакет
+SnapshotPublisher	Publisher key SHA-256	SHA-256 ключа издателя
+SnapshotIssuerHint	Enter the 64 hex digits of the DER public key hash from a trusted source independent of this server.	Введите 64 шестнадцатеричные цифры хеша открытого ключа DER. Получите их из доверенного источника, независимого от этого сервера.
+SnapshotVersion	Release	Версия
+SnapshotReserve	LVM reserve, MiB	Резерв LVM, МиБ
+SnapshotTimeout	Time limit, s	Лимит времени, с
+SnapshotOffline	Use local files on the server instead of GitHub	Установить из локальных файлов на сервере без GitHub
+SnapshotPrepare	Prepare installation	Подготовить установку
+SnapshotInstall	Save this block now. An administrator must run it once on this Linux server with sudo, then select “Test connection” here. The private key stays on this computer.	Сохраните блок сейчас. Администратор должен один раз выполнить его на указанном сервере Linux с правами sudo. Затем нажмите «Проверить подключение». Закрытый ключ останется на этом компьютере.
+SnapshotFiles	Run the block in a folder containing custos-helper-{0}-linux-x64.tar and matching .meta, .sig and .pub files. For ARM64 replace x64 with arm64.	Выполните блок в папке с файлом custos-helper-{0}-linux-x64.tar и одноимёнными .meta, .sig и .pub. Для ARM64 замените x64 на arm64.
+SnapshotPending	If the block was installed, continue with the SSH key check. If it was lost before installation, revoke this permission and start again.	Если блок уже установлен, переходите к проверке ключа SSH. Если блок потерян до установки, отзовите разрешение и создайте новое.
+SnapshotUnavailable	Helper 2.0 is unavailable. Check the local service version and administrator permissions.	Helper 2.0 недоступен. Проверьте версию локальной службы и права администратора.
+SnapshotCompare	Compare the SSH host key fingerprint with a trusted copy from the server console or administrator. Stop if they differ.	Сверьте отпечаток ключа SSH с полученным в консоли сервера или у администратора. При несовпадении отмените подключение.
+SnapshotTrust	I checked the server fingerprint and it matches.	Я сверил отпечаток сервера, он совпадает.
+SnapshotPin	Trust and check	Подтвердить и проверить
+SnapshotChecked	Access checked. No snapshot was created.	Доступ проверен. Снимок не создавался.
+SnapshotVolume	Mount {0} · {1} · checked {2}	Том {0} · {1} · проверен {2}
+SnapshotNext	Choose the destinations and schedule in the task editor. You will review them before saving.	В редакторе задания выберите назначения и расписание. Перед сохранением вы сможете их сверить.
+SnapshotAttach	Use this folder	Выбрать папку
+SnapshotBack	Connections	Подключения
+SnapshotRevoke	Revoke permission	Отозвать разрешение
+SnapshotRevokeAsk	Revoke local access for {0} ({1})? All tasks using this permission will lose access. The administrator must remove the public key on the server separately.	Отозвать доступ на этом компьютере для {0} ({1})? Все задания с этим разрешением потеряют доступ. Администратору нужно будет отдельно удалить открытый ключ на сервере.
+SnapshotRevoked	Permission revoked locally. Remove the public key of {0} on the server as well.	Разрешение отозвано на этом компьютере. Удалите также открытый ключ пользователя {0} на сервере.
+SnapshotMigrate	New snapshot task…	Создать задание со снимком…
+SnapshotMigration	The Bash task and its copies stay unchanged. Choose a permission for a separate, disabled task. Select destinations and a schedule again. No database dumps or exclusions will be copied over.	Старое задание Bash и его копии сохранятся. Выберите разрешение для отдельного выключенного задания. Укажите назначения и расписание заново. Выгрузка баз и исключения не переносятся.
+SnapshotDraft	{0} · snapshot	{0} · снимок
+SnapshotPlan	Review snapshot task	Проверка задания со снимком
+SnapshotExecutor	Receiving computer · {0}	Исполнитель · {0}
+SnapshotPlanConsent	I checked the source, all destinations and the schedule.	Я проверил источник, все назначения и расписание.
+SnapshotConsent	Tick the confirmation box to continue.	Поставьте отметку для подтверждения.
+SnapshotSave	Confirm and save	Подтвердить и сохранить
+SnapshotReview	Review changes	Сверить изменения
+SnapshotRollback	The source appears to have reverted to an earlier version.	Есть признаки возврата источника к более ранней версии.
+SnapshotCounts	Added {0} · Changed {1} · Removed {2}	Добавлено {0} · Изменено {1} · Удалено {2}
+SnapshotBytes	Last verified copy {0} · Now {1}	В последней проверенной копии {0} · Сейчас {1}
+SnapshotExamples	Examples of changes	Примеры изменений
+SnapshotOnce	This approval applies to the next attempt with these exact changes. It does not allow deletion of earlier backups.	Подтверждение действует на одну попытку с этими изменениями. Оно не разрешает удалять предыдущие копии.
+SnapshotReviewConsent	I recognize these changes and want to retry the task now.	Я проверил изменения и хочу повторить задание сейчас.
+SnapshotRetry	Approve and retry	Подтвердить и повторить
+SnapshotQueued	Backup queued.	Задание добавлено в очередь.
+SnapshotRetryFailed	Changes approved. Could not queue the task.	Изменения подтверждены. Не удалось поставить задание в очередь.
+SnapshotStreamLimit	Receiving limit per stream · 64 GiB	Лимит приёма одного потока · 64 ГиБ
+SnapshotPanelLimit	This connection is managed by the Control Panel. Choose one local destination folder allowed on this agent.	Подключение создано в панели управления. Выберите одну локальную папку назначения из разрешённых на этом агенте.
+SnapshotCheckOnly	Source access checked. No snapshot was created and the destinations were not opened.	Доступ к источнику проверен. Снимок не создавался, назначения не открывались.
+SnapshotManage	Helper 2.0 connections…	Подключения Helper 2.0…
+SnapshotManaged	This connection is available in Sources when you create a task.	Теперь это подключение можно выбрать в разделе «Источники» нового задания.
+SnapshotExportNote	Helper 2.0 tasks and keys stay on this computer. Export the other tasks and the accounts they use?	Задания и ключи Helper 2.0 остаются на этом компьютере. Экспортировать остальные задания и используемые ими учётные записи?
+SnapshotExportOthers	Export other tasks	Экспортировать остальные
+SnapshotLegend	+ added   − removed   Δ changed   ↗ link target changed   → type changed	+ добавлено   − удалено   Δ изменено   ↗ новая цель ссылки   → смена типа

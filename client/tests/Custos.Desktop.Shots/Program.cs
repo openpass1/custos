@@ -60,6 +60,7 @@ internal static class Program
         }
 
         Console.WriteLine($"Icons: {IconData.CheckAll()} parse.");
+        void CaptureHelper(Window window, string name) => Save(window, Path.Combine(folder, name + ".png"));
         string? only = Environment.GetEnvironmentVariable("CUSTOS_SHOTS_ONLY");
         if (only == "newtask")
         {
@@ -68,7 +69,7 @@ internal static class Program
 
         if (only == "connection")
         {
-            return ConnectionFormCheck.Run() ? 0 : 1;
+            return ConnectionFormCheck.Run(CaptureHelper) ? 0 : 1;
         }
 
         Shot(folder, "1-glavnoe-okno-svetloe", "light", "Photos", Tab.Log, card: true);
@@ -128,7 +129,7 @@ internal static class Program
         if (!MenuWorks() | !EditorWorks() | !NewTaskWorks() | !SelectionWorks() | !ToolbarWorks(folder)
             | !OfflineAppearanceWorks() | !UpdateChannelWorks() | !JournalTimestampsIncludeDate()
             | !MonitorIndicatorWorks() | !PathCheckCardWorks() | !ApplicationSelectionWorks(folder)
-            | !BackupControlsWork() | !SchedulingWorks() | !ConnectionFormCheck.Run() | !cobianWorks)
+            | !BackupControlsWork() | !SchedulingWorks() | !ConnectionFormCheck.Run(CaptureHelper) | !cobianWorks)
         {
             return 1;
         }
@@ -1116,7 +1117,7 @@ internal static class Program
         Pump();
     }
 
-    private static void Pump()
+    internal static void Pump()
     {
         for (int i = 0; i < 6; i++)
         {

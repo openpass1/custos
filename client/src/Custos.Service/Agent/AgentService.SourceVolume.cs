@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Threading.Channels;
 using Custos.Core;
+using Custos.Core.Agent;
 using Custos.Core.Backup;
 using Custos.Core.Destinations;
 using Custos.Core.Ipc;
@@ -44,6 +45,10 @@ internal sealed partial class AgentService
         lock (_lock)
         {
             var task = _config.GetTask(taskId) ?? throw NotFound();
+            if (ConfigStore.IsSnapshotTask(task))
+            {
+                throw new AgentRequestException(PipeProtocol.Errors.Invalid, Messages.HelperCheckConnection);
+            }
             if (_sourceVolumes.TryGetValue(taskId, out var previous) && previous.Task.Revision == task.Revision && previous.Manual &&
                 (previous.Info.Queued || previous.Info.Checking))
             {
@@ -64,7 +69,9 @@ internal sealed partial class AgentService
 
     private void SourceVolumeTaskChanged(TaskDefinition? saved, string? deletedTaskId, bool probe = true, bool credentialsChanged = false)
     {
-        if (!SourceVolumesEnabled || (saved is null && deletedTaskId is null))
+        // A Helper 2.0 grant is checked by the executor. A background probe has no such grant
+        // and must not open the target, even on startup or after a credential change.
+        if (!SourceVolumesEnabled || (saved is null && deletedTaskId is null) || saved is not null && ConfigStore.IsSnapshotTask(saved))
         {
             return;
         }
@@ -178,7 +185,7 @@ internal sealed partial class AgentService
 
     private void RecordSourceVolume(TaskDefinition task, long? bytes)
     {
-        if (!SourceVolumesEnabled || bytes is null)
+        if (!SourceVolumesEnabled || bytes is null || ConfigStore.IsSnapshotTask(task))
         {
             return;
         }

@@ -173,6 +173,7 @@ internal sealed class FakeMonitorServer : HttpMessageHandler
                     {
                         ["id"] = command.Id,
                         ["kind"] = command.Kind,
+                        ["workspace_revision"] = command.WorkspaceRevision,
                         ["payload"] = JsonNode.Parse(command.Payload.GetRawText()),
                         ["expires_at"] = command.ExpiresAt?.ToString("yyyy-MM-ddTHH:mm:ssZ", CultureInfo.InvariantCulture),
                     });
@@ -243,6 +244,10 @@ internal sealed class FakeMonitorHost : IMonitorHost
 
     public bool LinuxProfileLab { get; set; }
 
+    public WorkspaceCapabilities? Workspace { get; set; }
+
+    public bool WorkspaceRevoked { get; set; }
+
     public HeartbeatRun? Running { get; set; }
 
     public List<string> Queue { get; set; } = [];
@@ -253,6 +258,8 @@ internal sealed class FakeMonitorHost : IMonitorHost
 
     /// <summary>How a command is carried out; default: done.</summary>
     public Func<MonitorCommand, CommandOutcome?> Execute { get; set; } = _ => CommandOutcome.Done();
+
+    public Func<MonitorCommand, CancellationToken, Task<CommandOutcome?>>? AsyncExecute { get; set; }
 
     public List<MonitorCommand> Executed { get; } = [];
 
@@ -279,6 +286,8 @@ internal sealed class FakeMonitorHost : IMonitorHost
         SevenzipVersion = "24.09",
         ConfigRevision = ConfigRevision,
         TaskPathChecks = TaskPathChecks,
+        Workspace = Workspace,
+        WorkspaceRevoked = WorkspaceRevoked,
         ApplicationChecks = ApplicationChecks,
         ProfileTaskIds = ProfileTaskIds,
         Running = Running,
@@ -310,7 +319,7 @@ internal sealed class FakeMonitorHost : IMonitorHost
             Executed.Add(command);
         }
 
-        return Task.FromResult(Execute(command));
+        return AsyncExecute?.Invoke(command, cancellationToken) ?? Task.FromResult(Execute(command));
     }
 
     public void Report(LinkEvent kind, string text)

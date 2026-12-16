@@ -27,6 +27,15 @@ function asset(string $file): string
     return View::$current->asset($file);
 }
 
+/** A restricted Linux executor accepts its ordinary controls only from the panel owner. */
+function ordinary_controls(array $agent): bool
+{
+    $view = View::$current;
+    return empty($agent['workspace_managed']) || ($agent['workspace'] !== null && $view !== null
+        && !empty($view->session?->user()['workspace_owner'])
+        && \Custos\Http\Web\Session::secureCookie($view->request, $view->app->config->url()));
+}
+
 function csrf_field(): string
 {
     return '<input type="hidden" name="_csrf" value="' . e(View::$current->session->csrf()) . '">';
@@ -334,6 +343,9 @@ function destination_label(array $d): string
 /** Compact description for lists which already show the schedule and last run. */
 function task_route(array $task, ?array $applicationCheck = null): string
 {
+    if (isset($task['workspace_helper'])) {
+        return t('workspace.tasks');
+    }
     if (isset($task['application'])) {
         $app = $task['application'];
         $label = match (true) {
@@ -361,7 +373,7 @@ function task_route(array $task, ?array $applicationCheck = null): string
 function task_summary(array $task, ?array $applicationCheck = null): string
 {
     $route = task_route($task, $applicationCheck);
-    if (isset($task['application'])) {
+    if (isset($task['application']) || isset($task['workspace_helper'])) {
         return $route;
     }
     $parts = [$route];

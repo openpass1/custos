@@ -12,6 +12,7 @@ on:
       - '!client/tests/Custos.Desktop.Shots/**'
       - '!client/CHANGELOG*.md'
       - 'helper/custos-helper'
+      - 'helper/v2/install.py'
       - 'helper/tests/Dockerfile'
       - '.github/workflows/build.yml'
   pull_request:
@@ -20,6 +21,7 @@ on:
       - '!client/tests/Custos.Desktop.Shots/**'
       - '!client/CHANGELOG*.md'
       - 'helper/custos-helper'
+      - 'helper/v2/install.py'
       - 'helper/tests/Dockerfile'
       - '.github/workflows/build.yml'
   workflow_dispatch:
@@ -72,6 +74,7 @@ jobs:
         shell: powershell
         working-directory: client
         env:
+          CustosCheckInstalledParser: 'true'
           CUSTOS_REQUIRE_7Z: '1'
           # The window tests save pictures of the windows in both themes here (Stage5Tests).
           CUSTOS_SCREENSHOTS: ${{ github.workspace }}\client\artifacts\screenshots
@@ -188,6 +191,8 @@ jobs:
           Start-Sleep -Seconds 10
           $service = Get-Service CustosService -ErrorAction SilentlyContinue
           if (-not $service -or $service.Status -ne 'Running') { & $show; throw "The service is not running: $($service.Status)." }
+          python client/tests/check-installed-parser.py 0.5.${{ github.run_number }} "$dir/custos-snapshot-parser.exe" "$logs"
+          if ($LASTEXITCODE -ne 0) { & $show; throw 'The LocalSystem service could not start the isolated reader.' }
           # The setup may have started the window already (it does not in silent mode): one copy per session.
           Get-Process Custos -ErrorAction SilentlyContinue | Stop-Process -Force
           $window = Start-Process (Join-Path $dir 'Custos.exe') -PassThru
@@ -230,6 +235,11 @@ jobs:
               (Get-FileHash "$target/CustosService.dll").Hash -ne (Get-FileHash "$stage/CustosService.dll").Hash) {
             throw 'The updated service was not installed or did not stay running.'
           }
+          if ((Get-FileHash "$target/custos-snapshot-parser.exe").Hash -ne (Get-FileHash "$stage/custos-snapshot-parser.exe").Hash) {
+            throw 'The installed reader differs from the update package.'
+          }
+          python client/tests/check-installed-parser.py "$to" "$target/custos-snapshot-parser.exe" "$env:ProgramData/CUSTOS/logs"
+          if ($LASTEXITCODE -ne 0) { throw 'The updated service could not start the isolated reader.' }
 
   # The edition for Windows 7 SP1 and 8.1 (build.ps1 -Legacy: .NET 6, 32-bit). The runner has a newer Windows, so the
   # job exercises the installed x86 .NET 6 service, including a path check, file backup and restore, and opens the
@@ -276,6 +286,7 @@ jobs:
           $runtime = Get-ChildItem (Join-Path ${env:ProgramFiles(x86)} 'dotnet\shared\Microsoft.WindowsDesktop.App') -Directory -Filter '6.*' -ErrorAction SilentlyContinue
           if (-not $runtime) { & $show; throw 'The 32-bit .NET 6 Desktop Runtime is not installed.' }
           Write-Host ".NET Desktop Runtime (x86): $($runtime.Name -join ', ')"
+          if (Test-Path "$dir/custos-snapshot-parser.exe") { throw 'The Legacy installer included the modern reader.' }
           foreach ($name in 'CustosService.exe', 'Custos.exe', '7z.dll', 'e_sqlite3.dll') {
             $bytes = [IO.File]::ReadAllBytes((Join-Path $dir $name))
             $machine = [BitConverter]::ToUInt16($bytes, [BitConverter]::ToInt32($bytes, 0x3C) + 4)

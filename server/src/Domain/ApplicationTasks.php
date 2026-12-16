@@ -46,14 +46,14 @@ final class ApplicationTasks
     /** Both a board row and a raw task row use this guard, including unrecognised future references. */
     public static function protectedTask(?array $task): bool
     {
-        return isset($task['def']['application']) || isset(json_decode($task['data'] ?? '{}', true)['application']);
+        return Workspace::protectedTask($task) || isset($task['def']['application']) || isset(json_decode($task['data'] ?? '{}', true)['application']);
     }
 
     /** Viewing a profile does not grant remote control, even with remote=true in a heartbeat. */
     public static function localOnly(?array $task): bool
     {
         $app = $task['def']['application'] ?? json_decode($task['data'] ?? '{}', true)['application'] ?? null;
-        return $app !== null && (($app['version'] ?? 0) !== 1 || !in_array($app['kind'] ?? null, self::REMOTE_KINDS, true));
+        return Workspace::protectedTask($task) || $app !== null && (($app['version'] ?? 0) !== 1 || !in_array($app['kind'] ?? null, self::REMOTE_KINDS, true));
     }
 
     /** A run can arrive after a later task revision or deletion. A missing start can still be matched by task ID. */
@@ -108,7 +108,15 @@ final class ApplicationTasks
             // Physical captures cannot run on a timer. Do not invent missed slots from a stale schedule.
             $safe['schedule'] = ['type' => 'manual'];
         } elseif ($schedule !== null) {
-            $safe['schedule'] = [
+            $safe['schedule'] = self::schedule($schedule);
+        }
+        return $safe;
+    }
+
+    /** Only the scheduling fields needed by monitoring may leave a protected task. */
+    public static function schedule(Input $schedule): array
+    {
+        return [
                 'type' => $schedule->enum('type', TaskForm::SCHEDULE_TYPES),
                 'times' => array_values(array_filter($schedule->list('times'),
                     static fn($t) => is_string($t) && preg_match('/\A\d\d:\d\d\z/', $t))),
@@ -116,9 +124,7 @@ final class ApplicationTasks
                 'days_of_month' => array_values(array_filter($schedule->list('days_of_month'), 'is_int')),
                 'interval_minutes' => $schedule->int('interval_minutes', true),
                 'catch_up' => $schedule->bool('catch_up', true),
-            ];
-        }
-        return $safe;
+        ];
     }
 
     /** Complete A.4 snapshot. Never store free-form details, even for an authenticated agent. */

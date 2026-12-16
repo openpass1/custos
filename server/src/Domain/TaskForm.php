@@ -108,7 +108,7 @@ final class TaskForm
     /** A local application approval cannot be represented by this editor or sent to another installation. */
     public static function editError(array $task, string $edition): ?string
     {
-        return isset($task['application']) ? 'application.local' : self::databaseError($task, $edition);
+        return (isset($task['application']) || Workspace::protectedDefinition($task)) ? 'application.local' : self::databaseError($task, $edition);
     }
 
     /** The Legacy edition only has the original SQL dump providers, regardless of the host OS. */
@@ -207,7 +207,7 @@ final class TaskForm
      */
     public static function copy(array $task, ?string $name = null): array
     {
-        if (isset($task['application'])) {
+        if ((isset($task['application']) || Workspace::protectedDefinition($task))) {
             throw new \InvalidArgumentException('application.local');
         }
         $task['id'] = Crypto::uuid4();

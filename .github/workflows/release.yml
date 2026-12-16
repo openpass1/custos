@@ -188,6 +188,8 @@ jobs:
         run: |
           New-Item -ItemType Directory -Path out | Out-Null
           Copy-Item "client/artifacts/installer/CUSTOS-Setup-$env:VERSION.exe" out/
+          python client/tests/check-update-package.py standard $env:VERSION "client/artifacts/update/custos-$env:VERSION.zip"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           Copy-Item "client/artifacts/update/custos-$env:VERSION.zip" out/
           Copy-Item helper/custos-helper out/
           Get-ChildItem out | Format-Table Name, Length
@@ -235,6 +237,8 @@ jobs:
         run: |
           New-Item -ItemType Directory -Path out | Out-Null
           Copy-Item "client/artifacts-legacy/installer/CUSTOS-Legacy-Setup-$env:VERSION.exe" out/
+          python client/tests/check-update-package.py legacy $env:VERSION "client/artifacts-legacy/update/custos-legacy-$env:VERSION.zip"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           Copy-Item "client/artifacts-legacy/update/custos-legacy-$env:VERSION.zip" out/
           Get-ChildItem out | Format-Table Name, Length
 
@@ -267,6 +271,7 @@ jobs:
         run: |
           set -euo pipefail
           bash client/mac/build-mac.sh "$VERSION" client/artifacts-mac
+          python3 client/tests/check-update-package.py macos "$VERSION" "client/artifacts-mac/custos-macos-$VERSION.zip"
           mkdir -p out
           cp "client/artifacts-mac/Custos-$VERSION.pkg" "client/artifacts-mac/custos-macos-$VERSION.zip" out/
           ls -l out
@@ -397,6 +402,7 @@ jobs:
             args+=("$output/desktop-release")
           fi
           bash client/linux/build-linux.sh "${args[@]}"
+          python3 client/tests/check-update-package.py linux "$VERSION" "$output/custos-linux-$VERSION.zip"
           mkdir -p out
           cp client/artifacts-linux/custos-linux-x64.tar.gz client/artifacts-linux/custos-linux-arm64.tar.gz \
             "client/artifacts-linux/custos-linux-$VERSION.zip" out/

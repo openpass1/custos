@@ -51,6 +51,14 @@ internal static class Program
 
         Console.WriteLine($"Icons: {IconData.CheckAll()} parse.");
 
+        Step("Helper 2.0", () =>
+        {
+            using var monitor = new ServiceMonitor();
+            if (!SnapshotFormCheck.Run(monitor, Save))
+            {
+                throw new InvalidOperationException("Helper 2.0 form check failed");
+            }
+        });
         Step("main window, light", () => MainShot("01-glavnoe-okno-svetloe", "light", "Photos", Tab.Log, card: true));
         Step("main window, dark", () => MainShot("02-glavnoe-okno-tyomnoe", "dark", "Desktop", Tab.Progress, card: true));
         Step("history without the card", () => MainShot("03-istoriya-bez-kartochki", "light", "Accounting", Tab.History, card: false));
@@ -657,7 +665,7 @@ internal static class Program
     private static ListBox Nav(Window window) =>
         window.GetVisualDescendants().OfType<ListBox>().First(l => l.Theme == Ui.Theme("NavList"));
 
-    private static void Pump()
+    internal static void Pump()
     {
         for (int i = 0; i < 6; i++)
         {

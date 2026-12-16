@@ -17,6 +17,12 @@ internal static partial class ServiceLog
         Message = "CUSTOS service {Version} stopped")]
     public static partial void ServiceStopped(ILogger logger, string version);
 
+#if CUSTOS_CHECK_INSTALLED_PARSER
+    [LoggerMessage(EventId = 850, Level = LogLevel.Information,
+        Message = "Snapshot parser isolation verified for {Version}")]
+    public static partial void SnapshotParserVerified(ILogger logger, string version);
+#endif
+
     [LoggerMessage(EventId = 100, Level = LogLevel.Information,
         Message = "Interface pipe {PipeName} is open")]
     public static partial void PipeOpened(ILogger logger, string pipeName);

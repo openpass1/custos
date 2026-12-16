@@ -546,4 +546,199 @@ Off: the contents of /srv/data go straight into &lt;backup&gt;/…</value>
   <data name="DbToolsMissing" xml:space="preserve">
     <value>Choose the tools folder</value>
   </data>
+  <data name="SnapshotAdd" xml:space="preserve">
+    <value>Linux with snapshot…</value>
+  </data>
+  <data name="SnapshotBashAdd" xml:space="preserve">
+    <value>Linux without snapshot…</value>
+  </data>
+  <data name="SnapshotLive" xml:space="preserve">
+    <value>Bash reads live files. They can change during the backup.</value>
+  </data>
+  <data name="SnapshotSource" xml:space="preserve">
+    <value>{0} · SSH {1} · Helper 2.0</value>
+  </data>
+  <data name="SnapshotRequired" xml:space="preserve">
+    <value>This task requires a snapshot on the server. It stops if the snapshot fails.</value>
+  </data>
+  <data name="SnapshotRules" xml:space="preserve">
+    <value>The entire allowed folder is read from a snapshot. Each backup is a full ZIP or folder and is verified. Earlier copies are kept.</value>
+  </data>
+  <data name="SnapshotNoDatabases" xml:space="preserve">
+    <value>Dumps of databases require a separate task. Remove any database servers from this task.</value>
+  </data>
+  <data name="SnapshotNoEvents" xml:space="preserve">
+    <value>Remove all events and select no action after the backup to use a snapshot over SSH.</value>
+  </data>
+  <data name="SnapshotDestinationPath" xml:space="preserve">
+    <value>Use a fixed destination path without variables.</value>
+  </data>
+  <data name="SnapshotToggle" xml:space="preserve">
+    <value>To change the state, an administrator must open and confirm each snapshot task separately.</value>
+  </data>
+  <data name="SnapshotTitle" xml:space="preserve">
+    <value>Linux server · Helper 2.0</value>
+  </data>
+  <data name="SnapshotPermission" xml:space="preserve">
+    <value>Connection</value>
+  </data>
+  <data name="SnapshotNew" xml:space="preserve">
+    <value>New permission for one folder</value>
+  </data>
+  <data name="SnapshotIntro" xml:space="preserve">
+    <value>Choose one folder inside a volume. The service will create a separate SSH key. The server receives only the public key and read permission.</value>
+  </data>
+  <data name="SnapshotRoot" xml:space="preserve">
+    <value>Folder on server</value>
+  </data>
+  <data name="SnapshotEnterRoot" xml:space="preserve">
+    <value>Enter a server address and an absolute folder path below the mount point.</value>
+  </data>
+  <data name="SnapshotPackage" xml:space="preserve">
+    <value>Signed package</value>
+  </data>
+  <data name="SnapshotPublisher" xml:space="preserve">
+    <value>Publisher key SHA-256</value>
+  </data>
+  <data name="SnapshotIssuerHint" xml:space="preserve">
+    <value>Enter the 64 hex digits of the DER public key hash from a trusted source independent of this server.</value>
+  </data>
+  <data name="SnapshotVersion" xml:space="preserve">
+    <value>Release</value>
+  </data>
+  <data name="SnapshotReserve" xml:space="preserve">
+    <value>LVM reserve, MiB</value>
+  </data>
+  <data name="SnapshotTimeout" xml:space="preserve">
+    <value>Time limit, s</value>
+  </data>
+  <data name="SnapshotOffline" xml:space="preserve">
+    <value>Use local files on the server instead of GitHub</value>
+  </data>
+  <data name="SnapshotPrepare" xml:space="preserve">
+    <value>Prepare installation</value>
+  </data>
+  <data name="SnapshotInstall" xml:space="preserve">
+    <value>Save this block now. An administrator must run it once on this Linux server with sudo, then select “Test connection” here. The private key stays on this computer.</value>
+  </data>
+  <data name="SnapshotFiles" xml:space="preserve">
+    <value>Run the block in a folder containing custos-helper-{0}-linux-x64.tar and matching .meta, .sig and .pub files. For ARM64 replace x64 with arm64.</value>
+  </data>
+  <data name="SnapshotPending" xml:space="preserve">
+    <value>If the block was installed, continue with the SSH key check. If it was lost before installation, revoke this permission and start again.</value>
+  </data>
+  <data name="SnapshotUnavailable" xml:space="preserve">
+    <value>Helper 2.0 is unavailable. Check the local service version and administrator permissions.</value>
+  </data>
+  <data name="SnapshotCompare" xml:space="preserve">
+    <value>Compare the SSH host key fingerprint with a trusted copy from the server console or administrator. Stop if they differ.</value>
+  </data>
+  <data name="SnapshotTrust" xml:space="preserve">
+    <value>I checked the server fingerprint and it matches.</value>
+  </data>
+  <data name="SnapshotPin" xml:space="preserve">
+    <value>Trust and check</value>
+  </data>
+  <data name="SnapshotChecked" xml:space="preserve">
+    <value>Access checked. No snapshot was created.</value>
+  </data>
+  <data name="SnapshotVolume" xml:space="preserve">
+    <value>Mount {0} · {1} · checked {2}</value>
+  </data>
+  <data name="SnapshotNext" xml:space="preserve">
+    <value>Choose the destinations and schedule in the task editor. You will review them before saving.</value>
+  </data>
+  <data name="SnapshotAttach" xml:space="preserve">
+    <value>Use this folder</value>
+  </data>
+  <data name="SnapshotBack" xml:space="preserve">
+    <value>Connections</value>
+  </data>
+  <data name="SnapshotRevoke" xml:space="preserve">
+    <value>Revoke permission</value>
+  </data>
+  <data name="SnapshotRevokeAsk" xml:space="preserve">
+    <value>Revoke local access for {0} ({1})? All tasks using this permission will lose access. The administrator must remove the public key on the server separately.</value>
+  </data>
+  <data name="SnapshotRevoked" xml:space="preserve">
+    <value>Permission revoked locally. Remove the public key of {0} on the server as well.</value>
+  </data>
+  <data name="SnapshotMigrate" xml:space="preserve">
+    <value>New snapshot task…</value>
+  </data>
+  <data name="SnapshotMigration" xml:space="preserve">
+    <value>The Bash task and its copies stay unchanged. Choose a permission for a separate, disabled task. Select destinations and a schedule again. No database dumps or exclusions will be copied over.</value>
+  </data>
+  <data name="SnapshotDraft" xml:space="preserve">
+    <value>{0} · snapshot</value>
+  </data>
+  <data name="SnapshotPlan" xml:space="preserve">
+    <value>Review snapshot task</value>
+  </data>
+  <data name="SnapshotExecutor" xml:space="preserve">
+    <value>Receiving computer · {0}</value>
+  </data>
+  <data name="SnapshotPlanConsent" xml:space="preserve">
+    <value>I checked the source, all destinations and the schedule.</value>
+  </data>
+  <data name="SnapshotConsent" xml:space="preserve">
+    <value>Tick the confirmation box to continue.</value>
+  </data>
+  <data name="SnapshotSave" xml:space="preserve">
+    <value>Confirm and save</value>
+  </data>
+  <data name="SnapshotReview" xml:space="preserve">
+    <value>Review changes</value>
+  </data>
+  <data name="SnapshotRollback" xml:space="preserve">
+    <value>The source appears to have reverted to an earlier version.</value>
+  </data>
+  <data name="SnapshotCounts" xml:space="preserve">
+    <value>Added {0} · Changed {1} · Removed {2}</value>
+  </data>
+  <data name="SnapshotBytes" xml:space="preserve">
+    <value>Last verified copy {0} · Now {1}</value>
+  </data>
+  <data name="SnapshotExamples" xml:space="preserve">
+    <value>Examples of changes</value>
+  </data>
+  <data name="SnapshotOnce" xml:space="preserve">
+    <value>This approval applies to the next attempt with these exact changes. It does not allow deletion of earlier backups.</value>
+  </data>
+  <data name="SnapshotReviewConsent" xml:space="preserve">
+    <value>I recognize these changes and want to retry the task now.</value>
+  </data>
+  <data name="SnapshotRetry" xml:space="preserve">
+    <value>Approve and retry</value>
+  </data>
+  <data name="SnapshotQueued" xml:space="preserve">
+    <value>Backup queued.</value>
+  </data>
+  <data name="SnapshotRetryFailed" xml:space="preserve">
+    <value>Changes approved. Could not queue the task.</value>
+  </data>
+  <data name="SnapshotStreamLimit" xml:space="preserve">
+    <value>Receiving limit per stream · 64 GiB</value>
+  </data>
+  <data name="SnapshotPanelLimit" xml:space="preserve">
+    <value>This connection is managed by the Control Panel. Choose one local destination folder allowed on this agent.</value>
+  </data>
+  <data name="SnapshotCheckOnly" xml:space="preserve">
+    <value>Source access checked. No snapshot was created and the destinations were not opened.</value>
+  </data>
+  <data name="SnapshotManage" xml:space="preserve">
+    <value>Helper 2.0 connections…</value>
+  </data>
+  <data name="SnapshotManaged" xml:space="preserve">
+    <value>This connection is available in Sources when you create a task.</value>
+  </data>
+  <data name="SnapshotExportNote" xml:space="preserve">
+    <value>Helper 2.0 tasks and keys stay on this computer. Export the other tasks and the accounts they use?</value>
+  </data>
+  <data name="SnapshotExportOthers" xml:space="preserve">
+    <value>Export other tasks</value>
+  </data>
+  <data name="SnapshotLegend" xml:space="preserve">
+    <value>+ added   − removed   Δ changed   ↗ link target changed   → type changed</value>
+  </data>
 </root>

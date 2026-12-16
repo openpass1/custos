@@ -14,9 +14,10 @@ diagnostics() {
     tail -n 20 "$1" | LC_ALL=C tr -cd '[:print:]\n' | cut -c1-400 | sed 's/^/CUSTOS LAB LOG /'
     printf '\n::%s::\n' "$nonce"
 }
-cp -- "$1" "$work/input/custos-helper"
-cp -- "$here"/{Dockerfile,guest.sh,custos-reboot-lab.service} \
-    "$here"/../../systemd/custos-helper-recover.{service,timer} "$work/input/"
+# The temporary signing key never enters the Docker context, guest or artifacts.
+openssl genpkey -algorithm Ed25519 -out "$work/test-signing.pem"
+python3 -I -S "$here"/../../v2/package.py "$1" "$work/test-signing.pem" 2.0.0 "$work/input" >"$work/input/test-pin"
+cp -- "$here"/{Dockerfile,guest.sh,custos-reboot-lab.service} "$here"/../../v2/install.py "$work/input/"
 echo "CUSTOS LAB building disposable Ubuntu guest"
 if ! DOCKER_BUILDKIT=1 docker build --output "type=local,dest=$work/boot" "$work/input" >"$work/build.log" 2>&1; then
     echo "CUSTOS LAB image build failed"

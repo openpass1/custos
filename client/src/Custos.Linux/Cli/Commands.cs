@@ -85,6 +85,10 @@ internal static partial class Commands
         var output = new StringBuilder();
         output.AppendLine(LinuxStrings.Format(LinuxStrings.CliStatusService, session.Hello.ServiceVersion, Time(session.Hello.StartedAt)));
         output.AppendLine(LinuxStrings.Format(LinuxStrings.CliStatusSite, Site(state.Server)));
+        if (WorkspaceStatus(state.Server) is { } workspace)
+        {
+            output.AppendLine(workspace);
+        }
         output.AppendLine();
         output.AppendLine(state.Tasks.Count == 0 ? LinuxStrings.CliNoTasks : LinuxStrings.CliTasks);
         foreach (var task in state.Tasks)
@@ -276,9 +280,59 @@ internal static partial class Commands
         return 0;
     }
 
+    internal static bool TryConnectOptions(string[] rest, out string line, out List<string>? roots, out bool helper)
+    {
+        roots = null;
+        helper = false;
+        int offset = Array.FindIndex(rest, value => value.StartsWith('-'));
+        if (offset < 0)
+        {
+            offset = rest.Length;
+        }
+
+        line = string.Join(' ', rest, 0, offset).Trim();
+        if (offset == rest.Length)
+        {
+            return true;
+        }
+
+        roots = [];
+        if (rest[offset] == "--workspace-off" && offset == rest.Length - 1)
+        {
+            return true;
+        }
+
+        for (int i = offset; i < rest.Length; i++)
+        {
+            if (rest[i] == "--workspace-helper" && !helper)
+            {
+                helper = true;
+            }
+            else if (rest[i] == "--workspace-root" && i + 1 < rest.Length && rest[i + 1].StartsWith('/'))
+            {
+                roots.Add(rest[++i]);
+            }
+            else
+            {
+                return false;
+            }
+        }
+
+        return roots.Count is > 0 and <= 8;
+    }
+
     private static async Task<int> ConnectAsync(string[] rest)
     {
-        string line = string.Join(' ', rest).Trim();
+        if (rest is ["--help"] or ["-h"] or ["help"])
+        {
+            return Done(LinuxStrings.CliWorkspaceHelp);
+        }
+
+        if (!TryConnectOptions(rest, out string line, out var roots, out bool helper))
+        {
+            return Fail(LinuxStrings.CliWorkspaceHelp);
+        }
+
         if (line.Length == 0)
         {
             return Fail(LinuxStrings.CliConnectWhat);
@@ -290,7 +344,10 @@ internal static partial class Commands
         }
 
         await using var session = await Session.OpenAsync().ConfigureAwait(false);
-        await session.RequestAsync(PipeProtocol.Methods.ServerConnect, new ServerConnectRequest { ServerUrl = url, Code = code },
+        await session.RequestAsync(PipeProtocol.Methods.ServerConnect, new ServerConnectRequest
+        {
+            ServerUrl = url, Code = code, WorkspaceRoots = roots, WorkspaceHelper = helper ? true : null,
+        },
             IpcJsonContext.Default.ServerConnectRequest, IpcJsonContext.Default.OkResult).ConfigureAwait(false);
 
         // The registration goes on in the service: wait a little for its answer.
@@ -304,6 +361,14 @@ internal static partial class Commands
         while (server.State is ServerLinkStates.Connecting or ServerLinkStates.NoCode && DateTime.UtcNow < until);
 
         Console.WriteLine(LinuxStrings.Format(LinuxStrings.CliStatusSite, Site(server)));
+        if (roots is not null && server.WorkspaceMode != (roots.Count == 0 ? "off" : helper ? "helper" : "folders"))
+        {
+            return Fail(LinuxStrings.CliWorkspaceNotApplied);
+        }
+        if (WorkspaceStatus(server) is { } workspace)
+        {
+            Console.WriteLine(workspace);
+        }
         return server.State switch
         {
             ServerLinkStates.Approved => 0,
@@ -321,6 +386,15 @@ internal static partial class Commands
         Console.WriteLine(result.Message ?? LinuxStrings.CliDisconnected);
         return 0;
     }
+
+    private static string? WorkspaceStatus(ServerLinkInfo server) => server.WorkspaceMode switch
+    {
+        "folders" => LinuxStrings.CliWorkspaceFolders,
+        "helper" => LinuxStrings.CliWorkspaceHelper,
+        "off" => LinuxStrings.CliWorkspaceOff,
+        "suspended" => LinuxStrings.CliWorkspaceSuspended,
+        _ => null,
+    };
 
     private static string Site(ServerLinkInfo server)
     {

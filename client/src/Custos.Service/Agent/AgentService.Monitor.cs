@@ -109,7 +109,7 @@ internal sealed partial class AgentService : IMonitorHost
     // ---- Requests from the interface ---------------------------------------------------------------------------
 
     /// <summary>«Connect» in the settings: the address of the server and the registration code (A.3).</summary>
-    public OkResult ConnectServer(string url, string code, string user)
+    public OkResult ConnectServer(string url, string code, string user, List<string>? workspaceRoots = null, bool? workspaceHelper = null)
     {
         var link = _link ?? throw new AgentRequestException(PipeProtocol.Errors.Internal, "The service is starting.");
 
@@ -128,15 +128,35 @@ internal sealed partial class AgentService : IMonitorHost
             throw new AgentRequestException(PipeProtocol.Errors.Invalid, Messages.Format(Messages.MonitorUrlBad, url));
         }
 
-        if (RegistrationCode.TryParse(code, out string? problem) is null)
+        if (RegistrationCode.TryParse(code, out string? problem) is not { } parsed)
         {
             throw new AgentRequestException(PipeProtocol.Errors.Invalid, problem ?? Messages.MonitorCodeBad);
         }
 
+        WorkspaceGrant? workspace = null;
+        if (workspaceRoots is not null || workspaceHelper.HasValue)
+        {
+#if CUSTOS_LINUX
+            workspace = WorkspaceFiles.CreateGrant(normalized, parsed.Fingerprint, workspaceRoots, workspaceHelper == true,
+                _config.GetSettings().AllowRemoteEdit) ?? throw new AgentRequestException(PipeProtocol.Errors.Invalid, LinuxStrings.CliWorkspaceInvalid);
+#else
+            throw new AgentRequestException(PipeProtocol.Errors.Invalid, Messages.MonitorNotAllowed);
+#endif
+        }
+
         string? old = _config.GetSettings().ServerUrl;
         bool newServer = !MonitorClient.HaveSameServerUrl(old, normalized);
+#if CUSTOS_LINUX
+        // A reconnect keeps the pinned key. Do not silently replace the grant with one bound
+        // to an unrelated fingerprint supplied on the command line.
+        if (!newServer && workspace is not null && _linkStore?.Get().ServerPublicKey is { } key
+            && (MonitorCrypto.Fingerprint(key) is not { } fingerprint || MonitorCrypto.NormalizeFingerprint(fingerprint) != workspace.Fingerprint))
+        {
+            throw new AgentRequestException(PipeProtocol.Errors.Invalid, LinuxStrings.CliWorkspaceInvalid);
+        }
+#endif
         _config.SetServerUrl(normalized);
-        link.Connect(code.Trim(), newServer);
+        link.Connect(code.Trim(), newServer, workspace);
         Log(LogLineLevels.Info, Messages.Format(Messages.MonitorConnectedBy, normalized, user));
         PublishSnapshot();
         return OkResult.Instance;
@@ -193,7 +213,7 @@ internal sealed partial class AgentService : IMonitorHost
         }
     }
 
-    private void ReportRunFinish(RunRecord record, BackupResult result, string logFile, ApplicationReference? application)
+    private void ReportRunFinish(RunRecord record, BackupResult result, string logFile, TaskDefinition task)
     {
         if (result.Verify.Checks.Count > 0)
         {
@@ -209,8 +229,10 @@ internal sealed partial class AgentService : IMonitorHost
             return;
         }
 
-        var report = RunReports.Finish(record, result, logFile, application is not null);
-        bool profileRun = application?.Version == 2;
+        bool helper = ConfigStore.IsSnapshotTask(task);
+        var report = helper ? RunReports.FinishHelper(record, result)
+            : RunReports.Finish(record, result, logFile, task.Application is not null);
+        bool profileRun = task.Application?.Version == 2;
         if (profileRun)
         {
             // Only A.4 carries per-destination status for these profiles.
@@ -218,7 +240,7 @@ internal sealed partial class AgentService : IMonitorHost
         }
         Queue(RunReports.FinishPath, JsonSerializer.SerializeToUtf8Bytes(report, MonitorJsonContext.Default.RunFinishBody),
             profileRun: profileRun);
-        if (application is null)
+        if (task.Application is null && !helper)
         {
             StartInventory(record.TaskId);
         }
@@ -281,6 +303,9 @@ internal sealed partial class AgentService : IMonitorHost
             (configRevision, checks) = HeartbeatPathChecks();
         }
 
+#if CUSTOS_LINUX
+        var workspace = WorkspacePermission();
+#endif
         return new HeartbeatBody
         {
             AgentVersion = info.Version,
@@ -289,6 +314,8 @@ internal sealed partial class AgentService : IMonitorHost
             LinuxClient = MachineInfo.LinuxClient(ProgramManagedByPackage, File.Exists),
             ProfileTaskIds = _config.GetProfileTaskIds(),
             ApplicationChecks = HeartbeatApplicationChecks(configRevision),
+            Workspace = DescribeWorkspace(workspace),
+            WorkspaceRevoked = workspace is { Revoked: true, Helper: false, Roots.Count: 0 },
 #endif
             Os = ReportedOs.Value,
             SevenzipVersion = _platform?.Archives.SevenZipVersion,
@@ -341,7 +368,7 @@ internal sealed partial class AgentService : IMonitorHost
             return null;
         }
 
-        string? file = current.Task.Application is null ? progress.CurrentFile : null;
+        string? file = current.Task.Application is null && !ConfigStore.IsSnapshotTask(current.Task) ? progress.CurrentFile : null;
         return new RunProgressBody
         {
             ProfileRun = current.Task.Application?.Version == 2,
@@ -378,6 +405,8 @@ internal sealed partial class AgentService : IMonitorHost
         CommandKinds.SevenZipUpdate => RemoteSevenZipAsync(command, cancellationToken),
 #if CUSTOS_LINUX
         CommandKinds.ApplicationAnalyze => RemoteAnalyzeAsync(command, cancellationToken),
+        CommandKinds.WorkspaceList or CommandKinds.WorkspaceCheck or CommandKinds.WorkspaceHelper =>
+            ExecuteWorkspaceAsync(command, cancellationToken),
         CommandKinds.RestoreList or CommandKinds.RestoreStart or CommandKinds.RestoreStatus or CommandKinds.RestoreStop =>
             Sync(() => ExecuteMonitorRestore(command, cancellationToken)),
 #endif
@@ -424,6 +453,11 @@ internal sealed partial class AgentService : IMonitorHost
             return CommandOutcome.Failed(Messages.ConfigTaskGone);
         }
 
+        if (ConfigStore.IsSnapshotTask(task))
+        {
+            return CommandOutcome.Rejected(Messages.NotAllowed);
+        }
+
         if (task.Application is not null || command.HasApplicationReference)
         {
 #if CUSTOS_LINUX
@@ -449,7 +483,8 @@ internal sealed partial class AgentService : IMonitorHost
             return CommandOutcome.Failed(Messages.Format(Messages.MonitorPayloadMissing, "task_id"));
         }
 
-        if (_config.GetTask(taskId)?.Application is { } app && !ApplicationPolicy.CanRemote(app))
+        if (_config.GetTask(taskId) is { } task && (ConfigStore.IsSnapshotTask(task)
+            || task.Application is { } app && !ApplicationPolicy.CanRemote(app)))
         {
             return new CommandOutcome(CommandStatuses.Rejected, null);
         }
@@ -464,7 +499,8 @@ internal sealed partial class AgentService : IMonitorHost
             return CommandOutcome.Failed(Messages.Format(Messages.MonitorPayloadMissing, "task_id"));
         }
 
-        if (_config.GetTask(taskId)?.Application is { } app && !ApplicationPolicy.CanRemote(app))
+        if (_config.GetTask(taskId) is { } task && (ConfigStore.IsSnapshotTask(task)
+            || task.Application is { } app && !ApplicationPolicy.CanRemote(app)))
         {
             return new CommandOutcome(CommandStatuses.Rejected, null);
         }
@@ -523,7 +559,7 @@ internal sealed partial class AgentService : IMonitorHost
             return CommandOutcome.Failed(Messages.ConfigTaskGone);
         }
 
-        if (task.Application is not null)
+        if (task.Application is not null || ConfigStore.IsSnapshotTask(task))
         {
             return CommandOutcome.Rejected(Messages.NotAllowed);
         }
@@ -646,7 +682,7 @@ internal sealed partial class AgentService : IMonitorHost
         {
             return CommandOutcome.Done(Messages.ConfigTaskGone);
         }
-        if (task.Application is not null)
+        if (task.Application is not null || ConfigStore.IsSnapshotTask(task))
         {
             return CommandOutcome.Rejected(Messages.NotAllowed);
         }
@@ -703,7 +739,7 @@ internal sealed partial class AgentService : IMonitorHost
         }
 
         string? file = RunLogFile.Find(DataFolders.RunLogs, runId);
-        // An application log stays local, including after deletion of its task.
+        // Application and Helper 2.0 logs stay local, including after deletion of their tasks.
         if (file is null || file.StartsWith(Path.Combine(DataFolders.RunLogs, "applications") + Path.DirectorySeparatorChar, StringComparison.Ordinal))
         {
             return CommandOutcome.Failed(Messages.MonitorLogGone);
@@ -745,7 +781,7 @@ internal sealed partial class AgentService : IMonitorHost
                 var body = new InventoryBody();
                 foreach (var task in tasks)
                 {
-                    if (task.Application is null)
+                    if (task.Application is null && !ConfigStore.IsSnapshotTask(task))
                     {
                         body.Destinations.AddRange(InventoryOf(task));
                     }

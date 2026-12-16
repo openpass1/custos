@@ -414,6 +414,15 @@ RemoteKeyRefused	{0}: the server does not accept the key of CUSTOS for the user 
 RemoteUnreachable	{0}: no connection: {1}	{0}: нет соединения: {1}
 RemoteConnectionLost	The connection to the server broke: {0}	Соединение с сервером оборвалось: {0}
 SnapshotIsolation	The isolated archive reader is unavailable or stopped responding. No new backup was accepted.	Изолированный обработчик архива недоступен или перестал отвечать. Новая копия отклонена.
+HelperRegistryFull	The connection list is full. Revoke unused permissions before creating a new one.	Список подключений заполнен. Перед созданием нового подключения отзовите неиспользуемые разрешения.
+HelperPlanExpired	The permission or task has changed, or the confirmation expired. Check the plan again.	Права или задание изменились либо время подтверждения истекло. Проверьте план ещё раз.
+HelperBusy	The task is running or already queued.	Задание выполняется или уже стоит в очереди.
+HelperParameters	Check the folder, release, signing key fingerprint, snapshot reserve and timeout.	Проверьте папку, версию, отпечаток ключа подписи, резерв для снимка и время ожидания.
+HelperNoReview	There are no pending changes to review. After a restart, run the task again to compare the data.	Нет изменений для подтверждения. После перезапуска службы запустите задание ещё раз для сравнения данных.
+HelperRevoked	The connection was revoked on this computer. Remove its public key separately on the source server.	Подключение отозвано на этом компьютере. На сервере-источнике отдельно удалите открытый ключ.
+HelperLocalOnly	Helper 2.0 tasks and keys belong to this computer. Select other tasks for transfer and set up Helper again on the new computer.	Задания и ключи Helper 2.0 привязаны к этому компьютеру. Для переноса выберите другие задания, а на новом компьютере настройте Helper заново.
+HelperCheckConnection	To test the Helper 2.0 connection, open the source in the task editor.	Чтобы проверить подключение Helper 2.0, откройте источник в редакторе задания.
+HelperCheckLog	Check the run log on the computer that ran the backup.	Проверьте журнал запуска на компьютере, который выполнял резервное копирование.
 SnapshotReviewRequired	The source has changed substantially. Review and approve the changes on the receiving computer before retrying.	В источнике много изменений или есть признаки отката. Сверьте список и подтвердите изменения на принимающей машине.
 SnapshotReviewChanged	The previous approval is no longer valid. Review the current changes on the receiving computer.	Подтверждение устарело или уже использовано. Сверьте текущие изменения на принимающей машине.
 SnapshotReplayFailed	Cannot verify the stored snapshot data. Check the backup and the isolated archive reader.	Не удалось проверить сохранённые данные снимка. Проверьте целостность копии и доступность изолированного обработчика.

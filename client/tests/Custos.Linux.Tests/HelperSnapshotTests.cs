@@ -32,6 +32,9 @@ public sealed class HelperSnapshotTests
                 || reference.Name!.StartsWith("System.", StringComparison.Ordinal), reference.Name));
         string id = Guid.NewGuid().ToString("N");
         Assert.True(Entry.Allowed([id], SnapshotWire.Command));
+        Assert.True(Entry.Allowed([id], SnapshotSetup.InfoCommand));
+        Assert.False(Entry.Allowed([id], SnapshotSetup.InfoCommand + " " + id));
+        Assert.False(Entry.Allowed([id], "--prepare-policy"));
         Assert.False(Entry.Allowed([id], "snapshot-v2 /srv"));
         Assert.False(Entry.Allowed([id], "agent"));
         Assert.False(Entry.Allowed([id], "tar-since 0 gzip"));

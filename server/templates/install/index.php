@@ -25,6 +25,24 @@ $copy = fn(string $id, string $value, int $size = 72): string => '<span class="c
         <p class="alert alert-warn"><?= e(t('install.no_command', ['why' => t($connectionProblem)])) ?></p>
     <?php else: ?>
         <p><?= e(t('install.linux.run')) ?></p>
+        <?php if (str_starts_with($connection ?? '', 'https://')): ?>
+        <div class="workspace connect-details" id="install-workspace" hidden>
+            <label><?= e(t('workspace.install')) ?>
+                <select autocomplete="off">
+                    <option value="keep"><?= e(t('workspace.bootstrap_keep')) ?></option>
+                    <option value="grant"><?= e(t('workspace.bootstrap_grant')) ?></option>
+                    <option value="off"><?= e(t('workspace.bootstrap_off')) ?></option>
+                </select>
+            </label>
+            <label hidden><?= e(t('workspace.bootstrap_paths')) ?>
+                <textarea class="mono" rows="2" placeholder="/srv/backup" autocomplete="off" spellcheck="false"
+                          aria-describedby="install-workspace-help"></textarea>
+                <span class="hint" id="install-workspace-help"><?= e(t('workspace.bootstrap_help')) ?></span>
+            </label>
+            <label hidden><input type="checkbox" autocomplete="off"> <?= e(t('workspace.bootstrap_helper')) ?></label>
+            <p class="hint" role="alert" hidden><?= e(t('workspace.bootstrap_invalid')) ?></p>
+        </div>
+        <?php endif ?>
         <?= $copy('install-curl', $commands['curl'], 90) ?>
         <details class="connect-details"><summary><?= e(t('connect.wget')) ?></summary>
             <?= $copy('install-wget', $commands['wget'], 90) ?>
@@ -32,6 +50,12 @@ $copy = fn(string $id, string $value, int $size = 72): string => '<span class="c
         <p class="hint"><?= e(t($packageCurrent ? 'install.linux.version' : 'install.linux.version_newest', [
             'version' => $package['version'], 'arch' => implode(', ', $archives) ?: '—'])) ?>
             <a href="<?= e(url('/updates')) ?>#package-catalog-title"><?= e(t('connect.manage')) ?></a></p>
+        <details class="connect-details">
+            <summary><?= e(t('workspace.install')) ?></summary>
+            <p><?= e(t('workspace.install_hint')) ?></p>
+            <code>--workspace-root /srv/backup --workspace-helper</code>
+            <p class="hint"><?= e(t('workspace.install_off')) ?></p>
+        </details>
         <details><summary><?= e(t('connect.requirements')) ?></summary>
             <p><?= e(t('install.linux.step.root')) ?> <?= e(t('install.linux.step.reach')) ?></p>
             <p><?= e(t('install.linux.systems')) ?></p>

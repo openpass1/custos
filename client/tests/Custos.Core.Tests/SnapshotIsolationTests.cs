@@ -9,6 +9,13 @@ public sealed class SnapshotIsolationTests
     private static CancellationToken Token => TestContext.Current.CancellationToken;
 
     [Fact]
+    public void Local_health_check_exercises_the_reader_and_respects_cancellation()
+    {
+        Assert.True(SnapshotParserHealth.Check(Token));
+        Assert.Throws<OperationCanceledException>(() => SnapshotParserHealth.Check(new CancellationToken(canceled: true)));
+    }
+
+    [Fact]
     public void Worker_confirms_the_OS_sandbox_before_receiving_input_and_rejects_an_empty_stream()
     {
         using var child = ParserProcess.Start();

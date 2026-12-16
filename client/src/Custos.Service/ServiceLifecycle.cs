@@ -13,6 +13,12 @@ internal sealed class ServiceLifecycle(ServiceInfo info, ILogger<ServiceLifecycl
     public Task StartedAsync(CancellationToken cancellationToken)
     {
         ServiceLog.ServiceStarted(logger, info.Version, info.RunMode, info.Account);
+#if CUSTOS_CHECK_INSTALLED_PARSER
+        if (Core.Remote.SnapshotParserHealth.Check(cancellationToken))
+        {
+            ServiceLog.SnapshotParserVerified(logger, info.Version);
+        }
+#endif
         return Task.CompletedTask;
     }
 

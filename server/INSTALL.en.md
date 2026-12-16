@@ -212,6 +212,16 @@ If "Needs attention" shows a red message about cron, wait a minute and reload th
 
 ---
 
+### Linux management from Control Panel 2.0
+
+The first account created during installation owns the panel. On upgrade, this is the active account with ID 1. If this account is disabled or missing, ownership is left unassigned. To transfer or recover ownership, run `php bin/workspace-owner.php LOGIN` in the panel's `server` folder as the site user. Specify the exact login of an existing active user. Sign in again after upgrading.
+
+1. Configure HTTPS on the panel and in `config.php`. If you use a reverse proxy, list its address in `trusted_proxies`. Verify the panel key fingerprint and allow remote task editing on the executor.
+2. Open **Connect → Linux**. Explicitly allow local directories when installing or connecting the executor, for example `--workspace-root /srv/backup`. You may specify up to eight disjoint directories. Add `--workspace-helper` to pull backups from other Linux servers over SSH. The panel cannot extend these local permissions.
+3. Approve the machine, wait for the settings and open **Machines → machine → Folders and connections**. Request the folder list and check write access to your chosen destination. Results refresh automatically. Each user sees their own requests. If disconnected, wait for a response with the same operation ID. If delivery has already occurred and the request expires, verify the state on the executor before retrying.
+4. The owner delegates permissions under **Access to this machine**. Creating a Helper task requires connections and destination checks. Scheduling and approving changes additionally require permission to run tasks. Approval authorises one manual run. Administrative password resets and account deactivation revoke the user's permissions.
+5. Ordinary commands and settings on managed machines are owner-only. This also applies to modifying shared packages, accessing registration codes and panel settings. To restore ordinary management, reconnect the executor to the same panel using `--workspace-off`. After receiving a fresh acknowledgement from the agent, the owner selects **Restore ordinary management** and confirms with their password. Missing heartbeats and disabling remote edits do not restore other users' access.
+
 ## Part 7. Check the work with an agent (fake agent)
 
 The fake agent behaves like a real agent: it registers and sends tasks and runs. The commands run over SSH as in part 4, in the folder `~/htdocs/custos.lan/server`.

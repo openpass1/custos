@@ -2,7 +2,7 @@ FROM ubuntu:24.04 AS guest
 ENV DEBIAN_FRONTEND=noninteractive
 RUN apt-get update && apt-get install -y --no-install-recommends \
       systemd-sysv udev linux-image-virtual initramfs-tools busybox-initramfs kmod lvm2 e2fsprogs util-linux mount tar \
-      libstdc++6 libssl3t64 zlib1g \
+      libstdc++6 libssl3t64 zlib1g python3 openssl sudo openssh-server openssh-client iproute2 \
     && rm -r /var/lib/apt/lists/* \
     && printf 'MODULES=list\nCOMPRESS=gzip\nRESUME=none\n' >/etc/initramfs-tools/conf.d/zz-custos-lab \
     && printf 'virtio_pci\nvirtio_blk\next4\ndm_mod\ndm_snapshot\n' >>/etc/initramfs-tools/modules \
@@ -10,12 +10,14 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     && modinfo -k "$version" dm_snapshot >/dev/null \
     && mkinitramfs -o /initrd.lab "$version" \
     && mv "/boot/vmlinuz-$version" /kernel.lab \
-    && install -d -m 0700 /etc/custos /etc/custos/helper.d /var/lib/custos-lab /opt/custos-helper \
+    && install -d -m 0700 /etc/custos /etc/custos/helper.d /var/lib/custos-lab \
+    && ln -sf /dev/null /etc/systemd/system/ssh.service \
+    && ln -sf /dev/null /etc/systemd/system/ssh.socket \
     && truncate -s 0 /etc/machine-id
 
-COPY --chmod=0755 custos-helper /opt/custos-helper/custos-helper
+COPY --chmod=0600 custos-helper-2.0.0-linux-x64.* test-pin install.py /var/lib/custos-lab/
 COPY --chmod=0755 guest.sh /usr/local/libexec/custos-reboot-lab
-COPY --chmod=0644 custos-helper-recover.service custos-helper-recover.timer custos-reboot-lab.service /etc/systemd/system/
+COPY --chmod=0644 custos-reboot-lab.service /etc/systemd/system/
 RUN mkdir -p /etc/systemd/system/multi-user.target.wants \
     && ln -s /dev/null /etc/systemd/system/serial-getty@ttyS0.service \
     && ln -s ../custos-reboot-lab.service /etc/systemd/system/multi-user.target.wants/

@@ -1,0 +1,203 @@
+using Avalonia.Controls;
+using Avalonia.Interactivity;
+using Avalonia.VisualTree;
+using Custos.Core.Ipc;
+using Custos.Core.Model;
+using Custos.Gui;
+
+#if CUSTOS_MAC
+using Custos.Desktop;
+using Custos.Mac.Gui;
+namespace Custos.Mac.Shots;
+#else
+namespace Custos.Desktop.Shots;
+#endif
+
+/// <summary>Exercise the actual Avalonia buttons. The fake local executor creates no keys or files.</summary>
+internal static class SnapshotFormCheck
+{
+    internal static bool Run(ServiceMonitor monitor, Action<Window, string> capture)
+    {
+        monitor.SimulateSnapshot(new AgentSnapshot { Version = 1, ComputerName = "OFFICE-PC" });
+        var old = new TaskSource
+        {
+            Kind = SourceKinds.Ssh, Host = "files.example.org", Port = 2222, HostKeySha256 = "old", CredentialId = "old",
+            Helper = new RemoteHelperSettings { Roots = ["/srv/projects"], DbEngines = [DbEngines.MariaDb] },
+        };
+        var connection = new HelperConnection
+        {
+            Id = Guid.NewGuid().ToString("N"), Host = old.Host, Port = 2222, Root = "/srv/projects",
+            CredentialId = TaskDefinition.NewId(), User = "custos2-c7d816482ac741399dba187", Mount = "/srv", FileSystem = "ext4",
+        };
+        var actions = new List<HelperRequest>();
+        const string key = "SHA256:0rGeWzJxoNfIBHF42A0zY5PFSjLKHdMiZf8HG+ri1bM";
+        Task<HelperResult> Send(HelperRequest request)
+        {
+            actions.Add(request);
+            if (request.Action == "confirm")
+            {
+                if (actions.Count(a => a.Action == "confirm") == 1)
+                {
+                    throw new ServiceUnavailableException("Not ready");
+                }
+                connection.CheckedUtc = new DateTimeOffset(2026, 12, 15, 10, 30, 0, TimeSpan.Zero);
+                connection.Confirmed = true;
+                connection.HostKeySha256 = request.HostKeySha256;
+            }
+            return Task.FromResult(new HelperResult
+            {
+                Ok = true, Connection = connection, InstallBlock = "fixture", HostKeySha256 = key,
+            });
+        }
+
+        var dialog = new SnapshotSourceDialog([], old, Send);
+        dialog.Show();
+        Program.Pump();
+        capture(dialog, "50-helper-connection");
+        var issuer = dialog.Items.OfType<TextItem>().Single(t => t.Label == DesktopStrings.SnapshotPublisher);
+        issuer.Text = "123";
+        Press(dialog);
+        bool hash = actions.Count == 0 && issuer.HasError && !issuer.Secret;
+        issuer.Text = new string('A', 64);
+        dialog.Items.OfType<CheckItem>().Single().On = true;
+        Press(dialog);
+        bool install = actions is [{ Action: "prepare", Host: "files.example.org", Port: 2222, Root: "/srv/projects",
+            Offline: true, HostKeySha256: "", Task: null }] && dialog.Items.OfType<TextItem>().Single() is { ReadOnly: true, Text: "fixture" };
+        Press(dialog);
+        capture(dialog, "51-helper-fingerprint");
+        Press(dialog);
+        bool separateTrust = actions.Count == 2 && actions[1].Action == "probe" && dialog.Source is null;
+        dialog.Items.OfType<CheckItem>().Single().On = true;
+        Press(dialog);
+        bool blocked = dialog.IsVisible && dialog.Source is null && actions[2].HostKeySha256 == key;
+        Press(dialog);
+        var retry = dialog.Items.OfType<CheckItem>().Single();
+        blocked &= !retry.On;
+        retry.On = true;
+        Press(dialog);
+        capture(dialog, "52-helper-ready");
+        Press(dialog);
+        bool ordered = !dialog.IsVisible && actions.Select(a => a.Action).SequenceEqual(["prepare", "probe", "confirm", "probe", "confirm"])
+            && actions.Skip(1).All(a => a.ConnectionId == connection.Id);
+        if (dialog.Source is not { } source)
+        {
+            return false;
+        }
+        bool migrated = source.CredentialId == connection.CredentialId && source.Id != old.Id && source.Path == ""
+            && source.Helper is null && source.Databases is null && source.HostKeySha256 == key
+            && old is { CredentialId: "old", HostKeySha256: "old", Helper.Roots.Count: 1 };
+
+        actions.Clear();
+        source.Id = TaskDefinition.NewId();
+        var existing = new SnapshotSourceDialog([connection], source, Send);
+        existing.Show();
+        Program.Pump();
+        Press(existing);
+        Press(existing);
+        bool reuse = actions is [{ Action: "check" }] && existing.Source?.Id == source.Id && !existing.IsVisible;
+        bool editor = Editor(monitor, connection, source, capture);
+        bool review = Review(source, capture);
+        Console.WriteLine($"Helper forms: key={hash}, offline={install}, trust={separateTrust}, retry={blocked}, "
+            + $"steps={ordered}, migrate={migrated}, reuse={reuse}, editor={editor}, review={review}.");
+        return hash && install && separateTrust && blocked && ordered && migrated && reuse && editor && review;
+    }
+
+    private static bool Editor(ServiceMonitor monitor, HelperConnection connection, TaskSource source, Action<Window, string> capture)
+    {
+        var draft = SnapshotWorkspace.Draft("Проекты мастерской", source);
+#if CUSTOS_MAC
+        var context = new EditorContext(new Window(), monitor, draft) { IsNew = true };
+        bool separate = !draft.Enabled && draft.Destinations.Count == 0;
+        draft.Destinations.Add(new TaskDestination { Path = Path.Combine(Path.GetTempPath(), "{task}") });
+        bool fixedPath = new DestinationsPage(context).Check() == DesktopStrings.SnapshotDestinationPath;
+#else
+        var empty = new EditorModel(monitor, draft, isNew: true);
+        bool separate = !draft.Enabled && draft.Destinations.Count == 0 && empty.Collect() is null && empty.Page is DestinationsPage;
+        draft.Destinations.Add(new TaskDestination { Path = Path.Combine(Path.GetTempPath(), "{task}") });
+        var dynamicPath = new EditorModel(monitor, draft, isNew: true);
+        bool fixedPath = dynamicPath.Collect() is null && dynamicPath.Problem == DesktopStrings.SnapshotDestinationPath;
+
+#endif
+        string path = OperatingSystem.IsWindows() ? @"D:\Backup\Projects" : "/mnt/backup/projects";
+        draft.Destinations[0].Path = path;
+        draft.Schedule = new ScheduleOptions { Times = ["23:00"] };
+        draft.BackupType = BackupTypes.Incremental;
+        draft.Archive.Format = ArchiveFormats.SevenZip;
+        draft.Retention.Mode = RetentionModes.Count;
+        draft.Verify.EveryRuns = 0;
+        draft.Filters = new TaskFilters();
+#if CUSTOS_MAC
+        var task = draft.Clone();
+        var pages = new EditorPage[] { new BasicPage(context), new SourcesPage(context), new DestinationsPage(context),
+            new ArchivePage(context), new RetentionPage(context), new EventsPage(context) };
+        foreach (var page in pages)
+        {
+            page.Save(task);
+        }
+#else
+        var model = new EditorModel(monitor, draft, isNew: true);
+        if (model.Collect() is not { } task)
+        {
+            Console.WriteLine(model.Problem);
+            return false;
+        }
+        var context = model.Context;
+#endif
+        bool forced = task is { BackupType: BackupTypes.Full, Archive.Format: ArchiveFormats.Zip, Retention.Mode: RetentionModes.None,
+            Verify.EveryRuns: 1, Filters: { SkipTemp: false, SkipSystem: false, Exclude.Count: 0 } }
+            && task.Destinations.Single().Path == path;
+        task.Destinations.Add(new TaskDestination { Kind = DestinationKinds.S3, Bucket = "office", Path = "projects", Endpoint = "https://s3.example.org" });
+        var plan = new HelperResult { Confirmation = "local-token", Connection = connection, Task = task };
+        var dialog = SnapshotDecisionDialog.Plan(context, plan);
+        bool shown = dialog.Items.OfType<InfoItem>().Any(s => s.Detail == path)
+            && dialog.Items.OfType<InfoItem>().Any(s => s.Detail?.Contains("https://s3.example.org", StringComparison.Ordinal) == true);
+        bool consent = Consent(dialog, capture, "53-helper-plan");
+        draft.Events.Post.Add(new TaskEvent());
+#if CUSTOS_MAC
+        bool eventsBlocked = new EventsPage(context).Check() == DesktopStrings.SnapshotNoEvents;
+        context.Window.Close();
+#else
+        var events = new EditorModel(monitor, draft, isNew: true);
+        bool eventsBlocked = events.Collect() is null && events.Page is EventsPage;
+#endif
+        return separate && fixedPath && forced && shown && consent && eventsBlocked;
+    }
+
+    private static bool Review(TaskSource source, Action<Window, string> capture)
+    {
+        var task = SnapshotWorkspace.Draft("Проекты мастерской", source);
+        var result = new HelperResult
+        {
+            Confirmation = "one-use",
+            Review = new HelperReview
+            {
+                Added = 3, Changed = 14, Removed = 192, PreviousBytes = 15032385536, CurrentBytes = 8589934592, Rollback = true,
+                Examples = ["− projects/2026/park/model.dwg", "− projects/2026/park/report.pdf", "Δ projects/index.csv", "↗ projects/current", "+ projects/archive/notes.txt"],
+            },
+        };
+        var dialog = SnapshotDecisionDialog.Review(task, result);
+        var example = dialog.Items.OfType<TextItem>().Single();
+        bool literal = example.ReadOnly && example.Text.Contains("projects/index.csv", StringComparison.Ordinal)
+            && SnapshotWorkspace.Literal("file\n<test>\u202e.txt") == @"file\u000A<test>\u202E.txt";
+        return Consent(dialog, capture, "54-helper-review") && literal;
+    }
+
+    private static bool Consent(SnapshotDecisionDialog dialog, Action<Window, string> capture, string name)
+    {
+        dialog.Show();
+        Program.Pump();
+        capture(dialog, name);
+        Press(dialog);
+        bool stayed = dialog.IsVisible;
+        dialog.Items.OfType<CheckItem>().Single().On = true;
+        Press(dialog);
+        return stayed && !dialog.IsVisible;
+    }
+
+    private static void Press(Window window)
+    {
+        var ok = window.GetVisualDescendants().OfType<Button>().Single(b => b.IsDefault);
+        ok.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Program.Pump();
+    }
+}

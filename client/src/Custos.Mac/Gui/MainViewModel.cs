@@ -6,6 +6,7 @@ using Custos.Core.Agent;
 using Custos.Core.Ipc;
 using Custos.Core.Model;
 using Custos.Core.Text;
+using Custos.Desktop;
 using Custos.Gui;
 
 namespace Custos.Mac.Gui;
@@ -539,7 +540,9 @@ internal sealed class MainViewModel : Observable, IDisposable
         var rows = new List<CardRow>
         {
             new(Strings.CardSources, Describe.Sources(task)),
-            new(MacStrings.CardSourceVolume, _selected!.VolumeCardText),
+            task.Sources is [{ Kind: SourceKinds.Ssh } remote]
+                ? new(Strings.EditorVss, remote.SnapshotGrantId is null ? DesktopStrings.SnapshotLive : DesktopStrings.SnapshotRequired)
+                : new(MacStrings.CardSourceVolume, _selected!.VolumeCardText),
         };
         if (Describe.Databases(task) is { } databases)
         {
@@ -598,12 +601,16 @@ internal sealed class MainViewModel : Observable, IDisposable
             ? Strings.Format(Strings.CardFailedRun, Describe.Time(last.StartedAt), Words.Status(status), last.ErrorMessage ?? string.Empty).TrimEnd(' ', ':', '—')
             : null;
 
+        bool helperAdmin = !_demo && CanEdit && _monitor.Status.Hello?.IsAdmin == true
+            && task.Sources is [{ Kind: SourceKinds.Ssh }] && _selected!.State is not (RowState.Running or RowState.Queued);
         Card = new CardModel
         {
             TaskId = task.Id,
             Name = task.Name,
             Subtitle = Strings.Format(Strings.CardSubtitle, Words.BackupType(task.BackupType), task.Enabled ? Strings.CardEnabled : Strings.CardDisabled),
             Error = _selected!.State == RowState.Running ? null : error,
+            CanMigrateSnapshot = helperAdmin && task.Sources[0].SnapshotGrantId is null,
+            CanReviewSnapshot = helperAdmin && task.Sources[0].SnapshotGrantId is not null && state?.LastRun?.Status == RunStatuses.Error,
             PathCheck = state?.SourceVolume?.PathCheck,
             IsMirror = task.BackupType == BackupTypes.Mirror,
             UsesArchive = task.BackupType != BackupTypes.Mirror && task.Archive.Format is ArchiveFormats.Zip or ArchiveFormats.SevenZip,
