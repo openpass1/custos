@@ -615,6 +615,24 @@
   <data name="SnapshotTiming" xml:space="preserve">
     <value>Каждая база выгружается отдельно. Время выгрузки баз и время снимка файлов могут различаться.</value>
   </data>
+  <data name="SnapshotSqlitePaths" xml:space="preserve">
+    <value>Укажите полные пути внутри выбранных папок, по одному в строке. Размер каждой базы вместе с журналом WAL — до 1 ГиБ.</value>
+  </data>
+  <data name="SnapshotSqliteFiles" xml:space="preserve">
+    <value>Файлы SQLite</value>
+  </data>
+  <data name="SnapshotSqliteHint" xml:space="preserve">
+    <value>Укажите до 64 разных баз. Файлы -wal, -shm и -journal указывать не нужно. Выбор баз не даёт доступа к дополнительным папкам.</value>
+  </data>
+  <data name="SnapshotSqliteTiming" xml:space="preserve">
+    <value>Базы SQLite и остальные файлы берутся из одного снимка. Каждая база сохраняется отдельно с учётом подтверждённых изменений из журнала WAL. Исходные базы и их служебные файлы в копию папок не попадают.</value>
+  </data>
+  <data name="SnapshotSqliteDetails" xml:space="preserve">
+    <value>SQLite · выбрано баз {0}</value>
+  </data>
+  <data name="SnapshotBadSqlite" xml:space="preserve">
+    <value>Укажите от 1 до 64 разных путей к базам внутри выбранных папок. Проверьте, что база и её папка не исключены. Файлы -wal, -shm и -journal указывать нельзя.</value>
+  </data>
   <data name="SnapshotBadRoots" xml:space="preserve">
     <value>Проверьте число папок и пути. Укажите разные полные пути без масок, завершающего / и вложения друг в друга.</value>
   </data>
@@ -730,7 +748,7 @@
     <value>Это разрешение действует только на файлы. Базы данных выгружаться не будут.</value>
   </data>
   <data name="SnapshotMigrationManual" xml:space="preserve">
-    <value>Автоматически перенести выбор баз нельзя. Выберите одну локальную СУБД и укажите точные имена баз.</value>
+    <value>Автоматически перенести выбор баз нельзя. Выберите одну локальную СУБД и укажите имена баз, а для SQLite — пути к файлам.</value>
   </data>
   <data name="SnapshotMigrationFiles" xml:space="preserve">
     <value>Я выбрал копию только файлов, без выгрузки баз из задания Bash.</value>

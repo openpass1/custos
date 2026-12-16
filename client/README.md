@@ -392,6 +392,15 @@ A request expires after five minutes. After a lost reply the service can return 
 running the operation again, even after restart. If the service stopped between reserving an operation and
 recording its outcome, check the actual state before starting another operation.
 
+**SQLite over SSH with Helper 2.** Select SQLite and enter up to 64 absolute file paths below the
+approved directories on one Linux volume, one file per line. Each file and its WAL can total up to 1 GiB.
+The source needs Python 3 with sqlite3 and ctypes, libseccomp and local scratch space under `/var/tmp`.
+The Helper produces standalone images from the same read-only snapshot as the directories. It omits the
+selected originals and their WAL, SHM and rollback files from the tar. Restore to a clean, inactive directory.
+Use README.txt to match each original path to its image in db/sqlite/. See the
+[installation requirements](../docs/helper-2-install.ru.md) and [restore procedure](../docs/helper-2.ru.md).
+The original Bash Helper and Legacy client have no such mode.
+
 **Database wizard.** Enable `--workspace-database` to let authorized panel users see instance details and database
 names and plan exports. The wizard supports PostgreSQL, MariaDB and MySQL on the Linux agent itself. It requires
 local query and dump tools and access through a trusted Unix socket. The agent chooses the socket, local account

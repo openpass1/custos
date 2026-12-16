@@ -196,7 +196,7 @@ final class WorkspaceController extends Controller
                 return $this->deny($id);
             }
             if ($action === 'prepare' && ($e->getMessage() === 'workspace.invalid' || str_starts_with($e->getMessage(), 'workspace.scope_'))) {
-                return $this->prepare($agent, $access, $form, $e->getMessage());
+                return $this->prepare($agent, $access, $form, $this->t($e->getMessage(), ['line' => $e->getCode()]));
             }
             $this->session->flash('error', $this->t($e->getMessage()));
             if (in_array($action, WorkspaceDatabase::ACTIONS, true) && isset($form['parent'])

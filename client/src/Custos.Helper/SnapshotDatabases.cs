@@ -15,6 +15,10 @@ internal static partial class SnapshotDatabases
     {
         token.ThrowIfCancellationRequested();
         scope.Validate(scope.Roots?.FirstOrDefault() ?? "");
+        if (SnapshotScope.Sqlite(scope.Engine))
+        {
+            return SnapshotSqlite.Resolve(scope, token);
+        }
         return scope.Engine.Length == 0 ? [] : InspectAsync(scope, token).GetAwaiter().GetResult().Ids;
     }
 
@@ -107,7 +111,7 @@ internal static partial class SnapshotDatabases
         token.ThrowIfCancellationRequested();
         policy.Validate();
         int index = policy.DatabaseIds is { } ids ? Array.IndexOf(ids, id) : -1;
-        if (pin.Length != SHA256.HashSizeInBytes || index < 0 || policy.Scope is not { Engine.Length: > 0 } scope
+        if (pin.Length != SHA256.HashSizeInBytes || index < 0 || SnapshotScope.Sqlite(policy.Scope?.Engine) || policy.Scope is not { Engine.Length: > 0 } scope
             || policy.DatabaseIds is not { } allowed)
         {
             throw Failure(SnapshotStatus.Refused);

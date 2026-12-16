@@ -332,17 +332,22 @@ public sealed partial class BackupEngine
         run.Cancellation.ThrowIfCancellationRequested();
         lock (_sync)
         {
-            _progress.CurrentFile = ArchivePaths.ToWindows(dump.File!);
+            _progress.CurrentFile = run.Remote?.Exports?.Sqlite == true
+                ? SqliteLabel(run, dump) + ".sqlite" : ArchivePaths.ToWindows(dump.File!);
         }
 
         // An SSH snapshot is one indivisible set. Do not start another export after a failed
         // dump, even when its transport receipt was valid but the SQL end marker was missing.
         if (run.Request.Snapshot is not null && run.DbErrors != 0)
         {
-            throw new BackupException(Messages.SnapshotDatabaseFailed);
+            throw new BackupException(SnapshotDumpError(run));
         }
         Report(force: true);
         run.Request.SnapshotGuard?.Invoke();
+        if (run.Remote?.Exports?.Sqlite == true && dump == run.Dumps[0])
+        {
+            _log.Write(RunLogLevel.Info, Messages.SnapshotStarted);
+        }
         try
         {
             var started = dump.Staged ?? dump.Client!.StartDump(dump.Database, dump.Version, run.Cancellation);
@@ -381,7 +386,7 @@ public sealed partial class BackupEngine
         if (DbEngines.IsBinary(dump.Server.Engine) && run.Access is not null &&
             (reader.Error is not null || dump.Sha256 is not null && (dump.Sha256 != reader.Sha256 || dump.Bytes != reader.Bytes)))
         {
-            throw new BackupException(Messages.DbOutputInvalid);
+            throw new BackupException(run.Request.Snapshot is null ? Messages.DbOutputInvalid : SnapshotDumpError(run));
         }
         Record(run, dump, reader.Error is null, reader.Bytes, stored ? reader.Sha256 : null, reader.Error);
     }
@@ -408,13 +413,14 @@ public sealed partial class BackupEngine
                     run.Result.BytesWritten += bytes;
                 }
 
-                _log.Write(RunLogLevel.Info, Messages.Format(Messages.DumpWritten, DumpTitle(dump), Sizes.Format(bytes)));
+                string title = run.Remote?.Exports?.Sqlite == true ? "SQLite " + SqliteLabel(run, dump) : DumpTitle(dump);
+                _log.Write(RunLogLevel.Info, Messages.Format(Messages.DumpWritten, title, Sizes.Format(bytes)));
             }
             else
             {
                 DbFailed(run, run.Request.Snapshot is null
                     ? Messages.Format(Messages.DumpFailed, DumpTitle(dump), error)
-                    : Messages.SnapshotDatabaseFailed);
+                    : SnapshotDumpError(run));
             }
         }
     }
@@ -455,7 +461,7 @@ public sealed partial class BackupEngine
             run.Result.Databases.Add(new DatabaseResult
             {
                 Engine = dump.Server.Engine,
-                Name = dump.Database!,
+                Name = run.Remote?.Exports?.Sqlite == true ? SqliteLabel(run, dump) : dump.Database!,
                 Bytes = dump.Bytes,
                 Ok = dump.Ok == true,
                 Error = dump.Ok == true ? null : dump.Error ?? Messages.DumpNotTaken,
@@ -468,6 +474,9 @@ public sealed partial class BackupEngine
 
     /// <summary>"127.0.0.1:3306".</summary>
     internal static string DbAddress(TaskDatabaseServer server) => DbEngines.Address(server);
+
+    private static string SqliteLabel(RunContext run, PlannedDump dump) =>
+        "#" + (run.Dumps.IndexOf(dump) + 1).ToString(CultureInfo.InvariantCulture);
 
     private static string DumpTitle(PlannedDump dump) => dump.Database is null
         ? Messages.Format(Messages.DumpUsersTitle, dump.Where)

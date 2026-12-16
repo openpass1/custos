@@ -144,20 +144,84 @@ internal static class SnapshotFormCheck
         reuse &= old is { CredentialId: "old", HostKeySha256: "old", Helper.Roots.Count: 3, Helper.Excludes.Count: 4, Databases.Include.Count: 5 };
         bool editor = Editor(monitor, connection, source, capture);
         bool review = Review(source, capture);
-        Console.WriteLine($"Helper forms: scope={scopeControls}, old service={oldService}, key={hash}, offline={install}, trust={separateTrust}, retry={blocked}, "
+        bool sqlite = SqliteWorkflow(monitor, capture);
+        Console.WriteLine($"Helper forms: scope={scopeControls}, SQLite={sqlite}, old service={oldService}, key={hash}, offline={install}, trust={separateTrust}, retry={blocked}, "
             + $"steps={ordered}, migrate={migrated}, reuse={reuse}, editor={editor}, review={review}.");
-        return scopeControls && oldService && hash && install && separateTrust && blocked && ordered && migrated && reuse && editor && review;
+        return scopeControls && sqlite && oldService && hash && install && separateTrust && blocked && ordered && migrated && reuse && editor && review;
     }
 
     private static bool ShowsSelection(FormDialog dialog, SnapshotScope scope)
     {
         var cards = dialog.Items.OfType<InfoItem>().ToList();
+        bool sqlite = scope.Engine == DbEngines.Sqlite;
+        string title = sqlite ? Strings.Format(DesktopStrings.SnapshotSqliteDetails, scope.Databases.Length)
+            : Strings.Format(DesktopStrings.SnapshotDatabaseDetails, DbEngines.Title(scope.Engine), scope.Port, scope.Databases.Length);
+        string timing = sqlite ? DesktopStrings.SnapshotSqliteTiming : DesktopStrings.SnapshotTiming;
         return cards.Any(c => c.Detail == string.Join(Environment.NewLine, scope.Roots))
             && cards.Any(c => c.Detail == string.Join(Environment.NewLine, scope.Excludes))
-            && cards.Any(c => c.Detail == string.Join(Environment.NewLine, scope.Databases)
-                && c.Title.Contains(DbEngines.Title(scope.Engine), StringComparison.Ordinal)
-                && c.Title.Contains("3306", StringComparison.Ordinal))
-            && dialog.Items.OfType<NoteItem>().Any(n => n.Text == DesktopStrings.SnapshotTiming);
+            && cards.Any(c => c.Detail == string.Join(Environment.NewLine, scope.Databases) && c.Title == title)
+            && dialog.Items.OfType<NoteItem>().Any(n => n.IsVisible && n.Text == timing)
+            && (!sqlite || !dialog.Items.OfType<NoteItem>().Any(n => n.IsVisible && n.Text == DesktopStrings.SnapshotTiming));
+    }
+
+    private static bool SqliteWorkflow(ServiceMonitor monitor, Action<Window, string> capture)
+    {
+        var expected = new SnapshotScope(["/srv/wiki", "/srv/notes"], ["/srv/wiki/cache", "/srv/notes/*.tmp"],
+            DbEngines.Sqlite, 0, ["/srv/wiki/data/main.sqlite", "/srv/notes/main.sqlite"]);
+        var connection = new HelperConnection
+        {
+            Id = Guid.NewGuid().ToString("N"), Host = "docs.example.org", Port = 22, Root = expected.Roots[0],
+            Scope = SnapshotScope.Decode(expected.Encode()), CredentialId = TaskDefinition.NewId(),
+            User = "custos2-c7d816482ac741399dba187", Mount = "/srv", FileSystem = "ext4",
+        };
+        var actions = new List<HelperRequest>();
+        var dialog = new SnapshotSourceDialog([], null, request =>
+        {
+            actions.Add(request);
+            if (request.Action == "confirm")
+            {
+                connection.CheckedUtc = new DateTimeOffset(2026, 12, 15, 10, 30, 0, TimeSpan.Zero);
+                connection.Confirmed = true;
+                connection.HostKeySha256 = request.HostKeySha256;
+            }
+            return Task.FromResult(new HelperResult
+            {
+                Ok = true, Connection = connection, InstallBlock = "fixture",
+                HostKeySha256 = "SHA256:0rGeWzJxoNfIBHF42A0zY5PFSjLKHdMiZf8HG+ri1bM",
+            });
+        });
+        dialog.Show();
+        Program.Pump();
+        var rows = dialog.Items.OfType<RowItem>().ToArray();
+        rows[0].Items.OfType<TextItem>().Single().Text = connection.Host;
+        var engine = rows[1].Items.OfType<ChoiceItem>().Single();
+        var port = rows[1].Items.OfType<NumberItem>().Single();
+        var roots = dialog.Items.OfType<TextItem>().Single(t => t.Label == DesktopStrings.SnapshotRoot);
+        var paths = dialog.Items.OfType<TextItem>().Single(t => t.Label == DesktopStrings.SnapshotNames);
+        roots.Text = string.Join(Environment.NewLine, expected.Roots);
+        dialog.Items.OfType<TextItem>().Single(t => t.Label == DesktopStrings.SnapshotExcludes).Text =
+            string.Join(Environment.NewLine, expected.Excludes);
+        engine.Selected = engine.Options.ToList().IndexOf("SQLite");
+        paths.Text = string.Join(Environment.NewLine, expected.Databases);
+        Program.Pump();
+        capture(dialog, "55-helper-sqlite");
+        paths.Text = "/srv/other/main.sqlite";
+        Press(dialog);
+        bool restricted = actions.Count == 0 && paths.Error == DesktopStrings.SnapshotBadSqlite
+            && roots.Text == string.Join(Environment.NewLine, expected.Roots) && !port.IsVisible;
+        paths.Text = string.Join(Environment.NewLine, expected.Databases);
+        Press(dialog);
+        bool reviewed = ShowsSelection(dialog, expected);
+        dialog.Items.OfType<TextItem>().Single(t => t.Label == DesktopStrings.SnapshotPublisher).Text = new string('A', 64);
+        Press(dialog);
+        Press(dialog);
+        dialog.Items.OfType<CheckItem>().Single().On = true;
+        Press(dialog);
+        reviewed &= ShowsSelection(dialog, expected);
+        Press(dialog);
+        return restricted && reviewed && actions is [{ Action: "prepare", Port: 22, Root: "/srv/wiki" },
+            { Action: "probe", Scope: null }, { Action: "confirm", Scope: null }] && expected.SameAs(actions[0].Scope)
+            && dialog.Source is { Databases: null } source && Editor(monitor, connection, source, capture);
     }
 
     private static bool ScopeControls(TaskSource old)
@@ -198,8 +262,23 @@ internal static class SnapshotFormCheck
         names.Text = "Проект парка\r\nsite.db";
         bool pg = selection.Read(out _, out scope) is null && scope is
             { Roots: ["/srv/data", "/srv/wiki"], Engine: DbEngines.PostgreSql, Port: 5444, Databases: ["Проект парка", "site.db"] };
+        Select(DbEngines.Sqlite);
+        bool sqlite = !port.IsVisible && names.Text == "" && names.Label == DesktopStrings.SnapshotSqliteFiles
+            && names.Help == DesktopStrings.SnapshotSqliteHint && fields.OfType<NoteItem>().Any(n =>
+                n.IsVisible && n.Text == DesktopStrings.SnapshotSqliteTiming);
+        foreach (string invalid in new[] { "", "shop", "/srv/data", "/srv/data-old/db", "/srv/wiki/*.db", "/srv/wiki/main.tmp",
+            "/srv/wiki/main.tmp/db", "/srv/wiki/main-WAL", "/srv/data/main-shm", "/srv/data/main-journal",
+            "/srv/data/site.db\n/srv/data/site.db", "/srv/data/site.db\n/srv/data/site.db/child" })
+        {
+            names.Text = invalid;
+            sqlite &= selection.Read(out _, out scope) is not null && scope is null && names.Error == DesktopStrings.SnapshotBadSqlite;
+        }
+        names.Text = "/srv/data/База 1.sqlite";
+        sqlite &= selection.Read(out _, out scope) is null && scope is
+            { Engine: DbEngines.Sqlite, Port: 0, Databases: ["/srv/data/База 1.sqlite"] };
         Select(DbEngines.MySql);
-        bool cleared = names.Text == "" && port.Value == 3306 && !port.IsEnabled;
+        bool cleared = names.Text == "" && names.Label == DesktopStrings.SnapshotNames && names.Help == DesktopStrings.SnapshotNamesHint
+            && port.IsVisible && port.Value == 3306 && !port.IsEnabled;
         names.Text = "shop";
         engine.Selected = 0;
         cleared &= !names.IsVisible && names.Text == "" && selection.Read(out _, out scope) is null
@@ -223,7 +302,7 @@ internal static class SnapshotFormCheck
         mixed.Helper.DbDefaultsFile = "/srv/test.cnf";
         manual &= selection.Prefill(mixed).Contains(DesktopStrings.SnapshotMigrationManual, StringComparison.Ordinal)
             && names.Text == "";
-        return original && rejects && pg && cleared && explicitFiles && manual;
+        return original && rejects && pg && sqlite && cleared && explicitFiles && manual;
     }
 
     private static bool RejectPartialReply(TaskSource old)
@@ -347,7 +426,7 @@ internal static class SnapshotFormCheck
         var dialog = SnapshotDecisionDialog.Plan(context, plan);
         bool shown = ShowsSelection(dialog, connection.Scope!) && dialog.Items.OfType<InfoItem>().Any(s => s.Detail == path)
             && dialog.Items.OfType<InfoItem>().Any(s => s.Detail?.Contains("https://s3.example.org", StringComparison.Ordinal) == true);
-        bool consent = Consent(dialog, capture, "53-helper-plan");
+        bool consent = Consent(dialog, capture, connection.Scope?.Engine == DbEngines.Sqlite ? "56-helper-sqlite-plan" : "53-helper-plan");
         draft.Events.Post.Add(new TaskEvent());
 #if CUSTOS_MAC
         bool eventsBlocked = new EventsPage(context).Check() == DesktopStrings.SnapshotNoEvents;

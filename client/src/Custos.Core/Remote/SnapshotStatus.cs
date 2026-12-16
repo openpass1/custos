@@ -21,4 +21,6 @@ internal enum SnapshotStatus
     UnsafeEnvironment = 78,
     DatabaseFailed = 79,
     MixedVolumes = 80,
+    SqliteNoSpace = 81,
+    SqliteUnavailable = 82,
 }

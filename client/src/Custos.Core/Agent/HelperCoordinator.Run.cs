@@ -3,6 +3,7 @@ using System.Security.Cryptography;
 using Custos.Core.Backup;
 using Custos.Core.Ipc;
 using Custos.Core.Model;
+using Custos.Core.Monitor;
 using Custos.Core.Remote;
 using Connection = Custos.Core.Agent.HelperRegistry.Connection;
 
@@ -134,9 +135,30 @@ public sealed partial class HelperCoordinator
         var result = engine.Run(request, pause, token);
         if (grant is not null)
         {
+            ProtectSqliteResult(grant.Scope, result);
             Record(task.Id, grant.ReviewScope, result.SnapshotReview, result.Status == RunStatuses.Success);
         }
         return result;
+    }
+
+    // The local history and event log are not restricted like the detailed run log.
+    // A transfer can fail before the first database was registered in the result.
+    internal static void ProtectSqliteResult(SnapshotScope? scope, BackupResult result)
+    {
+        if (scope?.Engine != DbEngines.Sqlite)
+        {
+            return;
+        }
+
+        result.ErrorMessage = RunReports.SafeSqliteReason(result.ErrorMessage);
+        foreach (var destination in result.Destinations)
+        {
+            destination.Error = RunReports.SafeSqliteReason(destination.Error);
+        }
+        foreach (var database in result.Databases)
+        {
+            database.Error = RunReports.SafeSqliteReason(database.Error);
+        }
     }
 
     internal SnapshotGrant? Authorize(TaskDefinition task, QueuedRun entry)

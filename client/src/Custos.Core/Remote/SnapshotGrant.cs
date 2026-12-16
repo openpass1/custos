@@ -79,6 +79,7 @@ internal sealed class SnapshotGrant
             || method is not ("lvm" or "btrfs" or "zfs") || byteLimit <= 0 || timeout < TimeSpan.FromSeconds(1) || timeout > TimeSpan.FromHours(2)
             || string.IsNullOrEmpty(mount) || !mount.StartsWith('/') || mount != "/" && !Canonical(mount[1..])
             || !Canonical(relativeRoot) || mount.Length + relativeRoot.Length >= 4096
+            || SnapshotScope.IsSqliteWork((mount == "/" ? "/" : mount + "/") + relativeRoot)
             || task.Application is not null || task.BackupType != BackupTypes.Full || task.DbServers.Count != 0
             || task.Sources is not [{ Kind: SourceKinds.Ssh, SnapshotGrantId: { Length: 32 } id, Helper: null, Databases: null } source]
             || !Guid.TryParseExact(id, "N", out var grantId) || grantId == Guid.Empty

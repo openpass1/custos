@@ -605,6 +605,24 @@ static partial class DesktopStrings
     /// <summary>Each database is dumped separately. The dumps and the file snapshot can reflect different points in time.</summary>
     public static string SnapshotTiming => Get(nameof(SnapshotTiming));
 
+    /// <summary>Enter full paths inside the selected folders, one per line. Each database and its WAL can total up to 1 GiB.</summary>
+    public static string SnapshotSqlitePaths => Get(nameof(SnapshotSqlitePaths));
+
+    /// <summary>SQLite files</summary>
+    public static string SnapshotSqliteFiles => Get(nameof(SnapshotSqliteFiles));
+
+    /// <summary>Enter up to 64 distinct database files. Do not list -wal, -shm or -journal files. The selection does not gr...</summary>
+    public static string SnapshotSqliteHint => Get(nameof(SnapshotSqliteHint));
+
+    /// <summary>SQLite uses the same snapshot as the other files. Each database is saved separately with committed changes ...</summary>
+    public static string SnapshotSqliteTiming => Get(nameof(SnapshotSqliteTiming));
+
+    /// <summary>SQLite · {0} selected</summary>
+    public static string SnapshotSqliteDetails => Get(nameof(SnapshotSqliteDetails));
+
+    /// <summary>Enter 1 to 64 distinct database paths inside the selected folders. Check that the exclusions do not match a...</summary>
+    public static string SnapshotBadSqlite => Get(nameof(SnapshotBadSqlite));
+
     /// <summary>Check the folder count and paths. Use distinct absolute paths with no wildcards, trailing slash or nested f...</summary>
     public static string SnapshotBadRoots => Get(nameof(SnapshotBadRoots));
 
@@ -719,7 +737,7 @@ static partial class DesktopStrings
     /// <summary>This permission only covers files. Database dumps are excluded.</summary>
     public static string SnapshotMigrationNoDb => Get(nameof(SnapshotMigrationNoDb));
 
-    /// <summary>The existing database selection cannot be transferred automatically. Choose one local database engine and l...</summary>
+    /// <summary>The existing database selection cannot be transferred automatically. Choose one local database engine and e...</summary>
     public static string SnapshotMigrationManual => Get(nameof(SnapshotMigrationManual));
 
     /// <summary>I want a files-only copy without the database dumps from the Bash task.</summary>

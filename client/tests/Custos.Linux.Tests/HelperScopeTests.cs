@@ -118,16 +118,70 @@ public sealed class HelperScopeTests
         var scope = new HelperScope(["/srv/-сайт", "/srv/data/Проект 2"],
             ["/srv/-сайт/cache", "/srv/-сайт/*/*.log", "/srv/-сайт/?.tmp", "/srv/data/Проект 2/*.csv"], "", 0, []);
         var policy = Example() with { Root = scope.Roots[0], Scope = scope, DatabaseIds = [] };
-        byte[] pin = HelperNativeSnapshotTests.Pin(policy);
-        using var wire = new MemoryStream();
-        byte[] receipt = await Export.SendArchiveAsync(view, policy, pin, (bytes, _) => wire.Write(bytes), Token);
-        wire.Write(receipt);
-        var files = Receive(wire.ToArray(), policy, pin);
+        var files = await TarAsync(view, policy);
         Assert.Equal(keep.Length, files.Count);
         foreach (string name in keep)
         {
             Assert.Equal(name, files[name]);
         }
+    }
+
+    [Fact]
+    public async Task SQLite_main_WAL_SHM_and_rollback_journal_are_omitted_from_the_file_archive()
+    {
+        string view = TestPlace.NewFolder("helper-sqlite-archive");
+        string folder = Directory.CreateDirectory(Path.Combine(view, "site", "data")).FullName;
+        foreach (string suffix in new[] { "", "-wal", "-shm", "-journal", ".txt" })
+        {
+            File.WriteAllText(Path.Combine(folder, "файл.db" + suffix), suffix);
+        }
+        File.WriteAllText(Path.Combine(folder, "other.log"), "excluded");
+        var scope = new HelperScope(["/srv/site"], ["/srv/site/data/*.log"], "sqlite", 0, ["/srv/site/data/файл.db"]);
+        var policy = Example() with { Scope = scope, DatabaseIds = [new string('a', 64)] };
+        var result = Assert.Single(await TarAsync(view, policy));
+        Assert.Equal("site/data/файл.db.txt", result.Key);
+        Assert.Equal(".txt", result.Value);
+    }
+
+    [Theory]
+    [InlineData("/", "/var")]
+    [InlineData("/", "/var/tmp")]
+    [InlineData("/var", "/var/tmp")]
+    public async Task An_older_key_cannot_back_up_another_keys_private_SQLite_work_directory(string mount, string root)
+    {
+        string view = TestPlace.NewFolder("helper-sqlite-private");
+        string relative = Path.GetRelativePath(mount, HelperScope.SqliteWork);
+        string work = Directory.CreateDirectory(Path.Combine(view, relative)).FullName;
+        File.WriteAllText(Path.Combine(work, "copy"), "private");
+        File.WriteAllText(work + ".txt", "neighbour");
+        var policy = Example() with { Mount = mount, Root = root };
+        var result = Assert.Single(await TarAsync(view, policy));
+        Assert.Equal(relative + ".txt", result.Key);
+        Assert.Equal("neighbour", result.Value);
+        foreach (string reserved in new[] { HelperScope.SqliteWork, HelperScope.SqliteWork + "/inside" })
+        {
+            Assert.Throws<InvalidDataException>(() => (policy with { Root = reserved }).Validate());
+        }
+    }
+
+    [Fact]
+    public void A_second_mount_of_the_same_volume_must_not_alias_the_private_work_tree()
+    {
+        var system = new HelperMount(253, 0, "/", "/", "ext4", "/dev/test") { MountId = 32 };
+        var alias = system with { MountPoint = "/alias", MountId = 33 };
+        var table = new HelperTable([system, alias]);
+        var policy = Example() with { Mount = "/alias", Root = "/alias/var" };
+        Assert.Throws<IOException>(() => policy.CheckMount(table));
+        Assert.Equal(alias, (policy with { Root = "/alias/var/log" }).CheckMount(table));
+    }
+
+    private static async Task<Dictionary<string, string>> TarAsync(string view, Policy policy)
+    {
+        byte[] pin = HelperNativeSnapshotTests.Pin(policy);
+        using var wire = new MemoryStream();
+        byte[] receipt = await Export.SendArchiveAsync(view, policy, pin, (bytes, _) => wire.Write(bytes), Token);
+        wire.Write(receipt);
+        return Receive(wire.ToArray(), policy, pin);
     }
 
     internal static void RefuseMixed(string first, string second)
@@ -187,7 +241,8 @@ public sealed class HelperScopeTests
     {
         using var ssh = new HelperSnapshotTests.Session(data, 0);
         using var remote = new HelperClient(ssh).Start(SnapshotWire.Command, Token);
-        using var reader = new SnapshotReceiver.Reader(remote, policy.RelativeRoots, policy.RelativeExcludes, pin, 1048576, null, Token);
+        using var reader = new SnapshotReceiver.Reader(remote, policy.RelativeRoots, policy.RelativeExcludes, pin, 1048576,
+            null, Token, policy.Scope?.RelativeSqliteFiles(policy.Mount), policy.Mount);
         using var staging = new MemoryStream();
         byte[] buffer = new byte[4096];
         int read;

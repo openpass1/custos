@@ -72,7 +72,8 @@ public sealed partial class BackupEngine
         {
             run.Cancellation.ThrowIfCancellationRequested();
             string stored = LocalSetPath(dump.File!);
-            if (CheckFile(run, target.Store, target.Store.Combine(target.WriteFolder, stored), dump.Sha256!) is { } problem)
+            if (CheckFile(run, target.Store, target.Store.Combine(target.WriteFolder, stored), dump.Sha256!,
+                run.Remote?.Exports?.Sqlite == true ? dump.Bytes : null) is { } problem)
             {
                 throw new BackupException(Messages.Format(Messages.VerifyNewFailed, target.Label, Messages.Format(Messages.VerifyFileProblem, stored, problem)));
             }
@@ -243,7 +244,8 @@ public sealed partial class BackupEngine
         {
             run.Cancellation.ThrowIfCancellationRequested();
             string stored = LocalSetPath(dump.File!);
-            if (CheckFile(run, target.Store, target.Store.Combine(set.Location, stored), dump.Sha256!) is { } problem)
+            if (CheckFile(run, target.Store, target.Store.Combine(set.Location, stored), dump.Sha256!,
+                snapshot is not null && SnapshotScope.Sqlite(dump.Engine) ? dump.Bytes : null) is { } problem)
             {
                 return Messages.Format(Messages.VerifyFileProblem, stored, problem);
             }
@@ -319,21 +321,22 @@ public sealed partial class BackupEngine
     private static string LocalSetPath(string setPath) => ArchivePaths.ToWindows(setPath).Replace('\\', Path.DirectorySeparatorChar);
 
     /// <summary>Null if the file has this SHA-256, or what is wrong with it.</summary>
-    private static string? CheckFile(RunContext run, DestinationStore store, string path, string expected)
+    private static string? CheckFile(RunContext run, DestinationStore store, string path, string expected, long? sqliteBytes = null)
     {
         try
         {
             using var stream = store.OpenRead(path);
-            using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+            using var hash = new HashingStream { SqliteLength = sqliteBytes };
             var buffer = new byte[BufferSize];
             int read;
             while ((read = stream.Read(buffer, 0, buffer.Length)) > 0)
             {
                 run.Cancellation.ThrowIfCancellationRequested();
-                hash.AppendData(buffer, 0, read);
+                hash.Write(buffer, 0, read);
             }
 
-            return string.Equals(SetManifest.ToHex(hash.GetHashAndReset()), expected, StringComparison.OrdinalIgnoreCase) ? null : Messages.VerifyContentDiffers;
+            return hash.SqliteValid && string.Equals(hash.Finish(), expected, StringComparison.OrdinalIgnoreCase)
+                ? null : Messages.VerifyContentDiffers;
         }
         catch (Exception ex) when (ex is FileNotFoundException or DirectoryNotFoundException)
         {
@@ -371,6 +374,15 @@ public sealed partial class BackupEngine
                 }
             }
 
+            // The archive may have been replaced since the catalog was loaded. Check
+            // the binary envelope, even when the new manifest carries a matching hash.
+            Dictionary<string, long?>? sqlite = null;
+            if (snapshot?.Selection.SqliteParents.Count > 0)
+            {
+                sqlite = databases is not null
+                    ? databases.ToDictionary(d => ArchivePaths.ToWindows(d.File!), d => d.Bytes, PathNames.Comparer)
+                    : run.Dumps.ToDictionary(d => ArchivePaths.ToWindows(d.File!), d => (long?)d.Bytes, PathNames.Comparer);
+            }
             var required = new HashSet<string>(pending.Keys, PathNames.Comparer);
             if (files is not null)
             {
@@ -387,7 +399,11 @@ public sealed partial class BackupEngine
                     [.. reader.Entries.Where(e => !e.IsFolder).Select(e => e.Index)],
                     entry => sinks[entry.Index] = inTar is not null && IsRemoteTar(entry.Path)
                         ? new TarCheckStream(inTar, snapshot, run.Cancellation)
-                        : new HashingStream { Tail = pending.ContainsKey(entry.Path) ? new DumpTail() : null },
+                        : new HashingStream
+                        {
+                            Tail = pending.ContainsKey(entry.Path) ? new DumpTail() : null,
+                            SqliteLength = sqlite?.GetValueOrDefault(entry.Path),
+                        },
                     (entry, outcome) =>
                     {
                         string? hash = null;
@@ -406,6 +422,10 @@ public sealed partial class BackupEngine
                             {
                                 var content = (HashingStream)sink;
                                 hash = content.Finish();
+                                if (!content.SqliteValid)
+                                {
+                                    problem ??= Messages.SnapshotReplayFailed;
+                                }
                                 if (content.Tail is { } tail && !DumpCheck.HasEndLine(pending[entry.Path], tail.Bytes))
                                 {
                                     problem ??= Messages.Format(Messages.VerifyFileProblem, entry.Path, Messages.DumpNoEndLine);
@@ -422,7 +442,10 @@ public sealed partial class BackupEngine
 
                         if (expected.TryGetValue(entry.Path, out string? want))
                         {
-                            seen.Add(entry.Path);
+                            if (!seen.Add(entry.Path) && sqlite is not null)
+                            {
+                                problem ??= Messages.SnapshotReplayFailed;
+                            }
                             if (!string.Equals(hash, want, StringComparison.OrdinalIgnoreCase))
                             {
                                 problem ??= Messages.Format(Messages.VerifyFileProblem, entry.Path, Messages.VerifyContentDiffers);
@@ -473,6 +496,10 @@ public sealed class HashingStream : Stream
     private long _length;
 
     internal DumpTail? Tail { get; init; }
+    private byte[]? _sqliteHeader;
+    internal long? SqliteLength { get; init; }
+    internal bool SqliteValid => SqliteLength is null || SqliteLength == _length
+        && _sqliteHeader is not null && SnapshotDatabaseClient.ValidSqlite(_sqliteHeader, _length);
 
     public override bool CanRead => false;
 
@@ -496,6 +523,12 @@ public sealed class HashingStream : Stream
     public override void Write(ReadOnlySpan<byte> buffer)
     {
         Tail?.Append(buffer);
+        if (SqliteLength is not null && _length < 100)
+        {
+            _sqliteHeader ??= new byte[100];
+            int offset = (int)_length;
+            buffer[..Math.Min(buffer.Length, _sqliteHeader.Length - offset)].CopyTo(_sqliteHeader.AsSpan(offset));
+        }
         _hash.AppendData(buffer);
         _length += buffer.Length;
     }

@@ -70,7 +70,7 @@ public static class SnapshotSetup
             throw new PlatformNotSupportedException();
         }
         _ = LoginName(grantId);
-        if (!IsPath(root) || root == "/" || !HexHash(signingKeySha256)
+        if (!IsPath(root) || root == "/" || SnapshotScope.IsSqliteWork(root) || !HexHash(signingKeySha256)
             || !ValidRelease(release) || reserveMiB is < 16 or > 1048576 || timeoutSeconds is < 10 or > 3600)
         {
             throw new ArgumentException("Invalid snapshot installation settings.");
@@ -119,7 +119,7 @@ public static class SnapshotSetup
         }
         if (info is not { TimeoutSeconds: >= 10 and <= 3600 } || info.Protocol != (scope is null ? 2 : 3)
             || info.GrantId != grantId
-            || !IsPath(root) || info.Root != root || !IsPath(info.Mount) || info.Mount == root
+            || !IsPath(root) || SnapshotScope.IsSqliteWork(root) || info.Root != root || !IsPath(info.Mount) || info.Mount == root
             || info.Mount != "/" && !root.StartsWith(info.Mount + "/", StringComparison.Ordinal)
             || !HexHash(info.PolicySha256) || info.PolicySha256.Any(char.IsLower)
             || !(info.FileSystem switch

@@ -1338,6 +1338,27 @@
   <data name="SnapshotDatabaseFailed" xml:space="preserve">
     <value>Не удалось получить и проверить выгрузку выбранной базы через Helper. Новый набор не опубликован.</value>
   </data>
+  <data name="SnapshotSqliteSidecar" xml:space="preserve">
+    <value>В папке восстановления уже есть служебные файлы SQLite. Выберите пустую папку, чтобы не смешать версии базы.</value>
+  </data>
+  <data name="HelperDestinationFull" xml:space="preserve">
+    <value>На одном из назначений недостаточно места. Проверьте свободное место перед следующим запуском.</value>
+  </data>
+  <data name="SnapshotSqliteNoSpace" xml:space="preserve">
+    <value>Helper не хватает места в /var/tmp на источнике для сборки копии SQLite. Новый набор не сохранён.</value>
+  </data>
+  <data name="SnapshotSqliteUnavailable" xml:space="preserve">
+    <value>На источнике не удалось запустить изолированный процесс SQLite. Проверьте Python 3, модули sqlite3 и ctypes и библиотеку libseccomp.</value>
+  </data>
+  <data name="SnapshotSqliteFailed" xml:space="preserve">
+    <value>Helper не смог получить проверенную копию SQLite из снимка файлов. Новый набор не сохранён. Проверьте базу и журнал на источнике.</value>
+  </data>
+  <data name="SnapshotSqliteInterval" xml:space="preserve">
+    <value>Базы SQLite и папки получены из одного снимка файловой системы. Время получения по часам исполнителя в UTC {0}.</value>
+  </data>
+  <data name="SnapshotReadmeSqlite" xml:space="preserve">
+    <value>Файлы .sqlite включают подтверждённые записи из WAL. Исходные базы и служебные файлы исключены из tar. Проверьте копии в отдельной пустой папке. Не смешивайте их с прежними файлами WAL, SHM или journal.</value>
+  </data>
   <data name="SnapshotIntervals" xml:space="preserve">
     <value>По времени получателя в UTC. Снимок и передача файлов {0}. Выгрузки баз {1}. У каждого источника свой момент согласованности.</value>
   </data>

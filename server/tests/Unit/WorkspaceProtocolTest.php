@@ -89,6 +89,82 @@ final class WorkspaceProtocolTest extends TestCase
         }
     }
 
+    public function testSqliteUsesOnlySelectedPathsAndOneSnapshotWithoutAPort(): void
+    {
+        $form = ['database_engine' => 'sqlite', 'root' => "/srv/Почта\r\n/srv/files",
+            'databases' => "/srv/Почта/ф/Основная БД.db\r\n/srv/files/Основная БД.db\r\n",
+            'excludes' => "/srv/Почта/?\n/srv/Почта/*.db\n/srv/files/cache\n/srv/files/Основная БД.db-wal"] + self::prepareForm();
+        $expected = "CUSTOS-SCOPE-2\n2\n/srv/Почта\n/srv/files\n4\n{$form['excludes']}\nsqlite\n0"
+            . "\n/srv/Почта/ф/Основная БД.db\n/srv/files/Основная БД.db";
+        foreach ([[], ['database_port' => ''], ['database_port' => '0']] as $port) {
+            $args = WorkspaceProtocol::request('prepare', $form + $port, null)['helper'];
+            $this->assertSame('sqlite', $args['scope']['engine']);
+            $this->assertSame(0, $args['scope']['port']);
+            $this->assertSame($expected, base64_decode(WorkspaceHelperScope::encode($args['scope'], $args['root']), true));
+            $this->assertArrayNotHasKey('destination', $args);
+        }
+        $files = array_map(fn($i) => "/srv/files/$i", range(1, 64));
+        $scope = ['databases' => $files] + $args['scope'];
+        $this->assertTrue(WorkspaceHelperScope::valid(['scope' => $scope, 'root' => $args['root']]));
+        foreach ([['port' => '0'], ['port' => null], ['port' => 5432], ['databases' => [...$files, '/srv/files/65']],
+            ['databases' => ['x']], ['destination' => '/fake'], ['databases' => ['/outside/db']]] as $change) {
+            $this->assertFalse(WorkspaceHelperScope::valid(['scope' => $change + $scope, 'root' => $args['root']]));
+        }
+    }
+
+    public function testPrivateSqliteWorkIsNeverASourceEvenForSingleRootHelper(): void
+    {
+        $work = '/var/tmp/custos-helper-sqlite-v1';
+        foreach ([$work, "$work/job", "$work/job/file.db", strtoupper($work), '/var/tmp/Custos-helper-SQLite-v1/file.db'] as $path) {
+            $this->assertFalse(WorkspaceHelperScope::valid(['root' => $path]));
+            foreach ([['root' => $path], ['root' => "/srv/dir\n$path"],
+                ['root' => '/var/tmp', 'database_engine' => 'sqlite', 'databases' => $path]] as $input) {
+                try {
+                    WorkspaceProtocol::request('prepare', $input + self::prepareForm(), null);
+                    $this->fail('A private working path was accepted as a source.');
+                } catch (\DomainException $e) {
+                    $this->assertSame('workspace.scope_reserved', $e->getMessage());
+                }
+            }
+        }
+        $args = WorkspaceProtocol::request('prepare', ['root' => '/var/tmp', 'excludes' => $work,
+            'database_engine' => 'sqlite', 'databases' => $work . '0/job.db'] + self::prepareForm(), null)['helper'];
+        $this->assertTrue(WorkspaceHelperScope::valid($args));
+    }
+
+    public function testSqliteRefusesSidecarsAndFilesHiddenByExclusionsOrTheirAncestors(): void
+    {
+        $form = ['database_engine' => 'sqlite', 'databases' => '/srv/projects/Данные/main.db'] + self::prepareForm();
+        $root = $form['root'];
+        $file = $form['databases'];
+        $cases = [['database_port' => '3306'], ['database_port' => '00']];
+        foreach (['', $root, '/srv/projects2/db', '/srv/data/db', 'main.db', 'file:///srv/projects/db',
+            "$root/one/../two", "$root//db", "$root/*.db", "$root/[test]", "$root/d?", "$root/ foo/bar",
+            "$root/db\x00", "$root/db\\file", "$file\n$file", "$file\nPostgreSQL", "$file/data\n$file",
+            "$file-wal", "$file-ShM", "$file-JOURNAL", "$file\n$file-wal/data", "$file-shm/nested\n$file",
+            "$file\n$file-journal/another/file"] as $path) {
+            $cases[] = ['databases' => $path];
+        }
+        foreach ($cases as $change) {
+            try {
+                WorkspaceProtocol::request('prepare', $change + $form, null);
+                $this->fail('Invalid SQLite input was accepted: ' . json_encode($change, JSON_UNESCAPED_UNICODE));
+            } catch (\DomainException $e) {
+                $this->assertSame('workspace.scope_sqlite_invalid', $e->getMessage());
+            }
+        }
+        foreach ([$file, "$root/Данные", "$root/*", "$root/Д*е", "$root/*/main.*", "$root/*/m?in.db",
+            "$root/*/m*db", "$root/Данные/main.db*", "$root/????????????"] as $exclusion) {
+            try {
+                WorkspaceProtocol::request('prepare', ['excludes' => "$root/log\n$exclusion"] + $form, null);
+                $this->fail('Excluded database was accepted: ' . $exclusion);
+            } catch (\DomainException $e) {
+                $this->assertSame('workspace.scope_sqlite_excluded', $e->getMessage());
+                $this->assertSame(2, $e->getCode());
+            }
+        }
+    }
+
     public function testCannotDropOrRewriteAnExtendedScopeOrUseItToInjectAnInstaller(): void
     {
         $roots = array_map(fn($i) => '/srv/' . $i . str_repeat('/' . str_repeat('я', 89), 4), range(1, 10));

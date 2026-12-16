@@ -12,7 +12,7 @@ namespace Custos.Desktop;
 /// <summary>Source selection only. An existing grant is read-only. Editing this form always requests a new one.</summary>
 internal sealed class SnapshotScopeForm
 {
-    private static readonly string[] Engines = ["", DbEngines.MariaDb, DbEngines.MySql, DbEngines.PostgreSql];
+    private static readonly string[] Engines = ["", DbEngines.MariaDb, DbEngines.MySql, DbEngines.PostgreSql, DbEngines.Sqlite];
     private readonly TextItem _roots = new(DesktopStrings.SnapshotRoot) { Multiline = true, Lines = 3, Placeholder = "/srv/data" };
     private readonly TextItem _excludes = new(DesktopStrings.SnapshotExcludes)
     {
@@ -21,10 +21,8 @@ internal sealed class SnapshotScopeForm
     private readonly ChoiceItem _engine = new(DesktopStrings.SnapshotEngine,
         [DesktopStrings.SnapshotNoEngine, .. Engines.Skip(1).Select(DbEngines.Title)], width: 240);
     private readonly NumberItem _port = new(Strings.DbPort.TrimEnd(':', ' '), 3306, 1, 65535, 90);
-    private readonly TextItem _names = new(DesktopStrings.SnapshotNames)
-    {
-        Multiline = true, Lines = 3, Help = DesktopStrings.SnapshotNamesHint,
-    };
+    private readonly NoteItem _sqlitePaths = new(DesktopStrings.SnapshotSqlitePaths);
+    private readonly TextItem _names = new(null) { Multiline = true, Lines = 3 };
     private readonly NoteItem _timing = new(DesktopStrings.SnapshotTiming);
     private readonly CheckItem _filesOnly = new(DesktopStrings.SnapshotMigrationFiles);
     private bool _hadDatabases;
@@ -41,6 +39,7 @@ internal sealed class SnapshotScopeForm
         items.Add(_roots);
         items.Add(_excludes);
         items.Add(new RowItem(_engine, _port));
+        items.Add(_sqlitePaths);
         items.Add(_names);
         items.Add(_timing);
         items.Add(_filesOnly);
@@ -48,11 +47,20 @@ internal sealed class SnapshotScopeForm
 
     private void EngineChanged()
     {
-        bool enabled = _engine.Selected > 0;
-        _port.IsVisible = _names.IsVisible = _timing.IsVisible = enabled;
-        _port.IsEnabled = Engines[_engine.Selected] == DbEngines.PostgreSql;
+        string engine = Engines[_engine.Selected];
+        bool enabled = engine.Length > 0;
+        bool sqlite = engine == DbEngines.Sqlite;
+        _port.IsVisible = DbEngines.IsSqlDump(engine);
+        _port.IsEnabled = engine == DbEngines.PostgreSql;
         _port.Value = _port.IsEnabled ? 5432 : 3306;
+        _names.IsVisible = _timing.IsVisible = enabled;
+        _sqlitePaths.IsVisible = sqlite;
+        _names.Label = sqlite ? DesktopStrings.SnapshotSqliteFiles : DesktopStrings.SnapshotNames;
+        _names.Help = sqlite ? DesktopStrings.SnapshotSqliteHint : DesktopStrings.SnapshotNamesHint;
+        _names.Placeholder = sqlite ? "/srv/data/site.sqlite" : null;
+        _timing.Text = sqlite ? DesktopStrings.SnapshotSqliteTiming : DesktopStrings.SnapshotTiming;
         _names.Text = "";
+        _names.Error = null;
         _filesOnly.IsVisible = !enabled && _hadDatabases;
         _filesOnly.Load(false);
     }
@@ -80,7 +88,7 @@ internal sealed class SnapshotScopeForm
         if (string.IsNullOrWhiteSpace(settings.DbDefaultsFile)
             && source.Databases is { AllDatabases: false, Include.Count: > 0 } choice
             && RemoteDatabaseChoice.TrySplit(choice.Include[0], out string engine, out _)
-            && Array.IndexOf(Engines, engine) is > 0 && settings.DbEngines.Contains(engine))
+            && DbEngines.IsSqlDump(engine) && settings.DbEngines.Contains(engine))
         {
             var names = RemoteDatabaseChoice.Names(choice.Include, engine);
             if (names.Count == choice.Include.Count && names.All(name => !settings.DbExclude.Any(item => item.Trim() == name)
@@ -142,13 +150,15 @@ internal sealed class SnapshotScopeForm
             _roots.Error = DesktopStrings.SnapshotBadRoots;
             return DesktopStrings.SnapshotInvalidScope;
         }
-        if (_engine.Selected > 0 && !_port.IsValid)
+        string engine = Engines[_engine.Selected];
+        bool hasPort = DbEngines.IsSqlDump(engine);
+        if (hasPort && !_port.IsValid)
         {
             return _port.Range();
         }
 
-        var selection = new SnapshotScope(roots, excludes, Engines[_engine.Selected],
-            _engine.Selected > 0 ? _port.Value : 0, _engine.Selected > 0 ? Lines(_names) : []);
+        var selection = new SnapshotScope(roots, excludes, engine,
+            hasPort ? _port.Value : 0, engine.Length > 0 ? Lines(_names) : []);
         TextItem field = _roots;
         string message = DesktopStrings.SnapshotBadRoots;
         try
@@ -165,7 +175,7 @@ internal sealed class SnapshotScopeForm
                 new SnapshotScope(roots, excludes, "", 0, []).Validate(root);
             }
             field = _names;
-            message = DesktopStrings.SnapshotBadNames;
+            message = engine == DbEngines.Sqlite ? DesktopStrings.SnapshotBadSqlite : DesktopStrings.SnapshotBadNames;
             selection.Validate(root);
             scope = selection;
             return null;
@@ -195,9 +205,11 @@ internal sealed class SnapshotScopeForm
         }
         if (scope.Engine.Length > 0)
         {
-            items.Add(new InfoItem("database", Strings.Format(DesktopStrings.SnapshotDatabaseDetails, DbEngines.Title(scope.Engine),
-                scope.Port, scope.Databases.Length), List(scope.Databases)));
-            items.Add(new NoteItem(DesktopStrings.SnapshotTiming));
+            bool sqlite = scope.Engine == DbEngines.Sqlite;
+            string title = sqlite ? Strings.Format(DesktopStrings.SnapshotSqliteDetails, scope.Databases.Length)
+                : Strings.Format(DesktopStrings.SnapshotDatabaseDetails, DbEngines.Title(scope.Engine), scope.Port, scope.Databases.Length);
+            items.Add(new InfoItem("database", title, List(scope.Databases)));
+            items.Add(new NoteItem(sqlite ? DesktopStrings.SnapshotSqliteTiming : DesktopStrings.SnapshotTiming));
         }
     }
 }

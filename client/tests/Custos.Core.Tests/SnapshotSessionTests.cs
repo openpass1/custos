@@ -5,6 +5,7 @@ using Custos.Core.Archives;
 using Custos.Core.Backup;
 using Custos.Core.Model;
 using Custos.Core.Remote;
+using Microsoft.Data.Sqlite;
 
 namespace Custos.Core.Tests;
 
@@ -411,12 +412,174 @@ public sealed class SnapshotSessionTests : IDisposable
         Assert.Empty(Sets());
     }
 
-    private static byte[] Frame(string id, bool empty = false)
+    private SnapshotGrant SqliteGrant(long limit = 1_000_000, int seconds = 30) =>
+        SnapshotGrant.Approve(_task, _seed, "/srv", "site", Policy, limit, TimeSpan.FromSeconds(seconds),
+            scope: new SnapshotScope(["/srv/site"], ["/srv/site/cache"], DbEngines.Sqlite, 0,
+                ["/srv/site/Проект A/private.db", "/srv/site/Проект B/private.db"]),
+            databaseIds: [new string('a', 64), new string('b', 64)]);
+
+    private byte[] SqliteFile(int value)
+    {
+        string path = _temp.Combine(Guid.NewGuid().ToString("N"));
+        using (var db = new SqliteConnection(new SqliteConnectionStringBuilder { DataSource = path, Pooling = false }.ToString()))
+        {
+            db.Open();
+            using var command = db.CreateCommand();
+            command.CommandText = "CREATE TABLE items(id INTEGER PRIMARY KEY); INSERT INTO items VALUES ($value)";
+            command.Parameters.AddWithValue("$value", value);
+            command.ExecuteNonQuery();
+        }
+        return File.ReadAllBytes(path);
+    }
+
+    private static byte[] SqliteFrame(SnapshotGrant grant, int index, byte[] bytes) =>
+        FrameBody(SnapshotWire.SqliteMagic, SnapshotWire.SqlitePin(grant.Pin, grant.DatabaseIds[index]), bytes);
+
+    [Theory]
+    [InlineData(ArchiveFormats.None)]
+    [InlineData(ArchiveFormats.Zip)]
+    public void SQLite_and_files_share_one_command_and_a_successful_restore(string format)
+    {
+        _task.Archive.Format = format;
+        var grant = SqliteGrant();
+        var a = SqliteFrame(grant, 0, SqliteFile(17));
+        var b = SqliteFrame(grant, 1, SqliteFile(18));
+        byte[] tar = Frame(_id, sqlite: true);
+        _peer.Bytes = [.. a, .. b, .. tar];
+        var first = Run(grant);
+        Assert.True(first.Status == RunStatuses.Success, Log());
+        Assert.Equal(3, first.FilesProcessed);
+        Assert.Equal(["#1", "#2"], first.Databases.Select(db => db.Name));
+        Assert.DoesNotContain("private.db", Log(), StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("private.sqlite", Log(), StringComparison.OrdinalIgnoreCase);
+        Assert.Equal(SnapshotWire.Command, Assert.Single(_peer.Commands));
+        var set = Assert.Single(Sets());
+        var remote = set.Header.Remote!;
+        Assert.Equal("2.3", remote.HelperVersion);
+        Assert.NotNull(remote.DatabaseWindow);
+        Assert.Equal(remote.DatabaseWindow, remote.SnapshotWindow);
+        Assert.Equal(grant.Scope!.Databases, set.Header.Databases.Select(d => d.Name));
+        Assert.Equal(2, remote.SnapshotDatabaseCount);
+        string folder = _temp.Combine("from-snapshot");
+        var restore = new RestoreEngine(_log).Run(new RestoreRequest
+        {
+            Sets = [set], Set = set, TargetFolder = folder, Access = new ArchiveAccess(_platform.Archives, null),
+        }, TestContext.Current.CancellationToken);
+        Assert.True(restore.Status == RunStatuses.Success, Log());
+        string readme = File.ReadAllText(Path.Combine(folder, "README.txt"));
+        Assert.Contains(Messages.SnapshotReadmeSqlite, readme, StringComparison.Ordinal);
+        Assert.DoesNotContain(Messages.SnapshotReadmeSql, readme, StringComparison.Ordinal);
+        Assert.Single(Directory.GetFiles(folder, "*.tar"));
+        for (int i = 0; i < 2; i++)
+        {
+            var database = set.Header.Databases[i];
+            Assert.Contains(database.Name!, readme, StringComparison.Ordinal);
+            Assert.EndsWith(".sqlite", database.File, StringComparison.Ordinal);
+            var connection = new SqliteConnectionStringBuilder
+            {
+                DataSource = Path.Combine(folder, database.File!), Mode = SqliteOpenMode.ReadOnly, Pooling = false,
+            };
+            using var db = new SqliteConnection(connection.ToString());
+            db.Open();
+            using var command = db.CreateCommand();
+            command.CommandText = "SELECT id FROM items";
+            Assert.Equal(17L + i, command.ExecuteScalar());
+        }
+
+        // All of these failures, including a failed cleanup after all payloads,
+        // must leave the original date as the sole published set.
+        byte[] invalid = SqliteFile(19);
+        invalid[18] = 2;
+        byte[] badDigest = (byte[])b.Clone();
+        badDigest[^1] ^= 1;
+        byte[][] malformed =
+        [
+            [.. b, .. a, .. tar], [.. a, .. a, .. tar], [.. a, .. badDigest, .. tar],
+            [.. a, .. SqliteFrame(grant, 1, invalid), .. tar], [.. a, .. b, .. b, .. tar],
+            [.. a, .. b], [.. a, .. b, .. tar, 1], [.. a, .. b, .. Frame(_id)], tar,
+        ];
+        foreach (byte[] reply in malformed)
+        {
+            _peer.Bytes = reply;
+            Assert.Equal(RunStatuses.Error, Run(grant).Status);
+            Assert.Equal(set.Header.SetName, Assert.Single(Sets()).Header.SetName);
+        }
+        _peer.Bytes = [.. a, .. b, .. tar];
+        _peer.Exit = new SshExit(71, "server details");
+        Assert.Equal(Messages.SnapshotCleanup, Run(grant).ErrorMessage);
+        Assert.DoesNotContain("server details", Log(), StringComparison.Ordinal);
+        Assert.Equal(set.Header.SetName, Assert.Single(Sets()).Header.SetName);
+    }
+
+    [Theory]
+    [InlineData(ArchiveFormats.None)]
+    [InlineData(ArchiveFormats.Zip)]
+    public void SQLite_failure_before_the_tar_reports_local_diagnostics_and_never_opens_a_second_snapshot(string format)
+    {
+        _task.Archive.Format = format;
+        var grant = SqliteGrant();
+        foreach (var (code, message) in new (int, string)[]
+        {
+            (68, Messages.SnapshotNoSpace), (79, Messages.SnapshotSqliteFailed),
+            (81, Messages.SnapshotSqliteNoSpace), (82, Messages.SnapshotSqliteUnavailable),
+        })
+        {
+            _peer.Exit = new SshExit(code, "unknown text");
+            _peer.Commands.Clear();
+            var result = Run(grant);
+            Assert.Equal(RunStatuses.Error, result.Status);
+            Assert.Equal(message, result.ErrorMessage);
+            Assert.Equal(code == 68, result.VssFailed);
+            Assert.Equal(SnapshotWire.Command, Assert.Single(_peer.Commands));
+            Assert.DoesNotContain("unknown text", Log(), StringComparison.Ordinal);
+            Assert.Empty(Sets());
+        }
+        _peer.Exit = new SshExit(0, "");
+        byte[] file = SqliteFile(42);
+        _peer.Bytes = [.. SqliteFrame(grant, 0, file), .. SqliteFrame(grant, 1, file), .. Frame(_id, sqlite: true)];
+        Assert.Equal(Messages.SnapshotLimit, Run(SqliteGrant(file.Length * 2 - 1)).ErrorMessage);
+        Assert.Equal(Messages.SnapshotLimit, Run(SqliteGrant(file.Length * 2 + 1)).ErrorMessage);
+        _peer.OnStart = token => token.WaitHandle.WaitOne(TimeSpan.FromSeconds(5));
+        Assert.Equal(Messages.SnapshotDeadline, Run(SqliteGrant(seconds: 1)).ErrorMessage);
+        using var cancel = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
+        _peer.OnStart = _ => cancel.Cancel();
+        Assert.Equal(RunStatuses.Aborted, Run(grant, cancel.Token).Status);
+        Assert.Empty(Sets());
+    }
+
+    [Fact]
+    public void SQLite_only_changes_bind_reviews_and_detect_replays_even_without_regular_tar_files()
+    {
+        var grant = SqliteGrant();
+        byte[] tar = Frame(_id, empty: true, sqlite: true);
+        byte[] first = SqliteFrame(grant, 0, SqliteFile(17));
+        byte[] second = SqliteFrame(grant, 1, SqliteFile(18));
+        byte[] newer = SqliteFrame(grant, 1, SqliteFile(19));
+        _peer.Bytes = [.. first, .. second, .. tar];
+        Assert.True(Run(grant).Status == RunStatuses.Success, Log());
+        _peer.Bytes = [.. first, .. newer, .. tar];
+        Assert.True(Run(grant).Status == RunStatuses.Success, Log());
+        Assert.True(Run(grant).Status == RunStatuses.Success, Log());
+        _peer.Bytes = [.. first, .. second, .. tar];
+        var result = Run(grant);
+        Assert.Equal(Messages.SnapshotReviewRequired, result.ErrorMessage);
+        var review = Assert.IsType<SnapshotReview>(result.SnapshotReview);
+        Assert.True(review.Rollback);
+        Assert.Equal("SQLite #2", Assert.Single(review.Differences).PathKey);
+        Assert.Equal(3, Sets().Count);
+    }
+
+    private static byte[] Frame(string id, bool empty = false, bool sqlite = false)
     {
         using var tar = new MemoryStream();
         using (var writer = new TarWriter(tar, TarEntryFormat.Pax, leaveOpen: true))
         {
             writer.WriteEntry(new PaxTarEntry(TarEntryType.Directory, "site/"));
+            if (sqlite)
+            {
+                writer.WriteEntry(new PaxTarEntry(TarEntryType.Directory, "site/Проект A/"));
+                writer.WriteEntry(new PaxTarEntry(TarEntryType.Directory, "site/Проект B/"));
+            }
             if (!empty)
             {
                 using var data = new MemoryStream("marker"u8.ToArray());

@@ -42,7 +42,7 @@ internal static class SnapshotReceiver
             : this(remote, [relativeRoot], [], policyHash, byteLimit, sink, token) { }
 
         internal Reader(RemoteStream remote, string[] relativeRoots, string[] relativeExcludes, ReadOnlySpan<byte> policyHash,
-            long byteLimit, ITarSink? sink, CancellationToken token)
+            long byteLimit, ITarSink? sink, CancellationToken token, string[]? relativeSqliteFiles = null, string mount = "/")
         {
             if (policyHash.Length != 32 || byteLimit <= 0)
             {
@@ -53,7 +53,7 @@ internal static class SnapshotReceiver
             _pin = policyHash.ToArray();
             _limit = byteLimit;
             _token = token;
-            _selection = new Selection(relativeRoots, relativeExcludes);
+            _selection = new Selection(relativeRoots, relativeExcludes, relativeSqliteFiles: relativeSqliteFiles, mount: mount);
             _sink = sink;
             _hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
         }
@@ -167,11 +167,16 @@ internal static class SnapshotReceiver
     internal sealed class Selection
     {
         private readonly byte[][] _excludes;
+        private readonly byte[][] _literalExcludes;
         internal IReadOnlyList<string> Roots { get; }
+        internal IReadOnlyList<string> SqliteParents { get; }
 
-        internal Selection(string[] relativeRoots, string[] relativeExcludes, bool extended = false)
+        internal Selection(string[] relativeRoots, string[] relativeExcludes, bool extended = false,
+            string[]? relativeSqliteFiles = null, string mount = "/")
         {
             if (relativeRoots is not { Length: >= 1 and <= 16 } || relativeExcludes is not { Length: <= 64 }
+                || relativeSqliteFiles is { Length: > 64 } || relativeSqliteFiles?.Any(Invalid) == true
+                || string.IsNullOrEmpty(mount) || mount[0] != '/' || mount != "/" && Invalid(mount[1..])
                 || relativeRoots.Any(Invalid) || relativeExcludes.Any(Invalid))
             {
                 throw new InvalidDataException(Messages.RemoteSourceInvalid);
@@ -179,13 +184,33 @@ internal static class SnapshotReceiver
 
             Roots = [.. relativeRoots];
             relativeExcludes = [.. relativeExcludes];
-            if (extended || Roots.Count > 1 || relativeExcludes.Length > 0)
+            string[] databases = [.. relativeSqliteFiles ?? []];
+            string prefix = mount == "/" ? "/" : mount + "/";
+            if (extended || Roots.Count > 1 || relativeExcludes.Length > 0 || databases.Length > 0)
             {
-                var scope = new SnapshotScope([.. Roots.Select(r => "/" + r)], [.. relativeExcludes.Select(e => "/" + e)], "", 0, []);
+                var scope = new SnapshotScope([.. Roots.Select(r => prefix + r)], [.. relativeExcludes.Select(e => prefix + e)],
+                    databases.Length > 0 ? "sqlite" : "", 0, [.. databases.Select(f => prefix + f)]);
                 // This is the file part only. SQL can be the sole reason for the extended grant.
                 scope.ValidateContents(scope.Roots[0]);
             }
+            // Even older single-root permissions for /var or /var/tmp must not expose
+            // a different connection's private SQLite work directory.
+            var reserved = new List<string>(SnapshotScope.SqliteExclusions(databases));
+            foreach (string root in Roots)
+            {
+                string absolute = prefix + root;
+                if (SnapshotScope.IsSqliteWork(absolute))
+                {
+                    throw new InvalidDataException(Messages.RemoteSourceInvalid);
+                }
+                if (SnapshotScope.SqliteWork.StartsWith(absolute + "/", StringComparison.OrdinalIgnoreCase))
+                {
+                    reserved.Add(root + SnapshotScope.SqliteWork[absolute.Length..]);
+                }
+            }
             _excludes = [.. relativeExcludes.Select(Encoding.UTF8.GetBytes)];
+            _literalExcludes = [.. reserved.Select(Encoding.UTF8.GetBytes)];
+            SqliteParents = [.. databases.Select(file => file[..file.LastIndexOf('/')]).Distinct(StringComparer.Ordinal)];
 
             static bool Invalid(string path) => string.IsNullOrEmpty(path) || path.Length > ParserWire.MaxName
                 || Encoding.UTF8.GetByteCount(path) > ParserWire.MaxName || path.Any(char.IsControl)
@@ -195,6 +220,15 @@ internal static class SnapshotReceiver
         // GNU tar runs with LC_ALL=C. Match the bytes of a name even if it is not valid UTF-8.
         internal bool Excluded(ReadOnlySpan<byte> path)
         {
+            // These are literal paths, not user masks. A directory cannot stand in for
+            // the database and introduce descendants under its name or a sidecar name.
+            foreach (byte[] file in _literalExcludes)
+            {
+                if (path.StartsWith(file) && (path.Length == file.Length || path[file.Length] == '/'))
+                {
+                    return true;
+                }
+            }
             foreach (byte[] mask in _excludes)
             {
                 if (SnapshotScope.Matches(path, mask))
@@ -212,12 +246,13 @@ internal static class SnapshotReceiver
         // names, traversal through a link or a sibling outside the approved roots.
         private readonly Dictionary<string, bool> _entries = new(StringComparer.Ordinal);
         private readonly HashSet<string> _missing = new(selection.Roots, StringComparer.Ordinal);
+        private readonly HashSet<string> _parents = new(selection.SqliteParents, StringComparer.Ordinal);
         // Bound both the dictionary and the sum of its keys, independently of the payload budget.
         private int _remainingNameBytes = 32 * 1024 * 1024;
         private int _remainingMetadataBytes = 32 * 1024 * 1024;
         internal const int MaxMembers = 250_000;
 
-        public bool HasAllRoots => _missing.Count == 0;
+        public bool HasAllRoots => _missing.Count == 0 && _parents.Count == 0;
 
         public void MemberStart(TarMember member, ReadOnlySpan<byte> header)
         {
@@ -235,7 +270,8 @@ internal static class SnapshotReceiver
             }
             string key = RemotePath.Key(path);
             bool root = _missing.Remove(key);
-            if (selection.Excluded(path) || (root ? !member.IsFolder : _entries.Count == 0))
+            bool databaseParent = _parents.Remove(key);
+            if (selection.Excluded(path) || (root || databaseParent) && !member.IsFolder || !root && _entries.Count == 0)
             {
                 throw new InvalidDataException(Messages.RemoteSourceMismatch);
             }

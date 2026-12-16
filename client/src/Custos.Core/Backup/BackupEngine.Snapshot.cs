@@ -14,7 +14,7 @@ public sealed partial class BackupEngine
         var info = new HelperInfo
         {
             Protocol = grant.Scope is null ? 2 : 3,
-            HelperVersion = grant.Scope is null ? "2.1" : "2.2",
+            HelperVersion = grant.Scope is null ? "2.1" : grant.Scope.Engine == DbEngines.Sqlite ? "2.3" : "2.2",
             Os = "Linux",
             Roots = [.. grant.RelativeRoots.Select(path => new HelperRoot("/" + path, null))],
             ConfigSha256 = SetManifest.ToHex(grant.Pin.ToArray()),
@@ -36,7 +36,7 @@ public sealed partial class BackupEngine
             {
                 throw new BackupException(Messages.SnapshotHistory);
             }
-            remote.PreviousSnapshot = (previous, files);
+            remote.PreviousSnapshot = (previous, files, previous.HelperVersion == "2.3" ? last.Databases : null);
         }
 
         try
@@ -70,7 +70,7 @@ public sealed partial class BackupEngine
             var used = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { DbTools.UsersFileStem };
             foreach (string name in scope.Databases)
             {
-                string path = $"{DbTools.SetFolder}/{scope.Engine}/{DbTools.FileName(name, used)}.sql";
+                string path = SnapshotDatabaseClient.SetPath(scope.Engine, name, used);
                 run.Dumps.Add(new PlannedDump(server, client, string.Empty, name, path, DbEngines.Title(scope.Engine))
                     { Address = server.Host });
             }
@@ -79,6 +79,7 @@ public sealed partial class BackupEngine
 
     private static bool SameSnapshotSelection(ManifestRemote remote, SnapshotGrant grant) =>
         remote.Roots.SequenceEqual(grant.RelativeRoots.Select(root => "/" + root), StringComparer.Ordinal)
+        && (remote.HelperVersion == "2.3") == (grant.Scope?.Engine == DbEngines.Sqlite)
         && remote.SnapshotDatabaseCount == grant.Scope?.Databases.Length
         && (grant.Scope is null ? remote.SnapshotExcludes is null
             : remote.SnapshotExcludes?.SequenceEqual(grant.RelativeExcludes, StringComparer.Ordinal) == true);
@@ -97,14 +98,28 @@ public sealed partial class BackupEngine
         {
             throw new BackupException(Messages.SnapshotDeadline);
         }
-        var deadline = CancellationTokenSource.CreateLinkedTokenSource(run.Cancellation);
-        deadline.CancelAfter(remaining);
+        CancellationTokenSource deadline;
         RemoteStream? stream = null;
+        if (remote.Exports is { Sqlite: true } sqlite)
+        {
+            // Continue on the same connection with the same deadline. A second command
+            // would create a different point in time for the rest of the files.
+            (stream, deadline) = sqlite.TakeSnapshot();
+            remote.SnapshotStart = sqlite.Started;
+        }
+        else
+        {
+            deadline = CancellationTokenSource.CreateLinkedTokenSource(run.Cancellation);
+            deadline.CancelAfter(remaining);
+        }
         try
         {
-            _log.Write(RunLogLevel.Info, Messages.SnapshotStarted);
-            remote.SnapshotStart = DateTimeOffset.UtcNow;
-            stream = remote.Helper!.Start(SnapshotWire.Command, deadline.Token);
+            if (stream is null)
+            {
+                _log.Write(RunLogLevel.Info, Messages.SnapshotStarted);
+                remote.SnapshotStart = DateTimeOffset.UtcNow;
+                stream = remote.Helper!.Start(SnapshotWire.Command, deadline.Token);
+            }
             return new RemoteTarStream(this, run, stream, grant, deadline);
         }
         catch (Exception ex) when (IsTransferError(ex))
@@ -114,6 +129,13 @@ public sealed partial class BackupEngine
             deadline.Dispose();
             throw SnapshotError(run, ex, token);
         }
+    }
+
+    private static string SnapshotDumpError(RunContext run)
+    {
+        var client = run.Remote?.Exports;
+        run.Result.VssFailed |= client?.Failure?.IsSnapshotError == true;
+        return client?.Error ?? Messages.SnapshotDatabaseFailed;
     }
 
     private static bool IsTransferError(Exception ex) =>
@@ -185,7 +207,9 @@ public sealed partial class BackupEngine
         if (remote.Exports?.Window is { } databaseWindow)
         {
             remote.SnapshotWindow = SnapshotDatabaseClient.Interval(remote.SnapshotStart);
-            _log.Write(RunLogLevel.Info, Messages.Format(Messages.SnapshotIntervals, remote.SnapshotWindow, databaseWindow));
+            _log.Write(RunLogLevel.Info, remote.Exports.Sqlite
+                ? Messages.Format(Messages.SnapshotSqliteInterval, remote.SnapshotWindow)
+                : Messages.Format(Messages.SnapshotIntervals, remote.SnapshotWindow, databaseWindow));
         }
         FinishRemoteTar(run, tar);
         _log.Write(RunLogLevel.Info, Messages.SnapshotReceived);
