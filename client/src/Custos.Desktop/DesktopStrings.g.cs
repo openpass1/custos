@@ -656,8 +656,26 @@ static partial class DesktopStrings
     /// <summary>New snapshot task…</summary>
     public static string SnapshotMigrate => Get(nameof(SnapshotMigrate));
 
-    /// <summary>The Bash task and its copies stay unchanged. Choose a permission for a separate, disabled task. Select dest...</summary>
+    /// <summary>The new task copies one whole folder, including previously excluded files in it. It does not dump databases...</summary>
     public static string SnapshotMigration => Get(nameof(SnapshotMigration));
+
+    /// <summary>Bash task · Folders {0} · Exclusion patterns {1} · Databases {2}</summary>
+    public static string SnapshotMigrationScope => Get(nameof(SnapshotMigrationScope));
+
+    /// <summary>{0} selected</summary>
+    public static string SnapshotMigrationSelected => Get(nameof(SnapshotMigrationSelected));
+
+    /// <summary>all available</summary>
+    public static string SnapshotMigrationAll => Get(nameof(SnapshotMigrationAll));
+
+    /// <summary>all available except {0}</summary>
+    public static string SnapshotMigrationExcept => Get(nameof(SnapshotMigrationExcept));
+
+    /// <summary>The Bash task does not specify which folders the server provides. Check its configuration.</summary>
+    public static string SnapshotMigrationUnknown => Get(nameof(SnapshotMigrationUnknown));
+
+    /// <summary>I understand that this backup may differ from the Bash backup.</summary>
+    public static string SnapshotMigrationConsent => Get(nameof(SnapshotMigrationConsent));
 
     /// <summary>{0} · snapshot</summary>
     public static string SnapshotDraft => Get(nameof(SnapshotDraft));

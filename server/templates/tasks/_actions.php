@@ -10,6 +10,10 @@ $taskActions = static function (array $agent, array $task, ?array $check, string
         return;
     }
     $taskUrl = '/agents/' . $agent['id'] . '/tasks/' . $task['id'];
+    if (isset($task['def']['workspace_database'])) {
+        echo '<a href="' . e(url($taskUrl)) . '">' . e(t('workspace.db_task')) . '</a>';
+        return;
+    }
     if (isset($task['def']['workspace_helper'])) {
         echo '<a href="' . e(url($taskUrl)) . '">Helper</a>';
         return;

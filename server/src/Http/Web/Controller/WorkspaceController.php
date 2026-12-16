@@ -6,10 +6,12 @@ namespace Custos\Http\Web\Controller;
 
 use Custos\Domain\Agents;
 use Custos\Domain\Workspace;
+use Custos\Domain\WorkspaceDatabase;
 use Custos\Domain\WorkspaceProtocol;
 use Custos\Http\Response;
 use Custos\Http\Web\Controller;
 use Custos\Http\Web\Session;
+use Custos\Infra\Time;
 
 final class WorkspaceController extends Controller
 {
@@ -35,15 +37,29 @@ final class WorkspaceController extends Controller
                 return $this->notFound();
             }
         }
-        $tasks = [];
-        if ($access['rights']['run']) {
-            foreach ($this->app->db()->all('SELECT id, name, data FROM tasks WHERE agent_id = ? AND deleted = 0 ORDER BY name', [$id]) as $task) {
-                if ((json_decode($task['data'], true)['workspace_helper'] ?? null) === true) {
+        $tasks = $databaseTasks = [];
+        if ($access['rights']['run'] || $access['rights']['database']) {
+            foreach ($this->app->db()->all('SELECT id, name, data, revision, last_run_id, last_run_status, last_run_at
+                FROM tasks WHERE agent_id = ? AND deleted = 0 ORDER BY name', [$id]) as $task) {
+                if ($access['rights']['run'] && (json_decode($task['data'], true)['workspace_helper'] ?? null) === true) {
                     $tasks[] = $task;
+                } elseif ($access['rights']['database'] && Workspace::databaseTask($task)) {
+                    $databaseTasks[$task['id']] = $task;
                 }
             }
         }
-        $title = $this->t('workspace.title');
+        $database = $op && $op['kind'] === 'workspace.database';
+        $edit = $this->query('edit');
+        $draft = null;
+        if ($edit !== '') {
+            $plan = $workspace->operation($id, $userId, $access, $edit);
+            if (!$op || !$plan || $plan['action'] !== 'dbplan' || $plan['workspace_parent'] !== $op['id']) {
+                return $this->notFound();
+            }
+            $draft = $plan['payload']['database'];
+        }
+        $fresh = $agent['last_heartbeat_at'] && Time::unix($agent['last_heartbeat_at']) >= time() - $this->app->monitor()->freshSeconds();
+        $title = $this->t($database ? 'workspace.db_title' : 'workspace.title');
         $response = $this->render('agents/workspace', [
             'section' => 'agents',
             'live' => 5,
@@ -55,6 +71,13 @@ final class WorkspaceController extends Controller
             'operation' => $op,
             'history' => $history,
             'tasks' => $tasks,
+            'database' => $database,
+            'scripts' => $database ? ['workspace-database.js'] : [],
+            'databaseTasks' => $databaseTasks,
+            'draft' => $draft,
+            'runningTask' => $fresh ? (json_decode($agent['running'] ?? 'null', true)['task_id'] ?? null) : null,
+            'queuedTasks' => $fresh ? (json_decode($agent['queue'] ?? '[]', true) ?? []) : [],
+            'title' => $title,
         ], $title . ' · ' . Agents::name($agent));
         $response->headers['Cache-Control'] = 'no-store';
         return $response;
@@ -75,17 +98,30 @@ final class WorkspaceController extends Controller
         $workspace = new Workspace($this->app->db());
         $access = $agent ? $workspace->access($agent, (int) $actor['id']) : null;
         if (!$access || !Session::secureCookie($this->request, $this->app->config->url())
-            || (in_array($action, ['grant', 'release'], true) ? !$access['owner'] : !Workspace::allowed($access['rights'], $action))) {
+            || ($action === 'dbdelete' ? (!$access['owner'] || !$access['rights']['database'])
+                : (in_array($action, ['grant', 'release'], true) ? !$access['owner'] : !Workspace::allowed($access['rights'], $action)))) {
             return $this->deny($id);
         }
         $id = $agent['id'];
         $back = '/agents/' . $id . '/workspace';
         $form = $this->request->post;
         unset($form['_csrf'], $form['current']);
-        if (array_filter($form, 'is_string') !== $form || !mb_check_encoding($form, 'UTF-8')) {
+        $lists = match ($action) {
+            'dbtrial' => ['ids'],
+            'dbplan' => ['ids', 'destinations'],
+            default => [],
+        };
+        foreach ($form as $key => $value) {
+            if (in_array($key, $lists, true)
+                    ? !is_array($value) || !array_is_list($value) || array_filter($value, 'is_string') !== $value
+                    : !is_string($value)) {
+                return Response::text($this->t('workspace.invalid'), 422);
+            }
+        }
+        if (!mb_check_encoding($form, 'UTF-8')) {
             return Response::text($this->t('workspace.invalid'), 422);
         }
-        if (in_array($action, ['grant', 'release'], true) || in_array($action, WorkspaceProtocol::CONFIRM, true)) {
+        if (in_array($action, ['grant', 'release', 'dbdelete'], true) || in_array($action, WorkspaceProtocol::CONFIRM, true)) {
             $audit = $this->app->audit();
             if ($audit->recentFailures($this->request->ip, $actor['login'], AuthController::FAILURE_WINDOW_MIN) >= AuthController::MAX_FAILURES) {
                 return Response::text($this->t('login.too_many', ['minutes' => AuthController::FAILURE_WINDOW_MIN]), 429);
@@ -96,6 +132,27 @@ final class WorkspaceController extends Controller
             }
         }
         try {
+            if ($action === 'dbdelete') {
+                $taskId = $form['task_id'] ?? '';
+                if (!preg_match(WorkspaceProtocol::UUID, $taskId) || !ctype_digit($form['task_revision'] ?? '')
+                    || array_diff(array_keys($form), ['revision', 'task_id', 'task_revision'])) {
+                    throw new \DomainException('workspace.db_invalid');
+                }
+                $command = $this->app->db()->transaction(function () use ($id, $form, $taskId, $actor, $workspace) {
+                    $agent = $this->app->db()->one('SELECT * FROM agents WHERE id = ? FOR UPDATE', [$id]);
+                    $access = $agent ? $workspace->access($agent, (int) $actor['id'], true) : null;
+                    if (empty($access['owner']) || !$access['rights']['database'] || $access['epoch'] !== (int) $actor['auth_epoch']
+                        || $access['revision'] !== ($form['revision'] ?? '')) {
+                        throw new \DomainException('workspace.denied');
+                    }
+                    return $this->app->commands()->queue($id, 'task.delete', [
+                        'task_id' => $taskId, 'workspace_database' => true, 'task_revision' => (int) $form['task_revision'],
+                    ], $actor);
+                });
+                $this->audit('workspace.command', 'agent', $id, ['action' => $action, 'operation' => $command, 'task_id' => $taskId]);
+                $this->session->flash('info', $this->t('workspace.db_delete_queued'));
+                return $this->redirect('/agents/' . $id . '/tasks/' . $taskId);
+            }
             if ($action === 'release') {
                 $workspace->release($id, $actor);
                 $this->audit('workspace.release', 'agent', $id);
@@ -121,6 +178,10 @@ final class WorkspaceController extends Controller
                 return $this->deny($id);
             }
             $this->session->flash('error', $this->t($e->getMessage()));
+            if (in_array($action, WorkspaceDatabase::ACTIONS, true) && isset($form['parent'])
+                && $workspace->operation($id, (int) $actor['id'], $access, $form['parent'])) {
+                return $this->redirect($back, ['operation' => $form['parent']]);
+            }
             return $this->redirect($back);
         }
     }

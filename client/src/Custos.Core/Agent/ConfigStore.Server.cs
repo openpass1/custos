@@ -148,6 +148,10 @@ public sealed partial class ConfigStore
                 {
                     if (task.ValueKind == JsonValueKind.Object
                         && (task.TryGetProperty("application", out var reference) && reference.ValueKind != JsonValueKind.Null
+                            || task.EnumerateObject().Any(p => DatabaseReference(p.Name))
+                            || task.TryGetProperty("db_servers", out var databases) && databases.ValueKind == JsonValueKind.Array
+                                && databases.EnumerateArray().Any(db => db.ValueKind == JsonValueKind.Object
+                                    && db.EnumerateObject().Any(p => DatabaseReference(p.Name)))
                             || task.TryGetProperty("sources", out var sources) && sources.ValueKind == JsonValueKind.Array
                                 && sources.EnumerateArray().Any(s => s.ValueKind == JsonValueKind.Object && s.TryGetProperty("snapshot_grant_id", out _))
                             || task.TryGetProperty("id", out var id) && id.ValueKind == JsonValueKind.String
@@ -167,13 +171,14 @@ public sealed partial class ConfigStore
     }
 
     // Build an allowlist projection. Local destinations, credentials, extension data and even a materialised
-    // application's sources and database names must never reach the monitoring configuration.
+    // application's sources, database names and local instance identities must never reach the monitoring configuration.
     private static TaskDefinition SnapshotTask(TaskDefinition task)
     {
         if (!IsProtected(task))
         {
             return task;
         }
+        string? marker = IsWorkspaceDatabaseTask(task) ? DatabaseMarker : IsSnapshotTask(task) ? HelperMarker : null;
         return new TaskDefinition
         {
             Id = task.Id,
@@ -182,8 +187,8 @@ public sealed partial class ConfigStore
             {
                 Capture = application.Version == 2 ? application.Capture : null,
             } : null,
-            ExtensionData = IsSnapshotTask(task)
-                ? new() { [HelperMarker] = JsonSerializer.SerializeToElement(true, ConfigJsonContext.Default.Boolean) } : null,
+            ExtensionData = marker is null ? null
+                : new() { [marker] = JsonSerializer.SerializeToElement(true, ConfigJsonContext.Default.Boolean) },
             UpdatedAt = task.UpdatedAt,
             UpdatedBy = task.UpdatedBy,
             Name = task.Name,
@@ -320,7 +325,7 @@ public sealed partial class ConfigStore
             var existing = Find(taskId) ?? throw new ConfigException(Messages.ConfigTaskGone) { IsNotFound = true };
             if (IsProtected(existing))
             {
-                throw new ConfigException(Messages.NotAllowed);
+                throw ProtectedTaskError(existing);
             }
             if (existing.Enabled == enabled)
             {

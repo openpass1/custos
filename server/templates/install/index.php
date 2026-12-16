@@ -39,7 +39,8 @@ $copy = fn(string $id, string $value, int $size = 72): string => '<span class="c
                           aria-describedby="install-workspace-help"></textarea>
                 <span class="hint" id="install-workspace-help"><?= e(t('workspace.bootstrap_help')) ?></span>
             </label>
-            <label hidden><input type="checkbox" autocomplete="off"> <?= e(t('workspace.bootstrap_helper')) ?></label>
+            <label hidden><input type="checkbox" autocomplete="off" data-workspace-helper> <?= e(t('workspace.bootstrap_helper')) ?></label>
+            <label hidden><input type="checkbox" autocomplete="off" data-workspace-database> <?= e(t('workspace.bootstrap_database')) ?></label>
             <p class="hint" role="alert" hidden><?= e(t('workspace.bootstrap_invalid')) ?></p>
         </div>
         <?php endif ?>
@@ -53,7 +54,7 @@ $copy = fn(string $id, string $value, int $size = 72): string => '<span class="c
         <details class="connect-details">
             <summary><?= e(t('workspace.install')) ?></summary>
             <p><?= e(t('workspace.install_hint')) ?></p>
-            <code>--workspace-root /srv/backup --workspace-helper</code>
+            <code>--workspace-root /srv/backup --workspace-database</code>
             <p class="hint"><?= e(t('workspace.install_off')) ?></p>
         </details>
         <details><summary><?= e(t('connect.requirements')) ?></summary>

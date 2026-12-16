@@ -478,7 +478,7 @@ internal sealed partial class AgentService(ServiceInfo info, AgentEvents events,
         return result;
     }
 
-    public OkResult DeleteTask(string taskId, string user, bool allowApplication = false)
+    public OkResult DeleteTask(string taskId, string user, bool allowApplication = false, bool allowWorkspaceDatabase = false)
     {
         lock (_lock)
         {
@@ -491,7 +491,8 @@ internal sealed partial class AgentService(ServiceInfo info, AgentEvents events,
         TaskDefinition removed;
         try
         {
-            removed = _config.DeleteTask(taskId, allowApplication) ?? throw NotFound();
+            removed = _config.DeleteTask(taskId, allowApplication, allowWorkspaceDatabase: allowWorkspaceDatabase)
+                ?? throw NotFound();
         }
         catch (ConfigException ex)
         {
@@ -502,6 +503,10 @@ internal sealed partial class AgentService(ServiceInfo info, AgentEvents events,
         if (removed.Application is not null)
         {
             ApplicationVault.Forget(removed);
+        }
+        if (ConfigStore.IsWorkspaceDatabaseTask(removed))
+        {
+            DatabaseWorkspace.Forget(removed);
         }
 #endif
         TryDatabase(db =>
@@ -522,6 +527,10 @@ internal sealed partial class AgentService(ServiceInfo info, AgentEvents events,
 
     public OkResult Import(TasksImportRequest request, string user, string? sid)
     {
+        if (request.Tasks.Any(ConfigStore.IsWorkspaceDatabaseTask))
+        {
+            throw new AgentRequestException(PipeProtocol.Errors.Invalid, Messages.WorkspaceDbProtected);
+        }
         if (request.Tasks.Any(ConfigStore.IsSnapshotTask))
         {
             throw new AgentRequestException(PipeProtocol.Errors.Invalid, Messages.HelperLocalOnly);
@@ -584,6 +593,10 @@ internal sealed partial class AgentService(ServiceInfo info, AgentEvents events,
         if (tasks.Count == 0)
         {
             throw new AgentRequestException(PipeProtocol.Errors.Invalid, Messages.ExportNoTasks);
+        }
+        if (tasks.Any(ConfigStore.IsWorkspaceDatabaseTask))
+        {
+            throw new AgentRequestException(PipeProtocol.Errors.Invalid, Messages.WorkspaceDbProtected);
         }
         if (tasks.Any(ConfigStore.IsSnapshotTask) || Core.Transfer.TaskExport.UsedCredentialIds(tasks).Any(_config.IsSnapshotKey))
         {
@@ -1121,8 +1134,16 @@ internal sealed partial class AgentService(ServiceInfo info, AgentEvents events,
 
     /// <returns>Null if queued, otherwise why not, in words.</returns>
     private string? Enqueue(TaskDefinition task, string trigger, DateTimeOffset? scheduledFor, string? requestedBy, bool quiet = false,
-        ApplicationCommandReference? applicationCommand = null, bool individualAdmin = false, string? helperOperator = null)
+        ApplicationCommandReference? applicationCommand = null, bool individualAdmin = false, string? helperOperator = null,
+        bool databaseCommand = false)
     {
+        bool database = ConfigStore.IsWorkspaceDatabaseTask(task);
+        if (database && (!CustosEdition.IsLinux || task.WorkspaceDatabaseId is null
+            || trigger == RunTriggers.Remote && !databaseCommand || trigger == RunTriggers.Manual && !individualAdmin)
+            || !database && databaseCommand)
+        {
+            return Messages.WorkspaceDbPermission;
+        }
 #if CUSTOS_LINUX
         if (ApplicationPolicy.RequiresManualApproval(task.Application) && (!individualAdmin || trigger != RunTriggers.Manual))
         {
@@ -1144,6 +1165,7 @@ internal sealed partial class AgentService(ServiceInfo info, AgentEvents events,
             QueuedAt = DateTimeOffset.UtcNow,
             ApplicationCommand = applicationCommand,
             HelperPermission = HelperStamp(task),
+            DatabasePermission = task.WorkspaceDatabaseId is { } permit ? (task.Revision, permit) : null,
             HelperOperator = helperOperator ?? (individualAdmin && trigger == RunTriggers.Manual ? "local:" + requestedBy : null),
 #if CUSTOS_LINUX
             StrictApproval = task.Application is { } app && ApplicationPolicy.RequiresManualApproval(app) ? (task.Revision, app.PlanId) : null,
@@ -1245,6 +1267,13 @@ internal sealed partial class AgentService(ServiceInfo info, AgentEvents events,
             return;
         }
 
+        if (queued.DatabasePermission != (task.WorkspaceDatabaseId is { } permit ? (task.Revision, permit) : ((int, string)?)null))
+        {
+            Log(LogLineLevels.Warning, Messages.WorkspaceDbPermission, task.Id);
+            PublishSnapshot();
+            return;
+        }
+
         if (HelperStamp(task) != queued.HelperPermission)
         {
             Log(LogLineLevels.Warning, Messages.HelperPlanExpired, task.Id);
@@ -1274,7 +1303,7 @@ internal sealed partial class AgentService(ServiceInfo info, AgentEvents events,
         string level = task.LogLevel is LogLevels.Summary or LogLevels.Files ? task.LogLevel : settings.DefaultLogLevel;
         string runId = Guid.NewGuid().ToString();
         var startedAt = DateTimeOffset.UtcNow;
-        bool privateLog = task.Application is not null || ConfigStore.IsSnapshotTask(task);
+        bool privateLog = task.Application is not null || ConfigStore.IsSnapshotTask(task) || ConfigStore.IsWorkspaceDatabaseTask(task);
         string logFolder = !privateLog ? DataFolders.RunLogs : Path.Combine(DataFolders.RunLogs, "applications");
 #if CUSTOS_LINUX
         if (privateLog)
@@ -1344,6 +1373,7 @@ internal sealed partial class AgentService(ServiceInfo info, AgentEvents events,
             {
 #if CUSTOS_LINUX
                 Task = approved?.Task ?? task,
+                WorkspaceDatabaseGuard = ConfigStore.IsWorkspaceDatabaseTask(task) ? DatabaseWorkspace.AuthorizeRun : null,
                 ApprovedTargets = approved?.Targets,
                 ApplicationMounts = approved?.Mounts,
                 ApplicationGuard = approved?.Guard,

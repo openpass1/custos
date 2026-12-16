@@ -59,6 +59,11 @@ final class ApplicationTasks
     /** A run can arrive after a later task revision or deletion. A missing start can still be matched by task ID. */
     public static function privateRun(Db $db, string $agentId, string $runId, ?string $taskId = null): bool
     {
+        return self::protectedTask(self::runTask($db, $agentId, $runId, $taskId));
+    }
+
+    public static function runTask(Db $db, string $agentId, string $runId, ?string $taskId = null): ?array
+    {
         $row = $db->one('SELECT CASE WHEN r.task_revision = t.revision THEN t.data ELSE COALESCE(v.data, t.data) END AS data
             FROM runs r
             LEFT JOIN tasks t ON t.agent_id = r.agent_id AND t.id = r.task_id
@@ -67,7 +72,7 @@ final class ApplicationTasks
         if ($row === null && $taskId !== null) {
             $row = $db->one('SELECT data FROM tasks WHERE agent_id = ? AND id = ?', [$agentId, $taskId]);
         }
-        return self::protectedTask($row);
+        return $row;
     }
 
     private static function planId(Input $input): string

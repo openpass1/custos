@@ -15,6 +15,10 @@ public sealed class BackupRequest
 
     internal Action? SnapshotGuard { get; set; }
 
+    /// <summary>Local service approval, checked before opening any output and again before publishing.
+    /// This callback lives only in the current run. A saved task is not an approval.</summary>
+    public Action<TaskDefinition, CancellationToken>? WorkspaceDatabaseGuard { get; init; }
+
     /// <summary>Separate immutable authority supplied by the approving agent, never by a profile.</summary>
     public ApplicationTargets? ApprovedTargets { get; init; }
 

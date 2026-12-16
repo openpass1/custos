@@ -1,6 +1,7 @@
 using System.Text.Json;
 using Custos.Core.Ipc;
 using Custos.Core.Monitor;
+using Custos.Core.Tests;
 using Custos.Linux.Cli;
 using Custos.Service.Agent;
 using Custos.Service.Platform;
@@ -16,31 +17,74 @@ public sealed class WorkspaceTests
     private static WorkspaceGrant Grant(string root) =>
         Assert.IsType<WorkspaceGrant>(WorkspaceFiles.CreateGrant(Url, Fingerprint, [root], true, true));
 
+    // Called with the live in-process agent by the database lab. The 6.4 request did not carry
+    // workspace_database, so its replacement set cannot acknowledge losing that permission.
+    internal static void VerifyLegacyReconnect(AgentService agent, string code, string root)
+    {
+        Assert.Equal("database", agent.GetSnapshot().Server.WorkspaceMode);
+        const string oldBody = """{"workspace_roots":["/backup"],"workspace_helper":true}""";
+        var old = JsonSerializer.Deserialize(oldBody, IpcJsonContext.Default.ServerConnectRequest)!;
+        Assert.Null(old.WorkspaceDatabase);
+        Assert.True(old.WorkspaceHelper);
+        old.WorkspaceRoots = [root];
+        var error = Assert.Throws<AgentRequestException>(() =>
+            agent.ConnectServer(FakeMonitorServer.Url, code, "legacy-cli", old.WorkspaceRoots, old.WorkspaceHelper, old.WorkspaceDatabase));
+        Assert.Equal(PipeProtocol.Errors.Invalid, error.Code);
+        Assert.Equal("database", agent.GetSnapshot().Server.WorkspaceMode);
+    }
+
     [Fact]
     public void Grant_is_explicit_and_needs_a_pinned_https_panel_and_trusted_local_roots()
     {
         const string line = "https://panel.test#code#fingerprint";
         string root = TestPlace.NewFolder("panel");
-        Assert.True(Commands.TryConnectOptions([line], out var value, out var roots, out bool helper));
+        Assert.True(Commands.TryConnectOptions([line], out var value, out var roots, out bool helper, out bool database));
         Assert.Equal(line, value);
         Assert.Null(roots);
         Assert.False(helper);
-        Assert.False(Commands.TryConnectOptions([line, "--workspace-helper"], out _, out _, out _));
-        Assert.False(Commands.TryConnectOptions([line, "--workspace-root", root, "--workspace-off"], out _, out _, out _));
-        Assert.True(Commands.TryConnectOptions([line, "--workspace-root", root, "--workspace-helper"], out _, out roots, out helper));
+        Assert.False(database);
+        Assert.False(Commands.TryConnectOptions([line, "--workspace-helper"], out _, out _, out _, out _));
+        Assert.False(Commands.TryConnectOptions([line, "--workspace-root", root, "--workspace-off"], out _, out _, out _, out _));
+        Assert.True(Commands.TryConnectOptions([line, "--workspace-root", root, "--workspace-helper"], out _, out roots, out helper, out database));
         Assert.Equal([root], roots);
         Assert.True(helper);
+        Assert.False(database);
         Assert.True(Grant(root).Helper);
         Assert.Null(WorkspaceFiles.CreateGrant(Url, Fingerprint, roots, true, false));
         Assert.Null(WorkspaceFiles.CreateGrant(Url, null, roots, true, true));
         Assert.Null(WorkspaceFiles.CreateGrant("http://panel.test", Fingerprint, roots, true, true));
         Assert.Null(WorkspaceFiles.CreateGrant(Url, Fingerprint, [root, root], true, true));
-        Assert.True(Commands.TryConnectOptions([line, "--workspace-off"], out _, out roots, out helper));
+        Assert.True(Commands.TryConnectOptions([line, "--workspace-off"], out _, out roots, out helper, out database));
         Assert.Empty(roots!);
         Assert.False(helper);
+        Assert.False(database);
         Assert.True(WorkspaceFiles.CreateGrant(Url, Fingerprint, roots, false, false)!.Revoked);
         Assert.Null(WorkspaceFiles.CreateGrant(Url, null, roots, false, false));
         Assert.Null(WorkspaceFiles.CreateGrant(Url, null, roots, true, false));
+    }
+
+    [Fact]
+    public void Database_is_a_separate_grant_and_cannot_be_combined_with_revocation()
+    {
+        const string line = "https://panel.test#code#fingerprint";
+        const string option = "--workspace-database";
+        string root = TestPlace.NewFolder("panel-db");
+        Assert.False(Commands.TryConnectOptions([line, option], out _, out _, out _, out _));
+        Assert.False(Commands.TryConnectOptions([line, option, "--workspace-off"], out _, out _, out _, out _));
+        Assert.False(Commands.TryConnectOptions([line, option, "--workspace-root", root, option], out _, out _, out _, out _));
+        Assert.True(Commands.TryConnectOptions([line, "--workspace-root", root, option], out _, out var roots, out bool helper, out bool database));
+        Assert.False(helper);
+        Assert.True(database);
+        var grant = WorkspaceFiles.CreateGrant(Url, Fingerprint, roots, helper, editable: true, database: database);
+        Assert.True(grant!.Database);
+        Assert.False(grant.Helper);
+        Assert.Null(WorkspaceFiles.CreateGrant(Url, Fingerprint, [], false, editable: true, database: true));
+        Assert.Null(WorkspaceFiles.CreateGrant(Url, Fingerprint, roots, false, editable: false, database: true));
+        Assert.True(Commands.TryConnectOptions([line, option, "--workspace-helper", "--workspace-root", root],
+            out _, out roots, out helper, out database));
+        Assert.True(helper);
+        Assert.True(database);
+        Assert.Equal([root], roots);
     }
 
     [Fact]
@@ -153,6 +197,51 @@ public sealed class WorkspaceTests
     }
 
     [Fact]
+    public async Task Database_operations_keep_the_actor_and_scope_when_replaying_a_reply()
+    {
+        var cmd = Command();
+        cmd.Kind = CommandKinds.WorkspaceDatabase;
+        string actor = new('b', 64);
+        foreach (string payload in new[] {
+            $$$"""{"revision":"{{{Revision}}}","database":{"action":"discover"}}""",
+            $$$"""{"revision":"{{{Revision}}}","database":{"operator_id":"{{{actor}}}","operator_id":"{{{actor}}}"}}""",
+            $$$"""{"revision":"{{{Revision}}}","database":{"operator_id":"{{{actor.ToUpperInvariant()}}}"}}""",
+            $$$"""{"revision":"{{{Revision}}}","helper":{"operator_id":"{{{actor}}}"}}""",
+            $$$"""{"revision":"{{{Revision}}}","database":{"operator_id":"{{{actor}}}"},"destinations":[]}""",
+        })
+        {
+            cmd.Payload = JsonElement.Parse(payload);
+            Assert.False(AgentService.TryWorkspaceRequest(cmd, out _, out _, out _));
+        }
+
+        static JsonElement Discover(string id) =>
+            JsonElement.Parse($$$"""{"revision":"{{{Revision}}}","database":{"action":"discover","operator_id":"{{{id}}}"}}""");
+        cmd.Payload = Discover(actor);
+        Assert.True(AgentService.TryWorkspaceRequest(cmd, out string revision, out string path, out var operation));
+        Assert.Equal(Revision, revision);
+        Assert.Equal("", path);
+        Assert.Equal("discover", operation.GetProperty("action").GetString());
+        Assert.Equal(actor, operation.GetProperty("operator_id").GetString());
+        string file = Path.Combine(TestPlace.NewFolder("panel-db-log"), "operations.db");
+        int calls = 0;
+        Task<CommandOutcome> First()
+        {
+            calls++;
+            return Task.FromResult(CommandOutcome.Done() with
+            {
+                Workspace = new WorkspaceResult { Revision = Revision, Database = JsonElement.Parse("""{"ok":true,"instances":[]}""") },
+            });
+        }
+        Assert.Equal(CommandStatuses.Done, (await new WorkspaceJournal(file).RunAsync(cmd, First)).Status);
+        var replay = await new WorkspaceJournal(file).RunAsync(cmd, First);
+        Assert.True(replay.Workspace!.Database!.Value.GetProperty("ok").GetBoolean());
+        Assert.Null(replay.Workspace.Helper);
+        cmd.Payload = Discover(new string('c', 64));
+        Assert.Equal("conflict", (await new WorkspaceJournal(file).RunAsync(cmd, First)).Workspace!.Code);
+        Assert.Equal(1, calls);
+    }
+
+    [Fact]
     public async Task A_journal_symlink_or_writable_storage_cannot_authorize_an_operation()
     {
         string directory = TestPlace.NewFolder("panel-unsafe");
@@ -206,12 +295,14 @@ public sealed class WorkspaceConnectionTests(ServiceFixture service)
     public async Task The_installed_connection_endpoint_enforces_administrator_and_transport_checks()
     {
         var before = (await service.SnapshotAsync()).Server;
+        Assert.True(before.WorkspaceDatabaseSupported);
         var request = new ServerConnectRequest
         {
             ServerUrl = "http://panel.invalid",
             Code = "K7QHM-2XARV-4NTB6-EWZ3P-LC5DQ#0123-4567-89AB-CDEF",
             WorkspaceRoots = [TestPlace.NewFolder("panel-grant")],
             WorkspaceHelper = true,
+            WorkspaceDatabase = true,
         };
         var error = await Assert.ThrowsAsync<ServiceRequestException>(() =>
             service.RequestAsync(PipeProtocol.Methods.ServerConnect, request, IpcJsonContext.Default.ServerConnectRequest,

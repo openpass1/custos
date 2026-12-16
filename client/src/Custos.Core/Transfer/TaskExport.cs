@@ -1,6 +1,7 @@
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using Custos.Core.Agent;
 using Custos.Core.Cloud;
 using Custos.Core.Json;
 using Custos.Core.Model;
@@ -60,6 +61,7 @@ public static class TaskExport
     {
         ArgumentNullException.ThrowIfNull(tasks);
         ArgumentNullException.ThrowIfNull(credentials);
+        RefuseWorkspaceDatabases(tasks);
         if (password is not null && password.Length < MinPasswordLength)
         {
             throw new ExportException(Messages.Format(Messages.ExportPasswordTooShort, MinPasswordLength));
@@ -97,7 +99,20 @@ public static class TaskExport
     }
 
     /// <summary>The file as written to disk: indented JSON in UTF-8 without BOM.</summary>
-    public static byte[] Serialize(ExportFile file) => JsonSerializer.SerializeToUtf8Bytes(file, ConfigJsonContext.Default.ExportFile);
+    public static byte[] Serialize(ExportFile file)
+    {
+        ArgumentNullException.ThrowIfNull(file);
+        RefuseWorkspaceDatabases(file.Tasks);
+        return JsonSerializer.SerializeToUtf8Bytes(file, ConfigJsonContext.Default.ExportFile);
+    }
+
+    private static void RefuseWorkspaceDatabases(IEnumerable<TaskDefinition> tasks)
+    {
+        if (tasks.Any(task => task is not null && ConfigStore.IsWorkspaceDatabaseTask(task)))
+        {
+            throw new ExportException(Messages.WorkspaceDbProtected);
+        }
+    }
 
     /// <summary>Reads a file and checks that it is an export of CUSTOS this version understands.</summary>
     /// <exception cref="ExportException">Not such a file, made by a newer CUSTOS, or damaged.</exception>
@@ -130,6 +145,7 @@ public static class TaskExport
             throw new ExportException(Messages.Format(Messages.ExportDamaged, "null"));
         }
 
+        RefuseWorkspaceDatabases(file.Tasks);
         var known = file.Credentials.Select(c => c.Id).ToHashSet(StringComparer.OrdinalIgnoreCase);
         foreach (var task in file.Tasks)
         {

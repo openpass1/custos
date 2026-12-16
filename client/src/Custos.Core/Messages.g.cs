@@ -2389,4 +2389,19 @@ static partial class Messages
 
     /// <summary>custos-helper could not confirm a complete database export. Check the database tools and permissions on the...</summary>
     public static string RemoteDbDumpFailed => Get(nameof(RemoteDbDumpFailed));
+
+    /// <summary>This database task requires a new plan in the Control Panel. It cannot be imported or exported.</summary>
+    public static string WorkspaceDbProtected => Get(nameof(WorkspaceDbProtected));
+
+    /// <summary>The approved database plan or the machine permission is no longer valid. Check the connection and approve a...</summary>
+    public static string WorkspaceDbPermission => Get(nameof(WorkspaceDbPermission));
+
+    /// <summary>Could not confirm the selected databases. Check the instance, its local access and the export tools.</summary>
+    public static string WorkspaceDbSource => Get(nameof(WorkspaceDbSource));
+
+    /// <summary>Could not confirm the storage folder or volume. Check the mount and the allowed destinations.</summary>
+    public static string WorkspaceDbStorage => Get(nameof(WorkspaceDbStorage));
+
+    /// <summary>Could not verify the entire backup. Check the database and destination results, then the agent log.</summary>
+    public static string WorkspaceDbFailed => Get(nameof(WorkspaceDbFailed));
 }

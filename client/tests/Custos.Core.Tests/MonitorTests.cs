@@ -397,6 +397,33 @@ public sealed class RunReportsTests : IDisposable
         Assert.Null(RunReports.FinishHelper(Record(RunStatuses.Aborted), result).ErrorMessage);
     }
 
+    [Fact]
+    public void Database_workspace_reports_follow_plan_order_without_names_paths_or_error_details()
+    {
+        const string sentinel = "PRIVATE_MARKER";
+        var task = new TaskDefinition
+        {
+            DbServers = [new TaskDatabaseServer { Engine = DbEngines.PostgreSql, Include = ["first", sentinel] }],
+            Destinations = [new TaskDestination { Path = "/backup" }, new TaskDestination { Path = "/" + sentinel }],
+        };
+        var record = Record(RunStatuses.Error);
+        record.Destinations.Add(new DestinationResult
+        {
+            DestinationId = task.Destinations[1].Id, Status = RunStatuses.Error, SetName = sentinel, Error = sentinel,
+        });
+        record.Databases.Add(new DatabaseResult { Engine = DbEngines.PostgreSql, Name = sentinel, Error = sentinel, Bytes = 12 });
+        record.Databases.Add(new DatabaseResult { Engine = DbEngines.PostgreSql, Name = "not approved", Ok = true });
+        record.ErrorMessage = Messages.WorkspaceDbSource + sentinel;
+        var result = new BackupResult { BackupType = BackupTypes.Full };
+        var report = RunReports.FinishWorkspaceDatabase(record, result, task);
+        Assert.Equal("#2", Assert.Single(report.Databases!).Name);
+        Assert.Equal("#2", Assert.Single(report.Destinations).SetName);
+        Assert.Equal("workspace_database:failed", report.ErrorMessage);
+        Assert.DoesNotContain(sentinel, JsonSerializer.Serialize(report, MonitorJsonContext.Default.RunFinishBody), StringComparison.Ordinal);
+        record.ErrorMessage = Messages.WorkspaceDbSource;
+        Assert.Equal("workspace_database:source", RunReports.FinishWorkspaceDatabase(record, result, task).ErrorMessage);
+    }
+
     private static RunRecord Record(string? status) => new()
     {
         RunId = "8e0b6f4c-0d55-4f38-9a49-3c9d2a1b0c11",
@@ -1423,6 +1450,35 @@ public sealed class ServerLinkTests : IDisposable
     }
 
     [Fact]
+    public void Workspace_database_access_is_independent_and_existing_revisions_keep_the_same_bytes()
+    {
+        const string previous = """{"nonce":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","url":"https://panel.test","fingerprint":"0123456789ABCDEF","helper":true,"roots":[{"path":"/srv/backup","identity":"abcd"}],"revoked":false}""";
+        const string advertised = """{"version":1,"revision":"abc","browse":true,"check":true,"helper":true}""";
+        var json = MonitorJsonContext.Default;
+        var grant = JsonSerializer.Deserialize(previous, json.WorkspaceGrant)!;
+        var caps = JsonSerializer.Deserialize(advertised, json.WorkspaceCapabilities)!;
+        Assert.False(grant.Database);
+        Assert.False(caps.Allows(CommandKinds.WorkspaceDatabase));
+        Assert.True(caps.Allows(CommandKinds.WorkspaceHelper));
+        Assert.Equal(previous, JsonSerializer.Serialize(grant, json.WorkspaceGrant));
+        Assert.Equal(advertised, JsonSerializer.Serialize(caps, json.WorkspaceCapabilities));
+
+        grant = grant with { Url = FakeMonitorServer.Url };
+        _link.Connect(_server.Code, newServer: true, workspace: grant);
+        var extended = grant with { Nonce = Guid.NewGuid().ToString("N"), Database = true };
+        _link.Connect(_server.Code, newServer: false, workspace: extended);
+        _link.Connect(_server.Code, newServer: false);
+        _store.Load();
+        Assert.Equal(extended.Nonce, _store.Get().Workspace!.Nonce);
+        Assert.True(_store.Get().Workspace!.Database);
+        Assert.Equal("helper+database", _link.Describe().WorkspaceMode);
+        Assert.False(extended.Suspend().Database);
+        _link.Connect(_server.Code, newServer: false, workspace: grant);
+        Assert.False(_store.Get().Workspace!.Database);
+        Assert.Equal("helper", _link.Describe().WorkspaceMode);
+    }
+
+    [Fact]
     public void Workspace_choice_is_local_and_preserved_only_when_reconnecting_to_the_same_panel()
     {
         var anchor = new WorkspaceAnchor("/srv/backup", new string('b', 64));
@@ -1488,6 +1544,59 @@ public sealed class ServerLinkTests : IDisposable
         {
             Assert.Empty(_host.Executed);
             Assert.Equal("not_allowed", reply.Json["workspace"]!["code"]!.GetValue<string>());
+        }
+    }
+
+    [Theory]
+    [InlineData(true, false, 4, null)]
+    [InlineData(false, false, 4, "not_allowed")]
+    [InlineData(true, true, 4, "stale_revision")]
+    [InlineData(true, false, 1, "expired")]
+    [InlineData(true, false, 7, "expired")]
+    public async Task Workspace_database_operations_need_current_approval_and_a_short_expiry(bool database, bool stale,
+        int minutes, string? error)
+    {
+        _host.LinuxProfileLab = true;
+        string revision = new('c', 64);
+        _host.Workspace = new WorkspaceCapabilities(1, revision, true, true, !database, database);
+        await Approved();
+        var operation = _server.Command(CommandKinds.WorkspaceDatabase, new JsonObject
+        {
+            ["revision"] = stale ? new string('d', 64) : revision,
+            ["database"] = new JsonObject { ["operator_id"] = new string('b', 64), ["action"] = "discover" },
+        }, _time.Now.AddMinutes(minutes));
+        string path = $"agent/commands/{operation.Id}/result";
+        _host.Execute = _ => CommandOutcome.Done() with
+        {
+            Workspace = new WorkspaceResult { Revision = revision, Database = JsonElement.Parse("""{"ok":true,"instances":[]}""") },
+        };
+        _time.Advance(TimeSpan.FromSeconds(61));
+        using var stop = CancellationTokenSource.CreateLinkedTokenSource(Token);
+        var loop = _link.RunAsync(stop.Token);
+        await Waiting.Until(() => _server.To(path).Any(), "workspace database reply");
+        await stop.CancelAsync();
+        await loop;
+        var beat = Assert.Single(_server.To("agent/heartbeat"));
+        Assert.Equal(database, beat.Json["workspace"]!["database"]?.GetValue<bool>() ?? false);
+        var reply = Assert.Single(_server.To(path));
+        Assert.True(reply.SignatureValid);
+        var result = reply.Json["workspace"]!;
+        Assert.Null(result["helper"]);
+        Assert.Equal(0, _database.CountReports());
+        if (error is null)
+        {
+            Assert.Equal(_host.Workspace, Assert.Single(_host.Executed).OfferedWorkspace);
+            Assert.Equal(CommandStatuses.Done, reply.Json["status"]!.GetValue<string>());
+            Assert.True(result["database"]!["ok"]!.GetValue<bool>());
+            Assert.Empty(result["database"]!["instances"]!.AsArray());
+            Assert.Equal(revision, result["revision"]!.GetValue<string>());
+        }
+        else
+        {
+            Assert.Empty(_host.Executed);
+            Assert.Equal(CommandStatuses.Rejected, reply.Json["status"]!.GetValue<string>());
+            Assert.Equal(error, result["code"]!.GetValue<string>());
+            Assert.Null(result["database"]);
         }
     }
 

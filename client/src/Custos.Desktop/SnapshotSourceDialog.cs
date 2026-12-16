@@ -156,7 +156,8 @@ internal sealed class SnapshotSourceDialog : FormDialog
     private readonly CheckItem _trust = new(DesktopStrings.SnapshotTrust);
     private readonly Button _back;
     private readonly string? _sourceId;
-    private readonly bool _migration;
+    private readonly string? _migration;
+    private readonly CheckItem _migrationConsent = new(DesktopStrings.SnapshotMigrationConsent);
     private readonly bool _manage;
     private HelperConnection? _connection;
     private string? _fingerprint;
@@ -169,11 +170,11 @@ internal sealed class SnapshotSourceDialog : FormDialog
         _send = send;
         _connections = connections;
         _manage = manage;
-        _migration = source is { SnapshotGrantId: null };
-        if (_migration)
+        if (source is { SnapshotGrantId: null })
         {
-            // Merely suggest the server, port and one directory. A Bash key or fingerprint is never reused.
-            _host.Load(source!.Host);
+            // Never guess a subset of a multi-root grant or widen it to a common parent.
+            _migration = MigrationSummary(source) + Environment.NewLine + DesktopStrings.SnapshotMigration;
+            _host.Load(source.Host);
             _port.Value = source.Port ?? 22;
             if (source.Helper?.Roots is [var path])
             {
@@ -200,6 +201,23 @@ internal sealed class SnapshotSourceDialog : FormDialog
     internal HelperConnection? Selected { get; private set; }
 
     internal TaskSource? Source { get; private set; }
+
+    private static string MigrationSummary(TaskSource source)
+    {
+        if (source.Helper is not { } settings)
+        {
+            return DesktopStrings.SnapshotMigrationUnknown;
+        }
+
+        string databases = source.Databases switch
+        {
+            { AllDatabases: false } choice => Strings.Format(DesktopStrings.SnapshotMigrationSelected, choice.Include.Count),
+            _ when settings.DbEngines.Count == 0 => "0",
+            { Exclude.Count: > 0 } choice => Strings.Format(DesktopStrings.SnapshotMigrationExcept, choice.Exclude.Count),
+            _ => DesktopStrings.SnapshotMigrationAll,
+        };
+        return Strings.Format(DesktopStrings.SnapshotMigrationScope, settings.Roots.Count, settings.Excludes.Count, databases);
+    }
 
     internal static async Task<SnapshotSourceDialog?> OpenAsync(Window owner, ServiceMonitor monitor, TaskSource? source = null,
         bool manage = false)
@@ -239,9 +257,9 @@ internal sealed class SnapshotSourceDialog : FormDialog
         var selected = _connection;
         Start(selected is null ? Step.Prepare : selected.Confirmed ? Step.Check : Step.Probe,
             selected is null ? DesktopStrings.SnapshotPrepare : Strings.ButtonTestAccess, back: false);
-        if (_migration)
+        if (_migration is not null)
         {
-            Items.Add(new NoteItem(DesktopStrings.SnapshotMigration, Tone.Warning));
+            Items.Add(new NoteItem(_migration, Tone.Warning));
         }
         if (_connections.Count > 0)
         {
@@ -363,11 +381,25 @@ internal sealed class SnapshotSourceDialog : FormDialog
                 Items.Add(new NoteItem(DesktopStrings.SnapshotChecked, Tone.Ok));
                 Items.Add(SnapshotWorkspace.Details(authorized));
                 Items.Add(new NoteItem(DesktopStrings.SnapshotRules));
-                Items.Add(new NoteItem(authorized.ManagedByPanel ? DesktopStrings.SnapshotPanelLimit
-                    : _manage ? DesktopStrings.SnapshotManaged : DesktopStrings.SnapshotNext));
+                if (_migration is null || authorized.ManagedByPanel)
+                {
+                    Items.Add(new NoteItem(authorized.ManagedByPanel ? DesktopStrings.SnapshotPanelLimit
+                        : _manage ? DesktopStrings.SnapshotManaged : DesktopStrings.SnapshotNext));
+                }
+                if (_migration is not null)
+                {
+                    _migrationConsent.Load(false);
+                    Items.Add(new NoteItem(_migration, Tone.Warning));
+                    Items.Add(_migrationConsent);
+                }
                 return false;
             }
 
+            if (_migration is not null && !_migrationConsent.On)
+            {
+                ShowError(DesktopStrings.SnapshotConsent);
+                return false;
+            }
             if (!_manage)
             {
                 Source = connection.ToSource();

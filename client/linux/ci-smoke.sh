@@ -13,8 +13,9 @@ here=$(cd "$(dirname "$0")" && pwd)
 echo "== $PRETTY_NAME, $(getconf GNU_LIBC_VERSION)"
 packages=(bash "$here/install.sh" --packages-only)
 # Keep a full first attempt. On Leap 15.6 both URLs can redirect to the same
-# stalled Backports/SLE delta metadata. Only this disposable smoke container
-# can retry without those two optional update channels after a timeout.
+# stalled update metadata (Backports, SLE and Main Update). After a timeout,
+# exercise the signed installation media without update channels only in the
+# disposable 15.6 smoke container. Never relax package or metadata checks.
 # Keep the signed distribution repositories and the actual installer in use.
 if [ "$ID" = opensuse-leap ]; then
   for host in cdn.opensuse.org download.opensuse.org; do
@@ -30,7 +31,7 @@ if [ "$ID" = opensuse-leap ]; then
       echo "Leap metadata refresh failed via $host (exit $status)" >&2
       [ "$host" = cdn.opensuse.org ] || exit 1
       if [ "$status" = 124 ] && [ "$VERSION_ID" = 15.6 ] && [ -f /.dockerenv ]; then
-        for channel in repo-backports-update repo-sle-update; do
+        for channel in repo-backports-update repo-sle-update repo-update repo-update-non-oss; do
           if grep -Fqx "[$channel]" /etc/zypp/repos.d/*.repo; then
             echo "Leap smoke retry without $channel in this container" >&2
             zypper -n modifyrepo --disable "$channel"

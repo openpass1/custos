@@ -1845,3 +1845,47 @@ body:has(.history-batch) #confirm-text { white-space: pre-line; max-height: 45vh
 .workspace .workspace-connection { padding-top: 16px; border-top: 1px solid var(--md-outline-variant); }
 .workspace textarea, .workspace code { white-space: pre-wrap; overflow-wrap: anywhere; }
 .workspace textarea { display: block; width: 100%; margin-bottom: 12px; }
+
+/* The Linux database wizard keeps the executor in view and separates source labels from local destinations. */
+.workspace-db-steps, .workspace-db-row, .workspace-db-path, .workspace-db-options,
+.workspace-db-folders > div { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.workspace-db-steps { padding: 0; list-style: none; margin: 14px 0 22px; color: var(--md-on-surface-variant); }
+.workspace-db-steps li { border-radius: 12px; padding: 6px 12px; }
+.workspace-db-steps [aria-current] { background: var(--md-primary-container); color: var(--md-on-primary-container); font-weight: 500; }
+.workspace-db-row { justify-content: space-between; padding: 12px 0; border-top: 1px solid var(--md-outline-variant); }
+.workspace-db-row:target { background: var(--md-secondary-container); border-radius: 14px; padding: 12px; margin-bottom: 12px; }
+.workspace-db-row p { margin: 6px 0 0; }
+.workspace-db-form { margin-top: 18px; }
+.workspace-db-edit { margin-top: 12px; }
+.workspace-db-settings label.fl-on > .fl { max-width: calc(100% - 22px) !important; }
+.workspace-db-options select { min-width: 0; max-width: 100%; }
+.workspace-db-form .workspace-grid > div, .workspace-db-options label { min-width: 0; }
+.workspace-db-settings, .workspace-db-settings label { display: flex; flex-direction: column; gap: 6px; }
+.workspace-db-settings { gap: 14px; }
+.workspace-db-options { align-items: flex-end; }
+.workspace-db-options label:first-child { flex: 2 1 11rem; }
+.workspace-db-options label:last-child { flex: 1 1 6rem; }
+.workspace-db-list, .workspace-db-folders {
+    display: flex; flex-direction: column; gap: 4px; background: var(--item-bg); padding: 10px 12px;
+    max-height: 15rem; overflow-y: auto; border-radius: 16px; margin: 10px 0 14px;
+}
+.workspace-db-list .check { display: flex; padding: 6px; border-radius: 10px; white-space: normal; }
+.workspace-db-list .check:has(:checked) { background: var(--md-secondary-container); }
+.workspace-db-path { margin-top: 8px; }
+.workspace-db-path > input { flex: 1 1 9rem; }
+.workspace-db-folders button { max-width: 100%; text-align: left; white-space: normal; overflow-wrap: anywhere; }
+.workspace-db-folders > div { justify-content: space-between; }
+.workspace-db-feedback:not(:empty) { padding: 10px 0 14px; }
+.workspace-db-form > button { margin-top: 8px; }
+.workspace-db-restore { min-width: 0; width: 100%; padding: 0; margin: 0; border: 0; }
+.workspace-db-restore legend { margin-bottom: 8px; }
+form.stack .workspace-db-restore label.check {
+    display: flex; padding: 10px 12px; margin: 4px 0; max-width: 100%; border-radius: 12px; background: var(--item-bg);
+    white-space: normal; overflow-wrap: anywhere;
+}
+.workspace-db-restore label.check:has(:checked) { box-shadow: inset 0 0 0 2px var(--md-primary); }
+@media (max-width: 600px) {
+    .workspace-db-steps { gap: 2px; font-size: 13px; }
+    .workspace-db-steps li { padding: 4px 8px; }
+    .workspace-db-row button, .workspace-db-form button { max-width: 100%; white-space: normal; }
+}

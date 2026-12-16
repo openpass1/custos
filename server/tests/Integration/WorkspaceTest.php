@@ -360,4 +360,231 @@ final class WorkspaceTest extends TestCase
         $this->assertSame([], $this->heartbeat(), 'A command queued by a previous operator before opt-in must not execute.');
         $this->assertSame('cancelled', $commands->find($ordinaryId)['status']);
     }
+
+    private function databaseHeartbeat(array $extra = []): array
+    {
+        return $this->heartbeat($extra + ['remote_restore' => true, 'workspace' => [
+            'version' => 1, 'revision' => $this->revision, 'browse' => true, 'check' => true, 'helper' => false, 'database' => true,
+        ]]);
+    }
+
+    /** @return array{string, array, array} */
+    private function inspectDatabases(): array
+    {
+        $agent = $this->client->agentId;
+        $instance = ['id' => hash('sha256', 'instance'), 'engine' => 'postgresql', 'version' => '16.12', 'port' => 5432, 'ready' => true];
+        $cold = ['id' => hash('sha256', 'cold'), 'engine' => 'mariadb', 'port' => 3306, 'version' => '?',
+            'ready' => false, 'code' => 'access_denied'];
+        $databases = [
+            ['id' => hash('sha256', 'one'), 'name' => '1С основные средства'],
+            ['id' => hash('sha256', 'two'), 'name' => '1С Склад <доп>'],
+            ['id' => hash('sha256', 'three'), 'name' => 'Не выбрана'],
+        ];
+        $this->assertStringContainsString('workspace/dbdiscover', $this->get("/agents/$agent")->body);
+        $discover = $this->send('dbdiscover');
+        $wire = $this->databaseHeartbeat();
+        $this->assertSame('workspace.database', $wire[0]['kind']);
+        $this->assertSame('discover', $wire[0]['payload']['database']['action']);
+        $this->assertMatchesRegularExpression('/^[a-f0-9]{64}$/', $wire[0]['payload']['database']['operator_id']);
+        $this->assertSame($wire, $this->databaseHeartbeat());
+        $this->reply($discover, ['database' => ['ok' => true, 'instances' => [$instance + ['path' => '/hidden']]]], 400);
+        $this->reply($discover, ['database' => ['ok' => true, 'instances' => [$instance, $cold]]]);
+        $this->assertStringContainsString('PostgreSQL 16.12', $this->get($this->base, ['operation' => $discover])->body);
+        $this->post($this->base . '/dbinspect', ['revision' => $this->revision, 'request_id' => Crypto::uuid4(),
+            'parent' => $discover, 'instance_id' => $cold['id']]);
+        $this->assertSame([], $this->databaseHeartbeat());
+        $inspect = $this->send('dbinspect', ['parent' => $discover, 'instance_id' => $instance['id']]);
+        $request = $this->databaseHeartbeat()[0]['payload']['database'];
+        $this->assertSame($instance['id'], $request['instance_id']);
+        $this->assertArrayNotHasKey('parent', $request);
+        $this->reply($inspect, ['database' => ['ok' => true, 'instance' => $instance, 'databases' => $databases]]);
+        $page = $this->get($this->base, ['operation' => $inspect])->body;
+        $this->assertStringContainsString('1С Склад &lt;доп&gt;', $page);
+        $this->assertStringNotContainsString($request['operator_id'], $page);
+        return [$inspect, $instance, $databases];
+    }
+
+    public function testDatabaseWizardConfirmsOnlySelectedIdsAndIndependentDestinations(): void
+    {
+        $this->assertSame(403, $this->post($this->base . '/dbdiscover')->status);
+        $this->databaseHeartbeat();
+        $agent = $this->client->agentId;
+        $this->assertStringContainsString('workspace/dbdiscover', $this->get("/agents/$agent/tasks/new")->body);
+        [$inspection, $instance, $rows] = $this->inspectDatabases();
+        $selected = [$rows[1], $rows[0]];
+        $ids = array_column($selected, 'id');
+        $form = ['parent' => $inspection, 'ids' => $ids];
+        $trial = $this->send('dbtrial', $form);
+        $wire = $this->databaseHeartbeat()[0]['payload']['database'];
+        $this->assertSame($ids, $wire['ids']);
+        $this->assertArrayNotHasKey('destinations', $wire);
+        $this->reply($trial, ['database' => ['ok' => true, 'instance' => $instance, 'databases' => $rows]], 400);
+        $this->reply($trial, ['database' => ['ok' => true, 'instance' => $instance, 'databases' => $selected]]);
+        $this->assertStringContainsString('data-trial-result', $this->get($this->base, ['operation' => $trial])->body);
+
+        $inputs = ['name' => 'Суточная копия', 'hour' => '2', 'format' => 'zip', 'destinations' => ['/srv/out', '/mnt/копии']];
+        foreach ([['ids' => [$ids[0], $ids[0]]], ['ids' => [hash('sha256', 'missing')]], ['ids' => ['1С Склад']],
+            ['instance_id' => $instance['id']], ['ids' => []], ['ids' => ['name' => $ids[0]]], ['ids' => [[$ids[0]]]],
+            ['destinations' => ['/srv/out', '/srv/out/sub']], ['destinations' => ['/srv/out/../private']],
+            ['destinations' => ['/1', '/2', '/3', '/4', '/5']], ['destinations' => []], ['destinations' => ['https://invalid']],
+            ['destinations' => ['/srv/out', '/srv/out']], ['name' => str_repeat('Я', 65)], ['hour' => '24'], ['format' => 'tar'],
+            ['task' => '{}'], ['db_servers' => '{}'], ['secret' => 'invalid'], ['operator_id' => hash('sha256', 'operator')]] as $invalid) {
+            $this->post($this->base . '/dbplan', $invalid + $inputs + $form + ['revision' => $this->revision, 'request_id' => Crypto::uuid4()]);
+        }
+        $this->assertSame([], $this->databaseHeartbeat());
+        $plan = $this->send('dbplan', $inputs + $form);
+        $wire = $this->databaseHeartbeat()[0]['payload']['database'];
+        $this->assertSame(2, $wire['hour']);
+        $this->assertSame($inputs['destinations'], $wire['destinations']);
+        $this->assertSame($ids, $wire['ids']);
+        $secret = bin2hex(random_bytes(16));
+        $response = ['ok' => true, 'instance' => $instance, 'databases' => $selected, 'hour' => 2,
+            'confirmation' => $secret, 'free_bytes' => [999999, 888888], 'zone' => 'Europe/Moscow', 'next_utc' => '2027-01-02T23:00:00Z'] + $inputs;
+        foreach ([['destinations' => array_reverse($inputs['destinations'])], ['hour' => 7], ['databases' => array_reverse($selected)],
+            ['databases' => [['name' => 'changed'] + $selected[0], $selected[1]]], ['free_bytes' => [1]], ['unexpected' => 'extra']] as $invalid) {
+            $this->reply($plan, ['database' => $invalid + $response], 400);
+        }
+        $this->reply($plan, ['database' => $response]);
+        $page = $this->get($this->base, ['operation' => $plan])->body;
+        $this->assertStringContainsString('workspace/dbsave', $page);
+        $this->assertStringContainsString('/mnt/копии', $page);
+        $this->assertStringNotContainsString('Не выбрана', $page);
+        $this->assertStringNotContainsString($secret, $page);
+        $this->assertStringContainsString('value="/mnt/копии"', $this->get($this->base, ['operation' => $inspection, 'edit' => $plan])->body);
+        $saveForm = ['revision' => $this->revision, 'parent' => $plan, 'request_id' => Crypto::uuid4()];
+        $this->assertSame(403, $this->post($this->base . '/dbsave', $saveForm)->status);
+        $this->post($this->base . '/dbsave', $saveForm + ['current' => self::PASSWORD, 'destinations' => ['/srv/different']]);
+        $this->assertSame([], $this->databaseHeartbeat());
+        $save = $this->send('dbsave', $saveForm);
+        $this->assertSame($save, $this->send('dbsave', $saveForm));
+        $wire = $this->databaseHeartbeat()[0]['payload']['database'];
+        $this->assertSame(['action', 'confirmation', 'operator_id'], array_keys($wire));
+        $this->assertSame($secret, $wire['confirmation']);
+        $taskId = Crypto::uuid4();
+        $this->reply($save, ['database' => ['ok' => true, 'task_id' => $taskId]]);
+        $this->post($this->base . '/dbsave', ['request_id' => Crypto::uuid4(), 'current' => self::PASSWORD] + $saveForm);
+        $this->assertSame([], $this->databaseHeartbeat());
+        $this->assertStringNotContainsString($secret, json_encode($this->app->db()->all('SELECT * FROM commands')));
+        $this->assertStringNotContainsString('копии', json_encode($this->app->db()->all('SELECT * FROM audit_log'), JSON_UNESCAPED_UNICODE));
+        $this->assertSame(0, $this->app->db()->value('SELECT COUNT(*) FROM tasks'), 'A save receipt is not a signed configuration snapshot.');
+        $this->config(2, [['id' => $taskId, 'name' => 'Суточная копия', 'enabled' => true, 'revision' => 1, 'workspace_database' => true]]);
+        $this->assertStringContainsString('?operation=' . $plan, $this->get("/agents/$agent/tasks/$taskId")->body);
+        $this->assertSame([], $this->app->commands()->forTask($agent, $taskId));
+        $this->grant(['database', 'check']);
+        $this->login('operator');
+        $this->assertStringNotContainsString($plan, $this->get("/agents/$agent/tasks/$taskId")->body);
+    }
+
+    public function testDatabaseAccessSeparatesGrantCheckRunAndOwnerControl(): void
+    {
+        $this->databaseHeartbeat();
+        $this->grant(['database', 'check']);
+        $this->login('operator');
+        [$inspection, , $rows] = $this->inspectDatabases();
+        $form = ['parent' => $inspection, 'ids' => [$rows[0]['id']], 'name' => 'Backup', 'format' => 'none',
+            'hour' => '2', 'destinations' => ['/srv/out'], 'revision' => $this->revision, 'request_id' => Crypto::uuid4()];
+        $this->assertSame(403, $this->post($this->base . '/dbplan', $form)->status);
+        foreach (['dbtrial', 'dbrun', 'dbstop', 'dbdelete', 'connections'] as $action) {
+            $this->assertSame(403, $this->post($this->base . '/' . $action)->status);
+        }
+        $plan = $this->send('dbplan', ['hour' => '-1'] + $form);
+        $this->assertCount(1, $this->databaseHeartbeat());
+        $this->reply($plan, ['database' => ['ok' => false, 'code' => 'volume_changed', 'error' => '/private']], 400, 'failed');
+        $this->reply($plan, ['database' => ['ok' => false, 'code' => 'volume_changed']], 200, 'failed');
+        $this->assertStringContainsString('data-workspace-error', $this->get($this->base, ['operation' => $plan])->body);
+        $this->login('owner');
+        $this->assertSame(404, $this->get($this->base, ['operation' => $inspection])->status);
+        $this->grant(['database', 'run_database']);
+        $this->login('operator');
+        $this->assertSame(404, $this->get($this->base, ['operation' => $inspection])->status);
+        $this->assertSame(403, $this->post($this->base . '/dbplan', $form)->status);
+        $request = $this->send('dbdiscover');
+        $this->assertSame([], $this->heartbeat());
+        $this->assertSame('cancelled', $this->app->commands()->find($request)['status']);
+        $this->assertSame(403, $this->get($this->base)->status);
+    }
+
+    public function testOnlyProtectedTaskCanRunAndOnlyOwnerCanRestoreOrDelete(): void
+    {
+        $this->databaseHeartbeat();
+        $agent = $this->client->agentId;
+        $taskId = Crypto::uuid4();
+        $url = "/agents/$agent/tasks/$taskId";
+        $info = ['id' => $taskId, 'name' => 'Daily', 'enabled' => true, 'revision' => 1, 'workspace_database' => true,
+            'db_servers' => [['workspace_instance_id' => 'SECRET', 'include' => ['SECRET']]], 'destinations' => [['path' => '/SECRET']]];
+        $this->config(2, [$info]);
+        $task = $this->app->tasks()->find($agent, $taskId);
+        $this->assertStringNotContainsString('SECRET', $task['data']);
+        $this->assertStringContainsString('workspace_database', $task['data']);
+        $this->assertSame('application.local', TaskForm::editError(json_decode($task['data'], true), 'linux'));
+        $this->assertStringContainsString('workspace/dbdelete', $this->get($url)->body);
+        $this->assertSame(303, $this->get("/agents/$agent/tasks/new", ['from' => $taskId])->status);
+        foreach (['run', 'stop', 'delete', 'enable', 'disable'] as $action) {
+            $this->assertSame(403, $this->post("$url/$action")->status);
+        }
+        $this->grant(['database', 'run_database']);
+        $this->login('operator');
+        $this->assertSame(403, $this->get("$url/backup-restore")->status);
+        $this->assertSame(403, $this->post("$url/backup-restore/list")->status);
+        $this->assertSame(403, $this->post($this->base . '/dbdelete')->status);
+        $this->post($this->base . '/dbrun', ['request_id' => Crypto::uuid4(), 'revision' => $this->revision,
+            'task_id' => Crypto::uuid4(), 'current' => self::PASSWORD]);
+        $this->assertSame([], $this->databaseHeartbeat());
+        foreach (['run', 'stop'] as $action) {
+            $operation = $this->send('db' . $action, ['task_id' => $taskId]);
+            $wire = $this->databaseHeartbeat()[0]['payload']['database'];
+            $this->assertSame($taskId, $wire['task_id']);
+            $this->assertSame($action, $wire['action']);
+            $this->reply($operation, ['database' => ['ok' => true]]);
+            $this->assertStringContainsString($url, $this->get($this->base, ['operation' => $operation])->body);
+        }
+        $run = Crypto::uuid4();
+        $start = ['run_id' => $run, 'task_id' => $taskId, 'task_revision' => 1,
+            'backup_type' => 'full', 'trigger' => 'remote', 'started_at' => gmdate('c')];
+        $this->assertTrue($this->client->call('POST', 'agent/runs/start', $start)->ok());
+        $this->databaseHeartbeat(['state' => 'running', 'running' => ['task_id' => $taskId, 'run_id' => $run]]);
+        $this->assertStringContainsString('workspace/dbstop', $this->get($this->base)->body);
+        $finish = ['run_id' => $run, 'task_id' => $taskId, 'finished_at' => gmdate('c'), 'status' => 'error',
+            'error_message' => 'workspace_database:storage', 'log_tail' => 'SECRET', 'databases' => [
+                ['engine' => 'postgresql', 'name' => '#2', 'bytes' => 32, 'ok' => true, 'error' => 'SECRET'],
+                ['engine' => 'postgresql', 'name' => 'SECRET', 'ok' => false, 'credential' => 'SECRET']],
+            'destinations' => [['destination_id' => Crypto::uuid4(), 'set_name' => '#3', 'error' => 'SECRET', 'status' => 'error']]];
+        $response = $this->client->call('POST', 'agent/runs/finish', $finish);
+        $this->assertTrue($response->ok(), $response->describe());
+        $report = $this->get('/runs/' . $run)->body;
+        $this->assertStringContainsString('#2', $report);
+        $this->assertStringContainsString('#3', $report);
+        $this->assertStringNotContainsString('SECRET', $report);
+        $this->assertStringNotContainsString('workspace_database:storage', $report);
+        $this->assertStringNotContainsString('SECRET', json_encode($this->app->db()->all('SELECT * FROM runs')));
+        $this->login('owner');
+        $this->databaseHeartbeat();
+        $this->assertSame(200, $this->get("$url/backup-restore")->status);
+        $this->assertSame(303, $this->post("$url/backup-restore/list")->status);
+        $list = $this->databaseHeartbeat()[0];
+        $this->assertSame('restore.list', $list['kind']);
+        $destination = $finish['destinations'][0]['destination_id'];
+        $setRun = Crypto::uuid4();
+        $result = ['sets' => [['set_run_id' => $setRun, 'destination_id' => $destination, 'destination_number' => 4, 'name' => 'Daily',
+            'started_at' => gmdate('c'), 'backup_type' => 'full', 'storage' => 'zip', 'parts' => 1, 'bytes' => 184]],
+            'truncated' => false, 'partial' => false];
+        $this->assertTrue($this->client->call('POST', "agent/commands/{$list['id']}/result", ['status' => 'done', 'restore' => $result])->ok());
+        $restorePage = $this->get("$url/backup-restore")->body;
+        $this->assertStringContainsString('workspace-db-restore', $restorePage);
+        $this->assertStringContainsString('#4', $restorePage);
+        $this->assertStringNotContainsString('#3', $restorePage);
+        $this->assertSame(303, $this->post("$url/backup-restore/start", ['list_id' => $list['id'], 'set' => "$setRun:$destination",
+            'path' => '/ignored', 'database' => 'ignored'])->status);
+        $restore = $this->databaseHeartbeat()[0];
+        $this->assertSame('restore.start', $restore['kind']);
+        $this->assertSame(['task_id' => $taskId, 'set_run_id' => $setRun, 'destination_id' => $destination], $restore['payload']);
+        $form = ['task_id' => $taskId, 'revision' => $this->revision, 'task_revision' => '1', 'current' => self::PASSWORD];
+        $this->assertSame(403, $this->post($this->base . '/dbdelete', ['task_revision' => '2'] + $form)->status);
+        $this->assertSame(403, $this->post($this->base . '/dbdelete', ['current' => 'wrong'] + $form)->status);
+        $this->assertSame(303, $this->post($this->base . '/dbdelete', $form)->status);
+        $delete = $this->databaseHeartbeat()[0];
+        $this->assertSame('task.delete', $delete['kind']);
+        $this->assertSame(['task_id' => $taskId, 'workspace_database' => true, 'task_revision' => 1], $delete['payload']);
+        $this->assertSame($this->revision, $delete['workspace_revision']);
+    }
 }

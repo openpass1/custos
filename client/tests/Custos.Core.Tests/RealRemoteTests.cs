@@ -171,6 +171,82 @@ public sealed class RealRemoteTests : IDisposable
     }
 
     [Fact]
+    public void Bash_copies_three_roots_with_four_exclusions_and_five_selected_MariaDB_databases_together()
+    {
+        var server = Server();
+        Assert.SkipUnless(server.Engines.Contains(DbEngines.MariaDb), "The test server needs MariaDB.");
+        string id = Guid.NewGuid().ToString("N");
+        string folder = $"{Base}-{id}";
+        string[] names = ["reports", "projects", "wiki"];
+        string[] databases = [.. names.Concat(["alpha", "bravo", "other"]).Select(n => $"scope_{id}_{n}")];
+        string[] selected = databases[..5];
+        string sql = $"mariadb {Defaults(server)} -e";
+        var settings = new RemoteHelperSettings
+        {
+            Roots = [.. names.Select(n => folder + "/" + n)],
+            Excludes = [$"{folder}/reports/logs", $"{folder}/projects/*/cache", $"{folder}/projects/tmp", $"{folder}/wiki/*.bak"],
+            DbEngines = [DbEngines.MariaDb],
+            DbDefaultsFile = server.DefaultsFile,
+        };
+        try
+        {
+            Root(server, $"""
+                set -e
+                mkdir {folder}
+                cd {folder}
+                mkdir -p reports/logs projects/design/cache projects/tmp wiki
+                for dir in reports projects wiki; do echo "$dir" > "$dir/keep.txt"; done
+                echo skip > reports/logs/log.txt
+                echo skip > projects/design/cache/cache.txt
+                echo skip > projects/tmp/temp.txt
+                echo skip > wiki/old.bak
+                """);
+            foreach (string db in databases)
+            {
+                Root(server, $"{sql} \"CREATE DATABASE {db}; CREATE TABLE {db}.sample (label VARCHAR(64)); INSERT INTO {db}.sample VALUES ('{db}')\"");
+            }
+
+            byte[] seed = SshKeys.NewSeed();
+            _platform.SshKeySeeds["key"] = seed;
+            Root(server, HelperSetup.InstallBlock(settings, RemotePresets.Custom, SshKeys.PublicKeyLine(seed, "scope-test"), null));
+            var key = Assert.Throws<SshHostKeyException>(() => SshNetConnector.Instance.Connect(
+                new SshTarget(server.Host, server.Port, "custos", seed, null), TestContext.Current.CancellationToken));
+            var task = Task(server, key.Actual);
+            task.Sources[0].Helper = settings;
+            task.Sources[0].Databases = new RemoteDatabaseChoice
+            {
+                AllDatabases = false,
+                Include = [.. selected.Select(db => RemoteDatabaseChoice.Key(DbEngines.MariaDb, db))],
+            };
+
+            var result = Run(task, Start);
+            Assert.True(result.Status == RunStatuses.Success, Log());
+            Assert.Equal(selected.Order(StringComparer.Ordinal), result.Databases.Select(db => db.Name).Order(StringComparer.Ordinal));
+            var sets = SetCatalog.Scan(_temp.Combine("Backup"), task.Id, new ArchiveAccess(_platform.Archives, null));
+            string restored = Restore(sets, Assert.Single(sets), "Restored");
+            foreach (string root in settings.Roots)
+            {
+                string unpacked = Untar(Path.Combine(restored, RestoreEngine.TarName(root)));
+                string file = Assert.Single(Directory.GetFiles(unpacked, "*", SearchOption.AllDirectories));
+                Assert.Equal(Path.Combine(unpacked, root[1..], "keep.txt"), file);
+                Assert.Equal(Path.GetFileName(root) + "\n", File.ReadAllText(file));
+            }
+            string dumps = Path.Combine(restored, "db", DbEngines.MariaDb);
+            Assert.False(File.Exists(Path.Combine(dumps, databases[^1] + ".sql")));
+            foreach (string db in selected)
+            {
+                string dump = File.ReadAllText(Path.Combine(dumps, db + ".sql"));
+                Assert.True(Databases.DumpCheck.HasEndLine(DbEngines.MariaDb, Encoding.UTF8.GetBytes(dump)));
+                Assert.Contains($"'{db}'", dump, StringComparison.Ordinal);
+            }
+        }
+        finally
+        {
+            Root(server, $"rm -rf -- {folder}\n{sql} \"{string.Join(" ", databases.Select(db => $"DROP DATABASE IF EXISTS {db};"))}\"");
+        }
+    }
+
+    [Fact]
     public void A_changed_key_of_the_server_stops_the_run_before_anything_is_read()
     {
         var server = Server();

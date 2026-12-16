@@ -667,7 +667,25 @@
     <value>Создать задание со снимком…</value>
   </data>
   <data name="SnapshotMigration" xml:space="preserve">
-    <value>Старое задание Bash и его копии сохранятся. Выберите разрешение для отдельного выключенного задания. Укажите назначения и расписание заново. Выгрузка баз и исключения не переносятся.</value>
+    <value>Новое задание скопирует одну папку целиком, включая ранее исключённые файлы в ней. Выгрузки баз данных не будет. Задание Bash и его копии сохранятся. Для нового задания заново укажите назначения и расписание. По умолчанию оно выключено.</value>
+  </data>
+  <data name="SnapshotMigrationScope" xml:space="preserve">
+    <value>Задание Bash · Папок {0} · Масок исключения {1} · Баз данных {2}</value>
+  </data>
+  <data name="SnapshotMigrationSelected" xml:space="preserve">
+    <value>выбрано {0}</value>
+  </data>
+  <data name="SnapshotMigrationAll" xml:space="preserve">
+    <value>все доступные</value>
+  </data>
+  <data name="SnapshotMigrationExcept" xml:space="preserve">
+    <value>все доступные, кроме {0}</value>
+  </data>
+  <data name="SnapshotMigrationUnknown" xml:space="preserve">
+    <value>Список папок задания Bash не сохранён. Проверьте конфигурацию на сервере.</value>
+  </data>
+  <data name="SnapshotMigrationConsent" xml:space="preserve">
+    <value>Я понимаю, что состав новой копии может отличаться от копии Bash.</value>
   </data>
   <data name="SnapshotDraft" xml:space="preserve">
     <value>{0} · снимок</value>

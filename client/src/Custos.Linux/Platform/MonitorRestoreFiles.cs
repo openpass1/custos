@@ -50,7 +50,7 @@ internal static class MonitorRestoreFiles
         string directoryPath = Path.Combine(root, Path.GetDirectoryName(relative) ?? string.Empty);
         using var directory = OpenDirectory(directoryPath);
         using var original = Native.openat(directory, Path.GetFileName(relative), Native.PathOnly | Native.NoFollow | Native.CloseOnExec);
-        return Native.OpenRegularFile(original, 4096);
+        return Native.OpenRegularFile(original, 4096, randomAccess: true);
     }
 
     private static SafeFileHandle OpenDirectory(string path, bool requireProtected = false)

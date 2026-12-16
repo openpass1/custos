@@ -47,6 +47,7 @@ $post = function (string $action, string $label, string $class, ?string $iconNam
     </h1>
     <div class="page-tools">
         <?php if ($limited): ?>
+            <?php include __DIR__ . '/_database-entry.php' ?>
             <?php if ($workspace !== null): ?><a class="button-link" href="<?= e(url($base . '/workspace')) ?>"><?= icon('folder') ?><?= e(t('workspace.title')) ?></a><?php endif ?>
             <span class="note"><?= e(t('workspace.limited')) ?></span>
         <?php elseif ($pending): ?>
@@ -64,6 +65,7 @@ $post = function (string $action, string $label, string $class, ?string $iconNam
                     <a class="button-link primary" href="<?= e(url($base . '/tasks/new')) ?>"><?= icon('plus') ?><?= e(t('agent.action.add_task')) ?></a>
                 <?php endif ?>
                 <?php if ($workspace !== null): ?>
+                    <?php include __DIR__ . '/_database-entry.php' ?>
                     <a class="button-link" href="<?= e(url($base . '/workspace')) ?>"><?= icon('folder') ?><?= e(t('workspace.title')) ?></a>
                 <?php endif ?>
                 <a class="button-link" href="<?= e(url($base . '/settings')) ?>"><?= icon('sliders') ?><?= e(t('agent.action.settings')) ?></a>

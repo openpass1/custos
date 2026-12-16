@@ -35,9 +35,10 @@ $state = static function (array $row) use ($online): string {
 };
 ?>
 <p class="crumbs"><a href="<?= e(url('/agents')) ?>"><?= e(t('agents.title')) ?></a> ›
-    <a href="<?= e(url($machine)) ?>"><?= e(Agents::name($agent)) ?></a></p>
+    <a href="<?= e(url($machine)) ?>"><?= e(Agents::name($agent)) ?></a>
+    <?php if ($database): ?> › <a href="<?= e(url($base)) ?>"><?= e(t('workspace.title')) ?></a><?php endif ?></p>
 <div class="page-head">
-    <h1><?= e(t('workspace.title')) ?></h1>
+    <h1><?= e($title) ?></h1>
     <div class="page-tools">
         <a class="button-link" href="#history"><?= icon('clock') ?><?= e(t('workspace.history')) ?></a>
         <?php if ($delegates): ?><a class="button-link" href="#access"><?= icon('key') ?><?= e(t('workspace.permissions')) ?></a><?php endif ?>
@@ -62,18 +63,21 @@ $state = static function (array $row) use ($online): string {
         <p><?= e(t('workspace.install_hint')) ?></p>
         <a class="button-link" href="<?= e(url('/install', ['tab' => 'linux'])) ?>"><?= e(t('nav.install')) ?></a>
     </section>
-<?php else: ?>
+<?php elseif (!$database): ?>
     <div class="panel workspace-rights" data-part="rights">
         <strong><?= e(t($access['owner'] ? 'workspace.owner' : 'workspace.mine')) ?></strong>
         <?php foreach (Workspace::RIGHTS as $ability): ?>
             <?= badge($rights[$ability] ? 'ok' : 'muted', t('workspace.right.' . $ability) .
-                ($rights[$ability] ? '' : ' · ' . t(($access['caps'][$ability === 'run' ? 'helper' : $ability] ?? false)
+                ($rights[$ability] ? '' : ' · ' . t(($access['caps'][Workspace::capability($ability)] ?? false)
                     ? 'workspace.not_granted' : 'workspace.local_off'))) ?>
         <?php endforeach ?>
     </div>
+<?php endif ?>
+<?php if ($access['caps']): ?>
     <div data-part="operation" aria-live="polite">
         <?php if ($operation): ?>
-            <section class="panel" data-key="<?= e($operation['id']) ?>" data-sig="<?= e($operation['status']) ?>">
+            <section class="panel" data-key="<?= e($operation['id']) ?>" data-sig="<?= e($operation['status']) ?>"
+                     data-workspace-action="<?= e($operation['action']) ?>">
                 <h2><?= e(t('workspace.action.' . $operation['action'])) ?> <?= $state($operation) ?></h2>
                 <p class="note"><?= e(fmt_time($operation['created_at'], true)) ?> · <span title="<?= e($operation['id']) ?>">№ <?= e(substr($operation['id'], 0, 8)) ?></span></p>
                 <?php if (in_array($operation['status'], ['queued', 'delivered'], true)): ?>
@@ -94,25 +98,75 @@ $state = static function (array $row) use ($online): string {
                                 </div>
                             <?php endforeach ?>
                         </div>
-                        <?php if ($data['truncated']): ?><p class="hint"><?= e(t('workspace.truncated')) ?></p><?php endif ?>
+                        <?php if ($data['truncated']): ?><p class="hint" data-truncated><?= e(t('workspace.truncated')) ?></p><?php endif ?>
                     <?php elseif ($action === 'check'): ?>
                         <p class="mono"><?= e($data['path']) ?></p>
                         <p><?= e(t('workspace.write_ok', ['free' => fmt_bytes($data['free_bytes']), 'time' => fmt_time($operation['result_at'], true)])) ?></p>
                         <details class="note"><summary><?= e(t('workspace.volume')) ?></summary><code><?= e($data['volume']) ?></code></details>
+                    <?php elseif ($database): ?>
+                        <?php $reply = $data['database']; include __DIR__ . '/_workspace-database.php'; ?>
                     <?php else: ?>
                         <?php $reply = $data['helper']; include __DIR__ . '/_workspace-helper.php'; ?>
                     <?php endif ?>
                 <?php elseif (isset($operation['result']['code'])): ?>
-                    <p class="bad-text"><?= e($operation['result']['error'] ?? t('workspace.error.' . $operation['result']['code'])) ?></p>
+                    <p class="bad-text" data-workspace-error><?= e($operation['result']['error'] ?? t('workspace.error.' . $operation['result']['code'])) ?></p>
                 <?php elseif ($operation['delivered_at']): ?>
                     <p><?= e(t('workspace.error.unknown')) ?></p>
                 <?php else: ?>
                     <p><?= e(t('workspace.error.expired')) ?></p>
                 <?php endif ?>
+                <?php if ($operation['action'] === 'dbplan' && !in_array($operation['status'], ['queued', 'delivered'], true)
+                    && ($operation['status'] !== 'done' || ($fresh && isset($reply['confirmation'])))): ?>
+                    <p class="workspace-db-edit"><a href="<?= e(url($base, ['operation' => $operation['workspace_parent'], 'edit' => $operation['id']])) ?>"><?= e(t('workspace.db_edit')) ?></a></p>
+                <?php endif ?>
+                <?php if ($database && !$databaseTasks && !in_array($operation['status'], ['queued', 'delivered'], true)
+                    && ($operation['status'] !== 'done' || !$fresh || empty($reply['instances']) && $operation['action'] === 'dbdiscover')): ?>
+                    <?= $start('dbdiscover') ?><?= $submit('dbdiscover') ?>
+                <?php endif ?>
             </section>
         <?php endif ?>
     </div>
 
+    <?php if ($rights['database']): ?>
+    <div data-part="database-tasks">
+    <?php if (!$database || $databaseTasks): ?>
+    <section class="panel" id="database">
+        <h2><?= e(t($database ? 'workspace.db_tasks' : 'workspace.db_title')) ?></h2>
+        <?php if (!$database): ?><p class="hint"><?= e(t('workspace.db_intro')) ?></p><?php endif ?>
+        <div>
+            <?php foreach ($databaseTasks as $task): ?>
+                <?php
+                $taskUrl = $machine . '/tasks/' . $task['id'];
+                $busy = $runningTask === $task['id'];
+                $queued = in_array($task['id'], $queuedTasks, true);
+                $opAction = $busy ? 'dbstop' : 'dbrun';
+                ?>
+                <div class="workspace-db-row" id="database-<?= e($task['id']) ?>">
+                    <div>
+                        <a href="<?= e(url($taskUrl)) ?>"><?= e($task['name']) ?></a>
+                        <?php if ($busy): ?><?= badge('running') ?>
+                        <?php elseif ($queued): ?><?= badge('queued') ?>
+                        <?php elseif ($task['last_run_id']): ?>
+                            <a href="<?= e(url('/runs/' . $task['last_run_id'])) ?>"><?= badge($task['last_run_status']) ?> <?= e(fmt_time($task['last_run_at'])) ?></a>
+                        <?php else: ?><span class="note"><?= e(t('tasks.never')) ?></span><?php endif ?>
+                        <?php if ($access['owner'] && Agents::canRemoteRestore($agent)): ?>
+                            <p><a href="<?= e(url($taskUrl . '/backup-restore')) ?>"><?= e(t('workspace.db_restore')) ?></a></p>
+                        <?php endif ?>
+                    </div>
+                    <?php if ($rights['run_database'] && (!$queued || $busy)): ?>
+                        <?= $start($opAction, ['task_id' => $task['id']]) ?><?= $submit($opAction, $busy ? 'danger' : 'secondary') ?>
+                    <?php endif ?>
+                </div>
+            <?php endforeach ?>
+        </div>
+        <?= $start('dbdiscover') ?><?= $submit('dbdiscover', $database ? 'secondary' : '') ?>
+    </section>
+    <?php endif ?>
+    </div>
+    <?php elseif ($access['owner']): ?>
+        <p class="hint"><?= e(t('workspace.db_off')) ?></p>
+    <?php endif ?>
+    <?php if (!$database): ?>
     <div class="workspace-grid">
         <?php if ($rights['browse']): ?>
             <section class="panel">
@@ -176,6 +230,7 @@ $state = static function (array $row) use ($online): string {
         </section>
     <?php endif ?>
     </div>
+    <?php endif ?>
 <?php endif ?>
     <section class="panel" id="history" data-part="history">
         <h2><?= e(t('workspace.history')) ?></h2>

@@ -51,7 +51,20 @@ $command = function (string $action, string $class, string $iconName, ?string $c
         <?php foreach (array_diff($task['flags'], [$task['status'], 'ok', 'never', 'disabled']) as $flag): ?><?= badge($flag) ?><?php endforeach ?>
         <?php if (!empty($task['deleted'])): ?><?= badge('deleted', t('tasks.deleted')) ?><?php endif ?>
     </h1>
-    <?php if ($workspace && $workspace['rights']['run'] && empty($task['deleted'])): ?>
+    <?php if (\Custos\Domain\Workspace::databaseTask($task) && empty($task['deleted'])): ?>
+        <?php if (!empty($workspace['rights']['database'])): ?>
+            <div class="page-tools">
+                <?php if ($workspace['rights']['run_database']): ?>
+                    <a class="button-link" href="<?= e(url('/agents/' . $agent['id'] . '/workspace')) ?>#database-<?= e($task['id']) ?>">
+                        <?= icon($running ? 'stop' : 'play') ?><?= e(t($running ? 'workspace.action.dbstop' : 'workspace.action.dbrun')) ?>
+                    </a>
+                <?php endif ?>
+                <?php if ($workspace['owner'] && \Custos\Domain\Agents::canRemoteRestore($agent)): ?>
+                    <a class="button-link" href="<?= e(url($taskUrl . '/backup-restore')) ?>"><?= icon('restore') ?><?= e(t('workspace.db_restore')) ?></a>
+                <?php endif ?>
+            </div>
+        <?php endif ?>
+    <?php elseif ($workspace && $workspace['rights']['run'] && empty($task['deleted'])): ?>
         <a class="button-link" href="<?= e(url('/agents/' . $agent['id'] . '/workspace')) ?>#helper-<?= e($task['id']) ?>"><?= icon('server') ?><?= e(t('workspace.tasks')) ?></a>
     <?php elseif ($approved && ordinary_controls($agent) && empty($task['deleted']) && !ApplicationTasks::localOnly($task)): ?>
         <div class="page-tools">
@@ -116,7 +129,10 @@ $command = function (string $action, string $class, string $iconName, ?string $c
         <dl class="props">
             <dt><?= e(t('tasks.col.schedule')) ?></dt><dd><?= e(schedule_label($def['schedule'] ?? null)) ?>
                 <span class="note">(<?= e(t('task.agent_time', ['zone' => $agent['time_zone']])) ?>)</span></dd>
-            <dt><?= e(t('tasks.col.next')) ?></dt><dd><?= e(fmt_unix($task['next_at'])) ?><?= $task['queued'] ? ' · ' . e(t('tasks.queued')) : '' ?></dd>
+            <dt><?= e(t('tasks.col.next')) ?></dt>
+            <dd><?= e(isset($def['workspace_database']) && $task['next_at'] !== null
+                ? fmt_local(gmdate('Y-m-d H:i:s', $task['next_at']), $agent['time_zone']) . ' (' . $agent['time_zone'] . ')'
+                : fmt_unix($task['next_at'])) ?><?= $task['queued'] ? ' · ' . e(t('tasks.queued')) : '' ?></dd>
             <dt><?= e(t('tasks.col.last_run')) ?></dt>
             <dd><?php if ($task['last_run_id'] !== null): ?>
                     <a href="<?= e(url('/runs/' . $task['last_run_id'])) ?>"><?= badge($task['last_run_status']) ?></a> <?= e(fmt_time($task['last_run_at'])) ?>
@@ -141,6 +157,29 @@ $command = function (string $action, string $class, string $iconName, ?string $c
 
     <?php if ($application): ?>
         <?php include __DIR__ . '/_application.php' ?>
+    <?php elseif (isset($def['workspace_database'])): ?>
+        <section class="panel">
+            <h2><?= e(t('workspace.db_task')) ?></h2>
+            <p><?= e(t('workspace.db_task_hint')) ?></p>
+            <?php if ($databasePlan !== null): ?>
+                <p><a href="<?= e(url('/agents/' . $agent['id'] . '/workspace', ['operation' => $databasePlan])) ?>"><?= e(t('workspace.db_saved_plan')) ?></a></p>
+            <?php endif ?>
+            <?php if (!empty($workspace['owner']) && $workspace['rights']['database'] && !$running && empty($task['deleted'])): ?>
+                <details>
+                    <summary><?= e(t('task.action.delete')) ?></summary>
+                    <p class="hint"><?= e(t('workspace.db_delete_hint')) ?></p>
+                    <form method="post" class="inline" action="<?= e(url('/agents/' . $agent['id'] . '/workspace/dbdelete')) ?>"
+                          data-confirm="<?= e(t('task.confirm.delete', ['name' => $task['name']])) ?>">
+                        <?= csrf_field() ?>
+                        <input type="hidden" name="revision" value="<?= e($workspace['revision']) ?>">
+                        <input type="hidden" name="task_id" value="<?= e($task['id']) ?>">
+                        <input type="hidden" name="task_revision" value="<?= (int) $task['revision'] ?>">
+                        <label><?= e(t('workspace.password')) ?> <input type="password" name="current" required autocomplete="current-password"></label>
+                        <button class="danger" type="submit"><?= e(t('task.action.delete')) ?></button>
+                    </form>
+                </details>
+            <?php endif ?>
+        </section>
     <?php elseif (!isset($def['workspace_helper'])): ?>
         <?php include __DIR__ . '/_path-check.php' ?>
     <?php endif ?>

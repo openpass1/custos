@@ -190,6 +190,7 @@ public sealed partial class BackupEngine
 
         // A lost snapshot invalidates this run before the first volume becomes visible.
         CheckSnapshots(run);
+        CheckWorkspaceDumps(run);
         FinishArchives(run);
     }
 
@@ -226,6 +227,7 @@ public sealed partial class BackupEngine
                 }
 
                 run.Request.SnapshotGuard?.Invoke();
+                run.Request.WorkspaceDatabaseGuard?.Invoke(run.Task, run.Cancellation);
                 _diagnostics?.Stage("publish_archive");
                 // The last volume first: until the first one has its name, the others are no archive to anybody.
                 for (int i = target.Writers.Count - 1; i >= 0; i--)

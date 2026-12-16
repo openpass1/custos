@@ -86,7 +86,8 @@ public sealed partial class BackupEngine
                     run.Dumps.Add(new PlannedDump(server, client, info.Version, name, path, where));
                 }
 
-                if (DbEngines.IsSqlDump(server.Engine))
+                // A workspace grant covers only the named databases, never global roles or password hashes.
+                if (DbEngines.IsSqlDump(server.Engine) && server.WorkspaceInstanceId is null && run.Task.WorkspaceDatabaseId is null)
                 {
                     run.Dumps.Add(new PlannedDump(server, client, info.Version, null, $"{DbTools.SetFolder}/{folder}/{DbTools.UsersFileStem}.sql", where));
                 }

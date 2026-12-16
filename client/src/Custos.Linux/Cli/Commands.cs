@@ -280,10 +280,11 @@ internal static partial class Commands
         return 0;
     }
 
-    internal static bool TryConnectOptions(string[] rest, out string line, out List<string>? roots, out bool helper)
+    internal static bool TryConnectOptions(string[] rest, out string line, out List<string>? roots, out bool helper, out bool database)
     {
         roots = null;
         helper = false;
+        database = false;
         int offset = Array.FindIndex(rest, value => value.StartsWith('-'));
         if (offset < 0)
         {
@@ -308,6 +309,10 @@ internal static partial class Commands
             {
                 helper = true;
             }
+            else if (rest[i] == "--workspace-database" && !database)
+            {
+                database = true;
+            }
             else if (rest[i] == "--workspace-root" && i + 1 < rest.Length && rest[i + 1].StartsWith('/'))
             {
                 roots.Add(rest[++i]);
@@ -328,7 +333,7 @@ internal static partial class Commands
             return Done(LinuxStrings.CliWorkspaceHelp);
         }
 
-        if (!TryConnectOptions(rest, out string line, out var roots, out bool helper))
+        if (!TryConnectOptions(rest, out string line, out var roots, out bool helper, out bool database))
         {
             return Fail(LinuxStrings.CliWorkspaceHelp);
         }
@@ -344,9 +349,18 @@ internal static partial class Commands
         }
 
         await using var session = await Session.OpenAsync().ConfigureAwait(false);
+        // An older daemon would ignore the extra permission but still replace its existing folder grant.
+        if (database && !(await session.SnapshotAsync().ConfigureAwait(false)).Server.WorkspaceDatabaseSupported)
+        {
+            return Fail(LinuxStrings.CliWorkspaceNotApplied);
+        }
         await session.RequestAsync(PipeProtocol.Methods.ServerConnect, new ServerConnectRequest
         {
-            ServerUrl = url, Code = code, WorkspaceRoots = roots, WorkspaceHelper = helper ? true : null,
+            ServerUrl = url,
+            Code = code,
+            WorkspaceRoots = roots,
+            WorkspaceHelper = helper ? true : null,
+            WorkspaceDatabase = roots is null ? null : database,
         },
             IpcJsonContext.Default.ServerConnectRequest, IpcJsonContext.Default.OkResult).ConfigureAwait(false);
 
@@ -361,7 +375,7 @@ internal static partial class Commands
         while (server.State is ServerLinkStates.Connecting or ServerLinkStates.NoCode && DateTime.UtcNow < until);
 
         Console.WriteLine(LinuxStrings.Format(LinuxStrings.CliStatusSite, Site(server)));
-        if (roots is not null && server.WorkspaceMode != (roots.Count == 0 ? "off" : helper ? "helper" : "folders"))
+        if (roots is not null && server.WorkspaceMode != (roots.Count == 0 ? "off" : ServerLinkInfo.GrantedMode(helper, database)))
         {
             return Fail(LinuxStrings.CliWorkspaceNotApplied);
         }
@@ -391,6 +405,8 @@ internal static partial class Commands
     {
         "folders" => LinuxStrings.CliWorkspaceFolders,
         "helper" => LinuxStrings.CliWorkspaceHelper,
+        "database" => LinuxStrings.CliWorkspaceDatabase,
+        "helper+database" => LinuxStrings.CliWorkspaceBoth,
         "off" => LinuxStrings.CliWorkspaceOff,
         "suspended" => LinuxStrings.CliWorkspaceSuspended,
         _ => null,

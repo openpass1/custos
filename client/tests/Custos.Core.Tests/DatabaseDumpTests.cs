@@ -181,6 +181,105 @@ public sealed class DatabaseDumpTests : IDisposable
     }
 #endif
 
+#if !CUSTOS_LEGACY
+    private TaskDefinition WorkspaceTask(string format) => new()
+    {
+        Name = "DB-01", WorkspaceDatabaseId = Guid.NewGuid().ToString("N"), BackupType = BackupTypes.Full,
+        Destinations = [new TaskDestination { Path = _backup }],
+        DbServers = [new TaskDatabaseServer
+        {
+            Engine = DbEngines.MySql, Host = "localhost", Port = 3306, BinDir = "/usr/bin",
+            WorkspaceInstanceId = new string('b', 64), AllDatabases = false, Include = ["old site", "shop"],
+        }],
+        Vss = new VssOptions { Enabled = false }, Schedule = new ScheduleOptions { CatchUp = false },
+        Archive = new ArchiveOptions { Format = format }, Verify = new VerifyOptions { EveryRuns = 1 },
+        Retention = new RetentionOptions { Mode = RetentionModes.None },
+    };
+
+    [Theory]
+    [InlineData(ArchiveFormats.None)]
+    [InlineData(ArchiveFormats.Zip)]
+    public void Workspace_database_exports_need_approval_and_never_implicitly_dump_neighbours_or_accounts(string format)
+    {
+        if (!OperatingSystem.IsLinux())
+        {
+            return; // Workspace roots are always absolute Linux paths.
+        }
+        var task = WorkspaceTask(format);
+        Assert.Equal(RunStatuses.Error, Run(task, Start).Status);
+        Assert.Empty(_mysql.Dumped);
+        int checks = 0;
+        var accepted = Run(task, Start.AddMinutes(1), (_, _) => ++checks);
+        Assert.Equal(RunStatuses.Success, accepted.Status);
+        Assert.True(checks >= 2);
+        Assert.Equal(["old site", "shop"], _mysql.Dumped);
+        var original = Assert.Single(SetCatalog.Scan(_backup, task.Id, Access()));
+        Assert.Equal(["old site", "shop"], original.Header.Databases.Select(db => db.Name));
+        Assert.True(Assert.Single(accepted.Verify.Checks).Ok);
+
+        _mysql.Broken.Add("shop");
+        var broken = Run(task, Start.AddMinutes(2), (_, _) => { });
+        Assert.Equal(RunStatuses.Error, broken.Status);
+        Assert.Equal(original.Header.RunId, Assert.Single(SetCatalog.Scan(_backup, task.Id, Access())).Header.RunId);
+        _mysql.Broken.Clear();
+
+        int rechecks = 0;
+        var revoked = Run(task, Start.AddMinutes(3), (_, _) =>
+        {
+            if (++rechecks > 1)
+            {
+                throw new BackupException(Messages.WorkspaceDbPermission);
+            }
+        });
+        Assert.Equal(RunStatuses.Error, revoked.Status);
+        Assert.Equal(original.Header.RunId, Assert.Single(SetCatalog.Scan(_backup, task.Id, Access())).Header.RunId);
+    }
+
+    [Fact]
+    public void Workspace_database_retains_the_verified_copy_on_an_independent_healthy_target()
+    {
+        if (!OperatingSystem.IsLinux())
+        {
+            return;
+        }
+        var task = WorkspaceTask(ArchiveFormats.Zip);
+        task.Destinations.Add(new TaskDestination { Path = _temp.Combine("Data", "a.txt") });
+        var result = Run(task, Start, (_, _) => { });
+        Assert.NotEqual(RunStatuses.Success, result.Status);
+        Assert.Contains(result.Destinations, d => d.Status == RunStatuses.Error);
+        Assert.Contains(result.Destinations, d => d.Status == RunStatuses.Success);
+        var set = Assert.Single(SetCatalog.Scan(_backup, task.Id, Access()));
+        Assert.Equal(2, set.Header.Databases.Count);
+        Assert.Equal("alpha", File.ReadAllText(task.Destinations[1].Path));
+    }
+
+    [Theory]
+    [InlineData(ArchiveFormats.None)]
+    [InlineData(ArchiveFormats.Zip)]
+    public void Stopping_a_workspace_database_run_before_publication_preserves_the_previous_point(string format)
+    {
+        if (!OperatingSystem.IsLinux())
+        {
+            return;
+        }
+        var task = WorkspaceTask(format);
+        Assert.Equal(RunStatuses.Success, Run(task, Start, (_, _) => { }).Status);
+        string previous = Assert.Single(SetCatalog.Scan(_backup, task.Id, Access())).Header.RunId;
+        _mysql.Dumped.Clear();
+        using var stop = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
+        var result = Run(task, Start.AddMinutes(1), (_, token) =>
+        {
+            if (_mysql.Dumped.Count == 2)
+            {
+                stop.Cancel();
+                token.ThrowIfCancellationRequested();
+            }
+        }, stop.Token);
+        Assert.Equal(RunStatuses.Aborted, result.Status);
+        Assert.Equal(previous, Assert.Single(SetCatalog.Scan(_backup, task.Id, Access())).Header.RunId);
+    }
+#endif
+
     [Fact]
     public void Dumps_go_into_db_of_a_plain_set_with_the_users_and_the_manifest_lists_them()
     {
@@ -633,18 +732,19 @@ public sealed class DatabaseDumpTests : IDisposable
 
     private ArchiveAccess Access() => new(_platform.Archives, null);
 
-    private BackupResult Run(TaskDefinition task, DateTimeOffset startedAt)
+    private BackupResult Run(TaskDefinition task, DateTimeOffset startedAt,
+        Action<TaskDefinition, CancellationToken>? guard = null, CancellationToken? cancellation = null)
     {
         var engine = new BackupEngine(_platform, _store, _log);
         using var gate = new PauseGate();
         return engine.Run(new BackupRequest
         {
-            Task = task,
+            Task = task, WorkspaceDatabaseGuard = guard,
             RunId = Guid.NewGuid().ToString(),
             Trigger = RunTriggers.Manual,
             StartedAt = startedAt,
             TimeZone = TimeZoneInfo.Utc,
-        }, gate, TestContext.Current.CancellationToken);
+        }, gate, cancellation ?? TestContext.Current.CancellationToken);
     }
 
     private RestoreResult Restore(IReadOnlyList<StoredSet> sets, StoredSet set, string? target, string? dumpsFolder) =>

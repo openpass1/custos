@@ -816,3 +816,10 @@ RemoteDbNamesSkipped	{0} · custos-helper skipped unsupported database names. On
 RemoteDbSelectionMissing	Some selected databases are missing from the server list. Check the selection and access permissions.	Не все выбранные базы найдены на сервере. Проверьте выбор баз и права доступа.
 RemoteDbListDisappeared	{0} · No databases remain to back up, although the previous backup included databases. Check access and exclusions.	{0} · В предыдущей копии были базы, а сейчас список для копирования пуст. Проверьте доступ и исключения.
 RemoteDbDumpFailed	custos-helper could not confirm a complete database export. Check the database tools and permissions on the server.	custos-helper не подтвердил полноту выгрузки. Проверьте утилиты СУБД и права доступа на сервере.
+
+# Linux agent. Approved local database jobs.
+WorkspaceDbProtected	This database task requires a new plan in the Control Panel. It cannot be imported or exported.	Для этого задания с базами данных нужен новый план в панели управления. Импорт и экспорт недоступны.
+WorkspaceDbPermission	The approved database plan or the machine permission is no longer valid. Check the connection and approve a new plan.	План копирования баз или разрешение на машине изменились. Проверьте подключение и подтвердите новый план.
+WorkspaceDbSource	Could not confirm the selected databases. Check the instance, its local access and the export tools.	Не удалось подтвердить выбранные базы. Проверьте экземпляр, локальный доступ и программы выгрузки.
+WorkspaceDbStorage	Could not confirm the storage folder or volume. Check the mount and the allowed destinations.	Не удалось подтвердить папку или том. Проверьте подключение диска и разрешённые назначения.
+WorkspaceDbFailed	Could not verify the entire backup. Check the database and destination results, then the agent log.	Не удалось проверить всю копию. Сверьте результаты по базам и назначениям, затем журнал агента.

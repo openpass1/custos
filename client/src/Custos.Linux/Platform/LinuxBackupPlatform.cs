@@ -84,6 +84,11 @@ internal sealed class LinuxBackupPlatform(ConfigStore config, ShadowCopies shado
     public override IDbClient CreateDbClient(TaskDatabaseServer server, DbAccount? account)
     {
         ArgumentNullException.ThrowIfNull(server);
+        if (server.WorkspaceInstanceId is not null)
+        {
+            return account is null ? new WorkspaceDatabaseCatalog().CreateBoundClient(server)
+                : throw new DbException(Messages.DbOutputInvalid);
+        }
         if (!DbEngines.IsSqlDump(server.Engine))
         {
             return base.CreateDbClient(server, account);

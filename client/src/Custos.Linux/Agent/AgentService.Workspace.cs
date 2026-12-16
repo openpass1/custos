@@ -40,19 +40,22 @@ internal sealed partial class AgentService
         }
 
         string encoded = JsonSerializer.Serialize(grant, MonitorJsonContext.Default.WorkspaceGrant);
-        return new WorkspaceCapabilities(1, WorkspaceFiles.Hash(binding + "\0" + encoded), true, true, grant.Helper);
+        return new WorkspaceCapabilities(1, WorkspaceFiles.Hash(binding + "\0" + encoded), true, true, grant.Helper, grant.Database);
     }
 
     private bool IsWorkspaceHelperAllowed(string revision) =>
         DescribeWorkspace() is { Helper: true } current && current.Revision == revision;
 
+    private bool IsWorkspaceDatabaseAllowed(string revision) =>
+        DescribeWorkspace() is { Database: true } current && current.Revision == revision;
+
     private string? WorkspaceVolumeId(string path) => WorkspacePermission() is { Revoked: false, Helper: true } grant
         ? WorkspaceFiles.VolumeId(grant, path) : null;
 
-    internal static bool TryWorkspaceRequest(MonitorCommand command, out string revision, out string path, out JsonElement helper)
+    internal static bool TryWorkspaceRequest(MonitorCommand command, out string revision, out string path, out JsonElement operation)
     {
         revision = path = string.Empty;
-        helper = default;
+        operation = default;
         var payload = command.Payload;
         if (payload.ValueKind != JsonValueKind.Object || !Guid.TryParseExact(command.Id, "D", out var id)
             || id.ToString("D") != command.Id || !CommandKinds.IsWorkspace(command.Kind)
@@ -64,11 +67,12 @@ internal sealed partial class AgentService
             return false;
         }
         revision = hash;
-        if (command.Kind == CommandKinds.WorkspaceHelper)
+        if (command.Kind is CommandKinds.WorkspaceHelper or CommandKinds.WorkspaceDatabase)
         {
-            return payload.TryGetProperty("helper", out helper) && helper.ValueKind == JsonValueKind.Object
-                && helper.EnumerateObject().Count(p => p.NameEquals("operator_id")) == 1
-                && helper.TryGetProperty("operator_id", out var actor) && actor.ValueKind == JsonValueKind.String
+            string key = command.Kind == CommandKinds.WorkspaceDatabase ? "database" : "helper";
+            return payload.TryGetProperty(key, out operation) && operation.ValueKind == JsonValueKind.Object
+                && operation.EnumerateObject().Count(p => p.NameEquals("operator_id")) == 1
+                && operation.TryGetProperty("operator_id", out var actor) && actor.ValueKind == JsonValueKind.String
                 && actor.GetString() is { Length: 64 } operatorId && operatorId.All(c => c is >= '0' and <= '9' or >= 'a' and <= 'f');
         }
         if (!payload.TryGetProperty("path", out var folder) || folder.ValueKind != JsonValueKind.String)
@@ -81,7 +85,7 @@ internal sealed partial class AgentService
 
     private async Task<CommandOutcome?> ExecuteWorkspaceAsync(MonitorCommand command, CancellationToken token)
     {
-        if (!TryWorkspaceRequest(command, out string revision, out string path, out var helper))
+        if (!TryWorkspaceRequest(command, out string revision, out string path, out var operation))
         {
             return CommandOutcome.WorkspaceError("bad_request");
         }
@@ -110,13 +114,17 @@ internal sealed partial class AgentService
                 {
                     return CommandOutcome.WorkspaceError("stale_revision");
                 }
-                if (command.Kind != CommandKinds.WorkspaceHelper)
+                if (command.Kind is not (CommandKinds.WorkspaceHelper or CommandKinds.WorkspaceDatabase))
                 {
                     return WorkspaceFiles.Execute(grant, revision, command.Kind, path, token);
                 }
 
-                var data = await HandleWorkspaceHelperAsync(helper, command.Id, revision, expires, token).ConfigureAwait(false);
-                var result = new WorkspaceResult { Revision = revision, Helper = data };
+                bool database = command.Kind == CommandKinds.WorkspaceDatabase;
+                var data = database
+                    ? await HandleWorkspaceDatabaseAsync(operation, command.Id, revision, expires, token).ConfigureAwait(false)
+                    : await HandleWorkspaceHelperAsync(operation, command.Id, revision, expires, token).ConfigureAwait(false);
+                var result = database ? new WorkspaceResult { Revision = revision, Database = data }
+                    : new WorkspaceResult { Revision = revision, Helper = data };
                 bool ok = data.GetProperty("ok").GetBoolean();
                 return new CommandOutcome(ok ? CommandStatuses.Done : CommandStatuses.Failed, null) { Workspace = result };
             }).ConfigureAwait(false);

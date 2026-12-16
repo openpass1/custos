@@ -105,7 +105,7 @@ final class RunsController extends Controller
                 (string) ($r['errors'] ?? ''),
                 (string) ($r['warnings'] ?? ''),
                 $r['anomaly'] === null ? '' : self::csvText(anomaly_text($r['anomaly'])),
-                self::csvText((string) ($r['error_message'] ?? '')),
+                self::csvText(run_message((string) ($r['error_message'] ?? ''))),
                 $r['id'],
             ]);
         }

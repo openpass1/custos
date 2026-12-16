@@ -10,6 +10,7 @@ use Custos\Domain\Commands;
 use Custos\Domain\TaskDiff;
 use Custos\Domain\TaskEdits;
 use Custos\Domain\TaskForm;
+use Custos\Domain\Workspace;
 use Custos\Http\Response;
 use Custos\Http\Web\Controller;
 use Custos\Infra\Time;
@@ -107,13 +108,16 @@ final class TasksController extends Controller
                             'problems' => [], 'offline_slots' => [], 'queued' => false, 'watched' => false];
         }
         $chart = $this->app->analytics()->taskChart($agentId, $taskId, time());
+        $workspace = new Workspace($db);
+        $access = Workspace::protectedTask($task) ? $workspace->access($agent, (int) $this->user()['id']) : null;
         return $this->render('tasks/show', [
             'section' => 'agents',
             'agent' => $agent,
             'task' => $task,
             'chart' => $chart,
-            'workspace' => isset($task['def']['workspace_helper'])
-                ? (new \Custos\Domain\Workspace($db))->access($this->app->agents()->find($agentId), (int) $this->user()['id']) : null,
+            'workspace' => $access,
+            'databasePlan' => Workspace::databaseTask($task)
+                ? $workspace->databasePlan($agentId, $taskId, (int) $this->user()['id'], $access) : null,
             'siblings' => $board->tasksOf($agentId),
             'scripts' => count($chart) >= 2 ? ['vendor/chart.umd.min.js'] : [],
             'problems' => $db->all(
@@ -190,7 +194,7 @@ final class TasksController extends Controller
         if ($current === null) {
             return $this->notFound();
         }
-        if (isset($current['task']['application'])) {
+        if (isset($current['task']['application']) || \Custos\Domain\Workspace::protectedDefinition($current['task'])) {
             $this->session->flash('error', $this->t('application.local'));
             return $this->redirect('/agents/' . $agent['id'] . '/tasks/' . $current['task']['id']);
         }
@@ -235,7 +239,7 @@ final class TasksController extends Controller
             if ($current === null) {
                 return $this->notFound();
             }
-            if (isset($current['task']['application'])) {
+            if (isset($current['task']['application']) || \Custos\Domain\Workspace::protectedDefinition($current['task'])) {
                 $this->session->flash('error', $this->t('application.local'));
                 return $this->redirect('/agents/' . $agent['id'] . '/tasks/' . $current['task']['id']);
             }
@@ -356,6 +360,8 @@ final class TasksController extends Controller
             'errors' => $errors,
             'pending' => $pending,
             'isNew' => $isNew,
+            'workspace' => $isNew && isset($agent['workspace'])
+                ? (new \Custos\Domain\Workspace($this->app->db()))->access($agent, (int) $this->user()['id']) : null,
             'readOnly' => $refusal !== null,
             'refusal' => $refusal,
             'credentials' => TaskEdits::credentials($agent),

@@ -87,7 +87,9 @@ final class Reports
         $runId = $in->uuid('run_id');
         $taskId = $in->uuid('task_id');
         $finishedAt = $in->time('finished_at');
-        $private = ApplicationTasks::privateRun($this->db, $agentId, $runId, $taskId);
+        $definition = ApplicationTasks::runTask($this->db, $agentId, $runId, $taskId);
+        $private = ApplicationTasks::protectedTask($definition);
+        $database = Workspace::databaseTask($definition);
         $verify = $in->object('verify', true);
         $retention = $in->object('retention', true);
         if ($private) {
@@ -107,17 +109,19 @@ final class Reports
             'bytes_written' => $in->int('bytes_written', true),
             'errors' => $in->int('errors', true),
             'warnings' => $in->int('warnings', true),
-            'error_message' => $private ? null : $in->string('error_message', 65535, true),
+            'error_message' => $private
+                ? ($database && WorkspaceDatabase::messageKey($in->raw('error_message')) ? $in->raw('error_message') : null)
+                : $in->string('error_message', 65535, true),
             'verify' => self::json($verify),
             'retention' => self::json($retention),
-            'db_dumps' => $private ? null : self::dumps($in),
+            'db_dumps' => $private && !$database ? null : self::dumps($in, $database),
             'log_tail' => $private ? null : $in->string('log_tail', self::MAX_LOG_TAIL, true),
         ];
         $destinations = [];
         foreach ($in->objects('destinations') as $d) {
             $destinations[$d->uuid('destination_id')] = [
                 $private ? $d->enum('status', self::FINAL_STATUSES) : $d->code('status'),
-                $private ? null : $d->string('set_name', 255, true),
+                $private ? ($database ? self::position($d->raw('set_name'), 4) : null) : $d->string('set_name', 255, true),
                 $d->int('bytes', true),
                 $private ? null : $d->string('error', 65535, true),
             ];
@@ -304,15 +308,28 @@ final class Reports
 
     /**
      * "databases" of runs/finish (A.5, client stage 2b): one entry per dumped database. Optional: missing for tasks
-     * without database servers. Unknown fields of an entry are kept.
+     * without database servers. Protected exports carry counts and ordinal positions only, even if an agent
+     * mistakenly sends raw names, errors or credentials. Retain unknown fields only on ordinary tasks.
      */
-    private static function dumps(Input $in): ?string
+    private static function dumps(Input $in, bool $database): ?string
     {
         if (!$in->has('databases') || $in->raw('databases') === null) {
             return null;
         }
         $dumps = [];
         foreach ($in->objects('databases') as $d) {
+            if ($database) {
+                if (count($dumps) >= 64) {
+                    throw new InvalidInput('too many database results');
+                }
+                $dumps[] = [
+                    'engine' => $d->enum('engine', ['postgresql', 'mysql', 'mariadb']),
+                    'name' => self::position($d->raw('name'), 64) ?? '—',
+                    'bytes' => $d->int('bytes', true),
+                    'ok' => $d->bool('ok'),
+                ];
+                continue;
+            }
             $dumps[] = [
                 'engine' => $d->code('engine', true),
                 'name' => $d->string('name', 255),
@@ -322,6 +339,11 @@ final class Reports
             ] + $d->toArray();
         }
         return json_encode($dumps, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+    }
+
+    private static function position(mixed $value, int $max): ?string
+    {
+        return is_string($value) && preg_match('/\A#[1-9][0-9]?\z/', $value) && (int) substr($value, 1) <= $max ? $value : null;
     }
 
     private static function json(?Input $value): ?string
