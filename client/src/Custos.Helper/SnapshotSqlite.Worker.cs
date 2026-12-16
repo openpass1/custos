@@ -29,8 +29,10 @@ internal static partial class SnapshotSqlite
         os.setgroups([])
         os.setresgid(65534,65534,65534)
         os.setresuid(65534,65534,65534)
+        # Do not rely on the launching service's securebits or inherited capabilities.
+        require(libc.capset((c.c_uint32*2)(0x20080522,0),(c.c_uint32*6)()) == 0)
         resource.setrlimit(resource.RLIMIT_NPROC,(0,0))
-        require(os.getuid() == 65534 and os.getgid() == 65534 and not os.getgroups())
+        require(os.getresuid() == (65534,)*3 and os.getresgid() == (65534,)*3 and not os.getgroups())
         # No core, ptrace by another process of the same uid, privileges or orphan worker.
         for option, value in [(4,0), (38,1), (1,9)]:
             require(libc.prctl(option,value,0,0,0) == 0)

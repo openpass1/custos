@@ -99,6 +99,10 @@ internal static partial class SnapshotSqlite
         {
             RunAsync(null, null, limit.Token).GetAwaiter().GetResult();
         }
+        catch (OperationCanceledException) when (!token.IsCancellationRequested)
+        {
+            throw Error(SnapshotStatus.TimedOut);
+        }
         catch (Exception) when (!token.IsCancellationRequested)
         {
             throw Error(SnapshotStatus.SqliteUnavailable);

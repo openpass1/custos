@@ -3,6 +3,7 @@ extern alias SshHelper;
 using System.Buffers.Binary;
 using System.Security.Cryptography;
 using Custos.Core.Remote;
+using Custos.Service.Platform;
 using Databases = SshHelper::Custos.Helper.SnapshotDatabases;
 using Policy = SshHelper::Custos.Helper.SourcePolicy;
 using Scope = SshHelper::Custos.Core.Remote.SnapshotScope;
@@ -35,6 +36,7 @@ public sealed class HelperSqliteTests
     {
         Assert.SkipUnless(Environment.GetEnvironmentVariable("CUSTOS_SQLITE_LAB") == "1", "Only in the disposable SQLite lab.");
         Assert.True(TestPlace.IsRoot && !TestPlace.Installed);
+        Assert.Equal("tmpfs", MountTable.Read().At("/var/tmp")?.FileSystem);
         string view = TestPlace.NewFolder("helper-sqlite");
         string root = Directory.CreateDirectory(Path.Combine(view, "данные")).FullName;
         string file = Path.Combine(root, "Офис №1.db");
@@ -58,16 +60,19 @@ public sealed class HelperSqliteTests
                     assert status == 0 and frames == done and frames > 5
                 else:
                     assert db.execute('pragma wal_checkpoint(truncate)').fetchone() == (0,0,0)
-                if mode != 'spill-only':
+                if mode not in ('spill-only','header'):
                     db.execute("insert into marker values('committed', zeroblob(300))")
                     db.commit()
-                if mode.startswith('spill'):
+                if mode.startswith('spill') or mode == 'header':
                     db.execute('pragma cache_size=3')
                     db.execute("insert into marker values('pending', zeroblob(500000))")
                     with open(seed+'-wal','rb') as wal:
                         assert wal.seek(-4120,2) > 32 and int.from_bytes(wal.read(4),'big') > 0
                         assert wal.read(4) == bytes(4)
                 shutil.copyfile(seed+'-wal',target+'-wal')
+                if mode == 'header':
+                    with open(target+'-wal','r+b') as wal:
+                        wal.truncate(32)
                 shutil.copyfile(seed+'-shm',target+'-shm')
             shutil.copyfile(seed,target)
             db.close()
@@ -87,6 +92,7 @@ public sealed class HelperSqliteTests
     [InlineData("spill", "before,committed")]
     [InlineData("spill-only", "before")]
     [InlineData("restart", "before,committed")]
+    [InlineData("header", "before")]
     public async Task Backup_includes_only_committed_rows_and_does_not_change_any_source_byte(string mode, string expected)
     {
         var (policy, file) = Create(mode);
@@ -197,10 +203,15 @@ public sealed class HelperSqliteTests
         var refused = await Assert.ThrowsAsync<IOException>(() => Databases.ExportAsync(policy, Pin,
             policy.DatabaseIds![0], (bytes, _) => wire.Write(bytes), Token));
         Assert.Equal(Status.Refused, refused.Data[typeof(Status)]);
-        File.Move(file, alias);
-        File.Copy(alias, file);
+        // Even a changed second database must stop the first image before its header.
+        string other = file + ".other";
+        File.Copy(file, other);
+        var both = policy.Scope! with { Databases = [file, other] };
+        var pair = policy with { Scope = both, DatabaseIds = Databases.Resolve(both, Token) };
+        File.Move(other, alias);
+        File.Copy(alias, other);
         var changed = await Assert.ThrowsAsync<IOException>(() =>
-            Sqlite.ExportAsync(policy.Mount, policy, Pin, (bytes, _) => wire.Write(bytes), Token));
+            Sqlite.ExportAsync(pair.Mount, pair, Pin, (bytes, _) => wire.Write(bytes), Token));
         Assert.Equal(Status.SourceChanged, changed.Data[typeof(Status)]);
         Assert.Equal(0, wire.Length);
     }
@@ -219,6 +230,8 @@ public sealed class HelperSqliteTests
                 {
                     Assert.Equal(UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute,
                         File.GetUnixFileMode(Scope.SqliteWork));
+                    Sqlite.Recover(); // The timer must skip an active copy.
+                    Assert.True(File.Exists(Work + "/main"));
                     stop.Cancel();
                 }
             }, stop.Token));

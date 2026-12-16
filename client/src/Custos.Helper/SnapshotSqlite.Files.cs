@@ -10,7 +10,7 @@ namespace Custos.Helper;
 
 internal static partial class SnapshotSqlite
 {
-    internal const long InputLimit = SnapshotScope.MaxSqliteBytes;
+    private const long InputLimit = SnapshotScope.MaxSqliteBytes;
 
     private static IOException Error(SnapshotStatus status = SnapshotStatus.DatabaseFailed) =>
         new("The SQLite copy could not be verified.") { Data = { [typeof(SnapshotStatus)] = status } };
