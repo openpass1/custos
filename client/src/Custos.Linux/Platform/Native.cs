@@ -180,7 +180,7 @@ internal static unsafe partial class Native
         _ => new IOException(new Win32Exception(error).Message),
     };
 
-    public static FileStream OpenRegularFile(SafeFileHandle original, int bufferSize)
+    public static FileStream OpenRegularFile(SafeFileHandle original, int bufferSize, bool randomAccess = false)
     {
         if (original.IsInvalid || Stat(original) is not { } stat || !IsRegular(stat.Mode))
         {
@@ -190,7 +190,9 @@ internal static unsafe partial class Native
         // O_PATH only inspects a FIFO or device. Reopen the pinned regular inode instead of resolving its name again.
         string descriptor = original.DangerousGetHandle().ToInt64().ToString(System.Globalization.CultureInfo.InvariantCulture);
         const int nonBlocking = 0x800;
-        var readable = open("/proc/self/fd/" + descriptor, CloseOnExec | nonBlocking);
+        // On .NET 11 a non-blocking descriptor does not reliably honour seeks between reads of ZIP metadata.
+        // Only a pinned, verified regular file reaches this point. Keep existing sequential readers non-blocking.
+        var readable = open("/proc/self/fd/" + descriptor, CloseOnExec | (randomAccess ? 0 : nonBlocking));
         try
         {
             if (readable.IsInvalid)

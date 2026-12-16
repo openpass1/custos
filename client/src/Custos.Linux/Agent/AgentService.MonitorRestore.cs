@@ -1,5 +1,6 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using Custos.Core.Agent;
 using Custos.Core.Backup;
 using Custos.Core.Destinations;
 using Custos.Core.Ipc;
@@ -46,19 +47,35 @@ internal sealed partial class AgentService
                     : MonitorRestoreError("bad_request", rejected: true);
             }
 
-            if (_config.GetTask(taskId) is not { Application: null })
+            if (_config.GetTask(taskId) is not { Application: null } taskDefinition)
             {
                 return MonitorRestoreError("task_missing");
             }
 
+            bool database = ConfigStore.IsWorkspaceDatabaseTask(taskDefinition);
+            if (database && !DatabaseWorkspace.OwnsTask(taskDefinition, command.WorkspaceRevision))
+            {
+                return MonitorRestoreError("not_allowed", rejected: true);
+            }
+
+            void Prepare(DestinationStore store)
+            {
+                if (database && (store is not LocalStore || !DatabaseWorkspace.CanRestore(taskDefinition, command.WorkspaceRevision, store.Root)))
+                {
+                    // Report this store as unavailable. Other verified stores remain usable.
+                    throw new IOException("Unapproved restore location.");
+                }
+                ConfineMonitorRestoreStore(store);
+            }
+
             if (command.Kind == CommandKinds.RestoreList)
             {
-                return MonitorRestoreList(taskId);
+                return MonitorRestoreList(taskId, Prepare, database ? taskDefinition : null);
             }
 
             return TryRestoreGuid(command.Id, out Guid job) && ReadRestoreId(payload, "set_run_id", out Guid set)
                 && ReadRestoreId(payload, "destination_id", out Guid destination)
-                ? MonitorRestoreStart(binding, taskId, job, set, destination, command.ExpiresAt, cancellationToken)
+                ? MonitorRestoreStart(binding, taskId, job, set, destination, command.ExpiresAt, command.WorkspaceRevision, Prepare, cancellationToken)
                 : MonitorRestoreError("bad_request", rejected: true);
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
@@ -80,9 +97,9 @@ internal sealed partial class AgentService
     private bool CanMonitorRestore(string binding) => _link?.RestoreBinding == binding
         && _linkStore?.Get().Status == ServerLinkStates.Approved && _config.GetSettings().AllowRemoteEdit;
 
-    private CommandOutcome MonitorRestoreList(string taskId)
+    private CommandOutcome MonitorRestoreList(string taskId, Action<DestinationStore> prepare, TaskDefinition? database)
     {
-        var result = ListRestoreSets(new RestoreListRequest { TaskId = taskId }, ConfineMonitorRestoreStore);
+        var result = ListRestoreSets(new RestoreListRequest { TaskId = taskId }, prepare);
         var available = new List<MonitorRestoreSet>();
         bool partial = result.Problems.Count != 0;
         foreach (var set in result.Sets)
@@ -102,8 +119,14 @@ internal sealed partial class AgentService
                 name = name[..119] + "…";
             }
 
+            int? number = database?.Destinations.FindIndex(d => d.Id == set.DestinationId) + 1;
+            if (number is <= 0 or > 4)
+            {
+                partial = true;
+                continue;
+            }
             available.Add(new MonitorRestoreSet(run.ToString("D"), destination.ToString("D"), name, set.Header.StartedAt,
-                set.Header.BackupType, set.Storage, set.Parts, Math.Max(0, set.Bytes)));
+                set.Header.BackupType, set.Storage, set.Parts, Math.Max(0, set.Bytes)) { DestinationNumber = number });
         }
 
         var groups = available.GroupBy(set => (set.SetRunId, set.DestinationId)).ToList();
@@ -123,7 +146,7 @@ internal sealed partial class AgentService
     }
 
     private CommandOutcome MonitorRestoreStart(string binding, string taskId, Guid id, Guid set, Guid destination,
-        DateTimeOffset? expiresAt, CancellationToken cancellationToken)
+        DateTimeOffset? expiresAt, string? revision, Action<DestinationStore> prepare, CancellationToken cancellationToken)
     {
         lock (_restoreLock)
         {
@@ -136,10 +159,13 @@ internal sealed partial class AgentService
         string jobId = id.ToString("D");
         long configRevision = _config.ConfigRevision;
         var record = new MonitorRestoreRecord(binding, taskId, new MonitorRestoreJob(jobId, "running"));
-        var managed = new ManagedRestore(jobId, Path.Combine(MonitorRestoreFiles.RecordFolder(id), "logs"), ConfineMonitorRestoreStore, () =>
+        var managed = new ManagedRestore(jobId, Path.Combine(MonitorRestoreFiles.RecordFolder(id), "logs"), prepare, () =>
         {
             cancellationToken.ThrowIfCancellationRequested();
             if (!CanMonitorRestore(binding) || configRevision != _config.ConfigRevision
+                || _config.GetTask(taskId) is not { } current
+                || ConfigStore.IsWorkspaceDatabaseTask(current) && !current.Destinations.Exists(d =>
+                    d.Id == destination.ToString("D") && DatabaseWorkspace.CanRestore(current, revision, d.Path))
                 || expiresAt is not { } deadline || deadline <= DateTimeOffset.UtcNow)
             {
                 throw new AgentRequestException(PipeProtocol.Errors.Forbidden, "Remote restore is no longer allowed.");

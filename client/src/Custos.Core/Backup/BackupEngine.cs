@@ -2,7 +2,9 @@ using System.Diagnostics;
 using System.Globalization;
 using System.Security.Cryptography;
 using System.Runtime.InteropServices;
+using Custos.Core.Agent;
 using Custos.Core.Archives;
+using Custos.Core.Databases;
 using Custos.Core.Destinations;
 using Custos.Core.Model;
 using Custos.Core.Text;
@@ -95,7 +97,10 @@ public sealed partial class BackupEngine
             }
 
             // After the shadow copies and network logons are released: a service stopped before starts again now.
-            RunPostEvents(run);
+            if (!ConfigStore.IsWorkspaceDatabaseTask(request.Task))
+            {
+                RunPostEvents(run);
+            }
         }
 
         FinishResult(run);
@@ -106,6 +111,19 @@ public sealed partial class BackupEngine
 
     private void Execute(RunContext run)
     {
+        if (ConfigStore.IsWorkspaceDatabaseTask(run.Task))
+        {
+            if (!WorkspaceDatabasePolicy.IsTask(run.Task) || run.Request.WorkspaceDatabaseGuard is null
+                || run.Request.Snapshot is not null || run.Request.ApprovedTargets is not null)
+            {
+                throw new BackupException(Messages.WorkspaceDbPermission);
+            }
+            run.Request.WorkspaceDatabaseGuard(run.Task, run.Cancellation);
+        }
+        else if (run.Request.WorkspaceDatabaseGuard is not null)
+        {
+            throw new BackupException(Messages.WorkspaceDbPermission);
+        }
         if (run.Request.Snapshot is { } grant)
         {
             run.Task = grant.Verify(run.Task);
@@ -157,6 +175,7 @@ public sealed partial class BackupEngine
             if (HasDatabases(task))
             {
                 PlanDatabases(run);
+                CheckWorkspaceDumps(run, planning: true);
             }
 
             CheckSourceMounts(run);
@@ -205,7 +224,8 @@ public sealed partial class BackupEngine
         }
 
         Phase(BackupPhases.Copy);
-        run.VerifyNew = run.Request.Snapshot is not null || task.Application is not null || VerifyDue(run);
+        run.VerifyNew = run.Request.Snapshot is not null || run.Request.WorkspaceDatabaseGuard is not null
+            || task.Application is not null || VerifyDue(run);
         _diagnostics?.Write($"Copy: format={task.Archive.Format}, verify_new={run.VerifyNew}, snapshot_requested={task.Vss.Enabled}");
         if (IsArchive(task))
         {
@@ -215,6 +235,7 @@ public sealed partial class BackupEngine
         {
             OpenSets(run);
             WriteDumps(run);
+            CheckWorkspaceDumps(run);
             CopyFiles(run);
             if (run.Remote is not null)
             {
@@ -276,7 +297,7 @@ public sealed partial class BackupEngine
 
         // The pilot accepts only new dated sets. Success reported by a remote peer must
         // never cause an earlier, known-good backup to be expired.
-        if (run.Request.Snapshot is null)
+        if (run.Request.Snapshot is null && run.Request.WorkspaceDatabaseGuard is null)
         {
             ApplyRetention(run);
             RemoveLeftovers(run);
@@ -286,6 +307,17 @@ public sealed partial class BackupEngine
     }
 
     // ---- Preparation -------------------------------------------------------------------------------------------
+
+    // A selected database must never silently disappear from an approved export.
+    private static void CheckWorkspaceDumps(RunContext run, bool planning = false)
+    {
+        if (run.Request.WorkspaceDatabaseGuard is not null
+            && (run.DbErrors != 0 || !run.Dumps.Select(d => d.Database).SequenceEqual(run.Task.DbServers[0].Include, StringComparer.Ordinal)
+                || !planning && run.Dumps.Any(d => !d.InSet || d.Ok != true)))
+        {
+            throw new BackupException(Messages.WorkspaceDbFailed);
+        }
+    }
 
     /// <summary>Checks run configuration without creating a copy or accessing its destinations.</summary>
     public static void CheckSupported(TaskDefinition task)
@@ -1317,6 +1349,7 @@ public sealed partial class BackupEngine
                         VerifyNewFolder(run, target);
                     }
                     run.Request.SnapshotGuard?.Invoke();
+                    run.Request.WorkspaceDatabaseGuard?.Invoke(run.Task, run.Cancellation);
 
                     using var writer = store.BeginWrite(store.Combine(target.WriteFolder, SetManifest.FileName), TempSuffix, StoreWriteMode.Stream);
                     writer.Durable = true;

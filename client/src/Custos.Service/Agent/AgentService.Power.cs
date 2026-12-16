@@ -49,7 +49,7 @@ internal sealed partial class AgentService
     private void NotePowerAction(TaskDefinition task, BackupResult result)
     {
         // A missing or invalid permission must never trigger a power action from a modified task file.
-        if (ConfigStore.IsSnapshotTask(task))
+        if (ConfigStore.IsSnapshotTask(task) || ConfigStore.IsWorkspaceDatabaseTask(task))
         {
             return;
         }

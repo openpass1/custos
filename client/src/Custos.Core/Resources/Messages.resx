@@ -2410,4 +2410,19 @@ is missing on the new server gets the number of the old one. To see what a tar h
   <data name="RemoteDbDumpFailed" xml:space="preserve">
     <value>custos-helper could not confirm a complete database export. Check the database tools and permissions on the server.</value>
   </data>
+  <data name="WorkspaceDbProtected" xml:space="preserve">
+    <value>This database task requires a new plan in the Control Panel. It cannot be imported or exported.</value>
+  </data>
+  <data name="WorkspaceDbPermission" xml:space="preserve">
+    <value>The approved database plan or the machine permission is no longer valid. Check the connection and approve a new plan.</value>
+  </data>
+  <data name="WorkspaceDbSource" xml:space="preserve">
+    <value>Could not confirm the selected databases. Check the instance, its local access and the export tools.</value>
+  </data>
+  <data name="WorkspaceDbStorage" xml:space="preserve">
+    <value>Could not confirm the storage folder or volume. Check the mount and the allowed destinations.</value>
+  </data>
+  <data name="WorkspaceDbFailed" xml:space="preserve">
+    <value>Could not verify the entire backup. Check the database and destination results, then the agent log.</value>
+  </data>
 </root>

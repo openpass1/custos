@@ -358,21 +358,27 @@ custos snapshots                                 # the volumes and their state
 
 A local administrator can let a specific panel list subfolders and check backup storage on this machine.
 Use the HTTPS connection line including its key fingerprint, with remote editing enabled. Choose existing,
-dedicated local directories owned by root. The command accepts up to eight separate roots. Add
-`--workspace-helper` only if this panel should also manage Helper connections and tasks.
+dedicated local directories owned by root. The command accepts up to eight separate roots. Choose
+`--workspace-helper` to manage Helper connections and tasks, `--workspace-database` for the database
+backup wizard, or both flags together. Neither permission implies the other.
 
 ```sh
 sudo custos connect '<line>' --workspace-root /srv/backup --workspace-root /mnt/archive
 sudo custos connect '<line>' --workspace-root /srv/backup --workspace-helper
+sudo custos connect '<line>' --workspace-root /srv/backup --workspace-database
+sudo custos connect '<line>' --workspace-root /srv/backup --workspace-helper --workspace-database
 ```
 
 These are alternative grants. Each command replaces the entire previous selection. The same options work
 after the connection line in `install.sh`. A plain reconnect to the same panel preserves the grant. Repeating an
 unchanged selection preserves its revision. Check the owner account on the panel before enrolling a machine.
+Use `custos status` to check the local selection. Upgrading the agent alone preserves prior permissions.
+Changing the roots or flags creates a new revision. Review the affected Helper and database tasks before
+relying on them again.
 
 **What changes for other users.** Once enrolled, only the panel owner can send ordinary management commands to
 this machine, including task edits, scripts, group actions, restore and updates. Other operators need explicit
-machine permissions for browsing, checking storage, managing Helper or starting its tasks. A panel that cannot
+machine permissions for browsing, checking storage, managing Helper or databases, and starting tasks. A panel that cannot
 authorize these commands will lose remote control of this machine. Other machines keep their existing behavior.
 
 The browser receives directory names on request. The agent avoids symlinks, writable-by-others directories,
@@ -386,9 +392,20 @@ A request expires after five minutes. After a lost reply the service can return 
 running the operation again, even after restart. If the service stopped between reserving an operation and
 recording its outcome, check the actual state before starting another operation.
 
+**Database wizard.** Enable `--workspace-database` to let authorized panel users see instance details and database
+names and plan exports. The wizard supports PostgreSQL, MariaDB and MySQL on the Linux agent itself. It requires
+local query and dump tools and access through a trusted Unix socket. The agent chooses the socket, local account
+and executable paths. The wizard does not ask for a database password.
+
+In the panel, choose an instance, inspect its databases and select the ones to export. A trial reads the full
+export and discards it. Allow for the database load before starting a trial. Choose destinations separately
+within the granted roots, then review and confirm the plan. The agent rechecks the permission and folder
+identity before a run. To verify recovery, a panel owner can restore the exports into an isolated folder
+and test importing the files into a separate instance.
+
 **Revoke access** using the same pinned panel connection, then have the owner confirm the return to ordinary
 management in the panel. Disabling remote editing or losing the connection does not grant other users access.
-A changed or suspended grant requires renewed permission for affected Helper tasks.
+A suspended grant requires renewed permission for affected Helper and database tasks.
 
 ```sh
 sudo custos connect '<line>' --workspace-off

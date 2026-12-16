@@ -7,6 +7,7 @@ namespace Custos\Http\Web\Controller;
 use Custos\Domain\Agents;
 use Custos\Domain\ApplicationTasks;
 use Custos\Domain\RemoteRestore;
+use Custos\Domain\Workspace;
 use Custos\Http\Response;
 use Custos\Http\Web\Controller;
 use Custos\Infra\Time;
@@ -25,6 +26,18 @@ final class RemoteRestoreController extends Controller
         foreach ($definition['destinations'] ?? [] as $index => $destination) {
             if (isset($destination['id'])) {
                 $destinations[strtolower($destination['id'])] = $index + 1;
+            }
+        }
+        if ($list && Workspace::databaseTask($task)) {
+            // Protected task snapshots omit destination paths. Match the ordinal from the signed run report.
+            foreach ($this->app->db()->all(
+                'SELECT d.destination_id, d.set_name FROM run_destinations d JOIN runs r ON r.id = d.run_id
+                 WHERE r.agent_id = ? AND r.task_id = ? AND d.set_name IS NOT NULL ORDER BY r.started_at DESC LIMIT 200',
+                [$agent['id'], $task['id']]
+            ) as $row) {
+                if (preg_match('/\A#[1-4]\z/', $row['set_name'])) {
+                    $destinations[$row['destination_id']] ??= $row['set_name'];
+                }
             }
         }
         return $this->render('tasks/backup-restore', [
@@ -98,6 +111,10 @@ final class RemoteRestoreController extends Controller
     private function loadTask(?array $agent, string $taskId): array
     {
         $task = $agent !== null && Agents::canRemoteRestore($agent) ? $this->app->tasks()->find($agent['id'], strtolower($taskId)) : null;
+        if (Workspace::databaseTask($task)) {
+            $access = (new Workspace($this->app->db()))->access($agent, (int) $this->user()['id']);
+            return [$agent, $agent['workspace_managed'] && !empty($access['owner']) && $access['rights']['database'] && !$task['deleted'] ? $task : null];
+        }
         return [$agent, $task !== null && empty($task['deleted']) && !ApplicationTasks::protectedTask($task) ? $task : null];
     }
 

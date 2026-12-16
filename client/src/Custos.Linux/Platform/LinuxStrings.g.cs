@@ -209,7 +209,7 @@ static partial class LinuxStrings
     /// <summary>invalid connection line (address#key#fingerprint). Copy it again from the Control Panel</summary>
     public static string CliConnectBadLine => Get(nameof(CliConnectBadLine));
 
-    /// <summary>custos connect '&lt;line&gt;' [--workspace-root /srv/backup ... [--workspace-helper] | --workspace-off]</summary>
+    /// <summary>custos connect '&lt;line&gt;' [--workspace-root /srv/backup ... [--workspace-helper] [--workspace-database] | --w...</summary>
     public static string CliWorkspaceHelp => Get(nameof(CliWorkspaceHelp));
 
     /// <summary>Local permission granted for folder browsing and storage checks. Only the panel owner can issue ordinary co...</summary>
@@ -217,6 +217,12 @@ static partial class LinuxStrings
 
     /// <summary>Local permission granted for folders, storage checks and Helper. Only the panel owner can issue ordinary co...</summary>
     public static string CliWorkspaceHelper => Get(nameof(CliWorkspaceHelper));
+
+    /// <summary>Local permission granted for folders, storage checks and database tasks. Only the panel owner can issue ord...</summary>
+    public static string CliWorkspaceDatabase => Get(nameof(CliWorkspaceDatabase));
+
+    /// <summary>Local permission granted for folders, storage checks, Helper and database tasks. Only the panel owner can i...</summary>
+    public static string CliWorkspaceBoth => Get(nameof(CliWorkspaceBoth));
 
     /// <summary>Local permission revoked. The owner can confirm the return to ordinary management in the panel.</summary>
     public static string CliWorkspaceOff => Get(nameof(CliWorkspaceOff));

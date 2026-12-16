@@ -286,6 +286,13 @@ function fmt_unix(?int $time): string
     return $time === null ? '—' : fmt_time(gmdate('Y-m-d H:i:s', $time));
 }
 
+/** Translate only the closed list of database run reasons, keeping ordinary client messages intact. */
+function run_message(string $message): string
+{
+    $key = \Custos\Domain\WorkspaceDatabase::messageKey($message);
+    return $key === null ? $message : t($key);
+}
+
 /** What a problem is about, in one line for the site. */
 function problem_text(array $p): string
 {
@@ -299,7 +306,7 @@ function problem_text(array $p): string
             ['mount' => $s['mount'], 'group' => $s['group'] ?? '?']);
     }
     if ($p['kind'] === 'error') {
-        $text = $p['message'] === null ? t('problem.error') : t('problem.error.message', ['message' => $p['message']]);
+        $text = $p['message'] === null ? t('problem.error') : t('problem.error.message', ['message' => run_message($p['message'])]);
     } else {
         $time = fmt_local($p['first_slot_at'], (string) ($p['time_zone'] ?? 'UTC'));
         $text = t($p['slot_kind'] === 'interval' ? 'problem.missed.interval' : 'problem.missed', ['time' => $time]);
@@ -343,6 +350,9 @@ function destination_label(array $d): string
 /** Compact description for lists which already show the schedule and last run. */
 function task_route(array $task, ?array $applicationCheck = null): string
 {
+    if (isset($task['workspace_database'])) {
+        return t('workspace.db_task');
+    }
     if (isset($task['workspace_helper'])) {
         return t('workspace.tasks');
     }
@@ -373,7 +383,7 @@ function task_route(array $task, ?array $applicationCheck = null): string
 function task_summary(array $task, ?array $applicationCheck = null): string
 {
     $route = task_route($task, $applicationCheck);
-    if (isset($task['application']) || isset($task['workspace_helper'])) {
+    if (isset($task['application']) || isset($task['workspace_helper']) || isset($task['workspace_database'])) {
         return $route;
     }
     $parts = [$route];

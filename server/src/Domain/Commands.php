@@ -152,10 +152,51 @@ final class Commands
 
     private function checkUnbound(string $agentId, string $kind, object $payload, ?string $taskId): void
     {
+        $task = $taskId === null ? null : $this->db->one('SELECT * FROM tasks WHERE agent_id = ? AND id = ?', [$agentId, $taskId]);
+        if (Workspace::databaseTask($task) || isset($payload->workspace_database)) {
+            $agent = $this->db->one('SELECT * FROM agents WHERE id = ?', [$agentId]);
+            if (!self::databaseControl($agent, $task, $kind, $payload)) {
+                throw new \DomainException('workspace.denied');
+            }
+            return;
+        }
         if (($kind === 'task.upsert' && (isset($payload->task->application) || Workspace::protectedDefinition((array) ($payload->task ?? []))))
-            || ($taskId !== null && self::guarded($kind, $this->db->one('SELECT data FROM tasks WHERE agent_id = ? AND id = ?', [$agentId, $taskId])))) {
+            || ($taskId !== null && self::guarded($kind, $task))) {
             throw new \DomainException('application.local');
         }
+    }
+
+    /** Called after Workspace::ordinary (or its delivery-time equivalent) verified the owner.
+     * An explicit database marker is mandatory for deletion, so an old queued delete cannot apply here. */
+    private static function databaseControl(?array $agent, ?array $task, string $kind, object $payload): bool
+    {
+        if (!$agent || !$agent['workspace_managed'] || !$agent['allow_remote_edit'] || $agent['status'] !== 'approved'
+            || !Agents::isLinux($agent) || empty(json_decode($agent['workspace'] ?? 'null', true)['database'])
+            || !Workspace::databaseTask($task) || $task['deleted'] || ($payload->task_id ?? null) !== $task['id']) {
+            return false;
+        }
+        if ($kind === 'task.delete') {
+            return ($payload->workspace_database ?? null) === true && ($payload->task_revision ?? null) === (int) $task['revision']
+                && count((array) $payload) === 3;
+        }
+        if (!Agents::canRemoteRestore($agent)) {
+            return false;
+        }
+        $fields = match ($kind) {
+            RemoteRestore::LIST => ['task_id'],
+            RemoteRestore::START => ['task_id', 'set_run_id', 'destination_id'],
+            RemoteRestore::STATUS, RemoteRestore::STOP => ['task_id', 'job_id'],
+            default => [],
+        };
+        if (!$fields || count((array) $payload) !== count($fields)) {
+            return false;
+        }
+        foreach ($fields as $field) {
+            if (!is_string($payload->$field ?? null) || !preg_match(WorkspaceProtocol::UUID, $payload->$field)) {
+                return false;
+            }
+        }
+        return true;
     }
 
     private static function guarded(string $kind, ?array $task): bool
@@ -232,7 +273,7 @@ final class Commands
     public function forTask(string $agentId, string $taskId, int $limit = 10): array
     {
         return $this->db->all(
-            'SELECT * FROM commands WHERE agent_id = ? AND task_id = ? ORDER BY created_at DESC, id LIMIT ?',
+            "SELECT * FROM commands WHERE agent_id = ? AND task_id = ? AND kind NOT LIKE 'workspace.%' ORDER BY created_at DESC, id LIMIT ?",
             [$agentId, $taskId, $limit]
         );
     }
@@ -307,7 +348,13 @@ final class Commands
                 $bound = ApplicationTasks::bound($row['kind'], $payload);
                 if ($bound || $row['task_id'] !== null) {
                     $task = $this->db->one('SELECT * FROM tasks WHERE agent_id = ? AND id = ?', [$agentId, $row['task_id']]);
-                    if ($bound || self::guarded($row['kind'], $task)) {
+                    if (Workspace::databaseTask($task) || isset($payload->workspace_database)) {
+                        $agent ??= $this->db->one('SELECT * FROM agents WHERE id = ?', [$agentId]);
+                        if (!$managed || !self::databaseControl($agent, $task, $row['kind'], $payload)) {
+                            $this->cancel($agentId, $row['id']);
+                            continue;
+                        }
+                    } elseif ($bound || self::guarded($row['kind'], $task)) {
                         $agent ??= $this->db->one('SELECT * FROM agents WHERE id = ?', [$agentId]);
                         if (!$bound || $applicationVersion !== 1 || $edition !== Agents::LINUX || !$agent || !$task
                             || (array) $payload !== ApplicationTasks::payload($agent, $task, $row['kind'])) {
@@ -358,7 +405,7 @@ final class Commands
             ? strtolower($commandId) : ($payload['job_id'] ?? null), $status, $in) : null;
         $bound = ApplicationTasks::bound($command['kind'], (object) $payload);
         // Diagnostics belong to the machine. Only the next signed heartbeat can update readiness.
-        $message = $restore || $bound ? null : $in->string('message', 65535, true);
+        $message = $restore || $bound || !empty($payload['workspace_database']) ? null : $in->string('message', 65535, true);
         $changed = $this->db->exec(
             "UPDATE commands SET status = ?, result_message = ?, result_data = ?, result_at = ?
              WHERE id = ? AND restore_obsolete = 0 AND status NOT IN ('done', 'failed', 'rejected')"
@@ -395,11 +442,11 @@ final class Commands
             );
         }
         // Approval tokens and installation instructions are short-lived. Keep the operation metadata.
-        $this->db->exec("UPDATE commands SET payload = JSON_REMOVE(payload, '$.helper.confirmation'),
-            result_data = JSON_REMOVE(result_data, '$.helper.confirmation', '$.helper.install_block')
-            WHERE kind = 'workspace.helper' AND expires_at <= ?
-                AND (JSON_CONTAINS_PATH(payload, 'one', '$.helper.confirmation')
-                    OR JSON_CONTAINS_PATH(result_data, 'one', '$.helper.confirmation', '$.helper.install_block'))", [Time::db($now)]);
+        $this->db->exec("UPDATE commands SET payload = JSON_REMOVE(payload, '$.helper.confirmation', '$.database.confirmation'),
+            result_data = JSON_REMOVE(result_data, '$.helper.confirmation', '$.helper.install_block', '$.database.confirmation')
+            WHERE kind IN ('workspace.helper', 'workspace.database') AND expires_at <= ?
+                AND (JSON_CONTAINS_PATH(payload, 'one', '$.helper.confirmation', '$.database.confirmation')
+                    OR JSON_CONTAINS_PATH(result_data, 'one', '$.helper.confirmation', '$.helper.install_block', '$.database.confirmation'))", [Time::db($now)]);
         return count($rows);
     }
 

@@ -490,6 +490,48 @@ public sealed class RemoteBackupTests : IDisposable
     }
 
     [Fact]
+    public void The_Bash_job_restores_the_last_root_and_the_last_selected_database_and_detects_a_missing_root()
+    {
+        var task = Task(ArchiveFormats.Zip);
+        _server.Roots.Add("/srv/wiki");
+        _server.AddFile("/srv/wiki/index.txt", "wiki");
+        string[] selected = ["alpha", "bravo", "charlie", "delta", "echo"];
+        _server.Databases[DbEngines.MariaDb] = ["other", .. selected];
+        task.Sources[0].Helper = new RemoteHelperSettings
+        {
+            Roots = [.. _server.Roots], DbEngines = [DbEngines.MariaDb],
+            // Exclusions are server-side. The real Bash test verifies all four against actual files.
+            Excludes = ["/var/www/*/cache", "/var/www/tmp", "/etc/nginx/*.bak", "/srv/wiki/logs"],
+        };
+        task.Sources[0].Databases = new RemoteDatabaseChoice
+        {
+            AllDatabases = false,
+            Include = [.. selected.Select(db => RemoteDatabaseChoice.Key(DbEngines.MariaDb, db))],
+        };
+        var result = Run(task, Start);
+        Assert.True(result.Status == RunStatuses.Success, Log());
+        Assert.Equal(selected, result.Databases.Select(db => db.Name));
+        string target = Restore(Sets(task), result.SetName!);
+        Assert.Equal("v1", ReadTar(Path.Combine(target, "var-www.tar"))["var/www/site/index.php"]);
+        Assert.Equal("worker_processes 1;", ReadTar(Path.Combine(target, "etc-nginx.tar"))["etc/nginx/nginx.conf"]);
+        Assert.Equal("wiki", ReadTar(Path.Combine(target, "srv-wiki.tar"))["srv/wiki/index.txt"]);
+        string dumps = Path.Combine(target, "db", DbEngines.MariaDb);
+        foreach (string db in selected)
+        {
+            Assert.Equal(FakeLinuxServer.SqlOf(DbEngines.MariaDb, db), File.ReadAllText(Path.Combine(dumps, db + ".sql")));
+        }
+        Assert.False(File.Exists(Path.Combine(dumps, "other.sql")));
+        _server.Roots.RemoveAt(2);
+        _server.Commands.Clear();
+        _server.Now += 3600;
+        var incomplete = Run(task, Start.AddDays(1));
+        Assert.Equal(RunStatuses.Error, incomplete.Status);
+        Assert.Contains(Messages.RemoteSourceMismatch, Log(), StringComparison.Ordinal);
+        Assert.DoesNotContain(_server.Commands, c => c.StartsWith("tar-", StringComparison.Ordinal));
+        Assert.Single(Sets(task));
+    }
+
+    [Fact]
     public void The_databases_ticked_in_the_wizard_are_dumped_and_the_rest_is_named_in_the_log()
     {
         _server.Databases[DbEngines.MariaDb] = ["site_db", "shop_db", "old_db"];

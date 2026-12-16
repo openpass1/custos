@@ -346,11 +346,12 @@ public sealed class ServerLink : IDisposable
                 AgentFingerprint = MonitorCrypto.Fingerprint(_store.AgentKey),
                 AgentId = state.AgentId,
                 HasCode = state.RegistrationCodeDpapi is not null,
+                WorkspaceDatabaseSupported = CustosEdition.IsLinux,
                 WorkspaceMode = state.Workspace switch
                 {
                     null => null,
-                    { Revoked: true, Helper: false, Roots.Count: 0 } => "off",
-                    { Revoked: false, Roots.Count: > 0 } grant => grant.Helper ? "helper" : "folders",
+                    { Revoked: true, Helper: false, Database: false, Roots.Count: 0 } => "off",
+                    { Revoked: false, Roots.Count: > 0 } grant => ServerLinkInfo.GrantedMode(grant.Helper, grant.Database),
                     _ => "suspended",
                 },
                 LastContact = _lastContact,

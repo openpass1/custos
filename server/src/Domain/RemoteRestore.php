@@ -49,6 +49,13 @@ final class RemoteRestore
                     'parts' => $item->int('parts', min: 1),
                     'bytes' => $item->int('bytes'),
                 ];
+                if ($item->has('destination_number')) {
+                    $number = $item->int('destination_number', min: 1);
+                    if ($number > 4) {
+                        throw new InvalidInput('restore.sets.destination_number must be between 1 and 4');
+                    }
+                    $set['destination_number'] = $number;
+                }
                 $sets[$set['set_run_id'] . ':' . $set['destination_id']] = $set;
             }
             return ['sets' => $sets, 'truncated' => $restore->bool('truncated'), 'partial' => $restore->bool('partial')];

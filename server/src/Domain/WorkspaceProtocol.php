@@ -12,8 +12,8 @@ final class WorkspaceProtocol
     private const HOST_KEY = '~\ASHA256:[a-zA-Z0-9+/]{43}\z~';
     public const UUID = '/\A[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}\z/';
     public const ACTIONS = ['list', 'check', 'connections', 'prepare', 'probe', 'confirm', 'test', 'revoke',
-                            'plan', 'save', 'review', 'approve', 'run'];
-    public const CONFIRM = ['prepare', 'confirm', 'revoke', 'save', 'approve', 'run'];
+                            'plan', 'save', 'review', 'approve', 'run', ...WorkspaceDatabase::ACTIONS];
+    public const CONFIRM = ['prepare', 'confirm', 'revoke', 'save', 'approve', 'run', 'dbsave', 'dbrun', 'dbstop'];
     private const CODES = ['not_allowed', 'bad_request', 'stale_revision', 'unavailable', 'unsafe_path',
         'not_writable', 'conflict', 'unknown', 'expired', 'internal_error'];
 
@@ -28,7 +28,10 @@ final class WorkspaceProtocol
                 return null;
             }
         }
-        return array_intersect_key($value, array_flip(['version', 'revision', 'browse', 'check', 'helper']));
+        if (array_key_exists('database', $value) && !is_bool($value['database'])) {
+            return null;
+        }
+        return array_intersect_key($value, array_flip(['version', 'revision', 'browse', 'check', 'helper', 'database']));
     }
 
     private static function matches(mixed $value, string $pattern): bool
@@ -36,13 +39,13 @@ final class WorkspaceProtocol
         return is_string($value) && preg_match($pattern, $value) === 1;
     }
 
-    private static function text(mixed $value, int $bytes): bool
+    public static function text(mixed $value, int $bytes): bool
     {
         return is_string($value) && $value !== '' && strlen($value) <= $bytes
             && preg_match('/[\p{Cc}\p{Cf}]/u', $value) === 0;
     }
 
-    private static function path(mixed $path): bool
+    public static function path(mixed $path): bool
     {
         return self::text($path, 1024) && str_starts_with($path, '/') && !str_contains($path, '\\')
             && !preg_match('~/(?:\.{1,2})?(?:/|$)~D', $path);
@@ -68,6 +71,9 @@ final class WorkspaceProtocol
     public static function request(string $action, array $form, ?array $parent): array
     {
         $revision = $form['revision'] ?? null;
+        if (in_array($action, WorkspaceDatabase::ACTIONS, true) && self::matches($revision, self::HASH)) {
+            return ['revision' => $revision, 'database' => WorkspaceDatabase::request($action, $form, $parent)];
+        }
         $reference = $form['connection_id'] ?? '';
         $task = $form['task_id'] ?? '';
         $keys = match ($action) {
@@ -137,6 +143,7 @@ final class WorkspaceProtocol
         return match ($kind) {
             'workspace.check' => 'check',
             'workspace.list' => 'list',
+            'workspace.database' => 'db' . ($payload['database']['action'] ?? ''),
             'workspace.helper' => match ($payload['helper']['action'] ?? '') {
                 'list' => 'connections', 'check' => 'test', default => $payload['helper']['action'] ?? '',
             },
@@ -147,7 +154,8 @@ final class WorkspaceProtocol
     public static function result(string $kind, array $payload, string $status, mixed $data): array
     {
         $helper = $kind === 'workspace.helper';
-        if (!is_array($data) || strlen(json_encode($data, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES)) > ($helper ? 49152 : 32768)) {
+        $database = $kind === 'workspace.database';
+        if (!is_array($data) || strlen(json_encode($data, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES)) > ($helper || $database ? 49152 : 32768)) {
             throw new InvalidInput('invalid workspace reply');
         }
         if ($status !== 'done' && isset($data['code'])) {
@@ -155,6 +163,9 @@ final class WorkspaceProtocol
         }
         if (($data['revision'] ?? '') !== $payload['revision']) {
             throw new InvalidInput('stale workspace reply');
+        }
+        if ($database && self::fields($data, ['revision', 'database']) && is_array($data['database'] ?? null)) {
+            return WorkspaceDatabase::result($payload['database'], $data['database'], $status, $payload['revision']);
         }
         if ($helper && self::fields($data, ['revision', 'helper']) && is_array($data['helper'] ?? null)) {
             $part = $data['helper'];
@@ -185,7 +196,7 @@ final class WorkspaceProtocol
         throw new InvalidInput('invalid workspace reply');
     }
 
-    private static function utc(mixed $value): bool
+    public static function utc(mixed $value): bool
     {
         if (!self::matches($value, '/\A[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(?:\.[0-9]{1,7})?(?:Z|\+00:00)\z/')) {
             return false;

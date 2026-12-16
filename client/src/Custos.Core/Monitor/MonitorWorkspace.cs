@@ -4,12 +4,14 @@ using System.Text.Json.Serialization;
 namespace Custos.Core.Monitor;
 
 /// <summary>Local permission only. Never projected into the task configuration or heartbeat.</summary>
-public sealed record WorkspaceGrant(string Nonce, string Url, string Fingerprint, bool Helper, List<WorkspaceAnchor> Roots, bool Revoked = false)
+public sealed record WorkspaceGrant(string Nonce, string Url, string Fingerprint, bool Helper, List<WorkspaceAnchor> Roots, bool Revoked = false,
+    // Preserve the serialized bytes (and thus the permission revision) of every existing grant.
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool Database = false)
 {
     // Missing edit permission or a lost signing key must not downgrade an enrolled machine to unrestricted A.4.
-    public WorkspaceGrant Suspend() => this with { Roots = [], Helper = false, Revoked = false };
+    public WorkspaceGrant Suspend() => this with { Roots = [], Helper = false, Database = false, Revoked = false };
 
-    internal bool Equivalent(WorkspaceGrant other) => Revoked == other.Revoked && Helper == other.Helper
+    internal bool Equivalent(WorkspaceGrant other) => Revoked == other.Revoked && Helper == other.Helper && Database == other.Database
         && Fingerprint == other.Fingerprint && MonitorClient.HaveSameServerUrl(Url, other.Url)
         && Roots is not null && other.Roots is not null && Roots.SequenceEqual(other.Roots);
 }
@@ -17,13 +19,15 @@ public sealed record WorkspaceGrant(string Nonce, string Url, string Fingerprint
 public sealed record WorkspaceAnchor(string Path, string Identity);
 
 /// <summary>Approved capabilities, bound to this installation, panel identity and local permission revision.</summary>
-public sealed record WorkspaceCapabilities(int Version, string Revision, bool Browse, bool Check, bool Helper)
+public sealed record WorkspaceCapabilities(int Version, string Revision, bool Browse, bool Check, bool Helper,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool Database = false)
 {
     public bool Allows(string kind) => Version == 1 && kind switch
     {
         CommandKinds.WorkspaceList => Browse,
         CommandKinds.WorkspaceCheck => Check,
         CommandKinds.WorkspaceHelper => Helper,
+        CommandKinds.WorkspaceDatabase => Database,
         _ => false,
     };
 }
@@ -56,4 +60,7 @@ public sealed class WorkspaceResult
 
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public JsonElement? Helper { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public JsonElement? Database { get; init; }
 }

@@ -243,8 +243,9 @@ public static class CommandKinds
     public const string WorkspaceList = "workspace.list";
     public const string WorkspaceCheck = "workspace.check";
     public const string WorkspaceHelper = "workspace.helper";
+    public const string WorkspaceDatabase = "workspace.database";
 
-    public static bool IsWorkspace(string kind) => kind is WorkspaceList or WorkspaceCheck or WorkspaceHelper;
+    public static bool IsWorkspace(string kind) => kind is WorkspaceList or WorkspaceCheck or WorkspaceHelper or WorkspaceDatabase;
 
     public static bool IsRestore(string kind) => kind is RestoreList or RestoreStart or RestoreStatus or RestoreStop;
 
@@ -252,7 +253,7 @@ public static class CommandKinds
     public static readonly IReadOnlySet<string> Edits = new HashSet<string>(StringComparer.Ordinal)
     {
         TaskUpsert, TaskSchedule, TaskDelete, TaskEnable, TaskDisable, SettingsUpdate, ApplicationAnalyze,
-        RestoreList, RestoreStart, RestoreStatus, RestoreStop, WorkspaceList, WorkspaceCheck, WorkspaceHelper,
+        RestoreList, RestoreStart, RestoreStatus, RestoreStop, WorkspaceList, WorkspaceCheck, WorkspaceHelper, WorkspaceDatabase,
     };
 }
 
@@ -294,7 +295,12 @@ public sealed class MonitorRestoreResult
 }
 
 public sealed record MonitorRestoreSet(string SetRunId, string DestinationId, string Name, DateTimeOffset StartedAt,
-    string BackupType, string Storage, int Parts, long Bytes);
+    string BackupType, string Storage, int Parts, long Bytes)
+{
+    // Display order in a protected plan. The configuration snapshot deliberately omits all local paths.
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public int? DestinationNumber { get; init; }
+}
 
 public sealed record MonitorRestoreJob(string JobId, string State)
 {

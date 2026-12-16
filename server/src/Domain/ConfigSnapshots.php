@@ -164,7 +164,11 @@ final class ConfigSnapshots
     {
         $definition = Workspace::protectedDefinition((array) $raw)
             ? ['id' => $task->uuid('id'), 'name' => $task->string('name'), 'enabled' => $task->bool('enabled'),
-                'revision' => $task->int('revision'), 'workspace_helper' => $task->bool('workspace_helper', true) === true,
+                'revision' => $task->int('revision'),
+                ...(Workspace::databaseReference((array) $raw)
+                    ? ['workspace_database' => !$task->has('workspace_helper') && !$task->has('application')
+                        && $task->bool('workspace_database', true) === true]
+                    : ['workspace_helper' => $task->bool('workspace_helper', true) === true]),
                 'schedule' => $task->has('schedule') ? ApplicationTasks::schedule($task->object('schedule')) : null]
             : ($task->has('application') ? ApplicationTasks::snapshot($task) : $raw);
         return [

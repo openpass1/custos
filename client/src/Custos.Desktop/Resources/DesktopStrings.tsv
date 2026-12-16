@@ -227,7 +227,13 @@ SnapshotRevoke	Revoke permission	Отозвать разрешение
 SnapshotRevokeAsk	Revoke local access for {0} ({1})? All tasks using this permission will lose access. The administrator must remove the public key on the server separately.	Отозвать доступ на этом компьютере для {0} ({1})? Все задания с этим разрешением потеряют доступ. Администратору нужно будет отдельно удалить открытый ключ на сервере.
 SnapshotRevoked	Permission revoked locally. Remove the public key of {0} on the server as well.	Разрешение отозвано на этом компьютере. Удалите также открытый ключ пользователя {0} на сервере.
 SnapshotMigrate	New snapshot task…	Создать задание со снимком…
-SnapshotMigration	The Bash task and its copies stay unchanged. Choose a permission for a separate, disabled task. Select destinations and a schedule again. No database dumps or exclusions will be copied over.	Старое задание Bash и его копии сохранятся. Выберите разрешение для отдельного выключенного задания. Укажите назначения и расписание заново. Выгрузка баз и исключения не переносятся.
+SnapshotMigration	The new task copies one whole folder, including previously excluded files in it. It does not dump databases. The Bash task and its backups stay unchanged. Choose destinations and a schedule for the new task, which starts disabled.	Новое задание скопирует одну папку целиком, включая ранее исключённые файлы в ней. Выгрузки баз данных не будет. Задание Bash и его копии сохранятся. Для нового задания заново укажите назначения и расписание. По умолчанию оно выключено.
+SnapshotMigrationScope	Bash task · Folders {0} · Exclusion patterns {1} · Databases {2}	Задание Bash · Папок {0} · Масок исключения {1} · Баз данных {2}
+SnapshotMigrationSelected	{0} selected	выбрано {0}
+SnapshotMigrationAll	all available	все доступные
+SnapshotMigrationExcept	all available except {0}	все доступные, кроме {0}
+SnapshotMigrationUnknown	The Bash task does not specify which folders the server provides. Check its configuration.	Список папок задания Bash не сохранён. Проверьте конфигурацию на сервере.
+SnapshotMigrationConsent	I understand that this backup may differ from the Bash backup.	Я понимаю, что состав новой копии может отличаться от копии Bash.
 SnapshotDraft	{0} · snapshot	{0} · снимок
 SnapshotPlan	Review snapshot task	Проверка задания со снимком
 SnapshotExecutor	Receiving computer · {0}	Исполнитель · {0}

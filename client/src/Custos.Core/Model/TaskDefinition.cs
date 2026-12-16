@@ -32,6 +32,10 @@ public sealed class TaskDefinition
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public ApplicationReference? Application { get; set; }
 
+    /// <summary>Machine-local database approval reference. An id alone never authorizes a run.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? WorkspaceDatabaseId { get; set; }
+
     public DateTimeOffset? UpdatedAt { get; set; }
 
     /// <summary><c>local:DOMAIN\user</c> or <c>server:login</c>.</summary>
@@ -243,6 +247,10 @@ public sealed class RemoteDatabaseChoice
 public sealed class TaskDatabaseServer
 {
     public string Id { get; set; } = TaskDefinition.NewId();
+
+    /// <summary>Identity of the local socket instance checked by the agent for a workspace database plan.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? WorkspaceInstanceId { get; set; }
 
     /// <summary>One of <see cref="DbEngines"/>.</summary>
     public string Engine { get; set; } = DbEngines.MySql;

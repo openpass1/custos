@@ -16,7 +16,7 @@ final class Workspace
 {
     private const JSON = JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR;
     private const TTL = 300;
-    public const RIGHTS = ['browse', 'check', 'helper', 'run'];
+    public const RIGHTS = ['browse', 'check', 'helper', 'run', 'database', 'run_database'];
 
     public function __construct(private readonly Db $db)
     {
@@ -39,7 +39,7 @@ final class Workspace
     /** A workspace grant ID is local to the executor. Never let the general editor carry or clone it. */
     public static function protectedDefinition(array $task): bool
     {
-        if (isset($task['workspace_helper'])) {
+        if (isset($task['workspace_helper']) || self::databaseReference($task)) {
             return true;
         }
         foreach ((array) ($task['sources'] ?? []) as $source) {
@@ -50,9 +50,47 @@ final class Workspace
         return false;
     }
 
+    /** Match all protected markers recognised by the client, including partial imports. */
+    public static function databaseReference(array $task): bool
+    {
+        $keys = ['workspace_database', 'workspace_database_id', 'workspace_instance_id', 'workspacedatabaseid', 'workspaceinstanceid'];
+        // Check the original keys separately. Folding an entire object first can let one alias hide another.
+        foreach ($task as $key => $value) {
+            $key = strtolower((string) $key);
+            if ($value !== null && in_array($key, $keys, true)) {
+                return true;
+            }
+            if ($key === 'db_servers' || $key === 'dbservers') {
+                foreach ((array) $value as $server) {
+                    if (array_intersect($keys, array_map('strtolower', array_keys((array) $server)))) {
+                        return true;
+                    }
+                }
+            }
+        }
+        return false;
+    }
+
     public static function protectedTask(?array $task): bool
     {
         return self::protectedDefinition($task['def'] ?? json_decode($task['data'] ?? '{}', true) ?? []);
+    }
+
+    /** Only an explicit, unambiguous projection can opt in to file restore and dedicated run controls. */
+    public static function databaseTask(?array $task): bool
+    {
+        $definition = $task['def'] ?? json_decode($task['data'] ?? '{}', true) ?? [];
+        return ($definition['workspace_database'] ?? null) === true
+            && !isset($definition['workspace_helper']) && !isset($definition['application']);
+    }
+
+    public static function capability(string $ability): string
+    {
+        return match ($ability) {
+            'run' => 'helper',
+            'run_database' => 'database',
+            default => $ability,
+        };
     }
 
     public static function revokeUser(Db $db, int $userId): void
@@ -79,7 +117,8 @@ final class Workspace
         if ($agent['status'] !== 'approved' || !Agents::isLinux($agent)) {
             return null;
         }
-        $row = $this->db->one('SELECT u.workspace_owner, u.auth_epoch, a.browse, a.check_store, a.helper, a.run_helper, a.revision, a.lease
+        $row = $this->db->one('SELECT u.workspace_owner, u.auth_epoch, a.browse, a.check_store, a.helper, a.run_helper,
+            a.manage_database, a.run_database, a.revision, a.lease
             FROM users u LEFT JOIN workspace_access a ON a.user_id = u.id AND a.agent_id = ?
             WHERE u.id = ? AND u.disabled = 0' . ($lock ? ' FOR UPDATE' : ''), [$agent['id'], $userId]);
         if (!$row) {
@@ -92,8 +131,9 @@ final class Workspace
             return null;
         }
         $rights = [];
-        foreach (['browse' => 'browse', 'check' => 'check_store', 'helper' => 'helper', 'run' => 'run_helper'] as $ability => $field) {
-            $rights[$ability] = ($caps[$ability === 'run' ? 'helper' : $ability] ?? false) && ($owner || $row[$field]);
+        foreach (['browse' => 'browse', 'check' => 'check_store', 'helper' => 'helper', 'run' => 'run_helper',
+            'database' => 'manage_database', 'run_database' => 'run_database'] as $ability => $field) {
+            $rights[$ability] = ($caps[self::capability($ability)] ?? false) && ($owner || $row[$field]);
         }
         if (!$owner && !in_array(true, $rights, true)) {
             return null;
@@ -110,6 +150,9 @@ final class Workspace
             'plan', 'save' => $rights['helper'] && $rights['check'],
             'review', 'approve' => $rights['helper'] && $rights['run'],
             'run' => $rights['run'],
+            'dbdiscover', 'dbinspect' => $rights['database'],
+            'dbtrial', 'dbrun', 'dbstop' => $rights['database'] && $rights['run_database'],
+            'dbplan', 'dbsave' => $rights['database'] && $rights['check'],
             default => false,
         };
     }
@@ -150,7 +193,8 @@ final class Workspace
 
     public function delegates(string $agentId, string $revision): array
     {
-        return $this->db->all('SELECT u.id, u.login, a.browse, a.check_store AS `check`, a.helper, a.run_helper AS run
+        return $this->db->all('SELECT u.id, u.login, a.browse, a.check_store AS `check`, a.helper, a.run_helper AS run,
+            a.manage_database AS `database`, a.run_database
             FROM users u LEFT JOIN workspace_access a ON a.user_id = u.id AND a.agent_id = ? AND a.revision = ?
             WHERE u.disabled = 0 AND u.workspace_owner = 0 ORDER BY u.login', [$agentId, $revision]);
     }
@@ -160,10 +204,12 @@ final class Workspace
         $this->db->transaction(function () use ($agentId, $actor, $revision, $userId, $rights) {
             $access = $this->authorize($agentId, $actor, $revision);
             if (!$access['owner'] || array_diff($rights, array_keys(array_filter($access['rights'])))
+                || (in_array('run_database', $rights, true) && !in_array('database', $rights, true))
                 || !$this->db->value('SELECT id FROM users WHERE id = ? AND disabled = 0 AND workspace_owner = 0 FOR UPDATE', [$userId])) {
                 throw new \DomainException('workspace.denied');
             }
-            $previous = $this->db->one('SELECT revision, browse, check_store AS `check`, helper, run_helper AS run
+            $previous = $this->db->one('SELECT revision, browse, check_store AS `check`, helper, run_helper AS run,
+                manage_database AS `database`, run_database
                 FROM workspace_access WHERE agent_id = ? AND user_id = ? FOR UPDATE', [$agentId, $userId]);
             if ($previous && $previous['revision'] === $revision
                 && array_values(array_filter(self::RIGHTS, fn($k) => $previous[$k])) === array_values($rights)) {
@@ -172,20 +218,22 @@ final class Workspace
             $this->db->exec('DELETE FROM workspace_access WHERE agent_id = ? AND user_id = ?', [$agentId, $userId]);
             self::invalidate($this->db, $agentId, $userId);
             if ($rights !== []) {
-                $this->db->exec('INSERT INTO workspace_access (agent_id, user_id, revision, lease, browse, check_store, helper, run_helper)
-                    VALUES (?, ?, ?, ?, ?, ?, ?, ?)', [$agentId, $userId, $revision, bin2hex(random_bytes(16)), ...array_map(fn($k) => in_array($k, $rights, true), self::RIGHTS)]);
+                $this->db->exec('INSERT INTO workspace_access (agent_id, user_id, revision, lease, browse, check_store,
+                    helper, run_helper, manage_database, run_database) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+                    [$agentId, $userId, $revision, bin2hex(random_bytes(16)), ...array_map(fn($k) => in_array($k, $rights, true), self::RIGHTS)]);
             }
         });
     }
 
-    private function helperTask(string $agentId, array $payload): bool
+    private function matchesTask(string $agentId, array $payload): bool
     {
-        $id = $payload['helper']['task_id'] ?? null;
+        $id = $payload['helper']['task_id'] ?? $payload['database']['task_id'] ?? null;
         if ($id === null) {
             return true;
         }
         $task = $this->db->one('SELECT data FROM tasks WHERE agent_id = ? AND id = ? AND deleted = 0', [$agentId, $id]);
-        return $task !== null && (json_decode($task['data'], true)['workspace_helper'] ?? null) === true;
+        return isset($payload['database']) ? self::databaseTask($task)
+            : $task !== null && (json_decode($task['data'], true)['workspace_helper'] ?? null) === true;
     }
 
     public function queue(string $agentId, array $actor, string $action, array $form): string
@@ -218,31 +266,36 @@ final class Workspace
                 }
             }
             $payload = WorkspaceProtocol::request($action, $form, $parent);
+            $scope = isset($payload['database']) ? 'database' : 'helper';
             if ($action === 'plan' && $payload['helper']['hour'] >= 0 && !$access['rights']['run']) {
                 throw new \DomainException('workspace.denied');
             }
-            if (isset($payload['helper'])) {
-                $payload['helper']['operator_id'] = self::operator($agentId, $userId, $access);
+            if (($action === 'dbplan' && $payload['database']['hour'] >= 0
+                || $action === 'dbsave' && $parent['payload']['database']['hour'] >= 0) && !$access['rights']['run_database']) {
+                throw new \DomainException('workspace.denied');
             }
-            if (!$this->helperTask($agentId, $payload)) {
+            if (isset($payload[$scope])) {
+                $payload[$scope]['operator_id'] = self::operator($agentId, $userId, $access);
+            }
+            if (!$this->matchesTask($agentId, $payload)) {
                 throw new \DomainException('workspace.denied');
             }
             if ($this->db->value("SELECT id FROM commands WHERE agent_id = ? AND created_by = ? AND kind LIKE 'workspace.%'
                 AND status IN ('queued','delivered') AND expires_at > ? LIMIT 1 FOR UPDATE", [$agentId, $userId, Time::now()])) {
                 throw new \DomainException('workspace.busy');
             }
-            $kind = isset($payload['helper']) ? 'workspace.helper' : 'workspace.' . $action;
+            $kind = 'workspace.' . (isset($payload[$scope]) ? $scope : $action);
             $id = Crypto::uuid4();
             $this->db->exec('INSERT INTO commands
-                (id, agent_id, kind, payload, created_by, created_by_login, created_at, expires_at, workspace_request, workspace_digest)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)', [$id, $agentId, $kind, json_encode($payload, self::JSON),
-                    $userId, $actor['login'], Time::now(), Time::db(time() + self::TTL), $request, $digest]);
-            if ($parent) {
-                if ($parent['payload']['helper']['operator_id'] !== $payload['helper']['operator_id']) {
-                    throw new \DomainException('workspace.stale');
-                }
+                (id, agent_id, kind, payload, created_by, created_by_login, created_at, expires_at, workspace_request, workspace_digest, workspace_parent)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)', [$id, $agentId, $kind, json_encode($payload, self::JSON),
+                    $userId, $actor['login'], Time::now(), Time::db(time() + self::TTL), $request, $digest, $parent['id'] ?? null]);
+            if ($parent && ($parent['payload'][$scope]['operator_id'] ?? null) !== $payload[$scope]['operator_id']) {
+                throw new \DomainException('workspace.stale');
+            }
+            if ($parent && ($scope === 'helper' || $action === 'dbsave')) {
                 // A browser cannot provide or reuse a service-side approval token.
-                unset($parent['result']['helper']['confirmation'], $parent['result']['helper']['host_key_sha256']);
+                unset($parent['result'][$scope]['confirmation'], $parent['result']['helper']['host_key_sha256']);
                 $this->db->exec('UPDATE commands SET result_data = ? WHERE id = ?', [json_encode($parent['result'], self::JSON), $parent['id']]);
             }
             return $id;
@@ -251,15 +304,21 @@ final class Workspace
 
     private static function operator(string $agentId, int $userId, array $access): string
     {
-        return hash('sha256', json_encode([$agentId, $userId, $access['epoch'], $access['revision'], $access['rights'], $access['lease']], self::JSON));
+        $rights = $access['rights'];
+        if (!$rights['database'] && !$rights['run_database']) {
+            // Existing Helper confirmations must survive a panel-only upgrade.
+            unset($rights['database'], $rights['run_database']);
+        }
+        return hash('sha256', json_encode([$agentId, $userId, $access['epoch'], $access['revision'], $rights, $access['lease']], self::JSON));
     }
 
     private function permitted(array $agent, array $row, array $payload): bool
     {
         $access = $this->access($agent, (int) $row['created_by'], true);
+        $scope = isset($payload['database']) ? 'database' : 'helper';
         return $access && $access['revision'] !== '' && $access['revision'] === ($payload['revision'] ?? null)
             && self::allowed($access['rights'], WorkspaceProtocol::action($row['kind'], $payload))
-            && (!isset($payload['helper']) || $payload['helper']['operator_id'] === self::operator($agent['id'], (int) $row['created_by'], $access));
+            && (!isset($payload[$scope]) || $payload[$scope]['operator_id'] === self::operator($agent['id'], (int) $row['created_by'], $access));
     }
 
     /** Called under the same transaction as the ordinary queue. A lost response only replays the original UUID. */
@@ -272,7 +331,7 @@ final class Workspace
         foreach ($rows as $row) {
             $payload = json_decode($row['payload'], true);
             if (!$heartbeat || $heartbeat !== json_decode($agent['workspace'] ?? 'null', true)
-                || !$this->permitted($agent, $row, $payload) || !$this->helperTask($agentId, $payload)) {
+                || !$this->permitted($agent, $row, $payload) || !$this->matchesTask($agentId, $payload)) {
                 $this->db->exec("UPDATE commands SET status = 'cancelled', payload = '{}', result_at = ? WHERE id = ?", [Time::now(), $row['id']]);
                 continue;
             }
@@ -300,10 +359,29 @@ final class Workspace
                 throw new InvalidInput('workspace approval was withdrawn');
             }
             $data = WorkspaceProtocol::result($row['kind'], $payload, $status, $input->raw('workspace'));
-            unset($payload['helper']['confirmation']);
-            $this->db->exec('UPDATE commands SET status = ?, result_data = ?, result_at = ?, payload = ? WHERE id = ?',
-                [$status, json_encode($data, self::JSON), Time::now(), json_encode($payload, self::JSON), $id]);
+            if (isset($data['database']['instance'])) {
+                $prior = $this->db->value("SELECT result_data FROM commands WHERE id = ? AND agent_id = ?
+                    AND created_by = ? AND restore_obsolete = 0 AND kind = 'workspace.database' AND status = 'done'",
+                    [$row['workspace_parent'], $agentId, $row['created_by']]);
+                WorkspaceDatabase::verifySelection($data['database'], json_decode($prior ?? 'null', true)['database'] ?? []);
+            }
+            unset($payload['helper']['confirmation'], $payload['database']['confirmation']);
+            $this->db->exec('UPDATE commands SET status = ?, result_data = ?, result_at = ?, payload = ?, task_id = ? WHERE id = ?',
+                [$status, json_encode($data, self::JSON), Time::now(), json_encode($payload, self::JSON), $data['database']['task_id'] ?? null, $id]);
         });
+    }
+
+    /** A task detail may link to the original operator's plan. Never expose it to other viewers of the same run. */
+    public function databasePlan(string $agentId, string $taskId, int $userId, ?array $access): ?string
+    {
+        if (!$access || !self::allowed($access['rights'], 'dbplan')) {
+            return null;
+        }
+        $id = $this->db->value("SELECT workspace_parent FROM commands WHERE agent_id = ? AND task_id = ?
+            AND created_by = ? AND kind = 'workspace.database' AND status = 'done' AND restore_obsolete = 0
+            ORDER BY queue_sequence DESC LIMIT 1", [$agentId, $taskId, $userId]);
+        $plan = $id ? $this->operation($agentId, $userId, $access, $id) : null;
+        return ($plan['action'] ?? '') === 'dbplan' ? $id : null;
     }
 
     private function visible(array $row, array $access): ?array
@@ -317,7 +395,7 @@ final class Workspace
             $row['status'] = 'expired';
         }
         $row['action'] = $action;
-        unset($payload['helper']['confirmation']);
+        unset($payload['helper']['confirmation'], $payload['database']['confirmation']);
         $row['payload'] = $payload;
         $row['result'] = json_decode($row['result_data'] ?? 'null', true);
         unset($row['result_data']);

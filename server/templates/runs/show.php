@@ -21,7 +21,7 @@ use Custos\Domain\Agents;
 <?php endif ?>
 
 <?php if ($run['error_message'] !== null && $run['error_message'] !== ''): ?>
-    <div class="flash flash-error"><?= e($run['error_message']) ?></div>
+    <div class="flash flash-error"><?= e(run_message($run['error_message'])) ?></div>
 <?php endif ?>
 
 <div class="columns">
@@ -65,20 +65,22 @@ use Custos\Domain\Agents;
 </div>
 
 <?php if ($destinations !== []): ?>
+    <?php $databaseRun = \Custos\Domain\Workspace::databaseTask(['data' => $run['task_data']]); ?>
     <section class="panel">
         <h2><?= e(t('run.destinations')) ?></h2>
         <div class="table-wrap">
             <table>
                 <thead><tr>
                     <th><?= e(t('run.destination')) ?></th><th><?= e(t('runs.col.status')) ?></th>
-                    <th><?= e(t('run.set')) ?></th><th class="num"><?= e(t('run.bytes')) ?></th><th><?= e(t('run.error')) ?></th>
+                    <?php if (!$databaseRun): ?><th><?= e(t('run.set')) ?></th><?php endif ?>
+                    <th class="num"><?= e(t('run.bytes')) ?></th><th><?= e(t('run.error')) ?></th>
                 </tr></thead>
                 <tbody>
                 <?php foreach ($destinations as $d): ?>
                     <tr>
-                        <td class="mono"><?= e($destinationInfo[$d['destination_id']] ?? $d['destination_id']) ?></td>
+                        <td class="mono"><?= e($databaseRun ? ($d['set_name'] ?? '—') : ($destinationInfo[$d['destination_id']] ?? $d['destination_id'])) ?></td>
                         <td><?= badge($d['status']) ?></td>
-                        <td><?= e($d['set_name'] ?? '—') ?></td>
+                        <?php if (!$databaseRun): ?><td><?= e($d['set_name'] ?? '—') ?></td><?php endif ?>
                         <td class="num"><?= e(fmt_bytes($d['bytes'])) ?></td>
                         <td><?= e($d['error'] ?? '') ?></td>
                     </tr>

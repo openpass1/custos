@@ -115,6 +115,18 @@ public sealed class ServerLinkInfo
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? WorkspaceMode { get; set; }
 
+    /// <summary>A new CLI checks support before changing a grant on an older running service.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool WorkspaceDatabaseSupported { get; set; }
+
+    public static string GrantedMode(bool helper, bool database) => (helper, database) switch
+    {
+        (true, true) => "helper+database",
+        (false, true) => "database",
+        (true, false) => "helper",
+        _ => "folders",
+    };
+
     /// <summary>One of <see cref="ServerLinkStates"/>.</summary>
     public string State { get; set; } = ServerLinkStates.Off;
 
@@ -255,6 +267,10 @@ public sealed class QueuedRun
     /// <summary>Executor permission at enqueue time. A normal entry cannot turn into a snapshot job.</summary>
     [JsonIgnore]
     public (int Revision, string Connection)? HelperPermission { get; init; }
+
+    /// <summary>Bind the scheduled or requested database export to the approved revision at enqueue.</summary>
+    [JsonIgnore]
+    public (int Revision, string PlanId)? DatabasePermission { get; init; }
 
     /// <summary>Only an individual admin request can consume a change approval.</summary>
     [JsonIgnore]
@@ -969,6 +985,9 @@ public sealed class ServerConnectRequest
 
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public bool? WorkspaceHelper { get; set; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public bool? WorkspaceDatabase { get; set; }
 
     public string ServerUrl { get; set; } = string.Empty;
 

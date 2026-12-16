@@ -6,12 +6,15 @@ use Custos\Domain\Agents;
 
 $taskUrl = '/agents/' . $agent['id'] . '/tasks/' . $task['id'];
 $restoreUrl = $taskUrl . '/backup-restore';
+$database = \Custos\Domain\Workspace::databaseTask($task);
 ?>
 <p class="crumbs"><a href="<?= e(url('/tasks')) ?>" data-list-return><?= e(t('tasks.list.link')) ?></a> ·
     <a href="<?= e(url('/agents/' . $agent['id'])) ?>"><?= e(Agents::name($agent)) ?></a> ›
     <a href="<?= e(url($taskUrl)) ?>"><?= e($task['name']) ?></a></p>
 <h1><?= e(t('restore.title')) ?></h1>
-<p><?= e(t('restore.intro')) ?></p>
+<?php if ($database): ?>
+    <p class="alert alert-info"><?= e(t('workspace.db_restore_hint')) ?></p>
+<?php else: ?><p><?= e(t('restore.intro')) ?></p><?php endif ?>
 
 <section class="panel" data-part="restore-sets">
     <h2><?= e(t('restore.sets')) ?></h2>
@@ -31,6 +34,22 @@ $restoreUrl = $taskUrl . '/backup-restore';
                 <form method="post" class="stack" action="<?= e(url($restoreUrl . '/start')) ?>"
                       data-confirm="<?= e(t('restore.confirm.start')) ?>">
                     <?= csrf_field() ?><input type="hidden" name="list_id" value="<?= e($list['id']) ?>">
+                    <?php if ($database): ?>
+                    <fieldset class="workspace-db-restore">
+                        <legend><?= e(t('restore.select')) ?></legend>
+                        <?php foreach ($listData['sets'] as $key => $set): ?>
+                            <?php $store = isset($set['destination_number']) ? '#' . $set['destination_number']
+                                : ($destinations[$set['destination_id']] ?? '—'); ?>
+                            <label class="check">
+                                <input type="radio" name="set" value="<?= e($key) ?>" required>
+                                <span>
+                                    <strong><?= e(fmt_time($set['started_at'])) ?> · <?= e(t('restore.destination', ['id' => $store])) ?></strong>
+                                    <br><?= e($set['name']) ?> · <?= e(t('restore.storage.' . $set['storage'])) ?> · <?= e(fmt_bytes($set['bytes'])) ?>
+                                </span>
+                            </label>
+                        <?php endforeach ?>
+                    </fieldset>
+                    <?php else: ?>
                     <label><?= e(t('restore.select')) ?>
                         <select name="set" required>
                             <option value=""><?= e(t('restore.select')) ?></option>
@@ -42,6 +61,7 @@ $restoreUrl = $taskUrl . '/backup-restore';
                             <?php endforeach ?>
                         </select>
                     </label>
+                    <?php endif ?>
                     <button type="submit"><?= icon('restore') ?><?= e(t('restore.start')) ?></button>
                 </form>
             <?php endif ?>

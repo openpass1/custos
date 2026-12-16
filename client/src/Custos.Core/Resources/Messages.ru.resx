@@ -2410,4 +2410,19 @@
   <data name="RemoteDbDumpFailed" xml:space="preserve">
     <value>custos-helper не подтвердил полноту выгрузки. Проверьте утилиты СУБД и права доступа на сервере.</value>
   </data>
+  <data name="WorkspaceDbProtected" xml:space="preserve">
+    <value>Для этого задания с базами данных нужен новый план в панели управления. Импорт и экспорт недоступны.</value>
+  </data>
+  <data name="WorkspaceDbPermission" xml:space="preserve">
+    <value>План копирования баз или разрешение на машине изменились. Проверьте подключение и подтвердите новый план.</value>
+  </data>
+  <data name="WorkspaceDbSource" xml:space="preserve">
+    <value>Не удалось подтвердить выбранные базы. Проверьте экземпляр, локальный доступ и программы выгрузки.</value>
+  </data>
+  <data name="WorkspaceDbStorage" xml:space="preserve">
+    <value>Не удалось подтвердить папку или том. Проверьте подключение диска и разрешённые назначения.</value>
+  </data>
+  <data name="WorkspaceDbFailed" xml:space="preserve">
+    <value>Не удалось проверить всю копию. Сверьте результаты по базам и назначениям, затем журнал агента.</value>
+  </data>
 </root>

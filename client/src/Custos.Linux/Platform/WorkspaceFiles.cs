@@ -21,9 +21,9 @@ internal static partial class WorkspaceFiles
 
     internal static string Hash(string value) => Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(value)));
 
-    internal static WorkspaceGrant? CreateGrant(string url, string? fingerprint, List<string>? roots, bool helper, bool editable)
+    internal static WorkspaceGrant? CreateGrant(string url, string? fingerprint, List<string>? roots, bool helper, bool editable, bool database = false)
     {
-        if (roots is not { Count: <= 8 } || (roots.Count == 0 ? helper : !editable) || fingerprint is not { Length: 16 }
+        if (roots is not { Count: <= 8 } || (roots.Count == 0 ? helper || database : !editable) || fingerprint is not { Length: 16 }
             || !fingerprint.All(Uri.IsHexDigit) || !Uri.TryCreate(url, UriKind.Absolute, out var panel)
             || panel.Scheme != Uri.UriSchemeHttps || panel.UserInfo.Length != 0)
         {
@@ -45,7 +45,7 @@ internal static partial class WorkspaceFiles
             }
 
             anchors.Sort((x, y) => string.CompareOrdinal(x.Path, y.Path));
-            return new WorkspaceGrant(Guid.NewGuid().ToString("N"), url, fingerprint, helper, anchors, Revoked: anchors.Count == 0);
+            return new WorkspaceGrant(Guid.NewGuid().ToString("N"), url, fingerprint, helper, anchors, Revoked: anchors.Count == 0, Database: database);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {

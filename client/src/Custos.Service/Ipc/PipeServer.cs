@@ -511,7 +511,8 @@ internal sealed class PipeServer(ServiceInfo info, AgentService agent, AgentEven
             PipeProtocol.Methods.TaskSave =>
                 PipeMessage.Success(id, new TaskSaveResult { Task = agent.SaveTask(request.GetData(json.TaskSaveRequest), user, identity.Sid) }, json.TaskSaveResult),
             PipeProtocol.Methods.TaskDelete =>
-                Ok(id, agent.DeleteTask(request.GetData(json.TaskRequest).TaskId, user, identity.IsAdmin)),
+                Ok(id, agent.DeleteTask(request.GetData(json.TaskRequest).TaskId, user,
+                    allowApplication: identity.IsAdmin, allowWorkspaceDatabase: identity.IsAdmin)),
             PipeProtocol.Methods.TasksImport =>
                 Ok(id, Import(identity, request.GetData(json.TasksImportRequest))),
             PipeProtocol.Methods.TasksEnable =>
@@ -610,7 +611,8 @@ internal sealed class PipeServer(ServiceInfo info, AgentService agent, AgentEven
     }
 
     private PipeMessage ServerConnect(long id, ServerConnectRequest request, string user) =>
-        Ok(id, agent.ConnectServer(request.ServerUrl, request.Code, user, request.WorkspaceRoots, request.WorkspaceHelper));
+        Ok(id, agent.ConnectServer(request.ServerUrl, request.Code, user, request.WorkspaceRoots, request.WorkspaceHelper,
+            request.WorkspaceDatabase));
 
     private static PipeMessage Ok(long id, OkResult result) => PipeMessage.Success(id, result, IpcJsonContext.Default.OkResult);
 

@@ -188,7 +188,7 @@ public sealed partial class ConfigStore
     /// <param name="updatedBy"><c>local:DOMAIN\user</c> (A.9).</param>
     /// <exception cref="ConfigException">The task is not valid, or was changed meanwhile.</exception>
     public TaskChange SaveTask(TaskDefinition task, int? baseRevision, string updatedBy, DateTimeOffset now) =>
-        SaveTaskCore(task, baseRevision, updatedBy, now, application: false);
+        SaveTaskCore(task, baseRevision, updatedBy, now, TaskAuthority.Ordinary);
 
     // Only the local application approval endpoint calls this. The task left on disk deliberately
     // has no executable sources. Even a client ignoring the reference refuses an empty task.
@@ -216,17 +216,27 @@ public sealed partial class ConfigStore
             {
                 throw new ConfigException(Messages.NotAllowed);
             }
-            return SaveTaskCore(task, baseRevision, updatedBy, now, application: true);
+            return SaveTaskCore(task, baseRevision, updatedBy, now, TaskAuthority.Application);
         }
     }
 
     // Both preview and commit take this path under _lock. Only a fresh approval can change
     // a protected task. In particular removing the reference from the submitted copy is not an edit.
-    private (TaskDefinition Copy, TaskDefinition? Existing) PrepareTask(TaskDefinition task, int? baseRevision, bool application, bool snapshot)
+    private (TaskDefinition Copy, TaskDefinition? Existing) PrepareTask(TaskDefinition task, int? baseRevision, TaskAuthority authority)
     {
+        if (!MatchesAuthority(task, authority))
+        {
+            throw ProtectedTaskError(task);
+        }
         var copy = task.Clone();
+        if (authority == TaskAuthority.WorkspaceDatabase && !WorkspaceDatabasePolicy.IsTask(copy))
+        {
+            // Legacy normalization fixes missing or duplicate ids and removes empty database names.
+            // A reviewed database selection must already be unambiguous before any such repairs.
+            throw new ConfigException(Messages.NotAllowed);
+        }
         Normalize(copy);
-        Validate(copy, application: application, snapshot: snapshot);
+        Validate(copy, authority: authority);
         var existing = Find(copy.Id);
         if (existing is not null && baseRevision is null)
         {
@@ -246,13 +256,13 @@ public sealed partial class ConfigStore
         return (copy, existing);
     }
 
-    private TaskChange SaveTaskCore(TaskDefinition task, int? baseRevision, string updatedBy, DateTimeOffset now, bool application,
+    private TaskChange SaveTaskCore(TaskDefinition task, int? baseRevision, string updatedBy, DateTimeOffset now, TaskAuthority authority,
         Action<TaskDefinition>? beforeWrite = null)
     {
         ArgumentNullException.ThrowIfNull(task);
         lock (_lock)
         {
-            var (copy, existing) = PrepareTask(task, baseRevision, application, snapshot: beforeWrite is not null);
+            var (copy, existing) = PrepareTask(task, baseRevision, authority);
             copy.Revision = (existing?.Revision ?? 0) + 1;
             copy.UpdatedAt = Truncate(now);
             copy.UpdatedBy = updatedBy;
@@ -283,7 +293,7 @@ public sealed partial class ConfigStore
 
     /// <summary>Removes a task. Its copies in the destinations stay where they are.</summary>
     /// <returns>The removed task, or null if there was none.</returns>
-    public TaskDefinition? DeleteTask(string taskId, bool allowApplication = false)
+    public TaskDefinition? DeleteTask(string taskId, bool allowApplication = false, bool allowWorkspaceDatabase = false)
     {
         lock (_lock)
         {
@@ -293,9 +303,10 @@ public sealed partial class ConfigStore
                 return null;
             }
 
-            if (IsProtected(existing) && !allowApplication)
+            if (IsWorkspaceDatabaseTask(existing) ? !allowWorkspaceDatabase || existing.Id != taskId
+                : IsProtected(existing) && !allowApplication)
             {
-                throw new ConfigException(Messages.NotAllowed);
+                throw ProtectedTaskError(existing);
             }
             WriteTasks([.. _tasks.Tasks.Where(t => !ReferenceEquals(t, existing))]);
             return existing.Clone();
@@ -354,6 +365,10 @@ public sealed partial class ConfigStore
             var imported = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             foreach (var task in tasks)
             {
+                if (IsWorkspaceDatabaseTask(task))
+                {
+                    throw new ConfigException(Messages.WorkspaceDbProtected);
+                }
                 var copy = task.Clone();
                 Normalize(copy);
                 Validate(copy, known);
@@ -726,9 +741,9 @@ public sealed partial class ConfigStore
         return kinds;
     }
 
-    private void Validate(TaskDefinition task, Dictionary<string, string>? knownCredentials = null, bool application = false, bool snapshot = false)
+    private void Validate(TaskDefinition task, Dictionary<string, string>? knownCredentials = null, TaskAuthority authority = TaskAuthority.Ordinary)
     {
-        ValidateAuthority(task, application, snapshot);
+        ValidateAuthority(task, authority);
 
         if (string.IsNullOrWhiteSpace(task.Name))
         {

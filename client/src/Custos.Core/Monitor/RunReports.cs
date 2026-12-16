@@ -114,6 +114,44 @@ public static class RunReports
         return report;
     }
 
+    /// <summary>Machine status is visible beyond the operator who may list databases.
+    /// Keep a position in the selected list and statistics, without names, paths, SQL or stderr.</summary>
+    public static RunFinishBody FinishWorkspaceDatabase(RunRecord record, BackupResult result, TaskDefinition task)
+    {
+        ArgumentNullException.ThrowIfNull(record);
+        ArgumentNullException.ThrowIfNull(task);
+        var report = Finish(record, result, null, application: true);
+        if (task.DbServers is [var server] && DbEngines.IsSqlDump(server.Engine))
+        {
+            var databases = new List<FinishDatabase>();
+            foreach (var dump in record.Databases)
+            {
+                int index = server.Include.FindIndex(name => name == dump.Name);
+                if (dump.Engine == server.Engine && index is >= 0 and < 64)
+                {
+                    databases.Add(new FinishDatabase
+                    {
+                        Engine = server.Engine, Name = FormattableString.Invariant($"#{index + 1}"), Bytes = dump.Bytes, Ok = dump.Ok,
+                    });
+                }
+            }
+            report.Databases = databases.Count == 0 ? null : databases;
+        }
+        foreach (var target in report.Destinations)
+        {
+            int index = task.Destinations.FindIndex(d => d.Id == target.DestinationId);
+            target.SetName = index is >= 0 and < 4 ? FormattableString.Invariant($"#{index + 1}") : null;
+        }
+        if (report.Status is RunStatuses.Warning or RunStatuses.Error)
+        {
+            report.ErrorMessage = record.ErrorMessage == Messages.WorkspaceDbPermission ? "workspace_database:permission"
+                : record.ErrorMessage == Messages.WorkspaceDbStorage ? "workspace_database:storage"
+                : record.ErrorMessage == Messages.WorkspaceDbSource ? "workspace_database:source"
+                : "workspace_database:failed";
+        }
+        return report;
+    }
+
     /// <summary>The last lines of a text file, or null if it cannot be read.</summary>
     public static string? Tail(string file, int lines)
     {

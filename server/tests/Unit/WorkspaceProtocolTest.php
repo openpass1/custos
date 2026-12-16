@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Custos\Tests\Unit;
 
 use Custos\Domain\InvalidInput;
+use Custos\Domain\Workspace;
 use Custos\Domain\WorkspaceProtocol;
 use PHPUnit\Framework\TestCase;
 
@@ -48,8 +49,40 @@ final class WorkspaceProtocolTest extends TestCase
     {
         $caps = ['version' => 1, 'revision' => hash('sha256', 'grant'), 'browse' => true, 'check' => false, 'helper' => false];
         $this->assertSame($caps, WorkspaceProtocol::capabilities($caps + ['path' => '/PRIVATE']));
+        $this->assertSame($caps + ['database' => true], WorkspaceProtocol::capabilities($caps + ['database' => true]));
+        $this->assertNull(WorkspaceProtocol::capabilities($caps + ['database' => 1]));
         foreach ([null, [], ['version' => 2] + $caps, ['browse' => 1] + $caps, ['revision' => ''] + $caps] as $input) {
             $this->assertNull(WorkspaceProtocol::capabilities($input));
         }
+    }
+
+    public function testPartialDatabaseReferencesCannotBecomeOrdinaryTasks(): void
+    {
+        foreach (['workspace_database', 'workspace_database_id', 'WorkspaceDatabaseId',
+            'WORKSPACE_INSTANCE_ID', 'WorkspaceInstanceID'] as $name) {
+            $this->assertTrue(Workspace::protectedDefinition([$name => '']));
+            $this->assertTrue(Workspace::protectedDefinition(['db_servers' => [(object) [$name => 'value']]]));
+            $this->assertFalse(Workspace::databaseTask(['def' => [$name => 'value']]));
+        }
+        $this->assertFalse(Workspace::databaseTask(['def' => ['workspace_database' => true, 'workspace_helper' => true]]));
+        $this->assertTrue(Workspace::protectedDefinition(['workspace_database' => true, 'WORKSPACE_DATABASE' => null]));
+        $this->assertTrue(Workspace::protectedDefinition(['DB_SERVERS' => [['WorkspaceInstanceId' => 'id']], 'db_servers' => []]));
+        $this->assertFalse(Workspace::protectedDefinition(['db_servers' => [['engine' => 'mysql', 'host' => 'existing']]]));
+    }
+
+    public function testManualDatabasePlanHasNoNextRunOrUnselectedDestinations(): void
+    {
+        $revision = hash('sha256', 'grant');
+        $instance = ['id' => hash('sha256', 'mysql'), 'engine' => 'mysql', 'version' => '8.4.0', 'port' => 3306, 'ready' => true];
+        $id = hash('sha256', 'database');
+        $payload = ['revision' => $revision, 'database' => ['action' => 'plan', 'instance_id' => $instance['id'],
+            'ids' => [$id], 'name' => 'Night', 'hour' => -1, 'format' => 'none', 'destinations' => ['/1', '/2', '/3', '/4']]];
+        $result = ['revision' => $revision, 'database' => ['ok' => true, 'instance' => $instance,
+            'databases' => [['id' => $id, 'name' => 'Пример 1С']], 'zone' => 'Etc/UTC', 'free_bytes' => [0, 0, 1024, 1024],
+            'name' => 'Night', 'hour' => -1, 'format' => 'none', 'destinations' => ['/1', '/2', '/3', '/4'], 'confirmation' => str_repeat('a', 32)]];
+        $this->assertSame($result, WorkspaceProtocol::result('workspace.database', $payload, 'done', $result));
+        $result['database']['next_utc'] = '2027-01-01T22:00:00Z';
+        $this->expectException(InvalidInput::class);
+        WorkspaceProtocol::result('workspace.database', $payload, 'done', $result);
     }
 }

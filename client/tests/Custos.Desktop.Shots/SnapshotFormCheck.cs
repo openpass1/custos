@@ -3,6 +3,9 @@ using Avalonia.Interactivity;
 using Avalonia.VisualTree;
 using Custos.Core.Ipc;
 using Custos.Core.Model;
+#if !CUSTOS_MAC
+using Custos.Core.Remote;
+#endif
 using Custos.Gui;
 
 #if CUSTOS_MAC
@@ -22,8 +25,26 @@ internal static class SnapshotFormCheck
         var old = new TaskSource
         {
             Kind = SourceKinds.Ssh, Host = "files.example.org", Port = 2222, HostKeySha256 = "old", CredentialId = "old",
-            Helper = new RemoteHelperSettings { Roots = ["/srv/projects"], DbEngines = [DbEngines.MariaDb] },
+            User = "custos", Preset = RemotePresets.Custom,
+            Helper = new RemoteHelperSettings
+            {
+                Roots = ["/srv/reports", "/srv/projects", "/srv/wiki"],
+                Excludes = ["/srv/reports/logs", "/srv/projects/*/cache", "/srv/projects/tmp", "/srv/wiki/*.bak"],
+                DbEngines = [DbEngines.MariaDb],
+            },
+            Databases = new RemoteDatabaseChoice
+            {
+                AllDatabases = false,
+                Include = ["mariadb/alpha", "mariadb/bravo", "mariadb/charlie", "mariadb/delta", "mariadb/echo"],
+            },
         };
+#if !CUSTOS_MAC
+        if (!BashRoundTrip(monitor, old))
+        {
+            Console.WriteLine("Bash source: list or database selection changed.");
+            return false;
+        }
+#endif
         var connection = new HelperConnection
         {
             Id = Guid.NewGuid().ToString("N"), Host = old.Host, Port = 2222, Root = "/srv/projects",
@@ -53,6 +74,13 @@ internal static class SnapshotFormCheck
         var dialog = new SnapshotSourceDialog([], old, Send);
         dialog.Show();
         Program.Pump();
+        string scope = Strings.Format(DesktopStrings.SnapshotMigrationScope, 3, 4,
+            Strings.Format(DesktopStrings.SnapshotMigrationSelected, 5));
+        bool Warned() => dialog.Items.OfType<NoteItem>().Any(item => item.IsVisible
+            && item.Text == scope + Environment.NewLine + DesktopStrings.SnapshotMigration);
+        var root = dialog.Items.OfType<TextItem>().Single(t => t.Label == DesktopStrings.SnapshotRoot);
+        bool partial = Warned() && root.Text.Length == 0;
+        root.Text = "/srv/projects";
         capture(dialog, "50-helper-connection");
         var issuer = dialog.Items.OfType<TextItem>().Single(t => t.Label == DesktopStrings.SnapshotPublisher);
         issuer.Text = "123";
@@ -76,6 +104,10 @@ internal static class SnapshotFormCheck
         retry.On = true;
         Press(dialog);
         capture(dialog, "52-helper-ready");
+        partial &= Warned();
+        Press(dialog);
+        partial &= dialog.IsVisible && dialog.Source is null;
+        dialog.Items.OfType<CheckItem>().Single().On = true;
         Press(dialog);
         bool ordered = !dialog.IsVisible && actions.Select(a => a.Action).SequenceEqual(["prepare", "probe", "confirm", "probe", "confirm"])
             && actions.Skip(1).All(a => a.ConnectionId == connection.Id);
@@ -83,9 +115,10 @@ internal static class SnapshotFormCheck
         {
             return false;
         }
-        bool migrated = source.CredentialId == connection.CredentialId && source.Id != old.Id && source.Path == ""
+        bool migrated = partial && source.CredentialId == connection.CredentialId && source.Id != old.Id && source.Path == ""
             && source.Helper is null && source.Databases is null && source.HostKeySha256 == key
-            && old is { CredentialId: "old", HostKeySha256: "old", Helper.Roots.Count: 1 };
+            && old is { CredentialId: "old", HostKeySha256: "old", Helper.Roots.Count: 3, Helper.Excludes.Count: 4,
+                Databases.AllDatabases: false, Databases.Include.Count: 5 };
 
         actions.Clear();
         source.Id = TaskDefinition.NewId();
@@ -101,6 +134,47 @@ internal static class SnapshotFormCheck
             + $"steps={ordered}, migrate={migrated}, reuse={reuse}, editor={editor}, review={review}.");
         return hash && install && separateTrust && blocked && ordered && migrated && reuse && editor && review;
     }
+
+#if !CUSTOS_MAC
+    // Re-open the Bash editor, refresh its inventory (including a new, unselected DB), then save via OK.
+    private static bool BashRoundTrip(ServiceMonitor monitor, TaskSource original)
+    {
+        var context = new EditorContext(monitor);
+        var account = new Credential
+        {
+            Id = original.CredentialId!, Kind = CredentialKinds.SshKey, HasSecret = true,
+            PublicKey = SshKeys.PublicKeyLine(SshKeys.NewSeed(), "fixture"),
+        };
+        context.RememberCredential(account);
+        var dialog = new RemoteSourceDialog(context, original);
+        dialog.Show();
+        Program.Pump();
+        dialog.ShowTest(new RemoteTestResult
+        {
+            Ok = true,
+            Databases = [new RemoteDatabases
+            {
+                Engine = DbEngines.MariaDb, Names = ["alpha", "bravo", "charlie", "delta", "echo", "other"],
+            }],
+        });
+        var databases = dialog.Items.OfType<CheckListItem>().Single().Items;
+        bool checkedNames = databases.Select(d => d.On).SequenceEqual([true, true, true, true, true, false]);
+        bool configured = dialog.BlockText.ReplaceLineEndings("\n").Contains(
+            HelperSetup.Config(original.Helper!, RemotePresets.Custom), StringComparison.Ordinal);
+        Press(dialog);
+        bool saved = !dialog.IsVisible;
+        if (!saved)
+        {
+            dialog.Close();
+        }
+        return checkedNames && configured && saved && dialog.Source is
+            { SnapshotGrantId: null, Helper: { } settings, Databases: { AllDatabases: false } choice }
+            && settings.Roots.SequenceEqual(original.Helper!.Roots)
+            && settings.Excludes.SequenceEqual(original.Helper.Excludes)
+            && settings.DbEngines.SequenceEqual(original.Helper.DbEngines)
+            && choice.Include.SequenceEqual(original.Databases!.Include);
+    }
+#endif
 
     private static bool Editor(ServiceMonitor monitor, HelperConnection connection, TaskSource source, Action<Window, string> capture)
     {

@@ -16,7 +16,7 @@ public sealed partial class ConfigStore
         lock (_lock)
         {
             CheckConfigRevision(expectedConfigRevision);
-            return PrepareTask(task, baseRevision, application: false, snapshot: true).Copy;
+            return PrepareTask(task, baseRevision, TaskAuthority.Snapshot).Copy;
         }
     }
 
@@ -29,7 +29,7 @@ public sealed partial class ConfigStore
         lock (_lock)
         {
             CheckConfigRevision(expectedConfigRevision);
-            return SaveTaskCore(task, baseRevision, updatedBy, now, application: false, beforeWrite);
+            return SaveTaskCore(task, baseRevision, updatedBy, now, TaskAuthority.Snapshot, beforeWrite);
         }
     }
 
@@ -93,34 +93,6 @@ public sealed partial class ConfigStore
     {
         ArgumentNullException.ThrowIfNull(task);
         return task.Sources?.Any(s => s?.SnapshotGrantId is not null) == true;
-    }
-
-    private static bool IsProtected(TaskDefinition task) => task.Application is not null || IsSnapshotTask(task);
-
-    // Called by every task writer, including import and server upsert. Check both sides of the
-    // edit and alternate spellings of the same UUID used by the scheduler and history database.
-    private void ValidateAuthority(TaskDefinition task, bool application, bool snapshot)
-    {
-        var existing = Find(task.Id);
-        if ((task.Application is not null) != application || IsSnapshotTask(task) != snapshot
-            || task.ExtensionData?.ContainsKey(HelperMarker) == true
-            || existing is not null && ((existing.Application is not null) != application || IsSnapshotTask(existing) != snapshot)
-            || Guid.TryParse(task.Id, out var id) && _tasks.Tasks.Any(t => !ReferenceEquals(t, existing)
-                && (application || snapshot || IsProtected(t)) && Guid.TryParse(t.Id, out var other) && other == id)
-            || _tasks.Tasks.Any(t => !ReferenceEquals(t, existing) && (snapshot || IsSnapshotTask(t))
-                && string.Equals(t.Name, task.Name, StringComparison.OrdinalIgnoreCase)))
-        {
-            throw new ConfigException(Messages.NotAllowed);
-        }
-
-        if (snapshot)
-        {
-            ValidateSnapshotTask(task);
-        }
-        else if (_credentials.Credentials.Any(c => IsSnapshotKey(c.Credential) && UsesCredential(task, c.Credential.Id)))
-        {
-            throw new ConfigException(Messages.NotAllowed);
-        }
     }
 
     private void ValidateSnapshotTask(TaskDefinition task)

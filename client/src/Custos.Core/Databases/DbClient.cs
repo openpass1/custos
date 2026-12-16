@@ -70,7 +70,11 @@ public sealed class DbException : Exception
 /// default of the programs.</param>
 /// <param name="RunAs">The system account the programs run as ("postgres"), or null for the account of the service.</param>
 /// <param name="RunUser">The program that switches to it (/usr/sbin/runuser).</param>
-public sealed record DbLocalAccess(string? Socket, string? RunAs = null, string? RunUser = null);
+public sealed record DbLocalAccess(string? Socket, string? RunAs = null, string? RunUser = null)
+{
+    /// <summary>Workspace only. Never read credentials, option files or connection defaults.</summary>
+    public bool SocketOnly { get; init; }
+}
 
 /// <summary>
 /// The client programs of MySQL, MariaDB and PostgreSQL, run without a window. The dump parameters are those of
@@ -96,6 +100,10 @@ public sealed partial class ProcessDbClient(TaskDatabaseServer server, DbAccount
 
     public DbServerInfo Inspect(CancellationToken cancellationToken)
     {
+        if (local is { SocketOnly: true } || _server.WorkspaceInstanceId is not null)
+        {
+            return InspectSocket(cancellationToken).Server;
+        }
         string tool = QueryTool();
         if (IsPostgres)
         {
@@ -159,6 +167,14 @@ public sealed partial class ProcessDbClient(TaskDatabaseServer server, DbAccount
 
     public IDbDump StartDump(string? database, string version, CancellationToken cancellationToken)
     {
+        if (local is { SocketOnly: true } || _server.WorkspaceInstanceId is not null)
+        {
+            CheckSocket();
+            if (!WorkspaceDatabasePolicy.IsDatabaseName(_server.Engine, database))
+            {
+                throw new DbException(Messages.DbOutputInvalid);
+            }
+        }
         if (database is not null && database.StartsWith('-'))
         {
             // It would be read as an option; custos-helper refuses such names too.
@@ -174,7 +190,12 @@ public sealed partial class ProcessDbClient(TaskDatabaseServer server, DbAccount
             }
 
             string pgDump = DbTools.DumpTool(_server.BinDir, _server.Engine) ?? throw Missing("pg_dump");
-            return Launch(pgDump, [.. PostgresConnection(null), DbTools.PostgresDatabaseArgument(database)], Environment(), cancellationToken);
+            var args = PostgresConnection(null);
+            if (local is { SocketOnly: true })
+            {
+                args.AddRange(["--no-owner", "--no-acl"]);
+            }
+            return Launch(pgDump, [.. args, DbTools.PostgresDatabaseArgument(database)], Environment(), cancellationToken);
         }
 
         // A MariaDB set up as MySQL still has --system=users (and roles SHOW CREATE USER does not take).
@@ -253,7 +274,8 @@ public sealed partial class ProcessDbClient(TaskDatabaseServer server, DbAccount
 
     /// <summary>Starts a program of the server; with <see cref="DbLocalAccess.RunAs"/> as that system account (runuser).</summary>
     private ProcessDump Launch(string tool, List<string> arguments, Dictionary<string, string?> environment, CancellationToken cancellationToken) =>
-        local is { RunAs: { } user, RunUser: { } runuser }
+        local is { SocketOnly: true } ? LaunchSocket(tool, arguments, cancellationToken)
+        : local is { RunAs: { } user, RunUser: { } runuser }
             ? ProcessDump.Start(runuser, ["-u", user, "--", tool, .. arguments], environment, consoleEncoding, cancellationToken)
             : ProcessDump.Start(tool, arguments, environment, consoleEncoding, cancellationToken);
 
@@ -262,6 +284,11 @@ public sealed partial class ProcessDbClient(TaskDatabaseServer server, DbAccount
         List<string> arguments = [];
         if (local is not null)
         {
+            if (local.SocketOnly)
+            {
+                // --no-defaults must be the first option of the MySQL family.
+                arguments.AddRange(["--no-defaults", "--skip-password"]);
+            }
             arguments.Add("--protocol=SOCKET");
             arguments.Add("--host=localhost");
             if (local.Socket is { } socket)
@@ -464,7 +491,8 @@ internal sealed class ProcessDump : IDbDump
 
     public Stream Output => _process.StandardOutput.BaseStream;
 
-    public static ProcessDump Start(string program, List<string> arguments, Dictionary<string, string?> environment, Encoding? errorEncoding, CancellationToken cancellationToken)
+    public static ProcessDump Start(string program, List<string> arguments, Dictionary<string, string?> environment, Encoding? errorEncoding,
+        CancellationToken cancellationToken, bool isolated = false)
     {
         cancellationToken.ThrowIfCancellationRequested();
         var start = new ProcessStartInfo(program)
@@ -486,6 +514,10 @@ internal sealed class ProcessDump : IDbDump
             start.WorkingDirectory = folder;
         }
 
+        if (isolated)
+        {
+            start.Environment.Clear();
+        }
         foreach (var (name, value) in environment)
         {
             if (value is null)
@@ -510,7 +542,10 @@ internal sealed class ProcessDump : IDbDump
         }
 
         var dump = new ProcessDump(process, cancellationToken);
-        process.ErrorDataReceived += (_, e) => dump.AddError(e.Data);
+        if (!isolated)
+        {
+            process.ErrorDataReceived += (_, e) => dump.AddError(e.Data);
+        }
         process.BeginErrorReadLine();
 
         // Nothing is ever typed in: a program that asks for a password gets the end of its input at once.
