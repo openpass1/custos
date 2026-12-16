@@ -28,7 +28,7 @@ ENV = {'LC_ALL': 'C', 'PATH': '/usr/sbin:/usr/bin:/sbin:/bin'}
 LAUNCH = b'''#!/bin/sh
 set -eu
 case "${SSH_ORIGINAL_COMMAND-}" in
-    snapshot-v2|snapshot-info-v2) ;;
+    snapshot-v2|snapshot-info-v2|snapshot-applications-v2) ;;
     snapshot-db-v2:*)
         selection=${SSH_ORIGINAL_COMMAND#snapshot-db-v2:}
         [ "${#selection}" -eq 64 ] || exit 64

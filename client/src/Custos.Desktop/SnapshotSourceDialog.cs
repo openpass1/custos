@@ -266,6 +266,10 @@ internal sealed class SnapshotSourceDialog : FormDialog
             }
             Items.Add(new NoteItem(selected.Confirmed ? Strings.Format(Strings.RemoteHostKeyPinned, selected.HostKeySha256)
                 : DesktopStrings.SnapshotPending));
+            if (selected.Confirmed)
+            {
+                AddWordPressCheck(selected);
+            }
             Items.Add(new ButtonItem(null, DesktopStrings.SnapshotRevoke, () => RevokeAsync(selected), ButtonLook.Outlined)
                 { Failed = ex => ShowError(ex.Message) });
             return;
@@ -273,6 +277,70 @@ internal sealed class SnapshotSourceDialog : FormDialog
 
         Items.Add(new RowItem(_host, _port));
         _selection.AddTo(Items);
+    }
+
+    private void AddWordPressCheck(HelperConnection connection)
+    {
+        var summary = new NoteItem("") { IsVisible = false };
+        Items.Add(new ButtonItem(null, DesktopStrings.SnapshotInspectWordPress, async () =>
+        {
+            if (Busy)
+            {
+                return;
+            }
+            Busy = true;
+            Scroll.IsEnabled = false;
+            ShowError(null);
+            summary.IsVisible = false;
+            try
+            {
+                var reply = await _send(new HelperRequest { Action = "inspect", ConnectionId = connection.Id });
+                summary.Text = InspectionSummary(connection, reply);
+                summary.IsVisible = true;
+            }
+            finally
+            {
+                Busy = false;
+                Scroll.IsEnabled = true;
+            }
+        }, ButtonLook.Outlined) { Failed = ex => ShowError(ex.Message) });
+        Items.Add(summary);
+    }
+
+    internal static string InspectionSummary(HelperConnection connection, HelperResult reply)
+    {
+        var scope = connection.Scope;
+        string[] roots = scope?.Roots ?? [connection.Root];
+        if (!reply.Ok || reply.Connection is not { Confirmed: true } current || current.Id != connection.Id
+            || current.HostKeySha256 != connection.HostKeySha256 || current.Root != connection.Root
+            || !SameScope(scope, current.Scope) || reply.Applications is not { } rows || rows.Length != roots.Length)
+        {
+            throw new ServiceUnavailableException(DesktopStrings.SnapshotScopeMismatch);
+        }
+        List<string> lines = [DesktopStrings.SnapshotWpHint];
+        if (scope?.Engine == "sqlite")
+        {
+            lines.Add(DesktopStrings.SnapshotWpSqlite);
+        }
+        for (int i = 0; i < roots.Length; i++)
+        {
+            var row = rows[i];
+            string result = row.State switch
+            {
+                "missing" => DesktopStrings.SnapshotWpMissing,
+                "excluded" => DesktopStrings.SnapshotWpExcluded,
+                "outside" => DesktopStrings.SnapshotWpOutside,
+                "database" => DesktopStrings.SnapshotWpDatabase,
+                "unapproved" => DesktopStrings.SnapshotWpUnapproved,
+                "matched" when scope is { Engine: "mysql" or "mariadb" } && row.DatabaseIndex >= 0
+                    && row.DatabaseIndex < scope.Databases.Length => Strings.Format(DesktopStrings.SnapshotWpMatched,
+                        scope.Engine == "mysql" ? "MySQL" : "MariaDB", SnapshotWorkspace.Literal(scope.Databases[row.DatabaseIndex]))
+                        + (row.DefaultUploads ? " " + DesktopStrings.SnapshotWpDefault : ""),
+                _ => DesktopStrings.SnapshotWpUnsafe,
+            };
+            lines.Add(SnapshotWorkspace.Literal(roots[i]) + " — " + result);
+        }
+        return string.Join(Environment.NewLine, lines);
     }
 
     private void Package()
@@ -415,6 +483,7 @@ internal sealed class SnapshotSourceDialog : FormDialog
                 Items.Add(new NoteItem(DesktopStrings.SnapshotChecked, Tone.Ok));
                 Items.Add(SnapshotWorkspace.Details(authorized));
                 SnapshotScopeForm.Show(Items, authorized.Scope);
+                AddWordPressCheck(authorized);
                 Items.Add(new NoteItem(DesktopStrings.SnapshotRules));
                 if (_migration is null || authorized.ManagedByPanel)
                 {

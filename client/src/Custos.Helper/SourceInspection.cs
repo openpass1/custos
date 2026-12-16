@@ -113,7 +113,7 @@ internal static partial class StrictLvmSnapshot
         return origin;
     }
 
-    private static void CheckForInspection(SourcePolicy policy)
+    internal static void CheckForInspection(SourcePolicy policy)
     {
         var mount = policy.CheckLive();
         if (Tool.Find("tar") is null || Tool.Find("mount") is null || Tool.Find("umount") is null

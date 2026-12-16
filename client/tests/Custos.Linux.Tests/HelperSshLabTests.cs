@@ -465,7 +465,8 @@ public sealed class HelperSshLabTests
         using (var session = SshNetConnector.Instance.Connect(first, token))
         {
             foreach (string command in new[] { "info", "--recover", "--prepare-policy", "tar-since 0 gzip",
-                SnapshotWire.Command + " docs", SnapshotWire.Command + "\n", SnapshotSetup.InfoCommand + " docs" })
+                SnapshotWire.Command + " docs", SnapshotWire.Command + "\n", SnapshotSetup.InfoCommand + " docs",
+                SnapshotApplications.Command + " docs" })
             {
                 Refused(session, command, 64, token);
             }
@@ -480,6 +481,32 @@ public sealed class HelperSshLabTests
             Assert.Equal(site.Policy.Extents, info.Extents);
             Assert.Equal(["data"], disk.Volumes());
         }
+
+        // Both keys address the same helper executable but report only their own root.
+        // This site has no database grant. The peer must not echo any name or config text.
+        string content = Path.Combine(site.Policy.Root, "wp-content");
+        string config = Path.Combine(site.Policy.Root, "wp-config.php");
+        Directory.CreateDirectory(Path.Combine(content, "uploads"));
+        File.WriteAllText(config, """
+            <?php
+            define('DB_NAME', 'private_site');
+            define('DB_HOST', 'localhost:/run/mysqld/mysqld.sock');
+            define('DB_PASSWORD', 'not-an-ssh-result');
+            """);
+        foreach (var (target, grant, expected) in new[] { (first, site, "unapproved"), (second, docs, "missing") })
+        {
+            using var session = SshNetConnector.Instance.Connect(target, token);
+            using var command = session.Start(SnapshotApplications.Command, token);
+            var data = new byte[SnapshotApplications.Size(null) + 1];
+            int size = await command.Output.ReadAtLeastAsync(data, data.Length, false, token);
+            Assert.Equal(0, command.WaitForExit().Code);
+            byte[] pin = SnapshotWire.BoundHash(grant.Id, grant.Hash);
+            Assert.Equal(new HelperApplication(expected), Assert.Single(SnapshotApplications.Decode(data.AsSpan(0, size), pin, null)));
+        }
+        File.Delete(config);
+        Directory.Delete(Path.Combine(content, "uploads"));
+        Directory.Delete(content);
+        AssertReleased(disk);
 
         BackupAndRestore(site, first, token);
         BackupAndRestore(docs, second, token);

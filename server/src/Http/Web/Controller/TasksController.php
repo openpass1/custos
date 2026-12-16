@@ -109,7 +109,8 @@ final class TasksController extends Controller
         }
         $chart = $this->app->analytics()->taskChart($agentId, $taskId, time());
         $workspace = new Workspace($db);
-        $access = Workspace::protectedTask($task) ? $workspace->access($agent, (int) $this->user()['id']) : null;
+        $application = isset($task['def']['application'], $agent['workspace']);
+        $access = Workspace::protectedTask($task) || $application ? $workspace->access($agent, (int) $this->user()['id']) : null;
         return $this->render('tasks/show', [
             'section' => 'agents',
             'agent' => $agent,
@@ -118,6 +119,8 @@ final class TasksController extends Controller
             'workspace' => $access,
             'databasePlan' => Workspace::databaseTask($task)
                 ? $workspace->databasePlan($agentId, $taskId, (int) $this->user()['id'], $access) : null,
+            'applicationPlan' => $application
+                ? $workspace->applicationPlan($agentId, $taskId, (int) $this->user()['id'], $access) : null,
             'siblings' => $board->tasksOf($agentId),
             'scripts' => count($chart) >= 2 ? ['vendor/chart.umd.min.js'] : [],
             'problems' => $db->all(

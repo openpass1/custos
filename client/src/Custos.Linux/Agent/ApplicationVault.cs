@@ -18,6 +18,12 @@ internal sealed record ApprovalInput(ApplicationRequest Request, string Fingerpr
     // Null is omitted to preserve the HMAC of tasks approved before the catalog existed.
     public ProfilePin? Profile { get; init; }
 
+    // Only the encrypted local record contains the reviewed paths. Bind them and
+    // the panel's local grant to the signature without changing old approvals.
+    public string[]? WizardSources { get; init; }
+    public string? WorkspaceRevision { get; init; }
+    public string? ReviewScope { get; init; }
+
     internal string Sign() => KeyFileProtector.SignPlan(JsonSerializer.SerializeToUtf8Bytes(this, ApprovalJson.Default.ApprovalInput));
 }
 

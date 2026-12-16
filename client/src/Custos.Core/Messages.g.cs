@@ -1274,6 +1274,12 @@ static partial class Messages
     /// <summary>Received the files from the snapshot. Helper confirmed its release.</summary>
     public static string SnapshotReceived => Get(nameof(SnapshotReceived));
 
+    /// <summary>The server refused the WordPress check. Verify the SSH key and update Helper and its launcher.</summary>
+    public static string SnapshotInspectionRefused => Get(nameof(SnapshotInspectionRefused));
+
+    /// <summary>Helper could not verify the approved local database. No export was requested.</summary>
+    public static string SnapshotInspectionDatabase => Get(nameof(SnapshotInspectionDatabase));
+
     /// <summary>The server refused the snapshot operation. Check the SSH key and Helper version.</summary>
     public static string SnapshotRefused => Get(nameof(SnapshotRefused));
 

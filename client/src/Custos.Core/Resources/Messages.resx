@@ -1290,6 +1290,12 @@ Load a database into an empty one: tables already there get in the way.</value>
   <data name="SnapshotReceived" xml:space="preserve">
     <value>Received the files from the snapshot. Helper confirmed its release.</value>
   </data>
+  <data name="SnapshotInspectionRefused" xml:space="preserve">
+    <value>The server refused the WordPress check. Verify the SSH key and update Helper and its launcher.</value>
+  </data>
+  <data name="SnapshotInspectionDatabase" xml:space="preserve">
+    <value>Helper could not verify the approved local database. No export was requested.</value>
+  </data>
   <data name="SnapshotRefused" xml:space="preserve">
     <value>The server refused the snapshot operation. Check the SSH key and Helper version.</value>
   </data>

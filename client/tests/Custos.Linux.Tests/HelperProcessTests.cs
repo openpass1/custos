@@ -186,7 +186,7 @@ public sealed class HelperProcessTests
         var policy = new Policy(disk.MountPoint, Path.Combine(disk.MountPoint, "site"), "ext4", uuid, 8, 30);
         Directory.CreateDirectory(policy.Root);
         string path = "/etc/custos/helper.d/" + id + ".json";
-        async Task CheckPolicyAsync(Policy candidate, SnapshotStatus expected)
+        async Task CheckPolicyAsync(Policy candidate, SnapshotStatus expected, string operation = SnapshotWire.Command)
         {
             using var config = new FileStream(path, new FileStreamOptions
             {
@@ -198,7 +198,7 @@ public sealed class HelperProcessTests
             {
                 config.Write(JsonSerializer.SerializeToUtf8Bytes(candidate));
                 config.Flush();
-                await CheckExitAsync(executable, id, SnapshotWire.Command, expected);
+                await CheckExitAsync(executable, id, operation, expected);
                 Assert.Equal(["data"], disk.Volumes());
             }
             finally
@@ -210,6 +210,21 @@ public sealed class HelperProcessTests
         await CheckPolicyAsync(policy with { Extents = 0 }, SnapshotStatus.Policy);
         await CheckPolicyAsync(policy with { Extents = origin.GroupFree / origin.ExtentSize + 1 }, SnapshotStatus.NoSpace);
         await CheckPolicyAsync(policy with { OriginUuid = (uuid[0] == 'X' ? "Y" : "X") + uuid[1..] }, SnapshotStatus.SourceChanged);
+        // A separate uploads filesystem must stop inspection before even reading the config.
+        string uploads = Directory.CreateDirectory(Path.Combine(policy.Root, "wp-content", "uploads")).FullName;
+        var extended = policy with
+        {
+            Scope = new([policy.Root], [policy.Root + "/cache"], "", 0, []), DatabaseIds = [],
+        };
+        Disks.Run("mount", "-t", "tmpfs", "-o", "size=1m,nosuid,nodev,noexec", "tmpfs", uploads);
+        try
+        {
+            await CheckPolicyAsync(extended, SnapshotStatus.MixedVolumes, SnapshotApplications.Command);
+        }
+        finally
+        {
+            Disks.Run("umount", uploads);
+        }
         // GNU tar ignores sockets with a warning. A normal tar exit with that warning must
         // still fail, without returning a receipt or the name of the offending socket.
         using var socket = new Socket(AddressFamily.Unix, SocketType.Stream, ProtocolType.Unspecified);

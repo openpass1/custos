@@ -22,6 +22,21 @@ internal static partial class SnapshotDatabases
         return scope.Engine.Length == 0 ? [] : InspectAsync(scope, token).GetAwaiter().GetResult().Ids;
     }
 
+    internal static string VerifiedMySqlSocket(SourcePolicy policy, CancellationToken token)
+    {
+        policy.Validate();
+        if (policy.Scope is not { Engine: "mysql" or "mariadb" } scope)
+        {
+            throw Failure(SnapshotStatus.Refused);
+        }
+        var (instance, ids) = InspectAsync(scope, token).GetAwaiter().GetResult();
+        if (!ids.SequenceEqual(policy.DatabaseIds!, StringComparer.Ordinal))
+        {
+            throw Failure(SnapshotStatus.SourceChanged);
+        }
+        return instance.Socket;
+    }
+
     internal static void Verify(SourcePolicy policy, CancellationToken token)
     {
         if (policy.Scope is not { Engine.Length: > 0 } scope)

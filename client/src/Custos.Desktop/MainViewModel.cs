@@ -284,6 +284,8 @@ internal sealed class MainViewModel : Observable, IDisposable
 
     public bool CanImportTasks => !_demo && CanEdit;
 
+    public bool CanPlanApplication => Core.CustosEdition.IsLinux && !_demo && CanEdit && _monitor.Status.Hello?.IsAdmin == true;
+
     public bool CanExportTasks => ShowsTaskManagement && !_demo && _monitor.IsConnected && _monitor.Status.Hello?.IsAdmin == true;
 
     /// <summary>«Изменение — только для администраторов» next to the toolbar.</summary>
@@ -291,13 +293,16 @@ internal sealed class MainViewModel : Observable, IDisposable
 
     public bool ShowsTaskTest => ShowsTaskManagement && DesktopPlatform.Current.SupportsBackupControls;
 
-    public bool CanTest => ShowsTaskTest && !_demo && CanEdit && _selection.Count == 1;
+    public bool CanTest => ShowsTaskTest && !_demo && CanEdit && _selection.Count == 1 && SelectedDefinition?.Application is null;
 
-    public bool CanEditOne => CanEdit && _selection.Count == 1;
+    public bool CanEditOne => CanEdit && _selection.Count == 1 && (SelectedDefinition?.Application is not { } application
+        || CanPlanApplication && ApplicationPolicy.IsLogical(application) && _selected?.State is not (RowState.Running or RowState.Queued));
+
+    public bool CanClone => CanEditOne && SelectedDefinition?.Application is null;
 
     public bool CanDelete => CanEdit && _selection.Count > 0 && !_selection.Any(r => r.State == RowState.Running);
 
-    public bool CanToggle => CanEdit && _selection.Count > 0;
+    public bool CanToggle => CanEdit && _selection.Count > 0 && (_selection.Count > 1 || SelectedDefinition?.Application is null);
 
     /// <summary>«Включить» when one of the selected tasks is off, «Отключить» when all are on.</summary>
     public bool ToggleOn => _selection.Count == 0 || SelectedDefinitions.Any(t => !t.Enabled);
@@ -514,7 +519,7 @@ internal sealed class MainViewModel : Observable, IDisposable
     private void ShowCommands()
     {
         foreach (string name in (string[])[nameof(IsConnected), nameof(CanOpenSettings), nameof(CanEdit), nameof(CanImportTasks), nameof(CanExportTasks), nameof(ShowAdminsOnly), nameof(CanEditOne), nameof(CanDelete),
-            nameof(CanToggle), nameof(ToggleOn), nameof(ToggleText), nameof(ToggleIcon), nameof(CanTest), nameof(CanRun), nameof(CanStop), nameof(CanPause),
+            nameof(CanPlanApplication), nameof(CanClone), nameof(CanToggle), nameof(ToggleOn), nameof(ToggleText), nameof(ToggleIcon), nameof(CanTest), nameof(CanRun), nameof(CanStop), nameof(CanPause),
             nameof(IsPaused), nameof(PauseText), nameof(PauseIcon), nameof(CanRestore)])
         {
             Changed(name);
@@ -838,6 +843,7 @@ internal sealed class MainViewModel : Observable, IDisposable
             Error = _selected!.State == RowState.Running ? null : error,
             CanMigrateSnapshot = helperAdmin && task.Sources[0].SnapshotGrantId is null,
             CanReviewSnapshot = helperAdmin && task.Sources[0].SnapshotGrantId is not null && state?.LastRun?.Status == RunStatuses.Error,
+            CanReviewApplication = task.Application is not null && CanEditOne,
             PathCheck = ShowsTaskTest ? state?.SourceVolume?.PathCheck : null,
             IsMirror = task.BackupType == BackupTypes.Mirror,
             UsesArchive = task.BackupType != BackupTypes.Mirror && task.Archive.Format is ArchiveFormats.Zip or ArchiveFormats.SevenZip,

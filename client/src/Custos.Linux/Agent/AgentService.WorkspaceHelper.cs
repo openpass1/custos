@@ -120,6 +120,7 @@ internal sealed partial class AgentService
                     request.Offline = body.GetProperty("offline").GetBoolean();
                     break;
                 case "confirm":
+                case "inspect":
                 case "probe":
                 case "check":
                 case "revoke":
@@ -173,6 +174,8 @@ internal sealed partial class AgentService
             {
                 "list" => new { ok = true, connections = value.Connections.Select(Public) },
                 "prepare" => new { ok = true, connection = Public(value.Connection!), value.InstallBlock },
+                "inspect" => new { ok = true, connection = Public(value.Connection!), applications = value.Applications!
+                    .Select(row => new { row.State, row.DatabaseIndex, row.DefaultUploads }) },
                 "probe" => new { ok = true, host_key_sha256 = value.HostKeySha256 },
                 "confirm" or "check" => new { ok = true, connection = Public(value.Connection!) },
                 "plan" => new { ok = true, connection = Public(value.Connection!), value.Confirmation,

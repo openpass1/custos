@@ -710,6 +710,39 @@ static partial class DesktopStrings
     /// <summary>Connections</summary>
     public static string SnapshotBack => Get(nameof(SnapshotBack));
 
+    /// <summary>Check WordPress</summary>
+    public static string SnapshotInspectWordPress => Get(nameof(SnapshotInspectWordPress));
+
+    /// <summary>Checks wp-config.php directly in each approved folder. No task changes or snapshots. The file snapshot and ...</summary>
+    public static string SnapshotWpHint => Get(nameof(SnapshotWpHint));
+
+    /// <summary>No wp-config.php in this folder.</summary>
+    public static string SnapshotWpMissing => Get(nameof(SnapshotWpMissing));
+
+    /// <summary>Skipped. This folder contains exclusions or a separate SQLite source.</summary>
+    public static string SnapshotWpExcluded => Get(nameof(SnapshotWpExcluded));
+
+    /// <summary>Cannot confirm the configuration or safely open the required folders.</summary>
+    public static string SnapshotWpUnsafe => Get(nameof(SnapshotWpUnsafe));
+
+    /// <summary>The site, its content or uploads are outside this folder.</summary>
+    public static string SnapshotWpOutside => Get(nameof(SnapshotWpOutside));
+
+    /// <summary>Database not confirmed. Check the authorised MySQL or MariaDB name and the explicit local socket in DB_HOST...</summary>
+    public static string SnapshotWpDatabase => Get(nameof(SnapshotWpDatabase));
+
+    /// <summary>The WordPress database is outside this permission.</summary>
+    public static string SnapshotWpUnapproved => Get(nameof(SnapshotWpUnapproved));
+
+    /// <summary>The folder and database match the permission. {0} · {1}.</summary>
+    public static string SnapshotWpMatched => Get(nameof(SnapshotWpMatched));
+
+    /// <summary>Assumes the standard uploads folder. Database settings and plugins were not checked.</summary>
+    public static string SnapshotWpDefault => Get(nameof(SnapshotWpDefault));
+
+    /// <summary>SQLite files remain separate sources. This check does not associate them with WordPress.</summary>
+    public static string SnapshotWpSqlite => Get(nameof(SnapshotWpSqlite));
+
     /// <summary>Revoke permission</summary>
     public static string SnapshotRevoke => Get(nameof(SnapshotRevoke));
 
@@ -832,4 +865,214 @@ static partial class DesktopStrings
 
     /// <summary>+ added   − removed   Δ changed   ↗ link target changed   → type changed</summary>
     public static string SnapshotLegend => Get(nameof(SnapshotLegend));
+
+    /// <summary>Back up an application…</summary>
+    public static string ApplicationCreate => Get(nameof(ApplicationCreate));
+
+    /// <summary>Compare the application plan</summary>
+    public static string ApplicationReview => Get(nameof(ApplicationReview));
+
+    /// <summary>Application backup</summary>
+    public static string ApplicationTitle => Get(nameof(ApplicationTitle));
+
+    /// <summary>Back</summary>
+    public static string ApplicationBack => Get(nameof(ApplicationBack));
+
+    /// <summary>Please wait…</summary>
+    public static string ApplicationWait => Get(nameof(ApplicationWait));
+
+    /// <summary>1 of 3 · Where to search</summary>
+    public static string ApplicationSearch => Get(nameof(ApplicationSearch));
+
+    /// <summary>Find applications</summary>
+    public static string ApplicationFind => Get(nameof(ApplicationFind));
+
+    /// <summary>Choose up to eight folders on this computer, one per line. Leave the field empty to search in the usual loc...</summary>
+    public static string ApplicationSearchHint => Get(nameof(ApplicationSearchHint));
+
+    /// <summary>Search folders</summary>
+    public static string ApplicationRoots => Get(nameof(ApplicationRoots));
+
+    /// <summary>Standard folders</summary>
+    public static string ApplicationDefaultRoots => Get(nameof(ApplicationDefaultRoots));
+
+    /// <summary>Enter up to eight absolute folder paths. Omit variables and the root folder /.</summary>
+    public static string ApplicationInvalidRoots => Get(nameof(ApplicationInvalidRoots));
+
+    /// <summary>Template task</summary>
+    public static string ApplicationTemplate => Get(nameof(ApplicationTemplate));
+
+    /// <summary>Use a regular task with local destination folders and a database connection. You can select it at the next ...</summary>
+    public static string ApplicationPrepare => Get(nameof(ApplicationPrepare));
+
+    /// <summary>The comparison uses the original template. You can update the plan only if its destinations stay the same.</summary>
+    public static string ApplicationKeepTemplate => Get(nameof(ApplicationKeepTemplate));
+
+    /// <summary>2 of 3 · Application and template</summary>
+    public static string ApplicationSelect => Get(nameof(ApplicationSelect));
+
+    /// <summary>Review plan</summary>
+    public static string ApplicationPreview => Get(nameof(ApplicationPreview));
+
+    /// <summary>Search folders · {0}</summary>
+    public static string ApplicationSearched => Get(nameof(ApplicationSearched));
+
+    /// <summary>Only part of the results is available. Narrow the search to check a specific folder.</summary>
+    public static string ApplicationPartial => Get(nameof(ApplicationPartial));
+
+    /// <summary>No applications found. Try the application’s installation folder.</summary>
+    public static string ApplicationNotFound => Get(nameof(ApplicationNotFound));
+
+    /// <summary>No suitable template. Create a regular task with local destinations and a database connection first.</summary>
+    public static string ApplicationNoTemplate => Get(nameof(ApplicationNoTemplate));
+
+    /// <summary>This task cannot be reviewed here. Check that the template still exists and the plan was approved on this c...</summary>
+    public static string ApplicationNotLocal => Get(nameof(ApplicationNotLocal));
+
+    /// <summary>Action</summary>
+    public static string ApplicationAction => Get(nameof(ApplicationAction));
+
+    /// <summary>Update “{0}”</summary>
+    public static string ApplicationReplace => Get(nameof(ApplicationReplace));
+
+    /// <summary>Update “{0}” as “{1}”</summary>
+    public static string ApplicationRename => Get(nameof(ApplicationRename));
+
+    /// <summary>Installation</summary>
+    public static string ApplicationSite => Get(nameof(ApplicationSite));
+
+    /// <summary>Installation missing. Check the original folder and mounted volumes.</summary>
+    public static string ApplicationMissing => Get(nameof(ApplicationMissing));
+
+    /// <summary>The agent needs to check this installation. Review the plan before saving.</summary>
+    public static string ApplicationUnverified => Get(nameof(ApplicationUnverified));
+
+    /// <summary>Select a template task</summary>
+    public static string ApplicationChooseTemplate => Get(nameof(ApplicationChooseTemplate));
+
+    /// <summary>The profile selects sources. Only the template supplies destinations and database access. The original task...</summary>
+    public static string ApplicationTemplateHint => Get(nameof(ApplicationTemplateHint));
+
+    /// <summary>Use a name without control characters, up to 160 UTF-8 bytes.</summary>
+    public static string ApplicationInvalidName => Get(nameof(ApplicationInvalidName));
+
+    /// <summary>3 of 3 · Review the plan</summary>
+    public static string ApplicationCheck => Get(nameof(ApplicationCheck));
+
+    /// <summary>On the template schedule</summary>
+    public static string ApplicationScheduled => Get(nameof(ApplicationScheduled));
+
+    /// <summary>The task is off</summary>
+    public static string ApplicationDisabled => Get(nameof(ApplicationDisabled));
+
+    /// <summary>To change an application’s schedule or status, review its plan with the required template.</summary>
+    public static string ApplicationToggle => Get(nameof(ApplicationToggle));
+
+    /// <summary>Previous sources</summary>
+    public static string ApplicationPreviousSources => Get(nameof(ApplicationPreviousSources));
+
+    /// <summary>+ Added · {0}</summary>
+    public static string ApplicationAdded => Get(nameof(ApplicationAdded));
+
+    /// <summary>− Excluded · {0}</summary>
+    public static string ApplicationRemoved => Get(nameof(ApplicationRemoved));
+
+    /// <summary>Previous database</summary>
+    public static string ApplicationPreviousDb => Get(nameof(ApplicationPreviousDb));
+
+    /// <summary>Database</summary>
+    public static string ApplicationDb => Get(nameof(ApplicationDb));
+
+    /// <summary>Previously {0}   /   Now {1}</summary>
+    public static string ApplicationCompared => Get(nameof(ApplicationCompared));
+
+    /// <summary>Destinations from “{0}”</summary>
+    public static string ApplicationTargets => Get(nameof(ApplicationTargets));
+
+    /// <summary>Previous profile · revision {0} · SHA-256</summary>
+    public static string ApplicationPreviousProfile => Get(nameof(ApplicationPreviousProfile));
+
+    /// <summary>Profile · SHA-256</summary>
+    public static string ApplicationFingerprint => Get(nameof(ApplicationFingerprint));
+
+    /// <summary>Show profile SHA-256</summary>
+    public static string ApplicationShowDigest => Get(nameof(ApplicationShowDigest));
+
+    /// <summary>Hide profile SHA-256</summary>
+    public static string ApplicationHideDigest => Get(nameof(ApplicationHideDigest));
+
+    /// <summary>I checked the sources, destinations and schedule. Save this plan without running a backup.</summary>
+    public static string ApplicationConsent => Get(nameof(ApplicationConsent));
+
+    /// <summary>Create task</summary>
+    public static string ApplicationSave => Get(nameof(ApplicationSave));
+
+    /// <summary>Update task</summary>
+    public static string ApplicationUpdate => Get(nameof(ApplicationUpdate));
+
+    /// <summary>Plan saved. To start a backup now, select the task and click “{0}”.</summary>
+    public static string ApplicationSaved => Get(nameof(ApplicationSaved));
+
+    /// <summary>{0} · local profile · revision {1}</summary>
+    public static string ApplicationExternal => Get(nameof(ApplicationExternal));
+
+    /// <summary>{0} · built-in profile · revision {1}</summary>
+    public static string ApplicationBuiltIn => Get(nameof(ApplicationBuiltIn));
+
+    /// <summary>New plan</summary>
+    public static string ApplicationNew => Get(nameof(ApplicationNew));
+
+    /// <summary>Profile changed</summary>
+    public static string ApplicationProfileChanged => Get(nameof(ApplicationProfileChanged));
+
+    /// <summary>Sources changed</summary>
+    public static string ApplicationSourcesChanged => Get(nameof(ApplicationSourcesChanged));
+
+    /// <summary>Database changed</summary>
+    public static string ApplicationDbChanged => Get(nameof(ApplicationDbChanged));
+
+    /// <summary>Destinations changed</summary>
+    public static string ApplicationStorageChanged => Get(nameof(ApplicationStorageChanged));
+
+    /// <summary>Schedule changed</summary>
+    public static string ApplicationScheduleChanged => Get(nameof(ApplicationScheduleChanged));
+
+    /// <summary>Settings changed</summary>
+    public static string ApplicationSettingsChanged => Get(nameof(ApplicationSettingsChanged));
+
+    /// <summary>No changes detected</summary>
+    public static string ApplicationUnchanged => Get(nameof(ApplicationUnchanged));
+
+    /// <summary>Confirmation expired. Search again and review the new plan.</summary>
+    public static string ApplicationExpired => Get(nameof(ApplicationExpired));
+
+    /// <summary>The task or installation changed. Search again before saving.</summary>
+    public static string ApplicationChanged => Get(nameof(ApplicationChanged));
+
+    /// <summary>The service is busy. Try again when the current check or backup finishes.</summary>
+    public static string ApplicationBusy => Get(nameof(ApplicationBusy));
+
+    /// <summary>Database check failed. Verify the server, database and account in the template.</summary>
+    public static string ApplicationDatabaseError => Get(nameof(ApplicationDatabaseError));
+
+    /// <summary>Check the template’s destination folders. An update must keep all previously approved destinations.</summary>
+    public static string ApplicationStorageError => Get(nameof(ApplicationStorageError));
+
+    /// <summary>Check that the local service is up to date and the installation and its profile are available.</summary>
+    public static string ApplicationUnavailable => Get(nameof(ApplicationUnavailable));
+
+    /// <summary>The installation is outside the permitted search folders. Check the chosen folder.</summary>
+    public static string ApplicationOutside => Get(nameof(ApplicationOutside));
+
+    /// <summary>This profile requires local administrator approval. Check its requirements on this computer.</summary>
+    public static string ApplicationLocal => Get(nameof(ApplicationLocal));
+
+    /// <summary>Too many results. Narrow the search to the installation folder.</summary>
+    public static string ApplicationLimit => Get(nameof(ApplicationLimit));
+
+    /// <summary>No reply after saving. Check the task list before trying again.</summary>
+    public static string ApplicationUnknownSave => Get(nameof(ApplicationUnknownSave));
+
+    /// <summary>The service could not verify the plan. Check the profile and template, then try again.</summary>
+    public static string ApplicationFailed => Get(nameof(ApplicationFailed));
 }

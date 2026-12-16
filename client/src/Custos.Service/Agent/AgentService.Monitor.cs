@@ -113,7 +113,7 @@ internal sealed partial class AgentService : IMonitorHost
 
     /// <summary>«Connect» in the settings: the address of the server and the registration code (A.3).</summary>
     public OkResult ConnectServer(string url, string code, string user, List<string>? workspaceRoots = null, bool? workspaceHelper = null,
-        bool? workspaceDatabase = null)
+        bool? workspaceDatabase = null, List<string>? workspaceApplications = null, List<string>? applicationRoots = null)
     {
         var link = _link ?? throw new AgentRequestException(PipeProtocol.Errors.Internal, "The service is starting.");
 
@@ -138,12 +138,15 @@ internal sealed partial class AgentService : IMonitorHost
         }
 
         WorkspaceGrant? workspace = null;
-        if (workspaceRoots is not null || workspaceHelper.HasValue || workspaceDatabase.HasValue)
+        if (workspaceRoots is not null || workspaceHelper.HasValue || workspaceDatabase.HasValue
+            || workspaceApplications is not null || applicationRoots is not null)
         {
 #if CUSTOS_LINUX
             workspace = WorkspaceFiles.CreateGrant(normalized, parsed.Fingerprint, workspaceRoots, workspaceHelper == true,
                 _config.GetSettings().AllowRemoteEdit, database: workspaceDatabase == true)
                 ?? throw new AgentRequestException(PipeProtocol.Errors.Invalid, LinuxStrings.CliWorkspaceInvalid);
+            workspace = WorkspaceFiles.GrantApplications(workspace, workspaceApplications, applicationRoots, _config)
+                ?? throw new AgentRequestException(PipeProtocol.Errors.Invalid, LinuxStrings.CliWorkspaceApplicationInvalid);
 #else
             throw new AgentRequestException(PipeProtocol.Errors.Invalid, Messages.MonitorNotAllowed);
 #endif
@@ -152,9 +155,10 @@ internal sealed partial class AgentService : IMonitorHost
         string? old = _config.GetSettings().ServerUrl;
         bool newServer = !MonitorClient.HaveSameServerUrl(old, normalized);
 #if CUSTOS_LINUX
-        // A previous CLI cannot confirm whether an existing database permission should be removed.
+        // A previous CLI cannot confirm whether an existing database or application permission should be removed.
         // Plain reconnects and explicit revocation of the entire grant remain possible.
-        if (!newServer && workspace is { Revoked: false } && workspaceDatabase is null && _linkStore?.Get().Workspace?.Database == true)
+        if (!newServer && workspace is { Revoked: false } && _linkStore?.Get().Workspace is { } previous
+            && ((workspaceDatabase is null && previous.Database) || (workspaceApplications is null && previous.Application is not null)))
         {
             throw new AgentRequestException(PipeProtocol.Errors.Invalid, LinuxStrings.CliWorkspaceNotApplied);
         }
@@ -328,7 +332,7 @@ internal sealed partial class AgentService : IMonitorHost
             ProfileTaskIds = _config.GetProfileTaskIds(),
             ApplicationChecks = HeartbeatApplicationChecks(configRevision),
             Workspace = DescribeWorkspace(workspace),
-            WorkspaceRevoked = workspace is { Revoked: true, Helper: false, Database: false, Roots.Count: 0 },
+            WorkspaceRevoked = workspace is { Revoked: true, Helper: false, Database: false, Application: null, Roots.Count: 0 },
 #endif
             Os = ReportedOs.Value,
             SevenzipVersion = _platform?.Archives.SevenZipVersion,
@@ -419,7 +423,8 @@ internal sealed partial class AgentService : IMonitorHost
         CommandKinds.SevenZipUpdate => RemoteSevenZipAsync(command, cancellationToken),
 #if CUSTOS_LINUX
         CommandKinds.ApplicationAnalyze => RemoteAnalyzeAsync(command, cancellationToken),
-        CommandKinds.WorkspaceList or CommandKinds.WorkspaceCheck or CommandKinds.WorkspaceHelper or CommandKinds.WorkspaceDatabase =>
+        CommandKinds.WorkspaceList or CommandKinds.WorkspaceCheck or CommandKinds.WorkspaceHelper or CommandKinds.WorkspaceDatabase
+            or CommandKinds.WorkspaceApplication =>
             ExecuteWorkspaceAsync(command, cancellationToken),
         CommandKinds.RestoreList or CommandKinds.RestoreStart or CommandKinds.RestoreStatus or CommandKinds.RestoreStop =>
             Sync(() => ExecuteMonitorRestore(command, cancellationToken)),

@@ -41,6 +41,7 @@ internal sealed class PipeServer(ServiceInfo info, AgentService agent, AgentEven
 #if CUSTOS_LINUX
         AnalysisRequest.Method,
         ApplicationRequest.Method,
+        ApplicationWizardRequest.Method,
         ProfileRequest.Method,
 #endif
         PipeProtocol.Methods.HelperWorkspace,
@@ -405,7 +406,7 @@ internal sealed class PipeServer(ServiceInfo info, AgentService agent, AgentEven
                         or PipeProtocol.Methods.RemoteCreateKey ? Messages.NotAllowed
 #endif
 #if CUSTOS_LINUX
-                    : method is AnalysisRequest.Method or ApplicationRequest.Method or ProfileRequest.Method ? Messages.NotAllowed
+                    : method is AnalysisRequest.Method or ApplicationRequest.Method or ApplicationWizardRequest.Method or ProfileRequest.Method ? Messages.NotAllowed
 #endif
                     : method == PipeProtocol.Methods.HelperWorkspace ? Messages.NotAllowed
                     : AdminOnlyMethods.Contains(method) ? Messages.RestoreNotAllowed
@@ -424,6 +425,9 @@ internal sealed class PipeServer(ServiceInfo info, AgentService agent, AgentEven
                     ProfileRequest.Method => PipeMessage.Success(requestId,
                         await agent.ProfilesAsync(request.GetData(ProfileJson.Default.ProfileRequest), connection.Closing).ConfigureAwait(false),
                         ProfileJson.Default.ProfileResponse),
+                    ApplicationWizardRequest.Method => PipeMessage.Success(requestId,
+                        await agent.ApplicationWizardAsync(request.GetData(ApplicationWizardJson.Default.ApplicationWizardRequest), identity.User, connection.Closing).ConfigureAwait(false),
+                        ApplicationWizardJson.Default.ApplicationWizardResult),
                     ApplicationRequest.Method => PipeMessage.Success(requestId,
                         await agent.ApplicationAsync(request.GetData(ApplicationJson.Default.ApplicationRequest), identity.User, connection.Closing).ConfigureAwait(false),
                         ApplicationJson.Default.ApplicationResponse),
@@ -612,7 +616,7 @@ internal sealed class PipeServer(ServiceInfo info, AgentService agent, AgentEven
 
     private PipeMessage ServerConnect(long id, ServerConnectRequest request, string user) =>
         Ok(id, agent.ConnectServer(request.ServerUrl, request.Code, user, request.WorkspaceRoots, request.WorkspaceHelper,
-            request.WorkspaceDatabase));
+            request.WorkspaceDatabase, request.WorkspaceApplications, request.ApplicationRoots));
 
     private static PipeMessage Ok(long id, OkResult result) => PipeMessage.Success(id, result, IpcJsonContext.Default.OkResult);
 

@@ -72,6 +72,11 @@ internal static class Program
             return ConnectionFormCheck.Run(CaptureHelper) ? 0 : 1;
         }
 
+        if (only == "application")
+        {
+            return ApplicationWizardCheck.Run(CaptureHelper) ? 0 : 1;
+        }
+
         Shot(folder, "1-glavnoe-okno-svetloe", "light", "Photos", Tab.Log, card: true);
         Shot(folder, "2-glavnoe-okno-tyomnoe", "dark", "Desktop", Tab.Progress, card: true);
         Shot(folder, "3-istoriya-bez-kartochki-svetloe", "light", "Accounting", Tab.History, card: false, note: true);
@@ -134,7 +139,7 @@ internal static class Program
             return 1;
         }
 
-        if (OperatingSystem.IsLinux() && !LinuxPickerPreservesPaths())
+        if (!ApplicationWizardCheck.Run(CaptureHelper) || OperatingSystem.IsLinux() && !LinuxPickerPreservesPaths())
         {
             return 1;
         }

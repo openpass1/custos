@@ -52,6 +52,30 @@ $connections = $reply['connections'] ?? (isset($reply['connection']) ? [$reply['
             <p class="note"><?= e(t('workspace.scope_host_key')) ?> · <code><?= e($connection['host_key_sha256']) ?></code></p>
         <?php endif ?>
         <?php if (isset($connection['checked_utc'])): ?><p class="note"><?= e(t('workspace.checked', ['time' => fmt_time($connection['checked_utc'], true)])) ?></p><?php endif ?>
+        <?php if ($action === 'inspect'): ?>
+            <h3><?= e(t('workspace.wp_title')) ?></h3>
+            <p class="hint"><?= e(t('workspace.wp_scope')) ?></p>
+            <?php if (($connection['scope']['engine'] ?? '') === 'sqlite'): ?>
+                <p class="hint"><?= e(t('workspace.wp_sqlite')) ?></p>
+            <?php endif ?>
+            <?php foreach ($reply['applications'] as $index => $site): ?>
+                <div class="workspace-db-row">
+                    <div>
+                        <code><?= e($connection['scope']['roots'][$index] ?? $connection['root']) ?></code>
+                        <?php if ($site['state'] === 'matched'): ?>
+                            <p><?= e(t('workspace.wp_database')) ?> · <code><?= e($connection['scope']['databases'][$site['database_index']]) ?></code></p>
+                            <?php if ($site['default_uploads']): ?><p class="note"><?= e(t('workspace.wp_uploads')) ?></p><?php endif ?>
+                        <?php elseif ($site['state'] === 'excluded'): ?>
+                            <p class="note"><?= e(t('workspace.wp_excluded')) ?></p>
+                        <?php elseif ($site['state'] === 'database'): ?>
+                            <p class="note"><?= e(t('workspace.wp_socket')) ?> <code>localhost:/run/mysqld/mysqld.sock</code></p>
+                        <?php endif ?>
+                    </div>
+                    <?= badge(match ($site['state']) { 'matched' => 'ok', 'missing' => 'muted', default => 'warning' },
+                        t('workspace.wp_state.' . $site['state'])) ?>
+                </div>
+            <?php endforeach ?>
+        <?php endif ?>
         <?php if ($action === 'prepare'): ?>
             <?php if ($fresh && isset($reply['install_block'])): ?>
                 <p><?= e(t('workspace.install_block')) ?></p>
@@ -62,6 +86,9 @@ $connections = $reply['connections'] ?? (isset($reply['connection']) ? [$reply['
         <?php if ($action !== 'plan'): ?>
             <?php $test = $connection['confirmed'] ? 'test' : 'probe'; ?>
             <?= $start($test, $ref) ?><?= $submit($test) ?>
+            <?php if ($connection['confirmed']): ?>
+                <?= $start('inspect', $ref) ?><?= $submit('inspect') ?>
+            <?php endif ?>
             <?php if ($connection['confirmed'] && $rights['check']): ?>
                 <details>
                     <summary><?= e(t('workspace.new_task')) ?></summary>

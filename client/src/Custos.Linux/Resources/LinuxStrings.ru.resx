@@ -245,10 +245,11 @@ custos paths &lt;имя или ID задания&gt; --shorten on|off
     <value>неверная строка подключения (адрес#ключ#отпечаток). Скопируйте её заново из панели управления</value>
   </data>
   <data name="CliWorkspaceHelp" xml:space="preserve">
-    <value>custos connect '&lt;строка&gt;' [--workspace-root /srv/backup ... [--workspace-helper] [--workspace-database] | --workspace-off]
+    <value>custos connect '&lt;строка&gt;' [--workspace-root /srv/backup ... [--workspace-helper] [--workspace-database] [--workspace-application &lt;id-или-имя&gt; ... --application-root /var/www ...] | --workspace-off]
 Администратор может разрешить панели просмотр папок и проверку записи в пределах 8 существующих локальных каталогов.
 Параметр --workspace-helper разрешает управление Helper.
-С параметром --workspace-database можно просматривать список локальных баз и настраивать их выгрузку. Оба параметра можно указать вместе.
+С параметром --workspace-database можно просматривать список локальных баз и настраивать их выгрузку.
+Для приложений укажите UUID или точное уникальное имя локального задания в --workspace-application и отдельную папку поиска в --application-root. Папка доступна только для чтения. Каждый параметр можно повторить до 8 раз. Нужны шаблоны с базами данных и существующими локальными назначениями внутри --workspace-root. После изменений выдайте разрешение заново.
 Каждый новый набор разрешений заменяет предыдущий. Нужна строка с HTTPS и отпечатком панели. Повторное подключение к той же панели без параметров сохраняет ваш выбор. В этом режиме обычные команды на эту машину может отправлять только владелец панели.</value>
   </data>
   <data name="CliWorkspaceFolders" xml:space="preserve">
@@ -262,6 +263,12 @@ custos paths &lt;имя или ID задания&gt; --shorten on|off
   </data>
   <data name="CliWorkspaceBoth" xml:space="preserve">
     <value>Локально разрешены просмотр папок, проверка хранилищ, управление Helper и задания для баз данных. Обычные команды доступны только владельцу панели.</value>
+  </data>
+  <data name="CliWorkspaceApplication" xml:space="preserve">
+    <value>Также разрешены задания приложений в пределах выбранных папок и шаблонов.</value>
+  </data>
+  <data name="CliWorkspaceApplicationInvalid" xml:space="preserve">
+    <value>Проверьте идентификаторы или точные уникальные имена заданий, источники БД и локальные назначения внутри --workspace-root. Для поиска укажите отдельные существующие папки с владельцем root без символических ссылок и права записи для других пользователей.</value>
   </data>
   <data name="CliWorkspaceOff" xml:space="preserve">
     <value>Локальное разрешение отозвано. Владелец может подтвердить возврат к обычному управлению в панели.</value>

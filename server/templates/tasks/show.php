@@ -64,7 +64,7 @@ $command = function (string $action, string $class, string $iconName, ?string $c
                 <?php endif ?>
             </div>
         <?php endif ?>
-    <?php elseif ($workspace && $workspace['rights']['run'] && empty($task['deleted'])): ?>
+    <?php elseif (!$application && $workspace && $workspace['rights']['run'] && empty($task['deleted'])): ?>
         <a class="button-link" href="<?= e(url('/agents/' . $agent['id'] . '/workspace')) ?>#helper-<?= e($task['id']) ?>"><?= icon('server') ?><?= e(t('workspace.tasks')) ?></a>
     <?php elseif ($approved && ordinary_controls($agent) && empty($task['deleted']) && !ApplicationTasks::localOnly($task)): ?>
         <div class="page-tools">

@@ -37,8 +37,7 @@ internal sealed record AnalysisRequest(string[] Paths)
 
     internal static bool ValidRoot(string path) => ValidPath(path) && path != "/" && !path.Contains("//", StringComparison.Ordinal);
 
-    internal static bool ValidPath(string path) => path is { Length: > 0 and <= 4096 } && path[0] == '/' && !path.Any(char.IsControl)
-        && !path.Split('/').Any(piece => piece is "." or "..");
+    internal static bool ValidPath(string path) => AppEndpoints.ValidPath(path);
 }
 
 internal sealed record AnalysisReport(DateTimeOffset ObservedAt, StorageInventory Storage, DatabaseInventory Databases)

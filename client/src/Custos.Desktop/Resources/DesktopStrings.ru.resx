@@ -720,6 +720,39 @@
   <data name="SnapshotBack" xml:space="preserve">
     <value>Подключения</value>
   </data>
+  <data name="SnapshotInspectWordPress" xml:space="preserve">
+    <value>Проверить WordPress</value>
+  </data>
+  <data name="SnapshotWpHint" xml:space="preserve">
+    <value>Проверяем wp-config.php в корне каждой разрешённой папки. Задание не меняется, снимок не создаётся. При копировании снимок файлов и экспорт SQL выполняются в разные моменты.</value>
+  </data>
+  <data name="SnapshotWpMissing" xml:space="preserve">
+    <value>В этой папке нет wp-config.php.</value>
+  </data>
+  <data name="SnapshotWpExcluded" xml:space="preserve">
+    <value>Пропущено. В папке есть исключения или отдельный источник SQLite.</value>
+  </data>
+  <data name="SnapshotWpUnsafe" xml:space="preserve">
+    <value>Не удалось подтвердить конфигурацию или безопасно открыть нужные папки.</value>
+  </data>
+  <data name="SnapshotWpOutside" xml:space="preserve">
+    <value>Сайт, содержимое или загрузки выходят за пределы этой папки.</value>
+  </data>
+  <data name="SnapshotWpDatabase" xml:space="preserve">
+    <value>База не подтверждена. Проверьте разрешённое имя базы MySQL или MariaDB и явный путь к локальному сокету в DB_HOST. Одного localhost недостаточно.</value>
+  </data>
+  <data name="SnapshotWpUnapproved" xml:space="preserve">
+    <value>База WordPress не входит в разрешение.</value>
+  </data>
+  <data name="SnapshotWpMatched" xml:space="preserve">
+    <value>Папка и база входят в разрешение. {0} · {1}.</value>
+  </data>
+  <data name="SnapshotWpDefault" xml:space="preserve">
+    <value>Папка загрузок предполагается стандартной. Настройки в базе и плагины не проверялись.</value>
+  </data>
+  <data name="SnapshotWpSqlite" xml:space="preserve">
+    <value>Файлы SQLite остаются отдельными источниками. Проверка не связывает их с WordPress.</value>
+  </data>
   <data name="SnapshotRevoke" xml:space="preserve">
     <value>Отозвать разрешение</value>
   </data>
@@ -842,5 +875,215 @@
   </data>
   <data name="SnapshotLegend" xml:space="preserve">
     <value>+ добавлено   − удалено   Δ изменено   ↗ новая цель ссылки   → смена типа</value>
+  </data>
+  <data name="ApplicationCreate" xml:space="preserve">
+    <value>Резервная копия приложения…</value>
+  </data>
+  <data name="ApplicationReview" xml:space="preserve">
+    <value>Сверить план приложения</value>
+  </data>
+  <data name="ApplicationTitle" xml:space="preserve">
+    <value>Резервная копия приложения</value>
+  </data>
+  <data name="ApplicationBack" xml:space="preserve">
+    <value>Назад</value>
+  </data>
+  <data name="ApplicationWait" xml:space="preserve">
+    <value>Подождите…</value>
+  </data>
+  <data name="ApplicationSearch" xml:space="preserve">
+    <value>1 из 3 · Где искать</value>
+  </data>
+  <data name="ApplicationFind" xml:space="preserve">
+    <value>Найти приложения</value>
+  </data>
+  <data name="ApplicationSearchHint" xml:space="preserve">
+    <value>Выберите до восьми папок на этом компьютере, по одной в строке. Оставьте поле пустым для поиска в стандартных папках. Поиск не меняет задания и не запускает копирование.</value>
+  </data>
+  <data name="ApplicationRoots" xml:space="preserve">
+    <value>Папки для поиска</value>
+  </data>
+  <data name="ApplicationDefaultRoots" xml:space="preserve">
+    <value>Стандартные папки</value>
+  </data>
+  <data name="ApplicationInvalidRoots" xml:space="preserve">
+    <value>Укажите до восьми полных путей к папкам без переменных. Корневой каталог / выбрать нельзя.</value>
+  </data>
+  <data name="ApplicationTemplate" xml:space="preserve">
+    <value>Задание-шаблон</value>
+  </data>
+  <data name="ApplicationPrepare" xml:space="preserve">
+    <value>Подготовьте обычное задание с локальными папками назначения и подключением к базе данных. Вы сможете выбрать его на следующем шаге.</value>
+  </data>
+  <data name="ApplicationKeepTemplate" xml:space="preserve">
+    <value>Для сверки используется исходный шаблон. Обновить план можно только при сохранении прежних назначений.</value>
+  </data>
+  <data name="ApplicationSelect" xml:space="preserve">
+    <value>2 из 3 · Приложение и шаблон</value>
+  </data>
+  <data name="ApplicationPreview" xml:space="preserve">
+    <value>Проверить план</value>
+  </data>
+  <data name="ApplicationSearched" xml:space="preserve">
+    <value>Папки поиска · {0}</value>
+  </data>
+  <data name="ApplicationPartial" xml:space="preserve">
+    <value>Показана только часть результатов. Сузьте область поиска.</value>
+  </data>
+  <data name="ApplicationNotFound" xml:space="preserve">
+    <value>Приложения не найдены. Проверьте папку, где установлено приложение.</value>
+  </data>
+  <data name="ApplicationNoTemplate" xml:space="preserve">
+    <value>Нет подходящего шаблона. Сначала создайте обычное задание с локальными назначениями и подключением к базе данных.</value>
+  </data>
+  <data name="ApplicationNotLocal" xml:space="preserve">
+    <value>Задание недоступно для локальной сверки. Убедитесь, что шаблон сохранился и план утвердили на этом компьютере.</value>
+  </data>
+  <data name="ApplicationAction" xml:space="preserve">
+    <value>Действие</value>
+  </data>
+  <data name="ApplicationReplace" xml:space="preserve">
+    <value>Обновить «{0}»</value>
+  </data>
+  <data name="ApplicationRename" xml:space="preserve">
+    <value>Обновить «{0}» под именем «{1}»</value>
+  </data>
+  <data name="ApplicationSite" xml:space="preserve">
+    <value>Установка</value>
+  </data>
+  <data name="ApplicationMissing" xml:space="preserve">
+    <value>Установка не найдена. Проверьте исходную папку и подключённые тома.</value>
+  </data>
+  <data name="ApplicationUnverified" xml:space="preserve">
+    <value>Службе нужно проверить установку. Сверьте план перед сохранением.</value>
+  </data>
+  <data name="ApplicationChooseTemplate" xml:space="preserve">
+    <value>Выберите задание-шаблон</value>
+  </data>
+  <data name="ApplicationTemplateHint" xml:space="preserve">
+    <value>Профиль определяет источники. Назначения и доступ к базе берутся только из шаблона. Сам шаблон останется без изменений.</value>
+  </data>
+  <data name="ApplicationInvalidName" xml:space="preserve">
+    <value>Укажите название без управляющих символов, до 160 байт в UTF-8.</value>
+  </data>
+  <data name="ApplicationCheck" xml:space="preserve">
+    <value>3 из 3 · Проверка плана</value>
+  </data>
+  <data name="ApplicationScheduled" xml:space="preserve">
+    <value>По расписанию шаблона</value>
+  </data>
+  <data name="ApplicationDisabled" xml:space="preserve">
+    <value>Задание отключено</value>
+  </data>
+  <data name="ApplicationToggle" xml:space="preserve">
+    <value>Чтобы изменить расписание или состояние задания приложения, сверьте его план с подходящим шаблоном.</value>
+  </data>
+  <data name="ApplicationPreviousSources" xml:space="preserve">
+    <value>Прежние источники</value>
+  </data>
+  <data name="ApplicationAdded" xml:space="preserve">
+    <value>+ Добавлено · {0}</value>
+  </data>
+  <data name="ApplicationRemoved" xml:space="preserve">
+    <value>− Исключено · {0}</value>
+  </data>
+  <data name="ApplicationPreviousDb" xml:space="preserve">
+    <value>Прежняя база данных</value>
+  </data>
+  <data name="ApplicationDb" xml:space="preserve">
+    <value>База данных</value>
+  </data>
+  <data name="ApplicationCompared" xml:space="preserve">
+    <value>Было {0}   /   Стало {1}</value>
+  </data>
+  <data name="ApplicationTargets" xml:space="preserve">
+    <value>Назначения из задания «{0}»</value>
+  </data>
+  <data name="ApplicationPreviousProfile" xml:space="preserve">
+    <value>Прежний профиль · редакция {0} · SHA-256</value>
+  </data>
+  <data name="ApplicationFingerprint" xml:space="preserve">
+    <value>Профиль · SHA-256</value>
+  </data>
+  <data name="ApplicationShowDigest" xml:space="preserve">
+    <value>Показать SHA-256 профиля</value>
+  </data>
+  <data name="ApplicationHideDigest" xml:space="preserve">
+    <value>Скрыть SHA-256 профиля</value>
+  </data>
+  <data name="ApplicationConsent" xml:space="preserve">
+    <value>Я проверил источники, назначения и расписание. Сохранить план без запуска копирования.</value>
+  </data>
+  <data name="ApplicationSave" xml:space="preserve">
+    <value>Создать задание</value>
+  </data>
+  <data name="ApplicationUpdate" xml:space="preserve">
+    <value>Обновить задание</value>
+  </data>
+  <data name="ApplicationSaved" xml:space="preserve">
+    <value>План сохранён. Чтобы сделать копию сейчас, выберите задание и нажмите «{0}».</value>
+  </data>
+  <data name="ApplicationExternal" xml:space="preserve">
+    <value>{0} · локальный профиль · редакция {1}</value>
+  </data>
+  <data name="ApplicationBuiltIn" xml:space="preserve">
+    <value>{0} · встроенный профиль · редакция {1}</value>
+  </data>
+  <data name="ApplicationNew" xml:space="preserve">
+    <value>Новый план</value>
+  </data>
+  <data name="ApplicationProfileChanged" xml:space="preserve">
+    <value>Изменился профиль</value>
+  </data>
+  <data name="ApplicationSourcesChanged" xml:space="preserve">
+    <value>Изменились источники</value>
+  </data>
+  <data name="ApplicationDbChanged" xml:space="preserve">
+    <value>Изменилась база</value>
+  </data>
+  <data name="ApplicationStorageChanged" xml:space="preserve">
+    <value>Изменились назначения</value>
+  </data>
+  <data name="ApplicationScheduleChanged" xml:space="preserve">
+    <value>Изменилось расписание</value>
+  </data>
+  <data name="ApplicationSettingsChanged" xml:space="preserve">
+    <value>Изменились настройки</value>
+  </data>
+  <data name="ApplicationUnchanged" xml:space="preserve">
+    <value>Изменений нет</value>
+  </data>
+  <data name="ApplicationExpired" xml:space="preserve">
+    <value>Срок подтверждения истёк. Повторите поиск и сверьте план заново.</value>
+  </data>
+  <data name="ApplicationChanged" xml:space="preserve">
+    <value>Задание или установка изменились. Повторите поиск перед сохранением.</value>
+  </data>
+  <data name="ApplicationBusy" xml:space="preserve">
+    <value>Служба занята. Повторите попытку после завершения проверки или копирования.</value>
+  </data>
+  <data name="ApplicationDatabaseError" xml:space="preserve">
+    <value>Проверка базы не прошла. Сверьте сервер, базу и учётную запись в шаблоне.</value>
+  </data>
+  <data name="ApplicationStorageError" xml:space="preserve">
+    <value>Проверьте папки назначения в шаблоне. При обновлении должны сохраниться все ранее утверждённые назначения.</value>
+  </data>
+  <data name="ApplicationUnavailable" xml:space="preserve">
+    <value>Проверьте версию локальной службы, доступность установки и её профиля.</value>
+  </data>
+  <data name="ApplicationOutside" xml:space="preserve">
+    <value>Установка находится вне разрешённых папок поиска. Проверьте выбранную папку.</value>
+  </data>
+  <data name="ApplicationLocal" xml:space="preserve">
+    <value>Профилю требуется подтверждение локального администратора. Проверьте его требования на этом компьютере.</value>
+  </data>
+  <data name="ApplicationLimit" xml:space="preserve">
+    <value>Слишком много результатов. Ограничьте поиск папкой установки.</value>
+  </data>
+  <data name="ApplicationUnknownSave" xml:space="preserve">
+    <value>Служба не ответила при сохранении. Проверьте список заданий перед повторной попыткой.</value>
+  </data>
+  <data name="ApplicationFailed" xml:space="preserve">
+    <value>Служба не смогла подтвердить план. Проверьте профиль и шаблон и повторите попытку.</value>
   </data>
 </root>

@@ -11,9 +11,9 @@ final class WorkspaceProtocol
     private const REFERENCE = '/\A[a-f0-9]{32}\z/';
     private const HOST_KEY = '~\ASHA256:[a-zA-Z0-9+/]{43}\z~';
     public const UUID = '/\A[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}\z/';
-    public const ACTIONS = ['list', 'check', 'connections', 'prepare', 'probe', 'confirm', 'test', 'revoke',
-                            'plan', 'save', 'review', 'approve', 'run', ...WorkspaceDatabase::ACTIONS];
-    public const CONFIRM = ['prepare', 'confirm', 'revoke', 'save', 'approve', 'run', 'dbsave', 'dbrun', 'dbstop'];
+    public const ACTIONS = ['list', 'check', 'connections', 'prepare', 'probe', 'confirm', 'test', 'inspect', 'revoke',
+                            'plan', 'save', 'review', 'approve', 'run', ...WorkspaceDatabase::ACTIONS, ...WorkspaceApplication::ACTIONS];
+    public const CONFIRM = ['prepare', 'confirm', 'revoke', 'save', 'approve', 'run', 'dbsave', 'dbrun', 'dbstop', 'appsave'];
     private const CODES = ['not_allowed', 'bad_request', 'stale_revision', 'unavailable', 'unsafe_path',
         'not_writable', 'conflict', 'unknown', 'expired', 'internal_error'];
 
@@ -28,10 +28,12 @@ final class WorkspaceProtocol
                 return null;
             }
         }
-        if (array_key_exists('database', $value) && !is_bool($value['database'])) {
-            return null;
+        foreach (['database', 'application'] as $key) {
+            if (array_key_exists($key, $value) && !is_bool($value[$key])) {
+                return null;
+            }
         }
-        return array_intersect_key($value, array_flip(['version', 'revision', 'browse', 'check', 'helper', 'database']));
+        return array_intersect_key($value, array_flip(['version', 'revision', 'browse', 'check', 'helper', 'database', 'application']));
     }
 
     private static function matches(mixed $value, string $pattern): bool
@@ -74,6 +76,9 @@ final class WorkspaceProtocol
         if (in_array($action, WorkspaceDatabase::ACTIONS, true) && self::matches($revision, self::HASH)) {
             return ['revision' => $revision, 'database' => WorkspaceDatabase::request($action, $form, $parent)];
         }
+        if (in_array($action, WorkspaceApplication::ACTIONS, true) && self::matches($revision, self::HASH)) {
+            return ['revision' => $revision, 'application' => WorkspaceApplication::request($action, $form, $parent)];
+        }
         $reference = $form['connection_id'] ?? '';
         $task = $form['task_id'] ?? '';
         $keys = match ($action) {
@@ -81,7 +86,7 @@ final class WorkspaceProtocol
             'connections' => [],
             'prepare' => ['host', 'port', 'root', 'signing_key_sha256', 'release', 'offline', 'reserve_mi_b', 'timeout_seconds',
                 ...WorkspaceHelperScope::FORM_FIELDS],
-            'probe', 'test', 'revoke' => ['connection_id'],
+            'probe', 'test', 'inspect', 'revoke' => ['connection_id'],
             'plan' => ['connection_id', 'name', 'destination', 'hour'],
             'confirm', 'save', 'approve' => ['parent'],
             'review', 'run' => ['task_id'],
@@ -145,6 +150,7 @@ final class WorkspaceProtocol
         return match ($kind) {
             'workspace.check' => 'check',
             'workspace.list' => 'list',
+            'workspace.application' => 'app' . ($payload['application']['action'] ?? ''),
             'workspace.database' => 'db' . ($payload['database']['action'] ?? ''),
             'workspace.helper' => match ($payload['helper']['action'] ?? '') {
                 'list' => 'connections', 'check' => 'test', default => $payload['helper']['action'] ?? '',
@@ -157,10 +163,15 @@ final class WorkspaceProtocol
     {
         $helper = $kind === 'workspace.helper';
         $database = $kind === 'workspace.database';
-        if (!is_array($data) || strlen(json_encode($data, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES)) > ($helper || $database ? 49152 : 32768)) {
+        $application = $kind === 'workspace.application';
+        if (!is_array($data) || strlen(json_encode($data, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES)) > ($helper || $database || $application ? 49152 : 32768)) {
             throw new InvalidInput('invalid workspace reply');
         }
         if ($status !== 'done' && isset($data['code'])) {
+            if ($application && (!self::fields($data, ['revision', 'code'])
+                || (array_key_exists('revision', $data) && $data['revision'] !== $payload['revision']))) {
+                throw new InvalidInput('invalid workspace error');
+            }
             return ['code' => in_array($data['code'], self::CODES, true) ? $data['code'] : 'internal_error'];
         }
         if (($data['revision'] ?? '') !== $payload['revision']) {
@@ -168,6 +179,9 @@ final class WorkspaceProtocol
         }
         if ($database && self::fields($data, ['revision', 'database']) && is_array($data['database'] ?? null)) {
             return WorkspaceDatabase::result($payload['database'], $data['database'], $status, $payload['revision']);
+        }
+        if ($application && self::fields($data, ['revision', 'application']) && is_array($data['application'] ?? null)) {
+            return WorkspaceApplication::result($payload['application'], $data['application'], $status, $payload['revision']);
         }
         if ($helper && self::fields($data, ['revision', 'helper']) && is_array($data['helper'] ?? null)) {
             $part = $data['helper'];
@@ -254,7 +268,8 @@ final class WorkspaceProtocol
             return false;
         }
         $hash = hash('sha256', rtrim(substr($text, strlen($header), -strlen($footer)), "\n") . "\n");
-        return $hash === 'b193a656a3e54544d512c7dc3a0980ea922356b3f4e45351a667691918c20d6f'
+        return $hash === 'da39926396e9f44ae27c04281eae343844deb143807722905abc63cdd5224104'
+            || $hash === 'b193a656a3e54544d512c7dc3a0980ea922356b3f4e45351a667691918c20d6f'
             || (!$extended && $hash === '7ab935e3469f1785e0549f734cca16e460b4725cc87674a1a29931340c5fcfa3');
     }
 
@@ -273,9 +288,43 @@ final class WorkspaceProtocol
             }
             return true;
         }
-        if (in_array($action, ['prepare', 'confirm', 'check', 'plan'], true)
+        if (in_array($action, ['prepare', 'confirm', 'check', 'inspect', 'plan'], true)
             && !self::connection($data['connection'] ?? null, $input['connection_id'] ?? null)) {
             return false;
+        }
+        if ($action === 'inspect') {
+            $connection = $data['connection'];
+            $rows = $data['applications'] ?? null;
+            $scope = $connection['scope'] ?? [];
+            $roots = $scope['roots'] ?? [$connection['root']];
+            if (!self::fields($data, ['ok', 'connection', 'applications']) || !$connection['confirmed']
+                || !is_array($rows) || !array_is_list($rows) || count($rows) !== count($roots)) {
+                return false;
+            }
+            $masks = $scope['excludes'] ?? [];
+            if (($scope['engine'] ?? '') === 'sqlite') {
+                $masks = [...$masks, ...$scope['databases']];
+            }
+            foreach ($rows as $i => $row) {
+                if (!is_array($row) || !self::fields($row, ['state', 'database_index', 'default_uploads'])
+                    || !in_array($row['state'] ?? null, ['missing', 'excluded', 'unsafe', 'outside', 'database', 'matched', 'unapproved'], true)
+                    || !is_bool($row['default_uploads'] ?? null) || !is_int($row['database_index'] ?? null)) {
+                    return false;
+                }
+                $excluded = (bool) array_filter($masks, static fn(string $path): bool => str_starts_with($path, $roots[$i] . '/'));
+                if ($excluded !== ($row['state'] === 'excluded')) {
+                    return false;
+                }
+                if ($row['state'] === 'matched') {
+                    if (!in_array($scope['engine'] ?? '', ['mariadb', 'mysql'], true)
+                        || !isset($scope['databases'][$row['database_index']])) {
+                        return false;
+                    }
+                } elseif ($row['database_index'] !== -1 || $row['default_uploads']) {
+                    return false;
+                }
+            }
+            return true;
         }
         if ($action === 'review') {
             $review = $data['review'] ?? null;

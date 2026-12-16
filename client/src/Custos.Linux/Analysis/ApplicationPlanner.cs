@@ -32,7 +32,8 @@ internal static class ApplicationPlanner
         Build(ProfileCatalog.Resolve(kind) ?? throw new ApplicationPlanException("unavailable"), root, template, platform, credential, token);
 
     internal static PreparedApplication Build(ApplicationProfile profile, string root, TaskDefinition template,
-        IBackupPlatform platform, Func<string, Credential?> credential, CancellationToken token)
+        IBackupPlatform platform, Func<string, Credential?> credential, CancellationToken token,
+        Action<PreparedApplication>? authorize = null)
     {
         token.ThrowIfCancellationRequested();
         if (!StaticPath(root) || profile.Capture != ProfileStep.LogicalCapture)
@@ -44,6 +45,7 @@ internal static class ApplicationPlanner
         try
         {
             var before = Prepare(profile, root, template, credential, token);
+            authorize?.Invoke(before.Prepared);
             before.Inventory.Nextcloud?.CheckStock(token);
             var info = Inspect(before, platform, token);
             // A probe can take several seconds. Reject changed facts, including link targets,
@@ -56,6 +58,7 @@ internal static class ApplicationPlanner
                 throw new ApplicationPlanException("plan_changed");
             }
 
+            authorize?.Invoke(after.Prepared);
             var server = after.Prepared.Task.DbServers[0];
             string name = server.Include[0];
             after.Inventory.Observe(after.Number, template.DbServers[after.Number - 1], info);

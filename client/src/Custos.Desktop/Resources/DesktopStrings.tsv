@@ -245,6 +245,17 @@ SnapshotVolume	Mount {0} · {1} · checked {2}	Том {0} · {1} · провер
 SnapshotNext	Choose the destinations and schedule in the task editor. You will review them before saving.	В редакторе задания выберите назначения и расписание. Перед сохранением вы сможете их сверить.
 SnapshotAttach	Use these sources	Выбрать источники
 SnapshotBack	Connections	Подключения
+SnapshotInspectWordPress	Check WordPress	Проверить WordPress
+SnapshotWpHint	Checks wp-config.php directly in each approved folder. No task changes or snapshots. The file snapshot and SQL export are separate operations.	Проверяем wp-config.php в корне каждой разрешённой папки. Задание не меняется, снимок не создаётся. При копировании снимок файлов и экспорт SQL выполняются в разные моменты.
+SnapshotWpMissing	No wp-config.php in this folder.	В этой папке нет wp-config.php.
+SnapshotWpExcluded	Skipped. This folder contains exclusions or a separate SQLite source.	Пропущено. В папке есть исключения или отдельный источник SQLite.
+SnapshotWpUnsafe	Cannot confirm the configuration or safely open the required folders.	Не удалось подтвердить конфигурацию или безопасно открыть нужные папки.
+SnapshotWpOutside	The site, its content or uploads are outside this folder.	Сайт, содержимое или загрузки выходят за пределы этой папки.
+SnapshotWpDatabase	Database not confirmed. Check the authorised MySQL or MariaDB name and the explicit local socket in DB_HOST. localhost alone is ambiguous.	База не подтверждена. Проверьте разрешённое имя базы MySQL или MariaDB и явный путь к локальному сокету в DB_HOST. Одного localhost недостаточно.
+SnapshotWpUnapproved	The WordPress database is outside this permission.	База WordPress не входит в разрешение.
+SnapshotWpMatched	The folder and database match the permission. {0} · {1}.	Папка и база входят в разрешение. {0} · {1}.
+SnapshotWpDefault	Assumes the standard uploads folder. Database settings and plugins were not checked.	Папка загрузок предполагается стандартной. Настройки в базе и плагины не проверялись.
+SnapshotWpSqlite	SQLite files remain separate sources. This check does not associate them with WordPress.	Файлы SQLite остаются отдельными источниками. Проверка не связывает их с WordPress.
 SnapshotRevoke	Revoke permission	Отозвать разрешение
 SnapshotRevokeAsk	Revoke local access for {0} ({1})? All tasks using this permission will lose access. The administrator must remove the public key on the server separately.	Отозвать доступ на этом компьютере для {0} ({1})? Все задания с этим разрешением потеряют доступ. Администратору нужно будет отдельно удалить открытый ключ на сервере.
 SnapshotRevoked	Permission revoked locally. Remove the public key of {0} on the server as well.	Разрешение отозвано на этом компьютере. Удалите также открытый ключ пользователя {0} на сервере.
@@ -286,3 +297,74 @@ SnapshotManaged	This connection is available in Sources when you create a task.	
 SnapshotExportNote	Helper 2.0 tasks and keys stay on this computer. Export the other tasks and the accounts they use?	Задания и ключи Helper 2.0 остаются на этом компьютере. Экспортировать остальные задания и используемые ими учётные записи?
 SnapshotExportOthers	Export other tasks	Экспортировать остальные
 SnapshotLegend	+ added   − removed   Δ changed   ↗ link target changed   → type changed	+ добавлено   − удалено   Δ изменено   ↗ новая цель ссылки   → смена типа
+# ---- Local Linux applications
+ApplicationCreate	Back up an application…	Резервная копия приложения…
+ApplicationReview	Compare the application plan	Сверить план приложения
+ApplicationTitle	Application backup	Резервная копия приложения
+ApplicationBack	Back	Назад
+ApplicationWait	Please wait…	Подождите…
+ApplicationSearch	1 of 3 · Where to search	1 из 3 · Где искать
+ApplicationFind	Find applications	Найти приложения
+ApplicationSearchHint	Choose up to eight folders on this computer, one per line. Leave the field empty to search in the usual locations. The search will neither change tasks nor start a backup.	Выберите до восьми папок на этом компьютере, по одной в строке. Оставьте поле пустым для поиска в стандартных папках. Поиск не меняет задания и не запускает копирование.
+ApplicationRoots	Search folders	Папки для поиска
+ApplicationDefaultRoots	Standard folders	Стандартные папки
+ApplicationInvalidRoots	Enter up to eight absolute folder paths. Omit variables and the root folder /.	Укажите до восьми полных путей к папкам без переменных. Корневой каталог / выбрать нельзя.
+ApplicationTemplate	Template task	Задание-шаблон
+ApplicationPrepare	Use a regular task with local destination folders and a database connection. You can select it at the next step.	Подготовьте обычное задание с локальными папками назначения и подключением к базе данных. Вы сможете выбрать его на следующем шаге.
+ApplicationKeepTemplate	The comparison uses the original template. You can update the plan only if its destinations stay the same.	Для сверки используется исходный шаблон. Обновить план можно только при сохранении прежних назначений.
+ApplicationSelect	2 of 3 · Application and template	2 из 3 · Приложение и шаблон
+ApplicationPreview	Review plan	Проверить план
+ApplicationSearched	Search folders · {0}	Папки поиска · {0}
+ApplicationPartial	Only part of the results is available. Narrow the search to check a specific folder.	Показана только часть результатов. Сузьте область поиска.
+ApplicationNotFound	No applications found. Try the application’s installation folder.	Приложения не найдены. Проверьте папку, где установлено приложение.
+ApplicationNoTemplate	No suitable template. Create a regular task with local destinations and a database connection first.	Нет подходящего шаблона. Сначала создайте обычное задание с локальными назначениями и подключением к базе данных.
+ApplicationNotLocal	This task cannot be reviewed here. Check that the template still exists and the plan was approved on this computer.	Задание недоступно для локальной сверки. Убедитесь, что шаблон сохранился и план утвердили на этом компьютере.
+ApplicationAction	Action	Действие
+ApplicationReplace	Update “{0}”	Обновить «{0}»
+ApplicationRename	Update “{0}” as “{1}”	Обновить «{0}» под именем «{1}»
+ApplicationSite	Installation	Установка
+ApplicationMissing	Installation missing. Check the original folder and mounted volumes.	Установка не найдена. Проверьте исходную папку и подключённые тома.
+ApplicationUnverified	The agent needs to check this installation. Review the plan before saving.	Службе нужно проверить установку. Сверьте план перед сохранением.
+ApplicationChooseTemplate	Select a template task	Выберите задание-шаблон
+ApplicationTemplateHint	The profile selects sources. Only the template supplies destinations and database access. The original task stays unchanged.	Профиль определяет источники. Назначения и доступ к базе берутся только из шаблона. Сам шаблон останется без изменений.
+ApplicationInvalidName	Use a name without control characters, up to 160 UTF-8 bytes.	Укажите название без управляющих символов, до 160 байт в UTF-8.
+ApplicationCheck	3 of 3 · Review the plan	3 из 3 · Проверка плана
+ApplicationScheduled	On the template schedule	По расписанию шаблона
+ApplicationDisabled	The task is off	Задание отключено
+ApplicationToggle	To change an application’s schedule or status, review its plan with the required template.	Чтобы изменить расписание или состояние задания приложения, сверьте его план с подходящим шаблоном.
+ApplicationPreviousSources	Previous sources	Прежние источники
+ApplicationAdded	+ Added · {0}	+ Добавлено · {0}
+ApplicationRemoved	− Excluded · {0}	− Исключено · {0}
+ApplicationPreviousDb	Previous database	Прежняя база данных
+ApplicationDb	Database	База данных
+ApplicationCompared	Previously {0}   /   Now {1}	Было {0}   /   Стало {1}
+ApplicationTargets	Destinations from “{0}”	Назначения из задания «{0}»
+ApplicationPreviousProfile	Previous profile · revision {0} · SHA-256	Прежний профиль · редакция {0} · SHA-256
+ApplicationFingerprint	Profile · SHA-256	Профиль · SHA-256
+ApplicationShowDigest	Show profile SHA-256	Показать SHA-256 профиля
+ApplicationHideDigest	Hide profile SHA-256	Скрыть SHA-256 профиля
+ApplicationConsent	I checked the sources, destinations and schedule. Save this plan without running a backup.	Я проверил источники, назначения и расписание. Сохранить план без запуска копирования.
+ApplicationSave	Create task	Создать задание
+ApplicationUpdate	Update task	Обновить задание
+ApplicationSaved	Plan saved. To start a backup now, select the task and click “{0}”.	План сохранён. Чтобы сделать копию сейчас, выберите задание и нажмите «{0}».
+ApplicationExternal	{0} · local profile · revision {1}	{0} · локальный профиль · редакция {1}
+ApplicationBuiltIn	{0} · built-in profile · revision {1}	{0} · встроенный профиль · редакция {1}
+ApplicationNew	New plan	Новый план
+ApplicationProfileChanged	Profile changed	Изменился профиль
+ApplicationSourcesChanged	Sources changed	Изменились источники
+ApplicationDbChanged	Database changed	Изменилась база
+ApplicationStorageChanged	Destinations changed	Изменились назначения
+ApplicationScheduleChanged	Schedule changed	Изменилось расписание
+ApplicationSettingsChanged	Settings changed	Изменились настройки
+ApplicationUnchanged	No changes detected	Изменений нет
+ApplicationExpired	Confirmation expired. Search again and review the new plan.	Срок подтверждения истёк. Повторите поиск и сверьте план заново.
+ApplicationChanged	The task or installation changed. Search again before saving.	Задание или установка изменились. Повторите поиск перед сохранением.
+ApplicationBusy	The service is busy. Try again when the current check or backup finishes.	Служба занята. Повторите попытку после завершения проверки или копирования.
+ApplicationDatabaseError	Database check failed. Verify the server, database and account in the template.	Проверка базы не прошла. Сверьте сервер, базу и учётную запись в шаблоне.
+ApplicationStorageError	Check the template’s destination folders. An update must keep all previously approved destinations.	Проверьте папки назначения в шаблоне. При обновлении должны сохраниться все ранее утверждённые назначения.
+ApplicationUnavailable	Check that the local service is up to date and the installation and its profile are available.	Проверьте версию локальной службы, доступность установки и её профиля.
+ApplicationOutside	The installation is outside the permitted search folders. Check the chosen folder.	Установка находится вне разрешённых папок поиска. Проверьте выбранную папку.
+ApplicationLocal	This profile requires local administrator approval. Check its requirements on this computer.	Профилю требуется подтверждение локального администратора. Проверьте его требования на этом компьютере.
+ApplicationLimit	Too many results. Narrow the search to the installation folder.	Слишком много результатов. Ограничьте поиск папкой установки.
+ApplicationUnknownSave	No reply after saving. Check the task list before trying again.	Служба не ответила при сохранении. Проверьте список заданий перед повторной попыткой.
+ApplicationFailed	The service could not verify the plan. Check the profile and template, then try again.	Служба не смогла подтвердить план. Проверьте профиль и шаблон и повторите попытку.

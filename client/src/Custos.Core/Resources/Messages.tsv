@@ -432,6 +432,8 @@ SnapshotHostKey	The SSH host key differs from the approved key. The snapshot was
 SnapshotRequired	This task requires a separate approval for an SSH snapshot. Check the task, key and permissions.	Для задания требуется отдельное разрешение на снимок по SSH. Проверьте задание, ключ и права доступа.
 SnapshotStarted	Requesting a read-only snapshot over SSH.	Запрошен снимок для чтения по SSH.
 SnapshotReceived	Received the files from the snapshot. Helper confirmed its release.	Файлы со снимка получены. Helper подтвердил освобождение снимка.
+SnapshotInspectionRefused	The server refused the WordPress check. Verify the SSH key and update Helper and its launcher.	Сервер отклонил проверку WordPress. Проверьте ключ SSH и версию Helper вместе со скриптом запуска.
+SnapshotInspectionDatabase	Helper could not verify the approved local database. No export was requested.	Helper не смог подтвердить разрешённую локальную базу. Выгрузка не запрашивалась.
 SnapshotRefused	The server refused the snapshot operation. Check the SSH key and Helper version.	Сервер отклонил запрос снимка. Проверьте ключ SSH и версию Helper.
 SnapshotPolicy	The server could not verify the permission for this key. Check its local policy.	Сервер не смог проверить разрешение для этого ключа. Проверьте настройки доступа на сервере.
 SnapshotChanged	The source folder or volume has changed. Check the mount and the approved source.	Исходная папка или том изменились. Проверьте монтирование и разрешённый источник.

@@ -6,6 +6,7 @@ namespace Custos\Http\Web\Controller;
 
 use Custos\Domain\Agents;
 use Custos\Domain\Workspace;
+use Custos\Domain\WorkspaceApplication;
 use Custos\Domain\WorkspaceDatabase;
 use Custos\Domain\WorkspaceProtocol;
 use Custos\Http\Response;
@@ -40,8 +41,9 @@ final class WorkspaceController extends Controller
                 return $this->notFound();
             }
         }
+        $application = $op && $op['kind'] === 'workspace.application';
         $tasks = $databaseTasks = [];
-        if ($access['rights']['run'] || $access['rights']['database']) {
+        if (!$application && ($access['rights']['run'] || $access['rights']['database'])) {
             foreach ($this->app->db()->all('SELECT id, name, data, revision, last_run_id, last_run_status, last_run_at
                 FROM tasks WHERE agent_id = ? AND deleted = 0 ORDER BY name', [$id]) as $task) {
                 if ($access['rights']['run'] && (json_decode($task['data'], true)['workspace_helper'] ?? null) === true) {
@@ -52,17 +54,33 @@ final class WorkspaceController extends Controller
             }
         }
         $database = $op && $op['kind'] === 'workspace.database';
+        $applicationTask = null;
+        $canEditApplication = false;
+        $applicationTemplate = $previousName = null;
+        if ($application && $op['action'] === 'appplan' && !in_array($op['status'], ['queued', 'delivered'], true)
+            && isset($op['workspace_parent'])) {
+            $parent = $workspace->operation($id, $userId, $access, $op['workspace_parent']);
+            $canEditApplication = $parent && $parent['expires_at'] > Time::now();
+            $discovery = $parent['result']['application']['discovery'] ?? [];
+            $input = $op['payload']['application'];
+            $applicationTemplate = array_column($discovery['templates'] ?? [], 'name', 'id')[$input['template_id']] ?? null;
+            $previousName = array_column($discovery['tasks'] ?? [], 'name', 'id')[$input['replace_id'] ?? ''] ?? null;
+        }
+        if ($application && $op['action'] === 'appsave' && isset($op['result']['application']['task_id'])) {
+            $applicationTask = $this->app->tasks()->find($id, $op['result']['application']['task_id']);
+        }
         $edit = $this->query('edit');
         $draft = null;
         if ($edit !== '') {
             $plan = $workspace->operation($id, $userId, $access, $edit);
-            if (!$op || !$plan || $plan['action'] !== 'dbplan' || $plan['workspace_parent'] !== $op['id']) {
+            if (!$op || !$plan || $plan['action'] !== ($application ? 'appplan' : 'dbplan')
+                || $plan['workspace_parent'] !== $op['id']) {
                 return $this->notFound();
             }
-            $draft = $plan['payload']['database'];
+            $draft = $plan['payload'][$application ? 'application' : 'database'];
         }
         $fresh = $agent['last_heartbeat_at'] && Time::unix($agent['last_heartbeat_at']) >= time() - $this->app->monitor()->freshSeconds();
-        $title = $this->t($database ? 'workspace.db_title' : 'workspace.title');
+        $title = $this->t($application ? 'workspace.app_title' : ($database ? 'workspace.db_title' : 'workspace.title'));
         $response = $this->render('agents/workspace', [
             'section' => 'agents',
             'live' => 5,
@@ -75,7 +93,13 @@ final class WorkspaceController extends Controller
             'history' => $history,
             'tasks' => $tasks,
             'database' => $database,
-            'scripts' => $database ? ['workspace-database.js'] : [],
+            'application' => $application,
+            'applicationTask' => $applicationTask,
+            'canEditApplication' => $canEditApplication,
+            'applicationTemplate' => $applicationTemplate,
+            'previousName' => $previousName,
+            'focusTask' => $draft['replace_id'] ?? $this->query('task'),
+            'scripts' => $application ? ['workspace-application.js'] : ($database ? ['workspace-database.js'] : []),
             'databaseTasks' => $databaseTasks,
             'draft' => $draft,
             'runningTask' => $fresh ? (json_decode($agent['running'] ?? 'null', true)['task_id'] ?? null) : null,
@@ -190,7 +214,10 @@ final class WorkspaceController extends Controller
             }
             $command = $workspace->queue($id, $actor, $action, $form);
             $this->audit('workspace.command', 'agent', $id, ['action' => $action, 'operation' => $command]);
-            return $this->redirect($back, ['operation' => $command]);
+            // A task shortcut can open its comparison row. Only the agent's discovery supplies selectable tasks.
+            $focus = $this->query('task');
+            $params = $action === 'appdiscover' && preg_match(WorkspaceProtocol::UUID, $focus) ? ['task' => $focus] : [];
+            return $this->redirect($back, ['operation' => $command] + $params);
         } catch (\DomainException $e) {
             if ($e->getMessage() === 'workspace.denied') {
                 return $this->deny($id);
@@ -199,7 +226,7 @@ final class WorkspaceController extends Controller
                 return $this->prepare($agent, $access, $form, $this->t($e->getMessage(), ['line' => $e->getCode()]));
             }
             $this->session->flash('error', $this->t($e->getMessage()));
-            if (in_array($action, WorkspaceDatabase::ACTIONS, true) && isset($form['parent'])
+            if (in_array($action, [...WorkspaceDatabase::ACTIONS, ...WorkspaceApplication::ACTIONS], true) && isset($form['parent'])
                 && $workspace->operation($id, (int) $actor['id'], $access, $form['parent'])) {
                 return $this->redirect($back, ['operation' => $form['parent']]);
             }

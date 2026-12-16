@@ -291,7 +291,7 @@ def main(phase):
                 custos("guard")
                 custos("cancel")
                 custos("backup")
-                print("PASS Nextcloud approval, service restart, manual run and verification via IPC", flush=True)
+                print("PASS Nextcloud stale approval refused, service restart, manual run and verification via IPC", flush=True)
             custos("after")
             exercise(False)
             print(f"PASS Nextcloud built-in profile, separate data directory and {ENGINE}, back online", flush=True)

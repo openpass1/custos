@@ -6,7 +6,10 @@ on:
       - 'client/src/Custos.Core/**'
       - 'client/src/Custos.Linux/**'
       - 'client/src/Custos.Service/**'
-      - 'client/tests/Custos.Linux.Tests/ApplicationRestoreLabTests.cs'
+      - 'client/tests/Custos.Linux.Tests/ApplicationRestoreLabTests*.cs'
+      - 'client/tests/Custos.Linux.Tests/WorkspaceLabPanel.cs'
+      - 'client/tests/Custos.Linux.Tests/WorkspaceTests.cs'
+      - 'client/tests/Custos.Core.Tests/MonitorTestSupport.cs'
       - 'client/tests/Custos.Linux.Tests/ExternalProfileLabTests.cs'
       - 'client/tests/fixtures/profiles/**'
       - 'client/tools/profile-lab/**'
@@ -33,7 +36,8 @@ jobs:
       - uses: actions/setup-dotnet@v5
         with:
           dotnet-version: '11.0.x'
-      - run: bash client/tools/ci-application-restore.sh
+      - name: Check Linux IPC and signed panel approvals, restore WordPress and Dovecot
+        run: bash client/tools/ci-application-restore.sh
       - name: Transfer WordPress with a signed profile to a fresh server
         run: bash client/tools/ci-application-restore.sh signed
 

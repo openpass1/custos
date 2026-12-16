@@ -442,11 +442,11 @@ final class Commands
             );
         }
         // Approval tokens and installation instructions are short-lived. Keep the operation metadata.
-        $this->db->exec("UPDATE commands SET payload = JSON_REMOVE(payload, '$.helper.confirmation', '$.database.confirmation'),
-            result_data = JSON_REMOVE(result_data, '$.helper.confirmation', '$.helper.install_block', '$.database.confirmation')
-            WHERE kind IN ('workspace.helper', 'workspace.database') AND expires_at <= ?
-                AND (JSON_CONTAINS_PATH(payload, 'one', '$.helper.confirmation', '$.database.confirmation')
-                    OR JSON_CONTAINS_PATH(result_data, 'one', '$.helper.confirmation', '$.helper.install_block', '$.database.confirmation'))", [Time::db($now)]);
+        $this->db->exec("UPDATE commands SET payload = JSON_REMOVE(payload, '$.helper.confirmation', '$.database.confirmation', '$.application.confirmation'),
+            result_data = JSON_REMOVE(result_data, '$.helper.confirmation', '$.helper.install_block', '$.database.confirmation', '$.application.plan.confirmation')
+            WHERE kind IN ('workspace.helper', 'workspace.database', 'workspace.application') AND expires_at <= ?
+                AND (JSON_CONTAINS_PATH(payload, 'one', '$.helper.confirmation', '$.database.confirmation', '$.application.confirmation')
+                    OR JSON_CONTAINS_PATH(result_data, 'one', '$.helper.confirmation', '$.helper.install_block', '$.database.confirmation', '$.application.plan.confirmation'))", [Time::db($now)]);
         return count($rows);
     }
 

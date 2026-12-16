@@ -480,6 +480,228 @@ final class WorkspaceTest extends TestCase
         $this->assertSame('cancelled', $commands->find($ordinaryId)['status']);
     }
 
+    private function applicationHeartbeat(): array
+    {
+        return $this->heartbeat(['application_version' => 1, 'workspace' => [
+            'version' => 1, 'revision' => $this->revision, 'browse' => true, 'check' => true,
+            'helper' => true, 'database' => true, 'application' => true,
+        ]]);
+    }
+
+    private function discoverApplications(): array
+    {
+        $template = ['id' => Crypto::uuid4(), 'revision' => 42, 'name' => 'Archive <local>'];
+        $site = ['kind' => 'wordpress', 'root' => '/srv/site', 'external' => false, 'profile_revision' => 1, 'ready' => true];
+        $task = ['id' => Crypto::uuid4(), 'name' => 'Old', 'revision' => 7, 'kind' => 'wordpress', 'root' => '/srv/site',
+            'template_id' => $template['id']];
+        $discover = $this->send('appdiscover');
+        $wire = $this->applicationHeartbeat();
+        $this->assertSame('workspace.application', $wire[0]['kind']);
+        $this->assertSame($wire, $this->applicationHeartbeat());
+        $operator = $wire[0]['payload']['application']['operator_id'];
+        $this->assertMatchesRegularExpression('/^[a-f0-9]{64}$/', $operator);
+        $this->assertSame(['action' => 'discover', 'operator_id' => $operator], $wire[0]['payload']['application']);
+        $discovery = ['partial' => false, 'roots' => ['/srv'], 'templates' => [$template], 'sites' => [$site], 'tasks' => [$task]];
+        $this->reply($discover, ['application' => ['ok' => true, 'discovery' => $discovery]]);
+        $page = $this->get($this->base, ['operation' => $discover])->body;
+        $this->assertStringNotContainsString($operator, $page);
+        $this->assertStringContainsString('Archive &lt;local&gt;', $page);
+        $this->assertStringContainsString('workspace/appplan', $page);
+        $this->assertStringContainsString('name="replace_id"', $page);
+        $plan = ['kind' => 'wordpress', 'root' => '/srv/site', 'name' => 'Daily', 'external' => false, 'profile_revision' => 1,
+            'profile_sha256' => str_repeat('B', 64), 'manual' => false, 'enabled' => true, 'schedule' => 'scheduled',
+            'sources' => ['/srv/site'], 'destinations' => ['/mnt/copies'], 'engine' => 'mysql', 'database' => 'wp<test>',
+            'changes' => ['new'], 'confirmation' => hash('sha256', $discover)];
+        return [$discover, $template, $task, $plan, $operator];
+    }
+
+    public function testApplicationWorkspaceAcceptsOnlyTheSelectedTemplateAndOneConfirmation(): void
+    {
+        $agent = $this->client->agentId;
+        $this->assertSame(403, $this->post($this->base . '/appdiscover')->status);
+        $this->applicationHeartbeat();
+        foreach (["/agents/$agent", "/agents/$agent/tasks/new"] as $path) {
+            $this->assertStringContainsString('workspace/appdiscover', $this->get($path)->body);
+        }
+        [$discover, $template, $task, $plan, $operator] = $this->discoverApplications();
+        $form = ['parent' => $discover, 'template_id' => $template['id'], 'site' => '0', 'name' => $plan['name']];
+        foreach ([['site' => '1'], ['site' => '00'], ['site' => '-1'], ['template_id' => Crypto::uuid4()],
+            ['name' => ' '], ['name' => str_repeat('я', 81)], ['name' => "\n"], ['replace_id' => $task['id']],
+            ['destinations' => '/mnt/override'], ['db_servers' => 'other'], ['operator_id' => $operator],
+            ['kind' => 'wordpress'], ['template_revision' => '99'], ['root' => '/srv/another']] as $invalid) {
+            $this->post($this->base . '/appplan', $invalid + $form + ['revision' => $this->revision, 'request_id' => Crypto::uuid4()]);
+        }
+        $this->assertSame([], $this->applicationHeartbeat());
+        $id = $this->send('appplan', $form);
+        $request = $this->applicationHeartbeat()[0]['payload']['application'];
+        $this->assertSame(['action' => 'plan', 'kind' => 'wordpress', 'root' => '/srv/site', 'name' => $plan['name'],
+            'template_id' => $template['id'], 'template_revision' => 42, 'operator_id' => $operator], $request);
+        foreach ([['profile_revision' => 2], ['sources' => ['/srv-other']], ['database_password' => 'no']] as $invalid) {
+            $this->reply($id, ['application' => ['ok' => true, 'plan' => $invalid + $plan]], 400);
+        }
+        $this->reply($id, ['application' => ['ok' => true, 'plan' => $plan]]);
+        $this->reply($id, ['application' => ['ok' => true, 'plan' => ['confirmation' => hash('sha256', 'other')] + $plan]]);
+        $page = $this->get($this->base, ['operation' => $id])->body;
+        foreach (['/mnt/copies', 'wp&lt;test&gt;', 'workspace/appsave'] as $label) {
+            $this->assertStringContainsString($label, $page);
+        }
+        $this->assertStringNotContainsString($plan['confirmation'], $page);
+        $this->assertStringNotContainsString($operator, $page);
+        $saveForm = ['parent' => $id, 'revision' => $this->revision, 'request_id' => Crypto::uuid4()];
+        $this->assertSame(403, $this->post($this->base . '/appsave', $saveForm)->status);
+        $this->post($this->base . '/appsave', ['confirmation' => $plan['confirmation'], 'current' => self::PASSWORD] + $saveForm);
+        $this->assertSame([], $this->applicationHeartbeat());
+        $save = $this->send('appsave', $saveForm);
+        $this->assertSame($save, $this->send('appsave', $saveForm));
+        $wire = $this->applicationHeartbeat();
+        $this->assertSame($wire, $this->applicationHeartbeat());
+        $this->assertSame(['action' => 'save', 'confirmation' => $plan['confirmation'], 'operator_id' => $operator],
+            $wire[0]['payload']['application']);
+        $this->assertStringNotContainsString($plan['confirmation'], $this->app->commands()->find($id)['result_data']);
+        $this->assertStringNotContainsString('workspace/appsave', $this->get($this->base, ['operation' => $id])->body);
+        $this->reply($save, ['application' => ['ok' => true, 'task_id' => $template['id']]], 400);
+        $taskId = Crypto::uuid4();
+        $this->reply($save, ['application' => ['ok' => true, 'task_id' => $taskId]]);
+        $this->reply($save, ['application' => ['ok' => true, 'task_id' => Crypto::uuid4()]]);
+        $this->assertSame($taskId, $this->app->commands()->find($save)['task_id']);
+        $this->assertSame($save, $this->send('appsave', $saveForm));
+        $this->post($this->base . '/appsave', ['current' => self::PASSWORD, 'request_id' => Crypto::uuid4()] + $saveForm);
+        $this->assertSame([], $this->applicationHeartbeat());
+        $this->assertStringNotContainsString($plan['confirmation'], $this->app->commands()->find($save)['payload']);
+        $audit = json_encode($this->app->db()->column('SELECT details FROM audit_log'));
+        foreach ([$plan['confirmation'], 'copies', 'wp<test>', $operator] as $private) {
+            $this->assertStringNotContainsString($private, $audit);
+        }
+        $this->assertSame([], $this->app->commands()->forTask($agent, $taskId));
+        $this->assertSame([], $this->app->commands()->forAgent($agent));
+        $this->checkEarlyApplicationReports($taskId);
+        $this->config(2, [['id' => $taskId, 'name' => 'Daily', 'enabled' => true, 'revision' => 1,
+            'application' => ['version' => 1, 'kind' => 'wordpress', 'plan_id' => str_repeat('A', 64)], 'destinations' => []]]);
+        $taskUrl = "/agents/$agent/tasks/$taskId";
+        $page = $this->get($taskUrl)->body;
+        $this->assertStringContainsString('workspace/appdiscover', $page);
+        $this->assertStringContainsString('?operation=' . $id, $page);
+        $this->grant(['application']);
+        $this->login('operator');
+        $this->assertSame(404, $this->get($this->base, ['operation' => $id])->status);
+        $this->assertStringNotContainsString('?operation=' . $id, $this->get($taskUrl)->body);
+        $this->assertSame(403, $this->post($taskUrl . '/run')->status);
+    }
+
+    /** A run of a newly saved task can reach the panel before the next agent/config. */
+    private function checkEarlyApplicationReports(string $taskId): void
+    {
+        $db = $this->app->db();
+        $run = Crypto::uuid4();
+        $storage = Crypto::uuid4();
+        $private = '/srv/NEVER-LOG';
+        $start = ['run_id' => $run, 'task_id' => $taskId, 'task_revision' => 1, 'backup_type' => 'full',
+            'trigger' => 'manual', 'started_at' => gmdate('c')];
+        $this->assertTrue($this->client->call('POST', 'agent/runs/start', $start)->ok());
+        $this->assertTrue($this->client->call('POST', 'agent/runs/progress',
+            ['run_id' => $run, 'phase' => 'copy', 'current_file' => $private])->ok());
+        $this->assertNull($db->value('SELECT current_file FROM run_progress WHERE run_id = ?', [$run]));
+        $finish = ['run_id' => $run, 'task_id' => $taskId, 'finished_at' => gmdate('c'), 'status' => 'warning',
+            'error_message' => $private, 'log_tail' => $private, 'log_gz_b64' => base64_encode(gzencode($private)),
+            'databases' => [['engine' => 'mysql', 'name' => $private, 'ok' => true]],
+            'destinations' => [['destination_id' => $storage, 'set_name' => $private, 'status' => 'error', 'error' => $private]]];
+        $this->assertTrue($this->client->call('POST', 'agent/runs/finish', $finish)->ok());
+        $this->assertSame(0, $db->value('SELECT COUNT(*) FROM run_logs WHERE run_id = ?', [$run]));
+        $this->assertStringNotContainsString('NEVER-LOG', json_encode($db->one('SELECT * FROM runs WHERE id = ?', [$run])));
+        $this->assertStringNotContainsString('NEVER-LOG',
+            json_encode($db->one('SELECT * FROM run_destinations WHERE run_id = ?', [$run])));
+        $this->assertTrue($this->client->call('POST', 'agent/inventory', ['destinations' => [[
+            'task_id' => $taskId, 'destination_id' => $storage, 'kind' => 'local', 'path' => $private, 'sets' => [],
+        ]]])->ok());
+        $this->assertSame(0, $db->value('SELECT COUNT(*) FROM storage_space WHERE task_id = ?', [$taskId]));
+    }
+
+    public function testApplicationWorkspaceRecheckPreservesIdentityAndRejectsChangedOrExpiredApproval(): void
+    {
+        $this->applicationHeartbeat();
+        [$discover, $template, $task, $plan] = $this->discoverApplications();
+        $form = ['parent' => $discover, 'replace_id' => $task['id'], 'name' => 'Daily'];
+        $probe = $this->send('appplan', $form);
+        $request = $this->applicationHeartbeat()[0]['payload']['application'];
+        $this->assertSame($task['id'], $request['replace_id']);
+        $this->assertSame(7, $request['replace_revision']);
+        $this->assertSame($template['id'], $request['template_id']);
+        $this->assertSame(42, $request['template_revision']);
+        $plan = ['previous_sources' => ['/srv/old'], 'changes' => ['sources']] + $plan;
+        $blocked = ['blocked' => 'unavailable', 'sources' => [], 'changes' => ['missing']] + $plan;
+        unset($blocked['confirmation']);
+        $this->reply($probe, ['application' => ['ok' => true, 'plan' => $blocked]]);
+        $page = $this->get($this->base, ['operation' => $probe])->body;
+        $this->assertStringContainsString('/srv/old', $page);
+        $this->assertStringNotContainsString('workspace/appsave', $page);
+        $this->post($this->base . '/appsave', ['parent' => $probe, 'revision' => $this->revision, 'request_id' => Crypto::uuid4(),
+            'current' => self::PASSWORD]);
+        $this->assertSame([], $this->applicationHeartbeat());
+        $old = $this->send('appplan', $form);
+        $this->applicationHeartbeat();
+        $this->reply($old, ['application' => ['ok' => true, 'plan' => ['confirmation' => hash('sha256', 'old')] + $plan]]);
+        $id = $this->send('appplan', $form);
+        $this->applicationHeartbeat();
+        $this->reply($id, ['application' => ['ok' => true, 'plan' => $plan]]);
+        $this->assertStringNotContainsString('workspace/appsave', $this->get($this->base, ['operation' => $old])->body);
+        $this->post($this->base . '/appsave', ['parent' => $old, 'revision' => $this->revision, 'request_id' => Crypto::uuid4(),
+            'current' => self::PASSWORD]);
+        $this->assertSame([], $this->applicationHeartbeat());
+        $save = $this->send('appsave', ['parent' => $id]);
+        $this->applicationHeartbeat();
+        $this->reply($save, ['application' => ['ok' => true, 'task_id' => Crypto::uuid4()]], 400);
+        $this->reply($save, ['application' => ['ok' => false, 'code' => 'changed']], 200, 'rejected');
+        $this->assertSame(['code' => 'changed'], json_decode($this->app->commands()->find($save)['result_data'], true));
+        $retry = $this->send('appplan', $form);
+        $this->applicationHeartbeat();
+        $this->reply($retry, ['application' => ['ok' => true, 'plan' => ['confirmation' => hash('sha256', 'retry')] + $plan]]);
+        $retrySave = $this->send('appsave', ['parent' => $retry]);
+        $this->applicationHeartbeat();
+        $this->reply($retrySave, ['application' => ['ok' => true, 'task_id' => $task['id']]]);
+        $this->assertSame($task['id'], $this->app->commands()->find($retrySave)['task_id']);
+        $expiry = $this->send('appplan', $form);
+        $this->applicationHeartbeat();
+        $this->reply($expiry, ['application' => ['ok' => true, 'plan' => $plan]]);
+        $this->app->db()->exec('UPDATE commands SET expires_at = ? WHERE id = ?', [Time::db(time() - 1), $expiry]);
+        $this->post($this->base . '/appsave', ['parent' => $expiry, 'revision' => $this->revision,
+            'request_id' => Crypto::uuid4(), 'current' => self::PASSWORD]);
+        $this->assertSame([], $this->applicationHeartbeat());
+        $this->app->commands()->expire(time());
+        $this->assertStringNotContainsString($plan['confirmation'], $this->app->commands()->find($expiry)['result_data']);
+    }
+
+    public function testApplicationWorkspaceDelegationCannotReuseAnOlderLeaseOrOtherOperations(): void
+    {
+        $this->applicationHeartbeat();
+        $this->grant(['browse', 'check', 'helper', 'run', 'database', 'run_database']);
+        $this->login('operator');
+        $this->assertSame(403, $this->post($this->base . '/appdiscover')->status);
+        $this->login('owner');
+        $this->grant(['application']);
+        $this->login('operator');
+        foreach (['connections', 'run', 'dbdiscover', 'list', 'check'] as $action) {
+            $this->assertSame(403, $this->post($this->base . '/' . $action)->status);
+        }
+        [$discover, $template, , $plan] = $this->discoverApplications();
+        $form = ['parent' => $discover, 'site' => '0', 'name' => 'Daily', 'template_id' => $template['id']];
+        $id = $this->send('appplan', $form);
+        $this->applicationHeartbeat();
+        $this->login('owner');
+        $this->assertSame(404, $this->get($this->base, ['operation' => $discover])->status);
+        $this->grant([]);
+        $this->reply($id, ['application' => ['ok' => true, 'plan' => $plan]], 400);
+        $this->grant(['application']);
+        $this->login('operator');
+        $this->assertSame(404, $this->get($this->base, ['operation' => $discover])->status);
+        $this->post($this->base . '/appplan', $form + ['request_id' => Crypto::uuid4(), 'revision' => $this->revision]);
+        $this->assertSame([], $this->applicationHeartbeat());
+        $pending = $this->send('appdiscover');
+        $this->revision = hash('sha256', 'new roots');
+        $this->assertSame([], $this->applicationHeartbeat());
+        $this->assertSame('cancelled', $this->app->commands()->find($pending)['status']);
+        $this->assertSame(403, $this->post($this->base . '/appdiscover')->status);
+    }
+
     private function databaseHeartbeat(array $extra = []): array
     {
         return $this->heartbeat($extra + ['remote_restore' => true, 'workspace' => [

@@ -37,6 +37,8 @@ public sealed class HelperResult
     public string Confirmation { get; set; } = "";
     public TaskDefinition? Task { get; set; }
     public HelperReview? Review { get; set; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public HelperApplication[]? Applications { get; set; }
 }
 
 /// <summary>Public fields only. An IPC response or task reference never grants access.</summary>

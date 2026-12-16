@@ -109,17 +109,21 @@ EOF
     query=(ssh -F /dev/null -i "$state/receiver" -o BatchMode=yes -o IdentitiesOnly=yes -o ConnectionAttempts=5
         -o StrictHostKeyChecking=yes -o "UserKnownHostsFile=$state/known_hosts" -o ConnectTimeout=10 -T -- "$login@127.0.0.1")
     "${query[@]}" snapshot-info-v2 >info.json
+    "${query[@]}" snapshot-applications-v2 >applications
     python3 -I -S - "$grant" "$source_dir/site" <<'PY'
 import hashlib, json, pathlib, sys
 grant, root = sys.argv[1:]
 policy = pathlib.Path('/etc/custos/helper.d', grant + '.json').read_bytes()
 pin = hashlib.sha256(policy).hexdigest().upper()
 assert pin in pathlib.Path('installed').read_text()
+# No wp-config.php in this root. The installed launcher passes just the pinned, fixed-size result.
+bound = hashlib.sha256(b'CUSTOS-SNAPSHOT-2.1\n' + grant.encode('ascii') + bytes.fromhex(pin)).digest()
+assert pathlib.Path('applications').read_bytes() == b'CUSTOS-WORDPRESS-1\n' + bound + bytes(3)
 assert json.loads(pathlib.Path('info.json').read_bytes()) == dict(
     Protocol=2, GrantId=grant, Root=root, Mount='/mnt/source', FileSystem='ext4',
     PolicySha256=pin, TimeoutSeconds=300, Extents=16)
 PY
-    for denied in --recover --prepare-policy 'snapshot-info-v2 /etc'; do
+    for denied in --recover --prepare-policy 'snapshot-info-v2 /etc' 'snapshot-applications-v2 /etc'; do
         status=0
         "${query[@]}" "$denied" >result || status=$?
         [[ $status == 64 && ! -s result ]]

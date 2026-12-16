@@ -1479,6 +1479,46 @@ public sealed class ServerLinkTests : IDisposable
     }
 
     [Fact]
+    public void Application_scope_is_never_implied_by_database_and_is_bound_to_the_local_roots_and_templates()
+    {
+        const string previous = """{"nonce":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","url":"https://panel.test","fingerprint":"0123456789ABCDEF","helper":true,"roots":[{"path":"/srv/backup","identity":"abcd"}],"revoked":false,"database":true}""";
+        const string advertised = """{"version":1,"revision":"abc","browse":true,"check":true,"helper":true,"database":true}""";
+        var json = MonitorJsonContext.Default;
+        var old = JsonSerializer.Deserialize(previous, json.WorkspaceGrant)!;
+        var caps = JsonSerializer.Deserialize(advertised, json.WorkspaceCapabilities)!;
+        Assert.Null(old.Application);
+        Assert.False(caps.Allows(CommandKinds.WorkspaceApplication));
+        Assert.Equal(previous, JsonSerializer.Serialize(old, json.WorkspaceGrant));
+        Assert.Equal(advertised, JsonSerializer.Serialize(caps, json.WorkspaceCapabilities));
+
+        var source = new WorkspaceAnchor("/srv/web", new string('b', 64));
+        var template = new WorkspaceTemplate(TaskDefinition.NewId(), 1, new string('c', 64));
+        var grant = old with
+        {
+            Url = FakeMonitorServer.Url,
+            Application = new WorkspaceApplicationGrant([source], [template]),
+        };
+        _link.Connect(_server.Code, newServer: true, workspace: grant);
+        _link.Connect(_server.Code, newServer: false);
+        _store.Load();
+        Assert.True(_link.Describe().WorkspaceApplicationGranted);
+        Assert.Equal(source, Assert.Single(_store.Get().Workspace!.Application!.Roots));
+        Assert.Equal(template, Assert.Single(_store.Get().Workspace!.Application!.Templates));
+        Assert.Null(grant.Suspend().Application);
+
+        var replace = grant with { Nonce = Guid.NewGuid().ToString("N") };
+        _link.Connect(_server.Code, newServer: false, workspace: replace);
+        Assert.Equal(grant.Nonce, _store.Get().Workspace!.Nonce);
+        replace = replace with { Application = new WorkspaceApplicationGrant([source], [template with { Digest = new string('d', 64) }]) };
+        _link.Connect(_server.Code, newServer: false, workspace: replace);
+        Assert.Equal(replace.Nonce, _store.Get().Workspace!.Nonce);
+        _link.Connect(_server.Code, newServer: false, workspace: old with { Url = FakeMonitorServer.Url });
+        Assert.False(_link.Describe().WorkspaceApplicationGranted);
+        Assert.Null(_store.Get().Workspace!.Application);
+        Assert.True(_store.Get().Workspace!.Database);
+    }
+
+    [Fact]
     public void Workspace_choice_is_local_and_preserved_only_when_reconnecting_to_the_same_panel()
     {
         var anchor = new WorkspaceAnchor("/srv/backup", new string('b', 64));
@@ -1544,6 +1584,54 @@ public sealed class ServerLinkTests : IDisposable
         {
             Assert.Empty(_host.Executed);
             Assert.Equal("not_allowed", reply.Json["workspace"]!["code"]!.GetValue<string>());
+        }
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Workspace_application_commands_need_their_own_permission_and_never_advertise_local_grants(bool allowed)
+    {
+        _host.LinuxProfileLab = true;
+        string revision = new('c', 64);
+        _host.Workspace = new WorkspaceCapabilities(1, revision, true, true, !allowed, Database: !allowed, Application: allowed);
+        await Approved();
+        var operation = _server.Command(CommandKinds.WorkspaceApplication, new JsonObject
+        {
+            ["revision"] = revision,
+            ["application"] = new JsonObject { ["operator_id"] = new string('b', 64), ["action"] = "discover" },
+        }, _time.Now.AddMinutes(4));
+        string path = $"agent/commands/{operation.Id}/result";
+        _host.Execute = _ => CommandOutcome.Done() with
+        {
+            Workspace = new WorkspaceResult { Revision = revision, Application = JsonElement.Parse("""{"ok":true,"discovery":{"sites":[]}}""") },
+        };
+        _time.Advance(TimeSpan.FromSeconds(61));
+        using var stop = CancellationTokenSource.CreateLinkedTokenSource(Token);
+        var loop = _link.RunAsync(stop.Token);
+        await Waiting.Until(() => _server.To(path).Any(), "workspace application reply");
+        await stop.CancelAsync();
+        await loop;
+        var beat = Assert.Single(_server.To("agent/heartbeat")).Json["workspace"]!;
+        Assert.Equal(allowed, beat["application"]?.GetValue<bool>() ?? false);
+        Assert.Null(beat["roots"]);
+        Assert.Null(beat["templates"]);
+        var reply = Assert.Single(_server.To(path));
+        Assert.True(reply.SignatureValid);
+        Assert.Equal(0, _database.CountReports());
+        var result = reply.Json["workspace"]!;
+        Assert.Null(result["helper"]);
+        Assert.Null(result["database"]);
+        if (allowed)
+        {
+            Assert.Equal(_host.Workspace, Assert.Single(_host.Executed).OfferedWorkspace);
+            Assert.True(result["application"]!["ok"]!.GetValue<bool>());
+        }
+        else
+        {
+            Assert.Empty(_host.Executed);
+            Assert.Equal("not_allowed", result["code"]!.GetValue<string>());
+            Assert.Null(result["application"]);
         }
     }
 

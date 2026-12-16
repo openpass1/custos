@@ -1,4 +1,3 @@
-using System.Globalization;
 using System.Net;
 using Custos.Core.Model;
 using Custos.Linux.Profiles;
@@ -6,15 +5,12 @@ using Custos.Service.Platform;
 
 namespace Custos.Linux.Analysis;
 
-// Only literal allowlisted facts pass out of the config readers. Never serialize the raw input.
-internal sealed record AppDefinition(string Kind, string Root, AppPath[] Paths, AppDatabase? Database, string[] Issues)
+internal sealed partial record AppDefinition
 {
     internal ProfilePin? Installed { get; init; }
     internal NextcloudLayout? Nextcloud { get; init; }
     internal LocalStorageWitness? LocalStorage { get; init; }
 }
-internal sealed record AppPath(string Role, string Path);
-internal sealed record AppDatabase(string Family, string Host, int? Port, string Name, string? Socket = null);
 
 internal sealed record ApplicationReview(string[] WordPress, string? Sites, string? Dovecot, bool Incomplete, ApplicationPlan[] Plans)
 {
@@ -34,7 +30,7 @@ internal sealed record AppBinding(string Endpoint, int? Source, string Visibilit
 internal sealed record PlanChange(string Kind, string Root, string Change, string? Path = null,
     VolumeFact? Expected = null, VolumeFact? Actual = null);
 
-internal static class AppEndpoints
+internal static partial class AppEndpoints
 {
     internal static bool ExplicitHost(string host)
     {
@@ -49,67 +45,6 @@ internal static class AppEndpoints
         return host != "localhost" && host.Any(char.IsAsciiLetter)
             && host.Split('.').All(label => label.Length is > 0 and <= 63 && label[0] != '-' && label[^1] != '-'
                 && label.All(c => char.IsAsciiLetterOrDigit(c) || c == '-'));
-    }
-
-    internal static AppDatabase? Parse(string family, string host, string name, int? port = null, string? socket = null)
-    {
-        if (family is not ("mysql" or "postgresql") || name.Length is 0 or > 128 ||
-            !name.All(c => char.IsLetterOrDigit(c) || c is '_' or '-' or '.') || host.Length > 4096)
-        {
-            return null;
-        }
-
-        if (host.StartsWith('/'))
-        {
-            if (socket is not null)
-            {
-                return null;
-            }
-            socket = host;
-            host = "localhost";
-        }
-        // WordPress accepts localhost:/path/to/socket, [IPv6]:port and host:port:/socket.
-        int slash = host.IndexOf(":/", StringComparison.Ordinal);
-        if (slash >= 0)
-        {
-            if (socket is not null)
-            {
-                return null;
-            }
-            socket = host[(slash + 1)..];
-            host = host[..slash];
-        }
-        if (socket is not null && (!AnalysisRequest.ValidPath(socket) || socket == "/" ||
-            !socket.All(c => char.IsLetterOrDigit(c) || c is '/' or '.' or '-' or '_')))
-        {
-            return null;
-        }
-        int colon = host.LastIndexOf(':');
-        if (colon >= 0 && (host.IndexOf(':') == colon || host[..colon].EndsWith(']')))
-        {
-            if (port is not null || !int.TryParse(host.AsSpan(colon + 1), NumberStyles.None, CultureInfo.InvariantCulture, out int number))
-            {
-                return null;
-            }
-            port = number;
-            host = host[..colon];
-        }
-        if (host.StartsWith('[') && host.EndsWith(']') && host.Contains(':'))
-        {
-            host = host[1..^1];
-        }
-        if (host.Length == 0 && socket is not null)
-        {
-            host = "localhost";
-        }
-        if (port is <= 0 or > 65535 || host.Length is 0 or > 253 ||
-            !host.All(c => char.IsAsciiLetterOrDigit(c) || c is '.' or '-' or ':' or '_') ||
-            (host.Contains(':') && !IPAddress.TryParse(host, out _)) ||
-            (socket is not null && !host.Equals("localhost", StringComparison.OrdinalIgnoreCase)))
-        {
-            return null;
-        }
-        return new(family, host.ToLowerInvariant(), port, name, socket);
     }
 
     // Only compare endpoints whose transport is unambiguous. In particular, localhost in
