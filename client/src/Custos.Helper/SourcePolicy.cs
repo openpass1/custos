@@ -2,15 +2,27 @@ using System.Globalization;
 using System.Security.Cryptography;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using Custos.Core.Remote;
 using Custos.Service.Platform;
 using Microsoft.Win32.SafeHandles;
 
 namespace Custos.Helper;
 
-/// <summary>One root and one explicitly approved LV, Btrfs subvolume or ZFS dataset per forced SSH key.</summary>
+/// <summary>One explicitly approved LV, Btrfs subvolume or ZFS dataset per forced SSH key.</summary>
 internal sealed record SourcePolicy(string Mount, string Root, string FileSystem, string OriginUuid, long Extents, int TimeoutSeconds)
 {
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public SnapshotScope? Scope { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string[]? DatabaseIds { get; init; }
+
+    private const int ExtendedLimit = 65536;
+    internal int ByteLimit => Scope is null ? 16384 : ExtendedLimit;
+    internal string[] SelectedRoots => Scope?.Roots ?? [Root];
     internal string RelativeRoot => Path.GetRelativePath(Mount, Root);
+    internal string[] RelativeRoots => Scope?.RelativeRoots(Mount) ?? [RelativeRoot];
+    internal string[] RelativeExcludes => Scope?.RelativeExcludes(Mount) ?? [];
 
     internal static (SourcePolicy Policy, byte[] Hash) Load(string id)
     {
@@ -30,7 +42,7 @@ internal sealed record SourcePolicy(string Mount, string Root, string FileSystem
         }
 
         using var input = Native.OpenRegularFile(entry, 4096);
-        if (input.Length is <= 0 or > 16384)
+        if (input.Length is <= 0 or > ExtendedLimit)
         {
             throw new InvalidDataException();
         }
@@ -61,22 +73,35 @@ internal sealed record SourcePolicy(string Mount, string Root, string FileSystem
         AllowDuplicateProperties = false,
         RespectNullableAnnotations = true,
         RespectRequiredConstructorParameters = true,
-        MaxDepth = 2,
+        MaxDepth = 3,
     };
 
     internal static SourcePolicy Parse(ReadOnlySpan<byte> bytes)
     {
-        var policy = JsonSerializer.Deserialize<SourcePolicy>(bytes, Options) ?? throw new InvalidDataException();
-        static bool Canonical(string path) => path.Length is > 0 and <= 4096 && path.StartsWith('/')
-            && !path.Any(char.IsControl) && path == Path.TrimEndingDirectorySeparator(Path.GetFullPath(path));
-
-        if (!Canonical(policy.Mount) || !Canonical(policy.Root) || policy.Root == policy.Mount
-            || !policy.Root.StartsWith(policy.Mount == "/" ? "/" : policy.Mount + "/", StringComparison.Ordinal)
-            || !policy.ValidOrigin() || policy.TimeoutSeconds is < 10 or > 3600)
+        if (bytes.Length is <= 0 or > ExtendedLimit)
         {
             throw new InvalidDataException();
         }
-        return policy;
+        var policy = JsonSerializer.Deserialize<SourcePolicy>(bytes, Options) ?? throw new InvalidDataException();
+        policy.Validate();
+        return bytes.Length <= policy.ByteLimit ? policy : throw new InvalidDataException();
+    }
+
+    internal void Validate()
+    {
+        static bool Canonical(string path) => path.Length is > 0 and <= 4096 && path.StartsWith('/')
+            && !path.Any(char.IsControl) && path == Path.TrimEndingDirectorySeparator(Path.GetFullPath(path));
+
+        Scope?.Validate(Root);
+        if (!Canonical(Mount) || SelectedRoots.Any(path => !Canonical(path) || path == Mount
+                || !path.StartsWith(Mount == "/" ? "/" : Mount + "/", StringComparison.Ordinal))
+            || !ValidOrigin() || TimeoutSeconds is < 10 or > 3600
+            || DatabaseIds?.Length != Scope?.Databases.Length
+            || DatabaseIds is not null && (!DatabaseIds.All(SnapshotWire.ValidId)
+                || DatabaseIds.Distinct(StringComparer.Ordinal).Count() != DatabaseIds.Length))
+        {
+            throw new InvalidDataException();
+        }
     }
 
     internal bool ValidOrigin() => FileSystem switch
@@ -97,21 +122,43 @@ internal sealed record SourcePolicy(string Mount, string Root, string FileSystem
         var mount = table.Of(Root);
         if (mount is not { MountId: > 0 } || mount.MountPoint != Mount || mount.FileSystem != FileSystem
             || FileSystem != "btrfs" && mount.Root != "/"
-            || FileSystem == "zfs" && (RelativeRoot == ".zfs" || RelativeRoot.StartsWith(".zfs/", StringComparison.Ordinal))
-            || table.Entries.Count(m => m.MountPoint == Mount) != 1 || table.Below(Root).Any())
+            || FileSystem == "zfs" && RelativeRoots.Any(path => path == ".zfs" || path.StartsWith(".zfs/", StringComparison.Ordinal))
+            || table.Entries.Count(m => m.MountPoint == Mount) != 1)
         {
             throw new IOException("The approved filesystem does not cover the whole root.");
         }
+        CheckCoverage(table, mount, SelectedRoots, Scope is not null);
         return mount;
     }
 
+    // Exclusions filter the archive, never the checks for nested or redirected mounts.
+    internal static void CheckCoverage(MountTable table, MountEntry source, string[] roots, bool extended)
+    {
+        foreach (string root in roots)
+        {
+            if (table.Of(root) != source || table.Below(root).Any())
+            {
+                throw CoverageError(extended);
+            }
+        }
+    }
+
+    internal static IOException CoverageError(bool extended) => extended
+        ? new IOException("Select directories on a single snapshot volume without nested volumes.")
+            { Data = { [typeof(SnapshotStatus)] = SnapshotStatus.MixedVolumes } }
+        : new IOException("The approved filesystem does not cover the whole root.");
+
     internal MountEntry CheckLive()
     {
-        CheckDirectory("/", Root[1..]);
-        var mounts = new MountTable([.. File.ReadLines("/proc/self/mountinfo").Select(line =>
-            MountTable.Parse(line) ?? throw new IOException("Cannot verify mounts."))]);
-        return CheckMount(mounts);
+        foreach (string root in SelectedRoots)
+        {
+            CheckDirectory("/", root[1..]);
+        }
+        return CheckMount(ReadMounts());
     }
+
+    internal static MountTable ReadMounts() => new([.. File.ReadLines("/proc/self/mountinfo").Select(line =>
+        MountTable.Parse(line) ?? throw new IOException("Cannot verify mounts."))]);
 
     // Reject links in every component of the chosen directory in both views. The private snapshot
     // is read-only. Links within the tree are preserved by tar without following them.

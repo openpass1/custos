@@ -12,7 +12,10 @@
   <ItemGroup>
     <Compile Include="../Custos.Linux/Platform/Native.cs;../Custos.Linux/Platform/Lvm.cs;../Custos.Linux/Platform/MountTable.cs;../Custos.Linux/Platform/StrictLvmSnapshot.cs" Link="Platform/%(Filename)%(Extension)" />
     <Compile Include="../Custos.Core/Remote/SnapshotWire.cs" Link="SnapshotWire.cs" />
+    <Compile Include="../Custos.Core/Remote/SnapshotScope.cs" Link="SnapshotScope.cs" />
     <Compile Include="../Custos.Core/Remote/SnapshotStatus.cs" Link="SnapshotStatus.cs" />
+    <Compile Include="../Custos.Linux/Platform/LocalDatabaseFiles.cs" Link="Platform/LocalDatabaseFiles.cs" />
+    <Compile Include="../Custos.Core/Databases/SocketInventory.cs" Link="SocketInventory.cs" />
     <InternalsVisibleTo Include="Custos.Linux.Tests" />
   </ItemGroup>
 </Project>

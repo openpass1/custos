@@ -1332,6 +1332,15 @@
   <data name="SnapshotUnsafe" xml:space="preserve">
     <value>На сервере у Helper нет необходимых прав или изолированной области монтирования.</value>
   </data>
+  <data name="SnapshotMixedVolumes" xml:space="preserve">
+    <value>Папки источника расположены на разных томах. Выберите папки на одном томе или создайте отдельные задания.</value>
+  </data>
+  <data name="SnapshotDatabaseFailed" xml:space="preserve">
+    <value>Не удалось получить и проверить выгрузку выбранной базы через Helper. Новый набор не опубликован.</value>
+  </data>
+  <data name="SnapshotIntervals" xml:space="preserve">
+    <value>По времени получателя в UTC. Снимок и передача файлов {0}. Выгрузки баз {1}. У каждого источника свой момент согласованности.</value>
+  </data>
   <data name="SnapshotUnconfirmed" xml:space="preserve">
     <value>Передача по SSH завершилась без подтверждения. Неизвестно, освобождён ли снимок.</value>
   </data>
@@ -1343,6 +1352,15 @@
   </data>
   <data name="SnapshotInvalid" xml:space="preserve">
     <value>Клиент не смог проверить данные снимка или итоговое подтверждение. Новая копия отклонена.</value>
+  </data>
+  <data name="SnapshotReadmeRoots" xml:space="preserve">
+    <value>Папки на сервере-источнике</value>
+  </data>
+  <data name="SnapshotReadmeMasks" xml:space="preserve">
+    <value>Исключённые пути и маски</value>
+  </data>
+  <data name="SnapshotReadmeSql" xml:space="preserve">
+    <value>Файлы SQL содержат данные и исполняемые команды. Проверьте их перед импортом в изолированный тестовый экземпляр. Учётные записи и глобальные права не выгружались.</value>
   </data>
   <data name="SnapshotReadme" xml:space="preserve">
     <value>Пути в архиве указаны относительно точки монтирования {0}. Перед восстановлением проверьте архив в отдельной пустой папке. Снимок файлов не гарантирует согласованность приложений и баз данных.</value>

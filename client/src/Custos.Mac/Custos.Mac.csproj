@@ -61,6 +61,7 @@
 
   <!-- The same Helper 2.0 decisions and strings on all desktops. FormView uses this application's styles. -->
   <ItemGroup>
+    <Compile Include="..\Custos.Desktop\SnapshotScopeForm.cs" Link="Gui\Shared\SnapshotScopeForm.cs" />
     <Compile Include="..\Custos.Desktop\Form.cs;..\Custos.Desktop\FormDialog.cs;..\Custos.Desktop\SnapshotSourceDialog.cs;..\Custos.Desktop\SnapshotDecisionDialog.cs;..\Custos.Desktop\DesktopStrings.cs;..\Custos.Desktop\DesktopStrings.g.cs" Link="Gui\Shared\%(Filename)%(Extension)" />
     <EmbeddedResource Include="..\Custos.Desktop\Resources\DesktopStrings.resx" Link="Gui\Shared\DesktopStrings.resx" LogicalName="Custos.Desktop.Resources.DesktopStrings.resources" />
     <EmbeddedResource Include="..\Custos.Desktop\Resources\DesktopStrings.ru.resx" Link="Gui\Shared\DesktopStrings.ru.resx" LogicalName="Custos.Desktop.Resources.DesktopStrings.ru.resources" WithCulture="true" Culture="ru" />

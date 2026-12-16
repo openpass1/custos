@@ -1,8 +1,10 @@
 using System.Globalization;
 using System.Text;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using Custos.Core.Remote;
 using Custos.Helper;
+using RemoteScope = Custos.Core.Remote.SnapshotScope;
 
 namespace Custos.Service.Platform;
 
@@ -10,22 +12,36 @@ namespace Custos.Service.Platform;
 // read-only SSH operation. Neither entry point takes a snapshot or runs recovery.
 internal static partial class StrictLvmSnapshot
 {
-    internal static byte[] PreparePolicy(string encodedPath, string reserve, string timeout)
+    internal static byte[] PreparePolicy(string encodedPath, string reserve, string timeout, CancellationToken token = default)
     {
-        if (encodedPath.Length is 0 or > 5464
+        token.ThrowIfCancellationRequested();
+        if (encodedPath.Length is 0 or > 10924 // Up to 8192 UTF-8 bytes in the scope envelope.
             || !int.TryParse(reserve, NumberStyles.None, CultureInfo.InvariantCulture, out int mib) || mib is < 16 or > 1048576
             || !int.TryParse(timeout, NumberStyles.None, CultureInfo.InvariantCulture, out int seconds) || seconds is < 10 or > 3600)
         {
             throw new InvalidDataException();
         }
-        string root = new UTF8Encoding(false, true).GetString(Convert.FromBase64String(encodedPath));
-        if (!Path.IsPathFullyQualified(root) || root.Length is < 2 or >= 4096 || root.Any(char.IsControl)
+        byte[] decoded = Convert.FromBase64String(encodedPath);
+        RemoteScope? scope = decoded.AsSpan().StartsWith("CUSTOS-SCOPE-2\n"u8) ? RemoteScope.Decode(encodedPath) : null;
+        string root = scope?.Roots[0] ?? new UTF8Encoding(false, true).GetString(decoded);
+        if (scope is null && encodedPath.Length > 5464
+            || !Path.IsPathFullyQualified(root) || root.Length is < 2 or >= 4096 || root.Any(char.IsControl)
             || root != Path.TrimEndingDirectorySeparator(Path.GetFullPath(root)))
         {
             throw new InvalidDataException();
         }
-        SourcePolicy.CheckDirectory("/", root[1..]);
-        var mount = MountTable.Read().Of(root) ?? throw new IOException("No source mount.");
+        string[] roots = scope?.Roots ?? [root];
+        foreach (string path in roots)
+        {
+            SourcePolicy.CheckDirectory("/", path[1..]);
+        }
+        var mounts = SourcePolicy.ReadMounts();
+        var mount = mounts.Of(root) ?? throw new IOException("No source mount.");
+        SourcePolicy.CheckCoverage(mounts, mount, roots, scope is not null);
+        if (roots.Contains(mount.MountPoint, StringComparer.Ordinal))
+        {
+            throw new InvalidDataException();
+        }
         string uuid;
         long extents = 0;
         switch (mount.FileSystem)
@@ -49,26 +65,30 @@ internal static partial class StrictLvmSnapshot
             default:
                 throw new IOException("Unsupported source filesystem.");
         }
-        var policy = new SourcePolicy(mount.MountPoint, root, mount.FileSystem, uuid, extents, seconds);
-        // Emit only fields accepted by the strict loader. Never serialize computed paths.
-        byte[] bytes = JsonSerializer.SerializeToUtf8Bytes(new
-        {
-            policy.Mount, policy.Root, policy.FileSystem, policy.OriginUuid, policy.Extents, policy.TimeoutSeconds,
-        });
-        if (bytes.Length > 16384 || SourcePolicy.Parse(bytes) != policy)
-        {
-            throw new InvalidDataException();
-        }
+        var policy = new SourcePolicy(mount.MountPoint, root, mount.FileSystem, uuid, extents, seconds) { Scope = scope };
         CheckForInspection(policy);
+        if (scope is not null)
+        {
+            policy = policy with { DatabaseIds = scope.Engine.Length == 0 ? [] : SnapshotDatabases.Resolve(scope, token) };
+        }
+        // Round-trip through the same strict loader as the SSH operation before installation.
+        byte[] bytes = JsonSerializer.SerializeToUtf8Bytes(policy);
+        _ = SourcePolicy.Parse(bytes);
+        token.ThrowIfCancellationRequested();
         return bytes;
     }
 
-    internal static byte[] DescribePolicy(string id, SourcePolicy policy, byte[] hash)
+    private static readonly JsonSerializerOptions InfoOptions = new() { DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull };
+
+    internal static byte[] DescribePolicy(string id, SourcePolicy policy, byte[] hash, CancellationToken token = default)
     {
+        token.ThrowIfCancellationRequested();
+        policy.Validate();
         CheckForInspection(policy);
+        SnapshotDatabases.Verify(policy, token);
         byte[] info = JsonSerializer.SerializeToUtf8Bytes(new
         {
-            Protocol = 2,
+            Protocol = policy.Scope is null ? 2 : 3,
             GrantId = id,
             policy.Root,
             policy.Mount,
@@ -76,8 +96,10 @@ internal static partial class StrictLvmSnapshot
             PolicySha256 = Convert.ToHexString(hash),
             policy.TimeoutSeconds,
             policy.Extents,
-        });
-        return info.Length <= 16384 ? info : throw new InvalidDataException();
+            policy.Scope,
+            policy.DatabaseIds,
+        }, InfoOptions);
+        return info.Length <= policy.ByteLimit ? info : throw new InvalidDataException();
     }
 
     private static LogicalVolume ClassicVolume(MountEntry mount)

@@ -311,6 +311,13 @@ public sealed partial class BackupEngine
     // A selected database must never silently disappear from an approved export.
     private static void CheckWorkspaceDumps(RunContext run, bool planning = false)
     {
+        if (run.Request.Snapshot is { } grant
+            && (run.DbErrors != 0 || !run.Dumps.Select(d => d.Database).SequenceEqual(grant.Scope?.Databases ?? [], StringComparer.Ordinal)
+                || run.Dumps.Any(d => !d.InSet || d.Ok != true || d.Bytes <= 0 || d.Sha256?.Length != 64)
+                || grant.DatabaseIds.Length > 0 && run.Remote?.Exports?.Window is null))
+        {
+            throw new BackupException(Messages.SnapshotDatabaseFailed);
+        }
         if (run.Request.WorkspaceDatabaseGuard is not null
             && (run.DbErrors != 0 || !run.Dumps.Select(d => d.Database).SequenceEqual(run.Task.DbServers[0].Include, StringComparer.Ordinal)
                 || !planning && run.Dumps.Any(d => !d.InSet || d.Ok != true)))

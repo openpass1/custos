@@ -1,4 +1,6 @@
+using System.Text.Json.Serialization;
 using Custos.Core.Model;
+using Custos.Core.Remote;
 
 namespace Custos.Core.Ipc;
 
@@ -10,6 +12,8 @@ public sealed class HelperRequest
     public string Host { get; set; } = "";
     public int Port { get; set; } = 22;
     public string Root { get; set; } = "";
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public SnapshotScope? Scope { get; set; }
     public string SigningKeySha256 { get; set; } = "";
     public string Release { get; set; } = "2.0.0";
     public bool Offline { get; set; }
@@ -43,6 +47,8 @@ public sealed class HelperConnection
     public int Port { get; set; }
     public string User { get; set; } = "";
     public string Root { get; set; } = "";
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public SnapshotScope? Scope { get; set; }
     public string CredentialId { get; set; } = "";
     public string HostKeySha256 { get; set; } = "";
     public string Mount { get; set; } = "";

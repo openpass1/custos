@@ -4,6 +4,7 @@ using Custos.Core;
 using Custos.Core.Agent;
 using Custos.Core.Ipc;
 using Custos.Core.Model;
+using Custos.Core.Remote;
 
 namespace Custos.Service.Agent;
 
@@ -13,6 +14,16 @@ internal sealed partial class AgentService
     {
         DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
         PropertyNamingPolicy = JsonNamingPolicy.SnakeCaseLower,
+    };
+
+    private static readonly JsonSerializerOptions ScopeOptions = new()
+    {
+        PropertyNamingPolicy = JsonNamingPolicy.SnakeCaseLower,
+        AllowDuplicateProperties = false,
+        UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow,
+        RespectRequiredConstructorParameters = true,
+        RespectNullableAnnotations = true,
+        MaxDepth = 3,
     };
 
     private Task<JsonElement> HandleWorkspaceHelperAsync(JsonElement helper, string operationId, string revision,
@@ -92,6 +103,12 @@ internal sealed partial class AgentService
                     request.Host = Text("host", 253);
                     request.Port = Number("port");
                     request.Root = Text("root", 1024);
+                    if (names.Remove("scope"))
+                    {
+                        request.Scope = body.GetProperty("scope").Deserialize<SnapshotScope>(ScopeOptions)
+                            ?? throw new InvalidDataException();
+                        request.Scope.Validate(request.Root);
+                    }
                     request.Release = Text("release", 64);
                     request.SigningKeySha256 = Text("signing_key_sha256", 64);
                     request.TimeoutSeconds = Number("timeout_seconds");
@@ -138,7 +155,7 @@ internal sealed partial class AgentService
             }
             return names.Count == 0;
         }
-        catch (InvalidDataException)
+        catch (Exception ex) when (ex is InvalidDataException or JsonException)
         {
             return false;
         }
@@ -149,7 +166,7 @@ internal sealed partial class AgentService
     {
         static object Public(HelperConnection c) => new
         {
-            c.Id, c.Host, c.Port, c.Root, c.Confirmed, host_key_sha256 = c.HostKeySha256, c.Mount, c.FileSystem, c.CheckedUtc,
+            c.Id, c.Host, c.Port, c.Root, c.Scope, c.Confirmed, host_key_sha256 = c.HostKeySha256, c.Mount, c.FileSystem, c.CheckedUtc,
         };
         object payload = !value.Ok ? new { ok = false, error = value.Error.Length is > 0 and <= 512 ? value.Error : Messages.NotAllowed }
             : action switch

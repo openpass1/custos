@@ -35,6 +35,35 @@ public static class RemoteReadme
         if (header.Remote?.SnapshotMount is { } mount)
         {
             Line(text, Messages.Format(Messages.SnapshotReadme, mount));
+            if (header.Remote.SnapshotExcludes is { } masks)
+            {
+                string prefix = mount == "/" ? "" : mount;
+                Line(text, Messages.SnapshotReadmeRoots);
+                foreach (string root in header.Remote.Roots)
+                {
+                    Line(text, "  " + prefix + root);
+                }
+                if (masks.Count > 0)
+                {
+                    Line(text, Messages.SnapshotReadmeMasks);
+                    foreach (string mask in masks)
+                    {
+                        Line(text, "  " + prefix + "/" + mask);
+                    }
+                }
+                if (header.Remote.SnapshotWindow is { } files && header.Remote.DatabaseWindow is { } databases)
+                {
+                    Line(text, Messages.Format(Messages.SnapshotIntervals, files, databases));
+                    Line(text, Messages.SnapshotReadmeSql);
+                    foreach (var (db, path, finished) in dumps)
+                    {
+                        if (finished)
+                        {
+                            Line(text, $"  {db.Engine} / {db.Name} → {Relative(folder, path)}");
+                        }
+                    }
+                }
+            }
             return text.ToString();
         }
         Lines(text, Messages.RemoteReadmeIntro, string.Empty);

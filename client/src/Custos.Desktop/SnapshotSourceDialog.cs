@@ -4,6 +4,7 @@ using Avalonia.Controls;
 using Custos.Core;
 using Custos.Core.Ipc;
 using Custos.Core.Model;
+using Custos.Core.Remote;
 using Custos.Gui;
 
 #if CUSTOS_MAC
@@ -129,8 +130,11 @@ internal static class SnapshotWorkspace
         return text.ToString();
     }
 
+    internal static string Selection(string root, SnapshotScope? scope) =>
+        scope is null ? Literal(root) : SnapshotScopeForm.Summary(scope);
+
     internal static string Address(HelperConnection connection) =>
-        string.Create(CultureInfo.InvariantCulture, $"{Literal(connection.Host)} · SSH {connection.Port} · {Literal(connection.Root)}");
+        string.Create(CultureInfo.InvariantCulture, $"{Literal(connection.Host)} · SSH {connection.Port} · {Selection(connection.Root, connection.Scope)}");
 
     internal static InfoItem Details(HelperConnection connection) =>
         new("dns", Address(connection), string.Join(Environment.NewLine, connection.User, connection.HostKeySha256,
@@ -140,14 +144,14 @@ internal static class SnapshotWorkspace
 /// <summary>One read permission. The old Bash source uses its own dialog and never receives these requests.</summary>
 internal sealed class SnapshotSourceDialog : FormDialog
 {
-    private enum Step { Prepare, Probe, Confirm, Check, Attach }
+    private enum Step { Sources, Prepare, Probe, Confirm, Check, Attach }
 
     private readonly Func<HelperRequest, Task<HelperResult>> _send;
     private readonly List<HelperConnection> _connections;
     private readonly ChoiceItem _choice = new(DesktopStrings.SnapshotPermission, [], width: 400);
     private readonly TextItem _host = new(Strings.RemoteHost.TrimEnd(':'), width: 240);
     private readonly NumberItem _port = new(Strings.RemotePort.TrimEnd(':'), 22, 1, 65535, 90);
-    private readonly TextItem _root = new(DesktopStrings.SnapshotRoot) { Placeholder = "/srv/data" };
+    private readonly SnapshotScopeForm _selection = new();
     private readonly TextItem _key = new(DesktopStrings.SnapshotPublisher);
     private readonly TextItem _version = new(DesktopStrings.SnapshotVersion, new HelperRequest().Release, 160);
     private readonly NumberItem _reserve = new(DesktopStrings.SnapshotReserve, 1024, 16, 1048576, 160);
@@ -158,7 +162,9 @@ internal sealed class SnapshotSourceDialog : FormDialog
     private readonly string? _sourceId;
     private readonly string? _migration;
     private readonly CheckItem _migrationConsent = new(DesktopStrings.SnapshotMigrationConsent);
+    private string? _reviewedGrant;
     private readonly bool _manage;
+    private HelperRequest? _request;
     private HelperConnection? _connection;
     private string? _fingerprint;
     private Step _step;
@@ -172,14 +178,14 @@ internal sealed class SnapshotSourceDialog : FormDialog
         _manage = manage;
         if (source is { SnapshotGrantId: null })
         {
-            // Never guess a subset of a multi-root grant or widen it to a common parent.
-            _migration = MigrationSummary(source) + Environment.NewLine + DesktopStrings.SnapshotMigration;
+            _migration = _selection.Prefill(source) + Environment.NewLine + DesktopStrings.SnapshotMigration;
+            if (!string.IsNullOrWhiteSpace(source.OfficeIp))
+            {
+                _migration += Environment.NewLine + DesktopStrings.SnapshotMigrationIp;
+                _migrationConsent = new CheckItem(DesktopStrings.SnapshotMigrationIpConsent);
+            }
             _host.Load(source.Host);
             _port.Value = source.Port ?? 22;
-            if (source.Helper?.Roots is [var path])
-            {
-                _root.Load(path);
-            }
         }
         else
         {
@@ -201,23 +207,6 @@ internal sealed class SnapshotSourceDialog : FormDialog
     internal HelperConnection? Selected { get; private set; }
 
     internal TaskSource? Source { get; private set; }
-
-    private static string MigrationSummary(TaskSource source)
-    {
-        if (source.Helper is not { } settings)
-        {
-            return DesktopStrings.SnapshotMigrationUnknown;
-        }
-
-        string databases = source.Databases switch
-        {
-            { AllDatabases: false } choice => Strings.Format(DesktopStrings.SnapshotMigrationSelected, choice.Include.Count),
-            _ when settings.DbEngines.Count == 0 => "0",
-            { Exclude.Count: > 0 } choice => Strings.Format(DesktopStrings.SnapshotMigrationExcept, choice.Exclude.Count),
-            _ => DesktopStrings.SnapshotMigrationAll,
-        };
-        return Strings.Format(DesktopStrings.SnapshotMigrationScope, settings.Roots.Count, settings.Excludes.Count, databases);
-    }
 
     internal static async Task<SnapshotSourceDialog?> OpenAsync(Window owner, ServiceMonitor monitor, TaskSource? source = null,
         bool manage = false)
@@ -251,12 +240,13 @@ internal sealed class SnapshotSourceDialog : FormDialog
 
     private void Choose()
     {
+        _request = null;
         _connection = _choice.Selected > 0 ? _connections[_choice.Selected - 1] : null;
         _fingerprint = null;
         _trust.Load(false);
         var selected = _connection;
-        Start(selected is null ? Step.Prepare : selected.Confirmed ? Step.Check : Step.Probe,
-            selected is null ? DesktopStrings.SnapshotPrepare : Strings.ButtonTestAccess, back: false);
+        Start(selected is null ? Step.Sources : selected.Confirmed ? Step.Check : Step.Probe,
+            selected is null ? DesktopStrings.SnapshotToPackage : Strings.ButtonTestAccess, back: false);
         if (_migration is not null)
         {
             Items.Add(new NoteItem(_migration, Tone.Warning));
@@ -269,6 +259,7 @@ internal sealed class SnapshotSourceDialog : FormDialog
         if (selected is not null)
         {
             Items.Add(new InfoItem("dns", SnapshotWorkspace.Address(selected), selected.User));
+            SnapshotScopeForm.Show(Items, selected.Scope);
             if (selected.ManagedByPanel)
             {
                 Items.Add(new NoteItem(DesktopStrings.SnapshotPanelLimit, Tone.Caution));
@@ -280,9 +271,30 @@ internal sealed class SnapshotSourceDialog : FormDialog
             return;
         }
 
-        Items.Add(new NoteItem(DesktopStrings.SnapshotIntro));
         Items.Add(new RowItem(_host, _port));
-        Items.Add(_root);
+        _selection.AddTo(Items);
+    }
+
+    private void Package()
+    {
+        if (!_port.IsValid || string.IsNullOrWhiteSpace(_host.Text))
+        {
+            ShowError(!_port.IsValid ? _port.Range() : Messages.ConfigSshHostRequired);
+            return;
+        }
+        if (_selection.Read(out string root, out var scope) is { } problem)
+        {
+            ShowError(problem);
+            return;
+        }
+        _request = new HelperRequest
+        {
+            Action = "prepare", Host = _host.Text.Trim(), Port = _port.Value, Root = root, Scope = scope,
+        };
+        Start(Step.Prepare, DesktopStrings.SnapshotPrepare);
+        Items.Add(new InfoItem("dns", _request.Host + " · SSH " + _port.Text, SnapshotWorkspace.Selection(root, scope)));
+        SnapshotScopeForm.Show(Items, scope);
+        MigrationReview(scope);
         Items.Add(new HeadingItem(DesktopStrings.SnapshotPackage));
         Items.Add(new NoteItem(DesktopStrings.SnapshotIssuerHint));
         Items.Add(_key);
@@ -292,6 +304,20 @@ internal sealed class SnapshotSourceDialog : FormDialog
         Items.Add(_offline);
     }
 
+    // Review the actual lists before issuing a new permission, or before attaching a reused one.
+    private void MigrationReview(SnapshotScope? scope)
+    {
+        if (_migration is null)
+        {
+            return;
+        }
+        string note = scope is { Databases.Length: > 0 } ? _migration
+            : _migration + Environment.NewLine + DesktopStrings.SnapshotMigrationNoDb;
+        _migrationConsent.Load(false);
+        Items.Add(new NoteItem(note, Tone.Warning));
+        Items.Add(_migrationConsent);
+    }
+
     private void Start(Step step, string button, bool back = true)
     {
         Items.Clear();
@@ -299,6 +325,7 @@ internal sealed class SnapshotSourceDialog : FormDialog
         ShowError(null);
         _step = step;
         OkButton.Content = button;
+        _back.Content = step == Step.Prepare ? DesktopStrings.SnapshotEditSelection : DesktopStrings.SnapshotBack;
         _back.IsVisible = back;
     }
 
@@ -330,6 +357,11 @@ internal sealed class SnapshotSourceDialog : FormDialog
         Scroll.IsEnabled = false;
         try
         {
+            if (_step == Step.Sources)
+            {
+                Package();
+                return false;
+            }
             if (_step == Step.Prepare)
             {
                 await PrepareAsync();
@@ -372,30 +404,31 @@ internal sealed class SnapshotSourceDialog : FormDialog
                 });
                 if (result.Connection is not { Confirmed: true, CheckedUtc: not null } authorized
                     || authorized.Id != connection.Id || authorized.HostKeySha256 != pin
-                    || authorized.Host != connection.Host || authorized.Root != connection.Root || authorized.Port != connection.Port)
+                    || authorized.Host != connection.Host || authorized.Root != connection.Root || authorized.Port != connection.Port
+                    || authorized.User != connection.User || authorized.CredentialId != connection.CredentialId
+                    || !SameScope(connection.Scope, authorized.Scope))
                 {
-                    throw new ServiceUnavailableException(Messages.SnapshotRequired);
+                    throw new ServiceUnavailableException(DesktopStrings.SnapshotScopeMismatch);
                 }
                 _connection = _connections[_choice.Selected - 1] = authorized;
                 Start(Step.Attach, _manage ? Strings.ButtonClose : DesktopStrings.SnapshotAttach);
                 Items.Add(new NoteItem(DesktopStrings.SnapshotChecked, Tone.Ok));
                 Items.Add(SnapshotWorkspace.Details(authorized));
+                SnapshotScopeForm.Show(Items, authorized.Scope);
                 Items.Add(new NoteItem(DesktopStrings.SnapshotRules));
                 if (_migration is null || authorized.ManagedByPanel)
                 {
                     Items.Add(new NoteItem(authorized.ManagedByPanel ? DesktopStrings.SnapshotPanelLimit
                         : _manage ? DesktopStrings.SnapshotManaged : DesktopStrings.SnapshotNext));
                 }
-                if (_migration is not null)
+                if (_reviewedGrant != authorized.Id)
                 {
-                    _migrationConsent.Load(false);
-                    Items.Add(new NoteItem(_migration, Tone.Warning));
-                    Items.Add(_migrationConsent);
+                    MigrationReview(authorized.Scope);
                 }
                 return false;
             }
 
-            if (_migration is not null && !_migrationConsent.On)
+            if (_migration is not null && _reviewedGrant != connection.Id && !_migrationConsent.On)
             {
                 ShowError(DesktopStrings.SnapshotConsent);
                 return false;
@@ -414,9 +447,17 @@ internal sealed class SnapshotSourceDialog : FormDialog
         }
     }
 
+    private static bool SameScope(SnapshotScope? expected, SnapshotScope? actual) =>
+        expected is null ? actual is null : expected.SameAs(actual);
+
     private async Task PrepareAsync()
     {
-        foreach (var number in new[] { _port, _reserve, _timeout })
+        if (_migration is not null && !_migrationConsent.On)
+        {
+            ShowError(DesktopStrings.SnapshotConsent);
+            return;
+        }
+        foreach (var number in new[] { _reserve, _timeout })
         {
             if (!number.IsValid)
             {
@@ -424,30 +465,28 @@ internal sealed class SnapshotSourceDialog : FormDialog
                 return;
             }
         }
-        if (string.IsNullOrWhiteSpace(_host.Text) || !_root.Text.StartsWith('/') || _root.Text == "/")
-        {
-            ShowError(DesktopStrings.SnapshotEnterRoot);
-            return;
-        }
         string key = _key.Text.Trim();
         if (key.Length != 64 || !key.All(Uri.IsHexDigit))
         {
             _key.Error = DesktopStrings.SnapshotIssuerHint;
             return;
         }
-        var request = new HelperRequest
-        {
-            Action = "prepare", Host = _host.Text.Trim(), Port = _port.Value, Root = _root.Text,
-            Release = _version.Text.Trim(), SigningKeySha256 = key, Offline = _offline.On,
-            ReserveMiB = _reserve.Value, TimeoutSeconds = _timeout.Value,
-        };
+        var request = _request ?? throw new ServiceUnavailableException(Messages.SnapshotRequired);
+        request.Release = _version.Text.Trim();
+        request.SigningKeySha256 = key;
+        request.Offline = _offline.On;
+        request.ReserveMiB = _reserve.Value;
+        request.TimeoutSeconds = _timeout.Value;
         var result = await _send(request);
+        // An older service could have ignored an extended selection. Never expose a partial install block.
         if (result.Connection is not { Confirmed: false } pending || string.IsNullOrWhiteSpace(result.InstallBlock)
-            || pending.Root != request.Root || pending.Port != request.Port)
+            || pending.Host != request.Host || pending.Root != request.Root || pending.Port != request.Port
+            || !SameScope(request.Scope, pending.Scope))
         {
-            throw new ServiceUnavailableException(Messages.SnapshotRequired);
+            throw new ServiceUnavailableException(DesktopStrings.SnapshotScopeMismatch);
         }
         _connections.Add(pending);
+        _reviewedGrant = pending.Id;
         Refresh(pending.Id);
         Start(Step.Probe, Strings.ButtonTestConnection);
         Items.Add(new InfoItem("dns", SnapshotWorkspace.Address(pending), pending.User));

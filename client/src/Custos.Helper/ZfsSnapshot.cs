@@ -32,6 +32,7 @@ internal static partial class StrictLvmSnapshot
     {
         string dataset = lease.OriginName;
         CheckDatasetName(dataset);
+        var roots = policy?.SelectedRoots;
         bool found = false;
         string listing = QueryZfs("list", "-H", "-p", "-r", "-t", "filesystem", "-o", "name,guid,mountpoint", dataset);
         foreach (string line in listing.Split('\n'))
@@ -49,16 +50,16 @@ internal static partial class StrictLvmSnapshot
                 }
                 found = true;
             }
-            else if (policy is not null)
+            else if (roots is not null)
             {
                 // Include unmounted children. They would be invisible in mountinfo and
                 // cannot be part of a non-recursive ZFS snapshot.
                 string path = fields[2];
                 if (!fields[0].StartsWith(dataset + "/", StringComparison.Ordinal) || !Path.IsPathFullyQualified(path)
-                    || path == policy.Root || path.StartsWith(policy.Root + "/", StringComparison.Ordinal)
-                    || policy.Root.StartsWith(path + "/", StringComparison.Ordinal))
+                    || roots.Any(root => path == root || path.StartsWith(root + "/", StringComparison.Ordinal)
+                        || root.StartsWith(path + "/", StringComparison.Ordinal)))
                 {
-                    throw new IOException("A child ZFS filesystem is not covered by the snapshot.");
+                    throw SourcePolicy.CoverageError(policy?.Scope is not null);
                 }
             }
         }

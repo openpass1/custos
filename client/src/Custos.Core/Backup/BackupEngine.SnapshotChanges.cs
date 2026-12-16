@@ -329,7 +329,7 @@ public sealed partial class BackupEngine
                     || header.Remote is not { } remote || remote.SnapshotMount != grant.Mount
                     || remote.SnapshotMethod != grant.Method || remote.SnapshotTarSha256 != receipt.Tar
                     || remote.HostKeySha256 != task.Sources[0].HostKeySha256 || remote.ConfigSha256 != SetManifest.ToHex(grant.Pin)
-                    || remote.Roots is not [var path] || path != "/" + grant.RelativeRoot)
+                    || !SameSnapshotSelection(remote, grant))
                 {
                     return [];
                 }

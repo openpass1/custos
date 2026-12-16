@@ -1,6 +1,8 @@
 """Offline-only checks. No privilege, installation, service, network or uploaded signing key."""
+import base64
 import hashlib
 import io
+import json
 import os
 from pathlib import Path
 import runpy
@@ -14,6 +16,27 @@ HERE = Path(__file__).resolve().parents[1] / 'v2'
 code = runpy.run_path(str(HERE / 'install.py'))
 package = runpy.run_path(str(HERE / 'package.py'))['package']
 VERSION = '2.0.0'
+
+
+class SelectionTests(unittest.TestCase):
+    def test_exact_sources_only(self):
+        check = code['check_policy']
+        encoded = base64.b64encode('CUSTOS-SCOPE-2\n2\n/site\n/conf\n1\n/site/*/cache\npostgresql\n5432\nshop\nСклад'.encode())
+        scope = {'Roots': ['/site', '/conf'], 'Excludes': ['/site/*/cache'],
+                 'Engine': 'postgresql', 'Port': 5432, 'Databases': ['shop', 'Склад']}
+        policy = {'Root': '/site', 'Scope': scope, 'DatabaseIds': ['a' * 64, 'b' * 64]}
+        check(json.dumps(policy), encoded)
+        for changes in [{'Roots': ['/site']}, {'Excludes': []}, {'Port': 5433}, {'Engine': 'mysql'},
+                        {'Databases': ['shop', 'other']}, {'Databases': ['shop']}, {'Destination': '/other'}]:
+            with self.subTest(changes=changes), self.assertRaises(SystemExit):
+                check(json.dumps({**policy, 'Scope': {**scope, **changes}}), encoded)
+        for ids in [[], ['c' * 64], ['a' * 64, 'a' * 64], ['b' * 64, 'c' * 63]]:
+            with self.subTest(ids=ids), self.assertRaises(SystemExit):
+                check(json.dumps({**policy, 'DatabaseIds': ids}), encoded)
+        single = base64.b64encode(b'/site')
+        check(json.dumps({'Root': '/site'}), single)
+        with self.assertRaises(SystemExit):
+            check(json.dumps(policy), single)
 
 
 class SignedPackageTests(unittest.TestCase):

@@ -220,6 +220,159 @@ public sealed class SnapshotSessionTests : IDisposable
         Assert.Empty(Sets());
     }
 
+    private static readonly SnapshotScope Selection = new(
+        ["/var/www", "/etc/nginx", "/var/spool/cron/crontabs"],
+        ["/var/www/*/data/logs", "/var/www/*/data/tmp", "/var/www/*/data/mod-tmp", "/var/www/httpd-logs"],
+        DbEngines.MariaDb, 3306, ["shop", "news", "docs", "billing", "catalog"]);
+
+    private SnapshotGrant Combined(long limit = 1_000_000) =>
+        SnapshotGrant.Approve(_task, _seed, "/", "var/www", Policy, limit, TimeSpan.FromSeconds(30), scope: Selection,
+            databaseIds: [.. Selection.Databases.Select(name => Convert.ToHexStringLower(SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(name))))]);
+
+    private static byte[] Folders(int count = 3)
+    {
+        using var tar = new MemoryStream();
+        using (var writer = new TarWriter(tar, TarEntryFormat.Pax, leaveOpen: true))
+        {
+            foreach (string root in Selection.RelativeRoots("/").Take(count))
+            {
+                writer.WriteEntry(new PaxTarEntry(TarEntryType.Directory, root + "/"));
+                using var data = new MemoryStream("marker"u8.ToArray());
+                writer.WriteEntry(new PaxTarEntry(TarEntryType.RegularFile, root + "/record") { DataStream = data });
+            }
+        }
+        return tar.ToArray();
+    }
+
+    private static byte[] Sql(int index) => System.Text.Encoding.UTF8.GetBytes($"SELECT {index};\n-- Dump completed\n");
+
+    private void SetReplies(SnapshotGrant grant, byte[] tar, string? fault = null)
+    {
+        _peer.Commands.Clear();
+        _peer.OnStart = _ =>
+        {
+            string command = _peer.Commands[^1];
+            if (command == SnapshotWire.Command)
+            {
+                _peer.Bytes = FrameTar(_id, tar);
+                return;
+            }
+            int index = Array.IndexOf(grant.DatabaseIds, SnapshotWire.DatabaseId(command)!);
+            Assert.InRange(index, 0, Selection.Databases.Length - 1);
+            string id = grant.DatabaseIds[index];
+            string? problem = index == 1 ? fault : null;
+            var bytes = problem == "missing-end" ? "SELECT 42;"u8.ToArray() : Sql(index);
+            var pin = SnapshotWire.DatabasePin(grant.Pin, problem == "extra-db" ? new string('a', 64) : id);
+            var frame = FrameBody(SnapshotWire.DatabaseMagic, pin, bytes);
+            if (problem == "hash")
+            {
+                frame[^1] ^= 1;
+            }
+            _peer.Exit = problem == "stderr" ? new SshExit(0, "private diagnostic") : new SshExit(0, "");
+            _peer.Bytes = problem switch
+            {
+                "truncated" => frame[..^1],
+                "extra" => [.. frame, 1],
+                _ => frame,
+            };
+        };
+    }
+
+    [Theory]
+    [InlineData(ArchiveFormats.None)]
+    [InlineData(ArchiveFormats.Zip)]
+    public void One_set_preserves_three_roots_four_exclusions_and_five_explicit_databases(string format)
+    {
+        _task.Archive.Format = format;
+        var grant = Combined();
+        var tar = Folders();
+        SetReplies(grant, tar);
+        var first = Run(grant);
+        Assert.True(first.Status == RunStatuses.Success, Log());
+        Assert.Equal(8, first.FilesProcessed);
+        Assert.Equal(grant.DatabaseIds.Select(id => SnapshotWire.DatabaseCommand + id).Append(SnapshotWire.Command), _peer.Commands);
+        var set = Assert.Single(Sets());
+        var remote = set.Header.Remote!;
+        Assert.Equal(Selection.Roots, remote.Roots);
+        Assert.Equal(Selection.RelativeExcludes("/"), remote.SnapshotExcludes);
+        Assert.Equal(5, remote.SnapshotDatabaseCount);
+        Assert.NotNull(remote.DatabaseWindow);
+        Assert.NotNull(remote.SnapshotWindow);
+        Assert.Equal(Selection.Databases, set.Header.Databases.Select(d => d.Name));
+        string folder = _temp.Combine("restored");
+        var restore = new RestoreEngine(_log).Run(new RestoreRequest
+        {
+            Sets = [set], Set = set, TargetFolder = folder, Access = new ArchiveAccess(_platform.Archives, null),
+        }, TestContext.Current.CancellationToken);
+        Assert.True(restore.Status == RunStatuses.Success, Log());
+        string readme = File.ReadAllText(Path.Combine(folder, "README.txt"));
+        Assert.Contains("/var/www/*/data/logs", readme, StringComparison.Ordinal);
+        Assert.Contains(remote.DatabaseWindow, readme, StringComparison.Ordinal);
+        Assert.Contains(remote.SnapshotWindow, readme, StringComparison.Ordinal);
+        Assert.Equal(3, Directory.GetFiles(folder, "*.tar").Length);
+        Assert.Equal(5, Directory.GetFiles(folder, "*.sql", SearchOption.AllDirectories).Length);
+        for (int i = 0; i < Selection.Databases.Length; ++i)
+        {
+            Assert.Equal(Sql(i), File.ReadAllBytes(Path.Combine(folder, set.Header.Databases[i].File!)));
+        }
+        // Neither the first bad database nor an incomplete snapshot can publish a replacement.
+        foreach (string failure in new[] { "hash", "extra-db", "truncated", "missing-end", "stderr", "extra", "missing-folder" })
+        {
+            SetReplies(grant, failure == "missing-folder" ? Folders(2) : tar, failure);
+            var failed = Run(grant);
+            Assert.True(failed.Status == RunStatuses.Error, Log());
+            if (failure != "missing-folder")
+            {
+                Assert.DoesNotContain(SnapshotWire.Command, _peer.Commands);
+                Assert.Contains(Messages.SnapshotDatabaseFailed, Log(), StringComparison.Ordinal);
+            }
+            Assert.DoesNotContain("private diagnostic", Log(), StringComparison.Ordinal);
+            Assert.Equal(set.Header.RunId, Assert.Single(Sets()).Header.RunId);
+        }
+
+        SetReplies(grant, tar);
+        Assert.True(Run(grant).Status == RunStatuses.Success, Log());
+        Assert.Equal(2, Sets().Count);
+    }
+
+    [Theory]
+    [InlineData(ArchiveFormats.None)]
+    [InlineData(ArchiveFormats.Zip)]
+    public void Stopping_the_second_dump_keeps_the_first_date_and_never_opens_the_file_stream(string format)
+    {
+        _task.Archive.Format = format;
+        var grant = Combined();
+        var tar = Folders();
+        SetReplies(grant, tar);
+        Assert.True(Run(grant).Status == RunStatuses.Success, Log());
+        var previous = Assert.Single(Sets()).Header.RunId;
+        SetReplies(grant, tar);
+        var serve = _peer.OnStart!;
+        using var stop = new CancellationTokenSource();
+        _peer.OnStart = token =>
+        {
+            serve(token);
+            if (_peer.Commands.Count == 2)
+            {
+                stop.Cancel();
+            }
+        };
+        Assert.Equal(RunStatuses.Aborted, Run(grant, stop.Token).Status);
+        Assert.Equal(2, _peer.Commands.Count);
+        Assert.Equal(previous, Assert.Single(Sets()).Header.RunId);
+    }
+
+    [Fact]
+    public void File_and_database_streams_share_the_receivers_byte_limit()
+    {
+        var tar = Folders();
+        var grant = Combined(tar.Length + Enumerable.Range(0, 5).Sum(i => Sql(i).Length) - 1);
+        SetReplies(grant, tar);
+        Assert.Equal(RunStatuses.Error, Run(grant).Status);
+        Assert.Contains(Messages.SnapshotLimit, Log(), StringComparison.Ordinal);
+        Assert.Empty(Sets());
+    }
+
     private static byte[] Frame(string id, bool empty = false)
     {
         using var tar = new MemoryStream();
@@ -235,11 +388,14 @@ public sealed class SnapshotSessionTests : IDisposable
         return FrameTar(id, tar.ToArray());
     }
 
-    internal static byte[] FrameTar(string id, byte[] bytes)
+    internal static byte[] FrameTar(string id, byte[] bytes) =>
+        FrameBody(SnapshotWire.Magic, SnapshotWire.BoundHash(id, Policy), bytes);
+
+    private static byte[] FrameBody(ReadOnlySpan<byte> magic, byte[] pin, byte[] bytes)
     {
         using var wire = new MemoryStream();
-        wire.Write(SnapshotWire.Magic);
-        wire.Write(SnapshotWire.BoundHash(id, Policy));
+        wire.Write(magic);
+        wire.Write(pin);
         Span<byte> length = stackalloc byte[8];
         BinaryPrimitives.WriteInt32BigEndian(length, bytes.Length);
         wire.Write(length[..4]);

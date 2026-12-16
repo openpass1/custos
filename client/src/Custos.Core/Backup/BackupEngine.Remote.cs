@@ -634,6 +634,10 @@ public sealed partial class BackupEngine
             SnapshotMount = run.Request.Snapshot?.Mount,
             SnapshotTarSha256 = remote.SnapshotTarSha256,
             SnapshotMethod = run.Request.Snapshot?.Method,
+            SnapshotExcludes = run.Request.Snapshot is { Scope: not null } grant ? [.. grant.RelativeExcludes] : null,
+            SnapshotDatabaseCount = run.Request.Snapshot?.Scope?.Databases.Length,
+            SnapshotWindow = remote.SnapshotWindow,
+            DatabaseWindow = remote.Exports?.Window,
             Roots = [.. info.Roots.Select(r => r.Path)],
             ServerFreeBytes = run.Result.Remote?.ServerFreeBytes,
             FilesChanged = remote.FilesChanged,
@@ -732,6 +736,9 @@ public sealed partial class BackupEngine
         public ISshSession? Session { get; set; }
 
         public HelperClient? Helper { get; set; }
+        public SnapshotDatabaseClient? Exports { get; set; }
+        public DateTimeOffset SnapshotStart { get; set; }
+        public string? SnapshotWindow { get; set; }
 
         public HelperInfo? Info { get; set; }
 
@@ -806,7 +813,8 @@ public sealed partial class BackupEngine
             _run = run;
             Remote = remote;
             _deadline = deadline;
-            _snapshot = new SnapshotReceiver.Reader(remote, grant.RelativeRoot, grant.Pin, grant.ByteLimit, this, deadline.Token);
+            _snapshot = new SnapshotReceiver.Reader(remote, grant.RelativeRoots, grant.RelativeExcludes,
+                grant.Pin, grant.ByteLimit - (run.Remote!.Exports?.Bytes ?? 0), this, deadline.Token);
         }
 
         public RemoteStream Remote { get; }

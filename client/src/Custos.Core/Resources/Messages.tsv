@@ -446,10 +446,16 @@ SnapshotInterrupted	The server interrupted the snapshot operation.	Сервер 
 SnapshotTransfer	The helper could not complete the transfer. Check the SSH connection.	Helper не смог завершить передачу данных. Проверьте соединение SSH.
 SnapshotTimeout	The server time limit for the snapshot expired. Check the transfer speed and the allowed duration.	Истекло время работы со снимком на сервере. Проверьте скорость передачи и допустимую длительность.
 SnapshotUnsafe	The server did not start Helper with the required permissions and mount isolation.	На сервере у Helper нет необходимых прав или изолированной области монтирования.
+SnapshotMixedVolumes	The source folders span several volumes. Choose folders on one volume or create separate tasks.	Папки источника расположены на разных томах. Выберите папки на одном томе или создайте отдельные задания.
+SnapshotDatabaseFailed	A selected database could not be exported and verified by Helper. No new backup set was published.	Не удалось получить и проверить выгрузку выбранной базы через Helper. Новый набор не опубликован.
+SnapshotIntervals	Receiver times in UTC. File snapshot and transfer {0}. Database exports {1}. They have independent consistency points.	По времени получателя в UTC. Снимок и передача файлов {0}. Выгрузки баз {1}. У каждого источника свой момент согласованности.
 SnapshotUnconfirmed	SSH transfer ended without confirmation. Snapshot cleanup is unknown.	Передача по SSH завершилась без подтверждения. Неизвестно, освобождён ли снимок.
 SnapshotDeadline	The receiving client timed out. Snapshot cleanup is unknown.	Истекло время ожидания на клиенте. Неизвестно, освобождён ли снимок на сервере.
 SnapshotLimit	The data exceeded the limit approved on the receiving computer.	Объём данных превысил лимит, заданный на принимающей машине.
 SnapshotInvalid	The client could not verify the snapshot data or the final receipt. No new backup was accepted.	Клиент не смог проверить данные снимка или итоговое подтверждение. Новая копия отклонена.
+SnapshotReadmeRoots	Folders on the source server	Папки на сервере-источнике
+SnapshotReadmeMasks	Excluded paths and patterns	Исключённые пути и маски
+SnapshotReadmeSql	SQL files contain data and executable statements. Inspect them before importing into an isolated test instance. Accounts and global privileges are not included.	Файлы SQL содержат данные и исполняемые команды. Проверьте их перед импортом в изолированный тестовый экземпляр. Учётные записи и глобальные права не выгружались.
 SnapshotReadme	Files are relative to the source mount {0}. Inspect the archive in an empty, isolated folder before restoring. This file snapshot does not confirm application or database consistency.	Пути в архиве указаны относительно точки монтирования {0}. Перед восстановлением проверьте архив в отдельной пустой папке. Снимок файлов не гарантирует согласованность приложений и баз данных.
 RemoteSourceInvalid	The SSH source returned an invalid folder or database list. Check the helper configuration.	Источник SSH вернул некорректный список папок или СУБД. Проверьте конфигурацию Helper.
 RemoteSourceMismatch	The folders or database engines on the SSH server differ from the task. Check the connection and permissions.	Папки или СУБД на SSH-сервере отличаются от указанных в задании. Проверьте подключение и разрешения.

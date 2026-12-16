@@ -121,6 +121,102 @@ public sealed class HelperWorkspaceTests : IDisposable
     };
 
     [Fact]
+    public void The_operator_selection_and_first_verified_policy_are_pinned_across_restart_and_approval()
+    {
+        var scope = new SnapshotScope(["/srv/site", "/srv/mail"], ["/srv/site/cache/*", "/srv/mail/tmp"],
+            "postgresql", 5433, ["Бухгалтерия 1С", "files"]);
+        string[] ids = [new string('a', 64), new string('b', 64)];
+        var request = NewConnection();
+        request.Scope = SnapshotScope.Decode(scope.Encode());
+        var sent = JsonSerializer.SerializeToUtf8Bytes(request, IpcJsonContext.Default.HelperRequest);
+        var prepared = Call(JsonSerializer.Deserialize(sent, IpcJsonContext.Default.HelperRequest)!);
+        Assert.True(prepared.Ok, prepared.Error);
+        var connection = prepared.Connection!;
+        Assert.True(scope.SameAs(connection.Scope));
+        Assert.Contains(scope.Encode(), prepared.InstallBlock, StringComparison.Ordinal);
+        connection.Scope!.Roots[1] = "/anywhere";
+        _coordinator = Open();
+        var listed = Assert.Single(Call(new HelperRequest { Action = "list" }).Connections);
+        Assert.True(scope.SameAs(listed.Scope));
+
+        byte[] Metadata(SnapshotScope selected, string[] databases, string? policy = null) =>
+            JsonSerializer.SerializeToUtf8Bytes(new
+            {
+                Protocol = 3, GrantId = connection.Id, connection.Root, Mount = "/srv", FileSystem = "ext4",
+                PolicySha256 = policy ?? Convert.ToHexString(SnapshotSessionTests.TestPolicy), TimeoutSeconds = 1800,
+                Extents = 256, Scope = selected, DatabaseIds = databases,
+            });
+        var probe = new HelperRequest { Action = "probe", ConnectionId = connection.Id };
+        var confirm = new HelperRequest { Action = "confirm", ConnectionId = connection.Id, HostKeySha256 = _endpoint.Peer.HostKeySha256 };
+        Assert.True(Call(probe).Ok);
+        _endpoint.Peer.Bytes = Metadata(scope with { Excludes = [] }, ids);
+        Assert.False(Call(confirm).Ok);
+        Assert.False(Assert.Single(Call(new HelperRequest { Action = "list" }).Connections).Confirmed);
+        Assert.True(Call(probe).Ok);
+        _endpoint.Peer.Bytes = Metadata(scope, ids);
+        var connected = Call(confirm);
+        Assert.True(connected.Ok, connected.Error);
+        Assert.True(scope.SameAs(connected.Connection!.Scope));
+        string response = JsonSerializer.Serialize(connected, IpcJsonContext.Default.HelperResult);
+        Assert.DoesNotContain(ids[0], response, StringComparison.Ordinal);
+        _coordinator = Open();
+        var check = new HelperRequest { Action = "check", ConnectionId = connection.Id };
+        Assert.True(Call(check).Ok);
+        _endpoint.Peer.Bytes = Metadata(scope, [ids[1], ids[0]]);
+        Assert.Equal(Messages.SnapshotChanged, Call(check).Error);
+        _endpoint.Peer.Bytes = Metadata(scope, ids, new string('E', 64));
+        Assert.Equal(Messages.SnapshotChanged, Call(check).Error);
+        _endpoint.Peer.Bytes = Metadata(scope, ids);
+        var plan = new HelperRequest { Action = "plan", ConnectionId = connection.Id, Scope = scope };
+        Assert.False(Call(plan, Selection).Ok);
+        plan.Scope = null;
+        var registry = new HelperRegistry(_temp.Path, new XorProtector());
+        var outdated = Call(plan, Selection);
+        Assert.True(outdated.Ok, outdated.Error);
+        var original = registry.Get(connection.Id);
+        var changed = original with { Source = original.Source! with { DatabaseIds = [ids[1], ids[0]] } };
+        registry.Save(changed);
+        Assert.Equal(Messages.SnapshotChanged, Call(new HelperRequest { Action = "save", Confirmation = outdated.Confirmation }).Error);
+        Assert.Empty(_store.GetTasks());
+        registry.Save(original);
+        var review = Call(plan, Selection);
+        Assert.True(review.Ok, review.Error);
+        Assert.True(scope.SameAs(review.Connection!.Scope));
+        review.Connection.Scope!.Databases[0] = "other";
+        var saved = Call(new HelperRequest { Action = "save", Confirmation = review.Confirmation });
+        Assert.True(saved.Ok, saved.Error);
+        var task = Assert.IsType<TaskDefinition>(saved.Task);
+        Assert.Equal(Destination, Assert.Single(task.Destinations).Path);
+        Assert.Empty(task.DbServers);
+        _store.Load();
+        _coordinator = Open();
+        var grant = Assert.IsType<SnapshotGrant>(_coordinator.Authorize(task, Entry(task)));
+        Assert.True(scope.SameAs(grant.Scope));
+        Assert.Equal(ids, grant.DatabaseIds);
+        Assert.Equal(["site", "mail"], grant.RelativeRoots);
+        Assert.Equal(["site/cache/*", "mail/tmp"], grant.RelativeExcludes);
+
+        registry.Save(changed);
+        Assert.Null(_coordinator.Authorize(task, Entry(task)));
+    }
+
+    [Fact]
+    public void Invalid_or_oversized_panel_selections_cannot_leave_orphan_credentials()
+    {
+        var request = NewConnection();
+        request.Scope = new([request.Root, "/other"], ["/unexpected/tmp"], "", 0, []);
+        Assert.False(Call(request).Ok);
+        string segment = new('\'', 243);
+        string[] roots = [request.Root, .. Enumerable.Range(0, 8).Select(i => $"/srv/r{i}/{segment}/{segment}/{segment}/{segment}")];
+        request.Scope = new(roots, [], "", 0, []);
+        request.Scope.Validate(request.Root);
+        Assert.False(Call(request).Ok);
+        Assert.Empty(_store.GetCredentials());
+        Assert.Empty(Call(new HelperRequest { Action = "list" }).Connections);
+        Assert.Empty(_endpoint.Peer.Commands);
+    }
+
+    [Fact]
     public void No_command_before_explicit_operator_confirmation_and_no_automatic_host_key_replacement()
     {
         var c = Prepare();

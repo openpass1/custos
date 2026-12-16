@@ -44,6 +44,7 @@ public sealed class HelperNativeSnapshotTestsZfs
             await HelperNativeSnapshotTests.RefusedAsync(policy);
             Disks.Run("zfs", "unmount", child);
             await HelperNativeSnapshotTests.RefusedAsync(policy);
+            HelperScopeTests.RefuseMixed(Directory.CreateDirectory(Path.Combine(mount, "second")).FullName, policy.Root);
             Disks.Run("zfs", "destroy", child);
             if (Directory.Exists(childPoint))
             {
@@ -57,6 +58,7 @@ public sealed class HelperNativeSnapshotTestsZfs
             HelperNativeSnapshotTests.Inspect(policy);
             Assert.Equal([other], SnapshotNames());
             await HelperNativeSnapshotTests.RoundTripAsync(policy);
+            await HelperScopeTests.RoundTripAsync(policy);
             Assert.Equal([other], SnapshotNames());
             string? held = null;
             try

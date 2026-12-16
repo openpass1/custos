@@ -969,7 +969,7 @@ public sealed class ServerLink : IDisposable
             }
 
             var result = new CommandResultBody { Status = outcome.Status, Workspace = outcome.Workspace };
-            byte[] body = JsonSerializer.SerializeToUtf8Bytes(result, MonitorJsonContext.Default.CommandResultBody);
+            byte[] body = WorkspaceJson.SerializeResult(result);
             if (Current())
             {
                 await _client.CallAsync(url, "POST", $"agent/commands/{command.Id}/result", body, agentId,

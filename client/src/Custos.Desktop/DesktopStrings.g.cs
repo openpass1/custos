@@ -551,10 +551,10 @@ static partial class DesktopStrings
     /// <summary>This task requires a snapshot on the server. It stops if the snapshot fails.</summary>
     public static string SnapshotRequired => Get(nameof(SnapshotRequired));
 
-    /// <summary>The entire allowed folder is read from a snapshot. Each backup is a full ZIP or folder and is verified. Ear...</summary>
+    /// <summary>Files come from one snapshot. Each backup is a full ZIP or folder and is verified. Earlier copies are kept.</summary>
     public static string SnapshotRules => Get(nameof(SnapshotRules));
 
-    /// <summary>Dumps of databases require a separate task. Remove any database servers from this task.</summary>
+    /// <summary>Select databases on the Linux server in the Helper connection under Sources. Remove any separate database c...</summary>
     public static string SnapshotNoDatabases => Get(nameof(SnapshotNoDatabases));
 
     /// <summary>Remove all events and select no action after the backup to use a snapshot over SSH.</summary>
@@ -572,17 +572,65 @@ static partial class DesktopStrings
     /// <summary>Connection</summary>
     public static string SnapshotPermission => Get(nameof(SnapshotPermission));
 
-    /// <summary>New permission for one folder</summary>
+    /// <summary>New permission</summary>
     public static string SnapshotNew => Get(nameof(SnapshotNew));
 
-    /// <summary>Choose one folder inside a volume. The service will create a separate SSH key. The server receives only the...</summary>
+    /// <summary>Enter up to 16 folders on the same volume, one full path per line. Folders cannot contain one another or ot...</summary>
     public static string SnapshotIntro => Get(nameof(SnapshotIntro));
 
-    /// <summary>Folder on server</summary>
+    /// <summary>Folders on the server</summary>
     public static string SnapshotRoot => Get(nameof(SnapshotRoot));
 
-    /// <summary>Enter a server address and an absolute folder path below the mount point.</summary>
+    /// <summary>Enter a server address and at least one absolute folder path below the mount point.</summary>
     public static string SnapshotEnterRoot => Get(nameof(SnapshotEnterRoot));
+
+    /// <summary>Exclusions</summary>
+    public static string SnapshotExcludes => Get(nameof(SnapshotExcludes));
+
+    /// <summary>Up to 64 absolute paths or patterns inside the selected folders, one per line. * and ? match within a singl...</summary>
+    public static string SnapshotExcludesHint => Get(nameof(SnapshotExcludesHint));
+
+    /// <summary>Local database engine</summary>
+    public static string SnapshotEngine => Get(nameof(SnapshotEngine));
+
+    /// <summary>Files only</summary>
+    public static string SnapshotNoEngine => Get(nameof(SnapshotNoEngine));
+
+    /// <summary>Selected databases</summary>
+    public static string SnapshotNames => Get(nameof(SnapshotNames));
+
+    /// <summary>Enter up to 64 exact names, one per line. Only these databases will be dumped over a local socket. New data...</summary>
+    public static string SnapshotNamesHint => Get(nameof(SnapshotNamesHint));
+
+    /// <summary>Each database is dumped separately. The dumps and the file snapshot can reflect different points in time.</summary>
+    public static string SnapshotTiming => Get(nameof(SnapshotTiming));
+
+    /// <summary>Check the folder count and paths. Use distinct absolute paths with no wildcards, trailing slash or nested f...</summary>
+    public static string SnapshotBadRoots => Get(nameof(SnapshotBadRoots));
+
+    /// <summary>Check every exclusion. Use a full path inside a selected folder. **, brackets and duplicate patterns are no...</summary>
+    public static string SnapshotBadExcludes => Get(nameof(SnapshotBadExcludes));
+
+    /// <summary>Enter 1 to 64 distinct user database names. Use letters, digits, spaces, underscores or hyphens. PostgreSQL...</summary>
+    public static string SnapshotBadNames => Get(nameof(SnapshotBadNames));
+
+    /// <summary>Check the selection. The total limit is 8 KiB.</summary>
+    public static string SnapshotInvalidScope => Get(nameof(SnapshotInvalidScope));
+
+    /// <summary>The service returned a different selection. Check its version and create a new permission.</summary>
+    public static string SnapshotScopeMismatch => Get(nameof(SnapshotScopeMismatch));
+
+    /// <summary>Folders {0} · Exclusions {1} · Databases {2}</summary>
+    public static string SnapshotScopeSummary => Get(nameof(SnapshotScopeSummary));
+
+    /// <summary>{0} · port {1} · {2} selected</summary>
+    public static string SnapshotDatabaseDetails => Get(nameof(SnapshotDatabaseDetails));
+
+    /// <summary>Continue to installation</summary>
+    public static string SnapshotToPackage => Get(nameof(SnapshotToPackage));
+
+    /// <summary>Edit selection</summary>
+    public static string SnapshotEditSelection => Get(nameof(SnapshotEditSelection));
 
     /// <summary>Signed package</summary>
     public static string SnapshotPackage => Get(nameof(SnapshotPackage));
@@ -590,7 +638,7 @@ static partial class DesktopStrings
     /// <summary>Publisher key SHA-256</summary>
     public static string SnapshotPublisher => Get(nameof(SnapshotPublisher));
 
-    /// <summary>Enter the 64 hex digits of the DER public key hash from a trusted source independent of this server.</summary>
+    /// <summary>The service will create a separate SSH key. Enter the 64 hex digits of the publisher's DER public key hash ...</summary>
     public static string SnapshotIssuerHint => Get(nameof(SnapshotIssuerHint));
 
     /// <summary>Release</summary>
@@ -638,7 +686,7 @@ static partial class DesktopStrings
     /// <summary>Choose the destinations and schedule in the task editor. You will review them before saving.</summary>
     public static string SnapshotNext => Get(nameof(SnapshotNext));
 
-    /// <summary>Use this folder</summary>
+    /// <summary>Use these sources</summary>
     public static string SnapshotAttach => Get(nameof(SnapshotAttach));
 
     /// <summary>Connections</summary>
@@ -656,8 +704,26 @@ static partial class DesktopStrings
     /// <summary>New snapshot task…</summary>
     public static string SnapshotMigrate => Get(nameof(SnapshotMigrate));
 
-    /// <summary>The new task copies one whole folder, including previously excluded files in it. It does not dump databases...</summary>
+    /// <summary>The Bash task and its backups stay unchanged. Choose destinations and a schedule for the new task, which st...</summary>
     public static string SnapshotMigration => Get(nameof(SnapshotMigration));
+
+    /// <summary>Review the patterns. Bash patterns could span multiple levels. Here * and ? stop at a slash. Previously exc...</summary>
+    public static string SnapshotMigrationMasks => Get(nameof(SnapshotMigrationMasks));
+
+    /// <summary>The new SSH key does not inherit the source IP restriction. Check the server's IP access rules before insta...</summary>
+    public static string SnapshotMigrationIp => Get(nameof(SnapshotMigrationIp));
+
+    /// <summary>I checked the selection and the SSH access rules for the new key.</summary>
+    public static string SnapshotMigrationIpConsent => Get(nameof(SnapshotMigrationIpConsent));
+
+    /// <summary>This permission only covers files. Database dumps are excluded.</summary>
+    public static string SnapshotMigrationNoDb => Get(nameof(SnapshotMigrationNoDb));
+
+    /// <summary>The existing database selection cannot be transferred automatically. Choose one local database engine and l...</summary>
+    public static string SnapshotMigrationManual => Get(nameof(SnapshotMigrationManual));
+
+    /// <summary>I want a files-only copy without the database dumps from the Bash task.</summary>
+    public static string SnapshotMigrationFiles => Get(nameof(SnapshotMigrationFiles));
 
     /// <summary>Bash task · Folders {0} · Exclusion patterns {1} · Databases {2}</summary>
     public static string SnapshotMigrationScope => Get(nameof(SnapshotMigrationScope));
@@ -674,7 +740,7 @@ static partial class DesktopStrings
     /// <summary>The Bash task does not specify which folders the server provides. Check its configuration.</summary>
     public static string SnapshotMigrationUnknown => Get(nameof(SnapshotMigrationUnknown));
 
-    /// <summary>I understand that this backup may differ from the Bash backup.</summary>
+    /// <summary>I checked the folders, exclusions and databases for the new task.</summary>
     public static string SnapshotMigrationConsent => Get(nameof(SnapshotMigrationConsent));
 
     /// <summary>{0} · snapshot</summary>

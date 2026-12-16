@@ -19,4 +19,6 @@ internal enum SnapshotStatus
     TimedOut = 75,
     NativeNoSpace = 76,
     UnsafeEnvironment = 78,
+    DatabaseFailed = 79,
+    MixedVolumes = 80,
 }

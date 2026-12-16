@@ -79,7 +79,8 @@ final class WorkspaceProtocol
         $keys = match ($action) {
             'list', 'check' => ['path'],
             'connections' => [],
-            'prepare' => ['host', 'port', 'root', 'signing_key_sha256', 'release', 'offline', 'reserve_mi_b', 'timeout_seconds'],
+            'prepare' => ['host', 'port', 'root', 'signing_key_sha256', 'release', 'offline', 'reserve_mi_b', 'timeout_seconds',
+                ...WorkspaceHelperScope::FORM_FIELDS],
             'probe', 'test', 'revoke' => ['connection_id'],
             'plan' => ['connection_id', 'name', 'destination', 'hour'],
             'confirm', 'save', 'approve' => ['parent'],
@@ -103,6 +104,7 @@ final class WorkspaceProtocol
 
         $helper = ['action' => match ($action) { 'connections' => 'list', 'test' => 'check', default => $action }];
         if ($action === 'prepare') {
+            $args = WorkspaceHelperScope::prepare($args);
             $args['signing_key_sha256'] = strtolower($args['signing_key_sha256'] ?? '');
             foreach (['port', 'reserve_mi_b', 'timeout_seconds'] as $key) {
                 $args[$key] = filter_var($args[$key] ?? '', FILTER_VALIDATE_INT);
@@ -210,14 +212,15 @@ final class WorkspaceProtocol
 
     private static function connection(mixed $value, ?string $expected = null): bool
     {
-        return is_array($value) && self::fields($value, ['id', 'host', 'port', 'root', 'confirmed', 'host_key_sha256', 'file_system', 'mount', 'checked_utc'])
+        return is_array($value) && self::fields($value, ['id', 'host', 'port', 'root', 'scope', 'confirmed', 'host_key_sha256', 'file_system', 'mount', 'checked_utc'])
             && self::matches($value['id'] ?? '', self::REFERENCE) && ($expected === null || $value['id'] === $expected)
             && self::host($value['host'] ?? '') && self::range($value['port'] ?? null, 1, 65535)
             && self::path($value['root'] ?? '') && is_bool($value['confirmed'] ?? null)
             && ((!$value['confirmed'] && empty($value['host_key_sha256'])) || self::matches($value['host_key_sha256'] ?? '', self::HOST_KEY))
             && (!isset($value['file_system']) || $value['file_system'] === '' || self::text($value['file_system'], 80))
             && (!isset($value['mount']) || $value['mount'] === '' || self::text($value['mount'], 1024))
-            && (!isset($value['checked_utc']) || self::utc($value['checked_utc']));
+            && (!isset($value['checked_utc']) || self::utc($value['checked_utc']))
+            && WorkspaceHelperScope::valid($value);
     }
 
     /** A remote executor cannot supply arbitrary shell code to the operator. Pin the embedded program and
@@ -226,8 +229,14 @@ final class WorkspaceProtocol
     {
         $text = $data['install_block'] ?? null;
         $server = $data['connection'];
-        if (!is_string($text) || strlen($text) > 24576 || $server['host'] !== $input['host']
-            || $server['root'] !== $input['root'] || $server['port'] !== $input['port'] || $server['confirmed']) {
+        $extended = isset($input['scope']);
+        if (!is_string($text) || strlen($text) > ($extended ? 32768 : 24576) || $server['host'] !== $input['host']
+            || $server['root'] !== $input['root'] || $server['port'] !== $input['port'] || $server['confirmed']
+            || $extended !== isset($server['scope'])) {
+            return false;
+        }
+        $source = $extended ? WorkspaceHelperScope::encode($input['scope'], $input['root']) : base64_encode($input['root']);
+        if ($extended && $source !== WorkspaceHelperScope::encode($server['scope'], $server['root'])) {
             return false;
         }
         $end = 'CUSTOS_SNAPSHOT_INSTALL_EOF';
@@ -238,12 +247,15 @@ final class WorkspaceProtocol
         if ($blob === false || strlen($blob) !== 51 || !str_starts_with($blob, "\0\0\0\x0bssh-ed25519\0\0\0\x20")) {
             return false;
         }
-        $header = $prefix . implode(' ', [base64_encode($blob), base64_encode($input['root']), $input['signing_key_sha256'],
+        $header = $prefix . implode(' ', [base64_encode($blob), $source, $input['signing_key_sha256'],
             $input['release'], $input['offline'] ? 'offline' : 'github', $input['reserve_mi_b'], $input['timeout_seconds']]) . " <<'$end'\n";
         $footer = "\n$end\n";
-        return str_starts_with($text, $header) && str_ends_with($text, $footer)
-            && hash('sha256', rtrim(substr($text, strlen($header), -strlen($footer)), "\n") . "\n")
-                === '7ab935e3469f1785e0549f734cca16e460b4725cc87674a1a29931340c5fcfa3';
+        if (!str_starts_with($text, $header) || !str_ends_with($text, $footer)) {
+            return false;
+        }
+        $hash = hash('sha256', rtrim(substr($text, strlen($header), -strlen($footer)), "\n") . "\n");
+        return $hash === 'b193a656a3e54544d512c7dc3a0980ea922356b3f4e45351a667691918c20d6f'
+            || (!$extended && $hash === '7ab935e3469f1785e0549f734cca16e460b4725cc87674a1a29931340c5fcfa3');
     }
 
     private static function helperReply(array $input, array $data): bool

@@ -7,7 +7,8 @@ internal sealed class SnapshotFailure(string message, SnapshotStatus? status = n
     internal SnapshotStatus? Status { get; } = status;
 
     internal bool IsSnapshotError => Status is SnapshotStatus.SourceChanged or SnapshotStatus.Unsupported
-        or SnapshotStatus.NoSpace or SnapshotStatus.NativeNoSpace or SnapshotStatus.CreateFailed or SnapshotStatus.InvalidSnapshot or SnapshotStatus.CleanupFailed;
+        or SnapshotStatus.NoSpace or SnapshotStatus.NativeNoSpace or SnapshotStatus.CreateFailed or SnapshotStatus.InvalidSnapshot
+        or SnapshotStatus.CleanupFailed or SnapshotStatus.MixedVolumes;
 
     internal static void CheckExit(SshExit exit)
     {
@@ -29,6 +30,8 @@ internal sealed class SnapshotFailure(string message, SnapshotStatus? status = n
             SnapshotStatus.TransferFailed => Messages.SnapshotTransfer,
             SnapshotStatus.TimedOut => Messages.SnapshotTimeout,
             SnapshotStatus.UnsafeEnvironment => Messages.SnapshotUnsafe,
+            SnapshotStatus.MixedVolumes => Messages.SnapshotMixedVolumes,
+            SnapshotStatus.DatabaseFailed => Messages.SnapshotDatabaseFailed,
             _ => throw new InvalidDataException(Messages.SnapshotUnconfirmed),
         };
         if (text is not null)

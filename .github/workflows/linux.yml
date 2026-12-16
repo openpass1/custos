@@ -69,9 +69,12 @@ jobs:
           if ! test -x /usr/sbin/sshd; then
             sudo apt-get install -y -qq openssh-server > /dev/null
           fi
+          if ! test -x /usr/lib/postgresql/16/bin/initdb; then
+            sudo apt-get "${apt_sources[@]}" install -y -qq --no-install-recommends postgresql-16 postgresql-client-16 > /dev/null
+          fi
           sudo systemd-analyze verify helper/systemd/custos-helper-recover.{service,timer}
 
-      - name: Exercise Helper over loopback SSH, restore both keys and recover interrupted LVM snapshots
+      - name: Exercise Helper over SSH, restore three folders and five PostgreSQL dumps and recover interrupted LVM snapshots
         id: helper
         working-directory: client
         run: |
@@ -83,8 +86,10 @@ jobs:
           python3 -I -S ../helper/tests/check_native_package.py "$lab/custos-helper"
           sudo mkdir -m 0700 /etc/custos /etc/custos/helper.d
           created_run=no
+          created_pg=no
           cleanup_lab() {
             if test "$created_run" = yes; then sudo rmdir /run/sshd; fi
+            if test "$created_pg" = yes; then sudo rmdir /run/postgresql; fi
             sudo rmdir /etc/custos/helper.d /etc/custos
           }
           trap cleanup_lab EXIT
@@ -92,10 +97,47 @@ jobs:
             sudo mkdir -m 0755 /run/sshd
             created_run=yes
           fi
-          sudo -E env "PATH=$PATH" "DOTNET_ROOT=${DOTNET_ROOT:-}" CUSTOS_HELPER_LAB="$lab/custos-helper" CUSTOS_HELPER_SSH_LAB=1 \
+          sudo -E env "PATH=$PATH" "DOTNET_ROOT=${DOTNET_ROOT:-}" CUSTOS_HELPER_LAB="$lab/custos-helper" \
             dotnet tests/Custos.Linux.Tests/bin/Release/net11.0/Custos.Linux.Tests.dll -failSkips \
             -class Custos.Linux.Tests.HelperProcessTests -class Custos.Linux.Tests.StrictLvmSnapshotReadTests \
-            -class Custos.Linux.Tests.HelperSnapshotTests -class Custos.Linux.Tests.HelperSshLabTests
+            -class Custos.Linux.Tests.HelperSnapshotTests -class Custos.Linux.Tests.HelperScopeTests
+
+          # An isolated tmpfs hides any preinstalled sockets. Never start, stop or write to an
+          # existing runner cluster. Both the temporary cluster and its peer socket disappear on exit.
+          if ! sudo test -d /run/postgresql; then
+            sudo mkdir -m 0755 /run/postgresql
+            created_pg=yes
+          fi
+          sudo env "PATH=$PATH" "DOTNET_ROOT=${DOTNET_ROOT:-}" CUSTOS_HELPER_LAB="$lab/custos-helper" \
+            CUSTOS_HELPER_SSH_LAB=1 CUSTOS_HELPER_SSH_POSTGRES_LAB=1 \
+            unshare --mount --propagation private /bin/bash -s <<'SSH_PG_LAB'
+          set -euo pipefail
+          pg=/usr/lib/postgresql/16/bin
+          data=/run/postgresql/lab
+          test ! -L /run/postgresql
+          pg_uid=$(id -u postgres)
+          pg_gid=$(id -g postgres)
+          test "$pg_uid" -gt 0
+          test "$pg_gid" -gt 0
+          mount -t tmpfs -o "nodev,nosuid,noexec,size=384M,mode=0700,uid=$pg_uid,gid=$pg_gid" tmpfs /run/postgresql
+          as_postgres() {
+            (cd / && /usr/sbin/runuser -u postgres -- /usr/bin/env -i LC_ALL=C PATH=/usr/bin:/bin HOME=/run/postgresql/home "$@") </dev/null
+          }
+          as_postgres /usr/bin/mkdir -m 0700 /run/postgresql/home
+          if test -d /var/lib/postgresql; then
+            test ! -L /var/lib/postgresql
+            mount --bind /run/postgresql/home /var/lib/postgresql
+          fi
+          as_postgres "$pg/initdb" -D "$data" -E UTF8 --locale=C --auth-local=peer --auth-host=reject --no-sync > /dev/null
+          stop_cluster() {
+            if test -f "$data/postmaster.pid"; then as_postgres "$pg/pg_ctl" -D "$data" -m fast -w -t 30 stop; fi
+          }
+          trap stop_cluster EXIT
+          as_postgres "$pg/pg_ctl" -D "$data" -l /run/postgresql/lab.log -w -t 30 \
+            -o "-c cluster_name=custos-helper-lab -c listen_addresses='' -k /run/postgresql -p 55291 -c max_connections=12 -c shared_buffers=16MB" start
+          dotnet tests/Custos.Linux.Tests/bin/Release/net11.0/Custos.Linux.Tests.dll -failSkips \
+            -class Custos.Linux.Tests.HelperSshLabTests </dev/null
+          SSH_PG_LAB
 
       - name: Exercise Helper on a disposable Btrfs subvolume in a private mount namespace
         if: ${{ !cancelled() && steps.helper.outcome != 'skipped' }}

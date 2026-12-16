@@ -13,6 +13,12 @@
     <Style Selector="TextBlock.helperError"><Setter Property="Foreground" Value="{DynamicResource Error}" /></Style>
     <Style Selector="TextBlock.helperOk"><Setter Property="Foreground" Value="{DynamicResource Ok}" /></Style>
     <Style Selector="TextBlock.helperWarn"><Setter Property="Foreground" Value="{DynamicResource OnWarnContainer}" /></Style>
+    <Style Selector="Border.helperWarning">
+      <Setter Property="Background" Value="{DynamicResource WarnContainer}" />
+      <Setter Property="CornerRadius" Value="8" />
+      <Setter Property="Padding" Value="10,7" />
+    </Style>
+    <Style Selector="Border.helperWarning > TextBlock"><Setter Property="Foreground" Value="{DynamicResource OnWarnContainer}" /></Style>
     <Style Selector="TextBox.mono"><Setter Property="FontFamily" Value="Menlo, DejaVu Sans Mono, monospace" /></Style>
   </UserControl.Styles>
 
@@ -21,8 +27,10 @@
       <TextBlock Classes="section" Text="{Binding Text}" TextWrapping="Wrap" Margin="0,6,0,0" />
     </DataTemplate>
     <DataTemplate DataType="p:NoteItem">
-      <TextBlock Text="{Binding Text}" TextWrapping="Wrap" Classes="small" Classes.helperOk="{Binding IsOk}"
-                 Classes.helperWarn="{Binding IsCaution}" Classes.helperError="{Binding IsError}" />
+      <Border Classes.helperWarning="{Binding IsBox}">
+        <TextBlock Text="{Binding Text}" TextWrapping="Wrap" Classes="small" Classes.helperOk="{Binding IsOk}"
+                   Classes.helperWarn="{Binding IsCaution}" Classes.helperError="{Binding IsError}" />
+      </Border>
     </DataTemplate>
     <DataTemplate DataType="p:TextItem">
       <StackPanel Spacing="3">

@@ -8,6 +8,7 @@ use Custos\App;
 use Custos\Domain\Commands;
 use Custos\Domain\RegistrationKey;
 use Custos\Domain\TaskForm;
+use Custos\Domain\WorkspaceHelperScope;
 use Custos\Domain\WorkspaceProtocol;
 use Custos\Http\Request;
 use Custos\Http\Response;
@@ -296,6 +297,89 @@ final class WorkspaceTest extends TestCase
         $this->reply($run, ['helper' => ['ok' => true]]);
         $this->assertStringContainsString('/tasks/' . $taskId, $this->get($this->base, ['operation' => $run])->body);
         $this->assertSame([], $this->heartbeat());
+    }
+
+    public function testRemoteHelperScopeIsClosedAndVisibleBeforeInstallAndBeforeSaving(): void
+    {
+        $form = ['host' => 'files.test', 'port' => '22', 'root' => "/srv/Проекты отдела\r\n/srv/media",
+            'excludes' => "/srv/media/cache\r\n/srv/Проекты отдела/*.tmp", 'database_engine' => 'postgresql',
+            'database_port' => '5432', 'databases' => "1С Склад\r\n1С Бухгалтерия", 'release' => '2.0.0',
+            'signing_key_sha256' => hash('sha256', 'publisher'), 'reserve_mi_b' => '1024', 'timeout_seconds' => '1800'];
+        $request = ['revision' => $this->revision, 'request_id' => Crypto::uuid4(), 'current' => self::PASSWORD] + $form;
+        $this->grant(['check']);
+        $this->login('operator');
+        $this->assertSame(403, $this->get($this->base, ['helper' => 'prepare'])->status);
+        $this->assertSame(403, $this->post($this->base . '/prepare', $request)->status);
+        $this->login('owner');
+        $this->grant(['helper', 'check']);
+        $this->login('operator');
+        $page = $this->get($this->base, ['helper' => 'prepare']);
+        $this->assertSame('no-store', $page->headers['Cache-Control']);
+        $this->assertStringContainsString('name="database_engine"', $page->body);
+        $this->assertStringNotContainsString('name="destination"', $page->body);
+        $this->assertSame(403, $this->post($this->base . '/prepare', ['current' => 'wrong'] + $request)->status);
+        foreach ([['destination' => '/forged'], ['scope' => '{}'], ['excludes' => '/srv/media2/cache'],
+            ['database_engine' => ''], ['databases' => 'password=raw']] as $change) {
+            $failed = $this->post($this->base . '/prepare', $change + $request);
+            $this->assertSame(422, $failed->status);
+            $this->assertStringContainsString('/srv/Проекты отдела', $failed->body);
+            $this->assertStringNotContainsString(self::PASSWORD, $failed->body);
+        }
+        $this->assertSame([], $this->heartbeat());
+        $prepare = $this->send('prepare', $request);
+        $command = $this->heartbeat()[0];
+        $this->assertSame('workspace.helper', $command['kind']);
+        $wire = $command['payload']['helper'];
+        $this->assertSame(['roots' => ['/srv/Проекты отдела', '/srv/media'],
+            'excludes' => ['/srv/media/cache', '/srv/Проекты отдела/*.tmp'], 'engine' => 'postgresql',
+            'port' => 5432, 'databases' => ['1С Склад', '1С Бухгалтерия']], $wire['scope']);
+        $this->assertArrayNotHasKey('destination', $wire);
+        $this->assertArrayNotHasKey('database', $command['payload']);
+        $this->assertSame($wire['root'], $wire['scope']['roots'][0]);
+        $grant = bin2hex(random_bytes(16));
+        $key = base64_encode("\0\0\0\x0bssh-ed25519\0\0\0\x20" . random_bytes(32));
+        $source = WorkspaceHelperScope::encode($wire['scope'], $wire['root']);
+        $script = str_replace("\r\n", "\n", file_get_contents(dirname(__DIR__, 3) . '/helper/v2/install.py'));
+        $block = '/usr/bin/sudo /usr/bin/env -i PATH=/usr/sbin:/usr/bin:/sbin:/bin LC_ALL=C /usr/bin/python3 -I -S - '
+            . "$grant $key $source {$form['signing_key_sha256']} 2.0.0 github 1024 1800 <<'CUSTOS_SNAPSHOT_INSTALL_EOF'\n"
+            . "$script\nCUSTOS_SNAPSHOT_INSTALL_EOF\n";
+        $connection = ['host' => 'files.test', 'port' => 22, 'root' => $wire['root'], 'scope' => $wire['scope'],
+            'id' => $grant, 'confirmed' => false];
+        $this->reply($prepare, ['helper' => ['ok' => true, 'connection' => $connection, 'install_block' => $block]]);
+        $page = $this->get($this->base, ['operation' => $prepare])->body;
+        $this->assertStringContainsString('1С Склад', $page);
+        $this->assertStringContainsString('/srv/media/cache', $page);
+        $this->assertStringContainsString($source, $page);
+        $confirmed = ['confirmed' => true, 'host_key_sha256' => 'SHA256:' . str_repeat('a', 43),
+            'mount' => '/srv', 'file_system' => 'ext4'] + $connection;
+        $list = $this->send('connections');
+        $this->heartbeat();
+        $this->reply($list, ['helper' => ['ok' => true, 'connections' => [['mount' => '/other'] + $confirmed]]], 400);
+        $this->reply($list, ['helper' => ['ok' => true, 'connections' => [$confirmed]]]);
+        $this->assertStringContainsString('1С Склад', $this->get($this->base, ['operation' => $list])->body);
+        $options = ['connection_id' => $grant, 'name' => 'Ночной архив', 'destination' => '/srv/backup', 'hour' => '-1'];
+        $this->post($this->base . '/plan', ['request_id' => Crypto::uuid4(), 'revision' => $this->revision, 'root' => '/new'] + $options);
+        $this->assertSame([], $this->heartbeat());
+        $plan = $this->send('plan', $options);
+        $payload = $this->heartbeat()[0]['payload']['helper'];
+        $this->assertArrayNotHasKey('scope', $payload);
+        $this->assertSame('/srv/backup', $payload['destination']);
+        $data = ['ok' => true, 'connection' => $confirmed, 'name' => $options['name'], 'destination' => '/srv/backup',
+            'hour' => -1, 'confirmation' => bin2hex(random_bytes(16))];
+        $this->reply($plan, ['helper' => ['destination' => '/elsewhere'] + $data], 400);
+        $this->reply($plan, ['helper' => $data]);
+        $page = $this->get($this->base, ['operation' => $plan])->body;
+        foreach (['/srv/Проекты отдела', '/srv/media/cache', '/srv/Проекты отдела/*.tmp', '1С Склад', '1С Бухгалтерия',
+            'PostgreSQL', '5432', '/srv/backup', '/workspace/save'] as $visible) {
+            $this->assertStringContainsString($visible, $page);
+        }
+        $this->assertStringNotContainsString($data['confirmation'], $page);
+        $this->assertStringNotContainsString('1С Склад', implode('', $this->app->db()->column('SELECT details FROM audit_log')));
+        $this->login('owner');
+        $this->assertSame(404, $this->get($this->base, ['operation' => $prepare])->status);
+        $this->grant(['check']);
+        $this->login('operator');
+        $this->assertSame(404, $this->get($this->base, ['operation' => $plan])->status);
     }
 
     public function testOlderMutationPathsStayClosedUntilTwoPartyRelease(): void

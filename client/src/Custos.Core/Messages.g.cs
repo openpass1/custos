@@ -1316,6 +1316,15 @@ static partial class Messages
     /// <summary>The server did not start Helper with the required permissions and mount isolation.</summary>
     public static string SnapshotUnsafe => Get(nameof(SnapshotUnsafe));
 
+    /// <summary>The source folders span several volumes. Choose folders on one volume or create separate tasks.</summary>
+    public static string SnapshotMixedVolumes => Get(nameof(SnapshotMixedVolumes));
+
+    /// <summary>A selected database could not be exported and verified by Helper. No new backup set was published.</summary>
+    public static string SnapshotDatabaseFailed => Get(nameof(SnapshotDatabaseFailed));
+
+    /// <summary>Receiver times in UTC. File snapshot and transfer {0}. Database exports {1}. They have independent consiste...</summary>
+    public static string SnapshotIntervals => Get(nameof(SnapshotIntervals));
+
     /// <summary>SSH transfer ended without confirmation. Snapshot cleanup is unknown.</summary>
     public static string SnapshotUnconfirmed => Get(nameof(SnapshotUnconfirmed));
 
@@ -1327,6 +1336,15 @@ static partial class Messages
 
     /// <summary>The client could not verify the snapshot data or the final receipt. No new backup was accepted.</summary>
     public static string SnapshotInvalid => Get(nameof(SnapshotInvalid));
+
+    /// <summary>Folders on the source server</summary>
+    public static string SnapshotReadmeRoots => Get(nameof(SnapshotReadmeRoots));
+
+    /// <summary>Excluded paths and patterns</summary>
+    public static string SnapshotReadmeMasks => Get(nameof(SnapshotReadmeMasks));
+
+    /// <summary>SQL files contain data and executable statements. Inspect them before importing into an isolated test insta...</summary>
+    public static string SnapshotReadmeSql => Get(nameof(SnapshotReadmeSql));
 
     /// <summary>Files are relative to the source mount {0}. Inspect the archive in an empty, isolated folder before restori...</summary>
     public static string SnapshotReadme => Get(nameof(SnapshotReadme));

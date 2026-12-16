@@ -1,9 +1,10 @@
 #if !CUSTOS_LEGACY
 using System.Security.Cryptography;
-using System.Text.Json;
+using System.Text;
 using Custos.Core.Backup;
 using Custos.Core.Ipc;
 using Custos.Core.Model;
+using Custos.Core.Monitor;
 using Custos.Core.Remote;
 using Connection = Custos.Core.Agent.HelperRegistry.Connection;
 
@@ -41,7 +42,8 @@ public sealed partial class HelperCoordinator
 
     private sealed record Actor(string Operator, string? Workspace);
     private sealed record Challenge(Actor Actor, string Pin, DateTimeOffset Until);
-    private sealed record Plan(Actor Actor, DateTimeOffset Until, TaskDefinition Task, int? Revision, long ConfigRevision, string? Volume);
+    private sealed record Plan(Actor Actor, DateTimeOffset Until, TaskDefinition Task, int? Revision, long ConfigRevision,
+        string? Volume, SnapshotSourceInfo Source);
     private readonly Dictionary<string, Challenge> _challenges = new(StringComparer.Ordinal);
     private readonly Dictionary<string, Plan> _plans = new(StringComparer.Ordinal);
 
@@ -75,6 +77,10 @@ public sealed partial class HelperCoordinator
             {
                 Check();
                 ExpireDialogs();
+                if (request.Scope is not null && request.Action != "prepare")
+                {
+                    return Error(Messages.NotAllowed);
+                }
                 switch (request.Action)
                 {
                     case "list":
@@ -118,6 +124,10 @@ public sealed partial class HelperCoordinator
                         }
                         _plans.Remove(request.Confirmation);
                         var connection = Find(plan.Task.Sources[0].SnapshotGrantId!, actor);
+                        if (connection.Source != plan.Source)
+                        {
+                            throw new ConfigException(Messages.SnapshotChanged);
+                        }
                         change = _config.SaveSnapshotTask(plan.Task, plan.Revision, plan.ConfigRevision, user, Now, stamped =>
                         {
                             Check();
@@ -212,30 +222,49 @@ public sealed partial class HelperCoordinator
         {
             return Error(Messages.ConfigSshHostRequired);
         }
-        // The journal can carry 48 KiB. Reserve enough space to list this permission
-        // after verification, including the longest possible mount (a prefix of Root).
-        static int Cost(string host, string path) => 400 + host.Length + 2 * JsonSerializer.SerializeToUtf8Bytes(path).Length;
-        var active = _registry.List().ToList();
-        if (active.Count >= 128 || actor.Workspace is not null && Cost(request.Host, request.Root)
-            + active.Where(c => Visible(c, actor)).Sum(c => Cost(c.Host, c.Root)) > 46 * 1024)
-        {
-            return Error(Messages.HelperRegistryFull);
-        }
         string id = Guid.NewGuid().ToString("N");
+        SnapshotScope? scope = null;
         string Install(string publicKey) => SnapshotSetup.InstallBlock(id, publicKey, request.Root, request.SigningKeySha256,
-            request.Release, request.Offline, request.ReserveMiB, request.TimeoutSeconds);
+            request.Release, request.Offline, request.ReserveMiB, request.TimeoutSeconds, scope);
 
-        // Validate every shell parameter before making a persistent credential.
+        // Validate and freeze the operator's entire selection before making a persistent credential.
+        string preview;
         try
         {
-            _ = Install(SshKeys.PublicKeyLine(new byte[SshKeys.SeedLength], ""));
+            if (request.Scope is { } selection)
+            {
+                selection.Validate(request.Root);
+                scope = SnapshotScope.Decode(selection.Encode());
+            }
+            preview = Install(SshKeys.PublicKeyLine(new byte[SshKeys.SeedLength], ""));
         }
-        catch (ArgumentException)
+        catch (Exception ex) when (ex is ArgumentException or InvalidDataException)
         {
             return Error(Messages.HelperParameters);
         }
+
+        // Bound both the installation reply and future lists after JSON escaping. Reserve 2 KiB
+        // for the envelope and the actual public key. Mount is a prefix of Root after verification.
+        static int Cost(string host, string path, SnapshotScope? scope, bool confirmed = true) =>
+            400 + host.Length + (confirmed ? 2 : 1) * WorkspaceJson.Size(path)
+            + (scope is null ? 0 : 16 + WorkspaceJson.Size(scope));
+        const int payloadLimit = WorkspaceJson.ReplyLimit - 2 * 1024;
+        if (actor.Workspace is not null && (Encoding.UTF8.GetByteCount(preview) > 32768
+            || Cost(request.Host, request.Root, scope, confirmed: false) + WorkspaceJson.Size(preview) > payloadLimit))
+        {
+            return Error(Messages.HelperParameters);
+        }
+        var active = _registry.List().ToList();
+        if (active.Count >= 128 || actor.Workspace is not null && Cost(request.Host, request.Root, scope)
+            + active.Where(c => Visible(c, actor)).Sum(c => Cost(c.Host, c.Root, c.Scope)) > payloadLimit)
+        {
+            return Error(Messages.HelperRegistryFull);
+        }
         var key = _config.CreateSshKey(SnapshotSetup.LoginName(id) + "@" + request.Host, "custos2-" + id);
-        var connection = new Connection(id, actor.Workspace, request.Host, request.Port, request.Root, key.Id, request.TimeoutSeconds);
+        var connection = new Connection(id, actor.Workspace, request.Host, request.Port, request.Root, key.Id, request.TimeoutSeconds)
+        {
+            Scope = scope,
+        };
         string block = Install(key.PublicKey!);
         _registry.Save(connection);
         return new HelperResult { Ok = true, Connection = connection.Describe(), InstallBlock = block };
@@ -294,7 +323,7 @@ public sealed partial class HelperCoordinator
             throw new ConfigException(Messages.SnapshotHostKey);
         }
         using var command = session.Start(SnapshotSetup.InfoCommand, timeout.Token);
-        var data = new byte[SnapshotSetup.InfoLimit + 1];
+        var data = new byte[SnapshotSetup.InfoLimitFor(connection.Scope) + 1];
         int length = command.Output.ReadAtLeast(data, data.Length, throwOnEndOfStream: false);
         if (length == data.Length)
         {
@@ -302,7 +331,7 @@ public sealed partial class HelperCoordinator
         }
         SnapshotFailure.CheckExit(command.WaitForExit());
         timeout.Token.ThrowIfCancellationRequested();
-        var source = SnapshotSetup.ParseInfo(data.AsSpan(0, length), connection.Id, connection.Root);
+        var source = SnapshotSetup.ParseInfo(data.AsSpan(0, length), connection.Id, connection.Root, connection.Scope);
         if (source.TimeoutSeconds != connection.Timeout || connection.Source is not null && connection.Source != source)
         {
             throw new ConfigException(Messages.SnapshotChanged);

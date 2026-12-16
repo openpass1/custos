@@ -192,20 +192,36 @@ SnapshotBashAdd	Linux without snapshot…	Linux без снимка…
 SnapshotLive	Bash reads live files. They can change during the backup.	Bash читает файлы без снимка. Во время копирования они могут измениться.
 SnapshotSource	{0} · SSH {1} · Helper 2.0	{0} · SSH {1} · Helper 2.0
 SnapshotRequired	This task requires a snapshot on the server. It stops if the snapshot fails.	Заданию нужен снимок на сервере. Если создать или прочитать его не удастся, задание остановится.
-SnapshotRules	The entire allowed folder is read from a snapshot. Each backup is a full ZIP or folder and is verified. Earlier copies are kept.	Разрешённая папка целиком читается из снимка. Каждая копия полная, в ZIP или отдельной папке, с обязательной проверкой. Предыдущие копии сохраняются.
-SnapshotNoDatabases	Dumps of databases require a separate task. Remove any database servers from this task.	Для выгрузки баз данных нужно отдельное задание. Уберите из этого задания все подключения к базам.
+SnapshotRules	Files come from one snapshot. Each backup is a full ZIP or folder and is verified. Earlier copies are kept.	Файлы читаются из одного снимка. Каждая копия полная, в ZIP или отдельной папке, с обязательной проверкой. Предыдущие копии сохраняются.
+SnapshotNoDatabases	Select databases on the Linux server in the Helper connection under Sources. Remove any separate database connections from this task.	Базы на Linux-сервере выбираются в подключении Helper в разделе «Источники». Уберите из этого задания отдельные подключения к базам.
 SnapshotNoEvents	Remove all events and select no action after the backup to use a snapshot over SSH.	Для снимка по SSH удалите все события и отключите действие после копирования.
 SnapshotDestinationPath	Use a fixed destination path without variables.	Укажите постоянный путь назначения без переменных.
 SnapshotToggle	To change the state, an administrator must open and confirm each snapshot task separately.	Чтобы включить или выключить такое задание, администратор должен отдельно подтвердить его настройки.
 SnapshotTitle	Linux server · Helper 2.0	Linux-сервер · Helper 2.0
 SnapshotPermission	Connection	Подключение
-SnapshotNew	New permission for one folder	Новое разрешение для одной папки
-SnapshotIntro	Choose one folder inside a volume. The service will create a separate SSH key. The server receives only the public key and read permission.	Укажите одну папку внутри тома. Служба создаст отдельный ключ SSH. На сервер попадут только открытый ключ и разрешение на чтение.
-SnapshotRoot	Folder on server	Папка на сервере
-SnapshotEnterRoot	Enter a server address and an absolute folder path below the mount point.	Укажите адрес сервера и полный путь к папке внутри тома.
+SnapshotNew	New permission	Новое разрешение
+SnapshotIntro	Enter up to 16 folders on the same volume, one full path per line. Folders cannot contain one another or other mounted volumes.	Укажите до 16 папок на одном томе, по одному полному пути в строке. Папки не должны включать друг друга или вложенные тома.
+SnapshotRoot	Folders on the server	Папки на сервере
+SnapshotEnterRoot	Enter a server address and at least one absolute folder path below the mount point.	Укажите адрес сервера и хотя бы один полный путь к папке внутри тома.
+SnapshotExcludes	Exclusions	Исключения
+SnapshotExcludesHint	Up to 64 absolute paths or patterns inside the selected folders, one per line. * and ? match within a single path component. Excluding a folder skips its contents.	До 64 полных путей или масок внутри выбранных папок, по одному в строке. Знаки * и ? действуют только до следующего /. Папка исключается вместе с содержимым.
+SnapshotEngine	Local database engine	СУБД на сервере
+SnapshotNoEngine	Files only	Только файлы
+SnapshotNames	Selected databases	Выбранные базы
+SnapshotNamesHint	Enter up to 64 exact names, one per line. Only these databases will be dumped over a local socket. New databases are not added automatically.	До 64 точных имён, по одному в строке. Через локальный сокет выгружаются только указанные базы. Новые базы автоматически не добавляются.
+SnapshotTiming	Each database is dumped separately. The dumps and the file snapshot can reflect different points in time.	Каждая база выгружается отдельно. Время выгрузки баз и время снимка файлов могут различаться.
+SnapshotBadRoots	Check the folder count and paths. Use distinct absolute paths with no wildcards, trailing slash or nested folders.	Проверьте число папок и пути. Укажите разные полные пути без масок, завершающего / и вложения друг в друга.
+SnapshotBadExcludes	Check every exclusion. Use a full path inside a selected folder. **, brackets and duplicate patterns are not supported.	Проверьте исключения. Нужен полный путь внутри выбранной папки. Нельзя использовать **, квадратные скобки и повторяющиеся маски.
+SnapshotBadNames	Enter 1 to 64 distinct user database names. Use letters, digits, spaces, underscores or hyphens. PostgreSQL also allows dots.	Укажите от 1 до 64 разных имён пользовательских баз. Допустимы буквы, цифры, пробелы, _ и дефис. В PostgreSQL также допустима точка.
+SnapshotInvalidScope	Check the selection. The total limit is 8 KiB.	Проверьте состав. Общий предел — 8 КиБ.
+SnapshotScopeMismatch	The service returned a different selection. Check its version and create a new permission.	Служба вернула другой состав данных. Проверьте её версию и создайте разрешение заново.
+SnapshotScopeSummary	Folders {0} · Exclusions {1} · Databases {2}	Папок {0} · Исключений {1} · Баз {2}
+SnapshotDatabaseDetails	{0} · port {1} · {2} selected	{0} · порт {1} · выбрано баз {2}
+SnapshotToPackage	Continue to installation	К установке
+SnapshotEditSelection	Edit selection	Изменить выбор
 SnapshotPackage	Signed package	Подписанный пакет
 SnapshotPublisher	Publisher key SHA-256	SHA-256 ключа издателя
-SnapshotIssuerHint	Enter the 64 hex digits of the DER public key hash from a trusted source independent of this server.	Введите 64 шестнадцатеричные цифры хеша открытого ключа DER. Получите их из доверенного источника, независимого от этого сервера.
+SnapshotIssuerHint	The service will create a separate SSH key. Enter the 64 hex digits of the publisher's DER public key hash from a trusted source independent of this server.	Служба создаст отдельный ключ SSH. Введите 64 шестнадцатеричные цифры хеша открытого ключа издателя в формате DER. Получите их из доверенного источника, независимого от этого сервера.
 SnapshotVersion	Release	Версия
 SnapshotReserve	LVM reserve, MiB	Резерв LVM, МиБ
 SnapshotTimeout	Time limit, s	Лимит времени, с
@@ -221,19 +237,25 @@ SnapshotPin	Trust and check	Подтвердить и проверить
 SnapshotChecked	Access checked. No snapshot was created.	Доступ проверен. Снимок не создавался.
 SnapshotVolume	Mount {0} · {1} · checked {2}	Том {0} · {1} · проверен {2}
 SnapshotNext	Choose the destinations and schedule in the task editor. You will review them before saving.	В редакторе задания выберите назначения и расписание. Перед сохранением вы сможете их сверить.
-SnapshotAttach	Use this folder	Выбрать папку
+SnapshotAttach	Use these sources	Выбрать источники
 SnapshotBack	Connections	Подключения
 SnapshotRevoke	Revoke permission	Отозвать разрешение
 SnapshotRevokeAsk	Revoke local access for {0} ({1})? All tasks using this permission will lose access. The administrator must remove the public key on the server separately.	Отозвать доступ на этом компьютере для {0} ({1})? Все задания с этим разрешением потеряют доступ. Администратору нужно будет отдельно удалить открытый ключ на сервере.
 SnapshotRevoked	Permission revoked locally. Remove the public key of {0} on the server as well.	Разрешение отозвано на этом компьютере. Удалите также открытый ключ пользователя {0} на сервере.
 SnapshotMigrate	New snapshot task…	Создать задание со снимком…
-SnapshotMigration	The new task copies one whole folder, including previously excluded files in it. It does not dump databases. The Bash task and its backups stay unchanged. Choose destinations and a schedule for the new task, which starts disabled.	Новое задание скопирует одну папку целиком, включая ранее исключённые файлы в ней. Выгрузки баз данных не будет. Задание Bash и его копии сохранятся. Для нового задания заново укажите назначения и расписание. По умолчанию оно выключено.
+SnapshotMigration	The Bash task and its backups stay unchanged. Choose destinations and a schedule for the new task, which starts disabled.	Задание Bash и его копии сохранятся. Для нового задания заново укажите назначения и расписание. По умолчанию оно выключено.
+SnapshotMigrationMasks	Review the patterns. Bash patterns could span multiple levels. Here * and ? stop at a slash. Previously excluded files may be included.	Сверьте маски. В Bash они могли охватывать несколько уровней пути. Теперь * и ? не захватывают /. Ранее исключённые файлы могут попасть в копию.
+SnapshotMigrationIp	The new SSH key does not inherit the source IP restriction. Check the server's IP access rules before installation.	Новый ключ SSH не наследует ограничение по IP-адресу. Перед установкой проверьте правила доступа по IP на сервере.
+SnapshotMigrationIpConsent	I checked the selection and the SSH access rules for the new key.	Я проверил состав копии и правила доступа по SSH для нового ключа.
+SnapshotMigrationNoDb	This permission only covers files. Database dumps are excluded.	Это разрешение действует только на файлы. Базы данных выгружаться не будут.
+SnapshotMigrationManual	The existing database selection cannot be transferred automatically. Choose one local database engine and list exact names.	Автоматически перенести выбор баз нельзя. Выберите одну локальную СУБД и укажите точные имена баз.
+SnapshotMigrationFiles	I want a files-only copy without the database dumps from the Bash task.	Я выбрал копию только файлов, без выгрузки баз из задания Bash.
 SnapshotMigrationScope	Bash task · Folders {0} · Exclusion patterns {1} · Databases {2}	Задание Bash · Папок {0} · Масок исключения {1} · Баз данных {2}
 SnapshotMigrationSelected	{0} selected	выбрано {0}
 SnapshotMigrationAll	all available	все доступные
 SnapshotMigrationExcept	all available except {0}	все доступные, кроме {0}
 SnapshotMigrationUnknown	The Bash task does not specify which folders the server provides. Check its configuration.	Список папок задания Bash не сохранён. Проверьте конфигурацию на сервере.
-SnapshotMigrationConsent	I understand that this backup may differ from the Bash backup.	Я понимаю, что состав новой копии может отличаться от копии Bash.
+SnapshotMigrationConsent	I checked the folders, exclusions and databases for the new task.	Я сверил папки, исключения и выбор баз для нового задания.
 SnapshotDraft	{0} · snapshot	{0} · снимок
 SnapshotPlan	Review snapshot task	Проверка задания со снимком
 SnapshotExecutor	Receiving computer · {0}	Исполнитель · {0}

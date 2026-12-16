@@ -29,6 +29,10 @@ LAUNCH = b'''#!/bin/sh
 set -eu
 case "${SSH_ORIGINAL_COMMAND-}" in
     snapshot-v2|snapshot-info-v2) ;;
+    snapshot-db-v2:*)
+        selection=${SSH_ORIGINAL_COMMAND#snapshot-db-v2:}
+        [ "${#selection}" -eq 64 ] || exit 64
+        case "$selection" in *[!0-9a-f]*) exit 64 ;; esac ;;
     *) exit 64 ;;
 esac
 exec /usr/bin/env -i PATH=/usr/sbin:/usr/bin:/sbin:/bin LC_ALL=C "SSH_ORIGINAL_COMMAND=$SSH_ORIGINAL_COMMAND" /usr/bin/unshare --mount --propagation private /opt/custos-helper/custos-helper "$1"
@@ -45,7 +49,10 @@ def run(*args, env=ENV):
                         stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=180)
     code = cp.returncode
     hint = {66: 'Source changed', 67: 'Unsupported source or missing snapshot tools',
-            68: 'Insufficient free LVM extents'}.get(code, 'Command failed')
+            68: 'Insufficient free LVM extents',
+            79: 'Cannot verify the selected databases through a local socket',
+            80: 'All selected folders must be on one filesystem. Use separate grants for different volumes'
+            }.get(code, 'Command failed')
     require(code == 0, f'{hint} ({Path(args[0]).name}, exit {code})')
     return cp.stdout
 
@@ -258,6 +265,31 @@ def deploy(work, state, grant, key, policy):
                 print('SSH host', fingerprint.decode())
 
 
+def check_policy(policy, encoded):
+    """Only enable the exact ordered selection encoded by the trusted installation block."""
+    data = base64.b64decode(encoded, validate=True)
+    require(len(policy) in range(1, 65537), 'Invalid policy length')
+    obj = json.loads(policy)
+    if data.startswith(b'/'):
+        require(len(policy) <= 16384 and obj['Root'].encode() == data and
+                not {'Scope', 'DatabaseIds'}.intersection(obj), 'Single folder policy check failed')
+        return
+    require(data.startswith(b'CUSTOS-SCOPE-2\n') and len(data) <= 8192, 'Invalid source selection')
+    scope = obj['Scope']
+    roots, skip, names = scope['Roots'], scope['Excludes'], scope['Databases']
+    require(set(scope) == {'Roots', 'Excludes', 'Engine', 'Port', 'Databases'}
+            and all(isinstance(a, list) for a in (roots, skip, names))
+            and roots and obj['Root'] == roots[0] and isinstance(scope['Port'], int),
+            'Invalid source policy')
+    fields = ['CUSTOS-SCOPE-2', str(len(roots)), *roots, str(len(skip)), *skip,
+              scope['Engine'], str(scope['Port']), *names]
+    require(all('\n' not in item for item in fields) and '\n'.join(fields).encode() == data,
+            'Source selection changed')
+    ids = obj['DatabaseIds']
+    require(isinstance(ids, list) and len(ids) == len(set(ids)) == len(names)
+            and all(re.fullmatch('[a-f0-9]{64}', value) for value in ids), 'Invalid database selection')
+
+
 def main(grant, key, root, pin, release, mode, reserve, timeout):
     require(os.geteuid() == 0 and sys.version_info >= (3, 10), 'Need root and Python 3.10+')
     os.umask(0o077)
@@ -286,8 +318,7 @@ def main(grant, key, root, pin, release, mode, reserve, timeout):
         unpack(work, archive, arch)
         policy = run('/usr/bin/unshare', '--mount', '--propagation', 'private',
                      work / BIN, '--prepare-policy', root, reserve, timeout)
-        require(0 < len(policy) <= 16384 and json.loads(policy)['Root'].encode() ==
-                base64.b64decode(root, validate=True), 'Policy check failed')
+        check_policy(policy, root)
         deploy(work, state, grant, key, policy)
 
 

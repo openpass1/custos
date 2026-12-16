@@ -336,6 +336,7 @@ public sealed partial class BackupEngine
         }
 
         Report(force: true);
+        run.Request.SnapshotGuard?.Invoke();
         try
         {
             var started = dump.Staged ?? dump.Client!.StartDump(dump.Database, dump.Version, run.Cancellation);
@@ -405,7 +406,9 @@ public sealed partial class BackupEngine
             }
             else
             {
-                DbFailed(run, Messages.Format(Messages.DumpFailed, DumpTitle(dump), error));
+                DbFailed(run, run.Request.Snapshot is null
+                    ? Messages.Format(Messages.DumpFailed, DumpTitle(dump), error)
+                    : Messages.SnapshotDatabaseFailed);
             }
         }
     }

@@ -27,16 +27,16 @@ internal sealed class IsolatedTarParser : IDisposable
     internal IsolatedTarParser(ITarSink? sink, string relativeRoot, CancellationToken token)
         : this(sink, relativeRoot, ParserProcess.Start, token) { }
 
+    internal IsolatedTarParser(ITarSink? sink, SnapshotReceiver.Selection selection, CancellationToken token)
+        : this(sink, selection, ParserProcess.Start, token) { }
+
     internal IsolatedTarParser(ITarSink? sink, string relativeRoot, Func<IParserProcess> start, CancellationToken token)
+        : this(sink, new SnapshotReceiver.Selection([relativeRoot], []), start, token) { }
+
+    private IsolatedTarParser(ITarSink? sink, SnapshotReceiver.Selection selection, Func<IParserProcess> start, CancellationToken token)
     {
         token.ThrowIfCancellationRequested();
-        if (string.IsNullOrEmpty(relativeRoot) || relativeRoot.Any(char.IsControl) ||
-            Encoding.UTF8.GetByteCount(relativeRoot) > ParserWire.MaxName || relativeRoot.Split('/').Any(s => s is "" or "." or ".."))
-        {
-            throw new InvalidDataException(Messages.RemoteSourceInvalid);
-        }
-
-        _inventory = new SnapshotReceiver.Inventory(Encoding.UTF8.GetBytes(relativeRoot), sink);
+        _inventory = new SnapshotReceiver.Inventory(selection, sink);
         _token = token;
         try
         {
@@ -139,7 +139,7 @@ internal sealed class IsolatedTarParser : IDisposable
                     _headers.Write(data);
                     return;
                 case ParserWire.Ended:
-                    if (_inMember || _headers.WrittenCount + data.Length < 1024 || !_inventory.HasRoot)
+                    if (_inMember || _headers.WrittenCount + data.Length < 1024 || !_inventory.HasAllRoots)
                     {
                         throw Invalid();
                     }
