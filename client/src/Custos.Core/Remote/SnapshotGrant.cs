@@ -15,7 +15,7 @@ internal sealed class SnapshotGrant
     private readonly byte[] _pin;
 
     private SnapshotGrant(TaskDefinition task, byte[] seed, string mount, string root, ReadOnlySpan<byte> policyHash,
-        long byteLimit, TimeSpan timeout, string method)
+        long byteLimit, TimeSpan timeout, string method, SnapshotScope? scope, string[]? databaseIds)
     {
         _taskHash = Fingerprint(task);
         _publicKey = SshKeys.PublicKeyLine(seed, string.Empty);
@@ -25,6 +25,10 @@ internal sealed class SnapshotGrant
         ByteLimit = byteLimit;
         Timeout = timeout;
         Method = method;
+        Scope = scope;
+        DatabaseIds = databaseIds ?? [];
+        RelativeRoots = scope?.RelativeRoots(mount) ?? [root];
+        RelativeExcludes = scope?.RelativeExcludes(mount) ?? [];
 
         // A decision applies only to this receiver, task and set of source permissions.
         // Length-prefixed strings cannot collide even if path components contain separators.
@@ -38,6 +42,14 @@ internal sealed class SnapshotGrant
         writer.Write(byteLimit);
         writer.Write(timeout.Ticks);
         writer.Write(method);
+        if (scope is not null)
+        {
+            writer.Write(scope.Encode());
+            foreach (string id in DatabaseIds)
+            {
+                writer.Write(id);
+            }
+        }
         ReviewScope = Convert.ToHexString(SHA256.HashData(buffer.ToArray()));
     }
 
@@ -45,6 +57,10 @@ internal sealed class SnapshotGrant
     internal string ReviewScope { get; }
     internal string Method { get; }
     internal string RelativeRoot { get; }
+    internal string[] RelativeRoots { get; }
+    internal string[] RelativeExcludes { get; }
+    internal SnapshotScope? Scope { get; }
+    internal string[] DatabaseIds { get; }
     internal long ByteLimit { get; }
     internal TimeSpan Timeout { get; }
     internal ReadOnlySpan<byte> Pin => _pin;
@@ -55,7 +71,8 @@ internal sealed class SnapshotGrant
         SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(task, ConfigJsonContext.Default.TaskDefinition));
 
     internal static SnapshotGrant Approve(TaskDefinition task, byte[] seed, string mount, string relativeRoot,
-        ReadOnlySpan<byte> policyHash, long byteLimit, TimeSpan timeout, string method = "lvm")
+        ReadOnlySpan<byte> policyHash, long byteLimit, TimeSpan timeout, string method = "lvm",
+        SnapshotScope? scope = null, string[]? databaseIds = null)
     {
         ArgumentNullException.ThrowIfNull(task);
         if (CustosEdition.IsLegacy || seed is not { Length: SshKeys.SeedLength } || policyHash.Length != 32
@@ -75,7 +92,30 @@ internal sealed class SnapshotGrant
             throw new BackupException(Messages.SnapshotRequired);
         }
 
-        return new SnapshotGrant(task, seed, mount, relativeRoot, policyHash, byteLimit, timeout, method);
+        try
+        {
+            // Snapshot the arrays as well. A subsequent change in the caller's DTO cannot change the approved sources.
+            if (scope is not null)
+            {
+                scope = SnapshotScope.Decode(scope.Encode());
+                scope.Validate((mount == "/" ? "/" : mount + "/") + relativeRoot);
+                if (databaseIds is null || databaseIds.Length != scope.Databases.Length
+                    || !databaseIds.All(SnapshotWire.ValidId)
+                    || databaseIds.Distinct(StringComparer.Ordinal).Count() != databaseIds.Length)
+                {
+                    throw new InvalidDataException();
+                }
+            }
+            else if (databaseIds is not null)
+            {
+                throw new InvalidDataException();
+            }
+            return new SnapshotGrant(task, seed, mount, relativeRoot, policyHash, byteLimit, timeout, method, scope, databaseIds?.ToArray());
+        }
+        catch (InvalidDataException)
+        {
+            throw new BackupException(Messages.SnapshotRequired);
+        }
     }
 
     private static bool Canonical(string? value) => value is { Length: > 0 and <= 4096 }

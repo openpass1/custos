@@ -83,36 +83,4 @@ internal static partial class DbFinder
             && int.TryParse(file.AsSpan(prefix.Length), NumberStyles.None, CultureInfo.InvariantCulture, out int port)
             && port is >= 1 and <= 65535 && file[prefix.Length..] == port.ToString(CultureInfo.InvariantCulture) ? port : null;
     }
-
-    internal static bool IsSocket(string path, uint owner) =>
-        Native.Stat(path) is { } st && (st.Mode & 0xf000) == 0xc000 && st.Uid == owner;
-
-    private static bool TrustedDirectory(string directory, MountTable mounts, UnixAccount? service = null)
-    {
-        string path = "/";
-        foreach (string component in directory[1..].Split('/'))
-        {
-            path = Path.Combine(path, component);
-            if (!OnLocalDisk(path, mounts) || Native.Stat(path) is not { } st || (st.Mode & 0xf000) != 0x4000
-                || st.Uid != 0 && st.Uid != service?.Uid || (st.Mode & (uint)UnixFileMode.OtherWrite) != 0
-                || (st.Mode & (uint)UnixFileMode.GroupWrite) != 0 && (st.Gid == 0 || st.Gid != service?.Gid))
-            {
-                return false;
-            }
-        }
-        return true;
-    }
-
-    internal static bool OnLocalDisk(string path, MountTable mounts) =>
-        mounts.Of(path) is { } mount && mount.FileSystem != "autofs" && !MountTable.IsNetwork(mount.FileSystem);
-
-    // In particular, skip Debian pg_wrapper links and choose an actual versioned client binary.
-    internal static bool WorkspaceTool(string file, MountTable mounts) =>
-        file.StartsWith("/usr/", StringComparison.Ordinal) && TrustedDirectory(Path.GetDirectoryName(file)!, mounts)
-        && OnLocalDisk(file, mounts) && Native.Stat(file) is { Uid: 0 } st && WorkspaceToolMode(st.Mode)
-        && Native.access(file, 1) == 0;
-
-    internal static bool WorkspaceToolMode(uint mode) => (mode & 0xf000) == 0x8000
-        && (mode & (uint)(UnixFileMode.GroupWrite | UnixFileMode.OtherWrite)) == 0
-        && (mode & (uint)(UnixFileMode.UserExecute | UnixFileMode.GroupExecute | UnixFileMode.OtherExecute)) != 0;
 }

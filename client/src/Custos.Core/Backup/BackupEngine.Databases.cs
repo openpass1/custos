@@ -335,7 +335,14 @@ public sealed partial class BackupEngine
             _progress.CurrentFile = ArchivePaths.ToWindows(dump.File!);
         }
 
+        // An SSH snapshot is one indivisible set. Do not start another export after a failed
+        // dump, even when its transport receipt was valid but the SQL end marker was missing.
+        if (run.Request.Snapshot is not null && run.DbErrors != 0)
+        {
+            throw new BackupException(Messages.SnapshotDatabaseFailed);
+        }
         Report(force: true);
+        run.Request.SnapshotGuard?.Invoke();
         try
         {
             var started = dump.Staged ?? dump.Client!.StartDump(dump.Database, dump.Version, run.Cancellation);
@@ -405,7 +412,9 @@ public sealed partial class BackupEngine
             }
             else
             {
-                DbFailed(run, Messages.Format(Messages.DumpFailed, DumpTitle(dump), error));
+                DbFailed(run, run.Request.Snapshot is null
+                    ? Messages.Format(Messages.DumpFailed, DumpTitle(dump), error)
+                    : Messages.SnapshotDatabaseFailed);
             }
         }
     }

@@ -8,23 +8,50 @@ $connections = $reply['connections'] ?? (isset($reply['connection']) ? [$reply['
 <?php if ($action === 'connections' && !$connections): ?>
     <p><?= e(t('workspace.no_connections')) ?></p>
 <?php endif ?>
-<?php if ($action === 'prepare'): ?>
-    <?php if ($fresh && isset($reply['install_block'])): ?>
-        <p><?= e(t('workspace.install_block')) ?></p>
-        <textarea id="workspace-install" class="mono" rows="8" readonly spellcheck="false" aria-label="<?= e(t('workspace.action.prepare')) ?>"><?= e($reply['install_block']) ?></textarea>
-        <button type="button" class="secondary" data-copy="workspace-install" data-copied="<?= e(t('common.copied')) ?>"><?= icon('copy') ?><?= e(t('common.copy')) ?></button>
-    <?php else: ?><p class="hint"><?= e(t('workspace.consumed')) ?></p><?php endif ?>
-<?php endif ?>
 
 <?php foreach ($connections as $connection): ?>
     <?php $ref = ['connection_id' => $connection['id']]; ?>
     <div class="workspace-connection">
         <h3><?= e($connection['host'] . ':' . $connection['port']) ?> <?= badge($connection['confirmed'] ? 'ok' : 'muted',
             t($connection['confirmed'] ? 'workspace.confirmed' : 'workspace.unconfirmed')) ?></h3>
-        <p><?= e(t('workspace.source')) ?> · <code><?= e($connection['root']) ?></code>
-            <?php if (!empty($connection['file_system'])): ?> · <?= e($connection['file_system']) ?> · <?= e($connection['mount'] ?? '') ?><?php endif ?></p>
-        <?php if (!empty($connection['host_key_sha256'])): ?><p><code><?= e($connection['host_key_sha256']) ?></code></p><?php endif ?>
+        <?php if (isset($connection['scope'])): ?>
+            <?php $scope = $connection['scope']; ?>
+            <div class="workspace-scope-list">
+                <div>
+                    <strong><?= e(t('workspace.scope_folders')) ?> · <?= count($scope['roots']) ?></strong>
+                    <?php if (!empty($connection['file_system'])): ?>
+                        <span class="note"><?= e($connection['file_system']) ?> · <?= e($connection['mount'] ?? '') ?></span>
+                    <?php endif ?>
+                    <?php foreach ($scope['roots'] as $root): ?><code><?= e($root) ?></code><?php endforeach ?>
+                </div>
+                <div>
+                    <strong><?= e(t('workspace.scope_omit')) ?> · <?= count($scope['excludes']) ?></strong>
+                    <?php foreach ($scope['excludes'] as $pattern): ?><code><?= e($pattern) ?></code><?php endforeach ?>
+                </div>
+                <div>
+                    <?php if ($scope['engine']): ?>
+                        <strong><?= e(['postgresql' => 'PostgreSQL', 'mysql' => 'MySQL', 'mariadb' => 'MariaDB'][$scope['engine']]) ?>
+                            · <?= e(t('workspace.db_port', ['port' => $scope['port']])) ?></strong>
+                        <?php foreach ($scope['databases'] as $name): ?><code><?= e($name) ?></code><?php endforeach ?>
+                    <?php else: ?><strong><?= e(t('workspace.scope_none')) ?></strong><?php endif ?>
+                </div>
+            </div>
+            <?php if ($scope['engine']): ?><p class="hint"><?= e(t('workspace.scope_timing')) ?></p><?php endif ?>
+        <?php else: ?>
+            <p><?= e(t('workspace.source')) ?> · <code><?= e($connection['root']) ?></code>
+                <?php if (!empty($connection['file_system'])): ?> · <?= e($connection['file_system']) ?> · <?= e($connection['mount'] ?? '') ?><?php endif ?></p>
+        <?php endif ?>
+        <?php if (!empty($connection['host_key_sha256'])): ?>
+            <p class="note"><?= e(t('workspace.scope_host_key')) ?> · <code><?= e($connection['host_key_sha256']) ?></code></p>
+        <?php endif ?>
         <?php if (isset($connection['checked_utc'])): ?><p class="note"><?= e(t('workspace.checked', ['time' => fmt_time($connection['checked_utc'], true)])) ?></p><?php endif ?>
+        <?php if ($action === 'prepare'): ?>
+            <?php if ($fresh && isset($reply['install_block'])): ?>
+                <p><?= e(t('workspace.install_block')) ?></p>
+                <textarea id="workspace-install" class="mono" rows="6" readonly spellcheck="false" aria-label="<?= e(t('workspace.action.prepare')) ?>"><?= e($reply['install_block']) ?></textarea>
+                <button type="button" class="secondary" data-copy="workspace-install" data-copied="<?= e(t('common.copied')) ?>"><?= icon('copy') ?><?= e(t('common.copy')) ?></button>
+            <?php else: ?><p class="hint"><?= e(t('workspace.consumed')) ?></p><?php endif ?>
+        <?php endif ?>
         <?php if ($action !== 'plan'): ?>
             <?php $test = $connection['confirmed'] ? 'test' : 'probe'; ?>
             <?= $start($test, $ref) ?><?= $submit($test) ?>

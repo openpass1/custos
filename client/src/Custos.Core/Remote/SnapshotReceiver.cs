@@ -28,7 +28,7 @@ internal static class SnapshotReceiver
         private readonly byte[] _pin;
         private readonly long _limit;
         private readonly CancellationToken _token;
-        private readonly string _root;
+        private readonly Selection _selection;
         private readonly ITarSink? _sink;
         private IsolatedTarParser? _parser;
         internal string? Digest { get; private set; }
@@ -39,9 +39,12 @@ internal static class SnapshotReceiver
 
         internal Reader(RemoteStream remote, string relativeRoot, ReadOnlySpan<byte> policyHash,
             long byteLimit, ITarSink? sink, CancellationToken token)
+            : this(remote, [relativeRoot], [], policyHash, byteLimit, sink, token) { }
+
+        internal Reader(RemoteStream remote, string[] relativeRoots, string[] relativeExcludes, ReadOnlySpan<byte> policyHash,
+            long byteLimit, ITarSink? sink, CancellationToken token)
         {
-            if (policyHash.Length != 32 || byteLimit <= 0 || string.IsNullOrEmpty(relativeRoot) || relativeRoot.Length > 4096
-                || relativeRoot.Any(char.IsControl) || relativeRoot.Split('/').Any(s => s is "" or "." or ".."))
+            if (policyHash.Length != 32 || byteLimit <= 0)
             {
                 throw new InvalidDataException(Messages.RemoteSourceInvalid);
             }
@@ -50,7 +53,7 @@ internal static class SnapshotReceiver
             _pin = policyHash.ToArray();
             _limit = byteLimit;
             _token = token;
-            _root = relativeRoot;
+            _selection = new Selection(relativeRoots, relativeExcludes);
             _sink = sink;
             _hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
         }
@@ -120,7 +123,7 @@ internal static class SnapshotReceiver
             int count = Math.Min(buffer.Length, _remaining);
             var data = buffer[..count];
             ReadWire(data);
-            _parser ??= new IsolatedTarParser(_sink, _root, _token);
+            _parser ??= new IsolatedTarParser(_sink, _selection, _token);
             _parser.Write(data);
             _hash.AppendData(data);
             _remaining -= count;
@@ -159,17 +162,62 @@ internal static class SnapshotReceiver
         }
     }
 
-    internal sealed class Inventory(byte[] root, ITarSink? sink) : ITarSink
+    // Both live reception and replay use the same local selection. The worker receives only
+    // tar bytes. In particular a compromised worker cannot supply or change the allowed roots.
+    internal sealed class Selection
+    {
+        private readonly byte[][] _excludes;
+        internal IReadOnlyList<string> Roots { get; }
+
+        internal Selection(string[] relativeRoots, string[] relativeExcludes, bool extended = false)
+        {
+            if (relativeRoots is not { Length: >= 1 and <= 16 } || relativeExcludes is not { Length: <= 64 }
+                || relativeRoots.Any(Invalid) || relativeExcludes.Any(Invalid))
+            {
+                throw new InvalidDataException(Messages.RemoteSourceInvalid);
+            }
+
+            Roots = [.. relativeRoots];
+            relativeExcludes = [.. relativeExcludes];
+            if (extended || Roots.Count > 1 || relativeExcludes.Length > 0)
+            {
+                var scope = new SnapshotScope([.. Roots.Select(r => "/" + r)], [.. relativeExcludes.Select(e => "/" + e)], "", 0, []);
+                // This is the file part only. SQL can be the sole reason for the extended grant.
+                scope.ValidateContents(scope.Roots[0]);
+            }
+            _excludes = [.. relativeExcludes.Select(Encoding.UTF8.GetBytes)];
+
+            static bool Invalid(string path) => string.IsNullOrEmpty(path) || path.Length > ParserWire.MaxName
+                || Encoding.UTF8.GetByteCount(path) > ParserWire.MaxName || path.Any(char.IsControl)
+                || path.Split('/').Any(s => s is "" or "." or "..");
+        }
+
+        // GNU tar runs with LC_ALL=C. Match the bytes of a name even if it is not valid UTF-8.
+        internal bool Excluded(ReadOnlySpan<byte> path)
+        {
+            foreach (byte[] mask in _excludes)
+            {
+                if (SnapshotScope.Matches(path, mask))
+                {
+                    return true;
+                }
+            }
+            return false;
+        }
+    }
+
+    internal sealed class Inventory(Selection selection, ITarSink? sink) : ITarSink
     {
         // GNU tar emits each directory before its children. No ambiguity about duplicate
-        // names, traversal through a link or a top-level sibling of the approved root.
+        // names, traversal through a link or a sibling outside the approved roots.
         private readonly Dictionary<string, bool> _entries = new(StringComparer.Ordinal);
+        private readonly HashSet<string> _missing = new(selection.Roots, StringComparer.Ordinal);
         // Bound both the dictionary and the sum of its keys, independently of the payload budget.
         private int _remainingNameBytes = 32 * 1024 * 1024;
         private int _remainingMetadataBytes = 32 * 1024 * 1024;
         internal const int MaxMembers = 250_000;
 
-        public bool HasRoot { get; private set; }
+        public bool HasAllRoots => _missing.Count == 0;
 
         public void MemberStart(TarMember member, ReadOnlySpan<byte> header)
         {
@@ -185,15 +233,13 @@ internal static class SnapshotReceiver
             {
                 throw new InvalidDataException(Messages.SnapshotLimit);
             }
-            if (!HasRoot)
+            string key = RemotePath.Key(path);
+            bool root = _missing.Remove(key);
+            if (selection.Excluded(path) || (root ? !member.IsFolder : _entries.Count == 0))
             {
-                if (!member.IsFolder || !path.SequenceEqual(root))
-                {
-                    throw new InvalidDataException(Messages.RemoteSourceMismatch);
-                }
-                HasRoot = true;
+                throw new InvalidDataException(Messages.RemoteSourceMismatch);
             }
-            else
+            if (!root)
             {
                 int slash = path.LastIndexOf((byte)'/');
                 if (slash < 1 || path[(slash + 1)..].SequenceEqual("."u8) || path[(slash + 1)..].SequenceEqual(".."u8)
@@ -204,7 +250,7 @@ internal static class SnapshotReceiver
             }
 
             _remainingNameBytes -= path.Length;
-            if (!_entries.TryAdd(RemotePath.Key(path), member.IsFolder))
+            if (!_entries.TryAdd(key, member.IsFolder))
             {
                 throw new InvalidDataException(Messages.RemoteFilesMismatch);
             }

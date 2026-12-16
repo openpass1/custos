@@ -103,12 +103,12 @@ internal sealed class WorkspaceJournal(string file)
         // Do not keep a transaction open during a check or while waiting for the remote helper.
         var outcome = await run().ConfigureAwait(false);
         var body = new CommandResultBody { Status = outcome.Status, Workspace = outcome.Workspace };
-        byte[] bytes = JsonSerializer.SerializeToUtf8Bytes(body, MonitorJsonContext.Default.CommandResultBody);
-        if (bytes.Length > 48 * 1024)
+        byte[] bytes = WorkspaceJson.SerializeResult(body);
+        if (bytes.Length > WorkspaceJson.ReplyLimit)
         {
             outcome = CommandOutcome.WorkspaceError("internal_error", CommandStatuses.Failed);
             body = new CommandResultBody { Status = outcome.Status, Workspace = outcome.Workspace };
-            bytes = JsonSerializer.SerializeToUtf8Bytes(body, MonitorJsonContext.Default.CommandResultBody);
+            bytes = WorkspaceJson.SerializeResult(body);
         }
         query.Transaction = null;
         query.CommandText = "UPDATE operations SET result = $result WHERE id = $id AND digest = $digest AND result IS NULL";

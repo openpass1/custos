@@ -27,6 +27,9 @@ final class WorkspaceController extends Controller
         if (!Session::secureCookie($this->request, $this->app->config->url())) {
             return Response::text($this->t('workspace.https'), 403);
         }
+        if ($this->query('helper') === 'prepare') {
+            return $access['rights']['helper'] ? $this->prepare($agent, $access) : $this->deny($id);
+        }
         $id = $agent['id'];
         $op = null;
         $history = $workspace->history($id, $userId, $access);
@@ -79,6 +82,21 @@ final class WorkspaceController extends Controller
             'queuedTasks' => $fresh ? (json_decode($agent['queue'] ?? '[]', true) ?? []) : [],
             'title' => $title,
         ], $title . ' · ' . Agents::name($agent));
+        $response->headers['Cache-Control'] = 'no-store';
+        return $response;
+    }
+
+    /** A local validation error returns the draft just once, without the password or session storage. */
+    private function prepare(array $agent, array $access, array $form = [], ?string $error = null): Response
+    {
+        $response = $this->render('agents/workspace-prepare', [
+            'section' => 'agents',
+            'scripts' => ['workspace-helper.js'],
+            'agent' => $agent,
+            'revision' => $access['revision'],
+            'form' => $form,
+            'error' => $error,
+        ], $this->t('workspace.add') . ' · ' . Agents::name($agent), $error === null ? 200 : 422);
         $response->headers['Cache-Control'] = 'no-store';
         return $response;
     }
@@ -176,6 +194,9 @@ final class WorkspaceController extends Controller
         } catch (\DomainException $e) {
             if ($e->getMessage() === 'workspace.denied') {
                 return $this->deny($id);
+            }
+            if ($action === 'prepare' && ($e->getMessage() === 'workspace.invalid' || str_starts_with($e->getMessage(), 'workspace.scope_'))) {
+                return $this->prepare($agent, $access, $form, $e->getMessage());
             }
             $this->session->flash('error', $this->t($e->getMessage()));
             if (in_array($action, WorkspaceDatabase::ACTIONS, true) && isset($form['parent'])

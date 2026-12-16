@@ -1,5 +1,7 @@
+using System.Text.Encodings.Web;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using System.Text.Unicode;
 
 namespace Custos.Core.Monitor;
 
@@ -33,6 +35,26 @@ public sealed record WorkspaceCapabilities(int Version, string Revision, bool Br
 }
 
 public sealed record WorkspaceEntry(string Name, string Path);
+
+/// <summary>Use the same UTF-8 bytes for the size check, durable replay and signed request.
+/// Escape HTML-sensitive characters, but avoid expanding each Cyrillic letter to six ASCII bytes.</summary>
+public static class WorkspaceJson
+{
+    public const int ReplyLimit = 48 * 1024;
+    private static readonly JsonSerializerOptions Options = new()
+    {
+        Encoder = JavaScriptEncoder.Create(UnicodeRanges.All),
+        PropertyNamingPolicy = JsonNamingPolicy.SnakeCaseLower,
+    };
+    private static readonly MonitorJsonContext Context = new(new JsonSerializerOptions(MonitorJsonContext.Default.Options)
+    {
+        Encoder = Options.Encoder,
+    });
+
+    public static byte[] SerializeResult(CommandResultBody body) => JsonSerializer.SerializeToUtf8Bytes(body, Context.CommandResultBody);
+
+    internal static int Size<T>(T value) => JsonSerializer.SerializeToUtf8Bytes(value, Options).Length;
+}
 
 /// <summary>Strictly bounded replies. Directory listings and probes never include content or exception messages.</summary>
 public sealed class WorkspaceResult

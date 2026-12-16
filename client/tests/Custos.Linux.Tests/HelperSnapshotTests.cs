@@ -179,6 +179,8 @@ public sealed class HelperSnapshotTests
         Assert.Equal("before", files[policy.RelativeRoot + "/record"]);
         Assert.Equal("after", File.ReadAllText(file));
         Assert.Equal(["data"], disk.Volumes());
+        await HelperScopeTests.RoundTripAsync(policy);
+        Assert.Equal(["data"], disk.Volumes());
     }
 
     [Fact]
@@ -238,7 +240,7 @@ public sealed class HelperSnapshotTests
         }
     }
 
-    private sealed class Session(byte[] data, int exit) : ISshSession, ISshCommand
+    internal sealed class Session(byte[] data, int exit) : ISshSession, ISshCommand
     {
         public string HostKeySha256 => throw new NotSupportedException();
 

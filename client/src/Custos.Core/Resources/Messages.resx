@@ -1332,6 +1332,15 @@ Load a database into an empty one: tables already there get in the way.</value>
   <data name="SnapshotUnsafe" xml:space="preserve">
     <value>The server did not start Helper with the required permissions and mount isolation.</value>
   </data>
+  <data name="SnapshotMixedVolumes" xml:space="preserve">
+    <value>The source folders span several volumes. Choose folders on one volume or create separate tasks.</value>
+  </data>
+  <data name="SnapshotDatabaseFailed" xml:space="preserve">
+    <value>A selected database could not be exported and verified by Helper. No new backup set was published.</value>
+  </data>
+  <data name="SnapshotIntervals" xml:space="preserve">
+    <value>Receiver times in UTC. File snapshot and transfer {0}. Database exports {1}. They have independent consistency points.</value>
+  </data>
   <data name="SnapshotUnconfirmed" xml:space="preserve">
     <value>SSH transfer ended without confirmation. Snapshot cleanup is unknown.</value>
   </data>
@@ -1343,6 +1352,15 @@ Load a database into an empty one: tables already there get in the way.</value>
   </data>
   <data name="SnapshotInvalid" xml:space="preserve">
     <value>The client could not verify the snapshot data or the final receipt. No new backup was accepted.</value>
+  </data>
+  <data name="SnapshotReadmeRoots" xml:space="preserve">
+    <value>Folders on the source server</value>
+  </data>
+  <data name="SnapshotReadmeMasks" xml:space="preserve">
+    <value>Excluded paths and patterns</value>
+  </data>
+  <data name="SnapshotReadmeSql" xml:space="preserve">
+    <value>SQL files contain data and executable statements. Inspect them before importing into an isolated test instance. Accounts and global privileges are not included.</value>
   </data>
   <data name="SnapshotReadme" xml:space="preserve">
     <value>Files are relative to the source mount {0}. Inspect the archive in an empty, isolated folder before restoring. This file snapshot does not confirm application or database consistency.</value>

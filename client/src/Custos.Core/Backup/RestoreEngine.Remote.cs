@@ -24,7 +24,8 @@ public sealed partial class RestoreEngine
     public static bool IsRemote(SetManifestHeader header)
     {
         ArgumentNullException.ThrowIfNull(header);
-        return header.SourceKind == SourceKinds.Ssh;
+        // A missing source_kind must not route a damaged snapshot through ordinary file restore.
+        return header.SourceKind == SourceKinds.Ssh || SnapshotReplay.IsSnapshot(header.Remote);
     }
 
     /// <summary>The name of the tar of a root: "/var/www" → "var-www.tar".</summary>
@@ -54,7 +55,7 @@ public sealed partial class RestoreEngine
         var manifest = SetCatalog.ReadManifest(request.Set, request.Access);
         var listing = manifest.Files;
         var snapshot = SnapshotReplay.ForStored(header, manifest.Header, listing);
-        if (chain.Count != 1 && chain.Any(set => set.Header.Remote?.SnapshotMount is not null))
+        if (chain.Count != 1 && chain.Any(set => SnapshotReplay.IsSnapshot(set.Header.Remote)))
         {
             // A snapshot is one independent full set. Replaying only part of it in a v1
             // chain could skip the root, the last block or the whole-stream digest.
@@ -74,7 +75,7 @@ public sealed partial class RestoreEngine
             _progress.BytesTotal = state.Wanted.Values.Sum(f => f.Size) + dumps.Sum(d => d.File.Size);
             Report(force: true);
 
-            for (int i = chain.Count - 1; i >= 0 && state.Wanted.Count > 0; i--)
+            for (int i = chain.Count - 1; i >= 0 && (state.Wanted.Count > 0 || snapshot is not null); i--)
             {
                 cancellationToken.ThrowIfCancellationRequested();
                 var set = chain[i];
@@ -122,8 +123,24 @@ public sealed partial class RestoreEngine
                     if (snapshot is not null)
                     {
                         cancellationToken.ThrowIfCancellationRequested();
+                        if (dumps.Count != header.Databases.Count)
+                        {
+                            throw new InvalidDataException(Messages.SnapshotReplayFailed);
+                        }
+                        if (dumps.Count > 0)
+                        {
+                            StageSnapshotDumps(request, state, dumps, result, cancellationToken);
+                        }
                     }
-                    FinishTars(request, state, result);
+                    if (state.WriteError is null)
+                    {
+                        cancellationToken.ThrowIfCancellationRequested();
+                        FinishTars(request, state, result);
+                        if (result.FilesFailed == 0)
+                        {
+                            PublishSnapshotDumps(request, state, result);
+                        }
+                    }
                 }
             }
         }
@@ -133,13 +150,17 @@ public sealed partial class RestoreEngine
             {
                 output.Abandon(request.WriteSession);
             }
+            foreach (var output in state.PendingDumps.Values)
+            {
+                output.Abandon(request.WriteSession);
+            }
         }
 
         if (state.WriteError is { } error)
         {
             Failed(result, error);
         }
-        else if (dumps.Count > 0)
+        else if (snapshot is null && dumps.Count > 0)
         {
             var todo = dumps.Where(p => Wanted(request, p, result)).ToList();
             if (request.Set.Storage == SetStorage.Archive)
@@ -157,9 +178,9 @@ public sealed partial class RestoreEngine
 
         _progress.CurrentFile = null;
         Report(force: true);
-        var lines = dumps.Count > 0 ? CheckDumps(request, dumps, result) : [];
         if (state.WriteError is null && (snapshot is null || result.FilesFailed == 0))
         {
+            var lines = snapshot is null && dumps.Count > 0 ? CheckDumps(request, dumps, result) : state.PublishedDumps;
             WriteRemoteReadme(request, folder, state, lines);
         }
 
@@ -169,6 +190,149 @@ public sealed partial class RestoreEngine
         return result;
     }
 
+    // Keep every output under a temporary name until both the complete tar and all approved
+    // dumps have passed verification. A skipped destination never counts as a verified dump.
+    private void StageSnapshotDumps(RestoreRequest request, RemoteRestore state, List<Planned> dumps,
+        RestoreResult result, CancellationToken token)
+    {
+        var set = request.Set;
+        var pending = state.PendingDumps;
+        var verified = new HashSet<Planned>();
+        var skipped = new HashSet<Planned>();
+        try
+        {
+            if (set.Storage == SetStorage.Archive)
+            {
+                using var reader = request.Access.Open(set);
+                var required = dumps.ToDictionary(p => p.File.Path, StringComparer.Ordinal);
+                var wanted = new Dictionary<int, Planned>();
+                foreach (var entry in reader.Entries.Where(e => !e.IsFolder))
+                {
+                    if (ArchivePaths.ToZip(entry.Path).StartsWith(DbTools.SetFolder + "/", StringComparison.OrdinalIgnoreCase)
+                        && (!required.Remove(entry.Path.Replace('\\', '/'), out var plan)
+                            || entry.Size != plan.File.Size || !wanted.TryAdd(entry.Index, plan)))
+                    {
+                        throw new InvalidDataException();
+                    }
+                }
+                if (required.Count != 0)
+                {
+                    throw new InvalidDataException();
+                }
+                reader.Extract(wanted.Keys, entry => Open(wanted[entry.Index]),
+                    (entry, outcome) => Finish(wanted[entry.Index], outcome), token);
+            }
+            else
+            {
+                var store = request.Access.Store;
+                var buffer = new byte[BufferSize];
+                foreach (var plan in dumps)
+                {
+                    token.ThrowIfCancellationRequested();
+                    string location = store.Combine(set.Location, plan.File.Path);
+                    if (store is LocalStore local)
+                    {
+                        local.Session.Run(() => SetManifest.CheckLocalPath(set.Location, location));
+                    }
+                    using var input = store.OpenRead(location);
+                    var output = Open(plan);
+                    int count;
+                    while ((count = input.Read(buffer, 0, buffer.Length)) > 0)
+                    {
+                        token.ThrowIfCancellationRequested();
+                        output.Write(buffer.AsSpan(0, count));
+                    }
+                    Finish(plan, ExtractOutcome.Ok);
+                }
+            }
+            if (verified.Count != dumps.Count)
+            {
+                throw new InvalidDataException();
+            }
+        }
+        catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException or ArchiveException)
+        {
+            token.ThrowIfCancellationRequested();
+            state.WriteError = Messages.SnapshotReplayFailed;
+        }
+
+        Output Open(Planned plan)
+        {
+            token.ThrowIfCancellationRequested();
+            if (pending.ContainsKey(plan) || verified.Contains(plan)
+                || OperatingSystem.IsWindows() && !FilePathLimits.IsWindowsCompatibleName(Path.GetFileName(plan.Destination)))
+            {
+                throw new InvalidDataException();
+            }
+            request.WriteSession.Run(() =>
+            {
+                SetManifest.CheckLocalPath(request.DumpsFolder ?? request.TargetFolder!, plan.Destination);
+                if (Directory.Exists(plan.Destination))
+                {
+                    throw new InvalidDataException();
+                }
+            });
+            bool restore = Wanted(request, plan, result);
+            if (!restore)
+            {
+                skipped.Add(plan);
+            }
+            _progress.CurrentFile = plan.Destination;
+            Report(force: false);
+            var output = Output.Create(request.WriteSession, plan);
+            pending.Add(plan, output);
+            output.Written = count =>
+            {
+                if (output.Length > plan.File.Size)
+                {
+                    throw new InvalidDataException();
+                }
+                if (restore)
+                {
+                    _progress.BytesDone += count;
+                    Report(force: false);
+                }
+            };
+            return output;
+        }
+
+        void Finish(Planned plan, ExtractOutcome outcome)
+        {
+            if (outcome != ExtractOutcome.Ok || !pending.TryGetValue(plan, out var output) || !verified.Add(plan)
+                || output.Length != plan.File.Size || !string.Equals(output.Finish(), plan.File.Sha256, StringComparison.OrdinalIgnoreCase)
+                || !request.WriteSession.Run(() => DumpCheck.HasEndLine(plan.Database!.Engine, ReadTail(output.Temp))))
+            {
+                throw new InvalidDataException();
+            }
+            output.Dispose();
+            if (skipped.Contains(plan))
+            {
+                output.Abandon(request.WriteSession);
+                pending.Remove(plan);
+            }
+        }
+    }
+
+    private void PublishSnapshotDumps(RestoreRequest request, RemoteRestore state, RestoreResult result)
+    {
+        foreach (var (plan, output) in state.PendingDumps.ToArray())
+        {
+            try
+            {
+                request.WriteSession.Run(() => SetManifest.CheckLocalPath(request.DumpsFolder ?? request.TargetFolder!, plan.Destination));
+                PublishRestoredFile(request, plan, output, result);
+                state.PublishedDumps.Add((plan.Database!, plan.Destination, true));
+                state.PendingDumps.Remove(plan);
+                _progress.FilesDone++;
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                Failed(result, Messages.Format(Messages.RestoreFileFailed, plan.Destination, ex.Message));
+                return;
+            }
+        }
+    }
+
     /// <summary>A tar per root, opened under a temporary name. A tar that is there already is left alone with
     /// <see cref="RestoreExisting.Skip"/> (its entries are skipped) and replaced otherwise.</summary>
     private void PlanTars(RestoreRequest request, string folder, IReadOnlyList<string> roots, RemoteRestore state, RestoreResult result)
@@ -176,7 +340,21 @@ public sealed partial class RestoreEngine
         var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (string root in roots.Where(r => r.StartsWith('/') && r.Length > 1).Distinct(StringComparer.Ordinal).OrderByDescending(r => r.Length))
         {
-            state.Outputs.Add(new TarOutput(root, Path.Combine(folder, Unique(TarName(root)))));
+            string name = TarName(root);
+            if (request.Set.Header.Remote?.SnapshotExcludes is not null)
+            {
+                // Deep paths from the same mount can share a long prefix. Keep enough room for
+                // the collision suffix and extension, even on a Windows restore workstation.
+                if (name.Length > 240)
+                {
+                    name = name[..236] + ".tar";
+                }
+                if (!FilePathLimits.IsWindowsCompatibleName(name))
+                {
+                    name = "_" + name;
+                }
+            }
+            state.Outputs.Add(new TarOutput(root, Path.Combine(folder, Unique(name))));
         }
 
         // Entries outside every root (none, unless the set was made in an odd way) go into one more tar.
@@ -187,6 +365,10 @@ public sealed partial class RestoreEngine
 
         foreach (var output in state.Outputs)
         {
+            if (request.Set.Header.Remote?.SnapshotExcludes is not null && request.WriteSession.Run(() => Directory.Exists(output.Path)))
+            {
+                throw new InvalidDataException(Messages.SnapshotReplayFailed);
+            }
             bool exists = request.WriteSession.Run(() => File.Exists(output.Path));
             if (exists && request.Existing == RestoreExisting.Skip)
             {
@@ -351,6 +533,10 @@ public sealed partial class RestoreEngine
             request.WriteSession.Run(() =>
             {
                 Directory.CreateDirectory(folder);
+                if (SnapshotReplay.IsSnapshot(request.Set.Header.Remote))
+                {
+                    SetManifest.CheckLocalPath(folder, readme);
+                }
                 File.WriteAllText(readme, text, new UTF8Encoding(encoderShouldEmitUTF8Identifier: false));
             });
             _log.Write(RunLogLevel.Info, Messages.Format(Messages.RestoreRemoteReadme, readme));
@@ -364,6 +550,9 @@ public sealed partial class RestoreEngine
     /// <summary>What a restore of a Linux server still looks for, and where it goes.</summary>
     private sealed class RemoteRestore
     {
+        public Dictionary<Planned, Output> PendingDumps { get; } = [];
+        public List<(ManifestDatabase Database, string Path, bool Complete)> PublishedDumps { get; } = [];
+
         /// <summary>The selected date's entries not taken yet, including the version of each file.</summary>
         public Dictionary<string, ManifestFile> Wanted { get; } = new(StringComparer.Ordinal);
 

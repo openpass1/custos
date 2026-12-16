@@ -562,10 +562,10 @@
     <value>Заданию нужен снимок на сервере. Если создать или прочитать его не удастся, задание остановится.</value>
   </data>
   <data name="SnapshotRules" xml:space="preserve">
-    <value>Разрешённая папка целиком читается из снимка. Каждая копия полная, в ZIP или отдельной папке, с обязательной проверкой. Предыдущие копии сохраняются.</value>
+    <value>Файлы читаются из одного снимка. Каждая копия полная, в ZIP или отдельной папке, с обязательной проверкой. Предыдущие копии сохраняются.</value>
   </data>
   <data name="SnapshotNoDatabases" xml:space="preserve">
-    <value>Для выгрузки баз данных нужно отдельное задание. Уберите из этого задания все подключения к базам.</value>
+    <value>Базы на Linux-сервере выбираются в подключении Helper в разделе «Источники». Уберите из этого задания отдельные подключения к базам.</value>
   </data>
   <data name="SnapshotNoEvents" xml:space="preserve">
     <value>Для снимка по SSH удалите все события и отключите действие после копирования.</value>
@@ -583,16 +583,64 @@
     <value>Подключение</value>
   </data>
   <data name="SnapshotNew" xml:space="preserve">
-    <value>Новое разрешение для одной папки</value>
+    <value>Новое разрешение</value>
   </data>
   <data name="SnapshotIntro" xml:space="preserve">
-    <value>Укажите одну папку внутри тома. Служба создаст отдельный ключ SSH. На сервер попадут только открытый ключ и разрешение на чтение.</value>
+    <value>Укажите до 16 папок на одном томе, по одному полному пути в строке. Папки не должны включать друг друга или вложенные тома.</value>
   </data>
   <data name="SnapshotRoot" xml:space="preserve">
-    <value>Папка на сервере</value>
+    <value>Папки на сервере</value>
   </data>
   <data name="SnapshotEnterRoot" xml:space="preserve">
-    <value>Укажите адрес сервера и полный путь к папке внутри тома.</value>
+    <value>Укажите адрес сервера и хотя бы один полный путь к папке внутри тома.</value>
+  </data>
+  <data name="SnapshotExcludes" xml:space="preserve">
+    <value>Исключения</value>
+  </data>
+  <data name="SnapshotExcludesHint" xml:space="preserve">
+    <value>До 64 полных путей или масок внутри выбранных папок, по одному в строке. Знаки * и ? действуют только до следующего /. Папка исключается вместе с содержимым.</value>
+  </data>
+  <data name="SnapshotEngine" xml:space="preserve">
+    <value>СУБД на сервере</value>
+  </data>
+  <data name="SnapshotNoEngine" xml:space="preserve">
+    <value>Только файлы</value>
+  </data>
+  <data name="SnapshotNames" xml:space="preserve">
+    <value>Выбранные базы</value>
+  </data>
+  <data name="SnapshotNamesHint" xml:space="preserve">
+    <value>До 64 точных имён, по одному в строке. Через локальный сокет выгружаются только указанные базы. Новые базы автоматически не добавляются.</value>
+  </data>
+  <data name="SnapshotTiming" xml:space="preserve">
+    <value>Каждая база выгружается отдельно. Время выгрузки баз и время снимка файлов могут различаться.</value>
+  </data>
+  <data name="SnapshotBadRoots" xml:space="preserve">
+    <value>Проверьте число папок и пути. Укажите разные полные пути без масок, завершающего / и вложения друг в друга.</value>
+  </data>
+  <data name="SnapshotBadExcludes" xml:space="preserve">
+    <value>Проверьте исключения. Нужен полный путь внутри выбранной папки. Нельзя использовать **, квадратные скобки и повторяющиеся маски.</value>
+  </data>
+  <data name="SnapshotBadNames" xml:space="preserve">
+    <value>Укажите от 1 до 64 разных имён пользовательских баз. Допустимы буквы, цифры, пробелы, _ и дефис. В PostgreSQL также допустима точка.</value>
+  </data>
+  <data name="SnapshotInvalidScope" xml:space="preserve">
+    <value>Проверьте состав. Общий предел — 8 КиБ.</value>
+  </data>
+  <data name="SnapshotScopeMismatch" xml:space="preserve">
+    <value>Служба вернула другой состав данных. Проверьте её версию и создайте разрешение заново.</value>
+  </data>
+  <data name="SnapshotScopeSummary" xml:space="preserve">
+    <value>Папок {0} · Исключений {1} · Баз {2}</value>
+  </data>
+  <data name="SnapshotDatabaseDetails" xml:space="preserve">
+    <value>{0} · порт {1} · выбрано баз {2}</value>
+  </data>
+  <data name="SnapshotToPackage" xml:space="preserve">
+    <value>К установке</value>
+  </data>
+  <data name="SnapshotEditSelection" xml:space="preserve">
+    <value>Изменить выбор</value>
   </data>
   <data name="SnapshotPackage" xml:space="preserve">
     <value>Подписанный пакет</value>
@@ -601,7 +649,7 @@
     <value>SHA-256 ключа издателя</value>
   </data>
   <data name="SnapshotIssuerHint" xml:space="preserve">
-    <value>Введите 64 шестнадцатеричные цифры хеша открытого ключа DER. Получите их из доверенного источника, независимого от этого сервера.</value>
+    <value>Служба создаст отдельный ключ SSH. Введите 64 шестнадцатеричные цифры хеша открытого ключа издателя в формате DER. Получите их из доверенного источника, независимого от этого сервера.</value>
   </data>
   <data name="SnapshotVersion" xml:space="preserve">
     <value>Версия</value>
@@ -649,7 +697,7 @@
     <value>В редакторе задания выберите назначения и расписание. Перед сохранением вы сможете их сверить.</value>
   </data>
   <data name="SnapshotAttach" xml:space="preserve">
-    <value>Выбрать папку</value>
+    <value>Выбрать источники</value>
   </data>
   <data name="SnapshotBack" xml:space="preserve">
     <value>Подключения</value>
@@ -667,7 +715,25 @@
     <value>Создать задание со снимком…</value>
   </data>
   <data name="SnapshotMigration" xml:space="preserve">
-    <value>Новое задание скопирует одну папку целиком, включая ранее исключённые файлы в ней. Выгрузки баз данных не будет. Задание Bash и его копии сохранятся. Для нового задания заново укажите назначения и расписание. По умолчанию оно выключено.</value>
+    <value>Задание Bash и его копии сохранятся. Для нового задания заново укажите назначения и расписание. По умолчанию оно выключено.</value>
+  </data>
+  <data name="SnapshotMigrationMasks" xml:space="preserve">
+    <value>Сверьте маски. В Bash они могли охватывать несколько уровней пути. Теперь * и ? не захватывают /. Ранее исключённые файлы могут попасть в копию.</value>
+  </data>
+  <data name="SnapshotMigrationIp" xml:space="preserve">
+    <value>Новый ключ SSH не наследует ограничение по IP-адресу. Перед установкой проверьте правила доступа по IP на сервере.</value>
+  </data>
+  <data name="SnapshotMigrationIpConsent" xml:space="preserve">
+    <value>Я проверил состав копии и правила доступа по SSH для нового ключа.</value>
+  </data>
+  <data name="SnapshotMigrationNoDb" xml:space="preserve">
+    <value>Это разрешение действует только на файлы. Базы данных выгружаться не будут.</value>
+  </data>
+  <data name="SnapshotMigrationManual" xml:space="preserve">
+    <value>Автоматически перенести выбор баз нельзя. Выберите одну локальную СУБД и укажите точные имена баз.</value>
+  </data>
+  <data name="SnapshotMigrationFiles" xml:space="preserve">
+    <value>Я выбрал копию только файлов, без выгрузки баз из задания Bash.</value>
   </data>
   <data name="SnapshotMigrationScope" xml:space="preserve">
     <value>Задание Bash · Папок {0} · Масок исключения {1} · Баз данных {2}</value>
@@ -685,7 +751,7 @@
     <value>Список папок задания Bash не сохранён. Проверьте конфигурацию на сервере.</value>
   </data>
   <data name="SnapshotMigrationConsent" xml:space="preserve">
-    <value>Я понимаю, что состав новой копии может отличаться от копии Bash.</value>
+    <value>Я сверил папки, исключения и выбор баз для нового задания.</value>
   </data>
   <data name="SnapshotDraft" xml:space="preserve">
     <value>{0} · снимок</value>

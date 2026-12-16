@@ -126,6 +126,16 @@ public sealed class ManifestRemote
 
     public string? SnapshotMethod { get; set; }
 
+    /// <summary>Present only with an extended source permission. Paths are relative to the snapshot mount.</summary>
+    public List<string>? SnapshotExcludes { get; set; }
+
+    public int? SnapshotDatabaseCount { get; set; }
+
+    /// <summary>Receiver UTC observation windows, not a claim of a common transaction or server clock.</summary>
+    public string? SnapshotWindow { get; set; }
+
+    public string? DatabaseWindow { get; set; }
+
     /// <summary>The roots of helper.conf: one tar each when restoring.</summary>
     public List<string> Roots { get; set; } = [];
 
@@ -834,6 +844,24 @@ public static class SetManifest
             {
                 writer.WriteString("snapshot_method", method);
             }
+            if (remote.SnapshotExcludes is { } masks)
+            {
+                writer.WriteStartArray("snapshot_excludes");
+                foreach (string mask in masks)
+                {
+                    writer.WriteStringValue(mask);
+                }
+                writer.WriteEndArray();
+                writer.WriteNumber("snapshot_database_count", remote.SnapshotDatabaseCount ?? 0);
+                if (remote.SnapshotWindow is not null)
+                {
+                    writer.WriteString("snapshot_window", remote.SnapshotWindow);
+                }
+                if (remote.DatabaseWindow is not null)
+                {
+                    writer.WriteString("database_window", remote.DatabaseWindow);
+                }
+            }
         }
         writer.WriteStartArray("roots");
         foreach (string root in remote.Roots)
@@ -873,6 +901,36 @@ public static class SetManifest
             if (!reader.Read())
             {
                 return false;
+            }
+
+            if (property == "snapshot_window" && (remote.SnapshotWindow is not null || reader.TokenType != JsonTokenType.String)
+                || property == "database_window" && (remote.DatabaseWindow is not null || reader.TokenType != JsonTokenType.String)
+                || property == "snapshot_database_count" && reader.TokenType != JsonTokenType.Number)
+            {
+                throw new InvalidDataException(Messages.SnapshotReplayFailed);
+            }
+            if (property == "snapshot_excludes")
+            {
+                if (reader.TokenType != JsonTokenType.StartArray || remote.SnapshotExcludes is not null)
+                {
+                    throw new InvalidDataException(Messages.SnapshotReplayFailed);
+                }
+                var masks = new List<string>();
+                while (reader.Read() && reader.TokenType != JsonTokenType.EndArray)
+                {
+                    if (reader.TokenType != JsonTokenType.String || masks.Count >= 64
+                        || reader.GetString() is not { Length: > 0 and <= 1024 } mask)
+                    {
+                        throw new InvalidDataException(Messages.SnapshotReplayFailed);
+                    }
+                    masks.Add(mask);
+                }
+                if (reader.TokenType != JsonTokenType.EndArray)
+                {
+                    return false;
+                }
+                remote.SnapshotExcludes = masks;
+                continue;
             }
 
             if (property == "roots" && reader.TokenType == JsonTokenType.StartArray)
@@ -918,6 +976,15 @@ public static class SetManifest
                 case "since": remote.Since = number ?? 0; break;
                 case "config_sha256": remote.ConfigSha256 = text; break;
                 case "snapshot_mount": remote.SnapshotMount = text; break;
+                case "snapshot_window": remote.SnapshotWindow = text; break;
+                case "database_window": remote.DatabaseWindow = text; break;
+                case "snapshot_database_count":
+                    if (remote.SnapshotDatabaseCount is not null || number is not (>= 0 and <= 64))
+                    {
+                        throw new InvalidDataException(Messages.SnapshotReplayFailed);
+                    }
+                    remote.SnapshotDatabaseCount = (int)number.Value;
+                    break;
                 case "snapshot_tar_sha256": remote.SnapshotTarSha256 = text; break;
                 case "snapshot_method": remote.SnapshotMethod = text; break;
                 case "server_free_bytes": remote.ServerFreeBytes = number; break;

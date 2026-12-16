@@ -70,6 +70,80 @@ public sealed class SnapshotSetupTests
             Extents = extents,
         });
 
+    private static SnapshotScope Selection() => new([Root, "/srv/mail"], [Root + "/cache/*.tmp", "/srv/mail/tmp"],
+        "postgresql", 5433, ["Бухгалтерия 1С", "files"]);
+
+    private static string Extended(SnapshotScope scope, string[] ids, int protocol = 3) => JsonSerializer.Serialize(new
+    {
+        Protocol = protocol, GrantId = Id, Root, Mount = "/srv", FileSystem = "ext4", PolicySha256 = Pin,
+        TimeoutSeconds = 1200, Extents = 4, Scope = scope, DatabaseIds = ids,
+    });
+
+    [Fact]
+    public void The_install_block_carries_one_canonical_selection_token_without_shell_interpretation()
+    {
+        var scope = Selection() with { Roots = [Root, "/srv/mail", "/srv/$(echo nope) ' #"] };
+        var block = SnapshotSetup.InstallBlock(Id, Key, Root, Pin, "2.0.0", false, scope: scope);
+        string header = block[..block.IndexOf('\n')];
+        Assert.Contains(" " + scope.Encode() + " ", header, StringComparison.Ordinal);
+        Assert.DoesNotContain("echo nope", header, StringComparison.Ordinal);
+        Assert.DoesNotContain(scope.Databases[0], header, StringComparison.Ordinal);
+        Assert.Throws<InvalidDataException>(() => SnapshotSetup.InstallBlock(Id, Key, "/different", Pin, "2.0.0", false, scope: scope));
+    }
+
+    [Fact]
+    public void Extended_inspection_checks_each_root_and_retains_ordered_database_identities()
+    {
+        var scope = Selection();
+        string[] ids = [new string('a', 64), new string('b', 64)];
+        string json = Extended(scope, ids);
+        var info = SnapshotSetup.ParseInfo(Encoding.UTF8.GetBytes(json), Id, Root, scope);
+        var copy = SnapshotSetup.ParseInfo(Encoding.UTF8.GetBytes(json.PadRight(20000)), Id, Root, Selection());
+        Assert.True(scope.SameAs(info.Scope));
+        Assert.Equal(ids, info.DatabaseIds);
+        Assert.Equal(info, copy);
+        Assert.Equal(info.GetHashCode(), copy.GetHashCode());
+        Assert.NotEqual(info, info with { DatabaseIds = [ids[1], ids[0]] });
+        Assert.NotEqual(info, info with { Scope = scope with { Port = 5432 } });
+        var filesOnly = scope with { Engine = "", Port = 0, Databases = [] };
+        var files = SnapshotSetup.ParseInfo(Encoding.UTF8.GetBytes(Extended(filesOnly, [])), Id, Root, filesOnly);
+        Assert.Empty(files.DatabaseIds!);
+        Assert.True(filesOnly.SameAs(files.Scope));
+    }
+
+    [Fact]
+    public void Extended_inspection_refuses_downgrades_or_changes_to_the_selected_data()
+    {
+        var scope = Selection();
+        string first = new('a', 64), second = new('b', 64);
+        string[] ids = [first, second];
+        string json = Extended(scope, ids);
+        foreach (string reply in new[]
+        {
+            Info(), Extended(scope, ids, protocol: 2), Extended(scope, []), Extended(scope, [first]),
+            Extended(scope, [first, first]), Extended(scope, [first, second.ToUpperInvariant()]),
+            Extended(scope, [first, "abc"]), Extended(scope, [first, null!]), Extended(scope, null!),
+            Extended(scope with { Roots = [Root, "/srv/other"] }, ids),
+            Extended(scope with { Databases = ["files", "Бухгалтерия 1С"] }, ids),
+            Extended(scope with { Engine = "mysql", Port = 3306 }, ids),
+            Extended(scope with { Port = 5432 }, ids), Extended(scope with { Excludes = [] }, ids),
+            json.Replace("\"Roots\":", "\"Destination\":\"/other\",\"Roots\":", StringComparison.Ordinal),
+            json.Replace("\"Roots\":", "\"Roots\":[],\"Roots\":", StringComparison.Ordinal),
+            json[..^1] + ",\"DatabaseIds\":[]}", json[..^1] + ",\"Destination\":\"/other\"}",
+            json.PadRight(SnapshotSetup.InfoLimit + 1),
+        })
+        {
+            Assert.Throws<InvalidDataException>(() => SnapshotSetup.ParseInfo(Encoding.UTF8.GetBytes(reply), Id, Root, scope));
+        }
+        var wrongMount = scope with { Roots = [Root, "/srv/mail", "/srv2/other"] };
+        Assert.Throws<InvalidDataException>(() =>
+            SnapshotSetup.ParseInfo(Encoding.UTF8.GetBytes(Extended(wrongMount, ids)), Id, Root, wrongMount));
+        Assert.Throws<InvalidDataException>(() => SnapshotSetup.ParseInfo(Encoding.UTF8.GetBytes(json), Id, Root));
+        Assert.Throws<InvalidDataException>(() => SnapshotSetup.ParseInfo(Encoding.UTF8.GetBytes(Info().PadRight(17000)), Id, Root));
+        string nullExtension = Info()[..^1] + ",\"Scope\":null,\"DatabaseIds\":null}";
+        Assert.Throws<InvalidDataException>(() => SnapshotSetup.ParseInfo(Encoding.UTF8.GetBytes(nullExtension), Id, Root));
+    }
+
     [Theory]
     [InlineData("xfs", 4, "lvm")]
     [InlineData("ext4", 2, "lvm")]

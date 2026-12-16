@@ -1,6 +1,7 @@
 using System.Runtime.InteropServices;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using Custos.Core.Remote;
 using Custos.Helper;
 
 namespace Custos.Service.Platform;
@@ -148,7 +149,10 @@ internal static partial class StrictLvmSnapshot
             }
             if (lease.FileSystem == "btrfs")
             {
-                CheckBtrfsPlaceholders(lease.View, policy.RelativeRoot, token);
+                foreach (string root in policy.RelativeRoots)
+                {
+                    CheckBtrfsPlaceholders(lease.View, root, token);
+                }
             }
             await ReadGuardedAsync(Helper, lease.View, Valid, Cleanup, (root, _, cancellation) => read(root, cancellation),
                 token).ConfigureAwait(false);
@@ -193,7 +197,7 @@ internal static partial class StrictLvmSnapshot
                 throw new IOException("The mounted origin does not match the approved origin.");
             }
         }
-        catch (Exception error)
+        catch (Exception error) when (error.Data[typeof(SnapshotStatus)] is not SnapshotStatus.MixedVolumes)
         {
             throw Error(Failure.SourceChanged, "Cannot verify the native origin.", error);
         }

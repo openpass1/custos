@@ -10,13 +10,46 @@ public sealed record SnapshotSourceInfo(string Root, string Mount, string FileSy
 {
     public string RelativeRoot => Root[(Mount == "/" ? 1 : Mount.Length + 1)..];
     public string Method => FileSystem is "ext4" or "xfs" ? "lvm" : FileSystem;
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public SnapshotScope? Scope { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string[]? DatabaseIds { get; init; }
+
+    // Both the SSH reply and the local pin are deserialized anew on each check.
+    public bool Equals(SnapshotSourceInfo? other) => other is not null && Root == other.Root && Mount == other.Mount
+        && FileSystem == other.FileSystem && PolicySha256 == other.PolicySha256 && TimeoutSeconds == other.TimeoutSeconds
+        && Extents == other.Extents && (Scope is null ? other.Scope is null : Scope.SameAs(other.Scope))
+        && (DatabaseIds is null ? other.DatabaseIds is null
+            : other.DatabaseIds is not null && DatabaseIds.SequenceEqual(other.DatabaseIds, StringComparer.Ordinal));
+
+    public override int GetHashCode()
+    {
+        var hash = new HashCode();
+        hash.Add(HashCode.Combine(Root, Mount, FileSystem, PolicySha256, TimeoutSeconds, Extents));
+        if (Scope is { } scope)
+        {
+            hash.Add(scope.Engine);
+            hash.Add(scope.Port);
+            foreach (string value in scope.Roots) hash.Add(value);
+            foreach (string value in scope.Excludes) hash.Add(value);
+            foreach (string value in scope.Databases) hash.Add(value);
+        }
+        if (DatabaseIds is not null)
+        {
+            foreach (string id in DatabaseIds) hash.Add(id);
+        }
+        return hash.ToHashCode();
+    }
 }
 
 /// <summary>Trusted installation block embedded in the executor, never received from an SSH peer.</summary>
 public static class SnapshotSetup
 {
     public const string InfoCommand = "snapshot-info-v2";
-    public const int InfoLimit = 16384;
+    public const int InfoLimit = 65536;
+    internal static int InfoLimitFor(SnapshotScope? scope) => scope is null ? 16384 : InfoLimit;
     private static readonly UTF8Encoding StrictUtf8 = new(false, true);
 
     public static string LoginName(string grantId)
@@ -30,7 +63,7 @@ public static class SnapshotSetup
     }
 
     public static string InstallBlock(string grantId, string publicKeyLine, string root, string signingKeySha256,
-        string release, bool offline, int reserveMiB = 1024, int timeoutSeconds = 1800)
+        string release, bool offline, int reserveMiB = 1024, int timeoutSeconds = 1800, SnapshotScope? scope = null)
     {
         if (CustosEdition.IsLegacy)
         {
@@ -42,6 +75,8 @@ public static class SnapshotSetup
         {
             throw new ArgumentException("Invalid snapshot installation settings.");
         }
+        scope?.Validate(root);
+        string selection = scope?.Encode() ?? Convert.ToBase64String(StrictUtf8.GetBytes(root));
         string blob = PublicKeyBlob(publicKeyLine);
         using var stream = typeof(SnapshotSetup).Assembly.GetManifestResourceStream("Custos.Core.snapshot-install.py")
             ?? throw new InvalidOperationException("The snapshot installer is unavailable.");
@@ -54,33 +89,36 @@ public static class SnapshotSetup
         }
         // Only canonical tokens can reach the shell. In particular neither an SSH comment
         // nor the user's path can terminate the quoted block or form a shell argument.
-        string settings = string.Join(' ', grantId, blob, Convert.ToBase64String(StrictUtf8.GetBytes(root)),
+        string settings = string.Join(' ', grantId, blob, selection,
             signingKeySha256.ToLowerInvariant(), release, offline ? "offline" : "github",
             reserveMiB.ToString(CultureInfo.InvariantCulture), timeoutSeconds.ToString(CultureInfo.InvariantCulture));
         return "/usr/bin/sudo /usr/bin/env -i PATH=/usr/sbin:/usr/bin:/sbin:/bin LC_ALL=C /usr/bin/python3 -I -S - "
             + settings + " <<'" + end + "'\n" + installer + "\n" + end + "\n";
     }
 
-    public static SnapshotSourceInfo ParseInfo(ReadOnlySpan<byte> data, string grantId, string root)
+    public static SnapshotSourceInfo ParseInfo(ReadOnlySpan<byte> data, string grantId, string root, SnapshotScope? scope = null)
     {
 #if CUSTOS_LEGACY
         throw new PlatformNotSupportedException();
 #else
         _ = LoginName(grantId);
-        if (data.Length is 0 or > InfoLimit)
+        if (data.IsEmpty || data.Length > InfoLimitFor(scope))
         {
             throw new InvalidDataException();
         }
         Reply? info;
         try
         {
-            info = JsonSerializer.Deserialize<Reply>(data, Options);
+            // Separate schemas also reject explicit null extensions on an original v2 connection.
+            info = scope is null ? JsonSerializer.Deserialize<Reply>(data, Options)
+                : JsonSerializer.Deserialize<ExtendedReply>(data, Options);
         }
         catch (JsonException)
         {
             throw new InvalidDataException();
         }
-        if (info is not { Protocol: 2, TimeoutSeconds: >= 10 and <= 3600 } || info.GrantId != grantId
+        if (info is not { TimeoutSeconds: >= 10 and <= 3600 } || info.Protocol != (scope is null ? 2 : 3)
+            || info.GrantId != grantId
             || !IsPath(root) || info.Root != root || !IsPath(info.Mount) || info.Mount == root
             || info.Mount != "/" && !root.StartsWith(info.Mount + "/", StringComparison.Ordinal)
             || !HexHash(info.PolicySha256) || info.PolicySha256.Any(char.IsLower)
@@ -93,7 +131,21 @@ public static class SnapshotSetup
         {
             throw new InvalidDataException();
         }
-        return new(root, info.Mount, info.FileSystem, info.PolicySha256, info.TimeoutSeconds, info.Extents);
+        var source = new SnapshotSourceInfo(root, info.Mount, info.FileSystem, info.PolicySha256, info.TimeoutSeconds, info.Extents);
+        if (scope is null)
+        {
+            return source;
+        }
+        scope.Validate(root);
+        if (info is not ExtendedReply { DatabaseIds: not null } extended || !scope.SameAs(extended.Scope)
+            || info.Mount != "/" && scope.Roots.Any(path => !path.StartsWith(info.Mount + "/", StringComparison.Ordinal))
+            || extended.DatabaseIds.Length != scope.Databases.Length
+            || !extended.DatabaseIds.All(SnapshotWire.ValidId)
+            || extended.DatabaseIds.Distinct(StringComparer.Ordinal).Count() != extended.DatabaseIds.Length)
+        {
+            throw new InvalidDataException();
+        }
+        return source with { Scope = extended.Scope, DatabaseIds = extended.DatabaseIds };
 #endif
     }
 
@@ -104,11 +156,15 @@ public static class SnapshotSetup
         AllowDuplicateProperties = false,
         RespectNullableAnnotations = true,
         RespectRequiredConstructorParameters = true,
-        MaxDepth = 2,
+        MaxDepth = 3,
     };
 
-    private sealed record Reply(int Protocol, string GrantId, string Root, string Mount, string FileSystem,
+    private record Reply(int Protocol, string GrantId, string Root, string Mount, string FileSystem,
         string PolicySha256, int TimeoutSeconds, long Extents);
+
+    private sealed record ExtendedReply(int Protocol, string GrantId, string Root, string Mount, string FileSystem,
+        string PolicySha256, int TimeoutSeconds, long Extents, SnapshotScope Scope, string[] DatabaseIds)
+        : Reply(Protocol, GrantId, Root, Mount, FileSystem, PolicySha256, TimeoutSeconds, Extents);
 #endif
 
     private static bool IsPath(string? value) => value is { Length: > 0 and < 4096 } && value[0] == '/'

@@ -3,9 +3,7 @@ using Avalonia.Interactivity;
 using Avalonia.VisualTree;
 using Custos.Core.Ipc;
 using Custos.Core.Model;
-#if !CUSTOS_MAC
 using Custos.Core.Remote;
-#endif
 using Custos.Gui;
 
 #if CUSTOS_MAC
@@ -45,9 +43,14 @@ internal static class SnapshotFormCheck
             return false;
         }
 #endif
+        var expected = new SnapshotScope([.. old.Helper.Roots], [.. old.Helper.Excludes], DbEngines.MariaDb, 3306,
+            ["alpha", "bravo", "charlie", "delta", "echo"]);
+        bool scopeControls = ScopeControls(old);
+        bool oldService = RejectPartialReply(old);
         var connection = new HelperConnection
         {
-            Id = Guid.NewGuid().ToString("N"), Host = old.Host, Port = 2222, Root = "/srv/projects",
+            Id = Guid.NewGuid().ToString("N"), Host = old.Host, Port = 2222, Root = "/srv/reports",
+            Scope = SnapshotScope.Decode(expected.Encode()),
             CredentialId = TaskDefinition.NewId(), User = "custos2-c7d816482ac741399dba187", Mount = "/srv", FileSystem = "ext4",
         };
         var actions = new List<HelperRequest>();
@@ -74,23 +77,28 @@ internal static class SnapshotFormCheck
         var dialog = new SnapshotSourceDialog([], old, Send);
         dialog.Show();
         Program.Pump();
-        string scope = Strings.Format(DesktopStrings.SnapshotMigrationScope, 3, 4,
+        string counts = Strings.Format(DesktopStrings.SnapshotMigrationScope, 3, 4,
             Strings.Format(DesktopStrings.SnapshotMigrationSelected, 5));
         bool Warned() => dialog.Items.OfType<NoteItem>().Any(item => item.IsVisible
-            && item.Text == scope + Environment.NewLine + DesktopStrings.SnapshotMigration);
+            && item.Text == string.Join(Environment.NewLine, counts, DesktopStrings.SnapshotMigrationMasks, DesktopStrings.SnapshotMigration));
         var root = dialog.Items.OfType<TextItem>().Single(t => t.Label == DesktopStrings.SnapshotRoot);
-        bool partial = Warned() && root.Text.Length == 0;
-        root.Text = "/srv/projects";
+        bool partial = Warned() && root.Text == string.Join(Environment.NewLine, expected.Roots);
         capture(dialog, "50-helper-connection");
+        Press(dialog);
+        partial &= Warned() && ShowsSelection(dialog, expected);
+        Press(dialog);
+        partial &= actions.Count == 0 && dialog.IsVisible && dialog.Source is null;
+        dialog.Items.OfType<CheckItem>().Single(c => c.Title == DesktopStrings.SnapshotMigrationConsent).On = true;
         var issuer = dialog.Items.OfType<TextItem>().Single(t => t.Label == DesktopStrings.SnapshotPublisher);
         issuer.Text = "123";
         Press(dialog);
         bool hash = actions.Count == 0 && issuer.HasError && !issuer.Secret;
         issuer.Text = new string('A', 64);
-        dialog.Items.OfType<CheckItem>().Single().On = true;
+        dialog.Items.OfType<CheckItem>().Single(c => c.Title == DesktopStrings.SnapshotOffline).On = true;
         Press(dialog);
-        bool install = actions is [{ Action: "prepare", Host: "files.example.org", Port: 2222, Root: "/srv/projects",
-            Offline: true, HostKeySha256: "", Task: null }] && dialog.Items.OfType<TextItem>().Single() is { ReadOnly: true, Text: "fixture" };
+        bool install = actions is [{ Action: "prepare", Host: "files.example.org", Port: 2222, Root: "/srv/reports",
+            Offline: true, HostKeySha256: "", Task: null }] && expected.SameAs(actions[0].Scope)
+            && dialog.Items.OfType<TextItem>().Single() is { ReadOnly: true, Text: "fixture" };
         Press(dialog);
         capture(dialog, "51-helper-fingerprint");
         Press(dialog);
@@ -104,10 +112,7 @@ internal static class SnapshotFormCheck
         retry.On = true;
         Press(dialog);
         capture(dialog, "52-helper-ready");
-        partial &= Warned();
-        Press(dialog);
-        partial &= dialog.IsVisible && dialog.Source is null;
-        dialog.Items.OfType<CheckItem>().Single().On = true;
+        partial &= ShowsSelection(dialog, expected);
         Press(dialog);
         bool ordered = !dialog.IsVisible && actions.Select(a => a.Action).SequenceEqual(["prepare", "probe", "confirm", "probe", "confirm"])
             && actions.Skip(1).All(a => a.ConnectionId == connection.Id);
@@ -128,11 +133,128 @@ internal static class SnapshotFormCheck
         Press(existing);
         Press(existing);
         bool reuse = actions is [{ Action: "check" }] && existing.Source?.Id == source.Id && !existing.IsVisible;
+        var migrateExisting = new SnapshotSourceDialog([connection], old, Send);
+        migrateExisting.Show();
+        Program.Pump();
+        migrateExisting.Items.OfType<ChoiceItem>().Single().Selected = 1;
+        Press(migrateExisting);
+        Press(migrateExisting);
+        reuse &= migrateExisting.IsVisible && migrateExisting.Source is null && ShowsSelection(migrateExisting, expected);
+        migrateExisting.Close();
+        reuse &= old is { CredentialId: "old", HostKeySha256: "old", Helper.Roots.Count: 3, Helper.Excludes.Count: 4, Databases.Include.Count: 5 };
         bool editor = Editor(monitor, connection, source, capture);
         bool review = Review(source, capture);
-        Console.WriteLine($"Helper forms: key={hash}, offline={install}, trust={separateTrust}, retry={blocked}, "
+        Console.WriteLine($"Helper forms: scope={scopeControls}, old service={oldService}, key={hash}, offline={install}, trust={separateTrust}, retry={blocked}, "
             + $"steps={ordered}, migrate={migrated}, reuse={reuse}, editor={editor}, review={review}.");
-        return hash && install && separateTrust && blocked && ordered && migrated && reuse && editor && review;
+        return scopeControls && oldService && hash && install && separateTrust && blocked && ordered && migrated && reuse && editor && review;
+    }
+
+    private static bool ShowsSelection(FormDialog dialog, SnapshotScope scope)
+    {
+        var cards = dialog.Items.OfType<InfoItem>().ToList();
+        return cards.Any(c => c.Detail == string.Join(Environment.NewLine, scope.Roots))
+            && cards.Any(c => c.Detail == string.Join(Environment.NewLine, scope.Excludes))
+            && cards.Any(c => c.Detail == string.Join(Environment.NewLine, scope.Databases)
+                && c.Title.Contains(DbEngines.Title(scope.Engine), StringComparison.Ordinal)
+                && c.Title.Contains("3306", StringComparison.Ordinal))
+            && dialog.Items.OfType<NoteItem>().Any(n => n.Text == DesktopStrings.SnapshotTiming);
+    }
+
+    private static bool ScopeControls(TaskSource old)
+    {
+        var selection = new SnapshotScopeForm();
+        var fields = new List<FormItem>();
+        selection.AddTo(fields);
+        TextItem Field(string label) => fields.OfType<TextItem>().Single(i => i.Label == label);
+        var roots = Field(DesktopStrings.SnapshotRoot);
+        var excludes = Field(DesktopStrings.SnapshotExcludes);
+        var names = Field(DesktopStrings.SnapshotNames);
+        var row = fields.OfType<RowItem>().Single().Items;
+        var engine = row.OfType<ChoiceItem>().Single();
+        var port = row.OfType<NumberItem>().Single();
+        void Select(string kind) => engine.Selected = engine.Options.ToList().IndexOf(DbEngines.Title(kind));
+        roots.Text = "/srv/data";
+        bool original = selection.Read(out string root, out var scope) is null && root == roots.Text && scope is null;
+        excludes.Text = "/srv/data/*.tmp";
+        original &= selection.Read(out _, out scope) is null && scope is
+            { Roots: ["/srv/data"], Excludes: ["/srv/data/*.tmp"], Databases.Length: 0 };
+        excludes.Text = "";
+        Select(DbEngines.MariaDb);
+        names.Text = "shop";
+        original &= selection.Read(out _, out scope) is null && scope is
+            { Roots: ["/srv/data"], Excludes.Length: 0, Engine: DbEngines.MariaDb, Port: 3306, Databases: ["shop"] };
+        engine.Selected = 0;
+        roots.Text += "\n/srv/data/nested";
+        bool rejects = selection.Read(out _, out _) is not null && roots.HasError;
+        roots.Text = "/srv/data\r\n/srv/wiki\n";
+        excludes.Text = "/outside/*";
+        rejects &= selection.Read(out _, out _) is not null && excludes.HasError;
+        excludes.Text = "/srv/wiki/*.tmp";
+        Select(DbEngines.PostgreSql);
+        port.Value = 5444;
+        rejects &= selection.Read(out _, out _) is not null && names.HasError;
+        names.Text = "shop\nshop";
+        rejects &= selection.Read(out _, out _) is not null;
+        names.Text = "Проект парка\r\nsite.db";
+        bool pg = selection.Read(out _, out scope) is null && scope is
+            { Roots: ["/srv/data", "/srv/wiki"], Engine: DbEngines.PostgreSql, Port: 5444, Databases: ["Проект парка", "site.db"] };
+        Select(DbEngines.MySql);
+        bool cleared = names.Text == "" && port.Value == 3306 && !port.IsEnabled;
+        names.Text = "shop";
+        engine.Selected = 0;
+        cleared &= !names.IsVisible && names.Text == "" && selection.Read(out _, out scope) is null
+            && scope is { Engine: "", Port: 0, Databases.Length: 0 };
+
+        var all = new TaskSource { Helper = old.Helper };
+        string warning = selection.Prefill(all);
+        var filesOnly = fields.OfType<CheckItem>().Single();
+        bool explicitFiles = warning.Contains(DesktopStrings.SnapshotMigrationManual, StringComparison.Ordinal)
+            && filesOnly.IsVisible && selection.Read(out _, out _) == DesktopStrings.SnapshotConsent;
+        filesOnly.On = true;
+        explicitFiles &= selection.Read(out _, out scope) is null && scope is { Databases.Length: 0, Roots.Length: 3, Excludes.Length: 4 };
+        var mixed = new TaskSource
+        {
+            Helper = new RemoteHelperSettings { Roots = ["/srv/mixed"], DbEngines = [DbEngines.PostgreSql, DbEngines.MariaDb] },
+            Databases = new RemoteDatabaseChoice { AllDatabases = false, Include = ["mariadb/shop", "postgresql/catalog"] },
+        };
+        bool manual = selection.Prefill(mixed).Contains(DesktopStrings.SnapshotMigrationManual, StringComparison.Ordinal)
+            && names.Text == "" && !filesOnly.On && selection.Read(out _, out _) == DesktopStrings.SnapshotConsent;
+        mixed.Databases.Include = ["mariadb/shop"];
+        mixed.Helper.DbDefaultsFile = "/srv/test.cnf";
+        manual &= selection.Prefill(mixed).Contains(DesktopStrings.SnapshotMigrationManual, StringComparison.Ordinal)
+            && names.Text == "";
+        return original && rejects && pg && cleared && explicitFiles && manual;
+    }
+
+    private static bool RejectPartialReply(TaskSource old)
+    {
+        int calls = 0;
+        var restricted = new TaskSource
+        {
+            Kind = old.Kind, Host = old.Host, Port = old.Port, Helper = old.Helper, Databases = old.Databases, OfficeIp = "203.0.113.8",
+        };
+        var dialog = new SnapshotSourceDialog([], restricted, request =>
+        {
+            calls++;
+            return Task.FromResult(new HelperResult
+            {
+                Ok = true, InstallBlock = "unsafe partial install",
+                Connection = new HelperConnection { Id = Guid.NewGuid().ToString("N"), Host = request.Host, Port = request.Port, Root = request.Root },
+            });
+        });
+        dialog.Show();
+        Program.Pump();
+        Press(dialog);
+        dialog.Items.OfType<TextItem>().Single(t => t.Label == DesktopStrings.SnapshotPublisher).Text = new string('A', 64);
+        Press(dialog);
+        bool warned = calls == 0 && dialog.Items.OfType<NoteItem>().Any(item =>
+            item.IsVisible && item.Text.Contains(DesktopStrings.SnapshotMigrationIp, StringComparison.Ordinal));
+        dialog.Items.OfType<CheckItem>().Single(c => c.Title == DesktopStrings.SnapshotMigrationIpConsent).On = true;
+        Press(dialog);
+        bool refused = warned && calls == 1 && dialog.IsVisible && dialog.Source is null
+            && dialog.Items.OfType<TextItem>().All(t => t.Text != "unsafe partial install");
+        dialog.Close();
+        return refused && restricted.OfficeIp == "203.0.113.8";
     }
 
 #if !CUSTOS_MAC
@@ -223,7 +345,7 @@ internal static class SnapshotFormCheck
         task.Destinations.Add(new TaskDestination { Kind = DestinationKinds.S3, Bucket = "office", Path = "projects", Endpoint = "https://s3.example.org" });
         var plan = new HelperResult { Confirmation = "local-token", Connection = connection, Task = task };
         var dialog = SnapshotDecisionDialog.Plan(context, plan);
-        bool shown = dialog.Items.OfType<InfoItem>().Any(s => s.Detail == path)
+        bool shown = ShowsSelection(dialog, connection.Scope!) && dialog.Items.OfType<InfoItem>().Any(s => s.Detail == path)
             && dialog.Items.OfType<InfoItem>().Any(s => s.Detail?.Contains("https://s3.example.org", StringComparison.Ordinal) == true);
         bool consent = Consent(dialog, capture, "53-helper-plan");
         draft.Events.Post.Add(new TaskEvent());

@@ -195,23 +195,10 @@ $state = static function (array $row) use ($online): string {
         <section class="panel">
             <h2><?= e(t('workspace.right.helper')) ?></h2>
             <p class="hint"><?= e(t('workspace.helper_hint')) ?></p>
-            <?= $start('connections') ?><?= $submit('connections') ?>
-            <details>
-                <summary><?= e(t('workspace.add')) ?></summary>
-                <p><?= e(t('workspace.prepare_hint')) ?></p>
-                <?= $start('prepare', [], 'stack') ?>
-                <div class="workspace-grid">
-                    <label><?= e(t('workspace.host')) ?> <input type="text" name="host" required maxlength="253" placeholder="files.example.org"></label>
-                    <label><?= e(t('workspace.port')) ?> <input type="number" name="port" required min="1" max="65535" value="22"></label>
-                    <label><?= e(t('workspace.source')) ?> <input type="text" name="root" required maxlength="1024" placeholder="/srv/data"></label>
-                    <label><?= e(t('workspace.release')) ?> <input type="text" name="release" required value="2.0.0" maxlength="16"></label>
-                    <label><?= e(t('workspace.reserve')) ?> <input type="number" name="reserve_mi_b" required min="16" max="1048576" value="1024"></label>
-                    <label><?= e(t('workspace.timeout')) ?> <input type="number" name="timeout_seconds" required min="10" max="3600" value="1800"></label>
-                </div>
-                <label><?= e(t('workspace.signing')) ?> <input type="text" name="signing_key_sha256" required pattern="[A-Fa-f0-9]{64}" maxlength="64" spellcheck="false"></label>
-                <label class="check"><input type="checkbox" name="offline" value="1"> <?= e(t('workspace.offline')) ?></label>
-                <?= $submit('prepare') ?>
-            </details>
+            <div class="buttons">
+                <?= $start('connections') ?><?= $submit('connections') ?>
+                <a class="button-link" href="<?= e(url($base, ['helper' => 'prepare'])) ?>"><?= e(t('workspace.add')) ?></a>
+            </div>
         </section>
     <?php endif ?>
     <div data-part="helper-tasks">
@@ -258,6 +245,7 @@ $state = static function (array $row) use ($online): string {
         <section class="panel" id="access">
             <h2><?= e(t('workspace.permissions')) ?></h2>
             <p class="hint"><?= e(t('workspace.grant_hint')) ?></p>
+            <?php if ($rights['helper']): ?><p class="hint"><?= e(t('workspace.scope_rights')) ?></p><?php endif ?>
             <?php foreach ($delegates as $delegate): ?>
                 <details>
                     <summary><?= e($delegate['login']) ?> · <?= e(implode(', ', array_map(fn($k) => t('workspace.right.' . $k),

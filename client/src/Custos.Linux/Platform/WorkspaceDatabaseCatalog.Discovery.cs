@@ -72,7 +72,14 @@ internal sealed partial class WorkspaceDatabaseCatalog
         string cluster = evidence.Cluster;
         if (!endpoint.Postgres)
         {
-            cluster += "\0" + LocalSchemaIdentity(actual.DataDir, endpoint.Owner);
+            try
+            {
+                cluster += "\0" + DbFinder.LocalSchemaIdentity(actual.DataDir, endpoint.Owner);
+            }
+            catch (InvalidDataException)
+            {
+                throw new WorkspaceDatabaseException("unsupported");
+            }
         }
         string id = Identity(endpoint, engine, cluster);
         string version = NumericVersion(actual.Version);
@@ -114,51 +121,5 @@ internal sealed partial class WorkspaceDatabaseCatalog
             end++;
         }
         return end is > 0 and <= 32 && Version.TryParse(reported[..end], out var version) ? version.ToString() : "?";
-    }
-
-    // MariaDB does not always have a server UUID. Bind the server id and socket to its actual
-    // system schema as well. A server reply never supplies a file to read, execute or restore.
-    private static string LocalSchemaIdentity(string? reported, uint owner)
-    {
-        if (string.IsNullOrEmpty(reported) || !Path.IsPathFullyQualified(reported) || reported.Length > 4096
-            || reported.Any(char.IsControl) || Path.GetFullPath(reported) != reported)
-        {
-            throw new WorkspaceDatabaseException("unsupported");
-        }
-        string path = Path.TrimEndingDirectorySeparator(reported);
-        var mounts = MountTable.Read();
-        if (path.Length < 2 || path.Count(c => c == '/') > 64)
-        {
-            throw new WorkspaceDatabaseException("unsupported");
-        }
-        var current = Native.open("/", Native.DirectoryPathFlags);
-        try
-        {
-            string walked = "/";
-            foreach (string part in path[1..].Split('/').Append("mysql"))
-            {
-                walked = Path.Combine(walked, part);
-                if (!DbFinder.OnLocalDisk(walked, mounts))
-                {
-                    throw new WorkspaceDatabaseException("unsupported");
-                }
-                var next = Native.openat(current, part, Native.DirectoryPathFlags);
-                current.Dispose();
-                current = next;
-                if (current.IsInvalid || Native.Stat(current) is not { } stat || stat.Uid != 0 && stat.Uid != owner)
-                {
-                    throw new WorkspaceDatabaseException("unsupported");
-                }
-            }
-            if (Native.Stat(current) is not { } schema || schema.Uid != owner || mounts.Of(walked) is not { } mount)
-            {
-                throw new WorkspaceDatabaseException("unsupported");
-            }
-            return string.Create(CultureInfo.InvariantCulture, $"{mount.Source}\0{mount.Root}\0{walked}\0{Native.ChangeStamp(current).Inode}");
-        }
-        finally
-        {
-            current.Dispose();
-        }
     }
 }

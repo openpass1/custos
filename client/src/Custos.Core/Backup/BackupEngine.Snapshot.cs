@@ -1,3 +1,4 @@
+using Custos.Core.Databases;
 using Custos.Core.Model;
 using Custos.Core.Remote;
 
@@ -12,17 +13,17 @@ public sealed partial class BackupEngine
         grant.CheckKey(target.KeySeed);
         var info = new HelperInfo
         {
-            Protocol = 2,
-            HelperVersion = "2.1",
+            Protocol = grant.Scope is null ? 2 : 3,
+            HelperVersion = grant.Scope is null ? "2.1" : "2.2",
             Os = "Linux",
-            Roots = [new HelperRoot("/" + grant.RelativeRoot, null)],
+            Roots = [.. grant.RelativeRoots.Select(path => new HelperRoot("/" + path, null))],
             ConfigSha256 = SetManifest.ToHex(grant.Pin.ToArray()),
         };
         foreach (var set in run.ActiveTargets.SelectMany(t => t.Sets))
         {
             if (set.Header.Remote is not { } prior || prior.SnapshotMount != grant.Mount || (prior.SnapshotMethod ?? "lvm") != grant.Method
                 || prior.HostKeySha256 != target.HostKeySha256 || prior.ConfigSha256 != info.ConfigSha256
-                || prior.Roots is not [var root] || root != info.Roots[0].Path)
+                || !SameSnapshotSelection(prior, grant))
             {
                 throw new BackupException(Messages.SnapshotRequired);
             }
@@ -58,17 +59,52 @@ public sealed partial class BackupEngine
         remote.Helper = new HelperClient(remote.Session);
         remote.Info = info;
         run.Result.Remote = new RemoteResult { HelperVersion = info.HelperVersion };
+        if (grant.Scope is { Databases.Length: > 0 } scope)
+        {
+            var client = new SnapshotDatabaseClient(remote.Helper, grant);
+            remote.Exports = client;
+            var server = new TaskDatabaseServer
+            {
+                Engine = scope.Engine, Host = remote.Source.Host ?? string.Empty, Port = scope.Port, AllDatabases = false,
+            };
+            var used = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { DbTools.UsersFileStem };
+            foreach (string name in scope.Databases)
+            {
+                string path = $"{DbTools.SetFolder}/{scope.Engine}/{DbTools.FileName(name, used)}.sql";
+                run.Dumps.Add(new PlannedDump(server, client, string.Empty, name, path, DbEngines.Title(scope.Engine))
+                    { Address = server.Host });
+            }
+        }
     }
+
+    private static bool SameSnapshotSelection(ManifestRemote remote, SnapshotGrant grant) =>
+        remote.Roots.SequenceEqual(grant.RelativeRoots.Select(root => "/" + root), StringComparer.Ordinal)
+        && remote.SnapshotDatabaseCount == grant.Scope?.Databases.Length
+        && (grant.Scope is null ? remote.SnapshotExcludes is null
+            : remote.SnapshotExcludes?.SequenceEqual(grant.RelativeExcludes, StringComparer.Ordinal) == true);
 
     private RemoteTarStream OpenSnapshot(RunContext run, SnapshotGrant grant)
     {
+        CheckWorkspaceDumps(run);
+        run.Request.SnapshotGuard?.Invoke();
+        var remote = run.Remote!;
+        if ((remote.Exports?.Bytes ?? 0) >= grant.ByteLimit)
+        {
+            throw new BackupException(Messages.SnapshotLimit);
+        }
+        var remaining = remote.Exports?.Remaining ?? grant.Timeout;
+        if (remaining <= TimeSpan.Zero)
+        {
+            throw new BackupException(Messages.SnapshotDeadline);
+        }
         var deadline = CancellationTokenSource.CreateLinkedTokenSource(run.Cancellation);
-        deadline.CancelAfter(grant.Timeout);
+        deadline.CancelAfter(remaining);
         RemoteStream? stream = null;
         try
         {
             _log.Write(RunLogLevel.Info, Messages.SnapshotStarted);
-            stream = run.Remote!.Helper!.Start(SnapshotWire.Command, deadline.Token);
+            remote.SnapshotStart = DateTimeOffset.UtcNow;
+            stream = remote.Helper!.Start(SnapshotWire.Command, deadline.Token);
             return new RemoteTarStream(this, run, stream, grant, deadline);
         }
         catch (Exception ex) when (IsTransferError(ex))
@@ -144,7 +180,12 @@ public sealed partial class BackupEngine
         lock (_sync)
         {
             _progress.FilesTotal = run.Result.SourceFiles;
-            _progress.BytesTotal = tar.Bytes;
+            _progress.BytesTotal = tar.Bytes + (remote.Exports?.Bytes ?? 0);
+        }
+        if (remote.Exports?.Window is { } databaseWindow)
+        {
+            remote.SnapshotWindow = SnapshotDatabaseClient.Interval(remote.SnapshotStart);
+            _log.Write(RunLogLevel.Info, Messages.Format(Messages.SnapshotIntervals, remote.SnapshotWindow, databaseWindow));
         }
         FinishRemoteTar(run, tar);
         _log.Write(RunLogLevel.Info, Messages.SnapshotReceived);

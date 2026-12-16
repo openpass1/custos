@@ -63,7 +63,7 @@ public sealed partial class HelperCoordinator
         check();
         _registry.Save(fresh);
         string id = Guid.NewGuid().ToString("N");
-        _plans[id] = new Plan(actor, Now.AddMinutes(5), task.Clone(), request.BaseRevision, revision, volume);
+        _plans[id] = new Plan(actor, Now.AddMinutes(5), task.Clone(), request.BaseRevision, revision, volume, connection.Source);
         return new HelperResult { Ok = true, Connection = fresh.Describe(), Task = task, Confirmation = id };
     }
 
@@ -81,6 +81,9 @@ public sealed partial class HelperCoordinator
     private SnapshotGrant Grant(TaskDefinition task, Connection connection)
     {
         if (connection.Source is not { } info || task.Sources is not [var source]
+            || info.Root != connection.Root || info.TimeoutSeconds != connection.Timeout
+            || (connection.Scope is null ? info.Scope is not null || info.DatabaseIds is not null
+                : !connection.Scope.SameAs(info.Scope) || info.DatabaseIds is null)
             || source.SnapshotGrantId != connection.Id || source.CredentialId != connection.Key
             || source.Host != connection.Host || source.User != SnapshotSetup.LoginName(connection.Id)
             || source.Port != connection.Port || source.HostKeySha256 != connection.Pin || !_config.IsSnapshotKey(connection.Key))
@@ -91,7 +94,7 @@ public sealed partial class HelperCoordinator
         try
         {
             return SnapshotGrant.Approve(task, seed, info.Mount, info.RelativeRoot, Convert.FromHexString(info.PolicySha256),
-                TransferLimit, TimeSpan.FromSeconds(info.TimeoutSeconds), info.Method);
+                TransferLimit, TimeSpan.FromSeconds(info.TimeoutSeconds), info.Method, scope: info.Scope, databaseIds: info.DatabaseIds);
         }
         finally
         {

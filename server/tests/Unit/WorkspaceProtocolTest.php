@@ -6,6 +6,7 @@ namespace Custos\Tests\Unit;
 
 use Custos\Domain\InvalidInput;
 use Custos\Domain\Workspace;
+use Custos\Domain\WorkspaceHelperScope;
 use Custos\Domain\WorkspaceProtocol;
 use PHPUnit\Framework\TestCase;
 
@@ -53,6 +54,104 @@ final class WorkspaceProtocolTest extends TestCase
         $this->assertNull(WorkspaceProtocol::capabilities($caps + ['database' => 1]));
         foreach ([null, [], ['version' => 2] + $caps, ['browse' => 1] + $caps, ['revision' => ''] + $caps] as $input) {
             $this->assertNull(WorkspaceProtocol::capabilities($input));
+        }
+    }
+
+    private static function prepareForm(): array
+    {
+        return ['revision' => hash('sha256', 'panel'), 'host' => 'files.test', 'port' => '22', 'root' => '/srv/projects',
+            'signing_key_sha256' => hash('sha256', 'publisher'), 'release' => '2.0.0', 'reserve_mi_b' => '1024', 'timeout_seconds' => '1800'];
+    }
+
+    public function testSingleRootAndExtendedHelperHaveUnambiguousCanonicalBytes(): void
+    {
+        $form = self::prepareForm();
+        $legacy = WorkspaceProtocol::request('prepare', $form, null);
+        $this->assertArrayNotHasKey('scope', $legacy['helper']);
+        $this->assertSame($legacy, WorkspaceProtocol::request('prepare', array_replace($form, [
+            'root' => "/srv/projects\r\n", 'excludes' => '', 'database_engine' => '', 'database_port' => '', 'databases' => '',
+        ]), null));
+        $args = WorkspaceProtocol::request('prepare', ['root' => "/srv/projects\r\n/srv/Рабочие файлы\r\n",
+            'excludes' => "/srv/projects/*.tmp\r\n/srv/Рабочие файлы/Кэш\r\n", 'database_engine' => 'postgresql',
+            'database_port' => '5433', 'databases' => "1С Склад\r\n1С Бухгалтерия.2\r\n"] + $form, null)['helper'];
+        $this->assertSame('/srv/projects', $args['root']);
+        $this->assertSame([], array_intersect(WorkspaceHelperScope::FORM_FIELDS, array_keys($args)));
+        $this->assertSame("CUSTOS-SCOPE-2\n2\n/srv/projects\n/srv/Рабочие файлы\n2\n/srv/projects/*.tmp\n/srv/Рабочие файлы/Кэш"
+            . "\npostgresql\n5433\n1С Склад\n1С Бухгалтерия.2", base64_decode(WorkspaceHelperScope::encode($args['scope'], $args['root']), true));
+        $files = WorkspaceProtocol::request('prepare', ['excludes' => '/srv/projects/cache'] + $form, null)['helper'];
+        $this->assertSame("CUSTOS-SCOPE-2\n1\n/srv/projects\n1\n/srv/projects/cache\n\n0",
+            base64_decode(WorkspaceHelperScope::encode($files['scope'], $files['root']), true));
+        foreach (['mariadb', 'mysql'] as $engine) {
+            $args = WorkspaceProtocol::request('prepare', ['database_engine' => $engine,
+                'database_port' => '3306', 'databases' => 'Документы 1С'] + $form, null)['helper'];
+            $this->assertSame("CUSTOS-SCOPE-2\n1\n/srv/projects\n0\n$engine\n3306\nДокументы 1С",
+                base64_decode(WorkspaceHelperScope::encode($args['scope'], $args['root']), true));
+        }
+    }
+
+    public function testCannotDropOrRewriteAnExtendedScopeOrUseItToInjectAnInstaller(): void
+    {
+        $roots = array_map(fn($i) => '/srv/' . $i . str_repeat('/' . str_repeat('я', 89), 4), range(1, 10));
+        $payload = WorkspaceProtocol::request('prepare', ['root' => implode("\n", $roots), 'excludes' => $roots[1] . '/cache',
+            'database_engine' => 'postgresql', 'database_port' => '5432', 'databases' => "1С Склад\n1С Документы"] + self::prepareForm(), null);
+        $args = $payload['helper'];
+        $encoded = WorkspaceHelperScope::encode($args['scope'], $args['root']);
+        $script = str_replace("\r\n", "\n", file_get_contents(dirname(__DIR__, 3) . '/helper/v2/install.py'));
+        $key = base64_encode("\0\0\0\x0bssh-ed25519\0\0\0\x20" . random_bytes(32));
+        $id = bin2hex(random_bytes(16));
+        $block = '/usr/bin/sudo /usr/bin/env -i PATH=/usr/sbin:/usr/bin:/sbin:/bin LC_ALL=C /usr/bin/python3 -I -S - '
+            . "$id $key $encoded {$args['signing_key_sha256']} 2.0.0 github 1024 1800 <<'CUSTOS_SNAPSHOT_INSTALL_EOF'\n"
+            . "$script\nCUSTOS_SNAPSHOT_INSTALL_EOF\n";
+        $this->assertGreaterThan(24576, strlen($block));
+        $this->assertLessThanOrEqual(32768, strlen($block));
+        $base = ['id' => $id, 'host' => 'files.test', 'port' => 22, 'root' => $roots[0], 'confirmed' => false];
+        $connection = $base + ['scope' => array_reverse($args['scope'], true)];
+        $check = fn(array $server, string $text) => WorkspaceProtocol::result('workspace.helper', $payload, 'done', [
+            'revision' => $payload['revision'], 'helper' => ['ok' => true, 'connection' => $server, 'install_block' => $text]]);
+        $this->assertSame($block, $check($connection, $block)['helper']['install_block']);
+        $changes = [[$base, $block], [$base + ['scope' => null], $block],
+            [$connection, str_replace($encoded, base64_encode($args['root']), $block)],
+            [$connection, str_replace($script, $script . '# unknown body', $block)]];
+        foreach ([['excludes' => []], ['databases' => ['Другие']], ['roots' => [$roots[0]]],
+            ['port' => 5433], ['destination' => '/tmp'], ['credentials' => []]] as $change) {
+            $changes[] = [$base + ['scope' => $change + $args['scope']], $block];
+        }
+        foreach ($changes as [$server, $text]) {
+            try {
+                $check($server, $text);
+                $this->fail('A different source selection was accepted.');
+            } catch (InvalidInput $e) {
+                $this->assertSame('invalid workspace reply', $e->getMessage());
+            }
+        }
+    }
+
+    public function testInvalidSourceSelectionIsRejectedAsAWhole(): void
+    {
+        $pg = ['database_engine' => 'postgresql', 'database_port' => '5432', 'databases' => 'Документы'];
+        $long = '/srv/' . str_repeat('я', 128);
+        $tooBig = implode("\n", array_map(fn($i) => '/srv/' . $i . str_repeat('/' . str_repeat('я', 120), 4), range(1, 9)));
+        foreach ([
+            ['root' => "/srv\n/srv/projects"], ['root' => "/srv/projects\n/srv"], ['root' => "/srv\n/srv"],
+            ['root' => "/srv\n\n/var"], ['root' => "/srv/*"], ['root' => '/srv/../data'], ['root' => $long], ['root' => $tooBig],
+            ['root' => "/srv\n/var/ data"], ['root' => '/'], ['root' => implode("\n", array_map(fn($i) => "/s$i", range(0, 16)))],
+            ['excludes' => '/srv/projects'], ['excludes' => '/srv/projects2/cache'], ['excludes' => '/srv/projects/../../a'],
+            ['excludes' => '/srv/projects/**/tmp'], ['excludes' => '/srv/projects/[a]'], ['excludes' => 'tmp'],
+            ['excludes' => "/srv/projects/cache\n/srv/projects/cache"], ['excludes' => '/srv/projects\\cache'],
+            ['database_engine' => 'oracle'], ['database_engine' => 'mysql'], ['database_engine' => ''], ['database_port' => '+5432'],
+            ['database_port' => '65536'], ['databases' => 'POSTGRES'], ['databases' => 'template1'], ['databases' => ''],
+            ['databases' => "one\none"], ['databases' => '--help'], ['databases' => 'host=test'], ['databases' => 'x; echo script'],
+            ['databases' => 'xx/yy'], ['databases' => "a\n b"], ['databases' => str_repeat('я', 32)],
+            ['database_engine' => 'mariadb', 'database_port' => '3306', 'databases' => 'mysql'],
+            ['database_engine' => 'mysql', 'database_port' => '3306', 'databases' => 'one.two'],
+            ['scope' => 'raw'], ['destination' => '/srv'], ['password' => 'secret'], ['databases' => ['bad shape']],
+        ] as $change) {
+            try {
+                WorkspaceProtocol::request('prepare', $change + $pg + self::prepareForm(), null);
+                $this->fail('Invalid selection was accepted: ' . json_encode($change, JSON_UNESCAPED_UNICODE));
+            } catch (\DomainException $e) {
+                $this->assertStringStartsWith('workspace.', $e->getMessage());
+            }
         }
     }
 

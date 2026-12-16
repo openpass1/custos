@@ -14,6 +14,7 @@ internal static class SnapshotExport
     internal static async Task ExportAsync(SourcePolicy policy, byte[] policyHash, Send send, CancellationToken token)
     {
         token.ThrowIfCancellationRequested();
+        policy.Validate();
         var mount = ReadSource(policy);
         bool native = mount.FileSystem is "btrfs" or "zfs";
         if (Tool.Find("mount") is null || Tool.Find("umount") is null || Tool.Find("tar") is null
@@ -60,6 +61,7 @@ internal static class SnapshotExport
             ConfirmSource();
         }
 
+        SnapshotDatabases.Verify(policy, token);
         if (native)
         {
             await StrictLvmSnapshot.ReadNativeAsync(policy, mount, ReadAsync, token).ConfigureAwait(false);
@@ -81,6 +83,7 @@ internal static class SnapshotExport
 
         // A syntactically complete tar can still come from an invalid snapshot. Nothing after
         // the data frames is sent until the watchdog, final validation and cleanup have succeeded.
+        SnapshotDatabases.Verify(policy, token);
         ConfirmSource();
         token.ThrowIfCancellationRequested();
         Write(receipt ?? throw new IOException("Missing snapshot receipt."), token);
@@ -94,7 +97,7 @@ internal static class SnapshotExport
         }
         catch (Exception error)
         {
-            error.Data[typeof(SnapshotStatus)] = SnapshotStatus.SourceChanged;
+            error.Data[typeof(SnapshotStatus)] ??= SnapshotStatus.SourceChanged;
             throw;
         }
     }
@@ -103,9 +106,15 @@ internal static class SnapshotExport
         Send send, CancellationToken token)
     {
         token.ThrowIfCancellationRequested();
+        policy.Validate();
+        var roots = policy.RelativeRoots;
+        var excludes = policy.RelativeExcludes;
         try
         {
-            SourcePolicy.CheckDirectory(view, policy.RelativeRoot);
+            foreach (string root in roots)
+            {
+                SourcePolicy.CheckDirectory(view, root);
+            }
         }
         catch (IOException error)
         {
@@ -128,12 +137,29 @@ internal static class SnapshotExport
             WorkingDirectory = view,
         };
         start.Environment.Clear();
+        // SnapshotScope.Matches uses the same byte-wise semantics as GNU tar in this locale.
         start.Environment["LC_ALL"] = "C";
         string[] arguments = ["--create", "--file=-", "--format=pax", "--numeric-owner", "--hard-dereference",
-            "--one-file-system", "--pax-option=delete=atime,delete=ctime", "--", policy.RelativeRoot];
+            "--one-file-system", "--pax-option=delete=atime,delete=ctime"];
         foreach (string argument in arguments)
         {
             start.ArgumentList.Add(argument);
+        }
+        if (excludes.Length > 0)
+        {
+            start.ArgumentList.Add("--anchored");
+            start.ArgumentList.Add("--wildcards");
+            start.ArgumentList.Add("--no-wildcards-match-slash");
+            start.ArgumentList.Add("--no-unquote");
+            foreach (string mask in excludes)
+            {
+                start.ArgumentList.Add("--exclude=" + mask);
+            }
+        }
+        start.ArgumentList.Add("--");
+        foreach (string root in roots)
+        {
+            start.ArgumentList.Add(root);
         }
 
         using var tar = Process.Start(start) ?? throw new IOException("Cannot start GNU tar.");

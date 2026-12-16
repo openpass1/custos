@@ -46,6 +46,8 @@ public sealed class HelperNativeSnapshotTests
         Assert.Equal(original, Disks.Run("btrfs", "subvolume", "list", "-o", disk.MountPoint));
         await RefusedAsync(policy with { Root = disk.Source });
         await RefusedAsync(policy with { Root = disk.Nested });
+        HelperScopeTests.RefuseMixed(policy.Root, disk.Source);
+        HelperScopeTests.RefuseMixed(policy.Root, disk.Nested);
         await RefusedAsync(policy with { OriginUuid = Guid.NewGuid().ToString("D") });
         string below = Directory.CreateDirectory(Path.Combine(policy.Root, "child")).FullName;
         Disks.Run("mount", "--bind", TestPlace.NewFolder("helper-bind"), below);
@@ -60,6 +62,7 @@ public sealed class HelperNativeSnapshotTests
         Directory.Delete(below);
         // The unmounted child under the unrelated sibling must not block the approved folder.
         await RoundTripAsync(policy);
+        await HelperScopeTests.RoundTripAsync(policy);
         Assert.Equal(original, Disks.Run("btrfs", "subvolume", "list", "-o", disk.MountPoint));
         Assert.Empty(Directory.GetDirectories(disk.MountPoint, ".custos-helper-native-*"));
     }

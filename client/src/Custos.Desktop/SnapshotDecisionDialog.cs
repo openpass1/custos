@@ -49,6 +49,7 @@ internal sealed class SnapshotDecisionDialog : FormDialog
             Strings.Format(DesktopStrings.SnapshotExecutor, host) + " · " + (task.Enabled ? Strings.CardEnabled : Strings.CardDisabled)));
         items.Add(new HeadingItem(Strings.CardSources));
         items.Add(SnapshotWorkspace.Details(connection));
+        SnapshotScopeForm.Show(items, connection.Scope);
         items.Add(new NoteItem(DesktopStrings.SnapshotRules));
         items.Add(new NoteItem(DesktopStrings.SnapshotStreamLimit));
         items.Add(new HeadingItem(Strings.CardDestinations));

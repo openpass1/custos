@@ -89,14 +89,17 @@ internal static partial class StrictLvmSnapshot
         }
 
         // A Btrfs subvolume can begin anywhere along the selected path without a mountinfo entry.
-        using var root = BtrfsDirectory(policy.Root);
         Span<byte> lookup = stackalloc byte[4096];
-        lookup.Clear();
-        BinaryPrimitives.WriteUInt64LittleEndian(lookup[8..], SubvolumeRoot);
-        BtrfsCall(root, LookupInode, lookup);
-        if (BinaryPrimitives.ReadUInt64LittleEndian(lookup) != info.Id)
+        foreach (string path in policy.SelectedRoots)
         {
-            throw new IOException("The selected directory belongs to another subvolume.");
+            using var root = BtrfsDirectory(path);
+            lookup.Clear();
+            BinaryPrimitives.WriteUInt64LittleEndian(lookup[8..], SubvolumeRoot);
+            BtrfsCall(root, LookupInode, lookup);
+            if (BinaryPrimitives.ReadUInt64LittleEndian(lookup) != info.Id)
+            {
+                throw SourcePolicy.CoverageError(policy.Scope is not null);
+            }
         }
 
         // Snapshotting a parent leaves empty stubs in place of its children. Resolve every
@@ -104,7 +107,7 @@ internal static partial class StrictLvmSnapshot
         Span<byte> references = stackalloc byte[4096];
         references.Clear();
         BtrfsCall(origin, GetSubvolumeReferences, references);
-        string selected = policy.RelativeRoot;
+        var roots = policy.RelativeRoots;
         for (int i = 0; i < references[4088]; i++)
         {
             ulong parent = BinaryPrimitives.ReadUInt64LittleEndian(references[(16 + 16 * i)..]);
@@ -122,10 +125,10 @@ internal static partial class StrictLvmSnapshot
                 throw new IOException("Cannot resolve a nested subvolume.");
             }
             string folder = Encoding.UTF8.GetString(lookup.Slice(16, length)).Trim('/');
-            if (folder.Contains('\uFFFD', StringComparison.Ordinal) || folder == selected
-                || folder.StartsWith(selected + "/", StringComparison.Ordinal))
+            if (folder.Contains('\uFFFD', StringComparison.Ordinal)
+                || roots.Any(selected => folder == selected || folder.StartsWith(selected + "/", StringComparison.Ordinal)))
             {
-                throw new IOException("A nested subvolume cannot be covered by this snapshot.");
+                throw SourcePolicy.CoverageError(policy.Scope is not null);
             }
         }
     }

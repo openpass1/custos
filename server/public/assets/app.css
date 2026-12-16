@@ -1837,6 +1837,7 @@ body:has(.history-batch) #confirm-text { white-space: pre-line; max-height: 45vh
 .workspace form .workspace-grid { row-gap: 16px; }
 .workspace-rights, .workspace-folders { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
 .workspace .workspace-rights { padding-block: 14px; }
+.workspace-rights .badge { max-width: 100%; height: auto; min-height: 24px; padding-block: 4px; white-space: normal; }
 .workspace .workspace-folders { flex-direction: column; align-items: stretch; max-width: 46rem; }
 .workspace-folder { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px; }
 .workspace .workspace-folders button { display: inline-flex; gap: 6px; align-items: center; max-width: 100%; text-align: left; white-space: normal; overflow-wrap: anywhere; }
@@ -1845,6 +1846,30 @@ body:has(.history-batch) #confirm-text { white-space: pre-line; max-height: 45vh
 .workspace .workspace-connection { padding-top: 16px; border-top: 1px solid var(--md-outline-variant); }
 .workspace textarea, .workspace code { white-space: pre-wrap; overflow-wrap: anywhere; }
 .workspace textarea { display: block; width: 100%; margin-bottom: 12px; }
+
+/* The Helper permission is fixed on the source. A local destination is chosen in the later plan. */
+form.workspace-scope-setup > .panel { margin: 0; min-width: 0; }
+.workspace-scope-setup .workspace-grid { row-gap: 20px; }
+.workspace-scope-setup .panel > p { margin: 0; }
+form.workspace-scope-setup label { max-width: 100%; min-width: 0; }
+.workspace-scope-setup :is(textarea, select, input:not([type=checkbox])) { width: 100%; min-width: 0; margin-bottom: 0; }
+.workspace-scope-setup .workspace-grid > div { min-width: 0; }
+.workspace-scope-setup label.fl-on > .fl { max-width: calc(100% - 22px) !important; }
+.workspace-scope-options, .workspace-scope-pair, .workspace-scope-list {
+    display: grid; width: 100%; grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr)); gap: 16px;
+}
+.workspace-scope-pair { max-width: 36rem; grid-template-columns: minmax(0, 1fr) 8rem; }
+.workspace-scope-submit { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; width: 100%; max-width: 38rem; }
+form.workspace-scope-setup .workspace-scope-submit label { flex: 1 1 16rem; width: auto; }
+.workspace-scope-submit button { max-width: 100%; white-space: normal; }
+.workspace-scope-list { margin-block: 12px; gap: 8px; }
+.workspace-scope-list > div {
+    display: flex; flex-direction: column; min-width: 0; gap: 6px; padding: 14px; background: var(--item-bg); border-radius: 12px;
+}
+.workspace-scope-list code { overflow-wrap: anywhere; }
+@media (max-width: 520px) {
+    .workspace-scope-pair { grid-template-columns: minmax(0, 1fr); }
+}
 
 /* The Linux database wizard keeps the executor in view and separates source labels from local destinations. */
 .workspace-db-steps, .workspace-db-row, .workspace-db-path, .workspace-db-options,

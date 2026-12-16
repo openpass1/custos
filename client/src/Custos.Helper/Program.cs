@@ -11,7 +11,8 @@ internal static class Program
     // The local administrator pins the identifier in the forced command. The only input from
     // the SSH peer is the literal operation. There is deliberately no general CLI or install mode.
     internal static bool Allowed(string[] args, string? operation) => args is [var id] && id.Length == 32
-        && Guid.TryParseExact(id, "N", out _) && operation is SnapshotWire.Command or "snapshot-info-v2";
+        && Guid.TryParseExact(id, "N", out _) && (operation is SnapshotWire.Command or "snapshot-info-v2"
+            || SnapshotWire.DatabaseId(operation) is not null);
 
     // Only the local timer supplies this literal argv. SSH_ORIGINAL_COMMAND is never an argv
     // source. Refuse even empty SSH variables, independently of the forced key's pinned id.
@@ -79,7 +80,7 @@ internal static class Program
             {
                 deadline.CancelAfter(TimeSpan.FromMinutes(2));
                 stage = SnapshotStatus.Unsupported;
-                byte[] candidate = StrictLvmSnapshot.PreparePolicy(args[1], args[2], args[3]);
+                byte[] candidate = StrictLvmSnapshot.PreparePolicy(args[1], args[2], args[3], stop.Token);
                 using var result = new PipeOutput();
                 result.Send(candidate, stop.Token);
                 return Volatile.Read(ref stopped);
@@ -93,14 +94,26 @@ internal static class Program
             if (operation == "snapshot-info-v2")
             {
                 stage = SnapshotStatus.SourceChanged;
-                byte[] reply = StrictLvmSnapshot.DescribePolicy(args[0], policy, hash);
+                byte[] reply = StrictLvmSnapshot.DescribePolicy(args[0], policy, hash, stop.Token);
                 stage = SnapshotStatus.TransferFailed;
                 output.Send(reply, stop.Token);
                 return Volatile.Read(ref stopped);
             }
 
+            byte[] pin = SnapshotWire.BoundHash(args[0], hash);
+            if (SnapshotWire.DatabaseId(operation) is { } databaseId)
+            {
+                if (policy.DatabaseIds is null || !policy.DatabaseIds.Contains(databaseId, StringComparer.Ordinal))
+                {
+                    return (int)SnapshotStatus.Refused;
+                }
+                stage = SnapshotStatus.DatabaseFailed;
+                await SnapshotDatabases.ExportAsync(policy, SnapshotWire.DatabasePin(pin, databaseId),
+                    databaseId, output.Send, stop.Token).ConfigureAwait(false);
+                return Volatile.Read(ref stopped);
+            }
             stage = SnapshotStatus.CreateFailed;
-            await SnapshotExport.ExportAsync(policy, SnapshotWire.BoundHash(args[0], hash), output.Send, stop.Token).ConfigureAwait(false);
+            await SnapshotExport.ExportAsync(policy, pin, output.Send, stop.Token).ConfigureAwait(false);
             return Volatile.Read(ref stopped);
         }
 #pragma warning disable CA1031 // An unhandled exception would print private paths or tool diagnostics to the peer.

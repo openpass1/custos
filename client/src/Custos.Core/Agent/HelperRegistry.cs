@@ -1,6 +1,7 @@
 #if !CUSTOS_LEGACY
 using System.Security.Cryptography;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using Custos.Core.Ipc;
 using Custos.Core.Remote;
 
@@ -13,9 +14,17 @@ internal sealed class HelperRegistry(string directory, ISecretProtector protecto
     internal sealed record Connection(string Id, string? Workspace, string Host, int Port, string Root, string Key,
         int Timeout, string Pin = "", SnapshotSourceInfo? Source = null, DateTimeOffset? Checked = null, bool Revoked = false)
     {
+        // The operator's selection exists before the first SSH request. Never derive it from Source.
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public SnapshotScope? Scope { get; init; }
+
         internal HelperConnection Describe() => new()
         {
             Id = Id, Host = Host, Port = Port, User = SnapshotSetup.LoginName(Id), Root = Root, CredentialId = Key,
+            Scope = Scope is { } scope ? scope with
+            {
+                Roots = [.. scope.Roots], Excludes = [.. scope.Excludes], Databases = [.. scope.Databases],
+            } : null,
             HostKeySha256 = Pin, FileSystem = Source?.FileSystem ?? "", Mount = Source?.Mount ?? "",
             ManagedByPanel = Workspace is not null, Confirmed = !Revoked && Source is not null, CheckedUtc = Checked,
         };

@@ -78,15 +78,20 @@ public sealed class DatabaseToolCheckTests
     public void Only_the_original_SQL_dump_clients_fall_back_for_a_missing_directory()
     {
         string gone = Path.Combine(TestPlace.NewFolder("fallback"), "missing");
+        // Compare both lookups against the same namespace. Concurrent mount tests can
+        // invalidate one of two independent probes while leaving the other intact.
+        var mounts = MountTable.Read();
         foreach (string engine in DbEngines.LocalEngines.Where(DbEngines.IsSqlDump))
         {
-            Assert.Equal(DatabaseToolCheck.Inspect(engine, null, Token), DatabaseToolCheck.Inspect(engine, gone, Token));
+            var expected = DatabaseToolCheck.Inspect(engine, null, mounts, Token);
+            Assert.NotEqual("unknown", expected.State);
+            Assert.Equal(expected, DatabaseToolCheck.Inspect(engine, gone, mounts, Token));
         }
 
         foreach (string engine in new[] { DbEngines.Oracle, DbEngines.MongoDb, DbEngines.Firebird, DbEngines.SqlServer })
         {
-            Assert.Equal("not_found", DatabaseToolCheck.Inspect(engine, gone, Token).State);
-            Assert.Equal("not_found", DatabaseToolCheck.Inspect(engine, "", Token).State);
+            Assert.Equal("not_found", DatabaseToolCheck.Inspect(engine, gone, mounts, Token).State);
+            Assert.Equal("not_found", DatabaseToolCheck.Inspect(engine, "", mounts, Token).State);
         }
     }
 

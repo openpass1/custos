@@ -562,10 +562,10 @@ Off: the contents of /srv/data go straight into &lt;backup&gt;/…</value>
     <value>This task requires a snapshot on the server. It stops if the snapshot fails.</value>
   </data>
   <data name="SnapshotRules" xml:space="preserve">
-    <value>The entire allowed folder is read from a snapshot. Each backup is a full ZIP or folder and is verified. Earlier copies are kept.</value>
+    <value>Files come from one snapshot. Each backup is a full ZIP or folder and is verified. Earlier copies are kept.</value>
   </data>
   <data name="SnapshotNoDatabases" xml:space="preserve">
-    <value>Dumps of databases require a separate task. Remove any database servers from this task.</value>
+    <value>Select databases on the Linux server in the Helper connection under Sources. Remove any separate database connections from this task.</value>
   </data>
   <data name="SnapshotNoEvents" xml:space="preserve">
     <value>Remove all events and select no action after the backup to use a snapshot over SSH.</value>
@@ -583,16 +583,64 @@ Off: the contents of /srv/data go straight into &lt;backup&gt;/…</value>
     <value>Connection</value>
   </data>
   <data name="SnapshotNew" xml:space="preserve">
-    <value>New permission for one folder</value>
+    <value>New permission</value>
   </data>
   <data name="SnapshotIntro" xml:space="preserve">
-    <value>Choose one folder inside a volume. The service will create a separate SSH key. The server receives only the public key and read permission.</value>
+    <value>Enter up to 16 folders on the same volume, one full path per line. Folders cannot contain one another or other mounted volumes.</value>
   </data>
   <data name="SnapshotRoot" xml:space="preserve">
-    <value>Folder on server</value>
+    <value>Folders on the server</value>
   </data>
   <data name="SnapshotEnterRoot" xml:space="preserve">
-    <value>Enter a server address and an absolute folder path below the mount point.</value>
+    <value>Enter a server address and at least one absolute folder path below the mount point.</value>
+  </data>
+  <data name="SnapshotExcludes" xml:space="preserve">
+    <value>Exclusions</value>
+  </data>
+  <data name="SnapshotExcludesHint" xml:space="preserve">
+    <value>Up to 64 absolute paths or patterns inside the selected folders, one per line. * and ? match within a single path component. Excluding a folder skips its contents.</value>
+  </data>
+  <data name="SnapshotEngine" xml:space="preserve">
+    <value>Local database engine</value>
+  </data>
+  <data name="SnapshotNoEngine" xml:space="preserve">
+    <value>Files only</value>
+  </data>
+  <data name="SnapshotNames" xml:space="preserve">
+    <value>Selected databases</value>
+  </data>
+  <data name="SnapshotNamesHint" xml:space="preserve">
+    <value>Enter up to 64 exact names, one per line. Only these databases will be dumped over a local socket. New databases are not added automatically.</value>
+  </data>
+  <data name="SnapshotTiming" xml:space="preserve">
+    <value>Each database is dumped separately. The dumps and the file snapshot can reflect different points in time.</value>
+  </data>
+  <data name="SnapshotBadRoots" xml:space="preserve">
+    <value>Check the folder count and paths. Use distinct absolute paths with no wildcards, trailing slash or nested folders.</value>
+  </data>
+  <data name="SnapshotBadExcludes" xml:space="preserve">
+    <value>Check every exclusion. Use a full path inside a selected folder. **, brackets and duplicate patterns are not supported.</value>
+  </data>
+  <data name="SnapshotBadNames" xml:space="preserve">
+    <value>Enter 1 to 64 distinct user database names. Use letters, digits, spaces, underscores or hyphens. PostgreSQL also allows dots.</value>
+  </data>
+  <data name="SnapshotInvalidScope" xml:space="preserve">
+    <value>Check the selection. The total limit is 8 KiB.</value>
+  </data>
+  <data name="SnapshotScopeMismatch" xml:space="preserve">
+    <value>The service returned a different selection. Check its version and create a new permission.</value>
+  </data>
+  <data name="SnapshotScopeSummary" xml:space="preserve">
+    <value>Folders {0} · Exclusions {1} · Databases {2}</value>
+  </data>
+  <data name="SnapshotDatabaseDetails" xml:space="preserve">
+    <value>{0} · port {1} · {2} selected</value>
+  </data>
+  <data name="SnapshotToPackage" xml:space="preserve">
+    <value>Continue to installation</value>
+  </data>
+  <data name="SnapshotEditSelection" xml:space="preserve">
+    <value>Edit selection</value>
   </data>
   <data name="SnapshotPackage" xml:space="preserve">
     <value>Signed package</value>
@@ -601,7 +649,7 @@ Off: the contents of /srv/data go straight into &lt;backup&gt;/…</value>
     <value>Publisher key SHA-256</value>
   </data>
   <data name="SnapshotIssuerHint" xml:space="preserve">
-    <value>Enter the 64 hex digits of the DER public key hash from a trusted source independent of this server.</value>
+    <value>The service will create a separate SSH key. Enter the 64 hex digits of the publisher's DER public key hash from a trusted source independent of this server.</value>
   </data>
   <data name="SnapshotVersion" xml:space="preserve">
     <value>Release</value>
@@ -649,7 +697,7 @@ Off: the contents of /srv/data go straight into &lt;backup&gt;/…</value>
     <value>Choose the destinations and schedule in the task editor. You will review them before saving.</value>
   </data>
   <data name="SnapshotAttach" xml:space="preserve">
-    <value>Use this folder</value>
+    <value>Use these sources</value>
   </data>
   <data name="SnapshotBack" xml:space="preserve">
     <value>Connections</value>
@@ -667,7 +715,25 @@ Off: the contents of /srv/data go straight into &lt;backup&gt;/…</value>
     <value>New snapshot task…</value>
   </data>
   <data name="SnapshotMigration" xml:space="preserve">
-    <value>The new task copies one whole folder, including previously excluded files in it. It does not dump databases. The Bash task and its backups stay unchanged. Choose destinations and a schedule for the new task, which starts disabled.</value>
+    <value>The Bash task and its backups stay unchanged. Choose destinations and a schedule for the new task, which starts disabled.</value>
+  </data>
+  <data name="SnapshotMigrationMasks" xml:space="preserve">
+    <value>Review the patterns. Bash patterns could span multiple levels. Here * and ? stop at a slash. Previously excluded files may be included.</value>
+  </data>
+  <data name="SnapshotMigrationIp" xml:space="preserve">
+    <value>The new SSH key does not inherit the source IP restriction. Check the server's IP access rules before installation.</value>
+  </data>
+  <data name="SnapshotMigrationIpConsent" xml:space="preserve">
+    <value>I checked the selection and the SSH access rules for the new key.</value>
+  </data>
+  <data name="SnapshotMigrationNoDb" xml:space="preserve">
+    <value>This permission only covers files. Database dumps are excluded.</value>
+  </data>
+  <data name="SnapshotMigrationManual" xml:space="preserve">
+    <value>The existing database selection cannot be transferred automatically. Choose one local database engine and list exact names.</value>
+  </data>
+  <data name="SnapshotMigrationFiles" xml:space="preserve">
+    <value>I want a files-only copy without the database dumps from the Bash task.</value>
   </data>
   <data name="SnapshotMigrationScope" xml:space="preserve">
     <value>Bash task · Folders {0} · Exclusion patterns {1} · Databases {2}</value>
@@ -685,7 +751,7 @@ Off: the contents of /srv/data go straight into &lt;backup&gt;/…</value>
     <value>The Bash task does not specify which folders the server provides. Check its configuration.</value>
   </data>
   <data name="SnapshotMigrationConsent" xml:space="preserve">
-    <value>I understand that this backup may differ from the Bash backup.</value>
+    <value>I checked the folders, exclusions and databases for the new task.</value>
   </data>
   <data name="SnapshotDraft" xml:space="preserve">
     <value>{0} · snapshot</value>

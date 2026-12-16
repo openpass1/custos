@@ -633,6 +633,11 @@ public sealed partial class RestoreEngine(IRunLog log, Action<RestoreProgress>? 
             return;
         }
 
+        PublishRestoredFile(request, planned, output, result);
+    }
+
+    private void PublishRestoredFile(RestoreRequest request, Planned planned, Output output, RestoreResult result)
+    {
         request.WriteSession.Run(() =>
         {
             if (File.Exists(planned.Destination))

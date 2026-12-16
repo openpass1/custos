@@ -215,7 +215,7 @@ public sealed partial class HelperClient(ISshSession session, long memoryLimit =
     /// <summary>Starts a command whose output is read as a stream: dumps and the tar of the files.</summary>
     public RemoteStream Start(string command, CancellationToken cancellationToken)
     {
-        if (!CommandText().IsMatch(command))
+        if (!CommandText().IsMatch(command) && SnapshotWire.DatabaseId(command) is null)
         {
             throw new ArgumentException("Not a custos-helper command: " + command, nameof(command));
         }

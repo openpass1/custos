@@ -5,6 +5,7 @@ using System.Globalization;
 using System.Net;
 using System.Net.Sockets;
 using System.Security.Cryptography;
+using System.Text;
 using System.Text.Json;
 using Custos.Core;
 using Custos.Core.Archives;
@@ -14,6 +15,7 @@ using Custos.Core.Monitor;
 using Custos.Core.Remote;
 using Custos.Service.Platform;
 using Policy = SshHelper::Custos.Helper.SourcePolicy;
+using Snapshots = SshHelper::Custos.Service.Platform.StrictLvmSnapshot;
 
 namespace Custos.Linux.Tests;
 
@@ -22,6 +24,174 @@ namespace Custos.Linux.Tests;
 [Collection(HelperLabGroup.Name)]
 public sealed class HelperSshLabTests
 {
+    private const int PostgresPort = 55291;
+
+    [Fact]
+    public async Task One_SSH_grant_restores_three_roots_four_exclusions_and_five_of_six_Postgres_databases()
+    {
+        Assert.SkipUnless(Environment.GetEnvironmentVariable("CUSTOS_HELPER_SSH_POSTGRES_LAB") == "1"
+            && Environment.GetEnvironmentVariable("CUSTOS_HELPER_SSH_LAB") == "1", "Needs the disposable socket and SSH lab.");
+        string? executable = Environment.GetEnvironmentVariable("CUSTOS_HELPER_LAB");
+        Assert.NotNull(executable);
+        Assert.True(Path.IsPathFullyQualified(executable) && File.Exists(executable));
+        Assert.True(Disks.CanLvm && !TestPlace.Installed);
+        Assert.Equal("tmpfs", MountTable.Read().At("/run/postgresql")?.FileSystem);
+        Assert.NotEqual(Assert.IsType<string>(new FileInfo("/proc/1/ns/mnt").LinkTarget),
+            Assert.IsType<string>(new FileInfo("/proc/self/ns/mnt").LinkTarget));
+        Assert.DoesNotContain(File.ReadLines("/proc/self/mountinfo"),
+            line => line.Contains(" shared:", StringComparison.Ordinal) || line.Contains(" master:", StringComparison.Ordinal));
+        var postgres = Assert.IsType<UnixAccount>(Native.Account("postgres"));
+        Assert.True(postgres is { Uid: > 0, Gid: > 0 });
+        Assert.Equal(postgres.Gid, Native.GroupId("postgres"));
+        Assert.True(DbFinder.IsSocket("/run/postgresql/.s.PGSQL.55291", postgres.Uid));
+        using var limit = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
+        limit.CancelAfter(TimeSpan.FromMinutes(3));
+        var token = limit.Token;
+
+        // Never create databases in a runner's pre-existing installation. The lab has its own
+        // empty cluster, no TCP listener and a Unix socket in the private tmpfs above.
+        Assert.Equal("custos-helper-lab|/run/postgresql/lab|55291||0", await SqlAsync("postgres", """
+            SELECT current_setting('cluster_name'), current_setting('data_directory'), current_setting('port'),
+                current_setting('listen_addresses'), count(*) FROM pg_database
+                WHERE NOT datistemplate AND datname <> 'postgres';
+            """, token));
+        string[] selected = ["site", "Запасы 1С", "jobs-archive", "app.stage", "sales"];
+        const string other = "unselected";
+        foreach (string name in selected.Append(other))
+        {
+            await SqlAsync("postgres", $"CREATE DATABASE \"{name}\";", token);
+            await SqlAsync(name, $"CREATE TABLE inventory(label text); INSERT INTO inventory VALUES ('marker-{name}');", token);
+        }
+
+        using var disk = new Disks.LvmVolume(320, 128);
+        string Folder(string path) => Directory.CreateDirectory(Path.Combine(disk.MountPoint, path)).FullName;
+        string[] roots = [Folder("site"), Folder("data/Проект 2"), Folder("configs")];
+        string[] masks = [roots[0] + "/cache", roots[0] + "/*.tmp", roots[1] + "/*/skip.log", roots[2] + "/secret-?.ini"];
+        var scope = new SnapshotScope(roots, masks, DbEngines.PostgreSql, PostgresPort, selected);
+        var neighbour = new SnapshotScope([Folder("private")], [], DbEngines.PostgreSql, PostgresPort, [other]);
+        Policy Prepare(SnapshotScope choice) => Policy.Parse(Snapshots.PreparePolicy(choice.Encode(), "64", "90", token));
+        using var site = new Source(Prepare(scope), "first");
+        using var hidden = new Source(Prepare(neighbour), "separate grant");
+        File.WriteAllText(Path.Combine(roots[1], "record"), "second");
+        File.WriteAllText(Path.Combine(roots[2], "record"), "third");
+        File.WriteAllText(Path.Combine(Folder("site/cache"), "leaf"), "excluded");
+        File.WriteAllText(Path.Combine(roots[0], "draft.tmp"), "excluded");
+        File.WriteAllText(Path.Combine(Folder("data/Проект 2/sub"), "skip.log"), "excluded");
+        File.WriteAllText(Path.Combine(roots[2], "secret-1.ini"), "excluded");
+        File.WriteAllText(Path.Combine(Folder("site/sub"), "keep.tmp"), "different depth");
+
+        using var daemon = new LabDaemon();
+        await daemon.StartAsync(executable, site, hidden, token);
+        var target = daemon.Target(site);
+        using (var session = SshNetConnector.Instance.Connect(target, token))
+        {
+            Refused(session, SnapshotWire.DatabaseCommand + Assert.Single(hidden.Policy.DatabaseIds!), 64, token);
+            using var query = session.Start(SnapshotSetup.InfoCommand, token);
+            byte[] metadata = new byte[SnapshotSetup.InfoLimit + 1];
+            int size = await query.Output.ReadAtLeastAsync(metadata, metadata.Length, false, token);
+            Assert.Equal(0, query.WaitForExit().Code);
+            var info = SnapshotSetup.ParseInfo(metadata.AsSpan(0, size), site.Id, site.Policy.Root, scope);
+            Assert.Equal(Convert.ToHexString(site.Hash), info.PolicySha256);
+            Assert.Equal(site.Policy.DatabaseIds, info.DatabaseIds);
+        }
+
+        var restored = BackupAndRestore(site, target, token, scope: scope);
+        Assert.True(restored.HasValue);
+        var (set, folder) = restored.Value;
+        AssertReleased(disk);
+        var remote = Assert.IsType<ManifestRemote>(set.Header.Remote);
+        Assert.Equal(site.Policy.RelativeRoots.Select(r => "/" + r), remote.Roots);
+        Assert.Equal(site.Policy.RelativeExcludes, remote.SnapshotExcludes);
+        Assert.Equal(5, remote.SnapshotDatabaseCount);
+        Assert.False(string.IsNullOrEmpty(remote.DatabaseWindow));
+        Assert.False(string.IsNullOrEmpty(remote.SnapshotWindow));
+        Assert.Equal(3, Directory.GetFiles(folder, "*.tar", SearchOption.AllDirectories).Length);
+        var files = new Dictionary<string, string>(StringComparer.Ordinal);
+        foreach (string root in remote.Roots)
+        {
+            using var input = File.OpenRead(Path.Combine(folder, RestoreEngine.TarName(root)));
+            foreach (var (path, body) in HelperSnapshotTests.Contents(input))
+            {
+                Assert.StartsWith(root[1..] + "/", path, StringComparison.Ordinal);
+                files.Add(path, body);
+            }
+        }
+        Assert.Equal(4, files.Count);
+        Assert.Equal("first", files["site/record"]);
+        Assert.Equal("second", files["data/Проект 2/record"]);
+        Assert.Equal("third", files["configs/record"]);
+        Assert.Equal("different depth", files["site/sub/keep.tmp"]);
+
+        Assert.Equal(5, set.Header.Databases.Count);
+        string[] dumps = Directory.GetFiles(folder, "*.sql", SearchOption.AllDirectories);
+        Assert.Equal(5, dumps.Length);
+        foreach (string name in selected)
+        {
+            var row = Assert.Single(set.Header.Databases, db => db.Name == name);
+            Assert.Equal(DbEngines.PostgreSql, row.Engine);
+            Assert.True(row.Ok);
+            Assert.NotNull(row.File);
+            string relative = row.File.Replace('\\', '/');
+            Assert.StartsWith("db/postgresql/", relative, StringComparison.Ordinal);
+            string path = Path.Combine(folder, relative);
+            Assert.Contains(path, dumps);
+            string sql = await File.ReadAllTextAsync(path, token);
+            Assert.DoesNotContain("marker-" + other, sql, StringComparison.Ordinal);
+            string restoredName = "restored " + name;
+            await SqlAsync("postgres", $"CREATE DATABASE \"{restoredName}\";", token);
+            await SqlAsync(restoredName, sql, token);
+            Assert.Equal("marker-" + name, await SqlAsync(restoredName, "SELECT label FROM inventory;", token));
+        }
+        Assert.Equal("marker-" + other, await SqlAsync(other, "SELECT label FROM inventory;", token));
+
+        // A new database with the same name is a different object, even on the same socket.
+        await SqlAsync("postgres", "ALTER DATABASE site RENAME TO original_site;", token);
+        await SqlAsync("postgres", "CREATE DATABASE site;", token);
+        using var stale = SshNetConnector.Instance.Connect(target, token);
+        Refused(stale, SnapshotSetup.InfoCommand, 66, token);
+        Refused(stale, SnapshotWire.DatabaseCommand + site.Policy.DatabaseIds![0], 66, token);
+        Refused(stale, SnapshotWire.Command, 66, token);
+        AssertReleased(disk);
+    }
+
+    // Only the known local peer of this synthetic lab receives SQL on stdin. The product restores
+    // files only. It never invokes a database client on the destination to execute remote output.
+    private static async Task<string> SqlAsync(string database, string sql, CancellationToken token)
+    {
+        var start = new ProcessStartInfo("/usr/sbin/runuser")
+        {
+            WorkingDirectory = "/", UseShellExecute = false, RedirectStandardInput = true,
+            RedirectStandardOutput = true, RedirectStandardError = true, StandardInputEncoding = new UTF8Encoding(false),
+            ArgumentList =
+            {
+                "-u", "postgres", "--", "/usr/bin/env", "-i", "LC_ALL=C", "PGCLIENTENCODING=UTF8",
+                "HOME=/run/postgresql/home", "PATH=/usr/bin:/bin", "/usr/lib/postgresql/16/bin/psql",
+                "-X", "-w", "-qAt", "-v", "ON_ERROR_STOP=1",
+                "--host=/run/postgresql", "--port=" + PostgresPort.ToString(CultureInfo.InvariantCulture), "--dbname", database,
+            },
+        };
+        start.Environment.Clear();
+        using var process = Process.Start(start)!;
+        using var stop = token.Register(() =>
+        {
+            try
+            {
+                process.Kill(entireProcessTree: true);
+            }
+            catch (InvalidOperationException)
+            {
+                // psql already exited.
+            }
+        });
+        var output = process.StandardOutput.ReadToEndAsync(token);
+        var errors = process.StandardError.ReadToEndAsync(token);
+        await process.StandardInput.WriteLineAsync(sql.AsMemory(), token);
+        process.StandardInput.Close();
+        await process.WaitForExitAsync(token);
+        Assert.True(process.ExitCode == 0, await errors);
+        return (await output).Trim();
+    }
+
     [Fact]
     public async Task Forced_keys_isolate_their_roots_and_a_failed_snapshot_never_publishes_a_backup()
     {
@@ -184,7 +354,8 @@ public sealed class HelperSshLabTests
         Assert.NotNull(MountTable.Read().At(disk.MountPoint));
     }
 
-    private static void BackupAndRestore(Source source, SshTarget target, CancellationToken token, bool noSpace = false)
+    private static (StoredSet Set, string Folder)? BackupAndRestore(Source source, SshTarget target, CancellationToken token,
+        bool noSpace = false, SnapshotScope? scope = null)
     {
         var platform = new LocalBackupPlatform();
         platform.SshKeySeeds["key"] = source.Seed;
@@ -211,7 +382,7 @@ public sealed class HelperSshLabTests
         {
             Task = task, RunId = Guid.NewGuid().ToString(), Trigger = RunTriggers.Manual, StartedAt = DateTimeOffset.UtcNow,
             Snapshot = SnapshotGrant.Approve(task, source.Seed, source.Policy.Mount, source.Policy.RelativeRoot,
-                source.Hash, 16 * 1024 * 1024, TimeSpan.FromSeconds(60)),
+                source.Hash, 16 * 1024 * 1024, TimeSpan.FromSeconds(60), scope: scope, databaseIds: source.Policy.DatabaseIds),
         };
         var result = new BackupEngine(platform, new MemoryFileStateStore(), log).Run(request, gate, token);
         // Folder-only scanning would miss both a valid ZIP and an archive published by mistake.
@@ -233,7 +404,7 @@ public sealed class HelperSshLabTests
             }, result, null);
             Assert.Equal(RunStatuses.Error, report.Status);
             Assert.Equal(Messages.SnapshotNoSpace, report.ErrorMessage);
-            return;
+            return null;
         }
 
         Assert.True(result.Status == RunStatuses.Success, result.ErrorMessage);
@@ -244,14 +415,18 @@ public sealed class HelperSshLabTests
         {
             Sets = sets, Set = set, TargetFolder = restored, Access = access,
         }, token);
-        Assert.Equal(RunStatuses.Success, restore.Status);
-        string root = source.Policy.RelativeRoot;
-        string archive = Assert.Single(Directory.EnumerateFiles(restored, "*.tar", SearchOption.AllDirectories));
-        Assert.Equal(Path.Combine(restored, root + ".tar"), archive);
-        using var stream = File.OpenRead(archive);
-        var record = Assert.Single(HelperSnapshotTests.Contents(stream));
-        Assert.Equal(root + "/record", record.Key);
-        Assert.Equal(source.Marker, record.Value);
+        Assert.True(restore.Status == RunStatuses.Success, restore.ErrorMessage);
+        if (scope is null)
+        {
+            string root = source.Policy.RelativeRoot;
+            string archive = Assert.Single(Directory.EnumerateFiles(restored, "*.tar", SearchOption.AllDirectories));
+            Assert.Equal(Path.Combine(restored, root + ".tar"), archive);
+            using var stream = File.OpenRead(archive);
+            var record = Assert.Single(HelperSnapshotTests.Contents(stream));
+            Assert.Equal(root + "/record", record.Key);
+            Assert.Equal(source.Marker, record.Value);
+        }
+        return (set, restored);
     }
 
     private sealed class LabLog : IRunLog
@@ -332,7 +507,25 @@ public sealed class HelperSshLabTests
             // The namespace needs OpenSSH's unprivileged user and one synthetic UID 0 login for LVM.
             // It has no valid password hash. No real login can match AllowUsers or the ephemeral keys.
             string sshd = File.ReadLines("/etc/passwd").Single(line => line.StartsWith("sshd:", StringComparison.Ordinal));
-            File.WriteAllLines(Path.Combine(_home, "passwd"), [sshd, $"{_login}:x:0:0:lab:{_home}:/bin/sh"]);
+            var accounts = new List<string> { sshd, $"{_login}:x:0:0:lab:{_home}:/bin/sh" };
+            if (first.Policy.Scope?.Engine == DbEngines.PostgreSql)
+            {
+                // Peer authentication uses numeric identities. Keep the two unprivileged UIDs,
+                // omit all supplementary memberships and permit only the synthetic login over SSH.
+                var postgres = Assert.IsType<UnixAccount>(Native.Account("postgres"));
+                var daemon = Assert.IsType<UnixAccount>(Native.Account("sshd"));
+                Assert.True(postgres is { Uid: > 0, Gid: > 0 } && daemon is { Uid: > 0, Gid: > 0 });
+                Assert.NotEqual(postgres.Uid, daemon.Uid);
+                Assert.NotEqual(postgres.Gid, daemon.Gid);
+                accounts.Add(FormattableString.Invariant(
+                    $"postgres:x:{postgres.Uid}:{postgres.Gid}:lab:/run/postgresql/home:/usr/sbin/nologin"));
+                File.WriteAllLines(Path.Combine(_home, "group"),
+                [
+                    "root:x:0:", FormattableString.Invariant($"sshd:x:{daemon.Gid}:"),
+                    FormattableString.Invariant($"postgres:x:{postgres.Gid}:"),
+                ]);
+            }
+            File.WriteAllLines(Path.Combine(_home, "passwd"), accounts);
             File.CreateSymbolicLink(Path.Combine(_home, "helper"), executable);
             File.WriteAllText(Path.Combine(_home, "launch"), """
                 set -eu
@@ -366,7 +559,7 @@ public sealed class HelperSshLabTests
                 LogLevel ERROR
                 """);
 
-            // The bind mount is local to this daemon. Only the two controlled filenames below are shell inputs.
+            // These bind mounts are local to the daemon. Only controlled filenames are shell inputs.
             var start = new ProcessStartInfo("/usr/bin/unshare")
             {
                 UseShellExecute = false,
@@ -374,8 +567,10 @@ public sealed class HelperSshLabTests
                 ArgumentList =
                 {
                     "--mount", "--propagation", "private", "/bin/sh", "-ec",
-                    "/usr/bin/mount --bind \"$1\" /etc/passwd && exec /usr/sbin/sshd -D -e -f \"$2\"",
-                    "lab", Path.Combine(_home, "passwd"), Path.Combine(_home, "config"),
+                    "/usr/bin/mount --bind \"$1\" /etc/passwd; " +
+                    "if test -f \"$3\"; then /usr/bin/mount --bind \"$3\" /etc/group; fi; " +
+                    "exec /usr/sbin/sshd -D -e -f \"$2\"",
+                    "lab", Path.Combine(_home, "passwd"), Path.Combine(_home, "config"), Path.Combine(_home, "group"),
                 },
             };
             start.Environment.Clear();

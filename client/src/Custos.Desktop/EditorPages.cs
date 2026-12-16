@@ -461,7 +461,8 @@ internal sealed class SourcesPage : EditorPage
         {
             if (source.SnapshotGrantId is { } grant)
             {
-                return new CardItem("dns", Describe.SnapshotSource(source), _checked?.Id == grant ? _checked.Root : source.User)
+                return new CardItem("dns", Describe.SnapshotSource(source), _checked?.Id == grant
+                    ? SnapshotWorkspace.Selection(_checked.Root, _checked.Scope) : source.User)
                 {
                     Edit = edit,
                     Delete = Context.IsNew ? delete : null,

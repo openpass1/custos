@@ -1,5 +1,7 @@
+using System.Globalization;
 using System.Security.Cryptography;
 using Custos.Core.Backup;
+using Custos.Core.Databases;
 using Custos.Core.Model;
 
 namespace Custos.Core.Remote;
@@ -10,13 +12,14 @@ internal sealed class SnapshotReplay
 {
     private readonly Dictionary<string, ManifestFile>? _remaining;
 
-    internal string Root { get; }
+    internal SnapshotReceiver.Selection Selection { get; }
     internal string? Digest { get; }
     internal bool Missing => _remaining is { Count: > 0 };
 
-    private SnapshotReplay(string root, string? digest, List<ManifestFile>? listing)
+    private SnapshotReplay(string[] roots, string[] excludes, bool extended, string? digest, List<ManifestFile>? listing,
+        long remaining = long.MaxValue)
     {
-        Root = root;
+        Selection = new SnapshotReceiver.Selection(roots, excludes, extended);
         Digest = digest;
         if (listing is null)
         {
@@ -28,19 +31,38 @@ internal sealed class SnapshotReplay
             throw new InvalidDataException(Messages.SnapshotReplayFailed);
         }
 
-        string absolute = "/" + root;
+        var absolute = roots.Select(r => "/" + r).ToArray();
         _remaining = new Dictionary<string, ManifestFile>(listing.Count, StringComparer.Ordinal);
         foreach (var file in listing)
         {
-            if (!file.InSet || file.Path.Length > 4097 || !RemotePath.IsUnder(file.Path, absolute)
+            if (!file.InSet || file.Path is not { Length: >= 2 and <= 4097 } || !absolute.Any(root => RemotePath.IsUnder(file.Path, root))
                 || file.Posix is not { Type: "d" or "l" or "f" } posix
-                || file.Size < 0 || (posix.Type == "f" ? file.Sha256 is not { Length: 64 } : file.Size != 0 || file.Sha256 is not null)
-                || !_remaining.TryAdd(RemotePath.Key(file), file))
+                || file.Size < 0 || file.Size > remaining
+                || (posix.Type == "f" ? !DigestValid(file.Sha256) : file.Size != 0 || file.Sha256 is not null)
+                || file.PathBase64 is { Length: > 5464 })
+            {
+                throw new InvalidDataException(Messages.SnapshotReplayFailed);
+            }
+
+            remaining -= file.Size;
+            var key = RemotePath.Key(file);
+            byte[] path;
+            try
+            {
+                path = RemotePath.FromKey(key);
+            }
+            catch (FormatException)
+            {
+                throw new InvalidDataException(Messages.SnapshotReplayFailed);
+            }
+            if (path.Length is < 2 or > 4097 || path[0] != '/' || path.AsSpan().Contains((byte)0)
+                || file.PathBase64 is not null && (RemotePath.Key(path) != key || RemotePath.Display(path) != file.Path)
+                || Selection.Excluded(path.AsSpan(1)) || !_remaining.TryAdd(key, file))
             {
                 throw new InvalidDataException(Messages.SnapshotReplayFailed);
             }
         }
-        if (!_remaining.TryGetValue(absolute, out var first) || first.Posix?.Type != "d")
+        if (absolute.Any(root => !_remaining.TryGetValue(root, out var item) || item.Posix?.Type != "d"))
         {
             throw new InvalidDataException(Messages.SnapshotReplayFailed);
         }
@@ -52,19 +74,18 @@ internal sealed class SnapshotReplay
         {
             return null;
         }
-        if (digest is not { Length: 64 })
+        if (!DigestValid(digest))
         {
             throw new BackupException(Messages.SnapshotReplayFailed);
         }
-        return new SnapshotReplay(grant.RelativeRoot, digest, null);
+        return new SnapshotReplay(grant.RelativeRoots, grant.RelativeExcludes, grant.Scope is not null, digest, null);
     }
 
     internal static SnapshotReplay? ForStored(SetManifestHeader catalog, SetManifestHeader actual, List<ManifestFile> listing)
     {
         var before = catalog.Remote;
         var now = actual.Remote;
-        if (before?.SnapshotMount is null && now?.SnapshotMount is null && before?.SnapshotMethod is null && now?.SnapshotMethod is null
-            && before?.SnapshotTarSha256 is null && now?.SnapshotTarSha256 is null)
+        if (!IsSnapshot(before) && !IsSnapshot(now))
         {
             return null;
         }
@@ -73,18 +94,86 @@ internal sealed class SnapshotReplay
         // or silently lose its digest when opening it a second time.
         if (before?.SnapshotMount is null || now?.SnapshotMount is null || before.SnapshotMount != now.SnapshotMount
             || before.SnapshotMethod != now.SnapshotMethod || now.SnapshotMethod is not null && now.SnapshotTarSha256 is null
-            || before.SnapshotTarSha256 != now.SnapshotTarSha256 || now.SnapshotTarSha256 is { Length: not 64 }
+            || before.SnapshotTarSha256 != now.SnapshotTarSha256 || now.SnapshotTarSha256 is not null && !DigestValid(now.SnapshotTarSha256)
+            || catalog.SourceKind != SourceKinds.Ssh || catalog.BackupType != BackupTypes.Full || catalog.InPlace
             || actual.SourceKind != SourceKinds.Ssh || actual.BackupType != BackupTypes.Full || actual.InPlace
-            || actual.Databases.Count != 0 || now.Roots is not [var root] || !before.Roots.SequenceEqual(now.Roots, StringComparer.Ordinal)
-            || !Absolute(root) || now.SnapshotMount != "/" && !Absolute(now.SnapshotMount))
+            || now.Roots is not { Count: >= 1 and <= 16 } || !before.Roots.SequenceEqual(now.Roots, StringComparer.Ordinal)
+            || !now.Roots.All(Absolute) || now.SnapshotMount != "/" && !Absolute(now.SnapshotMount)
+            || !MatchingSelection(catalog, before, actual, now, out long remaining))
         {
             throw new InvalidDataException(Messages.SnapshotReplayFailed);
         }
 
-        return new SnapshotReplay(root[1..], now.SnapshotTarSha256, listing);
+        return new SnapshotReplay([.. now.Roots.Select(r => r[1..])], [.. now.SnapshotExcludes ?? []],
+            now.SnapshotExcludes is not null, now.SnapshotTarSha256, listing, remaining);
 
-        static bool Absolute(string path) => path.Length is >= 2 and <= 4096 && path.StartsWith('/')
+        static bool Absolute(string path) => path is { Length: >= 2 and <= 4096 } && path.StartsWith('/')
             && !path.Any(char.IsControl) && path[1..].Split('/').All(s => s is not ("" or "." or ".."));
+    }
+
+    internal static bool IsSnapshot(ManifestRemote? remote) => remote is not null
+        && (remote.SnapshotMount is not null || remote.SnapshotMethod is not null || remote.SnapshotTarSha256 is not null
+            || remote.SnapshotExcludes is not null || remote.SnapshotDatabaseCount is not null || remote.HelperVersion == "2.2"
+            || remote.SnapshotWindow is not null || remote.DatabaseWindow is not null);
+
+    private static bool DigestValid(string? digest) => digest is { Length: 64 } && digest.All(Uri.IsHexDigit);
+
+    // Both endpoints are receiver-side UTC observations. The wall clock may have been reset.
+    private static bool ValidWindow(string? value) => value is { Length: 67 } && value[33] == '/'
+        && Utc(value[..33]) && Utc(value[34..]);
+
+    private static bool Utc(string text) => text.EndsWith("+00:00", StringComparison.Ordinal)
+        && DateTimeOffset.TryParseExact(text, "O", CultureInfo.InvariantCulture, DateTimeStyles.None, out _);
+
+    private static bool MatchingSelection(SetManifestHeader catalog, ManifestRemote before, SetManifestHeader actual, ManifestRemote now,
+        out long remaining)
+    {
+        remaining = long.MaxValue;
+        if (before.HelperVersion != now.HelperVersion || before.SnapshotDatabaseCount != now.SnapshotDatabaseCount
+            || before.SnapshotWindow != now.SnapshotWindow || before.DatabaseWindow != now.DatabaseWindow
+            || catalog.Databases.Count != actual.Databases.Count
+            || (actual.Databases.Count > 0
+                ? !ValidWindow(now.SnapshotWindow) || !ValidWindow(now.DatabaseWindow)
+                : now.SnapshotWindow is not null || now.DatabaseWindow is not null))
+        {
+            return false;
+        }
+        if (now.HelperVersion != "2.2")
+        {
+            return now.Roots.Count == 1 && before.SnapshotExcludes is null && now.SnapshotExcludes is null
+                && now.SnapshotDatabaseCount is null && actual.Databases.Count == 0;
+        }
+
+        if (now.SnapshotMethod is not ("lvm" or "btrfs" or "zfs")
+            || before.SnapshotExcludes is null || now.SnapshotExcludes is not { Count: <= 64 }
+            || !before.SnapshotExcludes.SequenceEqual(now.SnapshotExcludes, StringComparer.Ordinal)
+            || now.Roots.Count == 1 && now.SnapshotExcludes.Count == 0 && actual.Databases.Count == 0
+            || now.SnapshotDatabaseCount is not (>= 0 and <= 64) || actual.Databases.Count != now.SnapshotDatabaseCount
+            || before.Host != now.Host || before.ConfigSha256 != now.ConfigSha256)
+        {
+            return false;
+        }
+
+        // The helper cannot supply filenames, a second engine or a dump of users and grants.
+        // Recreate receiver-assigned names, including collisions, using the original order.
+        var names = new HashSet<string>(StringComparer.Ordinal);
+        var used = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { DbTools.UsersFileStem };
+        for (int i = 0; i < actual.Databases.Count; i++)
+        {
+            var db = actual.Databases[i];
+            var expected = catalog.Databases[i];
+            if (db.Engine != actual.Databases[0].Engine || db.Server != now.Host || db.Name is not { } name
+                || !SnapshotScope.ValidDatabase(db.Engine, name) || !names.Add(name)
+                || db.File != $"{DbTools.SetFolder}/{db.Engine}/{DbTools.FileName(name, used)}.sql"
+                || db.Ok != true || db.Error is not null || db.Bytes is not > 0 || db.Bytes > remaining || !DigestValid(db.Sha256)
+                || expected.Name != name || expected.Engine != db.Engine || expected.Server != db.Server || expected.File != db.File
+                || expected.Ok != db.Ok || expected.Error != db.Error || expected.Bytes != db.Bytes || expected.Sha256 != db.Sha256)
+            {
+                return false;
+            }
+            remaining -= db.Bytes.Value;
+        }
+        return true;
     }
 
     internal void Check(TarMember member)
@@ -137,7 +226,7 @@ public abstract class TarFeedStream : Stream, ITarSink
         _snapshot = snapshot;
         try
         {
-            _isolated = new IsolatedTarParser(new CheckedSink(snapshot, this), snapshot.Root, token);
+            _isolated = new IsolatedTarParser(new CheckedSink(snapshot, this), snapshot.Selection, token);
             if (snapshot.Digest is not null)
             {
                 _rawHash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);

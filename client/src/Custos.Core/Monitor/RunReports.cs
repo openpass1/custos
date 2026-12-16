@@ -108,6 +108,7 @@ public static class RunReports
             Messages.SnapshotChanged, Messages.SnapshotUnsupported, Messages.SnapshotNoSpace, Messages.SnapshotNativeNoSpace,
             Messages.SnapshotCreation, Messages.SnapshotLvmLost, Messages.SnapshotCleanup, Messages.SnapshotRead,
             Messages.SnapshotInterrupted, Messages.SnapshotTransfer, Messages.SnapshotTimeout, Messages.SnapshotUnsafe,
+            Messages.SnapshotMixedVolumes, Messages.SnapshotDatabaseFailed,
             Messages.SnapshotUnconfirmed, Messages.SnapshotDeadline, Messages.SnapshotLimit, Messages.SnapshotInvalid,
         ];
         report.ErrorMessage = Array.Find(reasons, text => text == record.ErrorMessage) ?? Messages.HelperCheckLog;

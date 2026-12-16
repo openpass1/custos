@@ -166,7 +166,7 @@ public sealed class WorkspaceDatabaseLabTests
         }
     }
 
-    private static async Task<string> SqlAsync(string engine, string database, ReadOnlyMemory<byte> sql, CancellationToken token)
+    internal static async Task<string> SqlAsync(string engine, string database, ReadOnlyMemory<byte> sql, CancellationToken token)
     {
         var start = new ProcessStartInfo(engine switch
         {
