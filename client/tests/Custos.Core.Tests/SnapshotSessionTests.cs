@@ -323,6 +323,7 @@ public sealed class SnapshotSessionTests : IDisposable
             Assert.True(failed.Status == RunStatuses.Error, Log());
             if (failure != "missing-folder")
             {
+                Assert.Equal(2, _peer.Commands.Count);
                 Assert.DoesNotContain(SnapshotWire.Command, _peer.Commands);
                 Assert.Contains(Messages.SnapshotDatabaseFailed, Log(), StringComparison.Ordinal);
             }
@@ -360,6 +361,43 @@ public sealed class SnapshotSessionTests : IDisposable
         Assert.Equal(RunStatuses.Aborted, Run(grant, stop.Token).Status);
         Assert.Equal(2, _peer.Commands.Count);
         Assert.Equal(previous, Assert.Single(Sets()).Header.RunId);
+    }
+
+    [Theory]
+    [InlineData(ArchiveFormats.None, false)]
+    [InlineData(ArchiveFormats.Zip, false)]
+    [InlineData(ArchiveFormats.None, true)]
+    [InlineData(ArchiveFormats.Zip, true)]
+    public void A_single_root_can_be_extended_by_only_a_database_or_only_an_exclusion(string format, bool withDatabase)
+    {
+        _task.Archive.Format = format;
+        var scope = withDatabase
+            ? new SnapshotScope(["/srv/site"], [], DbEngines.MariaDb, 3306, ["shop"])
+            : new SnapshotScope(["/srv/site"], ["/srv/site/cache"], "", 0, []);
+        var grant = SnapshotGrant.Approve(_task, _seed, "/srv", "site", Policy, 1_000_000, TimeSpan.FromSeconds(30),
+            scope: scope, databaseIds: withDatabase ? [new string('b', 64)] : []);
+        SetReplies(grant, []);
+        var serve = _peer.OnStart!;
+        _peer.OnStart = token =>
+        {
+            serve(token);
+            if (_peer.Commands[^1] == SnapshotWire.Command)
+            {
+                _peer.Bytes = Frame(_id);
+            }
+        };
+        var first = Run(grant);
+        Assert.True(first.Status == RunStatuses.Success, Log());
+        var set = Assert.Single(Sets());
+        Assert.Equal(withDatabase ? 1 : 0, set.Header.Remote!.SnapshotDatabaseCount);
+        string folder = _temp.Combine("restored");
+        var restore = new RestoreEngine(_log).Run(new RestoreRequest
+        {
+            Sets = [set], Set = set, TargetFolder = folder, Access = new ArchiveAccess(_platform.Archives, null),
+        }, TestContext.Current.CancellationToken);
+        Assert.True(restore.Status == RunStatuses.Success, Log());
+        Assert.True(File.Exists(Path.Combine(folder, "site.tar")));
+        Assert.Equal(withDatabase, File.Exists(Path.Combine(folder, "db", "mariadb", "shop.sql")));
     }
 
     [Fact]

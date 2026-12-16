@@ -335,6 +335,12 @@ public sealed partial class BackupEngine
             _progress.CurrentFile = ArchivePaths.ToWindows(dump.File!);
         }
 
+        // An SSH snapshot is one indivisible set. Do not start another export after a failed
+        // dump, even when its transport receipt was valid but the SQL end marker was missing.
+        if (run.Request.Snapshot is not null && run.DbErrors != 0)
+        {
+            throw new BackupException(Messages.SnapshotDatabaseFailed);
+        }
         Report(force: true);
         run.Request.SnapshotGuard?.Invoke();
         try

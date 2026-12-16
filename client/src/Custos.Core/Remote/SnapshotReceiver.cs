@@ -182,7 +182,8 @@ internal static class SnapshotReceiver
             if (extended || Roots.Count > 1 || relativeExcludes.Length > 0)
             {
                 var scope = new SnapshotScope([.. Roots.Select(r => "/" + r)], [.. relativeExcludes.Select(e => "/" + e)], "", 0, []);
-                scope.Validate(scope.Roots[0]);
+                // This is the file part only. SQL can be the sole reason for the extended grant.
+                scope.ValidateContents(scope.Roots[0]);
             }
             _excludes = [.. relativeExcludes.Select(Encoding.UTF8.GetBytes)];
 

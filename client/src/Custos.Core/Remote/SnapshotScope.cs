@@ -13,9 +13,18 @@ public sealed record SnapshotScope(string[] Roots, string[] Excludes, string Eng
 
     public void Validate(string root)
     {
+        // A single unfiltered root with no SQL must keep the original wire format.
+        if (Roots is { Length: 1 } && Excludes is { Length: 0 } && Databases is { Length: 0 })
+        {
+            throw new InvalidDataException("Invalid snapshot selection.");
+        }
+        ValidateContents(root);
+    }
+
+    internal void ValidateContents(string root)
+    {
         if (Roots is not { Length: >= 1 and <= 16 } || Roots[0] != root || Excludes is not { Length: <= 64 }
             || Databases is not { Length: <= 64 } || Engine is null
-            || Roots.Length == 1 && Excludes.Length == 0 && Databases.Length == 0
             || Roots.Any(path => !ValidPath(path, false))
             || Roots.Distinct(StringComparer.Ordinal).Count() != Roots.Length
             || Roots.Any(path => Roots.Any(parent => path.StartsWith(parent + "/", StringComparison.Ordinal)))
@@ -119,24 +128,6 @@ public sealed record SnapshotScope(string[] Roots, string[] Excludes, string Eng
 
     /// <summary>GNU tar anchored matching in the C locale. A wildcard never crosses a slash.
     /// A matching folder excludes its entire subtree.</summary>
-    public static bool Excluded(string relativePath, string[] relativeExcludes)
-    {
-        ArgumentNullException.ThrowIfNull(relativeExcludes);
-        if (relativeExcludes.Length == 0)
-        {
-            return false;
-        }
-        var path = Utf8.GetBytes(relativePath);
-        foreach (string mask in relativeExcludes)
-        {
-            if (Matches(path, Utf8.GetBytes(mask)))
-            {
-                return true;
-            }
-        }
-        return false;
-    }
-
     internal static bool Matches(ReadOnlySpan<byte> path, ReadOnlySpan<byte> pattern)
     {
         int p = 0, m = 0, star = -1, mark = -1;

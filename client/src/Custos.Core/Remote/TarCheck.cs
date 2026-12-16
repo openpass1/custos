@@ -147,6 +147,7 @@ internal sealed class SnapshotReplay
         if (now.SnapshotMethod is not ("lvm" or "btrfs" or "zfs")
             || before.SnapshotExcludes is null || now.SnapshotExcludes is not { Count: <= 64 }
             || !before.SnapshotExcludes.SequenceEqual(now.SnapshotExcludes, StringComparer.Ordinal)
+            || now.Roots.Count == 1 && now.SnapshotExcludes.Count == 0 && actual.Databases.Count == 0
             || now.SnapshotDatabaseCount is not (>= 0 and <= 64) || actual.Databases.Count != now.SnapshotDatabaseCount
             || before.Host != now.Host || before.ConfigSha256 != now.ConfigSha256)
         {
