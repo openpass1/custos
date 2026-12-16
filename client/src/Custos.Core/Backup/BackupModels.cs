@@ -8,10 +8,12 @@ public sealed class BackupRequest
     public required TaskDefinition Task { get; init; }
 
     // Trusted executor only. No server message, reference in a task or imported profile grants authority by itself.
-    internal Remote.SnapshotGrant? Snapshot { get; init; }
+    internal Remote.SnapshotGrant? Snapshot { get; set; }
 
     /// <summary>A one-use decision by this receiver. Never loaded from a task or SSH response.</summary>
-    internal Remote.SnapshotReview.Approval? SnapshotApproval { get; init; }
+    internal Remote.SnapshotReview.Approval? SnapshotApproval { get; set; }
+
+    internal Action? SnapshotGuard { get; set; }
 
     /// <summary>Separate immutable authority supplied by the approving agent, never by a profile.</summary>
     public ApplicationTargets? ApprovedTargets { get; init; }

@@ -8,6 +8,7 @@ use Custos\Domain\Agents;
 use Custos\Domain\Packages;
 use Custos\Domain\Snapshots;
 use Custos\Domain\TaskEdits;
+use Custos\Domain\Workspace;
 use Custos\Http\Response;
 use Custos\Http\Web\Controller;
 use Custos\Infra\Crypto;
@@ -81,6 +82,8 @@ final class AgentsController extends Controller
             'section' => 'agents',
             'agent' => $agent,
             'replaces' => $replaces,
+            'limited' => $agent['workspace_managed'] && !$this->user()['workspace_owner'],
+            'workspace' => (new Workspace($db))->access($agent, (int) $this->user()['id']),
             'groups' => $this->app->groups()->all(),
             'state' => $this->liveVars($agent['id']),
             'credentials' => json_decode((string) $agent['credentials'], true) ?: [],

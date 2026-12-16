@@ -102,7 +102,7 @@
   custos application help  анализ, согласование и проверка копий приложений
   custos profile help      проверка профилей и управление установленными редакциями
   custos snapshots         можно ли делать снимки томов заданий и что сделать, если нельзя
-  custos connect '&lt;строка&gt;'  подключиться по строке из панели управления
+  custos connect '&lt;строка&gt;'  подключиться по строке из панели управления (connect --help)
   custos disconnect        отключиться от панели управления
   custos version           версия
 
@@ -243,6 +243,28 @@ custos paths &lt;имя или ID задания&gt; --shorten on|off
   </data>
   <data name="CliConnectBadLine" xml:space="preserve">
     <value>неверная строка подключения (адрес#ключ#отпечаток). Скопируйте её заново из панели управления</value>
+  </data>
+  <data name="CliWorkspaceHelp" xml:space="preserve">
+    <value>custos connect '&lt;строка&gt;' [--workspace-root /srv/backup ... [--workspace-helper] | --workspace-off]
+Администратор может разрешить панели просмотр папок и проверку записи в пределах 8 существующих локальных каталогов. Управление Helper включается отдельно. Нужна строка с HTTPS и отпечатком панели. Повторное подключение к той же панели без параметров сохраняет ваш выбор. В этом режиме обычные команды на эту машину может отправлять только владелец панели.</value>
+  </data>
+  <data name="CliWorkspaceFolders" xml:space="preserve">
+    <value>Локально разрешены просмотр папок и проверка хранилищ. Обычные команды доступны только владельцу панели.</value>
+  </data>
+  <data name="CliWorkspaceHelper" xml:space="preserve">
+    <value>Локально разрешены просмотр папок, проверка хранилищ и управление Helper. Обычные команды доступны только владельцу панели.</value>
+  </data>
+  <data name="CliWorkspaceOff" xml:space="preserve">
+    <value>Локальное разрешение отозвано. Владелец может подтвердить возврат к обычному управлению в панели.</value>
+  </data>
+  <data name="CliWorkspaceSuspended" xml:space="preserve">
+    <value>Удалённое управление приостановлено. Посмотрите в custos connect --help, как выдать разрешение заново или отозвать его.</value>
+  </data>
+  <data name="CliWorkspaceNotApplied" xml:space="preserve">
+    <value>Служба не подтвердила запрошенное разрешение. Проверьте версию службы и подключение к панели.</value>
+  </data>
+  <data name="CliWorkspaceInvalid" xml:space="preserve">
+    <value>Проверьте HTTPS, отпечаток панели, разрешение на изменение заданий и наличие локальных папок с владельцем root, без символических ссылок и права записи для других пользователей.</value>
   </data>
   <data name="CliConnectPending" xml:space="preserve">
     <value>Подтвердите компьютер в разделе «Машины» панели управления, чтобы он получил задания.</value>

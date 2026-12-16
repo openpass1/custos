@@ -59,6 +59,7 @@ if ! "${packages[@]}"; then
 fi
 mkdir -p /opt/custos
 tar -xzf "$archive" -C /opt/custos
+test -x /opt/custos/custos-snapshot-parser
 /opt/custos/custos version
 
 export CUSTOS_DATA_DIR=/tmp/custos-data CUSTOS_SOCKET=/tmp/custos.sock

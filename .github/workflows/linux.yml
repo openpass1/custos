@@ -10,11 +10,15 @@ on:
     branches: [main]
     paths:
       - 'client/**'
+      - 'helper/v2/**'
+      - 'helper/tests/check_native_package.py'
       - 'helper/systemd/**'
       - '.github/workflows/linux.yml'
   pull_request:
     paths:
       - 'client/**'
+      - 'helper/v2/**'
+      - 'helper/tests/check_native_package.py'
       - 'helper/systemd/**'
       - '.github/workflows/linux.yml'
   workflow_dispatch:
@@ -76,6 +80,7 @@ jobs:
           lab="$RUNNER_TEMP/custos-helper-pilot"
           dotnet publish src/Custos.Helper -r linux-${{ matrix.arch }} --self-contained -c Release -o "$lab" \
             -p:PublishSingleFile=true -p:EnableCompressionInSingleFile=true -p:DebugType=None
+          python3 -I -S ../helper/tests/check_native_package.py "$lab/custos-helper"
           sudo mkdir -m 0700 /etc/custos /etc/custos/helper.d
           created_run=no
           cleanup_lab() {
@@ -134,6 +139,15 @@ jobs:
           cp artifacts-linux/native-${{ matrix.arch }}/7z.so tests/Custos.Linux.Tests/bin/Release/net11.0/
           dotnet test --project tests/Custos.Linux.Tests/Custos.Linux.Tests.csproj -c Release --no-build
 
+      - name: Validate the Linux workspace protocol against the panel
+        if: matrix.core
+        working-directory: client
+        env:
+          CUSTOS_PANEL_PROTOCOL: ${{ github.workspace }}/server/src/Domain/WorkspaceProtocol.php
+        run: |
+          php -r 'exit(extension_loaded("mbstring") ? 0 : 1);'
+          dotnet tests/Custos.Linux.Tests/bin/Release/net11.0/Custos.Linux.Tests.dll -class Custos.Linux.Tests.WorkspaceHelperTests -failSkips
+
       # As root the service mounts, and makes snapshots of volumes on loop disks: these tests must not be skipped here.
       - name: Test the agent as root
         working-directory: client
@@ -155,6 +169,8 @@ jobs:
             dotnet tests/Custos.Linux.Tests/bin/Release/net11.0/Custos.Linux.Tests.dll -class Custos.Linux.Tests.MixedFormatsLabTests -failSkips
 
       - name: Build the archive of the program
+        env:
+          CustosCheckInstalledParser: 'true'
         run: bash client/linux/build-linux.sh "$VERSION" ${{ matrix.arch }} client/artifacts-linux
 
       - name: Install it with install.sh
@@ -164,8 +180,9 @@ jobs:
           systemctl is-active custos
           systemctl is-enabled custos
           [ "$(custos version)" = "$VERSION" ]
+          python3 client/tests/check-installed-parser.py "$VERSION" /opt/custos/custos-snapshot-parser /var/log/custos
           # Nothing in the program may need a glibc newer than 2.28 (AlmaLinux 8, Debian 10).
-          newest=$(objdump -T /opt/custos/custos /opt/custos/7z.so /opt/custos/libe_sqlite3.so | grep -o 'GLIBC_[0-9.]*' | sed 's/GLIBC_//' | sort -uV | tail -n 1)
+          newest=$(objdump -T /opt/custos/custos /opt/custos/custos-snapshot-parser /opt/custos/7z.so /opt/custos/libe_sqlite3.so | grep -o 'GLIBC_[0-9.]*' | sed 's/GLIBC_//' | sort -uV | tail -n 1)
           echo "Newest glibc symbol: $newest"
           [ "$(printf '%s\n2.28\n' "$newest" | sort -V | tail -n 1)" = 2.28 ]
 

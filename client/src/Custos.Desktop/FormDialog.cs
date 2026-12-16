@@ -8,7 +8,12 @@ using Avalonia.Media;
 using Avalonia.Platform.Storage;
 using Custos.Gui;
 
+#if CUSTOS_MAC
+using Custos.Desktop;
+namespace Custos.Mac.Gui;
+#else
 namespace Custos.Desktop;
+#endif
 
 /// <summary>
 /// A dialog of the new window made of form pieces (Form.cs): the title, the pieces in a pane that scrolls when the
@@ -82,9 +87,11 @@ internal abstract class FormDialog : Window
                 Close();
             }
         };
-        Opened += (_, _) => TitleBar.Paint(this);
         ScreenFit.Keep(this);
+#if !CUSTOS_MAC
+        Opened += (_, _) => TitleBar.Paint(this);
         ActualThemeVariantChanged += (_, _) => TitleBar.Paint(this);
+#endif
         Closing += (_, e) => e.Cancel = _busy;
     }
 

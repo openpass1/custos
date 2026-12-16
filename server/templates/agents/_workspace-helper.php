@@ -1,0 +1,88 @@
+<?php
+use Custos\Domain\Agents;
+// Scoped operator decisions reference a prior operation. No confirmation secret or full task crosses the browser.
+$parent = ['parent' => $operation['id']];
+$input = $operation['payload']['helper'];
+$connections = $reply['connections'] ?? (isset($reply['connection']) ? [$reply['connection']] : []);
+?>
+<?php if ($action === 'connections' && !$connections): ?>
+    <p><?= e(t('workspace.no_connections')) ?></p>
+<?php endif ?>
+<?php if ($action === 'prepare'): ?>
+    <?php if ($fresh && isset($reply['install_block'])): ?>
+        <p><?= e(t('workspace.install_block')) ?></p>
+        <textarea id="workspace-install" class="mono" rows="8" readonly spellcheck="false" aria-label="<?= e(t('workspace.action.prepare')) ?>"><?= e($reply['install_block']) ?></textarea>
+        <button type="button" class="secondary" data-copy="workspace-install" data-copied="<?= e(t('common.copied')) ?>"><?= icon('copy') ?><?= e(t('common.copy')) ?></button>
+    <?php else: ?><p class="hint"><?= e(t('workspace.consumed')) ?></p><?php endif ?>
+<?php endif ?>
+
+<?php foreach ($connections as $connection): ?>
+    <?php $ref = ['connection_id' => $connection['id']]; ?>
+    <div class="workspace-connection">
+        <h3><?= e($connection['host'] . ':' . $connection['port']) ?> <?= badge($connection['confirmed'] ? 'ok' : 'muted',
+            t($connection['confirmed'] ? 'workspace.confirmed' : 'workspace.unconfirmed')) ?></h3>
+        <p><?= e(t('workspace.source')) ?> · <code><?= e($connection['root']) ?></code>
+            <?php if (!empty($connection['file_system'])): ?> · <?= e($connection['file_system']) ?> · <?= e($connection['mount'] ?? '') ?><?php endif ?></p>
+        <?php if (!empty($connection['host_key_sha256'])): ?><p><code><?= e($connection['host_key_sha256']) ?></code></p><?php endif ?>
+        <?php if (isset($connection['checked_utc'])): ?><p class="note"><?= e(t('workspace.checked', ['time' => fmt_time($connection['checked_utc'], true)])) ?></p><?php endif ?>
+        <?php if ($action !== 'plan'): ?>
+            <?php $test = $connection['confirmed'] ? 'test' : 'probe'; ?>
+            <?= $start($test, $ref) ?><?= $submit($test) ?>
+            <?php if ($connection['confirmed'] && $rights['check']): ?>
+                <details>
+                    <summary><?= e(t('workspace.new_task')) ?></summary>
+                    <p class="hint"><?= e(t('workspace.plan_hint')) ?></p>
+                    <?= $start('plan', $ref, 'stack') ?>
+                    <label><?= e(t('workspace.name')) ?> <input name="name" type="text" required maxlength="128"></label>
+                    <label><?= e(t('workspace.destination')) ?> <input name="destination" type="text" required maxlength="1024" placeholder="/srv/backup"></label>
+                    <label><?= e(t('workspace.hour', ['zone' => $agent['time_zone']])) ?>
+                        <select name="hour">
+                            <option value="-1"><?= e(t('workspace.manual')) ?></option>
+                            <?php if ($rights['run']): ?>
+                            <?php for ($hour = 0; $hour < 24; $hour++): ?><option value="<?= $hour ?>"><?= sprintf('%02d:00', $hour) ?></option><?php endfor ?>
+                            <?php endif ?>
+                        </select>
+                    </label>
+                    <?= $submit('plan') ?>
+                </details>
+            <?php endif ?>
+            <details>
+                <summary><?= e(t('workspace.action.revoke')) ?></summary>
+                <p><?= e(t('workspace.revoke_hint')) ?></p>
+                <?= $start('revoke', $ref) ?><?= $submit('revoke', 'danger') ?>
+            </details>
+        <?php endif ?>
+    </div>
+<?php endforeach ?>
+
+<?php if ($action === 'probe'): ?>
+    <?php if ($fresh && isset($reply['host_key_sha256'])): ?>
+        <p><?= e(t('workspace.verify_key')) ?></p>
+        <p><code><?= e($reply['host_key_sha256']) ?></code></p>
+        <?= $start('confirm', $parent) ?><?= $submit('confirm') ?>
+    <?php else: ?><p class="hint"><?= e(t('workspace.consumed')) ?></p><?php endif ?>
+<?php elseif ($action === 'plan' || $action === 'review'): ?>
+    <?php if ($action === 'plan'): ?>
+        <h3><?= e($reply['name']) ?></h3>
+        <p><?= e(t('workspace.destination')) ?> · <?= e(Agents::name($agent)) ?> · <code><?= e($reply['destination']) ?></code></p>
+        <p><?= e($reply['hour'] === -1 ? t('workspace.manual') : t('workspace.daily',
+            ['time' => sprintf('%02d:00', $reply['hour']), 'zone' => $agent['time_zone']])) ?></p>
+        <p><?= e(t('workspace.plan_hint')) ?></p>
+    <?php else: ?>
+        <?php $review = $reply['review']; ?>
+        <p><?= e(t('workspace.changes', ['added' => $review['added'], 'changed' => $review['changed'], 'removed' => $review['removed'],
+            'before' => fmt_bytes($review['previous_bytes']), 'after' => fmt_bytes($review['current_bytes'])])) ?></p>
+        <?php if ($review['rollback']): ?><p class="bad-text"><?= e(t('workspace.rollback')) ?></p><?php endif ?>
+        <?php if ($review['examples']): ?><ul><?php foreach ($review['examples'] as $example): ?><li><?= e($example) ?></li><?php endforeach ?></ul><?php endif ?>
+        <p><?= e(t('workspace.approve_hint')) ?></p>
+    <?php endif ?>
+    <?php if ($fresh && isset($reply['confirmation'])): ?>
+        <?php $next = $action === 'plan' ? 'save' : 'approve'; ?>
+        <?= $start($next, $parent) ?><?= $submit($next) ?>
+    <?php else: ?><p class="hint"><?= e(t('workspace.consumed')) ?></p><?php endif ?>
+<?php elseif ($action === 'revoke'): ?>
+    <p><?= e(t('workspace.revoked')) ?></p>
+<?php elseif ($action === 'save' || $action === 'run' || $action === 'approve'): ?>
+    <p><?= e(t('workspace.complete.' . $action)) ?></p>
+    <a class="button-link" href="<?= e(url($machine . '/tasks/' . ($reply['task_id'] ?? $input['task_id']))) ?>"><?= e(t('workspace.open_task')) ?></a>
+<?php endif ?>

@@ -246,7 +246,7 @@ final class Install
 
           mkdir "$work/setup"
           tar -xzf "$work/custos.tar.gz" -C "$work/setup" ./install.sh 2> /dev/null || tar -xzf "$work/custos.tar.gz" -C "$work/setup" install.sh
-          bash "$work/setup/install.sh" --archive "$work/custos.tar.gz" "$line" < /dev/null
+          bash "$work/setup/install.sh" --archive "$work/custos.tar.gz" "$line" "$@" < /dev/null
           say "A new machine waits for approval on the site: $site/agents" "Новая машина ждёт одобрения на сайте: $site/agents"
         }
 

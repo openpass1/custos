@@ -11,6 +11,7 @@ use Custos\Domain\Input;
 use Custos\Domain\InvalidInput;
 use Custos\Domain\Monitor;
 use Custos\Domain\Packages;
+use Custos\Domain\WorkspaceProtocol;
 use Custos\Http\Request;
 use Custos\Http\Response;
 use Custos\Infra\Cidr;
@@ -158,7 +159,7 @@ final class AgentApi
                 'runProgress' => $this->ok(fn() => $this->app->reports()->progress($agent['id'], $input)),
                 'runFinish' => $this->ok(fn() => $this->app->reports()->finish($agent['id'], $input)),
                 'runLog' => $this->ok(fn() => $this->app->reports()->log($agent['id'], $params[0], $input)),
-                'commandResult' => $this->ok(fn() => $this->app->commands()->result($agent['id'], $params[0], $input)),
+                'commandResult' => $this->ok(fn() => $this->app->commands()->result($agent['id'], $params[0], $input, $request->https)),
                 'inventory' => $this->ok(fn() => $this->app->reports()->inventory($agent['id'], $input)),
                 // Each edition downloads the packages of its own kind (A.10).
                 'downloadUpdate' => $this->package(Packages::agentKind($agent), $params[0], $agent),
@@ -266,6 +267,8 @@ final class AgentApi
             'remote_restore' => $in->bool('remote_restore', true) ?? false,
             'schedule_edit' => $in->bool('schedule_edit', true) ?? false,
             'task_path_checks' => Agents::readPathChecks($in),
+            'workspace' => $request->https ? WorkspaceProtocol::capabilities($in->raw('workspace')) : null,
+            'workspace_revoked' => $request->https && !$in->has('workspace') && $in->raw('workspace_revoked') === true,
             'application_version' => $in->int('application_version', true) ?? 0,
             'application_checks' => ApplicationTasks::readChecks($in),
             'config_revision' => $in->int('config_revision', true),
@@ -297,7 +300,7 @@ final class AgentApi
             ...($approved && ApplicationTasks::version($hb) === 1
                 ? ['carbonio_version' => 1, 'profile_version' => ApplicationTasks::PROFILE_VERSION] : []),
             'commands' => $approved ? $this->app->commands()->deliver(
-                $agent['id'], Agents::isLinux($hb) && $hb['remote_restore'], $hb['schedule_edit'], $hb['edition'], ApplicationTasks::version($hb)
+                $agent['id'], Agents::isLinux($hb) && $hb['remote_restore'], $hb['schedule_edit'], $hb['edition'], ApplicationTasks::version($hb), $hb['workspace']
             ) : [],
         ]);
     }

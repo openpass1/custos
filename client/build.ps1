@@ -4,7 +4,8 @@
 
 .DESCRIPTION
     Needs: .NET 11 SDK, Inno Setup 6.3 or newer. The standard installer and update ZIP include the .NET runtime. The legacy
-    installer downloads its .NET 6 Desktop Runtime once into installer\redist.
+    installer downloads its .NET 6 Desktop Runtime once into installer\redist. Standard builds of the isolated
+    snapshot reader also require the Visual Studio Desktop development with C++ workload for Native AOT.
 
     7z.dll comes from the exact 7-Zip build named in installer\7-zip.json, never from the 7-Zip installed on this
     machine: its x64 installer and 7zr.exe are downloaded once from github.com/ip7z/7zip into
@@ -100,7 +101,7 @@ $SevenZipPin = Join-Path (Join-Path $Root 'installer') '7-zip.json'
 $Programs = @('Custos.Service', $Window, 'Custos.Updater')
 $OwnFiles = @('Custos.exe', 'Custos.dll', 'CustosService.exe', 'CustosService.dll',
               'Custos.Updater.exe', 'Custos.Updater.dll', 'Custos.Core.dll')
-if (-not $Legacy) { $OwnFiles += 'Custos.Desktop.dll' }
+if (-not $Legacy) { $OwnFiles += @('Custos.Desktop.dll', 'custos-snapshot-parser.exe') }
 # The protocol of the monitoring server the programs speak (MonitorClient.ProtocolVersion); goes into manifest.json.
 $MinProtocol = 1
 
@@ -303,7 +304,7 @@ function Merge-Published([string] $From, [string] $To) {
     }
 }
 
-# Publishes the three programs with $ProgramVersion into $Folder, with 7z.dll, the notices and the GPL text (LICENSE.txt),
+# Publishes the programs with $ProgramVersion into $Folder, with 7z.dll, the notices and the GPL text (LICENSE.txt),
 # and signs them. Each program is published into a folder of its own first, then merged (Merge-Published).
 function Publish-Programs([string] $ProgramVersion, [string] $Folder, [string] $SevenZipFolder) {
     New-Item -ItemType Directory -Path $Folder -Force | Out-Null
@@ -320,6 +321,14 @@ function Publish-Programs([string] $ProgramVersion, [string] $Folder, [string] $
         }
         Invoke-Native 'dotnet' $arguments
         Merge-Published $out $Folder
+    }
+    if (-not $Legacy) {
+        # The sandbox requires the Native AOT entry point, with no desktop CLR or OLE32 bootstrap.
+        $readerProject = Join-Path $Root 'src\Custos.SnapshotParser\Custos.SnapshotParser.csproj'
+        $readerOutput = Join-Path $staging 'Custos.SnapshotParser'
+        Invoke-Native 'dotnet' @('publish', $readerProject, '-c', $Configuration, '-r', 'win-x64',
+            '-p:PublishAot=true', '-p:DebugType=none', "-p:Version=$ProgramVersion", '-o', $readerOutput)
+        Copy-Item (Join-Path $readerOutput 'custos-snapshot-parser.exe') $Folder
     }
     Remove-Item $staging -Recurse -Force
     Copy-Item (Join-Path $SevenZipFolder '7z.dll') $Folder

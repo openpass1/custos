@@ -57,5 +57,5 @@ def boot(command, attempt, expected):
 
 
 if __name__ == "__main__":
-    boot(sys.argv[1:], 1, ["BOOT", "STARTED", "ORPHANED"])
+    boot(sys.argv[1:], 1, ["BOOT", "STARTED", "INSTALLED", "INSPECTED", "ORPHANED"])
     boot(sys.argv[1:], 2, ["BOOT", "REBOOTED", "RECOVERED", "PASSED"])

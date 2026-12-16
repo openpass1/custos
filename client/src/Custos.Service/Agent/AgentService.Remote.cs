@@ -41,6 +41,11 @@ internal sealed partial class AgentService
         ArgumentNullException.ThrowIfNull(request);
         var source = request.Source;
         var result = new RemoteTestResult();
+        if (source.SnapshotGrantId is not null || source.CredentialId is { } credential && _config.IsSnapshotKey(credential))
+        {
+            result.Error = Messages.SnapshotRequired;
+            return result;
+        }
         if (string.IsNullOrWhiteSpace(source.Host))
         {
             result.Error = Messages.ConfigSshHostRequired;

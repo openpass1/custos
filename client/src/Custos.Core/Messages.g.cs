@@ -1220,6 +1220,33 @@ static partial class Messages
     /// <summary>The isolated archive reader is unavailable or stopped responding. No new backup was accepted.</summary>
     public static string SnapshotIsolation => Get(nameof(SnapshotIsolation));
 
+    /// <summary>The connection list is full. Revoke unused permissions before creating a new one.</summary>
+    public static string HelperRegistryFull => Get(nameof(HelperRegistryFull));
+
+    /// <summary>The permission or task has changed, or the confirmation expired. Check the plan again.</summary>
+    public static string HelperPlanExpired => Get(nameof(HelperPlanExpired));
+
+    /// <summary>The task is running or already queued.</summary>
+    public static string HelperBusy => Get(nameof(HelperBusy));
+
+    /// <summary>Check the folder, release, signing key fingerprint, snapshot reserve and timeout.</summary>
+    public static string HelperParameters => Get(nameof(HelperParameters));
+
+    /// <summary>There are no pending changes to review. After a restart, run the task again to compare the data.</summary>
+    public static string HelperNoReview => Get(nameof(HelperNoReview));
+
+    /// <summary>The connection was revoked on this computer. Remove its public key separately on the source server.</summary>
+    public static string HelperRevoked => Get(nameof(HelperRevoked));
+
+    /// <summary>Helper 2.0 tasks and keys belong to this computer. Select other tasks for transfer and set up Helper again ...</summary>
+    public static string HelperLocalOnly => Get(nameof(HelperLocalOnly));
+
+    /// <summary>To test the Helper 2.0 connection, open the source in the task editor.</summary>
+    public static string HelperCheckConnection => Get(nameof(HelperCheckConnection));
+
+    /// <summary>Check the run log on the computer that ran the backup.</summary>
+    public static string HelperCheckLog => Get(nameof(HelperCheckLog));
+
     /// <summary>The source has changed substantially. Review and approve the changes on the receiving computer before retry...</summary>
     public static string SnapshotReviewRequired => Get(nameof(SnapshotReviewRequired));
 

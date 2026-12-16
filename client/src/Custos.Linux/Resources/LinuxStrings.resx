@@ -102,7 +102,7 @@ Usage:
   custos application help  inspect, review, approve or check an application backup
   custos profile help      check profiles offline and manage installed revisions
   custos snapshots         whether the volumes of the tasks can have snapshots, and what to do if not
-  custos connect '&lt;line&gt;'  connect using the connection line from the Control Panel
+  custos connect '&lt;line&gt;'  connect using the connection line from the Control Panel (connect --help)
   custos disconnect        disconnect from the Control Panel
   custos version           the version
 
@@ -243,6 +243,28 @@ custos paths &lt;task name or ID&gt; --shorten on|off
   </data>
   <data name="CliConnectBadLine" xml:space="preserve">
     <value>invalid connection line (address#key#fingerprint). Copy it again from the Control Panel</value>
+  </data>
+  <data name="CliWorkspaceHelp" xml:space="preserve">
+    <value>custos connect '&lt;line&gt;' [--workspace-root /srv/backup ... [--workspace-helper] | --workspace-off]
+An administrator can allow the panel to list folders and test writes under up to 8 existing local roots. Helper management requires its own option. The line must include HTTPS and the panel fingerprint. A plain reconnect to the same panel keeps your choice. When enabled, only the panel owner can send ordinary management commands to this machine.</value>
+  </data>
+  <data name="CliWorkspaceFolders" xml:space="preserve">
+    <value>Local permission granted for folder browsing and storage checks. Only the panel owner can issue ordinary commands.</value>
+  </data>
+  <data name="CliWorkspaceHelper" xml:space="preserve">
+    <value>Local permission granted for folders, storage checks and Helper. Only the panel owner can issue ordinary commands.</value>
+  </data>
+  <data name="CliWorkspaceOff" xml:space="preserve">
+    <value>Local permission revoked. The owner can confirm the return to ordinary management in the panel.</value>
+  </data>
+  <data name="CliWorkspaceSuspended" xml:space="preserve">
+    <value>Remote management suspended. Use custos connect --help to renew or revoke local permission.</value>
+  </data>
+  <data name="CliWorkspaceNotApplied" xml:space="preserve">
+    <value>The service did not confirm the requested permission. Check the service version and the connection.</value>
+  </data>
+  <data name="CliWorkspaceInvalid" xml:space="preserve">
+    <value>Verify HTTPS, the panel fingerprint, permission to edit tasks and existing local folders owned by root, without symbolic links or write access for others.</value>
   </data>
   <data name="CliConnectPending" xml:space="preserve">
     <value>Approve the computer under Machines in the Control Panel so it can receive tasks.</value>

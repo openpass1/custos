@@ -225,6 +225,7 @@ public sealed partial class BackupEngine
                     VerifyNewArchive(run, target);
                 }
 
+                run.Request.SnapshotGuard?.Invoke();
                 _diagnostics?.Stage("publish_archive");
                 // The last volume first: until the first one has its name, the others are no archive to anybody.
                 for (int i = target.Writers.Count - 1; i >= 0; i--)

@@ -1,6 +1,7 @@
 <Window xmlns="https://github.com/avaloniaui"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:p="using:Custos.Mac.Gui"
+        xmlns:d="using:Custos.Desktop"
         xmlns:g="using:Custos.Gui"
         x:Class="Custos.Mac.Gui.MainWindow"
         x:ClassModifier="internal"
@@ -243,6 +244,10 @@
                       <TextBlock Grid.Column="1" Margin="10,1,0,0" Classes="small" Text="{Binding Error}" TextWrapping="Wrap" />
                     </Grid>
                   </Border>
+                  <Button Theme="{StaticResource TextButton}" Content="{x:Static d:DesktopStrings.SnapshotMigrate}"
+                          IsVisible="{Binding CanMigrateSnapshot}" Click="OnMigrateSnapshot" />
+                  <Button Theme="{StaticResource TextButton}" Content="{x:Static d:DesktopStrings.SnapshotReview}"
+                          IsVisible="{Binding CanReviewSnapshot}" Click="OnReviewSnapshot" />
                   <StackPanel IsVisible="{Binding HasPathCheck}" Spacing="4" Margin="0,6,0,0">
                     <TextBlock Classes="key" Text="{x:Static p:MacStrings.PathCheckTitle}" />
                     <Grid ColumnDefinitions="Auto,*">

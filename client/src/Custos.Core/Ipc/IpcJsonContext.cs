@@ -42,6 +42,8 @@ namespace Custos.Core.Ipc;
 [JsonSerializable(typeof(DbFindResult))]
 [JsonSerializable(typeof(DbTestRequest))]
 [JsonSerializable(typeof(DbTestResult))]
+[JsonSerializable(typeof(HelperRequest))]
+[JsonSerializable(typeof(HelperResult))]
 [JsonSerializable(typeof(RemoteKeyRequest))]
 [JsonSerializable(typeof(RemoteTestRequest))]
 [JsonSerializable(typeof(RemoteTestResult))]

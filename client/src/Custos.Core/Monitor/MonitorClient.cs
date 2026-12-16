@@ -159,12 +159,14 @@ public sealed class MonitorClient : IDisposable
             && Uri.Compare(new Uri(normalizedFirst), new Uri(normalizedSecond), UriComponents.AbsoluteUri, UriFormat.UriEscaped, StringComparison.Ordinal) == 0);
 
     /// <summary>A signed request; the answer is checked against <paramref name="serverKey"/>.</summary>
-    public async Task<MonitorAnswer> CallAsync(string serverUrl, string method, string path, byte[]? body, string agentId, RSA agentKey, RSA? serverKey, CancellationToken cancellationToken)
+    public async Task<MonitorAnswer> CallAsync(string serverUrl, string method, string path, byte[]? body, string agentId, RSA agentKey,
+        RSA? serverKey, CancellationToken cancellationToken, bool allowRedirects = true)
     {
         string nonce = MonitorCrypto.NewNonce();
         using var request = BuildRequest(serverUrl, method, path, body ?? [], nonce, agentKey);
         request.Headers.Add("X-Custos-Agent", agentId);
-        return await SendAsync(request, nonce, serverKey, cancellationToken).ConfigureAwait(false);
+        var (status, headers, response, transportError) = await ExchangeAsync(request, cancellationToken, allowRedirects).ConfigureAwait(false);
+        return status == 0 ? new MonitorAnswer { Status = 0, TransportError = transportError } : Checked(status, headers, response, nonce, serverKey);
     }
 
     /// <summary>
@@ -314,25 +316,22 @@ public sealed class MonitorClient : IDisposable
         return request;
     }
 
-    private async Task<MonitorAnswer> SendAsync(HttpRequestMessage request, string nonce, RSA? serverKey, CancellationToken cancellationToken)
-    {
-        var (status, headers, body, transportError) = await ExchangeAsync(request, cancellationToken).ConfigureAwait(false);
-        return status == 0 ? new MonitorAnswer { Status = 0, TransportError = transportError } : Checked(status, headers, body, nonce, serverKey);
-    }
-
     private static MonitorAnswer Checked(int status, Dictionary<string, string> headers, byte[] body, string nonce, RSA? serverKey)
     {
         bool signed = MonitorCrypto.Verify(serverKey, MonitorCrypto.ResponseString(status, Header(headers, "X-Custos-Time"), nonce, body), Header(headers, "X-Custos-Signature"));
         return new MonitorAnswer { Status = status, Body = body, Authentic = signed, ErrorBody = status == 200 ? null : MonitorAnswer.ParseError(body) };
     }
 
-    private async Task<(int Status, Dictionary<string, string> Headers, byte[] Body, string? Error)> ExchangeAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+    private async Task<(int Status, Dictionary<string, string> Headers, byte[] Body, string? Error)> ExchangeAsync(
+        HttpRequestMessage request, CancellationToken cancellationToken, bool allowRedirects = true)
     {
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         timeout.CancelAfter(RequestTimeout);
         try
         {
-            using var response = await _http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, timeout.Token).ConfigureAwait(false);
+            // The body of a private workspace operation may never be replayed to a redirect target.
+            using var direct = !allowRedirects && _usesDefaultHandler ? NewClient(DefaultHandler(allowRedirects: false)) : null;
+            using var response = await (direct ?? _http).SendAsync(request, HttpCompletionOption.ResponseHeadersRead, timeout.Token).ConfigureAwait(false);
             byte[] body = await ReadLimitedAsync(response.Content, MaxAnswerBytes, timeout.Token).ConfigureAwait(false);
             return ((int)response.StatusCode, Headers(response), body, null);
         }

@@ -49,6 +49,7 @@ mkdir -p "$stage/DEBIAN" "$stage/usr/bin" "$payload/agent" "$payload/gui" "$doc"
 tar -xzf "$work/custos-linux-$arch.tar.gz" -C "$payload/agent"
 tar -xzf "$work/$gui.tar.gz" -C "$payload/gui" --strip-components=1
 test -x "$payload/agent/custos"
+test -x "$payload/agent/custos-snapshot-parser"
 test -x "$payload/gui/custos-gui"
 rm -- "$payload/agent/install.sh" "$payload/agent/uninstall.sh" "$payload/agent/custos.service"
 rm -- "$payload/gui/add-menu-entry.sh" "$payload/gui/README.md" "$payload/gui/README.ru.md"

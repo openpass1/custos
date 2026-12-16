@@ -17,7 +17,7 @@ $check = $application ? ApplicationTasks::check($agent, $task) : null;
 $taskUrl = '/agents/' . $agent['id'] . '/tasks/' . $task['id'];
 $isNew = !empty($task['new']);
 $approved = $agent['status'] === 'approved';
-$editable = !TaskEdits::remoteEditOff($agent);
+$editable = ordinary_controls($agent) && !TaskEdits::remoteEditOff($agent);
 $canSave = $editable && TaskForm::editError($def, $agent['edition'] ?? '') === null;
 $running = in_array($task['status'], ['running', 'paused'], true);
 // A button that sends a command to the task, with a question first when given.
@@ -51,7 +51,9 @@ $command = function (string $action, string $class, string $iconName, ?string $c
         <?php foreach (array_diff($task['flags'], [$task['status'], 'ok', 'never', 'disabled']) as $flag): ?><?= badge($flag) ?><?php endforeach ?>
         <?php if (!empty($task['deleted'])): ?><?= badge('deleted', t('tasks.deleted')) ?><?php endif ?>
     </h1>
-    <?php if ($approved && empty($task['deleted']) && !ApplicationTasks::localOnly($task)): ?>
+    <?php if ($workspace && $workspace['rights']['run'] && empty($task['deleted'])): ?>
+        <a class="button-link" href="<?= e(url('/agents/' . $agent['id'] . '/workspace')) ?>#helper-<?= e($task['id']) ?>"><?= icon('server') ?><?= e(t('workspace.tasks')) ?></a>
+    <?php elseif ($approved && ordinary_controls($agent) && empty($task['deleted']) && !ApplicationTasks::localOnly($task)): ?>
         <div class="page-tools">
             <?php if (!$isNew): ?>
                 <?php if ($running): ?>
@@ -139,7 +141,7 @@ $command = function (string $action, string $class, string $iconName, ?string $c
 
     <?php if ($application): ?>
         <?php include __DIR__ . '/_application.php' ?>
-    <?php else: ?>
+    <?php elseif (!isset($def['workspace_helper'])): ?>
         <?php include __DIR__ . '/_path-check.php' ?>
     <?php endif ?>
 </div>

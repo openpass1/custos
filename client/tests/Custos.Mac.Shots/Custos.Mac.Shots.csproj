@@ -10,6 +10,7 @@
     <OutputType>Exe</OutputType>
     <AssemblyName>CustosMacShots</AssemblyName>
     <RootNamespace>Custos.Mac.Shots</RootNamespace>
+    <DefineConstants>$(DefineConstants);CUSTOS_MAC</DefineConstants>
     <IsPackable>false</IsPackable>
     <PlatformTarget>AnyCPU</PlatformTarget>
     <NoWarn>$(NoWarn);CA1416</NoWarn>
@@ -21,6 +22,7 @@
 
   <ItemGroup>
     <PackageReference Include="Avalonia.Headless" />
+    <Compile Include="..\Custos.Desktop.Shots\SnapshotFormCheck.cs" Link="SnapshotFormCheck.cs" />
   </ItemGroup>
 
 </Project>

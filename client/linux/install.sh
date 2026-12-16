@@ -4,6 +4,8 @@
 #
 #   bash install.sh ['<connection line>'] [--archive custos-linux-x64.tar.gz | --url <address of the archive>]
 #
+# Optional local grant after the line: --workspace-root /srv/backup (repeat for more folders)
+# and --workspace-helper to also allow Helper. Requires HTTPS and a fingerprint. Revoke with --workspace-off.
 # The connection line (address#key#fingerprint, from the CUSTOS Control Panel) connects the agent to the panel; without it the
 # agent works on its own until «custos connect '<line>'». Without --archive or --url the archive of this processor is
 # downloaded from the newest release of CUSTOS on GitHub. Settings, the database and the logs (/var/lib/custos,
@@ -28,17 +30,39 @@ line=""
 archive=""
 url=""
 packages_only=false
+workspace=()
+workspace_roots=0
+workspace_helper=false
+workspace_off=false
 while [ $# -gt 0 ]; do
   case "$1" in
+    --workspace-root)
+      [[ ${2:-} == /* && $2 != / && -d $2 ]] || fail "expected an existing absolute folder" "нужна существующая папка с абсолютным путём"
+      workspace_roots=$((workspace_roots + 1))
+      workspace+=("$1" "$2"); shift 2 ;;
+    --workspace-helper)
+      $workspace_helper && fail "duplicate --workspace-helper" "параметр --workspace-helper указан повторно"
+      workspace_helper=true; workspace+=("$1"); shift ;;
+    --workspace-off) workspace_off=true; workspace+=("$1"); shift ;;
     --archive) archive=${2:?}; shift 2 ;;
     --url) url=${2:?}; shift 2 ;;
     --packages-only) packages_only=true; shift ;;
-    -h|--help) sed -n '2,14p' "$0"; exit 0 ;;
+    -h|--help) sed -n '2,16p' "$0"; exit 0 ;;
     -*) fail "unknown option $1" "неизвестный параметр $1" ;;
     *) line=$1; shift ;;
   esac
 done
 
+if [ "${#workspace[@]}" -ne 0 ]; then
+  if $packages_only || [[ ! $line =~ ^[Hh][Tt][Tt][Pp][Ss]://[^#]+#[^#]+#[^#]+$ ]]; then
+    fail "workspace options need an HTTPS connection line with a fingerprint" "для прав управления нужна строка HTTPS с отпечатком панели"
+  fi
+  if $workspace_off; then
+    [ "${#workspace[@]}" = 1 ] || fail "--workspace-off must be used alone" "укажите --workspace-off отдельно"
+  elif (( workspace_roots < 1 || workspace_roots > 8 )); then
+    fail "select one to eight local roots" "выберите от одного до восьми локальных каталогов"
+  fi
+fi
 [ "$(id -u)" = 0 ] || fail "run it as root (sudo)" "запустите от root (через sudo)"
 [ "$(uname -s)" = Linux ] || fail "this is not Linux" "это не Linux"
 $packages_only || [ -d /run/systemd/system ] || fail "systemd is not running here; CUSTOS runs as a systemd service" \
@@ -152,6 +176,13 @@ mkdir "$work/new"
 tar -xzf "$archive" -C "$work/new"
 [ -x "$work/new/custos" ] && [ -s "$work/new/custos.service" ] ||
   fail "$archive is not CUSTOS for Linux" "$archive — это не CUSTOS для Linux"
+# Older archives predate the isolated reader. If present it must be a regular executable.
+reader="$work/new/custos-snapshot-parser"
+if [ -e "$reader" ] || [ -L "$reader" ]; then
+  [ -f "$reader" ] && [ ! -L "$reader" ] && [ -x "$reader" ] ||
+    fail "invalid snapshot reader in $archive" "неверный модуль чтения снимков в $archive"
+  chmod 755 "$reader"
+fi
 if ! version=$("$work/new/custos" version 2>&1); then
   fail "the program does not start here: $(echo "$version" | head -n 3)" "программа здесь не запускается: $(echo "$version" | head -n 3)"
 fi
@@ -202,11 +233,15 @@ installed=true
 
 # SELinux (RHEL and its kin): the program must be one systemd may start.
 if command -v selinuxenabled > /dev/null && selinuxenabled; then
+  executables=("$program/custos")
+  if [ -x "$program/custos-snapshot-parser" ]; then executables+=("$program/custos-snapshot-parser"); fi
   if command -v semanage > /dev/null; then
-    semanage fcontext -a -t bin_t "$program/custos" 2> /dev/null || semanage fcontext -m -t bin_t "$program/custos" 2> /dev/null || true
+    for executable in "${executables[@]}"; do
+      semanage fcontext -a -t bin_t "$executable" 2> /dev/null || semanage fcontext -m -t bin_t "$executable" 2> /dev/null || true
+    done
   fi
   restorecon -RF "$program" 2> /dev/null || true
-  chcon -t bin_t "$program/custos" 2> /dev/null || true
+  chcon -t bin_t "${executables[@]}" 2> /dev/null || true
 fi
 
 cp "$program/custos.service" "$unit"
@@ -232,7 +267,11 @@ rm -rf "$work" "$swap"
 say "CUSTOS $version is installed: the service custos runs." "CUSTOS $version установлен, служба custos работает."
 
 if [ -n "$line" ]; then
-  "$command_link" connect "$line" || true
+  if [ "${#workspace[@]}" -gt 0 ]; then
+    "$command_link" connect "$line" "${workspace[@]}"
+  else
+    "$command_link" connect "$line" || true
+  fi
 fi
 
 say "

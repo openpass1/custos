@@ -251,6 +251,10 @@ internal sealed partial class MainWindow : Window
 
     private void OnTest(object? sender, RoutedEventArgs e) => Safe.Run(_actions.TestAsync, ShowProblem);
 
+    private void OnMigrateSnapshot(object? sender, RoutedEventArgs e) => Safe.Run(_actions.MigrateSnapshotAsync, ShowProblem);
+
+    private void OnReviewSnapshot(object? sender, RoutedEventArgs e) => Safe.Run(_actions.ReviewSnapshotAsync, ShowProblem);
+
     private void OnPathArchive(object? sender, RoutedEventArgs e) => Safe.Run(_actions.ConfigureArchiveAsync, ShowProblem);
 
     private void OnPathSettings(object? sender, RoutedEventArgs e) => Safe.Run(_actions.ConfigurePathsAsync, ShowProblem);

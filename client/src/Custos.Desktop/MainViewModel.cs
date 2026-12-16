@@ -429,6 +429,7 @@ internal sealed class MainViewModel : Observable, IDisposable
     /// <summary>The rows selected in the list (Ctrl, Shift, Ctrl+A); the first one is <see cref="SelectedTask"/>.</summary>
     public void Select(IReadOnlyList<TaskRow> rows)
     {
+        bool wasSingle = _selection.Count == 1;
         _selection = rows;
         if (rows.Count == 0)
         {
@@ -437,6 +438,11 @@ internal sealed class MainViewModel : Observable, IDisposable
         else if (_selected is null || !rows.Contains(_selected))
         {
             SelectedTask = rows[0];
+        }
+        else if (wasSingle != (rows.Count == 1) && SelectedDefinition?.Sources is [{ Kind: SourceKinds.Ssh }])
+        {
+            // Ctrl+selection can keep the same lead row, but migration and retry act on one task only.
+            ShowCardOf();
         }
 
         ShowCommands();
@@ -755,7 +761,11 @@ internal sealed class MainViewModel : Observable, IDisposable
         else
         {
             rows.Add(new(Strings.CardSources, Describe.Sources(task)));
-            if (TaskRow.ShowsSourceVolume && task.Sources.Count > 0)
+            if (task.Sources is [{ Kind: SourceKinds.Ssh } remote])
+            {
+                rows.Add(new(null, remote.SnapshotGrantId is null ? DesktopStrings.SnapshotLive : DesktopStrings.SnapshotRequired));
+            }
+            else if (TaskRow.ShowsSourceVolume && task.Sources.Count > 0)
             {
                 rows.Add(new(null, Strings.Format(DesktopStrings.CardSourceVolume, _selected!.VolumeCardText)));
             }
@@ -818,12 +828,16 @@ internal sealed class MainViewModel : Observable, IDisposable
             ? Strings.Format(Strings.CardFailedRun, Describe.Time(last.StartedAt), Words.Status(status), last.ErrorMessage ?? string.Empty).TrimEnd(' ', ':', '—')
             : null;
 
+        bool helperAdmin = !_demo && CanEditOne && _monitor.Status.Hello?.IsAdmin == true
+            && task.Sources is [{ Kind: SourceKinds.Ssh }] && _selected!.State is not (RowState.Running or RowState.Queued);
         Card = new CardModel
         {
             TaskId = task.Id,
             Name = task.Name,
             Subtitle = Strings.Format(Strings.CardSubtitle, Words.BackupType(task.BackupType), task.Enabled ? Strings.CardEnabled : Strings.CardDisabled),
             Error = _selected!.State == RowState.Running ? null : error,
+            CanMigrateSnapshot = helperAdmin && task.Sources[0].SnapshotGrantId is null,
+            CanReviewSnapshot = helperAdmin && task.Sources[0].SnapshotGrantId is not null && state?.LastRun?.Status == RunStatuses.Error,
             PathCheck = ShowsTaskTest ? state?.SourceVolume?.PathCheck : null,
             IsMirror = task.BackupType == BackupTypes.Mirror,
             UsesArchive = task.BackupType != BackupTypes.Mirror && task.Archive.Format is ArchiveFormats.Zip or ArchiveFormats.SevenZip,

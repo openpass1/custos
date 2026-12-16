@@ -382,7 +382,8 @@ final class Packages
         $fits = self::targets($kind, $package);
         foreach ($agents as $agent) {
             $have = (string) ($agent[$field] ?? '');
-            if ($agent['status'] !== 'approved' || !$fits($agent) || ($have !== '' && version_compare($have, $version, '>='))) {
+            if ((!empty($agent['workspace_managed']) && empty($user['workspace_owner']))
+                || $agent['status'] !== 'approved' || !$fits($agent) || ($have !== '' && version_compare($have, $version, '>='))) {
                 $result['skipped'][] = $agent;
                 continue;
             }

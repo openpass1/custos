@@ -11,6 +11,11 @@ public sealed record CommandOutcome(string Status, string? Message)
 {
     public MonitorRestoreResult? Restore { get; init; }
 
+    public WorkspaceResult? Workspace { get; init; }
+
+    public static CommandOutcome WorkspaceError(string code, string status = CommandStatuses.Rejected) =>
+        new(status, null) { Workspace = new WorkspaceResult { Code = code } };
+
     public static CommandOutcome Done(string? message = null) => new(CommandStatuses.Done, message);
 
     public static CommandOutcome Failed(string message) => new(CommandStatuses.Failed, message);
@@ -238,7 +243,7 @@ public sealed class ServerLink : IDisposable
     /// Stores a new address and registration code (from the program window or the installer). With another address
     /// the binding starts over; with the same one the pinned server key stays (A.3).
     /// </summary>
-    public void Connect(string code, bool newServer)
+    public void Connect(string code, bool newServer, WorkspaceGrant? workspace = null)
     {
         Interlocked.Increment(ref _registrationEpoch);
         _store.Update(state =>
@@ -251,6 +256,12 @@ public sealed class ServerLink : IDisposable
             else if (state.Status is null)
             {
                 state.AgentId = null;
+            }
+
+            // A plain reconnect cannot silently grant or revoke access to local directories.
+            if (workspace is not null && state.Workspace?.Equivalent(workspace) != true)
+            {
+                state.Workspace = workspace;
             }
         });
         if (newServer)
@@ -335,6 +346,13 @@ public sealed class ServerLink : IDisposable
                 AgentFingerprint = MonitorCrypto.Fingerprint(_store.AgentKey),
                 AgentId = state.AgentId,
                 HasCode = state.RegistrationCodeDpapi is not null,
+                WorkspaceMode = state.Workspace switch
+                {
+                    null => null,
+                    { Revoked: true, Helper: false, Roots.Count: 0 } => "off",
+                    { Revoked: false, Roots.Count: > 0 } grant => grant.Helper ? "helper" : "folders",
+                    _ => "suspended",
+                },
                 LastContact = _lastContact,
                 OfflineSince = _offlineSince,
                 Waiting = waiting,
@@ -455,6 +473,7 @@ public sealed class ServerLink : IDisposable
 
     private async Task<TimeSpan> RegisterAsync(string url, LinkState state, CancellationToken cancellationToken)
     {
+        int epoch = Volatile.Read(ref _registrationEpoch);
         string? text = _store.GetCode();
         if (text is null)
         {
@@ -476,18 +495,36 @@ public sealed class ServerLink : IDisposable
 
         var body = _host.DescribeMachine(_store.AgentPublicPem);
         var outcome = await _client.RegisterAsync(url, code, body, _store.AgentKey, state.ServerPublicKey, cancellationToken).ConfigureAwait(false);
+        // An administrator may have selected a different panel while registration was in flight.
+        // Never install the old response's identity or key over that new local choice.
+        if (epoch != Volatile.Read(ref _registrationEpoch) || !MonitorClient.HaveSameServerUrl(url, _host.ServerUrl))
+        {
+            return TimeSpan.Zero;
+        }
         if (outcome.Accepted && outcome.Answer is { } answer)
         {
-            Interlocked.Increment(ref _registrationEpoch);
+            int acceptedEpoch = unchecked(epoch + 1);
+            if (Interlocked.CompareExchange(ref _registrationEpoch, acceptedEpoch, epoch) != epoch)
+            {
+                return TimeSpan.Zero;
+            }
             var now = Now;
             _store.Update(s =>
             {
+                if (acceptedEpoch != Volatile.Read(ref _registrationEpoch))
+                {
+                    return;
+                }
                 s.AgentId = answer.AgentId;
                 s.ServerPublicKey = answer.ServerPublicKey;
                 s.ServerName = answer.ServerName;
                 s.Status = answer.Status;
                 s.RegisteredAt = now;
             });
+            if (acceptedEpoch != Volatile.Read(ref _registrationEpoch))
+            {
+                return TimeSpan.Zero;
+            }
             Contact(now);
             lock (_lock)
             {
@@ -529,14 +566,22 @@ public sealed class ServerLink : IDisposable
         int epoch = Volatile.Read(ref _registrationEpoch);
         string? restoreBinding = RestoreBinding;
         var state = _host.DescribeState();
-        bool approved = _store.Get().Status == ServerLinkStates.Approved && state.ApplicationVersion == 1;
-        if (!approved)
+        bool approved = _store.Get().Status == ServerLinkStates.Approved;
+        bool applications = approved && state.ApplicationVersion == 1;
+        if (!applications)
         {
             state.ApplicationChecks = null;
         }
-        ProjectProfiles(state, approved && _includeProfiles);
+        if (!approved || !_host.AllowRemoteEdit || state.Edition != CustosEdition.LinuxName
+            || _host.ServerUrl?.StartsWith("https://", StringComparison.OrdinalIgnoreCase) != true)
+        {
+            state.Workspace = null;
+            state.WorkspaceRevoked = false;
+        }
+        ProjectProfiles(state, applications && _includeProfiles);
         var body = JsonSerializer.SerializeToUtf8Bytes(state, MonitorJsonContext.Default.HeartbeatBody);
-        var answer = await CallAsync("agent/heartbeat", body, cancellationToken).ConfigureAwait(false);
+        var answer = await CallAsync("agent/heartbeat", body, cancellationToken,
+            allowRedirects: state.Workspace is null && !state.WorkspaceRevoked).ConfigureAwait(false);
         if (epoch != Volatile.Read(ref _registrationEpoch))
         {
             return false;
@@ -587,15 +632,21 @@ public sealed class ServerLink : IDisposable
         SetState(status, null);
         if (status == ServerLinkStates.Approved)
         {
+            int workspaceCount = 0;
             foreach (var command in beat.Commands)
             {
+                if (CommandKinds.IsWorkspace(command.Kind) && ++workspaceCount > 16)
+                {
+                    continue;
+                }
+                command.ApplicationBinding = ApplicationBindingAt(restoreBinding, epoch);
+                command.OfferedWorkspace = state.Workspace;
                 if (CommandKinds.IsRestore(command.Kind))
                 {
                     command.RestoreBinding = restoreBinding;
                 }
                 if (command.HasApplicationReference)
                 {
-                    command.ApplicationBinding = ApplicationBindingAt(restoreBinding, epoch);
                     command.ApplicationAuthorized = ApplicationChecks.Offered(state, command);
                 }
 
@@ -802,6 +853,17 @@ public sealed class ServerLink : IDisposable
             return;
         }
 
+        if (CommandKinds.IsWorkspace(command.Kind))
+        {
+            // The Linux host journals the exact request and reply across restarts. A lost
+            // result must be deliverable again, including on the next heartbeat.
+            if (Guid.TryParseExact(command.Id, "D", out var id) && id.ToString("D") == command.Id)
+            {
+                _commands.Writer.TryWrite(command);
+            }
+            return;
+        }
+
         lock (_lock)
         {
             // A command comes once (A.4); a repeat after a lost answer is not carried out twice.
@@ -826,19 +888,24 @@ public sealed class ServerLink : IDisposable
         {
             await foreach (var command in _commands.Reader.ReadAllAsync(cancellationToken).ConfigureAwait(false))
             {
-                if (Check(command) is { } refused)
+                bool workspace = CommandKinds.IsWorkspace(command.Kind);
+                if (!workspace && Check(command) is { } refused)
                 {
                     Finish(command, refused);
                     continue;
                 }
 
-                if (LongCommands.Contains(command.Kind))
+                if (workspace || LongCommands.Contains(command.Kind))
                 {
-                    var task = Task.Run(() => ExecuteAsync(command, cancellationToken), CancellationToken.None);
                     lock (_lock)
                     {
                         _detached.RemoveAll(t => t.IsCompleted);
-                        _detached.Add(task);
+                        if (workspace && _detached.Count >= 16)
+                        {
+                            continue; // Same id will be retried by the next heartbeat.
+                        }
+                        _detached.Add(Task.Run(() => workspace ? DispatchWorkspaceAsync(command, cancellationToken)
+                            : ExecuteAsync(command, cancellationToken), CancellationToken.None));
                     }
                 }
                 else
@@ -850,6 +917,68 @@ public sealed class ServerLink : IDisposable
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
             // The service is stopping; commands not carried out yet stay undone and expire on the server.
+        }
+    }
+
+    // Workspace results can contain private folder names. Never put them into the
+    // generic outbox: they must only go to the same pinned panel, before expiry.
+    private async Task DispatchWorkspaceAsync(MonitorCommand command, CancellationToken cancellationToken)
+    {
+        try
+        {
+            var (url, agentId) = Target();
+            using var serverKey = MonitorCrypto.LoadPublicPem(_store.Get().ServerPublicKey);
+            bool Current() => command.ApplicationBinding is not null && command.ApplicationBinding == ApplicationBinding
+                && _store.Get().Status == ServerLinkStates.Approved && _host.ServerUrl == url;
+
+            if (serverKey is null || !Current() || !url.StartsWith("https://", StringComparison.OrdinalIgnoreCase))
+            {
+                return;
+            }
+
+            CommandOutcome outcome;
+            if (command.ExpiresAt is not { } expires || expires <= Now || expires > Now.AddMinutes(5))
+            {
+                outcome = CommandOutcome.WorkspaceError("expired");
+            }
+            else if (!_host.AllowRemoteEdit || command.OfferedWorkspace?.Allows(command.Kind) != true)
+            {
+                outcome = CommandOutcome.WorkspaceError("not_allowed");
+            }
+            else if (command.Payload.ValueKind != JsonValueKind.Object
+                || !command.Payload.TryGetProperty("revision", out var revision) || revision.ValueKind != JsonValueKind.String
+                || revision.GetString() != command.OfferedWorkspace.Revision)
+            {
+                outcome = CommandOutcome.WorkspaceError("stale_revision");
+            }
+            else
+            {
+                using var expiry = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+                expiry.CancelAfter(TimeSpan.FromMilliseconds(Math.Max(1, (expires - Now).TotalMilliseconds)));
+                outcome = await _host.ExecuteAsync(command, expiry.Token).ConfigureAwait(false)
+                    ?? CommandOutcome.WorkspaceError("internal_error", CommandStatuses.Failed);
+                if (!_host.AllowRemoteEdit || _host.DescribeState().Workspace != command.OfferedWorkspace)
+                {
+                    outcome = CommandOutcome.WorkspaceError("stale_revision");
+                }
+                if (expires <= Now)
+                {
+                    outcome = CommandOutcome.WorkspaceError("expired");
+                }
+            }
+
+            var result = new CommandResultBody { Status = outcome.Status, Workspace = outcome.Workspace };
+            byte[] body = JsonSerializer.SerializeToUtf8Bytes(result, MonitorJsonContext.Default.CommandResultBody);
+            if (Current())
+            {
+                await _client.CallAsync(url, "POST", $"agent/commands/{command.Id}/result", body, agentId,
+                    _store.AgentKey, serverKey, cancellationToken, allowRedirects: false).ConfigureAwait(false);
+            }
+        }
+#pragma warning disable CA1031 // Connection reset or an invalid reply: retry from the durable journal, never log paths or helper data.
+        catch (Exception)
+#pragma warning restore CA1031
+        {
         }
     }
 
@@ -881,12 +1010,31 @@ public sealed class ServerLink : IDisposable
         return null;
     }
 
+    // Traditional task editing, scripts and restore are just as privileged as the new
+    // operations. Require the owner's authorization on *every* ordinary A.4 command.
+    private bool OrdinaryAuthorityCurrent(MonitorCommand command)
+    {
+        var state = _store.Get();
+        if (command.ApplicationBinding is null || command.ApplicationBinding != ApplicationBinding || state.Status != ServerLinkStates.Approved)
+        {
+            return false;
+        }
+        if (command.OfferedWorkspace is not { } offered)
+        {
+            return command.WorkspaceRevision is null && (state.Workspace is null
+                || (state.Workspace is { Revoked: true, Roots.Count: 0 } && _host.DescribeState().WorkspaceRevoked));
+        }
+        return command.WorkspaceRevision == offered.Revision && _host.AllowRemoteEdit && _host.DescribeState().Workspace == offered;
+    }
+
     private async Task ExecuteAsync(MonitorCommand command, CancellationToken cancellationToken)
     {
         CommandOutcome? outcome;
         try
         {
-            outcome = await _host.ExecuteAsync(command, cancellationToken).ConfigureAwait(false);
+            outcome = OrdinaryAuthorityCurrent(command)
+                ? await _host.ExecuteAsync(command, cancellationToken).ConfigureAwait(false)
+                : new CommandOutcome(CommandStatuses.Rejected, null);
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
@@ -950,11 +1098,11 @@ public sealed class ServerLink : IDisposable
 
     // ---- Answers -----------------------------------------------------------------------------------------------
 
-    private async Task<MonitorAnswer> CallAsync(string path, byte[] body, CancellationToken cancellationToken)
+    private async Task<MonitorAnswer> CallAsync(string path, byte[] body, CancellationToken cancellationToken, bool allowRedirects = true)
     {
         var (url, agentId) = Target();
         using var serverKey = MonitorCrypto.LoadPublicPem(_store.Get().ServerPublicKey);
-        return await _client.CallAsync(url, "POST", path, body, agentId, _store.AgentKey, serverKey, cancellationToken).ConfigureAwait(false);
+        return await _client.CallAsync(url, "POST", path, body, agentId, _store.AgentKey, serverKey, cancellationToken, allowRedirects).ConfigureAwait(false);
     }
 
     private (string Url, string AgentId) Target()
@@ -983,6 +1131,7 @@ public sealed class ServerLink : IDisposable
                 {
                     s.AgentId = null;
                     s.Status = null;
+                    s.Workspace = s.Workspace?.Suspend();
                 });
                 _host.Report(LinkEvent.Warning, Messages.MonitorUnknownAgent);
                 SetState(ServerLinkStates.Connecting, null);
@@ -1138,6 +1287,7 @@ public sealed class ServerLink : IDisposable
 
     private static void Forget(LinkState state)
     {
+        state.Workspace = null;
         state.AgentId = null;
         state.ServerPublicKey = null;
         state.ServerName = null;

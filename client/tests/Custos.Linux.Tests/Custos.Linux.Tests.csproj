@@ -28,6 +28,7 @@
   </ItemGroup>
 
   <ItemGroup>
+    <Compile Include="../Custos.Core.Tests/MonitorTestSupport.cs" Link="MonitorTestSupport.cs" />
     <Compile Include="..\fixtures\UnixFileBackupTests.cs" Link="UnixFileBackupTests.cs" />
     <EmbeddedResource Include="../fixtures/profiles/*.json" LogicalName="Examples.%(Filename)%(Extension)" />
     <Using Include="Xunit" />

@@ -111,8 +111,8 @@ public sealed partial class ConfigStore
                 foreach (var stored in _credentials.Credentials)
                 {
                     var credential = stored.Credential;
-                    if (ApplicationUsesCredential(credential.Id)
-                        && !_tasks.Tasks.Any(t => t.Application is null && UsesCredential(t, credential.Id)))
+                    if (IsSnapshotKey(credential) || ProtectedCredential(credential.Id)
+                        && !_tasks.Tasks.Any(t => !IsProtected(t) && UsesCredential(t, credential.Id)))
                     {
                         continue;
                     }
@@ -148,8 +148,10 @@ public sealed partial class ConfigStore
                 {
                     if (task.ValueKind == JsonValueKind.Object
                         && (task.TryGetProperty("application", out var reference) && reference.ValueKind != JsonValueKind.Null
+                            || task.TryGetProperty("sources", out var sources) && sources.ValueKind == JsonValueKind.Array
+                                && sources.EnumerateArray().Any(s => s.ValueKind == JsonValueKind.Object && s.TryGetProperty("snapshot_grant_id", out _))
                             || task.TryGetProperty("id", out var id) && id.ValueKind == JsonValueKind.String
-                                && Find(id.GetString()!)?.Application is not null))
+                                && Find(id.GetString()!) is { } current && IsProtected(current)))
                     {
                         continue;
                     }
@@ -168,7 +170,7 @@ public sealed partial class ConfigStore
     // application's sources and database names must never reach the monitoring configuration.
     private static TaskDefinition SnapshotTask(TaskDefinition task)
     {
-        if (task.Application is not { } application)
+        if (!IsProtected(task))
         {
             return task;
         }
@@ -176,10 +178,12 @@ public sealed partial class ConfigStore
         {
             Id = task.Id,
             Revision = task.Revision,
-            Application = new ApplicationReference(application.Kind, application.PlanId, application.Version)
+            Application = task.Application is { } application ? new ApplicationReference(application.Kind, application.PlanId, application.Version)
             {
                 Capture = application.Version == 2 ? application.Capture : null,
-            },
+            } : null,
+            ExtensionData = IsSnapshotTask(task)
+                ? new() { [HelperMarker] = JsonSerializer.SerializeToElement(true, ConfigJsonContext.Default.Boolean) } : null,
             UpdatedAt = task.UpdatedAt,
             UpdatedBy = task.UpdatedBy,
             Name = task.Name,
@@ -217,7 +221,7 @@ public sealed partial class ConfigStore
 
         // The id must come from the server: a task without one would get a new id here and never match the site.
         if (taskJson.ValueKind != JsonValueKind.Object || !taskJson.TryGetProperty("id", out var id) || id.ValueKind != JsonValueKind.String
-            || !Guid.TryParse(task.Id, out var taskId))
+            || !Guid.TryParse(task.Id, out _))
         {
             throw new ConfigException(Messages.Format(Messages.MonitorTaskBadId, task.Id));
         }
@@ -226,8 +230,8 @@ public sealed partial class ConfigStore
         {
             Normalize(task);
             var existing = Find(task.Id);
-            if (task.Application is not null || existing?.Application is not null || Find(taskId.ToString("D"))?.Application is not null
-                || _tasks.Tasks.Any(t => t.Application?.CredentialId is { } credentialId && UsesCredential(task, credentialId)))
+            if (_tasks.Tasks.Any(t => t.Application?.CredentialId is { } credentialId && UsesCredential(task, credentialId))
+                || !KeepsSnapshotAccounts(task, existing))
             {
                 throw new ConfigException(Messages.NotAllowed);
             }
@@ -240,7 +244,7 @@ public sealed partial class ConfigStore
                     throw new ConfigException(Messages.Format(Messages.MonitorTaskBadId, input.Id));
                 }
 
-                if (ApplicationUsesCredential(input.Id))
+                if (ProtectedCredential(input.Id))
                 {
                     throw new ConfigException(Messages.NotAllowed);
                 }
@@ -314,7 +318,7 @@ public sealed partial class ConfigStore
         lock (_lock)
         {
             var existing = Find(taskId) ?? throw new ConfigException(Messages.ConfigTaskGone) { IsNotFound = true };
-            if (existing.Application is not null)
+            if (IsProtected(existing))
             {
                 throw new ConfigException(Messages.NotAllowed);
             }

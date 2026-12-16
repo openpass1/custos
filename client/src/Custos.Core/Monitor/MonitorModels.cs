@@ -83,6 +83,13 @@ public sealed class RegisterAnswer
 /// <summary><c>POST agent/heartbeat</c> (A.4).</summary>
 public sealed class HeartbeatBody
 {
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public WorkspaceCapabilities? Workspace { get; set; }
+
+    /// <summary>Explicit local release for the same pinned panel. An omitted workspace is not a release.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool WorkspaceRevoked { get; set; }
+
     public required string AgentVersion { get; set; }
 
     /// <summary>Refresh the OS recorded at registration after an in-place OS upgrade.</summary>
@@ -194,6 +201,13 @@ public sealed class MonitorCommand
     public string? ApplicationBinding { get; internal set; }
 
     [JsonIgnore]
+    public WorkspaceCapabilities? OfferedWorkspace { get; internal set; }
+
+    /// <summary>Signed panel owner authorization for ordinary commands on an enrolled Linux machine.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? WorkspaceRevision { get; set; }
+
+    [JsonIgnore]
     public bool HasApplicationReference => Kind == CommandKinds.ApplicationAnalyze
         || (Kind == CommandKinds.TaskRun && Payload.ValueKind == JsonValueKind.Object
             && (Payload.TryGetProperty("plan_id", out _) || Payload.TryGetProperty("task_revision", out _)));
@@ -226,13 +240,19 @@ public static class CommandKinds
     public const string RestoreStatus = "restore.status";
     public const string RestoreStop = "restore.stop";
 
+    public const string WorkspaceList = "workspace.list";
+    public const string WorkspaceCheck = "workspace.check";
+    public const string WorkspaceHelper = "workspace.helper";
+
+    public static bool IsWorkspace(string kind) => kind is WorkspaceList or WorkspaceCheck or WorkspaceHelper;
+
     public static bool IsRestore(string kind) => kind is RestoreList or RestoreStart or RestoreStatus or RestoreStop;
 
     /// <summary>Commands refused when «Allow the server to change tasks» is off (A.4).</summary>
     public static readonly IReadOnlySet<string> Edits = new HashSet<string>(StringComparer.Ordinal)
     {
         TaskUpsert, TaskSchedule, TaskDelete, TaskEnable, TaskDisable, SettingsUpdate, ApplicationAnalyze,
-        RestoreList, RestoreStart, RestoreStatus, RestoreStop,
+        RestoreList, RestoreStart, RestoreStatus, RestoreStop, WorkspaceList, WorkspaceCheck, WorkspaceHelper,
     };
 }
 
@@ -253,6 +273,9 @@ public sealed class CommandResultBody
 
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public MonitorRestoreResult? Restore { get; set; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public WorkspaceResult? Workspace { get; set; }
 }
 
 /// <summary>Bounded metadata for a remote restore command. It carries neither paths nor credentials.</summary>
@@ -519,6 +542,9 @@ public sealed class ErrorAnswer
 /// </summary>
 public sealed class LinkState
 {
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public WorkspaceGrant? Workspace { get; set; }
+
     /// <summary>The registration code under DPAPI (base64), or null.</summary>
     public string? RegistrationCodeDpapi { get; set; }
 

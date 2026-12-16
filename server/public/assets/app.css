@@ -1830,3 +1830,18 @@ li.problem.arrived, .progress-item.arrived { animation: slide-in .35s var(--ease
 .history-batch li { margin-block: .35rem; }
 
 body:has(.history-batch) #confirm-text { white-space: pre-line; max-height: 45vh; overflow-y: auto; }
+
+/* Machine operations. Keep directory names, key fingerprints and paths legible on a phone. */
+.workspace { overflow-wrap: anywhere; }
+.workspace-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 22rem), 1fr)); column-gap: 16px; width: 100%; }
+.workspace form .workspace-grid { row-gap: 16px; }
+.workspace-rights, .workspace-folders { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
+.workspace .workspace-rights { padding-block: 14px; }
+.workspace .workspace-folders { flex-direction: column; align-items: stretch; max-width: 46rem; }
+.workspace-folder { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px; }
+.workspace .workspace-folders button { display: inline-flex; gap: 6px; align-items: center; max-width: 100%; text-align: left; white-space: normal; overflow-wrap: anywhere; }
+.workspace .workspace-folders form, .workspace label, .workspace input { min-width: 0; max-width: 100%; }
+.workspace details, .workspace details > form, .workspace .workspace-connection { margin-top: 16px; }
+.workspace .workspace-connection { padding-top: 16px; border-top: 1px solid var(--md-outline-variant); }
+.workspace textarea, .workspace code { white-space: pre-wrap; overflow-wrap: anywhere; }
+.workspace textarea { display: block; width: 100%; margin-bottom: 12px; }

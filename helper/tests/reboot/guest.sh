@@ -51,6 +51,109 @@ if [[ ! -e $state/previous-boot ]]; then
     echo original >"$source_dir/site/marker"
     truncate -s 8M "$source_dir/site/payload"
     sync
+    stage=INSTALL
+    cd "$state"
+    grant=33333333333333333333333333333333
+    login=custos2-${grant:0:23}
+    ssh-keygen -q -t ed25519 -N '' -f "$state/receiver"
+    public=$(cut -d' ' -f2 receiver.pub)
+    encoded=$(printf '%s' "$source_dir/site" | base64 -w0)
+    install_block() {
+        /usr/bin/sudo /usr/bin/env -i PATH="$PATH" LC_ALL=C /usr/bin/python3 -I -S - \
+            "$grant" "$public" "$encoded" "$1" 2.0.0 offline "$2" 300 <install.py
+    }
+    # Existing Bash settings and account must not be touched.
+    useradd --system --no-create-home --user-group custos
+    echo bash-fixture >/etc/custos/helper.conf
+    old_uid=$(id -u custos)
+    pin=$(cat test-pin)
+    if install_block "$(printf '%064d' 0)" 64; then failed "$LINENO"; fi
+    if install_block "$pin" 1024; then failed "$LINENO"; fi
+    [[ ! -e $helper && ! -e /etc/custos/helper.d/$grant.json ]]
+    if id "$login"; then failed "$LINENO"; fi
+    install_block "$pin" 64 >installed
+    systemctl is-enabled --quiet "$timer"
+    systemctl is-active --quiet "$timer"
+    [[ $(id -u custos) == "$old_uid" && $(cat /etc/custos/helper.conf) == bash-fixture ]]
+    [[ $(stat -c '%u:%a' "/etc/custos/helper.d/$grant.json") == 0:600 ]]
+    [[ $(stat -c '%u:%a' "/etc/sudoers.d/$login") == 0:440 ]]
+    [[ $(stat -c '%u:%a' "/var/lib/custos-helper-keys/$grant/.ssh/authorized_keys") == 0:644 ]]
+    mark INSTALLED
+    stage=ACCESS
+    install_block "$pin" 64 >repeated
+    # The independent recovery timer can create its own lock on slow boot.
+    # Stop it before inspection and leave the enabled timer for the next boot.
+    systemctl stop "$timer" "$service"
+    cmp installed repeated
+    if runuser -u "$login" -- sudo -n /usr/bin/true; then failed "$LINENO"; fi
+    if runuser -u "$login" -- sudo -n /opt/custos-helper/launch "$permission"; then failed "$LINENO"; fi
+    # Only loopback exists in this VM. No forwarded port on the host.
+    ip link set lo up
+    install -d -m 0755 /run/sshd
+    ssh-keygen -q -t ed25519 -N '' -f "$state/host"
+    printf '127.0.0.1 %s\n' "$(cat host.pub)" >known_hosts
+    cat >sshd_config <<EOF
+ListenAddress 127.0.0.1
+HostKey $state/host
+PidFile $state/sshd.pid
+AllowUsers $login
+UsePAM no
+UseDNS no
+PermitRootLogin no
+PasswordAuthentication no
+KbdInteractiveAuthentication no
+AuthenticationMethods publickey
+StrictModes yes
+EOF
+    /usr/sbin/sshd -f "$state/sshd_config"
+    query=(ssh -F /dev/null -i "$state/receiver" -o BatchMode=yes -o IdentitiesOnly=yes -o ConnectionAttempts=5
+        -o StrictHostKeyChecking=yes -o "UserKnownHostsFile=$state/known_hosts" -o ConnectTimeout=10 -T -- "$login@127.0.0.1")
+    "${query[@]}" snapshot-info-v2 >info.json
+    python3 -I -S - "$grant" "$source_dir/site" <<'PY'
+import hashlib, json, pathlib, sys
+grant, root = sys.argv[1:]
+policy = pathlib.Path('/etc/custos/helper.d', grant + '.json').read_bytes()
+pin = hashlib.sha256(policy).hexdigest().upper()
+assert pin in pathlib.Path('installed').read_text()
+assert json.loads(pathlib.Path('info.json').read_bytes()) == dict(
+    Protocol=2, GrantId=grant, Root=root, Mount='/mnt/source', FileSystem='ext4',
+    PolicySha256=pin, TimeoutSeconds=300, Extents=16)
+PY
+    for denied in --recover --prepare-policy 'snapshot-info-v2 /etc'; do
+        status=0
+        "${query[@]}" "$denied" >result || status=$?
+        [[ $status == 64 && ! -s result ]]
+    done
+    [[ -z $(own_snapshots) ]]
+    mark INSPECTED
+    stage=TRANSFER
+    # Check that sudo and the forced command preserve the binary stream without a tty.
+    "${query[@]}" snapshot-v2 >stream
+    python3 -I -S - "$grant" <<'PY'
+import hashlib, io, pathlib, sys, tarfile
+grant = sys.argv[1]
+policy = pathlib.Path('/etc/custos/helper.d', grant + '.json').read_bytes()
+with open('stream', 'rb') as wire:
+    magic = b'CUSTOS-SNAPSHOT-2.1\n'
+    assert wire.read(len(magic)) == magic
+    assert wire.read(32) == hashlib.sha256(magic + grant.encode() + hashlib.sha256(policy).digest()).digest()
+    data = bytearray()
+    while True:
+        count = wire.read(4)
+        assert len(count) == 4
+        size = int.from_bytes(count, 'big')
+        if not size:
+            break
+        assert size <= 65536 and len(data) < 10 * 1024 * 1024
+        data.extend(wire.read(size))
+    assert wire.read(8) == len(data).to_bytes(8, 'big')
+    assert wire.read(32) == hashlib.sha256(data).digest() and not wire.read(1)
+with tarfile.open(fileobj=io.BytesIO(data), mode='r:') as tar:
+    assert tar.extractfile('site/marker').read() == b'original\n'
+PY
+    [[ -z $(own_snapshots) ]]
+    cd /
+    stage=SETUP
     # This snapshot deliberately matches the helper's naming convention, but has a different tag.
     lvcreate --snapshot -L 32M --name "$foreign" --addtag unrelated custoslab/data
     volume_id "$foreign" >"$state/control-uuid"

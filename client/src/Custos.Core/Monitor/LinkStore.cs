@@ -74,6 +74,7 @@ public sealed class LinkStore
             {
                 // The server knows the old key only: register again with the stored code (A.3).
                 _state.AgentId = null;
+                _state.Workspace = _state.Workspace?.Suspend();
                 Write(_state);
             }
         }

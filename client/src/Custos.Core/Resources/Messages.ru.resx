@@ -1236,6 +1236,33 @@
   <data name="SnapshotIsolation" xml:space="preserve">
     <value>Изолированный обработчик архива недоступен или перестал отвечать. Новая копия отклонена.</value>
   </data>
+  <data name="HelperRegistryFull" xml:space="preserve">
+    <value>Список подключений заполнен. Перед созданием нового подключения отзовите неиспользуемые разрешения.</value>
+  </data>
+  <data name="HelperPlanExpired" xml:space="preserve">
+    <value>Права или задание изменились либо время подтверждения истекло. Проверьте план ещё раз.</value>
+  </data>
+  <data name="HelperBusy" xml:space="preserve">
+    <value>Задание выполняется или уже стоит в очереди.</value>
+  </data>
+  <data name="HelperParameters" xml:space="preserve">
+    <value>Проверьте папку, версию, отпечаток ключа подписи, резерв для снимка и время ожидания.</value>
+  </data>
+  <data name="HelperNoReview" xml:space="preserve">
+    <value>Нет изменений для подтверждения. После перезапуска службы запустите задание ещё раз для сравнения данных.</value>
+  </data>
+  <data name="HelperRevoked" xml:space="preserve">
+    <value>Подключение отозвано на этом компьютере. На сервере-источнике отдельно удалите открытый ключ.</value>
+  </data>
+  <data name="HelperLocalOnly" xml:space="preserve">
+    <value>Задания и ключи Helper 2.0 привязаны к этому компьютеру. Для переноса выберите другие задания, а на новом компьютере настройте Helper заново.</value>
+  </data>
+  <data name="HelperCheckConnection" xml:space="preserve">
+    <value>Чтобы проверить подключение Helper 2.0, откройте источник в редакторе задания.</value>
+  </data>
+  <data name="HelperCheckLog" xml:space="preserve">
+    <value>Проверьте журнал запуска на компьютере, который выполнял резервное копирование.</value>
+  </data>
   <data name="SnapshotReviewRequired" xml:space="preserve">
     <value>В источнике много изменений или есть признаки отката. Сверьте список и подтвердите изменения на принимающей машине.</value>
   </data>

@@ -1,0 +1,447 @@
+using System.Globalization;
+using System.Text;
+using Avalonia.Controls;
+using Custos.Core;
+using Custos.Core.Ipc;
+using Custos.Core.Model;
+using Custos.Gui;
+
+#if CUSTOS_MAC
+using Custos.Desktop;
+namespace Custos.Mac.Gui;
+#else
+namespace Custos.Desktop;
+#endif
+
+/// <summary>Desktop asks the local executor for public metadata. No SSH keys, scripts from the
+/// remote machine or destination credentials are exchanged by the connection editor.</summary>
+internal static class SnapshotWorkspace
+{
+    internal static async Task<HelperResult> SendAsync(ServiceMonitor monitor, HelperRequest request)
+    {
+        var result = await monitor.RequestAsync(PipeProtocol.Methods.HelperWorkspace, request,
+            IpcJsonContext.Default.HelperRequest, IpcJsonContext.Default.HelperResult, TimeSpan.FromMinutes(2));
+        if (!result.Ok)
+        {
+            throw new ServiceUnavailableException(string.IsNullOrWhiteSpace(result.Error) ? Messages.SnapshotRequired : result.Error);
+        }
+        return result;
+    }
+
+    /// <summary>A separate draft. Do not copy the Bash permission, databases, filters, schedule or destinations.</summary>
+    internal static TaskDefinition Draft(string name, TaskSource source) => new()
+    {
+        Name = name,
+        Enabled = false,
+        Sources = [source],
+        BackupType = BackupTypes.Full,
+        Archive = new ArchiveOptions { Format = ArchiveFormats.Zip },
+        Retention = new RetentionOptions { Mode = RetentionModes.None },
+        Verify = new VerifyOptions { EveryRuns = 1 },
+        Filters = new TaskFilters { Exclude = [], SkipSystem = false, SkipTemp = false },
+    };
+
+    internal static async Task<TaskDefinition?> SaveAsync(EditorContext context, TaskDefinition task, int? revision)
+    {
+        if (task.Sources is not [{ SnapshotGrantId: { } grant }] || context.Monitor.Status.Hello?.IsAdmin != true)
+        {
+            throw new ServiceUnavailableException(Messages.SnapshotRequired);
+        }
+        var plan = await SendAsync(context.Monitor, new HelperRequest
+        {
+            Action = "plan", ConnectionId = grant, Task = task, BaseRevision = revision,
+        });
+        if (!await SnapshotDecisionDialog.Plan(context, plan).ShowAsync(context.Owner, context.Monitor))
+        {
+            return null;
+        }
+        // Only the executor's single-use reference can commit the exact plan displayed above.
+        var confirmed = await SendAsync(context.Monitor, new HelperRequest { Action = "save", Confirmation = plan.Confirmation });
+        return confirmed.Task ?? throw new ServiceUnavailableException(Messages.SnapshotRequired);
+    }
+
+    internal static async Task RetryAsync(Window window, ServiceMonitor monitor, TaskDefinition task, Action<string> snack)
+    {
+        var result = await SendAsync(monitor, new HelperRequest { Action = "review", TaskId = task.Id });
+        if (!await SnapshotDecisionDialog.Review(task, result).ShowAsync(window, monitor))
+        {
+            return;
+        }
+        await SendAsync(monitor, new HelperRequest
+        {
+            Action = "approve", TaskId = task.Id, Confirmation = result.Confirmation,
+        });
+        // Never run the current selection: it may have changed during the review.
+        var run = await monitor.RequestAsync(PipeProtocol.Methods.TaskRun, new TaskRequest { TaskId = task.Id },
+            IpcJsonContext.Default.TaskRequest, IpcJsonContext.Default.OkResult);
+        snack(run.Ok ? DesktopStrings.SnapshotQueued : run.Message ?? DesktopStrings.SnapshotRetryFailed);
+    }
+
+    internal static async Task<bool> CheckSourceAsync(Window owner, ServiceMonitor monitor, string taskId)
+    {
+        if (monitor.Snapshot?.Tasks.FirstOrDefault(t => Describe.SameId(t.Id, taskId))?.Sources
+            is not [{ SnapshotGrantId: { } grant }])
+        {
+            return false;
+        }
+        var result = await SendAsync(monitor, new HelperRequest { Action = "check", ConnectionId = grant });
+        if (result.Connection is not { Confirmed: true } connection || connection.Id != grant)
+        {
+            throw new ServiceUnavailableException(Messages.SnapshotRequired);
+        }
+        var details = Details(connection);
+        await Dialogs.Show(owner, string.Join(Environment.NewLine, DesktopStrings.SnapshotCheckOnly, details.Title, details.Detail));
+        return true;
+    }
+
+    internal static async Task<TasksExportRequest?> ExportAsync(Window window, AgentSnapshot snapshot)
+    {
+        var portable = snapshot.Tasks.Where(t => t.Sources.All(s => s.SnapshotGrantId is null)).Select(t => t.Id).ToList();
+        if (portable.Count == snapshot.Tasks.Count)
+        {
+            return new TasksExportRequest { AllAccounts = true };
+        }
+        if (portable.Count == 0)
+        {
+            await Dialogs.Show(window, Messages.HelperLocalOnly);
+            return null;
+        }
+        return await Dialogs.Ask(window, DesktopStrings.SnapshotExportNote, DesktopStrings.SnapshotExportOthers)
+            ? new TasksExportRequest { TaskIds = portable } : null;
+    }
+
+    // Display filenames literally, including any direction or newline control characters.
+    internal static string Literal(string value)
+    {
+        var text = new StringBuilder(value.Length);
+        foreach (char c in value)
+        {
+            if (char.GetUnicodeCategory(c) is UnicodeCategory.Control or UnicodeCategory.Format
+                or UnicodeCategory.LineSeparator or UnicodeCategory.ParagraphSeparator)
+            {
+                text.Append(CultureInfo.InvariantCulture, $"\\u{(int)c:X4}");
+            }
+            else
+            {
+                text.Append(c);
+            }
+        }
+        return text.ToString();
+    }
+
+    internal static string Address(HelperConnection connection) =>
+        string.Create(CultureInfo.InvariantCulture, $"{Literal(connection.Host)} · SSH {connection.Port} · {Literal(connection.Root)}");
+
+    internal static InfoItem Details(HelperConnection connection) =>
+        new("dns", Address(connection), string.Join(Environment.NewLine, connection.User, connection.HostKeySha256,
+            Strings.Format(DesktopStrings.SnapshotVolume, Literal(connection.Mount), connection.FileSystem, Describe.Time(connection.CheckedUtc))));
+}
+
+/// <summary>One read permission. The old Bash source uses its own dialog and never receives these requests.</summary>
+internal sealed class SnapshotSourceDialog : FormDialog
+{
+    private enum Step { Prepare, Probe, Confirm, Check, Attach }
+
+    private readonly Func<HelperRequest, Task<HelperResult>> _send;
+    private readonly List<HelperConnection> _connections;
+    private readonly ChoiceItem _choice = new(DesktopStrings.SnapshotPermission, [], width: 400);
+    private readonly TextItem _host = new(Strings.RemoteHost.TrimEnd(':'), width: 240);
+    private readonly NumberItem _port = new(Strings.RemotePort.TrimEnd(':'), 22, 1, 65535, 90);
+    private readonly TextItem _root = new(DesktopStrings.SnapshotRoot) { Placeholder = "/srv/data" };
+    private readonly TextItem _key = new(DesktopStrings.SnapshotPublisher);
+    private readonly TextItem _version = new(DesktopStrings.SnapshotVersion, new HelperRequest().Release, 160);
+    private readonly NumberItem _reserve = new(DesktopStrings.SnapshotReserve, 1024, 16, 1048576, 160);
+    private readonly NumberItem _timeout = new(DesktopStrings.SnapshotTimeout, 1800, 10, 3600, 160);
+    private readonly CheckItem _offline = new(DesktopStrings.SnapshotOffline);
+    private readonly CheckItem _trust = new(DesktopStrings.SnapshotTrust);
+    private readonly Button _back;
+    private readonly string? _sourceId;
+    private readonly bool _migration;
+    private readonly bool _manage;
+    private HelperConnection? _connection;
+    private string? _fingerprint;
+    private Step _step;
+
+    internal SnapshotSourceDialog(List<HelperConnection> connections, TaskSource? source, Func<HelperRequest, Task<HelperResult>> send,
+        bool manage = false)
+        : base(DesktopStrings.SnapshotTitle, 680, sizable: true)
+    {
+        _send = send;
+        _connections = connections;
+        _manage = manage;
+        _migration = source is { SnapshotGrantId: null };
+        if (_migration)
+        {
+            // Merely suggest the server, port and one directory. A Bash key or fingerprint is never reused.
+            _host.Load(source!.Host);
+            _port.Value = source.Port ?? 22;
+            if (source.Helper?.Roots is [var path])
+            {
+                _root.Load(path);
+            }
+        }
+        else
+        {
+            _sourceId = source?.Id;
+        }
+
+        _back = AddButton(DesktopStrings.SnapshotBack, () =>
+        {
+            if (!Busy)
+            {
+                Choose();
+            }
+            return Task.CompletedTask;
+        });
+        _choice.OnChange = Choose;
+        Refresh(manage ? connections.FirstOrDefault()?.Id : source?.SnapshotGrantId);
+    }
+
+    internal HelperConnection? Selected { get; private set; }
+
+    internal TaskSource? Source { get; private set; }
+
+    internal static async Task<SnapshotSourceDialog?> OpenAsync(Window owner, ServiceMonitor monitor, TaskSource? source = null,
+        bool manage = false)
+    {
+        if (monitor.Status.Hello?.IsAdmin != true)
+        {
+            await Dialogs.Show(owner, Strings.ToolAdminsOnly);
+            return null;
+        }
+
+        HelperResult list;
+        try
+        {
+            list = await SnapshotWorkspace.SendAsync(monitor, new HelperRequest { Action = "list" });
+        }
+        catch (ServiceUnavailableException ex)
+        {
+            await Dialogs.Show(owner, DesktopStrings.SnapshotUnavailable + Environment.NewLine + ex.Message);
+            return null;
+        }
+        var dialog = new SnapshotSourceDialog(list.Connections, source, request => SnapshotWorkspace.SendAsync(monitor, request), manage);
+        return await dialog.ShowAsync(owner, monitor) ? dialog : null;
+    }
+
+    private void Refresh(string? id)
+    {
+        _choice.Options = [DesktopStrings.SnapshotNew, .. _connections.Select(c => SnapshotWorkspace.Address(c) + " · " + c.User)];
+        _choice.Load(1 + _connections.FindIndex(c => c.Id == id));
+        Choose();
+    }
+
+    private void Choose()
+    {
+        _connection = _choice.Selected > 0 ? _connections[_choice.Selected - 1] : null;
+        _fingerprint = null;
+        _trust.Load(false);
+        var selected = _connection;
+        Start(selected is null ? Step.Prepare : selected.Confirmed ? Step.Check : Step.Probe,
+            selected is null ? DesktopStrings.SnapshotPrepare : Strings.ButtonTestAccess, back: false);
+        if (_migration)
+        {
+            Items.Add(new NoteItem(DesktopStrings.SnapshotMigration, Tone.Warning));
+        }
+        if (_connections.Count > 0)
+        {
+            Items.Add(_choice);
+        }
+
+        if (selected is not null)
+        {
+            Items.Add(new InfoItem("dns", SnapshotWorkspace.Address(selected), selected.User));
+            if (selected.ManagedByPanel)
+            {
+                Items.Add(new NoteItem(DesktopStrings.SnapshotPanelLimit, Tone.Caution));
+            }
+            Items.Add(new NoteItem(selected.Confirmed ? Strings.Format(Strings.RemoteHostKeyPinned, selected.HostKeySha256)
+                : DesktopStrings.SnapshotPending));
+            Items.Add(new ButtonItem(null, DesktopStrings.SnapshotRevoke, () => RevokeAsync(selected), ButtonLook.Outlined)
+                { Failed = ex => ShowError(ex.Message) });
+            return;
+        }
+
+        Items.Add(new NoteItem(DesktopStrings.SnapshotIntro));
+        Items.Add(new RowItem(_host, _port));
+        Items.Add(_root);
+        Items.Add(new HeadingItem(DesktopStrings.SnapshotPackage));
+        Items.Add(new NoteItem(DesktopStrings.SnapshotIssuerHint));
+        Items.Add(_key);
+        Items.Add(_version);
+        Items.Add(_reserve);
+        Items.Add(_timeout);
+        Items.Add(_offline);
+    }
+
+    private void Start(Step step, string button, bool back = true)
+    {
+        Items.Clear();
+        Scroll.Offset = default;
+        ShowError(null);
+        _step = step;
+        OkButton.Content = button;
+        _back.IsVisible = back;
+    }
+
+    private async Task RevokeAsync(HelperConnection connection)
+    {
+        if (Busy || !await Dialogs.Ask(this, Strings.Format(DesktopStrings.SnapshotRevokeAsk,
+            SnapshotWorkspace.Address(connection), connection.User), DesktopStrings.SnapshotRevoke))
+        {
+            return;
+        }
+        Busy = true;
+        Scroll.IsEnabled = false;
+        try
+        {
+            await _send(new HelperRequest { Action = "revoke", ConnectionId = connection.Id });
+            _connections.Remove(connection);
+            Refresh(null);
+            Items.Insert(0, new NoteItem(Strings.Format(DesktopStrings.SnapshotRevoked, connection.User), Tone.Caution));
+        }
+        finally
+        {
+            Busy = false;
+            Scroll.IsEnabled = true;
+        }
+    }
+
+    protected override async Task<bool> OkAsync()
+    {
+        Scroll.IsEnabled = false;
+        try
+        {
+            if (_step == Step.Prepare)
+            {
+                await PrepareAsync();
+                return false;
+            }
+
+            var connection = _connection ?? throw new ServiceUnavailableException(Messages.SnapshotRequired);
+            if (_step == Step.Probe)
+            {
+                var probe = await _send(new HelperRequest { Action = "probe", ConnectionId = connection.Id });
+                if (string.IsNullOrWhiteSpace(probe.HostKeySha256))
+                {
+                    throw new ServiceUnavailableException(Messages.SnapshotRequired);
+                }
+                _fingerprint = probe.HostKeySha256;
+                Start(Step.Confirm, DesktopStrings.SnapshotPin);
+                Items.Add(new NoteItem(DesktopStrings.SnapshotCompare, Tone.Warning));
+                Items.Add(new InfoItem("key", SnapshotWorkspace.Address(connection), _fingerprint));
+                Items.Add(_trust);
+                return false;
+            }
+            if (_step is Step.Confirm or Step.Check)
+            {
+                bool confirm = _step == Step.Confirm;
+                if (confirm && (!_trust.On || _fingerprint is null))
+                {
+                    ShowError(DesktopStrings.SnapshotConsent);
+                    return false;
+                }
+                string pin = confirm ? _fingerprint! : connection.HostKeySha256;
+                if (confirm)
+                {
+                    // Confirm consumes the challenge, even when the subsequent access check fails.
+                    // A retry must fetch and verify a fresh fingerprint, never replay the old one.
+                    Choose();
+                }
+                var result = await _send(new HelperRequest
+                {
+                    Action = confirm ? "confirm" : "check", ConnectionId = connection.Id, HostKeySha256 = confirm ? pin : "",
+                });
+                if (result.Connection is not { Confirmed: true, CheckedUtc: not null } authorized
+                    || authorized.Id != connection.Id || authorized.HostKeySha256 != pin
+                    || authorized.Host != connection.Host || authorized.Root != connection.Root || authorized.Port != connection.Port)
+                {
+                    throw new ServiceUnavailableException(Messages.SnapshotRequired);
+                }
+                _connection = _connections[_choice.Selected - 1] = authorized;
+                Start(Step.Attach, _manage ? Strings.ButtonClose : DesktopStrings.SnapshotAttach);
+                Items.Add(new NoteItem(DesktopStrings.SnapshotChecked, Tone.Ok));
+                Items.Add(SnapshotWorkspace.Details(authorized));
+                Items.Add(new NoteItem(DesktopStrings.SnapshotRules));
+                Items.Add(new NoteItem(authorized.ManagedByPanel ? DesktopStrings.SnapshotPanelLimit
+                    : _manage ? DesktopStrings.SnapshotManaged : DesktopStrings.SnapshotNext));
+                return false;
+            }
+
+            if (!_manage)
+            {
+                Source = connection.ToSource();
+                Source.Id = _sourceId ?? Source.Id;
+            }
+            Selected = connection;
+            return true;
+        }
+        finally
+        {
+            Scroll.IsEnabled = true;
+        }
+    }
+
+    private async Task PrepareAsync()
+    {
+        foreach (var number in new[] { _port, _reserve, _timeout })
+        {
+            if (!number.IsValid)
+            {
+                number.Error = number.Range();
+                return;
+            }
+        }
+        if (string.IsNullOrWhiteSpace(_host.Text) || !_root.Text.StartsWith('/') || _root.Text == "/")
+        {
+            ShowError(DesktopStrings.SnapshotEnterRoot);
+            return;
+        }
+        string key = _key.Text.Trim();
+        if (key.Length != 64 || !key.All(Uri.IsHexDigit))
+        {
+            _key.Error = DesktopStrings.SnapshotIssuerHint;
+            return;
+        }
+        var request = new HelperRequest
+        {
+            Action = "prepare", Host = _host.Text.Trim(), Port = _port.Value, Root = _root.Text,
+            Release = _version.Text.Trim(), SigningKeySha256 = key, Offline = _offline.On,
+            ReserveMiB = _reserve.Value, TimeoutSeconds = _timeout.Value,
+        };
+        var result = await _send(request);
+        if (result.Connection is not { Confirmed: false } pending || string.IsNullOrWhiteSpace(result.InstallBlock)
+            || pending.Root != request.Root || pending.Port != request.Port)
+        {
+            throw new ServiceUnavailableException(Messages.SnapshotRequired);
+        }
+        _connections.Add(pending);
+        Refresh(pending.Id);
+        Start(Step.Probe, Strings.ButtonTestConnection);
+        Items.Add(new InfoItem("dns", SnapshotWorkspace.Address(pending), pending.User));
+        Items.Add(new NoteItem(DesktopStrings.SnapshotInstall));
+        if (request.Offline)
+        {
+            Items.Add(new NoteItem(Strings.Format(DesktopStrings.SnapshotFiles, request.Release)));
+        }
+
+        string block = result.InstallBlock;
+        var status = new NoteItem(string.Empty) { IsVisible = false };
+        Items.Add(new TextItem(null, block) { Multiline = true, Lines = 6, Mono = true, ReadOnly = true });
+        Items.Add(new RowItem(
+            new ButtonItem("content_copy", Strings.ButtonCopy, async () =>
+            {
+                await CopyAsync(this, block);
+                status.Show(Strings.RemoteCopied, Tone.Ok);
+            }, ButtonLook.Outlined) { Failed = ex => ShowError(ex.Message) },
+            new ButtonItem("save", Strings.ButtonSaveAs, async () =>
+            {
+                if (await PickSaveFileAsync(this, Strings.ButtonSaveAs, "custos-helper-2-install.sh", "sh") is { } path)
+                {
+                    await File.WriteAllTextAsync(path, block.ReplaceLineEndings("\n"), new UTF8Encoding(false));
+                    status.Show(path, Tone.Ok);
+                }
+            }, ButtonLook.Outlined) { Failed = ex => ShowError(ex.Message) }));
+        Items.Add(status);
+    }
+}

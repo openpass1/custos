@@ -209,6 +209,27 @@ static partial class LinuxStrings
     /// <summary>invalid connection line (address#key#fingerprint). Copy it again from the Control Panel</summary>
     public static string CliConnectBadLine => Get(nameof(CliConnectBadLine));
 
+    /// <summary>custos connect '&lt;line&gt;' [--workspace-root /srv/backup ... [--workspace-helper] | --workspace-off]</summary>
+    public static string CliWorkspaceHelp => Get(nameof(CliWorkspaceHelp));
+
+    /// <summary>Local permission granted for folder browsing and storage checks. Only the panel owner can issue ordinary co...</summary>
+    public static string CliWorkspaceFolders => Get(nameof(CliWorkspaceFolders));
+
+    /// <summary>Local permission granted for folders, storage checks and Helper. Only the panel owner can issue ordinary co...</summary>
+    public static string CliWorkspaceHelper => Get(nameof(CliWorkspaceHelper));
+
+    /// <summary>Local permission revoked. The owner can confirm the return to ordinary management in the panel.</summary>
+    public static string CliWorkspaceOff => Get(nameof(CliWorkspaceOff));
+
+    /// <summary>Remote management suspended. Use custos connect --help to renew or revoke local permission.</summary>
+    public static string CliWorkspaceSuspended => Get(nameof(CliWorkspaceSuspended));
+
+    /// <summary>The service did not confirm the requested permission. Check the service version and the connection.</summary>
+    public static string CliWorkspaceNotApplied => Get(nameof(CliWorkspaceNotApplied));
+
+    /// <summary>Verify HTTPS, the panel fingerprint, permission to edit tasks and existing local folders owned by root, wit...</summary>
+    public static string CliWorkspaceInvalid => Get(nameof(CliWorkspaceInvalid));
+
     /// <summary>Approve the computer under Machines in the Control Panel so it can receive tasks.</summary>
     public static string CliConnectPending => Get(nameof(CliConnectPending));
 

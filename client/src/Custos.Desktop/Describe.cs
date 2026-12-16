@@ -87,8 +87,12 @@ internal static class Describe
         _ => state,
     };
 
+    public static string SnapshotSource(TaskSource source) => Strings.Format(DesktopStrings.SnapshotSource,
+        SnapshotWorkspace.Literal(source.Host ?? string.Empty), source.Port ?? 22);
+
     public static string Sources(TaskDefinition task) => task.Sources.Count == 0 ? Strings.CardNone
-        : string.Join(Environment.NewLine, task.Sources.Select(s => s.Kind == SourceKinds.Ssh ? s.Path + " (" + PresetTitle(s.Preset) + ")"
+        : string.Join(Environment.NewLine, task.Sources.Select(s => s.SnapshotGrantId is not null ? SnapshotSource(s)
+            : s.Kind == SourceKinds.Ssh ? s.Path + " (" + PresetTitle(s.Preset) + ")"
             : s.Recursive ? s.Path : Strings.Format(Strings.CardNotRecursive, s.Path)));
 
     public static string? Databases(TaskDefinition task)

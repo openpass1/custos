@@ -120,16 +120,19 @@ internal sealed class EditorContext(ServiceMonitor monitor)
     public event EventHandler? RemoteChanged;
 
     /// <summary>Whether the source is a Linux server: then it is the only one, and its databases are its own.</summary>
-    public bool HasRemoteSource
+    public bool HasRemoteSource { get; private set; }
+
+    public bool HasSnapshotSource { get; private set; }
+
+    public void SetRemoteSource(TaskSource? source)
     {
-        get;
-        set
+        bool remote = source is not null;
+        bool snapshot = source?.SnapshotGrantId is not null;
+        if (HasRemoteSource != remote || HasSnapshotSource != snapshot)
         {
-            if (field != value)
-            {
-                field = value;
-                RemoteChanged?.Invoke(this, EventArgs.Empty);
-            }
+            HasRemoteSource = remote;
+            HasSnapshotSource = snapshot;
+            RemoteChanged?.Invoke(this, EventArgs.Empty);
         }
     }
 

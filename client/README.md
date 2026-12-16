@@ -354,6 +354,46 @@ custos snapshots                                 # the volumes and their state
 **Commands:** `custos status` (the service, the tasks, the connection), `custos run <task>`, `custos stop`,
 `custos log -f`, `custos snapshots`, `custos connect '<line>'`, `custos disconnect`, `custos version`, `custos help`.
 
+#### Optional Linux administration from the Control Panel
+
+A local administrator can let a specific panel list subfolders and check backup storage on this machine.
+Use the HTTPS connection line including its key fingerprint, with remote editing enabled. Choose existing,
+dedicated local directories owned by root. The command accepts up to eight separate roots. Add
+`--workspace-helper` only if this panel should also manage Helper connections and tasks.
+
+```sh
+sudo custos connect '<line>' --workspace-root /srv/backup --workspace-root /mnt/archive
+sudo custos connect '<line>' --workspace-root /srv/backup --workspace-helper
+```
+
+These are alternative grants. Each command replaces the entire previous selection. The same options work
+after the connection line in `install.sh`. A plain reconnect to the same panel preserves the grant. Repeating an
+unchanged selection preserves its revision. Check the owner account on the panel before enrolling a machine.
+
+**What changes for other users.** Once enrolled, only the panel owner can send ordinary management commands to
+this machine, including task edits, scripts, group actions, restore and updates. Other operators need explicit
+machine permissions for browsing, checking storage, managing Helper or starting its tasks. A panel that cannot
+authorize these commands will lose remote control of this machine. Other machines keep their existing behavior.
+
+The browser receives directory names on request. The agent avoids symlinks, writable-by-others directories,
+network filesystems, system folders and nested mounts. Grant a mounted disk as a separate root. The write check
+uses an unnamed temporary file, verifies a byte and reports available space. A failed or unsupported probe
+does not certify a destination. The agent checks the approved filesystem and folder again before a Helper run.
+Changes to the device source, mounted root, filesystem identifier or directory inode require review. Mount IDs
+alone can change after reboot without invalidating the selection.
+
+A request expires after five minutes. After a lost reply the service can return its recorded result without
+running the operation again, even after restart. If the service stopped between reserving an operation and
+recording its outcome, check the actual state before starting another operation.
+
+**Revoke access** using the same pinned panel connection, then have the owner confirm the return to ordinary
+management in the panel. Disabling remote editing or losing the connection does not grant other users access.
+A changed or suspended grant requires renewed permission for affected Helper tasks.
+
+```sh
+sudo custos connect '<line>' --workspace-off
+```
+
 **Linux inventory and database source checks.** An administrator can ask the local service to check standard paths,
 list mounted filesystems and identify MariaDB, MySQL, PostgreSQL, SQL Server, Firebird, MongoDB and Oracle candidates. A separate Oracle listener does not identify a database. A conventional directory alone
 does not establish which application uses it.

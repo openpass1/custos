@@ -54,10 +54,21 @@ public sealed class HelperSshLabTests
 
         using (var session = SshNetConnector.Instance.Connect(first, token))
         {
-            foreach (string command in new[] { "info", "--recover", "tar-since 0 gzip", SnapshotWire.Command + " docs", SnapshotWire.Command + "\n" })
+            foreach (string command in new[] { "info", "--recover", "--prepare-policy", "tar-since 0 gzip",
+                SnapshotWire.Command + " docs", SnapshotWire.Command + "\n", SnapshotSetup.InfoCommand + " docs" })
             {
                 Refused(session, command, 64, token);
             }
+            using var query = session.Start(SnapshotSetup.InfoCommand, token);
+            byte[] metadata = new byte[SnapshotSetup.InfoLimit + 1];
+            int size = await query.Output.ReadAtLeastAsync(metadata, metadata.Length, false, token);
+            Assert.Equal(0, query.WaitForExit().Code);
+            SnapshotSourceInfo info = SnapshotSetup.ParseInfo(metadata.AsSpan(0, size), site.Id, site.Policy.Root);
+            Assert.Equal(Convert.ToHexString(site.Hash), info.PolicySha256);
+            Assert.Equal(site.Policy.Mount, info.Mount);
+            Assert.Equal(site.Policy.TimeoutSeconds, info.TimeoutSeconds);
+            Assert.Equal(site.Policy.Extents, info.Extents);
+            Assert.Equal(["data"], disk.Volumes());
         }
 
         BackupAndRestore(site, first, token);
@@ -90,6 +101,7 @@ public sealed class HelperSshLabTests
         {
             using (var session = SshNetConnector.Instance.Connect(second, token))
             {
+                Refused(session, SnapshotSetup.InfoCommand, 68, token);
                 Refused(session, SnapshotWire.Command, 68, token);
             }
             BackupAndRestore(docs, second, token, noSpace: true);

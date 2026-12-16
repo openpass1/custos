@@ -104,7 +104,7 @@ internal sealed partial class EditorWindow : Window
         }
 
         _saving = true;
-        SaveButton.IsEnabled = CancelButton.IsEnabled = false;
+        SaveButton.IsEnabled = CancelButton.IsEnabled = EditorForm.IsEnabled = false;
         Cursor = new Cursor(StandardCursorType.Wait);
         bool saved;
         try
@@ -114,7 +114,7 @@ internal sealed partial class EditorWindow : Window
         finally
         {
             _saving = false;
-            SaveButton.IsEnabled = CancelButton.IsEnabled = true;
+            SaveButton.IsEnabled = CancelButton.IsEnabled = EditorForm.IsEnabled = true;
             Cursor = Cursor.Default;
         }
 

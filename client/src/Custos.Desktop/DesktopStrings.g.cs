@@ -535,4 +535,199 @@ static partial class DesktopStrings
 
     /// <summary>Choose the tools folder</summary>
     public static string DbToolsMissing => Get(nameof(DbToolsMissing));
+
+    /// <summary>Linux with snapshot…</summary>
+    public static string SnapshotAdd => Get(nameof(SnapshotAdd));
+
+    /// <summary>Linux without snapshot…</summary>
+    public static string SnapshotBashAdd => Get(nameof(SnapshotBashAdd));
+
+    /// <summary>Bash reads live files. They can change during the backup.</summary>
+    public static string SnapshotLive => Get(nameof(SnapshotLive));
+
+    /// <summary>{0} · SSH {1} · Helper 2.0</summary>
+    public static string SnapshotSource => Get(nameof(SnapshotSource));
+
+    /// <summary>This task requires a snapshot on the server. It stops if the snapshot fails.</summary>
+    public static string SnapshotRequired => Get(nameof(SnapshotRequired));
+
+    /// <summary>The entire allowed folder is read from a snapshot. Each backup is a full ZIP or folder and is verified. Ear...</summary>
+    public static string SnapshotRules => Get(nameof(SnapshotRules));
+
+    /// <summary>Dumps of databases require a separate task. Remove any database servers from this task.</summary>
+    public static string SnapshotNoDatabases => Get(nameof(SnapshotNoDatabases));
+
+    /// <summary>Remove all events and select no action after the backup to use a snapshot over SSH.</summary>
+    public static string SnapshotNoEvents => Get(nameof(SnapshotNoEvents));
+
+    /// <summary>Use a fixed destination path without variables.</summary>
+    public static string SnapshotDestinationPath => Get(nameof(SnapshotDestinationPath));
+
+    /// <summary>To change the state, an administrator must open and confirm each snapshot task separately.</summary>
+    public static string SnapshotToggle => Get(nameof(SnapshotToggle));
+
+    /// <summary>Linux server · Helper 2.0</summary>
+    public static string SnapshotTitle => Get(nameof(SnapshotTitle));
+
+    /// <summary>Connection</summary>
+    public static string SnapshotPermission => Get(nameof(SnapshotPermission));
+
+    /// <summary>New permission for one folder</summary>
+    public static string SnapshotNew => Get(nameof(SnapshotNew));
+
+    /// <summary>Choose one folder inside a volume. The service will create a separate SSH key. The server receives only the...</summary>
+    public static string SnapshotIntro => Get(nameof(SnapshotIntro));
+
+    /// <summary>Folder on server</summary>
+    public static string SnapshotRoot => Get(nameof(SnapshotRoot));
+
+    /// <summary>Enter a server address and an absolute folder path below the mount point.</summary>
+    public static string SnapshotEnterRoot => Get(nameof(SnapshotEnterRoot));
+
+    /// <summary>Signed package</summary>
+    public static string SnapshotPackage => Get(nameof(SnapshotPackage));
+
+    /// <summary>Publisher key SHA-256</summary>
+    public static string SnapshotPublisher => Get(nameof(SnapshotPublisher));
+
+    /// <summary>Enter the 64 hex digits of the DER public key hash from a trusted source independent of this server.</summary>
+    public static string SnapshotIssuerHint => Get(nameof(SnapshotIssuerHint));
+
+    /// <summary>Release</summary>
+    public static string SnapshotVersion => Get(nameof(SnapshotVersion));
+
+    /// <summary>LVM reserve, MiB</summary>
+    public static string SnapshotReserve => Get(nameof(SnapshotReserve));
+
+    /// <summary>Time limit, s</summary>
+    public static string SnapshotTimeout => Get(nameof(SnapshotTimeout));
+
+    /// <summary>Use local files on the server instead of GitHub</summary>
+    public static string SnapshotOffline => Get(nameof(SnapshotOffline));
+
+    /// <summary>Prepare installation</summary>
+    public static string SnapshotPrepare => Get(nameof(SnapshotPrepare));
+
+    /// <summary>Save this block now. An administrator must run it once on this Linux server with sudo, then select “Test co...</summary>
+    public static string SnapshotInstall => Get(nameof(SnapshotInstall));
+
+    /// <summary>Run the block in a folder containing custos-helper-{0}-linux-x64.tar and matching .meta, .sig and .pub file...</summary>
+    public static string SnapshotFiles => Get(nameof(SnapshotFiles));
+
+    /// <summary>If the block was installed, continue with the SSH key check. If it was lost before installation, revoke thi...</summary>
+    public static string SnapshotPending => Get(nameof(SnapshotPending));
+
+    /// <summary>Helper 2.0 is unavailable. Check the local service version and administrator permissions.</summary>
+    public static string SnapshotUnavailable => Get(nameof(SnapshotUnavailable));
+
+    /// <summary>Compare the SSH host key fingerprint with a trusted copy from the server console or administrator. Stop if ...</summary>
+    public static string SnapshotCompare => Get(nameof(SnapshotCompare));
+
+    /// <summary>I checked the server fingerprint and it matches.</summary>
+    public static string SnapshotTrust => Get(nameof(SnapshotTrust));
+
+    /// <summary>Trust and check</summary>
+    public static string SnapshotPin => Get(nameof(SnapshotPin));
+
+    /// <summary>Access checked. No snapshot was created.</summary>
+    public static string SnapshotChecked => Get(nameof(SnapshotChecked));
+
+    /// <summary>Mount {0} · {1} · checked {2}</summary>
+    public static string SnapshotVolume => Get(nameof(SnapshotVolume));
+
+    /// <summary>Choose the destinations and schedule in the task editor. You will review them before saving.</summary>
+    public static string SnapshotNext => Get(nameof(SnapshotNext));
+
+    /// <summary>Use this folder</summary>
+    public static string SnapshotAttach => Get(nameof(SnapshotAttach));
+
+    /// <summary>Connections</summary>
+    public static string SnapshotBack => Get(nameof(SnapshotBack));
+
+    /// <summary>Revoke permission</summary>
+    public static string SnapshotRevoke => Get(nameof(SnapshotRevoke));
+
+    /// <summary>Revoke local access for {0} ({1})? All tasks using this permission will lose access. The administrator must...</summary>
+    public static string SnapshotRevokeAsk => Get(nameof(SnapshotRevokeAsk));
+
+    /// <summary>Permission revoked locally. Remove the public key of {0} on the server as well.</summary>
+    public static string SnapshotRevoked => Get(nameof(SnapshotRevoked));
+
+    /// <summary>New snapshot task…</summary>
+    public static string SnapshotMigrate => Get(nameof(SnapshotMigrate));
+
+    /// <summary>The Bash task and its copies stay unchanged. Choose a permission for a separate, disabled task. Select dest...</summary>
+    public static string SnapshotMigration => Get(nameof(SnapshotMigration));
+
+    /// <summary>{0} · snapshot</summary>
+    public static string SnapshotDraft => Get(nameof(SnapshotDraft));
+
+    /// <summary>Review snapshot task</summary>
+    public static string SnapshotPlan => Get(nameof(SnapshotPlan));
+
+    /// <summary>Receiving computer · {0}</summary>
+    public static string SnapshotExecutor => Get(nameof(SnapshotExecutor));
+
+    /// <summary>I checked the source, all destinations and the schedule.</summary>
+    public static string SnapshotPlanConsent => Get(nameof(SnapshotPlanConsent));
+
+    /// <summary>Tick the confirmation box to continue.</summary>
+    public static string SnapshotConsent => Get(nameof(SnapshotConsent));
+
+    /// <summary>Confirm and save</summary>
+    public static string SnapshotSave => Get(nameof(SnapshotSave));
+
+    /// <summary>Review changes</summary>
+    public static string SnapshotReview => Get(nameof(SnapshotReview));
+
+    /// <summary>The source appears to have reverted to an earlier version.</summary>
+    public static string SnapshotRollback => Get(nameof(SnapshotRollback));
+
+    /// <summary>Added {0} · Changed {1} · Removed {2}</summary>
+    public static string SnapshotCounts => Get(nameof(SnapshotCounts));
+
+    /// <summary>Last verified copy {0} · Now {1}</summary>
+    public static string SnapshotBytes => Get(nameof(SnapshotBytes));
+
+    /// <summary>Examples of changes</summary>
+    public static string SnapshotExamples => Get(nameof(SnapshotExamples));
+
+    /// <summary>This approval applies to the next attempt with these exact changes. It does not allow deletion of earlier b...</summary>
+    public static string SnapshotOnce => Get(nameof(SnapshotOnce));
+
+    /// <summary>I recognize these changes and want to retry the task now.</summary>
+    public static string SnapshotReviewConsent => Get(nameof(SnapshotReviewConsent));
+
+    /// <summary>Approve and retry</summary>
+    public static string SnapshotRetry => Get(nameof(SnapshotRetry));
+
+    /// <summary>Backup queued.</summary>
+    public static string SnapshotQueued => Get(nameof(SnapshotQueued));
+
+    /// <summary>Changes approved. Could not queue the task.</summary>
+    public static string SnapshotRetryFailed => Get(nameof(SnapshotRetryFailed));
+
+    /// <summary>Receiving limit per stream · 64 GiB</summary>
+    public static string SnapshotStreamLimit => Get(nameof(SnapshotStreamLimit));
+
+    /// <summary>This connection is managed by the Control Panel. Choose one local destination folder allowed on this agent.</summary>
+    public static string SnapshotPanelLimit => Get(nameof(SnapshotPanelLimit));
+
+    /// <summary>Source access checked. No snapshot was created and the destinations were not opened.</summary>
+    public static string SnapshotCheckOnly => Get(nameof(SnapshotCheckOnly));
+
+    /// <summary>Helper 2.0 connections…</summary>
+    public static string SnapshotManage => Get(nameof(SnapshotManage));
+
+    /// <summary>This connection is available in Sources when you create a task.</summary>
+    public static string SnapshotManaged => Get(nameof(SnapshotManaged));
+
+    /// <summary>Helper 2.0 tasks and keys stay on this computer. Export the other tasks and the accounts they use?</summary>
+    public static string SnapshotExportNote => Get(nameof(SnapshotExportNote));
+
+    /// <summary>Export other tasks</summary>
+    public static string SnapshotExportOthers => Get(nameof(SnapshotExportOthers));
+
+    /// <summary>+ added   − removed   Δ changed   ↗ link target changed   → type changed</summary>
+    public static string SnapshotLegend => Get(nameof(SnapshotLegend));
 }

@@ -42,10 +42,14 @@ final class UsersController extends Controller
         }
         $details = ['login' => $user['login']];
         $self = (int) $user['id'] === (int) $this->user()['id'];
+        // Resetting another administrator's password must not grant access to that account's machines.
+        if ($user['workspace_owner'] || !$this->user()['workspace_owner']) {
+            return Response::text($this->t('workspace.denied'), 403);
+        }
         switch ($action) {
             case 'password':
                 try {
-                    $users->setPassword((int) $user['id'], $this->post('password'));
+                    $users->setPassword((int) $user['id'], $this->post('password'), true);
                 } catch (\InvalidArgumentException $e) {
                     $this->session->flash('error', $this->t($e->getMessage(), ['min' => \Custos\Domain\Users::MIN_PASSWORD]));
                     return $this->redirect('/users');

@@ -158,6 +158,12 @@ internal sealed class EditorModel : Observable
 
         try
         {
+            if (task.Sources.Any(s => s.SnapshotGrantId is not null) || !Context.IsNew && _task.Sources.Any(s => s.SnapshotGrantId is not null))
+            {
+                Saved = await SnapshotWorkspace.SaveAsync(Context, task, _baseRevision);
+                return Saved is not null;
+            }
+
             var result = await Context.Monitor.RequestAsync(PipeProtocol.Methods.TaskSave,
                 new TaskSaveRequest { Task = task, BaseRevision = _baseRevision },
                 IpcJsonContext.Default.TaskSaveRequest, IpcJsonContext.Default.TaskSaveResult);

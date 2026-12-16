@@ -113,6 +113,8 @@ public static class PipeProtocol
         /// <see cref="RemoteTestRequest"/> → <see cref="RemoteTestResult"/>.</summary>
         public const string RemoteTest = "remote.test";
 
+        public const string HelperWorkspace = "helper.workspace";
+
         /// <summary>Administrators. <see cref="SettingsSaveRequest"/> → <see cref="OkResult"/>.</summary>
         public const string SettingsSave = "settings.save";
 

@@ -111,6 +111,10 @@ public sealed class ProgramChannelRequest
 /// <summary>The connection to the monitoring server as the program window shows it.</summary>
 public sealed class ServerLinkInfo
 {
+    /// <summary>Local grant only. Never includes roots, credentials, or remote operator identities.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? WorkspaceMode { get; set; }
+
     /// <summary>One of <see cref="ServerLinkStates"/>.</summary>
     public string State { get; set; } = ServerLinkStates.Off;
 
@@ -247,6 +251,14 @@ public sealed class QueuedRun
     /// <summary>Local delivery context for revalidation when this entry reaches the front of the queue.</summary>
     [JsonIgnore]
     public ApplicationCommandReference? ApplicationCommand { get; init; }
+
+    /// <summary>Executor permission at enqueue time. A normal entry cannot turn into a snapshot job.</summary>
+    [JsonIgnore]
+    public (int Revision, string Connection)? HelperPermission { get; init; }
+
+    /// <summary>Only an individual admin request can consume a change approval.</summary>
+    [JsonIgnore]
+    public string? HelperOperator { get; init; }
 
     /// <summary>Individual privileged local request. Never supplied by a client or persisted.</summary>
     [JsonIgnore]
@@ -951,6 +963,13 @@ public sealed class RestoreStatusResult
 /// <summary><see cref="PipeProtocol.Methods.ServerConnect"/>.</summary>
 public sealed class ServerConnectRequest
 {
+    /// <summary>Local Linux administrator grant. Null preserves a grant on reconnect, empty explicitly revokes it.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public List<string>? WorkspaceRoots { get; set; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public bool? WorkspaceHelper { get; set; }
+
     public string ServerUrl { get; set; } = string.Empty;
 
     /// <summary>The registration code as shown on the site: the key and, after «#», the fingerprint of the server key.</summary>

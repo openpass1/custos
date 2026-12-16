@@ -1,0 +1,59 @@
+using System.Text.Json;
+using System.Text.Json.Serialization;
+
+namespace Custos.Core.Monitor;
+
+/// <summary>Local permission only. Never projected into the task configuration or heartbeat.</summary>
+public sealed record WorkspaceGrant(string Nonce, string Url, string Fingerprint, bool Helper, List<WorkspaceAnchor> Roots, bool Revoked = false)
+{
+    // Missing edit permission or a lost signing key must not downgrade an enrolled machine to unrestricted A.4.
+    public WorkspaceGrant Suspend() => this with { Roots = [], Helper = false, Revoked = false };
+
+    internal bool Equivalent(WorkspaceGrant other) => Revoked == other.Revoked && Helper == other.Helper
+        && Fingerprint == other.Fingerprint && MonitorClient.HaveSameServerUrl(Url, other.Url)
+        && Roots is not null && other.Roots is not null && Roots.SequenceEqual(other.Roots);
+}
+
+public sealed record WorkspaceAnchor(string Path, string Identity);
+
+/// <summary>Approved capabilities, bound to this installation, panel identity and local permission revision.</summary>
+public sealed record WorkspaceCapabilities(int Version, string Revision, bool Browse, bool Check, bool Helper)
+{
+    public bool Allows(string kind) => Version == 1 && kind switch
+    {
+        CommandKinds.WorkspaceList => Browse,
+        CommandKinds.WorkspaceCheck => Check,
+        CommandKinds.WorkspaceHelper => Helper,
+        _ => false,
+    };
+}
+
+public sealed record WorkspaceEntry(string Name, string Path);
+
+/// <summary>Strictly bounded replies. Directory listings and probes never include content or exception messages.</summary>
+public sealed class WorkspaceResult
+{
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Code { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Revision { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public List<WorkspaceEntry>? Entries { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public bool? Truncated { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Path { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Volume { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public long? FreeBytes { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public JsonElement? Helper { get; init; }
+}

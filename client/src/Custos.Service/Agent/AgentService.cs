@@ -522,6 +522,10 @@ internal sealed partial class AgentService(ServiceInfo info, AgentEvents events,
 
     public OkResult Import(TasksImportRequest request, string user, string? sid)
     {
+        if (request.Tasks.Any(ConfigStore.IsSnapshotTask))
+        {
+            throw new AgentRequestException(PipeProtocol.Errors.Invalid, Messages.HelperLocalOnly);
+        }
         foreach (var task in request.Tasks)
         {
             // %USERPROFILE% and the like refer to whoever made the task (section 6.2). A task from a file keeps that
@@ -535,16 +539,11 @@ internal sealed partial class AgentService(ServiceInfo info, AgentEvents events,
             task.ProfileSid ??= sid;
         }
 
-        if (request.KeepIds && request.CloudApps is { } apps)
-        {
-            TakeCloudApps(apps);
-        }
-
         List<TaskChange> changes;
         try
         {
             changes = _config.Import(request.Tasks, [.. request.Credentials.Select(c => (c.Credential, c.Password))], "local:" + user, DateTimeOffset.UtcNow,
-                keepIds: request.KeepIds);
+                keepIds: request.KeepIds, cloudApps: request.CloudApps);
         }
         catch (ConfigException ex)
         {
@@ -586,6 +585,10 @@ internal sealed partial class AgentService(ServiceInfo info, AgentEvents events,
         {
             throw new AgentRequestException(PipeProtocol.Errors.Invalid, Messages.ExportNoTasks);
         }
+        if (tasks.Any(ConfigStore.IsSnapshotTask) || Core.Transfer.TaskExport.UsedCredentialIds(tasks).Any(_config.IsSnapshotKey))
+        {
+            throw new AgentRequestException(PipeProtocol.Errors.Invalid, Messages.HelperLocalOnly);
+        }
 
         var unreadable = new List<string>();
         string? Secret(string credentialId)
@@ -620,35 +623,6 @@ internal sealed partial class AgentService(ServiceInfo info, AgentEvents events,
             Tasks = tasks.Count,
             Unreadable = unreadable,
         };
-    }
-
-    /// <summary>Own applications of the cloud drives from a file: only for a service that has none set here.</summary>
-    private void TakeCloudApps(Core.Cloud.CloudAppsFile apps)
-    {
-        var own = _config.GetCloudApps();
-        bool changed = false;
-        if (own.Of(DestinationKinds.GDrive) is null && apps.Of(DestinationKinds.GDrive) is { } gdrive)
-        {
-            own.Gdrive = gdrive;
-            changed = true;
-        }
-
-        if (own.Of(DestinationKinds.YaDisk) is null && apps.Of(DestinationKinds.YaDisk) is { } yadisk)
-        {
-            own.Yadisk = yadisk;
-            changed = true;
-        }
-
-        if (own.Of(DestinationKinds.Dropbox) is null && apps.Of(DestinationKinds.Dropbox) is { } dropbox)
-        {
-            own.Dropbox = dropbox;
-            changed = true;
-        }
-
-        if (changed)
-        {
-            _config.SaveCloudApps(own);
-        }
     }
 
     public Credential SaveCredential(CredentialInput input)
@@ -706,6 +680,14 @@ internal sealed partial class AgentService(ServiceInfo info, AgentEvents events,
 
         try
         {
+#if CUSTOS_LINUX
+            // A later generic settings edit must never reactivate a previously revoked workspace.
+            if (isAdmin && (!settings.AllowRemoteEdit || !_config.GetSettings().AllowRemoteEdit)
+                && _linkStore?.Get().Workspace is { Revoked: false })
+            {
+                _linkStore.Update(state => state.Workspace = state.Workspace?.Suspend());
+            }
+#endif
             _config.SaveSettings(settings);
         }
         catch (ConfigException ex)
@@ -1139,7 +1121,7 @@ internal sealed partial class AgentService(ServiceInfo info, AgentEvents events,
 
     /// <returns>Null if queued, otherwise why not, in words.</returns>
     private string? Enqueue(TaskDefinition task, string trigger, DateTimeOffset? scheduledFor, string? requestedBy, bool quiet = false,
-        ApplicationCommandReference? applicationCommand = null, bool individualAdmin = false)
+        ApplicationCommandReference? applicationCommand = null, bool individualAdmin = false, string? helperOperator = null)
     {
 #if CUSTOS_LINUX
         if (ApplicationPolicy.RequiresManualApproval(task.Application) && (!individualAdmin || trigger != RunTriggers.Manual))
@@ -1161,6 +1143,8 @@ internal sealed partial class AgentService(ServiceInfo info, AgentEvents events,
             RequestedBy = requestedBy,
             QueuedAt = DateTimeOffset.UtcNow,
             ApplicationCommand = applicationCommand,
+            HelperPermission = HelperStamp(task),
+            HelperOperator = helperOperator ?? (individualAdmin && trigger == RunTriggers.Manual ? "local:" + requestedBy : null),
 #if CUSTOS_LINUX
             StrictApproval = task.Application is { } app && ApplicationPolicy.RequiresManualApproval(app) ? (task.Revision, app.PlanId) : null,
 #endif
@@ -1261,6 +1245,13 @@ internal sealed partial class AgentService(ServiceInfo info, AgentEvents events,
             return;
         }
 
+        if (HelperStamp(task) != queued.HelperPermission)
+        {
+            Log(LogLineLevels.Warning, Messages.HelperPlanExpired, task.Id);
+            PublishSnapshot();
+            return;
+        }
+
 #if CUSTOS_LINUX
         // Never start a different approval, even when an ID was reused while queued.
         if (!Custos.Linux.Analysis.StrictApplicationPlanner.CanStart(task, queued))
@@ -1283,9 +1274,10 @@ internal sealed partial class AgentService(ServiceInfo info, AgentEvents events,
         string level = task.LogLevel is LogLevels.Summary or LogLevels.Files ? task.LogLevel : settings.DefaultLogLevel;
         string runId = Guid.NewGuid().ToString();
         var startedAt = DateTimeOffset.UtcNow;
-        string logFolder = task.Application is null ? DataFolders.RunLogs : Path.Combine(DataFolders.RunLogs, "applications");
+        bool privateLog = task.Application is not null || ConfigStore.IsSnapshotTask(task);
+        string logFolder = !privateLog ? DataFolders.RunLogs : Path.Combine(DataFolders.RunLogs, "applications");
 #if CUSTOS_LINUX
-        if (task.Application is not null)
+        if (privateLog)
         {
             const UnixFileMode closed = UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute;
             Directory.CreateDirectory(logFolder, closed);
@@ -1325,7 +1317,7 @@ internal sealed partial class AgentService(ServiceInfo info, AgentEvents events,
 
         PublishSnapshot();
         ServiceLog.TaskStarted(logger, task.Name, queued.Trigger, file.Path);
-        var log = new RunLog(this, file, task.Id, task.Name, runId, task.Application is not null);
+        var log = new RunLog(this, file, task.Id, task.Name, runId, privateLog);
         bool low = settings.ProcessPriority != "normal";
         SetPriority(low);
 
@@ -1348,7 +1340,7 @@ internal sealed partial class AgentService(ServiceInfo info, AgentEvents events,
                     .GetAwaiter().GetResult()
                 :
 #endif
-                engine.Run(new BackupRequest
+                RunWithHelper(engine, queued, new BackupRequest
             {
 #if CUSTOS_LINUX
                 Task = approved?.Task ?? task,
@@ -1463,7 +1455,7 @@ internal sealed partial class AgentService(ServiceInfo info, AgentEvents events,
             Sizes.Format(result.BytesWritten), Sizes.FormatDuration(finishedAt - startedAt)));
         AfterRun(task);
         RecordSourceVolume(task, result.SourceVolumeBytes);
-        ReportRunFinish(record, result, file.Path, task.Application);
+        ReportRunFinish(record, result, file.Path, task);
         ReportToEventLog(task, result);
         NotePowerAction(task, result);
 

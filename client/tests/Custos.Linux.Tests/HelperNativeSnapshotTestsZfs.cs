@@ -54,6 +54,8 @@ public sealed class HelperNativeSnapshotTestsZfs
             Disks.Run("zfs", "snapshot", other);
             string[] SnapshotNames() => Disks.Run("zfs", "list", "-H", "-o", "name", "-t", "snapshot", "-r", dataset)
                 .Split('\n', StringSplitOptions.RemoveEmptyEntries);
+            HelperNativeSnapshotTests.Inspect(policy);
+            Assert.Equal([other], SnapshotNames());
             await HelperNativeSnapshotTests.RoundTripAsync(policy);
             Assert.Equal([other], SnapshotNames());
             string? held = null;

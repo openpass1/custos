@@ -1,0 +1,328 @@
+using System.Formats.Tar;
+using System.Text;
+using System.Text.Json;
+using Custos.Core.Agent;
+using Custos.Core.Backup;
+using Custos.Core.Ipc;
+using Custos.Core.Model;
+using Custos.Core.Remote;
+
+namespace Custos.Core.Tests;
+
+public sealed class HelperWorkspaceTests : IDisposable
+{
+    private readonly TempFolder _temp = new();
+    private readonly ConfigStore _store;
+    private readonly Endpoint _endpoint = new();
+    private readonly Clock _time = new();
+    private readonly MemoryFileStateStore _files = new();
+    private readonly TestPlatform _platform = new();
+    private readonly TestLog _log = new();
+    private HelperCoordinator _coordinator;
+    private string? _volume = "A";
+    private bool _healthy = true;
+    private string? _workspace = "machine";
+    private bool _allowed = true;
+    private string _actor = "admin";
+    private int _saves;
+    private int _runs;
+    private int _attempts;
+    private string Destination => _temp.Combine("copy");
+    private HelperCoordinator.PanelSelection Selection => new("Сайт", Destination, 2);
+
+    public HelperWorkspaceTests()
+    {
+        _store = new ConfigStore(_temp.Path, new XorProtector());
+        _store.Load();
+        _coordinator = Open();
+    }
+
+    private HelperCoordinator Open() => new(_temp.Path, new XorProtector(), _store, _endpoint,
+        (revision, path) => revision == "machine" && path == Destination && _allowed ? _volume : null, _ => _healthy, _time);
+
+    public void Dispose()
+    {
+        _endpoint.Peer.Dispose();
+        _temp.Dispose();
+    }
+
+    private sealed class Clock : TimeProvider
+    {
+        internal DateTimeOffset Current = DateTimeOffset.UtcNow;
+        public override DateTimeOffset GetUtcNow() => Current;
+    }
+
+    private sealed class Endpoint : ISshConnector
+    {
+        internal SnapshotSessionTests.Peer Peer { get; } = new();
+        public ISshSession Connect(SshTarget target, CancellationToken cancellationToken)
+        {
+            if (target.HostKeySha256 != Peer.HostKeySha256)
+            {
+                throw new SshHostKeyException("text from peer", target.HostKeySha256, Peer.HostKeySha256);
+            }
+            return Peer;
+        }
+    }
+
+    private HelperResult Call(HelperRequest request, HelperCoordinator.PanelSelection? selection = null) =>
+        _coordinator.Handle(request, _actor, _actor, _workspace, selection, _ => _saves++,
+            _ => { _runs++; return true; }, () => _allowed, TestContext.Current.CancellationToken);
+
+    private static HelperRequest NewConnection() => new()
+    {
+        Action = "prepare", Host = "server.example.org", Root = "/srv/site", SigningKeySha256 = new string('B', 64),
+    };
+
+    private HelperConnection Prepare()
+    {
+        var result = Call(NewConnection());
+        Assert.True(result.Ok, result.Error);
+        var c = Assert.IsType<HelperConnection>(result.Connection);
+        Assert.False(c.Confirmed);
+        Assert.Contains(c.Id, result.InstallBlock, StringComparison.Ordinal);
+        Assert.DoesNotContain(Convert.ToBase64String(_store.GetSshKey(c.CredentialId)), result.InstallBlock, StringComparison.Ordinal);
+        _endpoint.Peer.Bytes = JsonSerializer.SerializeToUtf8Bytes(new
+        {
+            Protocol = 2, GrantId = c.Id, c.Root, Mount = "/srv", FileSystem = "ext4",
+            PolicySha256 = Convert.ToHexString(SnapshotSessionTests.TestPolicy), TimeoutSeconds = 1800, Extents = 256,
+        });
+        return c;
+    }
+
+    private HelperConnection Connected()
+    {
+        var c = Prepare();
+        var probe = Call(new HelperRequest { Action = "probe", ConnectionId = c.Id });
+        Assert.True(probe.Ok, probe.Error);
+        Assert.Equal(_endpoint.Peer.HostKeySha256, probe.HostKeySha256);
+        Assert.Empty(_endpoint.Peer.Commands);
+        var result = Call(new HelperRequest { Action = "confirm", ConnectionId = c.Id, HostKeySha256 = probe.HostKeySha256 });
+        Assert.True(result.Ok, result.Error);
+        Assert.Equal([SnapshotSetup.InfoCommand], _endpoint.Peer.Commands);
+        return Assert.IsType<HelperConnection>(result.Connection);
+    }
+
+    private TaskDefinition Saved()
+    {
+        var connection = Connected();
+        var plan = Call(new HelperRequest { Action = "plan", ConnectionId = connection.Id }, Selection);
+        Assert.True(plan.Ok, plan.Error);
+        var saved = Call(new HelperRequest { Action = "save", Confirmation = plan.Confirmation });
+        Assert.True(saved.Ok, saved.Error);
+        Assert.Equal(1, _saves);
+        return Assert.IsType<TaskDefinition>(saved.Task);
+    }
+
+    private QueuedRun Entry(TaskDefinition task) => new()
+    {
+        TaskId = task.Id, Trigger = RunTriggers.Remote, HelperOperator = _actor, QueuedAt = _time.Current,
+        HelperPermission = (task.Revision, task.Sources.Single().SnapshotGrantId!),
+    };
+
+    [Fact]
+    public void No_command_before_explicit_operator_confirmation_and_no_automatic_host_key_replacement()
+    {
+        var c = Prepare();
+        var confirm = new HelperRequest { Action = "confirm", ConnectionId = c.Id, HostKeySha256 = _endpoint.Peer.HostKeySha256 };
+        Assert.False(Call(confirm).Ok);
+        var probe = new HelperRequest { Action = "probe", ConnectionId = c.Id };
+        Assert.True(Call(probe).Ok);
+        _actor = "someone else";
+        Assert.False(Call(confirm).Ok);
+        _actor = "admin";
+        Assert.True(Call(probe).Ok);
+        _time.Current = _time.Current.AddMinutes(6);
+        Assert.False(Call(confirm).Ok);
+        Assert.True(Call(probe).Ok);
+        _endpoint.Peer.HostKeySha256 = SshKeys.Fingerprint([4, 5, 6]);
+        Assert.Equal(Messages.SnapshotHostKey, Call(confirm).Error);
+        Assert.Empty(_endpoint.Peer.Commands);
+        Assert.False(Assert.Single(Call(new HelperRequest { Action = "list" }).Connections).Confirmed);
+    }
+
+    [Fact]
+    public void Excess_data_unknown_fields_and_unsolicited_ssh_text_are_never_actions_or_diagnostics()
+    {
+        var c = Connected();
+        var check = new HelperRequest { Action = "check", ConnectionId = c.Id };
+        byte[] original = _endpoint.Peer.Bytes;
+        _endpoint.Peer.Bytes = new byte[SnapshotSetup.InfoLimit + 1];
+        Assert.Equal(Messages.SnapshotInvalid, Call(check).Error);
+        _endpoint.Peer.Bytes = Encoding.UTF8.GetBytes(Encoding.UTF8.GetString(original)[..^1] + ",\"Destination\":\"/tmp\"}");
+        Assert.False(Call(check).Ok);
+        _endpoint.Peer.Bytes = [];
+        _endpoint.Peer.Exit = new SshExit(68, "untrusted diagnostic");
+        Assert.Equal(Messages.SnapshotNoSpace, Call(check).Error);
+        Assert.Empty(_store.GetTasks());
+        Assert.All(_endpoint.Peer.Commands, value => Assert.Equal(SnapshotSetup.InfoCommand, value));
+    }
+
+    [Fact]
+    public void Panel_cannot_supply_a_task_or_claim_another_machine_or_local_only_permission()
+    {
+        _workspace = null;
+        var local = Connected();
+        var plan = new HelperRequest { Action = "plan", ConnectionId = local.Id };
+        _workspace = "machine";
+        Assert.Empty(Call(new HelperRequest { Action = "list" }).Connections);
+        Assert.False(Call(plan, Selection).Ok);
+        Assert.False(Call(new HelperRequest { Action = "revoke", ConnectionId = local.Id }).Ok);
+        _workspace = null;
+        plan.Task = new TaskDefinition
+        {
+            Name = "Email", BackupType = BackupTypes.Full, Sources = [local.ToSource()],
+            Destinations = [new TaskDestination { Path = Destination }, new TaskDestination { Path = _temp.Combine("other") }],
+            Verify = new() { EveryRuns = 1 }, Filters = new() { SkipSystem = false, SkipTemp = false, Exclude = [] },
+            Retention = new() { Mode = RetentionModes.None },
+        };
+        var preview = Call(plan);
+        Assert.True(preview.Ok, preview.Error);
+        plan.Task.Destinations.Clear();
+        preview.Task!.Destinations.Reverse();
+        var save = new HelperRequest { Action = "save", Confirmation = preview.Confirmation };
+        _workspace = "machine";
+        Assert.False(Call(save).Ok);
+        _workspace = null;
+        var saved = Call(save);
+        Assert.True(saved.Ok, saved.Error);
+        Assert.False(Call(save).Ok);
+        var task = Assert.IsType<TaskDefinition>(saved.Task);
+        Assert.Equal(Destination, task.Destinations[0].Path);
+        Assert.Equal(2, task.Destinations.Count);
+        Assert.Null(_coordinator.Authorize(task, Entry(task)));
+        var manual = Entry(task);
+        manual.Trigger = RunTriggers.Manual;
+        Assert.NotNull(_coordinator.Authorize(task, manual));
+        _workspace = "machine";
+        Assert.False(Call(new HelperRequest { Action = "run", TaskId = task.Id }).Ok);
+    }
+
+    [Fact]
+    public void Stale_plan_privilege_loss_and_mount_change_cannot_authorize_another_destination()
+    {
+        var c = Connected();
+        var plan = new HelperRequest { Action = "plan", ConnectionId = c.Id, Task = new TaskDefinition() };
+        Assert.False(Call(plan, Selection).Ok);
+        plan.Task = null;
+        Assert.False(Call(plan, Selection with { Destination = _temp.Combine("forbidden") }).Ok);
+        _healthy = false;
+        Assert.Equal(Messages.SnapshotIsolation, Call(plan, Selection).Error);
+        _healthy = true;
+        HelperRequest Preview() => new() { Action = "save", Confirmation = Call(plan, Selection).Confirmation };
+        var ticket = Preview();
+        _time.Current = _time.Current.AddMinutes(6);
+        Assert.False(Call(ticket).Ok);
+        ticket = Preview();
+        _volume = "B";
+        Assert.False(Call(ticket).Ok);
+        ticket = Preview();
+        _allowed = false;
+        Assert.False(Call(ticket).Ok);
+        _allowed = true;
+        _actor = "another";
+        Assert.False(Call(ticket).Ok);
+        _actor = "admin";
+        _coordinator = Open();
+        Assert.False(Call(ticket).Ok);
+        Assert.Empty(_store.GetTasks());
+        Assert.Equal(0, _saves);
+    }
+
+    [Fact]
+    public void Persisted_permission_requires_the_exact_task_source_target_mount_and_live_grant()
+    {
+        var saved = Saved();
+        var entry = Entry(saved);
+        _store.Load();
+        _coordinator = Open();
+        var task = Assert.Single(_store.GetTasks());
+        Assert.Equal("02:00", Assert.Single(task.Schedule.Times));
+        Assert.NotNull(_coordinator.Authorize(task, entry));
+        var run = new HelperRequest { Action = "run", TaskId = task.Id };
+        Assert.True(Call(run).Ok);
+        _workspace = "other machine";
+        Assert.False(Call(run).Ok);
+        _workspace = "machine";
+        var changed = task.Clone();
+        changed.Destinations[0].Path += "-other";
+        Assert.Null(_coordinator.Authorize(changed, entry));
+        changed = task.Clone();
+        changed.Sources[0].Host = "another.example.org";
+        Assert.Null(_coordinator.Authorize(changed, entry));
+        _volume = "different";
+        Assert.Null(_coordinator.Authorize(task, entry));
+        Assert.False(Call(run).Ok);
+        _volume = "A";
+        Assert.True(Call(new HelperRequest { Action = "revoke", ConnectionId = saved.Sources.Single().SnapshotGrantId! }).Ok);
+        _coordinator = Open();
+        Assert.False(Call(run).Ok);
+        Assert.Null(_coordinator.Authorize(task, entry));
+        Assert.Empty(Call(new HelperRequest { Action = "list" }).Connections);
+        Assert.Equal(1, _runs);
+    }
+
+    private BackupResult Copy(TaskDefinition task, string contents)
+    {
+        var source = task.Sources.Single();
+        using var tar = new MemoryStream();
+        using (var writer = new TarWriter(tar, TarEntryFormat.Ustar, leaveOpen: true))
+        {
+            writer.WriteEntry(new UstarTarEntry(TarEntryType.Directory, "site/") { ModificationTime = DateTimeOffset.UnixEpoch });
+            foreach (string name in new[] { "a", "b", "c", "d" })
+            {
+                using var data = new MemoryStream(Encoding.UTF8.GetBytes(contents));
+                writer.WriteEntry(new UstarTarEntry(TarEntryType.RegularFile, "site/" + name)
+                {
+                    DataStream = data, ModificationTime = DateTimeOffset.UnixEpoch,
+                });
+            }
+        }
+        _endpoint.Peer.Bytes = SnapshotSessionTests.FrameTar(source.SnapshotGrantId!, tar.ToArray());
+        _platform.SshOverride = _endpoint;
+        _platform.SshKeySeeds[source.CredentialId!] = _store.GetSshKey(source.CredentialId!);
+        using var gate = new PauseGate();
+        return _coordinator.Run(new BackupEngine(_platform, _files, _log), new BackupRequest
+        {
+            Task = task, RunId = TaskDefinition.NewId(), Trigger = RunTriggers.Remote, StartedAt = _time.Current.AddDays(_attempts++),
+        }, Entry(task), gate, TestContext.Current.CancellationToken);
+    }
+
+    [Fact]
+    public void Actual_zip_publication_and_review_are_separate_one_use_decisions()
+    {
+        var task = Saved();
+        var first = Copy(task, "before");
+        Assert.True(first.Status == RunStatuses.Success, first.ErrorMessage);
+        Assert.Equal(Messages.SnapshotReviewRequired, Copy(task, "after").ErrorMessage);
+        Assert.Single(Directory.EnumerateFiles(Destination));
+        var request = new HelperRequest { Action = "review", TaskId = task.Id };
+        var review = Call(request);
+        Assert.True(review.Ok, review.Error);
+        Assert.Equal(4, review.Review!.Changed);
+        var approve = new HelperRequest { Action = "approve", TaskId = task.Id, Confirmation = review.Confirmation };
+        _actor = "other";
+        Assert.False(Call(approve).Ok);
+        _actor = "admin";
+        Assert.True(Call(approve).Ok);
+        Assert.False(Call(approve).Ok);
+        Assert.Equal(RunStatuses.Success, Copy(task, "after").Status);
+        Assert.Equal(2, Directory.EnumerateFiles(Destination).Count());
+        Assert.False(Call(request).Ok);
+        Assert.Equal(Messages.SnapshotReviewRequired, Copy(task, "before").ErrorMessage);
+        _coordinator = Open();
+        Assert.False(Call(request).Ok);
+        Assert.Equal(Messages.SnapshotReviewRequired, Copy(task, "before").ErrorMessage);
+    }
+
+    [Fact]
+    public void A_volume_change_during_transfer_prevents_publication()
+    {
+        var task = Saved();
+        _endpoint.Peer.OnStart = _ => _volume = null;
+        var result = Copy(task, "before");
+        Assert.Equal(RunStatuses.Error, result.Status);
+        Assert.Empty(Directory.EnumerateFileSystemEntries(Destination));
+        Assert.Null(_files.GetBackupState(task.Id).LastRunId);
+    }
+}

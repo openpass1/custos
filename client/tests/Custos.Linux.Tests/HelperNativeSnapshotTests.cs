@@ -1,6 +1,7 @@
 extern alias SshHelper;
 
 using System.Security.Cryptography;
+using System.Text;
 using System.Text.Json;
 using Custos.Core.Remote;
 using Custos.Service.Platform;
@@ -41,6 +42,8 @@ public sealed class HelperNativeSnapshotTests
         using var disk = new Disks.BtrfsVolume();
         var policy = BtrfsPolicy(disk);
         string original = Disks.Run("btrfs", "subvolume", "list", "-o", disk.MountPoint);
+        Inspect(policy);
+        Assert.Equal(original, Disks.Run("btrfs", "subvolume", "list", "-o", disk.MountPoint));
         await RefusedAsync(policy with { Root = disk.Source });
         await RefusedAsync(policy with { Root = disk.Nested });
         await RefusedAsync(policy with { OriginUuid = Guid.NewGuid().ToString("D") });
@@ -118,6 +121,20 @@ public sealed class HelperNativeSnapshotTests
 
     internal static byte[] Pin(Policy policy) =>
         SnapshotWire.BoundHash("74f970d628f64c459d76562171e3d60a", SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(policy)));
+
+    internal static void Inspect(Policy policy)
+    {
+        string id = Guid.NewGuid().ToString("N");
+        byte[] config = Snapshots.PreparePolicy(Convert.ToBase64String(Encoding.UTF8.GetBytes(policy.Root)), "1024", "60");
+        Assert.Equal(policy, Policy.Parse(config));
+        byte[] hash = SHA256.HashData(config);
+        byte[] reply = Snapshots.DescribePolicy(id, policy, hash);
+        var info = SnapshotSetup.ParseInfo(reply, id, policy.Root);
+        Assert.Equal(policy.FileSystem, info.Method);
+        Assert.Equal(Convert.ToHexString(hash), info.PolicySha256);
+        Assert.Equal(0, info.Extents);
+        Assert.DoesNotContain(policy.OriginUuid, Encoding.UTF8.GetString(reply), StringComparison.Ordinal);
+    }
 
     internal static async Task RefusedAsync(Policy policy)
     {

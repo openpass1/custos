@@ -60,6 +60,14 @@ internal sealed partial class AgentService
           finish false '"the package could not be unpacked"' false
           exit 0
         fi
+        reader="$new/custos-snapshot-parser"
+        if [ -e "$reader" ] || [ -L "$reader" ]; then
+          if [ ! -f "$reader" ] || [ -L "$reader" ] || [ ! -x "$reader" ]; then
+            rm -rf "$new"
+            finish false '"invalid snapshot reader in the package"' false
+            exit 0
+          fi
+        fi
         if ! actual=$("$new/custos" version 2>>"$log"); then
           rm -rf "$new"
           finish false '"the new program cannot run on this system"' false
@@ -86,6 +94,9 @@ internal sealed partial class AgentService
           # As install.sh: the new program must be one systemd may start.
           restorecon -RF "$program" >>"$log" 2>&1
           chcon -t bin_t "$program/custos" >>"$log" 2>&1
+          if [ -x "$program/custos-snapshot-parser" ]; then
+            chcon -t bin_t "$program/custos-snapshot-parser" >>"$log" 2>&1
+          fi
         fi
         install_unit() {
           [ ! -f "$program/custos.service" ] ||

@@ -162,6 +162,11 @@ final class ConfigSnapshots
     /** @return array{id: string, revision: int, name: string, enabled: bool, updated_at: ?string, updated_by: ?string, data: string} */
     private static function task(Input $task, object $raw): array
     {
+        $definition = Workspace::protectedDefinition((array) $raw)
+            ? ['id' => $task->uuid('id'), 'name' => $task->string('name'), 'enabled' => $task->bool('enabled'),
+                'revision' => $task->int('revision'), 'workspace_helper' => $task->bool('workspace_helper', true) === true,
+                'schedule' => $task->has('schedule') ? ApplicationTasks::schedule($task->object('schedule')) : null]
+            : ($task->has('application') ? ApplicationTasks::snapshot($task) : $raw);
         return [
             'id' => $task->uuid('id'),
             'revision' => $task->int('revision'),
@@ -169,7 +174,7 @@ final class ConfigSnapshots
             'enabled' => $task->bool('enabled'),
             'updated_at' => $task->time('updated_at', true),
             'updated_by' => $task->string('updated_by', 255, true),
-            'data' => json_encode($task->has('application') ? ApplicationTasks::snapshot($task) : $raw, self::JSON_FLAGS),
+            'data' => json_encode($definition, self::JSON_FLAGS),
         ];
     }
 

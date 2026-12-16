@@ -11,7 +11,7 @@ internal static class Program
     // The local administrator pins the identifier in the forced command. The only input from
     // the SSH peer is the literal operation. There is deliberately no general CLI or install mode.
     internal static bool Allowed(string[] args, string? operation) => args is [var id] && id.Length == 32
-        && Guid.TryParseExact(id, "N", out _) && operation == SnapshotWire.Command;
+        && Guid.TryParseExact(id, "N", out _) && operation is SnapshotWire.Command or "snapshot-info-v2";
 
     // Only the local timer supplies this literal argv. SSH_ORIGINAL_COMMAND is never an argv
     // source. Refuse even empty SSH variables, independently of the forced key's pinned id.
@@ -26,7 +26,10 @@ internal static class Program
         {
             var environment = Environment.GetEnvironmentVariables().Keys.Cast<string>();
             bool recover = LocalRecovery(args, environment);
-            if (!recover && !Allowed(args, Environment.GetEnvironmentVariable("SSH_ORIGINAL_COMMAND")))
+            bool prepare = args is ["--prepare-policy", _, _, _]
+                && !environment.Any(name => name.StartsWith("SSH_", StringComparison.Ordinal));
+            string? operation = Environment.GetEnvironmentVariable("SSH_ORIGINAL_COMMAND");
+            if (!recover && !prepare && !Allowed(args, operation))
             {
                 return (int)SnapshotStatus.Refused;
             }
@@ -72,11 +75,30 @@ internal static class Program
                 return Volatile.Read(ref stopped);
             }
 
+            if (prepare)
+            {
+                deadline.CancelAfter(TimeSpan.FromMinutes(2));
+                stage = SnapshotStatus.Unsupported;
+                byte[] candidate = StrictLvmSnapshot.PreparePolicy(args[1], args[2], args[3]);
+                using var result = new PipeOutput();
+                result.Send(candidate, stop.Token);
+                return Volatile.Read(ref stopped);
+            }
+
             stage = SnapshotStatus.Policy;
             var (policy, hash) = SourcePolicy.Load(args[0]);
             deadline.CancelAfter(TimeSpan.FromSeconds(policy.TimeoutSeconds));
             stage = SnapshotStatus.TransferFailed;
             using var output = new PipeOutput();
+            if (operation == "snapshot-info-v2")
+            {
+                stage = SnapshotStatus.SourceChanged;
+                byte[] reply = StrictLvmSnapshot.DescribePolicy(args[0], policy, hash);
+                stage = SnapshotStatus.TransferFailed;
+                output.Send(reply, stop.Token);
+                return Volatile.Read(ref stopped);
+            }
+
             stage = SnapshotStatus.CreateFailed;
             await SnapshotExport.ExportAsync(policy, SnapshotWire.BoundHash(args[0], hash), output.Send, stop.Token).ConfigureAwait(false);
             return Volatile.Read(ref stopped);

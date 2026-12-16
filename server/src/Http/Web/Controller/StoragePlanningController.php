@@ -221,6 +221,7 @@ final class StoragePlanningController extends Controller
         $original = $db->one('SELECT status,delivered_at FROM commands WHERE id=? AND agent_id=? FOR UPDATE', [$entry['id'], $entry['agent']]);
         $state = $original['status'] ?? '';
         if ($state === 'queued') {
+            \Custos\Domain\Workspace::ordinary($db, $entry['agent'], (int) $user['id'], true);
             $this->app->commands()->cancel($entry['agent'], $entry['id']);
             return $entry;
         }

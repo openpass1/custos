@@ -6,10 +6,14 @@ use Custos\Domain\TaskForm;
 
 /** Render the same controls on the machine and all-tasks pages. Use the report already checked for this row. */
 $taskActions = static function (array $agent, array $task, ?array $check, string $back): void {
-    if ($agent['status'] !== 'approved') {
+    if ($agent['status'] !== 'approved' || !ordinary_controls($agent)) {
         return;
     }
     $taskUrl = '/agents/' . $agent['id'] . '/tasks/' . $task['id'];
+    if (isset($task['def']['workspace_helper'])) {
+        echo '<a href="' . e(url($taskUrl)) . '">Helper</a>';
+        return;
+    }
     $application = isset($task['def']['application']);
     $busy = in_array($task['status'], ['running', 'paused'], true);
     if ($application && (ApplicationTasks::localOnly($task) || (!$busy && !ApplicationTasks::canRun($agent, $check)))) {

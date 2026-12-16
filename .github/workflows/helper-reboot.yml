@@ -7,6 +7,8 @@ on:
       - 'client/src/Custos.Linux/Platform/*.cs'
       - 'client/src/Custos.Core/Remote/Snapshot*.cs'
       - 'helper/systemd/**'
+      - 'helper/v2/**'
+      - 'helper/tests/test_signed_package.py'
       - 'helper/tests/reboot/**'
       - '.github/workflows/helper-reboot.yml'
   workflow_dispatch:
@@ -33,6 +35,9 @@ jobs:
         with:
           dotnet-version: '11.0.x'
 
+      - name: Check release signatures, architecture, digest and downgrade refusal offline
+        run: python3 -I -S helper/tests/test_signed_package.py -v
+
       - name: Build the pilot and verify the timer
         working-directory: client
         run: |
@@ -45,7 +50,7 @@ jobs:
           sudo apt-get -o Dir::Etc::sourcelist=/etc/apt/sources.list.d/ubuntu.sources -o Dir::Etc::sourceparts=- update -qq
           sudo apt-get install -y --no-install-recommends -qq qemu-system-x86 > /dev/null
 
-      - name: Interrupt the helper and verify independent recovery after guest restart
+      - name: Install a test-signed helper, check forced SSH, interrupt and verify recovery after guest restart
         env:
           CUSTOS_HELPER_REBOOT_LAB: '1'
         run: bash helper/tests/reboot/run.sh "$RUNNER_TEMP/pilot/custos-helper"

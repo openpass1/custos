@@ -9,7 +9,7 @@ use Custos\Infra\Db;
 use Custos\Infra\Time;
 
 /**
- * Command queue (A.4). Commands are delivered once, in the heartbeat response, and the agent reports the result.
+ * Command queue (A.4). Ordinary commands are delivered once. Workspace commands use acknowledged delivery.
  */
 final class Commands
 {
@@ -60,11 +60,17 @@ final class Commands
     public function create(string $agentId, string $kind, object|array $payload, int $ttlSeconds, ?int $userId = null, ?string $login = null): string
     {
         $payload = json_decode(json_encode((object) $payload, self::JSON_FLAGS), false);
+        if (str_starts_with(strtolower($kind), 'workspace.')) {
+            throw new \DomainException('workspace.denied');
+        }
         if (ApplicationTasks::bound($kind, $payload)) {
             throw new \DomainException('application.denied');
         }
-        $this->checkUnbound($agentId, $kind, $payload, self::taskIdOf($kind, $payload));
-        return $this->insert($agentId, $kind, $payload, $ttlSeconds, $userId, $login);
+        return $this->db->transaction(function () use ($agentId, $kind, $payload, $ttlSeconds, $userId, $login) {
+            Workspace::ordinary($this->db, $agentId, $userId, true);
+            $this->checkUnbound($agentId, $kind, $payload, self::taskIdOf($kind, $payload));
+            return $this->insert($agentId, $kind, $payload, $ttlSeconds, $userId, $login);
+        });
     }
 
     private function insert(string $agentId, string $kind, object $payload, int $ttlSeconds, ?int $userId, ?string $login): string
@@ -72,10 +78,10 @@ final class Commands
         $id = Crypto::uuid4();
         $now = time();
         $this->db->exec(
-            'INSERT INTO commands (id, agent_id, kind, task_id, payload, created_by, created_by_login, created_at, expires_at)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
+            'INSERT INTO commands (id, agent_id, kind, task_id, payload, created_by, created_by_login, created_at, expires_at, workspace_revision)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
             [$id, $agentId, $kind, self::taskIdOf($kind, $payload), json_encode($payload, self::JSON_FLAGS),
-             $userId, $login, Time::db($now), Time::db($now + $ttlSeconds)]
+             $userId, $login, Time::db($now), Time::db($now + $ttlSeconds), Workspace::ordinary($this->db, $agentId, $userId, true)]
         );
         return $id;
     }
@@ -99,6 +105,7 @@ final class Commands
         $payload = json_decode(json_encode((object) $payload, self::JSON_FLAGS), false);
         $taskId = self::taskIdOf($kind, $payload);
         return $this->db->transaction(function () use ($agentId, $kind, $payload, $taskId, $user) {
+            Workspace::ordinary($this->db, $agentId, $user['id'] ?? null, true);
             if (ApplicationTasks::bound($kind, $payload)) {
                 return $this->queueApplication($agentId, $kind, $payload, $taskId, $user);
             }
@@ -145,7 +152,7 @@ final class Commands
 
     private function checkUnbound(string $agentId, string $kind, object $payload, ?string $taskId): void
     {
-        if (($kind === 'task.upsert' && isset($payload->task->application))
+        if (($kind === 'task.upsert' && (isset($payload->task->application) || Workspace::protectedDefinition((array) ($payload->task ?? []))))
             || ($taskId !== null && self::guarded($kind, $this->db->one('SELECT data FROM tasks WHERE agent_id = ? AND id = ?', [$agentId, $taskId])))) {
             throw new \DomainException('application.local');
         }
@@ -192,7 +199,7 @@ final class Commands
     {
         return $this->db->transaction(function () use ($agentId, $commandId) {
             $row = $this->db->one(
-                "SELECT payload FROM commands WHERE id = ? AND agent_id = ? AND status = 'queued' FOR UPDATE",
+                "SELECT payload FROM commands WHERE id = ? AND agent_id = ? AND status = 'queued' AND kind NOT LIKE 'workspace.%' FOR UPDATE",
                 [strtolower($commandId), $agentId]
             );
             if ($row === null) {
@@ -217,7 +224,7 @@ final class Commands
         return $this->db->all(
             'SELECT c.*, t.name AS task_name FROM commands c
              LEFT JOIN tasks t ON t.agent_id = c.agent_id AND t.id = c.task_id
-             WHERE c.agent_id = ? ORDER BY c.created_at DESC, c.id LIMIT ?',
+             WHERE c.agent_id = ? AND c.kind NOT LIKE \'workspace.%\' ORDER BY c.created_at DESC, c.id LIMIT ?',
             [$agentId, $limit]
         );
     }
@@ -263,12 +270,17 @@ final class Commands
      *
      * @return list<array{id: string, kind: string, payload: object, expires_at: string}>
      */
-    public function deliver(string $agentId, bool $remoteRestore = false, bool $scheduleEdit = false, string $edition = '', int $applicationVersion = 0): array
+    public function deliver(string $agentId, bool $remoteRestore = false, bool $scheduleEdit = false, string $edition = '', int $applicationVersion = 0, ?array $workspace = null): array
     {
-        return $this->db->transaction(function () use ($agentId, $remoteRestore, $scheduleEdit, $edition, $applicationVersion) {
+        return $this->db->transaction(function () use ($agentId, $remoteRestore, $scheduleEdit, $edition, $applicationVersion, $workspace) {
+            $authority = $this->db->one('SELECT workspace_managed, workspace FROM agents WHERE id = ? FOR UPDATE', [$agentId]);
+            $managed = !empty($authority['workspace_managed']);
+            $revision = $managed ? (json_decode($authority['workspace'] ?? 'null', true)['revision'] ?? null) : null;
+            $workspaceCommands = $managed
+                ? (new Workspace($this->db))->deliver($agentId, $edition === Agents::LINUX ? $workspace : null) : [];
             $rows = $this->db->all(
-                "SELECT id, kind, task_id, payload, expires_at FROM commands
-                 WHERE agent_id = ? AND status = 'queued' AND expires_at > ? AND restore_obsolete = 0"
+                "SELECT id, kind, task_id, payload, expires_at, created_by, workspace_revision FROM commands
+                 WHERE agent_id = ? AND status = 'queued' AND expires_at > ? AND restore_obsolete = 0 AND kind NOT LIKE 'workspace.%'"
                  . ($remoteRestore ? '' : " AND kind NOT LIKE 'restore.%'")
                  . ($scheduleEdit ? " AND (schedule_after IS NULL OR EXISTS (SELECT 1 FROM commands previous
                         WHERE previous.id = commands.schedule_after AND previous.agent_id = commands.agent_id AND previous.status = 'done'))"
@@ -278,6 +290,12 @@ final class Commands
             $now = Time::now();
             $result = [];
             foreach ($rows as $row) {
+                if ($row['workspace_revision'] !== $revision || ($managed && (!$revision || $edition !== Agents::LINUX
+                    || $revision !== ($workspace['revision'] ?? null) || !$this->db->value(
+                        'SELECT id FROM users WHERE id = ? AND disabled = 0 AND workspace_owner = 1 FOR UPDATE', [$row['created_by']])))) {
+                    $this->cancel($agentId, $row['id']);
+                    continue;
+                }
                 $payload = json_decode($row['payload'], false) ?? new \stdClass();
                 if ($row['kind'] === 'log.fetch' && is_string($payload->run_id ?? null)
                     && ApplicationTasks::privateRun($this->db, $agentId, $payload->run_id)) {
@@ -302,23 +320,31 @@ final class Commands
                 if ($row['kind'] === 'task.upsert' && TaskForm::editError((array) ($payload->task ?? []), $edition) !== null) {
                     continue;
                 }
-                $result[] = ['id' => $row['id'], 'kind' => $row['kind'], 'payload' => $payload, 'expires_at' => Time::iso($row['expires_at'])];
+                $result[] = ['id' => $row['id'], 'kind' => $row['kind'], 'payload' => $payload, 'expires_at' => Time::iso($row['expires_at']),
+                    ...($managed ? ['workspace_revision' => $revision] : [])];
                 $this->db->exec(
                     "UPDATE commands SET status = 'delivered', delivered_at = ?, payload = ? WHERE id = ?",
                     [$now, json_encode(self::withoutSecrets($payload), self::JSON_FLAGS), $row['id']]
                 );
             }
-            return $result;
+            return [...$result, ...$workspaceCommands];
         });
     }
 
     /** commands/{id}/result. A repeated result of a finished command changes nothing. */
-    public function result(string $agentId, string $commandId, Input $in): void
+    public function result(string $agentId, string $commandId, Input $in, bool $https = false): void
     {
         $status = $in->enum('status', self::RESULT_STATUSES);
         $command = $this->db->one('SELECT agent_id, kind, task_id, payload, status, delivered_at, restore_obsolete FROM commands WHERE id = ?', [strtolower($commandId)]);
         if ($command === null || $command['agent_id'] !== $agentId) {
             throw new InvalidInput("command $commandId is not known for this agent");
+        }
+        if (str_starts_with($command['kind'], 'workspace.')) {
+            if (!$https) {
+                throw new InvalidInput('workspace requires HTTPS');
+            }
+            (new Workspace($this->db))->result($agentId, strtolower($commandId), $status, $in);
+            return;
         }
         $restore = in_array($command['kind'], RemoteRestore::COMMANDS, true);
         if ($restore && ($command['delivered_at'] === null || !empty($command['restore_obsolete']))) {
@@ -368,6 +394,12 @@ final class Commands
                 [json_encode(self::withoutSecrets($payload), self::JSON_FLAGS), $row['id']]
             );
         }
+        // Approval tokens and installation instructions are short-lived. Keep the operation metadata.
+        $this->db->exec("UPDATE commands SET payload = JSON_REMOVE(payload, '$.helper.confirmation'),
+            result_data = JSON_REMOVE(result_data, '$.helper.confirmation', '$.helper.install_block')
+            WHERE kind = 'workspace.helper' AND expires_at <= ?
+                AND (JSON_CONTAINS_PATH(payload, 'one', '$.helper.confirmation')
+                    OR JSON_CONTAINS_PATH(result_data, 'one', '$.helper.confirmation', '$.helper.install_block'))", [Time::db($now)]);
         return count($rows);
     }
 
