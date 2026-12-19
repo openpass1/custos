@@ -303,6 +303,7 @@ public sealed class WorkspaceDatabaseTests
             {
                 "-r",
                 """
+                require dirname($argv[1]) . '/WorkspaceApplication.php';
                 require dirname($argv[1]) . '/WorkspaceDatabase.php';
                 require $argv[1];
                 $cases = json_decode(stream_get_contents(STDIN), true, 64, JSON_THROW_ON_ERROR);
