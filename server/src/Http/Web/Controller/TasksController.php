@@ -29,7 +29,7 @@ final class TasksController extends Controller
     public const LIST_GROUPS = ['bad', 'warning', 'running', 'other', 'ok', 'disabled'];
 
     /** Commands of the task page and what they need: an edit is refused by an agent that does not allow remote edits. */
-    private const COMMANDS = ['run' => 'task.run', 'stop' => 'task.stop', 'pause' => 'task.pause', 'resume' => 'task.resume',
+    private const COMMANDS = ['test' => 'task.test', 'run' => 'task.run', 'stop' => 'task.stop', 'pause' => 'task.pause', 'resume' => 'task.resume',
                               'enable' => 'task.enable', 'disable' => 'task.disable', 'delete' => 'task.delete', 'analyze' => ApplicationTasks::ANALYZE];
 
     /**
@@ -110,7 +110,8 @@ final class TasksController extends Controller
         $chart = $this->app->analytics()->taskChart($agentId, $taskId, time());
         $workspace = new Workspace($db);
         $application = isset($task['def']['application'], $agent['workspace']);
-        $access = Workspace::protectedTask($task) || $application ? $workspace->access($agent, (int) $this->user()['id']) : null;
+        $sftp = in_array('sftp', array_column((array) ($task['def']['destinations'] ?? []), 'kind'), true);
+        $access = Workspace::protectedTask($task) || $application || $sftp ? $workspace->access($agent, (int) $this->user()['id']) : null;
         return $this->render('tasks/show', [
             'section' => 'agents',
             'agent' => $agent,
@@ -168,6 +169,15 @@ final class TasksController extends Controller
             return $this->redirect($back);
         }
         $payload = ['task_id' => $task['id']];
+        if ($kind === 'task.test') {
+            $payload = \Custos\Domain\TaskTests::payload($agent, $task);
+            if ($payload === null || (string) $payload['task_revision'] !== $this->post('task_revision')
+                || array_diff(array_keys($this->request->post), ['_csrf', 'task_revision'])
+                || $this->app->taskEdits()->pending($agent, $task['id']) !== null) {
+                $this->session->flash('error', $this->t('task.test.changed'));
+                return $this->redirect($back);
+            }
+        }
         if ($kind === ApplicationTasks::ANALYZE
             || ($kind === 'task.run' && (ApplicationTasks::protectedTask($task) || $this->post('plan_id') !== ''))) {
             $payload = ApplicationTasks::payload($agent, $task, $kind);
@@ -363,7 +373,7 @@ final class TasksController extends Controller
             'errors' => $errors,
             'pending' => $pending,
             'isNew' => $isNew,
-            'workspace' => $isNew && isset($agent['workspace'])
+            'workspace' => isset($agent['workspace'])
                 ? (new \Custos\Domain\Workspace($this->app->db()))->access($agent, (int) $this->user()['id']) : null,
             'readOnly' => $refusal !== null,
             'refusal' => $refusal,

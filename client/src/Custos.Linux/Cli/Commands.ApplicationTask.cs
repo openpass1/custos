@@ -7,6 +7,7 @@ using Custos.Core.Monitor;
 using Custos.Core.Text;
 using Custos.Linux.Analysis;
 using Custos.Linux.Profiles;
+using Custos.Service.Agent;
 using Custos.Service.Platform;
 
 namespace Custos.Linux.Cli;
@@ -17,7 +18,11 @@ internal static partial class Commands
     {
         if (args is ["-h" or "--help" or "help"] or ["plan" or "check" or "inspect", "-h" or "--help"])
         {
-            return Done(LinuxStrings.AppTaskHelp);
+            return Done(LinuxStrings.AppTaskHelp + Environment.NewLine + Environment.NewLine + LinuxStrings.AppPresetHelp);
+        }
+        if (args is ["preset", .. var presetArgs])
+        {
+            return await ApplicationPresetAsync(presetArgs).ConfigureAwait(false);
         }
         if (args is ["inspect", "--carbonio", "--check-layout"])
         {
@@ -33,7 +38,8 @@ internal static partial class Commands
         }
 
         await using var session = await Session.OpenAsync().ConfigureAwait(false);
-        var task = options.Destination is null ? await session.FindTaskAsync(options.TaskId).ConfigureAwait(false)
+        var task = options.Preset ? new TaskDefinition { Id = options.TaskId, Revision = 1 }
+            : options.Destination is null ? await session.FindTaskAsync(options.TaskId).ConfigureAwait(false)
             : new TaskDefinition { Id = "", Revision = 0 };
         var replace = options.ReplaceId is { } id ? await session.FindTaskAsync(id).ConfigureAwait(false) : null;
         bool check = options.Action == "check";
@@ -105,6 +111,9 @@ internal static partial class Commands
                 string value = args[i];
                 switch (flag)
                 {
+                    case "--preset" when request.TaskId.Length == 0 && ApplicationPreset.ValidId(value):
+                        request = request with { TaskId = value, Preset = true };
+                        break;
                     case "--from" when request.TaskId.Length == 0:
                         request = request with { TaskId = value };
                         break;

@@ -568,7 +568,7 @@ public sealed partial class ConfigStore
             if (existing is not null && password is null)
             {
                 copy.HasSecret = existing.SecretDpapi is not null;
-                updated = new StoredCredential { Credential = copy, SecretDpapi = existing.SecretDpapi };
+                updated = new StoredCredential { Credential = copy, SecretDpapi = existing.SecretDpapi, CloudIdentity = existing.CloudIdentity };
             }
             else
             {

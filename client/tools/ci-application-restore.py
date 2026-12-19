@@ -228,6 +228,11 @@ def main():
             (RECEIPTS / "marker").write_text(token)
             seed(token)
             exercise(token, True)
+            if os.environ.get("CUSTOS_SIGNED_PROFILE") != "1":
+                subprocess.run(["/dotnet/dotnet", "/tests/Custos.Linux.Tests.dll", "-noColor", "-failSkips",
+                                "-class", "Custos.Linux.Tests.ApplicationPresetPanelTests"],
+                               env={**os.environ, "CUSTOS_PANEL_PRESET_LAB": "mariadb"}, check=True)
+                print("PASS signed panel created the first WordPress backup without a template job", flush=True)
             custos(phase)
             if os.environ.get("CUSTOS_SIGNED_PROFILE") != "1":
                 print("PASS WordPress wizard rejected destination drift, changed settings, another database and replay", flush=True)

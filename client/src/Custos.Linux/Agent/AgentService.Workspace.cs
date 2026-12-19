@@ -22,6 +22,7 @@ internal sealed partial class AgentService
             || grant.Roots.Exists(a => a is null || !WorkspaceFiles.ValidPath(a.Path) || a.Identity is not { Length: 64 }
                 || !a.Identity.All(char.IsAsciiHexDigitLower))
             || (grant.Application is not null && !WorkspaceFiles.ApplicationScopeValid(grant))
+            || (grant.Sftp is not null && !WorkspaceFiles.SftpScopeValid(grant))
             || !grant.Url.StartsWith("https://", StringComparison.OrdinalIgnoreCase)
             || MonitorCrypto.Fingerprint(key) is not { } fingerprint
             || MonitorCrypto.NormalizeFingerprint(fingerprint) != grant.Fingerprint)
@@ -42,7 +43,7 @@ internal sealed partial class AgentService
 
         string encoded = JsonSerializer.Serialize(grant, MonitorJsonContext.Default.WorkspaceGrant);
         return new WorkspaceCapabilities(1, WorkspaceFiles.Hash(binding + "\0" + encoded), true, true, grant.Helper, grant.Database,
-            Application: grant.Application is not null);
+            Application: grant.Application is not null, Cloud: grant.Cloud, Sftp: grant.Sftp is not null);
     }
 
     private bool IsWorkspaceHelperAllowed(string revision) =>
@@ -73,11 +74,14 @@ internal sealed partial class AgentService
             return false;
         }
         revision = hash;
-        if (command.Kind is CommandKinds.WorkspaceHelper or CommandKinds.WorkspaceDatabase or CommandKinds.WorkspaceApplication)
+        if (command.Kind is CommandKinds.WorkspaceHelper or CommandKinds.WorkspaceDatabase or CommandKinds.WorkspaceApplication
+            or CommandKinds.WorkspaceCloud or CommandKinds.WorkspaceSftp)
         {
             string key = command.Kind switch
             {
                 CommandKinds.WorkspaceDatabase => "database",
+                CommandKinds.WorkspaceCloud => "cloud",
+                CommandKinds.WorkspaceSftp => "sftp",
                 CommandKinds.WorkspaceApplication => "application",
                 _ => "helper",
             };
@@ -132,19 +136,23 @@ internal sealed partial class AgentService
                 {
                     return CommandOutcome.WorkspaceError("stale_revision");
                 }
-                if (!application && command.Kind is not (CommandKinds.WorkspaceHelper or CommandKinds.WorkspaceDatabase))
+                if (command.Kind is CommandKinds.WorkspaceList or CommandKinds.WorkspaceCheck)
                 {
                     return WorkspaceFiles.Execute(grant, revision, command.Kind, path, token);
                 }
 
                 var data = command.Kind switch
                 {
+                    CommandKinds.WorkspaceCloud => await HandleWorkspaceCloudAsync(operation, command.Id, revision, expires, token).ConfigureAwait(false),
+                    CommandKinds.WorkspaceSftp => await HandleWorkspaceSftpAsync(operation, command.Id, revision, expires, token).ConfigureAwait(false),
                     CommandKinds.WorkspaceApplication => await HandleWorkspaceApplicationAsync(operation, command.Id, revision, expires, token).ConfigureAwait(false),
                     CommandKinds.WorkspaceDatabase => await HandleWorkspaceDatabaseAsync(operation, command.Id, revision, expires, token).ConfigureAwait(false),
                     _ => await HandleWorkspaceHelperAsync(operation, command.Id, revision, expires, token).ConfigureAwait(false),
                 };
                 var result = command.Kind switch
                 {
+                    CommandKinds.WorkspaceCloud => new WorkspaceResult { Revision = revision, Cloud = data },
+                    CommandKinds.WorkspaceSftp => new WorkspaceResult { Revision = revision, Sftp = data },
                     CommandKinds.WorkspaceApplication => new WorkspaceResult { Revision = revision, Application = data },
                     CommandKinds.WorkspaceDatabase => new WorkspaceResult { Revision = revision, Database = data },
                     _ => new WorkspaceResult { Revision = revision, Helper = data },

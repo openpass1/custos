@@ -9,7 +9,7 @@ namespace Custos.Desktop;
 
 /// <summary>The Linux service owns discovery, the template, the comparison and approval.
 /// Only a short-lived confirmation of the displayed plan can cross the save boundary.</summary>
-internal sealed class ApplicationWizardDialog : FormDialog
+internal sealed partial class ApplicationWizardDialog : FormDialog
 {
     private readonly string? _taskId;
     private readonly Func<ApplicationWizardRequest, Task<ApplicationWizardResult>> _send;
@@ -21,12 +21,15 @@ internal sealed class ApplicationWizardDialog : FormDialog
     private Action? _previous;
 
     internal ApplicationWizardDialog(string? taskId, Func<ApplicationWizardRequest, Task<ApplicationWizardResult>> send,
-        Func<ApplicationWizardTemplate, string?>? describeSchedule = null)
+        Func<ApplicationWizardTemplate, string?>? describeSchedule = null, EditorContext? presetContext = null,
+        Func<ApplicationPresetRequest, Task<ApplicationPresetResult>>? addPreset = null)
         : base(DesktopStrings.ApplicationTitle, 700, sizable: true)
     {
         _taskId = taskId;
         _send = send;
         _describeSchedule = describeSchedule;
+        _presetContext = presetContext;
+        _addPreset = addPreset;
         _back = AddButton(DesktopStrings.ApplicationBack, () =>
         {
             if (!Busy)
@@ -109,7 +112,20 @@ internal sealed class ApplicationWizardDialog : FormDialog
         Page(DesktopStrings.ApplicationSearch, DesktopStrings.ApplicationFind, DiscoverAsync, null,
             new NoteItem(DesktopStrings.ApplicationSearchHint), _roots,
             new InfoItem("description", DesktopStrings.ApplicationTemplate,
-                _taskId is null ? DesktopStrings.ApplicationPrepare : DesktopStrings.ApplicationKeepTemplate));
+                _taskId is not null ? DesktopStrings.ApplicationKeepTemplate
+                : _addPreset is null ? DesktopStrings.ApplicationPrepare : DesktopStrings.ApplicationPresetHint));
+        if (_taskId is null && _addPreset is not null && _presetContext is not null)
+        {
+            if (_newPreset is { } saved)
+            {
+                Items.Add(new InfoItem("database", DesktopStrings.ApplicationPresetSaved, $"{Literal(saved.Name)} · {saved.Id}"));
+            }
+            Items.Add(new ButtonItem("add", DesktopStrings.ApplicationPresetAdd, () =>
+            {
+                PresetPage(_presetContext, _addPreset);
+                return Task.CompletedTask;
+            }));
+        }
     }
 
     private async Task PickRootsAsync()
@@ -152,7 +168,8 @@ internal sealed class ApplicationWizardDialog : FormDialog
         }
         else if (discovery.Sites.Length == 0 && tasks.Length == 0 || discovery.Templates.Length == 0)
         {
-            string reason = discovery.Templates.Length == 0 ? DesktopStrings.ApplicationNoTemplate : DesktopStrings.ApplicationNotFound;
+            string reason = discovery.Templates.Length != 0 ? DesktopStrings.ApplicationNotFound
+                : _addPreset is null ? DesktopStrings.ApplicationNoTemplate : DesktopStrings.ApplicationPresetRequired;
             _issue.Show(reason + (discovery.Partial ? " " + DesktopStrings.ApplicationPartial : string.Empty));
         }
         else
@@ -195,7 +212,8 @@ internal sealed class ApplicationWizardDialog : FormDialog
             name.Text = task?.Name ?? $"{DisplayName(kind)} · {Literal(Path.GetFileName(root))}";
             name.Error = null;
             template.IsVisible = task is null;
-            template.Load(templates.Length == 1 ? 1 : 0);
+            template.Load(_newPreset is { } preset ? Array.FindIndex(templates, t => t.Id == preset.Id) + 1
+                : templates.Length == 1 ? 1 : 0);
             template.Error = null;
             fixedTemplate.IsVisible = task is not null;
             fixedTemplate.Detail = task is not null && templates.FirstOrDefault(t => t.Id == task.TemplateId) is { } basis

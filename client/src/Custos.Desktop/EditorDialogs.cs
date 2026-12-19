@@ -984,6 +984,7 @@ internal sealed class CredentialDialog : FormDialog
     public static string KindText(string kind) => kind switch
     {
         CredentialKinds.Windows => Strings.AccountKindWindows,
+        CredentialKinds.Db => DesktopStrings.ApplicationDb,
         CredentialKinds.Sftp => Strings.AccountKindSftp,
         CredentialKinds.Ftp => Strings.AccountKindFtp,
         CredentialKinds.WebDav => Strings.AccountKindWebDav,

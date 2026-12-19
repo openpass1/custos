@@ -380,7 +380,7 @@ function task_route(array $task, ?array $applicationCheck = null): string
 }
 
 /** Full description for task details, history and the list tooltip. */
-function task_summary(array $task, ?array $applicationCheck = null): string
+function task_summary(array $task, ?array $applicationCheck = null, ?array $agent = null, bool $includeRetention = true): string
 {
     $route = task_route($task, $applicationCheck);
     if (isset($task['application']) || isset($task['workspace_helper']) || isset($task['workspace_database'])) {
@@ -404,18 +404,16 @@ function task_summary(array $task, ?array $applicationCheck = null): string
         $parts[] = $text;
     }
 
-    $retention = (array) ($task['retention'] ?? []);
-    $parts[] = match ($retention['mode'] ?? 'count') {
-        'none' => t('summary.keep_all'),
-        'age' => t('summary.keep_days', ['n' => (int) ($retention['max_age_days'] ?? 0)]),
-        'gfs' => t('summary.keep_gfs', [
-            'd' => (int) ($retention['gfs']['daily'] ?? 0), 'w' => (int) ($retention['gfs']['weekly'] ?? 0),
-            'm' => (int) ($retention['gfs']['monthly'] ?? 0),
-        ]),
-        default => t('summary.keep_full', ['n' => (int) ($retention['keep_full'] ?? 0)]),
-    };
+    if ($includeRetention) {
+        [$rule, $params] = \Custos\Domain\TaskRetention::describe($task);
+        $parts[] = t($rule, $params);
+    }
     if (!empty($task['vss']['enabled'])) {
-        $parts[] = 'VSS';
+        $parts[] = t(match ($agent['edition'] ?? null) {
+            \Custos\Domain\Agents::LINUX => 'task_form.fold.vss_linux',
+            \Custos\Domain\Agents::MACOS => 'task_form.fold.vss_mac',
+            default => 'task_form.fold.vss',
+        });
     }
     $pre = count((array) ($task['events']['pre'] ?? []));
     $post = count((array) ($task['events']['post'] ?? []));

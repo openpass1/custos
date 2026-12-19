@@ -138,11 +138,23 @@ final class Workspace
         if (!$owner && !in_array(true, $rights, true)) {
             return null;
         }
+        // The general task editor and its credentials are restricted to the workspace owner.
+        // These capabilities deliberately have no columns in the delegation table.
+        foreach (['cloud', 'sftp'] as $feature) {
+            $rights[$feature] = $owner && ($caps[$feature] ?? false);
+        }
+        $rights['cloud'] = $rights['cloud'] && !empty($agent['cloud_destinations']);
         return ['owner' => $owner, 'rights' => $rights, 'revision' => $caps['revision'] ?? '', 'caps' => $caps, 'epoch' => (int) $row['auth_epoch'], 'lease' => $row['lease'] ?? ''];
     }
 
     public static function allowed(array $rights, string $action): bool
     {
+        if (in_array($action, WorkspaceCloud::ACTIONS, true)) {
+            return !empty($rights['cloud']);
+        }
+        if (in_array($action, WorkspaceSftp::ACTIONS, true)) {
+            return !empty($rights['sftp']);
+        }
         return match ($action) {
             'list' => $rights['browse'],
             'check' => $rights['check'],
@@ -204,7 +216,7 @@ final class Workspace
     {
         $this->db->transaction(function () use ($agentId, $actor, $revision, $userId, $rights) {
             $access = $this->authorize($agentId, $actor, $revision);
-            if (!$access['owner'] || array_diff($rights, array_keys(array_filter($access['rights'])))
+            if (!$access['owner'] || array_diff($rights, self::RIGHTS) || array_diff($rights, array_keys(array_filter($access['rights'])))
                 || (in_array('run_database', $rights, true) && !in_array('database', $rights, true))
                 || !$this->db->value('SELECT id FROM users WHERE id = ? AND disabled = 0 AND workspace_owner = 0 FOR UPDATE', [$userId])) {
                 throw new \DomainException('workspace.denied');
@@ -227,8 +239,24 @@ final class Workspace
         });
     }
 
-    private function matchesTask(string $agentId, array $payload): bool
+    private function matchesTask(string $agentId, array $payload, bool $redelivery = false): bool
     {
+        if (isset($payload['sftp']['task_id'])) {
+            $input = $payload['sftp'];
+            $task = $this->db->one('SELECT revision, data FROM tasks WHERE agent_id = ? AND id = ? AND deleted = 0',
+                [$agentId, $input['task_id']]);
+            $destination = WorkspaceSftp::destination($task, $input);
+            if ($destination) {
+                return $input['action'] !== 'confirm' || !isset($destination['server_fingerprint']);
+            }
+            // The signed task snapshot can arrive before a lost confirmation reply is replayed.
+            if ($redelivery && $input['action'] === 'confirm') {
+                $input['task_revision']++;
+                $updated = WorkspaceSftp::destination($task, $input);
+                return ($updated['server_fingerprint'] ?? null) === $input['fingerprint'];
+            }
+            return false;
+        }
         $id = $payload['helper']['task_id'] ?? $payload['database']['task_id'] ?? null;
         if ($id === null) {
             return true;
@@ -286,6 +314,13 @@ final class Workspace
                 AND status IN ('queued','delivered') AND expires_at > ? LIMIT 1 FOR UPDATE", [$agentId, $userId, Time::now()])) {
                 throw new \DomainException('workspace.busy');
             }
+            if ($action === 'cloudbegin') {
+                // Starting over invalidates the operator's previous form and public key.
+                $this->db->exec("UPDATE commands SET result_data = JSON_REMOVE(result_data, '$.cloud.login')
+                    WHERE agent_id = ? AND created_by = ? AND kind = 'workspace.cloud' AND status = 'done'
+                        AND restore_obsolete = 0 AND JSON_CONTAINS_PATH(result_data, 'one', '$.cloud.login')",
+                    [$agentId, $userId]);
+            }
             if ($action === 'appplan') {
                 // The executor keeps just the latest preview for this operator. A stale browser tab
                 // must not be able to consume the new confirmation or display an obsolete Save button.
@@ -303,10 +338,14 @@ final class Workspace
             if ($parent && ($parent['payload'][$scope]['operator_id'] ?? null) !== $payload[$scope]['operator_id']) {
                 throw new \DomainException('workspace.stale');
             }
-            if ($parent && ($scope === 'helper' || $action === 'dbsave' || $action === 'appsave')) {
+            if ($parent && $action === 'sftpconfirm') {
+                $parent['result']['sftp']['used'] = true;
+                $this->db->exec('UPDATE commands SET result_data = ? WHERE id = ?', [json_encode($parent['result'], self::JSON), $parent['id']]);
+            }
+            if ($parent && ($scope === 'helper' || $action === 'dbsave' || $action === 'appsave' || $action === 'cloudfinish')) {
                 // A browser cannot provide or reuse a service-side approval token.
                 unset($parent['result'][$scope]['confirmation'], $parent['result']['helper']['host_key_sha256'],
-                    $parent['result']['application']['plan']['confirmation']);
+                    $parent['result']['application']['plan']['confirmation'], $parent['result']['cloud']['login']);
                 $this->db->exec('UPDATE commands SET result_data = ? WHERE id = ?', [json_encode($parent['result'], self::JSON), $parent['id']]);
             }
             return $id;
@@ -315,12 +354,23 @@ final class Workspace
 
     private static function scope(array $payload): string
     {
-        return isset($payload['application']) ? 'application' : (isset($payload['database']) ? 'database' : 'helper');
+        return match (true) {
+            isset($payload['application']) => 'application',
+            isset($payload['database']) => 'database',
+            isset($payload['cloud']) => 'cloud',
+            isset($payload['sftp']) => 'sftp',
+            default => 'helper',
+        };
     }
 
     private static function operator(string $agentId, int $userId, array $access): string
     {
         $rights = $access['rights'];
+        foreach (['cloud', 'sftp'] as $feature) {
+            if (empty($rights[$feature])) {
+                unset($rights[$feature]);
+            }
+        }
         if (!$rights['application']) {
             unset($rights['application']);
         }
@@ -350,7 +400,7 @@ final class Workspace
         foreach ($rows as $row) {
             $payload = json_decode($row['payload'], true);
             if (!$heartbeat || $heartbeat !== json_decode($agent['workspace'] ?? 'null', true)
-                || !$this->permitted($agent, $row, $payload) || !$this->matchesTask($agentId, $payload)) {
+                || !$this->permitted($agent, $row, $payload) || !$this->matchesTask($agentId, $payload, $row['status'] === 'delivered')) {
                 $this->db->exec("UPDATE commands SET status = 'cancelled', payload = '{}', result_at = ? WHERE id = ?", [Time::now(), $row['id']]);
                 continue;
             }
@@ -391,7 +441,7 @@ final class Workspace
                 WorkspaceApplication::verifySelection($data['application'], json_decode($prior['payload'] ?? 'null', true)['application'] ?? [],
                     json_decode($prior['result_data'] ?? 'null', true)['application'] ?? [], $payload['application']['replace_id'] ?? null);
             }
-            unset($payload['helper']['confirmation'], $payload['database']['confirmation'], $payload['application']['confirmation']);
+            unset($payload['helper']['confirmation'], $payload['database']['confirmation'], $payload['application']['confirmation'], $payload['cloud']['envelope']);
             $this->db->exec('UPDATE commands SET status = ?, result_data = ?, result_at = ?, payload = ?, task_id = ? WHERE id = ?',
                 [$status, json_encode($data, self::JSON), Time::now(), json_encode($payload, self::JSON),
                     $data['database']['task_id'] ?? $data['application']['task_id'] ?? null, $id]);
@@ -426,8 +476,8 @@ final class Workspace
         $payload = json_decode($row['payload'], true);
         $action = WorkspaceProtocol::action($row['kind'], $payload);
         if (($payload['revision'] ?? null) !== $access['revision'] || !self::allowed($access['rights'], $action)
-            || ($row['kind'] === 'workspace.application'
-                && ($payload['application']['operator_id'] ?? null) !== self::operator($row['agent_id'], (int) $row['created_by'], $access))) {
+            || (in_array($row['kind'], ['workspace.application', 'workspace.cloud', 'workspace.sftp'], true)
+                && ($payload[self::scope($payload)]['operator_id'] ?? null) !== self::operator($row['agent_id'], (int) $row['created_by'], $access))) {
             return null;
         }
         if (!in_array($row['status'], Commands::FINAL, true) && $row['expires_at'] <= Time::now()) {
@@ -435,8 +485,12 @@ final class Workspace
         }
         $row['action'] = $action;
         unset($payload['helper']['confirmation'], $payload['database']['confirmation'], $payload['application']['confirmation']);
+        unset($payload['cloud']['envelope']);
         $row['payload'] = $payload;
         $row['result'] = json_decode($row['result_data'] ?? 'null', true);
+        if ($row['expires_at'] <= Time::now()) {
+            unset($row['result']['cloud']['login']);
+        }
         unset($row['result_data']);
         return $row;
     }

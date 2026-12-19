@@ -466,6 +466,49 @@ final class WebTest extends TestCase
     }
 
     #[Depends('testAgentRegistersAndIsApproved')]
+    public function testSavedTaskTestButtonTracksAcknowledgementProgressAndFilteredTotals(): void
+    {
+        $db = $this->db();
+        $row = $db->one("SELECT t.agent_id, t.id, t.revision, a.task_tests, a.task_path_checks, a.allow_remote_edit, a.last_heartbeat_at
+            FROM tasks t JOIN agents a ON a.id = t.agent_id WHERE a.status = 'approved' AND t.enabled = 1 AND t.deleted = 0 AND a.edition <> 'legacy' LIMIT 1");
+        $agent = $row['agent_id'];
+        $path = "/agents/$agent/tasks/{$row['id']}";
+        $page = fn() => $this->http('GET', $path, null, ['X-Custos-Live: 1'])[1];
+        $test = $path . '/test';
+        $query = fn() => $db->one("SELECT * FROM commands WHERE agent_id = ? AND task_id = ? AND kind = 'task.test'", [$agent, $row['id']]);
+        try {
+            $db->exec("UPDATE agents SET task_tests = NULL, task_path_checks = '[]', allow_remote_edit = 1, last_heartbeat_at = UTC_TIMESTAMP() WHERE id = ?", [$agent]);
+            $this->assertStringNotContainsString($test, $page());
+            $db->exec("UPDATE agents SET task_tests = '[]' WHERE id = ?", [$agent]);
+            $this->assertStringContainsString($test, $page());
+            $post = ['task_revision' => (string) $row['revision']];
+            $this->post($test, $post + ['path' => '/other']);
+            $this->post($test, ['task_revision' => '0']);
+            $this->assertNull($query());
+            $this->assertSame(303, $this->post($test, $post)[0]);
+            $command = $query();
+            $this->assertNotNull($command);
+            $this->assertStringContainsString('Ждём подтверждения клиента', $page());
+            $db->exec("UPDATE commands SET status = 'done' WHERE id = ?", [$command['id']]);
+            $result = ['task_id' => $row['id'], 'task_revision' => (int) $row['revision'], 'command_id' => $command['id'],
+                'state' => 'complete', 'selected_files' => 42, 'selected_bytes' => 4096];
+            $publish = fn(array $test) => $db->exec("UPDATE agents SET task_tests = ? WHERE id = ?", [json_encode([$test]), $agent]);
+            $publish(['command_id' => 'other'] + $result);
+            $this->assertStringNotContainsString('Отобрано файлов', $page());
+            $publish(['state' => 'checking', 'selected_files' => null, 'selected_bytes' => null] + $result);
+            $this->assertStringContainsString('Клиент проверяет задание', $page());
+            $publish($result);
+            $this->assertStringContainsString('Отобрано файлов после фильтров — 42', $page());
+            $db->exec('UPDATE agents SET allow_remote_edit = 0 WHERE id = ?', [$agent]);
+            $this->assertStringNotContainsString($test, $page());
+        } finally {
+            $db->exec("DELETE FROM commands WHERE agent_id = ? AND task_id = ? AND kind = 'task.test'", [$agent, $row['id']]);
+            $db->exec('UPDATE agents SET task_tests = ?, task_path_checks = ?, allow_remote_edit = ?, last_heartbeat_at = ? WHERE id = ?',
+                [$row['task_tests'], $row['task_path_checks'], $row['allow_remote_edit'], $row['last_heartbeat_at'], $agent]);
+        }
+    }
+
+    #[Depends('testAgentRegistersAndIsApproved')]
     public function testPathChecksFollowTheTaskRevisionAndEditingRights(): void
     {
         $db = $this->db();

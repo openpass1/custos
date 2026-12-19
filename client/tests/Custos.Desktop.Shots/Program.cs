@@ -625,8 +625,33 @@ internal static class Program
         string path = Path.Combine(folder, name + ".png");
         Save(dialog, path);
         Console.WriteLine(path);
+        if (dialog is RestoreDialog restore)
+        {
+            CheckRestoreStop(restore);
+        }
+
         dialog.Close();
         Close(window);
+    }
+
+    private static void CheckRestoreStop(RestoreDialog dialog)
+    {
+        var stop = dialog.GetVisualDescendants().OfType<Button>().Single(button => Equals(button.Content, Strings.ToolStop));
+        Check(new() { Running = true }, null);
+        Check(new() { Running = true, JobId = "active" }, "active");
+        Check(new() { Running = true, JobId = "other" }, null);
+        Check(new() { Running = true, JobId = "later" }, "later");
+        Check(new() { JobId = "later" }, null);
+
+        void Check(RestoreStatusResult status, string? id)
+        {
+            dialog.ShowStatusAsync(status).GetAwaiter().GetResult();
+            Pump();
+            if (dialog.StopRequest?.JobId != id || stop.IsEffectivelyVisible != (id is not null))
+            {
+                throw new InvalidOperationException("The Stop button must target only the visible running restore.");
+            }
+        }
     }
 
     /// <summary>«Восстановить» with three sets found in the folder of «Documents».</summary>

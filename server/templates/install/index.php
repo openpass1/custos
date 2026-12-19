@@ -41,6 +41,7 @@ $copy = fn(string $id, string $value, int $size = 72): string => '<span class="c
             </label>
             <label hidden><input type="checkbox" autocomplete="off" data-workspace-helper> <?= e(t('workspace.bootstrap_helper')) ?></label>
             <label hidden><input type="checkbox" autocomplete="off" data-workspace-database> <?= e(t('workspace.bootstrap_database')) ?></label>
+            <label hidden><input type="checkbox" autocomplete="off" data-workspace-cloud> <?= e(t('workspace.bootstrap_cloud')) ?></label>
             <p class="hint" role="alert" hidden><?= e(t('workspace.bootstrap_invalid')) ?></p>
         </div>
         <?php endif ?>

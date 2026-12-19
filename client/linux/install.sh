@@ -5,7 +5,7 @@
 #   bash install.sh ['<connection line>'] [--archive custos-linux-x64.tar.gz | --url <address of the archive>]
 #
 # Optional local grant after the line: --workspace-root /srv/backup (repeat for more folders)
-# Add --workspace-helper and/or --workspace-database. HTTPS and fingerprint required. Revoke with --workspace-off.
+# Optional --workspace-helper, --workspace-database, --workspace-cloud. HTTPS and fingerprint required. Revoke with --workspace-off.
 # The connection line (address#key#fingerprint, from the CUSTOS Control Panel) connects the agent to the panel; without it the
 # agent works on its own until «custos connect '<line>'». Without --archive or --url the archive of this processor is
 # downloaded from the newest release of CUSTOS on GitHub. Settings, the database and the logs (/var/lib/custos,
@@ -34,6 +34,7 @@ workspace=()
 workspace_roots=0
 workspace_helper=false
 workspace_database=false
+workspace_cloud=false
 workspace_off=false
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -47,6 +48,9 @@ while [ $# -gt 0 ]; do
     --workspace-database)
       $workspace_database && fail "duplicate --workspace-database" "параметр --workspace-database указан повторно"
       workspace_database=true; workspace+=("$1"); shift ;;
+    --workspace-cloud)
+      $workspace_cloud && fail "duplicate --workspace-cloud" "параметр --workspace-cloud указан повторно"
+      workspace_cloud=true; workspace+=("$1"); shift ;;
     --workspace-off) workspace_off=true; workspace+=("$1"); shift ;;
     --archive) archive=${2:?}; shift 2 ;;
     --url) url=${2:?}; shift 2 ;;

@@ -119,8 +119,15 @@ use Custos\Domain\Agents;
 
 <section class="panel">
     <h2><?= e(t('run.log')) ?></h2>
+    <?php if (!$run['private_log'] && $logDays !== null): ?>
+        <p class="note"><?= e(t('agent_settings.log.retention', ['agent' => $logDays, 'panel' => $panelDays])) ?>
+            <?php if ($run['agent_status'] === 'approved' && ordinary_controls($run)): ?>
+                <a href="<?= e(url('/agents/' . $run['agent_id'] . '/settings')) ?>#service-retention"><?= e(t('agent.action.settings')) ?></a>
+            <?php endif ?>
+        </p>
+    <?php endif ?>
     <?php if ($run['private_log']): ?>
-        <p class="note"><?= e(t('application.log_local')) ?></p>
+        <p class="note"><?= e(t($run['restricted_log'] ? 'workspace.denied' : 'application.log_local')) ?></p>
     <?php elseif ($log !== null): ?>
         <p>
             <a href="<?= e(url('/runs/' . $run['id'] . '/log')) ?>"><?= e(t('run.log.open')) ?></a> ·
@@ -128,7 +135,7 @@ use Custos\Domain\Agents;
         </p>
     <?php else: ?>
         <p class="note"><?= e(t('run.log.none')) ?></p>
-        <?php if ($run['finished_at'] !== null): ?>
+        <?php if ($run['finished_at'] !== null && $run['agent_status'] === 'approved' && ordinary_controls($run)): ?>
             <form method="post" action="<?= e(url('/runs/' . $run['id'] . '/fetch-log')) ?>" class="inline">
                 <?= csrf_field() ?>
                 <button type="submit" class="secondary"><?= e(t('run.log.request')) ?></button>

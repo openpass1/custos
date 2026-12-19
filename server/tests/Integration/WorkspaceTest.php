@@ -127,6 +127,73 @@ final class WorkspaceTest extends TestCase
         $this->assertSame(303, $res->status, $res->body);
     }
 
+    public function testCloudSignInUsesOnlyAgentKeyAndConsumesTheParent(): void
+    {
+        $base = $this->base;
+        $caps = ['cloud_destinations' => true, 'workspace' => [
+            'version' => 1, 'revision' => $this->revision, 'browse' => true, 'check' => true, 'helper' => false, 'cloud' => true,
+        ]];
+        $this->assertSame(403, $this->post("$base/cloudlist")->status);
+        $this->heartbeat(['cloud_destinations' => false] + $caps);
+        $this->assertSame(403, $this->post("$base/cloudlist")->status);
+        $this->heartbeat($caps);
+        $this->assertStringContainsString('workspace/cloudlist', $this->get($base)->body);
+        $this->assertSame(403, $this->post("$base/cloudlist", [], false)->status);
+        $this->assertSame(403, $this->post("$base/cloudfinish", ['current' => 'bad'])->status);
+        $list = $this->send('cloudlist');
+        $this->assertSame('workspace.cloud', $this->heartbeat($caps)[0]['kind']);
+        $account = Crypto::uuid4();
+        $accountList = ['ok' => true, 'config_revision' => 7, 'providers' => ['gdrive' => true, 'yadisk' => true, 'dropbox' => true],
+            'accounts' => [['id' => $account, 'provider' => 'gdrive', 'used' => true, 'renewable' => false]]];
+        $this->reply($list, ['cloud' => $accountList + ['refresh_token' => 'LEAK']], 400);
+        $this->reply($list, ['cloud' => $accountList]);
+        $page = $this->get($base, ['operation' => $list])->body;
+        $this->assertStringContainsString('sudo custos cloud login gdrive', $page);
+        $this->assertStringContainsString('workspace/cloudcheck', $page);
+        $this->assertStringNotContainsString('workspace/cloudremove', $page);
+        $this->assertStringContainsString('workspace/cloudbegin', $page);
+        $this->assertStringContainsString('workspace#cloud', $this->get('/agents/' . $this->client->agentId . '/tasks/new')->body);
+        $begin = $this->send('cloudbegin', ['parent' => $list, 'account' => '', 'provider' => 'dropbox']);
+        $command = $this->heartbeat($caps)[0]['payload']['cloud'];
+        $this->assertSame('dropbox', $command['provider']);
+        $this->assertSame(7, $command['config_revision']);
+        $key = openssl_pkey_get_details(TestEnv::agentKey(1))['key'];
+        $spki = implode('', array_slice(explode("\n", trim($key)), 1, -1));
+        $login = ['client_id' => 'fixture', 'state' => str_repeat('a', 32), 'challenge' => str_repeat('b', 43), 'public_key' => $spki];
+        $this->reply($begin, ['cloud' => ['ok' => true, 'login' => $login + ['url' => 'https://other.invalid']]], 400);
+        $this->reply($begin, ['cloud' => ['ok' => true, 'login' => $login]]);
+        $result = $this->get($base, ['operation' => $begin]);
+        $this->assertSame('no-store', $result->headers['Cache-Control']);
+        $this->assertStringContainsString('https://www.dropbox.com/oauth2/authorize?', $result->body);
+        $this->assertStringContainsString('code_challenge_method=S256', $result->body);
+        $this->assertStringContainsString('workspace-cloud.js', $result->body);
+        $this->assertStringNotContainsString('name="code"', $result->body);
+        $this->assertStringContainsString('data-cloud-key="' . $spki . '"', $result->body);
+        $form = ['parent' => $begin, 'envelope' => base64_encode(random_bytes(384)), 'request_id' => Crypto::uuid4()];
+        $finish = $this->send('cloudfinish', $form);
+        $this->assertSame($finish, $this->send('cloudfinish', $form));
+        $this->assertStringNotContainsString('data-cloud-key', $this->get($base, ['operation' => $begin])->body);
+        $this->assertStringNotContainsString($form['envelope'], $this->get($base, ['operation' => $finish])->body);
+        $command = $this->heartbeat($caps)[0]['payload']['cloud'];
+        $this->assertSame($begin, $command['begin_id']);
+        $this->assertSame($form['envelope'], $command['envelope']);
+        $this->reply($finish, ['cloud' => ['ok' => true, 'id' => Crypto::uuid4()]]);
+        $this->assertStringNotContainsString($form['envelope'], $this->app->commands()->find($finish)['payload']);
+        $again = $this->post("$base/cloudfinish", ['current' => self::PASSWORD, 'revision' => $this->revision,
+            'request_id' => Crypto::uuid4()] + $form);
+        $this->assertStringContainsString($begin, $again->headers['Location']);
+        $this->assertSame([], $this->heartbeat($caps));
+        $this->grant(['browse', 'check']);
+        $this->login('operator');
+        $this->assertStringNotContainsString('workspace/cloudlist', $this->get($base)->body);
+        $this->assertSame(404, $this->get($base, ['operation' => $list])->status);
+        $this->assertSame(403, $this->post("$base/cloudlist")->status);
+        $this->login('owner');
+        $this->send('cloudcheck', ['parent' => $list, 'account' => $account, 'provider' => 'gdrive']);
+        $this->assertSame([], $this->heartbeat());
+        $this->assertSame(404, $this->get($base, ['operation' => $list])->status);
+    }
+
     public function testRealRoutesExplicitConsentNoReplayOrUnprivilegedAccess(): void
     {
         $this->assertStringContainsString($this->base, $this->get('/agents/' . $this->client->agentId)->body);
@@ -228,6 +295,92 @@ final class WorkspaceTest extends TestCase
         $this->assertSame(403, $this->get($this->base)->status);
         $this->expectException(\DomainException::class);
         $commands->create($agentId, 'workspace.check', $form, 300);
+    }
+
+    public function testSftpGrantAndFirstPinAreOwnerOnly(): void
+    {
+        $agent = $this->client->agentId;
+        $task = ['id' => Crypto::uuid4(), 'revision' => 3, 'name' => 'Archive <site>', 'enabled' => false,
+            'destinations' => [['id' => Crypto::uuid4(), 'kind' => 'sftp', 'host' => 'store.example.test', 'port' => 2222,
+                'path' => '/archive/Сервер', 'credential_id' => Crypto::uuid4()]]];
+        $this->config(2, [$task]);
+        $id = $task['id'];
+        $page = "/agents/$agent/tasks/$id";
+        $this->assertStringNotContainsString('workspace/sftplist', $this->get($page)->body);
+        $this->assertSame(403, $this->post($this->base . '/sftplist')->status);
+        $cap = ['workspace' => ['version' => 1, 'revision' => $this->revision, 'browse' => true, 'check' => true,
+            'helper' => true, 'sftp' => true]];
+        $this->heartbeat($cap);
+        $ordinary = $this->get($page)->body;
+        $this->assertStringContainsString('workspace/sftplist', $ordinary);
+        $this->assertStringContainsString("$page/run", $ordinary);
+        $this->assertStringContainsString("$page/edit", $ordinary);
+        $this->assertStringNotContainsString("#helper-$id", $ordinary);
+        $this->assertStringNotContainsString('workspace/sftplist', $this->get($page, [], false)->body);
+        $this->grant(['helper', 'check']);
+        $this->login('operator');
+        $this->assertSame(403, $this->post($this->base . '/sftplist')->status);
+        $this->assertStringNotContainsString('workspace/sftplist', $this->get($this->base)->body);
+        $this->login('owner');
+        $list = $this->send('sftplist');
+        $wire = $this->heartbeat($cap)[0];
+        $this->assertSame('workspace.sftp', $wire['kind']);
+        $this->assertSame('list', $wire['payload']['sftp']['action']);
+        $actor = $wire['payload']['sftp']['operator_id'];
+        $target = ['task_id' => $id, 'task_revision' => 3, 'destination_id' => $task['destinations'][0]['id']];
+        $this->reply($list, ['sftp' => ['ok' => true, 'targets' => [$target + ['password' => 'discard']]]], 400);
+        $this->reply($list, ['sftp' => ['ok' => true, 'targets' => [$target]]]);
+        $html = $this->get($this->base, ['operation' => $list])->body;
+        $this->assertStringContainsString('store.example.test', $html);
+        $this->assertStringContainsString('Archive &lt;site&gt;', $html);
+        $this->assertStringContainsString('workspace/sftpcheck', $html);
+        $this->assertStringNotContainsString($actor, $html);
+        $form = ['task_revision' => '3'] + $target;
+        $check = $this->base . '/sftpcheck';
+        $this->assertSame(403, $this->post($check, $form)->status);
+        foreach ([['host' => 'changed.test'], ['fingerprint' => 'untrusted'], ['password' => 'discard'],
+            ['task_revision' => '4'], ['destination_id' => Crypto::uuid4()]] as $extra) {
+            $this->post($check, $extra + $form + ['current' => self::PASSWORD, 'revision' => $this->revision, 'request_id' => Crypto::uuid4()]);
+        }
+        $this->assertSame([], $this->heartbeat($cap));
+        $probe = $this->send('sftpcheck', $form);
+        $wire = $this->heartbeat($cap);
+        $this->assertSame($wire, $this->heartbeat($cap));
+        $this->assertEquals(['action' => 'check', 'operator_id' => $actor] + $target, $wire[0]['payload']['sftp']);
+        $pin = 'SHA256:' . rtrim(base64_encode(random_bytes(32)), '=');
+        $new = ['ok' => true, 'state' => 'new', 'fingerprint' => $pin];
+        $this->reply($probe, ['sftp' => $new + ['error' => 'discard']], 400);
+        $this->reply($probe, ['sftp' => $new]);
+        $html = $this->get($this->base, ['operation' => $probe])->body;
+        $this->assertStringContainsString($pin, $html);
+        $this->assertStringContainsString('workspace/sftpconfirm', $html);
+        $this->assertStringNotContainsString('value="' . $pin . '"', $html);
+        $confirm = $this->base . '/sftpconfirm';
+        $args = ['parent' => $probe, 'fingerprint' => $pin, 'current' => self::PASSWORD, 'revision' => $this->revision];
+        $this->assertSame(403, $this->post($confirm, ['current' => 'bad'] + $args)->status);
+        $this->post($confirm, ['fingerprint' => 'SHA256:' . str_repeat('A', 43), 'request_id' => Crypto::uuid4()] + $args);
+        $this->assertSame([], $this->heartbeat($cap));
+        $save = $this->send('sftpconfirm', $args);
+        $approval = $this->heartbeat($cap)[0]['payload']['sftp'];
+        $this->assertEquals(['action' => 'confirm', 'probe_id' => $probe, 'operator_id' => $actor, 'fingerprint' => $pin] + $target, $approval);
+        $task['revision']++;
+        $task['destinations'][0]['server_fingerprint'] = $pin;
+        $this->config(3, [$task]);
+        $replay = $this->heartbeat($cap)[0];
+        $this->assertSame($save, $replay['id']);
+        $this->assertSame($approval, $replay['payload']['sftp']);
+        $this->reply($save, ['sftp' => ['state' => 'confirmed', 'free_bytes' => -5] + $new], 400);
+        $this->reply($save, ['sftp' => ['state' => 'confirmed', 'free_bytes' => 4096] + $new]);
+        $this->assertStringContainsString($pin, $this->get($this->base, ['operation' => $save])->body);
+        $this->post($confirm, ['request_id' => Crypto::uuid4()] + $args);
+        $this->assertSame([], $this->heartbeat($cap));
+        $this->assertStringNotContainsString('workspace/sftpconfirm', $this->get($this->base, ['operation' => $probe])->body);
+        $this->assertNull($this->app->commands()->find($save)['result_message']);
+        $this->assertStringNotContainsString($pin, json_encode($this->app->db()->column('SELECT details FROM audit_log')));
+        $waiting = $this->send('sftpcheck', ['task_revision' => '4'] + $form);
+        $this->assertSame([], $this->heartbeat());
+        $this->assertSame('cancelled', $this->app->commands()->find($waiting)['status']);
+        $this->assertSame(404, $this->get($this->base, ['operation' => $save])->status);
     }
 
     public function testHelperConfirmationIsSingleUseScopedAndNeverAcceptsABrowserTask(): void
@@ -843,6 +996,98 @@ final class WorkspaceTest extends TestCase
         $this->assertSame([], $this->heartbeat());
         $this->assertSame('cancelled', $this->app->commands()->find($request)['status']);
         $this->assertSame(403, $this->get($this->base)->status);
+    }
+
+    private function restoreForExport(bool $database, array $outcome = []): array
+    {
+        $agent = $this->client->agentId;
+        $task = Crypto::uuid4();
+        $destination = Crypto::uuid4();
+        $url = "/agents/$agent/tasks/$task/backup-restore";
+        $beat = ['restore_export' => hash('sha256', 'approved directory'), 'config_revision' => 2];
+        $this->databaseHeartbeat($beat);
+        $this->config(2, [['id' => $task, 'name' => 'Restore test', 'enabled' => true, 'revision' => 1,
+            'destinations' => [['id' => $destination, 'kind' => 'local', 'path' => '/private/backup']]]
+            + ($database ? ['workspace_database' => true] : [])]);
+        $job = $this->app->commands()->queue($agent, 'restore.start',
+            ['task_id' => $task, 'set_run_id' => Crypto::uuid4(), 'destination_id' => $destination], $this->app->users()->find(1));
+        $this->assertSame($job, $this->databaseHeartbeat($beat)[0]['id']);
+        $form = ['job_id' => $job, 'approval' => $beat['restore_export'], 'current' => self::PASSWORD];
+        $result = ['job_id' => $job, 'state' => 'running'];
+        $this->assertTrue($this->client->call('POST', "agent/commands/$job/result", ['status' => 'done', 'restore' => ['job' => $result]])->ok());
+        $this->post("$url/export", $form);
+        $this->assertSame([], $this->databaseHeartbeat($beat));
+        $this->post("$url/status", ['job_id' => $job]);
+        $status = $this->databaseHeartbeat($beat)[0]['id'];
+        $result = $outcome + ['state' => 'success', 'files_restored' => 1, 'files_failed' => 0, 'files_skipped' => 0,
+            'warnings' => 0, 'export_task_revision' => 1] + $result;
+        $this->assertTrue($this->client->call('POST', "agent/commands/$status/result", ['status' => 'done', 'restore' => ['job' => $result]])->ok());
+        $this->assertSame(!$outcome, str_contains($this->get($url)->body, "$url/export"));
+        return [$url, $beat, $form, $task];
+    }
+
+    public function testRestoreExportRequiresOwnerAndOneTimeCommitForThisCompletedJob(): void
+    {
+        [$url, $beat, $form, $task] = $this->restoreForExport(true);
+        $this->assertSame(403, $this->post("$url/export", $form, false)->status);
+        $this->assertSame(403, $this->post("$url/export", ['current' => 'wrong'] + $form)->status);
+        $this->assertSame(403, $this->post("$url/export", ['target' => '/private/'] + $form)->status);
+        $this->post("$url/export", ['job_id' => Crypto::uuid4()] + $form);
+        $this->post("$url/export", ['approval' => hash('sha256', 'old')] + $form);
+        $this->login('operator');
+        $this->assertSame(403, $this->post("$url/export", $form)->status);
+        $this->login('owner');
+        $this->assertSame([], $this->databaseHeartbeat($beat));
+        $this->assertSame(303, $this->post("$url/export", $form)->status);
+        $this->post("$url/export", $form);
+        $commands = $this->databaseHeartbeat($beat);
+        $this->assertCount(1, $commands);
+        $export = $commands[0];
+        $this->assertSame('restore.export', $export['kind']);
+        $payload = $export['payload'];
+        $job = $form['job_id'];
+        $this->assertSame(['task_id' => $task, 'job_id' => $job, 'task_revision' => 1, 'approval' => $form['approval']], $payload);
+        $path = "agent/commands/{$export['id']}";
+        $receipt = ['job_id' => $job, 'bytes' => 500, 'sha256' => hash('sha256', 'test zip'), 'path' => 'PRIVATE-FILE'];
+        $done = ['status' => 'done', 'restore' => ['export' => $receipt], 'message' => 'PRIVATE-FILE'];
+        $this->assertSame(400, $this->client->call('POST', "$path/result", $done)->status);
+        $this->assertFalse($this->client->call('POST', "$path/restore-export", ['job_id' => Crypto::uuid4()] + $payload)->data()['permitted']);
+        $this->assertTrue($this->client->call('POST', "$path/restore-export", $payload)->data()['permitted']);
+        $this->assertFalse($this->client->call('POST', "$path/restore-export", $payload)->data()['permitted']);
+        $this->assertTrue($this->client->call('POST', "$path/result", $done)->ok());
+        $page = $this->get($url)->body;
+        $this->assertStringContainsString("/srv/custos-restores/$job.zip", $page);
+        $this->assertStringContainsString($receipt['sha256'], $page);
+        $this->assertStringNotContainsString("$url/export", $page);
+        $stored = json_encode($this->app->commands()->find($export['id']));
+        $this->assertStringNotContainsString(self::PASSWORD, $stored);
+        $this->assertStringNotContainsString('PRIVATE-FILE', $stored);
+    }
+
+    public function testRestoreExportRechecksDowngradeAndRevocationDuringPreparation(): void
+    {
+        [$url, $beat, $form] = $this->restoreForExport(false);
+        $this->post("$url/export", $form);
+        $this->assertSame([], $this->databaseHeartbeat());
+        $this->assertStringNotContainsString("$url/export", $this->get($url)->body);
+        $this->assertSame([], $this->databaseHeartbeat($beat));
+        $this->post("$url/export", $form);
+        $export = $this->databaseHeartbeat($beat)[0];
+        $this->app->users()->setPassword(1, 'different-password');
+        $this->assertFalse($this->client->call('POST', "agent/commands/{$export['id']}/restore-export", $export['payload'])->data()['permitted']);
+    }
+
+    public function testRestoreExportRefusesPartialResultsAndJobsRequestedByAnotherAccount(): void
+    {
+        [$url, $beat, $form] = $this->restoreForExport(false, ['files_skipped' => 1]);
+        $this->post("$url/export", $form);
+        $this->assertSame([], $this->databaseHeartbeat($beat));
+        [$url, $beat, $form] = $this->restoreForExport(false);
+        $this->app->db()->exec('UPDATE users SET workspace_owner = 1 WHERE id = ?', [$this->operator]);
+        $this->login('operator');
+        $this->assertStringNotContainsString("$url/export", $this->get($url)->body);
+        $this->post("$url/export", $form);
+        $this->assertSame([], $this->databaseHeartbeat($beat));
     }
 
     public function testOnlyProtectedTaskCanRunAndOnlyOwnerCanRestoreOrDelete(): void

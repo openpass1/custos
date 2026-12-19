@@ -37,6 +37,8 @@ public sealed class YandexDiskStore : CloudStore
     {
         using var document = SendJson(() => new HttpRequestMessage(HttpMethod.Get, ApiBase + "/?fields=user"), null);
         var user = document.RootElement.TryGetProperty("user", out var found) ? found : default;
+        AccountSubject = user.ValueKind == JsonValueKind.Object && user.TryGetProperty("uid", out var uid)
+            && uid.ValueKind is JsonValueKind.String or JsonValueKind.Number ? uid.ToString() : null;
         return Text(user, "login") is { Length: > 0 } login ? login : Text(user, "display_name") ?? ServiceName;
     }
 

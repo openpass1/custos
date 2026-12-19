@@ -93,7 +93,12 @@
   custos run &lt;задание&gt;     запустить задание сейчас (имя или id); custos run --all пропускает Carbonio CE
   custos test &lt;задание&gt;    проверить пути и получить результат (параметры: test --help)
   custos paths &lt;задание&gt;   посмотреть или изменить сокращение путей (параметры: paths --help)
+  custos pause &lt;задание&gt;   поставить задание на паузу в ближайшей безопасной точке
+  custos resume &lt;задание&gt;  продолжить задание после паузы
   custos stop [&lt;задание&gt;]  остановить текущий запуск (или запуск этого задания)
+  custos settings help     язык службы, приоритет, журналы и сроки хранения
+  custos history &lt;задание&gt;  последние запуски и их идентификаторы
+  custos log --run &lt;id&gt;    журнал запуска на машине
   custos log [-f] [-n N]   последние строки журнала; -f показывает новые по мере появления
   custos restore help      список наборов и восстановление
   custos cloud help        подключение облачных дисков
@@ -159,6 +164,15 @@
   <data name="CliSnapshotTasks" xml:space="preserve">
     <value>задания: {0}</value>
   </data>
+  <data name="CliPauseWhich" xml:space="preserve">
+    <value>Для одного выполняемого задания используйте custos pause &lt;имя или id&gt; или custos resume &lt;имя или id&gt;.</value>
+  </data>
+  <data name="CliPaused" xml:space="preserve">
+    <value>На паузе: {0} {1}</value>
+  </data>
+  <data name="CliPauseUnchanged" xml:space="preserve">
+    <value>Состояние задания не изменилось. Проверьте текущий запуск командой custos status. Задания с обязательным ручным подтверждением нельзя поставить на паузу.</value>
+  </data>
   <data name="CliRunWhich" xml:space="preserve">
     <value>какое задание? custos run &lt;имя или id&gt; или custos run --all</value>
   </data>
@@ -167,6 +181,37 @@
   Проверить сохранённое задание и дождаться отчёта о путях. Ctrl+C прекращает ожидание.
 custos test --status &lt;имя или id задания&gt;
   Показать ход или результат последней проверки. Коды выхода: 0 — успешно, 1 — ошибка запроса, 2 — требуется внимание, 3 — результат ещё не получен.</value>
+  </data>
+  <data name="CliSettingsHelp" xml:space="preserve">
+    <value>custos settings [--language auto|ru|en] [--log-level summary|files] [--priority low|normal]
+                [--log-days 1..3650] [--history-days 1..3650] [--debug on|off]
+Без параметров команда показывает настройки. Изменения доступны местному администратору.
+Диагностика добавляет подробности в журналы новых запусков. Панель может получать журналы обычных заданий.</value>
+  </data>
+  <data name="CliSettingsReport" xml:space="preserve">
+    <value>Язык службы  {0}
+Журнал запуска по умолчанию  {1}
+Приоритет  {2}
+Журналы на машине (дни)  {3}
+История запусков на машине (дни)  {4}
+Диагностика  {5}</value>
+  </data>
+  <data name="CliHistoryHelp" xml:space="preserve">
+    <value>custos history &lt;задание&gt; [-n 1..200] [--problems]
+custos log --run &lt;id-запуска&gt; [--problems]
+custos log [-f] [-n N]</value>
+  </data>
+  <data name="CliHistoryEmpty" xml:space="preserve">
+    <value>В местной истории нет подходящих запусков.</value>
+  </data>
+  <data name="CliHistoryHint" xml:space="preserve">
+    <value>Откройте журнал командой custos log --run &lt;id-запуска&gt;.</value>
+  </data>
+  <data name="CliHistoryGone" xml:space="preserve">
+    <value>Журнал запуска недоступен. Срок хранения на машине в днях — {0}. Закрытые журналы может читать местный администратор.</value>
+  </data>
+  <data name="CliHistoryLines" xml:space="preserve">
+    <value>Показаны последние {0} из {1} подходящих строк.</value>
   </data>
   <data name="CliPathsHelp" xml:space="preserve">
     <value>custos paths &lt;имя или ID задания&gt;
@@ -245,11 +290,13 @@ custos paths &lt;имя или ID задания&gt; --shorten on|off
     <value>неверная строка подключения (адрес#ключ#отпечаток). Скопируйте её заново из панели управления</value>
   </data>
   <data name="CliWorkspaceHelp" xml:space="preserve">
-    <value>custos connect '&lt;строка&gt;' [--workspace-root /srv/backup ... [--workspace-helper] [--workspace-database] [--workspace-application &lt;id-или-имя&gt; ... --application-root /var/www ...] | --workspace-off]
+    <value>custos connect '&lt;строка&gt;' [--workspace-root /srv/backup ... [--workspace-helper] [--workspace-database] [--workspace-cloud] [--workspace-sftp &lt;задание&gt; ...] [--workspace-application &lt;id-или-имя&gt; ... --application-root /var/www ...] | --workspace-off]
 Администратор может разрешить панели просмотр папок и проверку записи в пределах 8 существующих локальных каталогов.
 Параметр --workspace-helper разрешает управление Helper.
 С параметром --workspace-database можно просматривать список локальных баз и настраивать их выгрузку.
-Для приложений укажите UUID или точное уникальное имя локального задания в --workspace-application и отдельную папку поиска в --application-root. Папка доступна только для чтения. Каждый параметр можно повторить до 8 раз. Нужны шаблоны с базами данных и существующими локальными назначениями внутри --workspace-root. После изменений выдайте разрешение заново.
+С параметром --workspace-cloud владелец панели может проверять облачные аккаунты, подключать Яндекс Диск и Dropbox и отключать неиспользуемые аккаунты.
+--workspace-sftp &lt;задание&gt; разрешает проверку SFTP и первое подтверждение ключа для сохранённых назначений. До восьми заданий по имени или UUID.
+Для приложений укажите UUID или точное уникальное имя набора или обычного задания в --workspace-application и отдельную папку поиска в --application-root. Папка доступна только для чтения. Каждый параметр можно повторить до 8 раз. Команда application preset add позволяет выбрать базу и существующие папки внутри --workspace-root без создания обычного задания. После изменений выдайте разрешение заново.
 Каждый новый набор разрешений заменяет предыдущий. Нужна строка с HTTPS и отпечатком панели. Повторное подключение к той же панели без параметров сохраняет ваш выбор. В этом режиме обычные команды на эту машину может отправлять только владелец панели.</value>
   </data>
   <data name="CliWorkspaceFolders" xml:space="preserve">
@@ -264,11 +311,20 @@ custos paths &lt;имя или ID задания&gt; --shorten on|off
   <data name="CliWorkspaceBoth" xml:space="preserve">
     <value>Локально разрешены просмотр папок, проверка хранилищ, управление Helper и задания для баз данных. Обычные команды доступны только владельцу панели.</value>
   </data>
+  <data name="CliWorkspaceCloud" xml:space="preserve">
+    <value>Включено управление облачными аккаунтами.</value>
+  </data>
+  <data name="CliWorkspaceSftp" xml:space="preserve">
+    <value>Включена проверка SFTP.</value>
+  </data>
+  <data name="CliWorkspaceSftpInvalid" xml:space="preserve">
+    <value>Проверьте идентификаторы или имена заданий и назначения SFTP.</value>
+  </data>
   <data name="CliWorkspaceApplication" xml:space="preserve">
-    <value>Также разрешены задания приложений в пределах выбранных папок и шаблонов.</value>
+    <value>Для приложений также разрешены выбранные папки поиска и настройки копирования.</value>
   </data>
   <data name="CliWorkspaceApplicationInvalid" xml:space="preserve">
-    <value>Проверьте идентификаторы или точные уникальные имена заданий, источники БД и локальные назначения внутри --workspace-root. Для поиска укажите отдельные существующие папки с владельцем root без символических ссылок и права записи для других пользователей.</value>
+    <value>Проверьте UUID или точные уникальные имена наборов или заданий, доступ к БД и назначения внутри --workspace-root. Для поиска укажите отдельные существующие папки с владельцем root без символических ссылок и права записи для других пользователей.</value>
   </data>
   <data name="CliWorkspaceOff" xml:space="preserve">
     <value>Локальное разрешение отозвано. Владелец может подтвердить возврат к обычному управлению в панели.</value>
@@ -1002,6 +1058,41 @@ custos analyze --discover [/каталог] [--path /путь]... [--compare о�
   </data>
   <data name="AppApprovalError" xml:space="preserve">
     <value>Подтверждение отсутствует или устарело. Просмотрите план заново и повторите команду с актуальным значением --accept.</value>
+  </data>
+  <data name="AppPresetHelp" xml:space="preserve">
+    <value>custos application preset account
+custos application preset add --name ИМЯ --engine mariadb|mysql|postgresql --port ПОРТ --database БД --to ПАПКА [--to ПАПКА ...] [--host 127.0.0.1|::1] [--account UUID] [--tools ПАПКА]
+custos application preset list
+custos application preset remove UUID
+
+Выберите набор в application plan --preset UUID или connect --workspace-application UUID. Агент проверит одну локальную базу по TCP и каждую папку назначения. Для PostgreSQL и стандартного порта MySQL или MariaDB нужна сохранённая учётная запись БД. Команда account запросит данные со скрытым вводом. Пароли в команду не передавайте. Запуск ручной. Удаление набора заблокирует следующие запуски.</value>
+  </data>
+  <data name="AppPresetTerminal" xml:space="preserve">
+    <value>Чтобы добавить учётную запись базы, откройте интерактивный терминал.</value>
+  </data>
+  <data name="AppPresetUser" xml:space="preserve">
+    <value>Пользователь БД (ввод скрыт)</value>
+  </data>
+  <data name="AppPresetPassword" xml:space="preserve">
+    <value>Пароль БД (ввод скрыт)</value>
+  </data>
+  <data name="AppPresetCancelled" xml:space="preserve">
+    <value>Учётная запись БД не сохранена.</value>
+  </data>
+  <data name="AppPresetDuplicate" xml:space="preserve">
+    <value>Так уже называется набор или задание. Выберите другое имя.</value>
+  </data>
+  <data name="AppPresetLimit" xml:space="preserve">
+    <value>На машине уже есть 64 набора для приложений.</value>
+  </data>
+  <data name="AppPresetAdded" xml:space="preserve">
+    <value>Набор сохранён. Задание не создано. Для отдельного разрешения Панели укажите UUID набора в --workspace-application.</value>
+  </data>
+  <data name="AppPresetRemoved" xml:space="preserve">
+    <value>Набор удалён. Задания с этим набором больше не запустятся.</value>
+  </data>
+  <data name="AppPresetEmpty" xml:space="preserve">
+    <value>Сохранённых наборов для приложений пока нет.</value>
   </data>
   <data name="AppTaskHelp" xml:space="preserve">
     <value>custos application plan --profile ID [--root ПУТЬ] --name ИМЯ (--from ЗАДАНИЕ | --to ПУТЬ) [--replace ЗАДАНИЕ] [--accept HEX] [--json]

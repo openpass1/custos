@@ -27,10 +27,16 @@ public sealed partial class ConfigStore
         CredentialKinds.ArchivePassword, CredentialKinds.Db,
     };
 
-    /// <summary>Settings the server can never change (A.9).</summary>
-    private static readonly HashSet<string> LocalSettings = new(StringComparer.Ordinal)
+    // Unknown keys in an installed configuration survive edits, but neither a command nor an older UI
+    // may use extension data to opt in to a future permission. Debug logging requires a local administrator.
+    private static bool CanChangeSetting(string name, bool localService, bool linuxDesktop) => name switch
     {
-        "allow_remote_edit", "server_url", "heartbeat_interval_s", "program_update_channel", "debug_logging",
+        "language" or "default_log_level" or "process_priority" or "log_retention_days" or "history_retention_days" => true,
+        "debug_logging" => localService,
+        "program_password_hash" or "allow_all_users_edit" => !localService && !CustosEdition.IsLinux,
+        "theme" => !localService && !CustosEdition.IsLegacy && (!CustosEdition.IsLinux || linuxDesktop),
+        "tray_mode" => !localService && !CustosEdition.IsLinux && !CustosEdition.IsMac,
+        _ => false,
     };
 
     /// <summary>The heartbeat needs only local application references, never a clone of every regular task.</summary>
@@ -69,7 +75,9 @@ public sealed partial class ConfigStore
     /// <summary>
     /// The configuration snapshot (A.6): every task, the accounts without secrets and the settings, read at one moment.
     /// </summary>
-    public byte[] BuildSnapshot(LinkState notes)
+    public byte[] BuildSnapshot(LinkState notes) => BuildSnapshot(notes, linuxDesktop: false);
+
+    public byte[] BuildSnapshot(LinkState notes, bool linuxDesktop)
     {
         ArgumentNullException.ThrowIfNull(notes);
         using var buffer = new MemoryStream();
@@ -105,8 +113,30 @@ public sealed partial class ConfigStore
                 }
 
                 writer.WriteEndArray();
-                writer.WritePropertyName("settings");
-                JsonSerializer.Serialize(writer, _settings, ConfigJsonContext.Default.AgentSettings);
+                // A.6 reports service capabilities and safe values only. Keep the password verifier,
+                // connection details and unknown local extensions out of the signed snapshot.
+                writer.WriteStartObject("settings");
+                writer.WriteString("language", _settings.Language);
+                writer.WriteNumber("log_retention_days", _settings.LogRetentionDays);
+                writer.WriteNumber("history_retention_days", _settings.HistoryRetentionDays);
+                writer.WriteString("default_log_level", _settings.DefaultLogLevel);
+                writer.WriteString("process_priority", _settings.ProcessPriority);
+                writer.WriteBoolean("debug_logging", _settings.DebugLogging);
+                writer.WriteBoolean("allow_remote_edit", _settings.AllowRemoteEdit);
+                writer.WriteBoolean("program_password_set", _settings.ProgramPasswordHash is not null);
+                if (CanChangeSetting("theme", false, linuxDesktop))
+                {
+                    writer.WriteString("theme", _settings.Theme);
+                }
+                if (!CustosEdition.IsLinux)
+                {
+                    writer.WriteBoolean("allow_all_users_edit", _settings.AllowAllUsersEdit);
+                    if (!CustosEdition.IsMac)
+                    {
+                        writer.WriteString("tray_mode", _settings.TrayMode);
+                    }
+                }
+                writer.WriteEndObject();
                 writer.WriteStartArray("credentials");
                 foreach (var stored in _credentials.Credentials)
                 {
@@ -354,7 +384,14 @@ public sealed partial class ConfigStore
     /// </summary>
     /// <returns>The names of the settings changed.</returns>
     /// <exception cref="ConfigException">A value is not valid.</exception>
-    public List<string> UpdateSettingsFromServer(JsonElement changes)
+    public List<string> UpdateSettingsFromServer(JsonElement changes, long? baseRevision = null, bool linuxDesktop = false) =>
+        UpdateSettings(changes, baseRevision, localService: false, linuxDesktop);
+
+    /// <summary>Local administrator IPC. The patch can never change permissions or how the service connects.</summary>
+    public List<string> UpdateServiceSettings(JsonElement changes) =>
+        UpdateSettings(changes, null, localService: true, linuxDesktop: false);
+
+    private List<string> UpdateSettings(JsonElement changes, long? baseRevision, bool localService, bool linuxDesktop)
     {
         if (changes.ValueKind != JsonValueKind.Object)
         {
@@ -363,17 +400,37 @@ public sealed partial class ConfigStore
 
         lock (_lock)
         {
+            if (!localService && !_settings.AllowRemoteEdit)
+            {
+                throw new ConfigException(Messages.MonitorRemoteEditOff);
+            }
+
+            if (baseRevision is { } revision)
+            {
+                CheckConfigRevision(revision);
+            }
+
             var current = JsonNode.Parse(JsonSerializer.SerializeToUtf8Bytes(_settings, ConfigJsonContext.Default.AgentSettings))!.AsObject();
             var changed = new List<string>();
             foreach (var property in changes.EnumerateObject())
             {
-                if (LocalSettings.Contains(property.Name))
+                if (!CanChangeSetting(property.Name, localService, linuxDesktop))
                 {
                     continue;
                 }
 
+                if (changed.Contains(property.Name))
+                {
+                    throw new ConfigException(Messages.MonitorSettingsNotObject);
+                }
+
                 current[property.Name] = JsonNode.Parse(property.Value.GetRawText());
                 changed.Add(property.Name);
+            }
+
+            if (changed.Count == 0)
+            {
+                return changed;
             }
 
             AgentSettings settings;
@@ -386,42 +443,42 @@ public sealed partial class ConfigStore
                 throw new ConfigException(Messages.Format(Messages.MonitorSettingsUnreadable, ex.Message), ex);
             }
 
-            if (settings.ProgramPasswordHash is { } hash && !IsPasswordHash(hash))
+            if (changed.Contains("program_password_hash") && settings.ProgramPasswordHash is { } hash && !IsPasswordHash(hash))
             {
                 throw new ConfigException(Messages.MonitorPasswordHashBad);
             }
 
-            if (settings.LogRetentionDays is < 1 or > 3650)
+            if (changed.Contains("log_retention_days") && settings.LogRetentionDays is < 1 or > 3650)
             {
                 throw new ConfigException(Messages.Format(Messages.ConfigBadRetentionDays, 1, 3650));
             }
 
-            if (settings.HistoryRetentionDays is < 1 or > 3650)
+            if (changed.Contains("history_retention_days") && settings.HistoryRetentionDays is < 1 or > 3650)
             {
                 throw new ConfigException(Messages.Format(Messages.ConfigBadHistoryDays, 1, 3650));
             }
 
-            if (settings.DefaultLogLevel is not (LogLevels.Summary or LogLevels.Files))
+            if (changed.Contains("default_log_level") && settings.DefaultLogLevel is not (LogLevels.Summary or LogLevels.Files))
             {
                 throw new ConfigException(Messages.Format(Messages.MonitorSettingBad, "default_log_level", settings.DefaultLogLevel));
             }
 
-            if (settings.ProcessPriority is not ("low" or "normal"))
+            if (changed.Contains("process_priority") && settings.ProcessPriority is not ("low" or "normal"))
             {
                 throw new ConfigException(Messages.Format(Messages.MonitorSettingBad, "process_priority", settings.ProcessPriority));
             }
 
-            if (settings.Language is not ("auto" or "ru" or "en"))
+            if (changed.Contains("language") && settings.Language is not ("auto" or "ru" or "en"))
             {
                 throw new ConfigException(Messages.Format(Messages.MonitorSettingBad, "language", settings.Language));
             }
 
-            if (!TrayModes.IsKnown(settings.TrayMode))
+            if (changed.Contains("tray_mode") && !TrayModes.IsKnown(settings.TrayMode))
             {
                 throw new ConfigException(Messages.Format(Messages.MonitorSettingBad, "tray_mode", settings.TrayMode));
             }
 
-            if (!Themes.IsKnown(settings.Theme))
+            if (changed.Contains("theme") && !Themes.IsKnown(settings.Theme))
             {
                 throw new ConfigException(Messages.Format(Messages.MonitorSettingBad, "theme", settings.Theme));
             }

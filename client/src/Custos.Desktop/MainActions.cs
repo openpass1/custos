@@ -81,11 +81,16 @@ internal sealed class MainActions(MainWindow window, MainViewModel vm)
         {
             return;
         }
+        bool presets = taskId is null && Monitor.Snapshot?.ApplicationPresetSupported == true;
         var dialog = new ApplicationWizardDialog(taskId, request => Monitor.RequestAsync(ApplicationWizardRequest.Method,
             request, ApplicationWizardJson.Default.ApplicationWizardRequest, ApplicationWizardJson.Default.ApplicationWizardResult,
             TimeSpan.FromMinutes(2)), template => Monitor.Snapshot?.Tasks.FirstOrDefault(t =>
                 t.Id == template.Id && t.Revision == template.Revision) is { } basis
-                    ? TaskDescriber.ScheduleWithCatchUp(basis.Schedule) : null);
+                    ? TaskDescriber.ScheduleWithCatchUp(basis.Schedule) : null,
+            presets ? new EditorContext(Monitor) : null,
+            presets ? request => Monitor.RequestAsync(ApplicationPresetRequest.Method, request,
+                ApplicationPresetJson.Default.ApplicationPresetRequest, ApplicationPresetJson.Default.ApplicationPresetResult,
+                TimeSpan.FromMinutes(1)) : null);
         if (await dialog.ShowAsync(window, Monitor) && dialog.SavedId is { } id)
         {
             vm.SelectWhenShown(id);

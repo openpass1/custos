@@ -51,6 +51,10 @@ public sealed class RegisterBody
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? LinuxClient { get; set; }
 
+    /// <summary>Block ordinary edits until the first approved grant arrives. Carries no roots or rights.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public bool? WorkspaceManaged { get; set; }
+
     /// <summary>Sent by Linux agents that support cloud drives (A.3).</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public bool? CloudDestinations { get; set; } = CustosEdition.IsLinux ? true : null;
@@ -83,6 +87,10 @@ public sealed class RegisterAnswer
 /// <summary><c>POST agent/heartbeat</c> (A.4).</summary>
 public sealed class HeartbeatBody
 {
+    /// <summary>Revision of the locally approved Linux restore pickup directory.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? RestoreExport { get; set; }
+
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public WorkspaceCapabilities? Workspace { get; set; }
 
@@ -135,6 +143,10 @@ public sealed class HeartbeatBody
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public List<HeartbeatTaskPathCheck>? TaskPathChecks { get; set; }
 
+    /// <summary>Absent on older clients. An empty list advertises the on-demand check.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public List<HeartbeatTaskTest>? TaskTests { get; set; }
+
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public List<ApplicationStatus>? ApplicationChecks { get; set; }
 
@@ -142,6 +154,9 @@ public sealed class HeartbeatBody
     [JsonIgnore]
     public HashSet<Guid>? ProfileTaskIds { get; set; }
 }
+
+public sealed record HeartbeatTaskTest(Guid TaskId, int TaskRevision, Guid CommandId, string State,
+    long? SelectedFiles = null, long? SelectedBytes = null);
 
 public sealed record HeartbeatTaskPathCheck(Guid TaskId, int TaskRevision, DateTimeOffset CheckedAt, long Issues,
     long UnresolvedIssues, bool Incomplete, bool CheckFailed);
@@ -198,6 +213,9 @@ public sealed class MonitorCommand
     public string? RestoreBinding { get; set; }
 
     [JsonIgnore]
+    public string? OfferedRestoreExport { get; internal set; }
+
+    [JsonIgnore]
     public string? ApplicationBinding { get; internal set; }
 
     [JsonIgnore]
@@ -206,6 +224,9 @@ public sealed class MonitorCommand
     /// <summary>Signed panel owner authorization for ordinary commands on an enrolled Linux machine.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? WorkspaceRevision { get; set; }
+
+    [JsonIgnore]
+    internal bool TaskTestOffered { get; set; }
 
     [JsonIgnore]
     public bool HasApplicationReference => Kind == CommandKinds.ApplicationAnalyze
@@ -220,6 +241,7 @@ public sealed class MonitorCommand
 /// <summary>Kinds of <see cref="MonitorCommand"/>.</summary>
 public static class CommandKinds
 {
+    public const string TaskTest = "task.test";
     public const string TaskRun = "task.run";
     public const string TaskStop = "task.stop";
     public const string TaskPause = "task.pause";
@@ -239,22 +261,27 @@ public static class CommandKinds
     public const string RestoreStart = "restore.start";
     public const string RestoreStatus = "restore.status";
     public const string RestoreStop = "restore.stop";
+    public const string RestoreExport = "restore.export";
 
     public const string WorkspaceList = "workspace.list";
     public const string WorkspaceCheck = "workspace.check";
     public const string WorkspaceHelper = "workspace.helper";
     public const string WorkspaceDatabase = "workspace.database";
     public const string WorkspaceApplication = "workspace.application";
+    public const string WorkspaceCloud = "workspace.cloud";
+    public const string WorkspaceSftp = "workspace.sftp";
 
-    public static bool IsWorkspace(string kind) => kind is WorkspaceList or WorkspaceCheck or WorkspaceHelper or WorkspaceDatabase or WorkspaceApplication;
+    public static bool IsWorkspace(string kind) => kind is WorkspaceList or WorkspaceCheck or WorkspaceHelper or WorkspaceDatabase
+        or WorkspaceApplication or WorkspaceCloud or WorkspaceSftp;
 
-    public static bool IsRestore(string kind) => kind is RestoreList or RestoreStart or RestoreStatus or RestoreStop;
+    public static bool IsRestore(string kind) => kind is RestoreList or RestoreStart or RestoreStatus or RestoreStop or RestoreExport;
 
     /// <summary>Commands refused when «Allow the server to change tasks» is off (A.4).</summary>
     public static readonly IReadOnlySet<string> Edits = new HashSet<string>(StringComparer.Ordinal)
     {
-        TaskUpsert, TaskSchedule, TaskDelete, TaskEnable, TaskDisable, SettingsUpdate, ApplicationAnalyze,
-        RestoreList, RestoreStart, RestoreStatus, RestoreStop, WorkspaceList, WorkspaceCheck, WorkspaceHelper, WorkspaceDatabase, WorkspaceApplication,
+        TaskTest, TaskUpsert, TaskSchedule, TaskDelete, TaskEnable, TaskDisable, SettingsUpdate, ApplicationAnalyze,
+        RestoreList, RestoreStart, RestoreStatus, RestoreStop, RestoreExport,
+        WorkspaceList, WorkspaceCheck, WorkspaceHelper, WorkspaceDatabase, WorkspaceApplication, WorkspaceCloud, WorkspaceSftp,
     };
 }
 
@@ -292,6 +319,8 @@ public sealed class MonitorRestoreResult
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public MonitorRestoreJob? Job { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public MonitorRestoreExport? Export { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? Error { get; init; }
 }
 
@@ -303,8 +332,12 @@ public sealed record MonitorRestoreSet(string SetRunId, string DestinationId, st
     public int? DestinationNumber { get; init; }
 }
 
+public sealed record MonitorRestoreExport(string JobId, long Bytes, string Sha256);
+
 public sealed record MonitorRestoreJob(string JobId, string State)
 {
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public int? ExportTaskRevision { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public long? FilesDone { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]

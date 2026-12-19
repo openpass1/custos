@@ -61,6 +61,9 @@ public sealed class AgentSnapshot
 
     /// <summary>CUSTOS for Linux: whether the sources of the tasks with snapshots on can have them; empty elsewhere.</summary>
     public List<SnapshotReadiness> Snapshots { get; set; } = [];
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool ApplicationPresetSupported { get; set; }
 }
 
 /// <summary>What the service knows about new versions of the program on GitHub.</summary>
@@ -124,6 +127,18 @@ public sealed class ServerLinkInfo
 
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public bool WorkspaceApplicationGranted { get; set; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool WorkspaceCloudSupported { get; set; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool WorkspaceCloudGranted { get; set; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool WorkspaceSftpSupported { get; set; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool WorkspaceSftpGranted { get; set; }
 
     public static string GrantedMode(bool helper, bool database) => (helper, database) switch
     {
@@ -1001,6 +1016,12 @@ public sealed class ServerConnectRequest
 
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public List<string>? ApplicationRoots { get; set; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public bool? WorkspaceCloud { get; set; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public List<string>? WorkspaceSftpTasks { get; set; }
 
     public string ServerUrl { get; set; } = string.Empty;
 

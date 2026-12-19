@@ -1739,6 +1739,9 @@ static partial class Messages
     /// <summary>The settings of the command are not an object.</summary>
     public static string MonitorSettingsNotObject => Get(nameof(MonitorSettingsNotObject));
 
+    /// <summary>The agent configuration changed. Reload the settings and try again.</summary>
+    public static string MonitorSettingsStale => Get(nameof(MonitorSettingsStale));
+
     /// <summary>The settings of the command cannot be read: {0}</summary>
     public static string MonitorSettingsUnreadable => Get(nameof(MonitorSettingsUnreadable));
 

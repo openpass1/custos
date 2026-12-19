@@ -1759,6 +1759,9 @@
   <data name="MonitorSettingsNotObject" xml:space="preserve">
     <value>Настройки в команде — не объект.</value>
   </data>
+  <data name="MonitorSettingsStale" xml:space="preserve">
+    <value>Конфигурация агента изменилась. Откройте настройки заново и повторите изменение.</value>
+  </data>
   <data name="MonitorSettingsUnreadable" xml:space="preserve">
     <value>Настройки в команде не читаются: {0}</value>
   </data>

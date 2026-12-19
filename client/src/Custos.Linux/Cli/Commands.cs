@@ -37,6 +37,11 @@ internal static partial class Commands
                 "test" => await TestTaskAsync(rest).ConfigureAwait(false),
                 "paths" => await TaskPathsAsync(rest).ConfigureAwait(false),
                 "stop" => await StopAsync(rest).ConfigureAwait(false),
+                "pause" => await SetPausedAsync(rest, paused: true).ConfigureAwait(false),
+                "resume" => await SetPausedAsync(rest, paused: false).ConfigureAwait(false),
+                "settings" => await SettingsAsync(rest).ConfigureAwait(false),
+                "history" => await HistoryAsync(rest).ConfigureAwait(false),
+                "log" when rest is ["--run" or "--help" or "-h" or "help", ..] => await RunLogAsync(rest).ConfigureAwait(false),
                 "log" => await LogAsync(rest).ConfigureAwait(false),
                 "restore" => await RestoreAsync(rest).ConfigureAwait(false),
                 "cloud" => await CloudAsync(rest).ConfigureAwait(false),
@@ -107,7 +112,8 @@ internal static partial class Commands
         if (state.Current is { } current)
         {
             output.AppendLine();
-            output.AppendLine(LinuxStrings.Format(LinuxStrings.CliRunning, current.TaskName, Progress(current.Progress)));
+            output.AppendLine(LinuxStrings.Format(current.Paused ? LinuxStrings.CliPaused : LinuxStrings.CliRunning,
+                Terminal(current.TaskName), Progress(current.Progress)));
         }
 
         var problems = state.Snapshots.Where(s => SnapshotStates.IsProblem(s.State) && s.State != SnapshotStates.Unsupported).ToList();
@@ -200,7 +206,29 @@ internal static partial class Commands
         return result.Ok ? Done(result.Message ?? LinuxStrings.CliStopping) : Fail(result.Message ?? LinuxStrings.CliNothingToStop);
     }
 
-    /// <summary>Use the ID when names overlap. Run, stop, test, restore and paths must all select the same task.</summary>
+    private static async Task<int> SetPausedAsync(string[] rest, bool paused)
+    {
+        if (rest is ["--help" or "-h"])
+        {
+            return Done(LinuxStrings.CliPauseWhich);
+        }
+
+        if (rest.Length == 0 || rest is ["--all" or "-a", ..])
+        {
+            return Fail(LinuxStrings.CliPauseWhich);
+        }
+
+        await using var session = await Session.OpenAsync().ConfigureAwait(false);
+        var task = await session.FindTaskAsync(string.Join(' ', rest)).ConfigureAwait(false);
+        var result = await session.RequestAsync(paused ? PipeProtocol.Methods.RunPause : PipeProtocol.Methods.RunResume,
+            new RunControlRequest { TaskId = task.Id }, IpcJsonContext.Default.RunControlRequest,
+            IpcJsonContext.Default.OkResult).ConfigureAwait(false);
+        return result.Ok
+            ? Done(Messages.Format(paused ? Messages.RunPaused : Messages.RunResumed, Terminal(task.Name), Terminal(session.Hello.User ?? Environment.UserName)))
+            : Fail(result.Message ?? LinuxStrings.CliPauseUnchanged);
+    }
+
+    /// <summary>Use the ID when names overlap. All task commands must select the same task.</summary>
     internal static TaskDefinition FindTask(AgentSnapshot snapshot, string text)
     {
         if (snapshot.Tasks.FirstOrDefault(t => string.Equals(t.Id, text, StringComparison.OrdinalIgnoreCase)) is { } byId)
@@ -295,11 +323,13 @@ internal static partial class Commands
             return true;
         }
 
-        // Plain reconnects omit every scope. Explicit replacements carry both lists,
+        // Plain reconnects omit every scope. Explicit replacements carry all lists,
         // even when empty, so the daemon can distinguish this CLI from a previous one.
         var roots = request.WorkspaceRoots = [];
         var templates = request.WorkspaceApplications = [];
         var applicationRoots = request.ApplicationRoots = [];
+        var sftpTasks = request.WorkspaceSftpTasks = [];
+        request.WorkspaceCloud = false;
         request.WorkspaceDatabase = false;
         if (rest[offset] == "--workspace-off" && offset == rest.Length - 1)
         {
@@ -315,6 +345,16 @@ internal static partial class Commands
             else if (rest[i] == "--workspace-database" && request.WorkspaceDatabase == false)
             {
                 request.WorkspaceDatabase = true;
+            }
+            else if (rest[i] == "--workspace-cloud" && request.WorkspaceCloud == false)
+            {
+                request.WorkspaceCloud = true;
+            }
+            else if (rest[i] == "--workspace-sftp" && i + 1 < rest.Length
+                && WorkspaceFiles.ApplicationSelector(rest[i + 1]) is { } task && !sftpTasks.Contains(task))
+            {
+                sftpTasks.Add(task);
+                i++;
             }
             else if (rest[i] == "--workspace-root" && i + 1 < rest.Length && rest[i + 1].StartsWith('/'))
             {
@@ -337,7 +377,7 @@ internal static partial class Commands
             }
         }
 
-        return roots.Count is > 0 and <= 8 && templates.Count <= 8 && applicationRoots.Count <= 8
+        return roots.Count is > 0 and <= 8 && templates.Count <= 8 && applicationRoots.Count <= 8 && sftpTasks.Count <= 8
             && (templates.Count == 0) == (applicationRoots.Count == 0);
     }
 
@@ -367,10 +407,13 @@ internal static partial class Commands
         // An older daemon would ignore the extra permission but still replace its existing folder grant.
         bool database = request.WorkspaceDatabase == true;
         bool applications = request.WorkspaceApplications is { Count: > 0 };
-        if (database || applications)
+        bool cloud = request.WorkspaceCloud == true;
+        bool sftp = request.WorkspaceSftpTasks is { Count: > 0 };
+        if (database || applications || cloud || sftp)
         {
             var support = (await session.SnapshotAsync().ConfigureAwait(false)).Server;
-            if ((database && !support.WorkspaceDatabaseSupported) || (applications && !support.WorkspaceApplicationSupported))
+            if ((database && !support.WorkspaceDatabaseSupported) || (applications && !support.WorkspaceApplicationSupported)
+                || (cloud && !support.WorkspaceCloudSupported) || (sftp && !support.WorkspaceSftpSupported))
             {
                 return Fail(LinuxStrings.CliWorkspaceNotApplied);
             }
@@ -393,7 +436,8 @@ internal static partial class Commands
         Console.WriteLine(LinuxStrings.Format(LinuxStrings.CliStatusSite, Site(server)));
         if (request.WorkspaceRoots is { } roots && (server.WorkspaceMode !=
             (roots.Count == 0 ? "off" : ServerLinkInfo.GrantedMode(request.WorkspaceHelper == true, database))
-            || server.WorkspaceApplicationGranted != applications))
+            || server.WorkspaceApplicationGranted != applications || server.WorkspaceCloudGranted != cloud
+            || server.WorkspaceSftpGranted != sftp))
         {
             return Fail(LinuxStrings.CliWorkspaceNotApplied);
         }
@@ -431,7 +475,15 @@ internal static partial class Commands
             "suspended" => LinuxStrings.CliWorkspaceSuspended,
             _ => null,
         };
-        return server.WorkspaceApplicationGranted ? status + " " + LinuxStrings.CliWorkspaceApplication : status;
+        if (server.WorkspaceApplicationGranted)
+        {
+            status += " " + LinuxStrings.CliWorkspaceApplication;
+        }
+        if (server.WorkspaceCloudGranted)
+        {
+            status += " " + LinuxStrings.CliWorkspaceCloud;
+        }
+        return server.WorkspaceSftpGranted ? status + " " + LinuxStrings.CliWorkspaceSftp : status;
     }
 
     private static string Site(ServerLinkInfo server)

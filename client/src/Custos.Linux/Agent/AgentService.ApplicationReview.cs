@@ -16,14 +16,16 @@ internal sealed partial class AgentService
     private ApplicationWizardResult ReviewApplication(ApplicationWizardRequest selection, WizardSession session,
         WorkspaceGrant? grant, string? accept, CancellationToken token)
     {
-        if (_config.GetTask(selection.TemplateId!) is not { } template || template.Id != selection.TemplateId
+        if (grant is not null && !grant.Application!.Templates.Exists(t => t.Id == selection.TemplateId && t.Revision == selection.TemplateRevision)
+            || ApplicationPresets.Resolve(_config, selection.TemplateId!, out var preset) is not { } template
+            || template.Id != selection.TemplateId
             || template.Revision != selection.TemplateRevision || !WizardTemplate(template, grant))
         {
             return WizardError("changed");
         }
         var request = new ApplicationRequest("plan", template.Id, template.Revision)
         {
-            Kind = selection.Kind, Root = selection.Root, Name = selection.Name, Accept = accept,
+            Kind = selection.Kind, Root = selection.Root, Name = selection.Name, Accept = accept, Preset = preset is not null,
             ReplaceId = selection.ReplaceId, ReplaceRevision = selection.ReplaceRevision,
             Remote = grant is not null && ApplicationPolicy.AllowsRemoteProfile(selection.Kind),
         };
@@ -39,7 +41,7 @@ internal sealed partial class AgentService
             if (task is not { Application: not null } || task.Id != id || task.Revision != selection.ReplaceRevision
                 || (previous = ApplicationVault.Read(task)) is null || !EligibleApproval(previous, grant, session.Revision)
                 || previous.Input.Request is not { } old || old.Kind != request.Kind || old.Root != request.Root
-                || old.TaskId != template.Id)
+                || old.TaskId != template.Id || previous.Input.PresetDigest != preset)
             {
                 return WizardError("changed");
             }
@@ -100,7 +102,7 @@ internal sealed partial class AgentService
         try
         {
             string actor = session.Revision is null ? session.Owner["local:".Length..] : ServerUser;
-            response = PlanApplication(request, template, actor, token, session);
+            response = PlanApplication(request, template, actor, token, session, preset);
         }
         catch (ApplicationPlanException ex) when (accept is null)
         {

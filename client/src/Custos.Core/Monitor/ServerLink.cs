@@ -101,15 +101,16 @@ public sealed class ServerLink : IDisposable
     private static readonly HashSet<string> LongCommands = new(StringComparer.Ordinal)
     {
         CommandKinds.UpdateInstall, CommandKinds.SevenZipUpdate, CommandKinds.LogFetch, CommandKinds.InventoryRefresh,
-        CommandKinds.ApplicationAnalyze, CommandKinds.RestoreList, CommandKinds.RestoreStart,
+        CommandKinds.ApplicationAnalyze, CommandKinds.RestoreList, CommandKinds.RestoreStart, CommandKinds.RestoreExport,
     };
 
     private static readonly HashSet<string> KnownCommands = new(StringComparer.Ordinal)
     {
-        CommandKinds.TaskRun, CommandKinds.TaskStop, CommandKinds.TaskPause, CommandKinds.TaskResume, CommandKinds.TaskEnable,
+        CommandKinds.TaskTest, CommandKinds.TaskRun, CommandKinds.TaskStop, CommandKinds.TaskPause, CommandKinds.TaskResume, CommandKinds.TaskEnable,
         CommandKinds.TaskDisable, CommandKinds.TaskUpsert, CommandKinds.TaskSchedule, CommandKinds.TaskDelete, CommandKinds.SettingsUpdate,
         CommandKinds.LogFetch, CommandKinds.InventoryRefresh, CommandKinds.UpdateInstall, CommandKinds.SevenZipUpdate,
         CommandKinds.ApplicationAnalyze, CommandKinds.RestoreList, CommandKinds.RestoreStart, CommandKinds.RestoreStatus, CommandKinds.RestoreStop,
+        CommandKinds.RestoreExport,
     };
 
     private readonly LinkStore _store;
@@ -349,10 +350,14 @@ public sealed class ServerLink : IDisposable
                 WorkspaceDatabaseSupported = CustosEdition.IsLinux,
                 WorkspaceApplicationSupported = CustosEdition.IsLinux,
                 WorkspaceApplicationGranted = state.Workspace is { Revoked: false, Roots.Count: > 0, Application: not null },
+                WorkspaceCloudSupported = CustosEdition.IsLinux,
+                WorkspaceCloudGranted = state.Workspace is { Revoked: false, Roots.Count: > 0, Cloud: true },
+                WorkspaceSftpSupported = CustosEdition.IsLinux,
+                WorkspaceSftpGranted = state.Workspace is { Revoked: false, Roots.Count: > 0, Sftp: not null },
                 WorkspaceMode = state.Workspace switch
                 {
                     null => null,
-                    { Revoked: true, Helper: false, Database: false, Application: null, Roots.Count: 0 } => "off",
+                    { Revoked: true, Helper: false, Database: false, Application: null, Cloud: false, Sftp: null, Roots.Count: 0 } => "off",
                     { Revoked: false, Roots.Count: > 0 } grant => ServerLinkInfo.GrantedMode(grant.Helper, grant.Database),
                     _ => "suspended",
                 },
@@ -497,6 +502,10 @@ public sealed class ServerLink : IDisposable
         }
 
         var body = _host.DescribeMachine(_store.AgentPublicPem);
+        if (body.Edition == CustosEdition.LinuxName && state.Workspace is { Revoked: false })
+        {
+            body.WorkspaceManaged = true;
+        }
         var outcome = await _client.RegisterAsync(url, code, body, _store.AgentKey, state.ServerPublicKey, cancellationToken).ConfigureAwait(false);
         // An administrator may have selected a different panel while registration was in flight.
         // Never install the old response's identity or key over that new local choice.
@@ -570,6 +579,10 @@ public sealed class ServerLink : IDisposable
         string? restoreBinding = RestoreBinding;
         var state = _host.DescribeState();
         bool approved = _store.Get().Status == ServerLinkStates.Approved;
+        if (!approved || !CanAdvertiseTaskTests())
+        {
+            state.TaskTests = null;
+        }
         bool applications = approved && state.ApplicationVersion == 1;
         if (!applications)
         {
@@ -580,11 +593,12 @@ public sealed class ServerLink : IDisposable
         {
             state.Workspace = null;
             state.WorkspaceRevoked = false;
+            state.RestoreExport = null;
         }
         ProjectProfiles(state, applications && _includeProfiles);
         var body = JsonSerializer.SerializeToUtf8Bytes(state, MonitorJsonContext.Default.HeartbeatBody);
         var answer = await CallAsync("agent/heartbeat", body, cancellationToken,
-            allowRedirects: state.Workspace is null && !state.WorkspaceRevoked).ConfigureAwait(false);
+            allowRedirects: state.Workspace is null && !state.WorkspaceRevoked && state.RestoreExport is null && state.TaskTests is null).ConfigureAwait(false);
         if (epoch != Volatile.Read(ref _registrationEpoch))
         {
             return false;
@@ -616,12 +630,15 @@ public sealed class ServerLink : IDisposable
             }
         }
 
+        // Before approval there must be no capability disclosure. Once approved, send the
+        // new permissions immediately, before the first editable config can reach the panel.
+        bool offerGrant = !approved && status == ServerLinkStates.Approved && link.Workspace is { Revoked: false };
         lock (_lock)
         {
             // A disabled agent sends only heartbeats, as often as the server says: rarely, but so that enabling it on
             // the site takes effect within minutes (A.4).
             _interval = TimeSpan.FromSeconds(Math.Clamp(beat.HeartbeatIntervalS, 10, 3600));
-            _nextHeartbeat = now + _interval;
+            _nextHeartbeat = offerGrant ? now : now + _interval;
             // A Monitor upgrade changes the full task list even when the local revision did not change.
             _includeCarbonio = status == ServerLinkStates.Approved && state.ApplicationVersion == 1 && beat.CarbonioVersion == 1;
             _includeProfiles = status == ServerLinkStates.Approved && state.ApplicationVersion == 1 && beat.ProfileVersion == 2;
@@ -644,9 +661,11 @@ public sealed class ServerLink : IDisposable
                 }
                 command.ApplicationBinding = ApplicationBindingAt(restoreBinding, epoch);
                 command.OfferedWorkspace = state.Workspace;
+                command.TaskTestOffered = command.Kind == CommandKinds.TaskTest && state.TaskTests is not null;
                 if (CommandKinds.IsRestore(command.Kind))
                 {
                     command.RestoreBinding = restoreBinding;
+                    command.OfferedRestoreExport = state.RestoreExport;
                 }
                 if (command.HasApplicationReference)
                 {
@@ -657,7 +676,7 @@ public sealed class ServerLink : IDisposable
             }
         }
 
-        return status == ServerLinkStates.Approved;
+        return status == ServerLinkStates.Approved && !offerGrant;
     }
 
     private static void ProjectProfiles(HeartbeatBody state, bool include)
@@ -1005,12 +1024,58 @@ public sealed class ServerLink : IDisposable
             return new CommandOutcome(CommandStatuses.Rejected, null);
         }
 
+        if (command.Kind == CommandKinds.TaskTest && !CanStartTaskTest(command))
+        {
+            return new CommandOutcome(CommandStatuses.Rejected, null);
+        }
         if (CommandKinds.Edits.Contains(command.Kind) && !_host.AllowRemoteEdit)
         {
             return CommandOutcome.Rejected(Messages.MonitorRemoteEditOff);
         }
 
         return null;
+    }
+
+    // Archive preparation may take minutes. Ask the same pinned panel to recheck the owner and
+    // spend this exact approval once, immediately before making the anonymous inode visible.
+    public async Task<bool> ConfirmRestoreExportAsync(MonitorCommand command, CancellationToken token)
+    {
+        ArgumentNullException.ThrowIfNull(command);
+        var (url, agentId) = Target();
+        bool Current() => command.Kind == CommandKinds.RestoreExport && OrdinaryAuthorityCurrent(command)
+            && command.ExpiresAt > Now && command.OfferedRestoreExport is not null && _host.AllowRemoteEdit
+            && url.StartsWith("https://", StringComparison.OrdinalIgnoreCase) && (url, agentId) == Target();
+        if (!Current() || !Guid.TryParseExact(command.Id, "D", out Guid id))
+        {
+            return false;
+        }
+        using var key = MonitorCrypto.LoadPublicPem(_store.Get().ServerPublicKey);
+        byte[] body = System.Text.Encoding.UTF8.GetBytes(command.Payload.GetRawText());
+        var reply = await _client.CallAsync(url, "POST", $"agent/commands/{id:D}/restore-export", body, agentId,
+            _store.AgentKey, key, token, allowRedirects: false).ConfigureAwait(false);
+        return reply.Ok && reply.Body.AsSpan().SequenceEqual("{\"permitted\":true}"u8) && Current();
+    }
+
+    private bool CanAdvertiseTaskTests() => !CustosEdition.IsLegacy && _host.AllowRemoteEdit
+        && _host.ServerUrl?.StartsWith("https://", StringComparison.OrdinalIgnoreCase) == true;
+
+    // A check can wait behind a running backup. Revalidate before any network
+    // access, including when a backup interrupts the first scan.
+    public bool CanStartTaskTest(MonitorCommand command)
+    {
+        ArgumentNullException.ThrowIfNull(command);
+        return command.Kind == CommandKinds.TaskTest && command.TaskTestOffered && CanAdvertiseTaskTests()
+            && command.ExpiresAt is { } expiry && expiry > Now && expiry <= Now.AddMinutes(5)
+            && OrdinaryAuthorityCurrent(command);
+    }
+
+    public void TaskTestChanged()
+    {
+        lock (_lock)
+        {
+            _nextHeartbeat = Now;
+        }
+        Wake();
     }
 
     // Traditional task editing, scripts and restore are just as privileged as the new

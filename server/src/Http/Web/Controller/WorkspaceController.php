@@ -7,8 +7,10 @@ namespace Custos\Http\Web\Controller;
 use Custos\Domain\Agents;
 use Custos\Domain\Workspace;
 use Custos\Domain\WorkspaceApplication;
+use Custos\Domain\WorkspaceCloud;
 use Custos\Domain\WorkspaceDatabase;
 use Custos\Domain\WorkspaceProtocol;
+use Custos\Domain\WorkspaceSftp;
 use Custos\Http\Response;
 use Custos\Http\Web\Controller;
 use Custos\Http\Web\Session;
@@ -42,8 +44,22 @@ final class WorkspaceController extends Controller
             }
         }
         $application = $op && $op['kind'] === 'workspace.application';
+        $cloud = $op && $op['kind'] === 'workspace.cloud';
+        $sftp = $op && $op['kind'] === 'workspace.sftp';
+        $sftpTargets = [];
+        if ($sftp) {
+            $byTask = [];
+            $targets = $op['result']['sftp']['targets'] ?? (isset($op['payload']['sftp']['task_id']) ? [$op['payload']['sftp']] : []);
+            foreach ($targets as $target) {
+                $taskId = $target['task_id'];
+                $task = $byTask[$taskId] ??= $this->app->tasks()->find($id, $taskId);
+                if ($destination = WorkspaceSftp::destination($task, $target)) {
+                    $sftpTargets[] = ['target' => $target, 'name' => $task['name'], 'destination' => $destination];
+                }
+            }
+        }
         $tasks = $databaseTasks = [];
-        if (!$application && ($access['rights']['run'] || $access['rights']['database'])) {
+        if (!$application && !$cloud && !$sftp && ($access['rights']['run'] || $access['rights']['database'])) {
             foreach ($this->app->db()->all('SELECT id, name, data, revision, last_run_id, last_run_status, last_run_at
                 FROM tasks WHERE agent_id = ? AND deleted = 0 ORDER BY name', [$id]) as $task) {
                 if ($access['rights']['run'] && (json_decode($task['data'], true)['workspace_helper'] ?? null) === true) {
@@ -80,7 +96,13 @@ final class WorkspaceController extends Controller
             $draft = $plan['payload'][$application ? 'application' : 'database'];
         }
         $fresh = $agent['last_heartbeat_at'] && Time::unix($agent['last_heartbeat_at']) >= time() - $this->app->monitor()->freshSeconds();
-        $title = $this->t($application ? 'workspace.app_title' : ($database ? 'workspace.db_title' : 'workspace.title'));
+        $title = $this->t(match (true) {
+            $application => 'workspace.app_title',
+            $database => 'workspace.db_title',
+            $cloud => 'workspace.cloud_title',
+            $sftp => 'workspace.sftp_title',
+            default => 'workspace.title',
+        });
         $response = $this->render('agents/workspace', [
             'section' => 'agents',
             'live' => 5,
@@ -94,12 +116,20 @@ final class WorkspaceController extends Controller
             'tasks' => $tasks,
             'database' => $database,
             'application' => $application,
+            'cloud' => $cloud,
+            'sftp' => $sftp,
+            'sftpTargets' => $sftpTargets,
             'applicationTask' => $applicationTask,
             'canEditApplication' => $canEditApplication,
             'applicationTemplate' => $applicationTemplate,
             'previousName' => $previousName,
             'focusTask' => $draft['replace_id'] ?? $this->query('task'),
-            'scripts' => $application ? ['workspace-application.js'] : ($database ? ['workspace-database.js'] : []),
+            'scripts' => match (true) {
+                $application => ['workspace-application.js'],
+                $database => ['workspace-database.js'],
+                $cloud => ['workspace-cloud.js'],
+                default => [],
+            },
             'databaseTasks' => $databaseTasks,
             'draft' => $draft,
             'runningTask' => $fresh ? (json_decode($agent['running'] ?? 'null', true)['task_id'] ?? null) : null,
@@ -226,7 +256,8 @@ final class WorkspaceController extends Controller
                 return $this->prepare($agent, $access, $form, $this->t($e->getMessage(), ['line' => $e->getCode()]));
             }
             $this->session->flash('error', $this->t($e->getMessage()));
-            if (in_array($action, [...WorkspaceDatabase::ACTIONS, ...WorkspaceApplication::ACTIONS], true) && isset($form['parent'])
+            if (in_array($action, [...WorkspaceDatabase::ACTIONS, ...WorkspaceApplication::ACTIONS, ...WorkspaceCloud::ACTIONS,
+                    ...WorkspaceSftp::ACTIONS], true) && isset($form['parent'])
                 && $workspace->operation($id, (int) $actor['id'], $access, $form['parent'])) {
                 return $this->redirect($back, ['operation' => $form['parent']]);
             }

@@ -6,6 +6,7 @@ using Custos.Core.Backup;
 using Custos.Core.Destinations;
 using Custos.Core.Ipc;
 using Custos.Core.Model;
+using Custos.Core.Monitor;
 
 namespace Custos.Service.Agent;
 
@@ -28,6 +29,10 @@ internal sealed partial class AgentService
     {
         public TaskDefinition Task { get; } = task;
         public bool Manual { get; } = manual;
+        public MonitorCommand? PanelCommand { get; init; }
+        public bool Cancelled { get; set; }
+        public long SelectedFiles { get; set; }
+        public long? SelectedBytes { get; set; }
         public bool Probe { get; } = probe;
         public SourceVolumeInfo Info { get; set; } = info;
     }
@@ -35,7 +40,9 @@ internal sealed partial class AgentService
     private static bool CanMeasureSourceVolume(TaskDefinition task) =>
         task.Sources.Count > 0 && task.Sources.All(s => s.Kind is SourceKinds.Folder or SourceKinds.File or SourceKinds.Unc);
 
-    public OkResult QueueTaskTest(string taskId)
+    public OkResult QueueTaskTest(string taskId) => QueueTaskTest(taskId, null, null);
+
+    private OkResult QueueTaskTest(string taskId, int? revision, MonitorCommand? command)
     {
         if (!SourceVolumesEnabled)
         {
@@ -45,6 +52,11 @@ internal sealed partial class AgentService
         lock (_lock)
         {
             var task = _config.GetTask(taskId) ?? throw NotFound();
+            if (command is not null && (task.Revision != revision || task.Application is not null
+                || task.Sources.Exists(s => s.Kind == SourceKinds.Ssh)))
+            {
+                throw new AgentRequestException(PipeProtocol.Errors.Forbidden, Messages.NotAllowed);
+            }
             if (ConfigStore.IsWorkspaceDatabaseTask(task))
             {
                 throw new AgentRequestException(PipeProtocol.Errors.Invalid, Messages.WorkspaceDbProtected);
@@ -56,10 +68,17 @@ internal sealed partial class AgentService
             if (_sourceVolumes.TryGetValue(taskId, out var previous) && previous.Task.Revision == task.Revision && previous.Manual &&
                 (previous.Info.Queued || previous.Info.Checking))
             {
+                if (command is not null && command.Id != previous.PanelCommand?.Id)
+                {
+                    throw new AgentRequestException(PipeProtocol.Errors.Conflict, Messages.NotAllowed);
+                }
                 return new OkResult { Ok = true };
             }
 
-            _sourceVolumes[taskId] = new SourceVolumeWork(task, new SourceVolumeInfo(previous?.Info.Bytes, Queued: true), manual: true);
+            _sourceVolumes[taskId] = new SourceVolumeWork(task, new SourceVolumeInfo(previous?.Info.Bytes, Queued: true), manual: true)
+            {
+                PanelCommand = command,
+            };
             if (_sourceVolumeCurrent is { } current && SameId(current.Task.Id, taskId))
             {
                 _sourceVolumeCancel?.Cancel();
@@ -238,6 +257,24 @@ internal sealed partial class AgentService
                         work.Info = new SourceVolumeInfo(null, Checking: true);
                     }
 
+                    if (work.PanelCommand is { } command)
+                    {
+                        if (_link?.CanStartTaskTest(command) != true || _config.GetTask(work.Task.Id)?.Revision != work.Task.Revision)
+                        {
+                            lock (_lock)
+                            {
+                                work.Info = new SourceVolumeInfo(null);
+                                work.Cancelled = true;
+                                _sourceVolumeCancel = null;
+                                _sourceVolumeCurrent = null;
+                            }
+                            _link?.TaskTestChanged();
+                            PublishSnapshot();
+                            continue;
+                        }
+                        work.SelectedFiles = 0;
+                        _link.TaskTestChanged();
+                    }
                     using var check = new TaskPathCheck(work.Task);
                     long? total = null;
                     try
@@ -281,6 +318,7 @@ internal sealed partial class AgentService
                             _sourceVolumeCancel = null;
                             if (_sourceVolumes.TryGetValue(work.Task.Id, out var latest) && ReferenceEquals(latest, work))
                             {
+                                work.SelectedBytes = total;
                                 work.Info = cancel.IsCancellationRequested
                                     ? new SourceVolumeInfo(null, Queued: true)
                                     : new SourceVolumeInfo(total) { PathCheck = check.Finish((level, line) => Log(level, line, work.Task.Id), work.Manual) };
@@ -290,6 +328,10 @@ internal sealed partial class AgentService
 
                     if (!stoppingToken.IsCancellationRequested)
                     {
+                        if (work.PanelCommand is not null)
+                        {
+                            _link?.TaskTestChanged();
+                        }
                         PublishSnapshot();
                     }
                 }
@@ -388,6 +430,7 @@ internal sealed partial class AgentService
 
         void AddFile(long bytes)
         {
+            work.SelectedFiles++;
             total = checked(total + bytes);
             if (update.Elapsed < SourceVolumeUpdateInterval)
             {

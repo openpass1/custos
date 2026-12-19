@@ -41,7 +41,7 @@ $taskUrl = '/agents/' . $agent['id'] . '/tasks/' . $task['id'];
     <?php if ($version !== null): ?>
     <section class="panel">
         <h2><?= e(t('versions.version', ['n' => (int) $version['revision']])) ?></h2>
-        <p class="summary"><?= e(task_summary($version['task'])) ?></p>
+        <p class="summary"><?= e(task_summary($version['task'], agent: $agent)) ?></p>
         <?php if ($version['overwritten']): ?>
             <p class="note"><?= e(t('versions.overwritten.hint')) ?></p>
         <?php endif ?>

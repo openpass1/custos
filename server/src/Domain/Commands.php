@@ -18,7 +18,7 @@ final class Commands
     public const FINAL = ['done', 'failed', 'rejected', 'expired', 'cancelled'];
 
     /** Commands the agent refuses when "allow the server to change tasks" is off on the machine (A.4). */
-    public const EDITS = ['task.upsert', 'task.schedule', 'task.delete', 'task.enable', 'task.disable', 'settings.update'];
+    public const EDITS = ['task.test', 'task.upsert', 'task.schedule', 'task.delete', 'task.enable', 'task.disable', 'settings.update'];
 
     private const HOUR = 3600;
     private const DAY = 86400;
@@ -26,6 +26,7 @@ final class Commands
     /** How long a command waits for its agent (section 8): run, stop and pause an hour, changes a week, updates 3 days. */
     public const TTL = [
         'task.run' => self::HOUR,
+        'task.test' => 300,
         ApplicationTasks::ANALYZE => 300,
         'task.stop' => self::HOUR,
         'task.pause' => self::HOUR,
@@ -47,7 +48,7 @@ final class Commands
     ];
 
     /** Commands that only flip something on the agent: a second identical one while the first waits is pointless. */
-    private const IDEMPOTENT = ['task.run', 'task.stop', 'task.pause', 'task.resume', 'task.enable', 'task.disable',
+    private const IDEMPOTENT = ['task.test', 'task.run', 'task.stop', 'task.pause', 'task.resume', 'task.enable', 'task.disable',
                                 'task.delete', 'log.fetch', 'inventory.refresh', ...RemoteRestore::COMMANDS];
 
     private const JSON_FLAGS = JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES;
@@ -60,7 +61,7 @@ final class Commands
     public function create(string $agentId, string $kind, object|array $payload, int $ttlSeconds, ?int $userId = null, ?string $login = null): string
     {
         $payload = json_decode(json_encode((object) $payload, self::JSON_FLAGS), false);
-        if (str_starts_with(strtolower($kind), 'workspace.')) {
+        if (str_starts_with(strtolower($kind), 'workspace.') || strtolower($kind) === RemoteRestore::EXPORT) {
             throw new \DomainException('workspace.denied');
         }
         if (ApplicationTasks::bound($kind, $payload)) {
@@ -153,6 +154,13 @@ final class Commands
     private function checkUnbound(string $agentId, string $kind, object $payload, ?string $taskId): void
     {
         $task = $taskId === null ? null : $this->db->one('SELECT * FROM tasks WHERE agent_id = ? AND id = ?', [$agentId, $taskId]);
+        if ($kind === 'task.test') {
+            $agent = $this->db->one('SELECT * FROM agents WHERE id = ?', [$agentId]);
+            if (TaskTests::payload($agent, $task) !== (array) $payload) {
+                throw new \DomainException('task.test.changed');
+            }
+            return;
+        }
         if (Workspace::databaseTask($task) || isset($payload->workspace_database)) {
             $agent = $this->db->one('SELECT * FROM agents WHERE id = ?', [$agentId]);
             if (!self::databaseControl($agent, $task, $kind, $payload)) {
@@ -311,18 +319,19 @@ final class Commands
      *
      * @return list<array{id: string, kind: string, payload: object, expires_at: string}>
      */
-    public function deliver(string $agentId, bool $remoteRestore = false, bool $scheduleEdit = false, string $edition = '', int $applicationVersion = 0, ?array $workspace = null): array
+    public function deliver(string $agentId, bool $remoteRestore = false, bool $scheduleEdit = false, string $edition = '', int $applicationVersion = 0, ?array $workspace = null,
+        ?string $restoreExport = null, ?int $configRevision = null): array
     {
-        return $this->db->transaction(function () use ($agentId, $remoteRestore, $scheduleEdit, $edition, $applicationVersion, $workspace) {
+        return $this->db->transaction(function () use ($agentId, $remoteRestore, $scheduleEdit, $edition, $applicationVersion, $workspace, $restoreExport, $configRevision) {
             $authority = $this->db->one('SELECT workspace_managed, workspace FROM agents WHERE id = ? FOR UPDATE', [$agentId]);
             $managed = !empty($authority['workspace_managed']);
             $revision = $managed ? (json_decode($authority['workspace'] ?? 'null', true)['revision'] ?? null) : null;
             $workspaceCommands = $managed
                 ? (new Workspace($this->db))->deliver($agentId, $edition === Agents::LINUX ? $workspace : null) : [];
             $rows = $this->db->all(
-                "SELECT id, kind, task_id, payload, expires_at, created_by, workspace_revision FROM commands
+                "SELECT id, kind, task_id, payload, expires_at, created_by, workspace_revision, restore_export_epoch FROM commands
                  WHERE agent_id = ? AND status = 'queued' AND expires_at > ? AND restore_obsolete = 0 AND kind NOT LIKE 'workspace.%'"
-                 . ($remoteRestore ? '' : " AND kind NOT LIKE 'restore.%'")
+                 . ($remoteRestore ? '' : " AND (kind NOT LIKE 'restore.%' OR kind = 'restore.export')")
                  . ($scheduleEdit ? " AND (schedule_after IS NULL OR EXISTS (SELECT 1 FROM commands previous
                         WHERE previous.id = commands.schedule_after AND previous.agent_id = commands.agent_id AND previous.status = 'done'))"
                      : " AND kind <> 'task.schedule'") . ' ORDER BY created_at, id FOR UPDATE',
@@ -338,6 +347,21 @@ final class Commands
                     continue;
                 }
                 $payload = json_decode($row['payload'], false) ?? new \stdClass();
+                if ($row['kind'] === 'settings.update') {
+                    $agent ??= $this->db->one('SELECT * FROM agents WHERE id = ?', [$agentId]);
+                    if (!$agent || !ServiceSettings::canDeliver($agent, $payload, $configRevision)) {
+                        $this->cancel($agentId, $row['id']);
+                        continue;
+                    }
+                }
+                if ($row['kind'] === 'task.test') {
+                    $agent ??= $this->db->one('SELECT * FROM agents WHERE id = ?', [$agentId]);
+                    $saved = $this->db->one('SELECT * FROM tasks WHERE agent_id = ? AND id = ?', [$agentId, $row['task_id']]);
+                    if (TaskTests::payload($agent, $saved) !== (array) $payload) {
+                        $this->cancel($agentId, $row['id']);
+                        continue;
+                    }
+                }
                 if ($row['kind'] === 'log.fetch' && is_string($payload->run_id ?? null)
                     && ApplicationTasks::privateRun($this->db, $agentId, $payload->run_id)) {
                     $this->cancel($agentId, $row['id']);
@@ -346,7 +370,14 @@ final class Commands
                 // Recheck local approval, signed heartbeat capability and the entire binding at delivery.
                 // This stops a queued ordinary edit when the same task has since become protected.
                 $bound = ApplicationTasks::bound($row['kind'], $payload);
-                if ($bound || $row['task_id'] !== null) {
+                if ($row['kind'] === RemoteRestore::EXPORT) {
+                    $agent ??= $this->db->one('SELECT * FROM agents WHERE id = ?', [$agentId]);
+                    if (!$remoteRestore || $edition !== Agents::LINUX || !$agent || $restoreExport === null
+                        || $restoreExport !== $agent['restore_export'] || !(new RestoreExport($this->db))->authorized($agent, $row)) {
+                        $this->cancel($agentId, $row['id']);
+                        continue;
+                    }
+                } elseif ($bound || $row['task_id'] !== null) {
                     $task = $this->db->one('SELECT * FROM tasks WHERE agent_id = ? AND id = ?', [$agentId, $row['task_id']]);
                     if (Workspace::databaseTask($task) || isset($payload->workspace_database)) {
                         $agent ??= $this->db->one('SELECT * FROM agents WHERE id = ?', [$agentId]);
@@ -382,7 +413,7 @@ final class Commands
     public function result(string $agentId, string $commandId, Input $in, bool $https = false): void
     {
         $status = $in->enum('status', self::RESULT_STATUSES);
-        $command = $this->db->one('SELECT agent_id, kind, task_id, payload, status, delivered_at, restore_obsolete FROM commands WHERE id = ?', [strtolower($commandId)]);
+        $command = $this->db->one('SELECT agent_id, kind, task_id, payload, status, delivered_at, restore_obsolete, restore_export_permitted_at FROM commands WHERE id = ?', [strtolower($commandId)]);
         if ($command === null || $command['agent_id'] !== $agentId) {
             throw new InvalidInput("command $commandId is not known for this agent");
         }
@@ -394,6 +425,9 @@ final class Commands
             return;
         }
         $restore = in_array($command['kind'], RemoteRestore::COMMANDS, true);
+        if ($command['kind'] === RemoteRestore::EXPORT && (!$https || ($status === 'done' && !$command['restore_export_permitted_at']))) {
+            throw new InvalidInput('restore export requires approval');
+        }
         if ($restore && ($command['delivered_at'] === null || !empty($command['restore_obsolete']))) {
             throw new InvalidInput('restore command was not delivered to this registration');
         }
@@ -441,6 +475,10 @@ final class Commands
                 [json_encode(self::withoutSecrets($payload), self::JSON_FLAGS), $row['id']]
             );
         }
+        $this->db->exec("UPDATE commands SET payload = JSON_REMOVE(payload, '$.cloud.envelope'),
+            result_data = JSON_REMOVE(result_data, '$.cloud.login') WHERE kind = 'workspace.cloud' AND expires_at <= ?
+                AND (JSON_CONTAINS_PATH(payload, 'one', '$.cloud.envelope')
+                    OR JSON_CONTAINS_PATH(result_data, 'one', '$.cloud.login'))", [Time::db($now)]);
         // Approval tokens and installation instructions are short-lived. Keep the operation metadata.
         $this->db->exec("UPDATE commands SET payload = JSON_REMOVE(payload, '$.helper.confirmation', '$.database.confirmation', '$.application.confirmation'),
             result_data = JSON_REMOVE(result_data, '$.helper.confirmation', '$.helper.install_block', '$.database.confirmation', '$.application.plan.confirmation')
@@ -460,6 +498,12 @@ final class Commands
     private static function withoutSecrets(object $payload): object
     {
         $copy = json_decode(json_encode($payload), false);
+        if (is_object($copy->cloud ?? null)) {
+            unset($copy->cloud->envelope);
+        }
+        if (is_object($copy->settings ?? null)) {
+            unset($copy->settings->program_password_hash);
+        }
         if (isset($copy->secrets) && is_object($copy->secrets)) {
             foreach (get_object_vars($copy->secrets) as $secret) {
                 if (is_object($secret) && property_exists($secret, 'secret_enc')) {

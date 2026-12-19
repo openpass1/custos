@@ -1177,6 +1177,12 @@ details.facts > summary small { color: var(--md-on-surface-variant); font-size: 
 details.facts.panel, details.fold.panel { padding-top: 14px; padding-bottom: 14px; }
 details.facts.panel > summary { font-size: 16px; line-height: 24px; }
 details.facts[open] > summary { margin-bottom: 16px; }
+.task-test { margin-bottom: 10px; }
+.agent-capabilities { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(255px, 100%), 1fr)); gap: 12px 20px; margin: 18px 0; padding: 0; list-style: none; }
+.agent-capabilities li { display: flex; align-items: center; gap: 10px; }
+.agent-capabilities li.muted { color: var(--md-on-surface-variant); }
+.agent-capabilities .icon { flex: none; width: 22px; height: 22px; padding: 3px; border-radius: 50%; text-align: center; line-height: 16px; background: var(--md-surface-container-high); }
+.agent-capabilities .available .icon { background: var(--md-ok-container); color: var(--md-on-ok-container); }
 details.facts h3 { margin: 20px 0 8px; font-size: 14px; }
 details.fold > summary h2 { margin: 0; }
 details.fold > summary .fold-summary { flex: 1 1 12rem; min-width: 0; color: var(--md-on-surface-variant); font-size: 13px; font-weight: 400; }
@@ -1943,3 +1949,25 @@ form.stack .workspace-db-restore label.check {
     .workspace-db-steps li { padding: 4px 8px; }
     .workspace-db-row button, .workspace-db-form button { max-width: 100%; white-space: normal; }
 }
+
+.workspace-cloud-grid { margin-bottom: 1rem; display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 17rem), 1fr)); gap: 1rem; }
+.workspace-cloud-grid > section { min-width: 0; border: 1px solid var(--md-outline-variant); padding: 1rem; border-radius: .65rem; overflow-wrap: anywhere; }
+.workspace-cloud-grid h3 { margin-top: 0; }
+.workspace-cloud-grid details { margin-top: .75rem; }
+.workspace-cloud-account { margin-top: 1rem; padding-top: 1rem; border-top: 1px solid var(--md-outline-variant); }
+.workspace-cloud-grid .stack, .workspace-cloud-finish { width: 100%; max-width: 26rem; margin-block: .75rem; }
+.workspace-cloud-grid input, .workspace-cloud-finish input { min-width: 0; width: 100%; }
+
+#sftp form, .workspace [data-workspace-action^="sftp"] form { min-width: 0; max-width: 100%; }
+#sftp button, .workspace [data-workspace-action^="sftp"] button {
+    max-width: 100%; white-space: normal; overflow-wrap: anywhere; padding-block: 7px;
+}
+.workspace [data-workspace-action^="sftp"] :is(.buttons, form.stack) { margin-top: 16px; }
+
+/* Agent service preferences. Keep day counts and the desktop options within the phone viewport. */
+fieldset.editor.service-settings, .service-settings .field-grid { width: 100%; }
+.service-settings .field-grid { grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr)); align-items: end; }
+.service-settings .field-grid > label, .service-settings .field-grid select { min-width: 0; }
+.service-settings .service-periods > label { color: var(--md-on-surface-variant); font-size: 12px; }
+.service-settings .field-grid:not(.service-periods) label.fl-on > .fl { max-width: calc(100% - 22px) !important; }
+.service-settings .panel.stack > p { margin: 0; }

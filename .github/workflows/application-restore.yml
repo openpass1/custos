@@ -7,6 +7,7 @@ on:
       - 'client/src/Custos.Linux/**'
       - 'client/src/Custos.Service/**'
       - 'client/tests/Custos.Linux.Tests/ApplicationRestoreLabTests*.cs'
+      - 'client/tests/Custos.Linux.Tests/ApplicationPreset*Tests.cs'
       - 'client/tests/Custos.Linux.Tests/WorkspaceLabPanel.cs'
       - 'client/tests/Custos.Linux.Tests/WorkspaceTests.cs'
       - 'client/tests/Custos.Core.Tests/MonitorTestSupport.cs'

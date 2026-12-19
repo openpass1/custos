@@ -455,6 +455,8 @@ public sealed class WorkspaceHelperTests
                 """
                 require dirname($argv[1]) . '/InvalidInput.php';
                 require dirname($argv[1]) . '/WorkspaceApplication.php';
+                require dirname($argv[1]) . '/WorkspaceCloud.php';
+                require dirname($argv[1]) . '/WorkspaceSftp.php';
                 require dirname($argv[1]) . '/WorkspaceDatabase.php';
                 require dirname($argv[1]) . '/WorkspaceHelperScope.php';
                 require $argv[1];

@@ -95,6 +95,7 @@ public sealed class LogFilesTests : IDisposable
         _temp.WriteFile("runs/2026-05-01 10-00-00 Docs 11111111.log", "old", now.AddDays(-198));
         _temp.WriteFile("runs/2026-11-14 10-00-00 Docs 22222222.log", "new", now.AddDays(-1));
         _temp.WriteFile("runs/notes.log", "not a run", now);
+        string datedNote = _temp.WriteFile("runs/2026-05-01 maintenance.log", "not a run either", now.AddDays(-198));
         _temp.WriteFile("runs/2026-11/2026-11-14 10-00-00 Docs 22222222.log", "already there", now);
 
         Assert.Equal(1, RunLogFile.MoveToMonthFolders(folder));
@@ -108,8 +109,53 @@ public sealed class LogFilesTests : IDisposable
 
         int deleted = RunLogFile.DeleteOld(folder, new DateTimeOffset(now.AddDays(-180)));
         Assert.Equal(1, deleted);
+        Assert.True(File.Exists(datedNote));
         Assert.False(Directory.Exists(Path.Combine(folder, "2026-05")));
         Assert.True(Directory.Exists(Path.Combine(folder, "2026-11")));
+    }
+
+    [Fact]
+    public void Rotation_covers_private_months_and_skips_unrelated_files_and_ambiguous_run_ids()
+    {
+        string folder = _temp.Combine("runs");
+        const string file = "2026-05-01 10-00-00 Docs 11111111.log";
+        const string runId = "11111111-0000-0000-0000-000000000000";
+        var old = new DateTime(2026, 5, 1, 0, 0, 0, DateTimeKind.Utc);
+        var cutoff = new DateTimeOffset(old.AddDays(1));
+        string foreign = _temp.WriteFile("runs/unrelated/" + file, "other", old);
+        string notes = _temp.WriteFile("runs/notes.log", "notes", old);
+        string privateLog = _temp.WriteFile("runs/applications/2026-05/" + file, "private", old);
+        Assert.Equal(privateLog, RunLogFile.Find(folder, runId));
+        string kept = _temp.WriteFile("runs/2026-05/" + file, "ordinary", cutoff.UtcDateTime);
+        Assert.Null(RunLogFile.Find(folder, runId));
+        Assert.Equal(1, RunLogFile.DeleteOld(folder, cutoff));
+        Assert.False(Directory.Exists(Path.GetDirectoryName(privateLog)));
+        Assert.True(File.Exists(foreign));
+        Assert.True(File.Exists(notes));
+        Assert.Equal(kept, RunLogFile.Find(folder, runId));
+    }
+
+    [Fact]
+    public void Log_reads_and_cleanup_do_not_follow_links_out_of_the_log_area()
+    {
+        if (OperatingSystem.IsWindows())
+        {
+            return; // Windows link creation requires an extra privilege.
+        }
+
+        string folder = Directory.CreateDirectory(_temp.Combine("runs")).FullName;
+        const string file = "2026-05-01 10-00-00 Docs 11111111.log";
+        string external = _temp.WriteFile("outside/" + file, "external", DateTime.UtcNow.AddDays(-5));
+        Directory.CreateSymbolicLink(Path.Combine(folder, "2026-05"), _temp.Combine("outside"));
+        File.CreateSymbolicLink(Path.Combine(folder, file), external);
+        using var rejected = RunLogFile.Create(folder, "Docs", "22222222-0000-0000-0000-000000000000",
+            new DateTimeOffset(2026, 5, 15, 10, 0, 0, TimeSpan.Zero));
+        Assert.Null(rejected.WrittenPath);
+        Assert.Single(Directory.EnumerateFiles(_temp.Combine("outside")));
+        Assert.Null(RunLogFile.Find(folder, "11111111-0000-0000-0000-000000000000"));
+        Assert.Equal(0, RunLogFile.MoveToMonthFolders(folder));
+        Assert.Equal(0, RunLogFile.DeleteOld(folder, DateTimeOffset.UtcNow));
+        Assert.True(File.Exists(external));
     }
 
     [Fact]

@@ -354,6 +354,10 @@ custos snapshots                                 # the volumes and their state
 **Commands:** `custos status` (the service, the tasks, the connection), `custos run <task>`, `custos stop`,
 `custos log -f`, `custos snapshots`, `custos connect '<line>'`, `custos disconnect`, `custos version`, `custos help`.
 
+Use `sudo custos pause <task>` and `sudo custos resume <task>` with the name or ID of a single running task.
+Copying pauses at the next safe point. Check the state with `custos status`. A different task, a queued task
+or a task requiring manual approval cannot be paused by this command.
+
 #### Optional Linux administration from the Control Panel
 
 A local administrator can let a specific panel list subfolders and check backup storage on this machine.

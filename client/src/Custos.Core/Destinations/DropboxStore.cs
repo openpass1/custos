@@ -28,6 +28,7 @@ public sealed class DropboxStore : CloudStore
     {
         using var document = Rpc("users/get_current_account", null, null);
         var root = document.RootElement;
+        AccountSubject = Text(root, "account_id");
         return Text(root, "email")
             ?? (root.TryGetProperty("name", out var name) ? Text(name, "display_name") : null)
             ?? ServiceName;

@@ -37,7 +37,9 @@ internal sealed partial class AgentService
         {
             return await ApplicationWorkerAsync(token =>
             {
+                string? preset = null;
                 var task = request.Destination is { } path ? StrictApplicationPlanner.LocalTemplate(path)
+                    : request.Preset ? ApplicationPresets.Resolve(_config, request.TaskId, out preset) ?? throw NotFound()
                     : _config.GetTask(request.TaskId) ?? throw NotFound();
                 if (task.Revision != request.Revision || (request.Action == "check") != (task.Application is not null))
                 {
@@ -45,7 +47,7 @@ internal sealed partial class AgentService
                 }
                 return request.Action == "check"
                     ? new ApplicationResponse("checked", Status: CheckApplication(task, remote: false, token))
-                    : PlanApplication(request, task, user, token);
+                    : PlanApplication(request, task, user, token, preset: preset);
             }, request.Action == "check" ? (ProfileCatalog.IsStrict(_config.GetTask(request.TaskId)?.Application?.Kind)
                 ? TimeSpan.FromHours(24) : TimeSpan.FromMinutes(25))
                 : TimeSpan.FromMinutes(ProfileCatalog.IsStrict(request.Kind) ? 5 : 1), closing).ConfigureAwait(false);
@@ -91,10 +93,12 @@ internal sealed partial class AgentService
     }
 
     private ApplicationResponse PlanApplication(ApplicationRequest request, TaskDefinition template, string user, CancellationToken token,
-        WizardSession? wizard = null)
+        WizardSession? wizard = null, string? preset = null)
     {
         long revision = _config.ConfigRevision;
-        if (request.Destination is null && _config.GetTask(template.Id)?.Revision != template.Revision
+        if (request.Preset != (preset is not null)
+            || preset is not null && !CurrentPreset(template.Id, preset)
+            || preset is null && request.Destination is null && _config.GetTask(template.Id)?.Revision != template.Revision
             || template.DbServers.Count > DatabaseAssessment.MaxSources
             || request.ReplaceId is { } replace && (_config.GetTask(replace) is not { Application: not null } previous
                 || previous.Revision != request.ReplaceRevision || ProfileCatalog.IsStrict(previous.Application.Kind) != ProfileCatalog.IsStrict(request.Kind)))
@@ -106,11 +110,16 @@ internal sealed partial class AgentService
         // resulting mutable task is a source of authority for a destination.
         var targets = ApplicationTargets.FromLocal(template.Destinations) ?? throw new ApplicationPlanException("storage");
         if (wizard is null && request.ReplaceId is { } id && _config.GetTask(id) is { } old
-            && ApplicationVault.Read(old)?.Input.WorkspaceRevision is not null)
+            && ApplicationVault.Read(old) is { } approved
+            && (approved.Input.WorkspaceRevision is not null || approved.Input.PresetDigest != preset))
         {
             throw new ApplicationPlanException("approval");
         }
         var prepared = BuildApplication(profile, request, template, token, wizard?.Revision);
+        if (preset is not null && !CurrentPreset(template.Id, preset))
+        {
+            throw new ApplicationPlanException("plan_changed");
+        }
         var task = prepared.Task;
         if (!targets.Matches(task.Destinations))
         {
@@ -133,7 +142,7 @@ internal sealed partial class AgentService
         var input = new ApprovalInput(request with { Accept = null }, prepared.Fingerprint,
             _config.ApplicationAccountStamp(credential), task.Enabled, task.Schedule, targets.Copy())
         {
-            Profile = profile.Pin,
+            Profile = profile.Pin, PresetDigest = preset,
             WizardSources = wizard is null ? null : [.. task.Sources.Select(s => s.Path)],
             WorkspaceRevision = wizard?.Revision,
             ReviewScope = wizard?.Revision is null ? null : ReviewScope(CheckWizardSession(wizard, token)),
@@ -217,6 +226,7 @@ internal sealed partial class AgentService
         // The heartbeat must never perform a filesystem scan. Check the live
         // enrollment here and verify physical identities again on preflight.
         return plan.Input.WorkspaceRevision is { } revision && DescribeWorkspace()?.Revision != revision
+            || plan.Input.PresetDigest is { } preset && ApplicationPresets.Read(plan.Input.Request.TaskId)?.Digest != preset
             ? plan.Status with { Readiness = "blocked", Reason = "plan_changed" } : CurrentStatus(plan);
     }
 
@@ -239,10 +249,20 @@ internal sealed partial class AgentService
     private PreparedApplication BuildApplication(ApplicationProfile profile, ApplicationRequest request,
         TaskDefinition template, CancellationToken token, string? revision = null)
     {
+        void ExactDatabase(PreparedApplication prepared)
+        {
+            // A case-insensitive server can accept a spelling that the administrator
+            // never selected. Compare the literal before even probing the endpoint.
+            if (request.Preset && (template.DbServers is not [{ AllDatabases: false, Include: [var allowed] }]
+                || prepared.Task.DbServers is not [{ Include: [var selected] }] || allowed != selected))
+            {
+                throw new ApplicationPlanException("database");
+            }
+        }
         if (revision is null)
         {
             return profile.IsStrict ? StrictApplicationPlanner.Build(profile, template, token)
-                : ApplicationPlanner.Build(profile, request.Root!, template, Platform, _config.GetCredential, token);
+                : ApplicationPlanner.Build(profile, request.Root!, template, Platform, _config.GetCredential, token, ExactDatabase);
         }
 
         WorkspaceGrant Permission()
@@ -257,6 +277,7 @@ internal sealed partial class AgentService
         }
         void Authorize(PreparedApplication prepared)
         {
+            ExactDatabase(prepared);
             var grant = Permission();
             if (prepared.Links.Count != 0 || !prepared.Task.Sources.TrueForAll(s => AllowedSource(grant, s.Path, s.Kind == SourceKinds.File)))
             {
@@ -298,7 +319,8 @@ internal sealed partial class AgentService
             throw new ApplicationPlanException("database");
         }
         var targets = ApplicationTargets.FromLocal(input.Destinations);
-        if (input.Sign() != plan.Status.PlanId || targets is null || !targets.Matches(plan.Template.Destinations))
+        if (input.Sign() != plan.Status.PlanId || targets is null || !targets.Matches(plan.Template.Destinations)
+            || input.PresetDigest is { } preset && !CurrentPreset(request.TaskId, preset))
         {
             throw new ApplicationPlanException("plan_changed");
         }
@@ -321,7 +343,27 @@ internal sealed partial class AgentService
         fresh.Task.Application = ApplicationPolicy.Reference(profile.Id, plan.Status.PlanId, profile.IsStrict);
         // Delivery gets fresh objects from the authenticated input, not a path returned by a planner.
         fresh.Task.Destinations = targets.Copy();
-        return fresh with { Targets = targets };
+        if (input.PresetDigest is not { } digest)
+        {
+            return fresh with { Targets = targets };
+        }
+        if (!CurrentPreset(request.TaskId, digest))
+        {
+            throw new ApplicationPlanException("plan_changed");
+        }
+        return fresh with
+        {
+            Targets = targets,
+            Guard = cancellation =>
+            {
+                cancellation.ThrowIfCancellationRequested();
+                if (!CurrentPreset(request.TaskId, digest))
+                {
+                    throw new BackupException(Messages.CopyIncomplete);
+                }
+                fresh.Guard?.Invoke(cancellation);
+            },
+        };
     }
 
     private PreparedApplication PrepareApplicationRun(TaskDefinition task, CancellationToken token)

@@ -30,6 +30,51 @@ internal sealed class WorkspaceJournal(string file)
         return true;
     }
 
+    // A task can be deleted and recreated with its old UUID. Remember an initial approval
+    // independently so that clearing the task pin cannot authorize a different server key.
+    internal string? SftpPin(string scope, string? first)
+    {
+        if (!TrustedStorage())
+        {
+            throw new IOException();
+        }
+        using var db = Open();
+        using var query = db.CreateCommand();
+        query.CommandText = """
+            PRAGMA synchronous=FULL;
+            CREATE TABLE IF NOT EXISTS sftp_pins (scope TEXT PRIMARY KEY, pin TEXT NOT NULL);
+            """;
+        query.ExecuteNonQuery();
+        query.Parameters.AddWithValue("$scope", scope);
+        if (first is not null)
+        {
+            query.CommandText = "INSERT OR IGNORE INTO sftp_pins (scope, pin) VALUES ($scope, $pin)";
+            query.Parameters.AddWithValue("$pin", first);
+            query.ExecuteNonQuery();
+        }
+        query.CommandText = "SELECT pin FROM sftp_pins WHERE scope = $scope";
+        return query.ExecuteScalar() as string;
+    }
+
+    private SqliteConnection Open()
+    {
+        var db = new SqliteConnection(new SqliteConnectionStringBuilder
+        {
+            DataSource = file, Pooling = false, Cache = SqliteCacheMode.Private, DefaultTimeout = 5,
+        }.ToString());
+        try
+        {
+            db.Open();
+            File.SetUnixFileMode(file, UnixFileMode.UserRead | UnixFileMode.UserWrite);
+            return db;
+        }
+        catch
+        {
+            db.Dispose();
+            throw;
+        }
+    }
+
     internal async Task<CommandOutcome> RunAsync(MonitorCommand command, Func<Task<CommandOutcome>> run)
     {
         if (command.ExpiresAt is not { } expires || expires <= DateTimeOffset.UtcNow)
@@ -44,12 +89,7 @@ internal sealed class WorkspaceJournal(string file)
 
         string digest = WorkspaceFiles.Hash(string.Create(CultureInfo.InvariantCulture,
             $"{command.Kind}\0{expires.UtcTicks}\0{command.Payload.GetRawText()}"));
-        using var db = new SqliteConnection(new SqliteConnectionStringBuilder
-        {
-            DataSource = file, Pooling = false, Cache = SqliteCacheMode.Private, DefaultTimeout = 5,
-        }.ToString());
-        db.Open();
-        File.SetUnixFileMode(file, UnixFileMode.UserRead | UnixFileMode.UserWrite);
+        using var db = Open();
         using var query = db.CreateCommand();
         query.CommandText = """
             PRAGMA synchronous=FULL;

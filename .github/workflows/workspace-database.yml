@@ -115,6 +115,10 @@ jobs:
               ;;
             *) exit 2 ;;
           esac
+          # Dedicated read-only recipient, confined to this networkless test container.
+          groupadd --system custos-restore
+          useradd --system --gid custos-restore custos-recipient
+          install -d -o root -g custos-restore -m 0750 /srv/custos-restores
           umask 077
           touch /run/custos-workspace-database-lab
           cd /tmp

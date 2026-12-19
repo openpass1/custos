@@ -368,6 +368,7 @@ document.addEventListener('click', (event) => {
     const paths = box.querySelector('textarea');
     const helper = box.querySelector('[data-workspace-helper]');
     const database = box.querySelector('[data-workspace-database]');
+    const cloud = box.querySelector('[data-workspace-cloud]');
     const warning = box.querySelector('[role="alert"]');
     const commands = ['install-curl', 'install-wget'].map(id => ({
         field: document.getElementById(id),
@@ -383,7 +384,7 @@ document.addEventListener('click', (event) => {
     }
     function refresh() {
         const grant = mode.value === 'grant';
-        paths.parentElement.hidden = helper.parentElement.hidden = database.parentElement.hidden = !grant;
+        paths.parentElement.hidden = helper.parentElement.hidden = database.parentElement.hidden = cloud.parentElement.hidden = !grant;
         const roots = paths.value.split('\n').filter(line => line !== '');
         const bad = grant && (roots.length < 1 || roots.length > 8 || roots.some((p, i) =>
             !valid(p) || roots.some((other, j) => i !== j && (p === other || p.startsWith(other + '/')))));
@@ -394,6 +395,7 @@ document.addEventListener('click', (event) => {
             suffix = ' -s --' + roots.map(path => " --workspace-root '" + path.replaceAll("'", "'\\''") + "'").join('');
             if (helper.checked) suffix += ' --workspace-helper';
             if (database.checked) suffix += ' --workspace-database';
+            if (cloud.checked) suffix += ' --workspace-cloud';
         } else if (mode.value === 'off') {
             suffix = ' -s -- --workspace-off';
         }

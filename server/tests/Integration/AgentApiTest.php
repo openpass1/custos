@@ -453,6 +453,66 @@ final class AgentApiTest extends TestCase
         $this->assertSame(1, (int) $tasks->find($agentId, $id)['deleted']);
     }
 
+    public function testRestrictedRegistrationBlocksOrdinaryEditsUntilPermissionsArrive(): void
+    {
+        $client = new AgentClient('https://custos.test', TestEnv::agentKey(1), null, null, TestEnv::transport($this->app));
+        $info = ['edition' => Agents::LINUX, 'workspace_managed' => true] + $this->info();
+        $this->assertTrue($client->register($this->code(), $info)['ok']);
+        $agent = $client->agentId;
+        $this->app->agents()->approve($agent);
+        $this->assertOk($client->call('POST', 'agent/heartbeat', $this->heartbeat(['edition' => Agents::LINUX])));
+        $machine = $this->app->agents()->find($agent);
+        $this->assertSame(1, (int) $machine['workspace_managed']);
+        $this->assertNull($machine['workspace']);
+        $this->expectException(\DomainException::class);
+        $this->app->commands()->queue($agent, 'task.upsert', ['task' => $this->task(Crypto::uuid4(), 1)], null);
+    }
+
+    public function testManualChecksBindToSavedRevisionAndTheLatestAuthenticatedHeartbeat(): void
+    {
+        $client = new AgentClient('https://custos.test', TestEnv::agentKey(1), null, null, TestEnv::transport($this->app));
+        $this->assertTrue($client->register($this->code(), $this->info())['ok']);
+        $agent = $client->agentId;
+        $this->app->agents()->approve($agent);
+        $id = Crypto::uuid4();
+        $task = $this->task($id, 3) + ['sources' => [['kind' => 'folder', 'path' => '/files']]];
+        $this->assertOk($client->call('POST', 'agent/config', $this->snapshot(1, [$task])));
+        $beat = fn(array $extra) => $client->call('POST', 'agent/heartbeat', $this->heartbeat($extra + ['task_path_checks' => []]));
+        $offer = ['task_tests' => []];
+        $this->assertOk($beat($offer));
+        $payload = ['task_id' => $id, 'task_revision' => 3];
+        $queue = fn(array $request) => $this->app->commands()->queue($agent, 'task.test', $request, null);
+        foreach ([$payload + ['destination' => '/other'], ['task_revision' => 1] + $payload, ['task_id' => $id]] as $bad) {
+            try {
+                $queue($bad);
+                $this->fail('A test command cannot carry a path or refer to a different revision.');
+            } catch (\DomainException $error) {
+                $this->assertSame('task.test.changed', $error->getMessage());
+            }
+        }
+        $queued = $queue($payload);
+        $this->assertSame($queued, $queue($payload));
+        $delivered = $beat($offer)->data()['commands'];
+        $this->assertCount(1, $delivered);
+        $this->assertSame($payload, $delivered[0]['payload']);
+        $row = $payload + ['command_id' => $queued, 'state' => 'complete', 'selected_files' => 0, 'selected_bytes' => 0];
+        $this->assertOk($beat(['task_tests' => [$row + ['filename' => 'private.log']]]));
+        $machine = fn() => $this->app->agents()->find($agent);
+        $this->assertEquals([$row], json_decode($machine()['task_tests'], true));
+        $this->assertSame(400, $beat(['task_tests' => [$row, $row]])->status);
+        $this->assertSame(400, $beat(['task_tests' => [['state' => 'queued'] + $row]])->status);
+        $this->assertSame(400, $beat(['task_tests' => [['selected_files' => -1] + $row]])->status);
+        $queue($payload);
+        $this->assertSame([], $beat([])->data()['commands']);
+        $this->assertNull($machine()['task_tests']);
+        $this->assertOk($beat($offer));
+        $queue($payload);
+        $this->assertOk($client->call('POST', 'agent/config', $this->snapshot(2, [$this->task($id, 4)])));
+        $this->assertSame([], $beat($offer)->data()['commands']);
+        $this->assertOk($beat($offer + ['edition' => Agents::LEGACY]));
+        $this->assertNull($machine()['task_tests']);
+    }
+
     public function testPathChecksFollowTheReportingAgentAndCurrentTaskRevision(): void
     {
         $client = $this->approved(1);

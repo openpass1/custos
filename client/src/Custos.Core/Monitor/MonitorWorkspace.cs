@@ -9,15 +9,21 @@ namespace Custos.Core.Monitor;
 public sealed record WorkspaceGrant(string Nonce, string Url, string Fingerprint, bool Helper, List<WorkspaceAnchor> Roots, bool Revoked = false,
     // Preserve the serialized bytes (and thus the permission revision) of every existing grant.
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool Database = false,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] WorkspaceApplicationGrant? Application = null)
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] WorkspaceApplicationGrant? Application = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool Cloud = false,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] WorkspaceSftpGrant? Sftp = null)
 {
     // Missing edit permission or a lost signing key must not downgrade an enrolled machine to unrestricted A.4.
-    public WorkspaceGrant Suspend() => this with { Roots = [], Helper = false, Database = false, Application = null, Revoked = false };
+    public WorkspaceGrant Suspend() => this with
+    {
+        Roots = [], Helper = false, Database = false, Application = null, Cloud = false, Sftp = null, Revoked = false,
+    };
 
     internal bool Equivalent(WorkspaceGrant other) => Revoked == other.Revoked && Helper == other.Helper && Database == other.Database
         && Fingerprint == other.Fingerprint && MonitorClient.HaveSameServerUrl(Url, other.Url)
         && Roots is not null && other.Roots is not null && Roots.SequenceEqual(other.Roots)
-        && (Application is null ? other.Application is null : Application.Equivalent(other.Application));
+        && (Application is null ? other.Application is null : Application.Equivalent(other.Application))
+        && Cloud == other.Cloud && (Sftp is null ? other.Sftp is null : Sftp.Equivalent(other.Sftp));
 }
 
 public sealed record WorkspaceAnchor(string Path, string Identity);
@@ -35,7 +41,9 @@ public sealed record WorkspaceTemplate(string Id, int Revision, string Digest);
 /// <summary>Approved capabilities, bound to this installation, panel identity and local permission revision.</summary>
 public sealed record WorkspaceCapabilities(int Version, string Revision, bool Browse, bool Check, bool Helper,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool Database = false,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool Application = false)
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool Application = false,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool Cloud = false,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool Sftp = false)
 {
     public bool Allows(string kind) => Version == 1 && kind switch
     {
@@ -44,6 +52,8 @@ public sealed record WorkspaceCapabilities(int Version, string Revision, bool Br
         CommandKinds.WorkspaceHelper => Helper,
         CommandKinds.WorkspaceDatabase => Database,
         CommandKinds.WorkspaceApplication => Application,
+        CommandKinds.WorkspaceCloud => Cloud,
+        CommandKinds.WorkspaceSftp => Sftp,
         _ => false,
     };
 }
@@ -102,4 +112,10 @@ public sealed class WorkspaceResult
 
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public JsonElement? Application { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public JsonElement? Cloud { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public JsonElement? Sftp { get; init; }
 }

@@ -93,7 +93,12 @@ Usage:
   custos run &lt;task&gt;        start a task now (its name or id); custos run --all skips Carbonio CE
   custos test &lt;task&gt;       test saved paths and show the result (test --help for options)
   custos paths &lt;task&gt;      show or change path shortening (paths --help for options)
+  custos pause &lt;task&gt;      pause the named task at the next safe point
+  custos resume &lt;task&gt;     continue the paused task
   custos stop [&lt;task&gt;]     stop the run in progress (or the run of that task)
+  custos settings help     service language, priority, logging and retention
+  custos history &lt;task&gt;    list recent runs and their IDs
+  custos log --run &lt;id&gt;    read the local log of a run
   custos log [-f] [-n N]   the last lines of the journal; -f keeps showing new ones
   custos restore help      list and restore backup sets
   custos cloud help        connect to cloud drives
@@ -159,6 +164,15 @@ The full task editor is in the CUSTOS Control Panel. Service log: /var/log/custo
   <data name="CliSnapshotTasks" xml:space="preserve">
     <value>tasks: {0}</value>
   </data>
+  <data name="CliPauseWhich" xml:space="preserve">
+    <value>Use custos pause &lt;name or id&gt; or custos resume &lt;name or id&gt; for a single running task.</value>
+  </data>
+  <data name="CliPaused" xml:space="preserve">
+    <value>Paused: {0} {1}</value>
+  </data>
+  <data name="CliPauseUnchanged" xml:space="preserve">
+    <value>The task state did not change. Check the current run with custos status. Tasks requiring manual approval cannot be paused.</value>
+  </data>
   <data name="CliRunWhich" xml:space="preserve">
     <value>which task? custos run &lt;name or id&gt;, or custos run --all</value>
   </data>
@@ -167,6 +181,37 @@ The full task editor is in the CUSTOS Control Panel. Service log: /var/log/custo
   Check a saved task and wait for its path report. Ctrl+C stops waiting.
 custos test --status &lt;task name or id&gt;
   Show the current check or its last result. Exit codes: 0 passed, 1 request failed, 2 needs attention, 3 pending or no result.</value>
+  </data>
+  <data name="CliSettingsHelp" xml:space="preserve">
+    <value>custos settings [--language auto|ru|en] [--log-level summary|files] [--priority low|normal]
+                [--log-days 1..3650] [--history-days 1..3650] [--debug on|off]
+Without options, show the current settings. Only a local administrator can make changes.
+Debug adds details to new run logs. The Control Panel may receive ordinary task logs.</value>
+  </data>
+  <data name="CliSettingsReport" xml:space="preserve">
+    <value>Service language  {0}
+Default run log  {1}
+Priority  {2}
+Local logs (days)  {3}
+Local run history (days)  {4}
+Debug  {5}</value>
+  </data>
+  <data name="CliHistoryHelp" xml:space="preserve">
+    <value>custos history &lt;task&gt; [-n 1..200] [--problems]
+custos log --run &lt;run-id&gt; [--problems]
+custos log [-f] [-n N]</value>
+  </data>
+  <data name="CliHistoryEmpty" xml:space="preserve">
+    <value>No matching runs in local history.</value>
+  </data>
+  <data name="CliHistoryHint" xml:space="preserve">
+    <value>Use custos log --run &lt;run-id&gt; to read a run log.</value>
+  </data>
+  <data name="CliHistoryGone" xml:space="preserve">
+    <value>The run log is unavailable. The local retention period is {0} days. Private logs require a local administrator.</value>
+  </data>
+  <data name="CliHistoryLines" xml:space="preserve">
+    <value>Showing the last {0} of {1} matching lines.</value>
   </data>
   <data name="CliPathsHelp" xml:space="preserve">
     <value>custos paths &lt;task name or ID&gt;
@@ -245,11 +290,13 @@ custos paths &lt;task name or ID&gt; --shorten on|off
     <value>invalid connection line (address#key#fingerprint). Copy it again from the Control Panel</value>
   </data>
   <data name="CliWorkspaceHelp" xml:space="preserve">
-    <value>custos connect '&lt;line&gt;' [--workspace-root /srv/backup ... [--workspace-helper] [--workspace-database] [--workspace-application &lt;id-or-name&gt; ... --application-root /var/www ...] | --workspace-off]
+    <value>custos connect '&lt;line&gt;' [--workspace-root /srv/backup ... [--workspace-helper] [--workspace-database] [--workspace-cloud] [--workspace-sftp &lt;task&gt; ...] [--workspace-application &lt;id-or-name&gt; ... --application-root /var/www ...] | --workspace-off]
 An administrator can allow the panel to list folders and test writes under up to 8 existing local roots.
 Choose --workspace-helper to manage Helper.
 Choose --workspace-database to list local databases and configure their export.
-For application tasks, specify --workspace-application with the UUID or exact unique name of a local task and --application-root with a separate read-only discovery directory. Repeat each option up to 8 times. Templates need database sources and existing local destinations under --workspace-root. Renew this permission after changes.
+Choose --workspace-cloud to let the panel owner check cloud accounts, sign in with Yandex Disk or Dropbox and disconnect unused accounts.
+--workspace-sftp &lt;task&gt; permits SFTP checks and initial host key confirmation for saved destinations. Up to eight tasks by name or UUID.
+For application tasks, specify --workspace-application with the UUID or exact unique name of a local preset or regular task and --application-root with a separate read-only discovery directory. Repeat each option up to 8 times. Use application preset add to select the database and existing folders under --workspace-root without creating a regular task. Renew this permission after changes.
 Each explicit grant replaces the previous selection. The line must include HTTPS and the panel fingerprint. A plain reconnect to the same panel keeps your choice. When enabled, only the panel owner can send ordinary management commands to this machine.</value>
   </data>
   <data name="CliWorkspaceFolders" xml:space="preserve">
@@ -264,11 +311,20 @@ Each explicit grant replaces the previous selection. The line must include HTTPS
   <data name="CliWorkspaceBoth" xml:space="preserve">
     <value>Local permission granted for folders, storage checks, Helper and database tasks. Only the panel owner can issue ordinary commands.</value>
   </data>
+  <data name="CliWorkspaceCloud" xml:space="preserve">
+    <value>Cloud account management enabled.</value>
+  </data>
+  <data name="CliWorkspaceSftp" xml:space="preserve">
+    <value>SFTP checks enabled.</value>
+  </data>
+  <data name="CliWorkspaceSftpInvalid" xml:space="preserve">
+    <value>Check SFTP task IDs or names and destinations.</value>
+  </data>
   <data name="CliWorkspaceApplication" xml:space="preserve">
-    <value>Application tasks are also allowed within the approved roots and templates.</value>
+    <value>Application tasks can also use the approved search folders and settings.</value>
   </data>
   <data name="CliWorkspaceApplicationInvalid" xml:space="preserve">
-    <value>Check the task IDs or exact unique names, database sources and local destinations under --workspace-root. Specify separate existing discovery roots owned by root, without symbolic links or write access for others.</value>
+    <value>Check the IDs or exact unique names of application presets or tasks, database access and local destinations under --workspace-root. Specify separate existing search folders owned by root, without symbolic links or write access for others.</value>
   </data>
   <data name="CliWorkspaceOff" xml:space="preserve">
     <value>Local permission revoked. The owner can confirm the return to ordinary management in the panel.</value>
@@ -1002,6 +1058,41 @@ Inspect mounts and database processes as administrator. Up to 16 local paths. --
   </data>
   <data name="AppApprovalError" xml:space="preserve">
     <value>The approval is missing or invalid. Review the plan and repeat the command with its current --accept value.</value>
+  </data>
+  <data name="AppPresetHelp" xml:space="preserve">
+    <value>custos application preset account
+custos application preset add --name NAME --engine mariadb|mysql|postgresql --port PORT --database DB --to DIR [--to DIR ...] [--host 127.0.0.1|::1] [--account UUID] [--tools DIR]
+custos application preset list
+custos application preset remove UUID
+
+Use the saved preset with application plan --preset UUID or connect --workspace-application UUID. The service checks a single local TCP database and each destination folder. Use a stored database account for PostgreSQL and the default MySQL or MariaDB port. The account command prompts privately. Do not pass passwords on the command line. Tasks run manually. Removing the preset blocks subsequent runs.</value>
+  </data>
+  <data name="AppPresetTerminal" xml:space="preserve">
+    <value>Open an interactive terminal to add a database account.</value>
+  </data>
+  <data name="AppPresetUser" xml:space="preserve">
+    <value>Database user (hidden)</value>
+  </data>
+  <data name="AppPresetPassword" xml:space="preserve">
+    <value>Database password (hidden)</value>
+  </data>
+  <data name="AppPresetCancelled" xml:space="preserve">
+    <value>Database account was not saved.</value>
+  </data>
+  <data name="AppPresetDuplicate" xml:space="preserve">
+    <value>A preset or task already has that name. Choose a unique name.</value>
+  </data>
+  <data name="AppPresetLimit" xml:space="preserve">
+    <value>This machine already has 64 application presets.</value>
+  </data>
+  <data name="AppPresetAdded" xml:space="preserve">
+    <value>Preset saved. No task was created. To grant panel access separately, use its UUID with --workspace-application.</value>
+  </data>
+  <data name="AppPresetRemoved" xml:space="preserve">
+    <value>Preset removed. Tasks using it can no longer run.</value>
+  </data>
+  <data name="AppPresetEmpty" xml:space="preserve">
+    <value>No saved application presets.</value>
   </data>
   <data name="AppTaskHelp" xml:space="preserve">
     <value>custos application plan --profile ID [--root PATH] --name NAME (--from TASK | --to PATH) [--replace APP_TASK] [--accept HEX] [--json]
