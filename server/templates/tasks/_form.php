@@ -19,6 +19,7 @@ $mac = $machine !== null && Agents::isMac($machine);
 // CUSTOS for Linux: Linux paths, a snapshot of the LVM, btrfs or ZFS volume, owners and permissions instead of NTFS.
 $linux = $machine !== null && Agents::isLinux($machine);
 $cloudNote = $templateMode ? 'task_form.cloud.note_template' : ($linux ? 'task_form.cloud.note_linux' : 'task_form.cloud.note');
+$cloudUrl = $linux && !$readOnly && !empty($workspace['rights']['cloud']) ? '/agents/' . $machine['id'] . '/workspace#cloud' : null;
 $vssText = fn(string $key): string => t($mac ? $key . '_mac' : ($linux ? $key . '_linux' : $key));
 $aclText = fn(string $key): string => t($mac || $linux ? $key . '_unix' : $key);
 
@@ -39,7 +40,7 @@ $force = $sub('force_full');
 $lines = fn($list) => implode("\n", array_map('strval', is_array($list) ? array_filter($list, 'is_scalar') : []));
 
 /** The account of a source or destination: none, an existing one of the right kind, or a new one typed in here. */
-$credentialField = function (string $prefix, array $item) use ($credentials, $templateMode, $cloudNote): string {
+$credentialField = function (string $prefix, array $item) use ($credentials, $templateMode, $cloudNote, $cloudUrl): string {
     $current = $item['credential_id'] ?? null;
     $new = isset($item['_cred']);
     $typed = (array) ($item['_cred'] ?? []);
@@ -76,7 +77,12 @@ $credentialField = function (string $prefix, array $item) use ($credentials, $te
             <?php endif ?>
         </div>
         <?php if ($templateMode): ?><p class="note" data-show-if="credential=new"><?= e(t('task_form.cred_template')) ?></p><?php endif ?>
-        <p class="note" data-show-if="kind=<?= e($cloud) ?>"><?= e(t($cloudNote)) ?></p>
+        <p class="note" data-show-if="kind=<?= e($cloud) ?>">
+            <?php if ($cloudUrl): ?>
+                <a href="<?= e(url($cloudUrl)) ?>" target="_blank" rel="noopener noreferrer"><?= e(t('workspace.cloud_editor')) ?></a>
+                <?= e(t('workspace.cloud_editor_hint')) ?>
+            <?php else: ?><?= e(t($cloudNote)) ?><?php endif ?>
+        </p>
     </div>
     <?php return (string) ob_get_clean();
 };
@@ -198,6 +204,7 @@ $destinationRow = function (string $i, array $item, bool $expanded = false) use 
                         <input type="text" name="<?= e($prefix) ?>[path]" value="<?= $field('path') ?>" class="mono" maxlength="1000"
                                <?= $pathExample('destination', $kind) ?>>
                         <span class="note" data-show-if="kind=usb"><?= e(t('task_form.destination.usb_path')) ?></span>
+                        <span class="note" data-show-if="kind=sftp"><?= e(t('workspace.sftp_editor')) ?></span>
                     </label>
                     <label><?= e(t('task_form.speed')) ?>
                         <input type="number" name="<?= e($prefix) ?>[speed_limit_mbps]" value="<?= e(TaskForm::speedMbps((int) ($item['speed_limit_kbps'] ?? 0))) ?>" min="0" step="0.1" class="short">

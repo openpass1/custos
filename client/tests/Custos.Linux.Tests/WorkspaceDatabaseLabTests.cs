@@ -146,9 +146,38 @@ public sealed class WorkspaceDatabaseLabTests
             byte[] data = await File.ReadAllBytesAsync(restored, token);
             Assert.Equal(dump.Sha256, Convert.ToHexStringLower(SHA256.HashData(data)));
 
-            // CUSTOS only restores the SQL. The lab administrator imports those exact bytes into a fresh database.
+            // Until the separate owner request, even the authorized OS recipient cannot see the data.
+            const string pickup = "/srv/custos-restores";
+            Assert.Empty(Directory.GetFileSystemEntries(pickup));
+            Assert.NotEqual(0, Tool.Run("runuser", ["-u", "custos-recipient", "--", "test", "-r", restored]).ExitCode);
+            Assert.Equal(task.Revision, status["job"]!["export_task_revision"]!.GetValue<int>());
+            string approval = server.To("agent/heartbeat").Last().Json["restore_export"]!.GetValue<string>();
+            var panelReply = server.Reply!;
+            server.Reply = request => request.Path.EndsWith("/restore-export", StringComparison.Ordinal)
+                && request.SignatureValid && request.Json["job_id"]!.GetValue<string>() == jobId
+                && request.Json["task_id"]!.GetValue<string>() == taskId && request.Json["approval"]!.GetValue<string>() == approval
+                ? new FakeMonitorServer.Answer(200, """{"permitted":true}""") : panelReply(request);
+            var exported = await panel.RestoreAsync(CommandKinds.RestoreExport, new
+            {
+                task_id = taskId, job_id = jobId, task_revision = task.Revision, approval,
+            });
+            string archive = Assert.Single(Directory.GetFiles(pickup));
+            Assert.Equal($"{pickup}/{jobId}.zip", archive);
+            Assert.Equal((UnixFileMode)0x1a0, File.GetUnixFileMode(archive));
+            var copied = Tool.Run("runuser", ["-u", "custos-recipient", "--", "sha256sum", "--", archive]);
+            Assert.Equal(0, copied.ExitCode);
+            Assert.Equal(exported["export"]!["sha256"]!.GetValue<string>(), copied.Output.Split(' ')[0]);
+            Assert.NotEqual(0, Tool.Run("runuser", ["-u", "nobody", "--", "test", "-r", archive]).ExitCode);
+            using var handoff = ZipFile.OpenRead(archive);
+            var restoredDump = Assert.Single(handoff.Entries, file => file.Name.EndsWith(".sql", StringComparison.OrdinalIgnoreCase));
+            await using var input = restoredDump.Open();
+            using var collected = new MemoryStream();
+            await input.CopyToAsync(collected, token);
+            Assert.Equal(data, collected.ToArray());
+
+            // Only the lab administrator imports the bytes from the pickup ZIP into an isolated database.
             await Create(Target);
-            await SqlAsync(engine, Target, data, token);
+            await SqlAsync(engine, Target, collected.ToArray(), token);
             const string select = "SELECT label FROM invoices WHERE id = 7;";
             Assert.Equal(Original, await Query(Target, select));
             Assert.Equal(Changed, await Query(Source, select));

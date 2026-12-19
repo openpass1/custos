@@ -1428,6 +1428,29 @@ public sealed class ServerLinkTests : IDisposable
     }
 
     [Fact]
+    public async Task New_restricted_agent_reserves_its_permissions_then_sends_them_before_editable_configuration()
+    {
+        _host.LinuxProfileLab = true;
+        _host.AllowRemoteEdit = true;
+        _host.Workspace = new WorkspaceCapabilities(1, new string('b', 64), true, true, false);
+        var grant = new WorkspaceGrant(Guid.NewGuid().ToString("N"), FakeMonitorServer.Url, "0123456789ABCDEF", false,
+            [new WorkspaceAnchor("/srv/backup", new string('a', 64))]);
+        _link.Connect(_server.Code, newServer: true, workspace: grant);
+        await _link.StepAsync(Token);
+        var registration = Assert.Single(_server.To("agent/register"));
+        Assert.True(registration.Json["workspace_managed"]!.GetValue<bool>());
+        Assert.DoesNotContain("/srv/backup", registration.Body, StringComparison.Ordinal);
+        _server.Status = "approved";
+        _server.WantConfig = true;
+        Assert.Equal(TimeSpan.Zero, await _link.StepAsync(Token));
+        Assert.Null(Assert.Single(_server.To("agent/heartbeat")).Json["workspace"]);
+        Assert.Empty(_server.To("agent/config"));
+        await _link.StepAsync(Token);
+        Assert.Equal(_host.Workspace.Revision, _server.To("agent/heartbeat").Last().Json["workspace"]!["revision"]!.GetValue<string>());
+        Assert.Single(_server.To("agent/config"));
+    }
+
+    [Fact]
     public async Task A_late_registration_cannot_attach_the_old_panel_to_a_new_local_grant()
     {
         _link.Connect(_server.Code, newServer: true);

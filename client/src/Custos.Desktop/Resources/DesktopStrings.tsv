@@ -309,24 +309,36 @@ ApplicationSearchHint	Choose up to eight folders on this computer, one per line.
 ApplicationRoots	Search folders	Папки для поиска
 ApplicationDefaultRoots	Standard folders	Стандартные папки
 ApplicationInvalidRoots	Enter up to eight absolute folder paths. Omit variables and the root folder /.	Укажите до восьми полных путей к папкам без переменных. Корневой каталог / выбрать нельзя.
-ApplicationTemplate	Template task	Задание-шаблон
+ApplicationPresetAdd	Add a database and destination folders	Добавить базу и папки назначения
+ApplicationPresetName	Preset name	Название набора
+ApplicationPresetHint	Select an existing preset or task after discovery. For a first backup, you can add a database and folders now.	После поиска выберите готовый набор или задание. Для первой копии можно сразу добавить базу и папки.
+ApplicationPresetInfo	The service will check the local TCP database and test each folder for writes. The preset creates no task. Backups using it run manually.	Служба проверит локальную базу по TCP и запись в каждую папку. Набор не создаёт задание. Копии с этим набором запускаются вручную.
+ApplicationPresetSave	Check and save preset	Проверить и сохранить набор
+ApplicationPresetSaved	Preset saved	Набор сохранён
+ApplicationPresetChooseAccount	Choose or add an account.	Выберите или добавьте учётную запись.
+ApplicationPresetAccount	PostgreSQL and the default MariaDB or MySQL port require a saved account.	Для PostgreSQL и стандартного порта MariaDB или MySQL нужна сохранённая учётная запись.
+ApplicationPresetFolders	Choose 1 to 16 existing local folders, one per line. Use full paths without links or variables.	Выберите от 1 до 16 существующих локальных папок, по одной в строке. Нужны полные пути без ссылок и переменных.
+ApplicationPresetDuplicate	A preset or task already has that name.	Так уже называется набор или задание.
+ApplicationPresetDatabase	Enter the exact name of a single application database.	Введите точное имя одной базы приложения.
+ApplicationPresetRequired	Add a database and destination folders, or check access to an existing preset or task.	Добавьте базу и папки назначения или проверьте доступ к готовому набору или заданию.
+ApplicationTemplate	Database and destinations	База и назначения
 ApplicationPrepare	Use a regular task with local destination folders and a database connection. You can select it at the next step.	Подготовьте обычное задание с локальными папками назначения и подключением к базе данных. Вы сможете выбрать его на следующем шаге.
-ApplicationKeepTemplate	The comparison uses the original template. You can update the plan only if its destinations stay the same.	Для сверки используется исходный шаблон. Обновить план можно только при сохранении прежних назначений.
-ApplicationSelect	2 of 3 · Application and template	2 из 3 · Приложение и шаблон
+ApplicationKeepTemplate	The comparison uses the original settings. An update must keep all destinations.	Для сверки используются исходные настройки. При обновлении нужно сохранить все назначения.
+ApplicationSelect	2 of 3 · Application and backup settings	2 из 3 · Приложение и параметры копии
 ApplicationPreview	Review plan	Проверить план
 ApplicationSearched	Search folders · {0}	Папки поиска · {0}
 ApplicationPartial	Only part of the results is available. Narrow the search to check a specific folder.	Показана только часть результатов. Сузьте область поиска.
 ApplicationNotFound	No applications found. Try the application’s installation folder.	Приложения не найдены. Проверьте папку, где установлено приложение.
 ApplicationNoTemplate	No suitable template. Create a regular task with local destinations and a database connection first.	Нет подходящего шаблона. Сначала создайте обычное задание с локальными назначениями и подключением к базе данных.
-ApplicationNotLocal	This task cannot be reviewed here. Check that the template still exists and the plan was approved on this computer.	Задание недоступно для локальной сверки. Убедитесь, что шаблон сохранился и план утвердили на этом компьютере.
+ApplicationNotLocal	Check that the original preset or task still exists and the plan was approved on this computer.	Проверьте, что исходный набор или задание сохранились и план утвердили на этом компьютере.
 ApplicationAction	Action	Действие
 ApplicationReplace	Update “{0}”	Обновить «{0}»
 ApplicationRename	Update “{0}” as “{1}”	Обновить «{0}» под именем «{1}»
 ApplicationSite	Installation	Установка
 ApplicationMissing	Installation missing. Check the original folder and mounted volumes.	Установка не найдена. Проверьте исходную папку и подключённые тома.
 ApplicationUnverified	The agent needs to check this installation. Review the plan before saving.	Службе нужно проверить установку. Сверьте план перед сохранением.
-ApplicationChooseTemplate	Select a template task	Выберите задание-шаблон
-ApplicationTemplateHint	The profile selects sources. Only the template supplies destinations and database access. The original task stays unchanged.	Профиль определяет источники. Назначения и доступ к базе берутся только из шаблона. Сам шаблон останется без изменений.
+ApplicationChooseTemplate	Choose a preset or task	Выберите набор или задание
+ApplicationTemplateHint	A local preset or regular task supplies the database connection and destinations. The profile cannot change them.	Подключение к базе и назначения берутся из локального набора или обычного задания. Профиль не может их изменить.
 ApplicationInvalidName	Use a name without control characters, up to 160 UTF-8 bytes.	Укажите название без управляющих символов, до 160 байт в UTF-8.
 ApplicationCheck	3 of 3 · Review the plan	3 из 3 · Проверка плана
 ApplicationScheduled	On the template schedule	По расписанию шаблона
@@ -338,7 +350,7 @@ ApplicationRemoved	− Excluded · {0}	− Исключено · {0}
 ApplicationPreviousDb	Previous database	Прежняя база данных
 ApplicationDb	Database	База данных
 ApplicationCompared	Previously {0}   /   Now {1}	Было {0}   /   Стало {1}
-ApplicationTargets	Destinations from “{0}”	Назначения из задания «{0}»
+ApplicationTargets	Destinations from “{0}”	Назначения из «{0}»
 ApplicationPreviousProfile	Previous profile · revision {0} · SHA-256	Прежний профиль · редакция {0} · SHA-256
 ApplicationFingerprint	Profile · SHA-256	Профиль · SHA-256
 ApplicationShowDigest	Show profile SHA-256	Показать SHA-256 профиля
@@ -360,8 +372,8 @@ ApplicationUnchanged	No changes detected	Изменений нет
 ApplicationExpired	Confirmation expired. Search again and review the new plan.	Срок подтверждения истёк. Повторите поиск и сверьте план заново.
 ApplicationChanged	The task or installation changed. Search again before saving.	Задание или установка изменились. Повторите поиск перед сохранением.
 ApplicationBusy	The service is busy. Try again when the current check or backup finishes.	Служба занята. Повторите попытку после завершения проверки или копирования.
-ApplicationDatabaseError	Database check failed. Verify the server, database and account in the template.	Проверка базы не прошла. Сверьте сервер, базу и учётную запись в шаблоне.
-ApplicationStorageError	Check the template’s destination folders. An update must keep all previously approved destinations.	Проверьте папки назначения в шаблоне. При обновлении должны сохраниться все ранее утверждённые назначения.
+ApplicationDatabaseError	Database check failed. Verify the server, tools, database and account.	Проверка базы не прошла. Сверьте сервер, утилиты, базу и учётную запись.
+ApplicationStorageError	Check the destination folders and write access. An update must keep all approved destinations.	Проверьте папки назначения и право на запись. При обновлении должны сохраниться все утверждённые назначения.
 ApplicationUnavailable	Check that the local service is up to date and the installation and its profile are available.	Проверьте версию локальной службы, доступность установки и её профиля.
 ApplicationOutside	The installation is outside the permitted search folders. Check the chosen folder.	Установка находится вне разрешённых папок поиска. Проверьте выбранную папку.
 ApplicationLocal	This profile requires local administrator approval. Check its requirements on this computer.	Профилю требуется подтверждение локального администратора. Проверьте его требования на этом компьютере.

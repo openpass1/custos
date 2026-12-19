@@ -39,9 +39,11 @@ internal sealed class PipeServer(ServiceInfo info, AgentService agent, AgentEven
     private static readonly HashSet<string> AdminOnlyMethods =
     [
 #if CUSTOS_LINUX
+        AgentService.ServiceSettingsMethod,
         AnalysisRequest.Method,
         ApplicationRequest.Method,
         ApplicationWizardRequest.Method,
+        ApplicationPresetRequest.Method,
         ProfileRequest.Method,
 #endif
         PipeProtocol.Methods.HelperWorkspace,
@@ -406,7 +408,8 @@ internal sealed class PipeServer(ServiceInfo info, AgentService agent, AgentEven
                         or PipeProtocol.Methods.RemoteCreateKey ? Messages.NotAllowed
 #endif
 #if CUSTOS_LINUX
-                    : method is AnalysisRequest.Method or ApplicationRequest.Method or ApplicationWizardRequest.Method or ProfileRequest.Method ? Messages.NotAllowed
+                    : method is AnalysisRequest.Method or ApplicationRequest.Method or ApplicationWizardRequest.Method or ApplicationPresetRequest.Method
+                        or ProfileRequest.Method or AgentService.ServiceSettingsMethod ? Messages.NotAllowed
 #endif
                     : method == PipeProtocol.Methods.HelperWorkspace ? Messages.NotAllowed
                     : AdminOnlyMethods.Contains(method) ? Messages.RestoreNotAllowed
@@ -422,9 +425,14 @@ internal sealed class PipeServer(ServiceInfo info, AgentService agent, AgentEven
                 response = method switch
                 {
 #if CUSTOS_LINUX
+                    AgentService.ServiceSettingsMethod => Ok(requestId, agent.ChangeServiceSettings(
+                        request.GetData(Custos.Core.Json.ConfigJsonContext.Default.JsonElement), identity.User)),
                     ProfileRequest.Method => PipeMessage.Success(requestId,
                         await agent.ProfilesAsync(request.GetData(ProfileJson.Default.ProfileRequest), connection.Closing).ConfigureAwait(false),
                         ProfileJson.Default.ProfileResponse),
+                    ApplicationPresetRequest.Method => PipeMessage.Success(requestId,
+                        await agent.ApplicationPresetAsync(request.GetData(ApplicationPresetJson.Default.ApplicationPresetRequest), connection.Closing).ConfigureAwait(false),
+                        ApplicationPresetJson.Default.ApplicationPresetResult),
                     ApplicationWizardRequest.Method => PipeMessage.Success(requestId,
                         await agent.ApplicationWizardAsync(request.GetData(ApplicationWizardJson.Default.ApplicationWizardRequest), identity.User, connection.Closing).ConfigureAwait(false),
                         ApplicationWizardJson.Default.ApplicationWizardResult),
@@ -616,7 +624,7 @@ internal sealed class PipeServer(ServiceInfo info, AgentService agent, AgentEven
 
     private PipeMessage ServerConnect(long id, ServerConnectRequest request, string user) =>
         Ok(id, agent.ConnectServer(request.ServerUrl, request.Code, user, request.WorkspaceRoots, request.WorkspaceHelper,
-            request.WorkspaceDatabase, request.WorkspaceApplications, request.ApplicationRoots));
+            request.WorkspaceDatabase, request.WorkspaceApplications, request.ApplicationRoots, request.WorkspaceCloud, request.WorkspaceSftpTasks));
 
     private static PipeMessage Ok(long id, OkResult result) => PipeMessage.Success(id, result, IpcJsonContext.Default.OkResult);
 

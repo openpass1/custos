@@ -38,11 +38,13 @@ final class ConfigSnapshots
         $passwordSet = null;
         if ($settings !== null) {
             $allowRemoteEdit = $settings->bool('allow_remote_edit', true);
-            $passwordSet = $settings->has('program_password_hash');
-            $stored = is_object($raw->settings) ? clone $raw->settings : new \stdClass();
-            // Only the fact that a program password is set is needed; the hash itself stays on the agent.
-            unset($stored->program_password_hash);
-            $settingsJson = json_encode($stored, self::JSON_FLAGS);
+            // Current agents send only the flag. Older agents sent the verifier or null.
+            $passwordSet = $settings->bool('program_password_set', true) ?? $settings->has('program_password_hash');
+            // Older clients sent the entire file. Keep unknown extensions and connection details on the machine.
+            $known = [...array_keys(ServiceSettings::CHOICES), ...ServiceSettings::PERIODS,
+                'allow_all_users_edit', 'allow_remote_edit', 'debug_logging'];
+            $stored = array_intersect_key($settings->toArray(), array_flip($known));
+            $settingsJson = json_encode((object) $stored, self::JSON_FLAGS);
         }
 
         $credentials = [];

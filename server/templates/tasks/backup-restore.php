@@ -1,12 +1,17 @@
 <?php
 /** @var array $agent @var array $task @var ?array $list @var array $listData @var array $destinations
  * @var ?array $start @var ?array $job @var ?array $lastRequest @var bool $active @var bool $missing
+ * @var bool $secureOwner @var ?array $export @var ?string $exportApproval
  */
 use Custos\Domain\Agents;
+use Custos\Domain\RemoteRestore;
+use Custos\Domain\RestoreExport;
+use Custos\Domain\TaskEdits;
 
 $taskUrl = '/agents/' . $agent['id'] . '/tasks/' . $task['id'];
 $restoreUrl = $taskUrl . '/backup-restore';
 $database = \Custos\Domain\Workspace::databaseTask($task);
+$remoteOff = TaskEdits::remoteEditOff($agent);
 ?>
 <p class="crumbs"><a href="<?= e(url('/tasks')) ?>" data-list-return><?= e(t('tasks.list.link')) ?></a> ·
     <a href="<?= e(url('/agents/' . $agent['id'])) ?>"><?= e(Agents::name($agent)) ?></a> ›
@@ -18,6 +23,9 @@ $database = \Custos\Domain\Workspace::databaseTask($task);
 
 <section class="panel" data-part="restore-sets">
     <h2><?= e(t('restore.sets')) ?></h2>
+    <?php if ($remoteOff): ?>
+        <p class="alert alert-warn"><?= e(t('restore.remote_off')) ?></p>
+    <?php else: ?>
     <form method="post" action="<?= e(url($restoreUrl . '/list')) ?>" class="inline">
         <?= csrf_field() ?><button type="submit" class="secondary"><?= icon('refresh') ?><?= e(t('restore.find')) ?></button>
     </form>
@@ -67,6 +75,7 @@ $database = \Custos\Domain\Workspace::databaseTask($task);
             <?php endif ?>
         <?php endif ?>
     <?php endif ?>
+    <?php endif ?>
 </section>
 
 <?php if ($start !== null): ?>
@@ -98,7 +107,7 @@ $database = \Custos\Domain\Workspace::databaseTask($task);
         <?php $lastData = json_decode($lastRequest['result_data'] ?? 'null', true) ?? []; ?>
         <?php if (isset($lastData['error'])): ?><p class="alert alert-warn"><?= e(t('restore.error.' . $lastData['error'])) ?></p><?php endif ?>
     <?php endif ?>
-    <?php if ($active && ($start['status'] === 'queued' || $job !== null)): ?>
+    <?php if (!$remoteOff && $active && ($start['status'] === 'queued' || $job !== null)): ?>
         <div class="buttons">
             <?php if ($job !== null): ?>
                 <form method="post" action="<?= e(url($restoreUrl . '/status')) ?>">
@@ -116,3 +125,41 @@ $database = \Custos\Domain\Workspace::databaseTask($task);
 <?php else: ?>
     <div data-part="restore-job"></div>
 <?php endif ?>
+
+<section class="panel" data-part="restore-export">
+    <h2><?= e(t('restore.export_title')) ?></h2>
+    <?php $receipt = RemoteRestore::data($export); ?>
+    <?php if ($export): ?>
+        <p><?= badge($export['status']) ?> · <?= e(fmt_time($export['result_at'] ?? $export['created_at'])) ?></p>
+        <?php if (isset($receipt['error'])): ?>
+            <p class="alert alert-warn"><?= e(t('restore.error.' . $receipt['error'])) ?></p>
+        <?php endif ?>
+    <?php endif ?>
+    <?php if (isset($receipt['export'])): ?>
+        <p><?= e(t('restore.export_ready')) ?></p>
+        <dl class="props">
+            <dt><?= e(t('restore.export_archive')) ?></dt>
+            <dd><code><?= e('/srv/custos-restores/' . $receipt['export']['job_id'] . '.zip') ?></code>
+                · <?= e(fmt_bytes($receipt['export']['bytes'])) ?></dd>
+            <dt>SHA-256</dt><dd><code><?= e($receipt['export']['sha256']) ?></code></dd>
+        </dl>
+        <p class="hint"><?= e(t('restore.export_cleanup')) ?></p>
+    <?php elseif (RestoreExport::pending($export)): ?>
+        <p><?= e(t('restore.export_wait')) ?></p>
+    <?php elseif (!$secureOwner): ?>
+        <p><?= e(t('restore.export_owner')) ?></p>
+    <?php elseif ($remoteOff || !isset($agent['restore_export'])): ?>
+        <p><?= e(t('restore.export_setup')) ?></p>
+    <?php elseif (!$exportApproval): ?>
+        <p><?= e(t('restore.export_requirements')) ?></p>
+    <?php else: ?>
+        <p class="alert alert-warn"><?= e(t('restore.export_warning')) ?></p>
+        <form method="post" class="stack" action="<?= e(url($restoreUrl . '/export')) ?>" data-confirm="<?= e(t('restore.export_confirm')) ?>">
+            <?= csrf_field() ?>
+            <input type="hidden" name="job_id" value="<?= e($job['job_id']) ?>">
+            <input type="hidden" name="approval" value="<?= e($exportApproval) ?>">
+            <label><?= e(t('profile.password.current')) ?><input type="password" name="current" autocomplete="current-password" required></label>
+            <button type="submit"><?= e(t('restore.export_submit')) ?></button>
+        </form>
+    <?php endif ?>
+</section>

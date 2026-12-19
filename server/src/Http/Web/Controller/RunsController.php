@@ -7,9 +7,11 @@ namespace Custos\Http\Web\Controller;
 use Custos\Domain\Agents;
 use Custos\Domain\ApplicationTasks;
 use Custos\Domain\Reports;
+use Custos\Domain\ServiceSettings;
 use Custos\Domain\StorageLocation;
 use Custos\Http\Response;
 use Custos\Http\Web\Controller;
+use Custos\Http\Web\Session;
 use Custos\Infra\Time;
 
 /** Run history, run page and run logs (section 7.4). */
@@ -198,6 +200,8 @@ final class RunsController extends Controller
             'destinations' => $db->all('SELECT * FROM run_destinations WHERE run_id = ? ORDER BY set_name', [$run['id']]),
             'destinationInfo' => $this->destinationInfo($run),
             'log' => $log,
+            'logDays' => ServiceSettings::values($run)['log_retention_days'] ?? null,
+            'panelDays' => $this->app->settings()->int('log_days'),
             'verify' => json_decode((string) $run['verify'], true),
             'retention' => json_decode((string) $run['retention'], true),
             'dumps' => array_values(array_filter((array) json_decode((string) $run['db_dumps'], true), 'is_array')),
@@ -247,9 +251,14 @@ final class RunsController extends Controller
         if ($run === null) {
             return $this->notFound();
         }
+        if ($run['restricted_log']) {
+            return Response::text($this->t('workspace.denied'), 403);
+        }
         $agent = $this->app->agents()->find($run['agent_id']);
         if ($run['private_log']) {
             $this->session->flash('error', $this->t('application.log_local'));
+        } elseif ($run['finished_at'] === null) {
+            $this->session->flash('error', $this->t('agent_settings.log.running'));
         } elseif ($agent['status'] !== 'approved') {
             $this->session->flash('error', $this->t('commands.error.not_approved'));
         } else {
@@ -265,7 +274,7 @@ final class RunsController extends Controller
         $run = $this->app->db()->one(
             'SELECT r.*, t.name AS task_name,
                     CASE WHEN r.task_revision = t.revision THEN t.data ELSE v.data END AS task_data,
-                    a.hostname, a.display_name
+                    a.hostname, a.display_name, a.edition, a.settings, a.workspace_managed, a.workspace, a.status AS agent_status
              FROM runs r
              JOIN agents a ON a.id = r.agent_id
              LEFT JOIN tasks t ON t.agent_id = r.agent_id AND t.id = r.task_id
@@ -274,9 +283,11 @@ final class RunsController extends Controller
             [strtolower($id)]
         );
         if ($run !== null) {
-            $run['private_log'] = $run['task_data'] === null
+            $run['restricted_log'] = $run['workspace_managed'] && (empty($this->user()['workspace_owner'])
+                || !Session::secureCookie($this->request, $this->app->config->url()));
+            $run['private_log'] = $run['restricted_log'] || ($run['task_data'] === null
                 ? ApplicationTasks::privateRun($this->app->db(), $run['agent_id'], $run['id'])
-                : ApplicationTasks::protectedTask(['data' => $run['task_data']]);
+                : ApplicationTasks::protectedTask(['data' => $run['task_data']]));
         }
         return $run;
     }

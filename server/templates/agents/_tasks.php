@@ -41,7 +41,7 @@ foreach ($running as $item) {
                 <?php foreach ($tasks as $task): ?>
                     <?php
                     $check = ApplicationTasks::check($agent, $task);
-                    $summary = task_summary($task['def'], $check);
+                    $summary = task_summary($task['def'], $check, $agent);
                     $busy = in_array($task['status'], ['running', 'paused'], true);
                     ?>
                     <tr data-key="t<?= e($task['id']) ?>" data-sig="<?= e(implode('|', [$task['status'], implode(',', $task['flags']), (string) $task['last_run_id'], $task['queued'] ? 'q' : '', $edits[$task['id']]['status'] ?? ''])) ?>">

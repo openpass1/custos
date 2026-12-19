@@ -177,6 +177,8 @@ internal sealed partial class AgentService(ServiceInfo info, AgentEvents events,
         var settings = _config.GetSettings();
         bool passwordSet = settings.ProgramPasswordHash is not null;
         settings.ProgramPasswordHash = null;
+        // Unknown keys may belong to a newer service. Never publish them to every local session.
+        settings.ExtensionData = null;
         var snapshot = new AgentSnapshot
         {
             ProgramPasswordSet = passwordSet,
@@ -681,9 +683,10 @@ internal sealed partial class AgentService(ServiceInfo info, AgentEvents events,
     public OkResult SaveSettings(AgentSettings settings, string user, bool isAdmin)
     {
         ArgumentNullException.ThrowIfNull(settings);
+        var current = _config.GetSettings();
+        settings.ExtensionData = current.ExtensionData;
         if (!isAdmin)
         {
-            var current = _config.GetSettings();
             settings.AllowAllUsersEdit = current.AllowAllUsersEdit;
             settings.TrayMode = current.TrayMode;
             settings.AllowRemoteEdit = current.AllowRemoteEdit;
@@ -1485,7 +1488,7 @@ internal sealed partial class AgentService(ServiceInfo info, AgentEvents events,
             Sizes.Format(result.BytesWritten), Sizes.FormatDuration(finishedAt - startedAt)));
         AfterRun(task);
         RecordSourceVolume(task, result.SourceVolumeBytes);
-        ReportRunFinish(record, result, file.Path, task);
+        ReportRunFinish(record, result, file.WrittenPath, task);
         ReportToEventLog(task, result);
         NotePowerAction(task, result);
 

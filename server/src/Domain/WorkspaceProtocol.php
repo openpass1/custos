@@ -12,8 +12,10 @@ final class WorkspaceProtocol
     private const HOST_KEY = '~\ASHA256:[a-zA-Z0-9+/]{43}\z~';
     public const UUID = '/\A[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}\z/';
     public const ACTIONS = ['list', 'check', 'connections', 'prepare', 'probe', 'confirm', 'test', 'inspect', 'revoke',
-                            'plan', 'save', 'review', 'approve', 'run', ...WorkspaceDatabase::ACTIONS, ...WorkspaceApplication::ACTIONS];
-    public const CONFIRM = ['prepare', 'confirm', 'revoke', 'save', 'approve', 'run', 'dbsave', 'dbrun', 'dbstop', 'appsave'];
+                            'plan', 'save', 'review', 'approve', 'run', ...WorkspaceDatabase::ACTIONS, ...WorkspaceApplication::ACTIONS,
+                            ...WorkspaceCloud::ACTIONS, ...WorkspaceSftp::ACTIONS];
+    public const CONFIRM = ['prepare', 'confirm', 'revoke', 'save', 'approve', 'run', 'dbsave', 'dbrun', 'dbstop', 'appsave',
+                            ...WorkspaceCloud::CONFIRM, 'sftpcheck', 'sftpconfirm'];
     private const CODES = ['not_allowed', 'bad_request', 'stale_revision', 'unavailable', 'unsafe_path',
         'not_writable', 'conflict', 'unknown', 'expired', 'internal_error'];
 
@@ -28,12 +30,12 @@ final class WorkspaceProtocol
                 return null;
             }
         }
-        foreach (['database', 'application'] as $key) {
+        foreach (['database', 'application', 'cloud', 'sftp'] as $key) {
             if (array_key_exists($key, $value) && !is_bool($value[$key])) {
                 return null;
             }
         }
-        return array_intersect_key($value, array_flip(['version', 'revision', 'browse', 'check', 'helper', 'database', 'application']));
+        return array_intersect_key($value, array_flip(['version', 'revision', 'browse', 'check', 'helper', 'database', 'application', 'cloud', 'sftp']));
     }
 
     private static function matches(mixed $value, string $pattern): bool
@@ -78,6 +80,12 @@ final class WorkspaceProtocol
         }
         if (in_array($action, WorkspaceApplication::ACTIONS, true) && self::matches($revision, self::HASH)) {
             return ['revision' => $revision, 'application' => WorkspaceApplication::request($action, $form, $parent)];
+        }
+        if (in_array($action, WorkspaceCloud::ACTIONS, true) && self::matches($revision, self::HASH)) {
+            return ['revision' => $revision, 'cloud' => WorkspaceCloud::request($action, $form, $parent)];
+        }
+        if (in_array($action, WorkspaceSftp::ACTIONS, true) && self::matches($revision, self::HASH)) {
+            return ['revision' => $revision, 'sftp' => WorkspaceSftp::request($action, $form, $parent)];
         }
         $reference = $form['connection_id'] ?? '';
         $task = $form['task_id'] ?? '';
@@ -152,6 +160,8 @@ final class WorkspaceProtocol
             'workspace.list' => 'list',
             'workspace.application' => 'app' . ($payload['application']['action'] ?? ''),
             'workspace.database' => 'db' . ($payload['database']['action'] ?? ''),
+            'workspace.cloud' => 'cloud' . ($payload['cloud']['action'] ?? ''),
+            'workspace.sftp' => 'sftp' . ($payload['sftp']['action'] ?? ''),
             'workspace.helper' => match ($payload['helper']['action'] ?? '') {
                 'list' => 'connections', 'check' => 'test', default => $payload['helper']['action'] ?? '',
             },
@@ -164,11 +174,13 @@ final class WorkspaceProtocol
         $helper = $kind === 'workspace.helper';
         $database = $kind === 'workspace.database';
         $application = $kind === 'workspace.application';
-        if (!is_array($data) || strlen(json_encode($data, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES)) > ($helper || $database || $application ? 49152 : 32768)) {
+        $cloud = $kind === 'workspace.cloud';
+        $sftp = $kind === 'workspace.sftp';
+        if (!is_array($data) || strlen(json_encode($data, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES)) > ($helper || $database || $application || $cloud ? 49152 : 32768)) {
             throw new InvalidInput('invalid workspace reply');
         }
         if ($status !== 'done' && isset($data['code'])) {
-            if ($application && (!self::fields($data, ['revision', 'code'])
+            if (($application || $cloud || $sftp) && (!self::fields($data, ['revision', 'code'])
                 || (array_key_exists('revision', $data) && $data['revision'] !== $payload['revision']))) {
                 throw new InvalidInput('invalid workspace error');
             }
@@ -182,6 +194,12 @@ final class WorkspaceProtocol
         }
         if ($application && self::fields($data, ['revision', 'application']) && is_array($data['application'] ?? null)) {
             return WorkspaceApplication::result($payload['application'], $data['application'], $status, $payload['revision']);
+        }
+        if ($cloud && self::fields($data, ['revision', 'cloud']) && is_array($data['cloud'] ?? null)) {
+            return WorkspaceCloud::result($payload['cloud'], $data['cloud'], $status, $payload['revision']);
+        }
+        if ($sftp && self::fields($data, ['revision', 'sftp']) && is_array($data['sftp'] ?? null)) {
+            return WorkspaceSftp::result($payload['sftp'], $data['sftp'], $status, $payload['revision']);
         }
         if ($helper && self::fields($data, ['revision', 'helper']) && is_array($data['helper'] ?? null)) {
             $part = $data['helper'];

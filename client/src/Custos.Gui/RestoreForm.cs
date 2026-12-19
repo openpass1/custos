@@ -55,6 +55,10 @@ internal sealed class RestoreForm : Form
     private TaskDestination? _storeDestination;
     private bool _running;
     private bool _polling;
+    private bool _starting;
+    private string? _stopping;
+
+    internal RestoreStopRequest? StopRequest { get; private set; }
 
     public RestoreForm(ServiceMonitor monitor, string? taskId)
     {
@@ -160,7 +164,7 @@ internal sealed class RestoreForm : Form
         _browseDumps.Click += (_, _) => Browse(_dumps);
         _search.Click += (_, _) => Search();
         _start.Click += (_, _) => Start();
-        _stop.Click += (_, _) => Ui.Run(this, () => _monitor.CommandAsync(PipeProtocol.Methods.RestoreStop));
+        _stop.Click += (_, _) => Ui.Run(this, StopAsync);
         _poll.Tick += (_, _) => Poll();
         Shown += (_, _) =>
         {
@@ -230,7 +234,7 @@ internal sealed class RestoreForm : Form
 
     private void UpdateControls()
     {
-        bool idle = !_running;
+        bool idle = !_running && !_starting;
         _task.Enabled = idle && _byTask.Checked;
         _folder.Enabled = idle && _byFolder.Checked;
         _browseFolder.Enabled = idle && _byFolder.Checked;
@@ -261,8 +265,9 @@ internal sealed class RestoreForm : Form
         _dumpsNote.Visible = dumps || remote;
         _dumpsLabel.Visible = _dumps.Visible = _browseDumps.Visible = dumps && _toOriginal.Checked;
         _dumps.Enabled = _browseDumps.Enabled = idle;
-        _start.Enabled = idle && _sets.SelectedItems.Count == 1;
-        _stop.Visible = _running;
+        _start.Enabled = idle && !_polling && _sets.SelectedItems.Count == 1;
+        _stop.Visible = StopRequest is not null;
+        _stop.Enabled = _stopping is null;
         _bar.Visible = _running;
     }
 
@@ -449,36 +454,76 @@ internal sealed class RestoreForm : Form
             Password = source.Password,
             Location = set.Location,
             Where = set.Where,
+            SetRunId = set.Header.RunId,
+            DestinationId = set.DestinationId,
             TargetFolder = target,
             DumpsFolder = dumps,
             Existing = existing,
         };
-        _start.Enabled = false;
+        _starting = true;
+        UpdateControls();
         Ui.Run(this, async () =>
         {
             try
             {
-                await _monitor.RequestAsync(PipeProtocol.Methods.RestoreStart, request,
-                    IpcJsonContext.Default.RestoreStartRequest, IpcJsonContext.Default.OkResult, ListTimeout);
-                _running = true;
-                _status.Text = Strings.RestoreStarting;
-                _poll.Start();
+                var started = await _monitor.RequestAsync(PipeProtocol.Methods.RestoreStart, request,
+                    IpcJsonContext.Default.RestoreStartRequest, IpcJsonContext.Default.RestoreStartResult, ListTimeout);
+                if (!IsDisposed)
+                {
+                    ShowStatus(new RestoreStatusResult { Running = true, JobId = started.JobId, SetName = set.Header.SetName });
+                }
             }
             finally
             {
-                UpdateControls();
+                _starting = false;
+                if (!IsDisposed)
+                {
+                    UpdateControls();
+                }
             }
         });
     }
 
+    private async Task StopAsync()
+    {
+        if (StopRequest is not { JobId: { Length: > 0 } id } request || _stopping is not null)
+        {
+            return;
+        }
+
+        _stopping = id;
+        _stop.Enabled = false;
+        _status.Text = Strings.ResultStopping;
+        bool accepted = false;
+        try
+        {
+            var result = await _monitor.RequestAsync(PipeProtocol.Methods.RestoreStop, request,
+                IpcJsonContext.Default.RestoreStopRequest, IpcJsonContext.Default.OkResult);
+            accepted = result.Ok;
+            if (!accepted && !IsDisposed && StopRequest?.JobId == id)
+            {
+                _status.Text = result.Message ?? Core.Messages.RestoreNotRunning;
+            }
+        }
+        finally
+        {
+            if (!accepted && !IsDisposed && _stopping == id)
+            {
+                _stopping = null;
+                _stop.Enabled = true;
+            }
+        }
+    }
+
     private async void Poll()
     {
-        if (_polling)
+        if (_polling || _starting)
         {
             return;
         }
 
         _polling = true;
+        _start.Enabled = false;
         try
         {
             var status = await _monitor.RequestAsync(PipeProtocol.Methods.RestoreStatus, EmptyRequest.Instance,
@@ -499,26 +544,39 @@ internal sealed class RestoreForm : Form
         finally
         {
             _polling = false;
+            if (!IsDisposed)
+            {
+                UpdateControls();
+            }
         }
     }
 
-    private void ShowStatus(RestoreStatusResult status)
+    internal void ShowStatus(RestoreStatusResult status)
     {
         bool wasRunning = _running;
-        _running = status.Running;
-        if (status.Running)
+        // A different restore may have started between polls. Never retarget this window's Stop button.
+        bool replaced = StopRequest is { } previous && previous.JobId != status.JobId;
+        _running = status.Running && !replaced;
+        if (_running)
         {
+            StopRequest = string.IsNullOrEmpty(status.JobId) ? null : new RestoreStopRequest { JobId = status.JobId };
             _poll.Start();
             var progress = status.Progress;
             _bar.Value = progress is null ? 0 : (int)Math.Clamp(progress.Percent, 0, 100);
-            _status.Text = progress is null
+            _status.Text = _stopping is not null ? Strings.ResultStopping : progress is null
                 ? Strings.RestoreStarting
                 : Strings.Format(Strings.RestoreProgressText, status.SetName, Ui.Number(progress.FilesDone), Ui.Number(progress.FilesTotal), Sizes.Format(progress.BytesDone));
         }
         else
         {
             _poll.Stop();
-            if (wasRunning && status.Result is { } result)
+            _stopping = null;
+            StopRequest = null;
+            if (replaced)
+            {
+                _status.Text = Core.Messages.RestoreNotRunning;
+            }
+            else if (wasRunning && status.Result is { } result)
             {
                 _status.Text = Strings.Format(Strings.RestoreResultText, Words.Status(result.Status), Ui.Number(result.FilesRestored),
                     Ui.Number(result.FilesSkipped), Ui.Number(result.FilesFailed));

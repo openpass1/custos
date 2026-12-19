@@ -49,7 +49,7 @@ final class Agents
      * The same public key always maps to the same agent, so a repeated registration does not create duplicates.
      * A new key on a machine that is already known becomes a pending re-registration of that machine.
      *
-     * @param array{hostname: string, machine_guid: string, os: string, agent_version: string, edition?: string, linux_client?: ?string, cloud_destinations?: bool, remote_restore?: bool, schedule_edit?: bool, application_version?: int, time_zone: string} $info
+     * @param array{hostname: string, machine_guid: string, os: string, agent_version: string, edition?: string, linux_client?: ?string, cloud_destinations?: bool, remote_restore?: bool, schedule_edit?: bool, workspace_managed?: bool, application_version?: int, time_zone: string} $info
      */
     public function register(array $info, OpenSSLAsymmetricKey $publicKey, string $ip): array
     {
@@ -57,17 +57,19 @@ final class Agents
         return $this->db->transaction(function () use ($info, $publicKey, $sha, $ip) {
             $cloudDestinations = self::isLinux($info) && ($info['cloud_destinations'] ?? false);
             $remoteRestore = self::isLinux($info) && ($info['remote_restore'] ?? false);
+            // Registration can restrict access, never grant it. Wait for a signed, approved A.4.
+            $managed = self::isLinux($info) && ($info['workspace_managed'] ?? false);
             $existing = $this->db->one('SELECT id, status FROM agents WHERE key_sha256 = ? FOR UPDATE', [$sha]);
             if ($existing !== null) {
                 $this->db->exec(
                     'UPDATE agents SET hostname = ?, machine_guid = ?, os = ?, agent_version = ?, edition = ?, linux_client = ?,
                                        cloud_destinations = ?, remote_restore = ?, schedule_edit = ?, time_zone = ?, last_ip = ?,
-                                       application_version = ?, application_checks = NULL, workspace = NULL, workspace_revoked = 0
+                                       application_version = ?, application_checks = NULL, workspace_managed = IF(?, 1, workspace_managed), workspace = NULL, workspace_revoked = 0, restore_export = NULL, task_tests = NULL
                      WHERE id = ?',
                     [$info['hostname'], $info['machine_guid'], $info['os'], $info['agent_version'], $info['edition'] ?? '', self::linuxClient($info),
-                     $cloudDestinations, $remoteRestore, (bool) ($info['schedule_edit'] ?? false), $info['time_zone'], $ip, ApplicationTasks::version($info), $existing['id']]
+                     $cloudDestinations, $remoteRestore, (bool) ($info['schedule_edit'] ?? false), $info['time_zone'], $ip, ApplicationTasks::version($info), $managed, $existing['id']]
                 );
-                $this->cancelApplicationCommands($existing['id']);
+                $this->cancelSensitiveCommands($existing['id']);
                 Workspace::invalidate($this->db, $existing['id']);
                 return $existing;
             }
@@ -78,12 +80,12 @@ final class Agents
             $id = Crypto::uuid4();
             $this->db->exec(
                 'INSERT INTO agents (id, status, hostname, machine_guid, public_key, key_sha256, key_fingerprint, reregistration_of,
-                                     os, agent_version, edition, linux_client, cloud_destinations, remote_restore, schedule_edit, time_zone, last_ip, first_seen_at, application_version)
-                 VALUES (?, \'pending\', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+                                     os, agent_version, edition, linux_client, cloud_destinations, remote_restore, schedule_edit, time_zone, last_ip, first_seen_at, application_version, workspace_managed)
+                 VALUES (?, \'pending\', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
                 [
                     $id, $info['hostname'], $info['machine_guid'], Crypto::publicPem($publicKey), $sha,
                     Crypto::fingerprint($publicKey), $previous['id'] ?? null, $info['os'], $info['agent_version'], $info['edition'] ?? '', self::linuxClient($info),
-                    $cloudDestinations, $remoteRestore, (bool) ($info['schedule_edit'] ?? false), $info['time_zone'], $ip, Time::now(), ApplicationTasks::version($info),
+                    $cloudDestinations, $remoteRestore, (bool) ($info['schedule_edit'] ?? false), $info['time_zone'], $ip, Time::now(), ApplicationTasks::version($info), $managed,
                 ]
             );
             if ($previous === null) {
@@ -107,9 +109,9 @@ final class Agents
         $caps = self::isLinux($hb) ? WorkspaceProtocol::capabilities($hb['workspace'] ?? null) : null;
         $this->db->exec(
             'UPDATE agents SET last_heartbeat_at = ?, last_ip = ?, os = COALESCE(?, os), agent_version = ?, edition = ?, linux_client = ?, cloud_destinations = ?, remote_restore = ?,
-                               schedule_edit = ?, sevenzip_version = ?, time_zone = ?, service_started_at = ?, state = ?, running = ?, queue = ?, task_path_checks = ?,
+                               schedule_edit = ?, sevenzip_version = ?, time_zone = ?, service_started_at = ?, state = ?, running = ?, queue = ?, task_path_checks = ?, task_tests = ?,
                                application_version = ?, application_checks = CASE WHEN config_revision = ? THEN ? ELSE NULL END, workspace = ?,
-                               workspace_managed = IF(?, 1, workspace_managed), workspace_revoked = ?
+                               workspace_managed = IF(?, 1, workspace_managed), workspace_revoked = ?, restore_export = ?
              WHERE id = ?',
             [
                 Time::now(), $ip, trim($hb['os'] ?? '') ?: null, $hb['agent_version'], $hb['edition'] ?? '', self::linuxClient($hb),
@@ -120,11 +122,15 @@ final class Agents
                 $hb['running'] === null ? null : json_encode($hb['running'], JSON_UNESCAPED_SLASHES),
                 json_encode($hb['queue'], JSON_UNESCAPED_SLASHES),
                 isset($hb['task_path_checks']) ? json_encode($hb['task_path_checks'], JSON_THROW_ON_ERROR) : null,
+                isset($hb['task_tests'], $hb['task_path_checks']) && $status === 'approved' && !self::isLegacy($hb)
+                    ? json_encode($hb['task_tests'], JSON_THROW_ON_ERROR) : null,
                 $version, $hb['config_revision'] ?? null,
                 $version === 1 && $status === 'approved' && isset($hb['application_checks'])
                     ? json_encode($hb['application_checks'], JSON_THROW_ON_ERROR) : null,
                 $caps && $status === 'approved' ? json_encode($caps, JSON_THROW_ON_ERROR) : null,
                 $caps !== null, $caps === null && $status === 'approved' && self::isLinux($hb) && ($hb['workspace_revoked'] ?? false),
+                $status === 'approved' && self::isLinux($hb) && !empty($hb['remote_restore'])
+                    ? RestoreExport::approval($hb['restore_export'] ?? null) : null,
                 $id,
             ]
         );
@@ -271,25 +277,25 @@ final class Agents
                 throw new \InvalidArgumentException('agents.error.nothing_to_replace');
             }
             $this->db->exec('DELETE FROM agents WHERE id = ?', [$newId]);
-            $this->cancelApplicationCommands($oldId);
+            $this->cancelSensitiveCommands($oldId);
             Workspace::invalidate($this->db, $oldId);
             $this->db->exec('DELETE FROM workspace_access WHERE agent_id = ?', [$oldId]);
             // Restore and guarded schedule commands belong to the previous registration, even though task history moves across.
             $this->db->exec("UPDATE commands SET status = 'cancelled', result_at = ?
-                WHERE agent_id = ? AND (kind LIKE 'restore.%' OR kind = 'task.schedule') AND status IN ('queued', 'delivered')", [Time::now(), $oldId]);
+                WHERE agent_id = ? AND (kind LIKE 'restore.%' OR kind IN ('task.schedule','task.test')) AND status IN ('queued', 'delivered')", [Time::now(), $oldId]);
             $this->db->exec("UPDATE commands SET restore_obsolete = 1 WHERE agent_id = ? AND kind LIKE 'restore.%'", [$oldId]);
             $this->db->exec(
                 "UPDATE agents SET id = ?, status = 'approved', approved_at = ?, reregistration_of = NULL,
                         hostname = ?, machine_guid = ?, public_key = ?, key_sha256 = ?, key_fingerprint = ?, os = ?,
                         agent_version = ?, edition = ?, linux_client = ?, cloud_destinations = ?, remote_restore = ?, schedule_edit = ?, time_zone = ?, last_ip = ?, last_heartbeat_at = ?,
                         service_started_at = ?, state = ?, running = ?, queue = ?, task_path_checks = ?, config_revision = NULL,
-                        application_version = ?, application_checks = NULL, workspace = NULL, workspace_revoked = 0
+                        application_version = ?, application_checks = NULL, workspace_managed = IF(?, 1, workspace_managed), workspace = NULL, workspace_revoked = 0, restore_export = NULL, task_tests = NULL
                  WHERE id = ?",
                 [
                     $newId, Time::now(), $new['hostname'], $new['machine_guid'], $new['public_key'], $new['key_sha256'],
                     $new['key_fingerprint'], $new['os'], $new['agent_version'], $new['edition'], $new['linux_client'], $new['cloud_destinations'], $new['remote_restore'], $new['schedule_edit'],
                     $new['time_zone'], $new['last_ip'],
-                    $new['last_heartbeat_at'], $new['service_started_at'], $new['state'], $new['running'], $new['queue'], $new['task_path_checks'], $new['application_version'],
+                    $new['last_heartbeat_at'], $new['service_started_at'], $new['state'], $new['running'], $new['queue'], $new['task_path_checks'], $new['application_version'], $new['workspace_managed'],
                     $oldId,
                 ]
             );
@@ -299,19 +305,19 @@ final class Agents
         });
     }
 
-    private function cancelApplicationCommands(string $id): void
+    private function cancelSensitiveCommands(string $id): void
     {
         $this->db->exec("UPDATE commands SET status = 'cancelled', result_at = ?
             WHERE agent_id = ? AND status IN ('queued','delivered')
-              AND (kind = 'application.analyze' OR (kind = 'task.run' AND JSON_EXTRACT(payload, '$.plan_id') IS NOT NULL))", [Time::now(), $id]);
+              AND (kind IN ('application.analyze', 'restore.export', 'task.test') OR (kind = 'task.run' AND JSON_EXTRACT(payload, '$.plan_id') IS NOT NULL))", [Time::now(), $id]);
     }
 
     public function setDisabled(string $id, bool $disabled): void
     {
         if ($disabled) {
             // Problems of a disabled machine close (6.7), and nothing is expected from it any more.
-            $this->db->exec("UPDATE agents SET status = 'disabled', application_checks = NULL, workspace = NULL, workspace_revoked = 0 WHERE id = ? AND status = 'approved'", [$id]);
-            $this->cancelApplicationCommands($id);
+            $this->db->exec("UPDATE agents SET status = 'disabled', application_checks = NULL, workspace = NULL, workspace_revoked = 0, restore_export = NULL, task_tests = NULL WHERE id = ? AND status = 'approved'", [$id]);
+            $this->cancelSensitiveCommands($id);
             Workspace::invalidate($this->db, $id);
             $this->monitor->sweep($id, time());
         } elseif ($this->db->exec("UPDATE agents SET status = 'approved' WHERE id = ? AND status = 'disabled'", [$id]) > 0) {

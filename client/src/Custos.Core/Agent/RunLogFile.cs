@@ -13,6 +13,7 @@ namespace Custos.Core.Agent;
 public sealed class RunLogFile : IRunLog, IDisposable
 {
     private const string MonthFormat = "yyyy-MM";
+    private static readonly EnumerationOptions LocalEntries = new() { AttributesToSkip = FileAttributes.ReparsePoint };
 
     private readonly StreamWriter? _writer;
     private readonly Lock _lock = new();
@@ -24,6 +25,7 @@ public sealed class RunLogFile : IRunLog, IDisposable
     }
 
     public string Path { get; }
+    public string? WrittenPath => _writer is null ? null : Path;
 
     public static RunLogFile Create(string folder, string taskName, string runId, DateTimeOffset startedAt)
     {
@@ -35,8 +37,12 @@ public sealed class RunLogFile : IRunLog, IDisposable
         string path = System.IO.Path.Combine(month, name);
         try
         {
+            if (new DirectoryInfo(folder).LinkTarget is not null || new DirectoryInfo(month).LinkTarget is not null)
+            {
+                return new RunLogFile(path, null);
+            }
             Directory.CreateDirectory(month);
-            var stream = new FileStream(path, FileMode.Create, FileAccess.Write, FileShare.Read);
+            var stream = new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.Read);
             return new RunLogFile(path, new StreamWriter(stream, new UTF8Encoding(encoderShouldEmitUTF8Identifier: true)) { AutoFlush = true });
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
@@ -89,16 +95,18 @@ public sealed class RunLogFile : IRunLog, IDisposable
     public static string? Find(string folder, string runId)
     {
         ArgumentNullException.ThrowIfNull(runId);
-        if (!Directory.Exists(folder) || runId.Length < 8)
+        if (!Guid.TryParseExact(runId, "D", out _))
         {
             return null;
         }
 
         try
         {
-            return new DirectoryInfo(folder).EnumerateFiles("* " + runId[..8].ToLowerInvariant() + ".log", SearchOption.AllDirectories)
-                .OrderByDescending(f => f.LastWriteTimeUtc)
-                .FirstOrDefault()?.FullName;
+            // Older filenames identify a run by a prefix. Never return another run's log on a collision.
+            string pattern = "* " + runId[..8].ToLowerInvariant() + ".log";
+            var matches = RunFolders(folder).SelectMany(dir => dir.EnumerateFiles(pattern, LocalEntries))
+                .Where(file => IsRunName(file.Name)).Take(2).ToList();
+            return matches.Count == 1 ? matches[0].FullName : null;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException)
         {
@@ -106,42 +114,71 @@ public sealed class RunLogFile : IRunLog, IDisposable
         }
     }
 
+    // Only the two owned log areas, including the flat layout used before 0.5. A link inside
+    // either tree must never enlarge the scope of a log request or the scheduled cleanup.
+    private static IEnumerable<DirectoryInfo> RunFolders(string folder)
+    {
+        var root = new DirectoryInfo(folder);
+        if (!root.Exists || (root.Attributes & FileAttributes.ReparsePoint) != 0)
+        {
+            yield break;
+        }
+
+        foreach (var area in new[] { root, new DirectoryInfo(System.IO.Path.Combine(folder, "applications")) })
+        {
+            if (!area.Exists || (area.Attributes & FileAttributes.ReparsePoint) != 0)
+            {
+                continue;
+            }
+
+            yield return area;
+            foreach (var month in area.EnumerateDirectories("*", LocalEntries))
+            {
+                if (IsMonth(month.Name))
+                {
+                    yield return month;
+                }
+            }
+        }
+    }
+
+    private static bool IsRunName(string name) =>
+        name.Length >= 33 && name[10] == ' ' && name[^13] == ' '
+        && uint.TryParse(name.AsSpan(name.Length - 12, 8), NumberStyles.AllowHexSpecifier, CultureInfo.InvariantCulture, out _)
+        && DateTime.TryParseExact(name.AsSpan(0, 10), "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out _);
+
     /// <summary>Deletes run logs older than the retention period, and the folders of months left empty.</summary>
     public static int DeleteOld(string folder, DateTimeOffset before)
     {
-        if (!Directory.Exists(folder))
-        {
-            return 0;
-        }
-
         int deleted = 0;
-        foreach (var file in new DirectoryInfo(folder).EnumerateFiles("*.log", SearchOption.AllDirectories))
+        try
         {
-            try
+            foreach (var directory in RunFolders(folder))
             {
-                if (file.LastWriteTimeUtc < before.UtcDateTime)
+                foreach (var file in directory.EnumerateFiles("*.log", LocalEntries))
                 {
-                    file.Delete();
-                    deleted++;
+                    try
+                    {
+                        if (IsRunName(file.Name) && file.LastWriteTimeUtc < before.UtcDateTime)
+                        {
+                            file.Delete();
+                            deleted++;
+                        }
+                    }
+                    catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                    {
+                    }
                 }
-            }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-            {
+
+                if (IsMonth(directory.Name) && !directory.EnumerateFileSystemInfos().Any())
+                {
+                    directory.Delete();
+                }
             }
         }
-
-        foreach (var month in new DirectoryInfo(folder).EnumerateDirectories())
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            try
-            {
-                if (IsMonth(month.Name) && !month.EnumerateFileSystemInfos().Any())
-                {
-                    month.Delete();
-                }
-            }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-            {
-            }
+            // A concurrent run or an inaccessible folder can wait for the next cleanup.
         }
 
         return deleted;
@@ -154,13 +191,14 @@ public sealed class RunLogFile : IRunLog, IDisposable
     /// <returns>How many files were moved.</returns>
     public static int MoveToMonthFolders(string folder)
     {
-        if (!Directory.Exists(folder))
+        var root = new DirectoryInfo(folder);
+        if (!root.Exists || (root.Attributes & FileAttributes.ReparsePoint) != 0)
         {
             return 0;
         }
 
         int moved = 0;
-        foreach (var file in new DirectoryInfo(folder).EnumerateFiles("*.log", SearchOption.TopDirectoryOnly).ToList())
+        foreach (var file in root.EnumerateFiles("*.log", LocalEntries).ToList())
         {
             if (file.Name.Length < 11 || file.Name[10] != ' '
                 || !DateTime.TryParseExact(file.Name.AsSpan(0, 10), "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var day))
@@ -172,7 +210,7 @@ public sealed class RunLogFile : IRunLog, IDisposable
             {
                 string month = System.IO.Path.Combine(folder, day.ToString(MonthFormat, CultureInfo.InvariantCulture));
                 string target = System.IO.Path.Combine(month, file.Name);
-                if (File.Exists(target))
+                if (new DirectoryInfo(month).LinkTarget is not null || File.Exists(target))
                 {
                     continue;
                 }

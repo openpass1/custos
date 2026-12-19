@@ -909,17 +909,53 @@ Off: the contents of /srv/data go straight into &lt;backup&gt;/…</value>
   <data name="ApplicationInvalidRoots" xml:space="preserve">
     <value>Enter up to eight absolute folder paths. Omit variables and the root folder /.</value>
   </data>
+  <data name="ApplicationPresetAdd" xml:space="preserve">
+    <value>Add a database and destination folders</value>
+  </data>
+  <data name="ApplicationPresetName" xml:space="preserve">
+    <value>Preset name</value>
+  </data>
+  <data name="ApplicationPresetHint" xml:space="preserve">
+    <value>Select an existing preset or task after discovery. For a first backup, you can add a database and folders now.</value>
+  </data>
+  <data name="ApplicationPresetInfo" xml:space="preserve">
+    <value>The service will check the local TCP database and test each folder for writes. The preset creates no task. Backups using it run manually.</value>
+  </data>
+  <data name="ApplicationPresetSave" xml:space="preserve">
+    <value>Check and save preset</value>
+  </data>
+  <data name="ApplicationPresetSaved" xml:space="preserve">
+    <value>Preset saved</value>
+  </data>
+  <data name="ApplicationPresetChooseAccount" xml:space="preserve">
+    <value>Choose or add an account.</value>
+  </data>
+  <data name="ApplicationPresetAccount" xml:space="preserve">
+    <value>PostgreSQL and the default MariaDB or MySQL port require a saved account.</value>
+  </data>
+  <data name="ApplicationPresetFolders" xml:space="preserve">
+    <value>Choose 1 to 16 existing local folders, one per line. Use full paths without links or variables.</value>
+  </data>
+  <data name="ApplicationPresetDuplicate" xml:space="preserve">
+    <value>A preset or task already has that name.</value>
+  </data>
+  <data name="ApplicationPresetDatabase" xml:space="preserve">
+    <value>Enter the exact name of a single application database.</value>
+  </data>
+  <data name="ApplicationPresetRequired" xml:space="preserve">
+    <value>Add a database and destination folders, or check access to an existing preset or task.</value>
+  </data>
   <data name="ApplicationTemplate" xml:space="preserve">
-    <value>Template task</value>
+    <value>Database and destinations</value>
   </data>
   <data name="ApplicationPrepare" xml:space="preserve">
     <value>Use a regular task with local destination folders and a database connection. You can select it at the next step.</value>
   </data>
   <data name="ApplicationKeepTemplate" xml:space="preserve">
-    <value>The comparison uses the original template. You can update the plan only if its destinations stay the same.</value>
+    <value>The comparison uses the original settings. An update must keep all destinations.</value>
   </data>
   <data name="ApplicationSelect" xml:space="preserve">
-    <value>2 of 3 · Application and template</value>
+    <value>2 of 3 · Application and backup settings</value>
   </data>
   <data name="ApplicationPreview" xml:space="preserve">
     <value>Review plan</value>
@@ -937,7 +973,7 @@ Off: the contents of /srv/data go straight into &lt;backup&gt;/…</value>
     <value>No suitable template. Create a regular task with local destinations and a database connection first.</value>
   </data>
   <data name="ApplicationNotLocal" xml:space="preserve">
-    <value>This task cannot be reviewed here. Check that the template still exists and the plan was approved on this computer.</value>
+    <value>Check that the original preset or task still exists and the plan was approved on this computer.</value>
   </data>
   <data name="ApplicationAction" xml:space="preserve">
     <value>Action</value>
@@ -958,10 +994,10 @@ Off: the contents of /srv/data go straight into &lt;backup&gt;/…</value>
     <value>The agent needs to check this installation. Review the plan before saving.</value>
   </data>
   <data name="ApplicationChooseTemplate" xml:space="preserve">
-    <value>Select a template task</value>
+    <value>Choose a preset or task</value>
   </data>
   <data name="ApplicationTemplateHint" xml:space="preserve">
-    <value>The profile selects sources. Only the template supplies destinations and database access. The original task stays unchanged.</value>
+    <value>A local preset or regular task supplies the database connection and destinations. The profile cannot change them.</value>
   </data>
   <data name="ApplicationInvalidName" xml:space="preserve">
     <value>Use a name without control characters, up to 160 UTF-8 bytes.</value>
@@ -1063,10 +1099,10 @@ Off: the contents of /srv/data go straight into &lt;backup&gt;/…</value>
     <value>The service is busy. Try again when the current check or backup finishes.</value>
   </data>
   <data name="ApplicationDatabaseError" xml:space="preserve">
-    <value>Database check failed. Verify the server, database and account in the template.</value>
+    <value>Database check failed. Verify the server, tools, database and account.</value>
   </data>
   <data name="ApplicationStorageError" xml:space="preserve">
-    <value>Check the template’s destination folders. An update must keep all previously approved destinations.</value>
+    <value>Check the destination folders and write access. An update must keep all approved destinations.</value>
   </data>
   <data name="ApplicationUnavailable" xml:space="preserve">
     <value>Check that the local service is up to date and the installation and its profile are available.</value>

@@ -21,6 +21,9 @@ internal sealed record ApplicationRequest(string Action, string TaskId, int Revi
     public string? Accept { get; init; }
     public bool Remote { get; init; }
 
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool Preset { get; init; }
+
     internal bool IsValid() =>
         (Destination is null ? ValidId(TaskId) && Revision >= 0 : TaskId is "" && Revision == 0) && ValidOptions()
         && (ReplaceId is null ? ReplaceRevision is null
@@ -28,11 +31,11 @@ internal sealed record ApplicationRequest(string Action, string TaskId, int Revi
 
     internal bool ValidOptions() => Action switch
     {
-        "plan" => ValidProfile()
+        "plan" => ValidProfile() && (!Preset || Destination is null && !ProfileCatalog.IsStrict(Kind))
             && Name is { Length: > 0 and <= 200 } && Name.Trim() == Name && !Name.Any(char.IsControl)
             && (Accept is null || ValidDigest(Accept)),
         "check" => Kind is null && Root is null && Destination is null && Name is null && ReplaceId is null
-            && ReplaceRevision is null && Accept is null && !Remote,
+            && ReplaceRevision is null && Accept is null && !Remote && !Preset,
         _ => false,
     };
 

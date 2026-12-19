@@ -131,11 +131,41 @@ static partial class LinuxStrings
     /// <summary>tasks: {0}</summary>
     public static string CliSnapshotTasks => Get(nameof(CliSnapshotTasks));
 
+    /// <summary>Use custos pause &lt;name or id&gt; or custos resume &lt;name or id&gt; for a single running task.</summary>
+    public static string CliPauseWhich => Get(nameof(CliPauseWhich));
+
+    /// <summary>Paused: {0} {1}</summary>
+    public static string CliPaused => Get(nameof(CliPaused));
+
+    /// <summary>The task state did not change. Check the current run with custos status. Tasks requiring manual approval ca...</summary>
+    public static string CliPauseUnchanged => Get(nameof(CliPauseUnchanged));
+
     /// <summary>which task? custos run &lt;name or id&gt;, or custos run --all</summary>
     public static string CliRunWhich => Get(nameof(CliRunWhich));
 
     /// <summary>custos test &lt;task name or id&gt;</summary>
     public static string CliTestHelp => Get(nameof(CliTestHelp));
+
+    /// <summary>custos settings [--language auto|ru|en] [--log-level summary|files] [--priority low|normal]</summary>
+    public static string CliSettingsHelp => Get(nameof(CliSettingsHelp));
+
+    /// <summary>Service language  {0}</summary>
+    public static string CliSettingsReport => Get(nameof(CliSettingsReport));
+
+    /// <summary>custos history &lt;task&gt; [-n 1..200] [--problems]</summary>
+    public static string CliHistoryHelp => Get(nameof(CliHistoryHelp));
+
+    /// <summary>No matching runs in local history.</summary>
+    public static string CliHistoryEmpty => Get(nameof(CliHistoryEmpty));
+
+    /// <summary>Use custos log --run &lt;run-id&gt; to read a run log.</summary>
+    public static string CliHistoryHint => Get(nameof(CliHistoryHint));
+
+    /// <summary>The run log is unavailable. The local retention period is {0} days. Private logs require a local administra...</summary>
+    public static string CliHistoryGone => Get(nameof(CliHistoryGone));
+
+    /// <summary>Showing the last {0} of {1} matching lines.</summary>
+    public static string CliHistoryLines => Get(nameof(CliHistoryLines));
 
     /// <summary>custos paths &lt;task name or ID&gt;</summary>
     public static string CliPathsHelp => Get(nameof(CliPathsHelp));
@@ -224,10 +254,19 @@ static partial class LinuxStrings
     /// <summary>Local permission granted for folders, storage checks, Helper and database tasks. Only the panel owner can i...</summary>
     public static string CliWorkspaceBoth => Get(nameof(CliWorkspaceBoth));
 
-    /// <summary>Application tasks are also allowed within the approved roots and templates.</summary>
+    /// <summary>Cloud account management enabled.</summary>
+    public static string CliWorkspaceCloud => Get(nameof(CliWorkspaceCloud));
+
+    /// <summary>SFTP checks enabled.</summary>
+    public static string CliWorkspaceSftp => Get(nameof(CliWorkspaceSftp));
+
+    /// <summary>Check SFTP task IDs or names and destinations.</summary>
+    public static string CliWorkspaceSftpInvalid => Get(nameof(CliWorkspaceSftpInvalid));
+
+    /// <summary>Application tasks can also use the approved search folders and settings.</summary>
     public static string CliWorkspaceApplication => Get(nameof(CliWorkspaceApplication));
 
-    /// <summary>Check the task IDs or exact unique names, database sources and local destinations under --workspace-root. S...</summary>
+    /// <summary>Check the IDs or exact unique names of application presets or tasks, database access and local destinations...</summary>
     public static string CliWorkspaceApplicationInvalid => Get(nameof(CliWorkspaceApplicationInvalid));
 
     /// <summary>Local permission revoked. The owner can confirm the return to ordinary management in the panel.</summary>
@@ -934,6 +973,36 @@ static partial class LinuxStrings
 
     /// <summary>The approval is missing or invalid. Review the plan and repeat the command with its current --accept value.</summary>
     public static string AppApprovalError => Get(nameof(AppApprovalError));
+
+    /// <summary>custos application preset account</summary>
+    public static string AppPresetHelp => Get(nameof(AppPresetHelp));
+
+    /// <summary>Open an interactive terminal to add a database account.</summary>
+    public static string AppPresetTerminal => Get(nameof(AppPresetTerminal));
+
+    /// <summary>Database user (hidden)</summary>
+    public static string AppPresetUser => Get(nameof(AppPresetUser));
+
+    /// <summary>Database password (hidden)</summary>
+    public static string AppPresetPassword => Get(nameof(AppPresetPassword));
+
+    /// <summary>Database account was not saved.</summary>
+    public static string AppPresetCancelled => Get(nameof(AppPresetCancelled));
+
+    /// <summary>A preset or task already has that name. Choose a unique name.</summary>
+    public static string AppPresetDuplicate => Get(nameof(AppPresetDuplicate));
+
+    /// <summary>This machine already has 64 application presets.</summary>
+    public static string AppPresetLimit => Get(nameof(AppPresetLimit));
+
+    /// <summary>Preset saved. No task was created. To grant panel access separately, use its UUID with --workspace-applicat...</summary>
+    public static string AppPresetAdded => Get(nameof(AppPresetAdded));
+
+    /// <summary>Preset removed. Tasks using it can no longer run.</summary>
+    public static string AppPresetRemoved => Get(nameof(AppPresetRemoved));
+
+    /// <summary>No saved application presets.</summary>
+    public static string AppPresetEmpty => Get(nameof(AppPresetEmpty));
 
     /// <summary>custos application plan --profile ID [--root PATH] --name NAME (--from TASK | --to PATH) [--replace APP_TAS...</summary>
     public static string AppTaskHelp => Get(nameof(AppTaskHelp));

@@ -634,6 +634,29 @@ public sealed class DialogTests
     });
 
     [Fact]
+    public void The_restore_window_can_only_stop_the_displayed_job() => Sta.Run("ru-RU", () =>
+    {
+        using var monitor = Samples.Monitor();
+        using var form = new RestoreForm(monitor, Samples.OfficeId);
+        form.Show();
+        Sta.Pump();
+        var stop = Sta.Find<Button>(form).Single(button => button.Text == Strings.ToolStop);
+        form.ShowStatus(new() { Running = true });
+        Assert.False(stop.Visible);
+        Assert.Null(form.StopRequest);
+        form.ShowStatus(new() { Running = true, JobId = "first" });
+        Assert.True(stop.Visible);
+        Assert.Equal("first", form.StopRequest?.JobId);
+        form.ShowStatus(new() { Running = true, JobId = "second" });
+        Assert.False(stop.Visible);
+        Assert.Null(form.StopRequest);
+        form.ShowStatus(new() { Running = true, JobId = "third" });
+        form.ShowStatus(new() { JobId = "third" });
+        Assert.False(stop.Visible);
+        Assert.Null(form.StopRequest);
+    });
+
+    [Fact]
     public void The_restore_window_asks_for_a_folder_for_the_dumps_of_a_set_with_databases() => Sta.Run("ru-RU", () =>
     {
         using var monitor = Samples.Monitor();

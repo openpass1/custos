@@ -249,7 +249,10 @@ internal sealed partial class AgentService
         }
 
         var all = _config.GetTasks();
-        var templates = all.Where(t => WizardTemplate(t, grant)).Take(65).Select(t => new ApplicationWizardTemplate
+        var presets = grant is null ? ApplicationPresets.All()
+            : grant.Application!.Templates.Select(t => ApplicationPresets.Read(t.Id)).OfType<ApplicationPreset>();
+        var choices = presets.Where(p => p.Current(_config)).Select(p => p.Template()).Concat(all);
+        var templates = choices.Where(t => WizardTemplate(t, grant)).Take(65).Select(t => new ApplicationWizardTemplate
         {
             Id = t.Id, Name = t.Name, Revision = t.Revision,
         }).ToList();

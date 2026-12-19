@@ -6,6 +6,7 @@ namespace Custos\Http\Web\Controller;
 
 use Custos\Domain\Agents;
 use Custos\Domain\Packages;
+use Custos\Domain\ServiceSettings;
 use Custos\Domain\Snapshots;
 use Custos\Domain\TaskEdits;
 use Custos\Domain\Workspace;
@@ -24,7 +25,6 @@ final class AgentsController extends Controller
     public const REFRESH_S = 10;
     /** The machine list refreshes its live parts this often (seconds). */
     public const REFRESH_LIST_S = 15;
-    private const TRAY_MODES = ['full', 'status', 'hidden'];
 
     public function index(): Response
     {
@@ -84,6 +84,7 @@ final class AgentsController extends Controller
             'replaces' => $replaces,
             'limited' => $agent['workspace_managed'] && !$this->user()['workspace_owner'],
             'workspace' => (new Workspace($db))->access($agent, (int) $this->user()['id']),
+            'securePanel' => \Custos\Http\Web\Session::secureCookie($this->request, $this->app->config->url()),
             'groups' => $this->app->groups()->all(),
             'state' => $this->liveVars($agent['id']),
             'credentials' => json_decode((string) $agent['credentials'], true) ?: [],
@@ -233,10 +234,7 @@ final class AgentsController extends Controller
     public function settings(string $id): Response
     {
         $agent = $this->app->agents()->find($id);
-        if ($agent === null) {
-            return $this->notFound();
-        }
-        return $this->settingsForm($agent, $this->storedSettings($agent), []);
+        return $agent === null ? $this->notFound() : $this->settingsForm($agent, ServiceSettings::values($agent), []);
     }
 
     public function saveSettings(string $id): Response
@@ -245,42 +243,54 @@ final class AgentsController extends Controller
         if ($agent === null) {
             return $this->notFound();
         }
-        $stored = $this->storedSettings($agent);
-        $values = [
-            'tray_mode' => in_array($this->post('tray_mode'), self::TRAY_MODES, true) ? $this->post('tray_mode') : 'full',
-            'allow_all_users_edit' => $this->post('allow_all_users_edit') === '1',
-            'log_retention_days' => trim($this->post('log_retention_days')),
-            'history_retention_days' => trim($this->post('history_retention_days')),
-            'default_log_level' => in_array($this->post('default_log_level'), ['summary', 'files'], true) ? $this->post('default_log_level') : 'summary',
-            'process_priority' => in_array($this->post('process_priority'), ['low', 'normal'], true) ? $this->post('process_priority') : 'low',
-        ];
+        $stored = ServiceSettings::values($agent);
+        if (ServiceSettings::refusal($agent) !== null || $this->pendingSettings($agent) !== null) {
+            return $this->settingsForm($agent, $stored, [], 422);
+        }
+        if ($this->post('base_revision') !== (string) $agent['config_revision']) {
+            return $this->settingsForm($agent, $stored, ['agent' => $this->t('agent_settings.error.stale')], 409);
+        }
+
+        $values = $stored;
         $errors = [];
-        foreach (['log_retention_days', 'history_retention_days'] as $days) {
-            if (!ctype_digit($values[$days]) || (int) $values[$days] < 1 || (int) $values[$days] > 3650) {
-                $errors[$days] = $this->t('settings.error.range', ['min' => 1, 'max' => 3650]);
+        $fields = $this->request->post;
+        unset($fields['_csrf'], $fields['base_revision']);
+        $password = 'keep';
+        if (ServiceSettings::canChangePassword($agent)) {
+            $password = array_key_exists('password_action', $fields) ? $this->post('password_action') : 'keep';
+            unset($fields['password_action'], $fields['program_password'], $fields['program_password_again']);
+        }
+        if (array_diff_key($fields, $stored) !== [] || !in_array($password, ['keep', 'set', 'reset'], true)) {
+            return $this->settingsForm($agent, $stored, ['agent' => $this->t('agent_settings.error.unsupported')], 422);
+        }
+        foreach ($fields as $key => $value) {
+            if (in_array($key, ServiceSettings::PERIODS, true)) {
+                if (!is_string($value) || !ctype_digit($value) || (int) $value < 1 || (int) $value > 3650) {
+                    $errors[$key] = $this->t('settings.error.range', ['min' => 1, 'max' => 3650]);
+                } else {
+                    $values[$key] = (int) $value;
+                }
+            } elseif ($key === 'allow_all_users_edit' && in_array($value, ['0', '1'], true)) {
+                $values[$key] = $value === '1';
+            } elseif (in_array($value, ServiceSettings::CHOICES[$key] ?? [], true)) {
+                $values[$key] = $value;
             } else {
-                $values[$days] = (int) $values[$days];
+                $errors['agent'] = $this->t('agent_settings.error.unsupported');
             }
         }
-        $password = $this->post('password_action');
         $new = $this->post('program_password');
-        if ($password === 'set' && mb_strlen($new) < 4) {
+        if ($password === 'set' && (mb_strlen($new) < 4 || strlen(mb_convert_encoding($new, 'UTF-16LE', 'UTF-8')) > 512)) {
             $errors['program_password'] = $this->t('agent_settings.error.password');
         } elseif ($password === 'set' && $new !== $this->post('program_password_again')) {
             $errors['program_password'] = $this->t('agent_settings.error.password_again');
         }
-        if ($agent['status'] !== 'approved') {
-            $errors['agent'] = $this->t('commands.error.not_approved');
-        } elseif (TaskEdits::remoteEditOff($agent)) {
-            $errors['agent'] = $this->t('commands.error.remote_edit_off');
-        }
         if ($errors !== []) {
-            return $this->settingsForm($agent, $values + ['password_action' => $password] + $stored, $errors, 422);
+            return $this->settingsForm($agent, $values + ['password_action' => $password], $errors, 422);
         }
 
         $changes = [];
         foreach ($values as $key => $value) {
-            if (($stored[$key] ?? null) !== $value) {
+            if ($stored[$key] !== $value) {
                 $changes[$key] = $value;
             }
         }
@@ -296,43 +306,49 @@ final class AgentsController extends Controller
             $this->session->flash('info', $this->t('agent_settings.flash.nothing'));
             return $this->redirect('/agents/' . $agent['id'] . '/settings');
         }
-        $this->app->taskEdits()->updateSettings($agent, $changes, $this->user());
+
+        // Two tabs may submit the same revision. Serialize the final permission, pending and revision
+        // checks with queueing, including for agents that predate the optional base_revision check.
+        $queued = $this->app->db()->transaction(function () use ($agent, $changes) {
+            $current = $this->app->db()->one('SELECT * FROM agents WHERE id = ? FOR UPDATE', [$agent['id']]);
+            if ($current === null || ServiceSettings::refusal($current) !== null || $this->pendingSettings($current) !== null
+                || $current['config_revision'] !== $agent['config_revision'] || $current['settings'] !== $agent['settings']
+                || $current['edition'] !== $agent['edition'] || $current['workspace'] !== $agent['workspace']) {
+                return false;
+            }
+            $this->app->taskEdits()->updateSettings($current, $changes, $this->user());
+            return true;
+        });
+        if (!$queued) {
+            $this->session->flash('error', $this->t('agent_settings.error.stale'));
+            return $this->redirect('/agents/' . $agent['id'] . '/settings');
+        }
         $this->audit('agent.settings', 'agent', $agent['id'], ['name' => Agents::name($agent), 'changed' => implode(', ', $audit)]);
         $this->session->flash('info', $this->t('agent_settings.flash.saved'));
         return $this->redirect('/agents/' . $agent['id']);
     }
 
-    /** The agent settings as the last configuration snapshot reported them, with the defaults of A.9. */
-    private function storedSettings(array $agent): array
+    private function pendingSettings(array $agent): ?array
     {
-        $settings = json_decode((string) $agent['settings'], true) ?: [];
-        return [
-            'tray_mode' => (string) ($settings['tray_mode'] ?? 'full'),
-            'allow_all_users_edit' => (bool) ($settings['allow_all_users_edit'] ?? false),
-            'log_retention_days' => (int) ($settings['log_retention_days'] ?? 180),
-            'history_retention_days' => (int) ($settings['history_retention_days'] ?? 365),
-            'default_log_level' => (string) ($settings['default_log_level'] ?? 'summary'),
-            'process_priority' => (string) ($settings['process_priority'] ?? 'low'),
-        ];
+        return $this->app->db()->one(
+            "SELECT status, created_at, created_by_login FROM commands WHERE agent_id = ? AND kind = 'settings.update'
+                AND status IN ('queued', 'delivered') AND expires_at > ? ORDER BY created_at DESC LIMIT 1",
+            [$agent['id'], Time::now()]
+        );
     }
 
     private function settingsForm(array $agent, array $values, array $errors, int $status = 200): Response
     {
+        $refusal = ServiceSettings::refusal($agent);
         return $this->render('agents/settings', [
             'section' => 'agents',
             'agent' => $agent,
             'values' => $values,
             'errors' => $errors,
-            'known' => $agent['settings'] !== null,
-            'pending' => $this->app->db()->one(
-                "SELECT * FROM commands WHERE agent_id = ? AND kind = 'settings.update' AND status IN ('queued', 'delivered')
-                 ORDER BY created_at DESC LIMIT 1",
-                [$agent['id']]
-            ),
-            'refusal' => $agent['status'] !== 'approved' ? $this->t('commands.error.not_approved')
-                : (TaskEdits::remoteEditOff($agent) ? $this->t('commands.error.remote_edit_off') : null),
-            // The form fills itself in when the agent sends its settings, unless it was changed here already (app.js);
-            // a form sent back with errors keeps what was typed.
+            'pending' => $this->pendingSettings($agent),
+            'refusal' => $refusal === null ? null : $this->t($refusal),
+            'panelLogs' => $this->app->settings()->int('log_days'),
+            'panelHistory' => $this->app->settings()->int('history_months'),
             'live' => $errors === [] && $this->request->method === 'GET' ? self::REFRESH_S : 0,
         ], $this->t('agent_settings.title', ['name' => Agents::name($agent)]), $status);
     }

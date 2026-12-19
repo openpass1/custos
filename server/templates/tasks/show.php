@@ -17,6 +17,8 @@ $check = $application ? ApplicationTasks::check($agent, $task) : null;
 $taskUrl = '/agents/' . $agent['id'] . '/tasks/' . $task['id'];
 $isNew = !empty($task['new']);
 $approved = $agent['status'] === 'approved';
+$showRetention = ordinary_controls($agent) && !$application && !\Custos\Domain\Workspace::protectedDefinition($def)
+    && $approved && !$isNew && empty($task['deleted']);
 $editable = ordinary_controls($agent) && !TaskEdits::remoteEditOff($agent);
 $canSave = $editable && TaskForm::editError($def, $agent['edition'] ?? '') === null;
 $running = in_array($task['status'], ['running', 'paused'], true);
@@ -64,7 +66,7 @@ $command = function (string $action, string $class, string $iconName, ?string $c
                 <?php endif ?>
             </div>
         <?php endif ?>
-    <?php elseif (!$application && $workspace && $workspace['rights']['run'] && empty($task['deleted'])): ?>
+    <?php elseif (isset($def['workspace_helper']) && !empty($workspace['rights']['run']) && empty($task['deleted'])): ?>
         <a class="button-link" href="<?= e(url('/agents/' . $agent['id'] . '/workspace')) ?>#helper-<?= e($task['id']) ?>"><?= icon('server') ?><?= e(t('workspace.tasks')) ?></a>
     <?php elseif ($approved && ordinary_controls($agent) && empty($task['deleted']) && !ApplicationTasks::localOnly($task)): ?>
         <div class="page-tools">
@@ -106,9 +108,12 @@ $command = function (string $action, string $class, string $iconName, ?string $c
         </div>
     <?php endif ?>
     <p class="page-meta">
-        <span><?= e(task_summary($def, $check)) ?></span>
+        <span><?= e(task_summary($def, $check, $agent, includeRetention: !$showRetention)) ?></span>
         <?php if (!$running && $progress === null && $task['next_at'] !== null): ?><span><?= e(t('task.meta.next', ['time' => fmt_unix($task['next_at'])])) ?></span><?php endif ?>
     </p>
+    <?php if ($showRetention): ?>
+        <?php include __DIR__ . '/_retention.php' ?>
+    <?php endif ?>
 </div>
 
 <?php if (!$application && $pending !== null): ?>
@@ -133,6 +138,22 @@ $command = function (string $action, string $class, string $iconName, ?string $c
             <dd><?= e(isset($def['workspace_database']) && $task['next_at'] !== null
                 ? fmt_local(gmdate('Y-m-d H:i:s', $task['next_at']), $agent['time_zone']) . ' (' . $agent['time_zone'] . ')'
                 : fmt_unix($task['next_at'])) ?><?= $task['queued'] ? ' · ' . e(t('tasks.queued')) : '' ?></dd>
+            <?php if ($task['next_at'] !== null && !$isNew && $pending === null): ?>
+                <dt><?= e(t('task.preview')) ?></dt>
+                <dd>
+                    <details id="schedule-preview">
+                        <summary><?= e(t('task.preview.times', ['zone' => $agent['time_zone']])) ?></summary>
+                        <?php $nextSlot = $task['next_at']; ?>
+                        <ol>
+                            <?php for ($i = 0; $i < 3 && $nextSlot !== null; $i++): ?>
+                                <li><?= e(fmt_local(gmdate('Y-m-d H:i:s', $nextSlot), $agent['time_zone'])) ?></li>
+                                <?php $nextSlot = \Custos\Domain\Schedule::next($task['schedule'], $agent['time_zone'], $nextSlot); ?>
+                            <?php endfor ?>
+                        </ol>
+                        <small class="note"><?= e(t('task.preview.hint')) ?></small>
+                    </details>
+                </dd>
+            <?php endif ?>
             <dt><?= e(t('tasks.col.last_run')) ?></dt>
             <dd><?php if ($task['last_run_id'] !== null): ?>
                     <a href="<?= e(url('/runs/' . $task['last_run_id'])) ?>"><?= badge($task['last_run_status']) ?></a> <?= e(fmt_time($task['last_run_at'])) ?>
@@ -182,6 +203,22 @@ $command = function (string $action, string $class, string $iconName, ?string $c
         </section>
     <?php elseif (!isset($def['workspace_helper'])): ?>
         <?php include __DIR__ . '/_path-check.php' ?>
+        <?php if (!$isNew && empty($task['deleted']) && in_array('sftp', array_column((array) ($def['destinations'] ?? []), 'kind'), true)): ?>
+            <section class="panel" id="sftp">
+                <h2><?= e(t('workspace.sftp_title')) ?></h2>
+                <?php if (!empty($workspace['rights']['sftp']) && ordinary_controls($agent)): ?>
+                    <p class="hint"><?= e(t('workspace.sftp_hint')) ?></p>
+                    <form method="post" class="inline" action="<?= e(url('/agents/' . $agent['id'] . '/workspace/sftplist')) ?>">
+                        <?= csrf_field() ?>
+                        <input type="hidden" name="revision" value="<?= e($workspace['revision']) ?>">
+                        <input type="hidden" name="request_id" value="<?= e(\Custos\Infra\Crypto::uuid4()) ?>">
+                        <button class="secondary" type="submit"><?= e(t('workspace.action.sftplist')) ?></button>
+                    </form>
+                <?php else: ?>
+                    <p class="hint"><?= e(t('workspace.sftp_off')) ?></p>
+                <?php endif ?>
+            </section>
+        <?php endif ?>
     <?php endif ?>
 </div>
 

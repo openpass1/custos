@@ -593,6 +593,7 @@ MonitorTaskUnreadable	The task of the command cannot be read: {0}	Задание
 MonitorTaskBadId	«{0}» is not a valid id (UUID).	«{0}» — неправильный номер (UUID).
 MonitorCredentialKindRefused	Accounts of the kind «{0}» are not taken from the server.	Учётные записи вида «{0}» с сервера не принимаются.
 MonitorSettingsNotObject	The settings of the command are not an object.	Настройки в команде — не объект.
+MonitorSettingsStale	The agent configuration changed. Reload the settings and try again.	Конфигурация агента изменилась. Откройте настройки заново и повторите изменение.
 MonitorSettingsUnreadable	The settings of the command cannot be read: {0}	Настройки в команде не читаются: {0}
 MonitorPasswordHashBad	The program password from the server is not a hash of the form pbkdf2-sha256$…	Пароль программы с сервера — не хеш вида pbkdf2-sha256$…
 MonitorSettingBad	The setting {0} cannot be «{1}».	Настройка {0} не может быть «{1}».

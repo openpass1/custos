@@ -113,7 +113,8 @@ internal sealed partial class AgentService : IMonitorHost
 
     /// <summary>«Connect» in the settings: the address of the server and the registration code (A.3).</summary>
     public OkResult ConnectServer(string url, string code, string user, List<string>? workspaceRoots = null, bool? workspaceHelper = null,
-        bool? workspaceDatabase = null, List<string>? workspaceApplications = null, List<string>? applicationRoots = null)
+        bool? workspaceDatabase = null, List<string>? workspaceApplications = null, List<string>? applicationRoots = null,
+        bool? workspaceCloud = null, List<string>? workspaceSftpTasks = null)
     {
         var link = _link ?? throw new AgentRequestException(PipeProtocol.Errors.Internal, "The service is starting.");
 
@@ -139,14 +140,19 @@ internal sealed partial class AgentService : IMonitorHost
 
         WorkspaceGrant? workspace = null;
         if (workspaceRoots is not null || workspaceHelper.HasValue || workspaceDatabase.HasValue
-            || workspaceApplications is not null || applicationRoots is not null)
+            || workspaceApplications is not null || applicationRoots is not null || workspaceCloud.HasValue || workspaceSftpTasks is not null)
         {
 #if CUSTOS_LINUX
             workspace = WorkspaceFiles.CreateGrant(normalized, parsed.Fingerprint, workspaceRoots, workspaceHelper == true,
-                _config.GetSettings().AllowRemoteEdit, database: workspaceDatabase == true)
+                _config.GetSettings().AllowRemoteEdit, database: workspaceDatabase == true, cloud: workspaceCloud == true)
                 ?? throw new AgentRequestException(PipeProtocol.Errors.Invalid, LinuxStrings.CliWorkspaceInvalid);
             workspace = WorkspaceFiles.GrantApplications(workspace, workspaceApplications, applicationRoots, _config)
                 ?? throw new AgentRequestException(PipeProtocol.Errors.Invalid, LinuxStrings.CliWorkspaceApplicationInvalid);
+            if (workspaceSftpTasks is not null)
+            {
+                workspace = WorkspaceFiles.GrantSftp(workspace, workspaceSftpTasks, _config)
+                    ?? throw new AgentRequestException(PipeProtocol.Errors.Invalid, LinuxStrings.CliWorkspaceSftpInvalid);
+            }
 #else
             throw new AgentRequestException(PipeProtocol.Errors.Invalid, Messages.MonitorNotAllowed);
 #endif
@@ -155,10 +161,11 @@ internal sealed partial class AgentService : IMonitorHost
         string? old = _config.GetSettings().ServerUrl;
         bool newServer = !MonitorClient.HaveSameServerUrl(old, normalized);
 #if CUSTOS_LINUX
-        // A previous CLI cannot confirm whether an existing database or application permission should be removed.
+        // A previous CLI cannot confirm whether a permission it does not know should be removed.
         // Plain reconnects and explicit revocation of the entire grant remain possible.
         if (!newServer && workspace is { Revoked: false } && _linkStore?.Get().Workspace is { } previous
-            && ((workspaceDatabase is null && previous.Database) || (workspaceApplications is null && previous.Application is not null)))
+            && ((workspaceDatabase is null && previous.Database) || (workspaceApplications is null && previous.Application is not null)
+                || (workspaceCloud is null && previous.Cloud) || (workspaceSftpTasks is null && previous.Sftp is not null)))
         {
             throw new AgentRequestException(PipeProtocol.Errors.Invalid, LinuxStrings.CliWorkspaceNotApplied);
         }
@@ -228,7 +235,7 @@ internal sealed partial class AgentService : IMonitorHost
         }
     }
 
-    private void ReportRunFinish(RunRecord record, BackupResult result, string logFile, TaskDefinition task)
+    private void ReportRunFinish(RunRecord record, BackupResult result, string? logFile, TaskDefinition task)
     {
         if (result.Verify.Checks.Count > 0)
         {
@@ -314,10 +321,11 @@ internal sealed partial class AgentService : IMonitorHost
         ActiveRun? current;
         long configRevision;
         List<HeartbeatTaskPathCheck>? checks;
+        List<HeartbeatTaskTest>? tests;
         lock (_lock)
         {
             current = _current;
-            (configRevision, checks) = HeartbeatPathChecks();
+            (configRevision, checks, tests) = HeartbeatPathChecks();
         }
 
 #if CUSTOS_LINUX
@@ -331,8 +339,9 @@ internal sealed partial class AgentService : IMonitorHost
             LinuxClient = MachineInfo.LinuxClient(ProgramManagedByPackage, File.Exists),
             ProfileTaskIds = _config.GetProfileTaskIds(),
             ApplicationChecks = HeartbeatApplicationChecks(configRevision),
+            RestoreExport = RestoreExportFiles.LocalApproval(),
             Workspace = DescribeWorkspace(workspace),
-            WorkspaceRevoked = workspace is { Revoked: true, Helper: false, Database: false, Application: null, Roots.Count: 0 },
+            WorkspaceRevoked = workspace is { Revoked: true, Helper: false, Database: false, Application: null, Cloud: false, Sftp: null, Roots.Count: 0 },
 #endif
             Os = ReportedOs.Value,
             SevenzipVersion = _platform?.Archives.SevenZipVersion,
@@ -342,35 +351,53 @@ internal sealed partial class AgentService : IMonitorHost
             State = current is null ? HeartbeatStates.Idle : current.Pause.IsPaused ? HeartbeatStates.Paused : HeartbeatStates.Running,
             Running = current is null ? null : new HeartbeatRun { RunId = current.RunId, TaskId = current.Task.Id, PausedAt = current.Pause.PausedAt },
             TaskPathChecks = checks,
+            TaskTests = tests,
         };
     }
 
     // Called with _lock held. A local save can update the config before its new scan reaches the queue.
-    private (long ConfigRevision, List<HeartbeatTaskPathCheck>? Checks) HeartbeatPathChecks()
+    private (long ConfigRevision, List<HeartbeatTaskPathCheck>? Checks, List<HeartbeatTaskTest>? Tests) HeartbeatPathChecks()
     {
         if (!SourceVolumesEnabled)
         {
-            return (_config.ConfigRevision, null);
+            return (_config.ConfigRevision, null, null);
         }
 
         var (configRevision, tasks) = _config.GetTaskRevisions();
         var checks = new List<HeartbeatTaskPathCheck>();
+        var tests = new List<HeartbeatTaskTest>();
         foreach (var (id, revision) in tasks)
         {
             if (revision < 1 || !_sourceVolumes.TryGetValue(id, out var work) || work.Task.Revision != revision
-                || work.Info is not { Queued: false, Checking: false, PathCheck: { } check }
                 || !Guid.TryParseExact(id, "D", out var taskId))
             {
                 continue;
             }
 
+            if (work.PanelCommand is { } command && command.ApplicationBinding == _link?.ApplicationBinding)
+            {
+                string state = work.Cancelled ? "cancelled" : work.Info.Queued ? "queued"
+                    : work.Info.Checking ? "checking" : "complete";
+                long? bytes = state == "complete" && CanMeasureSourceVolume(work.Task) ? work.SelectedBytes : null;
+                tests.Add(new(taskId, revision, Guid.Parse(command.Id), state, bytes.HasValue ? work.SelectedFiles : null, bytes));
+            }
+            if (work.Info is not { Queued: false, Checking: false, PathCheck: { } check })
+            {
+                continue;
+            }
             checks.Add(new HeartbeatTaskPathCheck(taskId, revision, check.CheckedAt, check.Issues,
                 check.UnresolvedIssues, check.Incomplete, check.CheckFailed));
         }
-        return (configRevision, checks);
+        return (configRevision, checks, CustosEdition.IsLegacy ? null : tests);
     }
 
-    byte[] IMonitorHost.BuildConfigSnapshot(LinkState notes) => _config.BuildSnapshot(notes);
+#if CUSTOS_LINUX
+    private static bool LinuxDesktopSettings => MachineInfo.LinuxClient(ProgramManagedByPackage, File.Exists) is "desktop" or "cli_gui";
+#else
+    private const bool LinuxDesktopSettings = false;
+#endif
+
+    byte[] IMonitorHost.BuildConfigSnapshot(LinkState notes) => _config.BuildSnapshot(notes, LinuxDesktopSettings);
 
     RunProgressBody? IMonitorHost.Progress()
     {
@@ -407,6 +434,7 @@ internal sealed partial class AgentService : IMonitorHost
 
     Task<CommandOutcome?> IMonitorHost.ExecuteAsync(MonitorCommand command, CancellationToken cancellationToken) => command.Kind switch
     {
+        CommandKinds.TaskTest => Sync(() => RemoteTaskTest(command)),
         CommandKinds.TaskRun => Sync(() => RemoteRun(command)),
         CommandKinds.TaskStop => Sync(() => RemoteStop(command)),
         CommandKinds.TaskPause => Sync(() => RemotePause(command, paused: true)),
@@ -424,8 +452,9 @@ internal sealed partial class AgentService : IMonitorHost
 #if CUSTOS_LINUX
         CommandKinds.ApplicationAnalyze => RemoteAnalyzeAsync(command, cancellationToken),
         CommandKinds.WorkspaceList or CommandKinds.WorkspaceCheck or CommandKinds.WorkspaceHelper or CommandKinds.WorkspaceDatabase
-            or CommandKinds.WorkspaceApplication =>
+            or CommandKinds.WorkspaceApplication or CommandKinds.WorkspaceCloud or CommandKinds.WorkspaceSftp =>
             ExecuteWorkspaceAsync(command, cancellationToken),
+        CommandKinds.RestoreExport => MonitorRestoreExportAsync(command, cancellationToken),
         CommandKinds.RestoreList or CommandKinds.RestoreStart or CommandKinds.RestoreStatus or CommandKinds.RestoreStop =>
             Sync(() => ExecuteMonitorRestore(command, cancellationToken)),
 #endif
@@ -464,6 +493,33 @@ internal sealed partial class AgentService : IMonitorHost
     // ---- Commands (A.4) ----------------------------------------------------------------------------------------
 
     private static Task<CommandOutcome?> Sync(Func<CommandOutcome> action) => Task.FromResult<CommandOutcome?>(action());
+
+    private CommandOutcome RemoteTaskTest(MonitorCommand command)
+    {
+        var input = command.Payload;
+        if (_link?.CanStartTaskTest(command) != true || !SourceVolumesEnabled
+            || !Guid.TryParseExact(command.Id, "D", out var job) || job == Guid.Empty
+            || input.ValueKind != JsonValueKind.Object || input.EnumerateObject().Count() != 2
+            || !input.TryGetProperty("task_id", out var id) || id.ValueKind != JsonValueKind.String
+            || !Guid.TryParseExact(id.GetString(), "D", out var task) || task == Guid.Empty
+            || !input.TryGetProperty("task_revision", out var version) || version.ValueKind != JsonValueKind.Number
+            || !version.TryGetInt32(out int revision) || revision < 1)
+        {
+            return new(CommandStatuses.Rejected, null);
+        }
+        try
+        {
+            QueueTaskTest(task.ToString("D"), revision, command);
+            // Done means the request was accepted. Only a subsequent heartbeat
+            // with this command id and revision contains the actual result.
+            _link.TaskTestChanged();
+            return CommandOutcome.Done();
+        }
+        catch (AgentRequestException)
+        {
+            return new(CommandStatuses.Rejected, null);
+        }
+    }
 
     private CommandOutcome RemoteRun(MonitorCommand command)
     {
@@ -736,14 +792,30 @@ internal sealed partial class AgentService : IMonitorHost
             return CommandOutcome.Failed(Messages.Format(Messages.MonitorPayloadMissing, "settings"));
         }
 
+        // Older panels did not send a revision. A supplied revision must always match the current
+        // configuration under the same lock as the write, even if a local edit happened after delivery.
+        long? expected = null;
+        if (command.Payload.TryGetProperty("base_revision", out var revision))
+        {
+            if (revision.ValueKind != JsonValueKind.Number || !revision.TryGetInt64(out long value) || value < 0)
+            {
+                return CommandOutcome.Rejected(Messages.Format(Messages.MonitorPayloadMissing, "base_revision"));
+            }
+            expected = value;
+        }
+
         List<string> changed;
         try
         {
-            changed = _config.UpdateSettingsFromServer(settings);
+            changed = _config.UpdateSettingsFromServer(settings, expected, LinuxDesktopSettings);
+            if (changed.Count == 0)
+            {
+                return CommandOutcome.Rejected(Messages.NotAllowed);
+            }
         }
         catch (ConfigException ex)
         {
-            return CommandOutcome.Failed(ex.Message);
+            return ex.IsConflict ? CommandOutcome.Rejected(Messages.MonitorSettingsStale) : CommandOutcome.Failed(ex.Message);
         }
 
         ApplyLanguage();

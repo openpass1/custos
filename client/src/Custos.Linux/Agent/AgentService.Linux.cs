@@ -167,6 +167,7 @@ internal sealed partial class AgentService
 
     partial void AddPlatformState(AgentSnapshot snapshot)
     {
+        snapshot.ApplicationPresetSupported = true;
         bool stale;
         lock (_readinessLock)
         {

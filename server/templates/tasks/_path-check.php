@@ -2,14 +2,37 @@
 use Custos\Domain\Agents;
 use Custos\Domain\TaskEdits;
 use Custos\Domain\TaskForm;
+use Custos\Domain\TaskTests;
 
 $awaitingConfig = $isNew || $pending !== null;
 $check = $awaitingConfig ? null : Agents::pathCheck($agent, $task);
+$canTest = !$awaitingConfig && $editable && TaskTests::payload($agent, $task) !== null;
+$test = $canTest ? TaskTests::progress($agent, $task, $commands) : null;
+$busy = in_array($test['state'] ?? '', ['sending', 'queued', 'checking'], true);
 $inactive = !$approved || empty($task['enabled']) || !empty($task['deleted']);
 ?>
 <section class="panel">
-    <h2><?= e(t('task.paths.title')) ?></h2>
-    <?php if ($check === null): ?>
+    <h2><?= e(t($canTest ? 'task.test.title' : 'task.paths.title')) ?></h2>
+    <?php if ($canTest): ?>
+        <?php if (!$busy && $agent['online']): ?>
+            <form method="post" class="task-test" action="<?= e(url($taskUrl . '/test')) ?>">
+                <?= csrf_field() ?>
+                <input type="hidden" name="task_revision" value="<?= (int) $task['revision'] ?>">
+                <button class="secondary" type="submit"><?= icon('check') ?><?= e(t('task.test.action')) ?></button>
+            </form>
+            <p class="note"><?= e(t('task.test.hint')) ?></p>
+        <?php endif ?>
+        <?php if ($test !== null): ?>
+            <p role="status"><?= e(t('task.test.' . $test['state'])) ?>
+                <?php if (isset($test['selected_files'])): ?>
+                    <strong><?= e(t('task.test.selection', ['n' => $test['selected_files'], 'bytes' => fmt_bytes($test['selected_bytes'])])) ?></strong>
+                <?php endif ?>
+            </p>
+        <?php endif ?>
+    <?php endif ?>
+    <?php if ($test !== null && $test['state'] !== 'complete'): ?>
+        <?php if ($check !== null): ?><p class="note"><?= e(t('task.test.previous')) ?> <?= e(fmt_time($check['checked_at'])) ?></p><?php endif ?>
+    <?php elseif ($check === null): ?>
         <p class="note"><?php
             $message = match (true) {
                 $awaitingConfig => 'task.paths.confirm',
@@ -46,7 +69,7 @@ $inactive = !$approved || empty($task['enabled']) || !empty($task['deleted']);
         <?php if ($issues > 0 || $check['incomplete'] || $check['check_failed']): ?>
             <p class="note"><?= e(t('task.paths.journal')) ?></p>
         <?php endif ?>
-        <?php if ($remaining > 0 && $approved && empty($task['deleted']) && !TaskEdits::remoteEditOff($agent)): ?>
+        <?php if ($remaining > 0 && $approved && $editable && empty($task['deleted'])): ?>
             <a href="<?= e(url($taskUrl . '/edit')) ?>#task-destinations"><?= e(t('task.paths.edit')) ?></a>
         <?php endif ?>
     <?php endif ?>

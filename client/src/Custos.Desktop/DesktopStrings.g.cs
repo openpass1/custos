@@ -899,16 +899,52 @@ static partial class DesktopStrings
     /// <summary>Enter up to eight absolute folder paths. Omit variables and the root folder /.</summary>
     public static string ApplicationInvalidRoots => Get(nameof(ApplicationInvalidRoots));
 
-    /// <summary>Template task</summary>
+    /// <summary>Add a database and destination folders</summary>
+    public static string ApplicationPresetAdd => Get(nameof(ApplicationPresetAdd));
+
+    /// <summary>Preset name</summary>
+    public static string ApplicationPresetName => Get(nameof(ApplicationPresetName));
+
+    /// <summary>Select an existing preset or task after discovery. For a first backup, you can add a database and folders now.</summary>
+    public static string ApplicationPresetHint => Get(nameof(ApplicationPresetHint));
+
+    /// <summary>The service will check the local TCP database and test each folder for writes. The preset creates no task. ...</summary>
+    public static string ApplicationPresetInfo => Get(nameof(ApplicationPresetInfo));
+
+    /// <summary>Check and save preset</summary>
+    public static string ApplicationPresetSave => Get(nameof(ApplicationPresetSave));
+
+    /// <summary>Preset saved</summary>
+    public static string ApplicationPresetSaved => Get(nameof(ApplicationPresetSaved));
+
+    /// <summary>Choose or add an account.</summary>
+    public static string ApplicationPresetChooseAccount => Get(nameof(ApplicationPresetChooseAccount));
+
+    /// <summary>PostgreSQL and the default MariaDB or MySQL port require a saved account.</summary>
+    public static string ApplicationPresetAccount => Get(nameof(ApplicationPresetAccount));
+
+    /// <summary>Choose 1 to 16 existing local folders, one per line. Use full paths without links or variables.</summary>
+    public static string ApplicationPresetFolders => Get(nameof(ApplicationPresetFolders));
+
+    /// <summary>A preset or task already has that name.</summary>
+    public static string ApplicationPresetDuplicate => Get(nameof(ApplicationPresetDuplicate));
+
+    /// <summary>Enter the exact name of a single application database.</summary>
+    public static string ApplicationPresetDatabase => Get(nameof(ApplicationPresetDatabase));
+
+    /// <summary>Add a database and destination folders, or check access to an existing preset or task.</summary>
+    public static string ApplicationPresetRequired => Get(nameof(ApplicationPresetRequired));
+
+    /// <summary>Database and destinations</summary>
     public static string ApplicationTemplate => Get(nameof(ApplicationTemplate));
 
     /// <summary>Use a regular task with local destination folders and a database connection. You can select it at the next ...</summary>
     public static string ApplicationPrepare => Get(nameof(ApplicationPrepare));
 
-    /// <summary>The comparison uses the original template. You can update the plan only if its destinations stay the same.</summary>
+    /// <summary>The comparison uses the original settings. An update must keep all destinations.</summary>
     public static string ApplicationKeepTemplate => Get(nameof(ApplicationKeepTemplate));
 
-    /// <summary>2 of 3 · Application and template</summary>
+    /// <summary>2 of 3 · Application and backup settings</summary>
     public static string ApplicationSelect => Get(nameof(ApplicationSelect));
 
     /// <summary>Review plan</summary>
@@ -926,7 +962,7 @@ static partial class DesktopStrings
     /// <summary>No suitable template. Create a regular task with local destinations and a database connection first.</summary>
     public static string ApplicationNoTemplate => Get(nameof(ApplicationNoTemplate));
 
-    /// <summary>This task cannot be reviewed here. Check that the template still exists and the plan was approved on this c...</summary>
+    /// <summary>Check that the original preset or task still exists and the plan was approved on this computer.</summary>
     public static string ApplicationNotLocal => Get(nameof(ApplicationNotLocal));
 
     /// <summary>Action</summary>
@@ -947,10 +983,10 @@ static partial class DesktopStrings
     /// <summary>The agent needs to check this installation. Review the plan before saving.</summary>
     public static string ApplicationUnverified => Get(nameof(ApplicationUnverified));
 
-    /// <summary>Select a template task</summary>
+    /// <summary>Choose a preset or task</summary>
     public static string ApplicationChooseTemplate => Get(nameof(ApplicationChooseTemplate));
 
-    /// <summary>The profile selects sources. Only the template supplies destinations and database access. The original task...</summary>
+    /// <summary>A local preset or regular task supplies the database connection and destinations. The profile cannot change...</summary>
     public static string ApplicationTemplateHint => Get(nameof(ApplicationTemplateHint));
 
     /// <summary>Use a name without control characters, up to 160 UTF-8 bytes.</summary>
@@ -1052,10 +1088,10 @@ static partial class DesktopStrings
     /// <summary>The service is busy. Try again when the current check or backup finishes.</summary>
     public static string ApplicationBusy => Get(nameof(ApplicationBusy));
 
-    /// <summary>Database check failed. Verify the server, database and account in the template.</summary>
+    /// <summary>Database check failed. Verify the server, tools, database and account.</summary>
     public static string ApplicationDatabaseError => Get(nameof(ApplicationDatabaseError));
 
-    /// <summary>Check the template’s destination folders. An update must keep all previously approved destinations.</summary>
+    /// <summary>Check the destination folders and write access. An update must keep all approved destinations.</summary>
     public static string ApplicationStorageError => Get(nameof(ApplicationStorageError));
 
     /// <summary>Check that the local service is up to date and the installation and its profile are available.</summary>

@@ -156,8 +156,36 @@ internal static class ApplicationWizardCheck
         {
             Action = "save", Confirmation = plan.Confirmation,
         };
-        Console.WriteLine($"Application wizard: inputs={valid}, create and confirm only once={create}, comparison and expiry={update}, refused or incomplete={blocked}.");
-        return valid && create && update && blocked;
+        using var monitor = new ServiceMonitor();
+        ApplicationPresetRequest? added = null;
+        var preset = template with { Revision = 1 };
+        dialog = new ApplicationWizardDialog(null, Send, presetContext: new EditorContext(monitor), addPreset: request =>
+        {
+            added = request;
+            return Task.FromResult(new ApplicationPresetResult(true) { Presets = [preset] });
+        });
+        discovery = discovery with { Templates = [other, preset], Sites = [site], Tasks = [] };
+        dialog.Show();
+        Program.Pump();
+        dialog.Items.OfType<ButtonItem>().Single().Press();
+        Program.Pump();
+        var fields = dialog.Items.OfType<TextItem>().ToArray();
+        fields.Single(f => f.Label == DesktopStrings.ApplicationPresetName).Text = preset.Name;
+        fields.Single(f => f.Label == DesktopStrings.ApplicationDb).Text = "shop";
+        fields.Single(f => f.Label == Strings.PageDestinations).Text = "/srv/backup/one\n/srv/backup/two";
+        Click(dialog, DesktopStrings.ApplicationPresetSave);
+        bool setup = added is null;
+        dialog.Items.OfType<RowItem>().SelectMany(r => r.Items).OfType<NumberItem>().Single().Text = "3411";
+        Program.Pump();
+        capture(dialog, "CUSTOS-6.7-desktop-preset");
+        Click(dialog, DesktopStrings.ApplicationPresetSave);
+        setup &= added is { Action: "add", Spec: { Database: "shop", Port: 3411, Host: "127.0.0.1",
+            Folders: ["/srv/backup/one", "/srv/backup/two"], AccountId: null } };
+        Click(dialog, DesktopStrings.ApplicationFind);
+        setup &= dialog.Items.OfType<ChoiceItem>().Single(c => c.Label == DesktopStrings.ApplicationTemplate).Selected == 2;
+        dialog.Close();
+        Console.WriteLine($"Application wizard: inputs={valid}, create and confirm only once={create}, comparison and expiry={update}, refused or incomplete={blocked}, first preset={setup}.");
+        return valid && create && update && blocked && setup;
     }
 
     private static void Click(Window window, string label)

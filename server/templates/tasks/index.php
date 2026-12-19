@@ -54,7 +54,7 @@ $dots = ['' => '', 'bad' => 'bad', 'warning' => 'warn', 'running' => 'info', 'ot
                         <?php
                         $agent = $task['agent'];
                         $check = ApplicationTasks::check($agent, $task);
-                        $summary = task_summary($task['def'], $check);
+                        $summary = task_summary($task['def'], $check, $agent);
                         $running = in_array($task['status'], ['running', 'paused'], true);
                         $search = mb_strtolower(implode(' ', [$task['name'], $agent['name'], $agent['hostname'], (string) $agent['group_name']]));
                         ?>

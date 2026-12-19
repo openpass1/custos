@@ -60,7 +60,9 @@ $post = function (string $action, string $label, string $class, ?string $iconNam
             <?= $post('delete', t('agents.action.reject'), 'danger', null, t('agents.confirm.reject', ['name' => $name])) ?>
         <?php else: ?>
             <?php if ($approved): ?>
-                <?php if (TaskEdits::remoteEditOff($agent)): ?>
+                <?php if (!ordinary_controls($agent)): ?>
+                    <span class="note"><?= e(t($securePanel ? 'caps.pending' : 'workspace.https')) ?></span>
+                <?php elseif (TaskEdits::remoteEditOff($agent)): ?>
                     <span class="note"><?= e(t('tasks.read_only')) ?></span>
                 <?php else: ?>
                     <a class="button-link primary" href="<?= e(url($base . '/tasks/new')) ?>"><?= icon('plus') ?><?= e(t('agent.action.add_task')) ?></a>
@@ -166,6 +168,15 @@ $post = function (string $action, string $label, string $class, ?string $iconNam
         <dt><?= e(t('agent.config')) ?></dt>
         <dd><?= $agent['config_revision'] === null ? e(t('agent.config.none'))
                 : e(t('agent.config.revision', ['n' => $agent['config_revision'], 'time' => fmt_time($agent['config_received_at'])])) ?></dd>
+        <?php $policy = \Custos\Domain\ServiceSettings::values($agent); ?>
+        <?php if ($approved && ordinary_controls($agent) && isset($policy['log_retention_days'])): ?>
+            <dt><?= e(t('agent_settings.retention')) ?></dt>
+            <dd><a href="<?= e(url($base . '/settings')) ?>#service-retention"><?= e(t('task.rotation.logs', ['days' => $policy['log_retention_days']])) ?></a>
+                <?php if (isset($policy['history_retention_days'])): ?>
+                    · <?= e(t('agent_settings.history_days', ['days' => $policy['history_retention_days']])) ?>
+                <?php endif ?>
+            </dd>
+        <?php endif ?>
     </dl>
     <?php if ($replaces !== null && !$pending): ?>
         <p class="note"><?= e(t('agents.rereg', ['name' => Agents::name($replaces)])) ?>
@@ -189,6 +200,9 @@ $post = function (string $action, string $label, string $class, ?string $iconNam
         </div>
     <?php endif ?>
 </details>
+<?php if ($approved): ?>
+    <?php include __DIR__ . '/_capabilities.php' ?>
+<?php endif ?>
 </div>
 
 <?php extract($state); ?>

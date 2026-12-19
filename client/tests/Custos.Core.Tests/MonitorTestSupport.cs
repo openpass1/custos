@@ -248,6 +248,8 @@ internal sealed class FakeMonitorHost : IMonitorHost
 
     public bool WorkspaceRevoked { get; set; }
 
+    public string? RestoreExport { get; set; }
+
     public HeartbeatRun? Running { get; set; }
 
     public List<string> Queue { get; set; } = [];
@@ -288,6 +290,7 @@ internal sealed class FakeMonitorHost : IMonitorHost
         TaskPathChecks = TaskPathChecks,
         Workspace = Workspace,
         WorkspaceRevoked = WorkspaceRevoked,
+        RestoreExport = RestoreExport,
         ApplicationChecks = ApplicationChecks,
         ProfileTaskIds = ProfileTaskIds,
         Running = Running,

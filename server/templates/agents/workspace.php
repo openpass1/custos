@@ -7,6 +7,7 @@ use Custos\Infra\Time;
 
 $machine = '/agents/' . $agent['id'];
 $base = $machine . '/workspace';
+$detail = $database || $application || $cloud || $sftp;
 $hidden = static fn(string $key, string $value): string =>
     '<input type="hidden" name="' . e($key) . '" value="' . e($value) . '">';
 $start = static function (string $action, array $fields = [], string $layout = 'inline') use ($base, $access, $hidden): string {
@@ -39,7 +40,7 @@ $state = static function (array $row) use ($online): string {
 ?>
 <p class="crumbs"><a href="<?= e(url('/agents')) ?>"><?= e(t('agents.title')) ?></a> ›
     <a href="<?= e(url($machine)) ?>"><?= e(Agents::name($agent)) ?></a>
-    <?php if ($database || $application): ?> › <a href="<?= e(url($base)) ?>"><?= e(t('workspace.title')) ?></a><?php endif ?></p>
+    <?php if ($detail): ?> › <a href="<?= e(url($base)) ?>"><?= e(t('workspace.title')) ?></a><?php endif ?></p>
 <div class="page-head">
     <h1><?= e($title) ?></h1>
     <div class="page-tools">
@@ -66,7 +67,7 @@ $state = static function (array $row) use ($online): string {
         <p><?= e(t('workspace.install_hint')) ?></p>
         <a class="button-link" href="<?= e(url('/install', ['tab' => 'linux'])) ?>"><?= e(t('nav.install')) ?></a>
     </section>
-<?php elseif (!$database && !$application): ?>
+<?php elseif (!$detail): ?>
     <div class="panel workspace-rights" data-part="rights">
         <strong><?= e(t($access['owner'] ? 'workspace.owner' : 'workspace.mine')) ?></strong>
         <?php foreach (Workspace::RIGHTS as $ability): ?>
@@ -110,6 +111,10 @@ $state = static function (array $row) use ($online): string {
                         <?php $reply = $data['database']; include __DIR__ . '/_workspace-database.php'; ?>
                     <?php elseif ($application): ?>
                         <?php $reply = $data['application']; include __DIR__ . '/_workspace-application.php'; ?>
+                    <?php elseif ($cloud): ?>
+                        <?php $reply = $data['cloud']; include __DIR__ . '/_workspace-cloud.php'; ?>
+                    <?php elseif ($sftp): ?>
+                        <?php $reply = $data['sftp']; include __DIR__ . '/_workspace-sftp.php'; ?>
                     <?php else: ?>
                         <?php $reply = $data['helper']; include __DIR__ . '/_workspace-helper.php'; ?>
                     <?php endif ?>
@@ -136,18 +141,32 @@ $state = static function (array $row) use ($online): string {
                         <?= $start('appdiscover') ?><?= $submit('appdiscover', 'small secondary', t('workspace.app_refresh')) ?>
                     </div>
                 <?php endif ?>
+                <?php if ($cloud && !in_array($operation['status'], ['queued', 'delivered'], true)): ?>
+                    <div class="buttons">
+                        <?= $start('cloudlist') ?><?= $submit('cloudlist', 'small secondary') ?>
+                        <a href="<?= e(url($machine . '/tasks/new')) ?>"><?= e(t('workspace.cloud_task')) ?></a>
+                    </div>
+                <?php endif ?>
+                <?php if ($sftp && !in_array($operation['status'], ['queued', 'delivered'], true)): ?>
+                    <div class="buttons">
+                        <?= $start('sftplist') ?><?= $submit('sftplist', 'small secondary') ?>
+                        <?php if (isset($operation['payload']['sftp']['task_id'])): ?>
+                            <a href="<?= e(url($machine . '/tasks/' . $operation['payload']['sftp']['task_id'])) ?>#sftp"><?= e(t('workspace.open_task')) ?></a>
+                        <?php endif ?>
+                    </div>
+                <?php endif ?>
             </section>
         <?php endif ?>
     </div>
 
-    <?php if (!$application && !$database && $rights['application']): ?>
+    <?php if (!$detail && $rights['application']): ?>
         <section class="panel">
             <h2><?= e(t('workspace.app_title')) ?></h2>
             <p class="hint"><?= e(t('workspace.app_intro')) ?></p>
             <?= $start('appdiscover') ?><?= $submit('appdiscover', '') ?>
         </section>
     <?php endif ?>
-    <?php if (!$application && $rights['database']): ?>
+    <?php if (!$application && !$cloud && !$sftp && $rights['database']): ?>
     <div data-part="database-tasks">
     <?php if (!$database || $databaseTasks): ?>
     <section class="panel" id="database">
@@ -183,10 +202,10 @@ $state = static function (array $row) use ($online): string {
     </section>
     <?php endif ?>
     </div>
-    <?php elseif (!$application && $access['owner']): ?>
+    <?php elseif (!$application && !$cloud && !$sftp && $access['owner']): ?>
         <p class="hint"><?= e(t('workspace.db_off')) ?></p>
     <?php endif ?>
-    <?php if (!$database && !$application): ?>
+    <?php if (!$detail): ?>
     <div class="workspace-grid">
         <?php if ($rights['browse']): ?>
             <section class="panel">
@@ -209,6 +228,17 @@ $state = static function (array $row) use ($online): string {
                 <label><?= e(t('workspace.destination')) ?> <input name="path" type="text" required maxlength="1024" placeholder="/srv/backup"></label>
                 <?= $submit('check') ?>
             </section>
+        <?php endif ?>
+        <?php if ($access['owner']): ?>
+            <?php foreach (['cloud', 'sftp'] as $feature): ?>
+                <section class="panel" id="<?= e($feature) ?>">
+                    <h2><?= e(t('workspace.' . $feature . '_title')) ?></h2>
+                    <p class="hint"><?= e(t('workspace.' . $feature . ($rights[$feature] ? '_hint' : '_off'))) ?></p>
+                    <?php if ($rights[$feature]): ?>
+                        <?= $start($feature . 'list') ?><?= $submit($feature . 'list', 'secondary') ?>
+                    <?php endif ?>
+                </section>
+            <?php endforeach ?>
         <?php endif ?>
     </div>
     <?php if ($rights['helper']): ?>

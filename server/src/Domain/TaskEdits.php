@@ -177,7 +177,11 @@ final class TaskEdits
      */
     public function updateSettings(array $agent, array $changes, array $user): string
     {
-        return $this->commands->queue($agent['id'], 'settings.update', ['settings' => self::object($changes)], $user);
+        $payload = ['settings' => self::object($changes)];
+        if (isset($agent['config_revision'])) {
+            $payload['base_revision'] = (int) $agent['config_revision'];
+        }
+        return $this->commands->queue($agent['id'], 'settings.update', $payload, $user);
     }
 
     /** Versions of a task, newest first. */

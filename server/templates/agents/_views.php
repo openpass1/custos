@@ -18,7 +18,7 @@ use Custos\Domain\TaskEdits;
     <?php else: ?>
         <div data-part="create-task">
             <?php
-            $editable = array_filter($agents, static fn($a) => $a['status'] === 'approved' && !TaskEdits::remoteEditOff($a));
+            $editable = array_filter($agents, static fn($a) => $a['status'] === 'approved' && ordinary_controls($a) && !TaskEdits::remoteEditOff($a));
             usort($editable, static fn($a, $b) => strnatcasecmp($a['name'], $b['name']));
             ?>
             <?php if ($editable !== []): ?>

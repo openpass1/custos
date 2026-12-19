@@ -92,7 +92,7 @@ internal static partial class WorkspaceFiles
                 {
                     // Resolve a name exactly once, at local enrollment only. Even a
                     // later task with the same name cannot inherit the permission.
-                    index ??= config.GetTasks();
+                    index ??= [.. config.GetTasks(), .. ApplicationPresets.All().Select(p => p.Template())];
                     if (index.Where(t => t.Name == selector).Take(2).ToArray() is not [var match])
                     {
                         return null;
@@ -126,12 +126,17 @@ internal static partial class WorkspaceFiles
 
     private static WorkspaceTemplate? PinTemplate(WorkspaceGrant grant, MountTable mounts, ConfigStore config, string id)
     {
-        if (config.GetTask(id) is not { } task || task.Id != id || !AgentService.WizardTemplate(task, null))
+        if (ApplicationPresets.Resolve(config, id, out var preset) is not { } task
+            || task.Id != id || !AgentService.WizardTemplate(task, null))
         {
             return null;
         }
 
         var digest = new StringBuilder(JsonSerializer.Serialize(task, ConfigJsonContext.Default.TaskDefinition));
+        if (preset is not null)
+        {
+            digest.Append('\0').Append(preset);
+        }
         foreach (var server in task.DbServers)
         {
             if (server.CredentialId is { } account)
@@ -154,6 +159,20 @@ internal static partial class WorkspaceFiles
             digest.Append('\0').Append(ApplicationIdentity(handle, identity));
         }
         return new WorkspaceTemplate(id, task.Revision, Hash(digest.ToString()));
+    }
+
+    internal static string? PresetFolder(string path, bool testWrite = false)
+    {
+        try
+        {
+            using var handle = Pin(MountTable.Read(), path, path, null, out string identity);
+            return testWrite && Probe(handle, "", path, identity).Status != CommandStatuses.Done
+                ? null : ApplicationIdentity(handle, identity);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return null;
+        }
     }
 
     // Inode numbers can be reused after deletion. Include creation time on filesystems

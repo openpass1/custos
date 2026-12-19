@@ -193,6 +193,12 @@ public sealed class CloudTests : IDisposable
         using var store = (CloudStore)_platform.OpenStore(destination);
         Assert.Equal(new StoreSpace(2_000_000_000, 1_500_000_000), store.GetSpace(store.Root));
         Assert.Equal(name, store.AccountName());
+        Assert.Equal(kind switch
+        {
+            TestDestinations.GDrive => "google-user-id",
+            TestDestinations.YaDisk => "123456789",
+            _ => "dbid:account",
+        }, store.AccountSubject);
         Assert.Equal(CloudStore.LabelOf(destination.Kind, destination.Path), store.Label);
         Assert.StartsWith(CloudService.NameOf(destination.Kind) + ": " + CloudService.AppFolderOf(destination.Kind) + "/office/", store.Label, StringComparison.Ordinal);
     }

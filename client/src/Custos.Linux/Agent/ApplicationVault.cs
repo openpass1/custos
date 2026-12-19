@@ -23,6 +23,7 @@ internal sealed record ApprovalInput(ApplicationRequest Request, string Fingerpr
     public string[]? WizardSources { get; init; }
     public string? WorkspaceRevision { get; init; }
     public string? ReviewScope { get; init; }
+    public string? PresetDigest { get; init; }
 
     internal string Sign() => KeyFileProtector.SignPlan(JsonSerializer.SerializeToUtf8Bytes(this, ApprovalJson.Default.ApprovalInput));
 }
@@ -46,6 +47,7 @@ internal sealed record ApprovedApplication(ApprovalInput Input, TaskDefinition T
     {
         if (!ApplicationChecks.Matches(task, Status) || Status.Remote != Input.Request.Remote
             || Status.Destinations.Count != task.Destinations.Count || !Input.Request.IsValid()
+            || Input.Request.Preset != (Input.PresetDigest is not null)
             || ApplicationTargets.FromLocal(Input.Destinations) is not { } allowed
             || !allowed.Matches(Input.Destinations) || !allowed.Matches(Template.Destinations) || !allowed.Matches(task.Destinations)
             || Template.DbServers.Count != (ProfileCatalog.IsStrict(Input.Request.Kind) ? 0 : 1)

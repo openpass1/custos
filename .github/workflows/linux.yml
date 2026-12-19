@@ -197,7 +197,11 @@ jobs:
           CUSTOS_PANEL_PROTOCOL: ${{ github.workspace }}/server/src/Domain/WorkspaceProtocol.php
         run: |
           php -r 'exit(extension_loaded("mbstring") ? 0 : 1);'
-          dotnet tests/Custos.Linux.Tests/bin/Release/net11.0/Custos.Linux.Tests.dll -class Custos.Linux.Tests.WorkspaceHelperTests -class Custos.Linux.Tests.WorkspaceDatabaseTests -failSkips
+          dotnet tests/Custos.Linux.Tests/bin/Release/net11.0/Custos.Linux.Tests.dll -class Custos.Linux.Tests.WorkspaceHelperTests -class Custos.Linux.Tests.WorkspaceDatabaseTests -class Custos.Linux.Tests.WorkspaceSftpTests -class Custos.Linux.Tests.WorkspaceCloudTests -failSkips
+
+          CUSTOS_PANEL_PRESET_LAB=1 dotnet tests/Custos.Linux.Tests/bin/Release/net11.0/Custos.Linux.Tests.dll -class Custos.Linux.Tests.ApplicationPresetPanelTests -failSkips
+          CUSTOS_PANEL_SFTP_LAB=1 dotnet tests/Custos.Linux.Tests/bin/Release/net11.0/Custos.Linux.Tests.dll -class Custos.Linux.Tests.WorkspaceSftpLabTests -failSkips
+          CUSTOS_PANEL_TASK_LAB=1 dotnet tests/Custos.Linux.Tests/bin/Release/net11.0/Custos.Linux.Tests.dll -class Custos.Linux.Tests.PanelTaskTestTests -failSkips
 
       # As root the service mounts, and makes snapshots of volumes on loop disks: these tests must not be skipped here.
       - name: Test the agent as root

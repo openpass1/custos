@@ -909,17 +909,53 @@
   <data name="ApplicationInvalidRoots" xml:space="preserve">
     <value>Укажите до восьми полных путей к папкам без переменных. Корневой каталог / выбрать нельзя.</value>
   </data>
+  <data name="ApplicationPresetAdd" xml:space="preserve">
+    <value>Добавить базу и папки назначения</value>
+  </data>
+  <data name="ApplicationPresetName" xml:space="preserve">
+    <value>Название набора</value>
+  </data>
+  <data name="ApplicationPresetHint" xml:space="preserve">
+    <value>После поиска выберите готовый набор или задание. Для первой копии можно сразу добавить базу и папки.</value>
+  </data>
+  <data name="ApplicationPresetInfo" xml:space="preserve">
+    <value>Служба проверит локальную базу по TCP и запись в каждую папку. Набор не создаёт задание. Копии с этим набором запускаются вручную.</value>
+  </data>
+  <data name="ApplicationPresetSave" xml:space="preserve">
+    <value>Проверить и сохранить набор</value>
+  </data>
+  <data name="ApplicationPresetSaved" xml:space="preserve">
+    <value>Набор сохранён</value>
+  </data>
+  <data name="ApplicationPresetChooseAccount" xml:space="preserve">
+    <value>Выберите или добавьте учётную запись.</value>
+  </data>
+  <data name="ApplicationPresetAccount" xml:space="preserve">
+    <value>Для PostgreSQL и стандартного порта MariaDB или MySQL нужна сохранённая учётная запись.</value>
+  </data>
+  <data name="ApplicationPresetFolders" xml:space="preserve">
+    <value>Выберите от 1 до 16 существующих локальных папок, по одной в строке. Нужны полные пути без ссылок и переменных.</value>
+  </data>
+  <data name="ApplicationPresetDuplicate" xml:space="preserve">
+    <value>Так уже называется набор или задание.</value>
+  </data>
+  <data name="ApplicationPresetDatabase" xml:space="preserve">
+    <value>Введите точное имя одной базы приложения.</value>
+  </data>
+  <data name="ApplicationPresetRequired" xml:space="preserve">
+    <value>Добавьте базу и папки назначения или проверьте доступ к готовому набору или заданию.</value>
+  </data>
   <data name="ApplicationTemplate" xml:space="preserve">
-    <value>Задание-шаблон</value>
+    <value>База и назначения</value>
   </data>
   <data name="ApplicationPrepare" xml:space="preserve">
     <value>Подготовьте обычное задание с локальными папками назначения и подключением к базе данных. Вы сможете выбрать его на следующем шаге.</value>
   </data>
   <data name="ApplicationKeepTemplate" xml:space="preserve">
-    <value>Для сверки используется исходный шаблон. Обновить план можно только при сохранении прежних назначений.</value>
+    <value>Для сверки используются исходные настройки. При обновлении нужно сохранить все назначения.</value>
   </data>
   <data name="ApplicationSelect" xml:space="preserve">
-    <value>2 из 3 · Приложение и шаблон</value>
+    <value>2 из 3 · Приложение и параметры копии</value>
   </data>
   <data name="ApplicationPreview" xml:space="preserve">
     <value>Проверить план</value>
@@ -937,7 +973,7 @@
     <value>Нет подходящего шаблона. Сначала создайте обычное задание с локальными назначениями и подключением к базе данных.</value>
   </data>
   <data name="ApplicationNotLocal" xml:space="preserve">
-    <value>Задание недоступно для локальной сверки. Убедитесь, что шаблон сохранился и план утвердили на этом компьютере.</value>
+    <value>Проверьте, что исходный набор или задание сохранились и план утвердили на этом компьютере.</value>
   </data>
   <data name="ApplicationAction" xml:space="preserve">
     <value>Действие</value>
@@ -958,10 +994,10 @@
     <value>Службе нужно проверить установку. Сверьте план перед сохранением.</value>
   </data>
   <data name="ApplicationChooseTemplate" xml:space="preserve">
-    <value>Выберите задание-шаблон</value>
+    <value>Выберите набор или задание</value>
   </data>
   <data name="ApplicationTemplateHint" xml:space="preserve">
-    <value>Профиль определяет источники. Назначения и доступ к базе берутся только из шаблона. Сам шаблон останется без изменений.</value>
+    <value>Подключение к базе и назначения берутся из локального набора или обычного задания. Профиль не может их изменить.</value>
   </data>
   <data name="ApplicationInvalidName" xml:space="preserve">
     <value>Укажите название без управляющих символов, до 160 байт в UTF-8.</value>
@@ -997,7 +1033,7 @@
     <value>Было {0}   /   Стало {1}</value>
   </data>
   <data name="ApplicationTargets" xml:space="preserve">
-    <value>Назначения из задания «{0}»</value>
+    <value>Назначения из «{0}»</value>
   </data>
   <data name="ApplicationPreviousProfile" xml:space="preserve">
     <value>Прежний профиль · редакция {0} · SHA-256</value>
@@ -1063,10 +1099,10 @@
     <value>Служба занята. Повторите попытку после завершения проверки или копирования.</value>
   </data>
   <data name="ApplicationDatabaseError" xml:space="preserve">
-    <value>Проверка базы не прошла. Сверьте сервер, базу и учётную запись в шаблоне.</value>
+    <value>Проверка базы не прошла. Сверьте сервер, утилиты, базу и учётную запись.</value>
   </data>
   <data name="ApplicationStorageError" xml:space="preserve">
-    <value>Проверьте папки назначения в шаблоне. При обновлении должны сохраниться все ранее утверждённые назначения.</value>
+    <value>Проверьте папки назначения и право на запись. При обновлении должны сохраниться все утверждённые назначения.</value>
   </data>
   <data name="ApplicationUnavailable" xml:space="preserve">
     <value>Проверьте версию локальной службы, доступность установки и её профиля.</value>

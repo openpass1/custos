@@ -70,18 +70,31 @@ internal sealed class WorkspaceLabPanel
         return result;
     }
 
-    internal async Task VerifyRevokedAsync(ApplicationWizardRequest request)
+    internal async Task VerifyRevokedAsync(ApplicationWizardRequest request, string reason = "not_allowed")
     {
         var body = await SendApplicationAsync(request, CommandStatuses.Rejected);
-        Assert.Equal("not_allowed", body["workspace"]!["code"]!.GetValue<string>());
+        Assert.Equal(reason, body["workspace"]!["code"]!.GetValue<string>());
         Assert.Null(body["workspace"]!["application"]);
     }
 
     internal async Task<JsonNode> RestoreAsync(string kind, object request) => (await SendAsync(kind, request))["restore"]!;
 
-    private async Task<JsonNode> SendAsync(string kind, object payload, string status = CommandStatuses.Done)
+    internal async Task<JsonNode> SftpAsync(object request, string? operationId = null, string? error = null)
     {
-        string id = Guid.NewGuid().ToString("D");
+        var sftp = JsonSerializer.SerializeToNode(request)!.AsObject();
+        sftp["operator_id"] = new string('a', 64);
+        var body = await SendAsync(CommandKinds.WorkspaceSftp, new { revision = _revision, sftp },
+            error is null ? CommandStatuses.Done : CommandStatuses.Failed, operationId);
+        Assert.Equal(_revision, body["workspace"]!["revision"]!.GetValue<string>());
+        var result = body["workspace"]!["sftp"]!;
+        Assert.Equal(error, result["code"]?.GetValue<string>());
+        Assert.Equal(error is null, result["ok"]!.GetValue<bool>());
+        return result;
+    }
+
+    private async Task<JsonNode> SendAsync(string kind, object payload, string status = CommandStatuses.Done, string? operationId = null)
+    {
+        string id = operationId ?? Guid.NewGuid().ToString("D");
         _commands.Enqueue(new MonitorCommand
         {
             Id = id, Kind = kind, WorkspaceRevision = _revision, Payload = JsonSerializer.SerializeToElement(payload),
