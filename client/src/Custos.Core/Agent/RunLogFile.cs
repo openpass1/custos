@@ -200,15 +200,14 @@ public sealed class RunLogFile : IRunLog, IDisposable
         int moved = 0;
         foreach (var file in root.EnumerateFiles("*.log", LocalEntries).ToList())
         {
-            if (file.Name.Length < 11 || file.Name[10] != ' '
-                || !DateTime.TryParseExact(file.Name.AsSpan(0, 10), "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var day))
+            if (!IsRunName(file.Name))
             {
                 continue;
             }
 
             try
             {
-                string month = System.IO.Path.Combine(folder, day.ToString(MonthFormat, CultureInfo.InvariantCulture));
+                string month = System.IO.Path.Combine(folder, file.Name[..7]);
                 string target = System.IO.Path.Combine(month, file.Name);
                 if (new DirectoryInfo(month).LinkTarget is not null || File.Exists(target))
                 {

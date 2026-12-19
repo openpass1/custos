@@ -95,6 +95,7 @@ public sealed class LogFilesTests : IDisposable
         _temp.WriteFile("runs/2026-05-01 10-00-00 Docs 11111111.log", "old", now.AddDays(-198));
         _temp.WriteFile("runs/2026-11-14 10-00-00 Docs 22222222.log", "new", now.AddDays(-1));
         _temp.WriteFile("runs/notes.log", "not a run", now);
+        string datedNote = _temp.WriteFile("runs/2026-05-01 maintenance.log", "not a run either", now.AddDays(-198));
         _temp.WriteFile("runs/2026-11/2026-11-14 10-00-00 Docs 22222222.log", "already there", now);
 
         Assert.Equal(1, RunLogFile.MoveToMonthFolders(folder));
@@ -108,6 +109,7 @@ public sealed class LogFilesTests : IDisposable
 
         int deleted = RunLogFile.DeleteOld(folder, new DateTimeOffset(now.AddDays(-180)));
         Assert.Equal(1, deleted);
+        Assert.True(File.Exists(datedNote));
         Assert.False(Directory.Exists(Path.Combine(folder, "2026-05")));
         Assert.True(Directory.Exists(Path.Combine(folder, "2026-11")));
     }
