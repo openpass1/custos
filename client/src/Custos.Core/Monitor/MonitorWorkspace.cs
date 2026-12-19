@@ -8,21 +8,34 @@ namespace Custos.Core.Monitor;
 /// <summary>Local permission only. Never projected into the task configuration or heartbeat.</summary>
 public sealed record WorkspaceGrant(string Nonce, string Url, string Fingerprint, bool Helper, List<WorkspaceAnchor> Roots, bool Revoked = false,
     // Preserve the serialized bytes (and thus the permission revision) of every existing grant.
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool Database = false)
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool Database = false,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] WorkspaceApplicationGrant? Application = null)
 {
     // Missing edit permission or a lost signing key must not downgrade an enrolled machine to unrestricted A.4.
-    public WorkspaceGrant Suspend() => this with { Roots = [], Helper = false, Database = false, Revoked = false };
+    public WorkspaceGrant Suspend() => this with { Roots = [], Helper = false, Database = false, Application = null, Revoked = false };
 
     internal bool Equivalent(WorkspaceGrant other) => Revoked == other.Revoked && Helper == other.Helper && Database == other.Database
         && Fingerprint == other.Fingerprint && MonitorClient.HaveSameServerUrl(Url, other.Url)
-        && Roots is not null && other.Roots is not null && Roots.SequenceEqual(other.Roots);
+        && Roots is not null && other.Roots is not null && Roots.SequenceEqual(other.Roots)
+        && (Application is null ? other.Application is null : Application.Equivalent(other.Application));
 }
 
 public sealed record WorkspaceAnchor(string Path, string Identity);
 
+/// <summary>Source anchors are read-only and never enter the storage browser. Only local task
+/// digests are retained, never copies of credentials or database connection parameters.</summary>
+public sealed record WorkspaceApplicationGrant(List<WorkspaceAnchor> Roots, List<WorkspaceTemplate> Templates)
+{
+    internal bool Equivalent(WorkspaceApplicationGrant? other) => other is { Roots: not null, Templates: not null }
+        && Roots is not null && Templates is not null && Roots.SequenceEqual(other.Roots) && Templates.SequenceEqual(other.Templates);
+}
+
+public sealed record WorkspaceTemplate(string Id, int Revision, string Digest);
+
 /// <summary>Approved capabilities, bound to this installation, panel identity and local permission revision.</summary>
 public sealed record WorkspaceCapabilities(int Version, string Revision, bool Browse, bool Check, bool Helper,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool Database = false)
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool Database = false,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool Application = false)
 {
     public bool Allows(string kind) => Version == 1 && kind switch
     {
@@ -30,6 +43,7 @@ public sealed record WorkspaceCapabilities(int Version, string Revision, bool Br
         CommandKinds.WorkspaceCheck => Check,
         CommandKinds.WorkspaceHelper => Helper,
         CommandKinds.WorkspaceDatabase => Database,
+        CommandKinds.WorkspaceApplication => Application,
         _ => false,
     };
 }
@@ -85,4 +99,7 @@ public sealed class WorkspaceResult
 
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public JsonElement? Database { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public JsonElement? Application { get; init; }
 }

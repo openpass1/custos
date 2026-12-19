@@ -347,10 +347,12 @@ public sealed class ServerLink : IDisposable
                 AgentId = state.AgentId,
                 HasCode = state.RegistrationCodeDpapi is not null,
                 WorkspaceDatabaseSupported = CustosEdition.IsLinux,
+                WorkspaceApplicationSupported = CustosEdition.IsLinux,
+                WorkspaceApplicationGranted = state.Workspace is { Revoked: false, Roots.Count: > 0, Application: not null },
                 WorkspaceMode = state.Workspace switch
                 {
                     null => null,
-                    { Revoked: true, Helper: false, Database: false, Roots.Count: 0 } => "off",
+                    { Revoked: true, Helper: false, Database: false, Application: null, Roots.Count: 0 } => "off",
                     { Revoked: false, Roots.Count: > 0 } grant => ServerLinkInfo.GrantedMode(grant.Helper, grant.Database),
                     _ => "suspended",
                 },

@@ -21,7 +21,19 @@ $profile = $supported && $reference['version'] === ApplicationTasks::PROFILE_VER
     <?php elseif ($check['reason'] !== null): ?>
         <p><?= e(t('application.reason.' . $check['reason'])) ?></p>
     <?php endif ?>
-    <?php if ($profile): ?>
+    <?php if (!empty($workspace['rights']['application']) && $supported && !$carbonio
+        && ($reference['capture'] ?? '') !== 'lvm' && empty($task['deleted'])): ?>
+        <p><?= e(t($profile ? 'workspace.app_profile_task' : 'workspace.app_compare_hint')) ?></p>
+        <form method="post" action="<?= e(url('/agents/' . $agent['id'] . '/workspace/appdiscover', ['task' => $task['id']])) ?>">
+            <?= csrf_field() ?>
+            <input type="hidden" name="revision" value="<?= e($workspace['revision']) ?>">
+            <input type="hidden" name="request_id" value="<?= e(\Custos\Infra\Crypto::uuid4()) ?>">
+            <button type="submit" class="secondary"><?= e(t('workspace.app_compare')) ?></button>
+        </form>
+        <?php if ($applicationPlan !== null): ?>
+            <p><a href="<?= e(url('/agents/' . $agent['id'] . '/workspace', ['operation' => $applicationPlan])) ?>"><?= e(t('workspace.db_saved_plan')) ?></a></p>
+        <?php endif ?>
+    <?php elseif ($profile): ?>
         <p><?= e(t('application.profile.' . $reference['capture'])) ?></p>
     <?php elseif ($carbonio): ?>
         <p><?= e(t('application.carbonio_scope')) ?></p>

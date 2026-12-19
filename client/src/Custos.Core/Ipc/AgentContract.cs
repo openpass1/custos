@@ -119,6 +119,12 @@ public sealed class ServerLinkInfo
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public bool WorkspaceDatabaseSupported { get; set; }
 
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool WorkspaceApplicationSupported { get; set; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool WorkspaceApplicationGranted { get; set; }
+
     public static string GrantedMode(bool helper, bool database) => (helper, database) switch
     {
         (true, true) => "helper+database",
@@ -988,6 +994,13 @@ public sealed class ServerConnectRequest
 
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public bool? WorkspaceDatabase { get; set; }
+
+    /// <summary>Both lists absent on older clients, both empty to remove application access.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public List<string>? WorkspaceApplications { get; set; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public List<string>? ApplicationRoots { get; set; }
 
     public string ServerUrl { get; set; } = string.Empty;
 

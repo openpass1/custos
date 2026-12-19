@@ -11,7 +11,7 @@ internal static class Program
     // The local administrator pins the identifier in the forced command. The only input from
     // the SSH peer is the literal operation. There is deliberately no general CLI or install mode.
     internal static bool Allowed(string[] args, string? operation) => args is [var id] && id.Length == 32
-        && Guid.TryParseExact(id, "N", out _) && (operation is SnapshotWire.Command or "snapshot-info-v2"
+        && Guid.TryParseExact(id, "N", out _) && (operation is SnapshotWire.Command or "snapshot-info-v2" or SnapshotApplications.Command
             || SnapshotWire.DatabaseId(operation) is not null);
 
     // Only the local timer supplies this literal argv. SSH_ORIGINAL_COMMAND is never an argv
@@ -92,10 +92,12 @@ internal static class Program
             deadline.CancelAfter(TimeSpan.FromSeconds(policy.TimeoutSeconds));
             stage = SnapshotStatus.TransferFailed;
             using var output = new PipeOutput();
-            if (operation == "snapshot-info-v2")
+            if (operation is "snapshot-info-v2" or SnapshotApplications.Command)
             {
                 stage = SnapshotStatus.SourceChanged;
-                byte[] reply = StrictLvmSnapshot.DescribePolicy(args[0], policy, hash, stop.Token);
+                byte[] reply = operation == SnapshotApplications.Command
+                    ? WordPressInspection.Describe(args[0], policy, hash, stop.Token)
+                    : StrictLvmSnapshot.DescribePolicy(args[0], policy, hash, stop.Token);
                 stage = SnapshotStatus.TransferFailed;
                 output.Send(reply, stop.Token);
                 return Volatile.Read(ref stopped);

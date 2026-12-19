@@ -90,7 +90,8 @@ internal sealed partial class AgentService
         return await worker.WaitAsync(token).ConfigureAwait(false);
     }
 
-    private ApplicationResponse PlanApplication(ApplicationRequest request, TaskDefinition template, string user, CancellationToken token)
+    private ApplicationResponse PlanApplication(ApplicationRequest request, TaskDefinition template, string user, CancellationToken token,
+        WizardSession? wizard = null)
     {
         long revision = _config.ConfigRevision;
         if (request.Destination is null && _config.GetTask(template.Id)?.Revision != template.Revision
@@ -104,16 +105,39 @@ internal sealed partial class AgentService
         // Freeze the administrator's choice before discovery. Neither discovery nor the
         // resulting mutable task is a source of authority for a destination.
         var targets = ApplicationTargets.FromLocal(template.Destinations) ?? throw new ApplicationPlanException("storage");
-        var prepared = BuildApplication(profile, request, template, token);
+        if (wizard is null && request.ReplaceId is { } id && _config.GetTask(id) is { } old
+            && ApplicationVault.Read(old)?.Input.WorkspaceRevision is not null)
+        {
+            throw new ApplicationPlanException("approval");
+        }
+        var prepared = BuildApplication(profile, request, template, token, wizard?.Revision);
         var task = prepared.Task;
         if (!targets.Matches(task.Destinations))
         {
             throw new ApplicationPlanException("plan_changed");
         }
+        if (wizard is not null)
+        {
+            if (task.Sources.Count is < 1 or > 64 || !task.Sources.TrueForAll(s => WizardPath(s.Path))
+                || !WizardText(task.DbServers.Single().Include.Single()))
+            {
+                throw new ApplicationPlanException("unavailable");
+            }
+            if (!ApplicationPolicy.AllowsRemoteProfile(profile.Id))
+            {
+                task.Schedule = new() { Type = ScheduleTypes.Manual, CatchUp = false };
+            }
+        }
         task.Name = request.Name!;
         string? credential = task.DbServers.SingleOrDefault()?.CredentialId;
         var input = new ApprovalInput(request with { Accept = null }, prepared.Fingerprint,
-            _config.ApplicationAccountStamp(credential), task.Enabled, task.Schedule, targets.Copy()) { Profile = profile.Pin };
+            _config.ApplicationAccountStamp(credential), task.Enabled, task.Schedule, targets.Copy())
+        {
+            Profile = profile.Pin,
+            WizardSources = wizard is null ? null : [.. task.Sources.Select(s => s.Path)],
+            WorkspaceRevision = wizard?.Revision,
+            ReviewScope = wizard?.Revision is null ? null : ReviewScope(CheckWizardSession(wizard, token)),
+        };
         string planId = input.Sign();
         if (revision != _config.ConfigRevision || credential is not null && input.AccountStamp is null
             || request.Accept is not null && request.Accept != planId)
@@ -123,6 +147,10 @@ internal sealed partial class AgentService
         token.ThrowIfCancellationRequested();
         if (request.Accept is null)
         {
+            if (wizard is not null)
+            {
+                wizard.Review = input;
+            }
             return new("preview", planId, task, prepared.Notices, Profile: profile.Pin);
         }
 
@@ -148,7 +176,12 @@ internal sealed partial class AgentService
             try
             {
                 token.ThrowIfCancellationRequested();
-                change = _config.SaveApplication(shell, request.ReplaceRevision, revision, "local:" + user, DateTimeOffset.UtcNow);
+                if (wizard is not null)
+                {
+                    CheckWizardSession(wizard, token);
+                }
+                string author = wizard?.Revision is null ? "local:" + user : "panel:application";
+                change = _config.SaveApplication(shell, request.ReplaceRevision, revision, author, DateTimeOffset.UtcNow);
             }
             catch
             {
@@ -169,7 +202,7 @@ internal sealed partial class AgentService
     private static ApplicationStatus MissingApproval(TaskDefinition task) => new(Guid.Parse(task.Id), task.Revision,
         task.Application!.PlanId, false, "blocked", "approval", null, EmptyDestinations(task));
 
-    private static ApplicationStatus? ApplicationSummary(TaskDefinition task)
+    private ApplicationStatus? ApplicationSummary(TaskDefinition task)
     {
         if (task.Application is null || !Guid.TryParseExact(task.Id, "D", out _)
             || task.Destinations.Any(d => !Guid.TryParseExact(d.Id, "D", out _)))
@@ -177,7 +210,14 @@ internal sealed partial class AgentService
             return null;
         }
         var plan = ApplicationVault.Read(task);
-        return plan is null ? MissingApproval(task) : CurrentStatus(plan);
+        if (plan is null)
+        {
+            return MissingApproval(task);
+        }
+        // The heartbeat must never perform a filesystem scan. Check the live
+        // enrollment here and verify physical identities again on preflight.
+        return plan.Input.WorkspaceRevision is { } revision && DescribeWorkspace()?.Revision != revision
+            ? plan.Status with { Readiness = "blocked", Reason = "plan_changed" } : CurrentStatus(plan);
     }
 
     // Preserve receipts for previously written sets even when a new capture needs approval.
@@ -197,9 +237,52 @@ internal sealed partial class AgentService
     }
 
     private PreparedApplication BuildApplication(ApplicationProfile profile, ApplicationRequest request,
-        TaskDefinition template, CancellationToken token) =>
-        profile.IsStrict ? StrictApplicationPlanner.Build(profile, template, token)
-            : ApplicationPlanner.Build(profile, request.Root!, template, Platform, _config.GetCredential, token);
+        TaskDefinition template, CancellationToken token, string? revision = null)
+    {
+        if (revision is null)
+        {
+            return profile.IsStrict ? StrictApplicationPlanner.Build(profile, template, token)
+                : ApplicationPlanner.Build(profile, request.Root!, template, Platform, _config.GetCredential, token);
+        }
+
+        WorkspaceGrant Permission()
+        {
+            var grant = WorkspaceApplicationPermission(revision);
+            if (grant is null || profile.IsStrict || request.Root is null || !AllowedSource(grant, request.Root, false)
+                || !grant.Application!.Templates.Exists(t => t.Id == request.TaskId && t.Revision == request.Revision))
+            {
+                throw new ApplicationPlanException("plan_changed");
+            }
+            return grant;
+        }
+        void Authorize(PreparedApplication prepared)
+        {
+            var grant = Permission();
+            if (prepared.Links.Count != 0 || !prepared.Task.Sources.TrueForAll(s => AllowedSource(grant, s.Path, s.Kind == SourceKinds.File)))
+            {
+                throw new ApplicationPlanException("outside");
+            }
+        }
+
+        Permission();
+        var result = ApplicationPlanner.Build(profile, request.Root!, template, Platform, _config.GetCredential, token, Authorize);
+        return result with
+        {
+            Guard = cancellation =>
+            {
+                cancellation.ThrowIfCancellationRequested();
+                try
+                {
+                    Authorize(result);
+                }
+                catch (ApplicationPlanException)
+                {
+                    throw new BackupException(Messages.CopyIncomplete);
+                }
+                result.Guard?.Invoke(cancellation);
+            },
+        };
+    }
 
     private PreparedApplication RebuildApplication(ApprovedApplication plan, CancellationToken token)
     {
@@ -219,8 +302,17 @@ internal sealed partial class AgentService
         {
             throw new ApplicationPlanException("plan_changed");
         }
-        var fresh = BuildApplication(profile, request, plan.Template, token);
+        PreparedApplication fresh;
+        try
+        {
+            fresh = BuildApplication(profile, request, plan.Template, token, input.WorkspaceRevision);
+        }
+        catch (ApplicationPlanException ex) when (ex.Reason == "outside")
+        {
+            throw new ApplicationPlanException("plan_changed");
+        }
         if (fresh.Fingerprint != input.Fingerprint || _config.ApplicationAccountStamp(credential) != input.AccountStamp
+            || input.WizardSources is { } paths && !paths.SequenceEqual(fresh.Task.Sources.Select(s => s.Path))
             || !targets.Matches(fresh.Task.Destinations) || (fresh.Strict is not null) != profile.IsStrict)
         {
             throw new ApplicationPlanException("plan_changed");

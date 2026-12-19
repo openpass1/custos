@@ -226,7 +226,8 @@ final class Reports
                     $task = $this->db->one('SELECT revision, data, deleted FROM tasks WHERE agent_id = ? AND id = ? FOR UPDATE',
                         [$agentId, $taskId]);
                     $data = json_decode((string) ($task['data'] ?? ''), true);
-                    $application = isset($data['application']);
+                    $application = isset($data['application'])
+                        || ($task === null && ApplicationTasks::savedByWorkspace($this->db, $agentId, $taskId));
                     if (!empty($task['deleted'])) {
                         $data = $task = null;
                     }

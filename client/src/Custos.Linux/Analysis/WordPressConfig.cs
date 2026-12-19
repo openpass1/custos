@@ -17,7 +17,10 @@ internal static class WordPressConfig
         }
 
         List<string> issues = [];
+        // A bare socket path supported by some applications is not a WordPress host.
+        // Do not infer localhost and a socket from an empty or missing host prefix.
         var database = values.GetValueOrDefault("DB_NAME") is { } name && values.GetValueOrDefault("DB_HOST") is { } host
+            && !host.StartsWith('/') && !host.StartsWith(":/", StringComparison.Ordinal)
             ? AppEndpoints.Parse("mysql", host, name) : null;
         if (database is null)
         {
@@ -83,7 +86,7 @@ internal static class WordPressConfig
 
     private static string? Absolute(string? value)
     {
-        if (value is null || !AnalysisRequest.ValidPath(value) || Encoding.UTF8.GetByteCount(value) >= 4096
+        if (value is null || !AppEndpoints.ValidPath(value) || Encoding.UTF8.GetByteCount(value) >= 4096
             || value.StartsWith("//", StringComparison.Ordinal)
             || !value.All(c => char.IsLetterOrDigit(c) || c is '/' or '-' or '_' or '.' or ' ' or '+' or '@' or '(' or ')'))
         {

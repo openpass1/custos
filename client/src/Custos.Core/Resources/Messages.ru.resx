@@ -1290,6 +1290,12 @@
   <data name="SnapshotReceived" xml:space="preserve">
     <value>Файлы со снимка получены. Helper подтвердил освобождение снимка.</value>
   </data>
+  <data name="SnapshotInspectionRefused" xml:space="preserve">
+    <value>Сервер отклонил проверку WordPress. Проверьте ключ SSH и версию Helper вместе со скриптом запуска.</value>
+  </data>
+  <data name="SnapshotInspectionDatabase" xml:space="preserve">
+    <value>Helper не смог подтвердить разрешённую локальную базу. Выгрузка не запрашивалась.</value>
+  </data>
   <data name="SnapshotRefused" xml:space="preserve">
     <value>Сервер отклонил запрос снимка. Проверьте ключ SSH и версию Helper.</value>
   </data>

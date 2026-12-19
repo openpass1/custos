@@ -17,7 +17,7 @@ using Custos.Service.Platform;
 namespace Custos.Linux.Tests;
 
 /// <summary>Two separate, offline containers. Only the sets and test receipts cross the boundary.</summary>
-public sealed class ApplicationRestoreLabTests
+public sealed partial class ApplicationRestoreLabTests
 {
     private const string SignedSite = "signed-site";
     private const string Lab = "/tmp/fixture";
@@ -197,6 +197,12 @@ public sealed class ApplicationRestoreLabTests
             Assert.All(template.Destinations, d => Assert.Empty(Directory.GetFileSystemEntries(d.Path)));
             return;
         }
+        if (kind == "wordpress")
+        {
+            await BackupViaAgent(template, kind, $"{Lab}/{root}", "evidence.txt");
+            await CheckPanelWizard(template, $"{Lab}/{root}", token);
+            return;
+        }
         if (phase == "backup")
         {
             if (kind == SignedSite) await InstallSiteProfile();
@@ -274,12 +280,7 @@ public sealed class ApplicationRestoreLabTests
         string CheckVictim() => ApplicationSetCheck.Check(victim.Location, task.Id, reference,
             result.ApplicationManifests[disposable.Id], token);
         Assert.Equal("verified", CheckVictim());
-        string file = kind switch
-        {
-            "wordpress" => "evidence.txt",
-            _ => "dovecot.conf",
-        };
-        File.Delete(Assert.Single(Directory.EnumerateFiles(victim.Location, file, SearchOption.AllDirectories)));
+        File.Delete(Assert.Single(Directory.EnumerateFiles(victim.Location, "dovecot.conf", SearchOption.AllDirectories)));
         Assert.Equal("incomplete", CheckVictim());
         // The digest belongs to the source agent. Never read a replacement receipt from the destination.
         File.WriteAllLines($"/receipts/{kind}.receipt", [task.Id, reference.PlanId, result.ApplicationManifests[kept.Id]]);
@@ -354,7 +355,7 @@ public sealed class ApplicationRestoreLabTests
         Assert.False(TestPlace.Installed);
         template.Enabled = kind != "nextcloud";
         template.Schedule = new() { Type = ScheduleTypes.Manual, CatchUp = false };
-        template.Name = "Source";
+        template.Name = kind == "wordpress" ? "Сайт магазина" : "Source";
         TaskDefinition saved;
         var targets = template.Destinations.Select(d => (d.Id, d.Path)).ToArray();
         await using (var first = new ServiceFixture())
@@ -362,6 +363,19 @@ public sealed class ApplicationRestoreLabTests
             await first.InitializeAsync();
             Assert.True(first.Hello.IsAdmin);
             var source = await first.SaveAsync(template);
+            saved = kind == "wordpress" ? await CreateWordPressViaWizard(first, source, root) : await CreateViaCli(first, source);
+            Assert.True(saved.Enabled);
+            Assert.Equal(ScheduleTypes.Manual, saved.Schedule.Type);
+            Assert.Equal(kind == "nextcloud", ApplicationPolicy.RequiresManualApproval(saved.Application));
+            Assert.Equal(targets, saved.Destinations.Select(d => (d.Id, d.Path)));
+            if (kind is SignedSite or "nextcloud")
+            {
+                await CheckManualReview(first, source, saved, root, kind);
+            }
+        }
+
+        async Task<TaskDefinition> CreateViaCli(ServiceFixture first, TaskDefinition source)
+        {
             var request = new ApplicationRequest("plan", source.Id, source.Revision)
             {
                 Kind = kind, Name = "Transfer", Root = root,
@@ -379,17 +393,14 @@ public sealed class ApplicationRestoreLabTests
             var accept = request with { Accept = preview.PlanId };
             var confirmed = await Send(first, accept);
             Assert.True(Commands.MatchesApplication(accept, source, confirmed));
-            saved = confirmed.Task!;
-            Assert.True(saved.Enabled);
-            Assert.Equal(ScheduleTypes.Manual, saved.Schedule.Type);
-            Assert.Equal(kind == "nextcloud", ApplicationPolicy.RequiresManualApproval(saved.Application));
-            Assert.Equal(targets, saved.Destinations.Select(d => (d.Id, d.Path)));
+            return confirmed.Task!;
         }
 
         await using var agent = new ServiceFixture();
         await agent.InitializeAsync();
         var loaded = Assert.Single((await agent.SnapshotAsync()).Tasks, t => t.Id == saved.Id);
         Assert.Equal(saved.Application, loaded.Application);
+        Assert.Equal(targets, loaded.Destinations.Select(d => (d.Id, d.Path)));
         var run = kind == "nextcloud" ? await RunNextcloud(agent, loaded) : await agent.RunAsync(saved.Id);
         Assert.True(run.Status == RunStatuses.Success, run.ErrorMessage);
         var check = new ApplicationRequest("check", saved.Id, saved.Revision);

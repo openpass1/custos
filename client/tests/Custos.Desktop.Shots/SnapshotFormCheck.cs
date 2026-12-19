@@ -187,6 +187,7 @@ internal static class SnapshotFormCheck
             return Task.FromResult(new HelperResult
             {
                 Ok = true, Connection = connection, InstallBlock = "fixture",
+                Applications = request.Action == "inspect" ? [new("excluded"), new("excluded")] : null,
                 HostKeySha256 = "SHA256:0rGeWzJxoNfIBHF42A0zY5PFSjLKHdMiZf8HG+ri1bM",
             });
         });
@@ -218,9 +219,16 @@ internal static class SnapshotFormCheck
         dialog.Items.OfType<CheckItem>().Single().On = true;
         Press(dialog);
         reviewed &= ShowsSelection(dialog, expected);
+        dialog.Items.OfType<ButtonItem>().Single(b => b.Text == DesktopStrings.SnapshotInspectWordPress).Press();
+        Program.Pump();
+        reviewed &= ShowsSelection(dialog, expected) && expected.SameAs(connection.Scope)
+            && dialog.Items.OfType<NoteItem>().Any(item => item.IsVisible
+                && item.Text.Contains(DesktopStrings.SnapshotWpSqlite, StringComparison.Ordinal)
+                && item.Text.Contains(DesktopStrings.SnapshotWpExcluded, StringComparison.Ordinal));
         Press(dialog);
         return restricted && reviewed && actions is [{ Action: "prepare", Port: 22, Root: "/srv/wiki" },
-            { Action: "probe", Scope: null }, { Action: "confirm", Scope: null }] && expected.SameAs(actions[0].Scope)
+            { Action: "probe", Scope: null }, { Action: "confirm", Scope: null },
+            { Action: "inspect", Scope: null, Task: null }] && actions[3].ConnectionId == connection.Id && expected.SameAs(actions[0].Scope)
             && dialog.Source is { Databases: null } source && Editor(monitor, connection, source, capture);
     }
 

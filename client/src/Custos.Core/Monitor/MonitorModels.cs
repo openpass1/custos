@@ -244,8 +244,9 @@ public static class CommandKinds
     public const string WorkspaceCheck = "workspace.check";
     public const string WorkspaceHelper = "workspace.helper";
     public const string WorkspaceDatabase = "workspace.database";
+    public const string WorkspaceApplication = "workspace.application";
 
-    public static bool IsWorkspace(string kind) => kind is WorkspaceList or WorkspaceCheck or WorkspaceHelper or WorkspaceDatabase;
+    public static bool IsWorkspace(string kind) => kind is WorkspaceList or WorkspaceCheck or WorkspaceHelper or WorkspaceDatabase or WorkspaceApplication;
 
     public static bool IsRestore(string kind) => kind is RestoreList or RestoreStart or RestoreStatus or RestoreStop;
 
@@ -253,7 +254,7 @@ public static class CommandKinds
     public static readonly IReadOnlySet<string> Edits = new HashSet<string>(StringComparer.Ordinal)
     {
         TaskUpsert, TaskSchedule, TaskDelete, TaskEnable, TaskDisable, SettingsUpdate, ApplicationAnalyze,
-        RestoreList, RestoreStart, RestoreStatus, RestoreStop, WorkspaceList, WorkspaceCheck, WorkspaceHelper, WorkspaceDatabase,
+        RestoreList, RestoreStart, RestoreStatus, RestoreStop, WorkspaceList, WorkspaceCheck, WorkspaceHelper, WorkspaceDatabase, WorkspaceApplication,
     };
 }
 

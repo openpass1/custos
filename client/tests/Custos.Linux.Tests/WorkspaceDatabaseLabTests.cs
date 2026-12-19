@@ -1,10 +1,7 @@
-using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.IO.Compression;
 using System.Security.Cryptography;
 using System.Text;
-using System.Text.Json;
-using System.Text.Json.Nodes;
 using Custos.Core.Ipc;
 using Custos.Core.Model;
 using Custos.Core.Monitor;
@@ -45,7 +42,7 @@ public sealed class WorkspaceDatabaseLabTests
         await Query(Source, $"CREATE TABLE invoices (id integer PRIMARY KEY, label varchar(60)); INSERT INTO invoices VALUES (7, '{Original}');");
 
         var server = new FakeMonitorServer { Status = "approved" };
-        var panel = new Panel(server, token);
+        var panel = new WorkspaceLabPanel(server, "database", token);
         using var agent = new AgentService(new ServiceInfo(RunMode.Console), new AgentEvents(), NullLogger<AgentService>.Instance)
         {
             TestMonitorClient = new MonitorClient(server),
@@ -197,73 +194,5 @@ public sealed class WorkspaceDatabaseLabTests
         await process.WaitForExitAsync(token);
         Assert.True(process.ExitCode == 0, await errors);
         return (await output).Trim();
-    }
-
-    private sealed class Panel
-    {
-        private readonly FakeMonitorServer _server;
-        private readonly CancellationToken _token;
-        private readonly ConcurrentQueue<MonitorCommand> _commands = new();
-        private readonly TaskCompletionSource<string> _grant = new(TaskCreationOptions.RunContinuationsAsynchronously);
-        private string _revision = "";
-
-        internal Panel(FakeMonitorServer server, CancellationToken token)
-        {
-            _server = server;
-            _token = token;
-            server.Reply = request =>
-            {
-                if (request.Path != "agent/heartbeat" || !request.SignatureValid)
-                {
-                    return null;
-                }
-                var answer = new HeartbeatAnswer { Status = "approved", ServerTime = DateTimeOffset.UtcNow, HeartbeatIntervalS = 10 };
-                if (request.Json["workspace"] is JsonObject workspace && workspace["database"]?.GetValue<bool>() == true)
-                {
-                    _grant.TrySetResult(workspace["revision"]!.GetValue<string>());
-                    if (_commands.TryDequeue(out var command))
-                    {
-                        answer.Commands.Add(command);
-                    }
-                }
-                return new FakeMonitorServer.Answer(200, JsonSerializer.Serialize(answer, MonitorJsonContext.Default.HeartbeatAnswer));
-            };
-        }
-
-        internal async Task WaitForGrantAsync() => _revision = await _grant.Task.WaitAsync(TimeSpan.FromSeconds(30), _token);
-
-        internal async Task<JsonNode> DatabaseAsync(object request)
-        {
-            var database = JsonSerializer.SerializeToNode(request)!.AsObject();
-            database["operator_id"] = new string('a', 64);
-            var body = await SendAsync(CommandKinds.WorkspaceDatabase, new { revision = _revision, database });
-            Assert.Equal(_revision, body["workspace"]!["revision"]!.GetValue<string>());
-            var result = body["workspace"]!["database"]!;
-            Assert.True(result["ok"]!.GetValue<bool>());
-            return result;
-        }
-
-        internal async Task<JsonNode> RestoreAsync(string kind, object request) => (await SendAsync(kind, request))["restore"]!;
-
-        private async Task<JsonNode> SendAsync(string kind, object payload)
-        {
-            string id = Guid.NewGuid().ToString("D");
-            _commands.Enqueue(new MonitorCommand
-            {
-                Id = id, Kind = kind, WorkspaceRevision = _revision, Payload = JsonSerializer.SerializeToElement(payload),
-                ExpiresAt = DateTimeOffset.UtcNow.AddMinutes(3),
-            });
-            string path = $"agent/commands/{id}/result";
-            using var timeout = CancellationTokenSource.CreateLinkedTokenSource(_token);
-            timeout.CancelAfter(TimeSpan.FromSeconds(45));
-            while (!_server.To(path).Any())
-            {
-                await Task.Delay(100, timeout.Token);
-            }
-            var reply = Assert.Single(_server.To(path));
-            Assert.True(reply.SignatureValid);
-            Assert.True(reply.Json["status"]!.GetValue<string>() == CommandStatuses.Done, kind + " " + reply.Body);
-            return reply.Json;
-        }
     }
 }

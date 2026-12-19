@@ -1837,6 +1837,7 @@ body:has(.history-batch) #confirm-text { white-space: pre-line; max-height: 45vh
 .workspace form .workspace-grid { row-gap: 16px; }
 .workspace-rights, .workspace-folders { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
 .workspace .workspace-rights { padding-block: 14px; }
+.workspace .workspace-connection .badge,
 .workspace-rights .badge { max-width: 100%; height: auto; min-height: 24px; padding-block: 4px; white-space: normal; }
 .workspace .workspace-folders { flex-direction: column; align-items: stretch; max-width: 46rem; }
 .workspace-folder { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px; }
@@ -1903,6 +1904,33 @@ form.workspace-scope-setup .workspace-scope-submit label { flex: 1 1 16rem; widt
 .workspace-db-folders > div { justify-content: space-between; }
 .workspace-db-feedback:not(:empty) { padding: 10px 0 14px; }
 .workspace-db-form > button { margin-top: 8px; }
+
+/* A profile can describe sources. Only an approved local task supplies destinations. */
+.workspace-app-roots { display: flex; flex-wrap: wrap; align-items: baseline; gap: .5rem; }
+.workspace-app-roots code { padding: .25rem .55rem; background: var(--item-bg); border-radius: 8px; }
+.workspace-app-picker { align-items: start; row-gap: 16px; }
+.workspace-app-picker :is(select, input, button) { max-width: 100%; min-width: 0; }
+.workspace-app-picker .workspace-db-settings { min-width: 0; }
+.workspace-app-picker button { align-self: flex-start; }
+.workspace-app-sites { padding: 0; margin: 0; border: 0; min-width: 0; }
+.workspace-app-sites legend { padding: 0; margin-bottom: 8px; font-weight: 500; }
+.workspace-app-sites > div { max-height: 21rem; overflow-y: auto; display: grid; gap: 6px; }
+.workspace-app-sites label.check {
+    display: flex; align-items: start; gap: 10px; padding: 12px; border-radius: 14px; background: var(--item-bg);
+    white-space: normal; overflow-wrap: anywhere;
+}
+.workspace-app-sites label:has(:checked) { background: var(--md-secondary-container); color: var(--md-on-secondary-container); }
+.workspace-app-sites input { flex-shrink: 0; margin-top: 2px; }
+.workspace-app-sites code { display: block; margin-top: 5px; }
+.workspace-app-sites .badge { margin-top: 6px; }
+.workspace .workspace-app-task { border-top: 1px solid var(--md-outline-variant); padding-block: 12px; margin: 0; }
+.workspace-app-task summary { cursor: pointer; }
+.workspace-app-plan > div { border: 1px solid var(--md-outline-variant); }
+.workspace-app-plan .note { line-height: 1.4; }
+.workspace-app-nav { border-top: 1px solid var(--md-outline-variant); padding-top: 14px; margin-top: 20px; }
+.workspace [data-workspace-action^="app"] :is(button, .button-link) { max-width: 100%; white-space: normal; }
+.workspace [data-workspace-action^="app"] .inline { flex-wrap: wrap; max-width: 100%; }
+
 .workspace-db-restore { min-width: 0; width: 100%; padding: 0; margin: 0; border: 0; }
 .workspace-db-restore legend { margin-bottom: 8px; }
 form.stack .workspace-db-restore label.check {

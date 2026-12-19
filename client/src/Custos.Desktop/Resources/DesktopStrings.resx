@@ -720,6 +720,39 @@ Off: the contents of /srv/data go straight into &lt;backup&gt;/…</value>
   <data name="SnapshotBack" xml:space="preserve">
     <value>Connections</value>
   </data>
+  <data name="SnapshotInspectWordPress" xml:space="preserve">
+    <value>Check WordPress</value>
+  </data>
+  <data name="SnapshotWpHint" xml:space="preserve">
+    <value>Checks wp-config.php directly in each approved folder. No task changes or snapshots. The file snapshot and SQL export are separate operations.</value>
+  </data>
+  <data name="SnapshotWpMissing" xml:space="preserve">
+    <value>No wp-config.php in this folder.</value>
+  </data>
+  <data name="SnapshotWpExcluded" xml:space="preserve">
+    <value>Skipped. This folder contains exclusions or a separate SQLite source.</value>
+  </data>
+  <data name="SnapshotWpUnsafe" xml:space="preserve">
+    <value>Cannot confirm the configuration or safely open the required folders.</value>
+  </data>
+  <data name="SnapshotWpOutside" xml:space="preserve">
+    <value>The site, its content or uploads are outside this folder.</value>
+  </data>
+  <data name="SnapshotWpDatabase" xml:space="preserve">
+    <value>Database not confirmed. Check the authorised MySQL or MariaDB name and the explicit local socket in DB_HOST. localhost alone is ambiguous.</value>
+  </data>
+  <data name="SnapshotWpUnapproved" xml:space="preserve">
+    <value>The WordPress database is outside this permission.</value>
+  </data>
+  <data name="SnapshotWpMatched" xml:space="preserve">
+    <value>The folder and database match the permission. {0} · {1}.</value>
+  </data>
+  <data name="SnapshotWpDefault" xml:space="preserve">
+    <value>Assumes the standard uploads folder. Database settings and plugins were not checked.</value>
+  </data>
+  <data name="SnapshotWpSqlite" xml:space="preserve">
+    <value>SQLite files remain separate sources. This check does not associate them with WordPress.</value>
+  </data>
   <data name="SnapshotRevoke" xml:space="preserve">
     <value>Revoke permission</value>
   </data>
@@ -842,5 +875,215 @@ Off: the contents of /srv/data go straight into &lt;backup&gt;/…</value>
   </data>
   <data name="SnapshotLegend" xml:space="preserve">
     <value>+ added   − removed   Δ changed   ↗ link target changed   → type changed</value>
+  </data>
+  <data name="ApplicationCreate" xml:space="preserve">
+    <value>Back up an application…</value>
+  </data>
+  <data name="ApplicationReview" xml:space="preserve">
+    <value>Compare the application plan</value>
+  </data>
+  <data name="ApplicationTitle" xml:space="preserve">
+    <value>Application backup</value>
+  </data>
+  <data name="ApplicationBack" xml:space="preserve">
+    <value>Back</value>
+  </data>
+  <data name="ApplicationWait" xml:space="preserve">
+    <value>Please wait…</value>
+  </data>
+  <data name="ApplicationSearch" xml:space="preserve">
+    <value>1 of 3 · Where to search</value>
+  </data>
+  <data name="ApplicationFind" xml:space="preserve">
+    <value>Find applications</value>
+  </data>
+  <data name="ApplicationSearchHint" xml:space="preserve">
+    <value>Choose up to eight folders on this computer, one per line. Leave the field empty to search in the usual locations. The search will neither change tasks nor start a backup.</value>
+  </data>
+  <data name="ApplicationRoots" xml:space="preserve">
+    <value>Search folders</value>
+  </data>
+  <data name="ApplicationDefaultRoots" xml:space="preserve">
+    <value>Standard folders</value>
+  </data>
+  <data name="ApplicationInvalidRoots" xml:space="preserve">
+    <value>Enter up to eight absolute folder paths. Omit variables and the root folder /.</value>
+  </data>
+  <data name="ApplicationTemplate" xml:space="preserve">
+    <value>Template task</value>
+  </data>
+  <data name="ApplicationPrepare" xml:space="preserve">
+    <value>Use a regular task with local destination folders and a database connection. You can select it at the next step.</value>
+  </data>
+  <data name="ApplicationKeepTemplate" xml:space="preserve">
+    <value>The comparison uses the original template. You can update the plan only if its destinations stay the same.</value>
+  </data>
+  <data name="ApplicationSelect" xml:space="preserve">
+    <value>2 of 3 · Application and template</value>
+  </data>
+  <data name="ApplicationPreview" xml:space="preserve">
+    <value>Review plan</value>
+  </data>
+  <data name="ApplicationSearched" xml:space="preserve">
+    <value>Search folders · {0}</value>
+  </data>
+  <data name="ApplicationPartial" xml:space="preserve">
+    <value>Only part of the results is available. Narrow the search to check a specific folder.</value>
+  </data>
+  <data name="ApplicationNotFound" xml:space="preserve">
+    <value>No applications found. Try the application’s installation folder.</value>
+  </data>
+  <data name="ApplicationNoTemplate" xml:space="preserve">
+    <value>No suitable template. Create a regular task with local destinations and a database connection first.</value>
+  </data>
+  <data name="ApplicationNotLocal" xml:space="preserve">
+    <value>This task cannot be reviewed here. Check that the template still exists and the plan was approved on this computer.</value>
+  </data>
+  <data name="ApplicationAction" xml:space="preserve">
+    <value>Action</value>
+  </data>
+  <data name="ApplicationReplace" xml:space="preserve">
+    <value>Update “{0}”</value>
+  </data>
+  <data name="ApplicationRename" xml:space="preserve">
+    <value>Update “{0}” as “{1}”</value>
+  </data>
+  <data name="ApplicationSite" xml:space="preserve">
+    <value>Installation</value>
+  </data>
+  <data name="ApplicationMissing" xml:space="preserve">
+    <value>Installation missing. Check the original folder and mounted volumes.</value>
+  </data>
+  <data name="ApplicationUnverified" xml:space="preserve">
+    <value>The agent needs to check this installation. Review the plan before saving.</value>
+  </data>
+  <data name="ApplicationChooseTemplate" xml:space="preserve">
+    <value>Select a template task</value>
+  </data>
+  <data name="ApplicationTemplateHint" xml:space="preserve">
+    <value>The profile selects sources. Only the template supplies destinations and database access. The original task stays unchanged.</value>
+  </data>
+  <data name="ApplicationInvalidName" xml:space="preserve">
+    <value>Use a name without control characters, up to 160 UTF-8 bytes.</value>
+  </data>
+  <data name="ApplicationCheck" xml:space="preserve">
+    <value>3 of 3 · Review the plan</value>
+  </data>
+  <data name="ApplicationScheduled" xml:space="preserve">
+    <value>On the template schedule</value>
+  </data>
+  <data name="ApplicationDisabled" xml:space="preserve">
+    <value>The task is off</value>
+  </data>
+  <data name="ApplicationToggle" xml:space="preserve">
+    <value>To change an application’s schedule or status, review its plan with the required template.</value>
+  </data>
+  <data name="ApplicationPreviousSources" xml:space="preserve">
+    <value>Previous sources</value>
+  </data>
+  <data name="ApplicationAdded" xml:space="preserve">
+    <value>+ Added · {0}</value>
+  </data>
+  <data name="ApplicationRemoved" xml:space="preserve">
+    <value>− Excluded · {0}</value>
+  </data>
+  <data name="ApplicationPreviousDb" xml:space="preserve">
+    <value>Previous database</value>
+  </data>
+  <data name="ApplicationDb" xml:space="preserve">
+    <value>Database</value>
+  </data>
+  <data name="ApplicationCompared" xml:space="preserve">
+    <value>Previously {0}   /   Now {1}</value>
+  </data>
+  <data name="ApplicationTargets" xml:space="preserve">
+    <value>Destinations from “{0}”</value>
+  </data>
+  <data name="ApplicationPreviousProfile" xml:space="preserve">
+    <value>Previous profile · revision {0} · SHA-256</value>
+  </data>
+  <data name="ApplicationFingerprint" xml:space="preserve">
+    <value>Profile · SHA-256</value>
+  </data>
+  <data name="ApplicationShowDigest" xml:space="preserve">
+    <value>Show profile SHA-256</value>
+  </data>
+  <data name="ApplicationHideDigest" xml:space="preserve">
+    <value>Hide profile SHA-256</value>
+  </data>
+  <data name="ApplicationConsent" xml:space="preserve">
+    <value>I checked the sources, destinations and schedule. Save this plan without running a backup.</value>
+  </data>
+  <data name="ApplicationSave" xml:space="preserve">
+    <value>Create task</value>
+  </data>
+  <data name="ApplicationUpdate" xml:space="preserve">
+    <value>Update task</value>
+  </data>
+  <data name="ApplicationSaved" xml:space="preserve">
+    <value>Plan saved. To start a backup now, select the task and click “{0}”.</value>
+  </data>
+  <data name="ApplicationExternal" xml:space="preserve">
+    <value>{0} · local profile · revision {1}</value>
+  </data>
+  <data name="ApplicationBuiltIn" xml:space="preserve">
+    <value>{0} · built-in profile · revision {1}</value>
+  </data>
+  <data name="ApplicationNew" xml:space="preserve">
+    <value>New plan</value>
+  </data>
+  <data name="ApplicationProfileChanged" xml:space="preserve">
+    <value>Profile changed</value>
+  </data>
+  <data name="ApplicationSourcesChanged" xml:space="preserve">
+    <value>Sources changed</value>
+  </data>
+  <data name="ApplicationDbChanged" xml:space="preserve">
+    <value>Database changed</value>
+  </data>
+  <data name="ApplicationStorageChanged" xml:space="preserve">
+    <value>Destinations changed</value>
+  </data>
+  <data name="ApplicationScheduleChanged" xml:space="preserve">
+    <value>Schedule changed</value>
+  </data>
+  <data name="ApplicationSettingsChanged" xml:space="preserve">
+    <value>Settings changed</value>
+  </data>
+  <data name="ApplicationUnchanged" xml:space="preserve">
+    <value>No changes detected</value>
+  </data>
+  <data name="ApplicationExpired" xml:space="preserve">
+    <value>Confirmation expired. Search again and review the new plan.</value>
+  </data>
+  <data name="ApplicationChanged" xml:space="preserve">
+    <value>The task or installation changed. Search again before saving.</value>
+  </data>
+  <data name="ApplicationBusy" xml:space="preserve">
+    <value>The service is busy. Try again when the current check or backup finishes.</value>
+  </data>
+  <data name="ApplicationDatabaseError" xml:space="preserve">
+    <value>Database check failed. Verify the server, database and account in the template.</value>
+  </data>
+  <data name="ApplicationStorageError" xml:space="preserve">
+    <value>Check the template’s destination folders. An update must keep all previously approved destinations.</value>
+  </data>
+  <data name="ApplicationUnavailable" xml:space="preserve">
+    <value>Check that the local service is up to date and the installation and its profile are available.</value>
+  </data>
+  <data name="ApplicationOutside" xml:space="preserve">
+    <value>The installation is outside the permitted search folders. Check the chosen folder.</value>
+  </data>
+  <data name="ApplicationLocal" xml:space="preserve">
+    <value>This profile requires local administrator approval. Check its requirements on this computer.</value>
+  </data>
+  <data name="ApplicationLimit" xml:space="preserve">
+    <value>Too many results. Narrow the search to the installation folder.</value>
+  </data>
+  <data name="ApplicationUnknownSave" xml:space="preserve">
+    <value>No reply after saving. Check the task list before trying again.</value>
+  </data>
+  <data name="ApplicationFailed" xml:space="preserve">
+    <value>The service could not verify the plan. Check the profile and template, then try again.</value>
   </data>
 </root>

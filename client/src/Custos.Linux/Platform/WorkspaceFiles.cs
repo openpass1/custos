@@ -55,23 +55,27 @@ internal static partial class WorkspaceFiles
 
     private static bool Below(string path, string root) => path == root || path.StartsWith(root + "/", StringComparison.Ordinal);
 
-    internal static bool ValidPath(string? path) => path is { Length: > 1 and <= 1024 } && path[0] == '/' && !path.EndsWith('/')
+    internal static bool ValidPath(string? path) => ValidPath(path, application: false);
+
+    private static bool ValidPath(string? path, bool application) => path is { Length: > 1 and <= 1024 } && path[0] == '/' && !path.EndsWith('/')
         && !path.Contains("//", StringComparison.Ordinal) && !path.Contains('\\') && !path.Contains('\ufffd')
         && !path.EnumerateRunes().Any(r => r == Rune.ReplacementChar || Rune.GetUnicodeCategory(r) is UnicodeCategory.Control or UnicodeCategory.Format)
         && Encoding.UTF8.GetByteCount(path) <= 1024 && path.Count(c => c == '/') <= 64
         && !path.Split('/').Any(s => s is "." or ".." || s.Trim() != s || Encoding.UTF8.GetByteCount(s) > 255)
-        && !Protected.Any(p => Below(path, p));
+        && !Protected.Any(p => Below(path, p) && !(application && p == "/etc" && Below(path, "/etc/dovecot")));
 
-    internal static string? VolumeId(WorkspaceGrant grant, string path)
+    internal static string? VolumeId(WorkspaceGrant grant, string path) => VolumeId(grant.Roots, path, application: false);
+
+    private static string? VolumeId(List<WorkspaceAnchor> roots, string path, bool application)
     {
-        if (!ValidPath(path) || grant.Roots.Find(a => Below(path, a.Path)) is not { } anchor)
+        if (!ValidPath(path, application) || roots.Find(a => Below(path, a.Path)) is not { } anchor)
         {
             return null;
         }
 
         try
         {
-            using var handle = Pin(MountTable.Read(), path, anchor.Path, anchor.Identity, out string identity);
+            using var handle = Pin(MountTable.Read(), path, anchor.Path, anchor.Identity, out string identity, application);
             return identity;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
@@ -171,10 +175,12 @@ internal static partial class WorkspaceFiles
             : CommandOutcome.WorkspaceError("unavailable", CommandStatuses.Failed);
     }
 
-    private static SafeFileHandle Pin(MountTable mounts, string path, string root, string? expected, out string identity)
+    private static SafeFileHandle Pin(MountTable mounts, string path, string root, string? expected, out string identity,
+        bool application = false)
     {
         identity = string.Empty;
-        if (!ValidPath(path) || !ValidPath(root) || !Below(path, root) || mounts.Of(root) is not { } origin)
+        if (!(application ? ValidApplicationRoot(root) && ValidPath(path, application: true) : ValidPath(path) && ValidPath(root))
+            || !Below(path, root) || mounts.Of(root) is not { } origin)
         {
             throw new IOException();
         }
@@ -196,13 +202,18 @@ internal static partial class WorkspaceFiles
                 var next = Native.openat(handle, name, Native.DirectoryPathFlags);
                 handle.Dispose();
                 handle = next;
-                if (handle.IsInvalid || !Trusted(handle, mount, !Below(current, root)))
+                if (handle.IsInvalid || !Trusted(handle, mount, !Below(current, root),
+                    applicationChild: application && current != root && Below(current, root)))
                 {
                     throw new IOException();
                 }
                 if (current == root || current == path)
                 {
                     identity = Identity(handle, mount, current);
+                    if (application)
+                    {
+                        identity = ApplicationIdentity(handle, identity);
+                    }
                     if (current == root && expected is not null && identity != expected)
                     {
                         throw new IOException();
@@ -223,7 +234,7 @@ internal static partial class WorkspaceFiles
     private static string Descriptor(SafeFileHandle folder, string category) =>
         string.Create(CultureInfo.InvariantCulture, $"/proc/self/{category}/{folder.DangerousGetHandle()}");
 
-    private static bool Trusted(SafeFileHandle handle, MountEntry mount, bool ancestor)
+    private static bool Trusted(SafeFileHandle handle, MountEntry mount, bool ancestor, bool applicationChild = false)
     {
         // A non-writable or sticky root-owned ancestor (e.g. /tmp) cannot be used to replace a granted folder.
         string? row = File.ReadLines(Descriptor(handle, "fdinfo")).FirstOrDefault(s => s.StartsWith("mnt_id:", StringComparison.Ordinal));
@@ -235,7 +246,9 @@ internal static partial class WorkspaceFiles
         // In a rootless mount namespace the filesystem owner can be mapped to a different
         // uid. This exception is limited to ancestors, and never applies to a root service.
         bool trustedOwner = stat.Uid == 0 || (!Native.IsRoot && ancestor && stat.Uid == Native.Stat("/")?.Uid);
-        return (trustedOwner || stat.Uid == Native.geteuid())
+        // A web service may own a site *below* a pinned, admin-owned discovery root.
+        // This exception is read-only and never covers a storage folder or a write probe.
+        return (trustedOwner || stat.Uid == Native.geteuid() || applicationChild)
             && ((stat.Mode & 0x12) == 0 || (ancestor && trustedOwner && (stat.Mode & 0x200) != 0));
     }
 

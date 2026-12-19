@@ -10,7 +10,7 @@ cleanup() {
     if ((${#volumes[@]})); then docker volume rm "${volumes[@]}"; fi
 }
 trap cleanup EXIT
-target=base
+target=agent
 worker=/worker.py
 if [[ ${1:-} == nextcloud && $# -le 2 ]]; then
     case "${2:-mariadb}" in
@@ -19,9 +19,7 @@ if [[ ${1:-} == nextcloud && $# -le 2 ]]; then
         *) exit 2 ;;
     esac
     worker=/nc.py
-elif [[ $# == 1 && $1 == signed ]]; then
-    target=signed
-elif (($#)); then
+elif (($#)) && [[ $# != 1 || $1 != signed ]]; then
     exit 2
 fi
 dotnet build "$project" -c Release
@@ -42,7 +40,7 @@ cp tools/ci-application-restore.py "$stage/worker.py"
 options=(--rm --network none --cap-drop=ALL --security-opt=no-new-privileges
          -v "$stage/dotnet:/dotnet:ro" -v "$stage/tests:/tests:ro" -v "$stage/worker.py:/worker.py:ro")
 seed=()
-if [[ $target == signed ]]; then
+if [[ ${1:-} == signed ]]; then
     options+=(-e CUSTOS_SIGNED_PROFILE=1)
 fi
 if [[ $target == nextcloud* ]]; then

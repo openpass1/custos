@@ -27,6 +27,9 @@ $submit = static function (string $action, string $style = 'secondary', ?string 
         . '<button type="submit" class="' . e($style) . '">' . e($label ?? t('workspace.action.' . $action)) . '</button></form>';
 };
 $state = static function (array $row) use ($online): string {
+    if (isset($row['result']['application']['plan']['blocked']) || !empty($row['app_blocked'])) {
+        return badge('warning', t('workspace.app_attention'));
+    }
     if ($row['delivered_at'] && (($row['status'] === 'delivered' && (!$online || Time::unix($row['delivered_at']) < time() - 60))
             || $row['status'] === 'expired' || ($row['result']['code'] ?? $row['result_code'] ?? null) === 'unknown')) {
         return badge('warn', t('workspace.unknown'));
@@ -36,7 +39,7 @@ $state = static function (array $row) use ($online): string {
 ?>
 <p class="crumbs"><a href="<?= e(url('/agents')) ?>"><?= e(t('agents.title')) ?></a> ›
     <a href="<?= e(url($machine)) ?>"><?= e(Agents::name($agent)) ?></a>
-    <?php if ($database): ?> › <a href="<?= e(url($base)) ?>"><?= e(t('workspace.title')) ?></a><?php endif ?></p>
+    <?php if ($database || $application): ?> › <a href="<?= e(url($base)) ?>"><?= e(t('workspace.title')) ?></a><?php endif ?></p>
 <div class="page-head">
     <h1><?= e($title) ?></h1>
     <div class="page-tools">
@@ -63,7 +66,7 @@ $state = static function (array $row) use ($online): string {
         <p><?= e(t('workspace.install_hint')) ?></p>
         <a class="button-link" href="<?= e(url('/install', ['tab' => 'linux'])) ?>"><?= e(t('nav.install')) ?></a>
     </section>
-<?php elseif (!$database): ?>
+<?php elseif (!$database && !$application): ?>
     <div class="panel workspace-rights" data-part="rights">
         <strong><?= e(t($access['owner'] ? 'workspace.owner' : 'workspace.mine')) ?></strong>
         <?php foreach (Workspace::RIGHTS as $ability): ?>
@@ -105,6 +108,8 @@ $state = static function (array $row) use ($online): string {
                         <details class="note"><summary><?= e(t('workspace.volume')) ?></summary><code><?= e($data['volume']) ?></code></details>
                     <?php elseif ($database): ?>
                         <?php $reply = $data['database']; include __DIR__ . '/_workspace-database.php'; ?>
+                    <?php elseif ($application): ?>
+                        <?php $reply = $data['application']; include __DIR__ . '/_workspace-application.php'; ?>
                     <?php else: ?>
                         <?php $reply = $data['helper']; include __DIR__ . '/_workspace-helper.php'; ?>
                     <?php endif ?>
@@ -123,11 +128,26 @@ $state = static function (array $row) use ($online): string {
                     && ($operation['status'] !== 'done' || !$fresh || empty($reply['instances']) && $operation['action'] === 'dbdiscover')): ?>
                     <?= $start('dbdiscover') ?><?= $submit('dbdiscover') ?>
                 <?php endif ?>
+                <?php if ($application && !in_array($operation['status'], ['queued', 'delivered'], true)): ?>
+                    <div class="buttons workspace-app-nav">
+                        <?php if ($canEditApplication): ?>
+                            <a href="<?= e(url($base, ['operation' => $operation['workspace_parent'], 'edit' => $operation['id']])) ?>"><?= e(t('workspace.app_edit')) ?></a>
+                        <?php endif ?>
+                        <?= $start('appdiscover') ?><?= $submit('appdiscover', 'small secondary', t('workspace.app_refresh')) ?>
+                    </div>
+                <?php endif ?>
             </section>
         <?php endif ?>
     </div>
 
-    <?php if ($rights['database']): ?>
+    <?php if (!$application && !$database && $rights['application']): ?>
+        <section class="panel">
+            <h2><?= e(t('workspace.app_title')) ?></h2>
+            <p class="hint"><?= e(t('workspace.app_intro')) ?></p>
+            <?= $start('appdiscover') ?><?= $submit('appdiscover', '') ?>
+        </section>
+    <?php endif ?>
+    <?php if (!$application && $rights['database']): ?>
     <div data-part="database-tasks">
     <?php if (!$database || $databaseTasks): ?>
     <section class="panel" id="database">
@@ -163,10 +183,10 @@ $state = static function (array $row) use ($online): string {
     </section>
     <?php endif ?>
     </div>
-    <?php elseif ($access['owner']): ?>
+    <?php elseif (!$application && $access['owner']): ?>
         <p class="hint"><?= e(t('workspace.db_off')) ?></p>
     <?php endif ?>
-    <?php if (!$database): ?>
+    <?php if (!$database && !$application): ?>
     <div class="workspace-grid">
         <?php if ($rights['browse']): ?>
             <section class="panel">
@@ -245,6 +265,7 @@ $state = static function (array $row) use ($online): string {
         <section class="panel" id="access">
             <h2><?= e(t('workspace.permissions')) ?></h2>
             <p class="hint"><?= e(t('workspace.grant_hint')) ?></p>
+            <?php if ($rights['application']): ?><p class="hint"><?= e(t('workspace.app_grant')) ?></p><?php endif ?>
             <?php if ($rights['helper']): ?><p class="hint"><?= e(t('workspace.scope_rights')) ?></p><?php endif ?>
             <?php foreach ($delegates as $delegate): ?>
                 <details>

@@ -245,10 +245,11 @@ custos paths &lt;task name or ID&gt; --shorten on|off
     <value>invalid connection line (address#key#fingerprint). Copy it again from the Control Panel</value>
   </data>
   <data name="CliWorkspaceHelp" xml:space="preserve">
-    <value>custos connect '&lt;line&gt;' [--workspace-root /srv/backup ... [--workspace-helper] [--workspace-database] | --workspace-off]
+    <value>custos connect '&lt;line&gt;' [--workspace-root /srv/backup ... [--workspace-helper] [--workspace-database] [--workspace-application &lt;id-or-name&gt; ... --application-root /var/www ...] | --workspace-off]
 An administrator can allow the panel to list folders and test writes under up to 8 existing local roots.
 Choose --workspace-helper to manage Helper.
-Choose --workspace-database to list local databases and configure their export. You can combine both options.
+Choose --workspace-database to list local databases and configure their export.
+For application tasks, specify --workspace-application with the UUID or exact unique name of a local task and --application-root with a separate read-only discovery directory. Repeat each option up to 8 times. Templates need database sources and existing local destinations under --workspace-root. Renew this permission after changes.
 Each explicit grant replaces the previous selection. The line must include HTTPS and the panel fingerprint. A plain reconnect to the same panel keeps your choice. When enabled, only the panel owner can send ordinary management commands to this machine.</value>
   </data>
   <data name="CliWorkspaceFolders" xml:space="preserve">
@@ -262,6 +263,12 @@ Each explicit grant replaces the previous selection. The line must include HTTPS
   </data>
   <data name="CliWorkspaceBoth" xml:space="preserve">
     <value>Local permission granted for folders, storage checks, Helper and database tasks. Only the panel owner can issue ordinary commands.</value>
+  </data>
+  <data name="CliWorkspaceApplication" xml:space="preserve">
+    <value>Application tasks are also allowed within the approved roots and templates.</value>
+  </data>
+  <data name="CliWorkspaceApplicationInvalid" xml:space="preserve">
+    <value>Check the task IDs or exact unique names, database sources and local destinations under --workspace-root. Specify separate existing discovery roots owned by root, without symbolic links or write access for others.</value>
   </data>
   <data name="CliWorkspaceOff" xml:space="preserve">
     <value>Local permission revoked. The owner can confirm the return to ordinary management in the panel.</value>

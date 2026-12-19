@@ -21,6 +21,7 @@ internal sealed partial class AgentService
             } || !Guid.TryParseExact(grant.Nonce, "N", out _) || !MonitorClient.HaveSameServerUrl(settings.ServerUrl, grant.Url)
             || grant.Roots.Exists(a => a is null || !WorkspaceFiles.ValidPath(a.Path) || a.Identity is not { Length: 64 }
                 || !a.Identity.All(char.IsAsciiHexDigitLower))
+            || (grant.Application is not null && !WorkspaceFiles.ApplicationScopeValid(grant))
             || !grant.Url.StartsWith("https://", StringComparison.OrdinalIgnoreCase)
             || MonitorCrypto.Fingerprint(key) is not { } fingerprint
             || MonitorCrypto.NormalizeFingerprint(fingerprint) != grant.Fingerprint)
@@ -40,7 +41,8 @@ internal sealed partial class AgentService
         }
 
         string encoded = JsonSerializer.Serialize(grant, MonitorJsonContext.Default.WorkspaceGrant);
-        return new WorkspaceCapabilities(1, WorkspaceFiles.Hash(binding + "\0" + encoded), true, true, grant.Helper, grant.Database);
+        return new WorkspaceCapabilities(1, WorkspaceFiles.Hash(binding + "\0" + encoded), true, true, grant.Helper, grant.Database,
+            Application: grant.Application is not null);
     }
 
     private bool IsWorkspaceHelperAllowed(string revision) =>
@@ -48,6 +50,10 @@ internal sealed partial class AgentService
 
     private bool IsWorkspaceDatabaseAllowed(string revision) =>
         DescribeWorkspace() is { Database: true } current && current.Revision == revision;
+
+    private WorkspaceGrant? WorkspaceApplicationPermission(string revision) =>
+        WorkspacePermission() is { Application: not null } grant && DescribeWorkspace(grant)?.Revision == revision
+            && WorkspaceFiles.ApplicationsValid(grant, _config) ? grant : null;
 
     private string? WorkspaceVolumeId(string path) => WorkspacePermission() is { Revoked: false, Helper: true } grant
         ? WorkspaceFiles.VolumeId(grant, path) : null;
@@ -67,9 +73,14 @@ internal sealed partial class AgentService
             return false;
         }
         revision = hash;
-        if (command.Kind is CommandKinds.WorkspaceHelper or CommandKinds.WorkspaceDatabase)
+        if (command.Kind is CommandKinds.WorkspaceHelper or CommandKinds.WorkspaceDatabase or CommandKinds.WorkspaceApplication)
         {
-            string key = command.Kind == CommandKinds.WorkspaceDatabase ? "database" : "helper";
+            string key = command.Kind switch
+            {
+                CommandKinds.WorkspaceDatabase => "database",
+                CommandKinds.WorkspaceApplication => "application",
+                _ => "helper",
+            };
             return payload.TryGetProperty(key, out operation) && operation.ValueKind == JsonValueKind.Object
                 && operation.EnumerateObject().Count(p => p.NameEquals("operator_id")) == 1
                 && operation.TryGetProperty("operator_id", out var actor) && actor.ValueKind == JsonValueKind.String
@@ -106,7 +117,14 @@ internal sealed partial class AgentService
                 return CommandOutcome.WorkspaceError("stale_revision");
             }
 
-            return await _workspaceJournal.RunAsync(command, async () =>
+            // A replay can expose names and paths too. Check the actual anchors and template
+            // contents before entering the journal and again before returning a cached reply.
+            bool application = command.Kind == CommandKinds.WorkspaceApplication;
+            if (application && WorkspaceApplicationPermission(revision) is null)
+            {
+                return CommandOutcome.WorkspaceError("stale_revision");
+            }
+            var outcome = await _workspaceJournal.RunAsync(command, async () =>
             {
                 token.ThrowIfCancellationRequested();
                 if (expires <= DateTimeOffset.UtcNow || !CanUseApplicationBinding(command.ApplicationBinding)
@@ -114,20 +132,28 @@ internal sealed partial class AgentService
                 {
                     return CommandOutcome.WorkspaceError("stale_revision");
                 }
-                if (command.Kind is not (CommandKinds.WorkspaceHelper or CommandKinds.WorkspaceDatabase))
+                if (!application && command.Kind is not (CommandKinds.WorkspaceHelper or CommandKinds.WorkspaceDatabase))
                 {
                     return WorkspaceFiles.Execute(grant, revision, command.Kind, path, token);
                 }
 
-                bool database = command.Kind == CommandKinds.WorkspaceDatabase;
-                var data = database
-                    ? await HandleWorkspaceDatabaseAsync(operation, command.Id, revision, expires, token).ConfigureAwait(false)
-                    : await HandleWorkspaceHelperAsync(operation, command.Id, revision, expires, token).ConfigureAwait(false);
-                var result = database ? new WorkspaceResult { Revision = revision, Database = data }
-                    : new WorkspaceResult { Revision = revision, Helper = data };
+                var data = command.Kind switch
+                {
+                    CommandKinds.WorkspaceApplication => await HandleWorkspaceApplicationAsync(operation, command.Id, revision, expires, token).ConfigureAwait(false),
+                    CommandKinds.WorkspaceDatabase => await HandleWorkspaceDatabaseAsync(operation, command.Id, revision, expires, token).ConfigureAwait(false),
+                    _ => await HandleWorkspaceHelperAsync(operation, command.Id, revision, expires, token).ConfigureAwait(false),
+                };
+                var result = command.Kind switch
+                {
+                    CommandKinds.WorkspaceApplication => new WorkspaceResult { Revision = revision, Application = data },
+                    CommandKinds.WorkspaceDatabase => new WorkspaceResult { Revision = revision, Database = data },
+                    _ => new WorkspaceResult { Revision = revision, Helper = data },
+                };
                 bool ok = data.GetProperty("ok").GetBoolean();
                 return new CommandOutcome(ok ? CommandStatuses.Done : CommandStatuses.Failed, null) { Workspace = result };
             }).ConfigureAwait(false);
+            return application && WorkspaceApplicationPermission(revision) is null
+                ? CommandOutcome.WorkspaceError("stale_revision") : outcome;
         }
 #pragma warning disable CA1031 // An interrupted operation is indeterminate. Never forward a local exception.
         catch (Exception)

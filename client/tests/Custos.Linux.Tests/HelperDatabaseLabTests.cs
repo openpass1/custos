@@ -6,6 +6,7 @@ using System.Text;
 using Custos.Core.Model;
 using Custos.Core.Remote;
 using Databases = SshHelper::Custos.Helper.SnapshotDatabases;
+using Inspection = SshHelper::Custos.Helper.WordPressInspection;
 using Policy = SshHelper::Custos.Helper.SourcePolicy;
 using Scope = SshHelper::Custos.Core.Remote.SnapshotScope;
 using Status = SshHelper::Custos.Core.Remote.SnapshotStatus;
@@ -39,6 +40,37 @@ public sealed class HelperDatabaseLabTests
         Task<string> Query(string database, string sql) => WorkspaceDatabaseLabTests.SqlAsync(engine, database, Encoding.UTF8.GetBytes(sql), token);
         Task<string> Create(string name) => Query(admin, $"CREATE DATABASE {quoted}{name}{quoted};");
         Task<string> Drop(string name) => Query(admin, $"DROP DATABASE {quoted}{name}{quoted};");
+        if (!postgres)
+        {
+            // Resolve the database and socket with the production helper, never with the
+            // credentials in wp-config.php. A second real schema is not part of this grant.
+            string root = TestPlace.NewFolder("helper-wp");
+            Directory.CreateDirectory(root + "/wp-content/uploads");
+            const string allowed = "custos_wp_granted";
+            const string denied = "custos_wp_other";
+            await Create(allowed);
+            await Create(denied);
+            var selection = new Scope([root], [], engine, 3306, [allowed]);
+            var permission = new Policy("/tmp", root, "ext4", "test-origin", 16, 45)
+            {
+                Scope = selection, DatabaseIds = Databases.Resolve(selection, token),
+            };
+            foreach (string database in new[] { allowed, denied })
+            {
+                File.WriteAllText(root + "/wp-config.php", $"""
+                    <?php
+                    define('DB_HOST', 'localhost:/run/mysqld/mysqld.sock');
+                    define('DB_NAME', '{database}');
+                    define('DB_PASSWORD', 'intentionally-wrong');
+                    """);
+                var row = Assert.Single(Inspection.Inspect(permission,
+                    () => Databases.VerifiedMySqlSocket(permission, token), token));
+                Assert.Equal(database == allowed ? "matched" : "unapproved", row.State);
+                Assert.Equal(database == allowed ? 0 : -1, row.DatabaseIndex);
+            }
+            await Drop(denied);
+            await Drop(allowed);
+        }
         await Create(Source);
         await Create(Neighbour);
         string text = postgres ? "text" : "longtext";

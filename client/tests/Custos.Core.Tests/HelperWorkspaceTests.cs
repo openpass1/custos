@@ -122,6 +122,89 @@ public sealed class HelperWorkspaceTests : IDisposable
         HelperPermission = (task.Revision, task.Sources.Single().SnapshotGrantId!),
     };
 
+    [Fact]
+    public void WordPress_inspection_is_bound_to_the_confirmed_permission_and_cannot_change_a_plan()
+    {
+        var c = Prepare();
+        var inspect = new HelperRequest { Action = "inspect", ConnectionId = c.Id };
+        Assert.False(Call(inspect).Ok);
+        Assert.Empty(_endpoint.Peer.Commands);
+        Assert.True(Call(new HelperRequest { Action = "probe", ConnectionId = c.Id }).Ok);
+        Assert.True(Call(new HelperRequest { Action = "confirm", ConnectionId = c.Id, HostKeySha256 = _endpoint.Peer.HostKeySha256 }).Ok);
+        byte[] metadata = _endpoint.Peer.Bytes;
+        var plan = Call(new HelperRequest { Action = "plan", ConnectionId = c.Id }, Selection);
+        Assert.True(plan.Ok, plan.Error);
+        var pin = SnapshotWire.BoundHash(c.Id, SnapshotSessionTests.TestPolicy);
+        byte[] bytes = SnapshotApplications.Encode(pin, null, [new("database")]);
+        _endpoint.Peer.Commands.Clear();
+        _workspace = "another machine";
+        Assert.False(Call(inspect).Ok);
+        Assert.Empty(_endpoint.Peer.Commands);
+        _workspace = "machine";
+        _endpoint.Peer.Bytes = bytes;
+        var result = Call(inspect);
+        Assert.True(result.Ok, result.Error);
+        Assert.Equal([SnapshotApplications.Command], _endpoint.Peer.Commands);
+        Assert.Equal(new HelperApplication("database"), Assert.Single(result.Applications!));
+        Assert.Null(result.Task);
+        Assert.Empty(result.Confirmation);
+        Assert.Empty(result.InstallBlock);
+        Assert.Equal(c.Root, result.Connection!.Root);
+        Assert.Equal(0, _saves);
+        Assert.Equal(0, _runs);
+
+        foreach (byte[] malformed in new byte[][]
+        {
+            [.. bytes, 0], bytes[..^1], [.. bytes[..^1], 1], [.. bytes[..^3], 255, 0, 0],
+            SnapshotApplications.Encode(new byte[32], null, [new("database")]),
+            SnapshotApplications.Encode(pin, null, [new("matched", 0)]),
+            SnapshotApplications.Encode(pin, null, [new("excluded")]),
+            Encoding.UTF8.GetBytes("""{"destination":"/elsewhere"}"""),
+        })
+        {
+            _endpoint.Peer.Bytes = malformed;
+            var bad = Call(inspect);
+            Assert.False(bad.Ok);
+            Assert.Null(bad.Applications);
+        }
+        _endpoint.Peer.Bytes = bytes;
+        _endpoint.Peer.Exit = new SshExit(64, "private-value");
+        Assert.Equal(Messages.SnapshotInspectionRefused, Call(inspect).Error);
+        _endpoint.Peer.Exit = new SshExit(79, "private-value");
+        Assert.Equal(Messages.SnapshotInspectionDatabase, Call(inspect).Error);
+        _endpoint.Peer.Exit = new SshExit(80, "private-value");
+        var refused = Call(inspect);
+        Assert.False(refused.Ok);
+        Assert.DoesNotContain("private-value", refused.Error, StringComparison.Ordinal);
+        _endpoint.Peer.Exit = new SshExit(0, "");
+        _endpoint.Peer.OnStart = _ => _allowed = false;
+        Assert.False(Call(inspect).Ok);
+        _allowed = true;
+        _endpoint.Peer.OnStart = null;
+        _endpoint.Peer.Bytes = metadata;
+        var saved = Call(new HelperRequest { Action = "save", Confirmation = plan.Confirmation });
+        Assert.True(saved.Ok, saved.Error);
+        Assert.Equal(Destination, Assert.Single(saved.Task!.Destinations).Path);
+        Assert.Equal(c.Id, Assert.Single(saved.Task.Sources).SnapshotGrantId);
+        Assert.True(Call(new HelperRequest { Action = "revoke", ConnectionId = c.Id }).Ok);
+        Assert.False(Call(inspect).Ok);
+    }
+
+    [Fact]
+    public void The_remote_host_cannot_declare_a_database_or_a_root_outside_the_local_lists()
+    {
+        byte[] pin = new byte[32];
+        var scope = new SnapshotScope(["/site", "/docs"], ["/docs/cache"], "mysql", 3306, ["db"]);
+        byte[] Encode(HelperApplication site, HelperApplication docs) => SnapshotApplications.Encode(pin, scope, [site, docs]);
+        HelperApplication[] Decode(byte[] bytes) => SnapshotApplications.Decode(bytes, pin, scope);
+        var valid = Encode(new("matched", 0), new("excluded"));
+        Assert.Equal("matched", Decode(valid)[0].State);
+        Assert.Throws<InvalidDataException>(() => Decode(Encode(new("matched", 1), new("excluded"))));
+        Assert.Throws<InvalidDataException>(() => Decode(Encode(new("database", 0), new("excluded"))));
+        Assert.Throws<InvalidDataException>(() => Decode(Encode(new("database"), new("matched", 0))));
+        Assert.Throws<InvalidDataException>(() => SnapshotApplications.Decode(valid, pin, scope with { Engine = "postgresql" }));
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
@@ -178,6 +261,14 @@ public sealed class HelperWorkspaceTests : IDisposable
         var connected = Call(confirm);
         Assert.True(connected.Ok, connected.Error);
         Assert.True(scope.SameAs(connected.Connection!.Scope));
+        int commands = _endpoint.Peer.Commands.Count;
+        var inspected = Call(new HelperRequest { Action = "inspect", ConnectionId = connection.Id });
+        Assert.True(inspected.Ok, inspected.Error);
+        Assert.All(inspected.Applications!, row => Assert.Equal("excluded", row.State));
+        Assert.Equal(commands, _endpoint.Peer.Commands.Count);
+        Assert.True(scope.SameAs(inspected.Connection!.Scope));
+        inspected.Connection.Scope!.Databases[0] = "/another/path";
+        Assert.True(scope.SameAs(Assert.Single(Call(new HelperRequest { Action = "list" }).Connections).Scope));
         string response = JsonSerializer.Serialize(connected, IpcJsonContext.Default.HelperResult);
         Assert.DoesNotContain(ids[0], response, StringComparison.Ordinal);
         _coordinator = Open();

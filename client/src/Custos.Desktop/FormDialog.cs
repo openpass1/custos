@@ -34,6 +34,7 @@ internal abstract class FormDialog : Window
     private readonly StackPanel _buttons = new() { Orientation = Orientation.Horizontal, Spacing = 8, VerticalAlignment = VerticalAlignment.Center };
     private readonly Button _cancel;
     private bool _busy;
+    private bool _allowOk = true;
     private bool _result;
 
     protected FormDialog(string title, double width = 640, bool sizable = false)
@@ -100,6 +101,18 @@ internal abstract class FormDialog : Window
 
     protected Button OkButton { get; }
 
+    /// <summary>Keep the main button disabled across the end of a request, for example until explicit consent.</summary>
+    protected bool AllowOk
+    {
+        get => _allowOk;
+        set
+        {
+            _allowOk = value;
+            OkButton.IsEnabled = value && !Busy;
+            OkButton.Opacity = value ? 1 : 0.45;
+        }
+    }
+
     /// <summary>«Отмена», or «Закрыть» where nothing can be changed.</summary>
     protected Button CancelButton => _cancel;
 
@@ -149,7 +162,7 @@ internal abstract class FormDialog : Window
         set
         {
             _busy = value;
-            OkButton.IsEnabled = !value;
+            OkButton.IsEnabled = !value && AllowOk;
             _cancel.IsEnabled = !value;
             Cursor = value ? new Cursor(StandardCursorType.Wait) : Cursor.Default;
         }
@@ -237,7 +250,7 @@ internal abstract class FormDialog : Window
 
     private async Task OkPressedAsync()
     {
-        if (_busy)
+        if (_busy || !AllowOk)
         {
             return;
         }

@@ -62,15 +62,27 @@ final class ApplicationTasks
         return self::protectedTask(self::runTask($db, $agentId, $runId, $taskId));
     }
 
+    /** The executor can start a newly saved task before the first matching configuration snapshot.
+     * Revoking the operator's access later must not turn these reports into public logs. */
+    public static function savedByWorkspace(Db $db, string $agentId, string $taskId): bool
+    {
+        return (bool) $db->value("SELECT 1 FROM commands WHERE agent_id = ? AND task_id = ?
+            AND kind = 'workspace.application' AND status = 'done' LIMIT 1", [$agentId, $taskId]);
+    }
+
     public static function runTask(Db $db, string $agentId, string $runId, ?string $taskId = null): ?array
     {
-        $row = $db->one('SELECT CASE WHEN r.task_revision = t.revision THEN t.data ELSE COALESCE(v.data, t.data) END AS data
+        $row = $db->one('SELECT r.task_id, CASE WHEN r.task_revision = t.revision THEN t.data ELSE COALESCE(v.data, t.data) END AS data
             FROM runs r
             LEFT JOIN tasks t ON t.agent_id = r.agent_id AND t.id = r.task_id
             LEFT JOIN task_versions v ON v.agent_id = r.agent_id AND v.task_id = r.task_id AND v.revision = r.task_revision
             WHERE r.agent_id = ? AND r.id = ?', [$agentId, $runId]);
         if ($row === null && $taskId !== null) {
             $row = $db->one('SELECT data FROM tasks WHERE agent_id = ? AND id = ?', [$agentId, $taskId]);
+        }
+        $taskId = $row['task_id'] ?? $taskId;
+        if (!isset($row['data']) && $taskId !== null && self::savedByWorkspace($db, $agentId, $taskId)) {
+            return ['def' => ['application' => ['version' => 0]]];
         }
         return $row;
     }

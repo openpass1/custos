@@ -92,6 +92,10 @@ public sealed partial class HelperCoordinator
                         };
                     case "prepare":
                         return Prepare(request, actor);
+                    case "inspect":
+                        var inspection = InspectApplications(Find(request.ConnectionId, actor), token);
+                        Check();
+                        return inspection;
                     case "probe":
                         return Probe(Find(request.ConnectionId, actor), actor, token);
                     case "confirm":
@@ -310,7 +314,7 @@ public sealed partial class HelperCoordinator
         }
     }
 
-    private Connection Verify(Connection connection, CancellationToken token)
+    private byte[] ReadMetadata(Connection connection, string operation, int maximum, CancellationToken token)
     {
         if (!SshKeys.IsFingerprint(connection.Pin))
         {
@@ -322,8 +326,8 @@ public sealed partial class HelperCoordinator
         {
             throw new ConfigException(Messages.SnapshotHostKey);
         }
-        using var command = session.Start(SnapshotSetup.InfoCommand, timeout.Token);
-        var data = new byte[SnapshotSetup.InfoLimitFor(connection.Scope) + 1];
+        using var command = session.Start(operation, timeout.Token);
+        var data = new byte[maximum + 1];
         int length = command.Output.ReadAtLeast(data, data.Length, throwOnEndOfStream: false);
         if (length == data.Length)
         {
@@ -331,7 +335,13 @@ public sealed partial class HelperCoordinator
         }
         SnapshotFailure.CheckExit(command.WaitForExit());
         timeout.Token.ThrowIfCancellationRequested();
-        var source = SnapshotSetup.ParseInfo(data.AsSpan(0, length), connection.Id, connection.Root, connection.Scope);
+        return data[..length];
+    }
+
+    private Connection Verify(Connection connection, CancellationToken token)
+    {
+        byte[] data = ReadMetadata(connection, SnapshotSetup.InfoCommand, SnapshotSetup.InfoLimitFor(connection.Scope), token);
+        var source = SnapshotSetup.ParseInfo(data, connection.Id, connection.Root, connection.Scope);
         if (source.TimeoutSeconds != connection.Timeout || connection.Source is not null && connection.Source != source)
         {
             throw new ConfigException(Messages.SnapshotChanged);

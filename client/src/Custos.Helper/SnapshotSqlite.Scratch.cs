@@ -2,6 +2,7 @@ using System.Runtime.InteropServices;
 using Custos.Core.Remote;
 using Custos.Service.Platform;
 using Microsoft.Win32.SafeHandles;
+using static Custos.Helper.PinnedFiles;
 
 namespace Custos.Helper;
 

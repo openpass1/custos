@@ -229,6 +229,12 @@ def main():
             seed(token)
             exercise(token, True)
             custos(phase)
+            if os.environ.get("CUSTOS_SIGNED_PROFILE") != "1":
+                print("PASS WordPress wizard rejected destination drift, changed settings, another database and replay", flush=True)
+                print("PASS signed panel refused an unapproved source, replay and access after local revocation", flush=True)
+                print("PASS renewed access required explicit review and approval of the same task", flush=True)
+            else:
+                print("PASS wizard refused a stale signed profile approval after the WordPress database changed", flush=True)
             print("PASS both damaged copies refused after removing the upload or dovecot.conf", flush=True)
         else:
             token = (RECEIPTS / "marker").read_text()

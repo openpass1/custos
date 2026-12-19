@@ -4,6 +4,7 @@ using Avalonia.Platform.Storage;
 using Custos.Core;
 using Custos.Core.Ipc;
 using Custos.Core.Model;
+using Custos.Core.Text;
 using Custos.Core.Transfer;
 using Custos.Gui;
 
@@ -66,6 +67,32 @@ internal sealed class MainActions(MainWindow window, MainViewModel vm)
 
     public Task EditAsync() => EditAsync(null);
 
+    public async Task CreateApplicationAsync()
+    {
+        if (vm.CanPlanApplication && await Monitor.EnsureUnlockedAsync())
+        {
+            await PlanApplicationAsync(null);
+        }
+    }
+
+    private async Task PlanApplicationAsync(string? taskId)
+    {
+        if (!vm.CanPlanApplication)
+        {
+            return;
+        }
+        var dialog = new ApplicationWizardDialog(taskId, request => Monitor.RequestAsync(ApplicationWizardRequest.Method,
+            request, ApplicationWizardJson.Default.ApplicationWizardRequest, ApplicationWizardJson.Default.ApplicationWizardResult,
+            TimeSpan.FromMinutes(2)), template => Monitor.Snapshot?.Tasks.FirstOrDefault(t =>
+                t.Id == template.Id && t.Revision == template.Revision) is { } basis
+                    ? TaskDescriber.ScheduleWithCatchUp(basis.Schedule) : null);
+        if (await dialog.ShowAsync(window, Monitor) && dialog.SavedId is { } id)
+        {
+            vm.SelectWhenShown(id);
+            vm.Snack(Strings.Format(DesktopStrings.ApplicationSaved, Strings.ToolRun));
+        }
+    }
+
     public Task ConfigurePathsAsync() => EditAsync(Strings.PageDestinations);
 
     public Task ConfigureArchiveAsync() => EditAsync(Strings.PageArchive);
@@ -122,6 +149,14 @@ internal sealed class MainActions(MainWindow window, MainViewModel vm)
         // Keep the task that was selected when the editor was requested, updating its revision after unlock.
         if (Monitor.Snapshot?.Tasks.FirstOrDefault(t => Describe.SameId(t.Id, task.Id)) is { } current)
         {
+            if (current.Application is { } application)
+            {
+                if (ApplicationPolicy.IsLogical(application))
+                {
+                    await PlanApplicationAsync(current.Id);
+                }
+                return;
+            }
             var editor = new EditorModel(Monitor, current, isNew: false, vm.IsDemo);
             if (page is not null)
             {
@@ -135,12 +170,12 @@ internal sealed class MainActions(MainWindow window, MainViewModel vm)
     /// <summary>A copy of the selected task, switched off, with a name of its own; it is selected once it is there.</summary>
     public async Task CloneAsync()
     {
-        if (vm.SelectedDefinition is not { } task || !vm.CanEdit || !await Monitor.EnsureUnlockedAsync())
+        if (vm.SelectedDefinition is not { } task || !vm.CanClone || !await Monitor.EnsureUnlockedAsync())
         {
             return;
         }
 
-        if (Monitor.Snapshot?.Tasks.FirstOrDefault(t => Describe.SameId(t.Id, task.Id)) is not { } current)
+        if (Monitor.Snapshot?.Tasks.FirstOrDefault(t => Describe.SameId(t.Id, task.Id)) is not { Application: null } current)
         {
             return;
         }
@@ -242,6 +277,12 @@ internal sealed class MainActions(MainWindow window, MainViewModel vm)
         }
 
         var issues = new List<string>();
+        var applicationTasks = tasks.Where(t => t.Application is not null).ToList();
+        if (applicationTasks.Count > 0)
+        {
+            issues.Add(string.Join(", ", applicationTasks.Select(t => t.Name)) + Environment.NewLine + DesktopStrings.ApplicationToggle);
+            tasks = tasks.Except(applicationTasks).ToList();
+        }
         var snapshotTasks = tasks.Where(t => t.Sources.Any(s => s.SnapshotGrantId is not null)).ToList();
         if (snapshotTasks.Count > 0)
         {

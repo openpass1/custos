@@ -55,6 +55,7 @@ $copy = fn(string $id, string $value, int $size = 72): string => '<span class="c
             <summary><?= e(t('workspace.install')) ?></summary>
             <p><?= e(t('workspace.install_hint')) ?></p>
             <code>--workspace-root /srv/backup --workspace-database</code>
+            <p class="hint"><?= e(t('workspace.app_grant_local')) ?></p>
             <p class="hint"><?= e(t('workspace.install_off')) ?></p>
         </details>
         <details><summary><?= e(t('connect.requirements')) ?></summary>
