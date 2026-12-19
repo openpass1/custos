@@ -145,6 +145,14 @@ final class ServiceSettingsWebTest extends TestCase
         $this->assertSame([], $this->heartbeat(3));
         $this->assertSame(422, $this->post(3, ['log_retention_days' => '33'])->status);
         $this->assertSame(2, $this->app->db()->value("SELECT COUNT(*) FROM commands WHERE kind = 'settings.update' AND status = 'cancelled'"));
+        $this->report(4, self::CURRENT);
+        $older = $this->client->call('POST', 'agent/config', [
+            'config_revision' => 5, 'credentials' => [], 'tasks' => [$this->task], 'deleted_task_ids' => [],
+            'changed' => [], 'overwritten' => [],
+        ]);
+        $this->assertTrue($older->ok(), $older->describe());
+        $this->assertStringNotContainsString('name="log_retention_days"', $this->get());
+        $this->assertSame(422, $this->post(5, ['log_retention_days' => '34'])->status);
     }
 
     public function testPasswordStateDoesNotExposeAVerifierAndMacHasNoWindowsTray(): void

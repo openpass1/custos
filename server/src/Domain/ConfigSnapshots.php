@@ -141,9 +141,11 @@ final class ConfigSnapshots
                     'name' => $task['name'], 'revision' => $task['revision'], 'by' => (string) $task['updated_by'],
                 ]);
             }
+            // An older agent may send a full snapshot without settings after a downgrade.
+            // Keep a previous refusal in force, but never carry editable fields to a new revision.
             $this->db->exec(
-                'UPDATE agents SET config_revision = ?, config_received_at = ?, settings = COALESCE(?, settings),
-                                   allow_remote_edit = COALESCE(?, allow_remote_edit), program_password_set = COALESCE(?, program_password_set),
+                'UPDATE agents SET config_revision = ?, config_received_at = ?, settings = ?,
+                                   allow_remote_edit = COALESCE(?, allow_remote_edit), program_password_set = ?,
                                    credentials = ?
                  WHERE id = ?',
                 [
