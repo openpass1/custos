@@ -220,7 +220,10 @@ public sealed class StrictLvmSnapshotReadTests
             changed.Flush(flushToDisk: true);
         }
         Overwrite(0x33);
-        var failure = await Assert.ThrowsAsync<IOException>(() => StrictLvmSnapshot.ReadAsync(origin, 2, "ext4",
+        // Flush ext4 metadata too. Leave room for journal/metadata writes during mount
+        // (24 MiB on the lab VG), still less than the 32 MiB overwritten by the reader.
+        Disks.Run("sync", "-f", disk.MountPoint);
+        var failure = await Assert.ThrowsAsync<IOException>(() => StrictLvmSnapshot.ReadAsync(origin, 6, "ext4",
             StrictLvmSnapshot.OriginUuid(origin), (root, _) =>
             {
                 view = root;

@@ -6,7 +6,7 @@ set -euo pipefail
 [[ $LAB_TOKEN =~ ^[a-zA-Z0-9]+$ ]]
 [[ $(docker container inspect -f '{{.HostConfig.NetworkMode}}' "$LAB_CONTAINER") == none ]]
 docker volume inspect "$LAB_VOLUME" >/dev/null
-image=quay.io/hedgedoc/hedgedoc:1.12.3@sha256:9e5b57ef05b476d2e849042d7915872410a667380c1c29231ff17456e78897a2
+image=quay.io/hedgedoc/hedgedoc:1.12.3@sha256:32f8b20bf88a156b0b45a82943d532ee2b09586bb3b06b49e67d95489caa4335
 
 exec docker run --rm --init -i --network "container:$LAB_CONTAINER" \
     --user 1000:1000 --cap-drop ALL --security-opt no-new-privileges \
