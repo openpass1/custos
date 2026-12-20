@@ -65,23 +65,23 @@ public sealed partial class BackupEngine
             return false;
         }
 
+        // Verify every destination before committing any of them. A remote read can fail
+        // even when the local copy and its free-space checks have already passed.
         foreach (var target in run.ActiveTargets)
         {
-            if (target.SnapshotSpace is not { } space)
-            {
-                continue;
-            }
             try
             {
                 if (files is null)
                 {
                     VerifyNewArchive(run, target);
+                    continue;
                 }
-                else
+
+                VerifyNewFolder(run, target);
+                if (target.SnapshotSpace is { } space)
                 {
-                    // ZIP already includes its manifest. Plain sets need room for this last file
-                    // too. Keep it under its temporary name until every destination was checked.
-                    VerifyNewFolder(run, target);
+                    // Charge the local manifest too. Leave remote manifests to the publication
+                    // pass, since some providers expose an object as soon as its writer closes.
                     run.Request.SnapshotGuard?.Invoke();
                     var header = FolderHeader(run, target, files, finished, SetStatus(run));
                     var store = target.Store;

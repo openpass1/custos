@@ -104,6 +104,7 @@ public sealed class SnapshotSessionTests : IDisposable
         Assert.Equal(Messages.HelperDestinationFull, partial.Destinations[0].Error);
         Assert.Equal(RunStatuses.Error, partial.Status);
         Assert.Equal([RunStatuses.Error, RunStatuses.Success], partial.Destinations.Select(d => d.Status));
+        Assert.Equal(_task.Destinations[1].Id, Assert.Single(partial.Verify.Checks).DestinationId);
         Assert.Equal(original.Header.RunId, _store.GetBackupState(_task.Id).LastRunId);
         Assert.Equal(original.Header.RunId, Assert.Single(Sets()).Header.RunId);
         Assert.Equal(before.Order(), Directory.GetFileSystemEntries(root, "*", SearchOption.AllDirectories).Order());
@@ -132,6 +133,8 @@ public sealed class SnapshotSessionTests : IDisposable
         var result = Run(grant, progress: value => last = value);
         Assert.True(result.OutOfSpace, Log());
         Assert.Equal(RunStatuses.Error, result.Status);
+        Assert.Empty(result.Verify.Checks);
+        Assert.Null(result.Verify.ToRecord());
         Assert.NotNull(last);
         Assert.Equal(2, last.Destinations.Count);
         Assert.All(last.Destinations, d => Assert.Equal(DestinationStates.Failed, d.State));
@@ -141,6 +144,46 @@ public sealed class SnapshotSessionTests : IDisposable
         _peer.OnStart = null;
         _platform.FreeSpaceForPath = null;
         Assert.True(Run(grant).Status == RunStatuses.Success, Log());
+    }
+
+    [Theory]
+    [InlineData(ArchiveFormats.Zip)]
+    [InlineData(ArchiveFormats.None)]
+    public void First_snapshot_verifies_the_remote_destination_before_publishing_the_local_one(string format)
+    {
+        _task.Archive.Format = format;
+        var remote = TestDestinations.Create(TestDestinations.Dropbox, _platform, _temp);
+        _task.Destinations.Add(remote);
+        var grant = Approve();
+        _peer.Bytes = Frame(_id);
+        var cloud = _platform.Clouds[remote.CredentialId!];
+        cloud.Trouble = request => request.RequestUri?.AbsolutePath == "/2/files/download"
+            ? new HttpResponseMessage(System.Net.HttpStatusCode.Forbidden) { Content = new StringContent("{}") }
+            : null;
+
+        var failed = Run(grant);
+        Assert.Equal(RunStatuses.Error, failed.Status);
+        var check = Assert.Single(failed.Verify.Checks);
+        Assert.Equal(remote.Id, check.DestinationId);
+        Assert.False(check.Ok);
+        Assert.All(failed.Destinations, d => Assert.Equal(RunStatuses.Error, d.Status));
+        Assert.Empty(Directory.GetFileSystemEntries(_task.Destinations[0].Path));
+        Assert.Null(_store.GetBackupState(_task.Id).LastRunId);
+        cloud.Trouble = null;
+        using (var store = _platform.OpenStore(remote))
+        {
+            Assert.Empty(store.List(store.Root));
+        }
+
+        var retried = Run(grant);
+        Assert.True(retried.Status == RunStatuses.Success, Log());
+        Assert.Equal(_task.Destinations.Select(d => d.Id), retried.Verify.Checks.Select(c => c.DestinationId));
+        Assert.All(retried.Verify.Checks, c => Assert.True(c.Ok));
+        string runId = Assert.Single(Sets()).Header.RunId;
+        Assert.Equal(runId, _store.GetBackupState(_task.Id).LastRunId);
+        using var published = _platform.OpenStore(remote);
+        var access = new ArchiveAccess(_platform.Archives, null, published);
+        Assert.Equal(runId, Assert.Single(SetCatalog.Scan(published, published.Root, _task.Id, access)).Header.RunId);
     }
 
     [Theory]
@@ -156,6 +199,7 @@ public sealed class SnapshotSessionTests : IDisposable
         _platform.FreeSpace = Reserve + sql + tar.Length - (enoughForTar ? 0 : 1);
         var result = Run(grant);
         Assert.True(result.OutOfSpace, Log());
+        Assert.Empty(result.Verify.Checks);
         Assert.Equal(enoughForTar, Log().Contains(Messages.SnapshotReceived, StringComparison.Ordinal));
         Assert.Empty(Directory.GetFileSystemEntries(_task.Destinations[0].Path));
         Assert.Null(_store.GetBackupState(_task.Id).LastRunId);

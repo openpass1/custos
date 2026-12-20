@@ -225,7 +225,7 @@ public sealed partial class BackupEngine
         {
             try
             {
-                if (run.VerifyNew && target.SnapshotSpace is null)
+                if (run.VerifyNew && run.Request.Snapshot is null)
                 {
                     VerifyNewArchive(run, target);
                 }

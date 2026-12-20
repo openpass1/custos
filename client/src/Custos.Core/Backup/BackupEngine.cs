@@ -1354,7 +1354,7 @@ public sealed partial class BackupEngine
                 }
                 else
                 {
-                    if (run.VerifyNew)
+                    if (run.VerifyNew && run.Request.Snapshot is null)
                     {
                         VerifyNewFolder(run, target);
                     }
@@ -1729,6 +1729,13 @@ public sealed partial class BackupEngine
     private static void FinishResult(RunContext run)
     {
         var result = run.Result;
+        if (run.Request.Snapshot is not null && !run.SetsFinished)
+        {
+            // Only a published snapshot can be recorded as verified in the agent database.
+            // Keep failed checks, prior sets and any successfully committed destinations.
+            result.Verify.Checks.RemoveAll(check => check.Ok && check.RunId == run.Request.RunId
+                && !run.Targets.Any(t => t.Completed && t.Destination.Id == check.DestinationId));
+        }
         if (result.Status != RunStatuses.Aborted)
         {
             result.Status = result.Status == RunStatuses.Error ? RunStatuses.Error : ComputeStatus(run);
