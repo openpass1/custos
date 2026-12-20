@@ -10,6 +10,12 @@ Backup agents for Windows, macOS and Linux with the self-hosted CUSTOS Control P
 [![Server](https://github.com/openpass1/custos/actions/workflows/server.yml/badge.svg)](https://github.com/openpass1/custos/actions/workflows/server.yml)
 [![License: GPL-3.0](https://img.shields.io/badge/license-GPL--3.0-blue)](LICENSE)
 
+> **CUSTOS 2.0 is in development.** Some features in this branch are still unavailable in stable releases.
+> For 1.x, use the [published packages](https://github.com/openpass1/custos/releases)
+> and the guides for [Agent 1.7.4](https://github.com/openpass1/custos/blob/client-v1.7.4/client/README.md)
+> and [Monitor 1.5.6](https://github.com/openpass1/custos/blob/server-v1.5.6/server/INSTALL.en.md).
+> Only install test packages numbered 1.99.x in isolated environments.
+
 The agents make backups on each machine. In the panel you can change schedules, start tasks and investigate
 errors across machines. The panel alerts you to problems. On Windows, macOS or Linux Desktop, you can also set up
 tasks locally. For a headless Linux server, configure its tasks in the panel.
@@ -23,7 +29,9 @@ tasks locally. For a headless Linux server, configure its tasks in the panel.
 - **[Cloud drives](client/README.md#cloud-drives-google-drive-yandex-disk-dropbox)** include Google Drive, Yandex Disk
   and Dropbox for ZIP archives or backups without compression. Connect an account in the standard Windows client,
   on [macOS](client/README.md#macos) or in [Linux Desktop](client/linux/desktop/README.md#connect-a-cloud-drive).
-  On a headless Linux server, connect the account from the terminal, then select it in a task in the panel.
+  On a headless Linux server, you can connect the account from the terminal. In 2.0, the panel owner can also
+  start the Yandex Disk and Dropbox sign-in flows after the local administrator grants cloud access.
+  For Google Drive, complete the first sign-in in Desktop or the CLI.
 
 One task can write to several destinations in the same run.
 

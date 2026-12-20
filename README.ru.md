@@ -10,6 +10,12 @@
 [![Server](https://github.com/openpass1/custos/actions/workflows/server.yml/badge.svg)](https://github.com/openpass1/custos/actions/workflows/server.yml)
 [![Лицензия: GPL-3.0](https://img.shields.io/badge/license-GPL--3.0-blue)](LICENSE)
 
+> **CUSTOS 2.0 в разработке.** Некоторые возможности этой ветки ещё недоступны в стабильных выпусках.
+> Для установки 1.x используйте [опубликованные пакеты](https://github.com/openpass1/custos/releases)
+> и инструкции для [Агента 1.7.4](https://github.com/openpass1/custos/blob/client-v1.7.4/client/README.ru.md)
+> и [Monitor 1.5.6](https://github.com/openpass1/custos/blob/server-v1.5.6/server/INSTALL.md).
+> Тестовые пакеты 1.99.x предназначены только для изолированных стендов.
+
 Агенты делают резервные копии на каждой машине. В панели можно менять расписания, запускать задания
 и разбирать ошибки на подключённых машинах. Панель предупреждает о проблемах. На Windows, macOS и в Linux Desktop
 задания можно настроить и локально. Для Linux-сервера без графического интерфейса задания настраивают в панели.
@@ -23,7 +29,9 @@
 - **[Облачные диски](client/README.ru.md#облачные-диски-google-drive-яндекс-диск-dropbox)** — Google Диск, Яндекс Диск
   и Dropbox для ZIP-архивов или копий без сжатия. Аккаунт можно подключить в основном клиенте для Windows,
   на [macOS](client/README.ru.md#macos) и в [Linux Desktop](client/linux/desktop/README.ru.md#подключение-облачного-диска).
-  На Linux-сервере без графического интерфейса подключите аккаунт из терминала, затем выберите его при настройке задания в панели.
+  На Linux-сервере без графического интерфейса можно подключить аккаунт из терминала. В 2.0 владелец Панели
+  может также начать вход в Яндекс Диск и Dropbox [после локального разрешения](docs/panel-cloud.ru.md).
+  Первый вход в Google Диск выполняется через Desktop или командную строку.
 
 За один запуск задание может сохранить копии в несколько хранилищ.
 
