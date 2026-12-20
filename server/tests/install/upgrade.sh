@@ -98,6 +98,7 @@ agent --url="$url"
 if [ -d /opt/browser ]; then
     agent --url="$url" --result=error
     curl -fsS -b "$cookies" "$url/" -o /opt/browser/dashboard.html
+    curl -fsS -b "$cookies" "$url/updates" -o /opt/browser/updates.html
     agent --url="$url" --result=error
     curl -fsS -b "$cookies" -H 'Accept: application/json' "$url/dashboard/live" -o /opt/browser/live.json
     cp public/assets/app.{css,js} /opt/browser/

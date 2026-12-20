@@ -10,7 +10,7 @@ async function check(browser, reducedMotion) {
     page.on('pageerror', error => errors.push(error.message));
     const routes = new Map([
         ['/', 'dashboard.html'], ['/assets/app.css', 'app.css'], ['/assets/app.js', 'app.js'],
-        ['/dashboard/live', 'live.json'],
+        ['/dashboard/live', 'live.json'], ['/updates', 'updates.html'],
     ]);
     await page.route('**/*', route => {
         const file = routes.get(new URL(route.request().url()).pathname);
@@ -49,9 +49,33 @@ async function check(browser, reducedMotion) {
     assert.equal(await history.getAttribute('aria-pressed'), 'true');
     assert.equal(await page.locator('.heat-day:visible').count(), 30);
     assert.equal(await wrap.evaluate(el => el.scrollLeft), 240);
+    await page.goto('http://panel.test/updates');
+    const uploads = page.locator('input[name=package][data-upload-limit]');
+    assert.equal(await uploads.count(), 2);
+    for (const input of await uploads.all()) {
+        // The old setup keeps its 100 MiB limit on upgrade. Exercise both boundaries without sending a ZIP.
+        assert.equal(await input.getAttribute('data-upload-limit'), String(100 * 1024 * 1024));
+        const checks = await input.evaluate(el => {
+            const select = size => {
+                const list = new DataTransfer();
+                list.items.add(new File(['test'], 'agent.zip'));
+                el.files = list.files;
+                Object.defineProperty(el.files[0], 'size', { value: size });
+                el.dispatchEvent(new Event('change', { bubbles: true }));
+                return el.validationMessage;
+            };
+            const limit = Number(el.dataset.uploadLimit);
+            const rejected = select(limit + 1);
+            const accepted = select(limit);
+            select(limit + 1);
+            el.form.reset();
+            return [rejected.includes('upload_max_filesize'), accepted, el.validity.customError];
+        });
+        assert.deepEqual(checks, [true, '', false]);
+    }
     assert.deepEqual(errors, []);
     await page.close();
-    console.log('Contour (' + reducedMotion + '): dates, filter, expanded reasons and history scroll survived the live update.');
+    console.log('Contour (' + reducedMotion + '): live dashboard and both upload limits verified.');
 }
 
 (async () => {

@@ -1763,7 +1763,7 @@ return [
     'updates.error.no_machines_linux' => 'None of the chosen machines runs CUSTOS for Linux.',
     'updates.error.no_machines_7zip' => 'None of the chosen machines takes 7-Zip from the site. Legacy updates it with the program, and the macOS and Linux clients have it built in.',
     'updates.error.no_file' => 'Choose a file.',
-    'updates.error.too_large' => 'The file is larger than PHP allows ({limit}). Increase upload_max_filesize and post_max_size.',
+    'updates.error.too_large' => 'The file exceeds the PHP limit ({limit}). Increase upload_max_filesize and post_max_size. If you use nginx, also check client_max_body_size.',
     'updates.error.upload' => 'The file was not uploaded (PHP error code {code}).',
     'updates.error.zip' => 'This is not a zip archive, or it is damaged: {error}',
     'updates.error.manifest' => 'The archive has no manifest.json, or it cannot be read.',

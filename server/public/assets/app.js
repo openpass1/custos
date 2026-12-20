@@ -1097,6 +1097,18 @@ document.addEventListener('change', (event) => {
     init();
 })();
 
+// Upgraded servers may still have the 100 MiB limit. Warn before sending a large multipart request.
+document.querySelectorAll('input[type="file"][data-upload-limit]').forEach(input => {
+    const limit = Number(input.dataset.uploadLimit);
+    if (limit > 0) {
+        const check = () => input.setCustomValidity(input.files[0]?.size > limit ? input.dataset.tooLarge : '');
+        input.addEventListener('change', check);
+        input.form.addEventListener('reset', () => input.setCustomValidity(''));
+        window.addEventListener('pageshow', check);
+        check();
+    }
+});
+
 // CUSTOS ZIPs carry their version in the manifest. Only the 7-Zip installer needs these fields.
 (() => {
     const form = document.querySelector('[data-package-upload]');

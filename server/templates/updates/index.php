@@ -135,7 +135,8 @@ $cronAge = $cronLastRun === '' ? null : time() - (int) strtotime($cronLastRun . 
             <?= csrf_field() ?>
             <p class="note"><?= e(t('site.upload.hint')) ?></p>
             <label><?= e(t('site.upload.file')) ?>
-                <input type="file" name="package" accept=".zip,application/zip" required>
+                <input type="file" name="package" accept=".zip,application/zip" required
+                       data-upload-limit="<?= $uploadLimit ?>" data-too-large="<?= e(t('updates.error.too_large', ['limit' => fmt_bytes($uploadLimit)])) ?>">
                 <span class="note"><?= e(t('updates.upload.hint', ['limit' => fmt_bytes($uploadLimit)])) ?></span>
             </label>
             <button type="submit"><?= e(t('site.upload.submit')) ?></button>

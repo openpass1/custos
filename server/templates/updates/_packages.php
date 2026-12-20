@@ -43,7 +43,8 @@ $assign = function (string $kind, string $version, bool $fromSaved = false) use 
         <form method="post" action="<?= e(url('/updates/upload')) ?>" enctype="multipart/form-data" class="stack" data-package-upload>
             <?= csrf_field() ?>
             <label><?= e(t('catalog.upload.file')) ?>
-                <input type="file" name="package" accept=".zip,.exe,.pkg,.deb,.rpm" required>
+                <input type="file" name="package" accept=".zip,.exe,.pkg,.deb,.rpm" required
+                       data-upload-limit="<?= $uploadLimit ?>" data-too-large="<?= e(t('updates.error.too_large', ['limit' => fmt_bytes($uploadLimit)])) ?>">
                 <span class="note"><?= e(t('catalog.upload.hint')) ?></span>
                 <span class="note"><?= e(t('updates.upload.hint', ['limit' => fmt_bytes($uploadLimit)])) ?></span></label>
             <div class="stack" data-installer-fields>

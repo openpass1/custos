@@ -1764,7 +1764,7 @@ return [
     'updates.error.no_machines_linux' => 'Среди выбранных машин нет ни одной с CUSTOS для Linux.',
     'updates.error.no_machines_7zip' => 'Ни одной выбранной машине нельзя отправить 7-Zip с сайта. В Legacy он обновляется вместе с программой, в macOS и Linux встроен в программу.',
     'updates.error.no_file' => 'Выберите файл.',
-    'updates.error.too_large' => 'Файл больше, чем разрешает PHP ({limit}). Увеличьте upload_max_filesize и post_max_size.',
+    'updates.error.too_large' => 'Файл превышает лимит PHP ({limit}). Увеличьте upload_max_filesize и post_max_size. Если у вас nginx, проверьте также client_max_body_size.',
     'updates.error.upload' => 'Файл не загрузился (код ошибки PHP {code}).',
     'updates.error.zip' => 'Это не zip-архив или он повреждён: {error}',
     'updates.error.manifest' => 'В архиве нет manifest.json или он не читается.',
