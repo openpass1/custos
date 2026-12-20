@@ -764,6 +764,9 @@ static partial class Messages
     /// <summary>Wrong program password.</summary>
     public static string PasswordWrong => Get(nameof(PasswordWrong));
 
+    /// <summary>The program password changed in another session. Check the current settings and try again.</summary>
+    public static string PasswordChanged => Get(nameof(PasswordChanged));
+
     /// <summary>The program password must be at least {0} characters long.</summary>
     public static string PasswordTooShort => Get(nameof(PasswordTooShort));
 

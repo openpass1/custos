@@ -776,6 +776,9 @@
   <data name="PasswordWrong" xml:space="preserve">
     <value>Неверный пароль программы.</value>
   </data>
+  <data name="PasswordChanged" xml:space="preserve">
+    <value>Пароль программы изменился в другом сеансе. Проверьте текущие настройки и повторите попытку.</value>
+  </data>
   <data name="PasswordTooShort" xml:space="preserve">
     <value>Пароль программы должен быть не короче {0} знаков.</value>
   </data>

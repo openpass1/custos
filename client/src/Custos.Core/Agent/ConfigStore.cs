@@ -559,19 +559,38 @@ public sealed partial class ConfigStore
     /// <summary>Sets the program password (section 4) as a hash of A.2, or removes it (null).</summary>
     public void SetProgramPasswordHash(string? hash)
     {
+        lock (_lock)
+        {
+            WriteProgramPasswordHash(hash);
+        }
+    }
+
+    /// <summary>Only replace the password that the caller was authorized to change, including the first set.</summary>
+    public bool TrySetProgramPasswordHash(string? expected, string? hash)
+    {
+        lock (_lock)
+        {
+            if (_settings.ProgramPasswordHash != expected)
+            {
+                return false;
+            }
+            WriteProgramPasswordHash(hash);
+            return true;
+        }
+    }
+
+    private void WriteProgramPasswordHash(string? hash)
+    {
         if (hash is not null && !IsPasswordHash(hash))
         {
             throw new ArgumentException("Not a program password hash.", nameof(hash));
         }
 
-        lock (_lock)
-        {
-            var copy = CopySettings(_settings);
-            copy.ProgramPasswordHash = hash;
-            WriteJson(SettingsFileName, copy, ConfigJsonContext.Default.AgentSettings);
-            _settings = copy;
-            BumpRevision();
-        }
+        var copy = CopySettings(_settings);
+        copy.ProgramPasswordHash = hash;
+        WriteJson(SettingsFileName, copy, ConfigJsonContext.Default.AgentSettings);
+        _settings = copy;
+        BumpRevision();
     }
 
     // ---- Credentials -------------------------------------------------------------------------------------------

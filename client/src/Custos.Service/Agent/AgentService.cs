@@ -734,14 +734,18 @@ internal sealed partial class AgentService(ServiceInfo info, AgentEvents events,
 
     /// <summary>Sets, changes or removes (null) the program password (section 4). The site learns from the next
     /// configuration snapshot that a password is set, never the password or its hash.</summary>
-    public OkResult SetProgramPassword(string? password, string user)
+    public OkResult SetProgramPassword(string? password, string user, string? expectedHash, out string? savedHash)
     {
         if (password is not null && ProgramPassword.Problem(password) is { } problem)
         {
             throw new AgentRequestException(PipeProtocol.Errors.Invalid, problem);
         }
 
-        _config.SetProgramPasswordHash(password is null ? null : ProgramPassword.Hash(password));
+        savedHash = password is null ? null : ProgramPassword.Hash(password);
+        if (!_config.TrySetProgramPasswordHash(expectedHash, savedHash))
+        {
+            throw new AgentRequestException(PipeProtocol.Errors.Conflict, Messages.PasswordChanged);
+        }
         Log(LogLineLevels.Info, Messages.Format(password is null ? Messages.PasswordRemovedBy : Messages.PasswordSetBy, user));
         NoteConfigChange();
         PublishSnapshot();

@@ -71,7 +71,7 @@ public sealed class ProgramPasswordTests : IDisposable
         Assert.False(gate.IsOpen(hash, Now.AddMinutes(30)));
 
         // Every change counts the half hour anew.
-        gate.Open(hash, Now.AddMinutes(20));
+        gate.Renew(hash, Now.AddMinutes(20));
         Assert.True(gate.IsOpen(hash, Now.AddMinutes(49)));
 
         // Another password (set here or on the site) needs typing again.
@@ -80,6 +80,45 @@ public sealed class ProgramPasswordTests : IDisposable
         // Closing the window closes the gate.
         gate.Close();
         Assert.False(gate.IsOpen(hash, Now.AddMinutes(21)));
+    }
+
+    [Fact]
+    public void A_completed_command_cannot_grant_access_after_a_lock_expiry_or_password_change()
+    {
+        var gate = new PasswordGate();
+        string first = ProgramPassword.Hash("first");
+        string second = ProgramPassword.Hash("second");
+        gate.Renew(first, Now);
+        Assert.False(gate.IsOpen(first, Now));
+        gate.Open(first, Now);
+        gate.Renew(second, Now.AddMinutes(1));
+        Assert.False(gate.IsOpen(second, Now.AddMinutes(1)));
+        gate.Renew(first, Now.AddMinutes(30));
+        Assert.False(gate.IsOpen(first, Now.AddMinutes(30)));
+        gate.Open(first, Now);
+        gate.Close();
+        gate.Renew(first, Now.AddMinutes(1));
+        Assert.False(gate.IsOpen(first, Now.AddMinutes(1)));
+        gate.Open(first, Now);
+        gate.Open(null, Now);
+        Assert.False(gate.IsOpen(first, Now));
+    }
+
+    [Fact]
+    public void A_stale_password_change_cannot_replace_or_remove_a_new_password()
+    {
+        string first = ProgramPassword.Hash("first");
+        string second = ProgramPassword.Hash("second");
+        Assert.True(_store.TrySetProgramPasswordHash(null, first));
+        Assert.False(_store.TrySetProgramPasswordHash(null, second));
+        Assert.True(_store.TrySetProgramPasswordHash(first, second));
+        long revision = _store.ConfigRevision;
+        Assert.False(_store.TrySetProgramPasswordHash(first, null));
+        Assert.False(_store.TrySetProgramPasswordHash(first, first));
+        Assert.Equal(revision, _store.ConfigRevision);
+        Assert.True(_store.GetSettings().ProgramPasswordHash == second);
+        Assert.True(_store.TrySetProgramPasswordHash(second, null));
+        Assert.Null(_store.GetSettings().ProgramPasswordHash);
     }
 
     [Fact]
