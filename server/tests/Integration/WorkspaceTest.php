@@ -837,6 +837,13 @@ final class WorkspaceTest extends TestCase
         return [$discover, $template, $task, $plan, $operator];
     }
 
+    private function assertApplicationWarningBeforeConfirmation(string $page): void
+    {
+        $this->assertStringContainsString('workspace/appsave', $page);
+        $warning = $this->app->lang()->get('workspace.app_logical_warning');
+        $this->assertStringContainsString(e($warning), explode('workspace/appsave', $page, 2)[0]);
+    }
+
     public function testApplicationWorkspaceAcceptsOnlyTheSelectedTemplateAndOneConfirmation(): void
     {
         $agent = $this->client->agentId;
@@ -864,7 +871,8 @@ final class WorkspaceTest extends TestCase
         $this->reply($id, ['application' => ['ok' => true, 'plan' => $plan]]);
         $this->reply($id, ['application' => ['ok' => true, 'plan' => ['confirmation' => hash('sha256', 'other')] + $plan]]);
         $page = $this->get($this->base, ['operation' => $id])->body;
-        foreach (['/mnt/copies', 'wp&lt;test&gt;', 'workspace/appsave'] as $label) {
+        $this->assertApplicationWarningBeforeConfirmation($page);
+        foreach (['/mnt/copies', 'wp&lt;test&gt;'] as $label) {
             $this->assertStringContainsString($label, $page);
         }
         $this->assertStringNotContainsString($plan['confirmation'], $page);
@@ -957,6 +965,7 @@ final class WorkspaceTest extends TestCase
         $page = $this->get($this->base, ['operation' => $probe])->body;
         $this->assertStringContainsString('/srv/old', $page);
         $this->assertStringNotContainsString('workspace/appsave', $page);
+        $this->assertStringNotContainsString(e($this->app->lang()->get('workspace.app_logical_warning')), $page);
         $this->post($this->base . '/appsave', ['parent' => $probe, 'revision' => $this->revision, 'request_id' => Crypto::uuid4(),
             'current' => self::PASSWORD]);
         $this->assertSame([], $this->applicationHeartbeat());
@@ -966,6 +975,7 @@ final class WorkspaceTest extends TestCase
         $id = $this->send('appplan', $form);
         $this->applicationHeartbeat();
         $this->reply($id, ['application' => ['ok' => true, 'plan' => $plan]]);
+        $this->assertApplicationWarningBeforeConfirmation($this->get($this->base, ['operation' => $id])->body);
         $this->assertStringNotContainsString('workspace/appsave', $this->get($this->base, ['operation' => $old])->body);
         $this->post($this->base . '/appsave', ['parent' => $old, 'revision' => $this->revision, 'request_id' => Crypto::uuid4(),
             'current' => self::PASSWORD]);

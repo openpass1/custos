@@ -80,7 +80,7 @@ internal static class ApplicationWizardCheck
             Action = "plan", Kind = site.Kind, Root = site.Root, Name = plan.Name, TemplateId = template.Id, TemplateRevision = template.Revision,
         };
         var save = dialog.GetVisualDescendants().OfType<Button>().Single(b => Equals(b.Content, DesktopStrings.ApplicationSave));
-        create &= !save.IsEnabled && !save.IsDefault && save.Opacity < 1;
+        create &= WarnsBeforeConsent(dialog) && !save.IsEnabled && !save.IsDefault && save.Opacity < 1;
         save.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         Program.Pump();
         create &= requests.Count == 2 && dialog.SavedId is null && dialog.IsVisible;
@@ -100,7 +100,7 @@ internal static class ApplicationWizardCheck
             Sources = [discovery.Sites[1].Root], Destinations = ["/mnt/backup/cloud"], Confirmation = new string('c', 64),
         };
         Click(dialog, DesktopStrings.ApplicationPreview);
-        create &= !dialog.Items.OfType<CheckItem>().Single().On
+        create &= WarnsBeforeConsent(dialog) && !dialog.Items.OfType<CheckItem>().Single().On
             && requests.Last() == new ApplicationWizardRequest
             {
                 Action = "plan", Kind = plan.Kind, Root = plan.Root, Name = plan.Name, TemplateId = other.Id, TemplateRevision = other.Revision,
@@ -120,7 +120,7 @@ internal static class ApplicationWizardCheck
             && dialog.Items.OfType<InfoItem>().Any(item => item.IsVisible && item.Detail == template.Name);
         plan = original with { Changes = ["sources", "database"], PreviousSources = [site.Root, "/srv/media-2025"], PreviousEngine = "mariadb", PreviousDatabase = "shop_2025" };
         Click(dialog, DesktopStrings.ApplicationPreview);
-        bool update = fixedTemplate && requests.Last().TemplateId == template.Id
+        bool update = fixedTemplate && WarnsBeforeConsent(dialog) && requests.Last().TemplateId == template.Id
             && requests.Last().ReplaceId == task.Id && requests.Last().ReplaceRevision == task.Revision
             && dialog.Items.OfType<InfoItem>().Any(item => item.Title == Strings.CardSources && item.Detail == string.Join(Environment.NewLine,
                 site.Root, Strings.Format(DesktopStrings.ApplicationAdded, "/srv/shop-media"), Strings.Format(DesktopStrings.ApplicationRemoved, "/srv/media-2025")))
@@ -142,7 +142,9 @@ internal static class ApplicationWizardCheck
         Click(dialog, DesktopStrings.ApplicationFind);
         plan = plan with { Changes = ["missing"], Sources = [], Database = null, Engine = null, Confirmation = null, Blocked = "unavailable" };
         Click(dialog, DesktopStrings.ApplicationPreview);
-        bool blocked = !dialog.Items.OfType<CheckItem>().Any() && dialog.Items.OfType<NoteItem>().Any(n => n.Text == DesktopStrings.ApplicationUnavailable);
+        bool blocked = !dialog.Items.OfType<CheckItem>().Any()
+            && dialog.Items.OfType<NoteItem>().Any(n => n.Text == DesktopStrings.ApplicationUnavailable)
+            && dialog.Items.OfType<NoteItem>().All(n => n.Text != DesktopStrings.ApplicationLogicalWarning);
         Click(dialog, DesktopStrings.ApplicationBack);
         plan = plan with { Sources = [site.Root], Changes = ["unchanged"], Blocked = null };
         Click(dialog, DesktopStrings.ApplicationPreview);
@@ -230,6 +232,10 @@ internal static class ApplicationWizardCheck
         Console.WriteLine($"Application wizard: inputs={valid}, create and confirm only once={create}, comparison and expiry={update}, refused or incomplete={blocked}, first preset={setup}, schedule={daily}.");
         return valid && create && update && blocked && setup && daily;
     }
+
+    private static bool WarnsBeforeConsent(ApplicationWizardDialog dialog) =>
+        dialog.Items.TakeWhile(item => item is not CheckItem).OfType<NoteItem>()
+            .Any(note => note.IsVisible && note.Text == DesktopStrings.ApplicationLogicalWarning);
 
     private static void Click(Window window, string label)
     {

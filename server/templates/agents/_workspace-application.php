@@ -187,6 +187,9 @@ $step = match ($action) { 'appdiscover' => 1, 'appplan' => 2, 'appsave' => 3 };
         <?php endif ?>
     </details>
     <?php if ($fresh && !empty($plan['confirmation']) && !$blocked): ?>
+        <?php if ($plan['kind'] !== 'carbonio'): ?>
+            <p class="alert alert-warn"><?= e(t('workspace.app_logical_warning')) ?></p>
+        <?php endif ?>
         <p class="hint"><?= e(t($replace ? 'workspace.app_update_hint' : 'workspace.app_save_hint',
             ['time' => fmt_time($operation['expires_at'], true)])) ?></p>
         <?= $start('appsave', $parent) ?><?= $submit('appsave', '', t($replace ? 'workspace.app_update' : 'workspace.app_confirm')) ?>

@@ -382,6 +382,10 @@ internal sealed partial class ApplicationWizardDialog : FormDialog
             return;
         }
 
+        if (plan.Kind != "carbonio")
+        {
+            items.Add(new NoteItem(DesktopStrings.ApplicationLogicalWarning, Tone.Warning));
+        }
         var consent = new CheckItem(DesktopStrings.ApplicationConsent);
         items.Add(consent);
         Page(DesktopStrings.ApplicationCheck, previous is null ? DesktopStrings.ApplicationSave : DesktopStrings.ApplicationUpdate,

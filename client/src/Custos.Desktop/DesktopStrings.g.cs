@@ -1403,6 +1403,9 @@ static partial class DesktopStrings
     /// <summary>Hide profile SHA-256</summary>
     public static string ApplicationHideDigest => Get(nameof(ApplicationHideDigest));
 
+    /// <summary>The SQL dump and files may reflect different points in time. These backups may include sensitive settings, ...</summary>
+    public static string ApplicationLogicalWarning => Get(nameof(ApplicationLogicalWarning));
+
     /// <summary>I checked the sources, destinations and schedule. Save this plan without running a backup.</summary>
     public static string ApplicationConsent => Get(nameof(ApplicationConsent));
 

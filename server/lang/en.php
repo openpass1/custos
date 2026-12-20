@@ -83,6 +83,7 @@ return [
     'workspace.app_block.changed' => 'Contents or settings changed. Search again and review the plan.',
     'workspace.app_block.outside' => 'Some data is outside the approved folders. Check paths on the machine.',
     'workspace.app_block.local_only' => 'This plan can only be approved on the machine itself.',
+    'workspace.app_logical_warning' => 'The SQL dump and files may reflect different points in time. These backups may include sensitive settings, database roles and grants. CUSTOS does not encrypt these copies or automatically delete old ones. Restrict access to each destination folder.',
     'workspace.app_save_hint' => 'Review the sources and destinations. You can approve task creation once before {time}. Saving does not start a backup.',
     'workspace.app_update_hint' => 'Review the changes. You can approve this task update once before {time}. Saving does not start a backup.',
     'workspace.app_confirm' => 'Approve and create',

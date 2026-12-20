@@ -1413,6 +1413,9 @@
   <data name="ApplicationHideDigest" xml:space="preserve">
     <value>Скрыть SHA-256 профиля</value>
   </data>
+  <data name="ApplicationLogicalWarning" xml:space="preserve">
+    <value>Выгрузка SQL и файлы могут отражать состояние приложения в разные моменты. В копиях могут быть конфиденциальные настройки приложения, роли и права СУБД. CUSTOS не шифрует эти копии и не удаляет старые автоматически. Ограничьте доступ к каждой папке назначения.</value>
+  </data>
   <data name="ApplicationConsent" xml:space="preserve">
     <value>Я проверил источники, назначения и расписание. Сохранить план без запуска копирования.</value>
   </data>

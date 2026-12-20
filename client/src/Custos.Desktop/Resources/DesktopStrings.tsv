@@ -478,6 +478,7 @@ ApplicationPreviousProfile	Previous profile · revision {0} · SHA-256	Преж�
 ApplicationFingerprint	Profile · SHA-256	Профиль · SHA-256
 ApplicationShowDigest	Show profile SHA-256	Показать SHA-256 профиля
 ApplicationHideDigest	Hide profile SHA-256	Скрыть SHA-256 профиля
+ApplicationLogicalWarning	The SQL dump and files may reflect different points in time. These backups may include sensitive settings, database roles and grants. CUSTOS does not encrypt these copies or automatically delete old ones. Restrict access to each destination folder.	Выгрузка SQL и файлы могут отражать состояние приложения в разные моменты. В копиях могут быть конфиденциальные настройки приложения, роли и права СУБД. CUSTOS не шифрует эти копии и не удаляет старые автоматически. Ограничьте доступ к каждой папке назначения.
 ApplicationConsent	I checked the sources, destinations and schedule. Save this plan without running a backup.	Я проверил источники, назначения и расписание. Сохранить план без запуска копирования.
 ApplicationSave	Create task	Создать задание
 ApplicationUpdate	Update task	Обновить задание

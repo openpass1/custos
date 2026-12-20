@@ -1043,7 +1043,7 @@ static partial class LinuxStrings
     /// <summary>Remote checks and runs from the Control Panel are disabled.</summary>
     public static string AppTaskLocal => Get(nameof(AppTaskLocal));
 
-    /// <summary>The full database, configuration and grants can contain secrets. Protect each destination. Full copies are ...</summary>
+    /// <summary>The SQL dump and files may reflect different points in time. The full database, configuration, roles and gr...</summary>
     public static string AppTaskRisk => Get(nameof(AppTaskRisk));
 
     /// <summary>To save this plan, repeat the same command with the following option added.</summary>

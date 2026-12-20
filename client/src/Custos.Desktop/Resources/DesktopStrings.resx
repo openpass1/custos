@@ -1413,6 +1413,9 @@ Off: the contents of /srv/data go straight into &lt;backup&gt;/…</value>
   <data name="ApplicationHideDigest" xml:space="preserve">
     <value>Hide profile SHA-256</value>
   </data>
+  <data name="ApplicationLogicalWarning" xml:space="preserve">
+    <value>The SQL dump and files may reflect different points in time. These backups may include sensitive settings, database roles and grants. CUSTOS does not encrypt these copies or automatically delete old ones. Restrict access to each destination folder.</value>
+  </data>
   <data name="ApplicationConsent" xml:space="preserve">
     <value>I checked the sources, destinations and schedule. Save this plan without running a backup.</value>
   </data>

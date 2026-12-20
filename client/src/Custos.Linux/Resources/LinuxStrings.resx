@@ -1148,7 +1148,8 @@ Planning and checking may connect to databases. A local check reads backup sets 
     <value>Remote checks and runs from the Control Panel are disabled.</value>
   </data>
   <data name="AppTaskRisk" xml:space="preserve">
-    <value>The full database, configuration and grants can contain secrets. Protect each destination. Full copies are plain files without encryption, snapshots or automatic pruning. Recreate symbolic links manually after reviewing the restored paths.</value>
+    <value>The SQL dump and files may reflect different points in time. The full database, configuration, roles and grants can contain secrets. Restrict access to each destination folder.
+Full copies are plain files without encryption, snapshots or automatic pruning. Recreate symbolic links manually after reviewing the restored paths.</value>
   </data>
   <data name="AppTaskAccept" xml:space="preserve">
     <value>To save this plan, repeat the same command with the following option added.</value>
