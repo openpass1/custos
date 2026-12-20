@@ -107,6 +107,8 @@ public sealed class KeyRecoveryLabTests
                 Assert.False((await service.UpdateProgramAsync("local", token)).Ok);
                 Assert.Throws<AgentRequestException>(() => service.ResetServer("local"));
                 Assert.Throws<AgentRequestException>(() => service.ConnectServer(FakeMonitorServer.Url, panel.Code, "local"));
+                Assert.Throws<AgentRequestException>(() => service.SaveCredential(new() { Credential = account, Password = "replacement" }));
+                Assert.Throws<AgentRequestException>(() => service.DeleteCredential(account.Id));
                 snapshot.Settings.AllowRemoteEdit = true;
                 Assert.Throws<AgentRequestException>(() => service.SaveSettings(snapshot.Settings, "local", isAdmin: true));
 

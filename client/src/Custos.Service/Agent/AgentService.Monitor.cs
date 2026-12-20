@@ -54,6 +54,7 @@ internal sealed partial class AgentService : IMonitorHost
         {
             // Local jobs can still run. Leave any installer request and pending update for a healthy restart.
             _monitorProblem = store.Problems.Single();
+            _config.BlockCredentialChanges(_monitorProblem);
             ServiceLog.ConfigProblem(logger, _monitorProblem);
             Log(LogLineLevels.Error, _monitorProblem);
             lock (_lock)

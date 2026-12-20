@@ -261,10 +261,13 @@ public sealed class ServerLink : IDisposable
         string protectedCode = _store.ProtectCode(code);
         if (newServer && old is not null)
         {
-            // An interruption between file replacements must never pair one panel's
-            // identity, registration code or queued reports with another panel's URL.
-            Reset();
-            config.SetServerUrl(url);
+            Interlocked.Increment(ref _registrationEpoch);
+            _store.SwitchAddress(config, url);
+        }
+        else if (!newServer && _store.Get() is { AgentId: null, RegistrationCodeDpapi: null })
+        {
+            // Resume an interrupted switch. Its queue may still belong to the previous site.
+            newServer = true;
         }
         ConnectProtected(protectedCode, newServer, workspace);
         if (old is null)
@@ -281,6 +284,12 @@ public sealed class ServerLink : IDisposable
     private void ConnectProtected(string protectedCode, bool newServer, WorkspaceGrant? workspace)
     {
         Interlocked.Increment(ref _registrationEpoch);
+        if (newServer)
+        {
+            // Do not publish a registration code until the previous outbox is gone.
+            _database.ClearReports();
+            Interlocked.Exchange(ref _waiting, -1);
+        }
         _store.Update(state =>
         {
             state.RegistrationCodeDpapi = protectedCode;
@@ -299,11 +308,6 @@ public sealed class ServerLink : IDisposable
                 state.Workspace = workspace;
             }
         });
-        if (newServer)
-        {
-            _database.ClearReports();
-        }
-
         lock (_lock)
         {
             _retryAt = DateTimeOffset.MinValue;

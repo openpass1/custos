@@ -77,7 +77,7 @@ public sealed partial class ConfigStore
     private TasksFile _tasks = new();
     private AgentSettings _settings = new();
     private CredentialsFile _credentials = new();
-    private bool _credentialsUnavailable;
+    private string? _credentialWriteError;
 
     /// <summary>A temporarily unreadable account file must not be sent to the panel as an empty list.</summary>
     public bool CredentialsAvailable
@@ -86,8 +86,18 @@ public sealed partial class ConfigStore
         {
             lock (_lock)
             {
-                return !_credentialsUnavailable;
+                return _credentialWriteError is null;
             }
+        }
+    }
+
+    /// <summary>Permit local reads, but never mix accounts protected by different machine keys.</summary>
+    public void BlockCredentialChanges(string reason)
+    {
+        ArgumentNullException.ThrowIfNull(reason);
+        lock (_lock)
+        {
+            _credentialWriteError ??= reason;
         }
     }
 
@@ -132,7 +142,7 @@ public sealed partial class ConfigStore
             // The previous settings can have a different panel address, password or remote permissions.
             // Do not mistake a sharing violation or denied access for a damaged JSON file.
             _settings = Read(SettingsFileName, ConfigJsonContext.Default.AgentSettings) ?? new AgentSettings();
-            _credentialsUnavailable = false;
+            _credentialWriteError = null;
             try
             {
                 _credentials = Read(CredentialsFileName, ConfigJsonContext.Default.CredentialsFile) ?? new CredentialsFile();
@@ -145,7 +155,7 @@ public sealed partial class ConfigStore
             {
                 // A temporary access failure must not promote a stale .bak or allow an empty store to overwrite accounts.
                 _credentials = new CredentialsFile();
-                _credentialsUnavailable = true;
+                _credentialWriteError = Messages.CredentialFileUnavailable;
                 _problems.Add(Messages.CredentialFileUnavailable);
             }
             bool repairCobianMasks = !_tasks.CobianMasksRepaired && !CustosEdition.IsMac && !CustosEdition.IsLinux;
@@ -1131,6 +1141,7 @@ public sealed partial class ConfigStore
 
     private StoredCredential Protect(Credential credential, string? password)
     {
+        EnsureCredentialWritesAllowed();
         credential.HasSecret = !string.IsNullOrEmpty(password);
         string? secret = null;
         if (!string.IsNullOrEmpty(password))
@@ -1166,13 +1177,18 @@ public sealed partial class ConfigStore
         _tasks = file;
     }
 
+    private void EnsureCredentialWritesAllowed()
+    {
+        if (_credentialWriteError is { } problem)
+        {
+            throw new ConfigException(problem);
+        }
+    }
+
     /// <param name="bump">Count it as a change of the configuration (A.4): false when the tasks are written next anyway.</param>
     private void WriteCredentials(List<StoredCredential> credentials, bool bump = true)
     {
-        if (_credentialsUnavailable)
-        {
-            throw new ConfigException(Messages.CredentialFileUnavailable);
-        }
+        EnsureCredentialWritesAllowed();
         var file = new CredentialsFile { Credentials = credentials, ExtensionData = _credentials.ExtensionData };
         WriteJson(CredentialsFileName, file, ConfigJsonContext.Default.CredentialsFile);
         _credentials = file;

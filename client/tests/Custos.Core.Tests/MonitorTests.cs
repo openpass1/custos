@@ -894,6 +894,63 @@ public sealed class ServerLinkTests : IDisposable
     }
 
     [Fact]
+    public void A_blocked_identity_cannot_write_or_delete_an_account_before_an_existing_secret_is_read()
+    {
+        string directory = _temp.Combine("partial");
+        var protector = new XorProtector();
+        var config = new ConfigStore(directory, protector);
+        config.Load();
+        var account = config.SaveCredential(new Credential { Kind = CredentialKinds.ArchivePassword, User = "old" }, "original");
+        string path = Path.Combine(directory, ConfigStore.CredentialsFileName);
+        byte[] before = File.ReadAllBytes(path);
+        config.Load();
+        config.BlockCredentialChanges("identity unavailable");
+        Assert.Throws<ConfigException>(() => config.SaveCredential(account, "replacement"));
+        Assert.Throws<ConfigException>(() => config.DeleteCredential(account.Id));
+        Assert.Equal(before, File.ReadAllBytes(path));
+        Assert.Equal("original", config.GetPassword(account.Id));
+    }
+
+    [Theory]
+    [InlineData(ConfigStore.SettingsFileName, false)]
+    [InlineData(ConfigStore.TasksFileName, true)]
+    public void An_interrupted_address_change_never_reuses_the_previous_site_at_a_new_url(string blocked, bool addressWritten)
+    {
+        string directory = _temp.Combine("interrupted");
+        var protector = new XorProtector();
+        var config = new ConfigStore(directory, protector);
+        config.Load();
+        var store = new LinkStore(directory, protector);
+        Assert.True(store.Load());
+        using var link = new ServerLink(store, _database, _host, _client, _time);
+        link.Connect(config, FakeMonitorServer.Url, _server.Code);
+        store.Update(s => s.AgentId = "original");
+        link.Enqueue(RunReports.StartPath, "{}"u8.ToArray());
+        const string next = "https://second.example";
+        string temporary = Path.Combine(directory, blocked + ".tmp");
+        Directory.CreateDirectory(temporary);
+        var error = Record.Exception(() => link.Connect(config, next, "new-code"));
+        Assert.True(error is IOException or UnauthorizedAccessException, error?.ToString());
+        Directory.Delete(temporary);
+
+        string expected = addressWritten ? next : FakeMonitorServer.Url;
+        Assert.Equal(expected, config.GetSettings().ServerUrl);
+        Assert.Equal(addressWritten ? null : "original", store.Get().AgentId);
+        Assert.Equal(addressWritten ? null : _server.Code, store.GetCode());
+        Assert.Equal(1, _database.CountReports());
+        config.Load();
+        Assert.Equal(expected, config.GetSettings().ServerUrl);
+        Assert.True(store.Load(expectBinding: true));
+        Assert.Equal(addressWritten ? null : "original", store.Get().AgentId);
+        Assert.Equal(addressWritten ? null : _server.Code, store.GetCode());
+        link.Connect(config, next, "new-code");
+        Assert.Equal(next, config.GetSettings().ServerUrl);
+        Assert.Null(store.Get().AgentId);
+        Assert.Equal("new-code", store.GetCode());
+        Assert.Equal(0, _database.CountReports());
+    }
+
+    [Fact]
     public void An_unavailable_secret_store_cannot_discard_the_current_site_when_switching()
     {
         string directory = _temp.Combine("switch");

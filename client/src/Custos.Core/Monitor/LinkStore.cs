@@ -98,6 +98,37 @@ public sealed class LinkStore
         }
     }
 
+    /// <summary>Change sites without ever exposing the old registration to the new address.</summary>
+    internal void SwitchAddress(ConfigStore config, string url)
+    {
+        lock (_lock)
+        {
+            // Until the two files agree, leave no usable binding on disk. Readers of this
+            // store wait for the outcome. Keep the old queue until the address is committed.
+            var disconnected = new LinkState();
+            Write(disconnected);
+            try
+            {
+                config.SetServerUrl(url);
+            }
+            catch
+            {
+                // SetServerUrl also updates the task revision after persisting the address.
+                // If only that last step failed it is no longer safe to restore the old binding.
+                if (config.GetSettings().ServerUrl == url)
+                {
+                    _state = disconnected;
+                }
+                else
+                {
+                    Write(_state);
+                }
+                throw;
+            }
+            _state = disconnected;
+        }
+    }
+
     /// <summary>Changes the state and writes it.</summary>
     public LinkState Update(Action<LinkState> change)
     {
