@@ -985,19 +985,19 @@ Off: the files go straight into the destination folder and are updated there at 
     <value>Filters</value>
   </data>
   <data name="FiltersNote" xml:space="preserve">
-    <value>They apply to all sources of the task. Masks are separated by semicolons: * stands for any characters, ? for one character.</value>
+    <value>Filters apply to all sources. Separate file masks with semicolons in single-line fields. In multiline fields, enter one item per line. A semicolon there is part of the name. * matches any text and ? matches one character.</value>
   </data>
   <data name="FilterInclude" xml:space="preserve">
     <value>Only files:</value>
   </data>
   <data name="FilterIncludeHelp" xml:space="preserve">
-    <value>If set, only the files matching these masks are copied, for example *.docx; *.xlsx. Empty: all files.</value>
+    <value>Only files matching the masks are copied, for example *.docx or *.xlsx. Leave the field empty to include all files.</value>
   </data>
   <data name="FilterExclude" xml:space="preserve">
     <value>Skip files:</value>
   </data>
   <data name="FilterExcludeHelp" xml:space="preserve">
-    <value>The files matching these masks are not copied, for example *.bak; Thumbs.db.</value>
+    <value>Files matching these masks are skipped, for example *.bak or Thumbs.db.</value>
   </data>
   <data name="FilterExcludeDirs" xml:space="preserve">
     <value>Skip folders:</value>

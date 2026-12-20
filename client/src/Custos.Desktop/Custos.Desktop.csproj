@@ -34,6 +34,7 @@
     <Compile Include="..\Custos.Linux\Analysis\StorageInventory.cs" Link="Shared\StorageInventory.cs" />
     <Compile Include="..\Custos.Gui\MonitorStatus.cs" Link="Shared\MonitorStatus.cs" />
     <Compile Include="..\Custos.Gui\UiState.cs" Link="Shared\UiState.cs" />
+    <Compile Include="..\Custos.Gui\FilterText.cs" Link="Shared\FilterText.cs" />
     <Compile Include="..\Custos.Gui\Strings.cs" Link="Shared\Strings.cs" />
     <Compile Include="..\Custos.Gui\Strings.g.cs" Link="Shared\Strings.g.cs" />
     <EmbeddedResource Include="..\Custos.Gui\Resources\Strings.resx" Link="Shared\Strings.resx" LogicalName="Custos.Gui.Resources.Strings.resources" />

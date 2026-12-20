@@ -956,19 +956,19 @@ static partial class Strings
     /// <summary>Filters</summary>
     public static string FiltersHeading => Get(nameof(FiltersHeading));
 
-    /// <summary>They apply to all sources of the task. Masks are separated by semicolons: * stands for any characters, ? fo...</summary>
+    /// <summary>Filters apply to all sources. Separate file masks with semicolons in single-line fields. In multiline field...</summary>
     public static string FiltersNote => Get(nameof(FiltersNote));
 
     /// <summary>Only files:</summary>
     public static string FilterInclude => Get(nameof(FilterInclude));
 
-    /// <summary>If set, only the files matching these masks are copied, for example *.docx; *.xlsx. Empty: all files.</summary>
+    /// <summary>Only files matching the masks are copied, for example *.docx or *.xlsx. Leave the field empty to include al...</summary>
     public static string FilterIncludeHelp => Get(nameof(FilterIncludeHelp));
 
     /// <summary>Skip files:</summary>
     public static string FilterExclude => Get(nameof(FilterExclude));
 
-    /// <summary>The files matching these masks are not copied, for example *.bak; Thumbs.db.</summary>
+    /// <summary>Files matching these masks are skipped, for example *.bak or Thumbs.db.</summary>
     public static string FilterExcludeHelp => Get(nameof(FilterExcludeHelp));
 
     /// <summary>Skip folders:</summary>

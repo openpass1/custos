@@ -492,7 +492,7 @@ internal static class Program
         weekdays.Chips[5].On = true;
         checkedDays &= schedule.SaveTo(task) is null && task.Schedule.DaysOfWeek.SequenceEqual([6]);
         Console.WriteLine($"Schedule: priority and empty filter preserved={unchanged}, interval weekdays={checkedDays}.");
-        return unchanged && checkedDays && RetentionCheck.Run(monitor);
+        return unchanged && checkedDays && RetentionCheck.Run(monitor) && SourceFiltersCheck.Run(monitor);
     }
 
     private static bool UpdateChannelWorks()
@@ -1097,7 +1097,7 @@ internal static class Program
         Console.WriteLine($"Linux source picker preserves literal names: {ok}.");
         dialog.Close();
         owner.Close();
-        return ok && RetentionCheck.Run(monitor);
+        return ok && RetentionCheck.Run(monitor) && SourceFiltersCheck.Run(monitor);
     }
 
     /// <summary>Types the path into the first field of the open window of <typeparamref name="T"/>, presses «ОК» and

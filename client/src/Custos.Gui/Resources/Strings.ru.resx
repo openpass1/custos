@@ -985,19 +985,19 @@ Google Диск, Яндекс Диск, Dropbox — папка в облачно
     <value>Фильтры</value>
   </data>
   <data name="FiltersNote" xml:space="preserve">
-    <value>Действуют на все источники задания. Маски разделяются точкой с запятой: * — любые символы, ? — один символ.</value>
+    <value>Фильтры действуют на все источники. В однострочных полях разделяйте маски файлов точкой с запятой. В многострочных полях указывайте по одному значению на строке. Точка с запятой там входит в имя. * заменяет любые символы, ? — один символ.</value>
   </data>
   <data name="FilterInclude" xml:space="preserve">
     <value>Только файлы:</value>
   </data>
   <data name="FilterIncludeHelp" xml:space="preserve">
-    <value>Если задано, копируются только файлы по этим маскам, например *.docx; *.xlsx. Пусто — все файлы.</value>
+    <value>Копируются только файлы по этим маскам, например *.docx или *.xlsx. Оставьте поле пустым, чтобы включить все файлы.</value>
   </data>
   <data name="FilterExclude" xml:space="preserve">
     <value>Пропускать файлы:</value>
   </data>
   <data name="FilterExcludeHelp" xml:space="preserve">
-    <value>Файлы по этим маскам не копируются, например *.bak; Thumbs.db.</value>
+    <value>Файлы по этим маскам пропускаются, например *.bak или Thumbs.db.</value>
   </data>
   <data name="FilterExcludeDirs" xml:space="preserve">
     <value>Пропускать папки:</value>

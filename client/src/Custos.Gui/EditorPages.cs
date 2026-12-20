@@ -332,13 +332,24 @@ internal sealed class SourcesPage : EditorPage
         _sources.AddRange(task.Sources);
         _keepTopDir.Checked = task.Layout.KeepTopDir;
         var filters = task.Filters;
-        _exclude.Text = string.Join("; ", filters.Exclude);
+        LoadMasks(_exclude, filters.Exclude);
         _excludeDirs.Text = string.Join(Environment.NewLine, filters.ExcludeDirs);
         _skipHidden.Checked = filters.SkipHidden;
         _skipSystem.Checked = filters.SkipSystem;
         _skipTemp.Checked = filters.SkipTemp;
-        _include.Text = string.Join("; ", filters.Include);
+        LoadMasks(_include, filters.Include);
         Fill();
+    }
+
+    private static void LoadMasks(TextBox field, List<string> masks)
+    {
+        field.Multiline = field.AcceptsReturn = FilterText.NeedsLines(masks);
+        if (field.Multiline)
+        {
+            field.ScrollBars = ScrollBars.Vertical;
+            field.Height = 76;
+        }
+        field.Text = FilterText.Display(masks, field.Multiline);
     }
 
     public override string? SaveTo(TaskDefinition task)
@@ -352,18 +363,14 @@ internal sealed class SourcesPage : EditorPage
         task.Sources = [.. _sources];
         task.Layout.KeepTopDir = _keepTopDir.Checked;
         var filters = task.Filters;
-        filters.Exclude = Masks(_exclude.Text);
-        filters.ExcludeDirs = Masks(_excludeDirs.Text);
+        filters.Exclude = FilterText.Read(_exclude.Text, _exclude.Multiline, filters.Exclude);
+        filters.ExcludeDirs = FilterText.Read(_excludeDirs.Text, true, filters.ExcludeDirs);
         filters.SkipHidden = _skipHidden.Checked;
         filters.SkipSystem = _skipSystem.Checked;
         filters.SkipTemp = _skipTemp.Checked;
-        filters.Include = Masks(_include.Text);
+        filters.Include = FilterText.Read(_include.Text, _include.Multiline, filters.Include);
         return null;
     }
-
-    /// <summary>Masks separated by semicolons or line breaks, without repeats.</summary>
-    internal static List<string> Masks(string text) =>
-        [.. text.Split([';', '\n', '\r'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).Distinct(StringComparer.OrdinalIgnoreCase)];
 
     private void Fill()
     {
@@ -498,8 +505,8 @@ internal sealed class SourcesPage : EditorPage
     /// <summary>Adds a line to "Skip folders" unless it is there already.</summary>
     internal void AddExcludedFolder(string path)
     {
-        var lines = Masks(_excludeDirs.Text);
-        if (lines.Contains(path, StringComparer.OrdinalIgnoreCase))
+        var lines = FilterText.Read(_excludeDirs.Text, multiline: true);
+        if (lines.Contains(path, FilterText.Comparer))
         {
             return;
         }

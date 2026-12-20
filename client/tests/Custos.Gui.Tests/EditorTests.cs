@@ -641,14 +641,46 @@ public sealed class EditorTests
         Assert.Equal(["Cache", @"C:\Data\Office\Old"], folders.Lines);
 
         // "Browse…" adds the picked folder as a line of its own, once.
-        sources.AddExcludedFolder(@"C:\Data\Office\Archive");
-        sources.AddExcludedFolder(@"c:\data\office\archive");
+        sources.AddExcludedFolder(@"C:\Data\Office\Private;Archive");
+        sources.AddExcludedFolder(@"c:\data\office\private;archive");
+        Sta.Find<TextBox>(sources).Single(b => b.Text == "*.docx; *.xlsx").Text = "*.docx; *.txt";
         Sta.Pump();
 
         var task = editor.Collect(out string? problem);
         Assert.Null(problem);
-        Assert.Equal(["Cache", @"C:\Data\Office\Old", @"C:\Data\Office\Archive"], task!.Filters.ExcludeDirs);
-        Assert.Equal(["*.docx", "*.xlsx"], task.Filters.Include);
+        Assert.Equal(["Cache", @"C:\Data\Office\Old", @"C:\Data\Office\Private;Archive"], task!.Filters.ExcludeDirs);
+        Assert.Equal(["*.docx", "*.txt"], task.Filters.Include);
+        var filter = new FileFilter(task.Filters);
+        Assert.False(filter.IncludesFolder("Private;Archive", "Private;Archive", @"C:\Data\Office\Private;Archive", 0));
+        Assert.True(filter.IncludesFolder("Archive", "Archive", @"C:\Data\Office\Archive", 0));
+    });
+
+    [Fact]
+    public void Literal_semicolons_from_the_panel_survive_edits_without_changing_the_selection() => Sta.Run("en-US", () =>
+    {
+        var task = Samples.Office();
+        task.Filters.Include = ["*.txt", "annual;*.pdf"];
+        task.Filters.Exclude = ["private;*.txt", "*.tmp"];
+        task.Filters.ExcludeDirs = ["Data;private", "Cache"];
+        using var monitor = Samples.Monitor();
+        using var editor = new TaskEditorForm(monitor, task.Clone(), isNew: false);
+        Sta.Find<TextBox>(editor.Pages[0]).Single(t => t.Multiline).Text = "Updated";
+        task.Comment = "Updated";
+        Assert.Equal(Samples.Json(task), Samples.Json(editor.Collect(out _)!));
+
+        var sources = editor.Pages.OfType<SourcesPage>().Single();
+        var exclude = Sta.Find<TextBox>(sources).Single(b => b.Lines.Contains("private;*.txt"));
+        Assert.True(exclude.Multiline && exclude.AcceptsReturn);
+        exclude.AppendText(Environment.NewLine + "new;*.txt");
+        sources.AddExcludedFolder(@"C:\Data\Office\A;B");
+        var edited = editor.Collect(out _)!.Filters;
+        Assert.Equal(task.Filters.Include, edited.Include);
+        Assert.Equal(["private;*.txt", "*.tmp", "new;*.txt"], edited.Exclude);
+        Assert.Equal(["Data;private", "Cache", @"C:\Data\Office\A;B"], edited.ExcludeDirs);
+        var filter = new FileFilter(edited);
+        Assert.False(filter.IncludesFile("private;note.txt", "private;note.txt", @"C:\Data\Office\private;note.txt", 0));
+        Assert.False(filter.IncludesFile("other.pdf", "other.pdf", @"C:\Data\Office\other.pdf", 0));
+        Assert.True(filter.IncludesFile("annual;2026.pdf", "annual;2026.pdf", @"C:\Data\Office\annual;2026.pdf", 0));
     });
 
     [Fact]
