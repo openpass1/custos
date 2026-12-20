@@ -46,14 +46,11 @@ internal sealed partial class AgentService
 
     private static bool WizardHex(string? value) => value is { Length: 64 } && value.All(char.IsAsciiHexDigitLower);
 
-    private static bool WizardDailyTime(string value) => value is { Length: 5 }
-        && ScheduleCalculator.ParseTime(value) is { } time && time.ToString(@"hh\:mm", CultureInfo.InvariantCulture) == value;
-
     private static string? PresetSchedule(ScheduleOptions schedule) => schedule switch
     {
         { Type: ScheduleTypes.Manual, CatchUp: false } => ScheduleTypes.Manual,
         { Type: ScheduleTypes.Daily, Times: [var time], DaysOfWeek: [1, 2, 3, 4, 5, 6, 7], CatchUp: false }
-            when WizardDailyTime(time) => time,
+            when ScheduleCalculator.ParseCanonicalTime(time) is not null => time,
         _ => null,
     };
 
@@ -73,7 +70,7 @@ internal sealed partial class AgentService
             "plan" => WizardText(request.Name) && WizardId(request.TemplateId) && request.TemplateRevision >= 0
                 && WizardPath(request.Root) && ApplicationPolicy.IsValidId(request.Kind)
                 && (request.PresetSchedule is null || !panel && ApplicationPolicy.AllowsRemoteProfile(request.Kind)
-                    && (request.PresetSchedule == ScheduleTypes.Manual || WizardDailyTime(request.PresetSchedule)))
+                    && (request.PresetSchedule == ScheduleTypes.Manual || ScheduleCalculator.ParseCanonicalTime(request.PresetSchedule) is not null))
                 && (request.ReplaceId is null ? request.ReplaceRevision is null
                     : WizardId(request.ReplaceId) && request.ReplaceRevision is >= 0 and < int.MaxValue
                         && request.ReplaceId != request.TemplateId)

@@ -123,6 +123,12 @@ public static class ScheduleCalculator
         return new TimeSpan(hours, minutes, 0);
     }
 
+    /// <summary>Strict HH:mm for reviewed plans. A slot must round-trip through the
+    /// scheduler itself. In particular, 24:00 is never an alias for 00:00.</summary>
+    public static TimeSpan? ParseCanonicalTime(string? text) =>
+        text is { Length: 5 } && ParseTime(text) is { } time
+        && time.ToString(@"hh\:mm", CultureInfo.InvariantCulture) == text ? time : null;
+
     /// <summary>
     /// True when <paramref name="date"/> is the day <paramref name="monthDay"/> of its month (1–31, -1 = the last day).
     /// A month without that day takes its last day instead, so the 30th runs on 28 or 29 February and 31 is the same

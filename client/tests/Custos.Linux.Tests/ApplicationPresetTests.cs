@@ -269,6 +269,10 @@ public sealed class ApplicationPresetTests(ServiceFixture service)
         {
             Assert.Equal("bad_request", (await Wizard(request with { Kind = other, PresetSchedule = "02:00" })).Code);
         }
+        foreach (string boundary in new[] { "00:00", "23:59" })
+        {
+            Assert.Equal(boundary, (await Wizard(request with { PresetSchedule = boundary })).Plan!.PresetSchedule);
+        }
         // Avoid crossing the chosen slot while the service is running.
         string slot = DateTime.Now.AddHours(6).ToString("HH:mm", CultureInfo.InvariantCulture);
         var daily = (await Wizard(request with { PresetSchedule = slot })).Plan!;
