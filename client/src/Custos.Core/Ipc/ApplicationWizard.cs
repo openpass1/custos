@@ -19,6 +19,11 @@ public sealed record ApplicationWizardRequest
     public string? ReplaceId { get; init; }
     public int? ReplaceRevision { get; init; }
     public string? Confirmation { get; init; }
+
+    // Local Desktop only. Opt in on discovery so older clients with strict JSON
+    // readers see their original fields. Only a plan may select a schedule.
+    public bool? IncludePresetSchedules { get; init; }
+    public string? PresetSchedule { get; init; } // "manual" or one daily HH:mm in agent time
 }
 
 public sealed record ApplicationWizardResult
@@ -44,6 +49,7 @@ public sealed record ApplicationWizardTemplate
     public string Id { get; init; } = "";
     public int Revision { get; init; }
     public string Name { get; init; } = "";
+    public bool? CanSchedulePreset { get; init; }
 }
 
 public sealed record ApplicationWizardSite
@@ -63,6 +69,7 @@ public sealed record ApplicationWizardTask
     public string Kind { get; init; } = "";
     public string Root { get; init; } = "";
     public string TemplateId { get; init; } = "";
+    public string? PresetSchedule { get; init; }
 }
 
 public sealed record ApplicationWizardPlan
@@ -76,6 +83,7 @@ public sealed record ApplicationWizardPlan
     public bool Manual { get; init; }
     public bool Enabled { get; init; }
     public string Schedule { get; init; } = "";
+    public string? PresetSchedule { get; init; }
     public string[] Sources { get; init; } = [];
     public string[] Destinations { get; init; } = [];
     public string? Engine { get; init; }

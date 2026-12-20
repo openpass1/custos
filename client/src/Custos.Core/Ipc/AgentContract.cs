@@ -64,6 +64,9 @@ public sealed class AgentSnapshot
 
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public bool ApplicationPresetSupported { get; set; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool ApplicationPresetScheduleSupported { get; set; }
 }
 
 /// <summary>What the service knows about new versions of the program on GitHub.</summary>

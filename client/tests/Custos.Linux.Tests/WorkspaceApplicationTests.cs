@@ -65,6 +65,7 @@ public sealed class WorkspaceApplicationTests(ServiceFixture service)
         var lab = new ApplicationLab();
         var select = await Template(lab, mail);
         var template = Assert.Single((await service.SnapshotAsync()).Tasks, t => t.Id == select.TemplateId);
+        Assert.Equal("bad_request", (await Send(select with { PresetSchedule = "01:30" })).Code);
         var first = Assert.IsType<ApplicationWizardPlan>((await Send(select)).Plan);
         Assert.Null(first.Blocked);
         Assert.Equal(64, first.Confirmation!.Length);

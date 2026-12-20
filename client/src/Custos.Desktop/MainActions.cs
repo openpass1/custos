@@ -90,7 +90,8 @@ internal sealed class MainActions(MainWindow window, MainViewModel vm)
             presets ? new EditorContext(Monitor) : null,
             presets ? request => Monitor.RequestAsync(ApplicationPresetRequest.Method, request,
                 ApplicationPresetJson.Default.ApplicationPresetRequest, ApplicationPresetJson.Default.ApplicationPresetResult,
-                TimeSpan.FromMinutes(1)) : null);
+                TimeSpan.FromMinutes(1)) : null,
+            presetSchedules: Monitor.Snapshot?.ApplicationPresetScheduleSupported == true);
         if (await dialog.ShowAsync(window, Monitor) && dialog.SavedId is { } id)
         {
             vm.SelectWhenShown(id);

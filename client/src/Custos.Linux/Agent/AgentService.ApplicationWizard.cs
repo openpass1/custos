@@ -7,6 +7,7 @@ using Custos.Core.Backup;
 using Custos.Core.Ipc;
 using Custos.Core.Model;
 using Custos.Core.Monitor;
+using Custos.Core.Scheduling;
 using Custos.Linux.Analysis;
 using Custos.Linux.Profiles;
 using Custos.Service.Platform;
@@ -45,6 +46,17 @@ internal sealed partial class AgentService
 
     private static bool WizardHex(string? value) => value is { Length: 64 } && value.All(char.IsAsciiHexDigitLower);
 
+    private static bool WizardDailyTime(string value) => value is { Length: 5 }
+        && ScheduleCalculator.ParseTime(value) is { } time && time.ToString(@"hh\:mm", CultureInfo.InvariantCulture) == value;
+
+    private static string? PresetSchedule(ScheduleOptions schedule) => schedule switch
+    {
+        { Type: ScheduleTypes.Manual, CatchUp: false } => ScheduleTypes.Manual,
+        { Type: ScheduleTypes.Daily, Times: [var time], DaysOfWeek: [1, 2, 3, 4, 5, 6, 7], CatchUp: false }
+            when WizardDailyTime(time) => time,
+        _ => null,
+    };
+
     private static bool ValidWizardRequest(ApplicationWizardRequest request, bool panel)
     {
         if (panel ? !WizardHex(request.OperatorId) : request.OperatorId is not null)
@@ -55,10 +67,13 @@ internal sealed partial class AgentService
         return request.Action switch
         {
             "discover" => (request.Roots is null || !panel && request.Roots.Length <= 8 && request.Roots.All(WizardPath))
-                && request == shape with { Roots = request.Roots },
+                && (request.IncludePresetSchedules is null || !panel && request.IncludePresetSchedules == true)
+                && request == shape with { Roots = request.Roots, IncludePresetSchedules = request.IncludePresetSchedules },
             "save" => WizardHex(request.Confirmation) && request == shape with { Confirmation = request.Confirmation },
             "plan" => WizardText(request.Name) && WizardId(request.TemplateId) && request.TemplateRevision >= 0
                 && WizardPath(request.Root) && ApplicationPolicy.IsValidId(request.Kind)
+                && (request.PresetSchedule is null || !panel && ApplicationPolicy.AllowsRemoteProfile(request.Kind)
+                    && (request.PresetSchedule == ScheduleTypes.Manual || WizardDailyTime(request.PresetSchedule)))
                 && (request.ReplaceId is null ? request.ReplaceRevision is null
                     : WizardId(request.ReplaceId) && request.ReplaceRevision is >= 0 and < int.MaxValue
                         && request.ReplaceId != request.TemplateId)
@@ -66,6 +81,7 @@ internal sealed partial class AgentService
                 {
                     Name = request.Name, Kind = request.Kind, Root = request.Root, TemplateId = request.TemplateId,
                     TemplateRevision = request.TemplateRevision, ReplaceId = request.ReplaceId, ReplaceRevision = request.ReplaceRevision,
+                    PresetSchedule = request.PresetSchedule,
                 },
             _ => false,
         };
@@ -116,7 +132,7 @@ internal sealed partial class AgentService
                 }
                 if (request.Action == "discover")
                 {
-                    var found = DiscoverApplications(request.Roots ?? [], grant, token);
+                    var found = DiscoverApplications(request.Roots ?? [], grant, request.IncludePresetSchedules == true, token);
                     CheckWizardSession(session, token);
                     return found;
                 }
@@ -215,7 +231,7 @@ internal sealed partial class AgentService
         && WizardPath(path) && InApplicationRoots(grant, path) && WizardId(request.TaskId)
         && (input.WizardSources is null || input.WizardSources.All(p => WizardPath(p) && InApplicationRoots(grant, p)));
 
-    private ApplicationWizardResult DiscoverApplications(string[] selected, WorkspaceGrant? grant, CancellationToken token)
+    private ApplicationWizardResult DiscoverApplications(string[] selected, WorkspaceGrant? grant, bool schedules, CancellationToken token)
     {
         if (grant is not null)
         {
@@ -251,10 +267,12 @@ internal sealed partial class AgentService
         var all = _config.GetTasks();
         var presets = grant is null ? ApplicationPresets.All()
             : grant.Application!.Templates.Select(t => ApplicationPresets.Read(t.Id)).OfType<ApplicationPreset>();
-        var choices = presets.Where(p => p.Current(_config)).Select(p => p.Template()).Concat(all);
-        var templates = choices.Where(t => WizardTemplate(t, grant)).Take(65).Select(t => new ApplicationWizardTemplate
+        var choices = presets.Where(p => p.Current(_config)).Select(p => (Task: p.Template(), Preset: true))
+            .Concat(all.Select(t => (Task: t, Preset: false)));
+        var templates = choices.Where(t => WizardTemplate(t.Task, grant)).Take(65).Select(t => new ApplicationWizardTemplate
         {
-            Id = t.Id, Name = t.Name, Revision = t.Revision,
+            Id = t.Task.Id, Name = t.Task.Name, Revision = t.Task.Revision,
+            CanSchedulePreset = schedules && t.Preset ? true : null,
         }).ToList();
         if (templates.Count > 64)
         {
@@ -282,6 +300,8 @@ internal sealed partial class AgentService
             tasks.Add(new()
             {
                 Id = task.Id, Name = task.Name, Revision = task.Revision, Root = req.Root!, Kind = req.Kind!, TemplateId = req.TaskId,
+                PresetSchedule = schedules && req.Preset && ApplicationPolicy.AllowsRemoteProfile(req.Kind)
+                    ? PresetSchedule(plan.Input.Schedule) : null,
             });
         }
 

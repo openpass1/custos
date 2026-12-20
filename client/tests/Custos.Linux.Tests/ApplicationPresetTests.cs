@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text.Json;
 using Custos.Core.Agent;
 using Custos.Core.Ipc;
@@ -239,6 +240,66 @@ public sealed class ApplicationPresetTests(ServiceFixture service)
         await Assert.ThrowsAsync<ServiceRequestException>(() => Plan(request with { Accept = preview.PlanId }));
         Assert.DoesNotContain((await service.SnapshotAsync()).Tasks, t => t.Name == request.Name);
         Assert.Empty(Directory.GetFileSystemEntries(path));
+        Assert.True((await Send(new("remove") { Id = basis.Id })).Ok);
+    }
+
+    [Theory]
+    [InlineData("wordpress", "shop")]
+    [InlineData("dovecot", "mail")]
+    public async Task Local_preset_slot_is_reviewed_signed_and_preserved_until_explicitly_changed(string kind, string database)
+    {
+        Assert.SkipUnless(service.Hello.IsAdmin, "Application plans require an administrator.");
+        Assert.True((await service.SnapshotAsync()).ApplicationPresetScheduleSupported);
+        var lab = new ApplicationLab();
+        string root = kind == "wordpress" ? lab.Site : lab.Mail;
+        var basis = Assert.Single((await Send(new("add") { Spec = Spec() with { Database = database } })).Presets);
+        var find = new ApplicationWizardRequest { Action = "discover", Roots = [root], IncludePresetSchedules = true };
+        var scan = (await Wizard(find)).Discovery!;
+        Assert.True(Assert.Single(scan.Templates, t => t.Id == basis.Id).CanSchedulePreset);
+        var request = new ApplicationWizardRequest
+        {
+            Action = "plan", Name = "Scheduled " + Path.GetFileName(lab.Root), Root = root, Kind = kind,
+            TemplateId = basis.Id, TemplateRevision = basis.Revision,
+        };
+        foreach (string value in new[] { "2:30", "24:00", "12:60", "01:30,13:30", "01:30 ", "daily", "" })
+        {
+            Assert.Equal("bad_request", (await Wizard(request with { PresetSchedule = value })).Code);
+        }
+        foreach (string other in new[] { "nextcloud", "carbonio", "external" })
+        {
+            Assert.Equal("bad_request", (await Wizard(request with { Kind = other, PresetSchedule = "02:00" })).Code);
+        }
+        // Avoid crossing the chosen slot while the service is running.
+        string slot = DateTime.Now.AddHours(6).ToString("HH:mm", CultureInfo.InvariantCulture);
+        var daily = (await Wizard(request with { PresetSchedule = slot })).Plan!;
+        Assert.Null(daily.Blocked);
+        Assert.Equal("scheduled", daily.Schedule);
+        Assert.Equal(slot, daily.PresetSchedule);
+        var save = new ApplicationWizardRequest { Action = "save", Confirmation = daily.Confirmation };
+        Assert.Equal("bad_request", (await Wizard(save with { PresetSchedule = "manual" })).Code);
+        var saved = await Wizard(save);
+        Assert.True(saved.Ok, saved.Code);
+        Assert.Equal("expired", (await Wizard(save)).Code);
+        var task = Assert.Single((await service.SnapshotAsync()).Tasks, t => t.Id == saved.TaskId);
+        Assert.Equal(ScheduleTypes.Daily, task.Schedule.Type);
+        Assert.Equal(slot, Assert.Single(task.Schedule.Times));
+        Assert.False(task.Schedule.CatchUp);
+        var approved = Assert.IsType<ApprovedApplication>(ApplicationVault.Read(task));
+        Assert.Equal(slot, Assert.Single(approved.Input.Schedule.Times));
+        Assert.NotEqual(approved.Status.PlanId, (approved.Input with { Schedule = new() { Type = ScheduleTypes.Manual } }).Sign());
+        Assert.Equal(slot, Assert.Single((await Wizard(find)).Discovery!.Tasks, t => t.Id == task.Id).PresetSchedule);
+
+        var edit = request with { ReplaceId = task.Id, ReplaceRevision = task.Revision };
+        var legacy = (await Wizard(edit)).Plan!;
+        Assert.Null(legacy.PresetSchedule);
+        Assert.Equal("scheduled", legacy.Schedule);
+        Assert.Equal("unchanged", Assert.Single(legacy.Changes));
+        var manual = (await Wizard(edit with { PresetSchedule = "manual" })).Plan!;
+        Assert.Equal("schedule", Assert.Single(manual.Changes));
+        Assert.Equal("manual", manual.PresetSchedule);
+        Assert.Equal("expired", (await Wizard(save with { Confirmation = legacy.Confirmation })).Code);
+        Assert.True((await Wizard(save with { Confirmation = manual.Confirmation })).Ok);
+        Assert.Equal(ScheduleTypes.Manual, Assert.Single((await service.SnapshotAsync()).Tasks, t => t.Id == task.Id).Schedule.Type);
         Assert.True((await Send(new("remove") { Id = basis.Id })).Ok);
     }
 }

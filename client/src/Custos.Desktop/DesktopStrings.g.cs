@@ -992,6 +992,9 @@ static partial class DesktopStrings
     /// <summary>A local preset or regular task supplies the database connection and destinations. The profile cannot change...</summary>
     public static string ApplicationTemplateHint => Get(nameof(ApplicationTemplateHint));
 
+    /// <summary>Enter one time in HH:mm on this computer. Missed runs are skipped. Each run creates a full backup. Check fr...</summary>
+    public static string ApplicationDailyHint => Get(nameof(ApplicationDailyHint));
+
     /// <summary>Use a name without control characters, up to 160 UTF-8 bytes.</summary>
     public static string ApplicationInvalidName => Get(nameof(ApplicationInvalidName));
 

@@ -52,6 +52,24 @@ internal sealed partial class AgentService
         {
             return WizardError(accept is null ? "unavailable" : "changed");
         }
+        // A preset has no schedule of its own. Only local operators can give
+        // a logical WordPress or Dovecot task a daily slot. Keep an existing
+        // approval's slot if a previous Desktop version asks for a new review.
+        if (selection.PresetSchedule is { } selected)
+        {
+            if (grant is not null || preset is null || !ApplicationPolicy.AllowsRemoteProfile(request.Kind))
+            {
+                return WizardError("bad_request");
+            }
+            if (selected != ScheduleTypes.Manual)
+            {
+                template.Schedule = new() { Type = ScheduleTypes.Daily, Times = [selected], CatchUp = false };
+            }
+        }
+        else if (preset is not null && grant is null && previous is not null)
+        {
+            template.Schedule = previous.Input.Schedule;
+        }
         var oldDb = previous?.Template.DbServers.SingleOrDefault();
         bool manual = !ApplicationPolicy.AllowsRemoteProfile(request.Kind);
         var view = new ApplicationWizardPlan
@@ -60,6 +78,7 @@ internal sealed partial class AgentService
             ProfileRevision = pin.Revision, ProfileSha256 = pin.Sha256, External = pin.Publisher is not null,
             Manual = manual, Enabled = request.Kind == "nextcloud" || template.Enabled,
             Schedule = manual || template.Schedule.Type == ScheduleTypes.Manual ? "manual" : "scheduled",
+            PresetSchedule = selection.PresetSchedule is null ? null : PresetSchedule(template.Schedule),
             Destinations = [.. targets.Copy().Select(d => d.Path)],
             PreviousSources = previous?.Input.WizardSources,
             PreviousProfileRevision = previous?.Input.Profile?.Revision,
@@ -130,6 +149,7 @@ internal sealed partial class AgentService
         view = view with
         {
             Enabled = input.Enabled, Schedule = input.Schedule.Type == ScheduleTypes.Manual ? "manual" : "scheduled",
+            PresetSchedule = selection.PresetSchedule is null ? null : PresetSchedule(input.Schedule),
             Sources = input.WizardSources!, Database = db.Include.Single(), Engine = db.Engine, Confirmation = confirmation,
         };
         _wizardTickets[session.Owner] = new(selection, response.PlanId!, confirmation, session.ConfigRevision,

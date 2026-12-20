@@ -340,6 +340,7 @@ ApplicationMissing	Installation missing. Check the original folder and mounted v
 ApplicationUnverified	The agent needs to check this installation. Review the plan before saving.	Службе нужно проверить установку. Сверьте план перед сохранением.
 ApplicationChooseTemplate	Choose a preset or task	Выберите набор или задание
 ApplicationTemplateHint	A local preset or regular task supplies the database connection and destinations. The profile cannot change them.	Подключение к базе и назначения берутся из локального набора или обычного задания. Профиль не может их изменить.
+ApplicationDailyHint	Enter one time in HH:mm on this computer. Missed runs are skipped. Each run creates a full backup. Check free space because older copies are kept.	Укажите местное время этого компьютера в формате ЧЧ:ММ. Пропущенные запуски не повторяются. Каждый день создаётся полная копия. Следите за свободным местом, старые копии сохраняются.
 ApplicationInvalidName	Use a name without control characters, up to 160 UTF-8 bytes.	Укажите название без управляющих символов, до 160 байт в UTF-8.
 ApplicationCheck	3 of 3 · Review the plan	3 из 3 · Проверка плана
 ApplicationScheduled	On the template schedule	По расписанию шаблона

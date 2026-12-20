@@ -63,7 +63,8 @@ internal static class ApplicationWizardCheck
         bool valid = roots.HasError && requests.Count == 0;
         roots.Text = "/srv/www/";
         Click(dialog, DesktopStrings.ApplicationFind);
-        valid &= requests.Single() is { Action: "discover", Roots: ["/srv/www"], OperatorId: null };
+        valid &= requests.Single() is { Action: "discover", Roots: ["/srv/www"], OperatorId: null, IncludePresetSchedules: null }
+            && !dialog.Items.OfType<SegmentsItem>().Any();
         var name = dialog.Items.OfType<TextItem>().Single();
         var basis = dialog.Items.OfType<ChoiceItem>().Single(c => c.Label == DesktopStrings.ApplicationTemplate);
         name.Text = new string('Я', 81);
@@ -158,13 +159,13 @@ internal static class ApplicationWizardCheck
         };
         using var monitor = new ServiceMonitor();
         ApplicationPresetRequest? added = null;
-        var preset = template with { Revision = 1 };
+        var preset = template with { Revision = 1, CanSchedulePreset = true };
         dialog = new ApplicationWizardDialog(null, Send, presetContext: new EditorContext(monitor), addPreset: request =>
         {
             added = request;
             return Task.FromResult(new ApplicationPresetResult(true) { Presets = [preset] });
-        });
-        discovery = discovery with { Templates = [other, preset], Sites = [site], Tasks = [] };
+        }, presetSchedules: true);
+        discovery = discovery with { Templates = [other, preset], Sites = [site, site with { Kind = "nextcloud" }], Tasks = [] };
         dialog.Show();
         Program.Pump();
         dialog.Items.OfType<ButtonItem>().Single().Press();
@@ -182,10 +183,52 @@ internal static class ApplicationWizardCheck
         setup &= added is { Action: "add", Spec: { Database: "shop", Port: 3411, Host: "127.0.0.1",
             Folders: ["/srv/backup/one", "/srv/backup/two"], AccountId: null } };
         Click(dialog, DesktopStrings.ApplicationFind);
-        setup &= dialog.Items.OfType<ChoiceItem>().Single(c => c.Label == DesktopStrings.ApplicationTemplate).Selected == 2;
+        var selectedTemplate = dialog.Items.OfType<ChoiceItem>().Single(c => c.Label == DesktopStrings.ApplicationTemplate);
+        setup &= selectedTemplate.Selected == 2 && requests.Last().IncludePresetSchedules == true;
+        var schedule = dialog.Items.OfType<SegmentsItem>().Single();
+        var time = dialog.Items.OfType<TextItem>().Single(t => t.Label != Strings.EditorName);
+        bool daily = schedule.IsVisible && schedule.Selected == 0 && !time.IsVisible;
+        schedule.Selected = 1;
+        time.Text = "04:15";
+        selectedTemplate.Selected = 1;
+        daily &= !schedule.IsVisible && !time.IsVisible;
+        selectedTemplate.Selected = 2;
+        var chosenSite = dialog.Items.OfType<ChoiceItem>().Single(c => c.Label == DesktopStrings.ApplicationSite);
+        chosenSite.Selected = 1;
+        daily &= !schedule.IsVisible && !time.IsVisible;
+        chosenSite.Selected = 0;
+        daily &= schedule.IsVisible && schedule.Selected == 0 && !time.IsVisible;
+        var title = dialog.Items.OfType<TextItem>().Single(t => t.Label == Strings.EditorName).Text;
+        plan = original with { Name = title, PresetSchedule = "manual", Schedule = "manual" };
+        Click(dialog, DesktopStrings.ApplicationPreview);
+        daily &= requests.Last().PresetSchedule == "manual" && dialog.Items.OfType<InfoItem>().Any(i => i.Detail == Strings.ScheduleManual);
+        Click(dialog, DesktopStrings.ApplicationBack);
+        schedule.Selected = 1;
+        time.Text = "25:30";
+        int before = requests.Count;
+        Click(dialog, DesktopStrings.ApplicationPreview);
+        daily &= time.IsVisible && time.HasError && requests.Count == before;
+        time.Text = "3:27";
+        Click(dialog, DesktopStrings.ApplicationPreview);
+        // A service silently discarding the slot must never offer a confirmation.
+        daily &= requests.Last().PresetSchedule == "03:27" && !dialog.Items.OfType<CheckItem>().Any();
+        plan = plan with { PresetSchedule = "03:27", Schedule = "scheduled" };
+        Click(dialog, DesktopStrings.ApplicationPreview);
+        daily &= dialog.Items.OfType<InfoItem>().Any(i => i.Detail?.Contains("03:27", StringComparison.Ordinal) == true);
+        dialog.Items.OfType<CheckItem>().Single().On = true;
+        Click(dialog, DesktopStrings.ApplicationSave);
+        daily &= !dialog.IsVisible && requests.Last() == new ApplicationWizardRequest { Action = "save", Confirmation = plan.Confirmation };
+
+        discovery = discovery with { Tasks = [task with { PresetSchedule = "03:27" }] };
+        dialog = new ApplicationWizardDialog(task.Id, Send, presetSchedules: true);
+        dialog.Show();
+        Program.Pump();
+        Click(dialog, DesktopStrings.ApplicationFind);
+        daily &= dialog.Items.OfType<SegmentsItem>().Single() is { IsVisible: true, Selected: 1 }
+            && dialog.Items.OfType<TextItem>().Any(t => t.IsVisible && t.Text == "03:27");
         dialog.Close();
-        Console.WriteLine($"Application wizard: inputs={valid}, create and confirm only once={create}, comparison and expiry={update}, refused or incomplete={blocked}, first preset={setup}.");
-        return valid && create && update && blocked && setup;
+        Console.WriteLine($"Application wizard: inputs={valid}, create and confirm only once={create}, comparison and expiry={update}, refused or incomplete={blocked}, first preset={setup}, schedule={daily}.");
+        return valid && create && update && blocked && setup && daily;
     }
 
     private static void Click(Window window, string label)

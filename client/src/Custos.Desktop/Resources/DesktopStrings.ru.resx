@@ -1002,6 +1002,9 @@
   <data name="ApplicationTemplateHint" xml:space="preserve">
     <value>Подключение к базе и назначения берутся из локального набора или обычного задания. Профиль не может их изменить.</value>
   </data>
+  <data name="ApplicationDailyHint" xml:space="preserve">
+    <value>Укажите местное время этого компьютера в формате ЧЧ:ММ. Пропущенные запуски не повторяются. Каждый день создаётся полная копия. Следите за свободным местом, старые копии сохраняются.</value>
+  </data>
   <data name="ApplicationInvalidName" xml:space="preserve">
     <value>Укажите название без управляющих символов, до 160 байт в UTF-8.</value>
   </data>

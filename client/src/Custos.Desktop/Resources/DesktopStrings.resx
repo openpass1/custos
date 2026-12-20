@@ -1002,6 +1002,9 @@ Off: the contents of /srv/data go straight into &lt;backup&gt;/…</value>
   <data name="ApplicationTemplateHint" xml:space="preserve">
     <value>A local preset or regular task supplies the database connection and destinations. The profile cannot change them.</value>
   </data>
+  <data name="ApplicationDailyHint" xml:space="preserve">
+    <value>Enter one time in HH:mm on this computer. Missed runs are skipped. Each run creates a full backup. Check free space because older copies are kept.</value>
+  </data>
   <data name="ApplicationInvalidName" xml:space="preserve">
     <value>Use a name without control characters, up to 160 UTF-8 bytes.</value>
   </data>

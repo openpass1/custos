@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text.Json;
 using Custos.Core.Ipc;
 using Custos.Core.Model;
@@ -91,10 +92,13 @@ public sealed class ApplicationPresetPanelTests
             Assert.Equal("database", wrong.Plan!.Blocked);
             Assert.Null(wrong.Plan.Confirmation);
             await panel.ApplicationAsync(request with { TemplateId = other.Id }, "changed");
+            await panel.ApplicationAsync(new() { Action = "discover", IncludePresetSchedules = true }, "bad_request");
+            await panel.ApplicationAsync(request with { PresetSchedule = "02:00" }, "bad_request");
             var result = await panel.ApplicationAsync(request);
             var plan = Assert.IsType<ApplicationWizardPlan>(result.Plan);
             Assert.Null(plan.Blocked);
             Assert.Equal("manual", plan.Schedule);
+            Assert.Null(plan.PresetSchedule);
             Assert.Equal(spec.Folders, plan.Destinations);
             foreach (var step in new[] { discovery, result })
             {
@@ -122,6 +126,21 @@ public sealed class ApplicationPresetPanelTests
                 state => state.Current is null && state.Queue.Count == 0 && state.States.Single().LastRun is not null);
             Assert.Equal(RunStatuses.Success, after.States.Single().LastRun!.Status);
             Assert.All(spec.Folders, folder => Assert.Single(Directory.GetDirectories(folder)));
+
+            // Sharing a preset must not let a panel operator take over a task
+            // approved locally or implicitly reset its daily slot to manual.
+            string slot = DateTime.Now.AddHours(6).ToString("HH:mm", CultureInfo.InvariantCulture);
+            var daily = await agent.ApplicationWizardAsync(request with { Name = "Local daily", PresetSchedule = slot }, "lab", token);
+            Assert.Equal(slot, daily.Plan!.PresetSchedule);
+            var localSave = await agent.ApplicationWizardAsync(save with { Confirmation = daily.Plan.Confirmation }, "lab", token);
+            var localTask = Assert.Single(agent.GetSnapshot().Tasks, t => t.Id == localSave.TaskId);
+            var remoteScan = await panel.ApplicationAsync(new() { Action = "discover" });
+            Assert.DoesNotContain(remoteScan.Discovery!.Tasks, t => t.Id == localTask.Id);
+            await panel.ApplicationAsync(request with { ReplaceId = localTask.Id, ReplaceRevision = localTask.Revision }, "changed");
+            var unchanged = Assert.Single(agent.GetSnapshot().Tasks, t => t.Id == localTask.Id);
+            Assert.Equal(localTask.Revision, unchanged.Revision);
+            Assert.Equal(ScheduleTypes.Daily, unchanged.Schedule.Type);
+            Assert.Equal(slot, Assert.Single(unchanged.Schedule.Times));
 
             var pending = (await agent.ApplicationWizardAsync(request with { Name = "Local preview" }, "lab", token)).Plan!;
             Assert.NotNull(pending.Confirmation);
