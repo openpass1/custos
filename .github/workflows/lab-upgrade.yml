@@ -187,11 +187,13 @@ jobs:
         run: |
           set -euo pipefail
           (cd transfer && sha256sum --strict -c SHA256SUMS.txt)
+          lab=$(sudo mktemp -d /var/tmp/custos-recovery.XXXXXX)
+          sudo mkdir "$lab/copies" "$lab/tiny"
+          sudo mount -t tmpfs -o size=1m,mode=0700,nosuid,nodev,noexec tmpfs "$lab/tiny"
+          trap 'sudo umount "$lab/tiny"' EXIT
           sudo bash client/linux/install.sh --archive "$PWD/packages/custos-linux-arm64.tar.gz"
           systemctl is-active custos
           test "$(custos version)" = "$VERSION"
-          lab=$(sudo mktemp -d /var/tmp/custos-recovery.XXXXXX)
-          sudo mkdir "$lab/copies"
           sudo cp transfer/*.zip "$lab/copies/"
           sudo python3 -I .github/scripts/lab-linux-upgrade.py clean "$VERSION" "$lab"
           sudo python3 -I .github/scripts/lab-restore-negative.py "$VERSION" "$lab"

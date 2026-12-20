@@ -87,6 +87,20 @@ def main(version, directory):
     restore(agent, staged, delta_id, password, rejected, "error")
     assert not any(rejected.rglob("*")), "A refused restore left output behind"
 
+    # This mount is deliberately tiny. Never fill a directory on the runner's ordinary disk.
+    volume = root.parent / "tiny"
+    usage = shutil.disk_usage(volume)
+    assert volume.is_mount() and usage.total == 1024 * 1024 and not any(volume.iterdir())
+    filler = volume / "filler"
+    filler.write_bytes(b"x" * usage.free)
+    assert shutil.disk_usage(volume).free == 0
+    restore(agent, archive, full_id, password, volume, "error")
+    assert [p for p in volume.rglob("*") if p.is_file()] == [filler], "Incomplete files on a full disk"
+    filler.unlink()
+    restore(agent, archive, full_id, password, volume, "success")
+    assert {p.name: p.read_bytes() for p in volume.rglob("*") if p.is_file()} == original
+    print("Full volume left no partial files. Retry on the same volume restored the original bytes.")
+
     for label, file, run_id, expected in (("early", archive, full_id, original),
                                           ("late", Path(delta["location"]), delta_id, current)):
         target = root / label
