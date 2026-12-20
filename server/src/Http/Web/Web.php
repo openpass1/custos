@@ -133,6 +133,7 @@ final class Web
         ['POST', '#^/settings/registration-key$#', SettingsController::class, 'regenerateKey', 'user'],
         ['GET', '#^/settings/notifications$#', NotificationsController::class, 'index', 'user'],
         ['POST', '#^/settings/notifications$#', NotificationsController::class, 'save', 'user'],
+        ['GET', '#^/settings/integrations/wall$#', IntegrationsController::class, 'openWall', 'user'],
         ['GET', '#^/settings/integrations$#', IntegrationsController::class, 'index', 'user'],
         ['POST', '#^/settings/integrations$#', IntegrationsController::class, 'save', 'user'],
         ['POST', '#^/settings/integrations/wall-display$#', IntegrationsController::class, 'saveWallDisplay', 'user'],
@@ -218,11 +219,11 @@ final class Web
         if ($user !== null && $class !== WorkspaceController::class) {
             $secure = Session::secureCookie($request, $this->app->config->url());
             $locked = empty($user['workspace_owner']) || !$secure;
-            $shared = in_array($class, [InstallController::class, SettingsController::class], true)
+            $shared = in_array($class, [InstallController::class, SettingsController::class, IntegrationsController::class], true)
                 || ($class === UpdatesController::class && $request->method === 'POST')
                 || (!$secure && in_array($class, [TemplatesController::class, StoragePlanningController::class], true)
                     && in_array($action, ['apply', 'restore', 'undo'], true));
-            if ($locked && $shared && $this->app->db()->value('SELECT id FROM agents WHERE workspace_managed = 1 LIMIT 1')) {
+            if ($shared && !$session->canManageSharedSettings($request)) {
                 return $view->render('agents/workspace-limited', ['section' => 'agents'], $this->app->lang()->get('workspace.title'), 403);
             }
             if ($locked && $class === GroupsController::class && $action === 'action'

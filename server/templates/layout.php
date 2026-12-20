@@ -11,8 +11,10 @@
 $view = \Custos\Http\Web\View::$current;
 $app = $view->app;
 $serverName = $app->settings()->get('server_name');
+$showWall = $user !== null && $view->session->canManageSharedSettings($view->request);
 $counts = $user === null ? [] : $app->navCounts((int) $user['id']);
-$unread = $user === null ? 0 : $app->notices()->unreadCount();
+$bell = $user === null ? ['count' => 0, 'error' => false] : $app->notices()->bell();
+$unread = $bell['count'];
 $nav = ['dashboard' => '/', 'agents' => '/agents', 'problems' => '/problems', 'runs' => '/runs', 'analytics' => '/analytics', 'install' => '/install',
         'templates' => '/templates', 'updates' => '/updates', 'users' => '/users', 'audit' => '/audit', 'settings' => '/settings'];
 $theme = $view->theme();
@@ -73,6 +75,10 @@ $initial = $user === null ? '' : mb_strtoupper(mb_substr((string) $user['login']
         <?php if ($key === $rare[0]): ?><div class="nav-head"><?= e(t('nav.more')) ?></div><?php endif ?>
         <?= $navLink($key, 'nav-item') ?>
     <?php endforeach ?>
+    <div class="rail-end">
+        <?php include __DIR__ . '/_contour.php' ?>
+        <?php include __DIR__ . '/_monitor.php' ?>
+    </div>
 </nav>
 <?php endif ?>
 <div class="frame">
@@ -97,7 +103,9 @@ $initial = $user === null ? '' : mb_strtoupper(mb_substr((string) $user['login']
             </form>
             <a class="icon-button bell<?= $section === 'notices' ? ' active' : '' ?>" href="<?= e(url('/notices')) ?>" title="<?= e(t('nav.notices')) ?>">
                 <?= icon($section === 'notices' ? 'bell-fill' : 'bell') ?><span class="visually-hidden"><?= e(t('nav.notices')) ?></span>
-                <span class="count" data-bell<?= $unread === 0 ? ' hidden' : '' ?>><?= $unread ?></span>
+                <span class="count" data-bell="<?= $unread ?>" data-error="<?= (int) $bell['error'] ?>" aria-hidden="true"<?= $unread === 0 ? ' hidden' : '' ?>><?= $unread > 99 ? '99+' : $unread ?></span>
+                <span class="visually-hidden" data-bell-count><?= $unread ?></span>
+                <span class="visually-hidden" data-bell-error<?= !$bell['error'] ? ' hidden' : '' ?>><?= e(t('notices.unread_errors')) ?></span>
             </a>
             <details class="dropdown user-menu">
                 <summary title="<?= e(t('profile.menu')) ?>"><span class="avatar" aria-hidden="true"><?= e($initial) ?></span><span class="user-name"><?= e($user['login']) ?></span><?= icon('drop') ?></summary>
@@ -151,7 +159,8 @@ $initial = $user === null ? '' : mb_strtoupper(mb_substr((string) $user['login']
     <?php endif ?>
     <?= $content ?>
 </main>
-<footer data-version="<?= e(\Custos\App::VERSION) ?>"><?= e(t('product.name')) ?> <?= e(\Custos\App::VERSION) ?>
+<footer data-version="<?= e(\Custos\App::VERSION) ?>">
+    <?php if ($user === null): ?><?= e(t('product.name')) ?> <?= e(\Custos\App::VERSION) ?><?php endif ?>
     <?php /* A quiet link to the ways of supporting the project (DONATE.md of the repository). */ ?>
     <span class="footer-donate"><a href="https://github.com/<?= e(\Custos\Domain\Releases::DEFAULT_REPO) ?>/blob/main/DONATE.md" target="_blank" rel="noopener"><?= e(t('footer.donate')) ?></a></span>
     <?php /* app.js shows it when the system asks for less motion (Windows: animation effects off). */ ?>
@@ -167,6 +176,8 @@ $initial = $user === null ? '' : mb_strtoupper(mb_substr((string) $user['login']
         <summary class="bar-item"><span class="nav-icon"><?= icon('menu') ?></span><span class="nav-label"><?= e(t('common.more')) ?></span></summary>
         <div class="dropdown-menu">
             <?php foreach (['analytics', ...$rare] as $key): ?><?= $navLink($key, 'menu-item') ?><?php endforeach ?>
+            <div class="menu-sep"></div>
+            <?php include __DIR__ . '/_monitor.php' ?>
         </div>
     </details>
 </nav>

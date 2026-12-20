@@ -74,6 +74,14 @@ final class Session
         return $request->https && str_starts_with(strtolower($siteUrl), 'https://');
     }
 
+    /** Shared settings include the wall and Zabbix tokens. Local revocation alone does not release a managed agent. */
+    public function canManageSharedSettings(Request $request): bool
+    {
+        $user = $this->user();
+        return $user !== null && ((!empty($user['workspace_owner']) && self::secureCookie($request, $this->app->config->url()))
+            || !$this->app->db()->value('SELECT 1 FROM agents WHERE workspace_managed = 1 LIMIT 1'));
+    }
+
     /** The signed-in user, or null. A user disabled meanwhile is logged out. */
     public function user(): ?array
     {

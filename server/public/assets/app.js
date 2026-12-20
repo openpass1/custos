@@ -768,8 +768,12 @@ document.addEventListener('change', (event) => {
         const open = new Map(folds(part).map((el, i) => [foldKey(el, i), el.open]));
         const before = snapshot(part);
         const receipt = part.querySelector('.catalog-result:not(:empty)');
+        const scroll = part.querySelector('.heatmap')?.parentElement.scrollLeft;
         part.innerHTML = html;
         if (receipt) part.querySelector('.catalog-result')?.replaceWith(receipt);
+        if (scroll) {
+            part.querySelector('.heatmap')?.parentElement.scrollTo(scroll, 0);
+        }
         last.set(part, html);
         folds(part).forEach((el, i) => {
             const was = open.get(foldKey(el, i));
@@ -781,11 +785,15 @@ document.addEventListener('change', (event) => {
         return true;
     };
 
-    const counters = (bell, counts) => {
+    const counters = (bell, counts, bellError) => {
         if (typeof bell === 'number') {
             for (const el of document.querySelectorAll('[data-bell]')) {
-                const was = parseInt(el.textContent, 10) || 0;
-                el.textContent = String(bell);
+                const was = Number(el.dataset.bell);
+                el.dataset.bell = String(bell);
+                el.dataset.error = bellError ? '1' : '0';
+                el.textContent = bell > 99 ? '99+' : String(bell);
+                el.parentElement.querySelector('[data-bell-count]').textContent = String(bell);
+                el.parentElement.querySelector('[data-bell-error]').hidden = !bellError;
                 el.hidden = bell === 0;
                 if (bell > was) {
                     flag(el, 'bump', 700);
@@ -813,8 +821,13 @@ document.addEventListener('change', (event) => {
 
     // The fresh parts, the bell and the menu counters: from the JSON of the live URL, or from the page itself.
     const fetchFresh = async () => {
+        const headers = url ? { 'Accept': 'application/json' } : { 'X-Custos-Live': '1' };
+        const revision = block.querySelector('[data-fleet-revision]');
+        if (revision) {
+            headers['X-Custos-Fleet'] = revision.dataset.fleetRevision;
+        }
         const response = await fetch(url || window.location.href, {
-            headers: url ? { 'Accept': 'application/json' } : { 'X-Custos-Live': '1' },
+            headers,
             credentials: 'same-origin',
             cache: 'no-store',
         });
@@ -830,7 +843,13 @@ document.addEventListener('change', (event) => {
             throw new Error('HTTP ' + response.status);
         }
         if (url) {
-            return response.json();
+            const data = await response.json();
+            const shown = document.querySelector('footer[data-version]');
+            if (data.version && shown && data.version !== shown.dataset.version) {
+                window.location.reload();
+                return null;
+            }
+            return data;
         }
         // Somewhere else now (the machine or task was deleted): the page stays as it is.
         if (response.redirected) {
@@ -855,7 +874,7 @@ document.addEventListener('change', (event) => {
         }
         const files = doc.getElementById('saved-files');
         const saved = files && new Set([...files.querySelectorAll('[data-saved-file]')].map(el => el.dataset.savedFile));
-        return { parts, bell: bell ? parseInt(bell.textContent, 10) || 0 : undefined, counts, saved };
+        return { parts, bell: bell ? Number(bell.dataset.bell) : undefined, bellError: bell?.dataset.error === '1', counts, saved };
     };
 
     let requested = false;
@@ -882,7 +901,7 @@ document.addEventListener('change', (event) => {
                     changed = true;
                 }
             }
-            counters(data.bell, data.counts);
+            counters(data.bell, data.counts, data.bellError);
             if (changed) {
                 document.dispatchEvent(new CustomEvent('custos:parts'));
             }
@@ -1705,6 +1724,51 @@ document.addEventListener('DOMContentLoaded', () => {
     document.addEventListener('change', changed);
 })();
 
+// The dashboard keeps filters, expanded machines and the chosen history range across live updates.
+(() => {
+    const fleet = document.querySelector('.fleet');
+    if (!fleet) {
+        return;
+    }
+    const expanded = new Set();
+    const history = fleet.querySelector('[data-fleet-history]');
+    const setOpen = (button, open) => {
+        button.setAttribute('aria-expanded', String(open));
+        document.getElementById(button.getAttribute('aria-controls')).hidden = !open;
+    };
+    fleet.addEventListener('click', event => {
+        const button = event.target.closest('.fleet-toggle');
+        if (button) {
+            const id = button.getAttribute('aria-controls');
+            expanded.has(id) ? expanded.delete(id) : expanded.add(id);
+            setOpen(button, expanded.has(id));
+        } else if (history.contains(event.target)) {
+            const full = fleet.classList.toggle('fleet-full');
+            history.setAttribute('aria-pressed', String(full));
+            const wrap = fleet.querySelector('.table-wrap');
+            if (wrap) {
+                wrap.scrollLeft = wrap.scrollWidth;
+            }
+        }
+    });
+    // Keep reasons readable without JavaScript and in an older tab polling during an upgrade.
+    const enhance = () => {
+        const chips = fleet.querySelector('[data-fleet-revision]');
+        if (!chips || !chips.hidden) return;
+        chips.hidden = false;
+        history.hidden = !fleet.querySelector('.heatmap');
+        for (const button of fleet.querySelectorAll('.fleet-toggle')) {
+            button.hidden = false;
+            setOpen(button, expanded.has(button.getAttribute('aria-controls')));
+        }
+        for (const id of expanded) {
+            if (!document.getElementById(id)) expanded.delete(id);
+        }
+    };
+    enhance();
+    document.addEventListener('custos:parts', enhance);
+})();
+
 // Lists with quick choices and a search ([data-list-filter="id of the list"], the machine list): rows carry
 // data-flags and data-search; a group (tbody[data-group]) without a shown row hides with its heading. The list and
 // the choices are live parts (they come again from the server every few seconds): the choice made and the search typed
@@ -1775,6 +1839,10 @@ document.addEventListener('DOMContentLoaded', () => {
             }
             const empty = list.querySelector('[data-list-empty]');
             const table = list.querySelector('table');
+            const total = list.querySelector('.fleet-total');
+            if (total) {
+                total.hidden = filter !== '';
+            }
             const words = (search ? search.value : '').trim().toLowerCase().split(/\s+/).filter(Boolean);
             let shown = 0;
             for (const body of list.querySelectorAll('tbody[data-group]')) {

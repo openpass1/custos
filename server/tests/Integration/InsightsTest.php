@@ -6,6 +6,7 @@ namespace Custos\Tests\Integration;
 
 use Custos\App;
 use Custos\Cron;
+use Custos\Domain\DashboardFleet;
 use Custos\Domain\RegistrationKey;
 use Custos\Domain\Storage;
 use Custos\Http\Request;
@@ -206,6 +207,41 @@ final class InsightsTest extends TestCase
         $this->assertStringNotContainsString('PC-01', $board);
     }
 
+    public function testFleetCountsMachinesAndKeepsTheLastCopyAfterFailure(): void
+    {
+        $now = time();
+        $this->finishedRun('success', $now - 900);
+        $this->finishedRun('warning', $now - 700);
+        $this->finishedRun('error', $now - 500);
+        $this->db()->exec('UPDATE agents SET last_heartbeat_at = ? WHERE id = ?', [Time::db($now - 3600), $this->agentId]);
+
+        $fleet = new DashboardFleet($this->app->board());
+        $this->assertSame(['' => 1, 'attention' => 1, 'watch' => 1], $fleet->counts);
+        $row = $fleet->machines[$this->agentId];
+        $this->assertSame(['attention', 'watch'], $row['flags']);
+        $this->assertSame(Time::db($now - 700), $row['last']);
+        $this->assertSame('error', $row['problems'][0]['kind']);
+        $this->db()->exec("UPDATE agents SET status = 'disabled' WHERE id = ?", [$this->agentId]);
+        $this->assertSame([], (new DashboardFleet($this->app->board()))->machines);
+    }
+
+    public function testBellIncludesUnreadErrorsOutsideTheDashboardPreview(): void
+    {
+        $notices = $this->app->notices();
+        $notices->add('command.failed', null, null);
+        $notices->add('site.update_failed', null, null);
+        for ($i = 0; $i < 110; $i++) {
+            $notices->add('site.updated', null, null);
+        }
+        $this->assertSame(['count' => 112, 'error' => true], $notices->bell());
+        $notices->settleKinds(['command.failed']);
+        $this->assertTrue($notices->bell()['error']);
+        $notices->settleKinds(['site.update_failed']);
+        $this->assertSame(['count' => 110, 'error' => false], $notices->bell());
+        $notices->settleKinds(['site.updated']);
+        $this->assertSame(['count' => 0, 'error' => false], $notices->bell());
+    }
+
     public function testHeatMapTakesTheWorstResultOfADay(): void
     {
         $now = time();
@@ -315,6 +351,7 @@ final class InsightsTest extends TestCase
         $this->app->storage()->recalculate($now);
         $summary = $this->app->storage()->summary();
         $this->assertSame($cold, $summary['least']['destination_id']);
+        $this->assertSame('cold-store', $summary['least']['label']);
         $this->assertSame(self::DEST, $summary['soonest']['destination_id']);
         $this->assertNotNull($summary['soonest']['recorded_at']);
 

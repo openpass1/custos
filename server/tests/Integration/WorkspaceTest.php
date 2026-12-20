@@ -570,6 +570,55 @@ final class WorkspaceTest extends TestCase
         $this->assertSame(404, $this->get($this->base, ['operation' => $plan])->status);
     }
 
+    public function testManagedFleetRequiresSecureOwnerForIntegrationSettingsAndWallLink(): void
+    {
+        $base = '/settings/integrations';
+        $home = $this->get('/')->body;
+        $this->assertSame(2, substr_count($home, 'href="/settings/integrations/wall"'));
+        $this->assertSame(200, $this->get($base)->status);
+        $settings = $this->app->settings();
+        $wall = $settings->get('wall_token');
+        $zabbix = $settings->get('zabbix_token');
+        $this->assertNotEmpty($wall);
+        $this->assertNotEmpty($zabbix);
+        $this->assertStringNotContainsString($wall, $home);
+        $redirect = $this->get("$base/wall");
+        $this->assertSame(303, $redirect->status);
+        $this->assertSame('/wall?token=' . $wall, $redirect->header('Location'));
+
+        $assertLocked = function (bool $https) use ($base, $wall, $zabbix): void {
+            $home = $this->get('/', [], $https);
+            $this->assertSame(200, $home->status);
+            $this->assertStringNotContainsString("$base/wall", $home->body);
+            $this->assertSame(2, substr_count($home->body, 'class="monitor-version"'));
+            foreach ([$base, "$base/wall", "$base/zabbix-template"] as $path) {
+                $response = $this->get($path, [], $https);
+                $this->assertSame(403, $response->status, $path);
+                $this->assertNull($response->header('Location'));
+                $this->assertStringNotContainsString($wall, $response->body);
+                $this->assertStringNotContainsString($zabbix, $response->body);
+            }
+            foreach ([$base, "$base/wall-display", "$base/wall-token", "$base/zabbix-token"] as $path) {
+                $this->assertSame(403, $this->post($path, [], $https)->status, $path);
+            }
+        };
+        $assertLocked(false);
+        $this->grant(['browse', 'check', 'helper']);
+        $this->login('operator');
+        $assertLocked(true);
+        $this->assertSame($wall, $settings->fresh('wall_token'));
+        $this->assertSame($zabbix, $settings->fresh('zabbix_token'));
+
+        // The separate display still uses its own token and allow-list, independently of the signed-in user.
+        foreach (['/wall', '/wall/live'] as $path) {
+            $this->assertSame(403, $this->get($path)->status);
+            $this->assertSame(200, $this->get($path, ['token' => $wall])->status);
+        }
+        $settings->set('ip_allow_integrations', '192.0.2.0/24');
+        $this->assertSame(403, $this->get('/wall', ['token' => $wall])->status);
+        $this->assertSame(403, $this->get('/wall/live', ['token' => $wall])->status);
+    }
+
     public function testOlderMutationPathsStayClosedUntilTwoPartyRelease(): void
     {
         $agent = $this->client->agentId;
@@ -624,6 +673,8 @@ final class WorkspaceTest extends TestCase
         $this->assertSame(303, $this->post($this->base . '/release', ['current' => self::PASSWORD])->status);
         $this->assertSame(0, $this->app->db()->value('SELECT COUNT(*) FROM workspace_access'));
         $this->login('operator');
+        $this->assertStringContainsString('href="/settings/integrations/wall"', $this->get('/')->body);
+        $this->assertSame(303, $this->get('/settings/integrations/wall')->status);
         $this->assertSame(303, $this->post("/agents/$agent/inventory")->status);
         $ordinary = $this->heartbeat(['workspace' => null]);
         $this->assertSame('inventory.refresh', $ordinary[0]['kind']);
