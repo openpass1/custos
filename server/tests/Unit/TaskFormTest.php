@@ -27,6 +27,26 @@ final class TaskFormTest extends TestCase
         $this->assertSame(TaskEdits::EMPTY_OBJECT, $form->task()['events']['future_object']);
     }
 
+    public function testFilterLinesPreserveUnicodeAndSplitPastedListsWithoutChangingMasks(): void
+    {
+        $task = $this->task();
+        $post = self::formFor($task);
+        $post['filters']['include'] = " Архив/*.xlsx \r\n\r\nФото\\?.jpg\n*.pdf\r0";
+        $post['filters']['exclude'] = "*.tmp\u{85}счёт*.txt\u{2028}*.bak\u{2029}a;b";
+        $post['filters']['exclude_dirs'] = "черновики\n  \nпапка/исходники/";
+        $form = TaskForm::parse($task, $post, $this->credentials());
+        $this->assertSame([], $form->errors);
+        $filters = $form->task()['filters'];
+        $this->assertSame(['Архив/*.xlsx', 'Фото\\?.jpg', '*.pdf', '0'], $filters['include']);
+        $this->assertSame(['*.tmp', 'счёт*.txt', '*.bak', 'a;b'], $filters['exclude']);
+        $this->assertSame(['черновики', 'папка/исходники/'], $filters['exclude_dirs']);
+
+        $post['filters']['exclude'] = "a\n\xff";
+        $bad = TaskForm::parse($task, $post, $this->credentials());
+        $this->assertContains('task_form.error.filters_encoding', array_column($bad->errors, 'key'));
+        $this->assertSame($task['filters'], $bad->task()['filters']);
+    }
+
     public function testShorteningSupportFollowsEditionVersionOrHeartbeat(): void
     {
         foreach (['', 'macos', 'linux'] as $edition) {

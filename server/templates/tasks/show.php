@@ -2,7 +2,7 @@
 /**
  * @var array $agent from the board @var array $task from the board @var list<array> $problems @var list<array> $slots
  * @var list<array> $runs @var ?array $progress @var list<array> $commands @var ?array $pending @var ?array $templateLink
- * @var int $versionCount @var list<array> $chart
+ * @var int $versionCount @var list<array> $chart @var ?array $check @var array<string, string> $copyRuns
  *
  * The live parts stay on the page even before the agent confirms a new task, so its first reports can fill them.
  */
@@ -12,8 +12,7 @@ use Custos\Domain\TaskForm;
 
 $def = $task['def'];
 $application = isset($def['application']);
-$localRestore = isset($def['workspace_helper']) || ($application && ApplicationTasks::supported($def['application']));
-$check = $application ? ApplicationTasks::check($agent, $task) : null;
+$localRestore = ApplicationTasks::hasLocalRestoreGuide($def);
 $taskUrl = '/agents/' . $agent['id'] . '/tasks/' . $task['id'];
 $isNew = !empty($task['new']);
 $approved = $agent['status'] === 'approved';
@@ -66,7 +65,7 @@ $command = function (string $action, string $class, string $iconName, ?string $c
                 <?php endif ?>
             </div>
         <?php endif ?>
-    <?php elseif (isset($def['workspace_helper']) && !empty($workspace['rights']['run']) && empty($task['deleted'])): ?>
+    <?php elseif (($def['workspace_helper'] ?? null) === true && !empty($workspace['rights']['run']) && empty($task['deleted'])): ?>
         <a class="button-link" href="<?= e(url('/agents/' . $agent['id'] . '/workspace')) ?>#helper-<?= e($task['id']) ?>"><?= icon('server') ?><?= e(t('workspace.tasks')) ?></a>
     <?php elseif ($approved && ordinary_controls($agent) && empty($task['deleted']) && !ApplicationTasks::localOnly($task)): ?>
         <div class="page-tools">

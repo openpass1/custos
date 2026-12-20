@@ -144,7 +144,16 @@ php tools/fake-space.php --host=FAKE-PC-01 --days=7   # storages of FAKE-PC-01 f
 php tools/fake-space.php --undo
 ```
 
+## Testing file masks in a task or template
+
+Under Sources, enter a sample path relative to a source folder and choose **Check masks**. The browser checks the
+include list, file exclusions and excluded parent folders without submitting the sample. It cannot verify attributes,
+recursive scanning or access to the actual files. If a rule depends on an absolute path or a pattern the browser cannot
+evaluate reliably, test the saved task on the agent.
+
 ## Tests
+
+Run `node --test tests/task-filters.test.cjs` to check the browser preview without a server or a database.
 
 The integration tests need an empty MariaDB or MySQL database that they may drop and recreate tables in.
 

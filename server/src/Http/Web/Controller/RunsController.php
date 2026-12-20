@@ -193,12 +193,14 @@ final class RunsController extends Controller
             return $this->notFound();
         }
         $db = $this->app->db();
+        $definition = json_decode((string) $run['task_data'], true) ?? [];
         $log = $db->one('SELECT LENGTH(log_gz) AS size, source, received_at FROM run_logs WHERE run_id = ?', [$run['id']]);
         return $this->render('runs/show', [
             'section' => 'runs',
             'run' => $run,
             'destinations' => $db->all('SELECT * FROM run_destinations WHERE run_id = ? ORDER BY set_name', [$run['id']]),
-            'destinationInfo' => $this->destinationInfo($run),
+            'destinationInfo' => $this->destinationInfo($definition),
+            'localRestore' => $run['current_task'] && ApplicationTasks::hasLocalRestoreGuide($definition),
             'log' => $log,
             'logDays' => ServiceSettings::values($run)['log_retention_days'] ?? null,
             'panelDays' => $this->app->settings()->int('log_days'),
@@ -256,7 +258,7 @@ final class RunsController extends Controller
         }
         $agent = $this->app->agents()->find($run['agent_id']);
         if ($run['private_log']) {
-            $this->session->flash('error', $this->t('application.log_local'));
+            $this->session->flash('error', $this->t('run.log.local'));
         } elseif ($run['finished_at'] === null) {
             $this->session->flash('error', $this->t('agent_settings.log.running'));
         } elseif ($agent['status'] !== 'approved') {
@@ -273,6 +275,7 @@ final class RunsController extends Controller
     {
         $run = $this->app->db()->one(
             'SELECT r.*, t.name AS task_name,
+                    (r.task_revision = t.revision AND t.deleted = 0) AS current_task,
                     CASE WHEN r.task_revision = t.revision THEN t.data ELSE v.data END AS task_data,
                     a.hostname, a.display_name, a.edition, a.settings, a.workspace_managed, a.workspace, a.status AS agent_status
              FROM runs r
@@ -298,13 +301,13 @@ final class RunsController extends Controller
     }
 
     /** Destination paths from the task definition, by destination id. */
-    private function destinationInfo(array $run): array
+    private function destinationInfo(array $task): array
     {
-        $task = json_decode((string) ($run['task_data'] ?? ''), true);
         $info = [];
         foreach ((array) ($task['destinations'] ?? []) as $d) {
-            if (is_array($d) && isset($d['id'])) {
-                $info[strtolower((string) $d['id'])] = StorageLocation::runCaption($d);
+            // Protected application destinations carry only the ID shown on the task page.
+            if (is_array($d) && isset($d['id']) && ($caption = StorageLocation::runCaption($d)) !== '') {
+                $info[strtolower((string) $d['id'])] = $caption;
             }
         }
         return $info;

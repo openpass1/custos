@@ -1,7 +1,7 @@
 <?php
 /**
  * @var array $run @var array $destinations @var array $destinationInfo @var ?array $log @var ?array $logRequest
- * @var ?array $verify @var ?array $retention @var list<array> $dumps
+ * @var ?array $verify @var ?array $retention @var list<array> $dumps @var bool $localRestore
  *
  * While the run goes on or its log is not here yet, the page refreshes itself (live parts, app.js): the result and a
  * log requested from the agent show up without reloading.
@@ -36,6 +36,9 @@ use Custos\Domain\Agents;
             <dt><?= e(t('runs.col.duration')) ?></dt><dd><?= e(fmt_duration($run['duration_s'])) ?></dd>
             <dt><?= e(t('run.task_revision')) ?></dt><dd><?= e($run['task_revision'] ?? '—') ?></dd>
         </dl>
+        <?php if ($localRestore): ?>
+            <p><a href="<?= e(url('/agents/' . $run['agent_id'] . '/tasks/' . $run['task_id'])) ?>#restore-local"><?= e(t('restore.local_title')) ?></a></p>
+        <?php endif ?>
     </section>
     <section class="panel">
         <h2><?= e(t('run.volume')) ?></h2>
@@ -127,7 +130,7 @@ use Custos\Domain\Agents;
         </p>
     <?php endif ?>
     <?php if ($run['private_log']): ?>
-        <p class="note"><?= e(t($run['restricted_log'] ? 'workspace.denied' : 'application.log_local')) ?></p>
+        <p class="note"><?= e(t($run['restricted_log'] ? 'workspace.denied' : 'run.log.local')) ?></p>
     <?php elseif ($log !== null): ?>
         <p>
             <a href="<?= e(url('/runs/' . $run['id'] . '/log')) ?>"><?= e(t('run.log.open')) ?></a> ·

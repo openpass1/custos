@@ -498,6 +498,77 @@ final class WorkspaceTest extends TestCase
         $this->assertStringNotContainsString('Backups of the task', $headless);
     }
 
+    public function testRunReportsLeadOnlyToCurrentLocalInstructionsForBothRoles(): void
+    {
+        $base = '/agents/' . $this->client->agentId . '/tasks';
+        $helper = Crypto::uuid4();
+        $application = Crypto::uuid4();
+        $files = Crypto::uuid4();
+        $unknown = Crypto::uuid4();
+        $common = ['enabled' => true, 'revision' => 1, 'backup_type' => 'full',
+            'destinations' => [['id' => Crypto::uuid4(), 'path' => '/private/backup']]];
+        $plan = str_repeat('D', 64);
+        $app = ['id' => $application, 'name' => 'Site', 'application' => ['version' => 1, 'kind' => 'wordpress', 'plan_id' => $plan]] + $common;
+        $this->config(2, [
+            $app,
+            ['id' => $helper, 'name' => 'SSH', 'workspace_helper' => true] + $common,
+            ['id' => $files, 'name' => 'Files'] + $common,
+            ['id' => $unknown, 'name' => 'Partial import', 'workspace_helper' => false] + $common,
+        ]);
+        $runs = [];
+        foreach ([$helper, $application, $files, $unknown] as $task) {
+            $runs[$task] = Crypto::uuid4();
+            $start = ['run_id' => $runs[$task], 'task_id' => $task, 'task_revision' => 1,
+                'backup_type' => 'full', 'trigger' => 'manual', 'started_at' => gmdate('c')];
+            $this->assertTrue($this->client->call('POST', 'agent/runs/start', $start)->ok());
+            $this->assertTrue($this->client->call('POST', 'agent/runs/finish', $start + [
+                'status' => 'success', 'finished_at' => gmdate('c'), 'log_tail' => '/private/log',
+                'destinations' => [['destination_id' => $common['destinations'][0]['id'], 'set_name' => '/private/set', 'status' => 'success']],
+            ])->ok());
+        }
+        $this->assertSame([], $this->heartbeat(['config_revision' => 2, 'application_version' => 1, 'remote_restore' => true, 'application_checks' => [[
+            'task_id' => $application, 'task_revision' => 1, 'plan_id' => $plan, 'remote' => true, 'readiness' => 'ready',
+            'destinations' => [['destination_id' => $common['destinations'][0]['id'], 'state' => 'verified',
+                'run_id' => $runs[$application], 'verified_run_id' => $runs[$application]]],
+        ]]]));
+        $this->assertStringContainsString("$base/$application/analyze", $this->get("$base/$application")->body);
+        $this->assertStringContainsString('/private/log', $this->get("/runs/$runs[$files]")->body);
+        $this->assertStringNotContainsString("#helper-$unknown", $this->get("$base/$unknown")->body);
+        foreach (['owner', 'operator'] as $role) {
+            if ($role === 'operator') {
+                $this->login($role);
+                $this->assertStringNotContainsString("$base/$application/analyze", $this->get("$base/$application")->body);
+                $this->assertSame(403, $this->post("$base/$application/analyze")->status);
+                $this->assertStringNotContainsString('/private/log', $this->get("/runs/$runs[$files]")->body);
+            }
+            foreach ([$helper, $application] as $task) {
+                $page = $this->get("$base/$task")->body;
+                $this->assertStringContainsString('id="restore-local"', $page);
+                $this->assertStringContainsString("/runs/$runs[$task]", $page);
+                if ($task === $application) {
+                    $this->assertStringContainsString("href=\"/runs/$runs[$task]\">Отчёт о запуске", $page);
+                }
+                $report = $this->get("/runs/$runs[$task]")->body;
+                $this->assertStringContainsString("$base/$task#restore-local", $report);
+                $this->assertStringContainsString($common['destinations'][0]['id'], $report);
+                $this->assertStringContainsString($role === 'owner' ? 'Полный журнал защищённого задания' : 'У вас нет права', $report);
+                foreach (['/private/', '/backup-restore', '/fetch-log'] as $hidden) {
+                    $this->assertStringNotContainsString($hidden, $report);
+                }
+                $this->assertSame(404, $this->get("/runs/$runs[$task]/log")->status);
+            }
+            foreach ([$files, $unknown] as $task) {
+                $this->assertStringNotContainsString('#restore-local', $this->get("/runs/$runs[$task]")->body);
+            }
+        }
+        $this->assertSame([], $this->heartbeat());
+        // The helper has been deleted and the application edited since the runs.
+        $this->config(3, [['revision' => 2] + $app]);
+        foreach ([$helper, $application] as $task) {
+            $this->assertStringNotContainsString('#restore-local', $this->get("/runs/$runs[$task]")->body);
+        }
+    }
+
     public static function remoteSelections(): array
     {
         return [
@@ -856,6 +927,7 @@ final class WorkspaceTest extends TestCase
             'destinations' => [['destination_id' => $storage, 'set_name' => $private, 'status' => 'error', 'error' => $private]]];
         $this->assertTrue($this->client->call('POST', 'agent/runs/finish', $finish)->ok());
         $this->assertSame(0, $db->value('SELECT COUNT(*) FROM run_logs WHERE run_id = ?', [$run]));
+        $this->assertStringNotContainsString('#restore-local', $this->get("/runs/$run")->body);
         $this->assertStringNotContainsString('NEVER-LOG', json_encode($db->one('SELECT * FROM runs WHERE id = ?', [$run])));
         $this->assertStringNotContainsString('NEVER-LOG',
             json_encode($db->one('SELECT * FROM run_destinations WHERE run_id = ?', [$run])));
@@ -1238,6 +1310,7 @@ final class WorkspaceTest extends TestCase
         $report = $this->get('/runs/' . $run)->body;
         $this->assertStringContainsString('#2', $report);
         $this->assertStringContainsString('#3', $report);
+        $this->assertStringNotContainsString('#restore-local', $report);
         $this->assertStringNotContainsString('SECRET', $report);
         $this->assertStringNotContainsString('workspace_database:storage', $report);
         $this->assertStringNotContainsString('SECRET', json_encode($this->app->db()->all('SELECT * FROM runs')));

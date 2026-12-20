@@ -2067,6 +2067,7 @@ final class WebTest extends TestCase
         foreach (["$url/analyze", $dest, $plan, '12.10.2026', '11.10.2026', '10.10.2026'] as $field) {
             $this->assertStringContainsString($field, $page);
         }
+        $this->checkApplicationRunLinks($agent, $task, $report['destinations'][0]);
         foreach (["$url/edit", "/agents/$agent/tasks/new?from=$task", "/templates/new?agent=$agent&task=$task"] as $path) {
             $this->assertSame(303, $this->http('GET', $path)[0]);
         }
@@ -2127,6 +2128,43 @@ final class WebTest extends TestCase
         $this->assertStringNotContainsString("/runs/$runId/fetch-log", $this->http('GET', "/runs/$runId")[1]);
         $this->assertSame(303, $this->post("/runs/$runId/fetch-log", [])[0]);
         $this->assertSame(0, (int) $this->db()->value("SELECT COUNT(*) FROM commands WHERE kind='log.fetch' AND agent_id=?", [$agent]));
+    }
+
+    private function checkApplicationRunLinks(string $agent, string $task, array $destination): void
+    {
+        $url = "/agents/$agent/tasks/$task";
+        $latest = $destination['run_id'];
+        $verified = $destination['verified_run_id'];
+        $db = $this->db();
+        $insert = "INSERT INTO runs (id,agent_id,task_id,task_revision,started_at,finished_at,status,received_at)
+            VALUES (?,?,?,2,?,?,?,UTC_TIMESTAMP())";
+        $db->exec($insert, [$latest, $agent, $task, '2026-10-11 08:15:00', '2026-10-11 08:16:00', 'error']);
+        $db->exec($insert, [$verified, $agent, $task, '2026-10-07 07:15:00', '2026-10-07 07:16:00', 'success']);
+        // The verified copy predates both the latest unsuccessful attempt and the 20 visible history rows.
+        for ($i = 0; $i < 20; $i++) {
+            $db->exec($insert, [Crypto::uuid4(), $agent, $task, '2026-10-08 07:15:00', '2026-10-08 07:16:00', 'error']);
+        }
+        [, $page] = $this->http('GET', $url);
+        $this->assertStringContainsString("href=\"/runs/$latest\">Отчёт о запуске 11.10.2026 08:15", $page);
+        $this->assertStringContainsString("href=\"/runs/$verified\">Отчёт о запуске 07.10.2026 07:15", $page);
+        $this->assertStringContainsString('10.10.2026 08:00', $page);
+        $this->assertStringContainsString("$url#restore-local", $this->http('GET', "/runs/$verified")[1]);
+
+        $other = new AgentClient(self::$base, TestEnv::agentKey(33));
+        $this->assertTrue($other->register(explode('#', $this->connectionString(), 2)[1],
+            ['hostname' => 'OTHER-LINUX', 'machine_guid' => Crypto::uuid4(), 'edition' => 'linux', 'os' => 'Linux',
+                'agent_version' => '2.0.0', 'time_zone' => 'UTC'])['ok']);
+        $db->exec('UPDATE runs SET agent_id = ? WHERE id = ?', [$other->agentId, $latest]);
+        $db->exec('UPDATE runs SET task_id = ? WHERE id = ?', [Crypto::uuid4(), $verified]);
+        [, $page] = $this->http('GET', $url);
+        $this->assertStringNotContainsString("/runs/$latest", $page);
+        $this->assertStringNotContainsString("/runs/$verified", $page);
+        $db->exec('UPDATE runs SET task_id = ?, task_revision = 1 WHERE id = ?', [$task, $verified]);
+        $db->exec('DELETE FROM runs WHERE id = ?', [$latest]);
+        [, $page] = $this->http('GET', $url);
+        $this->assertStringNotContainsString('Отчёт о запуске', $page);
+        $this->assertStringContainsString('11.10.2026 09:00', $page);
+        $this->assertStringContainsString('10.10.2026 08:00', $page);
     }
 
     #[Depends('testLogin')]
