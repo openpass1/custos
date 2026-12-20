@@ -12,7 +12,8 @@
 
 > **CUSTOS 2.0 в разработке.** Некоторые возможности этой ветки ещё недоступны в стабильных выпусках.
 > Для установки 1.x используйте [опубликованные пакеты](https://github.com/openpass1/custos/releases)
-> и инструкции для [Агента 1.7.4](https://github.com/openpass1/custos/blob/client-v1.7.4/client/README.ru.md)
+> и инструкции для [Windows x64 1.7.5](https://github.com/openpass1/custos/blob/client-v1.7.5/client/README.ru.md#windows),
+> [macOS и Linux 1.7.4](https://github.com/openpass1/custos/blob/client-v1.7.4/client/README.ru.md)
 > и [Monitor 1.5.6](https://github.com/openpass1/custos/blob/server-v1.5.6/server/INSTALL.md).
 > Тестовые пакеты 1.99.x предназначены только для изолированных стендов.
 

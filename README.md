@@ -12,7 +12,8 @@ Backup agents for Windows, macOS and Linux with the self-hosted CUSTOS Control P
 
 > **CUSTOS 2.0 is in development.** Some features in this branch are still unavailable in stable releases.
 > For 1.x, use the [published packages](https://github.com/openpass1/custos/releases)
-> and the guides for [Agent 1.7.4](https://github.com/openpass1/custos/blob/client-v1.7.4/client/README.md)
+> and the guides for [Windows x64 1.7.5](https://github.com/openpass1/custos/blob/client-v1.7.5/client/README.md#windows),
+> [macOS and Linux 1.7.4](https://github.com/openpass1/custos/blob/client-v1.7.4/client/README.md)
 > and [Monitor 1.5.6](https://github.com/openpass1/custos/blob/server-v1.5.6/server/INSTALL.en.md).
 > Only install test packages numbered 1.99.x in isolated environments.
 
