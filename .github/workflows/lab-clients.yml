@@ -107,10 +107,22 @@ jobs:
           retention-days: 14
 
   windows-upgrade:
-    name: Windows x64 · upgrade 1.7.4 and verify the agent identity
+    name: Windows x64 · upgrade ${{ matrix.stable }} and verify the agent identity
     needs: windows
     runs-on: windows-latest
     timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # Official installers from the catalog at abc7456 and c192f2e.
+          - stable: '1.7.4'
+            sha256: e43dc971dd5096571c80d0d7f65ee98b723f39d66b206ee0f7c19fdb3515b255
+          - stable: '1.7.5'
+            sha256: b3588cf8f317143a05ccb7baad555ee2c3e373b0fca4d645715069373b60a3b2
+    env:
+      STABLE: ${{ matrix.stable }}
+      INSTALLER_SHA256: ${{ matrix.sha256 }}
     steps:
       - uses: actions/download-artifact@v7
         with:
@@ -120,10 +132,10 @@ jobs:
         run: |
           sha256sum --strict -c SHA256SUMS.txt
           test "$(cat COMMIT.txt)" = "$SOURCE_SHA"
-          # Pinned from docs/download-catalog.json at abc7456.
-          curl --proto '=https' --proto-redir '=https' -fsSL --retry 3 -o CUSTOS-Setup-1.7.4.exe \
-            https://github.com/openpass1/custos/releases/download/client-v1.7.4/CUSTOS-Setup-1.7.4.exe
-          echo 'e43dc971dd5096571c80d0d7f65ee98b723f39d66b206ee0f7c19fdb3515b255  CUSTOS-Setup-1.7.4.exe' | sha256sum --strict -c
+          installer="CUSTOS-Setup-$STABLE.exe"
+          curl --proto '=https' --proto-redir '=https' -fsSL --retry 3 -o "$installer" \
+            "https://github.com/openpass1/custos/releases/download/client-v$STABLE/$installer"
+          echo "$INSTALLER_SHA256  $installer" | sha256sum --strict -c
 
       - name: Check both running services and compare the protected key without logging it
         shell: pwsh
@@ -171,7 +183,7 @@ jobs:
           # agent key is a separate key file. Keep both comparisons in memory.
           $key = "$env:ProgramData/CUSTOS/config/agent.key"
           if (Test-Path $key) { throw 'Expected a clean Windows runner.' }
-          $before = Install-CustosAndCheckService '1.7.4'
+          $before = Install-CustosAndCheckService $env:STABLE
           $digest = (Get-FileHash $key -Algorithm SHA256).Hash
           $after = Install-CustosAndCheckService $env:VERSION
           if ($before -ne $after -or $digest -ne (Get-FileHash $key -Algorithm SHA256).Hash) {
