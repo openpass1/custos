@@ -682,6 +682,12 @@ internal sealed partial class MainWindow : Window
         }
     }
 
+    private void OnProfiles(object? sender, RoutedEventArgs e)
+    {
+        CloseMenu(sender);
+        Safe.Run(_actions.ProfilesAsync, ShowProblem);
+    }
+
     private void OnSettings(object? sender, RoutedEventArgs e)
     {
         CloseMenu(sender);

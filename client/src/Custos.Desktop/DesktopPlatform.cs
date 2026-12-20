@@ -61,6 +61,9 @@ internal class DesktopPlatform
 
     public virtual Task<bool> ControlSystemServiceAsync(SystemServiceAction action) => throw new NotSupportedException();
 
+    /// <summary>Open a locally selected profile package for reading in the desktop process.</summary>
+    public virtual Stream OpenProfile(string path) => throw new PlatformNotSupportedException();
+
     /// <summary>The names of the services of this computer, for an event that stops or starts one.</summary>
     public virtual IReadOnlyList<string> ServiceNames() => [];
 }

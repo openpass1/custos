@@ -346,7 +346,7 @@ internal sealed class MonitorSettingsSection
                     outcome = server.WorkspaceMode == "off" ? DesktopStrings.WorkspaceRevoked : DesktopStrings.WorkspaceSaved;
                 }
             }
-            catch (ServiceUnavailableException)
+            catch (Exception ex) when (ex is ServiceUnavailableException or InvalidDataException)
             {
                 // The service already accepted the change. Do not silently repeat it.
             }

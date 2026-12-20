@@ -122,6 +122,141 @@ static partial class DesktopStrings
     /// <summary>Control Panel permissions</summary>
     public static string WorkspacePermissions => Get(nameof(WorkspacePermissions));
 
+    /// <summary>Application profiles</summary>
+    public static string ProfilesTitle => Get(nameof(ProfilesTitle));
+
+    /// <summary>Open a signed JSON package to check its signature and review the backup steps on this computer. The service...</summary>
+    public static string ProfilesIntro => Get(nameof(ProfilesIntro));
+
+    /// <summary>Open package…</summary>
+    public static string ProfilesOpen => Get(nameof(ProfilesOpen));
+
+    /// <summary>Installed revisions</summary>
+    public static string ProfilesHistory => Get(nameof(ProfilesHistory));
+
+    /// <summary>To view installed revisions or install a profile, connect to the Linux service as a local administrator and...</summary>
+    public static string ProfilesAdmin => Get(nameof(ProfilesAdmin));
+
+    /// <summary>Signature valid. The publisher’s key still needs independent verification.</summary>
+    public static string ProfilesVerified => Get(nameof(ProfilesVerified));
+
+    /// <summary>{0} · revision {1}</summary>
+    public static string ProfilesIdentity => Get(nameof(ProfilesIdentity));
+
+    /// <summary>Publisher key fingerprint (SHA-256)</summary>
+    public static string ProfilesPublisher => Get(nameof(ProfilesPublisher));
+
+    /// <summary>Profile name</summary>
+    public static string ProfilesName => Get(nameof(ProfilesName));
+
+    /// <summary>Revision</summary>
+    public static string ProfilesRevision => Get(nameof(ProfilesRevision));
+
+    /// <summary>Configuration file</summary>
+    public static string ProfilesConfig => Get(nameof(ProfilesConfig));
+
+    /// <summary>Database fields</summary>
+    public static string ProfilesKeys => Get(nameof(ProfilesKeys));
+
+    /// <summary>Operations and paths</summary>
+    public static string ProfilesSteps => Get(nameof(ProfilesSteps));
+
+    /// <summary>Publisher’s restore notes · Russian</summary>
+    public static string ProfilesRestoreRu => Get(nameof(ProfilesRestoreRu));
+
+    /// <summary>Publisher’s restore notes · English</summary>
+    public static string ProfilesRestoreEn => Get(nameof(ProfilesRestoreEn));
+
+    /// <summary>Obtain the key fingerprint from the publisher through an independent channel. Enter it below to compare thi...</summary>
+    public static string ProfilesIndependent => Get(nameof(ProfilesIndependent));
+
+    /// <summary>Expected fingerprint</summary>
+    public static string ProfilesKey => Get(nameof(ProfilesKey));
+
+    /// <summary>64 hexadecimal digits</summary>
+    public static string ProfilesKeyHint => Get(nameof(ProfilesKeyHint));
+
+    /// <summary>This fingerprint does not match the signing key.</summary>
+    public static string ProfilesKeyMismatch => Get(nameof(ProfilesKeyMismatch));
+
+    /// <summary>Compare</summary>
+    public static string ProfilesCompare => Get(nameof(ProfilesCompare));
+
+    /// <summary>Review installation</summary>
+    public static string ProfilesReview => Get(nameof(ProfilesReview));
+
+    /// <summary>This will be the first revision installed for this profile.</summary>
+    public static string ProfilesFirst => Get(nameof(ProfilesFirst));
+
+    /// <summary>Check the changes. Each changed field shows its installed value and its new value.</summary>
+    public static string ProfilesUpdate => Get(nameof(ProfilesUpdate));
+
+    /// <summary>Installed</summary>
+    public static string ProfilesBefore => Get(nameof(ProfilesBefore));
+
+    /// <summary>New</summary>
+    public static string ProfilesAfter => Get(nameof(ProfilesAfter));
+
+    /// <summary>Existing tasks keep their approved revision. To change it, review and approve a new application plan.</summary>
+    public static string ProfilesTasks => Get(nameof(ProfilesTasks));
+
+    /// <summary>I trust this key and have reviewed the profile</summary>
+    public static string ProfilesConsent => Get(nameof(ProfilesConsent));
+
+    /// <summary>Install</summary>
+    public static string ProfilesInstall => Get(nameof(ProfilesInstall));
+
+    /// <summary>Profile installed. Existing tasks are unchanged.</summary>
+    public static string ProfilesInstalled => Get(nameof(ProfilesInstalled));
+
+    /// <summary>This profile revision is already installed.</summary>
+    public static string ProfilesUnchanged => Get(nameof(ProfilesUnchanged));
+
+    /// <summary>View description</summary>
+    public static string ProfilesView => Get(nameof(ProfilesView));
+
+    /// <summary>No additional profiles are installed.</summary>
+    public static string ProfilesEmpty => Get(nameof(ProfilesEmpty));
+
+    /// <summary>Open a readable local file. Links and devices are not allowed.</summary>
+    public static string ProfilesReadError => Get(nameof(ProfilesReadError));
+
+    /// <summary>The package exceeds 96 KiB or the profile exceeds its size limit.</summary>
+    public static string ProfilesTooLarge => Get(nameof(ProfilesTooLarge));
+
+    /// <summary>The package or profile is invalid. Check the original file.</summary>
+    public static string ProfilesBadFile => Get(nameof(ProfilesBadFile));
+
+    /// <summary>Invalid signature. Obtain the original package from the publisher.</summary>
+    public static string ProfilesBadSignature => Get(nameof(ProfilesBadSignature));
+
+    /// <summary>This profile uses a reserved ID or unsupported operations.</summary>
+    public static string ProfilesUnsupported => Get(nameof(ProfilesUnsupported));
+
+    /// <summary>The service requires a newer revision of this profile.</summary>
+    public static string ProfilesRevisionConflict => Get(nameof(ProfilesRevisionConflict));
+
+    /// <summary>The key does not match the expected or installed publisher key.</summary>
+    public static string ProfilesWrongPublisher => Get(nameof(ProfilesWrongPublisher));
+
+    /// <summary>The installed revision changed. Check the list and compare again.</summary>
+    public static string ProfilesStale => Get(nameof(ProfilesStale));
+
+    /// <summary>The local profile store has reached its limit.</summary>
+    public static string ProfilesLimit => Get(nameof(ProfilesLimit));
+
+    /// <summary>The service could not open or verify the local profile store.</summary>
+    public static string ProfilesStorage => Get(nameof(ProfilesStorage));
+
+    /// <summary>The service response does not match the requested profile.</summary>
+    public static string ProfilesBadResponse => Get(nameof(ProfilesBadResponse));
+
+    /// <summary>Check your administrator rights and service connection, then reopen this window.</summary>
+    public static string ProfilesUnavailable => Get(nameof(ProfilesUnavailable));
+
+    /// <summary>Installation could not be confirmed. Check installed revisions before retrying.</summary>
+    public static string ProfilesUnverified => Get(nameof(ProfilesUnverified));
+
     /// <summary>In the CUSTOS Control Panel, go to Connect → Desktop client and copy the connection line. It includes the a...</summary>
     public static string WorkspaceConnectionHelp => Get(nameof(WorkspaceConnectionHelp));
 

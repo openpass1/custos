@@ -130,6 +130,141 @@
   <data name="WorkspacePermissions" xml:space="preserve">
     <value>Разрешения Панели</value>
   </data>
+  <data name="ProfilesTitle" xml:space="preserve">
+    <value>Профили приложений</value>
+  </data>
+  <data name="ProfilesIntro" xml:space="preserve">
+    <value>Откройте подписанный пакет JSON, чтобы проверить подпись и изучить шаги копирования на этом компьютере. Служба получит пакет только после нажатия «Сравнить».</value>
+  </data>
+  <data name="ProfilesOpen" xml:space="preserve">
+    <value>Открыть пакет…</value>
+  </data>
+  <data name="ProfilesHistory" xml:space="preserve">
+    <value>Установленные редакции</value>
+  </data>
+  <data name="ProfilesAdmin" xml:space="preserve">
+    <value>Для просмотра установленных редакций и установки профиля подключитесь к службе Linux как локальный администратор и откройте это окно заново.</value>
+  </data>
+  <data name="ProfilesVerified" xml:space="preserve">
+    <value>Подпись действительна. Ключ издателя ещё нужно сверить по независимому каналу.</value>
+  </data>
+  <data name="ProfilesIdentity" xml:space="preserve">
+    <value>{0} · редакция {1}</value>
+  </data>
+  <data name="ProfilesPublisher" xml:space="preserve">
+    <value>Отпечаток ключа издателя (SHA-256)</value>
+  </data>
+  <data name="ProfilesName" xml:space="preserve">
+    <value>Название профиля</value>
+  </data>
+  <data name="ProfilesRevision" xml:space="preserve">
+    <value>Редакция</value>
+  </data>
+  <data name="ProfilesConfig" xml:space="preserve">
+    <value>Файл конфигурации</value>
+  </data>
+  <data name="ProfilesKeys" xml:space="preserve">
+    <value>Поля базы данных</value>
+  </data>
+  <data name="ProfilesSteps" xml:space="preserve">
+    <value>Операции и пути</value>
+  </data>
+  <data name="ProfilesRestoreRu" xml:space="preserve">
+    <value>Указания издателя по восстановлению · русский</value>
+  </data>
+  <data name="ProfilesRestoreEn" xml:space="preserve">
+    <value>Указания издателя по восстановлению · английский</value>
+  </data>
+  <data name="ProfilesIndependent" xml:space="preserve">
+    <value>Получите отпечаток ключа у издателя по независимому каналу. Введите его ниже, чтобы сравнить пакет с установленной редакцией.</value>
+  </data>
+  <data name="ProfilesKey" xml:space="preserve">
+    <value>Ожидаемый отпечаток</value>
+  </data>
+  <data name="ProfilesKeyHint" xml:space="preserve">
+    <value>64 шестнадцатеричные цифры</value>
+  </data>
+  <data name="ProfilesKeyMismatch" xml:space="preserve">
+    <value>Этот отпечаток не совпадает с ключом подписи.</value>
+  </data>
+  <data name="ProfilesCompare" xml:space="preserve">
+    <value>Сравнить</value>
+  </data>
+  <data name="ProfilesReview" xml:space="preserve">
+    <value>Проверка перед установкой</value>
+  </data>
+  <data name="ProfilesFirst" xml:space="preserve">
+    <value>Это первая редакция профиля на этой машине.</value>
+  </data>
+  <data name="ProfilesUpdate" xml:space="preserve">
+    <value>Проверьте изменения. Для каждого изменённого поля показаны прежнее и новое значения.</value>
+  </data>
+  <data name="ProfilesBefore" xml:space="preserve">
+    <value>Было</value>
+  </data>
+  <data name="ProfilesAfter" xml:space="preserve">
+    <value>Станет</value>
+  </data>
+  <data name="ProfilesTasks" xml:space="preserve">
+    <value>Существующие задания сохранят согласованную редакцию. Чтобы сменить её, проверьте и подтвердите новый план приложения.</value>
+  </data>
+  <data name="ProfilesConsent" xml:space="preserve">
+    <value>Я доверяю этому ключу и проверил профиль</value>
+  </data>
+  <data name="ProfilesInstall" xml:space="preserve">
+    <value>Установить</value>
+  </data>
+  <data name="ProfilesInstalled" xml:space="preserve">
+    <value>Профиль установлен. Существующие задания не изменились.</value>
+  </data>
+  <data name="ProfilesUnchanged" xml:space="preserve">
+    <value>Эта редакция профиля уже установлена.</value>
+  </data>
+  <data name="ProfilesView" xml:space="preserve">
+    <value>Показать описание</value>
+  </data>
+  <data name="ProfilesEmpty" xml:space="preserve">
+    <value>Дополнительных профилей пока нет.</value>
+  </data>
+  <data name="ProfilesReadError" xml:space="preserve">
+    <value>Выберите доступный для чтения локальный файл. Ссылки и устройства не подходят.</value>
+  </data>
+  <data name="ProfilesTooLarge" xml:space="preserve">
+    <value>Пакет больше 96 КиБ или превышен лимит размера профиля.</value>
+  </data>
+  <data name="ProfilesBadFile" xml:space="preserve">
+    <value>Ошибка в пакете или описании профиля. Проверьте исходный файл.</value>
+  </data>
+  <data name="ProfilesBadSignature" xml:space="preserve">
+    <value>Подпись недействительна. Запросите исходный пакет у издателя.</value>
+  </data>
+  <data name="ProfilesUnsupported" xml:space="preserve">
+    <value>Этот идентификатор зарезервирован или в профиле есть неподдерживаемые операции.</value>
+  </data>
+  <data name="ProfilesRevisionConflict" xml:space="preserve">
+    <value>Службе нужна более новая редакция профиля.</value>
+  </data>
+  <data name="ProfilesWrongPublisher" xml:space="preserve">
+    <value>Ключ не совпадает с ожидаемым или ранее установленным ключом издателя.</value>
+  </data>
+  <data name="ProfilesStale" xml:space="preserve">
+    <value>Установленная редакция изменилась. Проверьте список и повторите сравнение.</value>
+  </data>
+  <data name="ProfilesLimit" xml:space="preserve">
+    <value>Достигнут лимит профилей или редакций на этой машине.</value>
+  </data>
+  <data name="ProfilesStorage" xml:space="preserve">
+    <value>Службе не удалось открыть или проверить хранилище профилей.</value>
+  </data>
+  <data name="ProfilesBadResponse" xml:space="preserve">
+    <value>Ответ службы не соответствует запрошенному профилю.</value>
+  </data>
+  <data name="ProfilesUnavailable" xml:space="preserve">
+    <value>Проверьте права администратора и подключение к службе. Откройте окно заново.</value>
+  </data>
+  <data name="ProfilesUnverified" xml:space="preserve">
+    <value>Не удалось подтвердить установку. Перед повтором проверьте установленные редакции.</value>
+  </data>
   <data name="WorkspaceConnectionHelp" xml:space="preserve">
     <value>В Панели управления CUSTOS откройте «Подключение» → «Клиент с интерфейсом» и скопируйте строку с адресом, кодом регистрации и отпечатком ключа сервера. Для изменения разрешений скопируйте строку из Панели заново.</value>
   </data>

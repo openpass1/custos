@@ -8,6 +8,7 @@ using Custos.Core.Text;
 using Custos.Core.Transfer;
 using Custos.Gui;
 using Custos.Linux.Analysis;
+using Custos.Linux.Profiles;
 
 namespace Custos.Desktop;
 
@@ -67,6 +68,32 @@ internal sealed class MainActions(MainWindow window, MainViewModel vm)
     }
 
     public Task EditAsync() => EditAsync(null);
+
+    public async Task ProfilesAsync()
+    {
+        if (!vm.ShowsProfiles)
+        {
+            return;
+        }
+        var hello = Monitor.Status.Hello;
+        bool Admin() => vm.CanManageProfiles && ReferenceEquals(hello, Monitor.Status.Hello);
+        var dialog = new ProfileDialog(Admin() ? Request : null, Monitor);
+        if (await dialog.ShowAsync(window, Monitor))
+        {
+            await Dialogs.Show(window, dialog.Unchanged ? DesktopStrings.ProfilesUnchanged : DesktopStrings.ProfilesInstalled);
+        }
+
+        async Task<ProfileResponse> Request(ProfileRequest request)
+        {
+            if (!Admin() || !await Monitor.EnsureUnlockedAsync() || !Admin())
+            {
+                throw new ServiceUnavailableException(DesktopStrings.ProfilesUnavailable);
+            }
+            // Never replay an approval after a password prompt or a service restart.
+            return await Monitor.RequestAsync(ProfileRequest.Method, request,
+                ProfileJson.Default.ProfileRequest, ProfileJson.Default.ProfileResponse, TimeSpan.FromSeconds(30), retryAfterUnlock: false);
+        }
+    }
 
     public async Task AnalyzeStorageAsync()
     {

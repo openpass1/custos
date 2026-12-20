@@ -49,7 +49,7 @@ internal sealed record ApplicationRequest(string Action, string TaskId, int Revi
             && Root is not null && AnalysisRequest.ValidRoot(Root),
     };
 
-    internal static bool ValidDigest(string? text) => text is { Length: 64 } && text.All(char.IsAsciiHexDigitUpper);
+    internal static bool ValidDigest(string? text) => ProfileRequest.ValidDigest(text);
 
     private static bool ValidId(string? id) => id is { Length: 36 } && Guid.TryParseExact(id, "D", out var value) && value != Guid.Empty;
 }

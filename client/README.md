@@ -529,10 +529,20 @@ Only the operator selects destinations. Profiles cannot change them or run comma
 The panel shows the status of new profile IDs without granting remote control.
 
 **[Install signed profiles (Russian)](../docs/application-profiles.ru.md#установка-и-обновление).**
-Use `custos profile inspect < package.json` to verify a signature offline. Confirm the publisher's
-key fingerprint over an independent channel. A local administrator can preview and approve the changes.
-Run `sudo custos profile installed` to list installed revisions. Existing tasks keep their approved revision
-until you review and approve a new plan with `--replace`.
+In Linux Desktop, choose **Settings → Application profiles → Open package…**. This verifies the signature
+locally without administrator privileges or a service connection. In the terminal, use
+`custos profile inspect < package.json`. A valid signature alone does not establish trust in the publisher.
+
+To compare or install a profile or view **Installed revisions**, connect to the service as a local administrator.
+If you opened the window before connecting, reopen it and select the package again.
+Obtain the SHA-256 fingerprint of the publisher's public key through an independent channel. Enter all 64
+hexadecimal digits in **Expected fingerprint** and select **Compare**. Review the changes, tick
+**I trust this key and have reviewed the profile** and select **Install**. The client sends the same package
+bytes it verified. If the operation fails, check **Installed revisions** or run `sudo custos profile installed`
+before retrying.
+
+The Control Panel cannot manage profiles. Existing tasks keep their approved revision until you review and
+approve a new plan with `--replace`.
 
 **Discover Linux installations.** Run `sudo custos analyze --discover` to look for WordPress,
 Dovecot and Nextcloud in conventional locations. To replace the defaults, use

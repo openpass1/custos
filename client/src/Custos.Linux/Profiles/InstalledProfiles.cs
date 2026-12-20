@@ -4,7 +4,6 @@ using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using Custos.Core.Model;
-using Custos.Linux.Analysis;
 using Custos.Service.Platform;
 
 namespace Custos.Linux.Profiles;
@@ -37,8 +36,7 @@ internal sealed record ProfileEdition(ProfileEntry Entry, byte[] Package)
         };
     }
 
-    internal static ProfileEntry Describe(SignedProfile signed) =>
-        new(signed.Profile.Id, signed.Profile.Name, signed.Profile.Revision, signed.Profile.Digest, signed.Publisher);
+    internal static ProfileEntry Describe(SignedProfile signed) => ProfileEntry.Describe(signed);
 }
 
 internal sealed class InstalledProfiles(string directory)
@@ -227,8 +225,8 @@ internal sealed class InstalledProfiles(string directory)
         foreach (var edition in archive.Editions)
         {
             if (edition is not { Entry: { Revision: > 0 } item, Package.Length: > 0 and <= SignedProfile.MaxBytes }
-                || !ApplicationPolicy.IsValidId(item.Id) || !ApplicationRequest.ValidDigest(item.Sha256)
-                || !ApplicationRequest.ValidDigest(item.Publisher)
+                || !ApplicationPolicy.IsValidId(item.Id) || !ProfileRequest.ValidDigest(item.Sha256)
+                || !ProfileRequest.ValidDigest(item.Publisher)
                 || active.TryGetValue(item.Id, out var old) && (old.Revision >= item.Revision || old.Publisher != item.Publisher))
             {
                 throw new IOException();

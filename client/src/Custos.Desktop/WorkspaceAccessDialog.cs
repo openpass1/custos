@@ -213,6 +213,11 @@ internal sealed class WorkspaceAccessDialog : FormDialog
         {
             return await _apply(this, request);
         }
+        catch (InvalidDataException)
+        {
+            ShowError(DesktopStrings.WorkspaceUnverified);
+            return false;
+        }
         finally
         {
             Scroll.IsEnabled = true;

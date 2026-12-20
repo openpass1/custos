@@ -10,6 +10,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\Custos.Desktop\Custos.Desktop.csproj" />
+    <Compile Include="..\Custos.Linux\Platform\Native.RegularFile.cs" Link="Platform\Native.RegularFile.cs" />
     <PackageReference Include="Avalonia.Desktop" />
     <PackageReference Include="Tmds.DBus.Protocol" />
     <AvaloniaResource Include="..\Custos.Gui\Resources\tray-*.ico" Link="Assets\%(Filename)%(Extension)" />

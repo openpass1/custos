@@ -41,6 +41,51 @@ HistoryCount	{0}: {1} runs	{0}: запусков {1}
 SettingsAll	All settings…	Все настройки…
 MonitorChangeServer	Change server…	Сменить сервер…
 WorkspacePermissions	Control Panel permissions	Разрешения Панели
+ProfilesTitle	Application profiles	Профили приложений
+ProfilesIntro	Open a signed JSON package to check its signature and review the backup steps on this computer. The service receives the package only when you choose Compare.	Откройте подписанный пакет JSON, чтобы проверить подпись и изучить шаги копирования на этом компьютере. Служба получит пакет только после нажатия «Сравнить».
+ProfilesOpen	Open package…	Открыть пакет…
+ProfilesHistory	Installed revisions	Установленные редакции
+ProfilesAdmin	To view installed revisions or install a profile, connect to the Linux service as a local administrator and reopen this window.	Для просмотра установленных редакций и установки профиля подключитесь к службе Linux как локальный администратор и откройте это окно заново.
+ProfilesVerified	Signature valid. The publisher’s key still needs independent verification.	Подпись действительна. Ключ издателя ещё нужно сверить по независимому каналу.
+ProfilesIdentity	{0} · revision {1}	{0} · редакция {1}
+ProfilesPublisher	Publisher key fingerprint (SHA-256)	Отпечаток ключа издателя (SHA-256)
+ProfilesName	Profile name	Название профиля
+ProfilesRevision	Revision	Редакция
+ProfilesConfig	Configuration file	Файл конфигурации
+ProfilesKeys	Database fields	Поля базы данных
+ProfilesSteps	Operations and paths	Операции и пути
+ProfilesRestoreRu	Publisher’s restore notes · Russian	Указания издателя по восстановлению · русский
+ProfilesRestoreEn	Publisher’s restore notes · English	Указания издателя по восстановлению · английский
+ProfilesIndependent	Obtain the key fingerprint from the publisher through an independent channel. Enter it below to compare this package with the installed revision.	Получите отпечаток ключа у издателя по независимому каналу. Введите его ниже, чтобы сравнить пакет с установленной редакцией.
+ProfilesKey	Expected fingerprint	Ожидаемый отпечаток
+ProfilesKeyHint	64 hexadecimal digits	64 шестнадцатеричные цифры
+ProfilesKeyMismatch	This fingerprint does not match the signing key.	Этот отпечаток не совпадает с ключом подписи.
+ProfilesCompare	Compare	Сравнить
+ProfilesReview	Review installation	Проверка перед установкой
+ProfilesFirst	This will be the first revision installed for this profile.	Это первая редакция профиля на этой машине.
+ProfilesUpdate	Check the changes. Each changed field shows its installed value and its new value.	Проверьте изменения. Для каждого изменённого поля показаны прежнее и новое значения.
+ProfilesBefore	Installed	Было
+ProfilesAfter	New	Станет
+ProfilesTasks	Existing tasks keep their approved revision. To change it, review and approve a new application plan.	Существующие задания сохранят согласованную редакцию. Чтобы сменить её, проверьте и подтвердите новый план приложения.
+ProfilesConsent	I trust this key and have reviewed the profile	Я доверяю этому ключу и проверил профиль
+ProfilesInstall	Install	Установить
+ProfilesInstalled	Profile installed. Existing tasks are unchanged.	Профиль установлен. Существующие задания не изменились.
+ProfilesUnchanged	This profile revision is already installed.	Эта редакция профиля уже установлена.
+ProfilesView	View description	Показать описание
+ProfilesEmpty	No additional profiles are installed.	Дополнительных профилей пока нет.
+ProfilesReadError	Open a readable local file. Links and devices are not allowed.	Выберите доступный для чтения локальный файл. Ссылки и устройства не подходят.
+ProfilesTooLarge	The package exceeds 96 KiB or the profile exceeds its size limit.	Пакет больше 96 КиБ или превышен лимит размера профиля.
+ProfilesBadFile	The package or profile is invalid. Check the original file.	Ошибка в пакете или описании профиля. Проверьте исходный файл.
+ProfilesBadSignature	Invalid signature. Obtain the original package from the publisher.	Подпись недействительна. Запросите исходный пакет у издателя.
+ProfilesUnsupported	This profile uses a reserved ID or unsupported operations.	Этот идентификатор зарезервирован или в профиле есть неподдерживаемые операции.
+ProfilesRevisionConflict	The service requires a newer revision of this profile.	Службе нужна более новая редакция профиля.
+ProfilesWrongPublisher	The key does not match the expected or installed publisher key.	Ключ не совпадает с ожидаемым или ранее установленным ключом издателя.
+ProfilesStale	The installed revision changed. Check the list and compare again.	Установленная редакция изменилась. Проверьте список и повторите сравнение.
+ProfilesLimit	The local profile store has reached its limit.	Достигнут лимит профилей или редакций на этой машине.
+ProfilesStorage	The service could not open or verify the local profile store.	Службе не удалось открыть или проверить хранилище профилей.
+ProfilesBadResponse	The service response does not match the requested profile.	Ответ службы не соответствует запрошенному профилю.
+ProfilesUnavailable	Check your administrator rights and service connection, then reopen this window.	Проверьте права администратора и подключение к службе. Откройте окно заново.
+ProfilesUnverified	Installation could not be confirmed. Check installed revisions before retrying.	Не удалось подтвердить установку. Перед повтором проверьте установленные редакции.
 WorkspaceConnectionHelp	In the CUSTOS Control Panel, go to Connect → Desktop client and copy the connection line. It includes the address, registration code and server key fingerprint. To change permissions later, copy a fresh line from the Control Panel.	В Панели управления CUSTOS откройте «Подключение» → «Клиент с интерфейсом» и скопируйте строку с адресом, кодом регистрации и отпечатком ключа сервера. Для изменения разрешений скопируйте строку из Панели заново.
 WorkspaceUnsupported	Update the Linux service before changing Control Panel permissions.	Для изменения разрешений Панели обновите службу Linux.
 WorkspaceNoAccess	No workspace permissions have been granted on this machine.	На этой машине дополнительные разрешения Панели не выдавались.

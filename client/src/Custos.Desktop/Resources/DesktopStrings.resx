@@ -130,6 +130,141 @@
   <data name="WorkspacePermissions" xml:space="preserve">
     <value>Control Panel permissions</value>
   </data>
+  <data name="ProfilesTitle" xml:space="preserve">
+    <value>Application profiles</value>
+  </data>
+  <data name="ProfilesIntro" xml:space="preserve">
+    <value>Open a signed JSON package to check its signature and review the backup steps on this computer. The service receives the package only when you choose Compare.</value>
+  </data>
+  <data name="ProfilesOpen" xml:space="preserve">
+    <value>Open package…</value>
+  </data>
+  <data name="ProfilesHistory" xml:space="preserve">
+    <value>Installed revisions</value>
+  </data>
+  <data name="ProfilesAdmin" xml:space="preserve">
+    <value>To view installed revisions or install a profile, connect to the Linux service as a local administrator and reopen this window.</value>
+  </data>
+  <data name="ProfilesVerified" xml:space="preserve">
+    <value>Signature valid. The publisher’s key still needs independent verification.</value>
+  </data>
+  <data name="ProfilesIdentity" xml:space="preserve">
+    <value>{0} · revision {1}</value>
+  </data>
+  <data name="ProfilesPublisher" xml:space="preserve">
+    <value>Publisher key fingerprint (SHA-256)</value>
+  </data>
+  <data name="ProfilesName" xml:space="preserve">
+    <value>Profile name</value>
+  </data>
+  <data name="ProfilesRevision" xml:space="preserve">
+    <value>Revision</value>
+  </data>
+  <data name="ProfilesConfig" xml:space="preserve">
+    <value>Configuration file</value>
+  </data>
+  <data name="ProfilesKeys" xml:space="preserve">
+    <value>Database fields</value>
+  </data>
+  <data name="ProfilesSteps" xml:space="preserve">
+    <value>Operations and paths</value>
+  </data>
+  <data name="ProfilesRestoreRu" xml:space="preserve">
+    <value>Publisher’s restore notes · Russian</value>
+  </data>
+  <data name="ProfilesRestoreEn" xml:space="preserve">
+    <value>Publisher’s restore notes · English</value>
+  </data>
+  <data name="ProfilesIndependent" xml:space="preserve">
+    <value>Obtain the key fingerprint from the publisher through an independent channel. Enter it below to compare this package with the installed revision.</value>
+  </data>
+  <data name="ProfilesKey" xml:space="preserve">
+    <value>Expected fingerprint</value>
+  </data>
+  <data name="ProfilesKeyHint" xml:space="preserve">
+    <value>64 hexadecimal digits</value>
+  </data>
+  <data name="ProfilesKeyMismatch" xml:space="preserve">
+    <value>This fingerprint does not match the signing key.</value>
+  </data>
+  <data name="ProfilesCompare" xml:space="preserve">
+    <value>Compare</value>
+  </data>
+  <data name="ProfilesReview" xml:space="preserve">
+    <value>Review installation</value>
+  </data>
+  <data name="ProfilesFirst" xml:space="preserve">
+    <value>This will be the first revision installed for this profile.</value>
+  </data>
+  <data name="ProfilesUpdate" xml:space="preserve">
+    <value>Check the changes. Each changed field shows its installed value and its new value.</value>
+  </data>
+  <data name="ProfilesBefore" xml:space="preserve">
+    <value>Installed</value>
+  </data>
+  <data name="ProfilesAfter" xml:space="preserve">
+    <value>New</value>
+  </data>
+  <data name="ProfilesTasks" xml:space="preserve">
+    <value>Existing tasks keep their approved revision. To change it, review and approve a new application plan.</value>
+  </data>
+  <data name="ProfilesConsent" xml:space="preserve">
+    <value>I trust this key and have reviewed the profile</value>
+  </data>
+  <data name="ProfilesInstall" xml:space="preserve">
+    <value>Install</value>
+  </data>
+  <data name="ProfilesInstalled" xml:space="preserve">
+    <value>Profile installed. Existing tasks are unchanged.</value>
+  </data>
+  <data name="ProfilesUnchanged" xml:space="preserve">
+    <value>This profile revision is already installed.</value>
+  </data>
+  <data name="ProfilesView" xml:space="preserve">
+    <value>View description</value>
+  </data>
+  <data name="ProfilesEmpty" xml:space="preserve">
+    <value>No additional profiles are installed.</value>
+  </data>
+  <data name="ProfilesReadError" xml:space="preserve">
+    <value>Open a readable local file. Links and devices are not allowed.</value>
+  </data>
+  <data name="ProfilesTooLarge" xml:space="preserve">
+    <value>The package exceeds 96 KiB or the profile exceeds its size limit.</value>
+  </data>
+  <data name="ProfilesBadFile" xml:space="preserve">
+    <value>The package or profile is invalid. Check the original file.</value>
+  </data>
+  <data name="ProfilesBadSignature" xml:space="preserve">
+    <value>Invalid signature. Obtain the original package from the publisher.</value>
+  </data>
+  <data name="ProfilesUnsupported" xml:space="preserve">
+    <value>This profile uses a reserved ID or unsupported operations.</value>
+  </data>
+  <data name="ProfilesRevisionConflict" xml:space="preserve">
+    <value>The service requires a newer revision of this profile.</value>
+  </data>
+  <data name="ProfilesWrongPublisher" xml:space="preserve">
+    <value>The key does not match the expected or installed publisher key.</value>
+  </data>
+  <data name="ProfilesStale" xml:space="preserve">
+    <value>The installed revision changed. Check the list and compare again.</value>
+  </data>
+  <data name="ProfilesLimit" xml:space="preserve">
+    <value>The local profile store has reached its limit.</value>
+  </data>
+  <data name="ProfilesStorage" xml:space="preserve">
+    <value>The service could not open or verify the local profile store.</value>
+  </data>
+  <data name="ProfilesBadResponse" xml:space="preserve">
+    <value>The service response does not match the requested profile.</value>
+  </data>
+  <data name="ProfilesUnavailable" xml:space="preserve">
+    <value>Check your administrator rights and service connection, then reopen this window.</value>
+  </data>
+  <data name="ProfilesUnverified" xml:space="preserve">
+    <value>Installation could not be confirmed. Check installed revisions before retrying.</value>
+  </data>
   <data name="WorkspaceConnectionHelp" xml:space="preserve">
     <value>In the CUSTOS Control Panel, go to Connect → Desktop client and copy the connection line. It includes the address, registration code and server key fingerprint. To change permissions later, copy a fresh line from the Control Panel.</value>
   </data>

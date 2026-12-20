@@ -72,6 +72,11 @@ internal static class Program
             return WorkspaceAccessCheck.Run(CaptureHelper) ? 0 : 1;
         }
 
+        if (only == "profile" && OperatingSystem.IsLinux())
+        {
+            return ProfileCheck.Run(CaptureHelper) ? 0 : 1;
+        }
+
         if (only == "newtask")
         {
             return NewTaskWorks() ? 0 : 1;
@@ -150,7 +155,8 @@ internal static class Program
         }
 
         if (!ApplicationWizardCheck.Run(CaptureHelper) || !StorageCheck.Run(CaptureHelper)
-            || OperatingSystem.IsLinux() && (!WorkspaceAccessCheck.Run(CaptureHelper) || !LinuxPickerPreservesPaths()))
+            || OperatingSystem.IsLinux() && (!WorkspaceAccessCheck.Run(CaptureHelper) || !ProfileCheck.Run(CaptureHelper)
+                || !LinuxPickerPreservesPaths()))
         {
             return 1;
         }

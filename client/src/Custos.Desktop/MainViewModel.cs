@@ -287,6 +287,10 @@ internal sealed class MainViewModel : Observable, IDisposable
 
     public bool CanAnalyzeStorage => IsLocalLinuxAdmin;
 
+    public bool ShowsProfiles => Core.CustosEdition.IsLinux && !_demo;
+
+    public bool CanManageProfiles => IsLocalLinuxAdmin && IsConnected;
+
     public bool CanPlanApplication => IsLocalLinuxAdmin;
 
     public bool CanExportTasks => ShowsTaskManagement && !_demo && _monitor.IsConnected && _monitor.Status.Hello?.IsAdmin == true;

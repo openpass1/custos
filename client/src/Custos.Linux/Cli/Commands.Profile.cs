@@ -50,11 +50,11 @@ internal static partial class Commands
                     output.Write(ProfileCatalog.Source(found.Id));
                     return 0;
                 case ["validate"]:
-                    var description = ProfileReader.Parse(ReadProfileBytes(input, ProfileReader.MaxBytes));
+                    var description = ProfileReader.Parse(ProfileFile.Read(input, ProfileReader.MaxBytes));
                     return Print(LinuxStrings.Format(LinuxStrings.ProfileValid,
                         description.Id, description.Revision, description.Digest));
                 case ["inspect"]:
-                    var signed = SignedProfile.Verify(ReadProfileBytes(input, SignedProfile.MaxBytes));
+                    var signed = SignedProfile.Verify(ProfileFile.Read(input, SignedProfile.MaxBytes));
                     return Print(LinuxStrings.ProfileUntrusted + Environment.NewLine + ProfileDetails(signed));
                 default:
                     return ProfileError(errors, ProfileHelp);
@@ -78,18 +78,6 @@ internal static partial class Commands
             output.Write(Encoding.UTF8.GetBytes(text + Environment.NewLine));
             return 0;
         }
-    }
-
-    private static byte[] ReadProfileBytes(Stream input, int limit)
-    {
-        // One extra byte detects overflow without draining an unbounded pipe.
-        byte[] bytes = new byte[limit + 1];
-        int count = input.ReadAtLeast(bytes, bytes.Length, throwOnEndOfStream: false);
-        if (count > limit)
-        {
-            throw new ProfileException(limit == ProfileReader.MaxBytes ? "too_large" : "package_too_large");
-        }
-        return bytes[..count];
     }
 
     private static int ProfileError(TextWriter errors, string text, int exitCode = 1)

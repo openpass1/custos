@@ -100,21 +100,17 @@ internal static partial class Commands
         {
             return null;
         }
-        byte[] package = path is null ? ReadProfileBytes(input, SignedProfile.MaxBytes) : ReadProfileFile(path);
+        byte[] package;
+        using (var file = path is null ? null : Native.OpenProfile(path))
+        {
+            package = ProfileFile.Read(file ?? input, SignedProfile.MaxBytes);
+        }
         signed = SignedProfile.Verify(package);
         if (signed.Publisher != trust)
         {
             throw new ProfileException("untrusted_publisher");
         }
         return new("install", Package: package, Trust: trust, Accept: accept);
-    }
-
-    private static byte[] ReadProfileFile(string path)
-    {
-        // Pin the inode, reject the final symlink and never pass a client-side path to the agent.
-        using var pinned = Native.open(Path.GetFullPath(path), Native.PathOnly | Native.NoFollow | Native.CloseOnExec);
-        using var stream = Native.OpenRegularFile(pinned, 4096);
-        return ReadProfileBytes(stream, SignedProfile.MaxBytes);
     }
 
     private static byte[]? ProfileResult(ProfileRequest request, SignedProfile? signed, ProfileResponse response)
