@@ -780,6 +780,9 @@ Off: the contents of /srv/data go straight into &lt;backup&gt;/…</value>
   <data name="SnapshotMigrationNoDb" xml:space="preserve">
     <value>This permission only covers files. Database dumps are excluded.</value>
   </data>
+  <data name="SnapshotMigrationAccounts" xml:space="preserve">
+    <value>Helper 2 does not create _users.sql. Back up database accounts and privileges separately and test their recovery before disabling the Bash task.</value>
+  </data>
   <data name="SnapshotMigrationManual" xml:space="preserve">
     <value>The existing database selection cannot be transferred automatically. Choose one local database engine and enter exact database names or file paths for SQLite.</value>
   </data>

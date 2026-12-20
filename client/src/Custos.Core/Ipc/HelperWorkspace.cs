@@ -70,6 +70,20 @@ public sealed class HelperConnection
         HostKeySha256 = HostKeySha256,
         SnapshotGrantId = Id,
     };
+
+    /// <summary>A separate draft for migration. Only the new permission is used. The old task,
+    /// its schedule, destinations and credential references remain independent.</summary>
+    public TaskDefinition CreateDraft(string name) => new()
+    {
+        Name = name,
+        Enabled = false,
+        Sources = [ToSource()],
+        BackupType = BackupTypes.Full,
+        Archive = new ArchiveOptions { Format = ArchiveFormats.Zip },
+        Retention = new RetentionOptions { Mode = RetentionModes.None },
+        Verify = new VerifyOptions { EveryRuns = 1 },
+        Filters = new TaskFilters { Exclude = [], SkipSystem = false, SkipTemp = false },
+    };
 }
 
 public sealed class HelperReview

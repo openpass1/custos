@@ -44,9 +44,9 @@ internal sealed class MainActions(MainWindow window, MainViewModel vm)
         {
             return;
         }
-        if (await SnapshotSourceDialog.OpenAsync(window, Monitor, bash) is { Source: { } source })
+        if (await SnapshotSourceDialog.OpenAsync(window, Monitor, bash) is { Source: not null, Selected: { } connection })
         {
-            var draft = SnapshotWorkspace.Draft(UniqueName(Strings.Format(DesktopStrings.SnapshotDraft, old.Name)), source);
+            var draft = connection.CreateDraft(UniqueName(Strings.Format(DesktopStrings.SnapshotDraft, old.Name)));
             await OpenDraftAsync(draft, Strings.PageDestinations);
         }
     }

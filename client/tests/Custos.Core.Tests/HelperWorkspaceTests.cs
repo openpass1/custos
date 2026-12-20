@@ -11,7 +11,7 @@ using Custos.Core.Remote;
 
 namespace Custos.Core.Tests;
 
-public sealed class HelperWorkspaceTests : IDisposable
+public sealed partial class HelperWorkspaceTests : IDisposable
 {
     private readonly TempFolder _temp = new();
     private readonly ConfigStore _store;

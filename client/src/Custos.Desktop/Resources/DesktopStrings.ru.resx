@@ -780,6 +780,9 @@
   <data name="SnapshotMigrationNoDb" xml:space="preserve">
     <value>Это разрешение действует только на файлы. Базы данных выгружаться не будут.</value>
   </data>
+  <data name="SnapshotMigrationAccounts" xml:space="preserve">
+    <value>Helper 2 не создаёт _users.sql. Сохраните учётные записи и права СУБД отдельно и проверьте их восстановление до отключения задания Bash.</value>
+  </data>
   <data name="SnapshotMigrationManual" xml:space="preserve">
     <value>Автоматически перенести выбор баз нельзя. Выберите одну локальную СУБД и укажите имена баз, а для SQLite — пути к файлам.</value>
   </data>

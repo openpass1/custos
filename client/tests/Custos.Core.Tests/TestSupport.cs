@@ -80,6 +80,7 @@ internal sealed class TestPlatform : LocalBackupPlatform, IUnixDestinationMounts
     }
 
     public long? FreeSpace { get; set; }
+    public Func<string, long?>? FreeSpaceForPath { get; set; }
 
     /// <summary>Archives of a test (for example a 7z.dll that does not exist); null = the usual ones.</summary>
     public IArchiveProvider? ArchivesOverride { get; set; }
@@ -111,7 +112,7 @@ internal sealed class TestPlatform : LocalBackupPlatform, IUnixDestinationMounts
         return WrapStore is null ? store : WrapStore(store);
     }
 
-    public override long? GetFreeSpace(string path) => FreeSpace;
+    public override long? GetFreeSpace(string path) => FreeSpaceForPath is null ? FreeSpace : FreeSpaceForPath(path);
 
     /// <summary>Files the engine asked to read and write with low I/O priority.</summary>
     public int LoweredFiles => _loweredFiles;

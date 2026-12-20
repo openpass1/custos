@@ -110,12 +110,12 @@ internal sealed class MainActions(MainWindow window, MainViewModel vm)
         {
             return;
         }
-        if (await SnapshotSourceDialog.OpenAsync(window, Monitor, bash) is not { Source: { } source })
+        if (await SnapshotSourceDialog.OpenAsync(window, Monitor, bash) is not { Source: not null, Selected: { } connection })
         {
             return;
         }
 
-        var draft = SnapshotWorkspace.Draft(vm.UniqueName(Strings.Format(DesktopStrings.SnapshotDraft, old.Name)), source);
+        var draft = connection.CreateDraft(vm.UniqueName(Strings.Format(DesktopStrings.SnapshotDraft, old.Name)));
         var editor = new EditorModel(Monitor, draft, isNew: true);
         editor.Open(Strings.PageDestinations);
         await OpenEditorAsync(editor);

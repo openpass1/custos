@@ -770,6 +770,9 @@ static partial class DesktopStrings
     /// <summary>This permission only covers files. Database dumps are excluded.</summary>
     public static string SnapshotMigrationNoDb => Get(nameof(SnapshotMigrationNoDb));
 
+    /// <summary>Helper 2 does not create _users.sql. Back up database accounts and privileges separately and test their rec...</summary>
+    public static string SnapshotMigrationAccounts => Get(nameof(SnapshotMigrationAccounts));
+
     /// <summary>The existing database selection cannot be transferred automatically. Choose one local database engine and e...</summary>
     public static string SnapshotMigrationManual => Get(nameof(SnapshotMigrationManual));
 

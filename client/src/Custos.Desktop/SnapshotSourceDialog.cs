@@ -29,19 +29,6 @@ internal static class SnapshotWorkspace
         return result;
     }
 
-    /// <summary>A separate draft. Do not copy the Bash permission, databases, filters, schedule or destinations.</summary>
-    internal static TaskDefinition Draft(string name, TaskSource source) => new()
-    {
-        Name = name,
-        Enabled = false,
-        Sources = [source],
-        BackupType = BackupTypes.Full,
-        Archive = new ArchiveOptions { Format = ArchiveFormats.Zip },
-        Retention = new RetentionOptions { Mode = RetentionModes.None },
-        Verify = new VerifyOptions { EveryRuns = 1 },
-        Filters = new TaskFilters { Exclude = [], SkipSystem = false, SkipTemp = false },
-    };
-
     internal static async Task<TaskDefinition?> SaveAsync(EditorContext context, TaskDefinition task, int? revision)
     {
         if (task.Sources is not [{ SnapshotGrantId: { } grant }] || context.Monitor.Status.Hello?.IsAdmin != true)
@@ -379,8 +366,15 @@ internal sealed class SnapshotSourceDialog : FormDialog
         {
             return;
         }
-        string note = scope is { Databases.Length: > 0 } ? _migration
-            : _migration + Environment.NewLine + DesktopStrings.SnapshotMigrationNoDb;
+        string note = _migration;
+        if (scope is not { Databases.Length: > 0 })
+        {
+            note += Environment.NewLine + DesktopStrings.SnapshotMigrationNoDb;
+        }
+        else if (DbEngines.IsSqlDump(scope.Engine))
+        {
+            note += Environment.NewLine + DesktopStrings.SnapshotMigrationAccounts;
+        }
         _migrationConsent.Load(false);
         Items.Add(new NoteItem(note, Tone.Warning));
         Items.Add(_migrationConsent);

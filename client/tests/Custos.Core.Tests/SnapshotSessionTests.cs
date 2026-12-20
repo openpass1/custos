@@ -48,10 +48,10 @@ public sealed class SnapshotSessionTests : IDisposable
     private SnapshotGrant Approve(long limit = 1_000_000, int seconds = 30) =>
         SnapshotGrant.Approve(_task, _seed, "/srv", "site", Policy, limit, TimeSpan.FromSeconds(seconds));
 
-    private BackupResult Run(SnapshotGrant? grant, CancellationToken? token = null)
+    private BackupResult Run(SnapshotGrant? grant, CancellationToken? token = null, Action<BackupProgress>? progress = null)
     {
         using var gate = new PauseGate();
-        return new BackupEngine(_platform, _store, _log).Run(new BackupRequest
+        return new BackupEngine(_platform, _store, _log, progress).Run(new BackupRequest
         {
             Task = _task, RunId = Guid.NewGuid().ToString(), Trigger = RunTriggers.Manual,
             StartedAt = new DateTimeOffset(2026, 12, 1, 0, 0, 0, TimeSpan.Zero).AddDays(_day++),
@@ -64,6 +64,115 @@ public sealed class SnapshotSessionTests : IDisposable
             ? [.. SetCatalog.Scan(_temp.Combine("backup"), _task.Id, new ArchiveAccess(_platform.Archives, null))] : [];
 
     private string Log() => string.Join(Environment.NewLine, _log.Lines.Select(l => l.Message));
+
+    private const long Reserve = 1024 * 1024;
+
+    [Fact]
+    public void First_snapshot_with_a_full_destination_never_requests_data()
+    {
+        string second = _temp.Combine("second");
+        _task.Destinations.Add(new TaskDestination { Kind = DestinationKinds.Local, Path = second });
+        _platform.FreeSpaceForPath = path => path == second ? Reserve - 1 : long.MaxValue;
+        var result = Run(Approve());
+        Assert.True(result.OutOfSpace, Log());
+        Assert.Equal(Messages.HelperDestinationFull, result.ErrorMessage);
+        Assert.Empty(_peer.Commands);
+        Assert.All(result.Destinations, d => Assert.Equal(RunStatuses.Error, d.Status));
+        Assert.All(_task.Destinations, d => Assert.Empty(Directory.GetFileSystemEntries(d.Path)));
+        Assert.Null(_store.GetBackupState(_task.Id).LastRunId);
+    }
+
+    [Theory]
+    [InlineData(ArchiveFormats.Zip)]
+    [InlineData(ArchiveFormats.None)]
+    public void A_full_destination_does_not_replace_the_last_verified_snapshot_or_advance_history(string format)
+    {
+        _task.Archive.Format = format;
+        string second = _temp.Combine("second");
+        _task.Destinations.Add(new TaskDestination { Kind = DestinationKinds.Local, Path = second });
+        var grant = Approve();
+        _peer.Bytes = Frame(_id);
+        Assert.True(Run(grant).Status == RunStatuses.Success, Log());
+        var original = Assert.Single(Sets());
+        string root = _task.Destinations[0].Path;
+        string[] before = Directory.GetFileSystemEntries(root, "*", SearchOption.AllDirectories);
+
+        _platform.FreeSpaceForPath = path => path == root ? Reserve + 64 : null;
+        var partial = Run(grant);
+        Assert.True(partial.OutOfSpace, Log());
+        Assert.Equal(Messages.HelperDestinationFull, partial.ErrorMessage);
+        Assert.Equal(Messages.HelperDestinationFull, partial.Destinations[0].Error);
+        Assert.Equal(RunStatuses.Error, partial.Status);
+        Assert.Equal([RunStatuses.Error, RunStatuses.Success], partial.Destinations.Select(d => d.Status));
+        Assert.Equal(original.Header.RunId, _store.GetBackupState(_task.Id).LastRunId);
+        Assert.Equal(original.Header.RunId, Assert.Single(Sets()).Header.RunId);
+        Assert.Equal(before.Order(), Directory.GetFileSystemEntries(root, "*", SearchOption.AllDirectories).Order());
+        Assert.Equal(2, SetCatalog.Scan(second, _task.Id, new ArchiveAccess(_platform.Archives, null)).Count);
+
+        // Unknown space does not prevent a retry. KeepFull = 1 must not trigger automatic deletion.
+        _platform.FreeSpaceForPath = _ => throw new IOException("space unavailable");
+        Assert.True(Run(grant).Status == RunStatuses.Success, Log());
+        Assert.Equal(2, Sets().Count);
+    }
+
+    [Theory]
+    [InlineData(ArchiveFormats.Zip)]
+    [InlineData(ArchiveFormats.None)]
+    public void A_drop_in_space_after_preflight_stops_first_publication_and_allows_retry(string format)
+    {
+        _task.Archive.Format = format;
+        string second = _temp.Combine("second");
+        _task.Destinations.Add(new TaskDestination { Kind = DestinationKinds.Local, Path = second });
+        var grant = Approve();
+        _peer.Bytes = Frame(_id);
+        _platform.FreeSpace = long.MaxValue;
+        _peer.OnStart = _ => _platform.FreeSpaceForPath = path => path == second ? 0 : long.MaxValue;
+
+        BackupProgress? last = null;
+        var result = Run(grant, progress: value => last = value);
+        Assert.True(result.OutOfSpace, Log());
+        Assert.Equal(RunStatuses.Error, result.Status);
+        Assert.NotNull(last);
+        Assert.Equal(2, last.Destinations.Count);
+        Assert.All(last.Destinations, d => Assert.Equal(DestinationStates.Failed, d.State));
+        Assert.All(_task.Destinations, d => Assert.Empty(Directory.GetFileSystemEntries(d.Path)));
+        Assert.Null(_store.GetBackupState(_task.Id).LastRunId);
+
+        _peer.OnStart = null;
+        _platform.FreeSpaceForPath = null;
+        Assert.True(Run(grant).Status == RunStatuses.Success, Log());
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Plain_snapshot_charges_SQL_tar_and_manifest_to_the_same_destination(bool enoughForTar)
+    {
+        _task.Archive.Format = ArchiveFormats.None;
+        var grant = Combined();
+        byte[] tar = Folders();
+        SetReplies(grant, tar);
+        long sql = Enumerable.Range(0, grant.DatabaseIds.Length).Sum(i => Sql(i).Length);
+        _platform.FreeSpace = Reserve + sql + tar.Length - (enoughForTar ? 0 : 1);
+        var result = Run(grant);
+        Assert.True(result.OutOfSpace, Log());
+        Assert.Equal(enoughForTar, Log().Contains(Messages.SnapshotReceived, StringComparison.Ordinal));
+        Assert.Empty(Directory.GetFileSystemEntries(_task.Destinations[0].Path));
+        Assert.Null(_store.GetBackupState(_task.Id).LastRunId);
+    }
+
+    [Fact]
+    public void Zip_is_charged_for_compressed_output_only_even_with_a_large_grant()
+    {
+        var grant = Combined(long.MaxValue);
+        byte[] tar = Folders();
+        SetReplies(grant, tar);
+        _platform.FreeSpace = Reserve + tar.Length - 1;
+        var result = Run(grant);
+        Assert.True(result.Status == RunStatuses.Success, Log());
+        Assert.InRange(result.BytesWritten, 1, tar.Length - 1);
+        Assert.Single(Sets());
+    }
 
     [Theory]
     [InlineData(ArchiveFormats.Zip, "lvm")]
@@ -221,7 +330,9 @@ public sealed class SnapshotSessionTests : IDisposable
         Assert.Empty(Sets());
     }
 
-    private static readonly SnapshotScope Selection = new(
+    private static readonly SnapshotScope Selection = OfficeSelection();
+
+    internal static SnapshotScope OfficeSelection() => new(
         ["/var/www", "/etc/nginx", "/var/spool/cron/crontabs"],
         ["/var/www/*/data/logs", "/var/www/*/data/tmp", "/var/www/*/data/mod-tmp", "/var/www/httpd-logs"],
         DbEngines.MariaDb, 3306, ["shop", "news", "docs", "billing", "catalog"]);
@@ -245,17 +356,20 @@ public sealed class SnapshotSessionTests : IDisposable
         return tar.ToArray();
     }
 
-    private static byte[] Sql(int index) => System.Text.Encoding.UTF8.GetBytes($"SELECT {index};\n-- Dump completed\n");
+    internal static byte[] Sql(int index) => System.Text.Encoding.UTF8.GetBytes($"SELECT {index};\n-- Dump completed\n");
 
-    private void SetReplies(SnapshotGrant grant, byte[] tar, string? fault = null)
+    private void SetReplies(SnapshotGrant grant, byte[] tar, string? fault = null) =>
+        SetReplies(_peer, _id, grant, tar, fault);
+
+    internal static void SetReplies(Peer peer, string permission, SnapshotGrant grant, byte[]? tar = null, string? fault = null)
     {
-        _peer.Commands.Clear();
-        _peer.OnStart = _ =>
+        peer.Commands.Clear();
+        peer.OnStart = _ =>
         {
-            string command = _peer.Commands[^1];
+            string command = peer.Commands[^1];
             if (command == SnapshotWire.Command)
             {
-                _peer.Bytes = FrameTar(_id, tar);
+                peer.Bytes = FrameTar(permission, tar ?? Folders());
                 return;
             }
             int index = Array.IndexOf(grant.DatabaseIds, SnapshotWire.DatabaseId(command)!);
@@ -269,8 +383,8 @@ public sealed class SnapshotSessionTests : IDisposable
             {
                 frame[^1] ^= 1;
             }
-            _peer.Exit = problem == "stderr" ? new SshExit(0, "private diagnostic") : new SshExit(0, "");
-            _peer.Bytes = problem switch
+            peer.Exit = problem == "stderr" ? new SshExit(0, "private diagnostic") : new SshExit(0, "");
+            peer.Bytes = problem switch
             {
                 "truncated" => frame[..^1],
                 "extra" => [.. frame, 1],

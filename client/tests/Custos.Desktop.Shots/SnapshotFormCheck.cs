@@ -79,13 +79,14 @@ internal static class SnapshotFormCheck
         Program.Pump();
         string counts = Strings.Format(DesktopStrings.SnapshotMigrationScope, 3, 4,
             Strings.Format(DesktopStrings.SnapshotMigrationSelected, 5));
-        bool Warned() => dialog.Items.OfType<NoteItem>().Any(item => item.IsVisible
-            && item.Text == string.Join(Environment.NewLine, counts, DesktopStrings.SnapshotMigrationMasks, DesktopStrings.SnapshotMigration));
+        string migration = string.Join(Environment.NewLine, counts, DesktopStrings.SnapshotMigrationMasks, DesktopStrings.SnapshotMigration);
+        bool Warned(SnapshotSourceDialog form, bool sql) => form.Items.OfType<NoteItem>().Any(item => item.IsVisible
+            && item.Text == (sql ? migration + Environment.NewLine + DesktopStrings.SnapshotMigrationAccounts : migration));
         var root = dialog.Items.OfType<TextItem>().Single(t => t.Label == DesktopStrings.SnapshotRoot);
-        bool partial = Warned() && root.Text == string.Join(Environment.NewLine, expected.Roots);
+        bool partial = Warned(dialog, false) && root.Text == string.Join(Environment.NewLine, expected.Roots);
         capture(dialog, "50-helper-connection");
         Press(dialog);
-        partial &= Warned() && ShowsSelection(dialog, expected);
+        partial &= Warned(dialog, true) && ShowsSelection(dialog, expected);
         Press(dialog);
         partial &= actions.Count == 0 && dialog.IsVisible && dialog.Source is null;
         dialog.Items.OfType<CheckItem>().Single(c => c.Title == DesktopStrings.SnapshotMigrationConsent).On = true;
@@ -139,11 +140,12 @@ internal static class SnapshotFormCheck
         migrateExisting.Items.OfType<ChoiceItem>().Single().Selected = 1;
         Press(migrateExisting);
         Press(migrateExisting);
-        reuse &= migrateExisting.IsVisible && migrateExisting.Source is null && ShowsSelection(migrateExisting, expected);
+        reuse &= migrateExisting.IsVisible && migrateExisting.Source is null && ShowsSelection(migrateExisting, expected)
+            && Warned(migrateExisting, true);
         migrateExisting.Close();
         reuse &= old is { CredentialId: "old", HostKeySha256: "old", Helper.Roots.Count: 3, Helper.Excludes.Count: 4, Databases.Include.Count: 5 };
-        bool editor = Editor(monitor, connection, source, capture);
-        bool review = Review(source, capture);
+        bool editor = dialog.Selected is { } selected && Editor(monitor, selected, capture);
+        bool review = Review(connection, capture);
         bool sqlite = SqliteWorkflow(monitor, capture);
         Console.WriteLine($"Helper forms: scope={scopeControls}, SQLite={sqlite}, old service={oldService}, key={hash}, offline={install}, trust={separateTrust}, retry={blocked}, "
             + $"steps={ordered}, migrate={migrated}, reuse={reuse}, editor={editor}, review={review}.");
@@ -229,7 +231,7 @@ internal static class SnapshotFormCheck
         return restricted && reviewed && actions is [{ Action: "prepare", Port: 22, Root: "/srv/wiki" },
             { Action: "probe", Scope: null }, { Action: "confirm", Scope: null },
             { Action: "inspect", Scope: null, Task: null }] && actions[3].ConnectionId == connection.Id && expected.SameAs(actions[0].Scope)
-            && dialog.Source is { Databases: null } source && Editor(monitor, connection, source, capture);
+            && dialog.Source is { Databases: null } && dialog.Selected is { } selected && Editor(monitor, selected, capture);
     }
 
     private static bool ScopeControls(TaskSource old)
@@ -385,9 +387,9 @@ internal static class SnapshotFormCheck
     }
 #endif
 
-    private static bool Editor(ServiceMonitor monitor, HelperConnection connection, TaskSource source, Action<Window, string> capture)
+    private static bool Editor(ServiceMonitor monitor, HelperConnection connection, Action<Window, string> capture)
     {
-        var draft = SnapshotWorkspace.Draft("Проекты мастерской", source);
+        var draft = connection.CreateDraft("Проекты мастерской");
 #if CUSTOS_MAC
         var context = new EditorContext(new Window(), monitor, draft) { IsNew = true };
         bool separate = !draft.Enabled && draft.Destinations.Count == 0;
@@ -446,9 +448,9 @@ internal static class SnapshotFormCheck
         return separate && fixedPath && forced && shown && consent && eventsBlocked;
     }
 
-    private static bool Review(TaskSource source, Action<Window, string> capture)
+    private static bool Review(HelperConnection connection, Action<Window, string> capture)
     {
-        var task = SnapshotWorkspace.Draft("Проекты мастерской", source);
+        var task = connection.CreateDraft("Проекты мастерской");
         var result = new HelperResult
         {
             Confirmation = "one-use",
