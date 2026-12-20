@@ -46,6 +46,7 @@ internal static class SnapshotFormCheck
         var expected = new SnapshotScope([.. old.Helper.Roots], [.. old.Helper.Excludes], DbEngines.MariaDb, 3306,
             ["alpha", "bravo", "charlie", "delta", "echo"]);
         bool scopeControls = ScopeControls(old);
+        bool masks = MigrationMasks();
         bool oldService = RejectPartialReply(old);
         var connection = new HelperConnection
         {
@@ -147,9 +148,9 @@ internal static class SnapshotFormCheck
         bool editor = dialog.Selected is { } selected && Editor(monitor, selected, capture);
         bool review = Review(connection, capture);
         bool sqlite = SqliteWorkflow(monitor, capture);
-        Console.WriteLine($"Helper forms: scope={scopeControls}, SQLite={sqlite}, old service={oldService}, key={hash}, offline={install}, trust={separateTrust}, retry={blocked}, "
+        Console.WriteLine($"Helper forms: scope={scopeControls}, masks={masks}, SQLite={sqlite}, old service={oldService}, key={hash}, offline={install}, trust={separateTrust}, retry={blocked}, "
             + $"steps={ordered}, migrate={migrated}, reuse={reuse}, editor={editor}, review={review}.");
-        return scopeControls && sqlite && oldService && hash && install && separateTrust && blocked && ordered && migrated && reuse && editor && review;
+        return scopeControls && masks && sqlite && oldService && hash && install && separateTrust && blocked && ordered && migrated && reuse && editor && review;
     }
 
     private static bool ShowsSelection(FormDialog dialog, SnapshotScope scope)
@@ -313,6 +314,30 @@ internal static class SnapshotFormCheck
         manual &= selection.Prefill(mixed).Contains(DesktopStrings.SnapshotMigrationManual, StringComparison.Ordinal)
             && names.Text == "";
         return original && rejects && pg && sqlite && cleared && explicitFiles && manual;
+    }
+
+    private static bool MigrationMasks()
+    {
+        var selection = new SnapshotScopeForm();
+        var helper = new RemoteHelperSettings { Roots = ["/site"] };
+        var bash = new TaskSource { Helper = helper };
+        bool Preserved(string mask, bool warn)
+        {
+            helper.Excludes = [mask];
+            string note = selection.Prefill(bash);
+            return note.Contains(DesktopStrings.SnapshotMigrationMasks, StringComparison.Ordinal) == warn
+                && selection.Read(out _, out var scope) is null && scope?.Excludes is [var copied] && copied == mask;
+        }
+
+        // Show the nested file in the example, but never add it to the selection automatically.
+        const string pattern = "/site/*.tmp";
+        const string nested = "/site/sub/skip.tmp";
+        bool preserved = DesktopStrings.SnapshotMigrationMasks.Contains(pattern, StringComparison.Ordinal)
+            && DesktopStrings.SnapshotMigrationMasks.Contains(nested, StringComparison.Ordinal)
+            && Preserved(pattern, warn: true) && Preserved("/site/file?.log", warn: true) && Preserved(nested, warn: false);
+        helper.Excludes = ["/site/**/*.tmp"];
+        selection.Prefill(bash);
+        return preserved && selection.Read(out _, out var invalid) == DesktopStrings.SnapshotInvalidScope && invalid is null;
     }
 
     private static bool RejectPartialReply(TaskSource old)

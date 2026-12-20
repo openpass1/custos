@@ -769,7 +769,7 @@ Off: the contents of /srv/data go straight into &lt;backup&gt;/…</value>
     <value>The Bash task and its backups stay unchanged. Choose destinations and a schedule for the new task, which starts disabled.</value>
   </data>
   <data name="SnapshotMigrationMasks" xml:space="preserve">
-    <value>Review the patterns. Bash patterns could span multiple levels. Here * and ? stop at a slash. Previously excluded files may be included.</value>
+    <value>Review your exclusions. In Helper 2, * and ? stop at a slash. For example, the Bash pattern /site/*.tmp also excluded /site/sub/skip.tmp. To keep that file out of the backup, add its full path.</value>
   </data>
   <data name="SnapshotMigrationIp" xml:space="preserve">
     <value>The new SSH key does not inherit the source IP restriction. Check the server's IP access rules before installation.</value>

@@ -758,7 +758,7 @@ static partial class DesktopStrings
     /// <summary>The Bash task and its backups stay unchanged. Choose destinations and a schedule for the new task, which st...</summary>
     public static string SnapshotMigration => Get(nameof(SnapshotMigration));
 
-    /// <summary>Review the patterns. Bash patterns could span multiple levels. Here * and ? stop at a slash. Previously exc...</summary>
+    /// <summary>Review your exclusions. In Helper 2, * and ? stop at a slash. For example, the Bash pattern /site/*.tmp als...</summary>
     public static string SnapshotMigrationMasks => Get(nameof(SnapshotMigrationMasks));
 
     /// <summary>The new SSH key does not inherit the source IP restriction. Check the server's IP access rules before insta...</summary>
