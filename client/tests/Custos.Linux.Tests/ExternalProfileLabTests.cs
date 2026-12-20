@@ -73,7 +73,7 @@ public sealed class ExternalProfileLabTests
         }
         else
         {
-            var account = config.SaveCredential(new Credential { User = "copier", Kind = CredentialKinds.Db }, "backup-fixture");
+            var account = await ApplicationRestoreLabTests.SaveDatabaseAccount(config);
             byte[] source = File.ReadAllBytes("/profile.json");
             var parsed = ProfileReader.Parse(source);
             Assert.Equal(kind, parsed.Id);
