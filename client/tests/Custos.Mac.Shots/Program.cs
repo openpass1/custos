@@ -62,6 +62,7 @@ internal static class Program
         });
         Step("main window, light", () => MainShot("01-glavnoe-okno-svetloe", "light", "Photos", Tab.Log, card: true));
         Step("main window, dark", () => MainShot("02-glavnoe-okno-tyomnoe", "dark", "Desktop", Tab.Progress, card: true));
+        Step("menu bar and idle timers", IdleAfterActivity);
         Step("history without the card", () => MainShot("03-istoriya-bez-kartochki", "light", "Accounting", Tab.History, card: false));
         Step("colour schemes", Colors);
         Step("task editor", Editor);
@@ -141,6 +142,114 @@ internal static class Program
         Pump();
         Save(window, name);
         Close(window);
+    }
+
+    private static void IdleAfterActivity()
+    {
+        var window = App.CreateMainWindow(demo: true);
+        var vm = window.ViewModel;
+        try
+        {
+            vm.Start();
+            var snapshot = vm.Monitor.Snapshot!;
+            var current = snapshot.Current!;
+            var state = snapshot.States.Single(s => s.TaskId == current.TaskId);
+            vm.SelectedTask = vm.Tasks.Single(row => row.TaskId == current.TaskId);
+            vm.IsLogTab = false;
+            vm.IsProgressTab = true;
+            Check("started in the menu bar", visible: false, active: true);
+            window.Show();
+            Check("shown", visible: true, active: true);
+
+            vm.Snack("first");
+            vm.Snack("replacement");
+            Pump();
+            if (!vm.SnackVisible || vm.SnackText != "replacement")
+            {
+                throw new InvalidOperationException("Replacing a notification lost the new message.");
+            }
+            var dismiss = window.GetVisualDescendants().OfType<Button>().Single(button =>
+                button.IsEffectivelyVisible && button.Content as string == Strings.ButtonOk);
+            dismiss.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Check("dismissed", visible: true, active: true);
+
+            // Run the real six-second timer. Stop waiting on the UI notification, with a bound for regressions.
+            using (var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(20)))
+            {
+                vm.Snack("expires");
+                vm.PropertyChanged += OnDismissed;
+                try
+                {
+                    Dispatcher.UIThread.MainLoop(timeout.Token);
+                }
+                finally
+                {
+                    vm.PropertyChanged -= OnDismissed;
+                }
+                Check("expired", visible: true, active: true);
+
+                void OnDismissed(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
+                {
+                    if (e.PropertyName == nameof(vm.SnackVisible) && !vm.SnackVisible)
+                    {
+                        timeout.Cancel();
+                    }
+                }
+            }
+
+            vm.Snack("closing");
+            window.Close(); // The close button hides the window but keeps the service monitor.
+            vm.Snack("late response");
+            vm.Monitor.SimulateProgress(new RunProgressEvent
+            {
+                RunId = current.RunId, TaskId = current.TaskId, Progress = new BackupProgress { BytesDone = 3, BytesTotal = 4 },
+            });
+            Check("hidden during a run", visible: false, active: true);
+            if (vm.Progress.Percent != 75 || vm.Card?.Percent != 75)
+            {
+                throw new InvalidOperationException("The hidden window lost a progress update.");
+            }
+            window.Show();
+            Check("reopened during a run", visible: true, active: true);
+            SetRunning(false);
+            Check("completed", visible: true, active: false);
+            SetRunning(true);
+            Check("next run", visible: true, active: true);
+            window.Hide();
+            SetRunning(false);
+            window.Show();
+            Check("completed in the menu bar", visible: true, active: false);
+            Console.WriteLine("Checked notification expiry, dismissal and progress while hidden and after reopening.");
+
+            void SetRunning(bool running)
+            {
+                state.Running = running;
+                snapshot.Current = running ? current : null;
+                snapshot.Version++;
+                vm.Monitor.SimulateSnapshot(snapshot);
+            }
+
+            void Check(string phase, bool visible, bool active)
+            {
+                Pump();
+                bool live = visible && active;
+                if (window.IsVisible != visible || vm.SnackVisible || vm.Progress.Active != active || vm.Progress.Live != live
+                    || vm.Card is not { } card || card.ShowProgress != active || card.Live != live)
+                {
+                    throw new InvalidOperationException($"Unexpected progress or notification state when {phase}.");
+                }
+                var bars = window.GetVisualDescendants().OfType<ProgressLine>().Where(bar => bar.IsEffectivelyVisible);
+                if (bars.Count(bar => bar.Live) != (live ? 2 : 0))
+                {
+                    throw new InvalidOperationException($"Incorrect animation state of the card or progress tab when {phase}.");
+                }
+            }
+        }
+        finally
+        {
+            Close(window);
+            vm.Dispose();
+        }
     }
 
     /// <summary>The main window in every colour scheme of the settings, light and dark (04-cvet-…).</summary>

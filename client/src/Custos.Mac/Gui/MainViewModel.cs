@@ -41,7 +41,7 @@ internal sealed class MainViewModel : Observable, IDisposable
     private string _userText = string.Empty;
     private string _emptyText = string.Empty;
     private string _snackText = string.Empty;
-    private bool _snackVisible;
+    private bool _windowVisible;
     private string? _themeChoice;
     private int _sortColumn;
     private bool _sortAscending = true;
@@ -56,7 +56,7 @@ internal sealed class MainViewModel : Observable, IDisposable
         _monitor.LogReset += (_, _) => RebuildLog();
         _monitor.LogAdded += (_, e) => AddLog(e.Lines);
         _clock.Tick += (_, _) => Progress.Tick();
-        _snackTimer.Tick += (_, _) => SnackVisible = false;
+        _snackTimer.Tick += (_, _) => DismissSnack();
         VersionText = "CUSTOS " + Core.CustosInfo.Version;
         ShowStatus();
         ShowSnapshot();
@@ -222,7 +222,7 @@ internal sealed class MainViewModel : Observable, IDisposable
 
     public string SnackText { get => _snackText; private set => Set(ref _snackText, value); }
 
-    public bool SnackVisible { get => _snackVisible; set => Set(ref _snackVisible, value); }
+    public bool SnackVisible => _snackTimer.IsEnabled;
 
     /// <summary>The theme picked in the «Настройки» menu: auto, light or dark; null = as in the CUSTOS settings.</summary>
     public string? ThemeChoice
@@ -289,10 +289,35 @@ internal sealed class MainViewModel : Observable, IDisposable
 
     public void Snack(string text)
     {
+        if (!_windowVisible)
+        {
+            return;
+        }
+
         SnackText = text;
-        SnackVisible = true;
         _snackTimer.Stop();
         _snackTimer.Start();
+        Changed(nameof(SnackVisible));
+    }
+
+    public void DismissSnack()
+    {
+        if (SnackVisible)
+        {
+            _snackTimer.Stop();
+            Changed(nameof(SnackVisible));
+        }
+    }
+
+    // Keep the monitor connected for the menu bar, but only animate a visible window.
+    public void SetWindowVisible(bool visible)
+    {
+        _windowVisible = visible;
+        if (!visible)
+        {
+            DismissSnack();
+        }
+        ShowProgress();
     }
 
     public void Dispose()
@@ -345,7 +370,7 @@ internal sealed class MainViewModel : Observable, IDisposable
             Tasks.Clear();
             SelectedTask = null;
             Card = null;
-            Progress.Show(null, null);
+            ShowProgress();
             ServerStatus = MonitorStatus.From(null);
             return;
         }
@@ -402,10 +427,10 @@ internal sealed class MainViewModel : Observable, IDisposable
     {
         var snapshot = _monitor.Snapshot;
         var current = snapshot?.Current;
-        Progress.Show(current, _monitor.Progress);
+        _clock.IsEnabled = _windowVisible && current is not null;
+        Progress.Show(current, _monitor.Progress, animate: _clock.IsEnabled);
         if (current is not null)
         {
-            _clock.Start();
             var (p, paused) = Describe.Latest(current, _monitor.Progress);
             if (Tasks.FirstOrDefault(r => Describe.SameId(r.TaskId, current.TaskId)) is { } row)
             {
@@ -417,17 +442,14 @@ internal sealed class MainViewModel : Observable, IDisposable
             {
                 _card.ShowProgress = true;
                 _card.Percent = p.Percent;
-                _card.Live = !paused && !current.Stopping;
+                _card.Live = Progress.Live;
                 _card.ProgressLine = Describe.ProgressLine(current, p, paused);
             }
         }
-        else
+        else if (_card is not null)
         {
-            _clock.Stop();
-            if (_card is not null)
-            {
-                _card.ShowProgress = false;
-            }
+            _card.Live = false;
+            _card.ShowProgress = false;
         }
     }
 
@@ -785,12 +807,13 @@ internal sealed class ProgressModel : Observable
     /// <summary>Set by the screenshot run, so that «Прошло» does not change from one picture to the next.</summary>
     public static DateTimeOffset? FixedNow { get; set; }
 
-    public void Show(CurrentRun? run, RunProgressEvent? progress)
+    public void Show(CurrentRun? run, RunProgressEvent? progress, bool animate)
     {
         _run = run;
         Active = run is not null;
         if (run is null)
         {
+            Live = false;
             return;
         }
 
@@ -805,7 +828,7 @@ internal sealed class ProgressModel : Observable
         Speed = p.SpeedBps > 0 && !paused ? Sizes.FormatSpeed(p.SpeedBps) : "—";
         Remaining = p.EtaS is { } eta && !paused ? Sizes.FormatDuration(TimeSpan.FromSeconds(eta)) : "—";
         Percent = p.Percent;
-        Live = !paused && !run.Stopping;
+        Live = animate && !paused && !run.Stopping;
         Destinations = [.. p.Destinations.Select(d => new DestinationRow(d.Label, Describe.DestinationState(d.State), d.Error ?? string.Empty,
             d.State == Core.Backup.DestinationStates.Failed))];
         Tick();

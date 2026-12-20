@@ -41,6 +41,13 @@ internal sealed partial class MainWindow : Window
         LogClipboard.Attach(Journal, ShowProblem);
         ShowCardColumn();
         vm.PropertyChanged += OnViewModelChanged;
+        PropertyChanged += (_, e) =>
+        {
+            if (e.Property == IsVisibleProperty && e.NewValue is bool visible)
+            {
+                vm.SetWindowVisible(visible);
+            }
+        };
         // The menu is made when it opens: the colour may have changed in the settings window meanwhile.
         if (SettingsButton.Flyout is PopupFlyoutBase menu)
         {
@@ -340,7 +347,7 @@ internal sealed partial class MainWindow : Window
         }
     }
 
-    private void OnSnackClose(object? sender, RoutedEventArgs e) => _vm.SnackVisible = false;
+    private void OnSnackClose(object? sender, RoutedEventArgs e) => _vm.DismissSnack();
 
     /// <summary>A menu item was clicked: the menu goes away, as menus do.</summary>
     private static void CloseMenu(object? sender)
