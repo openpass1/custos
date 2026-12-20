@@ -118,7 +118,7 @@ public sealed partial class BackupEngine
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {
                 _diagnostics?.Error("open_archive_output", ex);
-                FailTarget(run, target, Messages.Format(Messages.DestinationWriteFailed, target.Label, ex.Message));
+                FailWriteTarget(run, target, ex);
             }
         }
 
@@ -142,7 +142,7 @@ public sealed partial class BackupEngine
             _diagnostics?.Write($"Archive output failed: destination={run.Targets.IndexOf(target) + 1}, kind={target.Destination.Kind}, operation={operation}, offset={offset}, argument={argument}, input_bytes_read={_progress.BytesDone}, input_bytes_processed={run.StoredBytes}");
             _diagnostics?.Error(operation, ex);
             CloseOutput(target, abandon: true);
-            FailTarget(run, target, Messages.Format(Messages.DestinationWriteFailed, target.Label, ex.Message));
+            FailWriteTarget(run, target, ex);
         }))
         {
             try
@@ -178,7 +178,7 @@ public sealed partial class BackupEngine
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {
                 _diagnostics?.Error("close_archive_output", ex);
-                FailTarget(run, target, Messages.Format(Messages.DestinationWriteFailed, target.Label, ex.Message));
+                FailWriteTarget(run, target, ex);
             }
         }
 
@@ -263,7 +263,7 @@ public sealed partial class BackupEngine
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {
                 _diagnostics?.Error("finish_archive", ex);
-                FailTarget(run, target, Messages.Format(Messages.DestinationWriteFailed, target.Label, ex.Message));
+                FailWriteTarget(run, target, ex);
             }
             if (StopIncompleteFirstSnapshot(run))
             {
@@ -301,7 +301,7 @@ public sealed partial class BackupEngine
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {
-                FailTarget(run, target, Messages.Format(Messages.DestinationWriteFailed, target.Label, ex.Message));
+                FailWriteTarget(run, target, ex);
             }
         }
 

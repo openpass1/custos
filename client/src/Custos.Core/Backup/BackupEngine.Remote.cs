@@ -505,7 +505,7 @@ public sealed partial class BackupEngine
                 }
                 catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
                 {
-                    FailTarget(run, target, Messages.Format(Messages.DestinationWriteFailed, target.Label, ex.Message));
+                    FailWriteTarget(run, target, ex);
                 }
             }
 
@@ -537,7 +537,7 @@ public sealed partial class BackupEngine
                 {
                     outputs.RemoveAt(i);
                     Abandon(output);
-                    FailTarget(run, output.Target, Messages.Format(Messages.DestinationWriteFailed, output.Target.Label, ex.Message));
+                    FailWriteTarget(run, output.Target, ex);
                 }
             }
 

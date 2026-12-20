@@ -964,7 +964,7 @@ public sealed partial class BackupEngine
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {
-                FailTarget(run, target, Messages.Format(Messages.DestinationWriteFailed, target.Label, ex.Message));
+                FailWriteTarget(run, target, ex);
             }
         }
     }
@@ -1189,7 +1189,7 @@ public sealed partial class BackupEngine
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {
                 _diagnostics?.Error("open_file_output", ex);
-                FailTarget(run, target, Messages.Format(Messages.DestinationWriteFailed, target.Label, ex.Message));
+                FailWriteTarget(run, target, ex);
             }
         }
 
@@ -1211,7 +1211,7 @@ public sealed partial class BackupEngine
                 outputs.RemoveAt(i);
                 Abandon(output);
                 _diagnostics?.Error("write_file", ex);
-                FailTarget(run, output.Target, Messages.Format(Messages.DestinationWriteFailed, output.Target.Label, ex.Message));
+                FailWriteTarget(run, output.Target, ex);
             }
         }
     }
@@ -1278,7 +1278,7 @@ public sealed partial class BackupEngine
             {
                 outputs.RemoveAt(i);
                 Abandon(output);
-                FailTarget(run, output.Target, Messages.Format(Messages.DestinationWriteFailed, output.Target.Label, ex.Message));
+                FailWriteTarget(run, output.Target, ex);
             }
         }
     }
@@ -1410,7 +1410,7 @@ public sealed partial class BackupEngine
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {
-                FailTarget(run, target, Messages.Format(Messages.DestinationWriteFailed, target.Label, ex.Message));
+                FailWriteTarget(run, target, ex);
             }
             if (StopIncompleteFirstSnapshot(run))
             {
@@ -1791,6 +1791,16 @@ public sealed partial class BackupEngine
         run.Result.Errors++;
         run.Result.ErrorMessage ??= message;
         _log.Write(RunLogLevel.Error, message);
+    }
+
+    private void FailWriteTarget(RunContext run, Target target, Exception error)
+    {
+        // Another process may fill the disk between measurements. The failure can surface
+        // at flush or close, after the last block was accepted into a file buffer.
+        bool full = target.SnapshotSpace is not null && error is IOException && (OperatingSystem.IsWindows()
+            ? error.HResult is unchecked((int)0x80070070) or unchecked((int)0x80070027) // DISK_FULL, HANDLE_DISK_FULL
+            : error.HResult == 28); // ENOSPC on Linux and macOS
+        FailTarget(run, target, Messages.Format(Messages.DestinationWriteFailed, target.Label, error.Message), outOfSpace: full);
     }
 
     private void FailTarget(RunContext run, Target target, string message, bool outOfSpace = false)

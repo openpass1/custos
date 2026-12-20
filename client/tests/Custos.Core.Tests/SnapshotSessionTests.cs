@@ -9,14 +9,14 @@ using Microsoft.Data.Sqlite;
 
 namespace Custos.Core.Tests;
 
-public sealed class SnapshotSessionTests : IDisposable
+public sealed partial class SnapshotSessionTests : IDisposable
 {
     private static readonly byte[] Policy = SHA256.HashData("local policy"u8);
     internal static ReadOnlySpan<byte> TestPolicy => Policy;
     private static readonly string HostKey = SshKeys.Fingerprint(new byte[32]);
     private readonly TempFolder _temp = new();
     private readonly TestPlatform _platform = new();
-    private readonly MemoryFileStateStore _store = new();
+    private IFileStateStore _store = new MemoryFileStateStore();
     private readonly TestLog _log = new();
     private readonly Peer _peer = new();
     private readonly byte[] _seed = SshKeys.NewSeed();
