@@ -1281,6 +1281,9 @@ Load a database into an empty one: tables already there get in the way.</value>
   <data name="SnapshotHistory" xml:space="preserve">
     <value>Cannot verify the previous snapshot backup. Check that the last set is available.</value>
   </data>
+  <data name="SnapshotMissingReceipt" xml:space="preserve">
+    <value>The destination contains a backup with no confirmed run in local history. Keep it and check the agent history and the first run log.</value>
+  </data>
   <data name="SnapshotConnect" xml:space="preserve">
     <value>Could not connect to Helper. Check the SSH connection and key permissions.</value>
   </data>

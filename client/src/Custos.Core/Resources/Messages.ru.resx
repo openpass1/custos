@@ -1281,6 +1281,9 @@
   <data name="SnapshotHistory" xml:space="preserve">
     <value>Не удалось проверить предыдущую копию со снимка. Проверьте доступность последней копии.</value>
   </data>
+  <data name="SnapshotMissingReceipt" xml:space="preserve">
+    <value>В назначении есть копия без подтверждённого запуска в локальной истории. Сохраните копию и проверьте историю агента и журнал первого запуска.</value>
+  </data>
   <data name="SnapshotConnect" xml:space="preserve">
     <value>Не удалось подключиться к Helper. Проверьте соединение SSH и разрешение для ключа.</value>
   </data>

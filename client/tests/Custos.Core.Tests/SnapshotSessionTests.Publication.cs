@@ -49,7 +49,7 @@ public sealed partial class SnapshotSessionTests
             int connections = _peer.Connections;
             for (int attempt = 0; attempt < 2; attempt++)
             {
-                Assert.Equal(Messages.SnapshotHistory, Run(grant).ErrorMessage);
+                Assert.Equal(Messages.SnapshotMissingReceipt, Run(grant).ErrorMessage);
                 Assert.Null(_store.GetBackupState(_task.Id).LastRunId);
                 Assert.Equal(partial.Header.RunId, Assert.Single(Sets()).Header.RunId);
                 Assert.Empty(Directory.GetFileSystemEntries(second));

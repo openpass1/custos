@@ -34,7 +34,7 @@ public sealed partial class BackupEngine
         // transfer as if the task were new. Recheck the local receipts at commit too.
         if (run.State.LastRunId is null && run.ActiveTargets.Any(t => t.Sets.Count != 0))
         {
-            throw new BackupException(Messages.SnapshotHistory);
+            throw new BackupException(Messages.SnapshotMissingReceipt);
         }
         if (run.State.LastRunId is not null)
         {

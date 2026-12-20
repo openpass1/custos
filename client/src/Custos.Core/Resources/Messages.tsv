@@ -429,6 +429,7 @@ SnapshotReviewRequired	The source has changed substantially. Review and approve 
 SnapshotReviewChanged	The previous approval is no longer valid. Review the current changes on the receiving computer.	Подтверждение устарело или уже использовано. Сверьте текущие изменения на принимающей машине.
 SnapshotReplayFailed	Cannot verify the stored snapshot data. Check the backup and the isolated archive reader.	Не удалось проверить сохранённые данные снимка. Проверьте целостность копии и доступность изолированного обработчика.
 SnapshotHistory	Cannot verify the previous snapshot backup. Check that the last set is available.	Не удалось проверить предыдущую копию со снимка. Проверьте доступность последней копии.
+SnapshotMissingReceipt	The destination contains a backup with no confirmed run in local history. Keep it and check the agent history and the first run log.	В назначении есть копия без подтверждённого запуска в локальной истории. Сохраните копию и проверьте историю агента и журнал первого запуска.
 SnapshotConnect	Could not connect to Helper. Check the SSH connection and key permissions.	Не удалось подключиться к Helper. Проверьте соединение SSH и разрешение для ключа.
 SnapshotHostKey	The SSH host key differs from the approved key. The snapshot was not requested.	Ключ SSH сервера отличается от подтверждённого. Запрос снимка не отправлен.
 SnapshotRequired	This task requires a separate approval for an SSH snapshot. Check the task, key and permissions.	Для задания требуется отдельное разрешение на снимок по SSH. Проверьте задание, ключ и права доступа.

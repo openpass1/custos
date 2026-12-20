@@ -1265,6 +1265,9 @@ static partial class Messages
     /// <summary>Cannot verify the previous snapshot backup. Check that the last set is available.</summary>
     public static string SnapshotHistory => Get(nameof(SnapshotHistory));
 
+    /// <summary>The destination contains a backup with no confirmed run in local history. Keep it and check the agent histo...</summary>
+    public static string SnapshotMissingReceipt => Get(nameof(SnapshotMissingReceipt));
+
     /// <summary>Could not connect to Helper. Check the SSH connection and key permissions.</summary>
     public static string SnapshotConnect => Get(nameof(SnapshotConnect));
 

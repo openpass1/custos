@@ -280,7 +280,7 @@ public sealed class SnapshotReviewTests : IDisposable
         _store.CommitRun(_task.Id, new CommittedRun(last, BackupTypes.Full, "old", DateTimeOffset.UtcNow), []);
         Assert.Equal(Messages.SnapshotHistory, Run().ErrorMessage);
         _store = new MemoryFileStateStore();
-        Assert.Equal(Messages.SnapshotHistory, Run().ErrorMessage);
+        Assert.Equal(Messages.SnapshotMissingReceipt, Run().ErrorMessage);
         Assert.Single(Directory.EnumerateFiles(Root, "*.zip"));
     }
 

@@ -113,7 +113,7 @@ public static class RunReports
         string[] reasons =
         [
             Messages.SnapshotRequired, Messages.SnapshotReviewRequired, Messages.SnapshotReviewChanged,
-            Messages.SnapshotHistory, Messages.SnapshotReplayFailed, Messages.SnapshotIsolation,
+            Messages.SnapshotHistory, Messages.SnapshotMissingReceipt, Messages.SnapshotReplayFailed, Messages.SnapshotIsolation,
             Messages.SnapshotConnect, Messages.SnapshotHostKey, Messages.SnapshotRefused, Messages.SnapshotPolicy,
             Messages.SnapshotChanged, Messages.SnapshotUnsupported, Messages.SnapshotNoSpace, Messages.SnapshotNativeNoSpace,
             Messages.SnapshotCreation, Messages.SnapshotLvmLost, Messages.SnapshotCleanup, Messages.SnapshotRead,
