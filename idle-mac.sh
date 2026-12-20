@@ -16,7 +16,7 @@ getagent() { sudo launchctl print system/org.custos.agent | awk '/^[[:space:]]*p
 gui="$(getgui)"
 agent="$(getagent)"
 state="$HOME/Library/Application Support/CUSTOS/ui.json"
-ps -p "$gui" -o args= | grep -q -- '--tray'
+ps -ww -p "$gui" -o args= | grep -q -- '--tray'
 if [ -f "$state" ] && jq -e '.mac_open_window_version == "1.7.4"' "$state" >/dev/null; then echo 'Unexpectedly already open'; exit 1; fi
 python3 idle-unix.py menu "$gui" "$agent"
 open -a /Applications/Custos.app
