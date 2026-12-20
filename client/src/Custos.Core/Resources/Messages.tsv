@@ -160,7 +160,9 @@ ConfigBadRetentionDays	Logs can be kept from {0} to {1} days.	Журналы м�
 ConfigBadHistoryDays	The run history can be kept from {0} to {1} days.	Историю запусков можно хранить от {0} до {1} дней.
 ConfigCredentialInUse	The account {0} is used by the tasks: {1}.	Учётная запись {0} используется в заданиях: {1}.
 ConfigCredentialMissing	The task refers to an account that is not stored (id {0}).	Задание ссылается на несохранённую учётную запись (id {0}).
-CredentialUnreadable	The password of {0} cannot be read on this computer. Enter it again.	Пароль учётной записи {0} не читается на этом компьютере. Введите его заново.
+CredentialUnreadable	This computer cannot read the password for {0}. Check access to the original key store before changing the password.	Этот компьютер не может прочитать пароль учётной записи «{0}». Прежде чем менять пароль, проверьте доступ к исходному хранилищу ключей.
+CredentialNotSaved	CUSTOS could not protect the new secret. Nothing was saved. Check access to the original key store.	CUSTOS не удалось защитить новый секрет. Изменения не сохранены. Проверьте доступ к исходному хранилищу ключей.
+CredentialFileUnavailable	CUSTOS cannot read the accounts in credentials.json. Changes to accounts are blocked. Restore access to the file and restart the service.	CUSTOS не удалось прочитать учётные записи из credentials.json. Изменение учётных записей заблокировано. Восстановите доступ к файлу и перезапустите службу.
 ConfigNameRequired	Enter the task name.	Введите название задания.
 ConfigNameTooLong	The task name may have at most {0} characters.	Название задания — не длиннее {0} символов.
 ConfigBadTime	«{0}» is not a time. Use HH:MM, for example 21:30.	«{0}» — не время. Пишите ЧЧ:ММ, например 21:30.
@@ -557,7 +559,7 @@ MonitorCheckSignature	the answer is not signed by the key it carries	ответ 
 MonitorCheckFingerprint	the key of the server has the fingerprint {0}, not the one in the code	у ключа сервера отпечаток {0}, а не тот, что в коде
 MonitorCheckPinned	the server has another key than at the first registration. If the server was set up anew, reset the binding to the server in the settings	у сервера другой ключ, чем при первой регистрации. Если сервер установлен заново, сбросьте привязку к серверу в настройках
 MonitorRegistrationRefused	Registration refused: {0}.	Регистрация отклонена: {0}.
-MonitorKeyUnreadable	The key of the agent cannot be read ({0}); a new one was made, the old file is kept as {1}. The computer registers on the server again with the stored code.	Ключ агента не читается ({0}); создан новый, старый файл сохранён как {1}. Компьютер заново зарегистрируется на сервере по сохранённому коду.
+MonitorKeyUnreadable	CUSTOS cannot load {0}. The agent has paused its Control Panel connection. Restore access to the original files and key store, then restart the service.	CUSTOS не удалось загрузить {0}. Агент приостановил связь с Панелью управления. Восстановите доступ к исходным файлам и хранилищу ключей, затем перезапустите службу.
 MonitorStepFailed	Connection to the server: internal error ({0}); trying again in a minute.	Связь с сервером: внутренняя ошибка ({0}); новая попытка через минуту.
 MonitorRegistered	Registered on the server {0}: agent {1}, server key {2}.	Компьютер зарегистрирован на сервере {0}: агент {1}, ключ сервера {2}.
 MonitorApproved	The server approved this computer: reports and commands go now.	Сервер подтвердил этот компьютер: отчёты и команды теперь идут.

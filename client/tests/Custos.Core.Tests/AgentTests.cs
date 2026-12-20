@@ -291,6 +291,42 @@ public sealed class ConfigStoreTests : IDisposable
     }
 
     [Fact]
+    public void Locked_accounts_do_not_fall_back_to_stale_passwords_or_allow_writes_until_a_good_reload()
+    {
+        var account = _store.SaveCredential(new Credential { User = "user" }, "old");
+        _store.SaveCredential(account, "new");
+        string path = _temp.Combine("config", ConfigStore.CredentialsFileName);
+        byte[] before = File.ReadAllBytes(path);
+        var next = new ConfigStore(_temp.Combine("config"), new ReversingProtector());
+        using (File.Open(path, FileMode.Open, FileAccess.Read, FileShare.None))
+        {
+            next.Load();
+        }
+        Assert.False(next.CredentialsAvailable);
+        Assert.Empty(next.GetCredentials());
+        Assert.Single(next.Problems);
+        Assert.Throws<ConfigException>(() => next.SaveCredential(new Credential { User = "other" }, null));
+        Assert.Equal(before, File.ReadAllBytes(path));
+        Assert.Empty(Directory.GetFiles(_temp.Combine("config"), ConfigStore.CredentialsFileName + ".damaged-*"));
+
+        next.Load();
+        Assert.True(next.CredentialsAvailable);
+        Assert.Equal("new", next.GetPassword(account.Id));
+        Assert.Empty(next.Problems);
+    }
+
+    [Fact]
+    public void Damaged_accounts_without_a_usable_backup_cannot_be_overwritten()
+    {
+        string path = _temp.Combine("config", ConfigStore.CredentialsFileName);
+        File.WriteAllText(path, "{broken");
+        _store.Load();
+        Assert.False(_store.CredentialsAvailable);
+        Assert.Throws<ConfigException>(() => _store.SaveCredential(new Credential { User = "other" }, "new"));
+        Assert.Equal("{broken", File.ReadAllText(path));
+    }
+
+    [Fact]
     public void A_damaged_file_is_set_aside_and_its_backup_used()
     {
         _store.SaveTask(new TaskDefinition { Name = "First" }, null, "local:a", Now);

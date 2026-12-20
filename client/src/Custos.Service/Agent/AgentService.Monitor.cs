@@ -28,6 +28,7 @@ internal sealed partial class AgentService : IMonitorHost
 
     private LinkStore? _linkStore;
     private ServerLink? _link;
+    private string? _monitorProblem;
     private Task _linkLoop = Task.CompletedTask;
     private int _fullInventoryRunning;
 
@@ -41,15 +42,24 @@ internal sealed partial class AgentService : IMonitorHost
 
     private void StartMonitor(CancellationToken stoppingToken)
     {
-        var store = new LinkStore(DataFolders.Config, new HostSecretProtector());
-        store.Load();
-        foreach (string problem in store.Problems)
+        if (!_config.CredentialsAvailable)
         {
-            ServiceLog.ConfigProblem(logger, problem);
+            _monitorProblem = Messages.CredentialFileUnavailable;
+            return;
+        }
+
+        var store = new LinkStore(DataFolders.Config, new HostSecretProtector());
+        if (!store.Load(expectBinding: _config.GetSettings().ServerUrl is not null))
+        {
+            // Local jobs can still run. Leave any installer request and pending update for a healthy restart.
+            _monitorProblem = store.Problems.Single();
+            ServiceLog.ConfigProblem(logger, _monitorProblem);
+            Log(LogLineLevels.Error, _monitorProblem);
             lock (_lock)
             {
-                _problems.Add(problem);
+                _problems.Add(_monitorProblem);
             }
+            return;
         }
 
         _linkStore = store;
@@ -116,7 +126,7 @@ internal sealed partial class AgentService : IMonitorHost
         bool? workspaceDatabase = null, List<string>? workspaceApplications = null, List<string>? applicationRoots = null,
         bool? workspaceCloud = null, List<string>? workspaceSftpTasks = null)
     {
-        var link = _link ?? throw new AgentRequestException(PipeProtocol.Errors.Internal, "The service is starting.");
+        var link = _link ?? throw new AgentRequestException(PipeProtocol.Errors.Internal, _monitorProblem ?? "The service is starting.");
 
         // The connection string of the site (address#code) may come in either field.
         if (RegistrationCode.TrySplitConnection(code, out string urlFromCode, out string codeOnly))
@@ -187,7 +197,7 @@ internal sealed partial class AgentService : IMonitorHost
     /// <summary>«Reset the binding to the server» (A.3): local, administrators only.</summary>
     public OkResult ResetServer(string user)
     {
-        var link = _link ?? throw new AgentRequestException(PipeProtocol.Errors.Internal, "The service is starting.");
+        var link = _link ?? throw new AgentRequestException(PipeProtocol.Errors.Internal, _monitorProblem ?? "The service is starting.");
         _config.SetServerUrl(null);
         link.Reset();
         Log(LogLineLevels.Warning, Messages.Format(Messages.MonitorResetBy, user));

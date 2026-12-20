@@ -498,7 +498,13 @@
     <value>Задание ссылается на несохранённую учётную запись (id {0}).</value>
   </data>
   <data name="CredentialUnreadable" xml:space="preserve">
-    <value>Пароль учётной записи {0} не читается на этом компьютере. Введите его заново.</value>
+    <value>Этот компьютер не может прочитать пароль учётной записи «{0}». Прежде чем менять пароль, проверьте доступ к исходному хранилищу ключей.</value>
+  </data>
+  <data name="CredentialNotSaved" xml:space="preserve">
+    <value>CUSTOS не удалось защитить новый секрет. Изменения не сохранены. Проверьте доступ к исходному хранилищу ключей.</value>
+  </data>
+  <data name="CredentialFileUnavailable" xml:space="preserve">
+    <value>CUSTOS не удалось прочитать учётные записи из credentials.json. Изменение учётных записей заблокировано. Восстановите доступ к файлу и перезапустите службу.</value>
   </data>
   <data name="ConfigNameRequired" xml:space="preserve">
     <value>Введите название задания.</value>
@@ -1652,7 +1658,7 @@
     <value>Регистрация отклонена: {0}.</value>
   </data>
   <data name="MonitorKeyUnreadable" xml:space="preserve">
-    <value>Ключ агента не читается ({0}); создан новый, старый файл сохранён как {1}. Компьютер заново зарегистрируется на сервере по сохранённому коду.</value>
+    <value>CUSTOS не удалось загрузить {0}. Агент приостановил связь с Панелью управления. Восстановите доступ к исходным файлам и хранилищу ключей, затем перезапустите службу.</value>
   </data>
   <data name="MonitorStepFailed" xml:space="preserve">
     <value>Связь с сервером: внутренняя ошибка ({0}); новая попытка через минуту.</value>

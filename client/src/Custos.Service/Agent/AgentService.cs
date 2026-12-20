@@ -215,7 +215,12 @@ internal sealed partial class AgentService(ServiceInfo info, AgentEvents events,
             SevenZipProblem = _sevenZipProblem,
             SevenZipPhysicalCores = _platform?.CompressionPhysicalCores,
             Power = power,
-            Server = _link?.Describe() ?? new ServerLinkInfo(),
+            Server = _link?.Describe() ?? new ServerLinkInfo
+            {
+                State = settings.ServerUrl is null ? ServerLinkStates.Off : ServerLinkStates.Offline,
+                ServerUrl = settings.ServerUrl,
+                Detail = _monitorProblem,
+            },
             ProgramUpdate = DescribeProgramUpdate(),
         };
         AddPlatformState(snapshot);
@@ -698,7 +703,11 @@ internal sealed partial class AgentService(ServiceInfo info, AgentEvents events,
         {
 #if CUSTOS_LINUX
             // A later generic settings edit must never reactivate a previously revoked workspace.
-            if (isAdmin && (!settings.AllowRemoteEdit || !_config.GetSettings().AllowRemoteEdit)
+            if (isAdmin && !current.AllowRemoteEdit && settings.AllowRemoteEdit && _monitorProblem is not null)
+            {
+                throw new AgentRequestException(PipeProtocol.Errors.Internal, _monitorProblem);
+            }
+            if (isAdmin && (!settings.AllowRemoteEdit || !current.AllowRemoteEdit)
                 && _linkStore?.Get().Workspace is { Revoked: false })
             {
                 _linkStore.Update(state => state.Workspace = state.Workspace?.Suspend());

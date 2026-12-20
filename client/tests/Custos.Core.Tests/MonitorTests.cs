@@ -152,31 +152,112 @@ public sealed class LinkStoreTests : IDisposable
     }
 
     [Fact]
-    public void A_new_key_means_registering_again()
+    public void A_missing_key_cannot_replace_the_identity_of_a_bound_agent()
     {
         var store = new LinkStore(_temp.Combine("config"), new XorProtector());
-        store.Load();
+        Assert.True(store.Load());
         store.Update(s => s.AgentId = "agent-1");
-        File.Delete(_temp.Combine("config", LinkStore.KeyFileName));
+        string key = _temp.Combine("config", LinkStore.KeyFileName);
+        string path = _temp.Combine("config", LinkStore.FileName);
+        byte[] binding = File.ReadAllBytes(path);
+        File.Move(key, key + ".saved");
 
-        var reloaded = new LinkStore(_temp.Combine("config"), new XorProtector());
-        reloaded.Load();
+        Assert.False(store.Load());
+        Assert.False(File.Exists(key));
+        Assert.Equal(binding, File.ReadAllBytes(path));
+        Assert.Throws<InvalidOperationException>(() => store.AgentKey);
+        Assert.Throws<InvalidOperationException>(() => store.Update(s => s.AgentId = null));
 
-        Assert.Null(reloaded.Get().AgentId);
+        File.Move(key + ".saved", key);
+        Assert.True(store.Load(expectBinding: true));
+        Assert.Equal("agent-1", store.Get().AgentId);
+    }
+
+    [Theory]
+    [InlineData(LinkStore.FileName, "{ not json")]
+    [InlineData(LinkStore.FileName, "null")]
+    [InlineData(LinkStore.KeyFileName, "not base64")]
+    [InlineData(LinkStore.KeyFileName, "YWJjZA==")]
+    public void A_damaged_identity_file_is_reported_in_place_without_creating_a_new_key(string file, string content)
+    {
+        Directory.CreateDirectory(_temp.Combine("config"));
+        string path = _temp.Combine("config", file);
+        File.WriteAllText(path, content);
+        var store = new LinkStore(_temp.Combine("config"), new XorProtector());
+
+        Assert.False(store.Load());
+        Assert.Contains(file, Assert.Single(store.Problems), StringComparison.Ordinal);
+        Assert.Equal(path, Assert.Single(Directory.GetFiles(_temp.Combine("config"))));
+        Assert.Equal(content, File.ReadAllText(path));
     }
 
     [Fact]
-    public void A_damaged_file_is_set_aside_and_reported()
+    public void A_configured_server_with_no_binding_is_not_a_fresh_installation()
     {
-        Directory.CreateDirectory(_temp.Combine("config"));
-        File.WriteAllText(_temp.Combine("config", LinkStore.FileName), "{ not json");
-
         var store = new LinkStore(_temp.Combine("config"), new XorProtector());
-        store.Load();
+        Assert.False(store.Load(expectBinding: true));
+        Assert.Empty(Directory.GetFiles(_temp.Combine("config")));
+    }
 
-        Assert.Null(store.Get().AgentId);
-        Assert.NotEmpty(store.Problems);
-        Assert.Single(Directory.GetFiles(_temp.Combine("config"), LinkStore.FileName + ".damaged-*"));
+    [Fact]
+    public void Access_denied_then_retry_preserves_identity_permissions_and_pending_notes()
+    {
+        string directory = _temp.Combine("config");
+        var protector = new UnavailableProtector();
+        var store = new LinkStore(directory, protector);
+        Assert.True(store.Load());
+        string fingerprint = MonitorCrypto.Fingerprint(store.AgentKey);
+        var grant = new WorkspaceGrant(Guid.NewGuid().ToString("N"), FakeMonitorServer.Url, "0123456789ABCDEF", true,
+            [new WorkspaceAnchor("/srv/backup", new string('b', 64))]);
+        store.Update(s =>
+        {
+            s.AgentId = "agent-1";
+            s.Status = ServerLinkStates.Approved;
+            s.RegistrationCodeDpapi = store.ProtectCode(FakeMonitorServer.RegistrationKey);
+            s.Workspace = grant;
+        });
+        store.NoteDeleted("yesterday");
+        string key = Path.Combine(directory, LinkStore.KeyFileName);
+        string binding = Path.Combine(directory, LinkStore.FileName);
+        byte[] before = File.ReadAllBytes(key);
+        byte[] state = File.ReadAllBytes(binding);
+        int writes = protector.Writes;
+        foreach (var error in new Exception[] { new CryptographicException("private"), new UnauthorizedAccessException(),
+            new IOException(), new FileNotFoundException() })
+        {
+            protector.Error = error;
+            Assert.False(store.Load());
+            Assert.DoesNotContain("private", Assert.Single(store.Problems), StringComparison.Ordinal);
+            Assert.Equal(writes, protector.Writes);
+            Assert.Equal(before, File.ReadAllBytes(key));
+            Assert.Equal(state, File.ReadAllBytes(binding));
+            Assert.Equal(2, Directory.GetFiles(directory).Length);
+        }
+
+        protector.Error = null;
+        Assert.True(store.Load());
+        Assert.Empty(store.Problems);
+        Assert.Equal(fingerprint, MonitorCrypto.Fingerprint(store.AgentKey));
+        Assert.Equal("agent-1", store.Get().AgentId);
+        Assert.Equal(FakeMonitorServer.RegistrationKey, store.GetCode());
+        Assert.Equal("yesterday", Assert.Single(store.Get().DeletedTaskIds));
+        Assert.Equal(grant.Nonce, store.Get().Workspace!.Nonce);
+        Assert.False(store.Get().Workspace!.Revoked);
+    }
+
+    private sealed class UnavailableProtector : ISecretProtector
+    {
+        private readonly XorProtector _inner = new();
+        public Exception? Error { get; set; }
+        public int Writes { get; private set; }
+
+        public byte[] Protect(byte[] data)
+        {
+            Writes++;
+            return _inner.Protect(data);
+        }
+
+        public byte[] Unprotect(byte[] data) => Error is null ? _inner.Unprotect(data) : throw Error;
     }
 
     [Fact]

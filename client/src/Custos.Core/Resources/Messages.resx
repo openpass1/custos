@@ -498,7 +498,13 @@
     <value>The task refers to an account that is not stored (id {0}).</value>
   </data>
   <data name="CredentialUnreadable" xml:space="preserve">
-    <value>The password of {0} cannot be read on this computer. Enter it again.</value>
+    <value>This computer cannot read the password for {0}. Check access to the original key store before changing the password.</value>
+  </data>
+  <data name="CredentialNotSaved" xml:space="preserve">
+    <value>CUSTOS could not protect the new secret. Nothing was saved. Check access to the original key store.</value>
+  </data>
+  <data name="CredentialFileUnavailable" xml:space="preserve">
+    <value>CUSTOS cannot read the accounts in credentials.json. Changes to accounts are blocked. Restore access to the file and restart the service.</value>
   </data>
   <data name="ConfigNameRequired" xml:space="preserve">
     <value>Enter the task name.</value>
@@ -1652,7 +1658,7 @@ is missing on the new server gets the number of the old one. To see what a tar h
     <value>Registration refused: {0}.</value>
   </data>
   <data name="MonitorKeyUnreadable" xml:space="preserve">
-    <value>The key of the agent cannot be read ({0}); a new one was made, the old file is kept as {1}. The computer registers on the server again with the stored code.</value>
+    <value>CUSTOS cannot load {0}. The agent has paused its Control Panel connection. Restore access to the original files and key store, then restart the service.</value>
   </data>
   <data name="MonitorStepFailed" xml:space="preserve">
     <value>Connection to the server: internal error ({0}); trying again in a minute.</value>

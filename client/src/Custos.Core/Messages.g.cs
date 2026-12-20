@@ -485,8 +485,14 @@ static partial class Messages
     /// <summary>The task refers to an account that is not stored (id {0}).</summary>
     public static string ConfigCredentialMissing => Get(nameof(ConfigCredentialMissing));
 
-    /// <summary>The password of {0} cannot be read on this computer. Enter it again.</summary>
+    /// <summary>This computer cannot read the password for {0}. Check access to the original key store before changing the ...</summary>
     public static string CredentialUnreadable => Get(nameof(CredentialUnreadable));
+
+    /// <summary>CUSTOS could not protect the new secret. Nothing was saved. Check access to the original key store.</summary>
+    public static string CredentialNotSaved => Get(nameof(CredentialNotSaved));
+
+    /// <summary>CUSTOS cannot read the accounts in credentials.json. Changes to accounts are blocked. Restore access to the...</summary>
+    public static string CredentialFileUnavailable => Get(nameof(CredentialFileUnavailable));
 
     /// <summary>Enter the task name.</summary>
     public static string ConfigNameRequired => Get(nameof(ConfigNameRequired));
@@ -1631,7 +1637,7 @@ static partial class Messages
     /// <summary>Registration refused: {0}.</summary>
     public static string MonitorRegistrationRefused => Get(nameof(MonitorRegistrationRefused));
 
-    /// <summary>The key of the agent cannot be read ({0}); a new one was made, the old file is kept as {1}. The computer re...</summary>
+    /// <summary>CUSTOS cannot load {0}. The agent has paused its Control Panel connection. Restore access to the original f...</summary>
     public static string MonitorKeyUnreadable => Get(nameof(MonitorKeyUnreadable));
 
     /// <summary>Connection to the server: internal error ({0}); trying again in a minute.</summary>

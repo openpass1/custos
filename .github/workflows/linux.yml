@@ -203,6 +203,12 @@ jobs:
           CUSTOS_PANEL_SFTP_LAB=1 dotnet tests/Custos.Linux.Tests/bin/Release/net11.0/Custos.Linux.Tests.dll -class Custos.Linux.Tests.WorkspaceSftpLabTests -failSkips
           CUSTOS_PANEL_TASK_LAB=1 dotnet tests/Custos.Linux.Tests/bin/Release/net11.0/Custos.Linux.Tests.dll -class Custos.Linux.Tests.PanelTaskTestTests -failSkips
 
+      - name: Preserve the agent identity and run a local backup during key store failure
+        working-directory: client
+        env:
+          CUSTOS_KEY_RECOVERY_LAB: '1'
+        run: dotnet tests/Custos.Linux.Tests/bin/Release/net11.0/Custos.Linux.Tests.dll -class Custos.Linux.Tests.KeyRecoveryLabTests -failSkips
+
       # As root the service mounts, and makes snapshots of volumes on loop disks: these tests must not be skipped here.
       - name: Test the agent as root
         working-directory: client

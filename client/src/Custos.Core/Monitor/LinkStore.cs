@@ -1,4 +1,3 @@
-using System.Globalization;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
@@ -8,7 +7,7 @@ namespace Custos.Core.Monitor;
 
 /// <summary>
 /// What the agent keeps about its monitoring server (A.3): its own RSA key in <c>config\agent.key</c> (PKCS#8 under
-/// DPAPI) and the binding in <c>config\server.json</c>. Every change is written at once, through a temporary file.
+/// local protection) and the binding in <c>config\server.json</c>. Every change is written at once, through a temporary file.
 /// Thread-safe; the objects it returns are copies.
 /// </summary>
 public sealed class LinkStore
@@ -51,7 +50,7 @@ public sealed class LinkStore
         {
             lock (_lock)
             {
-                return _key ?? throw new InvalidOperationException("LinkStore.Load was not called.");
+                return _key ?? throw new InvalidOperationException("The agent identity has not been loaded.");
             }
         }
     }
@@ -59,23 +58,34 @@ public sealed class LinkStore
     /// <summary>The public key of the agent, PEM.</summary>
     public string AgentPublicPem => MonitorCrypto.PublicPem(AgentKey);
 
-    /// <summary>Reads both files; makes the agent key if there is none.</summary>
-    public void Load()
+    /// <summary>
+    /// Load both files together. A configured server requires the existing binding, and any binding requires
+    /// its original key. A failed read leaves the files intact and the store unavailable until a successful retry.
+    /// </summary>
+    public bool Load(bool expectBinding = false)
     {
         lock (_lock)
         {
-            Directory.CreateDirectory(_directory);
             _problems.Clear();
-            _state = ReadState() ?? new LinkState();
-            bool newKey;
             _key?.Dispose();
-            _key = LoadKey(out newKey);
-            if (newKey && _state.AgentId is not null)
+            _key = null;
+            _state = new LinkState();
+            string file = FileName;
+            try
             {
-                // The server knows the old key only: register again with the stored code (A.3).
-                _state.AgentId = null;
-                _state.Workspace = _state.Workspace?.Suspend();
-                Write(_state);
+                Directory.CreateDirectory(_directory);
+                var state = ReadState(expectBinding);
+                file = KeyFileName;
+                _key = LoadKey(allowCreation: state is null);
+                _state = state ?? new LinkState();
+                return true;
+            }
+            catch (Exception ex) when (ex is CryptographicException or FormatException or IOException
+                or UnauthorizedAccessException or JsonException or NotSupportedException)
+            {
+                // Provider messages and JSON exceptions may contain private data.
+                _problems.Add(Messages.Format(Messages.MonitorKeyUnreadable, file));
+                return false;
             }
         }
     }
@@ -94,6 +104,11 @@ public sealed class LinkStore
         ArgumentNullException.ThrowIfNull(change);
         lock (_lock)
         {
+            if (_key is null)
+            {
+                throw new InvalidOperationException("The agent identity has not been loaded.");
+            }
+
             var copy = Copy(_state);
             change(copy);
             Write(copy);
@@ -118,16 +133,35 @@ public sealed class LinkStore
 
         try
         {
-            return Encoding.UTF8.GetString(_protector.Unprotect(Convert.FromBase64String(stored)));
+            byte[] data = _protector.Unprotect(Convert.FromBase64String(stored));
+            try
+            {
+                return Encoding.UTF8.GetString(data);
+            }
+            finally
+            {
+                CryptographicOperations.ZeroMemory(data);
+            }
         }
-        catch (Exception ex) when (ex is CryptographicException or FormatException)
+        catch (Exception ex) when (ex is CryptographicException or FormatException or IOException or UnauthorizedAccessException)
         {
             return null;
         }
     }
 
-    /// <summary>The registration code under DPAPI, for <see cref="LinkState.RegistrationCodeDpapi"/>.</summary>
-    public string ProtectCode(string code) => Convert.ToBase64String(_protector.Protect(Encoding.UTF8.GetBytes(code)));
+    /// <summary>The locally protected registration code, for <see cref="LinkState.RegistrationCodeDpapi"/>.</summary>
+    public string ProtectCode(string code)
+    {
+        byte[] data = Encoding.UTF8.GetBytes(code);
+        try
+        {
+            return Convert.ToBase64String(_protector.Protect(data));
+        }
+        finally
+        {
+            CryptographicOperations.ZeroMemory(data);
+        }
+    }
 
     /// <summary>A task changed (A.6): it goes into <c>changed</c> of the next snapshot.</summary>
     public void NoteChanged(TaskChangeNote note)
@@ -198,65 +232,77 @@ public sealed class LinkStore
         }
     }
 
-    private RSA LoadKey(out bool created)
+    private RSA LoadKey(bool allowCreation)
     {
         string path = Path.Combine(_directory, KeyFileName);
-        created = false;
-        if (File.Exists(path))
-        {
-            try
-            {
-                byte[] der = _protector.Unprotect(Convert.FromBase64String(File.ReadAllText(path).Trim()));
-                try
-                {
-                    var rsa = RSA.Create();
-                    rsa.ImportPkcs8PrivateKey(der, out _);
-                    return rsa;
-                }
-                finally
-                {
-                    CryptographicOperations.ZeroMemory(der);
-                }
-            }
-            catch (Exception ex) when (ex is CryptographicException or FormatException or IOException or UnauthorizedAccessException)
-            {
-                string kept = SetAside(path);
-                _problems.Add(Messages.Format(Messages.MonitorKeyUnreadable, ex.Message, kept));
-            }
-        }
-
-        var key = MonitorCrypto.NewKey();
-        byte[] pkcs8 = key.ExportPkcs8PrivateKey();
+        string encoded;
         try
         {
-            WriteFile(path, Encoding.ASCII.GetBytes(Convert.ToBase64String(_protector.Protect(pkcs8))));
+            encoded = File.ReadAllText(path);
+        }
+        catch (FileNotFoundException) when (allowCreation)
+        {
+            return CreateKey(path);
+        }
+
+        // A missing file inside the protector is never evidence of a first start.
+        byte[] der = _protector.Unprotect(Convert.FromBase64String(encoded));
+        try
+        {
+            var key = RSA.Create();
+            try
+            {
+                key.ImportPkcs8PrivateKey(der, out int read);
+                if (read != der.Length)
+                {
+                    throw new CryptographicException();
+                }
+                return key;
+            }
+            catch
+            {
+                key.Dispose();
+                throw;
+            }
         }
         finally
         {
-            CryptographicOperations.ZeroMemory(pkcs8);
+            CryptographicOperations.ZeroMemory(der);
         }
-
-        created = true;
-        return key;
     }
 
-    private LinkState? ReadState()
+    private RSA CreateKey(string path)
     {
-        string path = Path.Combine(_directory, FileName);
-        if (!File.Exists(path))
-        {
-            return null;
-        }
-
+        var key = MonitorCrypto.NewKey();
         try
         {
-            using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read);
-            return JsonSerializer.Deserialize(stream, MonitorJsonContext.Default.LinkState);
+            byte[] pkcs8 = key.ExportPkcs8PrivateKey();
+            try
+            {
+                WriteFile(path, Encoding.ASCII.GetBytes(Convert.ToBase64String(_protector.Protect(pkcs8))), overwrite: false);
+                return key;
+            }
+            finally
+            {
+                CryptographicOperations.ZeroMemory(pkcs8);
+            }
         }
-        catch (Exception ex) when (ex is JsonException or IOException or UnauthorizedAccessException or NotSupportedException)
+        catch
         {
-            string kept = SetAside(path);
-            _problems.Add(Messages.Format(Messages.ConfigDamaged, FileName, ex.Message, kept));
+            key.Dispose();
+            throw;
+        }
+    }
+
+    private LinkState? ReadState(bool required)
+    {
+        try
+        {
+            using var stream = File.OpenRead(Path.Combine(_directory, FileName));
+            return JsonSerializer.Deserialize(stream, MonitorJsonContext.Default.LinkState) ?? throw new JsonException();
+        }
+        catch (FileNotFoundException) when (!required)
+        {
             return null;
         }
     }
@@ -264,29 +310,22 @@ public sealed class LinkStore
     private void Write(LinkState state) =>
         WriteFile(Path.Combine(_directory, FileName), JsonSerializer.SerializeToUtf8Bytes(state, MonitorJsonContext.Default.LinkState));
 
-    private static void WriteFile(string path, byte[] content)
+    private static void WriteFile(string path, byte[] content, bool overwrite = true)
     {
-        string temp = path + ".tmp";
-        using (var stream = new FileStream(temp, FileMode.Create, FileAccess.Write, FileShare.None, 4096, FileOptions.WriteThrough))
-        {
-            stream.Write(content);
-            stream.Flush(flushToDisk: true);
-        }
-
-        File.Move(temp, path, overwrite: true);
-    }
-
-    private static string SetAside(string path)
-    {
-        string kept = path + ".damaged-" + DateTime.UtcNow.ToString("yyyyMMdd-HHmmss", CultureInfo.InvariantCulture);
+        string temp = path + "." + Path.GetRandomFileName();
+        var stream = new FileStream(temp, FileMode.CreateNew, FileAccess.Write, FileShare.None, 4096, FileOptions.WriteThrough);
         try
         {
-            File.Move(path, kept);
-            return kept;
+            using (stream)
+            {
+                stream.Write(content);
+                stream.Flush(flushToDisk: true);
+            }
+            File.Move(temp, path, overwrite);
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        finally
         {
-            return path;
+            File.Delete(temp);
         }
     }
 

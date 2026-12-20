@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization.Metadata;
@@ -76,6 +77,19 @@ public sealed partial class ConfigStore
     private TasksFile _tasks = new();
     private AgentSettings _settings = new();
     private CredentialsFile _credentials = new();
+    private bool _credentialsUnavailable;
+
+    /// <summary>A temporarily unreadable account file must not be sent to the panel as an empty list.</summary>
+    public bool CredentialsAvailable
+    {
+        get
+        {
+            lock (_lock)
+            {
+                return !_credentialsUnavailable;
+            }
+        }
+    }
 
     public ConfigStore(string directory, ISecretProtector protector)
     {
@@ -116,7 +130,18 @@ public sealed partial class ConfigStore
             _problems.Clear();
             _tasks = Read(TasksFileName, ConfigJsonContext.Default.TasksFile) ?? new TasksFile();
             _settings = Read(SettingsFileName, ConfigJsonContext.Default.AgentSettings) ?? new AgentSettings();
-            _credentials = Read(CredentialsFileName, ConfigJsonContext.Default.CredentialsFile) ?? new CredentialsFile();
+            _credentialsUnavailable = false;
+            try
+            {
+                _credentials = Read(CredentialsFileName, ConfigJsonContext.Default.CredentialsFile) ?? new CredentialsFile();
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                // A temporary access failure must not promote a stale .bak or allow an empty store to overwrite accounts.
+                _credentials = new CredentialsFile();
+                _credentialsUnavailable = true;
+                _problems.Add(Messages.CredentialFileUnavailable);
+            }
             bool repairCobianMasks = !_tasks.CobianMasksRepaired && !CustosEdition.IsMac && !CustosEdition.IsLinux;
             foreach (var task in _tasks.Tasks)
             {
@@ -636,9 +661,16 @@ public sealed partial class ConfigStore
         try
         {
             byte[] secret = _protector.Unprotect(Convert.FromBase64String(stored.SecretDpapi));
-            return Encoding.UTF8.GetString(secret);
+            try
+            {
+                return Encoding.UTF8.GetString(secret);
+            }
+            finally
+            {
+                CryptographicOperations.ZeroMemory(secret);
+            }
         }
-        catch (Exception ex) when (ex is System.Security.Cryptography.CryptographicException or FormatException)
+        catch (Exception ex) when (ex is CryptographicException or FormatException or IOException or UnauthorizedAccessException)
         {
             throw new ConfigException(Messages.Format(Messages.CredentialUnreadable, stored.Credential.DisplayName), ex);
         }
@@ -1098,7 +1130,18 @@ public sealed partial class ConfigStore
         if (!string.IsNullOrEmpty(password))
         {
             byte[] data = Encoding.UTF8.GetBytes(password);
-            secret = Convert.ToBase64String(_protector.Protect(data));
+            try
+            {
+                secret = Convert.ToBase64String(_protector.Protect(data));
+            }
+            catch (Exception ex) when (ex is CryptographicException or IOException or UnauthorizedAccessException)
+            {
+                throw new ConfigException(Messages.CredentialNotSaved, ex);
+            }
+            finally
+            {
+                CryptographicOperations.ZeroMemory(data);
+            }
         }
 
         return new StoredCredential { Credential = credential, SecretDpapi = secret };
@@ -1120,6 +1163,10 @@ public sealed partial class ConfigStore
     /// <param name="bump">Count it as a change of the configuration (A.4): false when the tasks are written next anyway.</param>
     private void WriteCredentials(List<StoredCredential> credentials, bool bump = true)
     {
+        if (_credentialsUnavailable)
+        {
+            throw new ConfigException(Messages.CredentialFileUnavailable);
+        }
         var file = new CredentialsFile { Credentials = credentials, ExtensionData = _credentials.ExtensionData };
         WriteJson(CredentialsFileName, file, ConfigJsonContext.Default.CredentialsFile);
         _credentials = file;
@@ -1154,20 +1201,38 @@ public sealed partial class ConfigStore
     {
         string path = Path.Combine(_directory, name);
         string backup = path + ".bak";
-        if (!File.Exists(path))
+        bool credentials = name == CredentialsFileName;
+        bool Exists(string file) => credentials ? CredentialFileExists(file) : File.Exists(file);
+        if (!Exists(path))
         {
-            if (!File.Exists(backup))
+            if (!Exists(backup))
             {
                 return null;
             }
 
+            if (!TryRead(backup, type, out var restored, out _, credentials))
+            {
+                if (credentials)
+                {
+                    throw new IOException(Messages.CredentialFileUnavailable);
+                }
+                return null;
+            }
             _problems.Add(Messages.Format(Messages.ConfigRestoredFromBackup, name));
-            return TryRead(backup, type, out var restored, out _) ? restored : null;
+            return restored;
         }
 
-        if (TryRead(path, type, out var value, out string? error))
+        if (TryRead(path, type, out var value, out string? error, credentials))
         {
             return value;
+        }
+
+        // Never start with writable empty accounts when neither copy can be read.
+        T? fromBackup = null;
+        bool useBackup = Exists(backup) && TryRead(backup, type, out fromBackup, out _, credentials);
+        if (credentials && !useBackup)
+        {
+            throw new IOException(Messages.CredentialFileUnavailable);
         }
 
         // Keep the damaged file for a human to look at; never write over it.
@@ -1176,12 +1241,12 @@ public sealed partial class ConfigStore
         {
             File.Move(path, kept);
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        catch (Exception ex) when (!credentials && ex is IOException or UnauthorizedAccessException)
         {
             kept = path;
         }
 
-        if (File.Exists(backup) && TryRead(backup, type, out var fromBackup, out _))
+        if (useBackup)
         {
             _problems.Add(Messages.Format(Messages.ConfigDamagedUsedBackup, name, error, kept));
             return fromBackup;
@@ -1191,7 +1256,20 @@ public sealed partial class ConfigStore
         return null;
     }
 
-    private static bool TryRead<T>(string path, JsonTypeInfo<T> type, out T? value, out string? error)
+    private static bool CredentialFileExists(string path)
+    {
+        try
+        {
+            _ = File.GetAttributes(path);
+            return true;
+        }
+        catch (FileNotFoundException)
+        {
+            return false;
+        }
+    }
+
+    private static bool TryRead<T>(string path, JsonTypeInfo<T> type, out T? value, out string? error, bool credentials)
         where T : class
     {
         try
@@ -1201,7 +1279,7 @@ public sealed partial class ConfigStore
             error = value is null ? "null" : null;
             return value is not null;
         }
-        catch (Exception ex) when (ex is JsonException or IOException or UnauthorizedAccessException or NotSupportedException)
+        catch (Exception ex) when (ex is JsonException or NotSupportedException || (!credentials && ex is IOException or UnauthorizedAccessException))
         {
             value = null;
             error = ex.Message;
