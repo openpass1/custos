@@ -15,15 +15,15 @@
             "ru": "Windows x64",
             "en": "Windows x64"
           },
-          "version": "1.7.4",
-          "tag": "client-v1.7.4",
-          "releaseUrl": "https://github.com/openpass1/custos/releases/tag/client-v1.7.4",
-          "checksumsUrl": "https://github.com/openpass1/custos/releases/download/client-v1.7.4/SHA256SUMS.txt",
-          "publishedAt": "2026-12-14T12:43:04Z",
-          "guideUrl": "https://github.com/openpass1/custos/blob/client-v1.7.4/client/README.md#windows",
+          "version": "1.7.5",
+          "tag": "client-v1.7.5",
+          "releaseUrl": "https://github.com/openpass1/custos/releases/tag/client-v1.7.5",
+          "checksumsUrl": "https://github.com/openpass1/custos/releases/download/client-v1.7.5/SHA256SUMS.txt",
+          "publishedAt": "2026-12-20T18:04:27Z",
+          "guideUrl": "https://github.com/openpass1/custos/blob/client-v1.7.5/client/README.md#windows",
           "guides": {
-            "ru": "https://github.com/openpass1/custos/blob/client-v1.7.4/client/README.ru.md#windows",
-            "en": "https://github.com/openpass1/custos/blob/client-v1.7.4/client/README.md#windows"
+            "ru": "https://github.com/openpass1/custos/blob/client-v1.7.5/client/README.ru.md#windows",
+            "en": "https://github.com/openpass1/custos/blob/client-v1.7.5/client/README.md#windows"
           },
           "files": [
             {
@@ -32,10 +32,10 @@
                 "ru": "Windows x64 · EXE",
                 "en": "Windows x64 · EXE"
               },
-              "name": "CUSTOS-Setup-1.7.4.exe",
-              "url": "https://github.com/openpass1/custos/releases/download/client-v1.7.4/CUSTOS-Setup-1.7.4.exe",
-              "sha256": "e43dc971dd5096571c80d0d7f65ee98b723f39d66b206ee0f7c19fdb3515b255",
-              "size": 70203569
+              "name": "CUSTOS-Setup-1.7.5.exe",
+              "url": "https://github.com/openpass1/custos/releases/download/client-v1.7.5/CUSTOS-Setup-1.7.5.exe",
+              "sha256": "b3588cf8f317143a05ccb7baad555ee2c3e373b0fca4d645715069373b60a3b2",
+              "size": 70206429
             }
           ]
         },
