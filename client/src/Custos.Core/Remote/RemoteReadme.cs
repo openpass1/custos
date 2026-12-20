@@ -38,10 +38,13 @@ public static class RemoteReadme
             if (header.Remote.SnapshotExcludes is { } masks)
             {
                 string prefix = mount == "/" ? "" : mount;
-                Line(text, Messages.SnapshotReadmeRoots);
-                foreach (string root in header.Remote.Roots)
+                if (tars.Count > 0)
                 {
-                    Line(text, "  " + prefix + root);
+                    Line(text, Messages.SnapshotReadmeRoots);
+                    foreach (var (root, file) in tars)
+                    {
+                        Line(text, "  " + prefix + root + " → " + file);
+                    }
                 }
                 if (masks.Count > 0)
                 {
@@ -56,12 +59,14 @@ public static class RemoteReadme
                     if (header.Remote.HelperVersion == "2.3")
                     {
                         Line(text, Messages.Format(Messages.SnapshotSqliteInterval, files));
-                        Line(text, Messages.SnapshotReadmeSqlite);
                     }
                     else
                     {
                         Line(text, Messages.Format(Messages.SnapshotIntervals, files, databases));
-                        Line(text, Messages.SnapshotReadmeSql);
+                    }
+                    if (dumps.Any(d => d.Complete))
+                    {
+                        Line(text, header.Remote.HelperVersion == "2.3" ? Messages.SnapshotReadmeSqlite : Messages.SnapshotReadmeSql);
                     }
                     foreach (var (db, path, finished) in dumps)
                     {
@@ -115,8 +120,9 @@ public static class RemoteReadme
                     string file = Quote(Relative(folder, path));
                     if (database.Name is null)
                     {
-                        Line(text, "    " + (postgres ? Messages.ReadmeUsersPostgres : Messages.ReadmeUsersMySql));
-                        Line(text, postgres ? $"      sudo -u postgres psql -d postgres < {file}" : $"      {client} < {file}");
+                        // Bash exports accounts for the whole server, including unrelated
+                        // applications. It is a reference for the administrator, not an import script.
+                        Line(text, "    " + Messages.Format(Messages.RemoteReadmeAccounts, file));
                         continue;
                     }
 

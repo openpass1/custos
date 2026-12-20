@@ -76,9 +76,9 @@ public sealed partial class RestoreEngine
         }
         try
         {
-            PlanTars(request, folder, header.Remote?.Roots ?? [], state, result);
             _progress.FilesTotal = state.Wanted.Values.Count(f => f.Posix?.Type != "d") + dumps.Count;
             _progress.BytesTotal = state.Wanted.Values.Sum(f => f.Size) + dumps.Sum(d => d.File.Size);
+            PlanTars(request, folder, header.Remote?.Roots ?? [], state, result);
             Report(force: true);
 
             for (int i = chain.Count - 1; i >= 0 && (state.Wanted.Count > 0 || snapshot is not null); i--)
@@ -392,8 +392,10 @@ public sealed partial class RestoreEngine
             try
             {
                 request.WriteSession.Run(() => SetManifest.CheckLocalPath(request.DumpsFolder ?? request.TargetFolder!, plan.Destination));
-                PublishRestoredFile(request, plan, output, result);
-                state.PublishedDumps.Add((plan.Database!, plan.Destination, true));
+                if (PublishRestoredFile(request, plan, output, result))
+                {
+                    state.PublishedDumps.Add((plan.Database!, plan.Destination, true));
+                }
                 state.PendingDumps.Remove(plan);
                 _progress.FilesDone++;
             }
@@ -405,8 +407,7 @@ public sealed partial class RestoreEngine
         }
     }
 
-    /// <summary>A tar per root, opened under a temporary name. A tar that is there already is left alone with
-    /// <see cref="RestoreExisting.Skip"/> (its entries are skipped) and replaced otherwise.</summary>
+    /// <summary>One tar per root. Each represents the selected backup date, including its older incremental members.</summary>
     private void PlanTars(RestoreRequest request, string folder, IReadOnlyList<string> roots, RemoteRestore state, RestoreResult result)
     {
         var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -441,8 +442,8 @@ public sealed partial class RestoreEngine
             {
                 throw new InvalidDataException(Messages.SnapshotReplayFailed);
             }
-            bool exists = request.WriteSession.Run(() => File.Exists(output.Path));
-            if (exists && request.Existing == RestoreExisting.Skip)
+            if (request.WriteSession.Run(() => File.Exists(output.Path)
+                && KeepExisting(request.Existing, output.Path, request.Set.Header.StartedAt.UtcDateTime)))
             {
                 output.Skipped = true;
                 _log.Write(RunLogLevel.Info, Messages.Format(Messages.RestoreSkipped, output.Path));
@@ -456,8 +457,10 @@ public sealed partial class RestoreEngine
                 if (state.Wanted[key].Posix?.Type != "d")
                 {
                     result.FilesSkipped++;
+                    _progress.FilesDone++;
                 }
 
+                _progress.BytesDone += state.Wanted[key].Size;
                 state.Wanted.Remove(key);
             }
         }
@@ -578,11 +581,19 @@ public sealed partial class RestoreEngine
     /// <summary>Ends every tar with its two zero blocks and gives it its name.</summary>
     private void FinishTars(RestoreRequest request, RemoteRestore state, RestoreResult result)
     {
+        // A damaged Bash set may still have readable members. Salvage them in an
+        // empty folder, but never replace a good archive with a partial one.
+        state.Partial = result.FilesFailed != 0;
         foreach (var output in state.Outputs.Where(o => o.Stream is not null))
         {
             try
             {
-                output.Close(request.WriteSession);
+                if (!output.Close(request, state.Partial))
+                {
+                    result.FilesSkipped += output.PendingFiles;
+                    _log.Write(RunLogLevel.Info, Messages.Format(Messages.RestoreSkipped, output.Path));
+                    continue;
+                }
                 result.FilesRestored += output.PendingFiles;
                 result.Bytes += output.Length;
                 _log.Write(RunLogLevel.Info, Messages.Format(Messages.RestoreRemoteTarWritten, output.Path, output.Members, Sizes.Format(output.Length)));
@@ -598,25 +609,13 @@ public sealed partial class RestoreEngine
     private void WriteRemoteReadme(RestoreRequest request, string folder, RemoteRestore state, IReadOnlyList<(ManifestDatabase Database, string Path, bool Complete)> dumps)
     {
         string readme = Path.Combine(folder, "README.txt");
-        try
+        var tars = state.Outputs.Where(o => o.Written && !state.Partial).Select(o => (o.Root, Path.GetFileName(o.Path))).ToList();
+        string text = RemoteReadme.Build(request.Set.Header, folder, tars, dumps);
+        if (state.Partial)
         {
-            var tars = state.Outputs.Where(o => o.Written || o.Skipped).Select(o => (o.Root, Path.GetFileName(o.Path))).ToList();
-            string text = RemoteReadme.Build(request.Set.Header, folder, tars, dumps);
-            request.WriteSession.Run(() =>
-            {
-                Directory.CreateDirectory(folder);
-                if (SnapshotReplay.IsSnapshot(request.Set.Header.Remote))
-                {
-                    SetManifest.CheckLocalPath(folder, readme);
-                }
-                File.WriteAllText(readme, text, new UTF8Encoding(encoderShouldEmitUTF8Identifier: false));
-            });
-            _log.Write(RunLogLevel.Info, Messages.Format(Messages.RestoreRemoteReadme, readme));
+            text = Messages.RestorePartialTar + "\n\n" + text;
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-        {
-            _log.Write(RunLogLevel.Warning, Messages.Format(Messages.RestoreFileFailed, readme, ex.Message));
-        }
+        WriteInstructions(request, readme, text, bom: false, preserve: state.Partial);
     }
 
     /// <summary>What a restore of a Linux server still looks for, and where it goes.</summary>
@@ -633,6 +632,8 @@ public sealed partial class RestoreEngine
 
         /// <summary>A tar could not be written: the restore stops.</summary>
         public string? WriteError { get; set; }
+
+        public bool Partial { get; set; }
 
         public TarOutput? OutputFor(byte[] path)
         {
@@ -668,7 +669,7 @@ public sealed partial class RestoreEngine
 
         public long Members { get; set; }
 
-        /// <summary>For v2 the entire tar must be accepted before a file counts as restored.</summary>
+        /// <summary>A member counts as restored only after the tar has its final name.</summary>
         public long PendingFiles { get; set; }
 
         public long Length { get; private set; }
@@ -686,24 +687,20 @@ public sealed partial class RestoreEngine
             return file;
         });
 
-        public void Close(INetworkSession session)
+        public bool Close(RestoreRequest request, bool partial)
         {
             var stream = Stream!;
             stream.Write(new byte[2 * TarParser.BlockSize]);
             Length = stream.Length;
             stream.Dispose();
             Stream = null;
-            session.Run(() =>
+            Written = request.WriteSession.Run(() =>
+                PublishTemporary(partial ? RestoreExisting.Skip : request.Existing, _temp!, Path, request.Set.Header.StartedAt.UtcDateTime));
+            if (Written)
             {
-                if (OperatingSystem.IsWindows() && File.Exists(Path) && (File.GetAttributes(Path) & FileAttributes.ReparsePoint) == 0)
-                {
-                    File.SetAttributes(Path, FileAttributes.Normal);
-                }
-
-                File.Move(_temp!, Path, overwrite: true);
                 _temp = null;
-            });
-            Written = true;
+            }
+            return Written;
         }
 
         public void Abandon(INetworkSession session)
@@ -839,14 +836,9 @@ public sealed partial class RestoreEngine
             else
             {
                 _output.Members++;
-                if (_counted && IsSnapshot)
+                if (_counted)
                 {
                     _output.PendingFiles++;
-                }
-                else if (_counted)
-                {
-                    result.FilesRestored++;
-                    engine._log.Write(RunLogLevel.Detail, Messages.Format(Messages.RestoreFileDone, RemotePath.Display(member.AbsolutePath), Sizes.Format(member.Size)));
                 }
             }
 

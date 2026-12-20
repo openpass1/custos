@@ -72,6 +72,9 @@ public sealed class RestoreEngineTests : IDisposable
         string a = _temp.WriteFile("Target/Data/a.txt", "newer local", Modified.AddDays(10));
         string c = _temp.WriteFile("Target/Data/c.txt", "older local", Modified.AddDays(-10));
 
+        Assert.Throws<InvalidDataException>(() => Restore(sets, sets[2], target, (RestoreExisting)99));
+        Assert.Equal("newer local", File.ReadAllText(a));
+
         var skip = Restore(sets, sets[2], target, RestoreExisting.Skip);
         Assert.Equal(2, skip.FilesSkipped);
         Assert.Equal("newer local", File.ReadAllText(a));

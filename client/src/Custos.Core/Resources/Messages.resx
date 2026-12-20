@@ -1393,7 +1393,13 @@ Load a database into an empty one: tables already there get in the way.</value>
     <value>The client could not verify the snapshot data or the final receipt. No new backup was accepted.</value>
   </data>
   <data name="SnapshotReadmeRoots" xml:space="preserve">
-    <value>Folders on the source server</value>
+    <value>Source folders and archives written during this restore</value>
+  </data>
+  <data name="RestoreInvalidPolicy" xml:space="preserve">
+    <value>Choose how to handle existing files before restoring.</value>
+  </data>
+  <data name="RestorePartialTar" xml:space="preserve">
+    <value>Some archive members could not be restored. Do not rely on these archives as complete copies. Check the log and retry in an empty folder.</value>
   </data>
   <data name="SnapshotReadmeMasks" xml:space="preserve">
     <value>Excluded paths and patterns</value>
@@ -1567,8 +1573,8 @@ Load a database into an empty one: tables already there get in the way.</value>
     <value>Copy of the Linux server {0}, set «{1}» ({2})</value>
   </data>
   <data name="RemoteReadmeIntro" xml:space="preserve">
-    <value>CUSTOS does not put anything back on a server by itself. Copy this folder to the server (for example with WinSCP),
-log on as root (sudo -i), go into the folder (cd) and run the commands you need from below.</value>
+    <value>CUSTOS does not restore anything on the server automatically. Copy this folder to a private location on the server,
+change to that directory and review each command. Use elevated privileges only where required.</value>
   </data>
   <data name="RemoteReadmeFiles" xml:space="preserve">
     <value>Files: a tar for each folder taken from the server, with the newest version of every file on the date of the set.</value>
@@ -1589,7 +1595,10 @@ passwords and the SSH keys of the server. Unpack it only into a separate folder 
 is missing on the new server gets the number of the old one. To see what a tar holds: tar -tvf &lt;file&gt;</value>
   </data>
   <data name="RemoteReadmeDatabases" xml:space="preserve">
-    <value>Databases (on the server as root; the database server must be running):</value>
+    <value>Databases · use an isolated database server and an account with the required privileges</value>
+  </data>
+  <data name="RemoteReadmeAccounts" xml:space="preserve">
+    <value>{0} is for review only. It can contain password hashes and grants for the entire server. Do not execute it in full. Create only the required roles and owners before importing. Then restore the selected grants and test access as the application.</value>
   </data>
   <data name="ConfigSshKeyOnlyMade" xml:space="preserve">
     <value>An SSH key is made by the agent itself and cannot be entered or replaced.</value>

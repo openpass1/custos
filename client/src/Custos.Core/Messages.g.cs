@@ -1376,8 +1376,14 @@ static partial class Messages
     /// <summary>The client could not verify the snapshot data or the final receipt. No new backup was accepted.</summary>
     public static string SnapshotInvalid => Get(nameof(SnapshotInvalid));
 
-    /// <summary>Folders on the source server</summary>
+    /// <summary>Source folders and archives written during this restore</summary>
     public static string SnapshotReadmeRoots => Get(nameof(SnapshotReadmeRoots));
+
+    /// <summary>Choose how to handle existing files before restoring.</summary>
+    public static string RestoreInvalidPolicy => Get(nameof(RestoreInvalidPolicy));
+
+    /// <summary>Some archive members could not be restored. Do not rely on these archives as complete copies. Check the log...</summary>
+    public static string RestorePartialTar => Get(nameof(RestorePartialTar));
 
     /// <summary>Excluded paths and patterns</summary>
     public static string SnapshotReadmeMasks => Get(nameof(SnapshotReadmeMasks));
@@ -1550,7 +1556,7 @@ static partial class Messages
     /// <summary>Copy of the Linux server {0}, set «{1}» ({2})</summary>
     public static string RemoteReadmeTitle => Get(nameof(RemoteReadmeTitle));
 
-    /// <summary>CUSTOS does not put anything back on a server by itself. Copy this folder to the server (for example with W...</summary>
+    /// <summary>CUSTOS does not restore anything on the server automatically. Copy this folder to a private location on the...</summary>
     public static string RemoteReadmeIntro => Get(nameof(RemoteReadmeIntro));
 
     /// <summary>Files: a tar for each folder taken from the server, with the newest version of every file on the date of th...</summary>
@@ -1568,8 +1574,11 @@ static partial class Messages
     /// <summary>Run tar as root: then it gives the files their owners and rights back. Owners are matched by name; a user that</summary>
     public static string RemoteReadmeTarNotes => Get(nameof(RemoteReadmeTarNotes));
 
-    /// <summary>Databases (on the server as root; the database server must be running):</summary>
+    /// <summary>Databases · use an isolated database server and an account with the required privileges</summary>
     public static string RemoteReadmeDatabases => Get(nameof(RemoteReadmeDatabases));
+
+    /// <summary>{0} is for review only. It can contain password hashes and grants for the entire server. Do not execute it ...</summary>
+    public static string RemoteReadmeAccounts => Get(nameof(RemoteReadmeAccounts));
 
     /// <summary>An SSH key is made by the agent itself and cannot be entered or replaced.</summary>
     public static string ConfigSshKeyOnlyMade => Get(nameof(ConfigSshKeyOnlyMade));
