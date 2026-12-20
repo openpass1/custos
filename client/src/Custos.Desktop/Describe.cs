@@ -87,19 +87,20 @@ internal static class Describe
         _ => state,
     };
 
+    public static string SnapshotSource(TaskSource source) => Strings.Format(DesktopStrings.SnapshotSource,
+        SnapshotWorkspace.Literal(source.Host ?? string.Empty), source.Port ?? 22);
+
     public static string Sources(TaskDefinition task) => task.Sources.Count == 0 ? Strings.CardNone
-        : string.Join(Environment.NewLine, task.Sources.Select(s => s.Kind == SourceKinds.Ssh ? s.Path + " (" + PresetTitle(s.Preset) + ")"
+        : string.Join(Environment.NewLine, task.Sources.Select(s => s.SnapshotGrantId is not null ? SnapshotSource(s)
+            : s.Kind == SourceKinds.Ssh ? s.Path + " (" + PresetTitle(s.Preset) + ")"
             : s.Recursive ? s.Path : Strings.Format(Strings.CardNotRecursive, s.Path)));
 
     public static string? Databases(TaskDefinition task)
     {
         if (task.DbServers.Count > 0)
         {
-            return string.Join(Environment.NewLine, task.DbServers.Select(d =>
-                string.Concat(DbEngines.Title(d.Engine), " ", d.Host, ":", (d.Port ?? DbEngines.DefaultPort(d.Engine)).ToString(CultureInfo.InvariantCulture))
-                + " — " + (d.AllDatabases
-                    ? d.Exclude.Count == 0 ? Strings.DbAll : Strings.Format(Strings.DbAllExcept, string.Join(", ", d.Exclude))
-                    : Strings.Format(Strings.DbOnly, string.Join(", ", d.Include)))));
+            return string.Join(Environment.NewLine, task.DbServers.Select(d => DatabasesPage.DescribeServer(d)
+                + (DbEngines.IsSingleDatabase(d.Engine) ? string.Empty : " — " + DatabasesPage.DescribeDatabases(d))));
         }
 
         if (task.Sources.FirstOrDefault(s => s.Kind == SourceKinds.Ssh) is { Helper.DbEngines: { Count: > 0 } engines } remote)

@@ -6,6 +6,7 @@ using Custos.Core.Backup;
 using Custos.Core.Databases;
 using Custos.Core.Model;
 using Custos.Service.Platform;
+using Custos.Linux.Analysis;
 
 namespace Custos.Linux.Tests;
 
@@ -27,6 +28,15 @@ public sealed class DatabasePortTests
         servers[1].AllDatabases = false;
         servers[1].Include = ["shop", "Shop"];
         var token = TestContext.Current.CancellationToken;
+        var inventory = DatabaseDiscovery.Read("/proc", token);
+        foreach (var server in servers)
+        {
+            var match = Assert.Single(inventory.Candidates, c => c.TcpPorts.Contains(server.Port!.Value));
+            Assert.Equal(DbEngines.MariaDb, match.Engine);
+            Assert.Contains(Path.Combine(root, $"db-{server.Port}.sock"), match.UnixSockets);
+            Assert.Equal("unknown", match.ApplicationBinding);
+        }
+
         var platform = new LinuxBackupPlatform(new ConfigStore(DataFolders.Config, new KeyFileProtector()), new ShadowCopies(DataFolders.PendingShadowsFile));
         foreach (var server in servers)
         {
@@ -47,6 +57,17 @@ public sealed class DatabasePortTests
             Destinations = [new TaskDestination { Path = TestPlace.NewFolder("backup") }],
             Vss = new VssOptions { Enabled = false }, Verify = new VerifyOptions { EveryRuns = 1 },
         };
+        var report = DatabaseAssessment.TaskSources(new AnalysisReport(DateTimeOffset.UtcNow,
+            new StorageInventory("found", "selected", [], []), inventory), task, platform, _ => null, true, token);
+        Assert.True(report.DatabaseConnectionAttempted);
+        Assert.Equal(2, report.Databases.Sources!.Length);
+        Assert.All(report.Databases.Sources!, source =>
+        {
+            Assert.Equal("verified", source.Readiness.Connection);
+            Assert.Equal("visible", source.Readiness.Selection);
+            Assert.Equal(2, source.Readiness.SelectedCount);
+        });
+
         var log = new Log();
         using var gate = new PauseGate();
         var result = new BackupEngine(platform, new MemoryFileStateStore(), log).Run(new BackupRequest

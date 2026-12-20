@@ -1,0 +1,392 @@
+name: Lab client packages
+
+# The server installation workflow builds the panel from the same commit. No release
+# triggers, publishing credentials or built-in cloud accounts are needed.
+on:
+  workflow_call:
+    outputs:
+      version:
+        description: Client version shared by the installers and update packages
+        value: ${{ jobs.linux-package.outputs.version }}
+
+permissions:
+  contents: read
+
+env:
+  # Desktop package descriptors require three numbers. Re-running a job
+  # must keep the original version, including artifacts from successful jobs.
+  VERSION: 1.99.${{ github.run_number }}
+  SOURCE_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    env:
+      ARTIFACT: lab-windows
+    steps:
+      - &checkout
+        uses: actions/checkout@v6
+        with:
+          ref: ${{ env.SOURCE_SHA }}
+          persist-credentials: false
+      - &dotnet
+        uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: '11.0.x'
+
+      - name: Build and test Windows x64
+        shell: powershell
+        working-directory: client
+        env:
+          CUSTOS_REQUIRE_7Z: '1'
+        run: |
+          if (!(Test-Path "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe")) {
+            choco install innosetup --yes --no-progress
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          }
+          .\build.ps1 -Configuration Release -Version $env:VERSION
+
+      - name: Check the ZIP and install the matching Windows service
+        shell: pwsh
+        run: |
+          $setup = "client/artifacts/installer/CUSTOS-Setup-$env:VERSION.exe"
+          $zip = "client/artifacts/update/custos-$env:VERSION.zip"
+          python client/tests/check-update-package.py standard $env:VERSION $zip
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $result = Start-Process $setup -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART' -Wait -PassThru
+          if ($result.ExitCode -ne 0) { throw "Setup failed with code $($result.ExitCode)." }
+          (Get-Service CustosService).WaitForStatus('Running', [TimeSpan]::FromSeconds(60))
+          $dir = "$env:ProgramFiles/CUSTOS"
+          foreach ($file in @($setup, "$dir/CustosService.dll", "$dir/Custos.Core.dll")) {
+            $info = (Get-Item $file).VersionInfo
+            if ("$($info.FileMajorPart).$($info.FileMinorPart).$($info.FileBuildPart)" -ne $env:VERSION) {
+              throw "Unexpected version in $file"
+            }
+          }
+          $package = [IO.Compression.ZipFile]::OpenRead((Resolve-Path $zip).Path)
+          try {
+            $reader = [IO.StreamReader]::new($package.GetEntry('manifest.json').Open())
+            try { $files = ($reader.ReadToEnd() | ConvertFrom-Json).files } finally { $reader.Dispose() }
+            foreach ($name in 'CustosService.dll', 'Custos.Core.dll', 'Custos.exe', 'custos-snapshot-parser.exe') {
+              if ((Get-FileHash "$dir/$name").Hash -ne ($files | Where-Object path -eq $name).sha256) {
+                throw "Installed $name differs from the update ZIP."
+              }
+            }
+          } finally { $package.Dispose() }
+          New-Item -ItemType Directory out | Out-Null
+          Copy-Item $setup, $zip out/
+
+      - &checksums
+        name: Record the source commit and SHA-256 checksums
+        shell: bash
+        working-directory: out
+        run: |
+          test "$(git rev-parse HEAD)" = "$SOURCE_SHA"
+          printf '%s\n' "$SOURCE_SHA" > COMMIT.txt
+          if command -v sha256sum >/dev/null; then
+            sha256sum ./* > SHA256SUMS.txt
+          else
+            shasum -a 256 ./* > SHA256SUMS.txt
+          fi
+          {
+            echo "### $ARTIFACT · $VERSION · $SOURCE_SHA"
+            echo 'Unpack this lab artifact before uploading its contents to the control panel.'
+            echo '~~~'
+            cat SHA256SUMS.txt
+            echo '~~~'
+          } >> "$GITHUB_STEP_SUMMARY"
+      - &upload
+        uses: actions/upload-artifact@v6
+        with:
+          name: ${{ env.ARTIFACT }}
+          path: out/
+          if-no-files-found: error
+          overwrite: true
+          compression-level: 0
+          retention-days: 14
+
+  windows-upgrade:
+    name: Windows x64 · upgrade 1.7.4 and verify the agent identity
+    needs: windows
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/download-artifact@v7
+        with:
+          name: lab-windows
+      - name: Verify the lab build and download the pinned official installer
+        shell: bash
+        run: |
+          sha256sum --strict -c SHA256SUMS.txt
+          test "$(cat COMMIT.txt)" = "$SOURCE_SHA"
+          # Pinned from docs/download-catalog.json at abc7456.
+          curl --proto '=https' --proto-redir '=https' -fsSL --retry 3 -o CUSTOS-Setup-1.7.4.exe \
+            https://github.com/openpass1/custos/releases/download/client-v1.7.4/CUSTOS-Setup-1.7.4.exe
+          echo 'e43dc971dd5096571c80d0d7f65ee98b723f39d66b206ee0f7c19fdb3515b255  CUSTOS-Setup-1.7.4.exe' | sha256sum --strict -c
+
+      - name: Check both running services and compare the protected key without logging it
+        shell: pwsh
+        timeout-minutes: 10
+        run: |
+          function Invoke-CustosRequest($pipe, $id, $method, $data) {
+            $json = @{kind='request'; id=$id; method=$method; data=$data} | ConvertTo-Json -Compress
+            $bytes = [Text.Encoding]::UTF8.GetBytes($json)
+            $pipe.Write([BitConverter]::GetBytes([int]$bytes.Length), 0, 4)
+            $pipe.Write($bytes, 0, $bytes.Length)
+            $reader = [IO.BinaryReader]::new($pipe, [Text.Encoding]::UTF8, $true)
+            try {
+              do {
+                $length = $reader.ReadInt32()
+                if ($length -lt 1 -or $length -gt (16 * 1024 * 1024)) { throw 'Invalid service response length.' }
+                $reply = [Text.Encoding]::UTF8.GetString($reader.ReadBytes($length)) | ConvertFrom-Json
+              } while ($reply.kind -eq 'event')
+              if ($reply.kind -ne 'response' -or $reply.id -ne $id -or $reply.error) { throw "Failed: $method" }
+              return $reply.data
+            } finally { $reader.Dispose() }
+          }
+
+          function Install-CustosAndCheckService($version) {
+            $setup = Join-Path $PWD "CUSTOS-Setup-$version.exe"
+            $result = Start-Process $setup -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART' -Wait -PassThru
+            if ($result.ExitCode -ne 0) { throw "Setup $version failed with code $($result.ExitCode)." }
+            (Get-Service CustosService).WaitForStatus('Running', [TimeSpan]::FromSeconds(60))
+            # Use the same access rights and impersonation level as the desktop client.
+            $pipe = [IO.Pipes.NamedPipeClientStream]::new('.', 'custos', [IO.Pipes.PipeAccessRights]::ReadWrite,
+              [IO.Pipes.PipeOptions]::Asynchronous, [Security.Principal.TokenImpersonationLevel]::Identification, [IO.HandleInheritability]::None)
+            try {
+              $pipe.Connect(60000)
+              $hello = Invoke-CustosRequest $pipe 1 'hello' @{protocol=1; client_version=$version}
+              if ($hello.state -ne 'running' -or $hello.service_version -ne $version) { throw "Expected service $version." }
+              # agent.snapshot waits for LinkStore.Load, even on a standalone installation.
+              $snapshot = Invoke-CustosRequest $pipe 2 'agent.snapshot' @{}
+              $fingerprint = $snapshot.server.agent_fingerprint
+              if (!$fingerprint) { throw "No active agent key on $version." }
+              Write-Host "Service $version is running and has loaded its key."
+              return $fingerprint
+            } finally { $pipe.Dispose() }
+          }
+
+          # Windows uses SYSTEM's DPAPI for the local secrets. Only the encrypted
+          # agent key is a separate key file. Keep both comparisons in memory.
+          $key = "$env:ProgramData/CUSTOS/config/agent.key"
+          if (Test-Path $key) { throw 'Expected a clean Windows runner.' }
+          $before = Install-CustosAndCheckService '1.7.4'
+          $digest = (Get-FileHash $key -Algorithm SHA256).Hash
+          $after = Install-CustosAndCheckService $env:VERSION
+          if ($before -ne $after -or $digest -ne (Get-FileHash $key -Algorithm SHA256).Hash) {
+            throw 'The Windows agent key changed during the upgrade.'
+          }
+          Write-Host 'The active agent identity and the encrypted key file were preserved.'
+
+  windows-legacy:
+    name: Windows Legacy 1.1.4 · register with the lab Control Panel
+    runs-on: windows-2022
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ env.SOURCE_SHA }}
+          persist-credentials: false
+          # Install the panel from the same package as the Linux lab.
+          sparse-checkout: |
+            .github/scripts
+            packaging/windows-monitor
+      - uses: actions/download-artifact@v7
+        with:
+          name: lab-control-panel
+          path: panel
+      - name: Verify the panel and pin the official x86 installer
+        shell: bash
+        run: |
+          (cd panel && sha256sum --strict -c SHA256SUMS.txt && test "$(cat COMMIT.txt)" = "$SOURCE_SHA")
+          # Pinned from docs/download-catalog.json at abc7456.
+          curl --proto '=https' --proto-redir '=https' -fsSL --retry 3 -o legacy.exe \
+            https://github.com/openpass1/custos/releases/download/client-legacy-v1.1.4/CUSTOS-Legacy-Setup-1.1.4.exe
+          echo 'd1c1144d2c38c9d5d8fb305dcffcf72159db1d71eaaddaf99a55b81f6c02399d  legacy.exe' | sha256sum --strict -c
+      - name: Build and install the panel on loopback and connect the Legacy service
+        shell: pwsh
+        run: |
+          Expand-Archive -LiteralPath panel/custos-server.zip -DestinationPath .
+          & "$PWD/packaging/windows-monitor/build.ps1" -Output dist
+          function Install-LabPackage($file) {
+            $result = Start-Process $file -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART' -Wait -PassThru
+            if ($result.ExitCode -ne 0) { throw "Setup failed for $file with code $($result.ExitCode)." }
+          }
+          if (Get-Service CustosService -ErrorAction SilentlyContinue) { throw 'Expected a clean Windows runner.' }
+          Install-LabPackage "$PWD/legacy.exe"
+          (Get-Service CustosService).WaitForStatus('Running', [TimeSpan]::FromSeconds(60))
+          $service = [IO.File]::ReadAllBytes("${env:ProgramFiles(x86)}/CUSTOS/CustosService.exe")
+          if ([BitConverter]::ToUInt16($service, [BitConverter]::ToInt32($service, 0x3C) + 4) -ne 0x014C) {
+            throw 'The installed Legacy service must be x86.'
+          }
+          $env:CUSTOS_ADMIN_PASSWORD = [guid]::NewGuid().ToString()
+          Install-LabPackage "$PWD/dist/CUSTOS-Monitor-Setup-$env:VERSION-x64.exe"
+          $env:CUSTOS_ADMIN_PASSWORD = $null
+          $panel = "$env:ProgramFiles/CUSTOS Monitor"
+          $env:PHPRC = "$panel/php/php.ini"
+          $env:OPENSSL_CONF = "$panel/php/extras/ssl/openssl.cnf"
+          $connection = & "$panel/php/php.exe" packaging/windows-monitor/smoke-check.php "$panel/site" connection
+          if ($LASTEXITCODE -ne 0 -or !$connection) { throw 'Could not obtain the local connection string.' }
+          $url, $code = $connection -split '#', 2
+          if ($url -ne 'http://127.0.0.1:8088' -or !$code) { throw 'Expected a loopback-only panel.' }
+          Stop-Service CustosService
+          @{server_url=$url; registration_code=$code} | ConvertTo-Json | Set-Content "$env:ProgramData/CUSTOS/config/server-setup.json"
+          Start-Service CustosService
+          & "$panel/php/php.exe" .github/scripts/lab-windows-legacy.php "$panel/site"
+
+  macos:
+    runs-on: macos-15
+    timeout-minutes: 45
+    env:
+      ARTIFACT: lab-macos
+    steps:
+      - *checkout
+      - *dotnet
+      - name: Build the universal installer and verify the macOS update ZIP
+        run: |
+          bash client/mac/build-mac.sh "$VERSION" client/artifacts-mac
+          mkdir out
+          cp "client/artifacts-mac/Custos-$VERSION.pkg" "client/artifacts-mac/custos-macos-$VERSION.zip" out/
+          python3 client/tests/check-update-package.py macos "$VERSION" "out/custos-macos-$VERSION.zip"
+      - *checksums
+      - *upload
+
+  mac-install:
+    needs: macos
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [macos-15, macos-15-intel]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 10
+    steps:
+      - uses: actions/download-artifact@v7
+        with:
+          name: lab-macos
+      - name: Install the same package on Apple silicon and Intel
+        run: |
+          shasum -a 256 -c SHA256SUMS.txt
+          test "$(cat COMMIT.txt)" = "$SOURCE_SHA"
+          sudo installer -pkg "Custos-$VERSION.pkg" -target /
+          app=/Applications/Custos.app
+          codesign --verify --strict "$app"
+          test "$(/usr/libexec/PlistBuddy -c 'Print CFBundleShortVersionString' "$app/Contents/Info.plist")" = "$VERSION"
+          test "$(lipo "$app/Contents/MacOS/Custos" -archs)" = "$(uname -m)"
+          for _ in {1..60}; do test -S /var/run/custos.sock && break; sleep 1; done
+          test -S /var/run/custos.sock
+
+  mac-upgrade:
+    name: macOS · ${{ matrix.scenario }} · restore the 1.7.4 backup (${{ matrix.runner }})
+    needs: macos
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [macos-15, macos-15-intel]
+        scenario: [keychain-refusal, file-key-upgrade]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 15
+    steps:
+      - *checkout
+      - uses: actions/download-artifact@v7
+        with:
+          name: lab-macos
+      - name: Verify the lab package and the pinned official installer
+        run: |
+          shasum -a 256 -c SHA256SUMS.txt
+          test "$(cat COMMIT.txt)" = "$SOURCE_SHA"
+          # Pinned from docs/download-catalog.json at abc7456.
+          curl --proto '=https' --proto-redir '=https' -fsSL --retry 3 -o Custos-1.7.4.pkg \
+            https://github.com/openpass1/custos/releases/download/client-v1.7.4/Custos-1.7.4.pkg
+          echo '34485b3b80674205635bbd07229fdd91ce6a09f79ddb4ddad4fd2d2af0eb4a41  Custos-1.7.4.pkg' | shasum -a 256 -c -
+      - name: Check the package, identity, task, history and original ZIP
+        run: sudo python3 -I .github/scripts/lab-mac-upgrade.py "$VERSION" "${{ matrix.scenario }}"
+
+  linux:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { arch: x64, runner: ubuntu-24.04, deb: amd64, rpm: x86_64 }
+          - { arch: arm64, runner: ubuntu-24.04-arm, deb: arm64, rpm: aarch64 }
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 45
+    env:
+      ARTIFACT: lab-desktop-${{ matrix.arch }}
+    steps:
+      - *checkout
+      - *dotnet
+      - name: Build the agent, Desktop DEB, RPM and GUI archive
+        env:
+          ARCH: ${{ matrix.arch }}
+          DEB_ARCH: ${{ matrix.deb }}
+          RPM_ARCH: ${{ matrix.rpm }}
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y rpm rpm2cpio cpio
+          output=client/artifacts-linux
+          bash client/linux/build-linux.sh "$VERSION" "$ARCH" "$output"
+          CUSTOS_DESKTOP_DEB_VERSION="$VERSION" bash client/linux/build-desktop-deb.sh "$ARCH" "$output" "$VERSION"
+          deb="$output/custos-desktop_${VERSION}_$DEB_ARCH.deb"
+          bash client/linux/build-desktop-rpm.sh "$deb" out
+          rpm="out/custos-desktop-$VERSION-1.$RPM_ARCH.rpm"
+          test "$(rpm -qp --qf '%{VERSION}-%{RELEASE}.%{ARCH}' "$rpm")" = "$VERSION-1.$RPM_ARCH"
+          test "$(dpkg-deb -f "$deb" Version)" = "$VERSION"
+          test "$(dpkg-deb -f "$deb" Architecture)" = "$DEB_ARCH"
+          gui="custos-linux-desktop-$VERSION-$ARCH"
+          agent="custos-linux-$ARCH.tar.gz"
+          cp "$deb" "$output/$gui.tar.gz" "$output/$agent" out/
+          mkdir headless rpm-root
+          tar -xzf "out/$agent" -C headless
+          test "$(headless/custos version)" = "$VERSION"
+          tar -xzf "out/$gui.tar.gz"
+          test "$("$gui/custos-gui" --version)" = "$VERSION"
+          rpm2cpio "$rpm" | (cd rpm-root && cpio -id --quiet)
+          test "$(rpm-root/usr/bin/custos version)" = "$VERSION"
+          test "$(rpm-root/usr/bin/custos-gui --version)" = "$VERSION"
+          sudo apt-get install -y --no-install-recommends "$PWD/$deb"
+          systemctl is-active custos.service
+          test "$(custos version)" = "$VERSION"
+          test "$(custos-gui --version)" = "$VERSION"
+      - *checksums
+      - *upload
+
+  linux-package:
+    needs: linux
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    outputs:
+      version: ${{ steps.package.outputs.version }}
+    env:
+      ARTIFACT: lab-linux
+    steps:
+      - *checkout
+      - uses: actions/download-artifact@v7
+        with:
+          pattern: lab-desktop-*
+          path: builds
+      - name: Assemble the Linux update ZIP and verify the four Desktop package references
+        id: package
+        run: |
+          set -euo pipefail
+          mkdir out desktop
+          for arch in x64 arm64; do
+            dir="builds/lab-desktop-$arch"
+            (cd "$dir" && sha256sum -c SHA256SUMS.txt && test "$(cat COMMIT.txt)" = "$SOURCE_SHA")
+            cp "$dir/custos-linux-$arch.tar.gz" out/
+            cp "$dir"/*.deb "$dir"/*.rpm desktop/
+          done
+          bash client/linux/build-linux.sh package "$VERSION" out desktop
+          zip="out/custos-linux-$VERSION.zip"
+          python3 client/tests/check-update-package.py linux "$VERSION" "$zip"
+          unzip -p "$zip" linux-desktop-packages.json > descriptor.json
+          jq -e --arg v "$VERSION" '.version == $v and (.packages | length) == 4' descriptor.json
+          for file in desktop/*; do
+            sha=$(sha256sum < "$file")
+            jq -e --arg name "${file##*/}" --arg sha "${sha%% *}" --argjson size "$(stat -c %s "$file")" \
+              '.packages[$name].sha256 == $sha and .packages[$name].size == $size' descriptor.json
+          done
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+      - *checksums
+      - *upload

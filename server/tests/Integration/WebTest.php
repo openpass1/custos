@@ -5,7 +5,10 @@ declare(strict_types=1);
 namespace Custos\Tests\Integration;
 
 use Custos\Http\Web\Controller\AgentsController;
+use Custos\Http\Web\Controller\InstallController;
 use Custos\Http\Web\Controller\TasksController;
+use Custos\Http\Web\View;
+use Custos\Http\Request;
 use Custos\Domain\Settings;
 use Custos\Infra\Db;
 use Custos\Infra\Crypto;
@@ -167,6 +170,7 @@ final class WebTest extends TestCase
         [$status, $body] = $this->post('/login', ['login' => 'admin', 'password' => 'wrong']);
         $this->assertSame(200, $status);
         $this->assertStringContainsString('Неверный логин или пароль', $body);
+        $this->assertStringContainsString('Панель управления CUSTOS ' . \Custos\App::VERSION, $body);
 
         [$status] = $this->http('POST', '/login', ['login' => 'admin', 'password' => self::PASSWORD]);
         $this->assertSame(400, $status, 'a form without the CSRF token is refused');
@@ -308,6 +312,15 @@ final class WebTest extends TestCase
     {
         [$status, $home] = $this->http('GET', '/');
         $this->assertSame(200, $status);
+        $this->assertStringContainsString('Состояние машин', $home);
+        $this->assertStringContainsString('data-list-filter="fleet-list"', $home);
+        $this->assertStringContainsString('class="rail-contour"', $home);
+        $this->assertSame(2, substr_count($home, 'class="monitor-version"'));
+        $this->assertSame(1, substr_count($home, 'class="footer-donate"'));
+        $this->assertStringContainsString('href="/settings/integrations/wall"', $home);
+        $this->assertStringNotContainsString('/wall?token=', $home);
+        $this->assertSame(303, $this->anonymous('GET', '/settings/integrations/wall')[0]);
+        $this->assertStringStartsWith('/wall?token=', $this->http('GET', '/settings/integrations/wall')[2]['location']);
         $this->assertStringContainsString('Требует внимания', $home);
         $this->assertStringContainsString('Фоновые задачи (cron) ещё ни разу не запускались', $home);
         $this->assertMatchesRegularExpression('#href="/agents/([0-9a-f-]{36})/tasks/([0-9a-f-]{36})">\s*<strong>WEB-PC-01</strong> · Documents#', $home,
@@ -323,6 +336,12 @@ final class WebTest extends TestCase
         [$status, $tasks] = $this->http('GET', '/tasks');
         $this->assertSame(200, $status);
         $this->assertStringContainsString('<h1>Задания</h1>', $tasks);
+        $this->assertStringContainsString('aria-label="Машины и задания"', $tasks);
+        $this->assertStringContainsString('href="/agents/' . $agentId . '/tasks/new"', $tasks);
+        $this->assertStringContainsString('action="/agents/' . $agentId . '/tasks/' . $taskId . '/run"', $tasks);
+        $this->assertStringContainsString('name="back" value="tasks"', $tasks);
+        $this->assertMatchesRegularExpression('#class="note task-desc" title="[^"]+ · [^"]+">[^<]+</div>#', $tasks);
+        $this->assertDoesNotMatchRegularExpression('#class="note task-desc" title="[^"]+">[^<]* · без сжатия#', $tasks);
         $this->assertMatchesRegularExpression('#aria-current="page">(?:(?!</a>).)*<span class="nav-label">Машины</span>#', $tasks,
             'the task list belongs to the machines in the menu');
         // What the menu needs to answer a click at once (app.js): the name of each section, both forms of its icon,
@@ -348,6 +367,7 @@ final class WebTest extends TestCase
         $this->assertSame($sorted, $ranks);
         [, $agents] = $this->http('GET', '/agents');
         $this->assertStringContainsString('href="/tasks"', $agents, 'the machine list links to all tasks');
+        $this->assertMatchesRegularExpression('#data-search="web-pc-01 [^"]*documents#', $agents);
 
         [$status, $day] = $this->http('GET', '/runs?hours=24');
         $this->assertSame(200, $status);
@@ -365,7 +385,20 @@ final class WebTest extends TestCase
         $this->assertStringStartsWith('application/json', $headers['content-type']);
         $live = json_decode($json, true);
         $this->assertSame(['summary', 'attention', 'running', 'notices', 'versions'], array_keys($live['parts']));
+        $this->assertSame(\Custos\App::VERSION, $live['version']);
+        // A tab with the preceding script must still show causes, even before a reload.
+        $this->assertStringContainsString('<tr id="reasons-' . $agentId . '">', $live['parts']['attention']);
         $this->assertStringContainsString('Documents', $live['parts']['attention']);
+        $this->assertFalse($live['bellError']);
+        $this->assertStringContainsString('class="heatmap"', $live['parts']['attention']);
+        $this->assertMatchesRegularExpression('/data-flags="attention[^"]*"/', $live['parts']['attention']);
+        $this->assertSame(1, preg_match('/data-fleet-revision="([a-f0-9]{64})"/', $live['parts']['attention'], $revision));
+        $fresh = json_decode($this->http('GET', '/dashboard/live', null, ['X-Custos-Fleet: ' . $revision[1]])[1], true);
+        $this->assertArrayHasKey('summary', $fresh['parts']);
+        if (isset($fresh['parts']['attention'])) {
+            // A poll can cross the five-minute history boundary.
+            $this->assertStringNotContainsString($revision[1], $fresh['parts']['attention']);
+        }
         $this->assertSame(0, $live['bell'], 'the notice of the registration was settled by the approval');
 
         // A page with live parts asks for itself again (app.js): the same page with its parts, but a message after an
@@ -386,7 +419,8 @@ final class WebTest extends TestCase
         [, $machine] = $this->http('GET', "/agents/$agentId");
         $this->assertStringContainsString('class="toasts"', $machine, 'the message waits for the page the person opens');
         foreach (['/agents' => ['pending', 'chips', 'list'], "/agents/$agentId/tasks/$taskId" => ['head', 'state', 'problems', 'slots', 'runs', 'commands'],
-                  '/tasks' => ['chips', 'list'], '/runs' => ['list'], '/problems' => ['open', 'closed'], '/notices' => ['head', 'list'], '/updates' => ['site', 'machines'],
+                  '/tasks' => ['create-task', 'chips', 'list'], '/runs' => ['list'], '/problems' => ['open', 'closed'], '/notices' => ['head', 'list'],
+                  '/updates' => ['site', 'machines', 'package-agent', 'package-linux', 'package-7zip', 'installer-client', 'installer-desktop', 'saved-files'],
                   "/agents/$agentId/settings" => ['state', 'form']] as $path => $parts) {
             [$status, $page] = $this->http('GET', $path, null, ['X-Custos-Live: 1']);
             $this->assertSame(200, $status, $path);
@@ -457,6 +491,49 @@ final class WebTest extends TestCase
     }
 
     #[Depends('testAgentRegistersAndIsApproved')]
+    public function testSavedTaskTestButtonTracksAcknowledgementProgressAndFilteredTotals(): void
+    {
+        $db = $this->db();
+        $row = $db->one("SELECT t.agent_id, t.id, t.revision, a.task_tests, a.task_path_checks, a.allow_remote_edit, a.last_heartbeat_at
+            FROM tasks t JOIN agents a ON a.id = t.agent_id WHERE a.status = 'approved' AND t.enabled = 1 AND t.deleted = 0 AND a.edition <> 'legacy' LIMIT 1");
+        $agent = $row['agent_id'];
+        $path = "/agents/$agent/tasks/{$row['id']}";
+        $page = fn() => $this->http('GET', $path, null, ['X-Custos-Live: 1'])[1];
+        $test = $path . '/test';
+        $query = fn() => $db->one("SELECT * FROM commands WHERE agent_id = ? AND task_id = ? AND kind = 'task.test'", [$agent, $row['id']]);
+        try {
+            $db->exec("UPDATE agents SET task_tests = NULL, task_path_checks = '[]', allow_remote_edit = 1, last_heartbeat_at = UTC_TIMESTAMP() WHERE id = ?", [$agent]);
+            $this->assertStringNotContainsString($test, $page());
+            $db->exec("UPDATE agents SET task_tests = '[]' WHERE id = ?", [$agent]);
+            $this->assertStringContainsString($test, $page());
+            $post = ['task_revision' => (string) $row['revision']];
+            $this->post($test, $post + ['path' => '/other']);
+            $this->post($test, ['task_revision' => '0']);
+            $this->assertNull($query());
+            $this->assertSame(303, $this->post($test, $post)[0]);
+            $command = $query();
+            $this->assertNotNull($command);
+            $this->assertStringContainsString('Ждём подтверждения клиента', $page());
+            $db->exec("UPDATE commands SET status = 'done' WHERE id = ?", [$command['id']]);
+            $result = ['task_id' => $row['id'], 'task_revision' => (int) $row['revision'], 'command_id' => $command['id'],
+                'state' => 'complete', 'selected_files' => 42, 'selected_bytes' => 4096];
+            $publish = fn(array $test) => $db->exec("UPDATE agents SET task_tests = ? WHERE id = ?", [json_encode([$test]), $agent]);
+            $publish(['command_id' => 'other'] + $result);
+            $this->assertStringNotContainsString('Отобрано файлов', $page());
+            $publish(['state' => 'checking', 'selected_files' => null, 'selected_bytes' => null] + $result);
+            $this->assertStringContainsString('Клиент проверяет задание', $page());
+            $publish($result);
+            $this->assertStringContainsString('Отобрано файлов после фильтров — 42', $page());
+            $db->exec('UPDATE agents SET allow_remote_edit = 0 WHERE id = ?', [$agent]);
+            $this->assertStringNotContainsString($test, $page());
+        } finally {
+            $db->exec("DELETE FROM commands WHERE agent_id = ? AND task_id = ? AND kind = 'task.test'", [$agent, $row['id']]);
+            $db->exec('UPDATE agents SET task_tests = ?, task_path_checks = ?, allow_remote_edit = ?, last_heartbeat_at = ? WHERE id = ?',
+                [$row['task_tests'], $row['task_path_checks'], $row['allow_remote_edit'], $row['last_heartbeat_at'], $agent]);
+        }
+    }
+
+    #[Depends('testAgentRegistersAndIsApproved')]
     public function testPathChecksFollowTheTaskRevisionAndEditingRights(): void
     {
         $db = $this->db();
@@ -492,6 +569,15 @@ final class WebTest extends TestCase
 
             $db->exec('UPDATE agents SET allow_remote_edit = 0 WHERE id = ?', [$row['agent_id']]);
             $this->assertStringNotContainsString('/edit#task-destinations', $page());
+            $this->assertStringContainsString('Посмотреть настройки', $page());
+            [, $allTasks] = $this->http('GET', '/tasks');
+            $this->assertStringNotContainsString('/agents/' . $row['agent_id'] . '/tasks/new', $allTasks);
+            $this->assertStringNotContainsString('action="' . $url . '/delete"', $allTasks);
+            $this->assertStringContainsString('href="' . $url . '/edit"', $allTasks, 'settings can still be inspected');
+            [$code, , $headers] = $this->post("$url/disable", ['back' => 'tasks']);
+            $this->assertSame(303, $code);
+            $this->assertStringEndsWith('/tasks', $headers['location']);
+            $this->assertStringContainsString('агент отклонит изменения', $this->http('GET', '/tasks')[1]);
             $report['unresolved_issues'] = 0;
             $publish([$report]);
             $this->assertStringContainsString('Все конфликты учтены сокращением', $page());
@@ -700,6 +786,41 @@ final class WebTest extends TestCase
         $this->assertStringContainsString('1.0.1', $versions);
     }
 
+    #[Depends('testManagementFromTheSite')]
+    public function testDatabaseSourcesAreReadableInTaskSummaryAndEditor(): void
+    {
+        $db = $this->db();
+        $task = $db->one('SELECT id, agent_id, data FROM tasks WHERE deleted = 0 LIMIT 1');
+        $url = "/agents/{$task['agent_id']}/tasks/{$task['id']}";
+        $data = json_decode($task['data'], true);
+        $data['db_servers'] = [
+            ['engine' => 'sqlite', 'host' => 'ignored', 'database_path' => '/db/notes & mails.db', 'all_databases' => true],
+            ['engine' => 'mssql', 'host' => 'server', 'port' => 1433, 'all_databases' => false, 'include' => ['Accounting']],
+            ['engine' => 'firebird', 'host' => '::1', 'port' => 3050, 'database_path' => 'warehouse'],
+            ['engine' => 'oracle', 'host' => 'db', 'port' => 1521, 'service_name' => 'PDB1', 'include' => ['SHOP', 'CRM'],
+             'backup_directory' => '/private/exports', 'directory_object' => 'EXPORTS'],
+            ['engine' => 'mongodb', 'host' => 'local', 'all_databases' => true, 'exclude' => ['test']],
+            ['engine' => 'future_provider', 'host' => 'db://user:secret@example.com'],
+        ];
+        $update = fn(string $json) => $db->exec('UPDATE tasks SET data = ? WHERE agent_id = ? AND id = ?', [$json, $task['agent_id'], $task['id']]);
+        $update(json_encode($data));
+        try {
+            foreach ([$url, "$url/edit"] as $path) {
+                [$status, $page] = $this->http('GET', $path);
+                $this->assertSame(200, $status);
+                $this->assertStringContainsString('SQLite /db/notes &amp; mails.db, Microsoft SQL Server server:1433 (Accounting)', $page);
+                $this->assertStringContainsString('Firebird [::1]:3050 (warehouse)', $page);
+                $this->assertStringContainsString('Oracle Database db:1521/PDB1 (схемы SHOP, CRM)', $page);
+                $this->assertStringContainsString('MongoDB local (все базы, кроме test)', $page);
+                $this->assertStringContainsString('future_provider', $page);
+                $this->assertStringNotContainsString('user:secret', $page);
+                $this->assertStringNotContainsString('/private/exports', $page);
+            }
+        } finally {
+            $update($task['data']);
+        }
+    }
+
     /**
      * CUSTOS releases on (the fake) GitHub: the notices, the program downloaded as an agent package, the site update
      * queued and cancelled, a bad site package refused. The site under test is the development copy, which never
@@ -709,11 +830,11 @@ final class WebTest extends TestCase
     public function testReleasesFromTheSite(): void
     {
         [, $notices] = $this->http('GET', '/notices');
-        $this->assertStringContainsString('Вышла новая версия сайта 9.9.0 (установлена ' . \Custos\App::VERSION . ')', $notices);
+        $this->assertStringContainsString('Доступна версия панели 9.9.0 (установлена ' . \Custos\App::VERSION . ')', $notices);
         $this->assertStringContainsString('Вышла программа CUSTOS 1.2.3.', $notices);
 
         [, $updates] = $this->http('GET', '/updates');
-        $this->assertStringContainsString('Обновить сайт до 9.9.0', $updates);
+        $this->assertStringContainsString('Обновить панель до 9.9.0', $updates);
         $this->assertStringContainsString('https://github.example/releases/server-v9.9.0', $updates);
         $this->assertStringNotContainsString('9.10.0', $updates, 'pre-releases are skipped');
         $this->assertStringContainsString('action="/updates/releases/client"', $updates);
@@ -727,9 +848,13 @@ final class WebTest extends TestCase
         $fixture = TestEnv::dir() . '/telegram/' . $exe;
         $this->assertSame(303, $this->post('/updates/upload', ['package' => new \CURLFile($fixture, 'application/octet-stream', $old)])[0]);
         $form = self::formFields($updates, '/updates/releases/client');
-        $this->assertContains(['include_installers', '1'], $form);
+        $this->assertStringNotContainsString('include_installers', $updates);
+        $this->assertStringNotContainsString('data-package="desktop"', $updates);
+        $this->assertStringContainsString('data-server-download="agent:1.2.3"', $updates);
+        $this->assertStringContainsString('data-server-download="installer:' . $exe . '"', $updates);
         $this->assertStringContainsString('Скачать ZIP 1.2.3', $updates);
-        // Break only the EXE during the default combined download.
+        // An older page can still request the combined download. Break only the EXE.
+        $form[] = ['include_installers', '1'];
         $good = file_get_contents($fixture);
         try {
             file_put_contents($fixture, 'truncated');
@@ -749,14 +874,29 @@ final class WebTest extends TestCase
         $this->assertSame('1.2.3, 1.0.1', $catalog->evaluate('string(//tr[@data-package="agent"]/td[2]/span[@class="catalog-versions"])'));
         $windows = '//tr[@data-package="agent"]';
         $this->assertSame('Назначить 1.2.3', $catalog->evaluate("normalize-space($windows/td[4])"));
-        $this->assertSame('Скачать EXE 1.2.3', $catalog->evaluate("normalize-space($windows/td[2]//button)"));
-        $this->assertStringContainsString('EXE · 1.0.1', $catalog->evaluate("normalize-space($windows/td[2])"));
+        $installers = '//details[@id="new-machines"]//tr[@data-part="installer-client"]';
+        $this->assertSame('Скачать EXE 1.2.3', $catalog->evaluate("normalize-space($installers/td[3]//button)"));
+        $this->assertStringContainsString('EXE · 1.0.1', $catalog->evaluate("normalize-space($installers/td[2])"));
+        $this->assertStringNotContainsString('EXE', $catalog->evaluate("normalize-space($windows)"));
         $this->assertStringContainsString("/install/files/$old", $this->http('GET', '/install')[1]);
 
         // Retry only the installer. Neither downloading nor removing it changes the assigned ZIP.
         $retry = '/updates/installers/client';
-        $this->assertSame(303, $this->http('POST', $retry, self::encode(self::formFields($updates, $retry)))[0]);
+        $ajax = ['X-Custos-Download: 1'];
+        $this->assertSame(400, $this->http('POST', $retry, [], $ajax)[0]);
+        $fields = self::formFields($updates, $retry);
+        [$status, $bad] = $this->http('POST', $retry, self::encode($fields) . '&release_selection=stale', $ajax);
+        $this->assertSame(200, $status);
+        $this->assertFalse(json_decode($bad, true)['ok']);
+        [$status, $answer] = $this->http('POST', $retry, self::encode($fields), $ajax);
+        $this->assertSame(200, $status);
+        $this->assertTrue(json_decode($answer, true)['ok']);
+        $this->assertStringContainsString($exe, json_decode($answer, true)['message']);
+        [, $fresh] = $this->http('GET', '/updates', null, ['X-Custos-Live: 1']);
+        $this->assertStringContainsString('data-saved-file="installer:' . $exe . '"', $fresh);
+        $this->assertStringNotContainsString('action="/updates/installers/client"', $fresh);
         [, $updates] = $this->http('GET', '/updates');
+        $this->assertStringNotContainsString('class="toasts"', $updates, 'an asynchronous result is not replayed after F5');
         $this->assertStringNotContainsString('action="/updates/installers/client"', $updates);
         $this->assertStringNotContainsString('action="/updates/releases/client"', $updates);
         $this->assertStringContainsString('EXE · 1.2.3, 1.0.1', $updates);
@@ -768,15 +908,22 @@ final class WebTest extends TestCase
         $this->assertSame(303, $this->post('/updates/installers/delete', ['file' => $old])[0]);
         $this->assertSame('1.0.1', $this->db()->value("SELECT version FROM agent_updates WHERE kind = 'agent' AND is_current = 1"));
 
-        $this->assertSame(303, $this->post('/updates/releases/linux', ['release_selection' => 'stable:1.2.3:stable'])[0]);
+        $this->assertSame(303, $this->post('/updates/installers/delete', ['file' => 'unknown', 'return_to_saved' => '1'])[0]);
+        $linux = '/updates/releases/linux';
+        [$status, $answer] = $this->http('POST', $linux, self::encode(self::formFields($updates, $linux)), $ajax);
+        $this->assertSame(200, $status);
+        $this->assertTrue(json_decode($answer, true)['ok']);
+        $this->assertStringContainsString('1.2.3', json_decode($answer, true)['message']);
         [, $updates] = $this->http('GET', '/updates');
+        $this->assertStringContainsString('class="toasts"', $updates, 'another form keeps its flash message');
+        $this->assertStringContainsString('data-saved-file="linux:1.2.3"', $updates);
         $this->assertStringNotContainsString('action="/updates/releases/linux"', $updates, 'the Linux package is on the server now');
         $this->assertStringContainsString('Будет установлена версия 1.2.3, самая новая на сайте', $this->http('GET', '/install?tab=linux')[1]);
         $this->assertSame(303, $this->post('/updates/linux/1.2.3/delete', [])[0]);
 
         [$status] = $this->post('/updates/releases/check', []);
         $this->assertSame(303, $status);
-        $this->assertStringContainsString('Вышла версия сайта 9.9.0.', $this->http('GET', '/updates')[1]);
+        $this->assertStringContainsString('Вышла версия панели 9.9.0.', $this->http('GET', '/updates')[1]);
 
         // Queued, shown, and taken back before any cron pass could run it.
         [$status] = $this->post('/updates/site/install', ['release_selection' => 'stable:9.9.0:stable']);
@@ -784,12 +931,12 @@ final class WebTest extends TestCase
         [, $updates] = $this->http('GET', '/updates');
         $this->assertStringContainsString('Обновление до 9.9.0 начнётся в течение минуты.', $updates);
         $this->assertStringContainsString('Обновление до 9.9.0 ждёт запуска', $updates);
-        $this->assertStringNotContainsString('Обновить сайт до 9.9.0', $updates, 'one update at a time');
+        $this->assertStringNotContainsString('Обновить панель до 9.9.0', $updates, 'one update at a time');
         [$status] = $this->post('/updates/site/cancel', []);
         $this->assertSame(303, $status);
         [, $updates] = $this->http('GET', '/updates');
         $this->assertStringContainsString('Обновление до 9.9.0 отменено', $updates);
-        $this->assertStringContainsString('Обновить сайт до 9.9.0', $updates);
+        $this->assertStringContainsString('Обновить панель до 9.9.0', $updates);
         [, $audit] = $this->http('GET', '/audit');
         $this->assertStringContainsString('запрошено обновление сайта', $audit);
         $this->assertStringContainsString('отменено обновление сайта', $audit);
@@ -810,7 +957,7 @@ final class WebTest extends TestCase
         try {
             [$status, $page, $headers] = $this->http('GET', '/agents');
             $this->assertSame(503, $status);
-            $this->assertStringContainsString('Сайт обновляется до версии 9.9.0', $page);
+            $this->assertStringContainsString('Панель обновляется до версии 9.9.0', $page);
             $this->assertSame('1', $headers['x-custos-maintenance'] ?? null);
             $this->assertSame('30', $headers['retry-after'] ?? null);
             [$status, $json] = $this->http('POST', '/api/v1/heartbeat', '{}');
@@ -908,8 +1055,11 @@ final class WebTest extends TestCase
         $this->assertSame(0, $code, $output);
         [, $updates] = $this->http('GET', '/updates');
         $this->assertStringContainsString('Выбран стабильный канал выпусков GitHub.', $updates);
-        $this->assertStringContainsString('Обновить сайт до 9.9.0', $updates);
-        $this->assertStringNotContainsString('action="/updates/releases/linux"', $updates, 'do not offer a downgrade');
+        $this->assertStringContainsString('Обновить панель до 9.9.0', $updates);
+        $this->assertStringContainsString('action="/updates/releases/linux"', $updates, 'a stored but unassigned preview does not hide the stable ZIP');
+        $this->assertStringNotContainsString('action="/updates/linux/1.2.5/current"', explode('id="saved-files"', $updates)[0]);
+        $this->assertSame(303, $this->post('/updates/linux/1.2.5/current', [])[0]);
+        $this->assertStringNotContainsString('action="/updates/releases/linux"', $this->http('GET', '/updates')[1], 'do not offer a downgrade');
         $this->assertStringNotContainsString('action="/updates/releases/macos"', $updates);
         $this->assertStringNotContainsString('action="/updates/releases/legacy"', $updates);
         $this->assertSame(303, $this->post('/updates/releases/linux', ['release_selection' => 'preview:1.2.5:preview'])[0]);
@@ -1002,9 +1152,18 @@ final class WebTest extends TestCase
         $db->exec('UPDATE runs SET db_dumps = ? WHERE id = ?', [json_encode([
             ['engine' => 'mariadb', 'name' => 'shop', 'bytes' => 2048, 'ok' => true, 'error' => null],
             ['engine' => 'postgresql', 'name' => 'crm', 'bytes' => null, 'ok' => false, 'error' => 'connection refused'],
+            ['engine' => 'mssql', 'name' => 'accounting', 'ok' => true],
+            ['engine' => 'oracle', 'name' => 'SHOP', 'ok' => true],
+            ['engine' => 'sqlite', 'name' => 'notes.db', 'ok' => true],
+            ['engine' => 'firebird', 'name' => 'warehouse', 'ok' => true],
+            ['engine' => 'mongodb', 'name' => 'posts', 'ok' => false, 'error' => 'connection refused'],
+            ['engine' => 'future_provider', 'name' => 'app', 'ok' => true],
         ]), $runId]);
         [, $run] = $this->http('GET', "/runs/$runId");
-        $this->assertStringContainsString('Дампы баз данных', $run);
+        $this->assertStringContainsString('Резервные копии баз данных', $run);
+        foreach (['MariaDB', 'PostgreSQL', 'Microsoft SQL Server', 'Oracle Database', 'SQLite', 'Firebird', 'MongoDB', 'future_provider'] as $label) {
+            $this->assertStringContainsString("<td>$label</td>", $run);
+        }
         $this->assertStringContainsString('connection refused', $run);
 
         // A historical run belongs to the task revision it used, even if the destination ID was kept.
@@ -1031,6 +1190,7 @@ final class WebTest extends TestCase
         [, $home, $headers] = $this->http('GET', '/');
         $this->assertStringContainsString('<html lang="en" data-theme="dark"', $home);
         $this->assertSame('en', $headers['content-language']);
+        $this->assertStringContainsString('CUSTOS Control Panel', $home);
         $this->assertStringContainsString('Results for 30 days', $home);
         $this->assertMatchesRegularExpression('/name="theme" value="dark" aria-pressed="true"/', $home);
         // The colour scheme: a form sends only it, the theme and language stay; an unknown one is the base scheme.
@@ -1132,6 +1292,11 @@ final class WebTest extends TestCase
         $this->assertSame(200, $status);
         $this->assertStringNotContainsString('value="gdrive"', $editor, 'no cloud drives offered');
         $this->assertStringContainsString('value="sftp"', $editor);
+        $copy = \Custos\Domain\TaskForm::defaults();
+        $copy['db_servers'] = [['engine' => 'sqlite', 'database_path' => 'C:\\Data\\notes.db']];
+        [$status] = $this->post("$agentUrl/tasks/new", ['_base' => TasksController::encodeBase($copy)]);
+        $this->assertSame(303, $status);
+        $this->assertStringContainsString('CUSTOS Legacy поддерживает только MySQL, MariaDB и PostgreSQL.', $this->http('GET', $agentUrl)[1]);
         [, $standard] = $this->http('GET', '/agents');
         $this->assertSame(1, preg_match('#href="(/agents/[0-9a-f-]{36})"[^>]*>WEB-PC-01<#', $standard, $other), $standard);
         $this->assertStringContainsString('value="gdrive"', $this->http('GET', "$other[1]/tasks/new")[1], 'the standard machine has them');
@@ -1284,16 +1449,16 @@ final class WebTest extends TestCase
         file_put_contents("$bin/id", "#!/bin/sh\n[ \"\$1\" = -u ] && echo 0 || exec /usr/bin/id \"\$@\"\n");
         file_put_contents("$bin/curl", "#!/bin/bash\nargs=()\nfor a in \"\$@\"; do\n"
             . "  [[ \$a != http://*.tar.gz ]] || exit 22\n"  // A static-file rule in nginx keeps these URLs out of PHP.
-            . "  args+=(\"\${a/http:\\/\\/custos.test/\$TEST_SITE}\")\ndone\n"
+            . "  args+=(\"\${a/http*:\\/\\/custos.test/\$TEST_SITE}\")\ndone\n"
             . "\"\$REAL_CURL\" --noproxy '*' \"\${args[@]}\" || exit \$?\n"
             . "[ -z \"\${DAMAGE:-}\" ] || for a in \"\$@\"; do [ \"\$prev\" = -o ] && printf x >> \"\$a\"; prev=\$a; done\n");
         chmod("$bin/id", 0755);
         chmod("$bin/curl", 0755);
         file_put_contents("$bin/script.sh", $script);
         $log = TestEnv::dir() . '/install-args.txt';
-        $run = function (array $env) use ($bin, $log): array {
+        $run = function (array $env, array $args = []) use ($bin, $log): array {
             @unlink($log);
-            $process = proc_open(['bash', "$bin/script.sh"], [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => ['redirect', 1]], $pipes, $bin, $env + [
+            $process = proc_open(['bash', "$bin/script.sh", ...$args], [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => ['redirect', 1]], $pipes, $bin, $env + [
                 'PATH' => "$bin:" . getenv('PATH'), 'REAL_CURL' => trim((string) shell_exec('command -v curl')), 'TEST_SITE' => self::$base,
                 'CUSTOS_FAKE_INSTALL_LOG' => $log, 'LANG' => 'C', 'HOME' => $bin,
             ]);
@@ -1318,8 +1483,41 @@ final class WebTest extends TestCase
         $this->assertStringContainsString('the downloaded program is damaged', $output);
         $this->assertFileDoesNotExist($log, 'a damaged program is never run');
 
+        // Upgrade the panel first. Even on HTTPS the old ZIP must keep working without workspace flags.
+        $https = new \Custos\App(\Custos\Infra\Config::fromArray(['url' => 'https://custos.test'] + TestEnv::config(), dirname(__DIR__, 2)));
+        $request = new Request('GET', '/install?tab=linux', https: true, query: ['tab' => 'linux']);
+        $controller = new InstallController($https, $request, null, new View($https, $request, null));
+        $old = $controller->index()->content();
+        $this->assertStringContainsString('id="install-curl"', $old);
+        $this->assertStringContainsString('id="install-wget"', $old);
+        $this->assertStringContainsString($https->lang()->get('workspace.install_update'), $old);
+        $this->assertStringNotContainsString('id="install-workspace"', $old);
+        $this->assertStringNotContainsString('--workspace-', $old);
+        file_put_contents("$bin/script.sh", $https->install()->script());
+        [$exit, $output] = $run([], ['--workspace-off']);
+        $this->assertSame(1, $exit);
+        $this->assertStringContainsString('the selected Linux package', $output);
+        $this->assertFileDoesNotExist($log, 'a stale command cannot accidentally install without revoking access');
+
+        $next = TestEnv::dir() . '/custos-linux-1.0.2.zip';
+        [$code, $output] = self::php(['tools/make-update-package.php', '--version=1.0.2', '--edition=linux', '--workspace-install=1', '--out=' . $next]);
+        $this->assertSame(0, $code, $output);
+        $https->packages()->addAgent($next, 'admin');
+        $supported = $controller->index()->content();
+        $this->assertStringContainsString('id="install-workspace"', $supported);
+        $this->assertStringContainsString('--workspace-root', $supported);
+        $this->assertStringNotContainsString('id="install-workspace"', $this->http('GET', '/install?tab=linux')[1], 'still hidden over HTTP');
+        file_put_contents("$bin/script.sh", $https->install()->script());
+        foreach ([['--workspace-root', "/srv/it's here", '--workspace-helper', '--workspace-database', '--workspace-cloud'], ['--workspace-off']] as $flags) {
+            [$exit, $output] = $run([], $flags);
+            $this->assertSame(0, $exit, $output);
+            $this->assertSame($flags, array_slice(file($log, FILE_IGNORE_NEW_LINES), 3));
+        }
+
         // Current: the page says so. The Linux server registers, is approved and sends its snapshots.
         $this->assertSame(303, $this->post('/updates/linux/1.0.1/current', [])[0]);
+        $this->assertStringNotContainsString('id="install-workspace"', $controller->index()->content(), 'current beats the newer stored ZIP');
+        $this->assertTrue($https->packages()->delete('linux', '1.0.2'));
         $this->assertStringContainsString('Будет установлена версия 1.0.1, текущая для Linux', $this->http('GET', '/install?tab=linux')[1]);
         [$exit, $output] = $this->fakeAgent(['--name=WEB-SRV', '--linux', '--connect=' . $this->connectionString(), '--result=success', '--skip-schedule']);
         $this->assertSame(0, $exit, $output);
@@ -1435,8 +1633,11 @@ final class WebTest extends TestCase
         $this->assertSame(200, $config->status, $config->body);
         $this->assertSame(404, $this->http('GET', $url)[0]);
         $this->assertStringNotContainsString($url, $this->http('GET', $taskUrl)[1]);
+        $this->assertStringNotContainsString($url, $this->http('GET', '/tasks')[1]);
         $this->assertSame(200, $heartbeat()->status);
         $this->assertStringContainsString($url, $this->http('GET', $taskUrl)[1]);
+        $this->assertStringContainsString($url, $this->http('GET', '/tasks')[1]);
+        $this->assertStringContainsString("href=\"/agents/$agent/tasks/$otherTask\"", $this->http('GET', $taskUrl)[1]);
         $this->assertSame(303, $this->anonymous('GET', $url)[0]);
         $this->assertSame(400, $this->http('POST', "$url/list", [])[0]);
         $this->assertSame(303, $this->post("$url/list", [])[0]);
@@ -1581,7 +1782,7 @@ final class WebTest extends TestCase
         $db->exec("UPDATE agent_updates SET is_current = 0 WHERE kind = 'linux'");
         $this->assertSame(303, $submit(['target' => 'group', 'group_id' => (string) $group, 'agent_ids' => $fixtures])[0]);
         $this->assertSame([$ids['agent']], array_keys($queued()), 'group selection ignores submitted checkboxes and skips an edition with no current package');
-        $this->assertStringContainsString('Нет текущего пакета для редакции машины: 1.', $this->http('GET', '/updates')[1]);
+        $this->assertStringContainsString('Нет подходящего пакета для раздачи. Пропущено машин · 1.', $this->http('GET', '/updates')[1]);
         $clear();
 
         $this->assertSame(303, $this->post('/updates/linux/1.0.1/current', [])[0]);
@@ -1647,7 +1848,10 @@ final class WebTest extends TestCase
         $exe = 'CUSTOS-Setup-1.2.3.exe';
         $deb = 'custos-desktop_1.2.3_amd64.deb';
         $this->assertSame(404, $this->http('GET', "/install/files/$exe")[0]);
-        $this->post('/updates/installers/client', ['release_selection' => 'stale']);
+        $this->assertStringContainsString('/updates?installers=1#new-machines', $this->http('GET', '/install')[1]);
+        [, , $headers] = $this->post('/updates/installers/client', ['release_selection' => 'stale']);
+        $this->assertSame('/updates?installers=1#new-machines', $headers['location'] ?? null);
+        $this->assertStringContainsString('id="new-machines" open', $this->http('GET', '/updates?installers=1')[1]);
         $this->assertSame(404, $this->http('GET', "/install/files/$exe")[0]);
         $this->post('/updates/releases/client', $selection + ['include_installers' => '1']);
         $arm = 'custos-desktop_1.2.3_arm64.deb';
@@ -1784,6 +1988,220 @@ final class WebTest extends TestCase
         [, $page] = $this->http('GET', $form);
         $this->assertStringContainsString('option value="overview_fleet" selected', $page);
         $this->assertStringContainsString('name="wall_interval_seconds" value="300"', $page);
+    }
+
+    #[Depends('testLogin')]
+    public function testProtectedApplicationIsReadOnlyAndRechecksOnlyThePlanOnScreen(): void
+    {
+        $client = new AgentClient(self::$base, TestEnv::agentKey(30));
+        $code = explode('#', $this->connectionString(), 2)[1];
+        $info = ['edition' => 'linux', 'application_version' => 1, 'agent_version' => '2.0.0', 'time_zone' => 'UTC'];
+        $this->assertTrue($client->register($code, $info + ['hostname' => 'APP-LINUX', 'machine_guid' => Crypto::uuid4(), 'os' => 'Linux'])['ok']);
+        $agent = $client->agentId;
+        $task = Crypto::uuid4();
+        $dest = Crypto::uuid4();
+        $plan = str_repeat('D4', 32);
+        $url = "/agents/$agent/tasks/$task";
+        $this->assertSame(303, $this->post("/agents/$agent/approve", [])[0]);
+        $definition = ['id' => $task, 'name' => 'Mail fixture', 'enabled' => true, 'revision' => 2, 'backup_type' => 'full',
+            'schedule' => ['type' => 'daily', 'times' => ['07:00']], 'destinations' => [],
+            'application' => ['version' => 1, 'kind' => 'dovecot', 'plan_id' => $plan]];
+        $config = $client->call('POST', 'agent/config', ['config_revision' => 2, 'settings' => ['allow_remote_edit' => true], 'tasks' => [$definition]]);
+        $this->assertSame(200, $config->status, $config->body);
+        $report = ['task_id' => $task, 'task_revision' => 2, 'plan_id' => $plan, 'remote' => true,
+            'readiness' => 'blocked', 'reason' => 'plan_changed', 'checked_at' => '2026-10-12T10:00:00Z',
+            'destinations' => [['destination_id' => $dest, 'state' => 'incomplete', 'checked_at' => '2026-10-11T09:00:00Z',
+                'verified_at' => '2026-10-10T08:00:00Z', 'run_id' => Crypto::uuid4(), 'verified_run_id' => Crypto::uuid4()]]];
+        $beat = fn(array $change = []) => $client->call('POST', 'agent/heartbeat', $info + [
+            'config_revision' => 2, 'state' => 'idle', 'remote_restore' => true, 'application_checks' => [$change + $report]]);
+        $this->assertSame(200, $beat()->status);
+        foreach ([$url, "/agents/$agent", '/tasks'] as $path) {
+            [$status, $page] = $this->http('GET', $path);
+            $this->assertSame(200, $status);
+            $this->assertStringContainsString('Dovecot', $page);
+            foreach (['edit', 'delete', 'disable', 'run', 'backup-restore'] as $action) {
+                $this->assertStringNotContainsString("$url/$action", $page);
+            }
+        }
+        [, $page] = $this->http('GET', $url);
+        foreach (["$url/analyze", $dest, $plan, '12.10.2026', '11.10.2026', '10.10.2026'] as $field) {
+            $this->assertStringContainsString($field, $page);
+        }
+        foreach (["$url/edit", "/agents/$agent/tasks/new?from=$task", "/templates/new?agent=$agent&task=$task"] as $path) {
+            $this->assertSame(303, $this->http('GET', $path)[0]);
+        }
+        $this->assertSame(404, $this->http('GET', "$url/backup-restore")[0]);
+        foreach (['delete', 'disable', 'enable', 'edit', 'versions/2/restore'] as $action) {
+            $this->assertSame(303, $this->post("$url/$action", [])[0]);
+        }
+        $fields = ['task_revision' => '2', 'plan_id' => $plan];
+        $this->assertSame(400, $this->http('POST', "$url/analyze", $fields)[0]);
+        $this->post("$url/run", $fields);
+        foreach ([['task_revision' => '1'], ['plan_id' => str_repeat('F', 64)], ['path' => '/private/root']] as $invalid) {
+            $this->post("$url/analyze", $invalid + $fields);
+        }
+        $this->assertSame([], $beat()->data()['commands']);
+        $this->assertSame(303, $this->post("$url/analyze", $fields)[0]);
+        $this->post("$url/analyze", $fields);
+        $commands = $beat()->data()['commands'];
+        $this->assertCount(1, $commands);
+        $this->assertSame('application.analyze', $commands[0]['kind']);
+        $this->assertSame(['task_id' => $task, 'task_revision' => 2, 'plan_id' => $plan], $commands[0]['payload']);
+        $this->assertSame(200, $beat(['remote' => false])->status);
+        $this->assertStringNotContainsString("$url/analyze", $this->http('GET', $url)[1]);
+        $ready = ['readiness' => 'ready', 'reason' => null];
+        $this->assertSame(200, $beat($ready)->status);
+        $this->assertStringContainsString("$url/run", $this->http('GET', $url)[1]);
+        $this->assertStringContainsString("$url/run", $this->http('GET', '/tasks')[1]);
+        [$code, , $headers] = $this->post("$url/run", $fields + ['back' => 'tasks']);
+        $this->assertSame(303, $code);
+        $this->assertStringEndsWith('/tasks', $headers['location']);
+        $run = $beat($ready)->data()['commands'][0];
+        $this->assertSame('task.run', $run['kind']);
+        $this->assertSame($commands[0]['payload'], $run['payload']);
+
+        // Even a client that mistakenly includes private fields must not publish the application's logs.
+        $runId = Crypto::uuid4();
+        $start = ['run_id' => $runId, 'task_id' => $task, 'task_revision' => 2, 'backup_type' => 'full', 'trigger' => 'remote',
+            'started_at' => '2026-10-12T10:00:00Z'];
+        $this->assertSame(200, $client->call('POST', 'agent/runs/start', $start)->status);
+        $this->assertSame(200, $client->call('POST', 'agent/runs/progress', [
+            'run_id' => $runId, 'phase' => 'copy', 'current_file' => '/private/filename',
+        ])->status);
+        $this->assertNull($this->db()->value('SELECT current_file FROM run_progress WHERE run_id = ?', [$runId]));
+        $log = ['log_gz_b64' => base64_encode(gzencode('/private/log'))];
+        $finish = $client->call('POST', 'agent/runs/finish', $start + $log + [
+            'status' => 'error', 'finished_at' => '2026-10-12T10:00:10Z', 'files_processed' => 77, 'errors' => 1,
+            'error_message' => '/private/error', 'log_tail' => '/private/tail', 'databases' => [['name' => '/private/database']],
+            'destinations' => [['destination_id' => $dest, 'status' => 'error', 'set_name' => '/private/set', 'error' => '/private/error']],
+            'verify' => ['performed' => true, 'ok' => false, 'scope' => 'stored', 'sets_checked' => 2, 'failed_sets' => ['/private/set']],
+            'retention' => ['deleted_sets' => 0, 'extra' => '/private/retention'],
+        ]);
+        $this->assertSame(200, $finish->status, $finish->body);
+        $stored = $this->db()->one('SELECT r.*, d.error, d.set_name FROM runs r JOIN run_destinations d ON d.run_id = r.id WHERE r.id = ?', [$runId]);
+        $this->assertSame(77, (int) $stored['files_processed']);
+        $this->assertSame('stored', json_decode($stored['verify'], true)['scope']);
+        $this->assertStringNotContainsString('/private/', json_encode($stored, JSON_UNESCAPED_SLASHES));
+        $this->assertSame(400, $client->call('POST', "agent/runs/$runId/log", $log)->status);
+        $this->assertNull($this->db()->value('SELECT run_id FROM run_logs WHERE run_id = ?', [$runId]));
+        $this->assertStringNotContainsString("/runs/$runId/fetch-log", $this->http('GET', "/runs/$runId")[1]);
+        $this->assertSame(303, $this->post("/runs/$runId/fetch-log", [])[0]);
+        $this->assertSame(0, (int) $this->db()->value("SELECT COUNT(*) FROM commands WHERE kind='log.fetch' AND agent_id=?", [$agent]));
+    }
+
+    #[Depends('testLogin')]
+    public function testCarbonioExplainsTheLimitsOfVerificationAndHasNoControlsEvenWhileRunning(): void
+    {
+        $client = new AgentClient(self::$base, TestEnv::agentKey(31));
+        $info = ['edition' => 'linux', 'application_version' => 1, 'agent_version' => '2.0.0', 'time_zone' => 'UTC'];
+        $this->assertTrue($client->register(explode('#', $this->connectionString(), 2)[1],
+            $info + ['hostname' => 'MAIL-LAB', 'machine_guid' => Crypto::uuid4(), 'os' => 'Linux'])['ok']);
+        $agent = $client->agentId;
+        $task = Crypto::uuid4();
+        $dest = Crypto::uuid4();
+        $plan = str_repeat('C4', 32);
+        $url = "/agents/$agent/tasks/$task";
+        $this->assertSame(303, $this->post("/agents/$agent/approve", [])[0]);
+        $config = $client->call('POST', 'agent/config', ['config_revision' => 1, 'settings' => ['allow_remote_edit' => true],
+            'tasks' => [['id' => $task, 'name' => 'Mail pilot', 'enabled' => true, 'revision' => 1, 'backup_type' => 'full',
+                'application' => ['version' => 1, 'kind' => 'carbonio', 'plan_id' => $plan]]]]);
+        $this->assertSame(200, $config->status, $config->body);
+        $run = ['run_id' => Crypto::uuid4(), 'task_id' => $task];
+        foreach (['idle', 'running', 'paused'] as $state) {
+            $beat = $client->call('POST', 'agent/heartbeat', $info + [
+                'config_revision' => 1, 'state' => $state, 'running' => $state === 'idle' ? null : $run,
+                'application_checks' => [['task_id' => $task, 'task_revision' => 1, 'plan_id' => $plan, 'remote' => true,
+                    'readiness' => 'ready', 'destinations' => [['destination_id' => $dest, 'state' => 'verified']]]],
+            ]);
+            $this->assertSame(200, $beat->status, $beat->body);
+            foreach ([$url, "/agents/$agent", '/tasks'] as $path) {
+                [$status, $page] = $this->http('GET', $path);
+                $this->assertSame(200, $status);
+                $this->assertStringContainsString('Carbonio CE', $page);
+                foreach (['edit', 'delete', 'run', 'analyze', 'pause', 'resume', 'stop', 'backup-restore'] as $action) {
+                    $this->assertStringNotContainsString("$url/$action", $page);
+                }
+                if ($path === $url) {
+                    $this->assertStringContainsString($dest, $page);
+                    $this->assertStringContainsString('изолированном стенде', $page);
+                    $this->assertStringNotContainsString('Для удалённой проверки включите', $page);
+                }
+            }
+        }
+    }
+
+    #[Depends('testLogin')]
+    public function testProfileCaptureAndHistoryAreVisibleWithoutCommandsOrPrivateData(): void
+    {
+        $client = new AgentClient(self::$base, TestEnv::agentKey(32));
+        $info = ['edition' => 'linux', 'application_version' => 1, 'agent_version' => '2.0.0', 'time_zone' => 'UTC'];
+        $this->assertTrue($client->register(explode('#', $this->connectionString(), 2)[1],
+            $info + ['hostname' => 'PROFILE-LAB', 'machine_guid' => Crypto::uuid4(), 'os' => 'Linux'])['ok']);
+        $agent = $client->agentId;
+        $this->assertSame(303, $this->post("/agents/$agent/approve", [])[0]);
+        $plan = str_repeat('56', 32);
+        $logical = ['id' => Crypto::uuid4(), 'name' => 'Office', 'enabled' => true, 'revision' => 2, 'backup_type' => 'full',
+            'application' => ['kind' => 'office-example', 'version' => 2, 'plan_id' => $plan,
+                'capture' => 'logical', 'credential_id' => 'PRIVATE_MARKER'],
+            'destinations' => [['id' => Crypto::uuid4(), 'path' => '/PRIVATE_MARKER']]];
+        $physical = ['id' => Crypto::uuid4(), 'name' => 'Storage', 'application' => [
+            'kind' => 'storage-2', 'version' => 2, 'plan_id' => $plan, 'capture' => 'lvm']] + $logical;
+        $config = $client->call('POST', 'agent/config', ['config_revision' => 2, 'settings' => ['allow_remote_edit' => true],
+            'tasks' => [$logical, $physical], 'overwritten' => [['revision' => 1] + $logical]]);
+        $this->assertSame(200, $config->status, $config->body);
+        $report = ['task_revision' => 2, 'plan_id' => $plan, 'remote' => true, 'readiness' => 'ready',
+            'destinations' => [['destination_id' => Crypto::uuid4(), 'state' => 'verified', 'path' => '/PRIVATE_MARKER']]];
+        $beat = fn() => $client->call('POST', 'agent/heartbeat', $info + [
+            'config_revision' => 2, 'state' => 'idle', 'application_checks' => [
+                ['task_id' => $logical['id']] + $report,
+                ['task_id' => $physical['id'], 'readiness' => 'blocked', 'reason' => 'storage'] + $report,
+            ]]);
+        $this->assertSame(200, $beat()->status);
+        $url = "/agents/$agent/tasks/" . $logical['id'];
+        $physicalUrl = "/agents/$agent/tasks/" . $physical['id'];
+        foreach ([$url, $physicalUrl, "/agents/$agent", '/tasks', "$url/versions?rev=1"] as $path) {
+            [$status, $page] = $this->http('GET', $path);
+            $this->assertSame(200, $status);
+            $this->assertStringNotContainsString('PRIVATE_MARKER', $page);
+            $this->assertStringNotContainsString('Для удалённой проверки включите', $page);
+            $this->assertStringNotContainsString("$url/versions/1/restore", $page);
+            if ($path !== $physicalUrl) {
+                $this->assertStringContainsString('office-example · Логическая копия', $page);
+            }
+            if ($path === $physicalUrl) {
+                $this->assertStringContainsString('storage-2 · Снимок LVM', $page);
+                $this->assertStringContainsString('Проверьте доступность хранилища', $page);
+            }
+            if ($path === $url || $path === $physicalUrl) {
+                $this->assertStringContainsString('только для просмотра', $page);
+                $this->assertStringContainsString($report['destinations'][0]['destination_id'], $page);
+            }
+            foreach (['edit', 'delete', 'run', 'analyze', 'pause', 'resume', 'stop', 'backup-restore'] as $action) {
+                $this->assertStringNotContainsString("$url/$action", $page);
+                $this->assertStringNotContainsString("$physicalUrl/$action", $page);
+            }
+        }
+        foreach (['versions/1/restore', 'run', 'analyze', 'stop'] as $action) {
+            $this->assertSame(303, $this->post("$url/$action", ['task_revision' => '2', 'plan_id' => $plan])[0]);
+        }
+        $this->assertSame([], $beat()->data()['commands']);
+    }
+
+    #[Depends('testLogin')]
+    public function testBellCapsOnlyTheDisplayedCount(): void
+    {
+        $this->post('/notices/read', []);
+        $notices = new \Custos\Domain\Notices($this->db());
+        for ($i = 0; $i < 110; $i++) {
+            $notices->add('site.updated', null, null, ['from' => '1.0', 'to' => '1.1']);
+        }
+        $this->assertMatchesRegularExpression('/data-bell="110" data-error="0"[^>]*>99\+<\/span>/', $this->http('GET', '/')[1]);
+        $notices->add('site.update_failed', null, null, ['to' => '1.2']);
+        $live = json_decode($this->http('GET', '/dashboard/live')[1], true);
+        $this->assertSame(111, $live['bell']);
+        $this->assertTrue($live['bellError']);
+        $this->post('/notices/read', []);
+        $this->assertStringContainsString('data-bell="0" data-error="0" aria-hidden="true" hidden', $this->http('GET', '/')[1]);
     }
 
     /** POST with the CSRF token of the current session. */

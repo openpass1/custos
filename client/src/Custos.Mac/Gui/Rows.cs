@@ -169,6 +169,10 @@ internal sealed partial class CardModel : StateItem
 
     public bool HasError => Error is not null;
 
+    public bool CanMigrateSnapshot { get; init; }
+
+    public bool CanReviewSnapshot { get; init; }
+
     public required IReadOnlyList<CardRow> Rows { get; init; }
 
     public bool ShowProgress { get => _showProgress; set => Set(ref _showProgress, value); }

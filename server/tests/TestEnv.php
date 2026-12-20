@@ -107,7 +107,7 @@ final class TestEnv
             foreach ($headers as $name => $value) {
                 $lower[strtolower($name)] = (string) $value;
             }
-            $response = $app->handle(new Request($method, $uri, $lower, $ip, body: $body));
+            $response = $app->handle(new Request($method, $uri, $lower, $ip, https: ($parts['scheme'] ?? null) === 'https', body: $body));
             $responseHeaders = [];
             foreach ($response->headers as $name => $value) {
                 $responseHeaders[strtolower($name)] = $value;

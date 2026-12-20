@@ -4,6 +4,7 @@ using Avalonia.Platform.Storage;
 using Custos.Core;
 using Custos.Core.Ipc;
 using Custos.Core.Model;
+using Custos.Core.Text;
 using Custos.Core.Transfer;
 using Custos.Gui;
 
@@ -66,9 +67,71 @@ internal sealed class MainActions(MainWindow window, MainViewModel vm)
 
     public Task EditAsync() => EditAsync(null);
 
+    public async Task CreateApplicationAsync()
+    {
+        if (vm.CanPlanApplication && await Monitor.EnsureUnlockedAsync())
+        {
+            await PlanApplicationAsync(null);
+        }
+    }
+
+    private async Task PlanApplicationAsync(string? taskId)
+    {
+        if (!vm.CanPlanApplication)
+        {
+            return;
+        }
+        bool presets = taskId is null && Monitor.Snapshot?.ApplicationPresetSupported == true;
+        var dialog = new ApplicationWizardDialog(taskId, request => Monitor.RequestAsync(ApplicationWizardRequest.Method,
+            request, ApplicationWizardJson.Default.ApplicationWizardRequest, ApplicationWizardJson.Default.ApplicationWizardResult,
+            TimeSpan.FromMinutes(2)), template => Monitor.Snapshot?.Tasks.FirstOrDefault(t =>
+                t.Id == template.Id && t.Revision == template.Revision) is { } basis
+                    ? TaskDescriber.ScheduleWithCatchUp(basis.Schedule) : null,
+            presets ? new EditorContext(Monitor) : null,
+            presets ? request => Monitor.RequestAsync(ApplicationPresetRequest.Method, request,
+                ApplicationPresetJson.Default.ApplicationPresetRequest, ApplicationPresetJson.Default.ApplicationPresetResult,
+                TimeSpan.FromMinutes(1)) : null);
+        if (await dialog.ShowAsync(window, Monitor) && dialog.SavedId is { } id)
+        {
+            vm.SelectWhenShown(id);
+            vm.Snack(Strings.Format(DesktopStrings.ApplicationSaved, Strings.ToolRun));
+        }
+    }
+
     public Task ConfigurePathsAsync() => EditAsync(Strings.PageDestinations);
 
     public Task ConfigureArchiveAsync() => EditAsync(Strings.PageArchive);
+
+    public async Task MigrateSnapshotAsync()
+    {
+        if (vm.Card is not { CanMigrateSnapshot: true } card || !vm.CanEditOne || !await Monitor.EnsureUnlockedAsync()
+            || Monitor.Snapshot?.Tasks.FirstOrDefault(t => Describe.SameId(t.Id, card.TaskId)) is not
+                { Sources: [{ Kind: SourceKinds.Ssh, SnapshotGrantId: null } bash] } old)
+        {
+            return;
+        }
+        if (await SnapshotSourceDialog.OpenAsync(window, Monitor, bash) is not { Source: { } source })
+        {
+            return;
+        }
+
+        var draft = SnapshotWorkspace.Draft(vm.UniqueName(Strings.Format(DesktopStrings.SnapshotDraft, old.Name)), source);
+        var editor = new EditorModel(Monitor, draft, isNew: true);
+        editor.Open(Strings.PageDestinations);
+        await OpenEditorAsync(editor);
+    }
+
+    public async Task ReviewSnapshotAsync()
+    {
+        if (vm.Card is not { CanReviewSnapshot: true } card || !vm.CanEditOne || !await Monitor.EnsureUnlockedAsync()
+            || Monitor.Snapshot?.Tasks.FirstOrDefault(t => Describe.SameId(t.Id, card.TaskId)) is not
+                { Sources: [{ SnapshotGrantId: not null }] } task)
+        {
+            return;
+        }
+
+        await SnapshotWorkspace.RetryAsync(window, Monitor, task, vm.Snack);
+    }
 
     private async Task EditAsync(string? page)
     {
@@ -91,6 +154,14 @@ internal sealed class MainActions(MainWindow window, MainViewModel vm)
         // Keep the task that was selected when the editor was requested, updating its revision after unlock.
         if (Monitor.Snapshot?.Tasks.FirstOrDefault(t => Describe.SameId(t.Id, task.Id)) is { } current)
         {
+            if (current.Application is { } application)
+            {
+                if (ApplicationPolicy.IsLogical(application))
+                {
+                    await PlanApplicationAsync(current.Id);
+                }
+                return;
+            }
             var editor = new EditorModel(Monitor, current, isNew: false, vm.IsDemo);
             if (page is not null)
             {
@@ -104,12 +175,12 @@ internal sealed class MainActions(MainWindow window, MainViewModel vm)
     /// <summary>A copy of the selected task, switched off, with a name of its own; it is selected once it is there.</summary>
     public async Task CloneAsync()
     {
-        if (vm.SelectedDefinition is not { } task || !vm.CanEdit || !await Monitor.EnsureUnlockedAsync())
+        if (vm.SelectedDefinition is not { } task || !vm.CanClone || !await Monitor.EnsureUnlockedAsync())
         {
             return;
         }
 
-        if (Monitor.Snapshot?.Tasks.FirstOrDefault(t => Describe.SameId(t.Id, task.Id)) is not { } current)
+        if (Monitor.Snapshot?.Tasks.FirstOrDefault(t => Describe.SameId(t.Id, task.Id)) is not { Application: null } current)
         {
             return;
         }
@@ -141,6 +212,12 @@ internal sealed class MainActions(MainWindow window, MainViewModel vm)
             LinuxEditorPaths.NormalizeShares(copy);
         }
 
+        if (copy.Sources.Any(s => s.SnapshotGrantId is not null))
+        {
+            await OpenEditorAsync(new EditorModel(Monitor, copy, isNew: true));
+            return;
+        }
+
         var result = await Monitor.RequestAsync(PipeProtocol.Methods.TaskSave, new TaskSaveRequest { Task = copy },
             IpcJsonContext.Default.TaskSaveRequest, IpcJsonContext.Default.TaskSaveResult);
         vm.SelectWhenShown(result.Task.Id);
@@ -153,6 +230,10 @@ internal sealed class MainActions(MainWindow window, MainViewModel vm)
             return;
         }
 
+        if (await SnapshotWorkspace.CheckSourceAsync(window, Monitor, selected.TaskId))
+        {
+            return;
+        }
         var result = await Monitor.RequestAsync(PipeProtocol.Methods.TaskTest, new TaskRequest { TaskId = selected.TaskId },
             IpcJsonContext.Default.TaskRequest, IpcJsonContext.Default.OkResult);
         if (!result.Ok)
@@ -201,6 +282,25 @@ internal sealed class MainActions(MainWindow window, MainViewModel vm)
         }
 
         var issues = new List<string>();
+        var applicationTasks = tasks.Where(t => t.Application is not null).ToList();
+        if (applicationTasks.Count > 0)
+        {
+            issues.Add(string.Join(", ", applicationTasks.Select(t => t.Name)) + Environment.NewLine + DesktopStrings.ApplicationToggle);
+            tasks = tasks.Except(applicationTasks).ToList();
+        }
+        var snapshotTasks = tasks.Where(t => t.Sources.Any(s => s.SnapshotGrantId is not null)).ToList();
+        if (snapshotTasks.Count > 0)
+        {
+            if (vm.Selection.Count == 1 && Monitor.Status.Hello?.IsAdmin == true)
+            {
+                var change = snapshotTasks[0].Clone();
+                change.Enabled = enabled;
+                await OpenEditorAsync(new EditorModel(Monitor, change, isNew: false));
+                return;
+            }
+            issues.Add(string.Join(", ", snapshotTasks.Select(t => t.Name)) + Environment.NewLine + DesktopStrings.SnapshotToggle);
+            tasks = tasks.Except(snapshotTasks).ToList();
+        }
         if (enabled && Core.CustosEdition.IsLinux)
         {
             var incompatible = tasks.Where(LinuxEditorPaths.HasUnsupportedPath).ToList();
@@ -231,11 +331,35 @@ internal sealed class MainActions(MainWindow window, MainViewModel vm)
     {
         var snapshot = Monitor.Snapshot;
         var current = snapshot?.Current;
+        // Count the original selection, even if every other task in it is already running.
+        bool individual = vm.Selection.Count == 1;
         var tasks = vm.SelectedDefinitions.Where(t => !IsWaiting(t, snapshot) && !(current is not null && Describe.SameId(t.Id, current.TaskId))).ToList();
         var messages = new List<string>();
         foreach (var task in tasks)
         {
-            var result = await Monitor.RunControlAsync(PipeProtocol.Methods.TaskRun, task.Id);
+            var request = TaskRequest.ForRun(task, individual);
+            if (request is null)
+            {
+                messages.Add(Strings.Format(DesktopStrings.ApplicationSkipped, task.Name));
+                continue;
+            }
+
+            if (request.Approval is not null)
+            {
+                if (Monitor.Status.Hello?.IsAdmin != true)
+                {
+                    vm.Snack(DesktopStrings.ApplicationManual);
+                    return;
+                }
+
+                if (!await Dialogs.Ask(window, Strings.Format(DesktopStrings.ApplicationConfirm, task.Name, task.Application!.Kind), Strings.ToolRun))
+                {
+                    return;
+                }
+            }
+
+            var result = await Monitor.RequestAsync(PipeProtocol.Methods.TaskRun, request,
+                IpcJsonContext.Default.TaskRequest, IpcJsonContext.Default.OkResult);
             if (!result.Ok && result.Message is { } message)
             {
                 messages.Add(tasks.Count == 1 ? message : task.Name + ": " + message);
@@ -434,6 +558,10 @@ internal sealed class MainActions(MainWindow window, MainViewModel vm)
             return;
         }
 
+        if (await SnapshotWorkspace.ExportAsync(window, snapshot) is not { } request)
+        {
+            return;
+        }
         var protection = new DialogWindow(Strings.ExportTitle);
         protection.Body.Children.Add(Ui.Note(Strings.ExportSecretsNote));
         protection.AddButton(Strings.ButtonCancel, () => protection.Close(null));
@@ -466,7 +594,7 @@ internal sealed class MainActions(MainWindow window, MainViewModel vm)
             return;
         }
 
-        var request = new TasksExportRequest { Password = password, AllAccounts = true };
+        request.Password = password;
         var result = await Monitor.RequestAsync(PipeProtocol.Methods.TasksExport, request, IpcJsonContext.Default.TasksExportRequest, IpcJsonContext.Default.TasksExportResult);
         try
         {

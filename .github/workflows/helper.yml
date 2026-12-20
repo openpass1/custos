@@ -2,16 +2,18 @@ name: custos-helper
 
 # Tests custos-helper on Linux servers in Docker (OpenSSH, sudo, MariaDB, MySQL, PostgreSQL
 # from each distribution's own packages) and publishes the checked script with its SHA-256.
-# Runs only when custos-helper (or this file) changes.
+# Check the original helper when its consumer changes, including upgrades to the second protocol.
 on:
   push:
     branches: [main]
     paths:
       - 'helper/**'
+      - 'client/src/Custos.Core/Remote/HelperClient.cs'
       - '.github/workflows/helper.yml'
   pull_request:
     paths:
       - 'helper/**'
+      - 'client/src/Custos.Core/Remote/HelperClient.cs'
       - '.github/workflows/helper.yml'
   workflow_dispatch:
 

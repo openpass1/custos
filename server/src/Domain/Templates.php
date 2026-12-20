@@ -64,6 +64,9 @@ final class Templates
      */
     public function save(?int $id, array $task, array $credentials, string $login): int
     {
+        if ((isset($task['application']) || Workspace::protectedDefinition($task))) {
+            throw new \InvalidArgumentException('application.local');
+        }
         $refs = TaskForm::credentialRefs($task);
         $kept = [];
         foreach ($refs as $ref) {
@@ -111,6 +114,13 @@ final class Templates
         $machine = TaskEdits::credentials($agent);
         $map = [];
         $credentials = [];
+        // A missing database login must stay an unresolved reference in the editor. Dropping
+        // it would silently select integrated SQL Server authentication or anonymous MongoDB.
+        foreach (array_column((array) ($copy['db_servers'] ?? []), 'credential_id') as $ref) {
+            if (is_string($ref) && !isset($machine[$ref])) {
+                $map[$ref] = Crypto::uuid4();
+            }
+        }
         foreach (TaskForm::credentialRefs($copy) as $ref) {
             if (!isset($machine[$ref]) || in_array($machine[$ref]['kind'] ?? '', TaskForm::CLOUD_KINDS, true)) {
                 // A cloud drive account stays on its machine: the template takes the one connected on each machine.
@@ -160,6 +170,9 @@ final class Templates
     {
         $map = fn(string $id) => self::machineId($template, $agentId, $id);
         $task = $template['task'];
+        if ((isset($task['application']) || Workspace::protectedDefinition($task))) {
+            throw new \InvalidArgumentException('application.local');
+        }
         $task['id'] = $map((string) $template['uuid']);
         $task['name'] = $template['name'];
         foreach (TaskForm::ITEM_LISTS as $list) {
@@ -183,14 +196,26 @@ final class Templates
      */
     public function apply(array $template, array $agents, array $passwords, array $user): array
     {
+        // SQL Server and MongoDB may have no account. Once one is specified it needs a password,
+        // just like Oracle and Firebird. A shared account must satisfy every engine that uses it.
+        $requiresPassword = [];
+        foreach ((array) ($template['task']['db_servers'] ?? []) as $server) {
+            if (is_string($server['credential_id'] ?? null) && in_array($server['engine'] ?? '', ['mssql', 'mongodb', 'oracle', 'firebird'], true)) {
+                $requiresPassword[$server['credential_id']] = true;
+            }
+        }
         $results = [];
         foreach ($agents as $agent) {
             $error = null;
             $command = null;
             if ($agent['status'] !== 'approved') {
                 $error = ['key' => 'templates.apply.not_approved', 'params' => []];
+            } elseif (!empty($agent['workspace_managed']) && empty($user['workspace_owner'])) {
+                $error = ['key' => 'workspace.denied', 'params' => []];
             } elseif (TaskEdits::remoteEditOff($agent)) {
                 $error = ['key' => 'templates.apply.remote_edit_off', 'params' => []];
+            } elseif (($reason = TaskForm::editError($template['task'], $agent['edition'] ?? '')) !== null) {
+                $error = ['key' => $reason, 'params' => []];
             } elseif (($edition = Agents::withoutCloud($agent)) !== null && TaskForm::cloudKinds($template['task']) !== []) {
                 $error = ['key' => 'templates.apply.cloud_' . $edition, 'params' => []];
             } elseif (!empty($template['task']['layout']['shorten_incompatible_paths']) && TaskForm::canShortenPaths($template['task'])
@@ -199,19 +224,25 @@ final class Templates
             } else {
                 $task = self::machineTask($template, $agent['id']);
                 $existing = TaskEdits::credentials($agent);
-                $error = $this->cloudAccounts($agent, $task, $existing);
+                $target = $this->db->one('SELECT data FROM tasks WHERE agent_id = ? AND id = ?', [$agent['id'], $task['id']]);
+                $error = ApplicationTasks::protectedTask($target) ? ['key' => 'application.local', 'params' => []]
+                    : $this->cloudAccounts($agent, $task, $existing);
                 $secrets = [];
                 foreach ($error === null ? TaskForm::credentialRefs($template['task']) : [] as $ref) {
                     $c = $template['credential_list'][$ref] ?? null;
+                    if (isset($requiresPassword[$ref]) && ($c['kind'] ?? '') !== 'db') {
+                        $error = ['key' => 'task_form.error.credential_missing', 'params' => ['id' => $ref]];
+                        break;
+                    }
                     if ($c === null) {
                         continue;
                     }
                     $machineId = self::machineId($template, $agent['id'], $ref);
                     $password = (string) ($passwords[$ref] ?? '');
-                    if ($password !== '' || ($c['kind'] === 'db' && !isset($existing[$machineId]))) {
-                        // A database account may have no password: it is created with an empty one.
+                    $allowEmpty = $c['kind'] === 'db' && !isset($requiresPassword[$ref]);
+                    if ($password !== '' || ($allowEmpty && !isset($existing[$machineId]))) {
                         $secrets[$machineId] = ['kind' => $c['kind'], 'user' => $c['user'], 'domain' => $c['domain'], 'password' => $password];
-                    } elseif (empty($existing[$machineId]['has_secret']) && $c['kind'] !== 'db') {
+                    } elseif (!$allowEmpty && empty($existing[$machineId]['has_secret'])) {
                         $error = ['key' => 'templates.apply.no_password', 'params' => ['account' => self::accountName($c)]];
                         break;
                     }

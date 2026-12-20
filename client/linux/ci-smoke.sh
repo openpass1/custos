@@ -11,13 +11,38 @@ here=$(cd "$(dirname "$0")" && pwd)
 # shellcheck disable=SC1091
 . /etc/os-release
 echo "== $PRETTY_NAME, $(getconf GNU_LIBC_VERSION)"
-# Leap's HTTP mirrors timed out repeatedly while fetching update metadata on runners.
-# Keep all enabled repositories and signature checks in this disposable container.
+packages=(bash "$here/install.sh" --packages-only)
+# Keep a full first attempt. On Leap 15.6 both URLs can redirect to the same
+# stalled update metadata (Backports, SLE and Main Update). After a timeout,
+# exercise the signed installation media without update channels only in the
+# disposable 15.6 smoke container. Never relax package or metadata checks.
+# Keep the signed distribution repositories and the actual installer in use.
 if [ "$ID" = opensuse-leap ]; then
-  for repo in /etc/zypp/repos.d/*.repo; do
-    [ -f "$repo" ] || continue
-    sed -Ei 's#http://(download|cdn)\.opensuse\.org/#https://\1.opensuse.org/#g' "$repo"
+  for host in cdn.opensuse.org download.opensuse.org; do
+    for repo in /etc/zypp/repos.d/*.repo; do
+      [ -f "$repo" ] || continue
+      sed -Ei "s#https?://(download|cdn)\.opensuse\.org/#https://$host/#g" "$repo"
+    done
+    echo "Refreshing Leap repository metadata via https://$host"
+    if timeout -k 10s 180s zypper -n --gpg-auto-import-keys refresh; then
+      break
+    else
+      status=$?
+      echo "Leap metadata refresh failed via $host (exit $status)" >&2
+      [ "$host" = cdn.opensuse.org ] || exit 1
+      if [ "$status" = 124 ] && [ "$VERSION_ID" = 15.6 ] && [ -f /.dockerenv ]; then
+        for channel in repo-backports-update repo-sle-update repo-update repo-update-non-oss; do
+          if grep -Fqx "[$channel]" /etc/zypp/repos.d/*.repo; then
+            echo "Leap smoke retry without $channel in this container" >&2
+            zypper -n modifyrepo --disable "$channel"
+          fi
+        done
+      fi
+    fi
   done
+  # install.sh also refreshes metadata and downloads packages. Bound that call
+  # separately, but never retry a failed or interrupted installation.
+  packages=(timeout -k 10s 180s "${packages[@]}")
 fi
 # Ubuntu 20.04 containers in Actions could not reach the public mirrors on port 80. Use HTTPS
 # with the runner's CA bundle. Both mirrors carry signed Ubuntu package indexes.
@@ -34,9 +59,9 @@ APT
     apt-get -o APT::Update::Error-Mode=any update -qq
   fi
 fi
-if ! bash "$here/install.sh" --packages-only; then
+if ! "${packages[@]}"; then
   # What the package manager offers for ICU, to see why none was found.
-  if command -v zypper > /dev/null; then zypper -n search -t package libicu || true; fi
+  if command -v zypper > /dev/null; then timeout -k 5s 15s zypper -n --no-refresh search -t package libicu || true; fi
   if command -v apt-cache > /dev/null; then apt-cache pkgnames libicu || true; fi
   if command -v dnf > /dev/null; then dnf -q list available 'libicu*' || true; fi
   ldconfig -p | grep -i icu || true
@@ -45,6 +70,7 @@ if ! bash "$here/install.sh" --packages-only; then
 fi
 mkdir -p /opt/custos
 tar -xzf "$archive" -C /opt/custos
+test -x /opt/custos/custos-snapshot-parser
 /opt/custos/custos version
 
 export CUSTOS_DATA_DIR=/tmp/custos-data CUSTOS_SOCKET=/tmp/custos.sock

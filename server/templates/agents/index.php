@@ -9,12 +9,7 @@
  */
 use Custos\Domain\Agents;
 ?>
-<div class="page-head">
-    <h1><?= e(t('agents.title')) ?></h1>
-    <div class="page-tools">
-        <a class="button-link primary" href="<?= e(url('/install')) ?>"><?= icon('plus') ?><?= e(t('agents.action.add')) ?></a>
-    </div>
-</div>
+<?php $taskView = false; include __DIR__ . '/_views.php'; ?>
 
 <div data-part="pending">
 <?php if ($pending !== []): ?>
@@ -137,7 +132,6 @@ use Custos\Domain\Agents;
                 </label>
                 <noscript><button type="submit" class="secondary"><?= e(t('common.apply')) ?></button></noscript>
             </form>
-            <a href="<?= e(url('/tasks')) ?>"><?= e(t('tasks.list.link')) ?></a>
             <a href="<?= e(url('/groups')) ?>"><?= e(t('groups.manage')) ?></a>
         </div>
     </div>
@@ -167,7 +161,7 @@ use Custos\Domain\Agents;
                         <?php endif ?>
                         <?php foreach ($section['agents'] as $a): ?>
                             <?php $agentTasks = $board->tasksOf($a['id']); ?>
-                            <tr data-flags="<?= e(implode(' ', $flags($a))) ?>" data-search="<?= e(mb_strtolower($a['name'] . ' ' . $a['hostname'] . ' ' . $a['os'] . ' ' . edition_label($a))) ?>"
+                            <tr data-flags="<?= e(implode(' ', $flags($a))) ?>" data-search="<?= e(mb_strtolower(implode(' ', [$a['name'], $a['hostname'], $a['os'], edition_label($a), ...array_column($agentTasks, 'name')]))) ?>"
                                 data-key="a<?= e($a['id']) ?>" data-sig="<?= e(implode('|', [$a['status'], $a['online'] ? 'on' : 'off', implode(',', array_column($agentTasks, 'status'))])) ?>">
                                 <td><a href="<?= e(url('/agents/' . $a['id'])) ?>"><?= e($a['name']) ?></a>
                                     <?php if ($a['name'] !== $a['hostname']): ?><div class="note"><?= e($a['hostname']) ?></div><?php endif ?>

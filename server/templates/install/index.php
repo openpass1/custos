@@ -25,6 +25,27 @@ $copy = fn(string $id, string $value, int $size = 72): string => '<span class="c
         <p class="alert alert-warn"><?= e(t('install.no_command', ['why' => t($connectionProblem)])) ?></p>
     <?php else: ?>
         <p><?= e(t('install.linux.run')) ?></p>
+        <?php $workspaceAvailable = $workspaceInstall && str_starts_with($connection ?? '', 'https://'); ?>
+        <?php if ($workspaceAvailable): ?>
+        <div class="workspace connect-details" id="install-workspace" hidden>
+            <label><?= e(t('workspace.install')) ?>
+                <select autocomplete="off">
+                    <option value="keep"><?= e(t('workspace.bootstrap_keep')) ?></option>
+                    <option value="grant"><?= e(t('workspace.bootstrap_grant')) ?></option>
+                    <option value="off"><?= e(t('workspace.bootstrap_off')) ?></option>
+                </select>
+            </label>
+            <label hidden><?= e(t('workspace.bootstrap_paths')) ?>
+                <textarea class="mono" rows="2" placeholder="/srv/backup" autocomplete="off" spellcheck="false"
+                          aria-describedby="install-workspace-help"></textarea>
+                <span class="hint" id="install-workspace-help"><?= e(t('workspace.bootstrap_help')) ?></span>
+            </label>
+            <label hidden><input type="checkbox" autocomplete="off" data-workspace-helper> <?= e(t('workspace.bootstrap_helper')) ?></label>
+            <label hidden><input type="checkbox" autocomplete="off" data-workspace-database> <?= e(t('workspace.bootstrap_database')) ?></label>
+            <label hidden><input type="checkbox" autocomplete="off" data-workspace-cloud> <?= e(t('workspace.bootstrap_cloud')) ?></label>
+            <p class="hint" role="alert" hidden><?= e(t('workspace.bootstrap_invalid')) ?></p>
+        </div>
+        <?php endif ?>
         <?= $copy('install-curl', $commands['curl'], 90) ?>
         <details class="connect-details"><summary><?= e(t('connect.wget')) ?></summary>
             <?= $copy('install-wget', $commands['wget'], 90) ?>
@@ -32,6 +53,17 @@ $copy = fn(string $id, string $value, int $size = 72): string => '<span class="c
         <p class="hint"><?= e(t($packageCurrent ? 'install.linux.version' : 'install.linux.version_newest', [
             'version' => $package['version'], 'arch' => implode(', ', $archives) ?: '—'])) ?>
             <a href="<?= e(url('/updates')) ?>#package-catalog-title"><?= e(t('connect.manage')) ?></a></p>
+        <?php if ($workspaceAvailable): ?>
+        <details class="connect-details">
+            <summary><?= e(t('workspace.install')) ?></summary>
+            <p><?= e(t('workspace.install_hint')) ?></p>
+            <code>--workspace-root /srv/backup --workspace-database</code>
+            <p class="hint"><?= e(t('workspace.app_grant_local')) ?></p>
+            <p class="hint"><?= e(t('workspace.install_off')) ?></p>
+        </details>
+        <?php else: ?>
+            <p class="hint"><?= e(t($workspaceInstall ? 'workspace.https' : 'workspace.install_update')) ?></p>
+        <?php endif ?>
         <details><summary><?= e(t('connect.requirements')) ?></summary>
             <p><?= e(t('install.linux.step.root')) ?> <?= e(t('install.linux.step.reach')) ?></p>
             <p><?= e(t('install.linux.systems')) ?></p>
@@ -51,7 +83,7 @@ $copy = fn(string $id, string $value, int $size = 72): string => '<span class="c
 </section>
 <section class="panel" id="clients">
     <div class="connect-head"><h2><?= e(t('connect.download')) ?></h2>
-        <a href="<?= e(url('/updates')) ?>#package-catalog-title"><?= e(t('connect.manage')) ?> <?= icon('forward') ?></a></div>
+        <a href="<?= e(url('/updates', ['installers' => '1'])) ?>#new-machines"><?= e(t('connect.manage')) ?> <?= icon('forward') ?></a></div>
     <p class="hint"><?= e(t('connect.local')) ?></p>
     <div class="connect-platforms">
         <?php foreach (['Windows' => ['windows', 'legacy'], 'macOS' => ['macos'], 'Linux Desktop' => Installers::PARTS['desktop']] as $platform => $variants): ?>
@@ -74,7 +106,7 @@ $copy = fn(string $id, string $value, int $size = 72): string => '<span class="c
                             <?php if ($variant === 'macos'): ?><p class="note connect-permission"><?= e(t('connect.mac_access')) ?></p><?php endif ?>
                         <?php else: ?>
                             <p class="note"><?= e(t('connect.missing', ['variant' => t('connect.' . $variant)])) ?></p>
-                            <a href="<?= e(url('/updates')) ?>#package-catalog-title"><?= e(t('install.linux.to_updates')) ?></a>
+                            <a href="<?= e(url('/updates', ['installers' => '1'])) ?>#new-machines"><?= e(t('install.linux.to_updates')) ?></a>
                         <?php endif ?>
                     </div>
                 <?php endforeach ?>

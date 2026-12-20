@@ -24,8 +24,7 @@ public static class TaskDescriber
 
         if (task.DbServers.Count > 0)
         {
-            var servers = task.DbServers.Select(d => string.Concat(DbEngines.Title(d.Engine), " ", d.Host, ":",
-                (d.Port ?? DbEngines.DefaultPort(d.Engine)).ToString(CultureInfo.InvariantCulture)));
+            var servers = task.DbServers.Select(d => DbEngines.Title(d.Engine) + " " + DbEngines.Address(d));
             sentences.Add(Messages.Format(Messages.DescDatabases, JoinWords([.. servers])));
         }
 

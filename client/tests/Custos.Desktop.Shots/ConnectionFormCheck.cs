@@ -16,7 +16,7 @@ namespace Custos.Desktop.Shots;
 
 internal static class ConnectionFormCheck
 {
-    public static bool Run()
+    public static bool Run(Action<Window, string> capture)
     {
         if (OperatingSystem.IsLinux())
         {
@@ -36,7 +36,7 @@ internal static class ConnectionFormCheck
         bool appSelection = CloudAppSelection();
         bool layout = Layout();
         Console.WriteLine($"Connection form: offline={offline}, cloud application={appSelection}, layout={layout}.");
-        return offline && appSelection && layout;
+        return SnapshotFormCheck.Run(monitor, capture) && DatabaseFormCheck.Run(monitor) && offline && appSelection && layout;
     }
 
     private static bool CloudAppSelection()

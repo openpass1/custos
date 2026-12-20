@@ -1,0 +1,94 @@
+name: Application restore
+
+on:
+  pull_request:
+    paths:
+      - 'client/src/Custos.Core/**'
+      - 'client/src/Custos.Linux/**'
+      - 'client/src/Custos.Service/**'
+      - 'client/tests/Custos.Linux.Tests/ApplicationRestoreLabTests*.cs'
+      - 'client/tests/Custos.Linux.Tests/ApplicationPreset*Tests.cs'
+      - 'client/tests/Custos.Linux.Tests/WorkspaceLabPanel.cs'
+      - 'client/tests/Custos.Linux.Tests/WorkspaceTests.cs'
+      - 'client/tests/Custos.Core.Tests/MonitorTestSupport.cs'
+      - 'client/tests/Custos.Linux.Tests/ExternalProfileLabTests.cs'
+      - 'client/tests/fixtures/profiles/**'
+      - 'client/tools/profile-lab/**'
+      - 'client/tools/ci-application-restore*'
+      - '.github/workflows/application-restore.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: application-restore-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  restore:
+    name: WordPress and Dovecot 2.3 on clean servers
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: '11.0.x'
+      - name: Check Linux IPC and signed panel approvals, restore WordPress and Dovecot
+        run: bash client/tools/ci-application-restore.sh
+      - name: Transfer WordPress with a signed profile to a fresh server
+        run: bash client/tools/ci-application-restore.sh signed
+
+  external:
+    name: Signed profile transfer / ${{ matrix.app }}
+    strategy:
+      fail-fast: false
+      matrix:
+        app: [directus, erpnext, classicpress, gitea, gitea-pg, grafana, bookstack, snipeit, ghost, wikijs, redmine, hedgedoc, firefly, kuma, invoice]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: '11.0.x'
+      - run: bash client/tools/profile-lab/run.sh "${{ matrix.app }}"
+
+  refusals:
+    name: Odoo 19 and Paperless-ngx configuration boundaries
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: '11.0.x'
+      - run: bash client/tools/profile-lab/refusals.sh
+
+  nextcloud:
+    name: Nextcloud with ${{ matrix.engine }}, separate data directory and clean restore
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - engine: MariaDB
+            db: mariadb
+          - engine: PostgreSQL 15
+            db: pg
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: '11.0.x'
+      - run: bash client/tools/ci-application-restore.sh nextcloud "${{ matrix.db }}"

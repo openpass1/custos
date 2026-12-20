@@ -173,10 +173,10 @@
     <value>Linux server {0}</value>
   </data>
   <data name="SourceRemoteKept" xml:space="preserve">
-    <value>Linux servers are set up in CUSTOS for Windows or on the monitoring site; the task keeps them as they are.</value>
+    <value>Set up Linux servers in CUSTOS for Windows or in the CUSTOS Control Panel. The task keeps the existing settings.</value>
   </data>
   <data name="DatabasesKept" xml:space="preserve">
-    <value>Database servers ({0}) are set up in CUSTOS for Windows or on the monitoring site; the task keeps them as they are.</value>
+    <value>Set up database servers ({0}) in CUSTOS for Windows or in the CUSTOS Control Panel. The task keeps the existing settings.</value>
   </data>
   <data name="SourcesNote" xml:space="preserve">
     <value>The service reads the files as root. For the folders of users (Desktop, Documents, Mail) macOS needs Full Disk Access for CUSTOS: System Settings → Privacy &amp; Security → Full Disk Access.</value>
@@ -260,7 +260,7 @@
     <value>Language of the service messages and run logs. The interface language is set separately.</value>
   </data>
   <data name="ProgramPasswordHelp" xml:space="preserve">
-    <value>When it is set, changing tasks and settings and restoring need it as well as the rights. Once typed, it is not asked again for 30 minutes after the last change, or until the window is closed. It can also be set or removed on the monitoring site. It guards against changes by mistake or by a passer-by, not against an administrator of this Mac.</value>
+    <value>When it is set, changing tasks and settings and restoring need it as well as the rights. Once typed, it is not asked again for 30 minutes after the last change, or until the window is closed. You can also set or remove it in the Control Panel. It guards against changes by mistake or by a passer-by, not against an administrator of this Mac.</value>
   </data>
   <data name="CheckUpdatesHelp" xml:space="preserve">
     <value>The service checks github.com/{0} daily. An administrator can install an available release from this page. The package is verified by SHA-256.</value>
@@ -275,10 +275,10 @@
     <value>Change server…</value>
   </data>
   <data name="ChangeMonitorConfirm" xml:space="preserve">
-    <value>Change the monitoring server from {0} to {1}? Reports waiting to be sent to the previous server will be deleted.</value>
+    <value>Change the Control Panel address from {0} to {1}? Reports waiting to be sent to the previous server will be deleted.</value>
   </data>
   <data name="MonitorChanged" xml:space="preserve">
-    <value>The monitoring connection changed. Check the current server and try again.</value>
+    <value>The Control Panel connection has changed. Check the current address and try again.</value>
   </data>
   <data name="InterfaceLanguage" xml:space="preserve">
     <value>Interface language</value>

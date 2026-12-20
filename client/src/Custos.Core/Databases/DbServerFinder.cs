@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Globalization;
 using System.Text.RegularExpressions;
+using Custos.Core.Ipc;
 using Custos.Core.Model;
 
 namespace Custos.Core.Databases;
@@ -12,13 +13,30 @@ namespace Custos.Core.Databases;
 public sealed record DbBinFolder(string Engine, string BinDir, string? Version);
 
 /// <summary>
-/// Looks for the client programs of MySQL, MariaDB and PostgreSQL in the usual places: the folders of development
+/// Looks for the client programs of supported database servers in the usual places: the folders of development
 /// panels (OSPanel, Open Server, Laragon, XAMPP, WAMP) and of the installers (<c>Program Files\MySQL\…</c>,
 /// <c>MariaDB 11.4</c>, <c>PostgreSQL\17</c>). Only folder names are read and nothing is started: the service runs
 /// this as SYSTEM. The running servers are found by the service (processes and listening ports).
 /// </summary>
 public static partial class DbServerFinder
 {
+    /// <summary>Server processes shared by Find on all three platforms. SQLite has no server and
+    /// Oracle Net listeners may be shared or external. Neither identifies a running database.</summary>
+    public static IReadOnlyList<(string Process, string Engine)> ServerProcesses { get; } =
+    [
+        ("mysqld", DbEngines.MySql),
+        ("mariadbd", DbEngines.MariaDb),
+        ("postgres", DbEngines.PostgreSql),
+#if !CUSTOS_LEGACY
+        ("sqlservr", DbEngines.SqlServer),
+        ("mongod", DbEngines.MongoDb),
+        ("firebird", DbEngines.Firebird),
+        ("fbserver", DbEngines.Firebird),
+        ("fb_inet_server", DbEngines.Firebird),
+        ("fb_smp_server", DbEngines.Firebird),
+#endif
+    ];
+
     /// <summary>How deep under a panel or server folder the programs may lie (Laragon: bin\mysql\mysql-8.0\bin).</summary>
     public const int PanelDepth = 4;
 
@@ -43,18 +61,92 @@ public static partial class DbServerFinder
         {
             foreach (string folder in Interesting(root, RootDepth, cancellationToken))
             {
-                Search(folder, PanelDepth, found, seen, cancellationToken);
+                // Microsoft SQL Server\Client SDK\ODBC\170\Tools\Binn is one level deeper than a panel.
+                int depth = Path.GetFileName(folder).Equals("Microsoft SQL Server", StringComparison.OrdinalIgnoreCase)
+                    ? PanelDepth + 1 : PanelDepth;
+                Search(folder, depth, found, seen, cancellationToken);
             }
         }
 
         return found;
     }
 
+    /// <summary>Prefer an observed default port or one unambiguous alternative. Skip SQL Server's
+    /// usual dedicated administrator connection. For the original engines the lowest port
+    /// remains the default (MySQL also listens on 33060 for the X protocol).</summary>
+    public static (string Host, int Port)? Listener(string engine, IEnumerable<(string Host, int Port)> sockets)
+    {
+        ArgumentNullException.ThrowIfNull(sockets);
+        (string Host, int Port)? best = null;
+        bool ambiguous = false;
+        foreach (var socket in sockets)
+        {
+            if (DbEngines.IsBinary(engine))
+            {
+                if (socket.Port == DbEngines.DefaultPort(engine))
+                {
+                    return socket;
+                }
+
+                if (engine == DbEngines.SqlServer && socket.Port == 1434)
+                {
+                    continue;
+                }
+
+                ambiguous |= best is { } known && socket.Port != known.Port;
+            }
+
+            if (best is null || socket.Port < best.Value.Port)
+            {
+                best = socket;
+            }
+        }
+
+        return ambiguous ? null : best;
+    }
+
+    /// <summary>sqlcmd and mongodump are usually installed separately from their servers. Offer a tool
+    /// folder automatically only when unambiguous. Never label a folder alone as a running server.</summary>
+    public static void AddInstallations(DbFindResult result, IReadOnlyList<DbBinFolder> installations)
+    {
+        ArgumentNullException.ThrowIfNull(result);
+        ArgumentNullException.ThrowIfNull(installations);
+        foreach (var server in result.Servers.Where(s => s.Running && DbEngines.IsBinary(s.Engine)))
+        {
+            if (DbTools.DumpTool(server.BinDir, server.Engine) is null)
+            {
+                var folders = installations.Where(f => f.Engine == server.Engine).Take(2).ToList();
+                server.BinDir = folders.Count == 1 ? folders[0].BinDir : string.Empty;
+            }
+
+            // The version of the client tool need not match that of the server.
+            server.Version = null;
+        }
+
+        foreach (var folder in installations)
+        {
+            if (!DbEngines.IsKnown(folder.Engine) || folder.Engine == DbEngines.Sqlite
+                || result.Servers.Any(s => (CustosEdition.IsLegacy || s.Engine == folder.Engine)
+                    && s.BinDir.Equals(folder.BinDir, StringComparison.OrdinalIgnoreCase)))
+            {
+                continue;
+            }
+
+            result.Servers.Add(new DbCandidate
+            {
+                Engine = folder.Engine,
+                BinDir = folder.BinDir,
+                Version = folder.Version,
+                Port = DbEngines.DefaultPort(folder.Engine),
+            });
+        }
+    }
+
     /// <summary>The process identifies a running server even when several clients share a folder such as /usr/bin.
     /// Only a search for offline installations infers the engine from the programs in the folder.</summary>
     public static DbBinFolder? Describe(string binDir, string? runningEngine = null)
     {
-        if ((runningEngine ?? DbTools.EngineOf(binDir)) is not { } engine)
+        if ((runningEngine ?? DbTools.EngineOf(binDir)) is not { } engine || !DbEngines.IsKnown(engine))
         {
             return null;
         }
@@ -88,7 +180,8 @@ public static partial class DbServerFinder
     }
 
     /// <summary>Whether a folder name is that of a panel or a database server.</summary>
-    public static bool IsInterestingName(string name) => InterestingName().IsMatch(name);
+    public static bool IsInterestingName(string name) => InterestingName().IsMatch(name)
+        || (!CustosEdition.IsLegacy && BinaryInstallers.IsMatch(name));
 
     private static IEnumerable<string> Interesting(string root, int depth, CancellationToken cancellationToken)
     {
@@ -121,6 +214,15 @@ public static partial class DbServerFinder
         if (Describe(folder) is { } described)
         {
             found.Add(described);
+            // A tools directory can hold several independent clients. EngineOf returns only the first.
+            foreach (string engine in DbEngines.LocalEngines)
+            {
+                if (engine != described.Engine && DbEngines.IsBinary(engine) && DbTools.DumpTool(folder, engine) is not null)
+                {
+                    found.Add(new DbBinFolder(engine, folder, null));
+                }
+            }
+
             return;
         }
 
@@ -181,6 +283,9 @@ public static partial class DbServerFinder
     private static Regex VersionInName() => VersionInNameRegex;
 
     private static readonly Regex InterestingNameRegex = new(@"^(ospanel|open ?server|openserver|osp|laragon|xampp|wamp|mysql|mariadb|postgres|postgresql|pgsql)", RegexOptions.CultureInvariant | RegexOptions.IgnoreCase);
+
+    private static readonly Regex BinaryInstallers = new(@"^(microsoft sql server|mssql|sqlcmd|firebird|mongo(db|sh)|oracle|instantclient)",
+        RegexOptions.CultureInvariant | RegexOptions.IgnoreCase);
 
     private static Regex InterestingName() => InterestingNameRegex;
 }

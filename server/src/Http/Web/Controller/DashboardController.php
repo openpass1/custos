@@ -4,16 +4,14 @@ declare(strict_types=1);
 
 namespace Custos\Http\Web\Controller;
 
-use Custos\Domain\Agents;
+use Custos\Domain\DashboardFleet;
+use Custos\Domain\Packages;
 use Custos\Domain\StorageAnalytics;
 use Custos\Http\Response;
 use Custos\Http\Web\Controller;
 use Custos\Infra\Time;
 
-/**
- * The dashboard (7.1): summary, "needs attention", runs in progress, notices, versions and the 30-day heat map. The page
- * asks /dashboard/live for fresh blocks every 15 seconds; the heat map is history and comes with the page only.
- */
+/** The dashboard polls for changes every 15 seconds. */
 final class DashboardController extends Controller
 {
     public const REFRESH_S = 15;
@@ -36,17 +34,22 @@ final class DashboardController extends Controller
             'parts' => $this->parts(),
             'refresh' => self::REFRESH_S,
             'storageConflict' => $conflict,
-            'heatmap' => $this->app->analytics()->heatmap(time(), $this->app->config->timezone()),
         ], $this->t('dashboard.title'));
     }
 
     public function live(): Response
     {
-        return Response::json(200, ['parts' => $this->parts(), 'bell' => $this->app->notices()->unreadCount(), 'counts' => $this->app->navCounts((int) $this->user()['id'])]);
+        $bell = $this->app->notices()->bell();
+        return Response::json(200, [
+            'version' => \Custos\App::VERSION,
+            'parts' => $this->parts($this->request->header('X-Custos-Fleet'), $bell['count']),
+            'bell' => $bell['count'], 'bellError' => $bell['error'],
+            'counts' => $this->app->navCounts((int) $this->user()['id']),
+        ]);
     }
 
     /** @return array<string, string> rendered blocks */
-    private function parts(): array
+    private function parts(?string $seen = null, ?int $unread = null): array
     {
         $app = $this->app;
         $db = $app->db();
@@ -54,9 +57,7 @@ final class DashboardController extends Controller
         $board = $app->board(null, $now);
         $cronLast = $app->settings()->get('cron_last_run');
         $vars = [
-            'board' => $board,
             'summary' => $board->summary(),
-            'soft' => $board->softMarks(),
             'running' => $board->running($db),
             'cronLate' => $cronLast === '' || Time::unix($cronLast) < $now - self::CRON_LATE_S,
             'cronLast' => $cronLast === '' ? null : $cronLast,
@@ -77,13 +78,28 @@ final class DashboardController extends Controller
                  WHERE status = 'approved' AND sevenzip_version IS NOT NULL AND edition = ''
                  GROUP BY sevenzip_version"
             )),
-            'currentVersion' => $app->packages()->current()['version'] ?? null,
-            'editionVersions' => array_combine(Agents::EDITIONS, array_map(fn($kind) => $app->packages()->current($kind)['version'] ?? null, Agents::EDITIONS)),
+            'currentPackages' => array_combine(Packages::PROGRAM_KINDS, array_map($app->packages()->current(...), Packages::PROGRAM_KINDS)),
             'latestSevenZip' => $app->updateWatch()->latestSevenZip()['version'] ?? null,
-            'unread' => $app->notices()->unreadCount(),
+            'unread' => $unread ?? $app->notices()->unreadCount(),
         ];
+        $fleet = new DashboardFleet($board);
+        $zone = $app->config->timezone();
+        // Keep the 30-day scan off the normal poll path. Backfilled history and retention changes
+        // get a fresh scan within five minutes even if the latest run of each task stays the same.
+        $revision = hash('sha256', serialize([
+            $fleet->machines, $app->lang()->code, $zone, intdiv($now, 300),
+            $vars['cronLate'] ? $vars['cronLast'] ?? 'never' : null,
+        ]));
         $parts = [];
         foreach (self::PARTS as $name) {
+            if ($name === 'attention') {
+                if ($seen === $revision) {
+                    continue;
+                }
+                $vars['fleet'] = $fleet;
+                $vars['revision'] = $revision;
+                $vars['heatmap'] = $app->analytics()->heatmap($now, $zone);
+            }
             $parts[$name] = $this->view->partial('dashboard/_' . $name, $vars);
         }
         return $parts;

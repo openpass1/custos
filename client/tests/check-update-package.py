@@ -3,6 +3,7 @@ import hashlib
 import json
 import struct
 import sys
+import tarfile
 import zipfile
 from pathlib import Path
 
@@ -12,6 +13,26 @@ def digest(stream):
     for block in iter(lambda: stream.read(1024 * 1024), b""):
         sha.update(block)
     return sha.hexdigest()
+
+
+def check_linux_reader(path):
+    # Validate in place: the update script extracts this exact tarball next to the installed agent.
+    expected = {"custos-linux-x64.tar.gz": 62, "custos-linux-arm64.tar.gz": 183}[path.name]
+    count = 0
+    with tarfile.open(path, "r|gz") as archive:
+        for member in archive:
+            if member.name not in ("./custos-snapshot-parser", "custos-snapshot-parser"):
+                continue
+            count += 1
+            if (not member.isfile() or member.mode != 0o755 or member.uid or member.gid):
+                raise ValueError(f"{path}: invalid snapshot reader type, ownership or mode")
+            with archive.extractfile(member) as reader:
+                header = reader.read(20)
+            if (len(header) != 20 or header[:6] != b"\x7fELF\x02\x01"
+                    or struct.unpack_from("<H", header, 18)[0] != expected):
+                raise ValueError(f"{path}: wrong snapshot reader architecture")
+    if count != 1:
+        raise ValueError(f"{path}: expected exactly one isolated snapshot reader")
 
 
 def check(edition, version, path):
@@ -37,7 +58,11 @@ def check(edition, version, path):
                 raise ValueError(f"{path}: the Windows service still requires System.Management")
             # A different installer or ZIP name does not guarantee a different CPU architecture.
             machine = 0x14C if edition == "legacy" else 0x8664
-            for name in ("Custos.exe", "CustosService.exe", "Custos.Updater.exe", "7z.dll"):
+            binaries = ["Custos.exe", "CustosService.exe", "Custos.Updater.exe", "7z.dll"]
+            readers = [name for name in files if "custos-snapshot-parser" in name.lower()]
+            if readers != (["custos-snapshot-parser.exe"] if edition == "standard" else []):
+                raise ValueError(f"{path}: wrong snapshot reader files for {edition}: {readers}")
+            for name in binaries + readers:
                 with package.open(name) as stream:
                     stream.seek(struct.unpack_from("<I", stream.read(64), 60)[0])
                     signature, arch = struct.unpack("<4sH", stream.read(6))
@@ -53,6 +78,8 @@ def check(edition, version, path):
                 with (path.parent / filename).open("rb") as installer:
                     if digest(installer) != files[name]:
                         raise ValueError(f"{path}: {name} differs from {filename}")
+                if edition == "linux":
+                    check_linux_reader(path.parent / filename)
     print(f"{path}: verified {len(files)} files for {edition} {version}")
 
 

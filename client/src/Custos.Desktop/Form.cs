@@ -4,7 +4,12 @@ using Avalonia;
 using Avalonia.Controls.Primitives;
 using Avalonia.Layout;
 
+#if CUSTOS_MAC
+using Custos.Desktop;
+namespace Custos.Mac.Gui;
+#else
 namespace Custos.Desktop;
+#endif
 
 /// <summary>
 /// A piece of a form of the new window: the pages of the task editor, the dialogs and the settings are lists of these,

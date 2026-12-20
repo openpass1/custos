@@ -16,6 +16,18 @@
   <data name="Tasks" xml:space="preserve">
     <value>Tasks</value>
   </data>
+  <data name="ApplicationProfile" xml:space="preserve">
+    <value>Application profile · {0}</value>
+  </data>
+  <data name="ApplicationManual" xml:space="preserve">
+    <value>A local administrator must start this task separately.</value>
+  </data>
+  <data name="ApplicationSkipped" xml:space="preserve">
+    <value>Skipped “{0}”. Select it separately to start it.</value>
+  </data>
+  <data name="ApplicationConfirm" xml:space="preserve">
+    <value>Start “{0}” ({1}) now? Check that the application is ready for backup and that writes have stopped if required.</value>
+  </data>
   <data name="Now" xml:space="preserve">
     <value>now</value>
   </data>
@@ -29,10 +41,10 @@
     <value>Change server…</value>
   </data>
   <data name="MonitorSwitchConfirm" xml:space="preserve">
-    <value>Change the monitoring server from {0} to {1}? Reports not yet sent to the old server will be discarded.</value>
+    <value>Change the Control Panel address from {0} to {1}? Reports waiting to be sent to the previous server will be deleted.</value>
   </data>
   <data name="MonitorConnectionChanged" xml:space="preserve">
-    <value>The monitoring connection changed. Review the current server and try again.</value>
+    <value>The Control Panel connection has changed. Check the current address and try again.</value>
   </data>
   <data name="InterfaceLanguage" xml:space="preserve">
     <value>Interface language</value>
@@ -440,5 +452,674 @@ Off: the contents of /srv/data go straight into &lt;backup&gt;/…</value>
   </data>
   <data name="SourceMultiSelectHint" xml:space="preserve">
     <value>Use Ctrl or Shift to select several items in the browse window.</value>
+  </data>
+  <data name="DatabasesNote" xml:space="preserve">
+    <value>Add a database file or a server. CUSTOS saves a fresh copy under db on every run. Use the database tools to import the restored files.</value>
+  </data>
+  <data name="DbAdd" xml:space="preserve">
+    <value>Add a database</value>
+  </data>
+  <data name="DbEdit" xml:space="preserve">
+    <value>Database</value>
+  </data>
+  <data name="DbEngine" xml:space="preserve">
+    <value>Database engine</value>
+  </data>
+  <data name="DbFile" xml:space="preserve">
+    <value>Database file</value>
+  </data>
+  <data name="DbFirebirdPath" xml:space="preserve">
+    <value>Path or alias</value>
+  </data>
+  <data name="DbService" xml:space="preserve">
+    <value>Service name</value>
+  </data>
+  <data name="DbDirectoryObject" xml:space="preserve">
+    <value>Oracle DIRECTORY</value>
+  </data>
+  <data name="DbBackupFolder" xml:space="preserve">
+    <value>Temporary folder</value>
+  </data>
+  <data name="DbSqliteHelp" xml:space="preserve">
+    <value>Select an existing local SQLite file. CUSTOS uses SQLite Online Backup and needs no external programs.</value>
+  </data>
+  <data name="DbFirebirdHelp" xml:space="preserve">
+    <value>Choose the folder with gbak and isql (isql-fb on Linux). Enter the database path as seen by Firebird or its alias.</value>
+  </data>
+  <data name="DbMongoHelp" xml:space="preserve">
+    <value>Choose the folder with mongosh and mongodump (Database Tools 100.3+). Authentication uses admin. Each database gets a separate archive without the oplog.</value>
+  </data>
+  <data name="DbSqlServerHelp" xml:space="preserve">
+    <value>Choose the folder with sqlcmd and the TCP port of the instance. CUSTOS makes full COPY_ONLY backups with checksums and runs RESTORE VERIFYONLY.</value>
+  </data>
+  <data name="DbOracleHelp" xml:space="preserve">
+    <value>Choose the folder with sqlplus. CUSTOS exports individual schemas via Data Pump on Oracle 12c or newer. This is a logical export.</value>
+  </data>
+  <data name="DbSharedPathHelp" xml:space="preserve">
+    <value>Use a dedicated local folder at the same path for the database and CUSTOS. The database must be able to write here. CUSTOS needs permission to read and delete temporary files.</value>
+  </data>
+  <data name="DbDirectoryHelp" xml:space="preserve">
+    <value>The Oracle DIRECTORY object must point to the temporary folder.</value>
+  </data>
+  <data name="DbNoCredentials" xml:space="preserve">
+    <value>Connect without an account</value>
+  </data>
+  <data name="DbIntegratedAuth" xml:space="preserve">
+    <value>Use the CUSTOS service identity for integrated authentication</value>
+  </data>
+  <data name="DbListNote" xml:space="preserve">
+    <value>Test the connection to list the databases. “All databases” includes new ones as well. Back up server logins and privileges separately.</value>
+  </data>
+  <data name="DbAllSchemas" xml:space="preserve">
+    <value>All schemas</value>
+  </data>
+  <data name="DbOnlySchemas" xml:space="preserve">
+    <value>Selected schemas</value>
+  </data>
+  <data name="DbSchemas" xml:space="preserve">
+    <value>Schemas</value>
+  </data>
+  <data name="DbSchemasNote" xml:space="preserve">
+    <value>Test the connection, then select the schemas to export. The export excludes instance settings and recovery logs.</value>
+  </data>
+  <data name="DbSelectSchema" xml:space="preserve">
+    <value>Select at least one schema to export.</value>
+  </data>
+  <data name="DbTestFile" xml:space="preserve">
+    <value>Check file</value>
+  </data>
+  <data name="DbTestSchemas" xml:space="preserve">
+    <value>Connected to Oracle {0}. Available schemas: {1}.</value>
+  </data>
+  <data name="DbTestSingle" xml:space="preserve">
+    <value>Opened the database. Version {0}.</value>
+  </data>
+  <data name="DbFindNothing" xml:space="preserve">
+    <value>No servers found. Choose the database engine and tools folder manually.</value>
+  </data>
+  <data name="RestoreDumpsNote" xml:space="preserve">
+    <value>Select a folder to restore database files under db with README.txt. Import the files using the database tools. Without a folder, CUSTOS skips the databases.</value>
+  </data>
+  <data name="DbToolsFound" xml:space="preserve">
+    <value>Tools found, server status unknown</value>
+  </data>
+  <data name="DbToolsMissing" xml:space="preserve">
+    <value>Choose the tools folder</value>
+  </data>
+  <data name="SnapshotAdd" xml:space="preserve">
+    <value>Linux with snapshot…</value>
+  </data>
+  <data name="SnapshotBashAdd" xml:space="preserve">
+    <value>Linux without snapshot…</value>
+  </data>
+  <data name="SnapshotLive" xml:space="preserve">
+    <value>Bash reads live files. They can change during the backup.</value>
+  </data>
+  <data name="SnapshotSource" xml:space="preserve">
+    <value>{0} · SSH {1} · Helper 2.0</value>
+  </data>
+  <data name="SnapshotRequired" xml:space="preserve">
+    <value>This task requires a snapshot on the server. It stops if the snapshot fails.</value>
+  </data>
+  <data name="SnapshotRules" xml:space="preserve">
+    <value>Files come from one snapshot. Each backup is a full ZIP or folder and is verified. Earlier copies are kept.</value>
+  </data>
+  <data name="SnapshotNoDatabases" xml:space="preserve">
+    <value>Select databases on the Linux server in the Helper connection under Sources. Remove any separate database connections from this task.</value>
+  </data>
+  <data name="SnapshotNoEvents" xml:space="preserve">
+    <value>Remove all events and select no action after the backup to use a snapshot over SSH.</value>
+  </data>
+  <data name="SnapshotDestinationPath" xml:space="preserve">
+    <value>Use a fixed destination path without variables.</value>
+  </data>
+  <data name="SnapshotToggle" xml:space="preserve">
+    <value>To change the state, an administrator must open and confirm each snapshot task separately.</value>
+  </data>
+  <data name="SnapshotTitle" xml:space="preserve">
+    <value>Linux server · Helper 2.0</value>
+  </data>
+  <data name="SnapshotPermission" xml:space="preserve">
+    <value>Connection</value>
+  </data>
+  <data name="SnapshotNew" xml:space="preserve">
+    <value>New permission</value>
+  </data>
+  <data name="SnapshotIntro" xml:space="preserve">
+    <value>Enter up to 16 folders on the same volume, one full path per line. Folders cannot contain one another or other mounted volumes.</value>
+  </data>
+  <data name="SnapshotRoot" xml:space="preserve">
+    <value>Folders on the server</value>
+  </data>
+  <data name="SnapshotEnterRoot" xml:space="preserve">
+    <value>Enter a server address and at least one absolute folder path below the mount point.</value>
+  </data>
+  <data name="SnapshotExcludes" xml:space="preserve">
+    <value>Exclusions</value>
+  </data>
+  <data name="SnapshotExcludesHint" xml:space="preserve">
+    <value>Up to 64 absolute paths or patterns inside the selected folders, one per line. * and ? match within a single path component. Excluding a folder skips its contents.</value>
+  </data>
+  <data name="SnapshotEngine" xml:space="preserve">
+    <value>Local database engine</value>
+  </data>
+  <data name="SnapshotNoEngine" xml:space="preserve">
+    <value>Files only</value>
+  </data>
+  <data name="SnapshotNames" xml:space="preserve">
+    <value>Selected databases</value>
+  </data>
+  <data name="SnapshotNamesHint" xml:space="preserve">
+    <value>Enter up to 64 exact names, one per line. Only these databases will be dumped over a local socket. New databases are not added automatically.</value>
+  </data>
+  <data name="SnapshotTiming" xml:space="preserve">
+    <value>Each database is dumped separately. The dumps and the file snapshot can reflect different points in time.</value>
+  </data>
+  <data name="SnapshotSqlitePaths" xml:space="preserve">
+    <value>Enter full paths inside the selected folders, one per line. Each database and its WAL can total up to 1 GiB.</value>
+  </data>
+  <data name="SnapshotSqliteFiles" xml:space="preserve">
+    <value>SQLite files</value>
+  </data>
+  <data name="SnapshotSqliteHint" xml:space="preserve">
+    <value>Enter up to 64 distinct database files. Do not list -wal, -shm or -journal files. The selection does not grant access to any additional folders.</value>
+  </data>
+  <data name="SnapshotSqliteTiming" xml:space="preserve">
+    <value>SQLite uses the same snapshot as the other files. Each database is saved separately with committed changes from its WAL. The original databases and their sidecar files are omitted from the folder backup.</value>
+  </data>
+  <data name="SnapshotSqliteDetails" xml:space="preserve">
+    <value>SQLite · {0} selected</value>
+  </data>
+  <data name="SnapshotBadSqlite" xml:space="preserve">
+    <value>Enter 1 to 64 distinct database paths inside the selected folders. Check that the exclusions do not match a database or its parent folders. Do not list -wal, -shm or -journal files.</value>
+  </data>
+  <data name="SnapshotBadRoots" xml:space="preserve">
+    <value>Check the folder count and paths. Use distinct absolute paths with no wildcards, trailing slash or nested folders.</value>
+  </data>
+  <data name="SnapshotBadExcludes" xml:space="preserve">
+    <value>Check every exclusion. Use a full path inside a selected folder. **, brackets and duplicate patterns are not supported.</value>
+  </data>
+  <data name="SnapshotBadNames" xml:space="preserve">
+    <value>Enter 1 to 64 distinct user database names. Use letters, digits, spaces, underscores or hyphens. PostgreSQL also allows dots.</value>
+  </data>
+  <data name="SnapshotInvalidScope" xml:space="preserve">
+    <value>Check the selection. The total limit is 8 KiB.</value>
+  </data>
+  <data name="SnapshotScopeMismatch" xml:space="preserve">
+    <value>The service returned a different selection. Check its version and create a new permission.</value>
+  </data>
+  <data name="SnapshotScopeSummary" xml:space="preserve">
+    <value>Folders {0} · Exclusions {1} · Databases {2}</value>
+  </data>
+  <data name="SnapshotDatabaseDetails" xml:space="preserve">
+    <value>{0} · port {1} · {2} selected</value>
+  </data>
+  <data name="SnapshotToPackage" xml:space="preserve">
+    <value>Continue to installation</value>
+  </data>
+  <data name="SnapshotEditSelection" xml:space="preserve">
+    <value>Edit selection</value>
+  </data>
+  <data name="SnapshotPackage" xml:space="preserve">
+    <value>Signed package</value>
+  </data>
+  <data name="SnapshotPublisher" xml:space="preserve">
+    <value>Publisher key SHA-256</value>
+  </data>
+  <data name="SnapshotIssuerHint" xml:space="preserve">
+    <value>The service will create a separate SSH key. Enter the 64 hex digits of the publisher's DER public key hash from a trusted source independent of this server.</value>
+  </data>
+  <data name="SnapshotVersion" xml:space="preserve">
+    <value>Release</value>
+  </data>
+  <data name="SnapshotReserve" xml:space="preserve">
+    <value>LVM reserve, MiB</value>
+  </data>
+  <data name="SnapshotTimeout" xml:space="preserve">
+    <value>Time limit, s</value>
+  </data>
+  <data name="SnapshotOffline" xml:space="preserve">
+    <value>Use local files on the server instead of GitHub</value>
+  </data>
+  <data name="SnapshotPrepare" xml:space="preserve">
+    <value>Prepare installation</value>
+  </data>
+  <data name="SnapshotInstall" xml:space="preserve">
+    <value>Save this block now. An administrator must run it once on this Linux server with sudo, then select “Test connection” here. The private key stays on this computer.</value>
+  </data>
+  <data name="SnapshotFiles" xml:space="preserve">
+    <value>Run the block in a folder containing custos-helper-{0}-linux-x64.tar and matching .meta, .sig and .pub files. For ARM64 replace x64 with arm64.</value>
+  </data>
+  <data name="SnapshotPending" xml:space="preserve">
+    <value>If the block was installed, continue with the SSH key check. If it was lost before installation, revoke this permission and start again.</value>
+  </data>
+  <data name="SnapshotUnavailable" xml:space="preserve">
+    <value>Helper 2.0 is unavailable. Check the local service version and administrator permissions.</value>
+  </data>
+  <data name="SnapshotCompare" xml:space="preserve">
+    <value>Compare the SSH host key fingerprint with a trusted copy from the server console or administrator. Stop if they differ.</value>
+  </data>
+  <data name="SnapshotTrust" xml:space="preserve">
+    <value>I checked the server fingerprint and it matches.</value>
+  </data>
+  <data name="SnapshotPin" xml:space="preserve">
+    <value>Trust and check</value>
+  </data>
+  <data name="SnapshotChecked" xml:space="preserve">
+    <value>Access checked. No snapshot was created.</value>
+  </data>
+  <data name="SnapshotVolume" xml:space="preserve">
+    <value>Mount {0} · {1} · checked {2}</value>
+  </data>
+  <data name="SnapshotNext" xml:space="preserve">
+    <value>Choose the destinations and schedule in the task editor. You will review them before saving.</value>
+  </data>
+  <data name="SnapshotAttach" xml:space="preserve">
+    <value>Use these sources</value>
+  </data>
+  <data name="SnapshotBack" xml:space="preserve">
+    <value>Connections</value>
+  </data>
+  <data name="SnapshotInspectWordPress" xml:space="preserve">
+    <value>Check WordPress</value>
+  </data>
+  <data name="SnapshotWpHint" xml:space="preserve">
+    <value>Checks wp-config.php directly in each approved folder. No task changes or snapshots. The file snapshot and SQL export are separate operations.</value>
+  </data>
+  <data name="SnapshotWpMissing" xml:space="preserve">
+    <value>No wp-config.php in this folder.</value>
+  </data>
+  <data name="SnapshotWpExcluded" xml:space="preserve">
+    <value>Skipped. This folder contains exclusions or a separate SQLite source.</value>
+  </data>
+  <data name="SnapshotWpUnsafe" xml:space="preserve">
+    <value>Cannot confirm the configuration or safely open the required folders.</value>
+  </data>
+  <data name="SnapshotWpOutside" xml:space="preserve">
+    <value>The site, its content or uploads are outside this folder.</value>
+  </data>
+  <data name="SnapshotWpDatabase" xml:space="preserve">
+    <value>Database not confirmed. Check the authorised MySQL or MariaDB name and the explicit local socket in DB_HOST. localhost alone is ambiguous.</value>
+  </data>
+  <data name="SnapshotWpUnapproved" xml:space="preserve">
+    <value>The WordPress database is outside this permission.</value>
+  </data>
+  <data name="SnapshotWpMatched" xml:space="preserve">
+    <value>The folder and database match the permission. {0} · {1}.</value>
+  </data>
+  <data name="SnapshotWpDefault" xml:space="preserve">
+    <value>Assumes the standard uploads folder. Database settings and plugins were not checked.</value>
+  </data>
+  <data name="SnapshotWpSqlite" xml:space="preserve">
+    <value>SQLite files remain separate sources. This check does not associate them with WordPress.</value>
+  </data>
+  <data name="SnapshotRevoke" xml:space="preserve">
+    <value>Revoke permission</value>
+  </data>
+  <data name="SnapshotRevokeAsk" xml:space="preserve">
+    <value>Revoke local access for {0} ({1})? All tasks using this permission will lose access. The administrator must remove the public key on the server separately.</value>
+  </data>
+  <data name="SnapshotRevoked" xml:space="preserve">
+    <value>Permission revoked locally. Remove the public key of {0} on the server as well.</value>
+  </data>
+  <data name="SnapshotMigrate" xml:space="preserve">
+    <value>New snapshot task…</value>
+  </data>
+  <data name="SnapshotMigration" xml:space="preserve">
+    <value>The Bash task and its backups stay unchanged. Choose destinations and a schedule for the new task, which starts disabled.</value>
+  </data>
+  <data name="SnapshotMigrationMasks" xml:space="preserve">
+    <value>Review the patterns. Bash patterns could span multiple levels. Here * and ? stop at a slash. Previously excluded files may be included.</value>
+  </data>
+  <data name="SnapshotMigrationIp" xml:space="preserve">
+    <value>The new SSH key does not inherit the source IP restriction. Check the server's IP access rules before installation.</value>
+  </data>
+  <data name="SnapshotMigrationIpConsent" xml:space="preserve">
+    <value>I checked the selection and the SSH access rules for the new key.</value>
+  </data>
+  <data name="SnapshotMigrationNoDb" xml:space="preserve">
+    <value>This permission only covers files. Database dumps are excluded.</value>
+  </data>
+  <data name="SnapshotMigrationManual" xml:space="preserve">
+    <value>The existing database selection cannot be transferred automatically. Choose one local database engine and enter exact database names or file paths for SQLite.</value>
+  </data>
+  <data name="SnapshotMigrationFiles" xml:space="preserve">
+    <value>I want a files-only copy without the database dumps from the Bash task.</value>
+  </data>
+  <data name="SnapshotMigrationScope" xml:space="preserve">
+    <value>Bash task · Folders {0} · Exclusion patterns {1} · Databases {2}</value>
+  </data>
+  <data name="SnapshotMigrationSelected" xml:space="preserve">
+    <value>{0} selected</value>
+  </data>
+  <data name="SnapshotMigrationAll" xml:space="preserve">
+    <value>all available</value>
+  </data>
+  <data name="SnapshotMigrationExcept" xml:space="preserve">
+    <value>all available except {0}</value>
+  </data>
+  <data name="SnapshotMigrationUnknown" xml:space="preserve">
+    <value>The Bash task does not specify which folders the server provides. Check its configuration.</value>
+  </data>
+  <data name="SnapshotMigrationConsent" xml:space="preserve">
+    <value>I checked the folders, exclusions and databases for the new task.</value>
+  </data>
+  <data name="SnapshotDraft" xml:space="preserve">
+    <value>{0} · snapshot</value>
+  </data>
+  <data name="SnapshotPlan" xml:space="preserve">
+    <value>Review snapshot task</value>
+  </data>
+  <data name="SnapshotExecutor" xml:space="preserve">
+    <value>Receiving computer · {0}</value>
+  </data>
+  <data name="SnapshotPlanConsent" xml:space="preserve">
+    <value>I checked the source, all destinations and the schedule.</value>
+  </data>
+  <data name="SnapshotConsent" xml:space="preserve">
+    <value>Tick the confirmation box to continue.</value>
+  </data>
+  <data name="SnapshotSave" xml:space="preserve">
+    <value>Confirm and save</value>
+  </data>
+  <data name="SnapshotReview" xml:space="preserve">
+    <value>Review changes</value>
+  </data>
+  <data name="SnapshotRollback" xml:space="preserve">
+    <value>The source appears to have reverted to an earlier version.</value>
+  </data>
+  <data name="SnapshotCounts" xml:space="preserve">
+    <value>Added {0} · Changed {1} · Removed {2}</value>
+  </data>
+  <data name="SnapshotBytes" xml:space="preserve">
+    <value>Last verified copy {0} · Now {1}</value>
+  </data>
+  <data name="SnapshotExamples" xml:space="preserve">
+    <value>Examples of changes</value>
+  </data>
+  <data name="SnapshotOnce" xml:space="preserve">
+    <value>This approval applies to the next attempt with these exact changes. It does not allow deletion of earlier backups.</value>
+  </data>
+  <data name="SnapshotReviewConsent" xml:space="preserve">
+    <value>I recognize these changes and want to retry the task now.</value>
+  </data>
+  <data name="SnapshotRetry" xml:space="preserve">
+    <value>Approve and retry</value>
+  </data>
+  <data name="SnapshotQueued" xml:space="preserve">
+    <value>Backup queued.</value>
+  </data>
+  <data name="SnapshotRetryFailed" xml:space="preserve">
+    <value>Changes approved. Could not queue the task.</value>
+  </data>
+  <data name="SnapshotStreamLimit" xml:space="preserve">
+    <value>Receiving limit per stream · 64 GiB</value>
+  </data>
+  <data name="SnapshotPanelLimit" xml:space="preserve">
+    <value>This connection is managed by the Control Panel. Choose one local destination folder allowed on this agent.</value>
+  </data>
+  <data name="SnapshotCheckOnly" xml:space="preserve">
+    <value>Source access checked. No snapshot was created and the destinations were not opened.</value>
+  </data>
+  <data name="SnapshotManage" xml:space="preserve">
+    <value>Helper 2.0 connections…</value>
+  </data>
+  <data name="SnapshotManaged" xml:space="preserve">
+    <value>This connection is available in Sources when you create a task.</value>
+  </data>
+  <data name="SnapshotExportNote" xml:space="preserve">
+    <value>Helper 2.0 tasks and keys stay on this computer. Export the other tasks and the accounts they use?</value>
+  </data>
+  <data name="SnapshotExportOthers" xml:space="preserve">
+    <value>Export other tasks</value>
+  </data>
+  <data name="SnapshotLegend" xml:space="preserve">
+    <value>+ added   − removed   Δ changed   ↗ link target changed   → type changed</value>
+  </data>
+  <data name="ApplicationCreate" xml:space="preserve">
+    <value>Back up an application…</value>
+  </data>
+  <data name="ApplicationReview" xml:space="preserve">
+    <value>Compare the application plan</value>
+  </data>
+  <data name="ApplicationTitle" xml:space="preserve">
+    <value>Application backup</value>
+  </data>
+  <data name="ApplicationBack" xml:space="preserve">
+    <value>Back</value>
+  </data>
+  <data name="ApplicationWait" xml:space="preserve">
+    <value>Please wait…</value>
+  </data>
+  <data name="ApplicationSearch" xml:space="preserve">
+    <value>1 of 3 · Where to search</value>
+  </data>
+  <data name="ApplicationFind" xml:space="preserve">
+    <value>Find applications</value>
+  </data>
+  <data name="ApplicationSearchHint" xml:space="preserve">
+    <value>Choose up to eight folders on this computer, one per line. Leave the field empty to search in the usual locations. The search will neither change tasks nor start a backup.</value>
+  </data>
+  <data name="ApplicationRoots" xml:space="preserve">
+    <value>Search folders</value>
+  </data>
+  <data name="ApplicationDefaultRoots" xml:space="preserve">
+    <value>Standard folders</value>
+  </data>
+  <data name="ApplicationInvalidRoots" xml:space="preserve">
+    <value>Enter up to eight absolute folder paths. Omit variables and the root folder /.</value>
+  </data>
+  <data name="ApplicationPresetAdd" xml:space="preserve">
+    <value>Add a database and destination folders</value>
+  </data>
+  <data name="ApplicationPresetName" xml:space="preserve">
+    <value>Preset name</value>
+  </data>
+  <data name="ApplicationPresetHint" xml:space="preserve">
+    <value>Select an existing preset or task after discovery. For a first backup, you can add a database and folders now.</value>
+  </data>
+  <data name="ApplicationPresetInfo" xml:space="preserve">
+    <value>The service will check the local TCP database and test each folder for writes. The preset creates no task. Backups using it run manually.</value>
+  </data>
+  <data name="ApplicationPresetSave" xml:space="preserve">
+    <value>Check and save preset</value>
+  </data>
+  <data name="ApplicationPresetSaved" xml:space="preserve">
+    <value>Preset saved</value>
+  </data>
+  <data name="ApplicationPresetChooseAccount" xml:space="preserve">
+    <value>Choose or add an account.</value>
+  </data>
+  <data name="ApplicationPresetAccount" xml:space="preserve">
+    <value>PostgreSQL and the default MariaDB or MySQL port require a saved account.</value>
+  </data>
+  <data name="ApplicationPresetFolders" xml:space="preserve">
+    <value>Choose 1 to 16 existing local folders, one per line. Use full paths without links or variables.</value>
+  </data>
+  <data name="ApplicationPresetDuplicate" xml:space="preserve">
+    <value>A preset or task already has that name.</value>
+  </data>
+  <data name="ApplicationPresetDatabase" xml:space="preserve">
+    <value>Enter the exact name of a single application database.</value>
+  </data>
+  <data name="ApplicationPresetRequired" xml:space="preserve">
+    <value>Add a database and destination folders, or check access to an existing preset or task.</value>
+  </data>
+  <data name="ApplicationTemplate" xml:space="preserve">
+    <value>Database and destinations</value>
+  </data>
+  <data name="ApplicationPrepare" xml:space="preserve">
+    <value>Use a regular task with local destination folders and a database connection. You can select it at the next step.</value>
+  </data>
+  <data name="ApplicationKeepTemplate" xml:space="preserve">
+    <value>The comparison uses the original settings. An update must keep all destinations.</value>
+  </data>
+  <data name="ApplicationSelect" xml:space="preserve">
+    <value>2 of 3 · Application and backup settings</value>
+  </data>
+  <data name="ApplicationPreview" xml:space="preserve">
+    <value>Review plan</value>
+  </data>
+  <data name="ApplicationSearched" xml:space="preserve">
+    <value>Search folders · {0}</value>
+  </data>
+  <data name="ApplicationPartial" xml:space="preserve">
+    <value>Only part of the results is available. Narrow the search to check a specific folder.</value>
+  </data>
+  <data name="ApplicationNotFound" xml:space="preserve">
+    <value>No applications found. Try the application’s installation folder.</value>
+  </data>
+  <data name="ApplicationNoTemplate" xml:space="preserve">
+    <value>No suitable template. Create a regular task with local destinations and a database connection first.</value>
+  </data>
+  <data name="ApplicationNotLocal" xml:space="preserve">
+    <value>Check that the original preset or task still exists and the plan was approved on this computer.</value>
+  </data>
+  <data name="ApplicationAction" xml:space="preserve">
+    <value>Action</value>
+  </data>
+  <data name="ApplicationReplace" xml:space="preserve">
+    <value>Update “{0}”</value>
+  </data>
+  <data name="ApplicationRename" xml:space="preserve">
+    <value>Update “{0}” as “{1}”</value>
+  </data>
+  <data name="ApplicationSite" xml:space="preserve">
+    <value>Installation</value>
+  </data>
+  <data name="ApplicationMissing" xml:space="preserve">
+    <value>Installation missing. Check the original folder and mounted volumes.</value>
+  </data>
+  <data name="ApplicationUnverified" xml:space="preserve">
+    <value>The agent needs to check this installation. Review the plan before saving.</value>
+  </data>
+  <data name="ApplicationChooseTemplate" xml:space="preserve">
+    <value>Choose a preset or task</value>
+  </data>
+  <data name="ApplicationTemplateHint" xml:space="preserve">
+    <value>A local preset or regular task supplies the database connection and destinations. The profile cannot change them.</value>
+  </data>
+  <data name="ApplicationInvalidName" xml:space="preserve">
+    <value>Use a name without control characters, up to 160 UTF-8 bytes.</value>
+  </data>
+  <data name="ApplicationCheck" xml:space="preserve">
+    <value>3 of 3 · Review the plan</value>
+  </data>
+  <data name="ApplicationScheduled" xml:space="preserve">
+    <value>On the template schedule</value>
+  </data>
+  <data name="ApplicationDisabled" xml:space="preserve">
+    <value>The task is off</value>
+  </data>
+  <data name="ApplicationToggle" xml:space="preserve">
+    <value>To change an application’s schedule or status, review its plan with the required template.</value>
+  </data>
+  <data name="ApplicationPreviousSources" xml:space="preserve">
+    <value>Previous sources</value>
+  </data>
+  <data name="ApplicationAdded" xml:space="preserve">
+    <value>+ Added · {0}</value>
+  </data>
+  <data name="ApplicationRemoved" xml:space="preserve">
+    <value>− Excluded · {0}</value>
+  </data>
+  <data name="ApplicationPreviousDb" xml:space="preserve">
+    <value>Previous database</value>
+  </data>
+  <data name="ApplicationDb" xml:space="preserve">
+    <value>Database</value>
+  </data>
+  <data name="ApplicationCompared" xml:space="preserve">
+    <value>Previously {0}   /   Now {1}</value>
+  </data>
+  <data name="ApplicationTargets" xml:space="preserve">
+    <value>Destinations from “{0}”</value>
+  </data>
+  <data name="ApplicationPreviousProfile" xml:space="preserve">
+    <value>Previous profile · revision {0} · SHA-256</value>
+  </data>
+  <data name="ApplicationFingerprint" xml:space="preserve">
+    <value>Profile · SHA-256</value>
+  </data>
+  <data name="ApplicationShowDigest" xml:space="preserve">
+    <value>Show profile SHA-256</value>
+  </data>
+  <data name="ApplicationHideDigest" xml:space="preserve">
+    <value>Hide profile SHA-256</value>
+  </data>
+  <data name="ApplicationConsent" xml:space="preserve">
+    <value>I checked the sources, destinations and schedule. Save this plan without running a backup.</value>
+  </data>
+  <data name="ApplicationSave" xml:space="preserve">
+    <value>Create task</value>
+  </data>
+  <data name="ApplicationUpdate" xml:space="preserve">
+    <value>Update task</value>
+  </data>
+  <data name="ApplicationSaved" xml:space="preserve">
+    <value>Plan saved. To start a backup now, select the task and click “{0}”.</value>
+  </data>
+  <data name="ApplicationExternal" xml:space="preserve">
+    <value>{0} · local profile · revision {1}</value>
+  </data>
+  <data name="ApplicationBuiltIn" xml:space="preserve">
+    <value>{0} · built-in profile · revision {1}</value>
+  </data>
+  <data name="ApplicationNew" xml:space="preserve">
+    <value>New plan</value>
+  </data>
+  <data name="ApplicationProfileChanged" xml:space="preserve">
+    <value>Profile changed</value>
+  </data>
+  <data name="ApplicationSourcesChanged" xml:space="preserve">
+    <value>Sources changed</value>
+  </data>
+  <data name="ApplicationDbChanged" xml:space="preserve">
+    <value>Database changed</value>
+  </data>
+  <data name="ApplicationStorageChanged" xml:space="preserve">
+    <value>Destinations changed</value>
+  </data>
+  <data name="ApplicationScheduleChanged" xml:space="preserve">
+    <value>Schedule changed</value>
+  </data>
+  <data name="ApplicationSettingsChanged" xml:space="preserve">
+    <value>Settings changed</value>
+  </data>
+  <data name="ApplicationUnchanged" xml:space="preserve">
+    <value>No changes detected</value>
+  </data>
+  <data name="ApplicationExpired" xml:space="preserve">
+    <value>Confirmation expired. Search again and review the new plan.</value>
+  </data>
+  <data name="ApplicationChanged" xml:space="preserve">
+    <value>The task or installation changed. Search again before saving.</value>
+  </data>
+  <data name="ApplicationBusy" xml:space="preserve">
+    <value>The service is busy. Try again when the current check or backup finishes.</value>
+  </data>
+  <data name="ApplicationDatabaseError" xml:space="preserve">
+    <value>Database check failed. Verify the server, tools, database and account.</value>
+  </data>
+  <data name="ApplicationStorageError" xml:space="preserve">
+    <value>Check the destination folders and write access. An update must keep all approved destinations.</value>
+  </data>
+  <data name="ApplicationUnavailable" xml:space="preserve">
+    <value>Check that the local service is up to date and the installation and its profile are available.</value>
+  </data>
+  <data name="ApplicationOutside" xml:space="preserve">
+    <value>The installation is outside the permitted search folders. Check the chosen folder.</value>
+  </data>
+  <data name="ApplicationLocal" xml:space="preserve">
+    <value>This profile requires local administrator approval. Check its requirements on this computer.</value>
+  </data>
+  <data name="ApplicationLimit" xml:space="preserve">
+    <value>Too many results. Narrow the search to the installation folder.</value>
+  </data>
+  <data name="ApplicationUnknownSave" xml:space="preserve">
+    <value>No reply after saving. Check the task list before trying again.</value>
+  </data>
+  <data name="ApplicationFailed" xml:space="preserve">
+    <value>The service could not verify the plan. Check the profile and template, then try again.</value>
   </data>
 </root>

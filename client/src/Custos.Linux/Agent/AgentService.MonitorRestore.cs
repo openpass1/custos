@@ -1,5 +1,6 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using Custos.Core.Agent;
 using Custos.Core.Backup;
 using Custos.Core.Destinations;
 using Custos.Core.Ipc;
@@ -13,6 +14,7 @@ namespace Custos.Service.Agent;
 internal sealed partial class AgentService
 {
     private const int MonitorRestoreSetLimit = 100;
+    private int _exportingRestore;
 
     private CommandOutcome ExecuteMonitorRestore(MonitorCommand command, CancellationToken cancellationToken)
     {
@@ -46,19 +48,35 @@ internal sealed partial class AgentService
                     : MonitorRestoreError("bad_request", rejected: true);
             }
 
-            if (_config.GetTask(taskId) is null)
+            if (_config.GetTask(taskId) is not { Application: null } taskDefinition)
             {
                 return MonitorRestoreError("task_missing");
             }
 
+            bool database = ConfigStore.IsWorkspaceDatabaseTask(taskDefinition);
+            if (database && !DatabaseWorkspace.OwnsTask(taskDefinition, command.WorkspaceRevision))
+            {
+                return MonitorRestoreError("not_allowed", rejected: true);
+            }
+
+            void Prepare(DestinationStore store)
+            {
+                if (database && (store is not LocalStore || !DatabaseWorkspace.CanRestore(taskDefinition, command.WorkspaceRevision, store.Root)))
+                {
+                    // Report this store as unavailable. Other verified stores remain usable.
+                    throw new IOException("Unapproved restore location.");
+                }
+                ConfineMonitorRestoreStore(store);
+            }
+
             if (command.Kind == CommandKinds.RestoreList)
             {
-                return MonitorRestoreList(taskId);
+                return MonitorRestoreList(taskId, Prepare, database ? taskDefinition : null);
             }
 
             return TryRestoreGuid(command.Id, out Guid job) && ReadRestoreId(payload, "set_run_id", out Guid set)
                 && ReadRestoreId(payload, "destination_id", out Guid destination)
-                ? MonitorRestoreStart(binding, taskId, job, set, destination, command.ExpiresAt, cancellationToken)
+                ? MonitorRestoreStart(binding, taskId, taskDefinition.Revision, job, set, destination, command.ExpiresAt, command.WorkspaceRevision, Prepare, cancellationToken)
                 : MonitorRestoreError("bad_request", rejected: true);
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
@@ -80,9 +98,9 @@ internal sealed partial class AgentService
     private bool CanMonitorRestore(string binding) => _link?.RestoreBinding == binding
         && _linkStore?.Get().Status == ServerLinkStates.Approved && _config.GetSettings().AllowRemoteEdit;
 
-    private CommandOutcome MonitorRestoreList(string taskId)
+    private CommandOutcome MonitorRestoreList(string taskId, Action<DestinationStore> prepare, TaskDefinition? database)
     {
-        var result = ListRestoreSets(new RestoreListRequest { TaskId = taskId }, ConfineMonitorRestoreStore);
+        var result = ListRestoreSets(new RestoreListRequest { TaskId = taskId }, prepare);
         var available = new List<MonitorRestoreSet>();
         bool partial = result.Problems.Count != 0;
         foreach (var set in result.Sets)
@@ -102,8 +120,14 @@ internal sealed partial class AgentService
                 name = name[..119] + "…";
             }
 
+            int? number = database?.Destinations.FindIndex(d => d.Id == set.DestinationId) + 1;
+            if (number is <= 0 or > 4)
+            {
+                partial = true;
+                continue;
+            }
             available.Add(new MonitorRestoreSet(run.ToString("D"), destination.ToString("D"), name, set.Header.StartedAt,
-                set.Header.BackupType, set.Storage, set.Parts, Math.Max(0, set.Bytes)));
+                set.Header.BackupType, set.Storage, set.Parts, Math.Max(0, set.Bytes)) { DestinationNumber = number });
         }
 
         var groups = available.GroupBy(set => (set.SetRunId, set.DestinationId)).ToList();
@@ -122,8 +146,8 @@ internal sealed partial class AgentService
         };
     }
 
-    private CommandOutcome MonitorRestoreStart(string binding, string taskId, Guid id, Guid set, Guid destination,
-        DateTimeOffset? expiresAt, CancellationToken cancellationToken)
+    private CommandOutcome MonitorRestoreStart(string binding, string taskId, int taskRevision, Guid id, Guid set, Guid destination,
+        DateTimeOffset? expiresAt, string? revision, Action<DestinationStore> prepare, CancellationToken cancellationToken)
     {
         lock (_restoreLock)
         {
@@ -135,11 +159,15 @@ internal sealed partial class AgentService
 
         string jobId = id.ToString("D");
         long configRevision = _config.ConfigRevision;
-        var record = new MonitorRestoreRecord(binding, taskId, new MonitorRestoreJob(jobId, "running"));
-        var managed = new ManagedRestore(jobId, Path.Combine(MonitorRestoreFiles.RecordFolder(id), "logs"), ConfineMonitorRestoreStore, () =>
+        var record = new MonitorRestoreRecord(binding, taskId, new MonitorRestoreJob(jobId, "running"),
+            taskRevision, revision, destination.ToString("D"));
+        var managed = new ManagedRestore(jobId, Path.Combine(MonitorRestoreFiles.RecordFolder(id), "logs"), prepare, () =>
         {
             cancellationToken.ThrowIfCancellationRequested();
             if (!CanMonitorRestore(binding) || configRevision != _config.ConfigRevision
+                || _config.GetTask(taskId) is not { } current || current.Revision != taskRevision
+                || ConfigStore.IsWorkspaceDatabaseTask(current) && !current.Destinations.Exists(d =>
+                    d.Id == destination.ToString("D") && DatabaseWorkspace.CanRestore(current, revision, d.Path))
                 || expiresAt is not { } deadline || deadline <= DateTimeOffset.UtcNow)
             {
                 throw new AgentRequestException(PipeProtocol.Errors.Forbidden, "Remote restore is no longer allowed.");
@@ -189,7 +217,7 @@ internal sealed partial class AgentService
             }
 
             string jobId = id.ToString("D");
-            if (_restore is { } current && current.Id == jobId)
+            if (_restore is { } current && current.Id == jobId && (current.Running || record.Job.State == "running"))
             {
                 if (stop && current.Running)
                 {
@@ -248,7 +276,13 @@ internal sealed partial class AgentService
     {
         string path = Path.Combine(MonitorRestoreFiles.RecordFolder(id), "job.json");
         string temp = path + ".new";
-        File.WriteAllBytes(temp, JsonSerializer.SerializeToUtf8Bytes(record, MonitorRestoreJsonContext.Default.MonitorRestoreRecord));
+        using (var file = new FileStream(temp, new FileStreamOptions
+        {
+            Mode = FileMode.CreateNew, Access = FileAccess.Write, UnixCreateMode = UnixFileMode.UserRead | UnixFileMode.UserWrite,
+        }))
+        {
+            JsonSerializer.Serialize(file, record, MonitorRestoreJsonContext.Default.MonitorRestoreRecord);
+        }
         File.Move(temp, path, overwrite: true);
     }
 
@@ -256,11 +290,95 @@ internal sealed partial class AgentService
     {
         try
         {
-            SaveMonitorRestoreRecord(id, record with { Job = DescribeMonitorRestore(record.Job.JobId, status) });
+            var job = DescribeMonitorRestore(record.Job.JobId, status);
+            RestoreInventory? inventory = null;
+            if (job is { State: "success", FilesFailed: 0, FilesSkipped: 0, Warnings: 0, FilesRestored: > 0 }
+                && RestoreExportFiles.LocalApproval() is not null)
+            {
+                try
+                {
+                    inventory = RestoreExportFiles.Inventory(id);
+                    job = job with { ExportTaskRevision = record.TaskRevision };
+                }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or OverflowException)
+                {
+                    // A restore can succeed even when a secure handoff of the output is unavailable.
+                }
+            }
+            SaveMonitorRestoreRecord(id, record with { Job = job, Inventory = inventory });
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
             ServiceLog.MonitorMessage(logger, LogLevel.Warning, "Could not save the result of a remote restore.");
+        }
+    }
+
+    private async Task<CommandOutcome?> MonitorRestoreExportAsync(MonitorCommand command, CancellationToken token)
+    {
+        if (Interlocked.Exchange(ref _exportingRestore, 1) != 0)
+        {
+            return MonitorRestoreError("busy");
+        }
+        try
+        {
+            var payload = command.Payload;
+            if (payload.ValueKind != JsonValueKind.Object || payload.EnumerateObject().Count() != 4
+                || !ReadRestoreId(payload, "task_id", out Guid task) || !ReadRestoreId(payload, "job_id", out Guid job)
+                || !payload.TryGetProperty("task_revision", out var version) || version.ValueKind != JsonValueKind.Number
+                || !version.TryGetInt32(out int revision) || revision <= 0 || !TryRestoreGuid(command.Id, out _)
+                || Text(payload, "approval") is not { Length: 64 } approval || approval != command.OfferedRestoreExport
+                || command.ExpiresAt is not { } expires || expires > DateTimeOffset.UtcNow.AddMinutes(10)
+                || expires <= DateTimeOffset.UtcNow || command.RestoreBinding is not { } binding || _link is not { } link)
+            {
+                return MonitorRestoreError("bad_request", rejected: true);
+            }
+            MonitorRestoreRecord? Receipt()
+            {
+                using var file = MonitorRestoreFiles.OpenExportRecord(job);
+                return JsonSerializer.Deserialize(file, MonitorRestoreJsonContext.Default.MonitorRestoreRecord);
+            }
+            var record = Receipt();
+            if (record?.Inventory is not { } inventory || RestoreExportFiles.Local() is not { } export)
+            {
+                return MonitorRestoreError("export_denied", rejected: true);
+            }
+            bool Current() => expires > DateTimeOffset.UtcNow && CanUseApplicationBinding(command.ApplicationBinding)
+                && CanMonitorRestore(binding) && DescribeWorkspace() == command.OfferedWorkspace
+                && RestoreExportFiles.LocalApproval() == approval && Receipt() == record
+                && _config.GetTask(task.ToString("D")) is { Application: null } definition
+                && definition.Revision == revision && !ConfigStore.IsSnapshotTask(definition)
+                && record.CanExport(binding, command.WorkspaceRevision, task, job, revision)
+                && definition.Destinations.Exists(d => d.Id == record.DestinationId && (!ConfigStore.IsWorkspaceDatabaseTask(definition)
+                    || command.WorkspaceRevision is { } grant && IsWorkspaceDatabaseAllowed(grant)
+                        && DatabaseWorkspace.CanRestore(definition, grant, d.Path)));
+
+            using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token);
+            timeout.CancelAfter(TimeSpan.FromMilliseconds(Math.Max(1, (expires - DateTimeOffset.UtcNow).TotalMilliseconds)));
+            var result = await export.PublishAsync(job, inventory, approval, ct => link.ConfirmRestoreExportAsync(command, ct),
+                Current, timeout.Token).ConfigureAwait(false);
+            return CommandOutcome.Done() with { Restore = new MonitorRestoreResult { Export = result } };
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (InsufficientExportSpaceException)
+        {
+            return MonitorRestoreError("export_space");
+        }
+        catch (Exception ex) when (ex is UnauthorizedAccessException or OperationCanceledException)
+        {
+            return MonitorRestoreError("export_denied", rejected: true);
+        }
+#pragma warning disable CA1031 // Do not expose paths, raw I/O errors or an authorization response.
+        catch (Exception)
+#pragma warning restore CA1031
+        {
+            return MonitorRestoreError("export_failed");
+        }
+        finally
+        {
+            Interlocked.Exchange(ref _exportingRestore, 0);
         }
     }
 
@@ -275,7 +393,15 @@ internal sealed partial class AgentService
     private static bool TryRestoreGuid(string? text, out Guid id) => Guid.TryParseExact(text, "D", out id) && id != Guid.Empty;
 }
 
-internal sealed record MonitorRestoreRecord(string Binding, string TaskId, MonitorRestoreJob Job);
+internal sealed record MonitorRestoreRecord(string Binding, string TaskId, MonitorRestoreJob Job,
+    int TaskRevision = 0, string? WorkspaceRevision = null, string? DestinationId = null, RestoreInventory? Inventory = null)
+{
+    internal bool CanExport(string binding, string? workspaceRevision, Guid task, Guid job, int revision) =>
+        Binding == binding && WorkspaceRevision == workspaceRevision && TaskId == task.ToString("D")
+        && Job.JobId == job.ToString("D") && revision > 0 && TaskRevision == revision && Job.ExportTaskRevision == revision
+        && Job is { State: "success", FilesRestored: > 0, FilesSkipped: 0, FilesFailed: 0, Warnings: 0 }
+        && Inventory is not null && DestinationId is not null;
+}
 
 [JsonSerializable(typeof(MonitorRestoreRecord))]
 internal sealed partial class MonitorRestoreJsonContext : JsonSerializerContext;

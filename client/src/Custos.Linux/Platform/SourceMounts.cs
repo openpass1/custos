@@ -29,7 +29,7 @@ internal static class SourceMounts
         return result;
     }
 
-    private static SourceMount Describe(MountEntry entry)
+    internal static SourceMount Describe(MountEntry entry)
     {
         // Device numbers and mount ids are ephemeral. The filesystem source and the mounted root
         // distinguish bind mounts of two directories on the same volume. Do not persist a remote URI.

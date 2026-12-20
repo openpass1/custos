@@ -139,9 +139,9 @@ public static partial class HelperSetup
         }
 
         var engines = settings.DbEngines.Distinct(StringComparer.Ordinal).ToList();
-        if (engines.Any(e => !DbEngines.IsKnown(e)))
+        if (engines.Any(e => !DbEngines.IsSqlDump(e)))
         {
-            return Messages.Format(Messages.DbEngineUnknown, string.Join(", ", engines.Where(e => !DbEngines.IsKnown(e))));
+            return Messages.Format(Messages.DbEngineUnknown, string.Join(", ", engines.Where(e => !DbEngines.IsSqlDump(e))));
         }
 
         if (engines.Contains(DbEngines.MariaDb) && engines.Contains(DbEngines.MySql))

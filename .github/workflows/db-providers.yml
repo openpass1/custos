@@ -1,0 +1,73 @@
+name: Database export and reimport
+
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/db-providers.yml'
+      - 'client/tools/ci-native-*'
+      - 'client/src/Custos.Core/Databases/**'
+      - 'client/src/Custos.Core/Model/Task*.cs'
+      - 'client/src/Custos.Core/Backup/**'
+      - 'client/tests/Custos.Core.Tests/RealProviderTests.cs'
+      - 'client/src/Custos.Linux/Analysis/**'
+      - 'client/tests/Custos.Linux.Tests/RealDatabaseDiscoveryTests.cs'
+  workflow_dispatch:
+    inputs:
+      provider:
+        description: Optional database lab
+        type: choice
+        required: true
+        options: [mssql, oracle]
+      agree:
+        description: I have read and accept the selected SQL Server Developer EULA or Oracle Free Use Terms
+        type: boolean
+        default: false
+        required: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: db-providers-${{ github.ref }}-${{ inputs.provider || 'pr' }}
+  cancel-in-progress: true
+
+env:
+  DOTNET_CLI_TELEMETRY_OPTOUT: '1'
+  DOTNET_NOLOGO: '1'
+  # Only run a prebuilt test as root on a disposable runner for our own branches.
+  CUSTOS_TEST_DOCKER_DISCOVERY: ${{ (github.event_name == 'workflow_dispatch' || github.event.pull_request.head.repo.full_name == github.repository) && '1' || '0' }}
+
+jobs:
+  reimport:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        provider: [mongodb, firebird]
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: '11.0.x'
+      - name: Export, verify ZIP, restore and reimport the marker
+        run: bash client/tools/ci-native-providers.sh "${{ matrix.provider }}"
+
+  optional:
+    if: github.event_name == 'workflow_dispatch' && inputs.agree
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: '11.0.x'
+      - name: Export, verify ZIP, restore and reimport the marker
+        env:
+          PROVIDER: ${{ inputs.provider }}
+        run: bash client/tools/ci-native-providers.sh "$PROVIDER" --accept-terms

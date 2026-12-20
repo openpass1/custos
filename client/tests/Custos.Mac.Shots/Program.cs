@@ -9,6 +9,7 @@ using Avalonia.Threading;
 using Avalonia.LogicalTree;
 using Avalonia.VisualTree;
 using Custos.Core.Agent;
+using Custos.Core.Backup;
 using Custos.Core.Ipc;
 using Custos.Core.Model;
 using Custos.Gui;
@@ -51,6 +52,14 @@ internal static class Program
 
         Console.WriteLine($"Icons: {IconData.CheckAll()} parse.");
 
+        Step("Helper 2.0", () =>
+        {
+            using var monitor = new ServiceMonitor();
+            if (!SnapshotFormCheck.Run(monitor, Save))
+            {
+                throw new InvalidOperationException("Helper 2.0 form check failed");
+            }
+        });
         Step("main window, light", () => MainShot("01-glavnoe-okno-svetloe", "light", "Photos", Tab.Log, card: true));
         Step("main window, dark", () => MainShot("02-glavnoe-okno-tyomnoe", "dark", "Desktop", Tab.Progress, card: true));
         Step("history without the card", () => MainShot("03-istoriya-bez-kartochki", "light", "Accounting", Tab.History, card: false));
@@ -455,8 +464,39 @@ internal static class Program
                 Failures.Add("restore: selected radio indicator is off-centre");
             }
         }
+
+        var stop = restore.GetVisualDescendants().OfType<Button>().Single(b => Equals(b.Content, Strings.ToolStop));
+        var start = restore.GetVisualDescendants().OfType<Button>().Single(b => Equals(b.Content, Strings.RestoreStart));
+        CheckStop(null);
+        restore.ShowStatus(new RestoreStatusResult { Running = true });
+        CheckStop(null);
+        restore.ShowStatus(new RestoreStatusResult { Running = true, JobId = "active" });
+        CheckStop("active");
+        restore.ShowStatus(new RestoreStatusResult
+        {
+            Running = true, JobId = "active", SetName = "Документы",
+            Progress = new RestoreProgress { FilesDone = 2, FilesTotal = 5, BytesDone = 8192 },
+        });
+        CheckStop("active");
+        Save(restore, "40-vosstanovlenie-stop");
+        restore.ShowStatus(new RestoreStatusResult { Running = true, JobId = "next" });
+        CheckStop(null);
+        restore.ShowStatus(new RestoreStatusResult { Running = true, JobId = "next" });
+        CheckStop("next");
+        restore.ShowStatus(new RestoreStatusResult { JobId = "next", Result = new RestoreResult { Status = RunStatuses.Aborted } });
+        CheckStop(null);
         restore.Close();
         Close(main);
+
+        void CheckStop(string? id)
+        {
+            Pump();
+            if (restore.StopRequest?.JobId != id || stop.IsEffectivelyVisible != (id is not null)
+                || (id is not null && (!stop.IsEnabled || start.IsEnabled)))
+            {
+                Failures.Add("restore: the Stop button must target only the visible running job");
+            }
+        }
     }
 
     /// <summary>The run log window: without a service it says so in its note instead of failing.</summary>
@@ -657,7 +697,7 @@ internal static class Program
     private static ListBox Nav(Window window) =>
         window.GetVisualDescendants().OfType<ListBox>().First(l => l.Theme == Ui.Theme("NavList"));
 
-    private static void Pump()
+    internal static void Pump()
     {
         for (int i = 0; i < 6; i++)
         {

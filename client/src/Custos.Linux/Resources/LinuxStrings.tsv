@@ -25,14 +25,14 @@ SkipCustos	a folder of CUSTOS snapshots	это папка снимков CUSTOS
 SkipSystem	a file system of the system ({0})	это системная файловая система ({0})
 SkipNetwork	a network folder ({0} {1})	это сетевая папка ({0} {1})
 # The command custos
-CliHelp	CUSTOS for Linux {0}\n\nUsage:\n  custos status            the service, the tasks and the connection to the site\n  custos run <task>        start a task now (its name or id); custos run --all starts every task\n  custos test <task>       test saved paths and show the result (test --help for options)\n  custos paths <task>      show or change path shortening (paths --help for options)\n  custos stop [<task>]     stop the run in progress (or the run of that task)\n  custos log [-f] [-n N]   the last lines of the journal; -f keeps showing new ones\n  custos restore help      list and restore backup sets\n  custos cloud help        connect to cloud drives\n  custos update help       manage the Linux agent update channel\n  custos snapshots         whether the volumes of the tasks can have snapshots, and what to do if not\n  custos connect '<line>'  connect to the monitoring site (the connection line from the site)\n  custos disconnect        disconnect from the site\n  custos version           the version\n\nThe full task editor is in CUSTOS Monitor. Service log: /var/log/custos.	CUSTOS для Linux {0}\n\nКоманды:\n  custos status            служба, задания и связь с сайтом\n  custos run <задание>     запустить задание сейчас (имя или id); custos run --all запускает все\n  custos test <задание>    проверить пути и получить результат (параметры: test --help)\n  custos paths <задание>   посмотреть или изменить сокращение путей (параметры: paths --help)\n  custos stop [<задание>]  остановить текущий запуск (или запуск этого задания)\n  custos log [-f] [-n N]   последние строки журнала; -f показывает новые по мере появления\n  custos restore help      список наборов и восстановление\n  custos cloud help        подключение облачных дисков\n  custos update help       канал обновлений агента Linux\n  custos snapshots         можно ли делать снимки томов заданий и что сделать, если нельзя\n  custos connect '<строка>'  подключиться к сайту мониторинга (строка подключения с сайта)\n  custos disconnect        отключиться от сайта\n  custos version           версия\n\nПолный редактор заданий доступен в CUSTOS Monitor. Журнал службы: /var/log/custos.
+CliHelp	CUSTOS for Linux {0}\n\nUsage:\n  custos status            the service, tasks and Control Panel connection\n  custos run <task>        start a task now (its name or id); custos run --all skips Carbonio CE\n  custos test <task>       test saved paths and show the result (test --help for options)\n  custos paths <task>      show or change path shortening (paths --help for options)\n  custos pause <task>      pause the named task at the next safe point\n  custos resume <task>     continue the paused task\n  custos stop [<task>]     stop the run in progress (or the run of that task)\n  custos settings help     service language, priority, logging and retention\n  custos history <task>    list recent runs and their IDs\n  custos log --run <id>    read the local log of a run\n  custos log [-f] [-n N]   the last lines of the journal; -f keeps showing new ones\n  custos restore help      list and restore backup sets\n  custos cloud help        connect to cloud drives\n  custos update help       manage the Linux agent update channel\n  custos analyze           find applications and inspect volumes and databases (analyze --help)\n  custos application help  inspect, review, approve or check an application backup\n  custos profile help      check profiles offline and manage installed revisions\n  custos snapshots         whether the volumes of the tasks can have snapshots, and what to do if not\n  custos connect '<line>'  connect using the connection line from the Control Panel (connect --help)\n  custos disconnect        disconnect from the Control Panel\n  custos version           the version\n\nThe full task editor is in the CUSTOS Control Panel. Service log: /var/log/custos.	CUSTOS для Linux {0}\n\nКоманды:\n  custos status            служба, задания и связь с панелью управления\n  custos run <задание>     запустить задание сейчас (имя или id); custos run --all пропускает Carbonio CE\n  custos test <задание>    проверить пути и получить результат (параметры: test --help)\n  custos paths <задание>   посмотреть или изменить сокращение путей (параметры: paths --help)\n  custos pause <задание>   поставить задание на паузу в ближайшей безопасной точке\n  custos resume <задание>  продолжить задание после паузы\n  custos stop [<задание>]  остановить текущий запуск (или запуск этого задания)\n  custos settings help     язык службы, приоритет, журналы и сроки хранения\n  custos history <задание>  последние запуски и их идентификаторы\n  custos log --run <id>    журнал запуска на машине\n  custos log [-f] [-n N]   последние строки журнала; -f показывает новые по мере появления\n  custos restore help      список наборов и восстановление\n  custos cloud help        подключение облачных дисков\n  custos update help       канал обновлений агента Linux\n  custos analyze           поиск приложений, анализ томов и БД (analyze --help)\n  custos application help  анализ, согласование и проверка копий приложений\n  custos profile help      проверка профилей и управление установленными редакциями\n  custos snapshots         можно ли делать снимки томов заданий и что сделать, если нельзя\n  custos connect '<строка>'  подключиться по строке из панели управления (connect --help)\n  custos disconnect        отключиться от панели управления\n  custos version           версия\n\nПолный редактор заданий доступен в Панели управления CUSTOS. Журнал службы: /var/log/custos.
 CliUnknownCommand	unknown command «{0}»; custos help lists them	неизвестная команда «{0}»; список: custos help
 CliServiceDown	the service is not running: systemctl status custos	служба не запущена: systemctl status custos
 CliConnectionLost	the connection to the service broke: {0}	связь со службой прервалась: {0}
 CliForbidden	only root or a member of sudo (wheel) may do that: run it with sudo	это может только root или участник sudo (wheel): запустите через sudo
 CliStatusService	CUSTOS {0}, the service runs since {1}	CUSTOS {0}, служба работает с {1}
-CliStatusSite	Monitoring site: {0}	Сайт мониторинга: {0}
-CliNoTasks	No tasks yet. Create a task in CUSTOS Monitor or the CUSTOS desktop app.	Заданий пока нет. Создайте задание в CUSTOS Monitor или в окне CUSTOS.
+CliStatusSite	Control Panel: {0}	Панель управления: {0}
+CliNoTasks	No tasks yet. Create a task in the CUSTOS Control Panel or the CUSTOS desktop app.	Заданий пока нет. Создайте задание в Панели управления CUSTOS или в окне CUSTOS.
 CliTasks	Tasks (last run → next run):	Задания (последний запуск → следующий):
 CliNever	never run	не запускалось
 CliDisabled	off	выключено
@@ -43,8 +43,18 @@ CliSnapshotsMore	  What to do: custos snapshots	  Что сделать: custos 
 CliNoSnapshotTasks	No enabled task has snapshots on.	Ни у одного включённого задания снимки не включены.
 CliSnapshotRoom	free in the volume group: {0}; the last snapshot took: {1}	свободно в группе томов: {0}; прошлый снимок занял: {1}
 CliSnapshotTasks	tasks: {0}	задания: {0}
+CliPauseWhich	Use custos pause <name or id> or custos resume <name or id> for a single running task.	Для одного выполняемого задания используйте custos pause <имя или id> или custos resume <имя или id>.
+CliPaused	Paused: {0} {1}	На паузе: {0} {1}
+CliPauseUnchanged	The task state did not change. Check the current run with custos status. Tasks requiring manual approval cannot be paused.	Состояние задания не изменилось. Проверьте текущий запуск командой custos status. Задания с обязательным ручным подтверждением нельзя поставить на паузу.
 CliRunWhich	which task? custos run <name or id>, or custos run --all	какое задание? custos run <имя или id> или custos run --all
 CliTestHelp	custos test <task name or id>\n  Check a saved task and wait for its path report. Ctrl+C stops waiting.\ncustos test --status <task name or id>\n  Show the current check or its last result. Exit codes: 0 passed, 1 request failed, 2 needs attention, 3 pending or no result.	custos test <имя или id задания>\n  Проверить сохранённое задание и дождаться отчёта о путях. Ctrl+C прекращает ожидание.\ncustos test --status <имя или id задания>\n  Показать ход или результат последней проверки. Коды выхода: 0 — успешно, 1 — ошибка запроса, 2 — требуется внимание, 3 — результат ещё не получен.
+CliSettingsHelp	custos settings [--language auto|ru|en] [--log-level summary|files] [--priority low|normal]\n                [--log-days 1..3650] [--history-days 1..3650] [--debug on|off]\nWithout options, show the current settings. Only a local administrator can make changes.\nDebug adds details to new run logs. The Control Panel may receive ordinary task logs.	custos settings [--language auto|ru|en] [--log-level summary|files] [--priority low|normal]\n                [--log-days 1..3650] [--history-days 1..3650] [--debug on|off]\nБез параметров команда показывает настройки. Изменения доступны местному администратору.\nДиагностика добавляет подробности в журналы новых запусков. Панель может получать журналы обычных заданий.
+CliSettingsReport	Service language  {0}\nDefault run log  {1}\nPriority  {2}\nLocal logs (days)  {3}\nLocal run history (days)  {4}\nDebug  {5}	Язык службы  {0}\nЖурнал запуска по умолчанию  {1}\nПриоритет  {2}\nЖурналы на машине (дни)  {3}\nИстория запусков на машине (дни)  {4}\nДиагностика  {5}
+CliHistoryHelp	custos history <task> [-n 1..200] [--problems]\ncustos log --run <run-id> [--problems]\ncustos log [-f] [-n N]	custos history <задание> [-n 1..200] [--problems]\ncustos log --run <id-запуска> [--problems]\ncustos log [-f] [-n N]
+CliHistoryEmpty	No matching runs in local history.	В местной истории нет подходящих запусков.
+CliHistoryHint	Use custos log --run <run-id> to read a run log.	Откройте журнал командой custos log --run <id-запуска>.
+CliHistoryGone	The run log is unavailable. The local retention period is {0} days. Private logs require a local administrator.	Журнал запуска недоступен. Срок хранения на машине в днях — {0}. Закрытые журналы может читать местный администратор.
+CliHistoryLines	Showing the last {0} of {1} matching lines.	Показаны последние {0} из {1} подходящих строк.
 CliPathsHelp	custos paths <task name or ID>\n  Show whether path shortening is enabled. Quote names containing spaces.\ncustos paths <task name or ID> --shorten on|off\n  Save the setting for future file backups. Use custos test to check a saved task.	custos paths <имя или ID задания>\n  Показать, включено ли сокращение путей. Имена с пробелами заключайте в кавычки.\ncustos paths <имя или ID задания> --shorten on|off\n  Сохранить настройку для следующих файловых копий. Для проверки сохранённого задания используйте custos test.
 CliPathsOn	Path shortening for «{0}» is enabled.	Сокращение путей для задания «{0}» включено.
 CliPathsOff	Path shortening for «{0}» is disabled.	Сокращение путей для задания «{0}» выключено.
@@ -67,13 +77,27 @@ CliNothingToStop	Nothing to stop. Check current runs with custos status.	Ост�
 CliNoSuchTask	no task «{0}»: custos status lists them	нет задания «{0}», список: custos status
 CliTaskQueued	«{0}» is queued: custos log -f shows how it goes.	«{0}» поставлено в очередь, ход: custos log -f
 CliStopping	Stopping.	Останавливаю.
-CliConnectWhat	give the connection line from the site: custos connect '<line>'	укажите строку подключения с сайта: custos connect '<строка>'
-CliConnectBadLine	this is not a connection line of the site (address#key#fingerprint); copy it again from the site	это не строка подключения сайта (адрес#ключ#отпечаток); скопируйте её с сайта ещё раз
-CliConnectPending	Approve the computer on the site (Computers), then it gets its tasks.	Одобрите компьютер на сайте (раздел «Компьютеры»), после этого он получит задания.
-CliDisconnected	Disconnected from the site.	Отключено от сайта.
-CliSiteOff	not connected	не подключён
-CliSiteApproved	connected	подключён
-CliSitePending	waiting for approval on the site	ждёт одобрения на сайте
+CliConnectWhat	provide the connection line from the Control Panel: custos connect '<line>'	укажите строку подключения из панели управления: custos connect '<строка>'
+CliConnectBadLine	invalid connection line (address#key#fingerprint). Copy it again from the Control Panel	неверная строка подключения (адрес#ключ#отпечаток). Скопируйте её заново из панели управления
+CliWorkspaceHelp	custos connect '<line>' [--workspace-root /srv/backup ... [--workspace-helper] [--workspace-database] [--workspace-cloud] [--workspace-sftp <task> ...] [--workspace-application <id-or-name> ... --application-root /var/www ...] | --workspace-off]\nAn administrator can allow the panel to list folders and test writes under up to 8 existing local roots.\nChoose --workspace-helper to manage Helper.\nChoose --workspace-database to list local databases and configure their export.\nChoose --workspace-cloud to let the panel owner check cloud accounts, sign in with Yandex Disk or Dropbox and disconnect unused accounts.\n--workspace-sftp <task> permits SFTP checks and initial host key confirmation for saved destinations. Up to eight tasks by name or UUID.\nFor application tasks, specify --workspace-application with the UUID or exact unique name of a local preset or regular task and --application-root with a separate read-only discovery directory. Repeat each option up to 8 times. Use application preset add to select the database and existing folders under --workspace-root without creating a regular task. Renew this permission after changes.\nEach explicit grant replaces the previous selection. The line must include HTTPS and the panel fingerprint. A plain reconnect to the same panel keeps your choice. When enabled, only the panel owner can send ordinary management commands to this machine.	custos connect '<строка>' [--workspace-root /srv/backup ... [--workspace-helper] [--workspace-database] [--workspace-cloud] [--workspace-sftp <задание> ...] [--workspace-application <id-или-имя> ... --application-root /var/www ...] | --workspace-off]\nАдминистратор может разрешить панели просмотр папок и проверку записи в пределах 8 существующих локальных каталогов.\nПараметр --workspace-helper разрешает управление Helper.\nС параметром --workspace-database можно просматривать список локальных баз и настраивать их выгрузку.\nС параметром --workspace-cloud владелец панели может проверять облачные аккаунты, подключать Яндекс Диск и Dropbox и отключать неиспользуемые аккаунты.\n--workspace-sftp <задание> разрешает проверку SFTP и первое подтверждение ключа для сохранённых назначений. До восьми заданий по имени или UUID.\nДля приложений укажите UUID или точное уникальное имя набора или обычного задания в --workspace-application и отдельную папку поиска в --application-root. Папка доступна только для чтения. Каждый параметр можно повторить до 8 раз. Команда application preset add позволяет выбрать базу и существующие папки внутри --workspace-root без создания обычного задания. После изменений выдайте разрешение заново.\nКаждый новый набор разрешений заменяет предыдущий. Нужна строка с HTTPS и отпечатком панели. Повторное подключение к той же панели без параметров сохраняет ваш выбор. В этом режиме обычные команды на эту машину может отправлять только владелец панели.
+CliWorkspaceFolders	Local permission granted for folder browsing and storage checks. Only the panel owner can issue ordinary commands.	Локально разрешены просмотр папок и проверка хранилищ. Обычные команды доступны только владельцу панели.
+CliWorkspaceHelper	Local permission granted for folders, storage checks and Helper. Only the panel owner can issue ordinary commands.	Локально разрешены просмотр папок, проверка хранилищ и управление Helper. Обычные команды доступны только владельцу панели.
+CliWorkspaceDatabase	Local permission granted for folders, storage checks and database tasks. Only the panel owner can issue ordinary commands.	Локально разрешены просмотр папок, проверка хранилищ и задания для баз данных. Обычные команды доступны только владельцу панели.
+CliWorkspaceBoth	Local permission granted for folders, storage checks, Helper and database tasks. Only the panel owner can issue ordinary commands.	Локально разрешены просмотр папок, проверка хранилищ, управление Helper и задания для баз данных. Обычные команды доступны только владельцу панели.
+CliWorkspaceCloud	Cloud account management enabled.	Включено управление облачными аккаунтами.
+CliWorkspaceSftp	SFTP checks enabled.	Включена проверка SFTP.
+CliWorkspaceSftpInvalid	Check SFTP task IDs or names and destinations.	Проверьте идентификаторы или имена заданий и назначения SFTP.
+CliWorkspaceApplication	Application tasks can also use the approved search folders and settings.	Для приложений также разрешены выбранные папки поиска и настройки копирования.
+CliWorkspaceApplicationInvalid	Check the IDs or exact unique names of application presets or tasks, database access and local destinations under --workspace-root. Specify separate existing search folders owned by root, without symbolic links or write access for others.	Проверьте UUID или точные уникальные имена наборов или заданий, доступ к БД и назначения внутри --workspace-root. Для поиска укажите отдельные существующие папки с владельцем root без символических ссылок и права записи для других пользователей.
+CliWorkspaceOff	Local permission revoked. The owner can confirm the return to ordinary management in the panel.	Локальное разрешение отозвано. Владелец может подтвердить возврат к обычному управлению в панели.
+CliWorkspaceSuspended	Remote management suspended. Use custos connect --help to renew or revoke local permission.	Удалённое управление приостановлено. Посмотрите в custos connect --help, как выдать разрешение заново или отозвать его.
+CliWorkspaceNotApplied	The service did not confirm the requested permission. Check the service version and the connection.	Служба не подтвердила запрошенное разрешение. Проверьте версию службы и подключение к панели.
+CliWorkspaceInvalid	Verify HTTPS, the panel fingerprint, permission to edit tasks and existing local folders owned by root, without symbolic links or write access for others.	Проверьте HTTPS, отпечаток панели, разрешение на изменение заданий и наличие локальных папок с владельцем root, без символических ссылок и права записи для других пользователей.
+CliConnectPending	Approve the computer under Machines in the Control Panel so it can receive tasks.	Подтвердите компьютер в разделе «Машины» панели управления, чтобы он получил задания.
+CliDisconnected	Disconnected from the Control Panel.	Компьютер отключён от панели управления.
+CliSiteOff	not connected	не подключена
+CliSiteApproved	connected	на связи
+CliSitePending	waiting for approval	ожидается подтверждение
 CliSiteConnecting	connecting	подключается
 CliSiteOffline	no answer	нет ответа
 CliSiteContact	last contact {0}	последняя связь {0}
@@ -129,4 +153,308 @@ CliUpdateInstallFailed	the agent could not start the update	агент не см
 CliUpdatePasswordNeedsTerminal	the program password is required. Run the command in an interactive terminal	требуется пароль программы. Запустите команду в интерактивном терминале
 CliUpdatePasswordPrompt	Program password (input is hidden):	Пароль программы (ввод скрыт):
 CliUpdatePasswordCancelled	no program password was entered	пароль программы не введён
-DesktopUpdateUnavailable	This Linux update contains only the archive agent. In Monitor, select a Linux release that includes desktop packages for managed updates.	Это обновление Linux предназначено только для агента из архива. В Monitor выберите выпуск Linux с пакетами рабочего стола для управляемого обновления.
+DesktopUpdateUnavailable	This Linux update contains only the archive agent. In the Control Panel, select a Linux release that includes desktop packages for managed updates.	Это обновление Linux предназначено только для агента из архива. В панели управления выберите выпуск Linux с пакетами рабочего стола для управляемого обновления.
+# Passive Linux inventory
+AnalyzeUsage	custos analyze [--path /path]... [--wordpress /site]... [--sites /parent] [--dovecot /config-folder] [--compare report.json] [--sqlite /file | --task NAME_OR_ID [--check-db]] [--json]\ncustos analyze --discover [/folder] [--path /path]... [--compare report.json] [--task NAME_OR_ID [--check-db]] [--json]\n\n--discover looks for WordPress, Nextcloud and Dovecot in standard locations. Use --discover /folder to search that directory and its immediate subdirectories instead. Repeat with a path for each additional location. Discovery does not execute PHP, create tasks or change destinations.\nInspect mounts and database processes as administrator. Up to 16 local paths. --sqlite checks file metadata only. --check-db explicitly opens the saved task's databases, including remote servers. No exports or restore tests.	custos analyze [--path /путь]... [--wordpress /сайт]... [--sites /каталог] [--dovecot /папка-конфигурации] [--compare отчёт.json] [--sqlite /файл | --task ИМЯ_ИЛИ_ID [--check-db]] [--json]\ncustos analyze --discover [/каталог] [--path /путь]... [--compare отчёт.json] [--task ИМЯ_ИЛИ_ID [--check-db]] [--json]\n\n--discover ищет WordPress, Nextcloud и Dovecot в типовых каталогах. Чтобы ограничить поиск выбранным каталогом и его прямыми подкаталогами, укажите --discover /каталог. Для каждого дополнительного каталога повторите ключ с путём. Поиск не выполняет PHP, не создаёт заданий и не меняет назначения.\nАнализ томов и процессов СУБД для администратора. До 16 локальных путей. --sqlite проверяет только метаданные файла. --check-db открывает базы сохранённого задания, включая удалённые серверы. Выгрузка и восстановление не выполняются.
+AnalyzeBusy	Another analysis is in progress. Try again later.	Анализ уже выполняется. Повторите позже.
+AnalyzeTimeout	Analysis timed out. No current report is available.	Истекло время анализа. Актуального отчёта нет.
+AnalyzeTitle	Linux · Local inventory · {0}	Linux · Локальный анализ · {0}
+AnalyzeScope	Metadata only. No snapshots created, database connections made or file contents checked.	Только метаданные. Снимки не создавались, подключения к БД и содержимое файлов не проверялись.
+AnalyzeVolumes	Mounts and snapshot estimates	Тома и предварительная оценка снимков
+AnalyzeStorageUnknown	Not checked. The mount table is unavailable, has changed or exceeds the limit.	Не проверено. Таблица монтирования недоступна, изменилась или превышает лимит.
+AnalyzeDatabases	Local database candidates · Application ownership not checked	Возможные локальные СУБД · Принадлежность баз приложениям не проверена
+AnalyzeUnknown	not checked	не проверено
+AnalyzeFound	found	найдено
+AnalyzeMissing	not found	не найдено
+AnalyzeLinkLimit	link cycle or too many links	цикл или слишком много ссылок
+AnalyzeBlocked	blocked	недоступно
+AnalyzeReview	review	требует проверки
+AnalyzeEligible	possible based on metadata	возможно по метаданным
+AnalyzeExternal	system or remote filesystem	системная или сетевая файловая система
+AnalyzeBind	ZFS subtree bind mount	подключена только часть набора данных ZFS
+AnalyzeTool	required utility missing	нет необходимой утилиты
+AnalyzeBtrfs	subvolume coverage not verified	охват подтомов не подтверждён
+AnalyzeZfs	pool health and quotas not verified	состояние пула и квоты не проверены
+AnalyzeLvm	logical volume details unavailable	параметры логического тома не подтверждены
+AnalyzePlain	no local snapshot provider	нет поддерживаемого механизма локального снимка
+AnalyzeSnapshot	source is itself a snapshot	источник сам является снимком
+AnalyzeThin	thin pool data and metadata space not verified	запас для данных и метаданных thin pool не проверен
+AnalyzeNoSpace	not enough free extents in the volume group	в группе томов недостаточно свободных экстентов
+AnalyzeLowSpace	limited space for changes	малый запас для изменений
+AnalyzeBudget	estimated space for changes	расчётный запас для изменений
+AnalyzeHints	Standard paths · Use by an application is unverified	Типовые пути · Использование приложениями не проверено
+AnalyzeTooMany	Up to {0} database sources can be checked in one task.	За один раз можно проверить до {0} источников БД одного задания.
+AnalyzeActiveScope	Checking saved database connections and visibility. No snapshot, export or restore requested.	Проверка подключений и видимости баз из задания. Без снимков, выгрузки и восстановления.
+AnalyzePartial	Partial results. Some processes, ports or namespaces could not be verified.	Частичный результат. Часть процессов, портов или пространств имён не удалось проверить.
+AnalyzeOracleProcess	Oracle process (instance unconfirmed)	Процесс Oracle (экземпляр не подтверждён)
+AnalyzeRuntime	Possible container runtime · {0}	Признаки контейнера · {0}
+AnalyzeNamespaces	Network · {0}    Mounts · {1}	Сеть · {0}    Точки монтирования · {1}
+AnalyzeHost	same as agent	как у агента
+AnalyzeIsolated	isolated from agent	отдельно от агента
+AnalyzeIsolatedHint	Ports and paths belong to the process. Check access from the agent separately.	Порты и пути указаны для процесса. Проверьте доступ со стороны агента отдельно.
+AnalyzeSources	Database sources · task revision {0}	Источники БД · редакция задания {0}
+AnalyzeSqlite	Selected SQLite file	Указанный файл SQLite
+AnalyzeNoSources	This task has no database sources.	В задании нет источников БД.
+AnalyzeConfiguration	Settings · {0}	Настройки · {0}
+AnalyzeValid	basic checks passed	базовая проверка пройдена
+AnalyzeInvalid	check settings and paths	проверьте параметры и пути
+AnalyzeCredentials	account or saved password missing	нет учётной записи или сохранённого пароля
+AnalyzeFileFound	regular file found	найден обычный файл
+AnalyzeDefaultUtilities	Tools in standard locations · {0}	Утилиты в стандартных каталогах · {0}
+AnalyzeUtilities	Agent tools · {0}	Утилиты агента · {0}
+AnalyzeIncompleteTools	required tools not together in one directory	в одной папке нет полного набора
+AnalyzeExecutable	not executable	нет права на запуск
+AnalyzeEmbedded	built into CUSTOS	встроены в CUSTOS
+AnalyzeFree	{0} free, required size unknown	свободно {0}, требуемый объём неизвестен
+AnalyzeAgentOnly	visible to the agent, server write access not checked	видна агенту, право записи у сервера не проверено
+AnalyzeNoFreeSpace	no free space	нет свободного места
+AnalyzeStageHint	Check that the server and the agent share a staging folder.	Проверьте, доступна ли общая временная папка серверу и агенту.
+AnalyzeStaging	Shared staging folder · {0}	Общая временная папка · {0}
+AnalyzeProbe	Connection · {0}    Selected databases or schemas · {1}	Подключение · {0}    Выбранные базы или схемы · {1}
+AnalyzeBudgetExhausted	skipped due to overall time limit	пропущено по общему лимиту времени
+AnalyzeProbeTimeout	timed out	истекло время проверки
+AnalyzeFailed	check failed, review settings and access	сбой проверки, проверьте настройки и доступ
+AnalyzeVerified	verified	подтверждено
+AnalyzeVisible	visible to this account	видны при этом подключении
+AnalyzeEmpty	no visible objects selected	нет доступных объектов в выборке
+AnalyzeMissingSelection	some requested objects are missing or hidden	часть объектов отсутствует или скрыта
+AnalyzeNoExport	Export permissions, data consistency and restore have not been tested.	Права на выгрузку, согласованность данных и восстановление не проверялись.
+AppPlans	Application plans for review	Планы приложений для проверки
+AppDiscovery	Local application discovery	Поиск приложений на сервере
+AppSearchRoots	Search locations · {0}	Область поиска · {0}
+AppDiscoveryEmpty	No supported applications identified in these locations.	В выбранных каталогах не обнаружено признаков поддерживаемых приложений.
+AppEvidence	Identified by · {0}	Признаки установки · {0}
+AppDiscoveryPartial	Some paths in the search area could not be checked.	Часть путей в области поиска не удалось проверить.
+AppDiscoveryLimit	The search reached its limit for folders or installations. Try a narrower scope with --discover /folder.	Достигнут предел числа каталогов или установок. Сузьте область поиска с помощью --discover /каталог.
+AppDiscoveryAmbiguous	Several applications may share this folder. Check the installation roots.	В одном каталоге найдены признаки разных приложений. Уточните корневой каталог каждого из них.
+AppMarkerChanged	Installation markers changed	Изменились признаки установки
+AppScope	Reading selected configuration and filesystem metadata. No connection or backup requested.	Читаем выбранные настройки и метаданные. Без подключений и копирования.
+AppBadBaseline	Select a complete JSON report for the same application roots.	Укажите полный отчёт JSON для тех же каталогов приложений.
+AppUnavailable	Update the Linux agent to inspect applications.	Для анализа приложений обновите службу Linux.
+AppIncomplete	Review incomplete. Check access, links and limits.	Обзор неполный. Проверьте доступ, ссылки и ограничения.
+AppNoPlans	No application configurations identified.	Конфигурации приложений не найдены.
+AppChanges	Differences from the reference report	Отличия от выбранного отчёта
+AppUnchangedSummary	No differences found within the observed scope.	В доступной области отличий не найдено.
+AppNote	Review paths, per-user overrides and consistency before backing up. The analysis never starts a backup or verifies export rights.	До копирования проверьте пути, индивидуальные настройки и согласованность. Анализ не запускает задание и не проверяет права на выгрузку.
+AppDb	Database	База
+AppBinding	Task source	Источник задания
+AppNotice	Check	Уточнить
+AppSite	Site root	Корень сайта
+AppConfig	Configuration	Настройки
+AppData	Data directory	Каталог данных
+AppThemes	Themes	Темы оформления
+AppApps	Applications	Приложения
+AppCustomApps	Additional apps directory (check whether in use)	Дополнительные приложения (уточните, используется ли каталог)
+AppContent	Site content	Содержимое сайта
+AppUploads	Uploads	Загрузки
+AppMail	Mailboxes	Почтовые ящики
+AppHome	Home directories	Домашние каталоги
+AppArchive	Mail archive	Архив почты
+AppIndex	Indexes	Индексы
+AppControl	Control files	Служебные файлы
+AppTransportUncertain	Confirm the socket or TCP host and port manually	Уточните сокет или адрес и порт TCP
+AppNoTask	No saved task selected	Задание для сверки не выбрано
+AppNoMatch	No matching task endpoint confirmed	Совпадение с адресом источника не подтверждено
+AppAmbiguous	Multiple matching sources	Адрес подходит нескольким источникам
+AppConfigured	address matches	адрес совпадает
+AppNotVisible	not visible with this account	не видна при этом подключении
+AppCaseUnknown	confirm name case rules	уточните правила регистра
+AppSelected	included in selection	входит в выборку
+AppExcluded	outside selection	вне выборки
+AppSingle	one database selected	выбрана одна база
+AppAll	all databases except exclusions	все базы с учётом исключений
+AppMultiple	other databases also selected	выбрано несколько баз
+AppServerAccounts	SQL dumps also include server accounts and grants.	Выгрузка SQL также включает общие учётные записи и права сервера.
+AppClusterGlobals	SQL dumps also include cluster roles and tablespaces.	Выгрузка SQL также включает роли и табличные пространства кластера.
+AppConfigIncomplete	Some configuration files could not be checked.	Часть файлов настроек не удалось проверить.
+AppPathUnconfirmed	Path or mount could not be confirmed	Путь или том не подтверждён
+AppProbeIncomplete	Check connection details in the task source section.	Проверьте подключение в разделе источников задания.
+AppAdded	New application	Новое приложение
+AppRemoved	Application no longer found	Приложение больше не найдено
+AppNotObserved	Application could not be checked	Приложение не удалось проверить
+AppChanged	Composition or observations changed	Состав или результаты проверки изменились
+AppUnchanged	No changes observed	Без видимых изменений
+AppBlocked	Backup sources unconfirmed	Состав копии не подтверждён
+AppDatabaseChanged	Database name or address changed	Изменилось имя базы или адрес сервера
+AppBindingChanged	Task selection or visibility changed	Изменились параметры выборки или видимость базы
+AppObservationsChanged	Review notes changed	Изменились замечания к плану
+AppPathAdded	New path	Новый путь
+AppPathRemoved	Path dropped from plan	Путь пропал из плана
+AppTargetChanged	Resolved path changed	Изменился фактический путь
+AppMountMissing	Missing mount	Том отключён или недоступен
+AppMountAdded	New mount	Новый том
+AppMountReplaced	Different filesystem or mounted directory	Изменилась файловая система или подключённая папка
+AppWpConfigUnsupported	Confirm wp-config.php settings manually.	Проверьте параметры wp-config.php вручную.
+AppWpDatabaseUnknown	Confirm the WordPress database and endpoint.	Уточните имя и адрес базы WordPress.
+AppWpContentUnknown	Confirm the content directory.	Уточните каталог содержимого сайта.
+AppWpUploadsUnknown	Confirm the uploads directory.	Уточните каталог загрузок.
+AppWpUploadsDefault	Default uploads path assumed. Check upload_path and plugin settings.	Предполагается стандартный путь загрузок. Проверьте upload_path и настройки расширений.
+AppWpMultisite	Multisite requires a per-site review.	В сети Multisite нужна проверка каждого сайта.
+AppDovecotConfig	Review Dovecot configuration and include files.	Проверьте настройки Dovecot и подключаемые файлы.
+AppDovecotLimit	Dovecot configuration exceeds analysis limits.	Превышен лимит анализа настроек Dovecot.
+AppMailLocation	Maildir location not established.	Не удалось установить путь Maildir.
+AppMailTemplate	Only the common mailbox root is known. Check individual paths.	Виден общий корень ящиков. Проверьте индивидуальные пути.
+AppMailOverrides	Check conditional and per-user settings.	Проверьте условные настройки и исключения для пользователей.
+AppMailSql	Confirm how mail accounts are stored and their database address.	Уточните хранение учётных записей и адрес базы почты.
+AppMailSqlAmbiguous	Multiple mail database endpoints require review.	Для почты найдено несколько возможных источников БД.
+AppNcFragments	Additional *.config.php files may override config.php. Check the effective settings.	Дополнительные файлы *.config.php могут переопределять config.php. Уточните действующие настройки.
+AppNcRoot	The installation markers do not confirm the Nextcloud root.	По найденным файлам нельзя подтвердить корневой каталог Nextcloud.
+AppNcPath	Check the directory path for symbolic links or unsupported locations.	Проверьте путь к каталогу. Возможна символьная ссылка или неподдерживаемое расположение.
+AppNcConfig	Could not determine settings from config.php without running PHP.	Не удалось определить настройки по config.php без выполнения PHP.
+AppNcInstalled	Could not confirm that Nextcloud setup is complete.	Не удалось подтвердить, что установка Nextcloud завершена.
+AppNcDatabase	Confirm the database engine, name, server address and port.	Уточните тип СУБД, имя базы, адрес и порт сервера.
+AppNcDataMarker	Could not confirm .ncdata as a regular file. Check the data path and mount.	Не удалось подтвердить наличие обычного файла .ncdata. Проверьте путь к данным и подключение тома.
+AppNcData	Check the data directory specified by datadirectory.	Уточните путь к данным в параметре datadirectory.
+AppNcObjectStore	Object storage detected. A local copy alone cannot cover all files.	Обнаружено объектное хранилище. Для полной копии сохраните и его содержимое.
+AppNcApps	Check every app directory in apps_paths.	Проверьте все каталоги приложений из apps_paths.
+AppNcStorage	Review additional storage and encryption settings.	Уточните дополнительные настройки хранилищ и шифрования.
+AppNcLive	Maintenance mode is unconfirmed. Files and database records may change during copying.	Режим обслуживания не подтверждён. Файлы и записи в базе могут меняться во время копирования.
+AppNcReview	Discovery does not confirm backup readiness. Check the active config location, apps, external storage and encryption. Planning requires an offline site.	Поиск не подтверждает готовность к копированию. Проверьте активную конфигурацию, приложения, внешние хранилища и шифрование. Для создания плана нужен режим обслуживания.
+AppNcVersion	Check that version.php, occ and the installed version match the tested Nextcloud 32.0.5 distribution.	Проверьте соответствие version.php, occ и версии установленной системы проверенной поставке Nextcloud 32.0.5.
+AppNcOverrides	The profile cannot confirm all settings in config.php. Check for unsupported overrides.	Профиль не может подтвердить все параметры config.php. Проверьте переопределения настроек.
+AppNcEndpoint	This profile requires a loopback TCP address with port in dbhost and the oc_ table prefix.	Нужны адрес 127.0.0.1 или [::1] с явным портом в dbhost и префикс таблиц oc_.
+AppNcSource	Choose one matching database by name and a saved account in the source task.	Выберите в задании одну соответствующую базу по имени и сохранённую учётную запись.
+AppNcDatabaseLayout	Could not confirm local Nextcloud storage in the database. Check read permissions, the data path, installed apps, encryption and external mounts.	В базе не удалось подтвердить локальное хранение Nextcloud. Проверьте права чтения, путь к данным, установленные приложения, шифрование и внешние хранилища.
+AppNcStock	The apps tree differs from the clean Nextcloud 32.0.5 distribution. Back up local changes separately before proceeding.	Каталог apps отличается от чистой поставки Nextcloud 32.0.5. Этот профиль не поддерживает локальные изменения в apps. Сохраните их отдельно.
+AppNcOffline	Confirm a single offline server, default config directory, maintenance mode and stopped writers including background jobs. Resume service yourself after success, cancellation or failure.	Подтвердите одиночную установку, стандартный каталог настроек и режим обслуживания. Остановите запись, включая фоновые задания. После успеха, отмены или ошибки верните сайт в работу самостоятельно.
+AppNcDistribution	The stock apps directory matches the tested Nextcloud 32.0.5 distribution. Keep this release for recovery. Stock code is not archived.	Каталог apps совпадает с проверенной поставкой Nextcloud 32.0.5. Сохраните эту версию для восстановления. Штатный код не входит в копию.
+AppNcCaptureChanged	Could not reconfirm the offline installation after copying. No set was published. Check Nextcloud before resuming service.	После копирования не удалось повторно подтвердить состояние остановленной установки. Набор не опубликован. Проверьте Nextcloud перед возобновлением работы.
+AppNcResume	CUSTOS never changes maintenance mode. After checking the result, resume service and background jobs if you stopped them.	CUSTOS не изменяет режим обслуживания. После проверки результата верните сайт в работу и возобновите фоновые задания, если вы их останавливали.
+AppExpected	Expected mount	Ожидался том
+AppActual	Current filesystem	Сейчас доступна файловая система
+AppSharedDatabase	Another application refers to this database. The whole database is exported, including tables with other prefixes.	Эта база указана и у другого приложения. В копию войдёт вся база, включая таблицы с другими префиксами.
+AppPlanChanged	The application or its settings have changed. Review the plan again before accepting it.	Изменился состав приложения или его настройки. Перед подтверждением просмотрите план заново.
+AppDatabaseError	Confirm the database host, port, exact database name, installed tools and access for the saved account.	Проверьте адрес, порт, точное имя базы, установленные утилиты и доступ для сохранённой учётной записи.
+AppStorageError	Check that all data paths, mounts and local destinations are present and match the approved plan.	Проверьте доступность и соответствие путей, томов и локальных назначений согласованному плану.
+AppPlanUnavailable	Could not verify the application plan. Check access and configuration on this machine.	Не удалось проверить план приложения. Проверьте доступ и настройки на этой машине.
+AppApprovalError	The approval is missing or invalid. Review the plan and repeat the command with its current --accept value.	Подтверждение отсутствует или устарело. Просмотрите план заново и повторите команду с актуальным значением --accept.
+AppPresetHelp	custos application preset account\ncustos application preset add --name NAME --engine mariadb|mysql|postgresql --port PORT --database DB --to DIR [--to DIR ...] [--host 127.0.0.1|::1] [--account UUID] [--tools DIR]\ncustos application preset list\ncustos application preset remove UUID\n\nUse the saved preset with application plan --preset UUID or connect --workspace-application UUID. The service checks a single local TCP database and each destination folder. Use a stored database account for PostgreSQL and the default MySQL or MariaDB port. The account command prompts privately. Do not pass passwords on the command line. Tasks run manually. Removing the preset blocks subsequent runs.	custos application preset account\ncustos application preset add --name ИМЯ --engine mariadb|mysql|postgresql --port ПОРТ --database БД --to ПАПКА [--to ПАПКА ...] [--host 127.0.0.1|::1] [--account UUID] [--tools ПАПКА]\ncustos application preset list\ncustos application preset remove UUID\n\nВыберите набор в application plan --preset UUID или connect --workspace-application UUID. Агент проверит одну локальную базу по TCP и каждую папку назначения. Для PostgreSQL и стандартного порта MySQL или MariaDB нужна сохранённая учётная запись БД. Команда account запросит данные со скрытым вводом. Пароли в команду не передавайте. Запуск ручной. Удаление набора заблокирует следующие запуски.
+AppPresetTerminal	Open an interactive terminal to add a database account.	Чтобы добавить учётную запись базы, откройте интерактивный терминал.
+AppPresetUser	Database user (hidden)	Пользователь БД (ввод скрыт)
+AppPresetPassword	Database password (hidden)	Пароль БД (ввод скрыт)
+AppPresetCancelled	Database account was not saved.	Учётная запись БД не сохранена.
+AppPresetDuplicate	A preset or task already has that name. Choose a unique name.	Так уже называется набор или задание. Выберите другое имя.
+AppPresetLimit	This machine already has 64 application presets.	На машине уже есть 64 набора для приложений.
+AppPresetAdded	Preset saved. No task was created. To grant panel access separately, use its UUID with --workspace-application.	Набор сохранён. Задание не создано. Для отдельного разрешения Панели укажите UUID набора в --workspace-application.
+AppPresetRemoved	Preset removed. Tasks using it can no longer run.	Набор удалён. Задания с этим набором больше не запустятся.
+AppPresetEmpty	No saved application presets.	Сохранённых наборов для приложений пока нет.
+AppTaskHelp	custos application plan --profile ID [--root PATH] --name NAME (--from TASK | --to PATH) [--replace APP_TASK] [--accept HEX] [--json]\ncustos application inspect --carbonio\ncustos application plan (--from TASK | --to /backup/mail) --name NAME --carbonio [--replace APP_TASK] [--accept HEX] [--json]\ncustos application plan --from TASK --name NAME (--wordpress /site | --dovecot /config-folder) [--monitor] [--replace APP_TASK] [--accept HEX] [--json]\ncustos application check APP_TASK [--json]\n\nSpecify a saved regular task by name or ID. Review the plan, then repeat the command with --accept and the displayed fingerprint to save it. Use --replace to revise an approved task.\n\nCarbonio CE · Run sudo custos application inspect --carbonio to inspect the root LVM volume, local packages and mailstore mounts. This does not test the databases or create a snapshot. Add --check-layout to explicitly query the local services and validate the source layout even without free VG space. Use --to for a local path without a template or --from for a saved task’s destinations. The plan detects the sources on one server. Each must be a dedicated directory owned by root with mode 0700 on a separate local ext4 or XFS filesystem. Create it before planning. Only a local administrator can start this task manually with sudo custos run ID. No schedule, --all or --monitor.\n\nNextcloud 32.0.5 · Use --profile nextcloud --root /path --from TASK. Enable maintenance mode and stop all writers first. Choose one database and local destinations. Manual local runs only. The administrator resumes service.\n\nWordPress and Dovecot · The agent uses the saved database connections, local destinations, schedule and enabled state. With remote editing enabled, --monitor allows the Control Panel to request a readiness check and separately start a ready task.\n\nPlanning and checking may connect to databases. A local check reads backup sets and can take time. Exit code 2 means the task or a set needs attention. Before the first run, readiness alone is enough for exit code 0.	custos application plan --profile ID [--root ПУТЬ] --name ИМЯ (--from ЗАДАНИЕ | --to ПУТЬ) [--replace ЗАДАНИЕ] [--accept HEX] [--json]\ncustos application inspect --carbonio\ncustos application plan (--from ЗАДАНИЕ | --to /backup/mail) --name ИМЯ --carbonio [--replace ЗАДАНИЕ_ПРИЛОЖЕНИЯ] [--accept HEX] [--json]\ncustos application plan --from ЗАДАНИЕ --name ИМЯ (--wordpress /сайт | --dovecot /каталог-настроек) [--monitor] [--replace ЗАДАНИЕ_ПРИЛОЖЕНИЯ] [--accept HEX] [--json]\ncustos application check ЗАДАНИЕ_ПРИЛОЖЕНИЯ [--json]\n\nУкажите имя или ID обычного задания. Просмотрите план, затем повторите команду с --accept и показанным отпечатком для сохранения. Ключ --replace меняет согласованное задание.\n\nCarbonio CE · Команда sudo custos application inspect --carbonio показывает корневой том LVM, локальные пакеты и почтовые тома. Снимок не создаётся, подключения к БД не проверяются. Добавьте --check-layout для опроса локальных служб и проверки состава источников даже при нулевом свободном месте в VG. При планировании служба сама определяет источники на одном сервере. Задайте локальную папку через --to или возьмите назначения из задания через --from. Для каждого нужен отдельный существующий каталог с владельцем root и правами 0700 на другой локальной файловой системе ext4 или XFS. Запускать задание может только локальный администратор вручную командой sudo custos run ID. Расписание, --all и --monitor отключены.\n\nNextcloud 32.0.5 · Используйте --profile nextcloud --root /путь --from ЗАДАНИЕ. Сначала включите обслуживание и остановите запись. Выберите одну базу и локальные назначения. Запуск вручную на сервере. Работу сайта возобновляет администратор.\n\nWordPress и Dovecot · Служба использует сохранённые подключения к БД, локальные назначения, расписание и состояние включения. При включённом удалённом редактировании ключ --monitor позволяет из панели управления запросить проверку готовности и отдельной командой запустить готовое задание.\n\nПри планировании и проверке служба может подключаться к базам данных. Локальная команда check читает наборы копий и может занять время. Код 2 означает, что нужно проверить задание или копию. До первого запуска для кода 0 достаточно готовности задания.
+AppTaskConnecting	The agent will only connect to databases specified in the saved task. The local report includes the selected database name and address.	Служба подключится только к БД из сохранённого задания. Имя и адрес выбранной базы видны в локальном отчёте.
+AppTaskChecking	Checking the approved connection and reading backup sets. This can take time.	Проверяем согласованное подключение и читаем наборы копий. Это может занять время.
+AppTaskPreview	Preview · {0} · {1} · no changes saved	Просмотр · {0} · {1} · изменения не сохранены
+AppTaskReplace	Approval will replace application task {0} (revision {1}).	После подтверждения будет заменено задание приложения {0} (редакция {1}).
+AppTaskEnabled	Enabled	Включено
+AppTaskDisabled	Disabled	Выключено
+AppTaskSchedule	Schedule · {0}	Расписание · {0}
+AppTaskSources	Files and directories	Файлы и каталоги
+AppTaskDestinations	Local destinations	Локальные назначения
+AppTaskRemote	With remote editing enabled, the Control Panel can check readiness without reading backup sets and separately start a ready task.	При включённом удалённом редактировании из панели управления можно проверить готовность без чтения копий и отдельно запустить готовое задание.
+AppTaskLocal	Remote checks and runs from the Control Panel are disabled.	Проверки и запуск из панели управления отключены.
+AppTaskRisk	The full database, configuration and grants can contain secrets. Protect each destination. Full copies are plain files without encryption, snapshots or automatic pruning. Recreate symbolic links manually after reviewing the restored paths.	Полная выгрузка базы, настройки и права доступа могут содержать секреты. Защитите каждое назначение. Полные копии записываются обычными файлами без шифрования, снимков и автоматического удаления старых копий. После восстановления проверьте пути и создайте символьные ссылки вручную.
+AppTaskAccept	To save this plan, repeat the same command with the following option added.	Чтобы сохранить план, повторите ту же команду, добавив параметр ниже.
+AppTaskSaved	Application task saved · {0} · {1}	Задание приложения сохранено · {0} · {1}
+AppTaskReady	Ready for the next run	Условия запуска выполнены
+AppTaskBlocked	Run blocked	Запуск заблокирован
+AppTaskUnknown	Readiness unknown	Готовность к запуску неизвестна
+AppTaskNoRun	No recorded backup attempt	Нет сведений о попытке копирования
+AppTaskVerified	Backup set verified	Набор проверен
+AppTaskMissing	Backup set missing	Набор отсутствует
+AppTaskIncomplete	Backup set incomplete	Набор неполный
+AppTaskMismatch	Backup set does not match the approved plan or manifest	Набор расходится с планом или манифестом
+AppTaskUnverified	Backup set not verified	Набор не проверен
+AppTaskLastVerified	Last verified set	Последний проверенный набор
+AppTaskNoRestore	Verifying a set does not test the restored application.	Проверка набора не подтверждает работоспособность восстановленного приложения.
+
+AppStrictPlanning	Checking local Carbonio CE components, database paths, LVM and destinations. This preview does not create a snapshot.	Проверяем локальные компоненты Carbonio CE, пути к базам, LVM и назначения. При просмотре плана снимок не создаётся.
+AppStrictChecking	Checking the local Carbonio CE layout and reading backup sets. This can take time.	Проверяем локальную конфигурацию Carbonio CE и читаем наборы копий. Это может занять время.
+AppStrictManual	A local administrator must start this task separately with sudo custos run ID or confirm it in Linux Desktop. Scheduling, bulk runs (--all) and remote checks and runs from the Control Panel are disabled.	Локальный администратор запускает задание отдельно командой sudo custos run ID или подтверждает запуск в Linux Desktop. Расписание, массовый запуск (--all), проверка и запуск из панели управления отключены.
+AppStrictRisk	CUSTOS reads files and databases from one physical snapshot of the root volume (classic LVM, ext4 or XFS) while services keep running. Expect the state after a sudden power loss. Test recovery on an isolated clone before relying on this copy.\nThe unencrypted tar.gz archive contains mail, keys and other secrets. Use a dedicated root-owned directory with mode 0700 on another local ext4 or XFS filesystem. Manage retention manually.	CUSTOS читает файлы и базы из единого физического снимка корневого тома (классический LVM, ext4 или XFS) без остановки служб. Состояние данных соответствует внезапному отключению питания. Прежде чем полагаться на копию, проверьте восстановление на изолированном клоне.\nНезашифрованный архив tar.gz содержит почту, ключи и другие секреты. Нужен отдельный каталог с владельцем root и правами 0700 на другой локальной файловой системе ext4 или XFS. Автоматическая ротация копий отключена.
+AppStrictInventoryError	Could not confirm a single local Carbonio CE server. Check the installed packages and all mailstore volumes with sudo custos application inspect --carbonio.	Не удалось подтвердить, что Carbonio CE работает на одном локальном сервере. Проверьте установленные пакеты и все почтовые тома командой sudo custos application inspect --carbonio.
+AppStrictStorageError	Check the root filesystem (ext4 or XFS on classic LVM) and VFree with sudo custos application inspect --carbonio. All sources must be on this volume without nested mounts. Check the separate destination mounts.	Проверьте корневой том (ext4 или XFS на классическом LVM) и VFree командой sudo custos application inspect --carbonio. Все источники должны находиться на этом томе без вложенных точек монтирования. Проверьте отдельные точки монтирования назначений.
+AppStrictDatabaseError	Could not confirm all local database paths. Check the MariaDB socket, LDAP configuration and the running PostgreSQL cluster on this server.	Не удалось подтвердить все локальные пути к базам. Проверьте сокет MariaDB, настройки LDAP и работающий кластер PostgreSQL на этом сервере.
+AppStrictPostgresError	Could not associate Carbonio CE with the local PostgreSQL cluster. Check the installed packages, HCL files in /etc/zextras/service-discover and the cluster port.	Не удалось подтвердить связь Carbonio CE с локальным кластером PostgreSQL. Проверьте пакеты, файлы HCL в /etc/zextras/service-discover и порт кластера.
+AppStrictDestinationError	For each saved destination, use an existing dedicated directory owned by root with mode 0700 on another local ext4 or XFS filesystem. The entire path must be owned by root, free of symbolic links and protected from group and other writes.	Для каждого назначения нужен отдельный существующий каталог с владельцем root и правами 0700 на другой локальной файловой системе ext4 или XFS. Весь путь должен принадлежать root, без символических ссылок и права записи для группы и остальных.
+AppStrictToolsError	Check that the agent can run tar, gzip, blkid, lvs, lvcreate, lvremove, mount and umount.	Проверьте, что службе доступны tar, gzip, blkid, lvs, lvcreate, lvremove, mount и umount.
+AppStrictCaptureError	Could not create or publish the backup. Check the service log before retrying.	Не удалось создать или опубликовать копию. Перед повторным запуском проверьте журнал службы.
+AppStrictDenied	A local administrator must check the current task and run it separately with sudo custos run ID or Linux Desktop.	Локальному администратору нужно проверить текущую версию задания и запустить его отдельно через sudo custos run ID или Linux Desktop.
+
+CliCarbonioLayoutOk	Source layout confirmed. Mail volumes {0}, PostgreSQL databases {1}, archive roots {2}. No snapshot created.	Состав источников подтверждён. Почтовых томов {0}, баз PostgreSQL {1}, корней архива {2}. Снимок не создавался.
+CliCarbonioPackages	Installed Carbonio, Mesh and PostgreSQL server packages	Установленные пакеты Carbonio, Mesh и сервера PostgreSQL
+CliCarbonioPackageError	Could not read the installed packages with dpkg-query or rpm.	Не удалось получить установленные пакеты через dpkg-query или rpm.
+CliCarbonioNoPackages	No matching packages found.	Подходящие пакеты не найдены.
+CliCarbonioNoTools	Could not find zmvolume or the zextras account. Run this command on the Carbonio mailstore host.	Не удалось найти zmvolume или учётную запись zextras. Выполните команду на узле почтового хранилища Carbonio.
+CliCarbonioUser	To list mailstore volumes, run sudo custos application inspect --carbonio or use the zextras account.	Чтобы получить список почтовых томов, выполните sudo custos application inspect --carbonio или запустите команду от zextras.
+CliCarbonioVolumeError	Could not read the full volume list. Check the local mailstore and run /opt/zextras/bin/zmvolume -l as zextras.	Не удалось получить полный список томов. Проверьте почтовое хранилище этого узла и выполните /opt/zextras/bin/zmvolume -l от zextras.
+CliCarbonioVolumes	Mailstore volumes and their mounts	Тома почтового хранилища и их точки монтирования
+CliCarbonioCurrent	current	текущий
+CliCarbonioPrevious	not current	не текущий
+CliCarbonioMissingPath	Could not locate this directory on a mounted filesystem.	Не удалось найти этот каталог на смонтированной файловой системе.
+CliCarbonioRoot	To inspect the root LVM volume, run sudo custos application inspect --carbonio.	Чтобы проверить корневой том LVM, выполните sudo custos application inspect --carbonio.
+CliCarbonioLvmError	Could not read root volume details. Check that lvm2 is installed and sudo lvs works.	Не удалось получить сведения о корневом томе. Убедитесь, что пакет lvm2 установлен и команда sudo lvs работает.
+CliCarbonioReserve	The snapshot needs unallocated space in this volume group. On an isolated clone, extend the group and leave space unallocated. Free space inside the filesystem cannot be used.	Для снимка нужно нераспределённое место в этой группе томов. На изолированном клоне расширьте группу и оставьте часть места нераспределённой. Свободное место внутри файловой системы для снимка не подходит.
+CliCarbonioRootFs	The backup requires an ext4 or XFS root filesystem on an LVM logical volume.	Для этой копии нужна корневая файловая система ext4 или XFS на логическом томе LVM.
+CliCarbonioClassic	This backup requires an active conventional LVM origin (linear or striped).	Для этой копии нужен активный обычный том LVM (линейный или с чередованием).
+CliCarbonioOtherMount	{0} is on another mount or contains a nested mount. A root volume snapshot cannot capture this layout.	{0} расположен на другой точке монтирования или содержит вложенную. Снимок корневого тома не покрывает такую конфигурацию.
+CliCarbonioInvalidPath	Cannot establish a local backup path for {0}.	Не удалось подтвердить локальный путь для копирования {0}.
+CliCarbonioPlan	Root LV {0} ({1}) · VFree {2} · estimated snapshot reserve {3}	Корневой том {0} ({1}) · VFree {2} · расчётный резерв снимка {3}
+CliCarbonioLayoutChanged	Carbonio source paths or mounts changed while taking the snapshot. Repeat the backup after the layout stabilizes.	При создании снимка изменились пути или точки монтирования Carbonio. Повторите копирование после завершения изменений.
+CliCarbonioSingleServer	Could not confirm a single registered Carbonio server matching this host. Check zmhostname and zmprov -l gas as zextras.	Не удалось подтвердить, что этот узел — единственный зарегистрированный сервер Carbonio. Проверьте zmhostname и zmprov -l gas от zextras.
+
+ProfileHelp	Offline commands (no service or root required)\n  custos profile list            list built-in profiles\n  custos profile show ID         print the original built-in profile JSON\n  custos profile operations      list supported operations and versions\n  custos profile validate        check a UTF-8 JSON description on stdin, up to {0} bytes\n  custos profile inspect < package.json    verify a signed package, up to {1} bytes\n  custos profile show wordpress | custos profile validate\n\nLocal administrator commands\n  sudo custos profile installed                         list installed revisions\n  sudo custos profile installed ID [--revision N]       print the exact profile JSON (latest by default)\n  sudo custos profile install --trust HEX [--accept HEX] < package.json\n  sudo custos profile install --trust HEX [--accept HEX] --file PATH\n\nCheck the key fingerprint independently before using --trust. A valid signature alone does not establish trust. Preview first, then repeat with the same package and the displayed --accept value. If the agent requires a password, use --file with a regular file instead of redirecting stdin. Symbolic links are refused.\nExit codes are 0 for success, 1 for command or I/O errors and 2 for a rejected description, package or request.	Локальные команды без службы и прав root\n  custos profile list            список встроенных профилей\n  custos profile show ID         вывести исходный JSON встроенного профиля\n  custos profile operations      список поддерживаемых операций и версий\n  custos profile validate        проверить описание JSON из стандартного ввода (UTF-8, до {0} байт)\n  custos profile inspect < package.json    проверить подписанный пакет до {1} байт\n  custos profile show wordpress | custos profile validate\n\nКоманды локального администратора\n  sudo custos profile installed                         список установленных редакций\n  sudo custos profile installed ID [--revision N]       исходный JSON профиля (по умолчанию последняя редакция)\n  sudo custos profile install --trust HEX [--accept HEX] < package.json\n  sudo custos profile install --trust HEX [--accept HEX] --file PATH\n\nПеред использованием --trust сверьте отпечаток ключа по независимому каналу. Действительная подпись сама по себе не подтверждает доверие. Сначала просмотрите изменения, затем повторите команду с тем же пакетом и полученным параметром --accept. Если у службы задан пароль, укажите обычный файл через --file вместо перенаправления ввода. Символические ссылки не принимаются.\nКод 0 означает успех, 1 — ошибку команды или ввода-вывода, 2 — отклонение описания, пакета или запроса.
+ProfileList	Built-in profiles · ID, revision, name	Встроенные профили · ID, редакция, название
+ProfileOperations	Supported operations · ID, version	Поддерживаемые операции · ID, версия
+ProfileNotFound	Unknown built-in profile. Use custos profile list to see available IDs.	Встроенный профиль не найден. Посмотрите доступные ID командой custos profile list.
+ProfileValid	Compatible description · {0} · revision {1} · SHA-256 {2}\nOnly compatibility was checked. This command did not grant trust, install or execute the profile.	Совместимое описание · {0} · редакция {1} · SHA-256 {2}\nПроверена только совместимость. Команда не добавила профиль в доверенные, не установила и не запустила его.
+ProfileTooLarge	The profile description exceeds the limit of {0} bytes.	Описание профиля превышает лимит в {0} байт.
+ProfileJson	Provide one JSON document encoded as UTF-8 on standard input.	Передайте через стандартный ввод один документ JSON в кодировке UTF-8.
+ProfileDuplicate	Remove duplicate property names from the JSON object.	Уберите повторяющиеся имена полей в объекте JSON.
+ProfileSchema	This version of CUSTOS does not support the profile schema.	Эта версия CUSTOS не поддерживает указанную схему профиля.
+ProfileOperation	Check the operation ID and version against custos profile operations.	Сверьте ID и версию операции со списком из команды custos profile operations.
+ProfileSequence	Check the order and composition of the profile operations.	Проверьте состав и порядок операций в профиле.
+ProfilePath	The profile contains an invalid path.	В описании профиля указан недопустимый путь.
+ProfileInvalid	The description does not match the application profile format.	Описание не соответствует формату профиля приложения.
+ProfileCatalogError	Could not read the built-in profile catalogue.	Не удалось прочитать каталог встроенных профилей.
+ProfileIoError	Could not read the file or standard input, or write standard output.	Не удалось прочитать файл или стандартный ввод либо записать данные в стандартный вывод.
+ProfileApproval	Profile {0} · revision {1} · SHA-256 {2}	Профиль {0} · редакция {1} · SHA-256 {2}
+ProfilePackageTooLarge	The signed package exceeds the limit of {0} bytes.	Подписанный пакет превышает лимит в {0} байт.
+ProfilePackage	Expected a signed profile package in UTF-8 JSON format.	Ожидается подписанный пакет профиля в формате JSON (UTF-8).
+ProfileSignature	The signature does not match the profile and public key.	Подпись не соответствует профилю и открытому ключу.
+ProfileReserved	A built-in profile already uses this ID.	Этот ID уже занят встроенным профилем.
+ProfileRestricted	This operation is reserved for built-in profiles.	Эта операция доступна только встроенным профилям.
+ProfileUntrustedPublisher	The signing key differs from the fingerprint specified with --trust. Check the source of the package.	Ключ подписи не соответствует отпечатку из --trust. Проверьте источник пакета.
+ProfilePublisherChanged	An installed revision uses a different signing key.	Установленная редакция подписана другим ключом.
+ProfileRevisionConflict	Use a newer revision. An older revision or another profile with the same revision cannot replace an installed profile.	Используйте более новую редакцию. Замена установленного профиля более ранней или изменённой редакцией с тем же номером запрещена.
+ProfileApprovalChanged	The preview is out of date or the approval code is invalid. Review the package again without --accept.	Просмотр устарел или указан неверный код подтверждения. Снова проверьте пакет без --accept.
+ProfileLimit	The local profile store has reached its limit.	В локальном хранилище достигнут лимит профилей или редакций.
+ProfileStorage	Could not access or verify the local profile store. Check the service log.	Не удалось открыть или проверить локальное хранилище профилей. Проверьте журнал службы.
+ProfileInstalledNotFound	No matching revision is installed. Run sudo custos profile installed to list revisions.	Подходящая редакция не установлена. Для просмотра списка выполните sudo custos profile installed.
+ProfileBadRequest	The agent rejected the profile request. Check the command and service version.	Служба отклонила запрос профиля. Проверьте команду и версию службы.
+ProfileBadResponse	Could not confirm that the service response matches the requested profile.	Не удалось подтвердить соответствие ответа службы запрошенному профилю.
+ProfileUntrusted	Signature verified. The signing key is untrusted. Check the SHA-256 fingerprint independently before using --trust. No profile was installed.	Подпись действительна. Ключ подписи не считается доверенным. Перед использованием --trust независимо сверьте отпечаток SHA-256. Профиль не установлен.
+ProfileInstalledList	Installed profiles · ID, revision, name, profile SHA-256, signing key SHA-256	Установленные профили · ID, редакция, название, SHA-256 профиля, SHA-256 ключа подписи
+ProfilePublisher	Signing key fingerprint (SHA-256)	Отпечаток ключа подписи (SHA-256)
+ProfileName	Name	Название
+ProfileRevision	Revision	Редакция
+ProfileConfigPath	Configuration file	Файл конфигурации
+ProfileConfigKeys	Database keys	Ключи конфигурации БД
+ProfileSteps	Operations in order	Порядок операций
+ProfileRestore	Publisher’s restore notes	Памятка автора по восстановлению
+ProfilePreview	Installation preview · no changes saved	Просмотр перед установкой · изменения не сохранены
+ProfileFirst	First installation of this profile	Первая установка профиля
+ProfileComparison	Changes since the last installed revision. A minus sign marks the previous value and a plus sign marks the proposed value.	Изменения относительно последней установленной редакции. Знак «-» обозначает прежнее значение, «+» — предлагаемое.
+ProfileTasks	The administrator chooses backup destinations. Existing tasks keep their approved revision until you review and approve a new application plan with --replace.	Назначения резервных копий выбирает администратор. Задания сохраняют согласованную редакцию, пока вы не проверите и не подтвердите новый план приложения с --replace.
+ProfileAccept	To install, repeat the same command with the same package and add the following option.	Для установки повторите команду с тем же пакетом, добавив параметр ниже.
+ProfileInstalled	Profile installed.	Профиль установлен.
+ProfileUnchanged	This exact revision is already installed. No changes were made.	Эта редакция уже установлена. Ничего не изменилось.
+AppExternalDirectory	Profile directory	Каталог профиля
+AppExternalFile	Profile file	Файл профиля
+AppExternalChanged	The installed profile revision or publisher changed.	Изменилась редакция установленного профиля или ключ автора.
+AppExternalDatabase	Select just the matching database by name in the template. Installed profiles cannot choose among several databases.	Выберите в шаблоне только нужную базу по имени. Установленный профиль не может выбирать из нескольких баз.
+AppStorageUnconfirmed	The settings file does not confirm local storage. Check the active storage settings for files and attachments.	Файл настроек не подтверждает локальное хранение. Проверьте, где приложение хранит файлы и вложения.
+AppStorageOutside	The selected folders may not contain all application data. Check external storage and the actual paths before copying.	Часть данных может находиться за пределами выбранных каталогов. Перед копированием проверьте внешние хранилища и фактические пути.
+AppStorageOverride	An override may change the storage location or database connection. Check the active settings.	Отдельная настройка может изменить место хранения данных или подключение к базе. Проверьте действующие параметры приложения.
+AppStorageReview	The file matches the local storage rules. Check service and container overrides, cached settings and actual volumes. Stop all writers before the backup.	Файл соответствует условиям локального хранения. Сверьте настройки службы и контейнера, кэш настроек и реальные тома. Перед копированием остановите запись в приложение.
+AppStorageChanged	Application settings or a required directory changed during the backup. No new copy was published.	При копировании изменились настройки приложения или обязательный каталог. Новая копия не опубликована.
+AppStorageAttachments	Attachments may be outside the selected folders. Check the attachment storage settings.	Вложения могут храниться за пределами выбранных каталогов. Проверьте настройки хранения вложений.
+AppStorageImages	Images may be outside the selected folders. Check the image storage settings.	Изображения могут храниться за пределами выбранных каталогов. Проверьте настройки хранения изображений.
+AppStorageDocuments	Documents may be outside the selected folders. Check the storage settings for documents and private downloads.	Документы могут храниться за пределами выбранных каталогов. Проверьте настройки хранения документов и закрытых файлов.

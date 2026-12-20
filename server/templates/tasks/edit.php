@@ -7,10 +7,18 @@ use Custos\Domain\Agents;
 
 $taskUrl = $isNew ? null : '/agents/' . $agent['id'] . '/tasks/' . $task['id'];
 ?>
-<p class="crumbs"><a href="<?= e(url('/agents')) ?>"><?= e(t('agents.title')) ?></a> ›
+<p class="crumbs"><a href="<?= e(url('/tasks')) ?>" data-list-return><?= e(t('tasks.list.link')) ?></a> ·
+    <a href="<?= e(url('/agents')) ?>" data-list-return><?= e(t('agents.title')) ?></a> ›
     <a href="<?= e(url('/agents/' . $agent['id'])) ?>"><?= e(Agents::name($agent)) ?></a>
     <?php if ($taskUrl !== null): ?>› <a href="<?= e(url($taskUrl)) ?>"><?= e((string) ($task['name'] ?? '')) ?></a><?php endif ?></p>
 <h1><?= e($isNew ? t('task_form.title.new') : t('task_form.title.edit', ['name' => (string) ($task['name'] ?? '')])) ?></h1>
+<?php if ($isNew && !$readOnly && (!empty($workspace['rights']['database']) || !empty($workspace['rights']['application']))): ?>
+    <div class="buttons">
+        <?php include __DIR__ . '/../agents/_application-entry.php' ?>
+        <?php include __DIR__ . '/../agents/_database-entry.php' ?>
+        <span class="hint"><?= e(t(!empty($workspace['rights']['application']) ? 'workspace.app_switch' : 'workspace.db_switch')) ?></span>
+    </div>
+<?php endif ?>
 
 <?php if ($refusal !== null): ?>
     <div class="alert alert-warn"><?= e($refusal) ?> <?= e(t('task_form.read_only')) ?></div>

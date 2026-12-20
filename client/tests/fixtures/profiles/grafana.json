@@ -1,0 +1,25 @@
+{
+  "schema": 1,
+  "id": "grafana",
+  "revision": 2,
+  "name": "Grafana OSS · MariaDB",
+  "operations": [
+    {
+      "op": "database.ini",
+      "version": 1,
+      "path": "grafana.ini",
+      "keys": {
+        "engine": "database.type",
+        "host": "database.host",
+        "name": "database.name"
+      }
+    },
+    { "op": "match.directory", "version": 1, "path": "data/provisioning/datasources" },
+    { "op": "include.directory", "version": 1, "path": "data" },
+    { "op": "capture.logical", "version": 1 }
+  ],
+  "restore": {
+    "en": "On an isolated host with the same Grafana OSS version, restore grafana.ini and data including provisioning, then import MariaDB. Check sign-in, the dashboard folder and the panel's data source.",
+    "ru": "На изолированном сервере с той же версией Grafana OSS верните grafana.ini и data вместе с каталогом provisioning, затем импортируйте БД MariaDB. Проверьте вход, папку дашборда и привязку панели к источнику данных."
+  }
+}

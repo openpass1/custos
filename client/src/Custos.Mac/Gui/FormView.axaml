@@ -1,0 +1,85 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:p="using:Custos.Mac.Gui"
+             x:Class="Custos.Mac.Gui.FormView"
+             x:ClassModifier="internal">
+
+  <!-- The Mac app has its own Avalonia themes. Only presentation differs from the shared Helper forms. -->
+  <UserControl.Styles>
+    <Style Selector="ItemsControl.helper > ContentPresenter" x:DataType="p:FormItem">
+      <Setter Property="IsVisible" Value="{Binding IsVisible}" />
+      <Setter Property="IsEnabled" Value="{Binding IsEnabled}" />
+    </Style>
+    <Style Selector="TextBlock.helperError"><Setter Property="Foreground" Value="{DynamicResource Error}" /></Style>
+    <Style Selector="TextBlock.helperOk"><Setter Property="Foreground" Value="{DynamicResource Ok}" /></Style>
+    <Style Selector="TextBlock.helperWarn"><Setter Property="Foreground" Value="{DynamicResource OnWarnContainer}" /></Style>
+    <Style Selector="Border.helperWarning">
+      <Setter Property="Background" Value="{DynamicResource WarnContainer}" />
+      <Setter Property="CornerRadius" Value="8" />
+      <Setter Property="Padding" Value="10,7" />
+    </Style>
+    <Style Selector="Border.helperWarning > TextBlock"><Setter Property="Foreground" Value="{DynamicResource OnWarnContainer}" /></Style>
+    <Style Selector="TextBox.mono"><Setter Property="FontFamily" Value="Menlo, DejaVu Sans Mono, monospace" /></Style>
+  </UserControl.Styles>
+
+  <UserControl.DataTemplates>
+    <DataTemplate DataType="p:HeadingItem">
+      <TextBlock Classes="section" Text="{Binding Text}" TextWrapping="Wrap" Margin="0,6,0,0" />
+    </DataTemplate>
+    <DataTemplate DataType="p:NoteItem">
+      <Border Classes.helperWarning="{Binding IsBox}">
+        <TextBlock Text="{Binding Text}" TextWrapping="Wrap" Classes="small" Classes.helperOk="{Binding IsOk}"
+                   Classes.helperWarn="{Binding IsCaution}" Classes.helperError="{Binding IsError}" />
+      </Border>
+    </DataTemplate>
+    <DataTemplate DataType="p:TextItem">
+      <StackPanel Spacing="3">
+        <TextBlock Text="{Binding Label}" IsVisible="{Binding Label, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+        <TextBox Text="{Binding Text}" Width="{Binding Width}" Height="{Binding Height}" AcceptsReturn="{Binding Multiline}"
+                 Classes.mono="{Binding Mono}" IsReadOnly="{Binding ReadOnly}" PlaceholderText="{Binding Placeholder}"
+                 ScrollViewer.HorizontalScrollBarVisibility="{Binding HorizontalScrollbar}" HorizontalAlignment="{Binding Align}" />
+        <TextBlock Text="{Binding Tip}" TextWrapping="Wrap" IsVisible="{Binding HasHelp}" Classes="small var" />
+        <TextBlock Text="{Binding Error}" IsVisible="{Binding HasError}" TextWrapping="Wrap" Classes="small helperError" />
+      </StackPanel>
+    </DataTemplate>
+    <DataTemplate DataType="p:NumberItem">
+      <StackPanel Spacing="3">
+        <TextBlock Text="{Binding Label}" />
+        <TextBox Text="{Binding Text}" Width="{Binding Width}" HorizontalAlignment="Left" />
+        <TextBlock Text="{Binding Error}" IsVisible="{Binding HasError}" TextWrapping="Wrap" Classes="small helperError" />
+      </StackPanel>
+    </DataTemplate>
+    <DataTemplate DataType="p:ChoiceItem">
+      <StackPanel Spacing="3">
+        <TextBlock Text="{Binding Label}" />
+        <ComboBox ItemsSource="{Binding Options}" SelectedIndex="{Binding Selected}" HorizontalAlignment="Stretch" MaxDropDownHeight="360" />
+      </StackPanel>
+    </DataTemplate>
+    <DataTemplate DataType="p:RowItem">
+      <ItemsControl ItemsSource="{Binding Items}" Classes="helper">
+        <ItemsControl.ItemsPanel>
+          <ItemsPanelTemplate><WrapPanel ItemSpacing="10" LineSpacing="6" /></ItemsPanelTemplate>
+        </ItemsControl.ItemsPanel>
+      </ItemsControl>
+    </DataTemplate>
+    <DataTemplate DataType="p:CheckItem">
+      <CheckBox IsChecked="{Binding On}"><TextBlock Text="{Binding Title}" TextWrapping="Wrap" /></CheckBox>
+    </DataTemplate>
+    <DataTemplate DataType="p:ButtonItem">
+      <Button Theme="{StaticResource OutlinedButton}" Command="{Binding Press}" Content="{Binding Text}" IsEnabled="{Binding IsFree}" />
+    </DataTemplate>
+    <DataTemplate DataType="p:InfoItem">
+      <Border Classes="pane" Padding="12">
+        <StackPanel Spacing="2">
+          <SelectableTextBlock Text="{Binding Title}" FontWeight="Medium" TextWrapping="Wrap" />
+          <SelectableTextBlock Text="{Binding Detail}" IsVisible="{Binding HasDetail}" TextWrapping="Wrap" FontSize="12.5" />
+        </StackPanel>
+      </Border>
+    </DataTemplate>
+  </UserControl.DataTemplates>
+  <ItemsControl Name="List" Classes="helper">
+    <ItemsControl.ItemsPanel>
+      <ItemsPanelTemplate><StackPanel Spacing="7" /></ItemsPanelTemplate>
+    </ItemsControl.ItemsPanel>
+  </ItemsControl>
+</UserControl>

@@ -32,6 +32,9 @@
                 <Button.Flyout>
                   <Flyout Placement="BottomEdgeAlignedLeft" FlyoutPresenterClasses="menu">
                     <StackPanel MinWidth="300">
+                      <Button Theme="{StaticResource MenuItemButton}" Click="OnApplication" IsVisible="{Binding CanPlanApplication}">
+                        <StackPanel Orientation="Horizontal" Spacing="12"><p:Icon Kind="search" /><TextBlock Text="{x:Static p:DesktopStrings.ApplicationCreate}" VerticalAlignment="Center" /></StackPanel>
+                      </Button>
                       <Button Theme="{StaticResource MenuItemButton}" Click="OnImport" IsEnabled="{Binding CanImportTasks}">
                         <StackPanel Orientation="Horizontal" Spacing="12"><p:Icon Kind="upload_file" /><TextBlock Text="{x:Static g:Strings.ToolImportFile}" VerticalAlignment="Center" /></StackPanel>
                       </Button>
@@ -50,7 +53,7 @@
           </Border>
           </Panel>
           <p:ToolButton Name="EditButton" Label="{x:Static g:Strings.ToolEdit}" IconKind="edit" IsEnabled="{Binding CanEditOne}" IsVisible="{Binding ShowsTaskManagement}" Click="OnEdit" />
-          <p:ToolButton Name="CloneButton" Label="{x:Static g:Strings.ToolClone}" IconKind="content_copy" IsEnabled="{Binding CanEditOne}" IsVisible="{Binding ShowsTaskManagement}" Click="OnClone" />
+          <p:ToolButton Name="CloneButton" Label="{x:Static g:Strings.ToolClone}" IconKind="content_copy" IsEnabled="{Binding CanClone}" IsVisible="{Binding ShowsTaskManagement}" Click="OnClone" />
           <p:ToolButton Name="DeleteButton" Label="{x:Static g:Strings.ToolDelete}" IconKind="delete" IsEnabled="{Binding CanDelete}" IsVisible="{Binding ShowsTaskManagement}" Click="OnDelete" />
           <p:ToolButton Name="ToggleButton" Label="{Binding ToggleText}" IconKind="{Binding ToggleIcon}" IsEnabled="{Binding CanToggle}" Click="OnToggle"
                         IsVisible="{Binding ShowsTaskManagement}" ToolTip.Tip="{x:Static g:Strings.ToolEnableHint}" />
@@ -79,7 +82,7 @@
                       <StackPanel Orientation="Horizontal" Spacing="12"><p:Icon Kind="{Binding ToggleIcon}" /><TextBlock Text="{Binding ToggleText}" VerticalAlignment="Center" /></StackPanel>
                     </Button>
                   </StackPanel>
-                  <Button Theme="{StaticResource MenuItemButton}" Click="OnClone" IsEnabled="{Binding CanEditOne}" IsVisible="{Binding ShowsTaskManagement}">
+                  <Button Theme="{StaticResource MenuItemButton}" Click="OnClone" IsEnabled="{Binding CanClone}" IsVisible="{Binding ShowsTaskManagement}">
                     <StackPanel Orientation="Horizontal" Spacing="12"><p:Icon Kind="content_copy" /><TextBlock Text="{x:Static g:Strings.ToolClone}" VerticalAlignment="Center" /></StackPanel>
                   </Button>
                   <Button Theme="{StaticResource MenuItemButton}" Click="OnRestore" IsEnabled="{Binding CanRestore}" IsVisible="{Binding ShowsRestore}">
@@ -222,7 +225,7 @@
                             <Button Theme="{StaticResource MenuItemButton}" Tag="edit" Click="OnTaskMenu" IsEnabled="{Binding CanEditOne}" IsVisible="{Binding ShowsTaskManagement}">
                               <StackPanel Orientation="Horizontal" Spacing="12"><p:Icon Kind="edit" /><TextBlock Text="{x:Static g:Strings.ToolEdit}" VerticalAlignment="Center" /></StackPanel>
                             </Button>
-                            <Button Theme="{StaticResource MenuItemButton}" Tag="clone" Click="OnTaskMenu" IsEnabled="{Binding CanEditOne}" IsVisible="{Binding ShowsTaskManagement}">
+                            <Button Theme="{StaticResource MenuItemButton}" Tag="clone" Click="OnTaskMenu" IsEnabled="{Binding CanClone}" IsVisible="{Binding ShowsTaskManagement}">
                               <StackPanel Orientation="Horizontal" Spacing="12"><p:Icon Kind="content_copy" /><TextBlock Text="{x:Static g:Strings.ToolClone}" VerticalAlignment="Center" /></StackPanel>
                             </Button>
                             <Button Theme="{StaticResource MenuItemButton}" Tag="delete" Click="OnTaskMenu" IsEnabled="{Binding CanDelete}" IsVisible="{Binding ShowsTaskManagement}">
@@ -307,6 +310,12 @@
                       <TextBlock Grid.Column="1" Margin="10,1,0,0" Classes="small" Text="{Binding Error}" TextWrapping="Wrap" />
                     </Grid>
                   </Border>
+                  <Button Theme="{StaticResource TextButton}" Content="{x:Static p:DesktopStrings.ApplicationReview}"
+                          IsVisible="{Binding CanReviewApplication}" Click="OnEdit" />
+                  <Button Theme="{StaticResource TextButton}" Content="{x:Static p:DesktopStrings.SnapshotMigrate}"
+                          IsVisible="{Binding CanMigrateSnapshot}" Click="OnMigrateSnapshot" />
+                  <Button Theme="{StaticResource TextButton}" Content="{x:Static p:DesktopStrings.SnapshotReview}"
+                          IsVisible="{Binding CanReviewSnapshot}" Click="OnReviewSnapshot" />
                   <StackPanel IsVisible="{Binding HasPathCheck}" Spacing="4" Margin="0,6,0,0">
                     <TextBlock Classes="key" Text="{x:Static p:DesktopStrings.PathCheckTitle}" />
                     <Grid ColumnDefinitions="Auto,*">

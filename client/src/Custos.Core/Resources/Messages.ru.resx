@@ -471,7 +471,7 @@
     <value>вручную, {0}</value>
   </data>
   <data name="TriggerRemote" xml:space="preserve">
-    <value>командой с сервера</value>
+    <value>по команде из панели управления</value>
   </data>
   <data name="ConfigTaskExists" xml:space="preserve">
     <value>Задание с таким идентификатором уже есть: «{0}».</value>
@@ -1233,6 +1233,180 @@
   <data name="RemoteConnectionLost" xml:space="preserve">
     <value>Соединение с сервером оборвалось: {0}</value>
   </data>
+  <data name="SnapshotIsolation" xml:space="preserve">
+    <value>Изолированный обработчик архива недоступен или перестал отвечать. Новая копия отклонена.</value>
+  </data>
+  <data name="HelperRegistryFull" xml:space="preserve">
+    <value>Список подключений заполнен. Перед созданием нового подключения отзовите неиспользуемые разрешения.</value>
+  </data>
+  <data name="HelperPlanExpired" xml:space="preserve">
+    <value>Права или задание изменились либо время подтверждения истекло. Проверьте план ещё раз.</value>
+  </data>
+  <data name="HelperBusy" xml:space="preserve">
+    <value>Задание выполняется или уже стоит в очереди.</value>
+  </data>
+  <data name="HelperParameters" xml:space="preserve">
+    <value>Проверьте папку, версию, отпечаток ключа подписи, резерв для снимка и время ожидания.</value>
+  </data>
+  <data name="HelperNoReview" xml:space="preserve">
+    <value>Нет изменений для подтверждения. После перезапуска службы запустите задание ещё раз для сравнения данных.</value>
+  </data>
+  <data name="HelperRevoked" xml:space="preserve">
+    <value>Подключение отозвано на этом компьютере. На сервере-источнике отдельно удалите открытый ключ.</value>
+  </data>
+  <data name="HelperLocalOnly" xml:space="preserve">
+    <value>Задания и ключи Helper 2.0 привязаны к этому компьютеру. Для переноса выберите другие задания, а на новом компьютере настройте Helper заново.</value>
+  </data>
+  <data name="HelperCheckConnection" xml:space="preserve">
+    <value>Чтобы проверить подключение Helper 2.0, откройте источник в редакторе задания.</value>
+  </data>
+  <data name="HelperCheckLog" xml:space="preserve">
+    <value>Проверьте журнал запуска на компьютере, который выполнял резервное копирование.</value>
+  </data>
+  <data name="SnapshotReviewRequired" xml:space="preserve">
+    <value>В источнике много изменений или есть признаки отката. Сверьте список и подтвердите изменения на принимающей машине.</value>
+  </data>
+  <data name="SnapshotReviewChanged" xml:space="preserve">
+    <value>Подтверждение устарело или уже использовано. Сверьте текущие изменения на принимающей машине.</value>
+  </data>
+  <data name="SnapshotReplayFailed" xml:space="preserve">
+    <value>Не удалось проверить сохранённые данные снимка. Проверьте целостность копии и доступность изолированного обработчика.</value>
+  </data>
+  <data name="SnapshotHistory" xml:space="preserve">
+    <value>Не удалось проверить предыдущую копию со снимка. Проверьте доступность последней копии.</value>
+  </data>
+  <data name="SnapshotConnect" xml:space="preserve">
+    <value>Не удалось подключиться к Helper. Проверьте соединение SSH и разрешение для ключа.</value>
+  </data>
+  <data name="SnapshotHostKey" xml:space="preserve">
+    <value>Ключ SSH сервера отличается от подтверждённого. Запрос снимка не отправлен.</value>
+  </data>
+  <data name="SnapshotRequired" xml:space="preserve">
+    <value>Для задания требуется отдельное разрешение на снимок по SSH. Проверьте задание, ключ и права доступа.</value>
+  </data>
+  <data name="SnapshotStarted" xml:space="preserve">
+    <value>Запрошен снимок для чтения по SSH.</value>
+  </data>
+  <data name="SnapshotReceived" xml:space="preserve">
+    <value>Файлы со снимка получены. Helper подтвердил освобождение снимка.</value>
+  </data>
+  <data name="SnapshotInspectionRefused" xml:space="preserve">
+    <value>Сервер отклонил проверку WordPress. Проверьте ключ SSH и версию Helper вместе со скриптом запуска.</value>
+  </data>
+  <data name="SnapshotInspectionDatabase" xml:space="preserve">
+    <value>Helper не смог подтвердить разрешённую локальную базу. Выгрузка не запрашивалась.</value>
+  </data>
+  <data name="SnapshotRefused" xml:space="preserve">
+    <value>Сервер отклонил запрос снимка. Проверьте ключ SSH и версию Helper.</value>
+  </data>
+  <data name="SnapshotPolicy" xml:space="preserve">
+    <value>Сервер не смог проверить разрешение для этого ключа. Проверьте настройки доступа на сервере.</value>
+  </data>
+  <data name="SnapshotChanged" xml:space="preserve">
+    <value>Исходная папка или том изменились. Проверьте монтирование и разрешённый источник.</value>
+  </data>
+  <data name="SnapshotUnsupported" xml:space="preserve">
+    <value>Для текущей разметки запрошенный способ создания снимка недоступен. Чтение без снимка отключено.</value>
+  </data>
+  <data name="SnapshotNoSpace" xml:space="preserve">
+    <value>В группе томов LVM на сервере недостаточно места для снимка. Проверьте размер резерва и свободное место в группе томов.</value>
+  </data>
+  <data name="SnapshotNativeNoSpace" xml:space="preserve">
+    <value>На исходном томе недостаточно места для снимка. Проверьте свободное место и квоты.</value>
+  </data>
+  <data name="SnapshotCreation" xml:space="preserve">
+    <value>Сервер не смог создать или подключить снимок. Проверьте состояние исходного тома и права доступа.</value>
+  </data>
+  <data name="SnapshotLvmLost" xml:space="preserve">
+    <value>Снимок стал недоступен. Проверьте свободное место и состояние исходного тома.</value>
+  </data>
+  <data name="SnapshotCleanup" xml:space="preserve">
+    <value>Сервер не подтвердил освобождение снимка. Перед повтором проверьте временные снимки на сервере.</value>
+  </data>
+  <data name="SnapshotRead" xml:space="preserve">
+    <value>Сервер не смог завершить чтение снимка. Проверьте доступ к файлам и наличие GNU tar.</value>
+  </data>
+  <data name="SnapshotInterrupted" xml:space="preserve">
+    <value>Сервер прервал работу со снимком.</value>
+  </data>
+  <data name="SnapshotTransfer" xml:space="preserve">
+    <value>Helper не смог завершить передачу данных. Проверьте соединение SSH.</value>
+  </data>
+  <data name="SnapshotTimeout" xml:space="preserve">
+    <value>Истекло время работы со снимком на сервере. Проверьте скорость передачи и допустимую длительность.</value>
+  </data>
+  <data name="SnapshotUnsafe" xml:space="preserve">
+    <value>На сервере у Helper нет необходимых прав или изолированной области монтирования.</value>
+  </data>
+  <data name="SnapshotMixedVolumes" xml:space="preserve">
+    <value>Папки источника расположены на разных томах. Выберите папки на одном томе или создайте отдельные задания.</value>
+  </data>
+  <data name="SnapshotDatabaseFailed" xml:space="preserve">
+    <value>Не удалось получить и проверить выгрузку выбранной базы через Helper. Новый набор не опубликован.</value>
+  </data>
+  <data name="SnapshotSqliteSidecar" xml:space="preserve">
+    <value>В папке восстановления уже есть служебные файлы SQLite. Выберите пустую папку, чтобы не смешать версии базы.</value>
+  </data>
+  <data name="HelperDestinationFull" xml:space="preserve">
+    <value>На одном из назначений недостаточно места. Проверьте свободное место перед следующим запуском.</value>
+  </data>
+  <data name="SnapshotSqliteNoSpace" xml:space="preserve">
+    <value>Helper не хватает места в /var/tmp на источнике для сборки копии SQLite. Новый набор не сохранён.</value>
+  </data>
+  <data name="SnapshotSqliteUnavailable" xml:space="preserve">
+    <value>На источнике не удалось запустить изолированный процесс SQLite. Проверьте Python 3, модули sqlite3 и ctypes и библиотеку libseccomp.</value>
+  </data>
+  <data name="SnapshotSqliteFailed" xml:space="preserve">
+    <value>Helper не смог получить проверенную копию SQLite из снимка файлов. Новый набор не сохранён. Проверьте базу и журнал на источнике.</value>
+  </data>
+  <data name="SnapshotSqliteInterval" xml:space="preserve">
+    <value>Базы SQLite и папки получены из одного снимка файловой системы. Время получения по часам исполнителя в UTC {0}.</value>
+  </data>
+  <data name="SnapshotReadmeSqlite" xml:space="preserve">
+    <value>Файлы .sqlite включают подтверждённые записи из WAL. Исходные базы и служебные файлы исключены из tar. Проверьте копии в отдельной пустой папке. Не смешивайте их с прежними файлами WAL, SHM или journal.</value>
+  </data>
+  <data name="SnapshotIntervals" xml:space="preserve">
+    <value>По времени получателя в UTC. Снимок и передача файлов {0}. Выгрузки баз {1}. У каждого источника свой момент согласованности.</value>
+  </data>
+  <data name="SnapshotUnconfirmed" xml:space="preserve">
+    <value>Передача по SSH завершилась без подтверждения. Неизвестно, освобождён ли снимок.</value>
+  </data>
+  <data name="SnapshotDeadline" xml:space="preserve">
+    <value>Истекло время ожидания на клиенте. Неизвестно, освобождён ли снимок на сервере.</value>
+  </data>
+  <data name="SnapshotLimit" xml:space="preserve">
+    <value>Объём данных превысил лимит, заданный на принимающей машине.</value>
+  </data>
+  <data name="SnapshotInvalid" xml:space="preserve">
+    <value>Клиент не смог проверить данные снимка или итоговое подтверждение. Новая копия отклонена.</value>
+  </data>
+  <data name="SnapshotReadmeRoots" xml:space="preserve">
+    <value>Папки на сервере-источнике</value>
+  </data>
+  <data name="SnapshotReadmeMasks" xml:space="preserve">
+    <value>Исключённые пути и маски</value>
+  </data>
+  <data name="SnapshotReadmeSql" xml:space="preserve">
+    <value>Файлы SQL содержат данные и исполняемые команды. Проверьте их перед импортом в изолированный тестовый экземпляр. Учётные записи и глобальные права не выгружались.</value>
+  </data>
+  <data name="SnapshotReadme" xml:space="preserve">
+    <value>Пути в архиве указаны относительно точки монтирования {0}. Перед восстановлением проверьте архив в отдельной пустой папке. Снимок файлов не гарантирует согласованность приложений и баз данных.</value>
+  </data>
+  <data name="RemoteSourceInvalid" xml:space="preserve">
+    <value>Источник SSH вернул некорректный список папок или СУБД. Проверьте конфигурацию Helper.</value>
+  </data>
+  <data name="RemoteSourceMismatch" xml:space="preserve">
+    <value>Папки или СУБД на SSH-сервере отличаются от указанных в задании. Проверьте подключение и разрешения.</value>
+  </data>
+  <data name="RemoteListingIncomplete" xml:space="preserve">
+    <value>Список файлов по SSH может быть неполным. Проверьте исходные папки, подключение томов и права на чтение.</value>
+  </data>
+  <data name="RemoteRootEmptied" xml:space="preserve">
+    <value>В папке {0} на SSH-сервере исчезли все файлы. Проверьте, смонтирован ли том. Предыдущие копии сохранены.</value>
+  </data>
+  <data name="RemoteFilesMismatch" xml:space="preserve">
+    <value>Состав архива SSH отличается от списка файлов. Проверьте, не менялись ли исходные данные во время копирования, и повторите попытку.</value>
+  </data>
   <data name="RemoteNoRoots" xml:space="preserve">
     <value>Добавьте хотя бы одну папку, которую забирать.</value>
   </data>
@@ -1353,20 +1527,11 @@
   <data name="RemoteTarFailed" xml:space="preserve">
     <value>Файлы сервера: {0}</value>
   </data>
-  <data name="RemoteHelperSays" xml:space="preserve">
-    <value>custos-helper: {0}</value>
-  </data>
-  <data name="RemoteMoreLines" xml:space="preserve">
-    <value>… и ещё строк: {0}</value>
-  </data>
   <data name="RemoteTarWarning" xml:space="preserve">
     <value>Часть файлов изменилась или исчезла во время чтения.</value>
   </data>
   <data name="RemoteTarWritten" xml:space="preserve">
     <value>Файлы сервера забраны: файлов {0}, папок и ссылок {1} ({2})</value>
-  </data>
-  <data name="RemoteSetKeptNotCommitted" xml:space="preserve">
-    <value>custos-helper сообщил об ошибке. Набор сохранён, но помечен как ошибочный; старые наборы не удалялись, следующий запуск снова заберёт изменения.</value>
   </data>
   <data name="RestoreRemoteNeedsFolder" xml:space="preserve">
     <value>Копия Linux-сервера восстанавливается только в папку на этом компьютере: выберите папку.</value>
@@ -1442,7 +1607,7 @@
     <value>Сервер не закончил отвечать за {0} мин.</value>
   </data>
   <data name="MonitorCodeBad" xml:space="preserve">
-    <value>Код регистрации должен начинаться с ключа из {0} букв и цифр (как на сайте: K7QHM-2XARV-…).</value>
+    <value>Код регистрации должен начинаться с ключа из {0} букв и цифр (как в панели управления, например K7QHM-2XARV-…).</value>
   </data>
   <data name="MonitorCodeBadFingerprint" xml:space="preserve">
     <value>После «#» в коде должен быть отпечаток ключа сервера: 16 знаков 0–9 и A–F (3F2A-91C0-77DE-0B14).</value>
@@ -1466,7 +1631,7 @@
     <value>файл больше {0} МБ</value>
   </data>
   <data name="MonitorKeyRejected" xml:space="preserve">
-    <value>Ключ регистрации не подошёл. Проверьте код на сайте (Настройки → Агенты) и введите его заново.</value>
+    <value>Ключ регистрации не подошёл. Проверьте код в панели управления («Подключение» → «Клиент с интерфейсом») и введите его заново.</value>
   </data>
   <data name="MonitorCheckMac" xml:space="preserve">
     <value>ответ не подтверждён ключом регистрации</value>
@@ -1499,7 +1664,7 @@
     <value>Сервер подтвердил этот компьютер: отчёты и команды теперь идут.</value>
   </data>
   <data name="MonitorLogTooLarge" xml:space="preserve">
-    <value>Сервер не принял полный журнал запуска (слишком большой): отчёт уходит без него, журнал можно запросить с сайта позже.</value>
+    <value>Сервер не принял полный журнал запуска из-за его размера. Отчёт отправится без журнала. Позже его можно запросить из панели управления.</value>
   </data>
   <data name="MonitorLogTooLargeProxy" xml:space="preserve">
     <value>Веб-сервер не принял полный журнал запуска (413 без подписи): отчёт уходит без него. Проверьте client_max_body_size в nginx (не меньше 10m).</value>
@@ -1523,10 +1688,10 @@
     <value>Команда сервера {0}: {1} ({2}).</value>
   </data>
   <data name="MonitorNotConnected" xml:space="preserve">
-    <value>Компьютер не подключён к серверу мониторинга.</value>
+    <value>Компьютер не подключён к Панели управления CUSTOS.</value>
   </data>
   <data name="MonitorUnknownAgent" xml:space="preserve">
-    <value>Сервер не знает этот компьютер (его удалили на сайте?): регистрация заново по сохранённому коду.</value>
+    <value>Сервер не узнаёт этот компьютер. Возможно, его удалили из панели управления. Повторная регистрация по сохранённому коду.</value>
   </data>
   <data name="MonitorRateLimited" xml:space="preserve">
     <value>Сервер попросил подождать {0} с перед следующим запросом.</value>
@@ -1535,10 +1700,10 @@
     <value>часы этого компьютера расходятся с сервером больше чем на 5 минут (время сервера {0}). Поправьте время (синхронизация времени Windows).</value>
   </data>
   <data name="MonitorConnectionLost" xml:space="preserve">
-    <value>Нет связи с сервером мониторинга {0} уже {1} мин: {2}. Отчёты ждут на этом компьютере и будут отправлены позже.</value>
+    <value>Нет связи с панелью управления по адресу {0} уже {1} мин. Причина: {2}. Отчёты хранятся на этом компьютере и будут отправлены позже.</value>
   </data>
   <data name="MonitorConnectionRestored" xml:space="preserve">
-    <value>Связь с сервером мониторинга {0} восстановлена через {1} мин.</value>
+    <value>Связь с панелью управления по адресу {0} восстановлена через {1} мин.</value>
   </data>
   <data name="MonitorReportDropped" xml:space="preserve">
     <value>Сервер отклонил отчёт {0}: {1}. Повторно он не отправляется.</value>
@@ -1547,13 +1712,13 @@
     <value>{0}: {1}</value>
   </data>
   <data name="MonitorStateOff" xml:space="preserve">
-    <value>Сервер мониторинга не подключён.</value>
+    <value>Панель управления не подключена.</value>
   </data>
   <data name="MonitorStateNoCode" xml:space="preserve">
     <value>Адрес сервера задан, но нет кода регистрации: вставьте строку подключения в настройках.</value>
   </data>
   <data name="MonitorStateConnecting" xml:space="preserve">
-    <value>Подключение к серверу мониторинга…</value>
+    <value>Подключение к панели управления…</value>
   </data>
   <data name="MonitorStateKeyRejected" xml:space="preserve">
     <value>Ключ регистрации не подошёл</value>
@@ -1562,22 +1727,22 @@
     <value>Ответ сервера не прошёл проверку</value>
   </data>
   <data name="MonitorStatePending" xml:space="preserve">
-    <value>Компьютер зарегистрирован и ждёт подтверждения на сайте.</value>
+    <value>Компьютер зарегистрирован и ждёт подтверждения в панели управления.</value>
   </data>
   <data name="MonitorStateApproved" xml:space="preserve">
-    <value>Связь с сервером мониторинга есть.</value>
+    <value>Связь с панелью управления установлена.</value>
   </data>
   <data name="MonitorStateDisabled" xml:space="preserve">
-    <value>Компьютер отключён на сайте: работает автономно и лишь изредка сообщает о себе.</value>
+    <value>Компьютер отключён в панели управления. Он работает автономно и лишь изредка сообщает о себе.</value>
   </data>
   <data name="MonitorStateForbidden" xml:space="preserve">
-    <value>Сервер не принимает агентов с адреса этого компьютера (Настройки → Безопасность на сайте)</value>
+    <value>Сервер не принимает агентов с адреса этого компьютера. Проверьте раздел «Настройки» → «Безопасность» в панели управления</value>
   </data>
   <data name="MonitorStateClockSkew" xml:space="preserve">
     <value>Расходится время</value>
   </data>
   <data name="MonitorStateOffline" xml:space="preserve">
-    <value>Нет связи с сервером мониторинга</value>
+    <value>Нет связи с панелью управления</value>
   </data>
   <data name="MonitorTaskNotObject" xml:space="preserve">
     <value>Задание в команде — не объект.</value>
@@ -1593,6 +1758,9 @@
   </data>
   <data name="MonitorSettingsNotObject" xml:space="preserve">
     <value>Настройки в команде — не объект.</value>
+  </data>
+  <data name="MonitorSettingsStale" xml:space="preserve">
+    <value>Конфигурация агента изменилась. Откройте настройки заново и повторите изменение.</value>
   </data>
   <data name="MonitorSettingsUnreadable" xml:space="preserve">
     <value>Настройки в команде не читаются: {0}</value>
@@ -1613,13 +1781,13 @@
     <value>«{0}» — не адрес сервера: он должен начинаться с http:// или https:// (http://custos.example.lan).</value>
   </data>
   <data name="MonitorConnectedBy" xml:space="preserve">
-    <value>Сервер мониторинга {0} задан ({1}): идёт регистрация.</value>
+    <value>Задан адрес панели управления {0} ({1}). Идёт регистрация компьютера.</value>
   </data>
   <data name="MonitorResetBy" xml:space="preserve">
-    <value>Привязка к серверу мониторинга сброшена ({0}): программа работает автономно.</value>
+    <value>Привязка к панели управления сброшена ({0}). Программа работает автономно.</value>
   </data>
   <data name="MonitorNotAllowed" xml:space="preserve">
-    <value>Подключить компьютер к серверу или отключить от него может только администратор этого компьютера.</value>
+    <value>Подключить компьютер к панели управления или отключить его может только администратор этого компьютера.</value>
   </data>
   <data name="MonitorPayloadMissing" xml:space="preserve">
     <value>В команде нет «{0}».</value>
@@ -1640,16 +1808,16 @@
     <value>Пароль учётной записи {0} не расшифровывается ключом этого агента: {1}</value>
   </data>
   <data name="MonitorTaskOverwritten" xml:space="preserve">
-    <value>Задание «{0}»: правка с сайта заменила версию {1}, сделанную здесь ({2}); эта версия сохранена на сайте.</value>
+    <value>Задание «{0}»: правка в панели управления заменила локальную версию {1} ({2}). Эта версия сохранена в панели.</value>
   </data>
   <data name="MonitorTaskCreated" xml:space="preserve">
-    <value>Задание «{0}» создано с сайта, автор {1}.</value>
+    <value>Задание «{0}» создано в панели управления, автор {1}.</value>
   </data>
   <data name="MonitorTaskChanged" xml:space="preserve">
-    <value>Задание «{0}» изменено с сайта, автор {1}.</value>
+    <value>Задание «{0}» изменено в панели управления, автор {1}.</value>
   </data>
   <data name="MonitorSettingsChanged" xml:space="preserve">
-    <value>Настройки изменены с сайта: {0}.</value>
+    <value>Настройки изменены в панели управления: {0}.</value>
   </data>
   <data name="MonitorLogGone" xml:space="preserve">
     <value>журнал этого запуска на компьютере уже не хранится</value>
@@ -1670,7 +1838,7 @@
     <value>не удалось скачать: {0}</value>
   </data>
   <data name="MonitorSevenZipDownloading" xml:space="preserve">
-    <value>Скачивание 7-Zip {0} с сервера мониторинга…</value>
+    <value>Загрузка 7-Zip {0} из панели управления…</value>
   </data>
   <data name="MonitorUpdateSame" xml:space="preserve">
     <value>версия {0} уже установлена</value>
@@ -1682,7 +1850,7 @@
     <value>уже устанавливается другое обновление</value>
   </data>
   <data name="MonitorUpdateDownloading" xml:space="preserve">
-    <value>Скачивание обновления CUSTOS до {0} с сервера мониторинга…</value>
+    <value>Загрузка обновления до CUSTOS {0} из панели управления…</value>
   </data>
   <data name="MonitorUpdateWaiting" xml:space="preserve">
     <value>Обновление до {0} проверено; оно установится, когда закончится текущее задание.</value>
@@ -1772,7 +1940,7 @@
     <value>Обновлять CUSTOS могут только администраторы.</value>
   </data>
   <data name="ProgramManagedBySite" xml:space="preserve">
-    <value>Компьютер подключён к сайту мониторинга: новые версии CUSTOS приходят с сайта.</value>
+    <value>Этот компьютер получает обновления через Панель управления CUSTOS.</value>
   </data>
   <data name="ProgramManagedByPackage" xml:space="preserve">
     <value>Обновляйте CUSTOS через пакетный менеджер системы.</value>
@@ -1991,7 +2159,7 @@
     <value>Это пакет CUSTOS для macOS, на Windows он не ставится.</value>
   </data>
   <data name="SevenZipRemoteNotInLegacy" xml:space="preserve">
-    <value>CUSTOS для Windows 7 и 8.1 не берёт 7-Zip с сайта (на сайте 64-битный 7-Zip). Обновите 7z.dll кнопкой в настройках CUSTOS.</value>
+    <value>Для Windows 7 и 8.1 не подходит 64-битная версия 7-Zip из панели управления. Обновите 7z.dll кнопкой в настройках CUSTOS.</value>
   </data>
   <data name="SevenZipNot32Bit" xml:space="preserve">
     <value>{0} — не 32-битный 7z.dll. CUSTOS для Windows 7 и 8.1 нужен 7z.dll из 32-битного 7-Zip (7zXXXX.exe, без -x64).</value>
@@ -2196,5 +2364,113 @@
   </data>
   <data name="CopyPathArchiveCannotRepresent" xml:space="preserve">
     <value>Архив ZIP/7z не может сохранить этот путь Unix: {0}. Выберите копирование отдельных файлов или переименуйте объект источника.</value>
+  </data>
+  <data name="DbNativeBadHost" xml:space="preserve">
+    <value>Укажите имя узла или IP-адрес и TCP-порт от 1 до 65535.</value>
+  </data>
+  <data name="DbNativeBadName" xml:space="preserve">
+    <value>Имя базы или схемы не указано либо не поддерживается.</value>
+  </data>
+  <data name="DbNativeBadResponse" xml:space="preserve">
+    <value>Программа {0} не подтвердила успешное завершение. Проверьте права, базу и промежуточную папку.</value>
+  </data>
+  <data name="DbOracleAccount" xml:space="preserve">
+    <value>Для Oracle укажите обычное имя пользователя и непустой пароль без двойных кавычек и управляющих символов.</value>
+  </data>
+  <data name="DbOracleService" xml:space="preserve">
+    <value>Введите имя службы Oracle и имя объекта DIRECTORY без кавычек.</value>
+  </data>
+  <data name="DbOracleDirectory" xml:space="preserve">
+    <value>Объект DIRECTORY в Oracle и локальная промежуточная папка должны иметь одинаковый абсолютный путь. Проверьте путь и права доступа.</value>
+  </data>
+  <data name="DbOracleStop" xml:space="preserve">
+    <value>Не удалось подтвердить остановку задания Oracle Data Pump {0}. Проверьте его состояние и промежуточную папку.</value>
+  </data>
+  <data name="DbFirebirdSource" xml:space="preserve">
+    <value>Укажите псевдоним Firebird или абсолютный путь на сервере базы данных.</value>
+  </data>
+  <data name="DbMongoInvalidName" xml:space="preserve">
+    <value>Выберите допустимое имя базы MongoDB.</value>
+  </data>
+  <data name="DbMongoArchiveInvalid" xml:space="preserve">
+    <value>Архив MongoDB неполный или не содержит коллекций. Проверьте, что выбранная база ещё существует.</value>
+  </data>
+  <data name="DbFirebirdBackupInvalid" xml:space="preserve">
+    <value>Firebird не создал корректный файл резервной копии gbak.</value>
+  </data>
+  <data name="DbStageDirectory" xml:space="preserve">
+    <value>Укажите существующую отдельную промежуточную папку, доступную серверу и CUSTOS по одному абсолютному пути.</value>
+  </data>
+  <data name="DbStageFailed" xml:space="preserve">
+    <value>Не удалось создать или прочитать файл копии базы данных в папке {0}. Проверьте права и свободное место.</value>
+  </data>
+  <data name="DbStageCleanup" xml:space="preserve">
+    <value>Не удалось удалить временный файл копии базы данных. Проверьте папку {0}.</value>
+  </data>
+  <data name="DbOutputInvalid" xml:space="preserve">
+    <value>Копия базы данных пуста, неполна или изменилась.</value>
+  </data>
+  <data name="DbSqliteSource" xml:space="preserve">
+    <value>Укажите абсолютный путь к существующему локальному файлу базы SQLite.</value>
+  </data>
+  <data name="DbSqliteFailed" xml:space="preserve">
+    <value>Ошибка SQLite {0}. Проверьте доступ к файлу, блокировки, целостность базы и свободное место.</value>
+  </data>
+  <data name="DbSingleSource" xml:space="preserve">
+    <value>Укажите один файл или псевдоним без списка баз и исключений.</value>
+  </data>
+  <data name="DbNoVisible" xml:space="preserve">
+    <value>Для копирования не выбрано ни одной пользовательской базы или схемы. Проверьте права и исключения.</value>
+  </data>
+  <data name="ReadmeBinary" xml:space="preserve">
+    <value>Сначала восстановите файлы в изолированном окружении и проверьте данные. CUSTOS не выполняет автоматический импорт данных, пользователей и настроек сервера.</value>
+  </data>
+  <data name="ReadmeSqlite" xml:space="preserve">
+    <value>Откройте копию через SQLite в отдельной папке без старых файлов WAL и SHM. Выполните PRAGMA integrity_check.</value>
+  </data>
+  <data name="ReadmeSqlServer" xml:space="preserve">
+    <value>Используйте RESTORE VERIFYONLY и RESTORE DATABASE с новыми именами базы и файлов. Для зашифрованных баз также нужны исходные сертификат и ключ.</value>
+  </data>
+  <data name="ReadmeOracle" xml:space="preserve">
+    <value>Используйте Oracle Data Pump (impdp) с объектом DIRECTORY. Экспорт содержит схему. Для восстановления всего сервера потребуются дополнительные данные.</value>
+  </data>
+  <data name="ReadmeMongo" xml:space="preserve">
+    <value>Используйте mongorestore --archive=&lt;файл&gt; на отдельном экземпляре. Каждая база экспортирована независимо, без oplog.</value>
+  </data>
+  <data name="ReadmeFirebird" xml:space="preserve">
+    <value>Используйте gbak -create с путём к новой базе.</value>
+  </data>
+  <data name="RemoteDbListFailed" xml:space="preserve">
+    <value>Не удалось проверить полный список баз. Проверьте работу СУБД и права доступа custos-helper.</value>
+  </data>
+  <data name="RemoteDbListPartial" xml:space="preserve">
+    <value>custos-helper пропустил базы с неподдерживаемыми именами. Чтобы копировать отдельные базы, выберите «Выбранные базы» и проверьте список. Для копирования всех баз сначала устраните проблему с именами.</value>
+  </data>
+  <data name="RemoteDbNamesSkipped" xml:space="preserve">
+    <value>{0} · custos-helper пропустил базы с неподдерживаемыми именами. В копию войдут только выбранные базы.</value>
+  </data>
+  <data name="RemoteDbSelectionMissing" xml:space="preserve">
+    <value>Не все выбранные базы найдены на сервере. Проверьте выбор баз и права доступа.</value>
+  </data>
+  <data name="RemoteDbListDisappeared" xml:space="preserve">
+    <value>{0} · В предыдущей копии были базы, а сейчас список для копирования пуст. Проверьте доступ и исключения.</value>
+  </data>
+  <data name="RemoteDbDumpFailed" xml:space="preserve">
+    <value>custos-helper не подтвердил полноту выгрузки. Проверьте утилиты СУБД и права доступа на сервере.</value>
+  </data>
+  <data name="WorkspaceDbProtected" xml:space="preserve">
+    <value>Для этого задания с базами данных нужен новый план в панели управления. Импорт и экспорт недоступны.</value>
+  </data>
+  <data name="WorkspaceDbPermission" xml:space="preserve">
+    <value>План копирования баз или разрешение на машине изменились. Проверьте подключение и подтвердите новый план.</value>
+  </data>
+  <data name="WorkspaceDbSource" xml:space="preserve">
+    <value>Не удалось подтвердить выбранные базы. Проверьте экземпляр, локальный доступ и программы выгрузки.</value>
+  </data>
+  <data name="WorkspaceDbStorage" xml:space="preserve">
+    <value>Не удалось подтвердить папку или том. Проверьте подключение диска и разрешённые назначения.</value>
+  </data>
+  <data name="WorkspaceDbFailed" xml:space="preserve">
+    <value>Не удалось проверить всю копию. Сверьте результаты по базам и назначениям, затем журнал агента.</value>
   </data>
 </root>

@@ -8,19 +8,12 @@ using Custos.Core.Model;
 namespace Custos.Service.Platform;
 
 /// <summary>
-/// The database servers of a Linux server (section 6.2): «Find» lists the running ones (mysqld, mariadbd, postgres) with
+/// The database servers of a Linux server (section 6.2): «Find» lists running server candidates with
 /// the port they listen on (from ss), and the folder of their client programs; a task reaches a server of this computer
 /// without a password the way a script of root does (<see cref="LocalAccess"/>).
 /// </summary>
 internal static partial class DbFinder
 {
-    private static readonly (string Process, string Engine)[] ServerProcesses =
-    [
-        ("mysqld", DbEngines.MySql),
-        ("mariadbd", DbEngines.MariaDb),
-        ("postgres", DbEngines.PostgreSql),
-    ];
-
     /// <summary>Where the sockets of MySQL and MariaDB usually are: Debian and Ubuntu, then RHEL and its kin.</summary>
     private static readonly string[] MySqlSockets =
         ["/run/mysqld/mysqld.sock", "/var/run/mysqld/mysqld.sock", "/var/lib/mysql/mysql.sock", "/run/mariadb/mariadb.sock", "/tmp/mysql.sock"];
@@ -28,12 +21,14 @@ internal static partial class DbFinder
     /// <summary>Where PostgreSQL keeps its sockets.</summary>
     private static readonly string[] PostgresSocketFolders = ["/run/postgresql", "/var/run/postgresql", "/tmp"];
 
+    internal static IReadOnlyList<string> OracleRoots { get; } = ["/opt/oracle/product", "/usr/lib/oracle"];
+
     public static DbFindResult Find(CancellationToken cancellationToken = default)
     {
         var result = new DbFindResult();
         var seen = new HashSet<string>(StringComparer.Ordinal);
         var listening = Listening();
-        foreach (var (name, engine) in ServerProcesses)
+        foreach (var (name, engine) in DbServerFinder.ServerProcesses)
         {
             foreach (var process in Process.GetProcessesByName(name))
             {
@@ -41,10 +36,8 @@ internal static partial class DbFinder
                 {
                     cancellationToken.ThrowIfCancellationRequested();
 
-                    // PostgreSQL runs many postgres processes; only the first of them listens. MySQL 8 also listens on
-                    // 33060 (X protocol): the lowest port is the one for mysqldump.
-                    var port = listening.GetValueOrDefault(process.Id);
-                    if (port is null && engine == DbEngines.PostgreSql)
+                    var port = DbServerFinder.Listener(engine, listening[process.Id]);
+                    if (port is null && !DbEngines.IsMySqlFamily(engine))
                     {
                         continue;
                     }
@@ -71,6 +64,38 @@ internal static partial class DbFinder
             }
         }
 
+        var installations = new List<DbBinFolder>();
+        foreach (var engine in DbEngines.LocalEngines.Where(e => DbEngines.IsBinary(e) && e != DbEngines.Sqlite))
+        {
+            if (ToolFolder(engine) is { } folder)
+            {
+                installations.Add(new DbBinFolder(engine, folder, null));
+            }
+        }
+
+        // Oracle products and Instant Client may live outside the system's search path.
+        foreach (var root in OracleRoots.Where(Directory.Exists))
+        {
+            try
+            {
+                var options = new EnumerationOptions { RecurseSubdirectories = true, MaxRecursionDepth = 1, AttributesToSkip = FileAttributes.ReparsePoint };
+                foreach (string home in Directory.EnumerateDirectories(root, "*", options))
+                {
+                    cancellationToken.ThrowIfCancellationRequested();
+                    string bin = Path.Combine(home, "bin");
+                    if (DbTools.DumpTool(bin, DbEngines.Oracle) is not null)
+                    {
+                        installations.Add(new DbBinFolder(DbEngines.Oracle, bin, null));
+                    }
+                }
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                // Inaccessible or removed since the existence check.
+            }
+        }
+
+        DbServerFinder.AddInstallations(result, installations);
         return result;
     }
 
@@ -79,17 +104,25 @@ internal static partial class DbFinder
     /// the wrapper of Debian that picks the newest PostgreSQL), else the newest /usr/pgsql-N/bin (packages of
     /// PostgreSQL for RHEL) or /usr/lib/postgresql/N/bin.
     /// </summary>
-    public static string? ToolFolder(string engine)
+    public static string? ToolFolder(string engine) => ToolFolder(engine, File.Exists,
+        static (parent, pattern) => Directory.Exists(parent) ? Directory.EnumerateDirectories(parent, pattern) : []);
+
+    internal static string? ToolFolder(string engine, Func<string, bool> exists, Func<string, string, IEnumerable<string>> directories)
     {
         string[] names = engine switch
         {
             DbEngines.PostgreSql => ["pg_dump"],
             DbEngines.MariaDb => ["mariadb-dump", "mysqldump"],
-            _ => ["mysqldump", "mariadb-dump"],
+            DbEngines.MySql => ["mysqldump", "mariadb-dump"],
+            DbEngines.SqlServer => ["sqlcmd", "/opt/mssql-tools18/bin/sqlcmd", "/opt/mssql-tools/bin/sqlcmd"],
+            DbEngines.MongoDb => ["mongodump"],
+            DbEngines.Firebird => ["gbak", "/opt/firebird/bin/gbak"],
+            DbEngines.Oracle => ["sqlplus"],
+            _ => [],
         };
         foreach (string name in names)
         {
-            if (Tool.Find(name) is { } path)
+            if (Tool.Find(name, exists) is { } path)
             {
                 return Path.GetDirectoryName(path);
             }
@@ -103,16 +136,11 @@ internal static partial class DbFinder
         var versioned = new List<(int Version, string Folder)>();
         foreach (var (parent, pattern) in new[] { ("/usr", "pgsql-*"), ("/usr/lib/postgresql", "*") })
         {
-            if (!Directory.Exists(parent))
-            {
-                continue;
-            }
-
-            foreach (string folder in Directory.EnumerateDirectories(parent, pattern))
+            foreach (string folder in directories(parent, pattern))
             {
                 string bin = Path.Combine(folder, "bin");
                 string number = Path.GetFileName(folder).Replace("pgsql-", string.Empty, StringComparison.Ordinal);
-                if (File.Exists(Path.Combine(bin, "pg_dump")) && int.TryParse(number.Split('.')[0], NumberStyles.None, CultureInfo.InvariantCulture, out int version))
+                if (exists(Path.Combine(bin, "pg_dump")) && int.TryParse(number.Split('.')[0], NumberStyles.None, CultureInfo.InvariantCulture, out int version))
                 {
                     versioned.Add((version, bin));
                 }
@@ -129,7 +157,7 @@ internal static partial class DbFinder
     public static DbLocalAccess? LocalAccess(TaskDatabaseServer server)
     {
         ArgumentNullException.ThrowIfNull(server);
-        if (!IsThisComputer(server.Host))
+        if (!DbEngines.IsSqlDump(server.Engine) || !IsThisComputer(server.Host))
         {
             return null;
         }
@@ -153,17 +181,12 @@ internal static partial class DbFinder
         string.IsNullOrWhiteSpace(host) || host.Trim().Equals("localhost", StringComparison.OrdinalIgnoreCase)
         || host.Trim() is "127.0.0.1" or "::1" or "[::1]";
 
-    /// <summary>The address and lowest TCP port each process listens on, from <c>ss -ltnpH</c>.</summary>
-    private static Dictionary<int, (string Host, int Port)?> Listening()
+    /// <summary>The listening TCP sockets of each process, from <c>ss -ltnpH</c>.</summary>
+    private static ILookup<int, (string Host, int Port)> Listening()
     {
-        var result = new Dictionary<int, (string Host, int Port)?>();
+        var result = new List<(int Pid, string Host, int Port)>();
         var (code, _) = Tool.Run("ss", ["-l", "-t", "-n", "-p", "-H"], out string output, TimeSpan.FromSeconds(20));
-        if (code != 0)
-        {
-            return result;
-        }
-
-        foreach (string line in output.Split('\n'))
+        foreach (string line in code == 0 ? output.Split('\n') : Array.Empty<string>())
         {
             // "LISTEN 0 151 127.0.0.1:3306 0.0.0.0:* users:(("mysqld",pid=812,fd=23))"
             string[] fields = line.Split(' ', StringSplitOptions.RemoveEmptyEntries);
@@ -183,14 +206,11 @@ internal static partial class DbFinder
             foreach (Match pid in ProcessId().Matches(line))
             {
                 int id = int.Parse(pid.Groups[1].Value, CultureInfo.InvariantCulture);
-                if (result.GetValueOrDefault(id) is not { } known || port < known.Port)
-                {
-                    result[id] = (host, port);
-                }
+                result.Add((id, host, port));
             }
         }
 
-        return result;
+        return result.ToLookup(s => s.Pid, s => (s.Host, s.Port));
     }
 
     [GeneratedRegex(@"^(.+):(\d+)$")]

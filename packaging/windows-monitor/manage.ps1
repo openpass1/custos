@@ -1,4 +1,4 @@
-# Windows PowerShell 5.1. Run by the Monitor installer.
+# Windows PowerShell 5.1. Run by the CUSTOS Control Panel installer.
 param([Parameter(Mandatory)][ValidateSet('Install','Stop','Remove')][string]$Action, [string]$Language = 'en')
 $ErrorActionPreference = 'Stop'
 $app = $PSScriptRoot
@@ -195,8 +195,13 @@ max_connections=30
     $principal = New-ScheduledTaskPrincipal -UserId $localAccount -LogonType ServiceAccount
     $options = New-ScheduledTaskSettingsSet -StartWhenAvailable -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -MultipleInstances IgnoreNew
     Register-ScheduledTask -TaskName $taskName -Action $actionSpec -Trigger $trigger -Settings $options -Principal $principal -Force | Out-Null
-    if ($cfg.lan -and !(Get-NetFirewallRule -Name 'CustosMonitorPrivate' -ErrorAction SilentlyContinue)) {
-        New-NetFirewallRule -Name 'CustosMonitorPrivate' -DisplayName 'CUSTOS Monitor' -Direction Inbound -Action Allow -Protocol TCP -LocalPort $port -RemoteAddress LocalSubnet -Profile Private,Domain | Out-Null
+    if ($cfg.lan) {
+        $rule = Get-NetFirewallRule -Name 'CustosMonitorPrivate' -ErrorAction SilentlyContinue
+        if (!$rule) {
+            New-NetFirewallRule -Name 'CustosMonitorPrivate' -DisplayName 'CUSTOS Control Panel' -Direction Inbound -Action Allow -Protocol TCP -LocalPort $port -RemoteAddress LocalSubnet -Profile Private,Domain | Out-Null
+        } elseif ($rule.DisplayName -eq 'CUSTOS Monitor') {
+            Set-NetFirewallRule -Name 'CustosMonitorPrivate' -NewDisplayName 'CUSTOS Control Panel'
+        }
     }
     $shortcut = @(
         '[InternetShortcut]'

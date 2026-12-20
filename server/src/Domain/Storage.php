@@ -86,7 +86,7 @@ final class Storage
                  WHERE f.state = 'filling' AND f.days_left <= ?",
                 [$keepUpTo]
             ) as $row) {
-                if (!self::taskHas($row)) {
+                if (self::destination($row) === null) {
                     continue;
                 }
                 $key = $row['agent_id'] . '/' . $row['task_id'];
@@ -229,7 +229,7 @@ final class Storage
         $result = [];
         foreach ($rows as $row) {
             // Destinations of deleted tasks, and destinations removed from a task, are no longer reported: skip them.
-            if ($row['task_name'] === null || (int) $row['deleted'] === 1 || !self::taskHas($row)) {
+            if ($row['task_name'] === null || (int) $row['deleted'] === 1 || self::destination($row) === null) {
                 continue;
             }
             $key = $row['task_id'] . '/' . $row['destination_id'];
@@ -266,10 +266,12 @@ final class Storage
         );
         $least = $soonest = null;
         foreach ($rows as $row) {
-            if (!self::taskHas($row)) {
+            $destination = self::destination($row);
+            if ($destination === null) {
                 continue;
             }
             unset($row['task_data']);
+            $row['label'] = StorageLocation::identify($destination, $row['agent_id'], Agents::name($row))['label'];
             $row['soon'] = $this->soon($row['state'], $row['days_left']);
             if ($least === null || (int) $row['free_bytes'] < (int) $least['free_bytes']) {
                 $least = $row;
@@ -281,20 +283,21 @@ final class Storage
         return ['least' => $least, 'soonest' => $soonest];
     }
 
-    /** Whether the task (its JSON) still has this destination. */
-    private static function taskHas(array $row): bool
+    /** The matching destination if it still exists in the task configuration. */
+    private static function destination(array $row): ?array
     {
         $task = json_decode((string) $row['task_data'], true);
         if (!is_array($task)) {
-            return false;
+            return null;
         }
         foreach ((array) ($task['destinations'] ?? []) as $d) {
             if (is_array($d) && strtolower((string) ($d['id'] ?? '')) === $row['destination_id']) {
-                return $row['location_key'] === null
+                $matches = $row['location_key'] === null
                     ? StorageLocation::matchesReport($d, $row['kind'], $row['path'])
                     : StorageLocation::inventoryKey($d) === $row['location_key'];
+                return $matches ? $d : null;
             }
         }
-        return false;
+        return null;
     }
 }

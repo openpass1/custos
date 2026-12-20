@@ -8,7 +8,8 @@
 // --edition=legacy makes a package of the edition for Windows 7 and 8.1 (custos-legacy-1.0.1.zip), --edition=macos one
 // of CUSTOS for macOS (custos-macos-1.0.1.zip), --edition=linux one of CUSTOS for Linux (custos-linux-1.0.1.zip) with
 // custos-linux-x64.tar.gz and custos-linux-arm64.tar.gz: real archives whose install.sh only writes its arguments to
-// the file named by CUSTOS_FAKE_INSTALL_LOG (the tests of the install command run it).
+// the file named by CUSTOS_FAKE_INSTALL_LOG (the tests of the install command run it). Add --workspace-install=1
+// to advertise the new Linux installer's workspace options.
 
 declare(strict_types=1);
 
@@ -40,6 +41,7 @@ $manifest = [
     'version' => $version,
     ...($edition === null ? [] : ['edition' => $edition]),
     'min_protocol' => (int) ($options['min-protocol'] ?? 1),
+    ...($edition === 'linux' && ($options['workspace-install'] ?? '') === '1' ? ['workspace_install' => 1] : []),
     'files' => array_map(fn($name) => ['path' => $name, 'sha256' => hash('sha256', $files[$name])], array_keys($files)),
 ];
 $entries = ['manifest.json' => json_encode($manifest, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES)] + $files;

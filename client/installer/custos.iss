@@ -96,18 +96,18 @@ ru.UnsupportedRuntime=Не удалось запустить встроенну�
 #endif
 en.ServiceFailed=The CUSTOS service did not start (code %1).%n%nSee the log files in %2 and the Windows "Application" event log, source CUSTOS.
 ru.ServiceFailed=Служба CUSTOS не запустилась (код %1).%n%nПодробности в журналах в папке %2 и в журнале Windows «Приложение», источник CUSTOS.
-en.ServerTitle=Monitoring server
-ru.ServerTitle=Сервер мониторинга
-en.ServerSubtitle=Optional: connect this computer to a CUSTOS monitoring site.
-ru.ServerSubtitle=Необязательно: подключить этот компьютер к сайту мониторинга CUSTOS.
-en.ServerPrompt=Leave the field empty to work without a server or to keep the current connection. The line can be entered later in the CUSTOS settings.%n%nThe connection line is copied on the site: Settings, Connecting agents. It holds the address of the site and the registration code.
-ru.ServerPrompt=Оставьте поле пустым, чтобы работать без сервера или сохранить текущее подключение. Строку можно ввести и позже, в настройках CUSTOS.%n%nСтрока подключения копируется на сайте: «Настройки» → «Подключение агентов». В ней адрес сайта и код регистрации.
+en.ServerTitle=Control Panel
+ru.ServerTitle=Панель управления
+en.ServerSubtitle=Optionally connect this computer to the CUSTOS Control Panel.
+ru.ServerSubtitle=При желании подключите этот компьютер к Панели управления CUSTOS.
+en.ServerPrompt=Leave this field empty to run independently or keep the current connection. You can enter the line later in CUSTOS settings.%n%nIn the Control Panel, go to Connect → Desktop client and copy the connection line. It contains the address and registration code.
+ru.ServerPrompt=Оставьте поле пустым, чтобы работать автономно или сохранить текущее подключение. Строку можно ввести позже в настройках CUSTOS.%n%nВ панели управления откройте «Подключение» → «Клиент с интерфейсом» и скопируйте строку подключения. В ней указаны адрес и код регистрации.
 en.ServerLine=Connection line:
 ru.ServerLine=Строка подключения:
 en.ServerPaste=Paste from the clipboard
 ru.ServerPaste=Вставить из буфера обмена
-en.ServerLineBad=This does not look like a connection line. Copy it on the site whole (Settings, Connecting agents): the address of the site, "#", the registration code, "#" and the fingerprint of the server key, for example%n%nhttps://custos.example.lan#K7QHM-2XARV-4NTB6-EWZ3P-LC5DQ#3F2A-91C0-77DE-0B14
-ru.ServerLineBad=Это не похоже на строку подключения. Скопируйте её на сайте целиком («Настройки» → «Подключение агентов»): адрес сайта, «#», код регистрации, «#» и отпечаток ключа сервера, например%n%nhttps://custos.example.lan#K7QHM-2XARV-4NTB6-EWZ3P-LC5DQ#3F2A-91C0-77DE-0B14
+en.ServerLineBad=Invalid connection line. In the Control Panel, go to Connect → Desktop client and copy the entire line, including the address, "#", registration code, "#" and server key fingerprint. Example%n%nhttps://custos.example.lan#K7QHM-2XARV-4NTB6-EWZ3P-LC5DQ#3F2A-91C0-77DE-0B14
+ru.ServerLineBad=Неверная строка подключения. В панели управления откройте «Подключение» → «Клиент с интерфейсом» и скопируйте строку целиком, включая адрес, «#», код регистрации, «#» и отпечаток ключа сервера. Пример%n%nhttps://custos.example.lan#K7QHM-2XARV-4NTB6-EWZ3P-LC5DQ#3F2A-91C0-77DE-0B14
 en.RemoveData=Also delete the CUSTOS settings, logs and database in %1?%n%nThe backups themselves are never deleted.
 ru.RemoveData=Удалить также настройки, журналы и базу CUSTOS в папке %1?%n%nСами резервные копии не удаляются никогда.
 
@@ -310,7 +310,7 @@ begin
   SendMessage(ServerPage.Edits[0].Handle, $0302, 0, 0);
 end;
 
-{ The "Monitoring server" page (section 10.1, A.3): the connection line of the site, optional, and a button
+{ The "Control Panel" page (section 10.1, A.3): the connection line of the site, optional, and a button
   under the field that pastes it. }
 procedure InitializeWizard;
 var
@@ -427,7 +427,7 @@ begin
   SetArrayLength(Lines, 1);
   Lines[0] := '{"server_url": ' + JsonString(Url) + ', "registration_code": ' + JsonString(Code) + '}';
   if SaveStringsToUTF8File(ConfigDir + '\server-setup.json', Lines, False) then
-    Log('Monitoring server address and code handed to the service: ' + Url)
+    Log('Control Panel address and code handed to the service: ' + Url)
   else
     Log('Could not write server-setup.json');
 end;

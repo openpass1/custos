@@ -39,8 +39,9 @@ public sealed class GoogleDriveStore : CloudStore
 
     public override string AccountName()
     {
-        using var document = SendJson(() => Get("about?fields=user(emailAddress,displayName)"), null);
+        using var document = SendJson(() => Get("about?fields=user(emailAddress,displayName,permissionId)"), null);
         var user = document.RootElement.TryGetProperty("user", out var found) ? found : default;
+        AccountSubject = Text(user, "permissionId");
         return Text(user, "emailAddress") ?? Text(user, "displayName") ?? ServiceName;
     }
 

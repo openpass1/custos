@@ -43,4 +43,25 @@ final class InstallTest extends TestCase
         $this->assertSame([], Install::archiveSums([]));
         $this->assertSame('custos-linux-arm64.tar.gz', Install::archiveName('arm64'));
     }
+
+    public function testWorkspaceRequiresAnExplicitMarkerForBothInstallers(): void
+    {
+        $manifest = [
+            'version' => '0.7.1', 'edition' => 'linux', 'min_protocol' => 1, 'workspace_install' => 1,
+            'files' => array_map(fn($arch) => ['path' => Install::archiveName($arch), 'sha256' => hash('sha256', $arch)], Install::ARCHES),
+        ];
+        $supports = static fn(array $data, string $version = '0.7.1') => Install::supportsWorkspace([
+            'version' => $version, 'manifest' => json_encode($data),
+        ]);
+        $this->assertTrue($supports($manifest), 'a lab build may support the options');
+        foreach (['1', true, null, 0, 2, []] as $marker) {
+            $this->assertFalse($supports(['workspace_install' => $marker] + $manifest));
+        }
+        $this->assertFalse($supports(['edition' => 'macos'] + $manifest));
+        $this->assertFalse($supports(['min_protocol' => 2] + $manifest));
+        $this->assertFalse($supports(['files' => [$manifest['files'][0]]] + $manifest));
+        $this->assertFalse($supports($manifest, '1.7.4'));
+        unset($manifest['workspace_install']);
+        $this->assertFalse($supports(['version' => '9.9.9'] + $manifest, '9.9.9'), 'no version implies support');
+    }
 }

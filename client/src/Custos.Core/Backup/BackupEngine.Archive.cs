@@ -81,6 +81,10 @@ public sealed partial class BackupEngine
         var task = run.Task;
         var options = task.Archive;
         bool sevenZip = options.Format == ArchiveFormats.SevenZip;
+        if (sevenZip)
+        {
+            PrepareBinaryArchiveDumps(run);
+        }
         string extension = sevenZip ? ".7z" : ".zip";
         long splitSize = sevenZip && options.SplitMb > 0 ? options.SplitMb * 1024L * 1024 : 0;
         var startedLocal = TimeZoneInfo.ConvertTime(run.Request.StartedAt, run.Request.TimeZone).DateTime;
@@ -186,6 +190,7 @@ public sealed partial class BackupEngine
 
         // A lost snapshot invalidates this run before the first volume becomes visible.
         CheckSnapshots(run);
+        CheckWorkspaceDumps(run);
         FinishArchives(run);
     }
 
@@ -221,6 +226,8 @@ public sealed partial class BackupEngine
                     VerifyNewArchive(run, target);
                 }
 
+                run.Request.SnapshotGuard?.Invoke();
+                run.Request.WorkspaceDatabaseGuard?.Invoke(run.Task, run.Cancellation);
                 _diagnostics?.Stage("publish_archive");
                 // The last volume first: until the first one has its name, the others are no archive to anybody.
                 for (int i = target.Writers.Count - 1; i >= 0; i--)

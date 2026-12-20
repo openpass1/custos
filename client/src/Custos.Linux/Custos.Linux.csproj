@@ -51,6 +51,8 @@
   </Target>
 
   <ItemGroup>
+    <!-- Built-ins stay embedded. Locally approved profiles live in a separate, authenticated store. -->
+    <EmbeddedResource Include="Profiles/BuiltIn/*.json" LogicalName="Custos.Profiles.%(Filename).json" />
     <EmbeddedResource Include="Agent/DesktopPackageUpdate.sh" LogicalName="Custos.Linux.DesktopPackageUpdate.sh" />
     <InternalsVisibleTo Include="Custos.Linux.Tests" />
   </ItemGroup>

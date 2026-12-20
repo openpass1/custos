@@ -476,6 +476,7 @@ public sealed class DialogTests
         settings.Show();
         Sta.Pump();
 
+        Assert.Equal(culture == "ru-RU" ? "Панель управления" : "Control Panel", Strings.SettingsServer);
         Assert.True(Sta.Shows(settings, Strings.SettingsServer));
         var connect = Assert.Single(Sta.Find<Button>(settings), b => b.Text == Strings.ServerConnectButton);
         Assert.False(connect.Enabled);
@@ -633,6 +634,29 @@ public sealed class DialogTests
     });
 
     [Fact]
+    public void The_restore_window_can_only_stop_the_displayed_job() => Sta.Run("ru-RU", () =>
+    {
+        using var monitor = Samples.Monitor();
+        using var form = new RestoreForm(monitor, Samples.OfficeId);
+        form.Show();
+        Sta.Pump();
+        var stop = Sta.Find<Button>(form).Single(button => button.Text == Strings.ToolStop);
+        form.ShowStatus(new() { Running = true });
+        Assert.False(stop.Visible);
+        Assert.Null(form.StopRequest);
+        form.ShowStatus(new() { Running = true, JobId = "first" });
+        Assert.True(stop.Visible);
+        Assert.Equal("first", form.StopRequest?.JobId);
+        form.ShowStatus(new() { Running = true, JobId = "second" });
+        Assert.False(stop.Visible);
+        Assert.Null(form.StopRequest);
+        form.ShowStatus(new() { Running = true, JobId = "third" });
+        form.ShowStatus(new() { JobId = "third" });
+        Assert.False(stop.Visible);
+        Assert.Null(form.StopRequest);
+    });
+
+    [Fact]
     public void The_restore_window_asks_for_a_folder_for_the_dumps_of_a_set_with_databases() => Sta.Run("ru-RU", () =>
     {
         using var monitor = Samples.Monitor();
@@ -767,6 +791,14 @@ public sealed class DialogTests
         Assert.True(dialog.ShowTest(new Custos.Core.Ipc.RemoteTestResult { HostKeySha256 = Samples.ServerKey, HostKeyUnconfirmed = true }));
         Assert.Contains(Sta.Find<Label>(dialog), l => l.Text == Strings.RemoteKeyToConfirm);
         dialog.Pin(Samples.ServerKey);
+        Assert.False(dialog.ShowTest(new Custos.Core.Ipc.RemoteTestResult
+        {
+            Error = Core.Messages.RemoteDbListPartial,
+            Databases = [new Custos.Core.Ipc.RemoteDatabases { Engine = DbEngines.MariaDb, Names = ["site_db"], Error = Core.Messages.RemoteDbListPartial }],
+        }));
+        Assert.Contains(Sta.Find<Label>(dialog), l => l.ForeColor == Glyphs.ErrorText
+            && l.Text == Strings.Format(Strings.RemoteTestFailed, Core.Messages.RemoteDbListPartial));
+        Assert.Contains(Sta.Find<CheckedListBox>(dialog).Single().Items.Cast<object>(), i => i.ToString() == "site_db");
         Assert.False(dialog.ShowTest(new Custos.Core.Ipc.RemoteTestResult
         {
             Ok = true,

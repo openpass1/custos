@@ -3,7 +3,7 @@
 [По-русски](README.ru.md)
 
 The desktop package installs the CUSTOS Linux backup service and its graphical window. The service runs
-scheduled tasks with the window closed. CUSTOS Monitor is optional for local backups.
+scheduled tasks with the window closed. CUSTOS Control Panel is optional for local backups.
 
 ## Download and install
 
@@ -23,7 +23,7 @@ The x64 builds require an x86-64-v2 CPU, including SSE4.1, SSE4.2 and POPCNT. AR
 
 On Monitor 1.4.6 and later, an administrator can save the installer under **Updates**. Download the saved package
 under **Connect → Desktop client → Linux Desktop**.
-[Saving installers on Monitor](../../../server/INSTALL.en.md#deploy-client-updates)
+[Saving installers in the panel](../../../server/INSTALL.en.md#deploy-client-updates)
 
 For a test build, sign in to GitHub and open a successful
 [Linux desktop preview run](https://github.com/openpass1/custos/actions/workflows/linux-desktop-preview.yml) for
@@ -49,21 +49,21 @@ A desktop panel with tray support can display the CUSTOS icon while the window i
 
 ## Update or remove the package
 
-**Update from Monitor.** Starting with Linux Desktop 1.5.1, Monitor can update both the window and the service installed by
+**Update from the panel.** Starting with Linux Desktop 1.5.1, the panel can update both the window and the service installed by
 the `custos-desktop` package. On a machine running 1.5.0 or an earlier preview, install the first compatible DEB or RPM
-locally. Later upgrades use the normal Monitor workflow.
+locally. You can install later upgrades from the panel.
 
 1. Under **Updates → Update packages**, download the shared ZIP from a release that includes Linux Desktop using
-   the **Linux agent** row. Assign it for deployment and confirm that the **Linux Desktop** row shows that version.
+   the **Linux** row. Assign it and check for **Agent and Desktop** under **For deployment**.
 2. Select the machine under **Machines** and choose **Update CUSTOS**. The machine needs HTTPS access to
    GitHub Releases to fetch its DEB or RPM. The selected Linux ZIP supplies the expected file size and SHA-256.
-3. Check the command result and the reported agent version in Monitor. Reopen the window once when upgrading from
+3. Check the command result and the reported agent version in the panel. Reopen the window once when upgrading from
    versions 1.5.1 or 1.5.2. From 1.5.3 onward, a running window reopens in the same user session after the updated
    package service connects. If a dialog is open, CUSTOS waits for you to close it.
 
-[Deploying packages in Monitor](../../../server/INSTALL.en.md#deploy-client-updates)
+[Deploying packages in the panel](../../../server/INSTALL.en.md#deploy-client-updates)
 
-If the desktop window uses a separately installed agent in `/opt/custos`, the Monitor command updates that agent.
+If the desktop window uses a separately installed agent in `/opt/custos`, the panel updates that agent.
 Use the desktop package installer to update the window on that machine.
 
 Open **Settings → All settings… → Updates**. **Stable** checks stable releases. **Preview** also includes
@@ -75,7 +75,7 @@ pre-releases.
   and its packaged service.
 - For a separately installed service that checks for updates on its own, open **Agent updates**. Choose an
   **Update channel** and select **OK** before checking for its Linux update ZIP.
-- If Monitor manages the separately installed service, update it from Monitor. The **Desktop updates** check for a
+- If the panel manages the separately installed service, use it to update that service. The **Desktop updates** check for a
   `.deb` or `.rpm` installation still works separately.
 
 `custos update channel` shows the service's current channel or which system manages its updates. For an agent that
@@ -106,6 +106,13 @@ VMs, the agent continues with a warning. If your task requires a snapshot, enabl
 **Advanced**.
 
 ## Manage tasks
+
+The task card shows the application profile. The local service holds its sources.
+Nextcloud and strict snapshot profiles, including Carbonio CE, require an individual run.
+Select just that task, prepare the application and confirm the run as a local administrator.
+When several tasks are selected, the client skips these tasks and tells you which ones.
+If the task or the approved plan changed, review them before retrying.
+Keep the client and service on matching versions. In a terminal, use `sudo custos run ID`.
 
 Select a task to edit, clone, switch on or off, or delete it. A clone starts switched off. The menu next to
 **Create** imports and exports CUSTOS task files. Export requires a Linux administrator account. If an imported
@@ -139,17 +146,21 @@ These actions control the standard `custos.service` systemd unit, even when the 
 CUSTOS asks for confirmation before a stop or restart. If Linux asks for authorization, approve it in your
 desktop's PolicyKit dialog. In a desktop environment without a tray, manage `custos.service` with `systemctl`.
 
-## Connect to CUSTOS Monitor
+<a id="connect-to-custos-monitor"></a>
 
-In Monitor, open **Connect → Desktop client** and copy the **Connection string**. In CUSTOS, go to
-**Settings → All settings… → Monitoring server**, use **Paste from the clipboard** in the connection field, then
-choose **Connect**. After registration, compare the key fingerprint displayed in CUSTOS with the one in Monitor and
-approve the machine under **Machines**. [Monitoring server in the client guide](../../README.md#monitoring-server)
+## Connect to CUSTOS Control Panel
 
-The status bar shows a green dot when Monitor is online, an amber dot when the connection needs attention and a
-muted cloud when Monitor is unconfigured. While connecting or awaiting approval, read the status next to the cloud.
+In 1.x clients, the **Control Panel** section is called **Monitoring server**.
 
-If the agent is already connected, **Monitoring server** shows the current address and key fingerprints. Choose
+In the panel, open **Connect → Desktop client** and copy the **Connection string**. In CUSTOS, go to
+**Settings → All settings… → Control Panel**, use **Paste from the clipboard** in the connection field, then
+choose **Connect**. After registration, compare the key fingerprint displayed in CUSTOS with the one in the panel and
+approve the machine under **Machines**. [Control Panel in the client guide](../../README.md#monitoring-server)
+
+The status bar shows a green dot when the panel is online, an amber dot when the connection needs attention and a
+muted cloud when the connection is not configured. While connecting or awaiting approval, read the status next to the cloud.
+
+If the agent is already connected, **Control Panel** shows the current address and key fingerprints. Choose
 **Change server…** to enter a new connection string. CUSTOS asks for confirmation before switching to a different
 server. Switching servers discards reports still waiting to be sent to the old server.
 
@@ -208,7 +219,7 @@ The bundled PNG is the 256 px image from `client/src/Custos.Desktop/Assets/custo
 ## Build the release packages
 
 In GitHub, open **Actions → Release → Run workflow**, select `client` and enter the top version in the client
-changelog. Selecting `linux` builds the headless archives and Monitor update ZIP. Leave `linux_desktop` selected
+changelog. Selecting `linux` builds the headless archives and the update ZIP for the panel. Leave `linux_desktop` selected
 to include the `.deb`, `.rpm` and standalone GUI archive, or clear it for an agent-only Linux release. Review the
 draft release and its `SHA256SUMS.txt` before publishing.
 

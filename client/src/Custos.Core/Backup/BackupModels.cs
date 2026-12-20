@@ -7,6 +7,35 @@ public sealed class BackupRequest
 {
     public required TaskDefinition Task { get; init; }
 
+    // Trusted executor only. No server message, reference in a task or imported profile grants authority by itself.
+    internal Remote.SnapshotGrant? Snapshot { get; set; }
+
+    /// <summary>A one-use decision by this receiver. Never loaded from a task or SSH response.</summary>
+    internal Remote.SnapshotReview.Approval? SnapshotApproval { get; set; }
+
+    internal Action? SnapshotGuard { get; set; }
+
+    /// <summary>Local service approval, checked before opening any output and again before publishing.
+    /// This callback lives only in the current run. A saved task is not an approval.</summary>
+    public Action<TaskDefinition, CancellationToken>? WorkspaceDatabaseGuard { get; init; }
+
+    /// <summary>Separate immutable authority supplied by the approving agent, never by a profile.</summary>
+    public ApplicationTargets? ApprovedTargets { get; init; }
+
+    /// <summary>Exact in-session mounts at the final application preflight. Never taken from a saved task.</summary>
+    public IReadOnlyDictionary<string, IReadOnlyList<SourceMount>>? ApplicationMounts { get; init; }
+
+    /// <summary>Required resolved paths, including children folded into a recursive source. Values are file or folder.</summary>
+    public IReadOnlyDictionary<string, string> ApplicationPaths { get; init; } = new Dictionary<string, string>(StringComparer.Ordinal);
+
+    /// <summary>Approved links in an application plan, with their resolved absolute targets.
+    /// Only the agent supplies these for the current run. They are never traversed by the scanner.</summary>
+    public IReadOnlyDictionary<string, string> ApplicationLinks { get; init; } = new Dictionary<string, string>(StringComparer.Ordinal);
+
+    /// <summary>In-process consistency check, supplied by the agent for an offline capture.
+    /// No task, profile or destination can provide an implementation.</summary>
+    public Action<CancellationToken>? ApplicationGuard { get; init; }
+
     public required string RunId { get; init; }
 
     /// <summary>One of <see cref="RunTriggers"/>.</summary>
@@ -37,6 +66,9 @@ public sealed class BackupRequest
 /// <summary>What a run did (the fields of <c>runs/finish</c>, A.5).</summary>
 public sealed class BackupResult
 {
+    /// <summary>Local evidence for a blocked transfer. Do not copy filenames into logs or agent reports.</summary>
+    internal Remote.SnapshotReview? SnapshotReview { get; set; }
+
     /// <summary>One of <see cref="RunStatuses"/>.</summary>
     public string Status { get; set; } = RunStatuses.Success;
 
@@ -64,6 +96,9 @@ public sealed class BackupResult
     public string? ErrorMessage { get; set; }
 
     public List<DestinationResult> Destinations { get; } = [];
+
+    /// <summary>SHA-256 of the original application manifest for each successfully verified and published destination.</summary>
+    public Dictionary<string, string> ApplicationManifests { get; } = new(StringComparer.Ordinal);
 
     /// <summary>The dumped databases (section 6.2, A.5).</summary>
     public List<DatabaseResult> Databases { get; } = [];

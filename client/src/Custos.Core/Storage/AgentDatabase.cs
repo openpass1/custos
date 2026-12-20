@@ -43,7 +43,15 @@ public sealed class AgentDatabase : IFileStateStore
     public TaskBackupState GetBackupState(string taskId)
     {
         using var connection = Open();
-        using var command = Command(connection, "SELECT full_run_id, full_set_name, full_at, runs_since_full, runs_since_verify, stored_checked_at, compression_ratio, last_run_id, source_mounts FROM task_state WHERE task_id = $task");
+        // The compound primary key supports a bounded prefix lookup even on a large local task.
+        using var command = Command(connection, """
+            SELECT full_run_id, full_set_name, full_at, runs_since_full, runs_since_verify, stored_checked_at,
+                   compression_ratio, last_run_id, source_mounts,
+                   EXISTS (SELECT 1 FROM file_state WHERE task_id = $task AND base = 0 AND path >= $first AND path < $after)
+            FROM task_state WHERE task_id = $task
+            """);
+        command.Parameters.AddWithValue("$first", TaskBackupState.SnapshotNamespace);
+        command.Parameters.AddWithValue("$after", TaskBackupState.SnapshotNamespace[..^1] + "0"); // '/' + 1
         command.Parameters.AddWithValue("$task", taskId);
         using var reader = command.ExecuteReader();
         if (!reader.Read())
@@ -60,7 +68,10 @@ public sealed class AgentDatabase : IFileStateStore
             reader.IsDBNull(5) ? null : ParseTime(reader.GetString(5)),
             reader.IsDBNull(6) ? null : reader.GetDouble(6),
             reader.IsDBNull(7) ? null : reader.GetString(7),
-            reader.IsDBNull(8) ? null : reader.GetString(8));
+            reader.IsDBNull(8) ? null : reader.GetString(8))
+        {
+            HasSnapshotHistory = reader.GetBoolean(9),
+        };
     }
 
     public Dictionary<string, FileStamp> LoadFileState(string taskId, bool baseFull)
@@ -328,13 +339,16 @@ public sealed class AgentDatabase : IFileStateStore
     public List<QueuedReport> GetReports(int limit)
     {
         using var connection = Open();
-        using var command = Command(connection, "SELECT seq, path, body, created_at FROM outbox ORDER BY seq LIMIT $limit");
+        using var command = Command(connection, "SELECT seq, path, body, created_at, coalesce_key FROM outbox ORDER BY seq LIMIT $limit");
         command.Parameters.AddWithValue("$limit", limit);
         using var reader = command.ExecuteReader();
         var reports = new List<QueuedReport>();
         while (reader.Read())
         {
-            reports.Add(new QueuedReport(reader.GetInt64(0), reader.GetString(1), (byte[])reader.GetValue(2), ParseTime(reader.GetString(3))));
+            reports.Add(new QueuedReport(reader.GetInt64(0), reader.GetString(1), (byte[])reader.GetValue(2), ParseTime(reader.GetString(3)))
+            {
+                Key = reader.IsDBNull(4) ? null : reader.GetString(4),
+            });
         }
 
         return reports;
@@ -693,4 +707,7 @@ public sealed class AgentDatabase : IFileStateStore
 }
 
 /// <summary>A report waiting for the monitoring server: <c>POST {Path}</c> with <see cref="Body"/>.</summary>
-public sealed record QueuedReport(long Seq, string Path, byte[] Body, DateTimeOffset CreatedAt);
+public sealed record QueuedReport(long Seq, string Path, byte[] Body, DateTimeOffset CreatedAt)
+{
+    internal string? Key { get; init; }
+}

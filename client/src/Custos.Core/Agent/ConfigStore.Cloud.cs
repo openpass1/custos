@@ -19,6 +19,35 @@ public sealed partial class ConfigStore
         }
     }
 
+    /// <summary>Own applications of the cloud drives from a file: only for a service that has none set here.</summary>
+    private void TakeCloudApps(CloudAppsFile apps)
+    {
+        var own = GetCloudApps();
+        bool changed = false;
+        if (own.Of(DestinationKinds.GDrive) is null && apps.Of(DestinationKinds.GDrive) is { } gdrive)
+        {
+            own.Gdrive = gdrive;
+            changed = true;
+        }
+
+        if (own.Of(DestinationKinds.YaDisk) is null && apps.Of(DestinationKinds.YaDisk) is { } yadisk)
+        {
+            own.Yadisk = yadisk;
+            changed = true;
+        }
+
+        if (own.Of(DestinationKinds.Dropbox) is null && apps.Of(DestinationKinds.Dropbox) is { } dropbox)
+        {
+            own.Dropbox = dropbox;
+            changed = true;
+        }
+
+        if (changed)
+        {
+            SaveCloudApps(own);
+        }
+    }
+
     /// <summary>Stores the own applications. Accounts connected before keep the application that issued their token.</summary>
     public void SaveCloudApps(CloudAppsFile apps, string? kind = null)
     {
@@ -60,7 +89,10 @@ public sealed partial class ConfigStore
     /// <param name="refreshToken">The refresh token, kept under DPAPI like a password.</param>
     /// <param name="clientId">The application that issued it.</param>
     /// <exception cref="ConfigException">No such account, or one of another kind.</exception>
-    public Credential SaveCloudAccount(string? credentialId, string kind, string user, string refreshToken, string clientId)
+    public Credential SaveCloudAccount(string? credentialId, string kind, string user, string refreshToken, string clientId) =>
+        SaveCloudAccount(credentialId, kind, user, refreshToken, clientId, null);
+
+    private Credential SaveCloudAccount(string? credentialId, string kind, string user, string refreshToken, string clientId, string? identity)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(refreshToken);
         if (!CredentialKinds.IsCloud(kind))
@@ -72,6 +104,10 @@ public sealed partial class ConfigStore
         {
             var list = new List<StoredCredential>(_credentials.Credentials);
             var existing = credentialId is null ? null : FindCredential(credentialId) ?? throw new ConfigException(Messages.CredentialNotFound) { IsNotFound = true };
+            if (existing is not null && ProtectedCredential(existing.Credential.Id))
+            {
+                throw new ConfigException(Messages.NotAllowed);
+            }
             if (existing is not null && existing.Credential.Kind != kind)
             {
                 throw new ConfigException(Messages.Format(Messages.CloudWrongAccount, existing.Credential.DisplayName));
@@ -82,6 +118,7 @@ public sealed partial class ConfigStore
             credential.Domain = null;
             credential.ClientId = clientId;
             var updated = Protect(credential, refreshToken);
+            updated.CloudIdentity = identity;
             int index = existing is null ? -1 : list.IndexOf(existing);
             if (index >= 0)
             {
@@ -110,7 +147,9 @@ public sealed partial class ConfigStore
             }
 
             var list = new List<StoredCredential>(_credentials.Credentials);
-            list[list.IndexOf(existing)] = Protect(CopyCredential(existing.Credential), refreshToken);
+            var updated = Protect(CopyCredential(existing.Credential), refreshToken);
+            updated.CloudIdentity = existing.CloudIdentity;
+            list[list.IndexOf(existing)] = updated;
 
             // Only the secret changed: nothing the server sees.
             WriteCredentials(list, bump: false);

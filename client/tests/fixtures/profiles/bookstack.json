@@ -1,0 +1,49 @@
+{
+  "schema": 1,
+  "id": "bookstack",
+  "revision": 3,
+  "name": "BookStack",
+  "operations": [
+    {
+      "op": "database.env",
+      "version": 1,
+      "path": ".env",
+      "keys": {
+        "engine": "DB_CONNECTION",
+        "host": "DB_HOST",
+        "port": "DB_PORT",
+        "name": "DB_DATABASE"
+      }
+    },
+    { "op": "match.directory", "version": 1, "path": "storage/uploads/files" },
+    {
+      "op": "guard.local_storage",
+      "version": 1,
+      "fields": {
+        "STORAGE_TYPE": "local",
+        "STORAGE_IMAGE_TYPE": "local_if_set",
+        "STORAGE_ATTACHMENT_TYPE": "local_if_set",
+        "LARAVEL_STORAGE_PATH": "absent",
+        "APP_CONFIG_CACHE": "absent"
+      }
+    },
+    {
+      "op": "include.directory",
+      "version": 1,
+      "path": "public"
+    },
+    {
+      "op": "include.directory",
+      "version": 1,
+      "path": "storage"
+    },
+    {
+      "op": "capture.logical",
+      "version": 1
+    }
+  ],
+  "restore": {
+    "en": "Install the same BookStack version on an isolated host. Restore the original .env including APP_KEY and both data directories with their permissions. Import the database into an empty instance. Check the book, page revisions, private attachment and public image before reopening access.",
+    "ru": "Установите ту же версию BookStack на изолированном сервере. Верните исходный .env с APP_KEY и оба каталога данных с прежними правами. Загрузите дамп в пустую базу. Проверьте книгу, версии страницы, закрытое вложение и публичное изображение, прежде чем открывать доступ."
+  }
+}

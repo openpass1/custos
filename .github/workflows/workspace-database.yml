@@ -1,0 +1,127 @@
+name: Linux database workspace
+
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/workspace-database.yml'
+      - 'client/tests/Custos.Linux.Tests/**'
+      - 'client/tests/Custos.Core.Tests/MonitorTestSupport.cs'
+      - 'client/src/Custos.Linux/**'
+      - 'client/src/Custos.Helper/**'
+      - 'client/src/Custos.Core/Remote/**'
+      - 'client/src/Custos.Service/Agent/**'
+      - 'client/src/Custos.Core/Agent/**'
+      - 'client/src/Custos.Core/Backup/**'
+      - 'client/src/Custos.Core/Databases/**'
+      - 'client/src/Custos.Core/Model/**'
+      - 'client/src/Custos.Core/Monitor/**'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: workspace-database-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    if: github.event.pull_request.head.repo.full_name == github.repository
+    name: Signed panel, ZIP and isolated restore (${{ matrix.engine }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        engine: [postgresql, mariadb, mysql]
+    env:
+      ENGINE: ${{ matrix.engine }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: '11.0.x'
+      - name: Build the agent and test suite as the runner
+        working-directory: client
+        run: dotnet build tests/Custos.Linux.Tests -c Release
+      - name: Prepare disposable database tools
+        run: |
+          base=debian:bookworm-slim
+          if [ "$ENGINE" = mysql ]; then base=ubuntu:24.04; fi
+          docker build --build-arg "BASE=$base" --build-arg "ENGINE=$ENGINE" -t custos-workspace-lab - <<'DOCKER'
+          ARG BASE=debian:bookworm-slim
+          FROM ${BASE}
+          ARG ENGINE
+          RUN apt-get -o APT::Update::Error-Mode=any update \
+            && export DEBIAN_FRONTEND=noninteractive \
+            && apt-get install -y --no-install-recommends util-linux passwd \
+            && if [ "$ENGINE" = postgresql ]; then \
+                 apt-get install -y --no-install-recommends libicu72 libssl3 postgresql-common \
+                 && echo 'create_main_cluster = false' >> /etc/postgresql-common/createcluster.conf \
+                 && apt-get install -y --no-install-recommends postgresql-15 postgresql-client-15; \
+               elif [ "$ENGINE" = mysql ]; then \
+                 apt-get install -y --no-install-recommends libicu74 libssl3t64 mysql-server-core-8.0 mysql-client-core-8.0; \
+               else \
+                 apt-get install -y --no-install-recommends libicu72 libssl3 mariadb-server-core mariadb-client; \
+               fi
+          DOCKER
+      - name: Run a clean agent and database with no network or access to the checkout
+        working-directory: client
+        run: |
+          set -euo pipefail
+          runtime=$(dirname "$(readlink -f "$(command -v dotnet)")")
+          tests="$PWD/tests/Custos.Linux.Tests/bin/Release/net11.0"
+          # Only the .NET runtime and the compiled test suite are mounted. The database, agent
+          # configuration, ZIPs and restored SQL are private to this disposable container.
+          timeout -k 15s 390s docker run --rm -i --network none --security-opt=no-new-privileges \
+            --cap-drop=ALL --cap-add=CHOWN --cap-add=DAC_OVERRIDE --cap-add=FOWNER \
+            --cap-add=SETUID --cap-add=SETGID --cap-add=KILL \
+            -v "$runtime/dotnet:/dotnet/dotnet:ro" -v "$runtime/host/fxr:/dotnet/host/fxr:ro" \
+            -v "$runtime/shared/Microsoft.NETCore.App:/dotnet/shared/Microsoft.NETCore.App:ro" \
+            -v "$tests:/tests:ro" -e "CUSTOS_WORKSPACE_DATABASE_LAB=$ENGINE" \
+            custos-workspace-lab bash -s <<'LAB'
+          set -euo pipefail
+          export LC_ALL=C.UTF-8
+          case "$CUSTOS_WORKSPACE_DATABASE_LAB" in
+            postgresql)
+              bindir=/usr/lib/postgresql/15/bin
+              if ! id postgres >/dev/null 2>&1; then useradd --system -U -d /var/lib/postgresql postgres; fi
+              install -d -o postgres -g postgres -m 755 /run/postgresql /var/lib/postgresql
+              runuser -u postgres -- "$bindir/initdb" -D /var/lib/postgresql/lab -E UTF8 --auth-local=peer --auth-host=reject >/dev/null
+              runuser -u postgres -- "$bindir/pg_ctl" -D /var/lib/postgresql/lab -l /var/lib/postgresql/log \
+                -o "-c listen_addresses='' -k /run/postgresql -p 5432" -w -t 30 start
+              ;;
+            mariadb|mysql)
+              if ! id mysql >/dev/null 2>&1; then useradd --system -U -d /var/lib/mysql mysql; fi
+              install -d -o mysql -g mysql -m 755 /run/mysqld
+              install -d -o mysql -g mysql -m 700 /var/lib/mysql
+              if [ "$CUSTOS_WORKSPACE_DATABASE_LAB" = mysql ]; then
+                runuser -u mysql -- mysqld --no-defaults --initialize-insecure --datadir=/var/lib/mysql --secure-file-priv=NULL
+                server=(mysqld --no-defaults --mysqlx=OFF --plugin-load-add=auth_socket.so --secure-file-priv=NULL)
+              else
+                runuser -u mysql -- mariadb-install-db --no-defaults --datadir=/var/lib/mysql \
+                  --auth-root-authentication-method=socket --skip-test-db > /dev/null
+                server=(mariadbd --no-defaults)
+              fi
+              runuser -u mysql -- "${server[@]}" --skip-networking --datadir=/var/lib/mysql \
+                --socket=/run/mysqld/mysqld.sock --pid-file=/run/mysqld/lab.pid --character-set-server=utf8mb4 &
+              client=("$CUSTOS_WORKSPACE_DATABASE_LAB" --no-defaults --protocol=SOCKET --socket=/run/mysqld/mysqld.sock --user=root)
+              timeout 40 bash -c 'until "$@" -e "SELECT 1" >/dev/null 2>&1; do sleep 0.3; done' _ "${client[@]}"
+              if [ "$CUSTOS_WORKSPACE_DATABASE_LAB" = mysql ]; then
+                "${client[@]}" -e "ALTER USER 'root'@'localhost' IDENTIFIED WITH auth_socket"
+                test "$("${client[@]}" -N -B -e "SELECT plugin FROM mysql.user WHERE User='root' AND Host='localhost'")" = auth_socket
+              fi
+              ;;
+            *) exit 2 ;;
+          esac
+          # Dedicated read-only recipient, confined to this networkless test container.
+          groupadd --system custos-restore
+          useradd --system --gid custos-restore custos-recipient
+          install -d -o root -g custos-restore -m 0750 /srv/custos-restores
+          umask 077
+          touch /run/custos-workspace-database-lab
+          cd /tmp
+          /dotnet/dotnet /tests/Custos.Linux.Tests.dll -noColor -class Custos.Linux.Tests.WorkspaceDatabaseLabTests -failSkips
+          /dotnet/dotnet /tests/Custos.Linux.Tests.dll -noColor -class Custos.Linux.Tests.HelperDatabaseLabTests -failSkips
+          LAB

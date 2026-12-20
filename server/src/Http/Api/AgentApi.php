@@ -6,10 +6,14 @@ namespace Custos\Http\Api;
 
 use Custos\App;
 use Custos\Domain\Agents;
+use Custos\Domain\ApplicationTasks;
 use Custos\Domain\Input;
 use Custos\Domain\InvalidInput;
 use Custos\Domain\Monitor;
 use Custos\Domain\Packages;
+use Custos\Domain\TaskTests;
+use Custos\Domain\RestoreExport;
+use Custos\Domain\WorkspaceProtocol;
 use Custos\Http\Request;
 use Custos\Http\Response;
 use Custos\Infra\Cidr;
@@ -39,6 +43,7 @@ final class AgentApi
         ['POST', '#^agent/runs/finish$#', 'runFinish'],
         ['POST', '#^agent/runs/([^/]+)/log$#', 'runLog'],
         ['POST', '#^agent/commands/([^/]+)/result$#', 'commandResult'],
+        ['POST', '#^agent/commands/([a-f0-9-]{36})/restore-export$#', 'restoreExport'],
         ['POST', '#^agent/inventory$#', 'inventory'],
         ['GET', '#^agent/updates/([^/]+)$#', 'downloadUpdate'],
         ['GET', '#^agent/sevenzip/([^/]+)$#', 'downloadSevenZip'],
@@ -157,10 +162,12 @@ final class AgentApi
                 'runProgress' => $this->ok(fn() => $this->app->reports()->progress($agent['id'], $input)),
                 'runFinish' => $this->ok(fn() => $this->app->reports()->finish($agent['id'], $input)),
                 'runLog' => $this->ok(fn() => $this->app->reports()->log($agent['id'], $params[0], $input)),
-                'commandResult' => $this->ok(fn() => $this->app->commands()->result($agent['id'], $params[0], $input)),
+                'restoreExport' => Response::json(200, ['permitted' => $request->https
+                    && (new RestoreExport($this->app->db()))->permit($agent['id'], $params[0], $body)]),
+                'commandResult' => $this->ok(fn() => $this->app->commands()->result($agent['id'], $params[0], $input, $request->https)),
                 'inventory' => $this->ok(fn() => $this->app->reports()->inventory($agent['id'], $input)),
                 // Each edition downloads the packages of its own kind (A.10).
-                'downloadUpdate' => $this->package(Packages::agentKind($agent), $params[0]),
+                'downloadUpdate' => $this->package(Packages::agentKind($agent), $params[0], $agent),
                 'downloadSevenZip' => $this->package('7zip', $params[0]),
             };
         } catch (InvalidInput $e) {
@@ -226,6 +233,8 @@ final class AgentApi
                 'cloud_destinations' => $in->bool('cloud_destinations', true) ?? false,
                 'remote_restore' => $in->bool('remote_restore', true) ?? false,
                 'schedule_edit' => $in->bool('schedule_edit', true) ?? false,
+                'workspace_managed' => $in->bool('workspace_managed', true) ?? false,
+                'application_version' => $in->int('application_version', true) ?? 0,
                 'time_zone' => self::timeZone($in),
             ];
             $publicKey = Crypto::loadPublicKey($in->string('public_key', 16384));
@@ -264,6 +273,12 @@ final class AgentApi
             'remote_restore' => $in->bool('remote_restore', true) ?? false,
             'schedule_edit' => $in->bool('schedule_edit', true) ?? false,
             'task_path_checks' => Agents::readPathChecks($in),
+            'task_tests' => $request->https ? TaskTests::read($in) : null,
+            'workspace' => $request->https ? WorkspaceProtocol::capabilities($in->raw('workspace')) : null,
+            'restore_export' => $request->https ? RestoreExport::approval($in->raw('restore_export')) : null,
+            'workspace_revoked' => $request->https && !$in->has('workspace') && $in->raw('workspace_revoked') === true,
+            'application_version' => $in->int('application_version', true) ?? 0,
+            'application_checks' => ApplicationTasks::readChecks($in),
             'config_revision' => $in->int('config_revision', true),
             'time_zone' => self::timeZone($in),
             'service_started_at' => $in->time('service_started_at', true),
@@ -289,14 +304,20 @@ final class AgentApi
                 ? Monitor::DISABLED_HEARTBEAT_S
                 : $this->app->settings()->int('heartbeat_interval_s'),
             'want_config' => $wantConfig,
-            'commands' => $approved ? $this->app->commands()->deliver($agent['id'], Agents::isLinux($hb) && $hb['remote_restore'], $hb['schedule_edit']) : [],
+            // Older Monitors reject an unknown application kind in the entire configuration snapshot.
+            ...($approved && ApplicationTasks::version($hb) === 1
+                ? ['carbonio_version' => 1, 'profile_version' => ApplicationTasks::PROFILE_VERSION] : []),
+            'commands' => $approved ? $this->app->commands()->deliver(
+                $agent['id'], Agents::isLinux($hb) && $hb['remote_restore'], $hb['schedule_edit'], $hb['edition'], ApplicationTasks::version($hb), $hb['workspace'],
+                restoreExport: $hb['restore_export'], configRevision: $hb['config_revision']
+            ) : [],
         ]);
     }
 
     /** GET agent/updates/{version} and agent/sevenzip/{version}: the package itself, not signed (A.10). */
-    private function package(string $kind, string $version): Response
+    private function package(string $kind, string $version, ?array $agent = null): Response
     {
-        $file = preg_match('/^[0-9A-Za-z.+-]{1,32}$/', $version) ? $this->app->packages()->file($kind, $version) : null;
+        $file = preg_match('/^[0-9A-Za-z.+-]{1,32}$/', $version) ? $this->app->packages()->file($kind, $version, $agent) : null;
         if ($file === null) {
             // Not 404: to an agent 404 means only unknown_agent (A.11).
             throw ApiError::badRequest("No package $version on this server");

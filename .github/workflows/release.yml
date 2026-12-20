@@ -13,12 +13,12 @@ name: Release
 #
 # A client release is one version for Windows, macOS and Linux (client/CHANGELOG.md, tag client-v<version>), but it
 # carries only the files of the systems ticked when it is run: a fix for the Mac alone is a release with the Mac files
-# only. Each program and the monitoring site look for their own package and pass over a release without it. CUSTOS for
+# only. Each program and the control panel look for their own package and pass over a release without it. CUSTOS for
 # macOS is built on a Mac of GitHub by client/mac/build-mac.sh, CUSTOS for Linux on an x86_64 and an ARM machine of
 # GitHub by client/linux/build-linux.sh. Include the Linux desktop packages on those runners unless Linux desktop is
-# unchecked. The Monitor update ZIP describes the desktop packages and leaves them as separate release files.
+# unchecked. The control panel update ZIP describes the desktop packages and leaves them as separate release files.
 #
-# A Monitor release includes the Linux site package and the offline Windows installer from the same commit.
+# A control panel release includes the Linux site package and the offline Windows installer from the same commit.
 # On pull requests this workflow builds test packages without publishing. Windows Setup is tested by windows-monitor.yml.
 # The changelogs themselves are checked by changelog.yml.
 on:
@@ -188,6 +188,8 @@ jobs:
         run: |
           New-Item -ItemType Directory -Path out | Out-Null
           Copy-Item "client/artifacts/installer/CUSTOS-Setup-$env:VERSION.exe" out/
+          python client/tests/check-update-package.py standard $env:VERSION "client/artifacts/update/custos-$env:VERSION.zip"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           Copy-Item "client/artifacts/update/custos-$env:VERSION.zip" out/
           Copy-Item helper/custos-helper out/
           Get-ChildItem out | Format-Table Name, Length
@@ -235,6 +237,8 @@ jobs:
         run: |
           New-Item -ItemType Directory -Path out | Out-Null
           Copy-Item "client/artifacts-legacy/installer/CUSTOS-Legacy-Setup-$env:VERSION.exe" out/
+          python client/tests/check-update-package.py legacy $env:VERSION "client/artifacts-legacy/update/custos-legacy-$env:VERSION.zip"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           Copy-Item "client/artifacts-legacy/update/custos-legacy-$env:VERSION.zip" out/
           Get-ChildItem out | Format-Table Name, Length
 
@@ -267,6 +271,7 @@ jobs:
         run: |
           set -euo pipefail
           bash client/mac/build-mac.sh "$VERSION" client/artifacts-mac
+          python3 client/tests/check-update-package.py macos "$VERSION" "client/artifacts-mac/custos-macos-$VERSION.zip"
           mkdir -p out
           cp "client/artifacts-mac/Custos-$VERSION.pkg" "client/artifacts-mac/custos-macos-$VERSION.zip" out/
           ls -l out
@@ -397,6 +402,7 @@ jobs:
             args+=("$output/desktop-release")
           fi
           bash client/linux/build-linux.sh "${args[@]}"
+          python3 client/tests/check-update-package.py linux "$VERSION" "$output/custos-linux-$VERSION.zip"
           mkdir -p out
           cp client/artifacts-linux/custos-linux-x64.tar.gz client/artifacts-linux/custos-linux-arm64.tar.gz \
             "client/artifacts-linux/custos-linux-$VERSION.zip" out/
@@ -496,7 +502,7 @@ jobs:
           if [ "$PART" = server ]; then
             for file in "custos-server-$VERSION.zip" "CUSTOS-Monitor-Setup-$VERSION-x64.exe" install.sh; do
               if [ ! -s "$file" ]; then
-                echo "::error::Missing Monitor release file: $file"
+                echo "::error::Missing control panel release file: $file"
                 exit 1
               fi
             done
@@ -533,7 +539,8 @@ jobs:
               title="CUSTOS for Windows 7 and 8.1 $VERSION"
               links="**Install:** [guide]($blob/client/README.md#edition-for-windows-7-and-81) · **All changes:** [CHANGELOG]($blob/client/CHANGELOG-legacy.md)" ;;
             server)
-              title="CUSTOS Monitor $VERSION"
+              title="CUSTOS Control Panel $VERSION"
+              if [[ "$VERSION" == 1.* ]]; then title="CUSTOS Monitor $VERSION"; fi
               links="**Install:** [Linux]($blob/server/INSTALL.en.md) · [Windows]($blob/packaging/windows-monitor/README.md) · **All changes:** [CHANGELOG]($blob/server/CHANGELOG.md)" ;;
           esac
           printf '\n%s · **Checksums:** `SHA256SUMS.txt`\n' "$links" >> ../notes.md

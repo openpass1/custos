@@ -89,6 +89,17 @@ final class Install
         return $this->packages->current(Agents::LINUX) ?? ($this->packages->all(Agents::LINUX)[0] ?? null);
     }
 
+    /** build-linux.sh opts in for both installers. A version number alone says nothing about their flags. */
+    public static function supportsWorkspace(array $package): bool
+    {
+        $manifest = json_decode((string) ($package['manifest'] ?? ''), true);
+        return ($manifest['workspace_install'] ?? null) === 1
+            && ($manifest['edition'] ?? null) === Agents::LINUX
+            && ($manifest['min_protocol'] ?? null) === 1
+            && is_string($package['version'] ?? null) && ($manifest['version'] ?? null) === $package['version']
+            && count(self::archiveSums($package)) === count(self::ARCHES);
+    }
+
     /**
      * SHA-256 of the archive of each processor, from the manifest of the package (build-linux.sh writes them).
      *
@@ -153,8 +164,8 @@ final class Install
         $site = rtrim($this->siteUrl, '/');
         if ($package === null) {
             return self::refusal(
-                "the monitoring site $site has no CUSTOS for Linux yet: upload its package (custos-linux-….zip) under Updates, or download it there from GitHub",
-                "на сайте мониторинга $site ещё нет CUSTOS для Linux: загрузите его пакет (custos-linux-….zip) в разделе «Обновления» или скачайте его там с GitHub"
+                "the control panel at $site has no CUSTOS for Linux yet: upload its package (custos-linux-….zip) under Updates, or download it there from GitHub",
+                "в панели управления $site ещё нет CUSTOS для Linux: загрузите его пакет (custos-linux-….zip) в разделе «Обновления» или скачайте его там с GitHub"
             );
         }
         $sums = self::archiveSums($package);
@@ -164,6 +175,7 @@ final class Install
             'token' => $token,
             'version' => (string) $package['version'],
             'line' => $line,
+            'workspace_install' => self::supportsWorkspace($package) ? '1' : '0',
             'sha_x64' => $sums['x64'] ?? '',
             'sha_arm64' => $sums['arm64'] ?? '',
         ];
@@ -183,7 +195,7 @@ final class Install
     /** A script that only explains why it cannot install, in English and Russian like install.sh. */
     private static function refusal(string $english, string $russian): string
     {
-        return "#!/bin/bash\n# CUSTOS for Linux from the monitoring site: nothing to install yet.\n"
+        return "#!/bin/bash\n# CUSTOS for Linux from the control panel: nothing to install yet.\n"
             . "case \"\${LC_ALL:-\${LC_MESSAGES:-\${LANG:-}}}\" in ru*) echo " . self::quote("Ошибка: $russian") . " >&2 ;; "
             . "*) echo " . self::quote("Error: $english") . " >&2 ;; esac\nexit 1\n";
     }
@@ -207,6 +219,14 @@ final class Install
           fail() { if $ru; then echo "Ошибка: $2" >&2; else echo "Error: $1" >&2; fi; exit 1; }
 
           [ "$(id -u)" = 0 ] || fail "run it as root: ... | sudo bash" "запустите от root: ... | sudo bash"
+          # A command may have been copied before a different Linux package became current.
+          local arg
+          for arg in "$@"; do
+            if [[ $arg == --workspace-* && $workspace_install != 1 ]]; then
+              fail "the selected Linux package does not advertise workspace options. Check Updates in the control panel" \
+                "выбранный пакет Linux не заявляет поддержку настройки прав. Проверьте раздел «Обновления» в панели"
+            fi
+          done
           local arch sha
           case "$(uname -m)" in
             x86_64|amd64) arch=x64; sha=$sha_x64 ;;
@@ -246,7 +266,7 @@ final class Install
 
           mkdir "$work/setup"
           tar -xzf "$work/custos.tar.gz" -C "$work/setup" ./install.sh 2> /dev/null || tar -xzf "$work/custos.tar.gz" -C "$work/setup" install.sh
-          bash "$work/setup/install.sh" --archive "$work/custos.tar.gz" "$line" < /dev/null
+          bash "$work/setup/install.sh" --archive "$work/custos.tar.gz" "$line" "$@" < /dev/null
           say "A new machine waits for approval on the site: $site/agents" "Новая машина ждёт одобрения на сайте: $site/agents"
         }
 

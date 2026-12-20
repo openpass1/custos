@@ -1,5 +1,10 @@
 <?php
 /** @var array{days: list<string>, total: array<string, array>, rows: list<array{agent: array, cells: array<string, array>}>} $heatmap */
+$byId = [];
+foreach ($heatmap['rows'] as $row) {
+    $byId[$row['agent']['id']] = $row['cells'];
+}
+$days = $heatmap['days'];
 $cell = function (array $c, string $day, ?string $agentId) {
     $title = fmt_day($day);
     foreach (\Custos\Domain\Analytics::DAY_ORDER as $result) {
@@ -9,47 +14,74 @@ $cell = function (array $c, string $day, ?string $agentId) {
     }
     $class = 'heat heat-' . ($c['worst'] ?? 'none');
     if ($c['worst'] === null) {
-        return '<span class="' . $class . '" title="' . e($title . ' · ' . t('heatmap.none')) . '"></span>';
+        $title .= ' · ' . t('heatmap.none');
+        return '<span class="' . $class . '" title="' . e($title) . '"><span class="visually-hidden">' . e($title) . '</span></span>';
     }
     $href = url('/runs', ['agent' => $agentId, 'from' => $day, 'to' => $day]);
     return '<a class="' . $class . '" href="' . e($href) . '" title="' . e($title) . '"><span class="visually-hidden">' . e($title) . '</span></a>';
 };
 ?>
-<section class="panel">
-    <h2><?= e(t('heatmap.title', ['days' => count($heatmap['days'])])) ?></h2>
-    <?php if ($heatmap['rows'] === []): ?>
-        <p class="empty"><?= e(t('heatmap.empty')) ?></p>
-    <?php else: ?>
-        <div class="table-wrap">
-            <table class="heatmap">
-                <thead>
-                <tr>
-                    <th></th>
-                    <?php foreach ($heatmap['days'] as $i => $day): ?>
-                        <?php $weekday = (int) (new DateTimeImmutable($day))->format('N'); ?>
-                        <th class="heat-day<?= $weekday >= 6 ? ' weekend' : '' ?>" title="<?= e(fmt_day($day)) ?>"><?= e($i % 2 === (count($heatmap['days']) - 1) % 2 ? (int) substr($day, 8, 2) : '') ?></th>
-                    <?php endforeach ?>
-                </tr>
-                </thead>
-                <tbody>
-                <tr class="heat-total">
-                    <th><?= e(t('heatmap.all')) ?></th>
-                    <?php foreach ($heatmap['days'] as $day): ?><td><?= $cell($heatmap['total'][$day], $day, null) ?></td><?php endforeach ?>
-                </tr>
-                <?php foreach ($heatmap['rows'] as $row): ?>
-                    <tr>
-                        <th class="ellipsis"><a href="<?= e(url('/agents/' . $row['agent']['id'])) ?>" title="<?= e($row['agent']['name']) ?>"><?= e($row['agent']['name']) ?></a></th>
-                        <?php foreach ($heatmap['days'] as $day): ?><td><?= $cell($row['cells'][$day], $day, $row['agent']['id']) ?></td><?php endforeach ?>
-                    </tr>
-                <?php endforeach ?>
-                </tbody>
-            </table>
-        </div>
-        <div class="legend heat-legend">
-            <?php foreach (['success', 'warning', 'missed_offline', 'missed', 'error'] as $result): ?>
-                <span><span class="heat heat-<?= e($result) ?>"></span> <?= e(t('heatmap.' . $result)) ?></span>
+<div class="table-wrap">
+    <table class="heatmap">
+        <thead>
+        <tr>
+            <th scope="col"><?= e(t('agents.col.name')) ?></th>
+            <?php foreach ($days as $day): ?>
+                <th scope="col" class="heat-day<?= (int) (new DateTimeImmutable($day))->format('N') >= 6 ? ' weekend' : '' ?>" title="<?= e(fmt_day($day)) ?>"><?= (int) substr($day, 8, 2) ?></th>
             <?php endforeach ?>
-            <span><span class="heat heat-none"></span> <?= e(t('heatmap.none')) ?></span>
-        </div>
-    <?php endif ?>
-</section>
+            <th scope="col" class="fleet-last" title="<?= e(t('dashboard.fleet.last_hint')) ?>"><?= e(t('dashboard.fleet.last')) ?></th>
+        </tr>
+        </thead>
+        <?php foreach ($fleet->machines as $agentId => $machine): ?>
+            <?php
+            $flags = implode(' ', $machine['flags']);
+            $first = $machine['problems'][0] ?? null;
+            $mark = $machine['marks'] === [] ? null : reset($machine['marks'])[0];
+            $label = match (true) {
+                $first !== null => t('problem.kind.' . $first['kind']),
+                !$machine['online'] => t('status.offline'),
+                $mark !== null => t('status.' . $mark),
+                $machine['running'] !== null => t('status.running'),
+                default => t('status.online'),
+            };
+            $last = fmt_time($machine['last']);
+            ?>
+            <tbody data-group>
+            <tr data-key="fleet-<?= e($agentId) ?>" data-sig="<?= e($flags . $label . $last) ?>" data-flags="<?= e($flags) ?>" data-search="">
+                <th scope="row">
+                    <a class="fleet-name" href="<?= e(url('/agents/' . $agentId)) ?>" title="<?= e($machine['name']) ?>"><?= e($machine['name']) ?></a>
+                    <?php if ($flags !== ''): ?>
+                        <button type="button" class="link fleet-toggle" aria-expanded="true" aria-controls="reasons-<?= e($agentId) ?>" hidden>
+                            <?= e($label) ?><?= icon('drop') ?><span class="visually-hidden"><?= e($machine['name']) ?></span>
+                        </button>
+                    <?php else: ?>
+                        <span class="note"><?= e($label) ?></span>
+                    <?php endif ?>
+                    <span class="fleet-narrow note"><?= e(t('dashboard.fleet.last')) ?> · <?= e($last) ?></span>
+                </th>
+                <?php foreach ($days as $day): ?>
+                    <td><?= $cell($byId[$agentId][$day] ?? ['worst' => null], $day, $agentId) ?></td>
+                <?php endforeach ?>
+                <td class="fleet-last" title="<?= e(t('dashboard.fleet.last_hint')) ?>"><?= e($last) ?></td>
+            </tr>
+            <?php if ($flags !== ''): ?>
+                <tr id="reasons-<?= e($agentId) ?>">
+                    <td colspan="<?= count($days) + 2 ?>"><?php include __DIR__ . '/_machine.php' ?></td>
+                </tr>
+            <?php endif ?>
+            </tbody>
+        <?php endforeach ?>
+        <tbody class="fleet-total">
+            <tr class="heat-total">
+                <th scope="row"><?= e(t('heatmap.all')) ?></th>
+                <?php foreach ($days as $day): ?><td><?= $cell($heatmap['total'][$day], $day, null) ?></td><?php endforeach ?>
+                <td class="fleet-last"></td>
+            </tr>
+        </tbody>
+    </table>
+</div>
+<div class="legend heat-legend">
+    <?php foreach (['success', 'warning', 'missed_offline', 'missed', 'error', 'none'] as $result): ?>
+        <span><span class="heat heat-<?= e($result) ?>"></span> <?= e(t('heatmap.' . $result)) ?></span>
+    <?php endforeach ?>
+</div>

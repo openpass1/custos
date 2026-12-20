@@ -86,6 +86,17 @@ internal sealed partial class AgentService(ServiceInfo info, AgentEvents events,
         try
         {
             Start();
+#if CUSTOS_LINUX
+            try
+            {
+                await StrictLvmSnapshot.RecoverAsync(stoppingToken).ConfigureAwait(false);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.ComponentModel.Win32Exception)
+            {
+                // Capture retries recovery under its own lock. An unavailable VG must not disable unrelated tasks.
+                Log(LogLineLevels.Warning, LinuxStrings.AppStrictStorageError);
+            }
+#endif
             if (SourceVolumesEnabled)
             {
                 foreach (var task in _config.GetTasks())
@@ -166,6 +177,8 @@ internal sealed partial class AgentService(ServiceInfo info, AgentEvents events,
         var settings = _config.GetSettings();
         bool passwordSet = settings.ProgramPasswordHash is not null;
         settings.ProgramPasswordHash = null;
+        // Unknown keys may belong to a newer service. Never publish them to every local session.
+        settings.ExtensionData = null;
         var snapshot = new AgentSnapshot
         {
             ProgramPasswordSet = passwordSet,
@@ -230,8 +243,8 @@ internal sealed partial class AgentService(ServiceInfo info, AgentEvents events,
         return new HistoryResult { Runs = runs, More = more };
     }
 
-    /// <summary>The log file of a run, the lines that match (section 6.10). Open to every user, like the history.</summary>
-    public RunLogResult ReadRunLog(RunLogRequest request)
+    /// <summary>The log file of a run, the lines that match (section 6.10). Detailed application logs require a local administrator.</summary>
+    public RunLogResult ReadRunLog(RunLogRequest request, bool isAdmin = false)
     {
         int retention = _config.GetSettings().LogRetentionDays;
         if (!Guid.TryParse(request.RunId, out _))
@@ -245,7 +258,8 @@ internal sealed partial class AgentService(ServiceInfo info, AgentEvents events,
         }
 
         string? path = RunLogFile.Find(DataFolders.RunLogs, request.RunId);
-        if (path is null)
+        if (path is null || !isAdmin && path.StartsWith(Path.Combine(DataFolders.RunLogs, "applications")
+            + Path.DirectorySeparatorChar, StringComparison.Ordinal))
         {
             return new RunLogResult { RetentionDays = retention };
         }
@@ -280,10 +294,16 @@ internal sealed partial class AgentService(ServiceInfo info, AgentEvents events,
         }
     }
 
-    public OkResult RunTask(string taskId, string user)
+    public OkResult RunTask(TaskRequest request, string user, bool isAdmin = false)
     {
-        var task = _config.GetTask(taskId) ?? throw NotFound();
-        string? refused = Enqueue(task, RunTriggers.Manual, null, user);
+        var task = _config.GetTask(request.TaskId) ?? throw NotFound();
+#if CUSTOS_LINUX
+        if (!request.MatchesRun(task, isAdmin))
+        {
+            return new OkResult { Ok = false, Message = LinuxStrings.AppStrictDenied };
+        }
+#endif
+        string? refused = Enqueue(task, RunTriggers.Manual, null, user, individualAdmin: isAdmin);
         return new OkResult { Ok = refused is null, Message = refused };
     }
 
@@ -357,7 +377,8 @@ internal sealed partial class AgentService(ServiceInfo info, AgentEvents events,
             current = _current;
         }
 
-        if (current is null || (taskId is not null && !SameId(taskId, current.Task.Id)) || current.Pause.IsPaused == paused)
+        if (current is null || (taskId is not null && !SameId(taskId, current.Task.Id)) || current.Pause.IsPaused == paused
+            || ApplicationPolicy.RequiresManualApproval(current.Task.Application))
         {
             return new OkResult { Ok = false };
         }
@@ -394,6 +415,11 @@ internal sealed partial class AgentService(ServiceInfo info, AgentEvents events,
             throw Refused(ex);
         }
 
+        return OnTaskSaved(change, user);
+    }
+
+    private TaskDefinition OnTaskSaved(TaskChange change, string user)
+    {
         if (change.ScheduleReset)
         {
             SetLastSlot(change.Saved.Id, DateTimeOffset.UtcNow);
@@ -454,7 +480,7 @@ internal sealed partial class AgentService(ServiceInfo info, AgentEvents events,
         return result;
     }
 
-    public OkResult DeleteTask(string taskId, string user)
+    public OkResult DeleteTask(string taskId, string user, bool allowApplication = false, bool allowWorkspaceDatabase = false)
     {
         lock (_lock)
         {
@@ -464,8 +490,27 @@ internal sealed partial class AgentService(ServiceInfo info, AgentEvents events,
             }
         }
 
+        TaskDefinition removed;
+        try
+        {
+            removed = _config.DeleteTask(taskId, allowApplication, allowWorkspaceDatabase: allowWorkspaceDatabase)
+                ?? throw NotFound();
+        }
+        catch (ConfigException ex)
+        {
+            throw Refused(ex);
+        }
         _queue.Remove(taskId);
-        var removed = _config.DeleteTask(taskId) ?? throw NotFound();
+#if CUSTOS_LINUX
+        if (removed.Application is not null)
+        {
+            ApplicationVault.Forget(removed);
+        }
+        if (ConfigStore.IsWorkspaceDatabaseTask(removed))
+        {
+            DatabaseWorkspace.Forget(removed);
+        }
+#endif
         TryDatabase(db =>
         {
             db.ForgetTask(taskId);
@@ -477,13 +522,21 @@ internal sealed partial class AgentService(ServiceInfo info, AgentEvents events,
         }
 
         Log(LogLineLevels.Info, Messages.Format(Messages.TaskDeletedBy, removed.Name, user), taskId);
-        NoteConfigChange(deletedTaskId: removed.Id);
+        NoteConfigChange(deletedTaskId: removed.Id, deletedProfile: removed.Application?.Version == 2);
         PublishSnapshot();
         return OkResult.Instance;
     }
 
     public OkResult Import(TasksImportRequest request, string user, string? sid)
     {
+        if (request.Tasks.Any(ConfigStore.IsWorkspaceDatabaseTask))
+        {
+            throw new AgentRequestException(PipeProtocol.Errors.Invalid, Messages.WorkspaceDbProtected);
+        }
+        if (request.Tasks.Any(ConfigStore.IsSnapshotTask))
+        {
+            throw new AgentRequestException(PipeProtocol.Errors.Invalid, Messages.HelperLocalOnly);
+        }
         foreach (var task in request.Tasks)
         {
             // %USERPROFILE% and the like refer to whoever made the task (section 6.2). A task from a file keeps that
@@ -497,16 +550,11 @@ internal sealed partial class AgentService(ServiceInfo info, AgentEvents events,
             task.ProfileSid ??= sid;
         }
 
-        if (request.KeepIds && request.CloudApps is { } apps)
-        {
-            TakeCloudApps(apps);
-        }
-
         List<TaskChange> changes;
         try
         {
             changes = _config.Import(request.Tasks, [.. request.Credentials.Select(c => (c.Credential, c.Password))], "local:" + user, DateTimeOffset.UtcNow,
-                keepIds: request.KeepIds);
+                keepIds: request.KeepIds, cloudApps: request.CloudApps);
         }
         catch (ConfigException ex)
         {
@@ -548,6 +596,14 @@ internal sealed partial class AgentService(ServiceInfo info, AgentEvents events,
         {
             throw new AgentRequestException(PipeProtocol.Errors.Invalid, Messages.ExportNoTasks);
         }
+        if (tasks.Any(ConfigStore.IsWorkspaceDatabaseTask))
+        {
+            throw new AgentRequestException(PipeProtocol.Errors.Invalid, Messages.WorkspaceDbProtected);
+        }
+        if (tasks.Any(ConfigStore.IsSnapshotTask) || Core.Transfer.TaskExport.UsedCredentialIds(tasks).Any(_config.IsSnapshotKey))
+        {
+            throw new AgentRequestException(PipeProtocol.Errors.Invalid, Messages.HelperLocalOnly);
+        }
 
         var unreadable = new List<string>();
         string? Secret(string credentialId)
@@ -582,35 +638,6 @@ internal sealed partial class AgentService(ServiceInfo info, AgentEvents events,
             Tasks = tasks.Count,
             Unreadable = unreadable,
         };
-    }
-
-    /// <summary>Own applications of the cloud drives from a file: only for a service that has none set here.</summary>
-    private void TakeCloudApps(Core.Cloud.CloudAppsFile apps)
-    {
-        var own = _config.GetCloudApps();
-        bool changed = false;
-        if (own.Of(DestinationKinds.GDrive) is null && apps.Of(DestinationKinds.GDrive) is { } gdrive)
-        {
-            own.Gdrive = gdrive;
-            changed = true;
-        }
-
-        if (own.Of(DestinationKinds.YaDisk) is null && apps.Of(DestinationKinds.YaDisk) is { } yadisk)
-        {
-            own.Yadisk = yadisk;
-            changed = true;
-        }
-
-        if (own.Of(DestinationKinds.Dropbox) is null && apps.Of(DestinationKinds.Dropbox) is { } dropbox)
-        {
-            own.Dropbox = dropbox;
-            changed = true;
-        }
-
-        if (changed)
-        {
-            _config.SaveCloudApps(own);
-        }
     }
 
     public Credential SaveCredential(CredentialInput input)
@@ -656,9 +683,10 @@ internal sealed partial class AgentService(ServiceInfo info, AgentEvents events,
     public OkResult SaveSettings(AgentSettings settings, string user, bool isAdmin)
     {
         ArgumentNullException.ThrowIfNull(settings);
+        var current = _config.GetSettings();
+        settings.ExtensionData = current.ExtensionData;
         if (!isAdmin)
         {
-            var current = _config.GetSettings();
             settings.AllowAllUsersEdit = current.AllowAllUsersEdit;
             settings.TrayMode = current.TrayMode;
             settings.AllowRemoteEdit = current.AllowRemoteEdit;
@@ -668,6 +696,14 @@ internal sealed partial class AgentService(ServiceInfo info, AgentEvents events,
 
         try
         {
+#if CUSTOS_LINUX
+            // A later generic settings edit must never reactivate a previously revoked workspace.
+            if (isAdmin && (!settings.AllowRemoteEdit || !_config.GetSettings().AllowRemoteEdit)
+                && _linkStore?.Get().Workspace is { Revoked: false })
+            {
+                _linkStore.Update(state => state.Workspace = state.Workspace?.Suspend());
+            }
+#endif
             _config.SaveSettings(settings);
         }
         catch (ConfigException ex)
@@ -718,12 +754,12 @@ internal sealed partial class AgentService(ServiceInfo info, AgentEvents events,
             return new DbTestResult { Error = problem };
         }
 
-        if (!DbEngines.IsKnown(server.Engine))
+        if (DbProviderSettings.Problem(server) is { } reason)
         {
-            return new DbTestResult { Error = Messages.Format(Messages.DbEngineUnknown, server.Engine) };
+            return new DbTestResult { Error = reason };
         }
 
-        if (!Path.IsPathFullyQualified(server.BinDir))
+        if (server.Engine != DbEngines.Sqlite && !Path.IsPathFullyQualified(server.BinDir))
         {
             return new DbTestResult { Error = Messages.Format(Messages.PathNotAbsolute, server.BinDir) };
         }
@@ -1100,8 +1136,23 @@ internal sealed partial class AgentService(ServiceInfo info, AgentEvents events,
     }
 
     /// <returns>Null if queued, otherwise why not, in words.</returns>
-    private string? Enqueue(TaskDefinition task, string trigger, DateTimeOffset? scheduledFor, string? requestedBy, bool quiet = false)
+    private string? Enqueue(TaskDefinition task, string trigger, DateTimeOffset? scheduledFor, string? requestedBy, bool quiet = false,
+        ApplicationCommandReference? applicationCommand = null, bool individualAdmin = false, string? helperOperator = null,
+        bool databaseCommand = false)
     {
+        bool database = ConfigStore.IsWorkspaceDatabaseTask(task);
+        if (database && (!CustosEdition.IsLinux || task.WorkspaceDatabaseId is null
+            || trigger == RunTriggers.Remote && !databaseCommand || trigger == RunTriggers.Manual && !individualAdmin)
+            || !database && databaseCommand)
+        {
+            return Messages.WorkspaceDbPermission;
+        }
+#if CUSTOS_LINUX
+        if (ApplicationPolicy.RequiresManualApproval(task.Application) && (!individualAdmin || trigger != RunTriggers.Manual))
+        {
+            return LinuxStrings.AppStrictDenied;
+        }
+#endif
         bool busy;
         lock (_lock)
         {
@@ -1115,6 +1166,13 @@ internal sealed partial class AgentService(ServiceInfo info, AgentEvents events,
             ScheduledFor = scheduledFor,
             RequestedBy = requestedBy,
             QueuedAt = DateTimeOffset.UtcNow,
+            ApplicationCommand = applicationCommand,
+            HelperPermission = HelperStamp(task),
+            DatabasePermission = task.WorkspaceDatabaseId is { } permit ? (task.Revision, permit) : null,
+            HelperOperator = helperOperator ?? (individualAdmin && trigger == RunTriggers.Manual ? "local:" + requestedBy : null),
+#if CUSTOS_LINUX
+            StrictApproval = task.Application is { } app && ApplicationPolicy.RequiresManualApproval(app) ? (task.Revision, app.PlanId) : null,
+#endif
         };
         if (busy || !_queue.TryEnqueue(entry))
         {
@@ -1212,11 +1270,53 @@ internal sealed partial class AgentService(ServiceInfo info, AgentEvents events,
             return;
         }
 
+        if (queued.DatabasePermission != (task.WorkspaceDatabaseId is { } permit ? (task.Revision, permit) : ((int, string)?)null))
+        {
+            Log(LogLineLevels.Warning, Messages.WorkspaceDbPermission, task.Id);
+            PublishSnapshot();
+            return;
+        }
+
+        if (HelperStamp(task) != queued.HelperPermission)
+        {
+            Log(LogLineLevels.Warning, Messages.HelperPlanExpired, task.Id);
+            PublishSnapshot();
+            return;
+        }
+
+#if CUSTOS_LINUX
+        // Never start a different approval, even when an ID was reused while queued.
+        if (!Custos.Linux.Analysis.StrictApplicationPlanner.CanStart(task, queued))
+        {
+            Log(LogLineLevels.Warning, Messages.NotAllowed, task.Id);
+            PublishSnapshot();
+            return;
+        }
+        // An ordinary entry cannot become a remote application run (or vice versa) while waiting.
+        if (queued.Trigger == RunTriggers.Remote && (task.Application is not null || queued.ApplicationCommand is not null)
+            && !CanStartRemoteApplication(task, queued))
+        {
+            Log(LogLineLevels.Warning, Messages.NotAllowed, task.Id);
+            PublishSnapshot();
+            return;
+        }
+#endif
+
         var settings = _config.GetSettings();
         string level = task.LogLevel is LogLevels.Summary or LogLevels.Files ? task.LogLevel : settings.DefaultLogLevel;
         string runId = Guid.NewGuid().ToString();
         var startedAt = DateTimeOffset.UtcNow;
-        using var file = RunLogFile.Create(DataFolders.RunLogs, task.Name, runId, startedAt);
+        bool privateLog = task.Application is not null || ConfigStore.IsSnapshotTask(task) || ConfigStore.IsWorkspaceDatabaseTask(task);
+        string logFolder = !privateLog ? DataFolders.RunLogs : Path.Combine(DataFolders.RunLogs, "applications");
+#if CUSTOS_LINUX
+        if (privateLog)
+        {
+            const UnixFileMode closed = UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute;
+            Directory.CreateDirectory(logFolder, closed);
+            File.SetUnixFileMode(logFolder, closed);
+        }
+#endif
+        using var file = RunLogFile.Create(logFolder, task.Name, runId, startedAt);
         using var pause = new PauseGate();
         using var cancel = CancellationTokenSource.CreateLinkedTokenSource(_stopping);
         var active = new ActiveRun(runId, task, queued, startedAt, pause, cancel);
@@ -1240,7 +1340,7 @@ internal sealed partial class AgentService(ServiceInfo info, AgentEvents events,
             db.SaveRun(record);
             return true;
         });
-        ReportRunStart(record, task.Revision);
+        ReportRunStart(record, task.Revision, task.Application?.Version == 2);
         lock (_lock)
         {
             _current = active;
@@ -1249,7 +1349,7 @@ internal sealed partial class AgentService(ServiceInfo info, AgentEvents events,
 
         PublishSnapshot();
         ServiceLog.TaskStarted(logger, task.Name, queued.Trigger, file.Path);
-        var log = new RunLog(this, file, task.Id, task.Name, runId);
+        var log = new RunLog(this, file, task.Id, task.Name, runId, privateLog);
         bool low = settings.ProcessPriority != "normal";
         SetPriority(low);
 
@@ -1257,9 +1357,34 @@ internal sealed partial class AgentService(ServiceInfo info, AgentEvents events,
         try
         {
             var engine = new BackupEngine(Platform, Database, log, progress => OnProgress(active, progress));
-            result = engine.Run(new BackupRequest
+#if CUSTOS_LINUX
+            var approved = task.Application is not null ? PrepareApplicationRun(task, cancel.Token) : null;
+#else
+            if (task.Application is not null)
             {
+                throw new BackupException(Messages.NotAllowed);
+            }
+#endif
+            result =
+#if CUSTOS_LINUX
+                approved?.Strict is not null
+                ? StrictApplicationRun.RunAsync(approved, runId, log, progress => OnProgress(active, progress), cancel.Token)
+                    .GetAwaiter().GetResult()
+                :
+#endif
+                RunWithHelper(engine, queued, new BackupRequest
+            {
+#if CUSTOS_LINUX
+                Task = approved?.Task ?? task,
+                WorkspaceDatabaseGuard = ConfigStore.IsWorkspaceDatabaseTask(task) ? DatabaseWorkspace.AuthorizeRun : null,
+                ApprovedTargets = approved?.Targets,
+                ApplicationMounts = approved?.Mounts,
+                ApplicationGuard = approved?.Guard,
+                ApplicationPaths = approved?.Paths ?? new Dictionary<string, string>(StringComparer.Ordinal),
+                ApplicationLinks = approved?.Links ?? new Dictionary<string, string>(StringComparer.Ordinal),
+#else
                 Task = task,
+#endif
                 RunId = runId,
                 Trigger = queued.Trigger,
                 ScheduledFor = queued.ScheduledFor,
@@ -1270,7 +1395,25 @@ internal sealed partial class AgentService(ServiceInfo info, AgentEvents events,
                 LowPriority = low,
                 DumpBytesHint = dumpBytesHint,
             }, pause, cancel.Token);
+#if CUSTOS_LINUX
+            if (approved is not null)
+            {
+                FinishApplicationRun(task, result, runId);
+            }
+#endif
         }
+#if CUSTOS_LINUX
+        catch (Custos.Linux.Analysis.ApplicationPlanException ex)
+        {
+            string message = ex.Detail ?? ApplicationMessage(ex.Reason);
+            log.Write(RunLogLevel.Error, message);
+            result = new BackupResult { BackupType = task.BackupType, Status = RunStatuses.Error, Errors = 1, ErrorMessage = message };
+        }
+        catch (OperationCanceledException) when (task.Application is not null && cancel.IsCancellationRequested)
+        {
+            result = new BackupResult { BackupType = task.BackupType, Status = RunStatuses.Aborted };
+        }
+#endif
 #pragma warning disable CA1031 // Whatever broke, the run ends with an error and the queue goes on.
         catch (Exception ex)
 #pragma warning restore CA1031
@@ -1311,6 +1454,19 @@ internal sealed partial class AgentService(ServiceInfo info, AgentEvents events,
         record.BytesWritten = result.BytesWritten;
         record.Errors = result.Errors;
         record.Warnings = result.Warnings;
+        if (task.Application is not null)
+        {
+            // History and live progress are visible to other local sessions as well.
+            result.Databases.Clear();
+            foreach (var destination in result.Destinations)
+            {
+                destination.Error = null;
+            }
+            if (result.ErrorMessage is not null && result.Destinations.Count != 0)
+            {
+                result.ErrorMessage = Messages.CopyIncomplete;
+            }
+        }
         record.ErrorMessage = result.ErrorMessage;
         record.SetName = result.SetName;
         record.Destinations = result.Destinations;
@@ -1332,7 +1488,7 @@ internal sealed partial class AgentService(ServiceInfo info, AgentEvents events,
             Sizes.Format(result.BytesWritten), Sizes.FormatDuration(finishedAt - startedAt)));
         AfterRun(task);
         RecordSourceVolume(task, result.SourceVolumeBytes);
-        ReportRunFinish(record, result, file.Path);
+        ReportRunFinish(record, result, file.WrittenPath, task);
         ReportToEventLog(task, result);
         NotePowerAction(task, result);
 
@@ -1394,6 +1550,12 @@ internal sealed partial class AgentService(ServiceInfo info, AgentEvents events,
 
     private void OnProgress(ActiveRun run, BackupProgress progress)
     {
+        if (run.Task.Application is not null)
+        {
+            progress = progress.Copy();
+            progress.CurrentFile = null;
+            progress.Destinations.Clear();
+        }
         run.Progress = progress;
         events.Publish(PipeMessage.Notification(
             PipeProtocol.Events.RunProgress,
@@ -1545,12 +1707,12 @@ internal sealed partial class AgentService(ServiceInfo info, AgentEvents events,
     /// The log of a run: every line goes to its file; the window and the journal of the day get all but the details
     /// (per-file details and debug telemetry), so that one verbose run does not push the rest out.
     /// </summary>
-    private sealed class RunLog(AgentService agent, RunLogFile file, string? taskId, string? taskName, string runId) : IRunLog
+    private sealed class RunLog(AgentService agent, RunLogFile file, string? taskId, string? taskName, string runId, bool localOnly = false) : IRunLog
     {
         public void Write(RunLogLevel level, string message)
         {
             file.Write(level, message);
-            if (level is not (RunLogLevel.Detail or RunLogLevel.Debug))
+            if (!localOnly && level is not (RunLogLevel.Detail or RunLogLevel.Debug))
             {
                 agent._liveLog.Add(LogLineLevels.From(level), message, taskId, runId, taskName);
             }

@@ -2,6 +2,7 @@ using Custos.Core.Backup;
 using Custos.Core.Ipc;
 using Custos.Core.Model;
 using Custos.Service.Platform;
+using Custos.Linux.Analysis;
 
 namespace Custos.Linux.Tests;
 
@@ -24,6 +25,10 @@ public sealed class SnapshotTests(ServiceFixture service)
         using var lvm = new Disks.LvmVolume(disk, volume, fileSystem);
         string source = Path.Combine(lvm.MountPoint, "src");
         ServiceTests.WriteFiles(source);
+        var analysis = LinuxInventory.Collect([source], TestContext.Current.CancellationToken);
+        var observed = Assert.Single(analysis.Storage.Volumes, v => v.MountPoint == lvm.MountPoint);
+        Assert.Equal("review", observed.Snapshot);
+        Assert.Equal(["data"], lvm.Volumes());
         string destination = TestPlace.NewFolder("lvm-dst");
         var task = await service.SaveAsync(WithSnapshots(ServiceTests.NewTask("LVM " + fileSystem, source, destination), VssFailureActions.Abort));
 
@@ -53,6 +58,10 @@ public sealed class SnapshotTests(ServiceFixture service)
         using var lvm = new Disks.LvmVolume(300, 0);
         string source = Path.Combine(lvm.MountPoint, "src");
         ServiceTests.WriteFiles(source);
+        var analysis = LinuxInventory.Collect([source], TestContext.Current.CancellationToken);
+        var observed = Assert.Single(analysis.Storage.Volumes, v => v.MountPoint == lvm.MountPoint);
+        Assert.Equal("blocked", observed.Snapshot);
+        Assert.Equal(["data"], lvm.Volumes());
         string destination = TestPlace.NewFolder("full-dst");
         var task = await service.SaveAsync(WithSnapshots(ServiceTests.NewTask("LVM full", source, destination), VssFailureActions.Abort));
 

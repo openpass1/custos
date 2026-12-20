@@ -28,6 +28,9 @@ public sealed class UpdateScriptTests
         Assert.Equal("1.0.1", result.ToVersion);
         string wanted = staysUp ? "new" : "old";
         Assert.Contains(wanted, File.ReadAllText(Path.Combine(place.Program, "custos")), StringComparison.Ordinal);
+        string reader = Path.Combine(place.Program, "custos-snapshot-parser");
+        Assert.Contains(wanted, File.ReadAllText(reader), StringComparison.Ordinal);
+        Assert.True((File.GetUnixFileMode(reader) & UnixFileMode.UserExecute) != 0);
         Assert.Equal(wanted + " unit", File.ReadAllText(Path.Combine(place.Units, "custos.service")).Trim());
         Assert.False(Directory.Exists(place.Program + ".old"));
         Assert.False(Directory.Exists(place.Program + ".new"));
@@ -53,6 +56,20 @@ public sealed class UpdateScriptTests
         Assert.Contains("old", File.ReadAllText(Path.Combine(place.Program, "custos")), StringComparison.Ordinal);
         Assert.False(Directory.Exists(place.Program + ".new"));
         Assert.Empty(place.Calls());
+    }
+
+    [Fact]
+    public void A_non_executable_reader_is_refused_before_stopping_the_running_service()
+    {
+        var place = new Place(staysUp: true);
+        place.Package(readerExecutable: false);
+
+        var result = place.Run();
+
+        Assert.False(result.Ok);
+        Assert.Contains("snapshot reader", result.Message, StringComparison.Ordinal);
+        Assert.Empty(place.Calls());
+        Assert.False(Directory.Exists(place.Program + ".new"));
     }
 
     [Fact]
@@ -140,10 +157,14 @@ public sealed class UpdateScriptTests
         private string CallsFile => Path.Combine(_root, "systemctl.txt");
 
         /// <summary>The archive of version "new", as build-linux.sh makes it: the program and its unit at the top.</summary>
-        public void Package(bool canStart = true, string version = "1.0.1")
+        public void Package(bool canStart = true, string version = "1.0.1", bool readerExecutable = true)
         {
             string folder = Path.Combine(_root, "package");
             WriteProgram(folder, "new", version);
+            if (!readerExecutable)
+            {
+                File.SetUnixFileMode(Path.Combine(folder, "custos-snapshot-parser"), UnixFileMode.UserRead);
+            }
             if (!canStart)
             {
                 Executable(Path.Combine(folder, "custos"), "#!/bin/sh\nexit 132\n");
@@ -173,6 +194,7 @@ public sealed class UpdateScriptTests
         {
             Directory.CreateDirectory(folder);
             Executable(Path.Combine(folder, "custos"), $"#!/bin/sh\n# {label}\necho {version}\n");
+            Executable(Path.Combine(folder, "custos-snapshot-parser"), $"#!/bin/sh\n# {label}\nexit 0\n");
             File.WriteAllText(Path.Combine(folder, "custos.service"), label + " unit\n");
         }
 

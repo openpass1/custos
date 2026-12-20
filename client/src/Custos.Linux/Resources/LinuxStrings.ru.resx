@@ -89,21 +89,29 @@
     <value>CUSTOS для Linux {0}
 
 Команды:
-  custos status            служба, задания и связь с сайтом
-  custos run &lt;задание&gt;     запустить задание сейчас (имя или id); custos run --all запускает все
+  custos status            служба, задания и связь с панелью управления
+  custos run &lt;задание&gt;     запустить задание сейчас (имя или id); custos run --all пропускает Carbonio CE
   custos test &lt;задание&gt;    проверить пути и получить результат (параметры: test --help)
   custos paths &lt;задание&gt;   посмотреть или изменить сокращение путей (параметры: paths --help)
+  custos pause &lt;задание&gt;   поставить задание на паузу в ближайшей безопасной точке
+  custos resume &lt;задание&gt;  продолжить задание после паузы
   custos stop [&lt;задание&gt;]  остановить текущий запуск (или запуск этого задания)
+  custos settings help     язык службы, приоритет, журналы и сроки хранения
+  custos history &lt;задание&gt;  последние запуски и их идентификаторы
+  custos log --run &lt;id&gt;    журнал запуска на машине
   custos log [-f] [-n N]   последние строки журнала; -f показывает новые по мере появления
   custos restore help      список наборов и восстановление
   custos cloud help        подключение облачных дисков
   custos update help       канал обновлений агента Linux
+  custos analyze           поиск приложений, анализ томов и БД (analyze --help)
+  custos application help  анализ, согласование и проверка копий приложений
+  custos profile help      проверка профилей и управление установленными редакциями
   custos snapshots         можно ли делать снимки томов заданий и что сделать, если нельзя
-  custos connect '&lt;строка&gt;'  подключиться к сайту мониторинга (строка подключения с сайта)
-  custos disconnect        отключиться от сайта
+  custos connect '&lt;строка&gt;'  подключиться по строке из панели управления (connect --help)
+  custos disconnect        отключиться от панели управления
   custos version           версия
 
-Полный редактор заданий доступен в CUSTOS Monitor. Журнал службы: /var/log/custos.</value>
+Полный редактор заданий доступен в Панели управления CUSTOS. Журнал службы: /var/log/custos.</value>
   </data>
   <data name="CliUnknownCommand" xml:space="preserve">
     <value>неизвестная команда «{0}»; список: custos help</value>
@@ -121,10 +129,10 @@
     <value>CUSTOS {0}, служба работает с {1}</value>
   </data>
   <data name="CliStatusSite" xml:space="preserve">
-    <value>Сайт мониторинга: {0}</value>
+    <value>Панель управления: {0}</value>
   </data>
   <data name="CliNoTasks" xml:space="preserve">
-    <value>Заданий пока нет. Создайте задание в CUSTOS Monitor или в окне CUSTOS.</value>
+    <value>Заданий пока нет. Создайте задание в Панели управления CUSTOS или в окне CUSTOS.</value>
   </data>
   <data name="CliTasks" xml:space="preserve">
     <value>Задания (последний запуск → следующий):</value>
@@ -156,6 +164,15 @@
   <data name="CliSnapshotTasks" xml:space="preserve">
     <value>задания: {0}</value>
   </data>
+  <data name="CliPauseWhich" xml:space="preserve">
+    <value>Для одного выполняемого задания используйте custos pause &lt;имя или id&gt; или custos resume &lt;имя или id&gt;.</value>
+  </data>
+  <data name="CliPaused" xml:space="preserve">
+    <value>На паузе: {0} {1}</value>
+  </data>
+  <data name="CliPauseUnchanged" xml:space="preserve">
+    <value>Состояние задания не изменилось. Проверьте текущий запуск командой custos status. Задания с обязательным ручным подтверждением нельзя поставить на паузу.</value>
+  </data>
   <data name="CliRunWhich" xml:space="preserve">
     <value>какое задание? custos run &lt;имя или id&gt; или custos run --all</value>
   </data>
@@ -164,6 +181,37 @@
   Проверить сохранённое задание и дождаться отчёта о путях. Ctrl+C прекращает ожидание.
 custos test --status &lt;имя или id задания&gt;
   Показать ход или результат последней проверки. Коды выхода: 0 — успешно, 1 — ошибка запроса, 2 — требуется внимание, 3 — результат ещё не получен.</value>
+  </data>
+  <data name="CliSettingsHelp" xml:space="preserve">
+    <value>custos settings [--language auto|ru|en] [--log-level summary|files] [--priority low|normal]
+                [--log-days 1..3650] [--history-days 1..3650] [--debug on|off]
+Без параметров команда показывает настройки. Изменения доступны местному администратору.
+Диагностика добавляет подробности в журналы новых запусков. Панель может получать журналы обычных заданий.</value>
+  </data>
+  <data name="CliSettingsReport" xml:space="preserve">
+    <value>Язык службы  {0}
+Журнал запуска по умолчанию  {1}
+Приоритет  {2}
+Журналы на машине (дни)  {3}
+История запусков на машине (дни)  {4}
+Диагностика  {5}</value>
+  </data>
+  <data name="CliHistoryHelp" xml:space="preserve">
+    <value>custos history &lt;задание&gt; [-n 1..200] [--problems]
+custos log --run &lt;id-запуска&gt; [--problems]
+custos log [-f] [-n N]</value>
+  </data>
+  <data name="CliHistoryEmpty" xml:space="preserve">
+    <value>В местной истории нет подходящих запусков.</value>
+  </data>
+  <data name="CliHistoryHint" xml:space="preserve">
+    <value>Откройте журнал командой custos log --run &lt;id-запуска&gt;.</value>
+  </data>
+  <data name="CliHistoryGone" xml:space="preserve">
+    <value>Журнал запуска недоступен. Срок хранения на машине в днях — {0}. Закрытые журналы может читать местный администратор.</value>
+  </data>
+  <data name="CliHistoryLines" xml:space="preserve">
+    <value>Показаны последние {0} из {1} подходящих строк.</value>
   </data>
   <data name="CliPathsHelp" xml:space="preserve">
     <value>custos paths &lt;имя или ID задания&gt;
@@ -236,25 +284,74 @@ custos paths &lt;имя или ID задания&gt; --shorten on|off
     <value>Останавливаю.</value>
   </data>
   <data name="CliConnectWhat" xml:space="preserve">
-    <value>укажите строку подключения с сайта: custos connect '&lt;строка&gt;'</value>
+    <value>укажите строку подключения из панели управления: custos connect '&lt;строка&gt;'</value>
   </data>
   <data name="CliConnectBadLine" xml:space="preserve">
-    <value>это не строка подключения сайта (адрес#ключ#отпечаток); скопируйте её с сайта ещё раз</value>
+    <value>неверная строка подключения (адрес#ключ#отпечаток). Скопируйте её заново из панели управления</value>
+  </data>
+  <data name="CliWorkspaceHelp" xml:space="preserve">
+    <value>custos connect '&lt;строка&gt;' [--workspace-root /srv/backup ... [--workspace-helper] [--workspace-database] [--workspace-cloud] [--workspace-sftp &lt;задание&gt; ...] [--workspace-application &lt;id-или-имя&gt; ... --application-root /var/www ...] | --workspace-off]
+Администратор может разрешить панели просмотр папок и проверку записи в пределах 8 существующих локальных каталогов.
+Параметр --workspace-helper разрешает управление Helper.
+С параметром --workspace-database можно просматривать список локальных баз и настраивать их выгрузку.
+С параметром --workspace-cloud владелец панели может проверять облачные аккаунты, подключать Яндекс Диск и Dropbox и отключать неиспользуемые аккаунты.
+--workspace-sftp &lt;задание&gt; разрешает проверку SFTP и первое подтверждение ключа для сохранённых назначений. До восьми заданий по имени или UUID.
+Для приложений укажите UUID или точное уникальное имя набора или обычного задания в --workspace-application и отдельную папку поиска в --application-root. Папка доступна только для чтения. Каждый параметр можно повторить до 8 раз. Команда application preset add позволяет выбрать базу и существующие папки внутри --workspace-root без создания обычного задания. После изменений выдайте разрешение заново.
+Каждый новый набор разрешений заменяет предыдущий. Нужна строка с HTTPS и отпечатком панели. Повторное подключение к той же панели без параметров сохраняет ваш выбор. В этом режиме обычные команды на эту машину может отправлять только владелец панели.</value>
+  </data>
+  <data name="CliWorkspaceFolders" xml:space="preserve">
+    <value>Локально разрешены просмотр папок и проверка хранилищ. Обычные команды доступны только владельцу панели.</value>
+  </data>
+  <data name="CliWorkspaceHelper" xml:space="preserve">
+    <value>Локально разрешены просмотр папок, проверка хранилищ и управление Helper. Обычные команды доступны только владельцу панели.</value>
+  </data>
+  <data name="CliWorkspaceDatabase" xml:space="preserve">
+    <value>Локально разрешены просмотр папок, проверка хранилищ и задания для баз данных. Обычные команды доступны только владельцу панели.</value>
+  </data>
+  <data name="CliWorkspaceBoth" xml:space="preserve">
+    <value>Локально разрешены просмотр папок, проверка хранилищ, управление Helper и задания для баз данных. Обычные команды доступны только владельцу панели.</value>
+  </data>
+  <data name="CliWorkspaceCloud" xml:space="preserve">
+    <value>Включено управление облачными аккаунтами.</value>
+  </data>
+  <data name="CliWorkspaceSftp" xml:space="preserve">
+    <value>Включена проверка SFTP.</value>
+  </data>
+  <data name="CliWorkspaceSftpInvalid" xml:space="preserve">
+    <value>Проверьте идентификаторы или имена заданий и назначения SFTP.</value>
+  </data>
+  <data name="CliWorkspaceApplication" xml:space="preserve">
+    <value>Для приложений также разрешены выбранные папки поиска и настройки копирования.</value>
+  </data>
+  <data name="CliWorkspaceApplicationInvalid" xml:space="preserve">
+    <value>Проверьте UUID или точные уникальные имена наборов или заданий, доступ к БД и назначения внутри --workspace-root. Для поиска укажите отдельные существующие папки с владельцем root без символических ссылок и права записи для других пользователей.</value>
+  </data>
+  <data name="CliWorkspaceOff" xml:space="preserve">
+    <value>Локальное разрешение отозвано. Владелец может подтвердить возврат к обычному управлению в панели.</value>
+  </data>
+  <data name="CliWorkspaceSuspended" xml:space="preserve">
+    <value>Удалённое управление приостановлено. Посмотрите в custos connect --help, как выдать разрешение заново или отозвать его.</value>
+  </data>
+  <data name="CliWorkspaceNotApplied" xml:space="preserve">
+    <value>Служба не подтвердила запрошенное разрешение. Проверьте версию службы и подключение к панели.</value>
+  </data>
+  <data name="CliWorkspaceInvalid" xml:space="preserve">
+    <value>Проверьте HTTPS, отпечаток панели, разрешение на изменение заданий и наличие локальных папок с владельцем root, без символических ссылок и права записи для других пользователей.</value>
   </data>
   <data name="CliConnectPending" xml:space="preserve">
-    <value>Одобрите компьютер на сайте (раздел «Компьютеры»), после этого он получит задания.</value>
+    <value>Подтвердите компьютер в разделе «Машины» панели управления, чтобы он получил задания.</value>
   </data>
   <data name="CliDisconnected" xml:space="preserve">
-    <value>Отключено от сайта.</value>
+    <value>Компьютер отключён от панели управления.</value>
   </data>
   <data name="CliSiteOff" xml:space="preserve">
-    <value>не подключён</value>
+    <value>не подключена</value>
   </data>
   <data name="CliSiteApproved" xml:space="preserve">
-    <value>подключён</value>
+    <value>на связи</value>
   </data>
   <data name="CliSitePending" xml:space="preserve">
-    <value>ждёт одобрения на сайте</value>
+    <value>ожидается подтверждение</value>
   </data>
   <data name="CliSiteConnecting" xml:space="preserve">
     <value>подключается</value>
@@ -437,6 +534,946 @@ ssh -N -o ExitOnForwardFailure=yes -L 127.0.0.1:{0}:127.0.0.1:{0} USER@SERVER
     <value>пароль программы не введён</value>
   </data>
   <data name="DesktopUpdateUnavailable" xml:space="preserve">
-    <value>Это обновление Linux предназначено только для агента из архива. В Monitor выберите выпуск Linux с пакетами рабочего стола для управляемого обновления.</value>
+    <value>Это обновление Linux предназначено только для агента из архива. В панели управления выберите выпуск Linux с пакетами рабочего стола для управляемого обновления.</value>
+  </data>
+  <data name="AnalyzeUsage" xml:space="preserve">
+    <value>custos analyze [--path /путь]... [--wordpress /сайт]... [--sites /каталог] [--dovecot /папка-конфигурации] [--compare отчёт.json] [--sqlite /файл | --task ИМЯ_ИЛИ_ID [--check-db]] [--json]
+custos analyze --discover [/каталог] [--path /путь]... [--compare отчёт.json] [--task ИМЯ_ИЛИ_ID [--check-db]] [--json]
+
+--discover ищет WordPress, Nextcloud и Dovecot в типовых каталогах. Чтобы ограничить поиск выбранным каталогом и его прямыми подкаталогами, укажите --discover /каталог. Для каждого дополнительного каталога повторите ключ с путём. Поиск не выполняет PHP, не создаёт заданий и не меняет назначения.
+Анализ томов и процессов СУБД для администратора. До 16 локальных путей. --sqlite проверяет только метаданные файла. --check-db открывает базы сохранённого задания, включая удалённые серверы. Выгрузка и восстановление не выполняются.</value>
+  </data>
+  <data name="AnalyzeBusy" xml:space="preserve">
+    <value>Анализ уже выполняется. Повторите позже.</value>
+  </data>
+  <data name="AnalyzeTimeout" xml:space="preserve">
+    <value>Истекло время анализа. Актуального отчёта нет.</value>
+  </data>
+  <data name="AnalyzeTitle" xml:space="preserve">
+    <value>Linux · Локальный анализ · {0}</value>
+  </data>
+  <data name="AnalyzeScope" xml:space="preserve">
+    <value>Только метаданные. Снимки не создавались, подключения к БД и содержимое файлов не проверялись.</value>
+  </data>
+  <data name="AnalyzeVolumes" xml:space="preserve">
+    <value>Тома и предварительная оценка снимков</value>
+  </data>
+  <data name="AnalyzeStorageUnknown" xml:space="preserve">
+    <value>Не проверено. Таблица монтирования недоступна, изменилась или превышает лимит.</value>
+  </data>
+  <data name="AnalyzeDatabases" xml:space="preserve">
+    <value>Возможные локальные СУБД · Принадлежность баз приложениям не проверена</value>
+  </data>
+  <data name="AnalyzeUnknown" xml:space="preserve">
+    <value>не проверено</value>
+  </data>
+  <data name="AnalyzeFound" xml:space="preserve">
+    <value>найдено</value>
+  </data>
+  <data name="AnalyzeMissing" xml:space="preserve">
+    <value>не найдено</value>
+  </data>
+  <data name="AnalyzeLinkLimit" xml:space="preserve">
+    <value>цикл или слишком много ссылок</value>
+  </data>
+  <data name="AnalyzeBlocked" xml:space="preserve">
+    <value>недоступно</value>
+  </data>
+  <data name="AnalyzeReview" xml:space="preserve">
+    <value>требует проверки</value>
+  </data>
+  <data name="AnalyzeEligible" xml:space="preserve">
+    <value>возможно по метаданным</value>
+  </data>
+  <data name="AnalyzeExternal" xml:space="preserve">
+    <value>системная или сетевая файловая система</value>
+  </data>
+  <data name="AnalyzeBind" xml:space="preserve">
+    <value>подключена только часть набора данных ZFS</value>
+  </data>
+  <data name="AnalyzeTool" xml:space="preserve">
+    <value>нет необходимой утилиты</value>
+  </data>
+  <data name="AnalyzeBtrfs" xml:space="preserve">
+    <value>охват подтомов не подтверждён</value>
+  </data>
+  <data name="AnalyzeZfs" xml:space="preserve">
+    <value>состояние пула и квоты не проверены</value>
+  </data>
+  <data name="AnalyzeLvm" xml:space="preserve">
+    <value>параметры логического тома не подтверждены</value>
+  </data>
+  <data name="AnalyzePlain" xml:space="preserve">
+    <value>нет поддерживаемого механизма локального снимка</value>
+  </data>
+  <data name="AnalyzeSnapshot" xml:space="preserve">
+    <value>источник сам является снимком</value>
+  </data>
+  <data name="AnalyzeThin" xml:space="preserve">
+    <value>запас для данных и метаданных thin pool не проверен</value>
+  </data>
+  <data name="AnalyzeNoSpace" xml:space="preserve">
+    <value>в группе томов недостаточно свободных экстентов</value>
+  </data>
+  <data name="AnalyzeLowSpace" xml:space="preserve">
+    <value>малый запас для изменений</value>
+  </data>
+  <data name="AnalyzeBudget" xml:space="preserve">
+    <value>расчётный запас для изменений</value>
+  </data>
+  <data name="AnalyzeHints" xml:space="preserve">
+    <value>Типовые пути · Использование приложениями не проверено</value>
+  </data>
+  <data name="AnalyzeTooMany" xml:space="preserve">
+    <value>За один раз можно проверить до {0} источников БД одного задания.</value>
+  </data>
+  <data name="AnalyzeActiveScope" xml:space="preserve">
+    <value>Проверка подключений и видимости баз из задания. Без снимков, выгрузки и восстановления.</value>
+  </data>
+  <data name="AnalyzePartial" xml:space="preserve">
+    <value>Частичный результат. Часть процессов, портов или пространств имён не удалось проверить.</value>
+  </data>
+  <data name="AnalyzeOracleProcess" xml:space="preserve">
+    <value>Процесс Oracle (экземпляр не подтверждён)</value>
+  </data>
+  <data name="AnalyzeRuntime" xml:space="preserve">
+    <value>Признаки контейнера · {0}</value>
+  </data>
+  <data name="AnalyzeNamespaces" xml:space="preserve">
+    <value>Сеть · {0}    Точки монтирования · {1}</value>
+  </data>
+  <data name="AnalyzeHost" xml:space="preserve">
+    <value>как у агента</value>
+  </data>
+  <data name="AnalyzeIsolated" xml:space="preserve">
+    <value>отдельно от агента</value>
+  </data>
+  <data name="AnalyzeIsolatedHint" xml:space="preserve">
+    <value>Порты и пути указаны для процесса. Проверьте доступ со стороны агента отдельно.</value>
+  </data>
+  <data name="AnalyzeSources" xml:space="preserve">
+    <value>Источники БД · редакция задания {0}</value>
+  </data>
+  <data name="AnalyzeSqlite" xml:space="preserve">
+    <value>Указанный файл SQLite</value>
+  </data>
+  <data name="AnalyzeNoSources" xml:space="preserve">
+    <value>В задании нет источников БД.</value>
+  </data>
+  <data name="AnalyzeConfiguration" xml:space="preserve">
+    <value>Настройки · {0}</value>
+  </data>
+  <data name="AnalyzeValid" xml:space="preserve">
+    <value>базовая проверка пройдена</value>
+  </data>
+  <data name="AnalyzeInvalid" xml:space="preserve">
+    <value>проверьте параметры и пути</value>
+  </data>
+  <data name="AnalyzeCredentials" xml:space="preserve">
+    <value>нет учётной записи или сохранённого пароля</value>
+  </data>
+  <data name="AnalyzeFileFound" xml:space="preserve">
+    <value>найден обычный файл</value>
+  </data>
+  <data name="AnalyzeDefaultUtilities" xml:space="preserve">
+    <value>Утилиты в стандартных каталогах · {0}</value>
+  </data>
+  <data name="AnalyzeUtilities" xml:space="preserve">
+    <value>Утилиты агента · {0}</value>
+  </data>
+  <data name="AnalyzeIncompleteTools" xml:space="preserve">
+    <value>в одной папке нет полного набора</value>
+  </data>
+  <data name="AnalyzeExecutable" xml:space="preserve">
+    <value>нет права на запуск</value>
+  </data>
+  <data name="AnalyzeEmbedded" xml:space="preserve">
+    <value>встроены в CUSTOS</value>
+  </data>
+  <data name="AnalyzeFree" xml:space="preserve">
+    <value>свободно {0}, требуемый объём неизвестен</value>
+  </data>
+  <data name="AnalyzeAgentOnly" xml:space="preserve">
+    <value>видна агенту, право записи у сервера не проверено</value>
+  </data>
+  <data name="AnalyzeNoFreeSpace" xml:space="preserve">
+    <value>нет свободного места</value>
+  </data>
+  <data name="AnalyzeStageHint" xml:space="preserve">
+    <value>Проверьте, доступна ли общая временная папка серверу и агенту.</value>
+  </data>
+  <data name="AnalyzeStaging" xml:space="preserve">
+    <value>Общая временная папка · {0}</value>
+  </data>
+  <data name="AnalyzeProbe" xml:space="preserve">
+    <value>Подключение · {0}    Выбранные базы или схемы · {1}</value>
+  </data>
+  <data name="AnalyzeBudgetExhausted" xml:space="preserve">
+    <value>пропущено по общему лимиту времени</value>
+  </data>
+  <data name="AnalyzeProbeTimeout" xml:space="preserve">
+    <value>истекло время проверки</value>
+  </data>
+  <data name="AnalyzeFailed" xml:space="preserve">
+    <value>сбой проверки, проверьте настройки и доступ</value>
+  </data>
+  <data name="AnalyzeVerified" xml:space="preserve">
+    <value>подтверждено</value>
+  </data>
+  <data name="AnalyzeVisible" xml:space="preserve">
+    <value>видны при этом подключении</value>
+  </data>
+  <data name="AnalyzeEmpty" xml:space="preserve">
+    <value>нет доступных объектов в выборке</value>
+  </data>
+  <data name="AnalyzeMissingSelection" xml:space="preserve">
+    <value>часть объектов отсутствует или скрыта</value>
+  </data>
+  <data name="AnalyzeNoExport" xml:space="preserve">
+    <value>Права на выгрузку, согласованность данных и восстановление не проверялись.</value>
+  </data>
+  <data name="AppPlans" xml:space="preserve">
+    <value>Планы приложений для проверки</value>
+  </data>
+  <data name="AppDiscovery" xml:space="preserve">
+    <value>Поиск приложений на сервере</value>
+  </data>
+  <data name="AppSearchRoots" xml:space="preserve">
+    <value>Область поиска · {0}</value>
+  </data>
+  <data name="AppDiscoveryEmpty" xml:space="preserve">
+    <value>В выбранных каталогах не обнаружено признаков поддерживаемых приложений.</value>
+  </data>
+  <data name="AppEvidence" xml:space="preserve">
+    <value>Признаки установки · {0}</value>
+  </data>
+  <data name="AppDiscoveryPartial" xml:space="preserve">
+    <value>Часть путей в области поиска не удалось проверить.</value>
+  </data>
+  <data name="AppDiscoveryLimit" xml:space="preserve">
+    <value>Достигнут предел числа каталогов или установок. Сузьте область поиска с помощью --discover /каталог.</value>
+  </data>
+  <data name="AppDiscoveryAmbiguous" xml:space="preserve">
+    <value>В одном каталоге найдены признаки разных приложений. Уточните корневой каталог каждого из них.</value>
+  </data>
+  <data name="AppMarkerChanged" xml:space="preserve">
+    <value>Изменились признаки установки</value>
+  </data>
+  <data name="AppScope" xml:space="preserve">
+    <value>Читаем выбранные настройки и метаданные. Без подключений и копирования.</value>
+  </data>
+  <data name="AppBadBaseline" xml:space="preserve">
+    <value>Укажите полный отчёт JSON для тех же каталогов приложений.</value>
+  </data>
+  <data name="AppUnavailable" xml:space="preserve">
+    <value>Для анализа приложений обновите службу Linux.</value>
+  </data>
+  <data name="AppIncomplete" xml:space="preserve">
+    <value>Обзор неполный. Проверьте доступ, ссылки и ограничения.</value>
+  </data>
+  <data name="AppNoPlans" xml:space="preserve">
+    <value>Конфигурации приложений не найдены.</value>
+  </data>
+  <data name="AppChanges" xml:space="preserve">
+    <value>Отличия от выбранного отчёта</value>
+  </data>
+  <data name="AppUnchangedSummary" xml:space="preserve">
+    <value>В доступной области отличий не найдено.</value>
+  </data>
+  <data name="AppNote" xml:space="preserve">
+    <value>До копирования проверьте пути, индивидуальные настройки и согласованность. Анализ не запускает задание и не проверяет права на выгрузку.</value>
+  </data>
+  <data name="AppDb" xml:space="preserve">
+    <value>База</value>
+  </data>
+  <data name="AppBinding" xml:space="preserve">
+    <value>Источник задания</value>
+  </data>
+  <data name="AppNotice" xml:space="preserve">
+    <value>Уточнить</value>
+  </data>
+  <data name="AppSite" xml:space="preserve">
+    <value>Корень сайта</value>
+  </data>
+  <data name="AppConfig" xml:space="preserve">
+    <value>Настройки</value>
+  </data>
+  <data name="AppData" xml:space="preserve">
+    <value>Каталог данных</value>
+  </data>
+  <data name="AppThemes" xml:space="preserve">
+    <value>Темы оформления</value>
+  </data>
+  <data name="AppApps" xml:space="preserve">
+    <value>Приложения</value>
+  </data>
+  <data name="AppCustomApps" xml:space="preserve">
+    <value>Дополнительные приложения (уточните, используется ли каталог)</value>
+  </data>
+  <data name="AppContent" xml:space="preserve">
+    <value>Содержимое сайта</value>
+  </data>
+  <data name="AppUploads" xml:space="preserve">
+    <value>Загрузки</value>
+  </data>
+  <data name="AppMail" xml:space="preserve">
+    <value>Почтовые ящики</value>
+  </data>
+  <data name="AppHome" xml:space="preserve">
+    <value>Домашние каталоги</value>
+  </data>
+  <data name="AppArchive" xml:space="preserve">
+    <value>Архив почты</value>
+  </data>
+  <data name="AppIndex" xml:space="preserve">
+    <value>Индексы</value>
+  </data>
+  <data name="AppControl" xml:space="preserve">
+    <value>Служебные файлы</value>
+  </data>
+  <data name="AppTransportUncertain" xml:space="preserve">
+    <value>Уточните сокет или адрес и порт TCP</value>
+  </data>
+  <data name="AppNoTask" xml:space="preserve">
+    <value>Задание для сверки не выбрано</value>
+  </data>
+  <data name="AppNoMatch" xml:space="preserve">
+    <value>Совпадение с адресом источника не подтверждено</value>
+  </data>
+  <data name="AppAmbiguous" xml:space="preserve">
+    <value>Адрес подходит нескольким источникам</value>
+  </data>
+  <data name="AppConfigured" xml:space="preserve">
+    <value>адрес совпадает</value>
+  </data>
+  <data name="AppNotVisible" xml:space="preserve">
+    <value>не видна при этом подключении</value>
+  </data>
+  <data name="AppCaseUnknown" xml:space="preserve">
+    <value>уточните правила регистра</value>
+  </data>
+  <data name="AppSelected" xml:space="preserve">
+    <value>входит в выборку</value>
+  </data>
+  <data name="AppExcluded" xml:space="preserve">
+    <value>вне выборки</value>
+  </data>
+  <data name="AppSingle" xml:space="preserve">
+    <value>выбрана одна база</value>
+  </data>
+  <data name="AppAll" xml:space="preserve">
+    <value>все базы с учётом исключений</value>
+  </data>
+  <data name="AppMultiple" xml:space="preserve">
+    <value>выбрано несколько баз</value>
+  </data>
+  <data name="AppServerAccounts" xml:space="preserve">
+    <value>Выгрузка SQL также включает общие учётные записи и права сервера.</value>
+  </data>
+  <data name="AppClusterGlobals" xml:space="preserve">
+    <value>Выгрузка SQL также включает роли и табличные пространства кластера.</value>
+  </data>
+  <data name="AppConfigIncomplete" xml:space="preserve">
+    <value>Часть файлов настроек не удалось проверить.</value>
+  </data>
+  <data name="AppPathUnconfirmed" xml:space="preserve">
+    <value>Путь или том не подтверждён</value>
+  </data>
+  <data name="AppProbeIncomplete" xml:space="preserve">
+    <value>Проверьте подключение в разделе источников задания.</value>
+  </data>
+  <data name="AppAdded" xml:space="preserve">
+    <value>Новое приложение</value>
+  </data>
+  <data name="AppRemoved" xml:space="preserve">
+    <value>Приложение больше не найдено</value>
+  </data>
+  <data name="AppNotObserved" xml:space="preserve">
+    <value>Приложение не удалось проверить</value>
+  </data>
+  <data name="AppChanged" xml:space="preserve">
+    <value>Состав или результаты проверки изменились</value>
+  </data>
+  <data name="AppUnchanged" xml:space="preserve">
+    <value>Без видимых изменений</value>
+  </data>
+  <data name="AppBlocked" xml:space="preserve">
+    <value>Состав копии не подтверждён</value>
+  </data>
+  <data name="AppDatabaseChanged" xml:space="preserve">
+    <value>Изменилось имя базы или адрес сервера</value>
+  </data>
+  <data name="AppBindingChanged" xml:space="preserve">
+    <value>Изменились параметры выборки или видимость базы</value>
+  </data>
+  <data name="AppObservationsChanged" xml:space="preserve">
+    <value>Изменились замечания к плану</value>
+  </data>
+  <data name="AppPathAdded" xml:space="preserve">
+    <value>Новый путь</value>
+  </data>
+  <data name="AppPathRemoved" xml:space="preserve">
+    <value>Путь пропал из плана</value>
+  </data>
+  <data name="AppTargetChanged" xml:space="preserve">
+    <value>Изменился фактический путь</value>
+  </data>
+  <data name="AppMountMissing" xml:space="preserve">
+    <value>Том отключён или недоступен</value>
+  </data>
+  <data name="AppMountAdded" xml:space="preserve">
+    <value>Новый том</value>
+  </data>
+  <data name="AppMountReplaced" xml:space="preserve">
+    <value>Изменилась файловая система или подключённая папка</value>
+  </data>
+  <data name="AppWpConfigUnsupported" xml:space="preserve">
+    <value>Проверьте параметры wp-config.php вручную.</value>
+  </data>
+  <data name="AppWpDatabaseUnknown" xml:space="preserve">
+    <value>Уточните имя и адрес базы WordPress.</value>
+  </data>
+  <data name="AppWpContentUnknown" xml:space="preserve">
+    <value>Уточните каталог содержимого сайта.</value>
+  </data>
+  <data name="AppWpUploadsUnknown" xml:space="preserve">
+    <value>Уточните каталог загрузок.</value>
+  </data>
+  <data name="AppWpUploadsDefault" xml:space="preserve">
+    <value>Предполагается стандартный путь загрузок. Проверьте upload_path и настройки расширений.</value>
+  </data>
+  <data name="AppWpMultisite" xml:space="preserve">
+    <value>В сети Multisite нужна проверка каждого сайта.</value>
+  </data>
+  <data name="AppDovecotConfig" xml:space="preserve">
+    <value>Проверьте настройки Dovecot и подключаемые файлы.</value>
+  </data>
+  <data name="AppDovecotLimit" xml:space="preserve">
+    <value>Превышен лимит анализа настроек Dovecot.</value>
+  </data>
+  <data name="AppMailLocation" xml:space="preserve">
+    <value>Не удалось установить путь Maildir.</value>
+  </data>
+  <data name="AppMailTemplate" xml:space="preserve">
+    <value>Виден общий корень ящиков. Проверьте индивидуальные пути.</value>
+  </data>
+  <data name="AppMailOverrides" xml:space="preserve">
+    <value>Проверьте условные настройки и исключения для пользователей.</value>
+  </data>
+  <data name="AppMailSql" xml:space="preserve">
+    <value>Уточните хранение учётных записей и адрес базы почты.</value>
+  </data>
+  <data name="AppMailSqlAmbiguous" xml:space="preserve">
+    <value>Для почты найдено несколько возможных источников БД.</value>
+  </data>
+  <data name="AppNcFragments" xml:space="preserve">
+    <value>Дополнительные файлы *.config.php могут переопределять config.php. Уточните действующие настройки.</value>
+  </data>
+  <data name="AppNcRoot" xml:space="preserve">
+    <value>По найденным файлам нельзя подтвердить корневой каталог Nextcloud.</value>
+  </data>
+  <data name="AppNcPath" xml:space="preserve">
+    <value>Проверьте путь к каталогу. Возможна символьная ссылка или неподдерживаемое расположение.</value>
+  </data>
+  <data name="AppNcConfig" xml:space="preserve">
+    <value>Не удалось определить настройки по config.php без выполнения PHP.</value>
+  </data>
+  <data name="AppNcInstalled" xml:space="preserve">
+    <value>Не удалось подтвердить, что установка Nextcloud завершена.</value>
+  </data>
+  <data name="AppNcDatabase" xml:space="preserve">
+    <value>Уточните тип СУБД, имя базы, адрес и порт сервера.</value>
+  </data>
+  <data name="AppNcDataMarker" xml:space="preserve">
+    <value>Не удалось подтвердить наличие обычного файла .ncdata. Проверьте путь к данным и подключение тома.</value>
+  </data>
+  <data name="AppNcData" xml:space="preserve">
+    <value>Уточните путь к данным в параметре datadirectory.</value>
+  </data>
+  <data name="AppNcObjectStore" xml:space="preserve">
+    <value>Обнаружено объектное хранилище. Для полной копии сохраните и его содержимое.</value>
+  </data>
+  <data name="AppNcApps" xml:space="preserve">
+    <value>Проверьте все каталоги приложений из apps_paths.</value>
+  </data>
+  <data name="AppNcStorage" xml:space="preserve">
+    <value>Уточните дополнительные настройки хранилищ и шифрования.</value>
+  </data>
+  <data name="AppNcLive" xml:space="preserve">
+    <value>Режим обслуживания не подтверждён. Файлы и записи в базе могут меняться во время копирования.</value>
+  </data>
+  <data name="AppNcReview" xml:space="preserve">
+    <value>Поиск не подтверждает готовность к копированию. Проверьте активную конфигурацию, приложения, внешние хранилища и шифрование. Для создания плана нужен режим обслуживания.</value>
+  </data>
+  <data name="AppNcVersion" xml:space="preserve">
+    <value>Проверьте соответствие version.php, occ и версии установленной системы проверенной поставке Nextcloud 32.0.5.</value>
+  </data>
+  <data name="AppNcOverrides" xml:space="preserve">
+    <value>Профиль не может подтвердить все параметры config.php. Проверьте переопределения настроек.</value>
+  </data>
+  <data name="AppNcEndpoint" xml:space="preserve">
+    <value>Нужны адрес 127.0.0.1 или [::1] с явным портом в dbhost и префикс таблиц oc_.</value>
+  </data>
+  <data name="AppNcSource" xml:space="preserve">
+    <value>Выберите в задании одну соответствующую базу по имени и сохранённую учётную запись.</value>
+  </data>
+  <data name="AppNcDatabaseLayout" xml:space="preserve">
+    <value>В базе не удалось подтвердить локальное хранение Nextcloud. Проверьте права чтения, путь к данным, установленные приложения, шифрование и внешние хранилища.</value>
+  </data>
+  <data name="AppNcStock" xml:space="preserve">
+    <value>Каталог apps отличается от чистой поставки Nextcloud 32.0.5. Этот профиль не поддерживает локальные изменения в apps. Сохраните их отдельно.</value>
+  </data>
+  <data name="AppNcOffline" xml:space="preserve">
+    <value>Подтвердите одиночную установку, стандартный каталог настроек и режим обслуживания. Остановите запись, включая фоновые задания. После успеха, отмены или ошибки верните сайт в работу самостоятельно.</value>
+  </data>
+  <data name="AppNcDistribution" xml:space="preserve">
+    <value>Каталог apps совпадает с проверенной поставкой Nextcloud 32.0.5. Сохраните эту версию для восстановления. Штатный код не входит в копию.</value>
+  </data>
+  <data name="AppNcCaptureChanged" xml:space="preserve">
+    <value>После копирования не удалось повторно подтвердить состояние остановленной установки. Набор не опубликован. Проверьте Nextcloud перед возобновлением работы.</value>
+  </data>
+  <data name="AppNcResume" xml:space="preserve">
+    <value>CUSTOS не изменяет режим обслуживания. После проверки результата верните сайт в работу и возобновите фоновые задания, если вы их останавливали.</value>
+  </data>
+  <data name="AppExpected" xml:space="preserve">
+    <value>Ожидался том</value>
+  </data>
+  <data name="AppActual" xml:space="preserve">
+    <value>Сейчас доступна файловая система</value>
+  </data>
+  <data name="AppSharedDatabase" xml:space="preserve">
+    <value>Эта база указана и у другого приложения. В копию войдёт вся база, включая таблицы с другими префиксами.</value>
+  </data>
+  <data name="AppPlanChanged" xml:space="preserve">
+    <value>Изменился состав приложения или его настройки. Перед подтверждением просмотрите план заново.</value>
+  </data>
+  <data name="AppDatabaseError" xml:space="preserve">
+    <value>Проверьте адрес, порт, точное имя базы, установленные утилиты и доступ для сохранённой учётной записи.</value>
+  </data>
+  <data name="AppStorageError" xml:space="preserve">
+    <value>Проверьте доступность и соответствие путей, томов и локальных назначений согласованному плану.</value>
+  </data>
+  <data name="AppPlanUnavailable" xml:space="preserve">
+    <value>Не удалось проверить план приложения. Проверьте доступ и настройки на этой машине.</value>
+  </data>
+  <data name="AppApprovalError" xml:space="preserve">
+    <value>Подтверждение отсутствует или устарело. Просмотрите план заново и повторите команду с актуальным значением --accept.</value>
+  </data>
+  <data name="AppPresetHelp" xml:space="preserve">
+    <value>custos application preset account
+custos application preset add --name ИМЯ --engine mariadb|mysql|postgresql --port ПОРТ --database БД --to ПАПКА [--to ПАПКА ...] [--host 127.0.0.1|::1] [--account UUID] [--tools ПАПКА]
+custos application preset list
+custos application preset remove UUID
+
+Выберите набор в application plan --preset UUID или connect --workspace-application UUID. Агент проверит одну локальную базу по TCP и каждую папку назначения. Для PostgreSQL и стандартного порта MySQL или MariaDB нужна сохранённая учётная запись БД. Команда account запросит данные со скрытым вводом. Пароли в команду не передавайте. Запуск ручной. Удаление набора заблокирует следующие запуски.</value>
+  </data>
+  <data name="AppPresetTerminal" xml:space="preserve">
+    <value>Чтобы добавить учётную запись базы, откройте интерактивный терминал.</value>
+  </data>
+  <data name="AppPresetUser" xml:space="preserve">
+    <value>Пользователь БД (ввод скрыт)</value>
+  </data>
+  <data name="AppPresetPassword" xml:space="preserve">
+    <value>Пароль БД (ввод скрыт)</value>
+  </data>
+  <data name="AppPresetCancelled" xml:space="preserve">
+    <value>Учётная запись БД не сохранена.</value>
+  </data>
+  <data name="AppPresetDuplicate" xml:space="preserve">
+    <value>Так уже называется набор или задание. Выберите другое имя.</value>
+  </data>
+  <data name="AppPresetLimit" xml:space="preserve">
+    <value>На машине уже есть 64 набора для приложений.</value>
+  </data>
+  <data name="AppPresetAdded" xml:space="preserve">
+    <value>Набор сохранён. Задание не создано. Для отдельного разрешения Панели укажите UUID набора в --workspace-application.</value>
+  </data>
+  <data name="AppPresetRemoved" xml:space="preserve">
+    <value>Набор удалён. Задания с этим набором больше не запустятся.</value>
+  </data>
+  <data name="AppPresetEmpty" xml:space="preserve">
+    <value>Сохранённых наборов для приложений пока нет.</value>
+  </data>
+  <data name="AppTaskHelp" xml:space="preserve">
+    <value>custos application plan --profile ID [--root ПУТЬ] --name ИМЯ (--from ЗАДАНИЕ | --to ПУТЬ) [--replace ЗАДАНИЕ] [--accept HEX] [--json]
+custos application inspect --carbonio
+custos application plan (--from ЗАДАНИЕ | --to /backup/mail) --name ИМЯ --carbonio [--replace ЗАДАНИЕ_ПРИЛОЖЕНИЯ] [--accept HEX] [--json]
+custos application plan --from ЗАДАНИЕ --name ИМЯ (--wordpress /сайт | --dovecot /каталог-настроек) [--monitor] [--replace ЗАДАНИЕ_ПРИЛОЖЕНИЯ] [--accept HEX] [--json]
+custos application check ЗАДАНИЕ_ПРИЛОЖЕНИЯ [--json]
+
+Укажите имя или ID обычного задания. Просмотрите план, затем повторите команду с --accept и показанным отпечатком для сохранения. Ключ --replace меняет согласованное задание.
+
+Carbonio CE · Команда sudo custos application inspect --carbonio показывает корневой том LVM, локальные пакеты и почтовые тома. Снимок не создаётся, подключения к БД не проверяются. Добавьте --check-layout для опроса локальных служб и проверки состава источников даже при нулевом свободном месте в VG. При планировании служба сама определяет источники на одном сервере. Задайте локальную папку через --to или возьмите назначения из задания через --from. Для каждого нужен отдельный существующий каталог с владельцем root и правами 0700 на другой локальной файловой системе ext4 или XFS. Запускать задание может только локальный администратор вручную командой sudo custos run ID. Расписание, --all и --monitor отключены.
+
+Nextcloud 32.0.5 · Используйте --profile nextcloud --root /путь --from ЗАДАНИЕ. Сначала включите обслуживание и остановите запись. Выберите одну базу и локальные назначения. Запуск вручную на сервере. Работу сайта возобновляет администратор.
+
+WordPress и Dovecot · Служба использует сохранённые подключения к БД, локальные назначения, расписание и состояние включения. При включённом удалённом редактировании ключ --monitor позволяет из панели управления запросить проверку готовности и отдельной командой запустить готовое задание.
+
+При планировании и проверке служба может подключаться к базам данных. Локальная команда check читает наборы копий и может занять время. Код 2 означает, что нужно проверить задание или копию. До первого запуска для кода 0 достаточно готовности задания.</value>
+  </data>
+  <data name="AppTaskConnecting" xml:space="preserve">
+    <value>Служба подключится только к БД из сохранённого задания. Имя и адрес выбранной базы видны в локальном отчёте.</value>
+  </data>
+  <data name="AppTaskChecking" xml:space="preserve">
+    <value>Проверяем согласованное подключение и читаем наборы копий. Это может занять время.</value>
+  </data>
+  <data name="AppTaskPreview" xml:space="preserve">
+    <value>Просмотр · {0} · {1} · изменения не сохранены</value>
+  </data>
+  <data name="AppTaskReplace" xml:space="preserve">
+    <value>После подтверждения будет заменено задание приложения {0} (редакция {1}).</value>
+  </data>
+  <data name="AppTaskEnabled" xml:space="preserve">
+    <value>Включено</value>
+  </data>
+  <data name="AppTaskDisabled" xml:space="preserve">
+    <value>Выключено</value>
+  </data>
+  <data name="AppTaskSchedule" xml:space="preserve">
+    <value>Расписание · {0}</value>
+  </data>
+  <data name="AppTaskSources" xml:space="preserve">
+    <value>Файлы и каталоги</value>
+  </data>
+  <data name="AppTaskDestinations" xml:space="preserve">
+    <value>Локальные назначения</value>
+  </data>
+  <data name="AppTaskRemote" xml:space="preserve">
+    <value>При включённом удалённом редактировании из панели управления можно проверить готовность без чтения копий и отдельно запустить готовое задание.</value>
+  </data>
+  <data name="AppTaskLocal" xml:space="preserve">
+    <value>Проверки и запуск из панели управления отключены.</value>
+  </data>
+  <data name="AppTaskRisk" xml:space="preserve">
+    <value>Полная выгрузка базы, настройки и права доступа могут содержать секреты. Защитите каждое назначение. Полные копии записываются обычными файлами без шифрования, снимков и автоматического удаления старых копий. После восстановления проверьте пути и создайте символьные ссылки вручную.</value>
+  </data>
+  <data name="AppTaskAccept" xml:space="preserve">
+    <value>Чтобы сохранить план, повторите ту же команду, добавив параметр ниже.</value>
+  </data>
+  <data name="AppTaskSaved" xml:space="preserve">
+    <value>Задание приложения сохранено · {0} · {1}</value>
+  </data>
+  <data name="AppTaskReady" xml:space="preserve">
+    <value>Условия запуска выполнены</value>
+  </data>
+  <data name="AppTaskBlocked" xml:space="preserve">
+    <value>Запуск заблокирован</value>
+  </data>
+  <data name="AppTaskUnknown" xml:space="preserve">
+    <value>Готовность к запуску неизвестна</value>
+  </data>
+  <data name="AppTaskNoRun" xml:space="preserve">
+    <value>Нет сведений о попытке копирования</value>
+  </data>
+  <data name="AppTaskVerified" xml:space="preserve">
+    <value>Набор проверен</value>
+  </data>
+  <data name="AppTaskMissing" xml:space="preserve">
+    <value>Набор отсутствует</value>
+  </data>
+  <data name="AppTaskIncomplete" xml:space="preserve">
+    <value>Набор неполный</value>
+  </data>
+  <data name="AppTaskMismatch" xml:space="preserve">
+    <value>Набор расходится с планом или манифестом</value>
+  </data>
+  <data name="AppTaskUnverified" xml:space="preserve">
+    <value>Набор не проверен</value>
+  </data>
+  <data name="AppTaskLastVerified" xml:space="preserve">
+    <value>Последний проверенный набор</value>
+  </data>
+  <data name="AppTaskNoRestore" xml:space="preserve">
+    <value>Проверка набора не подтверждает работоспособность восстановленного приложения.</value>
+  </data>
+  <data name="AppStrictPlanning" xml:space="preserve">
+    <value>Проверяем локальные компоненты Carbonio CE, пути к базам, LVM и назначения. При просмотре плана снимок не создаётся.</value>
+  </data>
+  <data name="AppStrictChecking" xml:space="preserve">
+    <value>Проверяем локальную конфигурацию Carbonio CE и читаем наборы копий. Это может занять время.</value>
+  </data>
+  <data name="AppStrictManual" xml:space="preserve">
+    <value>Локальный администратор запускает задание отдельно командой sudo custos run ID или подтверждает запуск в Linux Desktop. Расписание, массовый запуск (--all), проверка и запуск из панели управления отключены.</value>
+  </data>
+  <data name="AppStrictRisk" xml:space="preserve">
+    <value>CUSTOS читает файлы и базы из единого физического снимка корневого тома (классический LVM, ext4 или XFS) без остановки служб. Состояние данных соответствует внезапному отключению питания. Прежде чем полагаться на копию, проверьте восстановление на изолированном клоне.
+Незашифрованный архив tar.gz содержит почту, ключи и другие секреты. Нужен отдельный каталог с владельцем root и правами 0700 на другой локальной файловой системе ext4 или XFS. Автоматическая ротация копий отключена.</value>
+  </data>
+  <data name="AppStrictInventoryError" xml:space="preserve">
+    <value>Не удалось подтвердить, что Carbonio CE работает на одном локальном сервере. Проверьте установленные пакеты и все почтовые тома командой sudo custos application inspect --carbonio.</value>
+  </data>
+  <data name="AppStrictStorageError" xml:space="preserve">
+    <value>Проверьте корневой том (ext4 или XFS на классическом LVM) и VFree командой sudo custos application inspect --carbonio. Все источники должны находиться на этом томе без вложенных точек монтирования. Проверьте отдельные точки монтирования назначений.</value>
+  </data>
+  <data name="AppStrictDatabaseError" xml:space="preserve">
+    <value>Не удалось подтвердить все локальные пути к базам. Проверьте сокет MariaDB, настройки LDAP и работающий кластер PostgreSQL на этом сервере.</value>
+  </data>
+  <data name="AppStrictPostgresError" xml:space="preserve">
+    <value>Не удалось подтвердить связь Carbonio CE с локальным кластером PostgreSQL. Проверьте пакеты, файлы HCL в /etc/zextras/service-discover и порт кластера.</value>
+  </data>
+  <data name="AppStrictDestinationError" xml:space="preserve">
+    <value>Для каждого назначения нужен отдельный существующий каталог с владельцем root и правами 0700 на другой локальной файловой системе ext4 или XFS. Весь путь должен принадлежать root, без символических ссылок и права записи для группы и остальных.</value>
+  </data>
+  <data name="AppStrictToolsError" xml:space="preserve">
+    <value>Проверьте, что службе доступны tar, gzip, blkid, lvs, lvcreate, lvremove, mount и umount.</value>
+  </data>
+  <data name="AppStrictCaptureError" xml:space="preserve">
+    <value>Не удалось создать или опубликовать копию. Перед повторным запуском проверьте журнал службы.</value>
+  </data>
+  <data name="AppStrictDenied" xml:space="preserve">
+    <value>Локальному администратору нужно проверить текущую версию задания и запустить его отдельно через sudo custos run ID или Linux Desktop.</value>
+  </data>
+  <data name="CliCarbonioLayoutOk" xml:space="preserve">
+    <value>Состав источников подтверждён. Почтовых томов {0}, баз PostgreSQL {1}, корней архива {2}. Снимок не создавался.</value>
+  </data>
+  <data name="CliCarbonioPackages" xml:space="preserve">
+    <value>Установленные пакеты Carbonio, Mesh и сервера PostgreSQL</value>
+  </data>
+  <data name="CliCarbonioPackageError" xml:space="preserve">
+    <value>Не удалось получить установленные пакеты через dpkg-query или rpm.</value>
+  </data>
+  <data name="CliCarbonioNoPackages" xml:space="preserve">
+    <value>Подходящие пакеты не найдены.</value>
+  </data>
+  <data name="CliCarbonioNoTools" xml:space="preserve">
+    <value>Не удалось найти zmvolume или учётную запись zextras. Выполните команду на узле почтового хранилища Carbonio.</value>
+  </data>
+  <data name="CliCarbonioUser" xml:space="preserve">
+    <value>Чтобы получить список почтовых томов, выполните sudo custos application inspect --carbonio или запустите команду от zextras.</value>
+  </data>
+  <data name="CliCarbonioVolumeError" xml:space="preserve">
+    <value>Не удалось получить полный список томов. Проверьте почтовое хранилище этого узла и выполните /opt/zextras/bin/zmvolume -l от zextras.</value>
+  </data>
+  <data name="CliCarbonioVolumes" xml:space="preserve">
+    <value>Тома почтового хранилища и их точки монтирования</value>
+  </data>
+  <data name="CliCarbonioCurrent" xml:space="preserve">
+    <value>текущий</value>
+  </data>
+  <data name="CliCarbonioPrevious" xml:space="preserve">
+    <value>не текущий</value>
+  </data>
+  <data name="CliCarbonioMissingPath" xml:space="preserve">
+    <value>Не удалось найти этот каталог на смонтированной файловой системе.</value>
+  </data>
+  <data name="CliCarbonioRoot" xml:space="preserve">
+    <value>Чтобы проверить корневой том LVM, выполните sudo custos application inspect --carbonio.</value>
+  </data>
+  <data name="CliCarbonioLvmError" xml:space="preserve">
+    <value>Не удалось получить сведения о корневом томе. Убедитесь, что пакет lvm2 установлен и команда sudo lvs работает.</value>
+  </data>
+  <data name="CliCarbonioReserve" xml:space="preserve">
+    <value>Для снимка нужно нераспределённое место в этой группе томов. На изолированном клоне расширьте группу и оставьте часть места нераспределённой. Свободное место внутри файловой системы для снимка не подходит.</value>
+  </data>
+  <data name="CliCarbonioRootFs" xml:space="preserve">
+    <value>Для этой копии нужна корневая файловая система ext4 или XFS на логическом томе LVM.</value>
+  </data>
+  <data name="CliCarbonioClassic" xml:space="preserve">
+    <value>Для этой копии нужен активный обычный том LVM (линейный или с чередованием).</value>
+  </data>
+  <data name="CliCarbonioOtherMount" xml:space="preserve">
+    <value>{0} расположен на другой точке монтирования или содержит вложенную. Снимок корневого тома не покрывает такую конфигурацию.</value>
+  </data>
+  <data name="CliCarbonioInvalidPath" xml:space="preserve">
+    <value>Не удалось подтвердить локальный путь для копирования {0}.</value>
+  </data>
+  <data name="CliCarbonioPlan" xml:space="preserve">
+    <value>Корневой том {0} ({1}) · VFree {2} · расчётный резерв снимка {3}</value>
+  </data>
+  <data name="CliCarbonioLayoutChanged" xml:space="preserve">
+    <value>При создании снимка изменились пути или точки монтирования Carbonio. Повторите копирование после завершения изменений.</value>
+  </data>
+  <data name="CliCarbonioSingleServer" xml:space="preserve">
+    <value>Не удалось подтвердить, что этот узел — единственный зарегистрированный сервер Carbonio. Проверьте zmhostname и zmprov -l gas от zextras.</value>
+  </data>
+  <data name="ProfileHelp" xml:space="preserve">
+    <value>Локальные команды без службы и прав root
+  custos profile list            список встроенных профилей
+  custos profile show ID         вывести исходный JSON встроенного профиля
+  custos profile operations      список поддерживаемых операций и версий
+  custos profile validate        проверить описание JSON из стандартного ввода (UTF-8, до {0} байт)
+  custos profile inspect &lt; package.json    проверить подписанный пакет до {1} байт
+  custos profile show wordpress | custos profile validate
+
+Команды локального администратора
+  sudo custos profile installed                         список установленных редакций
+  sudo custos profile installed ID [--revision N]       исходный JSON профиля (по умолчанию последняя редакция)
+  sudo custos profile install --trust HEX [--accept HEX] &lt; package.json
+  sudo custos profile install --trust HEX [--accept HEX] --file PATH
+
+Перед использованием --trust сверьте отпечаток ключа по независимому каналу. Действительная подпись сама по себе не подтверждает доверие. Сначала просмотрите изменения, затем повторите команду с тем же пакетом и полученным параметром --accept. Если у службы задан пароль, укажите обычный файл через --file вместо перенаправления ввода. Символические ссылки не принимаются.
+Код 0 означает успех, 1 — ошибку команды или ввода-вывода, 2 — отклонение описания, пакета или запроса.</value>
+  </data>
+  <data name="ProfileList" xml:space="preserve">
+    <value>Встроенные профили · ID, редакция, название</value>
+  </data>
+  <data name="ProfileOperations" xml:space="preserve">
+    <value>Поддерживаемые операции · ID, версия</value>
+  </data>
+  <data name="ProfileNotFound" xml:space="preserve">
+    <value>Встроенный профиль не найден. Посмотрите доступные ID командой custos profile list.</value>
+  </data>
+  <data name="ProfileValid" xml:space="preserve">
+    <value>Совместимое описание · {0} · редакция {1} · SHA-256 {2}
+Проверена только совместимость. Команда не добавила профиль в доверенные, не установила и не запустила его.</value>
+  </data>
+  <data name="ProfileTooLarge" xml:space="preserve">
+    <value>Описание профиля превышает лимит в {0} байт.</value>
+  </data>
+  <data name="ProfileJson" xml:space="preserve">
+    <value>Передайте через стандартный ввод один документ JSON в кодировке UTF-8.</value>
+  </data>
+  <data name="ProfileDuplicate" xml:space="preserve">
+    <value>Уберите повторяющиеся имена полей в объекте JSON.</value>
+  </data>
+  <data name="ProfileSchema" xml:space="preserve">
+    <value>Эта версия CUSTOS не поддерживает указанную схему профиля.</value>
+  </data>
+  <data name="ProfileOperation" xml:space="preserve">
+    <value>Сверьте ID и версию операции со списком из команды custos profile operations.</value>
+  </data>
+  <data name="ProfileSequence" xml:space="preserve">
+    <value>Проверьте состав и порядок операций в профиле.</value>
+  </data>
+  <data name="ProfilePath" xml:space="preserve">
+    <value>В описании профиля указан недопустимый путь.</value>
+  </data>
+  <data name="ProfileInvalid" xml:space="preserve">
+    <value>Описание не соответствует формату профиля приложения.</value>
+  </data>
+  <data name="ProfileCatalogError" xml:space="preserve">
+    <value>Не удалось прочитать каталог встроенных профилей.</value>
+  </data>
+  <data name="ProfileIoError" xml:space="preserve">
+    <value>Не удалось прочитать файл или стандартный ввод либо записать данные в стандартный вывод.</value>
+  </data>
+  <data name="ProfileApproval" xml:space="preserve">
+    <value>Профиль {0} · редакция {1} · SHA-256 {2}</value>
+  </data>
+  <data name="ProfilePackageTooLarge" xml:space="preserve">
+    <value>Подписанный пакет превышает лимит в {0} байт.</value>
+  </data>
+  <data name="ProfilePackage" xml:space="preserve">
+    <value>Ожидается подписанный пакет профиля в формате JSON (UTF-8).</value>
+  </data>
+  <data name="ProfileSignature" xml:space="preserve">
+    <value>Подпись не соответствует профилю и открытому ключу.</value>
+  </data>
+  <data name="ProfileReserved" xml:space="preserve">
+    <value>Этот ID уже занят встроенным профилем.</value>
+  </data>
+  <data name="ProfileRestricted" xml:space="preserve">
+    <value>Эта операция доступна только встроенным профилям.</value>
+  </data>
+  <data name="ProfileUntrustedPublisher" xml:space="preserve">
+    <value>Ключ подписи не соответствует отпечатку из --trust. Проверьте источник пакета.</value>
+  </data>
+  <data name="ProfilePublisherChanged" xml:space="preserve">
+    <value>Установленная редакция подписана другим ключом.</value>
+  </data>
+  <data name="ProfileRevisionConflict" xml:space="preserve">
+    <value>Используйте более новую редакцию. Замена установленного профиля более ранней или изменённой редакцией с тем же номером запрещена.</value>
+  </data>
+  <data name="ProfileApprovalChanged" xml:space="preserve">
+    <value>Просмотр устарел или указан неверный код подтверждения. Снова проверьте пакет без --accept.</value>
+  </data>
+  <data name="ProfileLimit" xml:space="preserve">
+    <value>В локальном хранилище достигнут лимит профилей или редакций.</value>
+  </data>
+  <data name="ProfileStorage" xml:space="preserve">
+    <value>Не удалось открыть или проверить локальное хранилище профилей. Проверьте журнал службы.</value>
+  </data>
+  <data name="ProfileInstalledNotFound" xml:space="preserve">
+    <value>Подходящая редакция не установлена. Для просмотра списка выполните sudo custos profile installed.</value>
+  </data>
+  <data name="ProfileBadRequest" xml:space="preserve">
+    <value>Служба отклонила запрос профиля. Проверьте команду и версию службы.</value>
+  </data>
+  <data name="ProfileBadResponse" xml:space="preserve">
+    <value>Не удалось подтвердить соответствие ответа службы запрошенному профилю.</value>
+  </data>
+  <data name="ProfileUntrusted" xml:space="preserve">
+    <value>Подпись действительна. Ключ подписи не считается доверенным. Перед использованием --trust независимо сверьте отпечаток SHA-256. Профиль не установлен.</value>
+  </data>
+  <data name="ProfileInstalledList" xml:space="preserve">
+    <value>Установленные профили · ID, редакция, название, SHA-256 профиля, SHA-256 ключа подписи</value>
+  </data>
+  <data name="ProfilePublisher" xml:space="preserve">
+    <value>Отпечаток ключа подписи (SHA-256)</value>
+  </data>
+  <data name="ProfileName" xml:space="preserve">
+    <value>Название</value>
+  </data>
+  <data name="ProfileRevision" xml:space="preserve">
+    <value>Редакция</value>
+  </data>
+  <data name="ProfileConfigPath" xml:space="preserve">
+    <value>Файл конфигурации</value>
+  </data>
+  <data name="ProfileConfigKeys" xml:space="preserve">
+    <value>Ключи конфигурации БД</value>
+  </data>
+  <data name="ProfileSteps" xml:space="preserve">
+    <value>Порядок операций</value>
+  </data>
+  <data name="ProfileRestore" xml:space="preserve">
+    <value>Памятка автора по восстановлению</value>
+  </data>
+  <data name="ProfilePreview" xml:space="preserve">
+    <value>Просмотр перед установкой · изменения не сохранены</value>
+  </data>
+  <data name="ProfileFirst" xml:space="preserve">
+    <value>Первая установка профиля</value>
+  </data>
+  <data name="ProfileComparison" xml:space="preserve">
+    <value>Изменения относительно последней установленной редакции. Знак «-» обозначает прежнее значение, «+» — предлагаемое.</value>
+  </data>
+  <data name="ProfileTasks" xml:space="preserve">
+    <value>Назначения резервных копий выбирает администратор. Задания сохраняют согласованную редакцию, пока вы не проверите и не подтвердите новый план приложения с --replace.</value>
+  </data>
+  <data name="ProfileAccept" xml:space="preserve">
+    <value>Для установки повторите команду с тем же пакетом, добавив параметр ниже.</value>
+  </data>
+  <data name="ProfileInstalled" xml:space="preserve">
+    <value>Профиль установлен.</value>
+  </data>
+  <data name="ProfileUnchanged" xml:space="preserve">
+    <value>Эта редакция уже установлена. Ничего не изменилось.</value>
+  </data>
+  <data name="AppExternalDirectory" xml:space="preserve">
+    <value>Каталог профиля</value>
+  </data>
+  <data name="AppExternalFile" xml:space="preserve">
+    <value>Файл профиля</value>
+  </data>
+  <data name="AppExternalChanged" xml:space="preserve">
+    <value>Изменилась редакция установленного профиля или ключ автора.</value>
+  </data>
+  <data name="AppExternalDatabase" xml:space="preserve">
+    <value>Выберите в шаблоне только нужную базу по имени. Установленный профиль не может выбирать из нескольких баз.</value>
+  </data>
+  <data name="AppStorageUnconfirmed" xml:space="preserve">
+    <value>Файл настроек не подтверждает локальное хранение. Проверьте, где приложение хранит файлы и вложения.</value>
+  </data>
+  <data name="AppStorageOutside" xml:space="preserve">
+    <value>Часть данных может находиться за пределами выбранных каталогов. Перед копированием проверьте внешние хранилища и фактические пути.</value>
+  </data>
+  <data name="AppStorageOverride" xml:space="preserve">
+    <value>Отдельная настройка может изменить место хранения данных или подключение к базе. Проверьте действующие параметры приложения.</value>
+  </data>
+  <data name="AppStorageReview" xml:space="preserve">
+    <value>Файл соответствует условиям локального хранения. Сверьте настройки службы и контейнера, кэш настроек и реальные тома. Перед копированием остановите запись в приложение.</value>
+  </data>
+  <data name="AppStorageChanged" xml:space="preserve">
+    <value>При копировании изменились настройки приложения или обязательный каталог. Новая копия не опубликована.</value>
+  </data>
+  <data name="AppStorageAttachments" xml:space="preserve">
+    <value>Вложения могут храниться за пределами выбранных каталогов. Проверьте настройки хранения вложений.</value>
+  </data>
+  <data name="AppStorageImages" xml:space="preserve">
+    <value>Изображения могут храниться за пределами выбранных каталогов. Проверьте настройки хранения изображений.</value>
+  </data>
+  <data name="AppStorageDocuments" xml:space="preserve">
+    <value>Документы могут храниться за пределами выбранных каталогов. Проверьте настройки хранения документов и закрытых файлов.</value>
   </data>
 </root>

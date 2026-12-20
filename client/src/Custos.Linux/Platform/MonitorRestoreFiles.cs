@@ -39,6 +39,19 @@ internal static class MonitorRestoreFiles
         using var directory = OpenDirectory(root);
     }
 
+    internal static FileStream OpenExportRecord(Guid jobId)
+    {
+        using var directory = OpenDirectory(RecordFolder(jobId), requireProtected: true);
+        using var file = Native.openat(directory, "job.json", Native.PathOnly | Native.NoFollow | Native.CloseOnExec);
+        if (file.IsInvalid || Native.Stat(directory) is not { Mode: 0x41c0 } owner || owner.Uid != Native.geteuid()
+            || Native.Stat(file) is not { } stat || stat.Uid != owner.Uid || (stat.Mode & GroupAndOtherWrite) != 0
+            || Native.RestoreMetadata(file) is not { Links: 1 } info || info.Mount != Native.RestoreMetadata(directory).Mount)
+        {
+            throw new IOException();
+        }
+        return Native.OpenRegularFile(file, 4096);
+    }
+
     public static FileStream OpenSource(string root, string path)
     {
         string relative = Path.GetRelativePath(root, path);
@@ -50,10 +63,10 @@ internal static class MonitorRestoreFiles
         string directoryPath = Path.Combine(root, Path.GetDirectoryName(relative) ?? string.Empty);
         using var directory = OpenDirectory(directoryPath);
         using var original = Native.openat(directory, Path.GetFileName(relative), Native.PathOnly | Native.NoFollow | Native.CloseOnExec);
-        return Native.OpenRegularFile(original, 4096);
+        return Native.OpenRegularFile(original, 4096, randomAccess: true);
     }
 
-    private static SafeFileHandle OpenDirectory(string path, bool requireProtected = false)
+    internal static SafeFileHandle OpenDirectory(string path, bool requireProtected = false)
     {
         if (!Path.IsPathFullyQualified(path))
         {
@@ -63,13 +76,17 @@ internal static class MonitorRestoreFiles
         var current = Native.open("/", Native.DirectoryPathFlags);
         try
         {
-            CheckDirectory(current, requireProtected);
+            // In a rootless mount namespace the filesystem root and /tmp may have an unmapped
+            // owner. Only accept that mapping for these two ancestors, never for a root service.
+            uint? mappedRoot = requireProtected && !Native.IsRoot ? Native.Stat("/")?.Uid : null;
+            CheckDirectory(current, requireProtected, mappedRoot);
             foreach (string name in Path.GetFullPath(path).Split('/', StringSplitOptions.RemoveEmptyEntries))
             {
                 var next = Native.openat(current, name, Native.DirectoryPathFlags);
                 current.Dispose();
                 current = next;
-                CheckDirectory(current, requireProtected);
+                CheckDirectory(current, requireProtected, name == "tmp" ? mappedRoot : null);
+                mappedRoot = null;
             }
 
             return current;
@@ -81,10 +98,10 @@ internal static class MonitorRestoreFiles
         }
     }
 
-    private static void CheckDirectory(SafeFileHandle path, bool requireProtected)
+    private static void CheckDirectory(SafeFileHandle path, bool requireProtected, uint? mappedRoot)
     {
         if (path.IsInvalid || (requireProtected && (Native.Stat(path) is not { } stat
-            || (stat.Uid != 0 && stat.Uid != Native.geteuid())
+            || (stat.Uid != 0 && stat.Uid != Native.geteuid() && stat.Uid != mappedRoot)
             || ((stat.Mode & GroupAndOtherWrite) != 0 && (stat.Mode & Sticky) == 0))))
         {
             throw new IOException("A restore directory is inaccessible, a link, or has unsafe ownership or permissions.");

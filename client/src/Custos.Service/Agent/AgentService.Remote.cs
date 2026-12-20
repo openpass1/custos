@@ -41,6 +41,11 @@ internal sealed partial class AgentService
         ArgumentNullException.ThrowIfNull(request);
         var source = request.Source;
         var result = new RemoteTestResult();
+        if (source.SnapshotGrantId is not null || source.CredentialId is { } credential && _config.IsSnapshotKey(credential))
+        {
+            result.Error = Messages.SnapshotRequired;
+            return result;
+        }
         if (string.IsNullOrWhiteSpace(source.Host))
         {
             result.Error = Messages.ConfigSshHostRequired;
@@ -79,26 +84,17 @@ internal sealed partial class AgentService
                 return result;
             }
 
-            foreach (string engine in info.DbEngines)
+            info.CheckScope(source.Helper);
+            RemoteDatabaseCheck.Read(helper, info, source.Databases, result, timeout.Token);
+            if (result.Error is not null)
             {
-                var databases = new RemoteDatabases { Engine = engine };
-                try
-                {
-                    databases.Names = helper.DbList(engine, timeout.Token);
-                }
-                catch (HelperException ex)
-                {
-                    databases.Error = ex.Message;
-                }
-
-                result.Databases.Add(databases);
+                return result;
             }
 
-            var (entries, warnings) = helper.Manifest(timeout.Token);
+            var entries = helper.Manifest(info, timeout.Token).Values;
             result.Entries = entries.Count;
             result.Files = entries.Count(e => e.IsFile);
             result.Bytes = entries.Where(e => e.IsFile).Sum(e => e.Size);
-            result.Warnings = warnings.Length > 0 ? HelperClient.Brief(warnings) : null;
             result.Ok = true;
         }
         catch (SshHostKeyException ex)

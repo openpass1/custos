@@ -74,6 +74,7 @@ public sealed class LinkStore
             {
                 // The server knows the old key only: register again with the stored code (A.3).
                 _state.AgentId = null;
+                _state.Workspace = _state.Workspace?.Suspend();
                 Write(_state);
             }
         }
@@ -141,12 +142,18 @@ public sealed class LinkStore
         });
     }
 
-    public void NoteDeleted(string taskId)
+    public void NoteDeleted(string taskId, bool profile = false)
     {
         Update(state =>
         {
             state.Changed.RemoveAll(c => string.Equals(c.TaskId, taskId, StringComparison.OrdinalIgnoreCase));
-            if (!state.DeletedTaskIds.Contains(taskId, StringComparer.OrdinalIgnoreCase))
+            // A.6 is a full snapshot. Omission already deletes a profile on a compatible server.
+            // Never send its ID as a tombstone to a server which has not negotiated the profile.
+            if (profile)
+            {
+                state.DeletedTaskIds.RemoveAll(id => string.Equals(id, taskId, StringComparison.OrdinalIgnoreCase));
+            }
+            else if (!state.DeletedTaskIds.Contains(taskId, StringComparer.OrdinalIgnoreCase))
             {
                 state.DeletedTaskIds.Add(taskId);
             }
@@ -171,6 +178,8 @@ public sealed class LinkStore
         ArgumentNullException.ThrowIfNull(sent);
         Update(state =>
         {
+            state.SentCarbonio = sent.IncludeCarbonio;
+            state.SentProfiles = sent.IncludeProfiles;
             foreach (var note in sent.Changed)
             {
                 state.Changed.RemoveAll(c => string.Equals(c.TaskId, note.TaskId, StringComparison.OrdinalIgnoreCase) && c.Revision == note.Revision);

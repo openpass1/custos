@@ -284,6 +284,8 @@ internal sealed class MainViewModel : Observable, IDisposable
 
     public bool CanImportTasks => !_demo && CanEdit;
 
+    public bool CanPlanApplication => Core.CustosEdition.IsLinux && !_demo && CanEdit && _monitor.Status.Hello?.IsAdmin == true;
+
     public bool CanExportTasks => ShowsTaskManagement && !_demo && _monitor.IsConnected && _monitor.Status.Hello?.IsAdmin == true;
 
     /// <summary>«Изменение — только для администраторов» next to the toolbar.</summary>
@@ -291,13 +293,16 @@ internal sealed class MainViewModel : Observable, IDisposable
 
     public bool ShowsTaskTest => ShowsTaskManagement && DesktopPlatform.Current.SupportsBackupControls;
 
-    public bool CanTest => ShowsTaskTest && !_demo && CanEdit && _selection.Count == 1;
+    public bool CanTest => ShowsTaskTest && !_demo && CanEdit && _selection.Count == 1 && SelectedDefinition?.Application is null;
 
-    public bool CanEditOne => CanEdit && _selection.Count == 1;
+    public bool CanEditOne => CanEdit && _selection.Count == 1 && (SelectedDefinition?.Application is not { } application
+        || CanPlanApplication && ApplicationPolicy.IsLogical(application) && _selected?.State is not (RowState.Running or RowState.Queued));
+
+    public bool CanClone => CanEditOne && SelectedDefinition?.Application is null;
 
     public bool CanDelete => CanEdit && _selection.Count > 0 && !_selection.Any(r => r.State == RowState.Running);
 
-    public bool CanToggle => CanEdit && _selection.Count > 0;
+    public bool CanToggle => CanEdit && _selection.Count > 0 && (_selection.Count > 1 || SelectedDefinition?.Application is null);
 
     /// <summary>«Включить» when one of the selected tasks is off, «Отключить» when all are on.</summary>
     public bool ToggleOn => _selection.Count == 0 || SelectedDefinitions.Any(t => !t.Enabled);
@@ -429,6 +434,7 @@ internal sealed class MainViewModel : Observable, IDisposable
     /// <summary>The rows selected in the list (Ctrl, Shift, Ctrl+A); the first one is <see cref="SelectedTask"/>.</summary>
     public void Select(IReadOnlyList<TaskRow> rows)
     {
+        bool wasSingle = _selection.Count == 1;
         _selection = rows;
         if (rows.Count == 0)
         {
@@ -437,6 +443,11 @@ internal sealed class MainViewModel : Observable, IDisposable
         else if (_selected is null || !rows.Contains(_selected))
         {
             SelectedTask = rows[0];
+        }
+        else if (wasSingle != (rows.Count == 1) && SelectedDefinition?.Sources is [{ Kind: SourceKinds.Ssh }])
+        {
+            // Ctrl+selection can keep the same lead row, but migration and retry act on one task only.
+            ShowCardOf();
         }
 
         ShowCommands();
@@ -508,7 +519,7 @@ internal sealed class MainViewModel : Observable, IDisposable
     private void ShowCommands()
     {
         foreach (string name in (string[])[nameof(IsConnected), nameof(CanOpenSettings), nameof(CanEdit), nameof(CanImportTasks), nameof(CanExportTasks), nameof(ShowAdminsOnly), nameof(CanEditOne), nameof(CanDelete),
-            nameof(CanToggle), nameof(ToggleOn), nameof(ToggleText), nameof(ToggleIcon), nameof(CanTest), nameof(CanRun), nameof(CanStop), nameof(CanPause),
+            nameof(CanPlanApplication), nameof(CanClone), nameof(CanToggle), nameof(ToggleOn), nameof(ToggleText), nameof(ToggleIcon), nameof(CanTest), nameof(CanRun), nameof(CanStop), nameof(CanPause),
             nameof(IsPaused), nameof(PauseText), nameof(PauseIcon), nameof(CanRestore)])
         {
             Changed(name);
@@ -742,15 +753,32 @@ internal sealed class MainViewModel : Observable, IDisposable
         }
 
         var state = snapshot.States.FirstOrDefault(s => Describe.SameId(s.TaskId, task.Id));
-        var rows = new List<CardRow> { new(Strings.CardSources, Describe.Sources(task)) };
-        if (TaskRow.ShowsSourceVolume && task.Sources.Count > 0)
+        var rows = new List<CardRow>();
+        if (task.Application is { } application)
         {
-            rows.Add(new(null, Strings.Format(DesktopStrings.CardSourceVolume, _selected!.VolumeCardText)));
+            // The local service holds the actual sources. The public task intentionally has empty lists.
+            rows.Add(new(Strings.CardSources, Strings.Format(DesktopStrings.ApplicationProfile, application.Kind)));
+            if (ApplicationPolicy.RequiresManualApproval(application))
+            {
+                rows.Add(new(null, DesktopStrings.ApplicationManual, Accent: true));
+            }
         }
-
-        if (Describe.Databases(task) is { } databases)
+        else
         {
-            rows.Add(new(Strings.CardDatabases, databases));
+            rows.Add(new(Strings.CardSources, Describe.Sources(task)));
+            if (task.Sources is [{ Kind: SourceKinds.Ssh } remote])
+            {
+                rows.Add(new(null, remote.SnapshotGrantId is null ? DesktopStrings.SnapshotLive : DesktopStrings.SnapshotRequired));
+            }
+            else if (TaskRow.ShowsSourceVolume && task.Sources.Count > 0)
+            {
+                rows.Add(new(null, Strings.Format(DesktopStrings.CardSourceVolume, _selected!.VolumeCardText)));
+            }
+
+            if (Describe.Databases(task) is { } databases)
+            {
+                rows.Add(new(Strings.CardDatabases, databases));
+            }
         }
 
         rows.Add(new(Strings.CardDestinations, task.Destinations.Count == 0 ? Strings.CardNone
@@ -805,12 +833,17 @@ internal sealed class MainViewModel : Observable, IDisposable
             ? Strings.Format(Strings.CardFailedRun, Describe.Time(last.StartedAt), Words.Status(status), last.ErrorMessage ?? string.Empty).TrimEnd(' ', ':', '—')
             : null;
 
+        bool helperAdmin = !_demo && CanEditOne && _monitor.Status.Hello?.IsAdmin == true
+            && task.Sources is [{ Kind: SourceKinds.Ssh }] && _selected!.State is not (RowState.Running or RowState.Queued);
         Card = new CardModel
         {
             TaskId = task.Id,
             Name = task.Name,
             Subtitle = Strings.Format(Strings.CardSubtitle, Words.BackupType(task.BackupType), task.Enabled ? Strings.CardEnabled : Strings.CardDisabled),
             Error = _selected!.State == RowState.Running ? null : error,
+            CanMigrateSnapshot = helperAdmin && task.Sources[0].SnapshotGrantId is null,
+            CanReviewSnapshot = helperAdmin && task.Sources[0].SnapshotGrantId is not null && state?.LastRun?.Status == RunStatuses.Error,
+            CanReviewApplication = task.Application is not null && CanEditOne,
             PathCheck = ShowsTaskTest ? state?.SourceVolume?.PathCheck : null,
             IsMirror = task.BackupType == BackupTypes.Mirror,
             UsesArchive = task.BackupType != BackupTypes.Mirror && task.Archive.Format is ArchiveFormats.Zip or ArchiveFormats.SevenZip,

@@ -95,6 +95,9 @@ public abstract class CloudStore : RemoteStore
     /// <summary>The name of the account as the service tells it (its address or login), for the stored account.</summary>
     public abstract string AccountName();
 
+    /// <summary>Stable provider identifier, if supplied with the last identity lookup. Never a display name.</summary>
+    public string? AccountSubject { get; protected set; }
+
     public override Stream OpenRead(string path)
     {
         long length = GetFileSize(path);

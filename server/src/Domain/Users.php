@@ -8,7 +8,7 @@ use Custos\Infra\Db;
 use Custos\Infra\Time;
 
 /**
- * Site users. There are no roles: every user is an administrator (section 4).
+ * Every site user is an administrator. New workspace operations have separate opt-in permissions.
  */
 final class Users
 {
@@ -72,16 +72,27 @@ final class Users
             'INSERT INTO users (login, password_hash, created_at) VALUES (?, ?, ?)',
             [$login, self::hash($password), Time::now()]
         );
-        return $this->db->lastInsertId();
+        $id = $this->db->lastInsertId();
+        // Never promote the next account if the original administrator is missing or disabled.
+        if ($id === 1) {
+            $this->db->exec('UPDATE users SET workspace_owner = 1 WHERE id = 1');
+        }
+        return $id;
     }
 
     /** @throws \InvalidArgumentException with a language key */
-    public function setPassword(int $id, string $password): void
+    public function setPassword(int $id, string $password, bool $reset = false): void
     {
         if (mb_strlen($password) < self::MIN_PASSWORD) {
             throw new \InvalidArgumentException('users.error.password');
         }
-        $this->db->exec('UPDATE users SET password_hash = ? WHERE id = ?', [self::hash($password), $id]);
+        $hash = self::hash($password);
+        $this->db->transaction(function () use ($id, $hash, $reset) {
+            $this->db->exec('UPDATE users SET password_hash = ?, auth_epoch = auth_epoch + 1 WHERE id = ?', [$hash, $id]);
+            if ($reset) {
+                Workspace::revokeUser($this->db, $id);
+            }
+        });
     }
 
     /** Interface language (null = the site default), theme and colour scheme of a user (7, profile). */
@@ -92,7 +103,12 @@ final class Users
 
     public function setDisabled(int $id, bool $disabled): void
     {
-        $this->db->exec('UPDATE users SET disabled = ? WHERE id = ?', [(int) $disabled, $id]);
+        $this->db->transaction(function () use ($id, $disabled) {
+            $this->db->exec('UPDATE users SET disabled = ?, auth_epoch = auth_epoch + 1 WHERE id = ?', [(int) $disabled, $id]);
+            if ($disabled) {
+                Workspace::revokeUser($this->db, $id);
+            }
+        });
     }
 
     /**

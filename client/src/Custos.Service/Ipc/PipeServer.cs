@@ -5,6 +5,10 @@ using Custos.Core;
 using Custos.Core.Agent;
 using Custos.Core.Ipc;
 using Custos.Service.Agent;
+#if CUSTOS_LINUX
+using Custos.Linux.Analysis;
+using Custos.Linux.Profiles;
+#endif
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 
@@ -34,6 +38,15 @@ internal sealed class PipeServer(ServiceInfo info, AgentService agent, AgentEven
     // Restoring writes anywhere as SYSTEM: only administrators, even when everybody may edit tasks (section 4).
     private static readonly HashSet<string> AdminOnlyMethods =
     [
+#if CUSTOS_LINUX
+        AgentService.ServiceSettingsMethod,
+        AnalysisRequest.Method,
+        ApplicationRequest.Method,
+        ApplicationWizardRequest.Method,
+        ApplicationPresetRequest.Method,
+        ProfileRequest.Method,
+#endif
+        PipeProtocol.Methods.HelperWorkspace,
         PipeProtocol.Methods.RestoreList,
         PipeProtocol.Methods.RestoreStart,
         PipeProtocol.Methods.RestoreStatus,
@@ -394,6 +407,11 @@ internal sealed class PipeServer(ServiceInfo info, AgentService agent, AgentEven
                     : method is PipeProtocol.Methods.SettingsSave or PipeProtocol.Methods.CredentialSave or PipeProtocol.Methods.CredentialDelete
                         or PipeProtocol.Methods.RemoteCreateKey ? Messages.NotAllowed
 #endif
+#if CUSTOS_LINUX
+                    : method is AnalysisRequest.Method or ApplicationRequest.Method or ApplicationWizardRequest.Method or ApplicationPresetRequest.Method
+                        or ProfileRequest.Method or AgentService.ServiceSettingsMethod ? Messages.NotAllowed
+#endif
+                    : method == PipeProtocol.Methods.HelperWorkspace ? Messages.NotAllowed
                     : AdminOnlyMethods.Contains(method) ? Messages.RestoreNotAllowed
                     : Messages.NotAllowed;
                 response = PipeMessage.Failure(requestId, PipeProtocol.Errors.Forbidden, refusal);
@@ -406,6 +424,25 @@ internal sealed class PipeServer(ServiceInfo info, AgentService agent, AgentEven
             {
                 response = method switch
                 {
+#if CUSTOS_LINUX
+                    AgentService.ServiceSettingsMethod => Ok(requestId, agent.ChangeServiceSettings(
+                        request.GetData(Custos.Core.Json.ConfigJsonContext.Default.JsonElement), identity.User)),
+                    ProfileRequest.Method => PipeMessage.Success(requestId,
+                        await agent.ProfilesAsync(request.GetData(ProfileJson.Default.ProfileRequest), connection.Closing).ConfigureAwait(false),
+                        ProfileJson.Default.ProfileResponse),
+                    ApplicationPresetRequest.Method => PipeMessage.Success(requestId,
+                        await agent.ApplicationPresetAsync(request.GetData(ApplicationPresetJson.Default.ApplicationPresetRequest), connection.Closing).ConfigureAwait(false),
+                        ApplicationPresetJson.Default.ApplicationPresetResult),
+                    ApplicationWizardRequest.Method => PipeMessage.Success(requestId,
+                        await agent.ApplicationWizardAsync(request.GetData(ApplicationWizardJson.Default.ApplicationWizardRequest), identity.User, connection.Closing).ConfigureAwait(false),
+                        ApplicationWizardJson.Default.ApplicationWizardResult),
+                    ApplicationRequest.Method => PipeMessage.Success(requestId,
+                        await agent.ApplicationAsync(request.GetData(ApplicationJson.Default.ApplicationRequest), identity.User, connection.Closing).ConfigureAwait(false),
+                        ApplicationJson.Default.ApplicationResponse),
+                    AnalysisRequest.Method => PipeMessage.Success(requestId,
+                        await agent.AnalyzeAsync(request.GetData(AnalysisJson.Default.AnalysisRequest), connection.Closing).ConfigureAwait(false),
+                        AnalysisJson.Default.AnalysisReport),
+#endif
                     // These wait for GitHub (and the update for a download), so they do not block a thread meanwhile.
                     PipeProtocol.Methods.SevenZipCheck => PipeMessage.Success(requestId,
                         await agent.CheckSevenZipAsync(connection.Closing).ConfigureAwait(false), IpcJsonContext.Default.SevenZipCheckResult),
@@ -468,11 +505,11 @@ internal sealed class PipeServer(ServiceInfo info, AgentService agent, AgentEven
             PipeProtocol.Methods.HistoryGet =>
                 PipeMessage.Success(id, agent.GetHistory(request.GetData(json.HistoryRequest)), json.HistoryResult),
             PipeProtocol.Methods.RunLog =>
-                PipeMessage.Success(id, agent.ReadRunLog(request.GetData(json.RunLogRequest)), json.RunLogResult),
+                PipeMessage.Success(id, agent.ReadRunLog(request.GetData(json.RunLogRequest), identity.IsAdmin), json.RunLogResult),
             PipeProtocol.Methods.TaskTest =>
                 Ok(id, agent.QueueTaskTest(request.GetData(json.TaskRequest).TaskId)),
             PipeProtocol.Methods.TaskRun =>
-                Ok(id, agent.RunTask(request.GetData(json.TaskRequest).TaskId, user)),
+                Ok(id, agent.RunTask(request.GetData(json.TaskRequest), user, identity.IsAdmin)),
             PipeProtocol.Methods.RunAll =>
                 Ok(id, agent.RunAll(user)),
             PipeProtocol.Methods.RunStop =>
@@ -486,7 +523,8 @@ internal sealed class PipeServer(ServiceInfo info, AgentService agent, AgentEven
             PipeProtocol.Methods.TaskSave =>
                 PipeMessage.Success(id, new TaskSaveResult { Task = agent.SaveTask(request.GetData(json.TaskSaveRequest), user, identity.Sid) }, json.TaskSaveResult),
             PipeProtocol.Methods.TaskDelete =>
-                Ok(id, agent.DeleteTask(request.GetData(json.TaskRequest).TaskId, user)),
+                Ok(id, agent.DeleteTask(request.GetData(json.TaskRequest).TaskId, user,
+                    allowApplication: identity.IsAdmin, allowWorkspaceDatabase: identity.IsAdmin)),
             PipeProtocol.Methods.TasksImport =>
                 Ok(id, Import(identity, request.GetData(json.TasksImportRequest))),
             PipeProtocol.Methods.TasksEnable =>
@@ -505,6 +543,10 @@ internal sealed class PipeServer(ServiceInfo info, AgentService agent, AgentEven
                 PipeMessage.Success(id, agent.TestDatabase(request.GetData(json.DbTestRequest), identity.Sid), json.DbTestResult),
             PipeProtocol.Methods.RemoteCreateKey =>
                 PipeMessage.Success(id, new CredentialSaveResult { Credential = agent.CreateSshKey(request.GetData(json.RemoteKeyRequest), user) }, json.CredentialSaveResult),
+#if !CUSTOS_LEGACY
+            PipeProtocol.Methods.HelperWorkspace =>
+                PipeMessage.Success(id, agent.HandleLocalHelper(request.GetData(json.HelperRequest), user, identity.Sid), json.HelperResult),
+#endif
             PipeProtocol.Methods.RemoteTest =>
                 PipeMessage.Success(id, agent.TestRemote(request.GetData(json.RemoteTestRequest)), json.RemoteTestResult),
             PipeProtocol.Methods.SettingsSave =>
@@ -581,7 +623,8 @@ internal sealed class PipeServer(ServiceInfo info, AgentService agent, AgentEven
     }
 
     private PipeMessage ServerConnect(long id, ServerConnectRequest request, string user) =>
-        Ok(id, agent.ConnectServer(request.ServerUrl, request.Code, user));
+        Ok(id, agent.ConnectServer(request.ServerUrl, request.Code, user, request.WorkspaceRoots, request.WorkspaceHelper,
+            request.WorkspaceDatabase, request.WorkspaceApplications, request.ApplicationRoots, request.WorkspaceCloud, request.WorkspaceSftpTasks));
 
     private static PipeMessage Ok(long id, OkResult result) => PipeMessage.Success(id, result, IpcJsonContext.Default.OkResult);
 

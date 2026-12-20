@@ -67,13 +67,13 @@ public sealed class CloudAuthorization
         RedirectUri = redirectUri;
         _verifier = Base64Url(RandomNumberGenerator.GetBytes(48));
         State = Base64Url(RandomNumberGenerator.GetBytes(24));
-        string challenge = Base64Url(SHA256.HashData(Encoding.ASCII.GetBytes(_verifier)));
+        Challenge = Base64Url(SHA256.HashData(Encoding.ASCII.GetBytes(_verifier)));
         var query = new List<KeyValuePair<string, string>>
         {
             new("response_type", "code"),
             new("client_id", app.ClientId),
             new("state", State),
-            new("code_challenge", challenge),
+            new("code_challenge", Challenge),
             new("code_challenge_method", "S256"),
         };
         if (!string.IsNullOrEmpty(redirectUri))
@@ -99,6 +99,9 @@ public sealed class CloudAuthorization
 
     /// <summary>Ties the answer to this sign-in.</summary>
     public string State { get; }
+
+    /// <summary>Public S256 challenge. The verifier stays in the agent process.</summary>
+    public string Challenge { get; }
 
     /// <summary>The page to open in the browser.</summary>
     public string Url { get; }
@@ -194,7 +197,10 @@ public sealed class CloudAuthorization
 /// <summary>The token endpoint of a service.</summary>
 internal static class OAuthClient
 {
-    private static readonly HttpClient Shared = new(new SocketsHttpHandler { ConnectTimeout = TimeSpan.FromSeconds(30), UseCookies = false })
+    private static readonly HttpClient Shared = new(new SocketsHttpHandler
+    {
+        ConnectTimeout = TimeSpan.FromSeconds(30), UseCookies = false, AllowAutoRedirect = false,
+    })
     {
         Timeout = TimeSpan.FromSeconds(60),
     };

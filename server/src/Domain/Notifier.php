@@ -200,7 +200,8 @@ final class Notifier
         if ($p['kind'] === 'error') {
             return $p['message'] === null
                 ? $this->lang->get('notify.error.no_message', ['task' => $task])
-                : $this->lang->get('notify.error', ['task' => $task, 'message' => $p['message']]);
+                : $this->lang->get('notify.error', ['task' => $task, 'message' =>
+                    ($key = WorkspaceDatabase::messageKey($p['message'])) ? $this->lang->get($key) : $p['message']]);
         }
         $time = self::localTime((string) $p['first_slot_at'], (string) ($p['time_zone'] ?? 'UTC'));
         return $this->lang->get($p['slot_kind'] === 'interval' ? 'notify.missed.interval' : 'notify.missed', ['task' => $task, 'time' => $time]);

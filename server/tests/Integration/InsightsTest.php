@@ -6,6 +6,7 @@ namespace Custos\Tests\Integration;
 
 use Custos\App;
 use Custos\Cron;
+use Custos\Domain\DashboardFleet;
 use Custos\Domain\RegistrationKey;
 use Custos\Domain\Storage;
 use Custos\Http\Request;
@@ -206,6 +207,41 @@ final class InsightsTest extends TestCase
         $this->assertStringNotContainsString('PC-01', $board);
     }
 
+    public function testFleetCountsMachinesAndKeepsTheLastCopyAfterFailure(): void
+    {
+        $now = time();
+        $this->finishedRun('success', $now - 900);
+        $this->finishedRun('warning', $now - 700);
+        $this->finishedRun('error', $now - 500);
+        $this->db()->exec('UPDATE agents SET last_heartbeat_at = ? WHERE id = ?', [Time::db($now - 3600), $this->agentId]);
+
+        $fleet = new DashboardFleet($this->app->board());
+        $this->assertSame(['' => 1, 'attention' => 1, 'watch' => 1], $fleet->counts);
+        $row = $fleet->machines[$this->agentId];
+        $this->assertSame(['attention', 'watch'], $row['flags']);
+        $this->assertSame(Time::db($now - 700), $row['last']);
+        $this->assertSame('error', $row['problems'][0]['kind']);
+        $this->db()->exec("UPDATE agents SET status = 'disabled' WHERE id = ?", [$this->agentId]);
+        $this->assertSame([], (new DashboardFleet($this->app->board()))->machines);
+    }
+
+    public function testBellIncludesUnreadErrorsOutsideTheDashboardPreview(): void
+    {
+        $notices = $this->app->notices();
+        $notices->add('command.failed', null, null);
+        $notices->add('site.update_failed', null, null);
+        for ($i = 0; $i < 110; $i++) {
+            $notices->add('site.updated', null, null);
+        }
+        $this->assertSame(['count' => 112, 'error' => true], $notices->bell());
+        $notices->settleKinds(['command.failed']);
+        $this->assertTrue($notices->bell()['error']);
+        $notices->settleKinds(['site.update_failed']);
+        $this->assertSame(['count' => 110, 'error' => false], $notices->bell());
+        $notices->settleKinds(['site.updated']);
+        $this->assertSame(['count' => 0, 'error' => false], $notices->bell());
+    }
+
     public function testHeatMapTakesTheWorstResultOfADay(): void
     {
         $now = time();
@@ -315,6 +351,7 @@ final class InsightsTest extends TestCase
         $this->app->storage()->recalculate($now);
         $summary = $this->app->storage()->summary();
         $this->assertSame($cold, $summary['least']['destination_id']);
+        $this->assertSame('cold-store', $summary['least']['label']);
         $this->assertSame(self::DEST, $summary['soonest']['destination_id']);
         $this->assertNotNull($summary['soonest']['recorded_at']);
 
@@ -410,12 +447,20 @@ final class InsightsTest extends TestCase
         $runId = $this->finishedRun('warning', time() - 60, databases: [
             ['engine' => 'mariadb', 'name' => 'shop', 'bytes' => 123456, 'ok' => true, 'error' => null, 'future' => 'kept'],
             ['engine' => 'postgresql', 'name' => 'crm', 'bytes' => null, 'ok' => false, 'error' => 'connection refused'],
+            ['engine' => 'mssql', 'name' => 'accounting', 'bytes' => 5368709120, 'ok' => true],
+            ['engine' => 'oracle', 'name' => 'SHOP', 'bytes' => 100, 'ok' => true],
+            ['engine' => 'sqlite', 'name' => 'notes.db', 'bytes' => 4096, 'ok' => true],
+            ['engine' => 'mongodb', 'name' => 'posts', 'bytes' => 1024, 'ok' => true],
+            ['engine' => 'firebird', 'name' => 'warehouse', 'ok' => false, 'error' => 'Backup failed'],
         ]);
         $dumps = json_decode((string) $this->db()->value('SELECT db_dumps FROM runs WHERE id = ?', [$runId]), true);
         $this->assertSame('shop', $dumps[0]['name']);
         $this->assertSame('kept', $dumps[0]['future'], 'fields the server does not know yet are kept');
         $this->assertFalse($dumps[1]['ok']);
         $this->assertSame('connection refused', $dumps[1]['error']);
+        $this->assertSame(['mariadb', 'postgresql', 'mssql', 'oracle', 'sqlite', 'mongodb', 'firebird'], array_column($dumps, 'engine'));
+        $this->assertSame(5368709120, $dumps[2]['bytes']);
+        $this->assertFalse($dumps[6]['ok']);
 
         $plain = $this->finishedRun('success', time() - 30);
         $this->assertNull($this->db()->value('SELECT db_dumps FROM runs WHERE id = ?', [$plain]), 'older agents send no databases');

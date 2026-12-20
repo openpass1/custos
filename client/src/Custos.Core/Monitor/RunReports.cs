@@ -33,10 +33,15 @@ public static class RunReports
     }
 
     /// <param name="logFile">The run log; its end goes as <c>log_tail</c>, and the whole of it for a warning or an error.</param>
-    public static RunFinishBody Finish(RunRecord record, BackupResult result, string? logFile)
+    /// <param name="application">Keep local details out of Monitor, even when the task was deleted before completion.</param>
+    public static RunFinishBody Finish(RunRecord record, BackupResult result, string? logFile, bool application = false)
     {
         ArgumentNullException.ThrowIfNull(record);
         ArgumentNullException.ThrowIfNull(result);
+        if (application)
+        {
+            logFile = null;
+        }
         string status = record.Status ?? RunStatuses.Error;
         var verify = record.Verify ?? result.Verify.ToRecord();
         return new RunFinishBody
@@ -51,16 +56,16 @@ public static class RunReports
             BytesWritten = record.BytesWritten,
             Errors = record.Errors,
             Warnings = record.Warnings,
-            ErrorMessage = record.ErrorMessage,
+            ErrorMessage = application ? null : record.ErrorMessage,
             Destinations =
             [
                 .. record.Destinations.Select(d => new FinishDestination
                 {
                     DestinationId = d.DestinationId,
                     Status = d.Status,
-                    SetName = d.SetName,
+                    SetName = application ? null : d.SetName,
                     Bytes = d.Bytes,
-                    Error = d.Error,
+                    Error = application ? null : d.Error,
                 }),
             ],
             Verify = verify is null ? new FinishVerify() : new FinishVerify
@@ -69,17 +74,108 @@ public static class RunReports
                 Ok = verify.Ok,
                 Scope = verify.Scope,
                 SetsChecked = verify.SetsChecked,
-                FailedSets = verify.FailedSets,
+                FailedSets = application ? [] : verify.FailedSets,
             },
             Retention = new FinishRetention { DeletedSets = result.DeletedSets },
-            Databases = record.Databases.Count == 0 ? null
+            Databases = application || record.Databases.Count == 0 ? null
                 : [.. record.Databases.Select(d => new FinishDatabase { Engine = d.Engine, Name = d.Name, Bytes = d.Bytes, Ok = d.Ok, Error = d.Error })],
-            Remote = record.Remote is { } remote
+            Remote = !application && record.Remote is { } remote
                 ? new FinishRemote { HelperVersion = remote.HelperVersion, ServerFreeBytes = remote.ServerFreeBytes, FilesChanged = remote.FilesChanged, FilesDeleted = remote.FilesDeleted }
                 : null,
             LogTail = logFile is null ? null : Tail(logFile, TailLines),
             LogGzB64 = logFile is not null && status is RunStatuses.Warning or RunStatuses.Error ? Pack(logFile) : null,
         };
+    }
+
+    /// <summary>Helper 2.0 reports expose counters and a bounded reason. Never forward a server
+    /// response, exception text, local paths or the log, even when a message starts with a known reason.</summary>
+    public static RunFinishBody FinishHelper(RunRecord record, BackupResult result)
+    {
+        ArgumentNullException.ThrowIfNull(record);
+        var report = Finish(record, result, null, application: true);
+        report.Destinations.Clear();
+        if (report.Status == RunStatuses.Success || report.Status == RunStatuses.Aborted && record.ErrorMessage is null)
+        {
+            return report;
+        }
+
+        report.ErrorMessage = SafeHelperReason(record.ErrorMessage) ?? Messages.HelperCheckLog;
+        return report;
+    }
+
+    public static string? SafeHelperReason(string? reason)
+    {
+        if (reason is null)
+        {
+            return null;
+        }
+        // Resolve resources in the active language, without placeholders or string interpolation.
+        string[] reasons =
+        [
+            Messages.SnapshotRequired, Messages.SnapshotReviewRequired, Messages.SnapshotReviewChanged,
+            Messages.SnapshotHistory, Messages.SnapshotReplayFailed, Messages.SnapshotIsolation,
+            Messages.SnapshotConnect, Messages.SnapshotHostKey, Messages.SnapshotRefused, Messages.SnapshotPolicy,
+            Messages.SnapshotChanged, Messages.SnapshotUnsupported, Messages.SnapshotNoSpace, Messages.SnapshotNativeNoSpace,
+            Messages.SnapshotCreation, Messages.SnapshotLvmLost, Messages.SnapshotCleanup, Messages.SnapshotRead,
+            Messages.SnapshotInterrupted, Messages.SnapshotTransfer, Messages.SnapshotTimeout, Messages.SnapshotUnsafe,
+            Messages.SnapshotMixedVolumes, Messages.SnapshotDatabaseFailed, Messages.SnapshotSqliteFailed,
+            Messages.SnapshotSqliteNoSpace, Messages.SnapshotSqliteUnavailable, Messages.HelperDestinationFull,
+            Messages.SnapshotUnconfirmed, Messages.SnapshotDeadline, Messages.SnapshotLimit, Messages.SnapshotInvalid,
+        ];
+        return Array.Find(reasons, text => text == reason) ?? Messages.HelperCheckLog;
+    }
+
+    // History and progress also reach other local sessions. Keep useful, fixed client
+    // diagnostics without copying an exception that could contain a SQLite path.
+    internal static string? SafeSqliteReason(string? reason, bool outOfSpace = false)
+    {
+        if (reason is null || reason == Messages.ServiceStopping || reason == Messages.RunAborted
+            || reason == Messages.DumpNotTaken || reason == Messages.ArchivePasswordNotSet
+            || reason == Messages.SevenZipEncodingMemory || reason == Messages.CopyIncomplete)
+        {
+            return reason;
+        }
+
+        string? safe = SafeHelperReason(reason);
+        return outOfSpace && safe == Messages.HelperCheckLog ? Messages.HelperDestinationFull : safe;
+    }
+
+    /// <summary>Machine status is visible beyond the operator who may list databases.
+    /// Keep a position in the selected list and statistics, without names, paths, SQL or stderr.</summary>
+    public static RunFinishBody FinishWorkspaceDatabase(RunRecord record, BackupResult result, TaskDefinition task)
+    {
+        ArgumentNullException.ThrowIfNull(record);
+        ArgumentNullException.ThrowIfNull(task);
+        var report = Finish(record, result, null, application: true);
+        if (task.DbServers is [var server] && DbEngines.IsSqlDump(server.Engine))
+        {
+            var databases = new List<FinishDatabase>();
+            foreach (var dump in record.Databases)
+            {
+                int index = server.Include.FindIndex(name => name == dump.Name);
+                if (dump.Engine == server.Engine && index is >= 0 and < 64)
+                {
+                    databases.Add(new FinishDatabase
+                    {
+                        Engine = server.Engine, Name = FormattableString.Invariant($"#{index + 1}"), Bytes = dump.Bytes, Ok = dump.Ok,
+                    });
+                }
+            }
+            report.Databases = databases.Count == 0 ? null : databases;
+        }
+        foreach (var target in report.Destinations)
+        {
+            int index = task.Destinations.FindIndex(d => d.Id == target.DestinationId);
+            target.SetName = index is >= 0 and < 4 ? FormattableString.Invariant($"#{index + 1}") : null;
+        }
+        if (report.Status is RunStatuses.Warning or RunStatuses.Error)
+        {
+            report.ErrorMessage = record.ErrorMessage == Messages.WorkspaceDbPermission ? "workspace_database:permission"
+                : record.ErrorMessage == Messages.WorkspaceDbStorage ? "workspace_database:storage"
+                : record.ErrorMessage == Messages.WorkspaceDbSource ? "workspace_database:source"
+                : "workspace_database:failed";
+        }
+        return report;
     }
 
     /// <summary>The last lines of a text file, or null if it cannot be read.</summary>

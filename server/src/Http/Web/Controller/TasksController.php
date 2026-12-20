@@ -5,10 +5,12 @@ declare(strict_types=1);
 namespace Custos\Http\Web\Controller;
 
 use Custos\Domain\Agents;
+use Custos\Domain\ApplicationTasks;
 use Custos\Domain\Commands;
 use Custos\Domain\TaskDiff;
 use Custos\Domain\TaskEdits;
 use Custos\Domain\TaskForm;
+use Custos\Domain\Workspace;
 use Custos\Http\Response;
 use Custos\Http\Web\Controller;
 use Custos\Infra\Time;
@@ -27,8 +29,8 @@ final class TasksController extends Controller
     public const LIST_GROUPS = ['bad', 'warning', 'running', 'other', 'ok', 'disabled'];
 
     /** Commands of the task page and what they need: an edit is refused by an agent that does not allow remote edits. */
-    private const COMMANDS = ['run' => 'task.run', 'stop' => 'task.stop', 'pause' => 'task.pause', 'resume' => 'task.resume',
-                              'enable' => 'task.enable', 'disable' => 'task.disable', 'delete' => 'task.delete'];
+    private const COMMANDS = ['test' => 'task.test', 'run' => 'task.run', 'stop' => 'task.stop', 'pause' => 'task.pause', 'resume' => 'task.resume',
+                              'enable' => 'task.enable', 'disable' => 'task.disable', 'delete' => 'task.delete', 'analyze' => ApplicationTasks::ANALYZE];
 
     /**
      * All tasks of all machines in one list (the "Tasks" tile of the dashboard), in the same groups as the tile: errors
@@ -56,6 +58,7 @@ final class TasksController extends Controller
             <=> [$rank[$b['group']], mb_strtolower($b['agent']['name']), mb_strtolower($b['name'])]);
         return $this->render('tasks/index', [
             'section' => 'agents',
+            'agents' => $board->agents,
             'tasks' => $rows,
             'counts' => $counts,
             'hasAgents' => $board->agents !== [],
@@ -105,12 +108,23 @@ final class TasksController extends Controller
                             'problems' => [], 'offline_slots' => [], 'queued' => false, 'watched' => false];
         }
         $chart = $this->app->analytics()->taskChart($agentId, $taskId, time());
+        $workspace = new Workspace($db);
+        $application = isset($task['def']['application'], $agent['workspace']);
+        $sftp = in_array('sftp', array_column((array) ($task['def']['destinations'] ?? []), 'kind'), true);
+        $access = Workspace::protectedTask($task) || $application || $sftp ? $workspace->access($agent, (int) $this->user()['id']) : null;
         return $this->render('tasks/show', [
             'section' => 'agents',
             'agent' => $agent,
             'task' => $task,
             'chart' => $chart,
-            'scripts' => count($chart) >= 2 ? ['vendor/chart.umd.min.js'] : [],
+            'workspace' => $access,
+            'databasePlan' => Workspace::databaseTask($task)
+                ? $workspace->databasePlan($agentId, $taskId, (int) $this->user()['id'], $access) : null,
+            'applicationPlan' => $application
+                ? $workspace->applicationPlan($agentId, $taskId, (int) $this->user()['id'], $access) : null,
+            'siblings' => $board->tasksOf($agentId),
+            // The second run can arrive while the task page is open.
+            'scripts' => ['vendor/chart.umd.min.js'],
             'problems' => $db->all(
                 'SELECT * FROM problems WHERE agent_id = ? AND task_id = ? ORDER BY closed_at IS NULL DESC, opened_at DESC LIMIT 20',
                 [$agentId, $taskId]
@@ -134,23 +148,57 @@ final class TasksController extends Controller
         ], $task['name'] . ' · ' . Agents::name($agent));
     }
 
-    /** Run, stop, pause, resume, enable, disable or delete: a command to the agent (A.4). */
+    /** Run, stop, pause, resume, enable, disable, delete or recheck: a command to the agent (A.4). */
     public function command(string $agentId, string $taskId, string $action): Response
     {
         [$agent, $task] = $this->load($agentId, $taskId);
         if ($agent === null || $task === null) {
             return $this->notFound();
         }
+        if (\Custos\Domain\Workspace::protectedTask($task)) {
+            return Response::text($this->t('workspace.denied'), 403);
+        }
         $kind = self::COMMANDS[$action];
-        $back = '/agents/' . $agent['id'] . '/tasks/' . $task['id'];
+        $agentUrl = '/agents/' . $agent['id'];
+        $back = match ($this->post('back')) {
+            'tasks' => '/tasks',
+            'agent' => $agentUrl,
+            default => $agentUrl . '/tasks/' . $task['id'],
+        };
         if ($error = $this->refusal($agent, $kind)) {
             $this->session->flash('error', $error);
             return $this->redirect($back);
         }
-        $this->app->commands()->queue($agent['id'], $kind, ['task_id' => $task['id']], $this->user());
-        $this->audit('command', 'agent', $agent['id'], ['name' => Agents::name($agent), 'command' => $kind, 'task' => $task['name']]);
+        $payload = ['task_id' => $task['id']];
+        if ($kind === 'task.test') {
+            $payload = \Custos\Domain\TaskTests::payload($agent, $task);
+            if ($payload === null || (string) $payload['task_revision'] !== $this->post('task_revision')
+                || array_diff(array_keys($this->request->post), ['_csrf', 'task_revision'])
+                || $this->app->taskEdits()->pending($agent, $task['id']) !== null) {
+                $this->session->flash('error', $this->t('task.test.changed'));
+                return $this->redirect($back);
+            }
+        }
+        if ($kind === ApplicationTasks::ANALYZE
+            || ($kind === 'task.run' && (ApplicationTasks::protectedTask($task) || $this->post('plan_id') !== ''))) {
+            $payload = ApplicationTasks::payload($agent, $task, $kind);
+            if ($payload === null || (string) $payload['task_revision'] !== $this->post('task_revision')
+                || $payload['plan_id'] !== $this->post('plan_id')
+                || array_diff(array_keys($this->request->post), ['_csrf', 'back', 'task_revision', 'plan_id'])) {
+                $this->session->flash('error', $this->t('application.denied'));
+                return $this->redirect($back);
+            }
+        }
+        try {
+            $this->app->commands()->queue($agent['id'], $kind, $payload, $this->user());
+        } catch (\DomainException $e) {
+            $this->session->flash('error', $this->t($e->getMessage()));
+            return $this->redirect($back);
+        }
+        $this->audit('command', 'agent', $agent['id'], ['name' => Agents::name($agent), 'command' => $kind, 'task' => $task['name']]
+            + (isset($payload['plan_id']) ? $payload : []));
         $this->session->flash('info', $this->t('commands.flash.queued', ['command' => $this->t('command.' . $kind), 'task' => $task['name']]));
-        return $this->redirect($action === 'delete' || $this->post('back') === 'agent' ? '/agents/' . $agent['id'] : $back);
+        return $this->redirect($action === 'delete' && $back !== '/tasks' ? $agentUrl : $back);
     }
 
     public function edit(string $agentId, string $taskId): Response
@@ -159,6 +207,10 @@ final class TasksController extends Controller
         $current = $agent === null ? null : $this->app->taskEdits()->current($agent, strtolower($taskId));
         if ($current === null) {
             return $this->notFound();
+        }
+        if (isset($current['task']['application']) || \Custos\Domain\Workspace::protectedDefinition($current['task'])) {
+            $this->session->flash('error', $this->t('application.local'));
+            return $this->redirect('/agents/' . $agent['id'] . '/tasks/' . $current['task']['id']);
         }
         return $this->editor($agent, $current['task'], [], $current['pending'], false);
     }
@@ -171,7 +223,7 @@ final class TasksController extends Controller
         if ($current === null) {
             return $this->notFound();
         }
-        if ($error = $this->refusal($agent, 'task.upsert')) {
+        if ($error = $this->refusal($agent, 'task.upsert', $current['task'])) {
             $this->session->flash('error', $error);
             return $this->redirect('/agents/' . $agent['id'] . '/tasks/' . $taskId . '/edit');
         }
@@ -201,6 +253,10 @@ final class TasksController extends Controller
             if ($current === null) {
                 return $this->notFound();
             }
+            if (isset($current['task']['application']) || \Custos\Domain\Workspace::protectedDefinition($current['task'])) {
+                $this->session->flash('error', $this->t('application.local'));
+                return $this->redirect('/agents/' . $agent['id'] . '/tasks/' . $current['task']['id']);
+            }
             $task = TaskForm::copy($current['task'], $this->t('task_form.copy_name', ['name' => (string) ($current['task']['name'] ?? '')]));
         }
         return $this->editor($agent, $task, [], null, true);
@@ -212,12 +268,12 @@ final class TasksController extends Controller
         if ($agent === null) {
             return $this->notFound();
         }
-        if ($error = $this->refusal($agent, 'task.upsert')) {
+        // The new task travels in the form, so that a copy keeps the fields this editor does not show.
+        $base = self::decodeBase($this->post('_base')) ?? TaskForm::defaults($agent);
+        if ($error = $this->refusal($agent, 'task.upsert', $base)) {
             $this->session->flash('error', $error);
             return $this->redirect('/agents/' . $agent['id']);
         }
-        // The new task travels in the form, so that a copy keeps the fields this editor does not show.
-        $base = self::decodeBase($this->post('_base')) ?? TaskForm::defaults($agent);
         if ($this->app->tasks()->find($agent['id'], (string) $base['id']) !== null) {
             $base['id'] = TaskForm::defaults()['id'];
         }
@@ -250,7 +306,8 @@ final class TasksController extends Controller
             'versions' => $versions,
             'version' => $version,
             'diff' => $version === null || $version['previous'] === null ? null : TaskDiff::compare($version['previous'], $version['task']),
-            'refusal' => $this->refusal($agent, 'task.upsert'),
+            'refusal' => ApplicationTasks::protectedTask($task) ? $this->t('application.local')
+                : $this->refusal($agent, 'task.upsert', $version['task'] ?? []),
         ], $this->t('versions.title', ['name' => $task['name']]));
     }
 
@@ -261,12 +318,15 @@ final class TasksController extends Controller
             return $this->notFound();
         }
         $back = '/agents/' . $agent['id'] . '/tasks/' . $task['id'];
-        if ($error = $this->refusal($agent, 'task.upsert')) {
+        if ($error = $this->refusal($agent, 'task.upsert', json_decode($task['data'], true) ?: [])) {
             $this->session->flash('error', $error);
             return $this->redirect($back . '/versions');
         }
         try {
             $result = $this->app->taskEdits()->restore($agent, $task['id'], (int) $revision, $this->user());
+        } catch (\DomainException $e) {
+            $this->session->flash('error', $this->t($e->getMessage()));
+            return $this->redirect($back . '/versions', ['rev' => $revision]);
         } catch (\InvalidArgumentException) {
             return $this->notFound();
         }
@@ -290,7 +350,7 @@ final class TasksController extends Controller
     }
 
     /** Why a command cannot be sent to this machine now, or null. */
-    private function refusal(array $agent, string $kind): ?string
+    private function refusal(array $agent, string $kind, array $task = []): ?string
     {
         if ($agent['status'] !== 'approved') {
             return $this->t('commands.error.not_approved');
@@ -298,12 +358,15 @@ final class TasksController extends Controller
         if (in_array($kind, Commands::EDITS, true) && TaskEdits::remoteEditOff($agent)) {
             return $this->t('commands.error.remote_edit_off');
         }
+        if (($error = TaskForm::editError($task, $agent['edition'] ?? '')) !== null) {
+            return $this->t($error);
+        }
         return null;
     }
 
     private function editor(array $agent, array $task, array $errors, ?array $pending, bool $isNew, int $status = 200): Response
     {
-        $refusal = $this->refusal($agent, 'task.upsert');
+        $refusal = $this->refusal($agent, 'task.upsert', $task);
         return $this->render('tasks/edit', [
             'section' => 'agents',
             'agent' => $agent,
@@ -311,6 +374,8 @@ final class TasksController extends Controller
             'errors' => $errors,
             'pending' => $pending,
             'isNew' => $isNew,
+            'workspace' => isset($agent['workspace'])
+                ? (new \Custos\Domain\Workspace($this->app->db()))->access($agent, (int) $this->user()['id']) : null,
             'readOnly' => $refusal !== null,
             'refusal' => $refusal,
             'credentials' => TaskEdits::credentials($agent),

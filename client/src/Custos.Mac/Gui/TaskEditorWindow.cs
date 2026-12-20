@@ -8,6 +8,7 @@ using Custos.Core.Archives.SevenZip;
 using Custos.Core.Ipc;
 using Custos.Core.Model;
 using Custos.Core.Text;
+using Custos.Desktop;
 using Custos.Gui;
 using Custos.Service.Platform;
 
@@ -26,6 +27,9 @@ internal sealed class TaskEditorWindow : Window
     private readonly ContentControl _view = new();
     private readonly TextBlock _error = Ui.Error();
     private readonly Button _save;
+    private readonly EditorContext _context;
+    private readonly bool _snapshotTask;
+    private bool _saving;
 
     /// <param name="task">A copy to edit; a new task when <paramref name="isNew"/>.</param>
     public TaskEditorWindow(ServiceMonitor monitor, TaskDefinition task, bool isNew, string? page = null)
@@ -41,7 +45,9 @@ internal sealed class TaskEditorWindow : Window
         WindowStartupLocation = WindowStartupLocation.CenterOwner;
         ScreenFit.Keep(this);
 
-        var context = new EditorContext(this, monitor, task);
+        _snapshotTask = !isNew && task.Sources.Any(s => s.SnapshotGrantId is not null);
+        var context = _context = new EditorContext(this, monitor, task) { IsNew = isNew };
+        Closing += (_, args) => args.Cancel = _saving;
         _pages =
         [
             new BasicPage(context),
@@ -137,6 +143,10 @@ internal sealed class TaskEditorWindow : Window
 
     private async Task SaveAsync()
     {
+        if (_saving)
+        {
+            return;
+        }
         Ui.Show(_error, null);
         foreach (var page in _pages)
         {
@@ -158,19 +168,26 @@ internal sealed class TaskEditorWindow : Window
             return;
         }
 
-        if (_task.Enabled && _task.Destinations.Count == 0)
+        if ((_task.Enabled || _context.HasSnapshotSource) && _task.Destinations.Count == 0)
         {
             Ui.Show(_error, Strings.ErrorNoDestinations);
             return;
         }
 
-        _save.IsEnabled = false;
+        _saving = true;
+        _save.IsEnabled = _view.IsEnabled = false;
         try
         {
-            var result = await _monitor.RequestAsync(PipeProtocol.Methods.TaskSave, new TaskSaveRequest { Task = _task, BaseRevision = _baseRevision },
-                IpcJsonContext.Default.TaskSaveRequest, IpcJsonContext.Default.TaskSaveResult);
-            Saved = result.Task;
-            Close();
+            if (_snapshotTask || _task.Sources.Any(s => s.SnapshotGrantId is not null))
+            {
+                Saved = await SnapshotWorkspace.SaveAsync(_context, _task, _baseRevision);
+            }
+            else
+            {
+                var result = await _monitor.RequestAsync(PipeProtocol.Methods.TaskSave, new TaskSaveRequest { Task = _task, BaseRevision = _baseRevision },
+                    IpcJsonContext.Default.TaskSaveRequest, IpcJsonContext.Default.TaskSaveResult);
+                Saved = result.Task;
+            }
         }
         catch (ServiceUnavailableException ex)
         {
@@ -178,7 +195,13 @@ internal sealed class TaskEditorWindow : Window
         }
         finally
         {
+            _saving = false;
+            _view.IsEnabled = true;
             _save.IsEnabled = _monitor.CanEdit;
+        }
+        if (Saved is not null)
+        {
+            Close();
         }
     }
 }
@@ -187,6 +210,10 @@ internal sealed class TaskEditorWindow : Window
 internal sealed class EditorContext(Window window, ServiceMonitor monitor, TaskDefinition task)
 {
     public Window Window { get; } = window;
+
+    public Window Owner => Window;
+
+    public bool IsNew { get; init; }
 
     public ServiceMonitor Monitor { get; } = monitor;
 
@@ -198,6 +225,21 @@ internal sealed class EditorContext(Window window, ServiceMonitor monitor, TaskD
     public event EventHandler? TypeChanged;
 
     public bool HasRemoteSource { get; set; } = task.Sources.Any(s => s.Kind == SourceKinds.Ssh);
+
+    public bool HasSnapshotSource { get; private set; } = task.Sources.Any(s => s.SnapshotGrantId is not null);
+
+    public event EventHandler? SnapshotChanged;
+
+    public void SetSnapshotSource(bool value)
+    {
+        if (value != HasSnapshotSource)
+        {
+            HasSnapshotSource = value;
+            SnapshotChanged?.Invoke(this, EventArgs.Empty);
+        }
+    }
+
+    public Credential? FindCredential(string id) => Credentials.FirstOrDefault(c => Describe.SameId(c.Id, id));
 
     public string ArchiveFormat { get; set; } = task.Archive.Format;
 
@@ -333,6 +375,8 @@ internal sealed class BasicPage : EditorPage
             _forceSection,
             Ui.Heading(Strings.EditorComment),
             _comment);
+        context.SnapshotChanged += (_, _) => UpdateSnapshot();
+        UpdateSnapshot();
         ShowRows();
     }
 
@@ -343,6 +387,18 @@ internal sealed class BasicPage : EditorPage
     public override Control View { get; }
 
     public override string? Check() => string.IsNullOrWhiteSpace(_name.Text) ? Strings.ErrorNameRequired : null;
+
+    private void UpdateSnapshot()
+    {
+        foreach (var type in _types.Skip(1))
+        {
+            type.IsEnabled = !Context.HasSnapshotSource;
+        }
+        if (Context.HasSnapshotSource)
+        {
+            _types[0].IsChecked = true;
+        }
+    }
 
     public override void Save(TaskDefinition task)
     {
@@ -378,6 +434,11 @@ internal sealed class SourcesPage : EditorPage
     private readonly TextBox _exclude;
     private readonly TextBox _excludeDirs;
     private readonly CheckBox _skipHidden;
+    private readonly Button _addSnapshot;
+    private readonly Button _remove;
+    private readonly StackPanel _local;
+    private readonly StackPanel _filters;
+    private readonly TextBlock _snapshotNote = Ui.Note(DesktopStrings.SnapshotRules);
     private bool _filling;
 
     public SourcesPage(EditorContext context)
@@ -408,13 +469,16 @@ internal sealed class SourcesPage : EditorPage
         var addNetwork = Ui.Tonal("lan", MacStrings.SourceAddNetwork, () => { });
         addNetwork.OnClick(AddNetworkAsync);
         var edit = Ui.Text(Strings.ButtonEdit, () => { });
-        edit.OnClick(EditAsync);
-        var remove = Ui.Text(Strings.ButtonRemove, Remove);
+        edit.OnClick(EditAsync, ex => Safe.Run(() => Dialogs.Show(Context.Window, ex.Message)));
+        _remove = Ui.Text(Strings.ButtonRemove, Remove);
+        _local = Ui.Horizontal(add, addFile, addNetwork);
+        _addSnapshot = Ui.Tonal("lan", DesktopStrings.SnapshotAdd, () => { });
+        _addSnapshot.OnClick(SnapshotAsync, ex => Safe.Run(() => Dialogs.Show(Context.Window, ex.Message)));
 
         var notes = new StackPanel();
-        if (_sources.Any(s => s.Kind == SourceKinds.Ssh))
+        if (_sources.Any(s => s.Kind == SourceKinds.Ssh && s.SnapshotGrantId is null))
         {
-            notes.Children.Add(Ui.Note(MacStrings.SourceRemoteKept));
+            notes.Children.Add(Ui.Note(DesktopStrings.SnapshotLive + Environment.NewLine + MacStrings.SourceRemoteKept));
         }
 
         if (task.DbServers.Count > 0)
@@ -422,18 +486,22 @@ internal sealed class SourcesPage : EditorPage
             notes.Children.Add(Ui.Note(Strings.Format(MacStrings.DatabasesKept, task.DbServers.Count)));
         }
 
-        View = Ui.Page(
-            Ui.Title(Strings.PageSources),
-            Ui.Note(MacStrings.SourcesNote),
-            _list,
-            Ui.Horizontal(add, addFile, addNetwork, edit, remove),
-            _recursive,
-            notes,
+        _filters = Ui.Stack(
             Ui.Heading(MacStrings.FiltersHeading),
             Ui.Row(MacStrings.FilterInclude, _include, MacStrings.FilterIncludeNote),
             Ui.Row(MacStrings.FilterExclude, _exclude, MacStrings.FilterExcludeNote),
             Ui.Row(MacStrings.FilterExcludeDirs, _excludeDirs, MacStrings.FilterExcludeDirsNote),
             Ui.Row(string.Empty, _skipHidden));
+        View = Ui.Page(
+            Ui.Title(Strings.PageSources),
+            Ui.Note(MacStrings.SourcesNote),
+            _list,
+            Ui.Actions(_local, edit, _remove),
+            _addSnapshot,
+            _snapshotNote,
+            _recursive,
+            notes,
+            _filters);
         Fill();
     }
 
@@ -448,6 +516,12 @@ internal sealed class SourcesPage : EditorPage
     public override void Save(TaskDefinition task)
     {
         task.Sources = _sources;
+        if (Context.HasSnapshotSource)
+        {
+            task.Filters = new TaskFilters { Exclude = [], SkipSystem = false, SkipTemp = false };
+            task.ForceFull = new ForceFullOptions();
+            return;
+        }
         task.Filters.Include = Masks(_include);
         task.Filters.Exclude = Masks(_exclude);
         task.Filters.ExcludeDirs = Ui.ReadLines(_excludeDirs);
@@ -476,13 +550,21 @@ internal sealed class SourcesPage : EditorPage
     {
         int index = _list.SelectedIndex;
         Context.HasRemoteSource = _sources.Any(s => s.Kind == SourceKinds.Ssh);
-        _list.ItemsSource = _sources.Select(Describe).ToList();
-        _list.SelectedIndex = Math.Min(index, _sources.Count - 1);
+        Context.SetSnapshotSource(_sources.Any(s => s.SnapshotGrantId is not null));
+        _local.IsEnabled = !Context.HasRemoteSource;
+        _addSnapshot.IsVisible = Context.IsNew;
+        _addSnapshot.IsEnabled = _sources.Count == 0 && Context.Monitor.Status.Hello?.IsAdmin == true;
+        _snapshotNote.IsVisible = Context.HasSnapshotSource;
+        _remove.IsEnabled = !Context.HasSnapshotSource || Context.IsNew;
+        _filters.IsVisible = _recursive.IsVisible = !Context.HasSnapshotSource;
+        _list.ItemsSource = _sources.Select(DescribeSource).ToList();
+        _list.SelectedIndex = Context.HasSnapshotSource ? 0 : Math.Min(index, _sources.Count - 1);
         ShowSelected();
     }
 
-    private static string Describe(TaskSource source) => source.Kind switch
+    private static string DescribeSource(TaskSource source) => source.Kind switch
     {
+        SourceKinds.Ssh when source.SnapshotGrantId is not null => Describe.SnapshotSource(source) + " · " + source.User,
         SourceKinds.Ssh => $"{Strings.Format(MacStrings.SourceLinux, source.Host)}",
         SourceKinds.File => source.Path,
         _ => source.Recursive ? source.Path : Strings.Format(Strings.CardNotRecursive, source.Path),
@@ -539,6 +621,11 @@ internal sealed class SourcesPage : EditorPage
 
     private async Task EditAsync()
     {
+        if (Selected?.SnapshotGrantId is not null)
+        {
+            await SnapshotAsync();
+            return;
+        }
         if (Selected is not { } source || source.Kind == SourceKinds.Ssh)
         {
             return;
@@ -572,9 +659,23 @@ internal sealed class SourcesPage : EditorPage
         Fill();
     }
 
+    private async Task SnapshotAsync()
+    {
+        if (_sources.Count == 0 ? !Context.IsNew : _sources is not [{ SnapshotGrantId: not null }])
+        {
+            return;
+        }
+        if (await SnapshotSourceDialog.OpenAsync(Context.Window, Context.Monitor, _sources.FirstOrDefault()) is { Source: { } source })
+        {
+            _sources.Clear();
+            _sources.Add(source);
+            Fill();
+        }
+    }
+
     private void Remove()
     {
-        if (Selected is { } source)
+        if (Selected is { } source && (Context.IsNew || source.SnapshotGrantId is null))
         {
             _sources.Remove(source);
             Fill();
@@ -684,6 +785,8 @@ internal sealed class AccountPicker
 
 internal sealed class DestinationsPage : EditorPage
 {
+    internal static string KindText(string kind) => DestinationDialog.KindTitle(kind);
+
     private readonly List<TaskDestination> _destinations;
     private readonly ListBox _list = Ui.List(240);
     private readonly CheckBox _shorten;
@@ -717,6 +820,10 @@ internal sealed class DestinationsPage : EditorPage
     public override Control View { get; }
 
     internal void UpdateShortening() => _shortenRow.IsVisible = CanShorten;
+
+    public override string? Check() =>
+        Context.HasSnapshotSource && _destinations.Any(d => Core.Backup.PathVariables.HasVariables(d.Path))
+            ? DesktopStrings.SnapshotDestinationPath : null;
 
     private bool CanShorten => Context.BackupType != BackupTypes.Mirror && !Context.HasRemoteSource
         && Context.ArchiveFormat == ArchiveFormats.None && _destinations.Any(d => DestinationKinds.IsFileSystem(d.Kind));
@@ -998,6 +1105,7 @@ internal sealed class ArchivePage : EditorPage
 
         _encrypt.IsCheckedChanged += (_, _) => ShowRows();
         context.TypeChanged += (_, _) => ShowRows();
+        context.SnapshotChanged += (_, _) => ShowRows();
         _options = Ui.Stack(
             Ui.Row(Strings.ArchiveLevel, _level, Strings.ArchiveLevelHelp),
             _compression,
@@ -1058,6 +1166,16 @@ internal sealed class ArchivePage : EditorPage
         Context.ArchiveFormat = mirror ? ArchiveFormats.None : Format;
         _mirrorNote.IsVisible = mirror;
         _none.IsEnabled = _zip.IsEnabled = _sevenZip.IsEnabled = !mirror;
+        _verifyRuns.IsEnabled = !Context.HasSnapshotSource;
+        if (Context.HasSnapshotSource)
+        {
+            _verifyRuns.Value = 1;
+            _sevenZip.IsEnabled = false;
+            if (Format == ArchiveFormats.SevenZip)
+            {
+                _zip.IsChecked = true;
+            }
+        }
         _options.IsVisible = !mirror && Format != ArchiveFormats.None;
         _split.IsEnabled = Format == ArchiveFormats.SevenZip;
         _encryptNames.IsEnabled = Format == ArchiveFormats.SevenZip && Ui.Read(_encrypt);
@@ -1101,7 +1219,7 @@ internal sealed class ArchivePage : EditorPage
 
         var credential = new Credential
         {
-            Id = _passwordId ?? TaskDefinition.NewId(),
+            Id = Context.HasSnapshotSource ? TaskDefinition.NewId() : _passwordId ?? TaskDefinition.NewId(),
             Kind = CredentialKinds.ArchivePassword,
             User = Strings.Format(Strings.ArchivePasswordName, string.IsNullOrWhiteSpace(Context.Task.Name) ? Strings.ArchivePasswordNewTask : Context.Task.Name),
         };
@@ -1154,6 +1272,7 @@ internal sealed class RetentionPage : EditorPage
         _template = Ui.TextBox(layout.NameTemplate);
         _keepTop = Ui.Check(Strings.KeepTopDir, layout.KeepTopDir);
         context.TypeChanged += (_, _) => ShowRows();
+        context.SnapshotChanged += (_, _) => ShowRows();
         _rules = Ui.Stack(
             _none,
             Ui.Horizontal(_count, _keepFull, new TextBlock { Text = Strings.RetentionCountSuffix }),
@@ -1203,8 +1322,15 @@ internal sealed class RetentionPage : EditorPage
     private void ShowRows()
     {
         bool mirror = Context.BackupType == BackupTypes.Mirror;
-        _mirrorNote.IsVisible = mirror;
+        _mirrorNote.IsVisible = mirror || Context.HasSnapshotSource;
+        _mirrorNote.Text = Context.HasSnapshotSource ? DesktopStrings.SnapshotRules : Strings.RetentionMirrorNote;
         _rules.IsVisible = !mirror;
+        _rules.IsEnabled = !Context.HasSnapshotSource;
+        if (Context.HasSnapshotSource)
+        {
+            _none.IsChecked = true;
+            _separate.IsChecked = true;
+        }
     }
 }
 
@@ -1229,8 +1355,17 @@ internal sealed class EventsPage : EditorPage
             (AfterActions.None, Strings.AfterNone), (AfterActions.Shutdown, Strings.AfterShutdown), (AfterActions.Restart, Strings.AfterRestart),
             (AfterActions.Sleep, Strings.AfterSleep),
         ], events.After == AfterActions.Hibernate ? AfterActions.Sleep : events.After);
+        var snapshotNote = Ui.Note(DesktopStrings.SnapshotNoEvents);
+        void UpdateSnapshot()
+        {
+            snapshotNote.IsVisible = context.HasSnapshotSource;
+            _after.IsEnabled = !context.HasSnapshotSource || Ui.Read(_after) != AfterActions.None;
+        }
+        context.SnapshotChanged += (_, _) => UpdateSnapshot();
+        UpdateSnapshot();
         View = Ui.Page(
             Ui.Title(Strings.PageEvents),
+            snapshotNote,
             Ui.Note(MacStrings.EventsNote),
             Ui.Heading(Strings.EventsPreHeading),
             _preList,
@@ -1253,6 +1388,9 @@ internal sealed class EventsPage : EditorPage
 
     public override Control View { get; }
 
+    public override string? Check() => Context.HasSnapshotSource && (_pre.Count > 0 || _post.Count > 0 || Ui.Read(_after) != AfterActions.None)
+        ? DesktopStrings.SnapshotNoEvents : null;
+
     public override void Save(TaskDefinition task)
     {
         task.Events.Pre = _pre;
@@ -1273,6 +1411,8 @@ internal sealed class EventsPage : EditorPage
     private StackPanel Buttons(List<TaskEvent> events, ListBox list)
     {
         var add = Ui.Tonal("add", Strings.ButtonAdd, () => { });
+        add.IsEnabled = !Context.HasSnapshotSource;
+        Context.SnapshotChanged += (_, _) => add.IsEnabled = !Context.HasSnapshotSource;
         add.OnClick(async () =>
         {
             if (await EditAsync(new TaskEvent(), Strings.EventAddTitle) is { } added)
@@ -1399,16 +1539,27 @@ internal sealed class AdvancedPage : EditorPage
         _logLevel = Ui.Choice([(LogLevels.Inherit, Strings.LogLevelInherit), (LogLevels.Summary, Strings.LogLevelSummary), (LogLevels.Files, Strings.LogLevelFiles)],
             task.LogLevel, 320);
         _priority = Ui.Number(task.Priority, -TaskDefinition.PriorityLimit, TaskDefinition.PriorityLimit);
-        View = Ui.Page(
-            Ui.Title(Strings.PageAdvanced),
-            Ui.Heading(Strings.EditorVss),
+        var local = Ui.Stack(
             _snapshot,
             Ui.Note(MacStrings.SnapshotHelp),
             Ui.Row(MacStrings.SnapshotOnFailure, _onFailure),
             Ui.Heading(Strings.EditorReading),
             Ui.Row(Strings.ReadRetries, _retries, Strings.ReadRetriesHelp, 260),
             _permissions,
-            Ui.Note(MacStrings.KeepPermissionsHelp),
+            Ui.Note(MacStrings.KeepPermissionsHelp));
+        var remote = Ui.Note(DesktopStrings.SnapshotRequired);
+        void UpdateSnapshot()
+        {
+            local.IsVisible = !context.HasSnapshotSource;
+            remote.IsVisible = context.HasSnapshotSource;
+        }
+        context.SnapshotChanged += (_, _) => UpdateSnapshot();
+        UpdateSnapshot();
+        View = Ui.Page(
+            Ui.Title(Strings.PageAdvanced),
+            Ui.Heading(Strings.EditorVss),
+            local,
+            remote,
             Ui.Heading(Strings.EditorLogAndQueue),
             Ui.Row(Strings.LogLevel, _logLevel),
             Ui.Row(Strings.Priority, _priority, Strings.PriorityHelp));

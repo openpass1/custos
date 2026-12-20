@@ -10,6 +10,9 @@ public sealed class TarMember
     /// <summary>The name in the tar, relative ("var/www/site/index.php"), without a trailing "/".</summary>
     public required byte[] Name { get; init; }
 
+    /// <summary>Actual GNU sparse path from pax. Name still describes the stored data member.</summary>
+    public byte[]? GnuSparseName { get; init; }
+
     /// <summary>The type flag: '0' file, '1' hard link, '2' symbolic link, '5' folder…</summary>
     public required char Type { get; init; }
 
@@ -104,6 +107,10 @@ public sealed class TarParser(ITarSink sink)
             switch (_state)
             {
                 case State.Ended:
+                    if (data.IndexOfAnyExcept((byte)0) >= 0)
+                    {
+                        throw new InvalidDataException(Messages.Format(Messages.RemoteTarDamaged, Position));
+                    }
                     Position += data.Length;
                     return;
 
@@ -180,6 +187,12 @@ public sealed class TarParser(ITarSink sink)
     {
         if (_block.AsSpan().IndexOfAnyExcept((byte)0) < 0)
         {
+#if CUSTOS_PARSER
+            if (_headers.WrittenCount != 0)
+            {
+                throw new InvalidDataException();
+            }
+#endif
             if (++_zeroBlocks == 2)
             {
                 _state = State.Ended;
@@ -188,6 +201,12 @@ public sealed class TarParser(ITarSink sink)
             return;
         }
 
+#if CUSTOS_PARSER
+        if (_zeroBlocks != 0)
+        {
+            throw new InvalidDataException();
+        }
+#endif
         _zeroBlocks = 0;
         if (!ChecksumFits(_block))
         {
@@ -198,7 +217,15 @@ public sealed class TarParser(ITarSink sink)
         long size = Size(_block.AsSpan(124, 12));
         if (type is 'x' or 'g' or 'L' or 'K')
         {
-            if (size > MaxExtended)
+#if CUSTOS_PARSER
+            // Only a single, per-member extension dialect. Never ignore a global override.
+            if (size == 0 || type == 'g' || _pax is not null || type == 'x' && _headers.WrittenCount != 0
+                || type == 'L' && _longName is not null || type == 'K' && _longLink is not null)
+            {
+                throw new InvalidDataException();
+            }
+#endif
+            if (size > MaxExtended || _headers.WrittenCount > MaxExtended - size)
             {
                 throw new InvalidDataException(Messages.Format(Messages.RemoteTarDamaged, Position - BlockSize));
             }
@@ -221,7 +248,15 @@ public sealed class TarParser(ITarSink sink)
         }
 
         _headers.Write(_block.AsSpan());
-        var member = BuildMember(type, size);
+        TarMember member;
+        try
+        {
+            member = BuildMember(type, size);
+        }
+        catch (Exception ex) when (ex is OverflowException or FormatException)
+        {
+            throw new InvalidDataException(Messages.Format(Messages.RemoteTarDamaged, Position - BlockSize), ex);
+        }
         _pax = null;
         _longName = null;
         _longLink = null;
@@ -312,6 +347,12 @@ public sealed class TarParser(ITarSink sink)
         }
 
         int length = name.Length;
+#if CUSTOS_PARSER
+        if (length == 0 || name[0] == '/' || name.AsSpan().IndexOf("//"u8) >= 0 || type != '5' && name[^1] == '/')
+        {
+            throw new InvalidDataException();
+        }
+#endif
         while (length > 1 && name[length - 1] == '/')
         {
             length--;
@@ -327,6 +368,7 @@ public sealed class TarParser(ITarSink sink)
         return new TarMember
         {
             Name = length == name.Length ? name : name[..length],
+            GnuSparseName = _pax?.GetValueOrDefault("GNU.sparse.name"),
             Type = type,
             Size = size,
             Mode = Convert.ToString(Octal(block.Slice(100, 8)) & 0xfff, 8),
@@ -354,7 +396,7 @@ public sealed class TarParser(ITarSink sink)
         {
             int space = Array.IndexOf(data, (byte)' ', position);
             if (space < 0 || !int.TryParse(Encoding.ASCII.GetString(data, position, space - position), NumberStyles.None, CultureInfo.InvariantCulture, out int length)
-                || length <= space - position || position + length > data.Length || data[position + length - 1] != '\n')
+                || length <= space - position || length > data.Length - position || data[position + length - 1] != '\n')
             {
                 throw new InvalidDataException(Messages.Format(Messages.RemoteTarDamaged, -1));
             }
@@ -366,6 +408,13 @@ public sealed class TarParser(ITarSink sink)
             }
 
             string key = Encoding.UTF8.GetString(data, space + 1, equals - space - 1);
+#if CUSTOS_PARSER
+            if (key.Length == 0 || records.Count >= 128 || records.ContainsKey(key)
+                || key.StartsWith("GNU.sparse", StringComparison.Ordinal))
+            {
+                throw new InvalidDataException();
+            }
+#endif
             records[key] = data[(equals + 1)..(position + length - 1)];
             position += length;
         }
@@ -393,7 +442,11 @@ public sealed class TarParser(ITarSink sink)
             long value = field[0] & 0x7f;
             for (int i = 1; i < field.Length; i++)
             {
-                value = checked((value << 8) | field[i]);
+                if (value > long.MaxValue >> 8)
+                {
+                    throw new InvalidDataException(Messages.Format(Messages.RemoteTarDamaged, -1));
+                }
+                value = (value << 8) | field[i];
             }
 
             return value;

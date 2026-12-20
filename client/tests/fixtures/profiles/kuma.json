@@ -1,0 +1,25 @@
+{
+  "schema": 1,
+  "id": "kuma",
+  "revision": 1,
+  "name": "Uptime Kuma",
+  "operations": [
+    {
+      "op": "database.json",
+      "version": 2,
+      "path": "db-config.json",
+      "keys": {
+        "engine": "type",
+        "host": "hostname",
+        "port": "port",
+        "name": "dbName"
+      }
+    },
+    { "op": "include.directory", "version": 1, "path": "upload" },
+    { "op": "capture.logical", "version": 1 }
+  ],
+  "restore": {
+    "en": "This fixture covers external MariaDB and local status page images. Install the same Uptime Kuma version on an isolated host. Restore db-config.json and upload under DATA_DIR with their original permissions and import the dump into an empty database. Check for environment overrides before startup. Verify login, monitor history and the status page logo before enabling network access.",
+    "ru": "Профиль рассчитан на отдельную MariaDB и локальные изображения страниц статуса. Установите ту же версию Uptime Kuma на изолированном сервере. Верните db-config.json и каталог upload в DATA_DIR с исходными правами и импортируйте дамп в пустую базу. До запуска проверьте настройки подключения в переменных окружения. Перед подключением к сети проверьте вход, историю проверок и логотип страницы статуса."
+  }
+}

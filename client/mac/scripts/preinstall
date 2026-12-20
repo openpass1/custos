@@ -13,6 +13,25 @@ if [ "$(/usr/sbin/sysctl -n hw.optional.arm64 2>/dev/null)" != 1 ]; then
   done
 fi
 
+# An ad-hoc signature changes with the executable. A different build cannot assume that
+# launchd will be able to read the old System keychain item. Refuse before stopping the
+# service, including when the installer was launched by the old agent's own updater.
+config="/Library/Application Support/CUSTOS/config"
+program="/Applications/Custos.app/Contents/MacOS/Custos"
+key="$config/credentials.key"
+if [ -e "$key" ] || [ -L "$key" ]; then
+  if [ ! -f "$key" ] || [ -L "$key" ] || [ "$(/usr/bin/stat -f '%u:%Lp:%z' "$key" 2>/dev/null)" != '0:600:32' ]; then
+    echo "CUSTOS: unexpected credentials file or permissions. Keeping the installed agent and its keys." >&2
+    exit 1
+  fi
+elif [ -f "$config/agent.key" ] || [ -f "$config/credentials.json" ] || [ -f "$config/server.json" ]; then
+  installed=$(/usr/bin/shasum -a 256 "$program" 2>/dev/null | /usr/bin/cut -d' ' -f1)
+  if [ "$installed" != '__CUSTOS_SHA256__' ]; then
+    echo "CUSTOS: unable to guarantee access to the existing System keychain with a different ad-hoc build. Keeping the installed agent and its keys." >&2
+    exit 1
+  fi
+fi
+
 label=org.custos.agent
 if /bin/launchctl print "system/$label" > /dev/null 2>&1; then
   /bin/launchctl bootout "system/$label" 2> /dev/null || /bin/launchctl bootout system "/Library/LaunchDaemons/$label.plist" 2> /dev/null

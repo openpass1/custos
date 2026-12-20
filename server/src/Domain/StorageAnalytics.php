@@ -46,7 +46,8 @@ final class StorageAnalytics
             }
             $this->tasks[$key] = ['key' => $key, 'agent' => $row['agent_id'], 'id' => $row['id'], 'name' => $row['name'],
                 'machine' => $machine, 'revision' => (int) $row['revision'],
-                'editable' => (bool) $row['schedule_edit'] && !TaskEdits::remoteEditOff($row), 'zone' => $zone, 'type' => is_string($data['backup_type'] ?? null) ? $data['backup_type'] : '', 'enabled' => (bool) $row['enabled'],
+                'editable' => !isset($data['application']) && (bool) $row['schedule_edit'] && !TaskEdits::remoteEditOff($row),
+                'zone' => $zone, 'type' => is_string($data['backup_type'] ?? null) ? $data['backup_type'] : '', 'enabled' => (bool) $row['enabled'],
                 'schedule' => (array) ($data['schedule'] ?? []), 'force' => (array) ($data['force_full'] ?? []), 'destinations' => $destinations,
                 'verification' => ($data['verify']['every_runs'] ?? 0) > 0 || ($data['verify']['stored_every_days'] ?? 0) > 0,
                 'groups' => []];

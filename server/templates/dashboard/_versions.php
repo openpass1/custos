@@ -1,7 +1,7 @@
 <?php
 /**
  * @var list<array{version: ?string, edition: string, linux_client: ?string, n: int}> $versions @var list<array{version: string, n: int}> $sevenZipVersions
- * @var ?string $currentVersion @var array<string, ?string> $editionVersions current version of each other edition (legacy, macos, linux)
+ * @var array<string, ?array> $currentPackages current package for each edition
  * @var ?string $latestSevenZip
  */
 use Custos\Domain\Packages;
@@ -13,7 +13,11 @@ $old = fn(?string $have, ?string $want) => $want !== null && (string) $have !== 
     <table class="compact">
         <tbody>
         <?php foreach ($versions as $v): ?>
-            <?php $kind = Packages::agentKind($v); $want = $kind === 'agent' ? $currentVersion : ($editionVersions[$kind] ?? null); ?>
+            <?php
+            $kind = Packages::agentKind($v);
+            $current = $currentPackages[$kind] ?? null;
+            $want = $current !== null && Packages::fits($kind, $v, $current) ? $current['version'] : null;
+            ?>
             <tr>
                 <td>CUSTOS <?= e((string) $v['version'] === '' ? '?' : $v['version']) ?> <?= edition_badge($v) ?>
                     <?php if ($want !== null && $v['version'] === $want): ?><?= badge('ok', t('updates.is_current')) ?>

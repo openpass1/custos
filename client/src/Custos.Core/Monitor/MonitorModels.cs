@@ -51,12 +51,19 @@ public sealed class RegisterBody
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? LinuxClient { get; set; }
 
+    /// <summary>Block ordinary edits until the first approved grant arrives. Carries no roots or rights.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public bool? WorkspaceManaged { get; set; }
+
     /// <summary>Sent by Linux agents that support cloud drives (A.3).</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public bool? CloudDestinations { get; set; } = CustosEdition.IsLinux ? true : null;
 
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public bool? RemoteRestore { get; set; } = CustosEdition.IsLinux ? true : null;
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public int? ApplicationVersion { get; set; } = CustosEdition.IsLinux ? 1 : null;
 
     public bool ScheduleEdit { get; set; } = true;
 
@@ -80,6 +87,17 @@ public sealed class RegisterAnswer
 /// <summary><c>POST agent/heartbeat</c> (A.4).</summary>
 public sealed class HeartbeatBody
 {
+    /// <summary>Revision of the locally approved Linux restore pickup directory.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? RestoreExport { get; set; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public WorkspaceCapabilities? Workspace { get; set; }
+
+    /// <summary>Explicit local release for the same pinned panel. An omitted workspace is not a release.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool WorkspaceRevoked { get; set; }
+
     public required string AgentVersion { get; set; }
 
     /// <summary>Refresh the OS recorded at registration after an in-place OS upgrade.</summary>
@@ -101,6 +119,9 @@ public sealed class HeartbeatBody
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public bool? RemoteRestore { get; set; } = CustosEdition.IsLinux ? true : null;
 
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public int? ApplicationVersion { get; set; } = CustosEdition.IsLinux ? 1 : null;
+
     public bool ScheduleEdit { get; set; } = true;
 
     public string? SevenzipVersion { get; set; }
@@ -121,7 +142,21 @@ public sealed class HeartbeatBody
     /// <summary>Completed checks of the currently saved tasks. Absent when the agent does not support checks.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public List<HeartbeatTaskPathCheck>? TaskPathChecks { get; set; }
+
+    /// <summary>Absent on older clients. An empty list advertises the on-demand check.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public List<HeartbeatTaskTest>? TaskTests { get; set; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public List<ApplicationStatus>? ApplicationChecks { get; set; }
+
+    /// <summary>Local routing information. A.4 carries neither profile identities nor capabilities to run them.</summary>
+    [JsonIgnore]
+    public HashSet<Guid>? ProfileTaskIds { get; set; }
 }
+
+public sealed record HeartbeatTaskTest(Guid TaskId, int TaskRevision, Guid CommandId, string State,
+    long? SelectedFiles = null, long? SelectedBytes = null);
 
 public sealed record HeartbeatTaskPathCheck(Guid TaskId, int TaskRevision, DateTimeOffset CheckedAt, long Issues,
     long UnresolvedIssues, bool Incomplete, bool CheckFailed);
@@ -153,6 +188,12 @@ public sealed class HeartbeatAnswer
 
     public bool WantConfig { get; set; }
 
+    /// <summary>Profile accepted by this Monitor. Absent on servers that reject Carbonio in A.6.</summary>
+    public int? CarbonioVersion { get; set; }
+
+    /// <summary>Version of application profile references accepted in A.6. Does not grant control.</summary>
+    public int? ProfileVersion { get; set; }
+
     public List<MonitorCommand> Commands { get; set; } = [];
 }
 
@@ -170,11 +211,37 @@ public sealed class MonitorCommand
     /// <summary>The local server binding at delivery, supplied by ServerLink rather than by the sender.</summary>
     [JsonIgnore]
     public string? RestoreBinding { get; set; }
+
+    [JsonIgnore]
+    public string? OfferedRestoreExport { get; internal set; }
+
+    [JsonIgnore]
+    public string? ApplicationBinding { get; internal set; }
+
+    [JsonIgnore]
+    public WorkspaceCapabilities? OfferedWorkspace { get; internal set; }
+
+    /// <summary>Signed panel owner authorization for ordinary commands on an enrolled Linux machine.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? WorkspaceRevision { get; set; }
+
+    [JsonIgnore]
+    internal bool TaskTestOffered { get; set; }
+
+    [JsonIgnore]
+    public bool HasApplicationReference => Kind == CommandKinds.ApplicationAnalyze
+        || (Kind == CommandKinds.TaskRun && Payload.ValueKind == JsonValueKind.Object
+            && (Payload.TryGetProperty("plan_id", out _) || Payload.TryGetProperty("task_revision", out _)));
+
+    // Provided by ServerLink from the approved outbound heartbeat, never by the sender.
+    [JsonIgnore]
+    internal bool ApplicationAuthorized { get; set; }
 }
 
 /// <summary>Kinds of <see cref="MonitorCommand"/>.</summary>
 public static class CommandKinds
 {
+    public const string TaskTest = "task.test";
     public const string TaskRun = "task.run";
     public const string TaskStop = "task.stop";
     public const string TaskPause = "task.pause";
@@ -189,17 +256,32 @@ public static class CommandKinds
     public const string InventoryRefresh = "inventory.refresh";
     public const string UpdateInstall = "update.install";
     public const string SevenZipUpdate = "sevenzip.update";
+    public const string ApplicationAnalyze = "application.analyze";
     public const string RestoreList = "restore.list";
     public const string RestoreStart = "restore.start";
     public const string RestoreStatus = "restore.status";
     public const string RestoreStop = "restore.stop";
+    public const string RestoreExport = "restore.export";
 
-    public static bool IsRestore(string kind) => kind is RestoreList or RestoreStart or RestoreStatus or RestoreStop;
+    public const string WorkspaceList = "workspace.list";
+    public const string WorkspaceCheck = "workspace.check";
+    public const string WorkspaceHelper = "workspace.helper";
+    public const string WorkspaceDatabase = "workspace.database";
+    public const string WorkspaceApplication = "workspace.application";
+    public const string WorkspaceCloud = "workspace.cloud";
+    public const string WorkspaceSftp = "workspace.sftp";
+
+    public static bool IsWorkspace(string kind) => kind is WorkspaceList or WorkspaceCheck or WorkspaceHelper or WorkspaceDatabase
+        or WorkspaceApplication or WorkspaceCloud or WorkspaceSftp;
+
+    public static bool IsRestore(string kind) => kind is RestoreList or RestoreStart or RestoreStatus or RestoreStop or RestoreExport;
 
     /// <summary>Commands refused when «Allow the server to change tasks» is off (A.4).</summary>
     public static readonly IReadOnlySet<string> Edits = new HashSet<string>(StringComparer.Ordinal)
     {
-        TaskUpsert, TaskSchedule, TaskDelete, TaskEnable, TaskDisable, SettingsUpdate, RestoreList, RestoreStart, RestoreStatus, RestoreStop,
+        TaskTest, TaskUpsert, TaskSchedule, TaskDelete, TaskEnable, TaskDisable, SettingsUpdate, ApplicationAnalyze,
+        RestoreList, RestoreStart, RestoreStatus, RestoreStop, RestoreExport,
+        WorkspaceList, WorkspaceCheck, WorkspaceHelper, WorkspaceDatabase, WorkspaceApplication, WorkspaceCloud, WorkspaceSftp,
     };
 }
 
@@ -220,6 +302,9 @@ public sealed class CommandResultBody
 
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public MonitorRestoreResult? Restore { get; set; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public WorkspaceResult? Workspace { get; set; }
 }
 
 /// <summary>Bounded metadata for a remote restore command. It carries neither paths nor credentials.</summary>
@@ -234,14 +319,25 @@ public sealed class MonitorRestoreResult
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public MonitorRestoreJob? Job { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public MonitorRestoreExport? Export { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? Error { get; init; }
 }
 
 public sealed record MonitorRestoreSet(string SetRunId, string DestinationId, string Name, DateTimeOffset StartedAt,
-    string BackupType, string Storage, int Parts, long Bytes);
+    string BackupType, string Storage, int Parts, long Bytes)
+{
+    // Display order in a protected plan. The configuration snapshot deliberately omits all local paths.
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public int? DestinationNumber { get; init; }
+}
+
+public sealed record MonitorRestoreExport(string JobId, long Bytes, string Sha256);
 
 public sealed record MonitorRestoreJob(string JobId, string State)
 {
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public int? ExportTaskRevision { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public long? FilesDone { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
@@ -293,6 +389,9 @@ public sealed class RunStartBody
 /// <summary><c>POST agent/runs/progress</c> (A.5).</summary>
 public sealed class RunProgressBody
 {
+    [JsonIgnore]
+    public bool ProfileRun { get; set; }
+
     public required string RunId { get; set; }
 
     public required string Phase { get; set; }
@@ -483,6 +582,9 @@ public sealed class ErrorAnswer
 /// </summary>
 public sealed class LinkState
 {
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public WorkspaceGrant? Workspace { get; set; }
+
     /// <summary>The registration code under DPAPI (base64), or null.</summary>
     public string? RegistrationCodeDpapi { get; set; }
 
@@ -499,6 +601,21 @@ public sealed class LinkState
     public DateTimeOffset? RegisteredAt { get; set; }
 
     public DateTimeOffset? LastInventoryAt { get; set; }
+
+    /// <summary>The projection acknowledged by this Monitor. Never authorizes the next snapshot.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool SentCarbonio { get; set; }
+
+    /// <summary>Only the signed heartbeat for this registration can enable this profile.</summary>
+    [JsonIgnore]
+    public bool IncludeCarbonio { get; set; }
+
+    /// <summary>Last acknowledged projection. A fresh signed heartbeat is required after every restart.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool SentProfiles { get; set; }
+
+    [JsonIgnore]
+    public bool IncludeProfiles { get; set; }
 
     /// <summary>Tasks changed on this computer or by commands since the last configuration snapshot (A.6).</summary>
     public List<TaskChangeNote> Changed { get; set; } = [];

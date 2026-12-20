@@ -36,6 +36,9 @@ internal static unsafe partial class Native
     public static partial uint geteuid();
 
     [LibraryImport(LibC, StringMarshalling = StringMarshalling.Utf8, SetLastError = true)]
+    public static partial int access(string path, int mode);
+
+    [LibraryImport(LibC, StringMarshalling = StringMarshalling.Utf8, SetLastError = true)]
     public static partial int chown(string path, uint owner, uint group);
 
     [LibraryImport(LibC, StringMarshalling = StringMarshalling.Utf8, SetLastError = true)]
@@ -163,6 +166,10 @@ internal static unsafe partial class Native
     /// <summary>Owner, group and permission bits of a file or folder (not following a symbolic link), or null.</summary>
     public static (uint Uid, uint Gid, uint Mode)? Stat(string path) => Stat(AtFdCwd, path, AtSymlinkNoFollow, out _);
 
+    // Metadata only. Check each component before traversing it so autofs leaves stay dormant.
+    internal static uint? InspectMode(string path, out int error) =>
+        Stat(AtFdCwd, path, AtSymlinkNoFollow | 0x800 /* AT_NO_AUTOMOUNT */ | 0x4000 /* AT_STATX_DONT_SYNC */, out error)?.Mode;
+
     public static bool IsRegularFile(string path) => Stat(AtFdCwd, path, 0, out int error) is { } stat
         ? IsRegular(stat.Mode) : throw SourceFileError(path, error);
 
@@ -173,7 +180,7 @@ internal static unsafe partial class Native
         _ => new IOException(new Win32Exception(error).Message),
     };
 
-    public static FileStream OpenRegularFile(SafeFileHandle original, int bufferSize)
+    public static FileStream OpenRegularFile(SafeFileHandle original, int bufferSize, bool randomAccess = false)
     {
         if (original.IsInvalid || Stat(original) is not { } stat || !IsRegular(stat.Mode))
         {
@@ -183,7 +190,9 @@ internal static unsafe partial class Native
         // O_PATH only inspects a FIFO or device. Reopen the pinned regular inode instead of resolving its name again.
         string descriptor = original.DangerousGetHandle().ToInt64().ToString(System.Globalization.CultureInfo.InvariantCulture);
         const int nonBlocking = 0x800;
-        var readable = open("/proc/self/fd/" + descriptor, CloseOnExec | nonBlocking);
+        // On .NET 11 a non-blocking descriptor does not reliably honour seeks between reads of ZIP metadata.
+        // Only a pinned, verified regular file reaches this point. Keep existing sequential readers non-blocking.
+        var readable = open("/proc/self/fd/" + descriptor, CloseOnExec | (randomAccess ? 0 : nonBlocking));
         try
         {
             if (readable.IsInvalid)
@@ -216,6 +225,20 @@ internal static unsafe partial class Native
     private static bool IsRegular(uint mode) => (mode & 0xf000) == 0x8000;
 
     public static (uint Uid, uint Gid, uint Mode)? Stat(SafeFileHandle file) => Stat((int)file.DangerousGetHandle(), "", AtEmptyPath, out _);
+
+    // stx_ino at 32 and stx_ctime at 96 are common to Linux x64 and arm64.
+    // A transient marker for a single capture, never a persistent filesystem identity.
+    internal static (ulong Inode, long Seconds, uint Nanoseconds) ChangeStamp(SafeFileHandle file)
+    {
+        const uint fields = 0x100 | 0x80; // STATX_INO | STATX_CTIME
+        byte* buffer = stackalloc byte[256];
+        if (statx((int)file.DangerousGetHandle(), "", AtEmptyPath, fields, buffer) != 0
+            || (*(uint*)buffer & fields) != fields)
+        {
+            throw new IOException();
+        }
+        return (*(ulong*)(buffer + 32), *(long*)(buffer + 96), *(uint*)(buffer + 104));
+    }
 
     private static (uint Uid, uint Gid, uint Mode)? Stat(int directory, string path, int flags, out int error)
     {
@@ -262,20 +285,22 @@ internal struct PollFd
 internal static class Tool
 {
     /// <summary>The folders programs of the system are looked for in (the service of systemd has a short PATH).</summary>
-    private static readonly string[] SystemFolders = ["/usr/sbin", "/usr/bin", "/sbin", "/bin", "/usr/local/sbin", "/usr/local/bin"];
+    internal static IReadOnlyList<string> SystemFolders { get; } = ["/usr/sbin", "/usr/bin", "/sbin", "/bin", "/usr/local/sbin", "/usr/local/bin"];
 
     /// <summary>The full path of a program of the system ("lvcreate" → "/usr/sbin/lvcreate"), or null if it is not installed.</summary>
-    public static string? Find(string name)
+    public static string? Find(string name) => Find(name, File.Exists);
+
+    internal static string? Find(string name, Func<string, bool> exists)
     {
         if (name.Contains('/', StringComparison.Ordinal))
         {
-            return File.Exists(name) ? name : null;
+            return exists(name) ? name : null;
         }
 
         foreach (string folder in SystemFolders)
         {
             string path = Path.Combine(folder, name);
-            if (File.Exists(path))
+            if (exists(path))
             {
                 return path;
             }

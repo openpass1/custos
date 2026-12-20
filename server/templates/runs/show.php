@@ -21,7 +21,7 @@ use Custos\Domain\Agents;
 <?php endif ?>
 
 <?php if ($run['error_message'] !== null && $run['error_message'] !== ''): ?>
-    <div class="flash flash-error"><?= e($run['error_message']) ?></div>
+    <div class="flash flash-error"><?= e(run_message($run['error_message'])) ?></div>
 <?php endif ?>
 
 <div class="columns">
@@ -65,20 +65,22 @@ use Custos\Domain\Agents;
 </div>
 
 <?php if ($destinations !== []): ?>
+    <?php $databaseRun = \Custos\Domain\Workspace::databaseTask(['data' => $run['task_data']]); ?>
     <section class="panel">
         <h2><?= e(t('run.destinations')) ?></h2>
         <div class="table-wrap">
             <table>
                 <thead><tr>
                     <th><?= e(t('run.destination')) ?></th><th><?= e(t('runs.col.status')) ?></th>
-                    <th><?= e(t('run.set')) ?></th><th class="num"><?= e(t('run.bytes')) ?></th><th><?= e(t('run.error')) ?></th>
+                    <?php if (!$databaseRun): ?><th><?= e(t('run.set')) ?></th><?php endif ?>
+                    <th class="num"><?= e(t('run.bytes')) ?></th><th><?= e(t('run.error')) ?></th>
                 </tr></thead>
                 <tbody>
                 <?php foreach ($destinations as $d): ?>
                     <tr>
-                        <td class="mono"><?= e($destinationInfo[$d['destination_id']] ?? $d['destination_id']) ?></td>
+                        <td class="mono"><?= e($databaseRun ? ($d['set_name'] ?? '—') : ($destinationInfo[$d['destination_id']] ?? $d['destination_id'])) ?></td>
                         <td><?= badge($d['status']) ?></td>
-                        <td><?= e($d['set_name'] ?? '—') ?></td>
+                        <?php if (!$databaseRun): ?><td><?= e($d['set_name'] ?? '—') ?></td><?php endif ?>
                         <td class="num"><?= e(fmt_bytes($d['bytes'])) ?></td>
                         <td><?= e($d['error'] ?? '') ?></td>
                     </tr>
@@ -103,7 +105,7 @@ use Custos\Domain\Agents;
                     <?php $engine = (string) ($d['engine'] ?? ''); $ok = ($d['ok'] ?? null) !== false && ($d['error'] ?? null) === null; ?>
                     <tr<?= $ok ? '' : ' class="bad-row"' ?>>
                         <td class="mono"><?= e((string) ($d['name'] ?? '')) ?></td>
-                        <td><?= e(t('db.engine.' . $engine) === 'db.engine.' . $engine ? $engine : t('db.engine.' . $engine)) ?></td>
+                        <td><?= e(db_engine_label($engine)) ?></td>
                         <td><?= badge($ok ? 'success' : 'error') ?></td>
                         <td class="num"><?= e(fmt_bytes(isset($d['bytes']) && is_int($d['bytes']) ? $d['bytes'] : null)) ?></td>
                         <td><?= e((string) ($d['error'] ?? '')) ?></td>
@@ -117,14 +119,23 @@ use Custos\Domain\Agents;
 
 <section class="panel">
     <h2><?= e(t('run.log')) ?></h2>
-    <?php if ($log !== null): ?>
+    <?php if (!$run['private_log'] && $logDays !== null): ?>
+        <p class="note"><?= e(t('agent_settings.log.retention', ['agent' => $logDays, 'panel' => $panelDays])) ?>
+            <?php if ($run['agent_status'] === 'approved' && ordinary_controls($run)): ?>
+                <a href="<?= e(url('/agents/' . $run['agent_id'] . '/settings')) ?>#service-retention"><?= e(t('agent.action.settings')) ?></a>
+            <?php endif ?>
+        </p>
+    <?php endif ?>
+    <?php if ($run['private_log']): ?>
+        <p class="note"><?= e(t($run['restricted_log'] ? 'workspace.denied' : 'application.log_local')) ?></p>
+    <?php elseif ($log !== null): ?>
         <p>
             <a href="<?= e(url('/runs/' . $run['id'] . '/log')) ?>"><?= e(t('run.log.open')) ?></a> ·
             <a href="<?= e(url('/runs/' . $run['id'] . '/log/download')) ?>"><?= e(t('run.log.download', ['size' => fmt_bytes($log['size'])])) ?></a>
         </p>
     <?php else: ?>
         <p class="note"><?= e(t('run.log.none')) ?></p>
-        <?php if ($run['finished_at'] !== null): ?>
+        <?php if ($run['finished_at'] !== null && $run['agent_status'] === 'approved' && ordinary_controls($run)): ?>
             <form method="post" action="<?= e(url('/runs/' . $run['id'] . '/fetch-log')) ?>" class="inline">
                 <?= csrf_field() ?>
                 <button type="submit" class="secondary"><?= e(t('run.log.request')) ?></button>
@@ -135,7 +146,7 @@ use Custos\Domain\Agents;
             </form>
         <?php endif ?>
     <?php endif ?>
-    <?php if ($run['log_tail'] !== null && $run['log_tail'] !== ''): ?>
+    <?php if (!$run['private_log'] && $run['log_tail'] !== null && $run['log_tail'] !== ''): ?>
         <h3><?= e(t('run.log_tail')) ?></h3>
         <pre class="log"><?= e($run['log_tail']) ?></pre>
     <?php endif ?>

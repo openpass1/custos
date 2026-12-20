@@ -21,8 +21,11 @@ on:
       - 'client/src/Custos.Linux/**'
       - 'client/src/Custos.Linux.Desktop/**'
       - 'client/src/Custos.Service/**'
+      - 'client/src/Custos.SnapshotParser/**'
+      - 'client/tests/check-installed-parser.py'
       - 'client/src/Custos.Windows/THIRD-PARTY-NOTICES-AVALONIA.txt'
       - 'helper/custos-helper'
+      - 'helper/v2/install.py'
 
 permissions:
   contents: read
@@ -62,6 +65,7 @@ jobs:
         env:
           ARCH: ${{ matrix.arch }}
           DEB_ARCH: ${{ matrix.deb_arch }}
+          CustosCheckInstalledParser: 'true'
           # Only an explicitly dispatched build receives the desktop OAuth app used by releases.
           CUSTOS_GDRIVE_CLIENT_ID: ${{ github.event_name == 'workflow_dispatch' && vars.CUSTOS_GDRIVE_CLIENT_ID || '' }}
           CUSTOS_GDRIVE_CLIENT_SECRET: ${{ github.event_name == 'workflow_dispatch' && secrets.CUSTOS_GDRIVE_CLIENT_SECRET || '' }}
@@ -123,6 +127,7 @@ jobs:
           }
 
           check_installed_service
+          python3 client/tests/check-installed-parser.py "$PRODUCT_VERSION" /usr/lib/custos-desktop/agent/custos-snapshot-parser /var/log/custos
           sudo touch /var/lib/custos/.deb-smoke-test
           sudo apt-get install -y --reinstall "$DEB_PACKAGE"
           check_installed_service
@@ -190,6 +195,7 @@ jobs:
             --mount "type=bind,src=$output,dst=/rpms,readonly" fedora:44 sh -ec '
               dnf -y --setopt=install_weak_deps=False install shadow-utils util-linux /rpms/*.rpm
               test "$(custos version)" = "$EXPECTED_VERSION"
+              test -x /usr/libexec/custos-desktop/agent/custos-snapshot-parser
               useradd -m desktopuser
               su -s /bin/sh desktopuser -c "custos-gui --help"
               test "$(su -s /bin/sh desktopuser -c "custos-gui --version")" = "$EXPECTED_VERSION"

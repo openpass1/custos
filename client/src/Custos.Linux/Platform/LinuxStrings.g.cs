@@ -95,10 +95,10 @@ static partial class LinuxStrings
     /// <summary>CUSTOS {0}, the service runs since {1}</summary>
     public static string CliStatusService => Get(nameof(CliStatusService));
 
-    /// <summary>Monitoring site: {0}</summary>
+    /// <summary>Control Panel: {0}</summary>
     public static string CliStatusSite => Get(nameof(CliStatusSite));
 
-    /// <summary>No tasks yet. Create a task in CUSTOS Monitor or the CUSTOS desktop app.</summary>
+    /// <summary>No tasks yet. Create a task in the CUSTOS Control Panel or the CUSTOS desktop app.</summary>
     public static string CliNoTasks => Get(nameof(CliNoTasks));
 
     /// <summary>Tasks (last run → next run):</summary>
@@ -131,11 +131,41 @@ static partial class LinuxStrings
     /// <summary>tasks: {0}</summary>
     public static string CliSnapshotTasks => Get(nameof(CliSnapshotTasks));
 
+    /// <summary>Use custos pause &lt;name or id&gt; or custos resume &lt;name or id&gt; for a single running task.</summary>
+    public static string CliPauseWhich => Get(nameof(CliPauseWhich));
+
+    /// <summary>Paused: {0} {1}</summary>
+    public static string CliPaused => Get(nameof(CliPaused));
+
+    /// <summary>The task state did not change. Check the current run with custos status. Tasks requiring manual approval ca...</summary>
+    public static string CliPauseUnchanged => Get(nameof(CliPauseUnchanged));
+
     /// <summary>which task? custos run &lt;name or id&gt;, or custos run --all</summary>
     public static string CliRunWhich => Get(nameof(CliRunWhich));
 
     /// <summary>custos test &lt;task name or id&gt;</summary>
     public static string CliTestHelp => Get(nameof(CliTestHelp));
+
+    /// <summary>custos settings [--language auto|ru|en] [--log-level summary|files] [--priority low|normal]</summary>
+    public static string CliSettingsHelp => Get(nameof(CliSettingsHelp));
+
+    /// <summary>Service language  {0}</summary>
+    public static string CliSettingsReport => Get(nameof(CliSettingsReport));
+
+    /// <summary>custos history &lt;task&gt; [-n 1..200] [--problems]</summary>
+    public static string CliHistoryHelp => Get(nameof(CliHistoryHelp));
+
+    /// <summary>No matching runs in local history.</summary>
+    public static string CliHistoryEmpty => Get(nameof(CliHistoryEmpty));
+
+    /// <summary>Use custos log --run &lt;run-id&gt; to read a run log.</summary>
+    public static string CliHistoryHint => Get(nameof(CliHistoryHint));
+
+    /// <summary>The run log is unavailable. The local retention period is {0} days. Private logs require a local administra...</summary>
+    public static string CliHistoryGone => Get(nameof(CliHistoryGone));
+
+    /// <summary>Showing the last {0} of {1} matching lines.</summary>
+    public static string CliHistoryLines => Get(nameof(CliHistoryLines));
 
     /// <summary>custos paths &lt;task name or ID&gt;</summary>
     public static string CliPathsHelp => Get(nameof(CliPathsHelp));
@@ -203,16 +233,58 @@ static partial class LinuxStrings
     /// <summary>Stopping.</summary>
     public static string CliStopping => Get(nameof(CliStopping));
 
-    /// <summary>give the connection line from the site: custos connect '&lt;line&gt;'</summary>
+    /// <summary>provide the connection line from the Control Panel: custos connect '&lt;line&gt;'</summary>
     public static string CliConnectWhat => Get(nameof(CliConnectWhat));
 
-    /// <summary>this is not a connection line of the site (address#key#fingerprint); copy it again from the site</summary>
+    /// <summary>invalid connection line (address#key#fingerprint). Copy it again from the Control Panel</summary>
     public static string CliConnectBadLine => Get(nameof(CliConnectBadLine));
 
-    /// <summary>Approve the computer on the site (Computers), then it gets its tasks.</summary>
+    /// <summary>custos connect '&lt;line&gt;' [--workspace-root /srv/backup ... [--workspace-helper] [--workspace-database] [--wo...</summary>
+    public static string CliWorkspaceHelp => Get(nameof(CliWorkspaceHelp));
+
+    /// <summary>Local permission granted for folder browsing and storage checks. Only the panel owner can issue ordinary co...</summary>
+    public static string CliWorkspaceFolders => Get(nameof(CliWorkspaceFolders));
+
+    /// <summary>Local permission granted for folders, storage checks and Helper. Only the panel owner can issue ordinary co...</summary>
+    public static string CliWorkspaceHelper => Get(nameof(CliWorkspaceHelper));
+
+    /// <summary>Local permission granted for folders, storage checks and database tasks. Only the panel owner can issue ord...</summary>
+    public static string CliWorkspaceDatabase => Get(nameof(CliWorkspaceDatabase));
+
+    /// <summary>Local permission granted for folders, storage checks, Helper and database tasks. Only the panel owner can i...</summary>
+    public static string CliWorkspaceBoth => Get(nameof(CliWorkspaceBoth));
+
+    /// <summary>Cloud account management enabled.</summary>
+    public static string CliWorkspaceCloud => Get(nameof(CliWorkspaceCloud));
+
+    /// <summary>SFTP checks enabled.</summary>
+    public static string CliWorkspaceSftp => Get(nameof(CliWorkspaceSftp));
+
+    /// <summary>Check SFTP task IDs or names and destinations.</summary>
+    public static string CliWorkspaceSftpInvalid => Get(nameof(CliWorkspaceSftpInvalid));
+
+    /// <summary>Application tasks can also use the approved search folders and settings.</summary>
+    public static string CliWorkspaceApplication => Get(nameof(CliWorkspaceApplication));
+
+    /// <summary>Check the IDs or exact unique names of application presets or tasks, database access and local destinations...</summary>
+    public static string CliWorkspaceApplicationInvalid => Get(nameof(CliWorkspaceApplicationInvalid));
+
+    /// <summary>Local permission revoked. The owner can confirm the return to ordinary management in the panel.</summary>
+    public static string CliWorkspaceOff => Get(nameof(CliWorkspaceOff));
+
+    /// <summary>Remote management suspended. Use custos connect --help to renew or revoke local permission.</summary>
+    public static string CliWorkspaceSuspended => Get(nameof(CliWorkspaceSuspended));
+
+    /// <summary>The service did not confirm the requested permission. Check the service version and the connection.</summary>
+    public static string CliWorkspaceNotApplied => Get(nameof(CliWorkspaceNotApplied));
+
+    /// <summary>Verify HTTPS, the panel fingerprint, permission to edit tasks and existing local folders owned by root, wit...</summary>
+    public static string CliWorkspaceInvalid => Get(nameof(CliWorkspaceInvalid));
+
+    /// <summary>Approve the computer under Machines in the Control Panel so it can receive tasks.</summary>
     public static string CliConnectPending => Get(nameof(CliConnectPending));
 
-    /// <summary>Disconnected from the site.</summary>
+    /// <summary>Disconnected from the Control Panel.</summary>
     public static string CliDisconnected => Get(nameof(CliDisconnected));
 
     /// <summary>not connected</summary>
@@ -221,7 +293,7 @@ static partial class LinuxStrings
     /// <summary>connected</summary>
     public static string CliSiteApproved => Get(nameof(CliSiteApproved));
 
-    /// <summary>waiting for approval on the site</summary>
+    /// <summary>waiting for approval</summary>
     public static string CliSitePending => Get(nameof(CliSitePending));
 
     /// <summary>connecting</summary>
@@ -380,6 +452,906 @@ static partial class LinuxStrings
     /// <summary>no program password was entered</summary>
     public static string CliUpdatePasswordCancelled => Get(nameof(CliUpdatePasswordCancelled));
 
-    /// <summary>This Linux update contains only the archive agent. In Monitor, select a Linux release that includes desktop...</summary>
+    /// <summary>This Linux update contains only the archive agent. In the Control Panel, select a Linux release that includ...</summary>
     public static string DesktopUpdateUnavailable => Get(nameof(DesktopUpdateUnavailable));
+
+    /// <summary>custos analyze [--path /path]... [--wordpress /site]... [--sites /parent] [--dovecot /config-folder] [--com...</summary>
+    public static string AnalyzeUsage => Get(nameof(AnalyzeUsage));
+
+    /// <summary>Another analysis is in progress. Try again later.</summary>
+    public static string AnalyzeBusy => Get(nameof(AnalyzeBusy));
+
+    /// <summary>Analysis timed out. No current report is available.</summary>
+    public static string AnalyzeTimeout => Get(nameof(AnalyzeTimeout));
+
+    /// <summary>Linux · Local inventory · {0}</summary>
+    public static string AnalyzeTitle => Get(nameof(AnalyzeTitle));
+
+    /// <summary>Metadata only. No snapshots created, database connections made or file contents checked.</summary>
+    public static string AnalyzeScope => Get(nameof(AnalyzeScope));
+
+    /// <summary>Mounts and snapshot estimates</summary>
+    public static string AnalyzeVolumes => Get(nameof(AnalyzeVolumes));
+
+    /// <summary>Not checked. The mount table is unavailable, has changed or exceeds the limit.</summary>
+    public static string AnalyzeStorageUnknown => Get(nameof(AnalyzeStorageUnknown));
+
+    /// <summary>Local database candidates · Application ownership not checked</summary>
+    public static string AnalyzeDatabases => Get(nameof(AnalyzeDatabases));
+
+    /// <summary>not checked</summary>
+    public static string AnalyzeUnknown => Get(nameof(AnalyzeUnknown));
+
+    /// <summary>found</summary>
+    public static string AnalyzeFound => Get(nameof(AnalyzeFound));
+
+    /// <summary>not found</summary>
+    public static string AnalyzeMissing => Get(nameof(AnalyzeMissing));
+
+    /// <summary>link cycle or too many links</summary>
+    public static string AnalyzeLinkLimit => Get(nameof(AnalyzeLinkLimit));
+
+    /// <summary>blocked</summary>
+    public static string AnalyzeBlocked => Get(nameof(AnalyzeBlocked));
+
+    /// <summary>review</summary>
+    public static string AnalyzeReview => Get(nameof(AnalyzeReview));
+
+    /// <summary>possible based on metadata</summary>
+    public static string AnalyzeEligible => Get(nameof(AnalyzeEligible));
+
+    /// <summary>system or remote filesystem</summary>
+    public static string AnalyzeExternal => Get(nameof(AnalyzeExternal));
+
+    /// <summary>ZFS subtree bind mount</summary>
+    public static string AnalyzeBind => Get(nameof(AnalyzeBind));
+
+    /// <summary>required utility missing</summary>
+    public static string AnalyzeTool => Get(nameof(AnalyzeTool));
+
+    /// <summary>subvolume coverage not verified</summary>
+    public static string AnalyzeBtrfs => Get(nameof(AnalyzeBtrfs));
+
+    /// <summary>pool health and quotas not verified</summary>
+    public static string AnalyzeZfs => Get(nameof(AnalyzeZfs));
+
+    /// <summary>logical volume details unavailable</summary>
+    public static string AnalyzeLvm => Get(nameof(AnalyzeLvm));
+
+    /// <summary>no local snapshot provider</summary>
+    public static string AnalyzePlain => Get(nameof(AnalyzePlain));
+
+    /// <summary>source is itself a snapshot</summary>
+    public static string AnalyzeSnapshot => Get(nameof(AnalyzeSnapshot));
+
+    /// <summary>thin pool data and metadata space not verified</summary>
+    public static string AnalyzeThin => Get(nameof(AnalyzeThin));
+
+    /// <summary>not enough free extents in the volume group</summary>
+    public static string AnalyzeNoSpace => Get(nameof(AnalyzeNoSpace));
+
+    /// <summary>limited space for changes</summary>
+    public static string AnalyzeLowSpace => Get(nameof(AnalyzeLowSpace));
+
+    /// <summary>estimated space for changes</summary>
+    public static string AnalyzeBudget => Get(nameof(AnalyzeBudget));
+
+    /// <summary>Standard paths · Use by an application is unverified</summary>
+    public static string AnalyzeHints => Get(nameof(AnalyzeHints));
+
+    /// <summary>Up to {0} database sources can be checked in one task.</summary>
+    public static string AnalyzeTooMany => Get(nameof(AnalyzeTooMany));
+
+    /// <summary>Checking saved database connections and visibility. No snapshot, export or restore requested.</summary>
+    public static string AnalyzeActiveScope => Get(nameof(AnalyzeActiveScope));
+
+    /// <summary>Partial results. Some processes, ports or namespaces could not be verified.</summary>
+    public static string AnalyzePartial => Get(nameof(AnalyzePartial));
+
+    /// <summary>Oracle process (instance unconfirmed)</summary>
+    public static string AnalyzeOracleProcess => Get(nameof(AnalyzeOracleProcess));
+
+    /// <summary>Possible container runtime · {0}</summary>
+    public static string AnalyzeRuntime => Get(nameof(AnalyzeRuntime));
+
+    /// <summary>Network · {0}    Mounts · {1}</summary>
+    public static string AnalyzeNamespaces => Get(nameof(AnalyzeNamespaces));
+
+    /// <summary>same as agent</summary>
+    public static string AnalyzeHost => Get(nameof(AnalyzeHost));
+
+    /// <summary>isolated from agent</summary>
+    public static string AnalyzeIsolated => Get(nameof(AnalyzeIsolated));
+
+    /// <summary>Ports and paths belong to the process. Check access from the agent separately.</summary>
+    public static string AnalyzeIsolatedHint => Get(nameof(AnalyzeIsolatedHint));
+
+    /// <summary>Database sources · task revision {0}</summary>
+    public static string AnalyzeSources => Get(nameof(AnalyzeSources));
+
+    /// <summary>Selected SQLite file</summary>
+    public static string AnalyzeSqlite => Get(nameof(AnalyzeSqlite));
+
+    /// <summary>This task has no database sources.</summary>
+    public static string AnalyzeNoSources => Get(nameof(AnalyzeNoSources));
+
+    /// <summary>Settings · {0}</summary>
+    public static string AnalyzeConfiguration => Get(nameof(AnalyzeConfiguration));
+
+    /// <summary>basic checks passed</summary>
+    public static string AnalyzeValid => Get(nameof(AnalyzeValid));
+
+    /// <summary>check settings and paths</summary>
+    public static string AnalyzeInvalid => Get(nameof(AnalyzeInvalid));
+
+    /// <summary>account or saved password missing</summary>
+    public static string AnalyzeCredentials => Get(nameof(AnalyzeCredentials));
+
+    /// <summary>regular file found</summary>
+    public static string AnalyzeFileFound => Get(nameof(AnalyzeFileFound));
+
+    /// <summary>Tools in standard locations · {0}</summary>
+    public static string AnalyzeDefaultUtilities => Get(nameof(AnalyzeDefaultUtilities));
+
+    /// <summary>Agent tools · {0}</summary>
+    public static string AnalyzeUtilities => Get(nameof(AnalyzeUtilities));
+
+    /// <summary>required tools not together in one directory</summary>
+    public static string AnalyzeIncompleteTools => Get(nameof(AnalyzeIncompleteTools));
+
+    /// <summary>not executable</summary>
+    public static string AnalyzeExecutable => Get(nameof(AnalyzeExecutable));
+
+    /// <summary>built into CUSTOS</summary>
+    public static string AnalyzeEmbedded => Get(nameof(AnalyzeEmbedded));
+
+    /// <summary>{0} free, required size unknown</summary>
+    public static string AnalyzeFree => Get(nameof(AnalyzeFree));
+
+    /// <summary>visible to the agent, server write access not checked</summary>
+    public static string AnalyzeAgentOnly => Get(nameof(AnalyzeAgentOnly));
+
+    /// <summary>no free space</summary>
+    public static string AnalyzeNoFreeSpace => Get(nameof(AnalyzeNoFreeSpace));
+
+    /// <summary>Check that the server and the agent share a staging folder.</summary>
+    public static string AnalyzeStageHint => Get(nameof(AnalyzeStageHint));
+
+    /// <summary>Shared staging folder · {0}</summary>
+    public static string AnalyzeStaging => Get(nameof(AnalyzeStaging));
+
+    /// <summary>Connection · {0}    Selected databases or schemas · {1}</summary>
+    public static string AnalyzeProbe => Get(nameof(AnalyzeProbe));
+
+    /// <summary>skipped due to overall time limit</summary>
+    public static string AnalyzeBudgetExhausted => Get(nameof(AnalyzeBudgetExhausted));
+
+    /// <summary>timed out</summary>
+    public static string AnalyzeProbeTimeout => Get(nameof(AnalyzeProbeTimeout));
+
+    /// <summary>check failed, review settings and access</summary>
+    public static string AnalyzeFailed => Get(nameof(AnalyzeFailed));
+
+    /// <summary>verified</summary>
+    public static string AnalyzeVerified => Get(nameof(AnalyzeVerified));
+
+    /// <summary>visible to this account</summary>
+    public static string AnalyzeVisible => Get(nameof(AnalyzeVisible));
+
+    /// <summary>no visible objects selected</summary>
+    public static string AnalyzeEmpty => Get(nameof(AnalyzeEmpty));
+
+    /// <summary>some requested objects are missing or hidden</summary>
+    public static string AnalyzeMissingSelection => Get(nameof(AnalyzeMissingSelection));
+
+    /// <summary>Export permissions, data consistency and restore have not been tested.</summary>
+    public static string AnalyzeNoExport => Get(nameof(AnalyzeNoExport));
+
+    /// <summary>Application plans for review</summary>
+    public static string AppPlans => Get(nameof(AppPlans));
+
+    /// <summary>Local application discovery</summary>
+    public static string AppDiscovery => Get(nameof(AppDiscovery));
+
+    /// <summary>Search locations · {0}</summary>
+    public static string AppSearchRoots => Get(nameof(AppSearchRoots));
+
+    /// <summary>No supported applications identified in these locations.</summary>
+    public static string AppDiscoveryEmpty => Get(nameof(AppDiscoveryEmpty));
+
+    /// <summary>Identified by · {0}</summary>
+    public static string AppEvidence => Get(nameof(AppEvidence));
+
+    /// <summary>Some paths in the search area could not be checked.</summary>
+    public static string AppDiscoveryPartial => Get(nameof(AppDiscoveryPartial));
+
+    /// <summary>The search reached its limit for folders or installations. Try a narrower scope with --discover /folder.</summary>
+    public static string AppDiscoveryLimit => Get(nameof(AppDiscoveryLimit));
+
+    /// <summary>Several applications may share this folder. Check the installation roots.</summary>
+    public static string AppDiscoveryAmbiguous => Get(nameof(AppDiscoveryAmbiguous));
+
+    /// <summary>Installation markers changed</summary>
+    public static string AppMarkerChanged => Get(nameof(AppMarkerChanged));
+
+    /// <summary>Reading selected configuration and filesystem metadata. No connection or backup requested.</summary>
+    public static string AppScope => Get(nameof(AppScope));
+
+    /// <summary>Select a complete JSON report for the same application roots.</summary>
+    public static string AppBadBaseline => Get(nameof(AppBadBaseline));
+
+    /// <summary>Update the Linux agent to inspect applications.</summary>
+    public static string AppUnavailable => Get(nameof(AppUnavailable));
+
+    /// <summary>Review incomplete. Check access, links and limits.</summary>
+    public static string AppIncomplete => Get(nameof(AppIncomplete));
+
+    /// <summary>No application configurations identified.</summary>
+    public static string AppNoPlans => Get(nameof(AppNoPlans));
+
+    /// <summary>Differences from the reference report</summary>
+    public static string AppChanges => Get(nameof(AppChanges));
+
+    /// <summary>No differences found within the observed scope.</summary>
+    public static string AppUnchangedSummary => Get(nameof(AppUnchangedSummary));
+
+    /// <summary>Review paths, per-user overrides and consistency before backing up. The analysis never starts a backup or v...</summary>
+    public static string AppNote => Get(nameof(AppNote));
+
+    /// <summary>Database</summary>
+    public static string AppDb => Get(nameof(AppDb));
+
+    /// <summary>Task source</summary>
+    public static string AppBinding => Get(nameof(AppBinding));
+
+    /// <summary>Check</summary>
+    public static string AppNotice => Get(nameof(AppNotice));
+
+    /// <summary>Site root</summary>
+    public static string AppSite => Get(nameof(AppSite));
+
+    /// <summary>Configuration</summary>
+    public static string AppConfig => Get(nameof(AppConfig));
+
+    /// <summary>Data directory</summary>
+    public static string AppData => Get(nameof(AppData));
+
+    /// <summary>Themes</summary>
+    public static string AppThemes => Get(nameof(AppThemes));
+
+    /// <summary>Applications</summary>
+    public static string AppApps => Get(nameof(AppApps));
+
+    /// <summary>Additional apps directory (check whether in use)</summary>
+    public static string AppCustomApps => Get(nameof(AppCustomApps));
+
+    /// <summary>Site content</summary>
+    public static string AppContent => Get(nameof(AppContent));
+
+    /// <summary>Uploads</summary>
+    public static string AppUploads => Get(nameof(AppUploads));
+
+    /// <summary>Mailboxes</summary>
+    public static string AppMail => Get(nameof(AppMail));
+
+    /// <summary>Home directories</summary>
+    public static string AppHome => Get(nameof(AppHome));
+
+    /// <summary>Mail archive</summary>
+    public static string AppArchive => Get(nameof(AppArchive));
+
+    /// <summary>Indexes</summary>
+    public static string AppIndex => Get(nameof(AppIndex));
+
+    /// <summary>Control files</summary>
+    public static string AppControl => Get(nameof(AppControl));
+
+    /// <summary>Confirm the socket or TCP host and port manually</summary>
+    public static string AppTransportUncertain => Get(nameof(AppTransportUncertain));
+
+    /// <summary>No saved task selected</summary>
+    public static string AppNoTask => Get(nameof(AppNoTask));
+
+    /// <summary>No matching task endpoint confirmed</summary>
+    public static string AppNoMatch => Get(nameof(AppNoMatch));
+
+    /// <summary>Multiple matching sources</summary>
+    public static string AppAmbiguous => Get(nameof(AppAmbiguous));
+
+    /// <summary>address matches</summary>
+    public static string AppConfigured => Get(nameof(AppConfigured));
+
+    /// <summary>not visible with this account</summary>
+    public static string AppNotVisible => Get(nameof(AppNotVisible));
+
+    /// <summary>confirm name case rules</summary>
+    public static string AppCaseUnknown => Get(nameof(AppCaseUnknown));
+
+    /// <summary>included in selection</summary>
+    public static string AppSelected => Get(nameof(AppSelected));
+
+    /// <summary>outside selection</summary>
+    public static string AppExcluded => Get(nameof(AppExcluded));
+
+    /// <summary>one database selected</summary>
+    public static string AppSingle => Get(nameof(AppSingle));
+
+    /// <summary>all databases except exclusions</summary>
+    public static string AppAll => Get(nameof(AppAll));
+
+    /// <summary>other databases also selected</summary>
+    public static string AppMultiple => Get(nameof(AppMultiple));
+
+    /// <summary>SQL dumps also include server accounts and grants.</summary>
+    public static string AppServerAccounts => Get(nameof(AppServerAccounts));
+
+    /// <summary>SQL dumps also include cluster roles and tablespaces.</summary>
+    public static string AppClusterGlobals => Get(nameof(AppClusterGlobals));
+
+    /// <summary>Some configuration files could not be checked.</summary>
+    public static string AppConfigIncomplete => Get(nameof(AppConfigIncomplete));
+
+    /// <summary>Path or mount could not be confirmed</summary>
+    public static string AppPathUnconfirmed => Get(nameof(AppPathUnconfirmed));
+
+    /// <summary>Check connection details in the task source section.</summary>
+    public static string AppProbeIncomplete => Get(nameof(AppProbeIncomplete));
+
+    /// <summary>New application</summary>
+    public static string AppAdded => Get(nameof(AppAdded));
+
+    /// <summary>Application no longer found</summary>
+    public static string AppRemoved => Get(nameof(AppRemoved));
+
+    /// <summary>Application could not be checked</summary>
+    public static string AppNotObserved => Get(nameof(AppNotObserved));
+
+    /// <summary>Composition or observations changed</summary>
+    public static string AppChanged => Get(nameof(AppChanged));
+
+    /// <summary>No changes observed</summary>
+    public static string AppUnchanged => Get(nameof(AppUnchanged));
+
+    /// <summary>Backup sources unconfirmed</summary>
+    public static string AppBlocked => Get(nameof(AppBlocked));
+
+    /// <summary>Database name or address changed</summary>
+    public static string AppDatabaseChanged => Get(nameof(AppDatabaseChanged));
+
+    /// <summary>Task selection or visibility changed</summary>
+    public static string AppBindingChanged => Get(nameof(AppBindingChanged));
+
+    /// <summary>Review notes changed</summary>
+    public static string AppObservationsChanged => Get(nameof(AppObservationsChanged));
+
+    /// <summary>New path</summary>
+    public static string AppPathAdded => Get(nameof(AppPathAdded));
+
+    /// <summary>Path dropped from plan</summary>
+    public static string AppPathRemoved => Get(nameof(AppPathRemoved));
+
+    /// <summary>Resolved path changed</summary>
+    public static string AppTargetChanged => Get(nameof(AppTargetChanged));
+
+    /// <summary>Missing mount</summary>
+    public static string AppMountMissing => Get(nameof(AppMountMissing));
+
+    /// <summary>New mount</summary>
+    public static string AppMountAdded => Get(nameof(AppMountAdded));
+
+    /// <summary>Different filesystem or mounted directory</summary>
+    public static string AppMountReplaced => Get(nameof(AppMountReplaced));
+
+    /// <summary>Confirm wp-config.php settings manually.</summary>
+    public static string AppWpConfigUnsupported => Get(nameof(AppWpConfigUnsupported));
+
+    /// <summary>Confirm the WordPress database and endpoint.</summary>
+    public static string AppWpDatabaseUnknown => Get(nameof(AppWpDatabaseUnknown));
+
+    /// <summary>Confirm the content directory.</summary>
+    public static string AppWpContentUnknown => Get(nameof(AppWpContentUnknown));
+
+    /// <summary>Confirm the uploads directory.</summary>
+    public static string AppWpUploadsUnknown => Get(nameof(AppWpUploadsUnknown));
+
+    /// <summary>Default uploads path assumed. Check upload_path and plugin settings.</summary>
+    public static string AppWpUploadsDefault => Get(nameof(AppWpUploadsDefault));
+
+    /// <summary>Multisite requires a per-site review.</summary>
+    public static string AppWpMultisite => Get(nameof(AppWpMultisite));
+
+    /// <summary>Review Dovecot configuration and include files.</summary>
+    public static string AppDovecotConfig => Get(nameof(AppDovecotConfig));
+
+    /// <summary>Dovecot configuration exceeds analysis limits.</summary>
+    public static string AppDovecotLimit => Get(nameof(AppDovecotLimit));
+
+    /// <summary>Maildir location not established.</summary>
+    public static string AppMailLocation => Get(nameof(AppMailLocation));
+
+    /// <summary>Only the common mailbox root is known. Check individual paths.</summary>
+    public static string AppMailTemplate => Get(nameof(AppMailTemplate));
+
+    /// <summary>Check conditional and per-user settings.</summary>
+    public static string AppMailOverrides => Get(nameof(AppMailOverrides));
+
+    /// <summary>Confirm how mail accounts are stored and their database address.</summary>
+    public static string AppMailSql => Get(nameof(AppMailSql));
+
+    /// <summary>Multiple mail database endpoints require review.</summary>
+    public static string AppMailSqlAmbiguous => Get(nameof(AppMailSqlAmbiguous));
+
+    /// <summary>Additional *.config.php files may override config.php. Check the effective settings.</summary>
+    public static string AppNcFragments => Get(nameof(AppNcFragments));
+
+    /// <summary>The installation markers do not confirm the Nextcloud root.</summary>
+    public static string AppNcRoot => Get(nameof(AppNcRoot));
+
+    /// <summary>Check the directory path for symbolic links or unsupported locations.</summary>
+    public static string AppNcPath => Get(nameof(AppNcPath));
+
+    /// <summary>Could not determine settings from config.php without running PHP.</summary>
+    public static string AppNcConfig => Get(nameof(AppNcConfig));
+
+    /// <summary>Could not confirm that Nextcloud setup is complete.</summary>
+    public static string AppNcInstalled => Get(nameof(AppNcInstalled));
+
+    /// <summary>Confirm the database engine, name, server address and port.</summary>
+    public static string AppNcDatabase => Get(nameof(AppNcDatabase));
+
+    /// <summary>Could not confirm .ncdata as a regular file. Check the data path and mount.</summary>
+    public static string AppNcDataMarker => Get(nameof(AppNcDataMarker));
+
+    /// <summary>Check the data directory specified by datadirectory.</summary>
+    public static string AppNcData => Get(nameof(AppNcData));
+
+    /// <summary>Object storage detected. A local copy alone cannot cover all files.</summary>
+    public static string AppNcObjectStore => Get(nameof(AppNcObjectStore));
+
+    /// <summary>Check every app directory in apps_paths.</summary>
+    public static string AppNcApps => Get(nameof(AppNcApps));
+
+    /// <summary>Review additional storage and encryption settings.</summary>
+    public static string AppNcStorage => Get(nameof(AppNcStorage));
+
+    /// <summary>Maintenance mode is unconfirmed. Files and database records may change during copying.</summary>
+    public static string AppNcLive => Get(nameof(AppNcLive));
+
+    /// <summary>Discovery does not confirm backup readiness. Check the active config location, apps, external storage and e...</summary>
+    public static string AppNcReview => Get(nameof(AppNcReview));
+
+    /// <summary>Check that version.php, occ and the installed version match the tested Nextcloud 32.0.5 distribution.</summary>
+    public static string AppNcVersion => Get(nameof(AppNcVersion));
+
+    /// <summary>The profile cannot confirm all settings in config.php. Check for unsupported overrides.</summary>
+    public static string AppNcOverrides => Get(nameof(AppNcOverrides));
+
+    /// <summary>This profile requires a loopback TCP address with port in dbhost and the oc_ table prefix.</summary>
+    public static string AppNcEndpoint => Get(nameof(AppNcEndpoint));
+
+    /// <summary>Choose one matching database by name and a saved account in the source task.</summary>
+    public static string AppNcSource => Get(nameof(AppNcSource));
+
+    /// <summary>Could not confirm local Nextcloud storage in the database. Check read permissions, the data path, installed...</summary>
+    public static string AppNcDatabaseLayout => Get(nameof(AppNcDatabaseLayout));
+
+    /// <summary>The apps tree differs from the clean Nextcloud 32.0.5 distribution. Back up local changes separately before...</summary>
+    public static string AppNcStock => Get(nameof(AppNcStock));
+
+    /// <summary>Confirm a single offline server, default config directory, maintenance mode and stopped writers including b...</summary>
+    public static string AppNcOffline => Get(nameof(AppNcOffline));
+
+    /// <summary>The stock apps directory matches the tested Nextcloud 32.0.5 distribution. Keep this release for recovery. ...</summary>
+    public static string AppNcDistribution => Get(nameof(AppNcDistribution));
+
+    /// <summary>Could not reconfirm the offline installation after copying. No set was published. Check Nextcloud before re...</summary>
+    public static string AppNcCaptureChanged => Get(nameof(AppNcCaptureChanged));
+
+    /// <summary>CUSTOS never changes maintenance mode. After checking the result, resume service and background jobs if you...</summary>
+    public static string AppNcResume => Get(nameof(AppNcResume));
+
+    /// <summary>Expected mount</summary>
+    public static string AppExpected => Get(nameof(AppExpected));
+
+    /// <summary>Current filesystem</summary>
+    public static string AppActual => Get(nameof(AppActual));
+
+    /// <summary>Another application refers to this database. The whole database is exported, including tables with other pr...</summary>
+    public static string AppSharedDatabase => Get(nameof(AppSharedDatabase));
+
+    /// <summary>The application or its settings have changed. Review the plan again before accepting it.</summary>
+    public static string AppPlanChanged => Get(nameof(AppPlanChanged));
+
+    /// <summary>Confirm the database host, port, exact database name, installed tools and access for the saved account.</summary>
+    public static string AppDatabaseError => Get(nameof(AppDatabaseError));
+
+    /// <summary>Check that all data paths, mounts and local destinations are present and match the approved plan.</summary>
+    public static string AppStorageError => Get(nameof(AppStorageError));
+
+    /// <summary>Could not verify the application plan. Check access and configuration on this machine.</summary>
+    public static string AppPlanUnavailable => Get(nameof(AppPlanUnavailable));
+
+    /// <summary>The approval is missing or invalid. Review the plan and repeat the command with its current --accept value.</summary>
+    public static string AppApprovalError => Get(nameof(AppApprovalError));
+
+    /// <summary>custos application preset account</summary>
+    public static string AppPresetHelp => Get(nameof(AppPresetHelp));
+
+    /// <summary>Open an interactive terminal to add a database account.</summary>
+    public static string AppPresetTerminal => Get(nameof(AppPresetTerminal));
+
+    /// <summary>Database user (hidden)</summary>
+    public static string AppPresetUser => Get(nameof(AppPresetUser));
+
+    /// <summary>Database password (hidden)</summary>
+    public static string AppPresetPassword => Get(nameof(AppPresetPassword));
+
+    /// <summary>Database account was not saved.</summary>
+    public static string AppPresetCancelled => Get(nameof(AppPresetCancelled));
+
+    /// <summary>A preset or task already has that name. Choose a unique name.</summary>
+    public static string AppPresetDuplicate => Get(nameof(AppPresetDuplicate));
+
+    /// <summary>This machine already has 64 application presets.</summary>
+    public static string AppPresetLimit => Get(nameof(AppPresetLimit));
+
+    /// <summary>Preset saved. No task was created. To grant panel access separately, use its UUID with --workspace-applicat...</summary>
+    public static string AppPresetAdded => Get(nameof(AppPresetAdded));
+
+    /// <summary>Preset removed. Tasks using it can no longer run.</summary>
+    public static string AppPresetRemoved => Get(nameof(AppPresetRemoved));
+
+    /// <summary>No saved application presets.</summary>
+    public static string AppPresetEmpty => Get(nameof(AppPresetEmpty));
+
+    /// <summary>custos application plan --profile ID [--root PATH] --name NAME (--from TASK | --to PATH) [--replace APP_TAS...</summary>
+    public static string AppTaskHelp => Get(nameof(AppTaskHelp));
+
+    /// <summary>The agent will only connect to databases specified in the saved task. The local report includes the selecte...</summary>
+    public static string AppTaskConnecting => Get(nameof(AppTaskConnecting));
+
+    /// <summary>Checking the approved connection and reading backup sets. This can take time.</summary>
+    public static string AppTaskChecking => Get(nameof(AppTaskChecking));
+
+    /// <summary>Preview · {0} · {1} · no changes saved</summary>
+    public static string AppTaskPreview => Get(nameof(AppTaskPreview));
+
+    /// <summary>Approval will replace application task {0} (revision {1}).</summary>
+    public static string AppTaskReplace => Get(nameof(AppTaskReplace));
+
+    /// <summary>Enabled</summary>
+    public static string AppTaskEnabled => Get(nameof(AppTaskEnabled));
+
+    /// <summary>Disabled</summary>
+    public static string AppTaskDisabled => Get(nameof(AppTaskDisabled));
+
+    /// <summary>Schedule · {0}</summary>
+    public static string AppTaskSchedule => Get(nameof(AppTaskSchedule));
+
+    /// <summary>Files and directories</summary>
+    public static string AppTaskSources => Get(nameof(AppTaskSources));
+
+    /// <summary>Local destinations</summary>
+    public static string AppTaskDestinations => Get(nameof(AppTaskDestinations));
+
+    /// <summary>With remote editing enabled, the Control Panel can check readiness without reading backup sets and separate...</summary>
+    public static string AppTaskRemote => Get(nameof(AppTaskRemote));
+
+    /// <summary>Remote checks and runs from the Control Panel are disabled.</summary>
+    public static string AppTaskLocal => Get(nameof(AppTaskLocal));
+
+    /// <summary>The full database, configuration and grants can contain secrets. Protect each destination. Full copies are ...</summary>
+    public static string AppTaskRisk => Get(nameof(AppTaskRisk));
+
+    /// <summary>To save this plan, repeat the same command with the following option added.</summary>
+    public static string AppTaskAccept => Get(nameof(AppTaskAccept));
+
+    /// <summary>Application task saved · {0} · {1}</summary>
+    public static string AppTaskSaved => Get(nameof(AppTaskSaved));
+
+    /// <summary>Ready for the next run</summary>
+    public static string AppTaskReady => Get(nameof(AppTaskReady));
+
+    /// <summary>Run blocked</summary>
+    public static string AppTaskBlocked => Get(nameof(AppTaskBlocked));
+
+    /// <summary>Readiness unknown</summary>
+    public static string AppTaskUnknown => Get(nameof(AppTaskUnknown));
+
+    /// <summary>No recorded backup attempt</summary>
+    public static string AppTaskNoRun => Get(nameof(AppTaskNoRun));
+
+    /// <summary>Backup set verified</summary>
+    public static string AppTaskVerified => Get(nameof(AppTaskVerified));
+
+    /// <summary>Backup set missing</summary>
+    public static string AppTaskMissing => Get(nameof(AppTaskMissing));
+
+    /// <summary>Backup set incomplete</summary>
+    public static string AppTaskIncomplete => Get(nameof(AppTaskIncomplete));
+
+    /// <summary>Backup set does not match the approved plan or manifest</summary>
+    public static string AppTaskMismatch => Get(nameof(AppTaskMismatch));
+
+    /// <summary>Backup set not verified</summary>
+    public static string AppTaskUnverified => Get(nameof(AppTaskUnverified));
+
+    /// <summary>Last verified set</summary>
+    public static string AppTaskLastVerified => Get(nameof(AppTaskLastVerified));
+
+    /// <summary>Verifying a set does not test the restored application.</summary>
+    public static string AppTaskNoRestore => Get(nameof(AppTaskNoRestore));
+
+    /// <summary>Checking local Carbonio CE components, database paths, LVM and destinations. This preview does not create a...</summary>
+    public static string AppStrictPlanning => Get(nameof(AppStrictPlanning));
+
+    /// <summary>Checking the local Carbonio CE layout and reading backup sets. This can take time.</summary>
+    public static string AppStrictChecking => Get(nameof(AppStrictChecking));
+
+    /// <summary>A local administrator must start this task separately with sudo custos run ID or confirm it in Linux Deskto...</summary>
+    public static string AppStrictManual => Get(nameof(AppStrictManual));
+
+    /// <summary>CUSTOS reads files and databases from one physical snapshot of the root volume (classic LVM, ext4 or XFS) w...</summary>
+    public static string AppStrictRisk => Get(nameof(AppStrictRisk));
+
+    /// <summary>Could not confirm a single local Carbonio CE server. Check the installed packages and all mailstore volumes...</summary>
+    public static string AppStrictInventoryError => Get(nameof(AppStrictInventoryError));
+
+    /// <summary>Check the root filesystem (ext4 or XFS on classic LVM) and VFree with sudo custos application inspect --car...</summary>
+    public static string AppStrictStorageError => Get(nameof(AppStrictStorageError));
+
+    /// <summary>Could not confirm all local database paths. Check the MariaDB socket, LDAP configuration and the running Po...</summary>
+    public static string AppStrictDatabaseError => Get(nameof(AppStrictDatabaseError));
+
+    /// <summary>Could not associate Carbonio CE with the local PostgreSQL cluster. Check the installed packages, HCL files ...</summary>
+    public static string AppStrictPostgresError => Get(nameof(AppStrictPostgresError));
+
+    /// <summary>For each saved destination, use an existing dedicated directory owned by root with mode 0700 on another loc...</summary>
+    public static string AppStrictDestinationError => Get(nameof(AppStrictDestinationError));
+
+    /// <summary>Check that the agent can run tar, gzip, blkid, lvs, lvcreate, lvremove, mount and umount.</summary>
+    public static string AppStrictToolsError => Get(nameof(AppStrictToolsError));
+
+    /// <summary>Could not create or publish the backup. Check the service log before retrying.</summary>
+    public static string AppStrictCaptureError => Get(nameof(AppStrictCaptureError));
+
+    /// <summary>A local administrator must check the current task and run it separately with sudo custos run ID or Linux De...</summary>
+    public static string AppStrictDenied => Get(nameof(AppStrictDenied));
+
+    /// <summary>Source layout confirmed. Mail volumes {0}, PostgreSQL databases {1}, archive roots {2}. No snapshot created.</summary>
+    public static string CliCarbonioLayoutOk => Get(nameof(CliCarbonioLayoutOk));
+
+    /// <summary>Installed Carbonio, Mesh and PostgreSQL server packages</summary>
+    public static string CliCarbonioPackages => Get(nameof(CliCarbonioPackages));
+
+    /// <summary>Could not read the installed packages with dpkg-query or rpm.</summary>
+    public static string CliCarbonioPackageError => Get(nameof(CliCarbonioPackageError));
+
+    /// <summary>No matching packages found.</summary>
+    public static string CliCarbonioNoPackages => Get(nameof(CliCarbonioNoPackages));
+
+    /// <summary>Could not find zmvolume or the zextras account. Run this command on the Carbonio mailstore host.</summary>
+    public static string CliCarbonioNoTools => Get(nameof(CliCarbonioNoTools));
+
+    /// <summary>To list mailstore volumes, run sudo custos application inspect --carbonio or use the zextras account.</summary>
+    public static string CliCarbonioUser => Get(nameof(CliCarbonioUser));
+
+    /// <summary>Could not read the full volume list. Check the local mailstore and run /opt/zextras/bin/zmvolume -l as zext...</summary>
+    public static string CliCarbonioVolumeError => Get(nameof(CliCarbonioVolumeError));
+
+    /// <summary>Mailstore volumes and their mounts</summary>
+    public static string CliCarbonioVolumes => Get(nameof(CliCarbonioVolumes));
+
+    /// <summary>current</summary>
+    public static string CliCarbonioCurrent => Get(nameof(CliCarbonioCurrent));
+
+    /// <summary>not current</summary>
+    public static string CliCarbonioPrevious => Get(nameof(CliCarbonioPrevious));
+
+    /// <summary>Could not locate this directory on a mounted filesystem.</summary>
+    public static string CliCarbonioMissingPath => Get(nameof(CliCarbonioMissingPath));
+
+    /// <summary>To inspect the root LVM volume, run sudo custos application inspect --carbonio.</summary>
+    public static string CliCarbonioRoot => Get(nameof(CliCarbonioRoot));
+
+    /// <summary>Could not read root volume details. Check that lvm2 is installed and sudo lvs works.</summary>
+    public static string CliCarbonioLvmError => Get(nameof(CliCarbonioLvmError));
+
+    /// <summary>The snapshot needs unallocated space in this volume group. On an isolated clone, extend the group and leave...</summary>
+    public static string CliCarbonioReserve => Get(nameof(CliCarbonioReserve));
+
+    /// <summary>The backup requires an ext4 or XFS root filesystem on an LVM logical volume.</summary>
+    public static string CliCarbonioRootFs => Get(nameof(CliCarbonioRootFs));
+
+    /// <summary>This backup requires an active conventional LVM origin (linear or striped).</summary>
+    public static string CliCarbonioClassic => Get(nameof(CliCarbonioClassic));
+
+    /// <summary>{0} is on another mount or contains a nested mount. A root volume snapshot cannot capture this layout.</summary>
+    public static string CliCarbonioOtherMount => Get(nameof(CliCarbonioOtherMount));
+
+    /// <summary>Cannot establish a local backup path for {0}.</summary>
+    public static string CliCarbonioInvalidPath => Get(nameof(CliCarbonioInvalidPath));
+
+    /// <summary>Root LV {0} ({1}) · VFree {2} · estimated snapshot reserve {3}</summary>
+    public static string CliCarbonioPlan => Get(nameof(CliCarbonioPlan));
+
+    /// <summary>Carbonio source paths or mounts changed while taking the snapshot. Repeat the backup after the layout stabi...</summary>
+    public static string CliCarbonioLayoutChanged => Get(nameof(CliCarbonioLayoutChanged));
+
+    /// <summary>Could not confirm a single registered Carbonio server matching this host. Check zmhostname and zmprov -l ga...</summary>
+    public static string CliCarbonioSingleServer => Get(nameof(CliCarbonioSingleServer));
+
+    /// <summary>Offline commands (no service or root required)</summary>
+    public static string ProfileHelp => Get(nameof(ProfileHelp));
+
+    /// <summary>Built-in profiles · ID, revision, name</summary>
+    public static string ProfileList => Get(nameof(ProfileList));
+
+    /// <summary>Supported operations · ID, version</summary>
+    public static string ProfileOperations => Get(nameof(ProfileOperations));
+
+    /// <summary>Unknown built-in profile. Use custos profile list to see available IDs.</summary>
+    public static string ProfileNotFound => Get(nameof(ProfileNotFound));
+
+    /// <summary>Compatible description · {0} · revision {1} · SHA-256 {2}</summary>
+    public static string ProfileValid => Get(nameof(ProfileValid));
+
+    /// <summary>The profile description exceeds the limit of {0} bytes.</summary>
+    public static string ProfileTooLarge => Get(nameof(ProfileTooLarge));
+
+    /// <summary>Provide one JSON document encoded as UTF-8 on standard input.</summary>
+    public static string ProfileJson => Get(nameof(ProfileJson));
+
+    /// <summary>Remove duplicate property names from the JSON object.</summary>
+    public static string ProfileDuplicate => Get(nameof(ProfileDuplicate));
+
+    /// <summary>This version of CUSTOS does not support the profile schema.</summary>
+    public static string ProfileSchema => Get(nameof(ProfileSchema));
+
+    /// <summary>Check the operation ID and version against custos profile operations.</summary>
+    public static string ProfileOperation => Get(nameof(ProfileOperation));
+
+    /// <summary>Check the order and composition of the profile operations.</summary>
+    public static string ProfileSequence => Get(nameof(ProfileSequence));
+
+    /// <summary>The profile contains an invalid path.</summary>
+    public static string ProfilePath => Get(nameof(ProfilePath));
+
+    /// <summary>The description does not match the application profile format.</summary>
+    public static string ProfileInvalid => Get(nameof(ProfileInvalid));
+
+    /// <summary>Could not read the built-in profile catalogue.</summary>
+    public static string ProfileCatalogError => Get(nameof(ProfileCatalogError));
+
+    /// <summary>Could not read the file or standard input, or write standard output.</summary>
+    public static string ProfileIoError => Get(nameof(ProfileIoError));
+
+    /// <summary>Profile {0} · revision {1} · SHA-256 {2}</summary>
+    public static string ProfileApproval => Get(nameof(ProfileApproval));
+
+    /// <summary>The signed package exceeds the limit of {0} bytes.</summary>
+    public static string ProfilePackageTooLarge => Get(nameof(ProfilePackageTooLarge));
+
+    /// <summary>Expected a signed profile package in UTF-8 JSON format.</summary>
+    public static string ProfilePackage => Get(nameof(ProfilePackage));
+
+    /// <summary>The signature does not match the profile and public key.</summary>
+    public static string ProfileSignature => Get(nameof(ProfileSignature));
+
+    /// <summary>A built-in profile already uses this ID.</summary>
+    public static string ProfileReserved => Get(nameof(ProfileReserved));
+
+    /// <summary>This operation is reserved for built-in profiles.</summary>
+    public static string ProfileRestricted => Get(nameof(ProfileRestricted));
+
+    /// <summary>The signing key differs from the fingerprint specified with --trust. Check the source of the package.</summary>
+    public static string ProfileUntrustedPublisher => Get(nameof(ProfileUntrustedPublisher));
+
+    /// <summary>An installed revision uses a different signing key.</summary>
+    public static string ProfilePublisherChanged => Get(nameof(ProfilePublisherChanged));
+
+    /// <summary>Use a newer revision. An older revision or another profile with the same revision cannot replace an install...</summary>
+    public static string ProfileRevisionConflict => Get(nameof(ProfileRevisionConflict));
+
+    /// <summary>The preview is out of date or the approval code is invalid. Review the package again without --accept.</summary>
+    public static string ProfileApprovalChanged => Get(nameof(ProfileApprovalChanged));
+
+    /// <summary>The local profile store has reached its limit.</summary>
+    public static string ProfileLimit => Get(nameof(ProfileLimit));
+
+    /// <summary>Could not access or verify the local profile store. Check the service log.</summary>
+    public static string ProfileStorage => Get(nameof(ProfileStorage));
+
+    /// <summary>No matching revision is installed. Run sudo custos profile installed to list revisions.</summary>
+    public static string ProfileInstalledNotFound => Get(nameof(ProfileInstalledNotFound));
+
+    /// <summary>The agent rejected the profile request. Check the command and service version.</summary>
+    public static string ProfileBadRequest => Get(nameof(ProfileBadRequest));
+
+    /// <summary>Could not confirm that the service response matches the requested profile.</summary>
+    public static string ProfileBadResponse => Get(nameof(ProfileBadResponse));
+
+    /// <summary>Signature verified. The signing key is untrusted. Check the SHA-256 fingerprint independently before using ...</summary>
+    public static string ProfileUntrusted => Get(nameof(ProfileUntrusted));
+
+    /// <summary>Installed profiles · ID, revision, name, profile SHA-256, signing key SHA-256</summary>
+    public static string ProfileInstalledList => Get(nameof(ProfileInstalledList));
+
+    /// <summary>Signing key fingerprint (SHA-256)</summary>
+    public static string ProfilePublisher => Get(nameof(ProfilePublisher));
+
+    /// <summary>Name</summary>
+    public static string ProfileName => Get(nameof(ProfileName));
+
+    /// <summary>Revision</summary>
+    public static string ProfileRevision => Get(nameof(ProfileRevision));
+
+    /// <summary>Configuration file</summary>
+    public static string ProfileConfigPath => Get(nameof(ProfileConfigPath));
+
+    /// <summary>Database keys</summary>
+    public static string ProfileConfigKeys => Get(nameof(ProfileConfigKeys));
+
+    /// <summary>Operations in order</summary>
+    public static string ProfileSteps => Get(nameof(ProfileSteps));
+
+    /// <summary>Publisher’s restore notes</summary>
+    public static string ProfileRestore => Get(nameof(ProfileRestore));
+
+    /// <summary>Installation preview · no changes saved</summary>
+    public static string ProfilePreview => Get(nameof(ProfilePreview));
+
+    /// <summary>First installation of this profile</summary>
+    public static string ProfileFirst => Get(nameof(ProfileFirst));
+
+    /// <summary>Changes since the last installed revision. A minus sign marks the previous value and a plus sign marks the ...</summary>
+    public static string ProfileComparison => Get(nameof(ProfileComparison));
+
+    /// <summary>The administrator chooses backup destinations. Existing tasks keep their approved revision until you review...</summary>
+    public static string ProfileTasks => Get(nameof(ProfileTasks));
+
+    /// <summary>To install, repeat the same command with the same package and add the following option.</summary>
+    public static string ProfileAccept => Get(nameof(ProfileAccept));
+
+    /// <summary>Profile installed.</summary>
+    public static string ProfileInstalled => Get(nameof(ProfileInstalled));
+
+    /// <summary>This exact revision is already installed. No changes were made.</summary>
+    public static string ProfileUnchanged => Get(nameof(ProfileUnchanged));
+
+    /// <summary>Profile directory</summary>
+    public static string AppExternalDirectory => Get(nameof(AppExternalDirectory));
+
+    /// <summary>Profile file</summary>
+    public static string AppExternalFile => Get(nameof(AppExternalFile));
+
+    /// <summary>The installed profile revision or publisher changed.</summary>
+    public static string AppExternalChanged => Get(nameof(AppExternalChanged));
+
+    /// <summary>Select just the matching database by name in the template. Installed profiles cannot choose among several d...</summary>
+    public static string AppExternalDatabase => Get(nameof(AppExternalDatabase));
+
+    /// <summary>The settings file does not confirm local storage. Check the active storage settings for files and attachments.</summary>
+    public static string AppStorageUnconfirmed => Get(nameof(AppStorageUnconfirmed));
+
+    /// <summary>The selected folders may not contain all application data. Check external storage and the actual paths befo...</summary>
+    public static string AppStorageOutside => Get(nameof(AppStorageOutside));
+
+    /// <summary>An override may change the storage location or database connection. Check the active settings.</summary>
+    public static string AppStorageOverride => Get(nameof(AppStorageOverride));
+
+    /// <summary>The file matches the local storage rules. Check service and container overrides, cached settings and actual...</summary>
+    public static string AppStorageReview => Get(nameof(AppStorageReview));
+
+    /// <summary>Application settings or a required directory changed during the backup. No new copy was published.</summary>
+    public static string AppStorageChanged => Get(nameof(AppStorageChanged));
+
+    /// <summary>Attachments may be outside the selected folders. Check the attachment storage settings.</summary>
+    public static string AppStorageAttachments => Get(nameof(AppStorageAttachments));
+
+    /// <summary>Images may be outside the selected folders. Check the image storage settings.</summary>
+    public static string AppStorageImages => Get(nameof(AppStorageImages));
+
+    /// <summary>Documents may be outside the selected folders. Check the storage settings for documents and private downloads.</summary>
+    public static string AppStorageDocuments => Get(nameof(AppStorageDocuments));
 }

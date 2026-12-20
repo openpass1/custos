@@ -29,6 +29,7 @@ fi
 
 if command -v semanage > /dev/null; then
   semanage fcontext -d /opt/custos/custos 2> /dev/null || true
+  semanage fcontext -d /opt/custos/custos-snapshot-parser 2> /dev/null || true
 fi
 rm -f /usr/local/bin/custos /run/custos.sock
 rm -rf /opt/custos /opt/custos.new /opt/custos.old

@@ -12,6 +12,7 @@ on:
       - '!client/tests/Custos.Desktop.Shots/**'
       - '!client/CHANGELOG*.md'
       - 'helper/custos-helper'
+      - 'helper/v2/install.py'
       - 'helper/tests/Dockerfile'
       - '.github/workflows/build.yml'
   pull_request:
@@ -20,6 +21,7 @@ on:
       - '!client/tests/Custos.Desktop.Shots/**'
       - '!client/CHANGELOG*.md'
       - 'helper/custos-helper'
+      - 'helper/v2/install.py'
       - 'helper/tests/Dockerfile'
       - '.github/workflows/build.yml'
   workflow_dispatch:
@@ -42,6 +44,19 @@ jobs:
         with:
           dotnet-version: '11.0.x'
 
+      - name: Verify the isolated Helper reader on Windows
+        working-directory: client
+        run: dotnet test --project tests/Custos.Core.Tests/Custos.Core.Tests.csproj -c Release --filter-class Custos.Core.Tests.SnapshotIsolationTests
+
+      - name: Inspect the Windows reader imports on startup failure
+        if: failure()
+        shell: pwsh
+        run: |
+          $reader = 'client/tests/Custos.Core.Tests/bin/Release/net11.0/custos-snapshot-parser.exe'
+          if (!(Test-Path $reader)) { exit 0 }
+          $tool = Get-ChildItem 'C:\Program Files\Microsoft Visual Studio\*\*\VC\Tools\MSVC\*\bin\Hostx64\x64\dumpbin.exe' | Select-Object -Last 1
+          if ($tool) { & $tool.FullName /DEPENDENTS $reader }
+
       - name: Install Inno Setup if missing
         shell: pwsh
         run: |
@@ -59,6 +74,7 @@ jobs:
         shell: powershell
         working-directory: client
         env:
+          CustosCheckInstalledParser: 'true'
           CUSTOS_REQUIRE_7Z: '1'
           # The window tests save pictures of the windows in both themes here (Stage5Tests).
           CUSTOS_SCREENSHOTS: ${{ github.workspace }}\client\artifacts\screenshots
@@ -70,10 +86,10 @@ jobs:
           CUSTOS_DROPBOX_CLIENT_ID: ${{ vars.CUSTOS_DROPBOX_CLIENT_ID }}
         run: .\build.ps1 -Configuration Release -Version 0.5.${{ github.run_number }} -TestUpdateVersion 0.5.${{ github.run_number }}.1
 
-      - name: Verify the standard update package for Monitor
+      - name: Verify the standard update package for the control panel
         run: python client/tests/check-update-package.py standard 0.5.${{ github.run_number }} client/artifacts/update/custos-0.5.${{ github.run_number }}.zip
 
-      - name: Verify the test update package for Monitor
+      - name: Verify the test update package for the control panel
         run: python client/tests/check-update-package.py standard 0.5.${{ github.run_number }}.1 client/artifacts/update-test/custos-0.5.${{ github.run_number }}.1-test.zip
 
       - name: Check that the previous service can start the staged updater
@@ -175,6 +191,8 @@ jobs:
           Start-Sleep -Seconds 10
           $service = Get-Service CustosService -ErrorAction SilentlyContinue
           if (-not $service -or $service.Status -ne 'Running') { & $show; throw "The service is not running: $($service.Status)." }
+          python client/tests/check-installed-parser.py 0.5.${{ github.run_number }} "$dir/custos-snapshot-parser.exe" "$logs"
+          if ($LASTEXITCODE -ne 0) { & $show; throw 'The LocalSystem service could not start the isolated reader.' }
           # The setup may have started the window already (it does not in silent mode): one copy per session.
           Get-Process Custos -ErrorAction SilentlyContinue | Stop-Process -Force
           $window = Start-Process (Join-Path $dir 'Custos.exe') -PassThru
@@ -217,6 +235,11 @@ jobs:
               (Get-FileHash "$target/CustosService.dll").Hash -ne (Get-FileHash "$stage/CustosService.dll").Hash) {
             throw 'The updated service was not installed or did not stay running.'
           }
+          if ((Get-FileHash "$target/custos-snapshot-parser.exe").Hash -ne (Get-FileHash "$stage/custos-snapshot-parser.exe").Hash) {
+            throw 'The installed reader differs from the update package.'
+          }
+          python client/tests/check-installed-parser.py "$to" "$target/custos-snapshot-parser.exe" "$env:ProgramData/CUSTOS/logs"
+          if ($LASTEXITCODE -ne 0) { throw 'The updated service could not start the isolated reader.' }
 
   # The edition for Windows 7 SP1 and 8.1 (build.ps1 -Legacy: .NET 6, 32-bit). The runner has a newer Windows, so the
   # job exercises the installed x86 .NET 6 service, including a path check, file backup and restore, and opens the
@@ -244,7 +267,7 @@ jobs:
         working-directory: client
         run: .\build.ps1 -Configuration Release -Legacy -Version 0.5.${{ github.run_number }}
 
-      - name: Verify the x86 Legacy update package for Monitor
+      - name: Verify the x86 Legacy update package for the control panel
         run: python client/tests/check-update-package.py legacy 0.5.${{ github.run_number }} client/artifacts-legacy/update/custos-legacy-0.5.${{ github.run_number }}.zip
 
       # A silent setup answers "install anyway" to its question about Windows 10 and later.
@@ -263,6 +286,7 @@ jobs:
           $runtime = Get-ChildItem (Join-Path ${env:ProgramFiles(x86)} 'dotnet\shared\Microsoft.WindowsDesktop.App') -Directory -Filter '6.*' -ErrorAction SilentlyContinue
           if (-not $runtime) { & $show; throw 'The 32-bit .NET 6 Desktop Runtime is not installed.' }
           Write-Host ".NET Desktop Runtime (x86): $($runtime.Name -join ', ')"
+          if (Test-Path "$dir/custos-snapshot-parser.exe") { throw 'The Legacy installer included the modern reader.' }
           foreach ($name in 'CustosService.exe', 'Custos.exe', '7z.dll', 'e_sqlite3.dll') {
             $bytes = [IO.File]::ReadAllBytes((Join-Path $dir $name))
             $machine = [BitConverter]::ToUInt16($bytes, [BitConverter]::ToInt32($bytes, 0x3C) + 4)
@@ -453,7 +477,7 @@ jobs:
           CUSTOS_REQUIRE_DESTINATIONS: '1'
         run: dotnet test --project tests/Custos.Core.Tests/Custos.Core.Tests.csproj -c Release --filter "FullyQualifiedName~DestinationStoreTests|FullyQualifiedName~RealDestinationTests"
 
-  # The protocol against a real CUSTOS Monitor (server/): registration, approval, the configuration snapshot, run
+  # The protocol against a real CUSTOS Control Panel (server/): registration, approval, the configuration snapshot, run
   # reports with a log, progress, the inventory and a command (RealMonitorTests). The server runs on PHP's own web
   # server with MariaDB (client/tools/ci-monitor.sh).
   monitor:
@@ -484,7 +508,7 @@ jobs:
           tools: composer:v2
           coverage: none
 
-      - name: Start the monitoring server
+      - name: Start the control panel
         run: bash client/tools/ci-monitor.sh
 
       - name: Test the protocol against it

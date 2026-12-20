@@ -1,7 +1,9 @@
 using System.Formats.Tar;
 using System.Text;
+using Custos.Core.Agent;
 using Custos.Core.Archives;
 using Custos.Core.Backup;
+using Custos.Core.Ipc;
 using Custos.Core.Model;
 using Custos.Core.Remote;
 
@@ -306,6 +308,229 @@ public sealed class RemoteBackupTests : IDisposable
         Assert.Contains(_server.Commands, c => c == $"tar-since {goodNow - BackupEngine.RemoteOverlapSeconds} gzip");
     }
 
+    private const string SkippedName = "custos-helper: warning: skipped database with an unsupported name: PRIVATE\\ DB";
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void All_databases_requires_a_complete_inventory_before_opening_a_set(bool withExclusion)
+    {
+        var task = Task(ArchiveFormats.Zip);
+        if (withExclusion)
+        {
+            task.Sources[0].Databases = new RemoteDatabaseChoice { Exclude = ["mariadb/old_db"] };
+        }
+
+        Assert.Equal(RunStatuses.Success, Run(task, Start).Status);
+        long goodNow = _server.Now;
+        _server.Now += 3600;
+        _server.Commands.Clear();
+        _server.DatabaseReplies["db-list mariadb"] = ("site_db\n"u8.ToArray(), 0, SkippedName);
+
+        var failed = Run(task, Start.AddDays(1));
+        Assert.Equal(RunStatuses.Error, failed.Status);
+        Assert.Contains(Messages.RemoteDbListPartial, Log(), StringComparison.Ordinal);
+        Assert.DoesNotContain("PRIVATE", Log(), StringComparison.Ordinal);
+        Assert.Single(Sets(task));
+        Assert.DoesNotContain(_server.Commands, c => c.StartsWith("tar-since", StringComparison.Ordinal)
+            || c.StartsWith("db-dump ", StringComparison.Ordinal) || c.StartsWith("db-users ", StringComparison.Ordinal));
+
+        _server.DatabaseReplies.Clear();
+        _server.Now += 3600;
+        Assert.Equal(RunStatuses.Success, Run(task, Start.AddDays(2)).Status);
+        Assert.Contains(_server.Commands, c => c == $"tar-since {goodNow - BackupEngine.RemoteOverlapSeconds} gzip");
+    }
+
+    [Fact]
+    public void Explicit_selection_accepts_the_v1_warning_repeated_by_db_dump_and_warns_once()
+    {
+        var task = Task(ArchiveFormats.Zip);
+        task.Sources[0].Databases = new RemoteDatabaseChoice { AllDatabases = false, Include = ["mariadb/site_db"] };
+        string warnings = SkippedName + "\n" + SkippedName + "\n";
+        _server.DatabaseReplies["db-list mariadb"] = ("site_db\nother_db\n"u8.ToArray(), 0, warnings);
+        string sql = FakeLinuxServer.SqlOf(DbEngines.MariaDb, "site_db");
+        _server.DatabaseReplies["db-dump mariadb site_db gzip"] = (FakeLinuxServer.Gzip(Encoding.UTF8.GetBytes(sql)), 0, warnings);
+
+        var result = Run(task, Start);
+
+        Assert.True(result.Status == RunStatuses.Warning, Log());
+        Assert.Equal(1, result.Warnings);
+        Assert.True(Assert.Single(result.Databases).Ok);
+        Assert.Contains(Messages.Format(Messages.RemoteDbNamesSkipped, "MariaDB"), Log(), StringComparison.Ordinal);
+        Assert.DoesNotContain("PRIVATE", Log(), StringComparison.Ordinal);
+        Assert.Equal(sql, File.ReadAllText(Path.Combine(Restore(Sets(task), result.SetName!), "db", "mariadb", "site_db.sql")));
+    }
+
+    [Theory]
+    [InlineData("site_db\n", 1, "")]
+    [InlineData("site_db\n", 2, SkippedName)]
+    [InlineData("site_db\n", 0, "PRIVATE")]
+    [InlineData("site_db\n", 0, SkippedName + "\nunknown error")]
+    [InlineData("site_db\n", 0, "custos-helper: warning: skipped database with an unsupported name: ")]
+    [InlineData("site_db", 0, "")]
+    [InlineData("site_db\n\n", 0, "")]
+    [InlineData("site_db\nsite_db\n", 0, "")]
+    [InlineData("site_db\n-PRIVATE\n", 0, "")]
+    [InlineData("site_db\nPRIVATE DB\n", 0, "")]
+    public void Invalid_inventory_is_rejected_even_for_selected_databases(string output, int exit, string errors)
+    {
+        var task = Task(ArchiveFormats.Zip);
+        task.Sources[0].Databases = new RemoteDatabaseChoice { AllDatabases = false, Include = ["mariadb/site_db"] };
+        _server.DatabaseReplies["db-list mariadb"] = (Encoding.UTF8.GetBytes(output), exit, errors);
+
+        var result = Run(task, Start);
+
+        Assert.Equal(RunStatuses.Error, result.Status);
+        Assert.Contains(Messages.RemoteDbListFailed, Log(), StringComparison.Ordinal);
+        Assert.DoesNotContain("PRIVATE", Log(), StringComparison.Ordinal);
+        Assert.Empty(Sets(task));
+    }
+
+    [Theory]
+    [InlineData("stderr")]
+    [InlineData("exit")]
+    [InlineData("no-sql-end")]
+    [InlineData("truncated-gzip")]
+    [InlineData("damaged-gzip")]
+    [InlineData("new-skip")]
+    [InlineData("users-skip")]
+    public void Every_dump_requires_valid_sql_gzip_and_command_status(string failure)
+    {
+        var task = Task(ArchiveFormats.Zip);
+        bool users = failure == "users-skip";
+        if (users)
+        {
+            task.Sources[0].Databases = new RemoteDatabaseChoice { AllDatabases = false, Include = ["mariadb/site_db"] };
+            _server.DatabaseReplies["db-list mariadb"] = ("site_db\n"u8.ToArray(), 0, SkippedName);
+        }
+
+        string sql = FakeLinuxServer.SqlOf(DbEngines.MariaDb, users ? "_users" : "site_db", complete: failure != "no-sql-end");
+        byte[] gzip = FakeLinuxServer.Gzip(Encoding.UTF8.GetBytes(sql));
+        if (failure == "truncated-gzip")
+        {
+            gzip = gzip[..^1];
+        }
+        else if (failure == "damaged-gzip")
+        {
+            gzip[^8] ^= 1;
+        }
+
+        string errors = failure switch
+        {
+            "stderr" or "exit" => "PRIVATE",
+            "new-skip" or "users-skip" => SkippedName,
+            _ => string.Empty,
+        };
+        _server.DatabaseReplies[users ? "db-users mariadb gzip" : "db-dump mariadb site_db gzip"] = (gzip, failure == "exit" ? 1 : 0, errors);
+
+        var result = Run(task, Start);
+
+        Assert.True(result.Status == RunStatuses.Error, Log());
+        Assert.DoesNotContain("PRIVATE", Log(), StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void A_users_dump_cannot_replace_all_previous_databases_of_one_engine(bool engineGone)
+    {
+        var task = Task(ArchiveFormats.Zip);
+        _server.Databases[DbEngines.PostgreSql] = ["site_db"];
+        Assert.Equal(RunStatuses.Success, Run(task, Start).Status);
+        _server.Now += 3600;
+        if (engineGone)
+        {
+            _server.Databases.Remove(DbEngines.MariaDb);
+        }
+        else
+        {
+            _server.Databases[DbEngines.MariaDb].Clear();
+        }
+
+        var result = Run(task, Start.AddDays(1));
+
+        Assert.Equal(RunStatuses.Error, result.Status);
+        Assert.Contains(Messages.Format(Messages.RemoteDbListDisappeared, "MariaDB"), Log(), StringComparison.Ordinal);
+        Assert.Single(Sets(task));
+        task.Sources[0].Databases = new RemoteDatabaseChoice { Exclude = ["mariadb/site_db"] };
+        _server.Now += 3600;
+        Assert.Equal(RunStatuses.Success, Run(task, Start.AddDays(2)).Status);
+    }
+
+    [Fact]
+    public void The_wizard_preserves_verified_names_when_all_databases_would_fail()
+    {
+        using var session = _server.Connect(new SshTarget("host", 22, "custos", [], _server.HostKey), TestContext.Current.CancellationToken);
+        var helper = new HelperClient(session);
+        var info = helper.Info(TestContext.Current.CancellationToken);
+        _server.DatabaseReplies["db-list mariadb"] = ("site_db\n"u8.ToArray(), 0, SkippedName);
+
+        var all = new RemoteTestResult();
+        RemoteDatabaseCheck.Read(helper, info, null, all, TestContext.Current.CancellationToken);
+        Assert.Equal("MariaDB: " + Messages.RemoteDbListPartial, all.Error);
+        Assert.Equal(["site_db"], Assert.Single(all.Databases).Names);
+        Assert.Equal(Messages.RemoteDbListPartial, all.Databases[0].Error);
+
+        var selected = new RemoteDatabaseChoice { AllDatabases = false, Include = ["mariadb/site_db"] };
+        var only = new RemoteTestResult();
+        RemoteDatabaseCheck.Read(helper, info, selected, only, TestContext.Current.CancellationToken);
+        Assert.Null(only.Error);
+        Assert.Equal(Messages.Format(Messages.RemoteDbNamesSkipped, "MariaDB"), only.Warnings);
+
+        selected.Include.Add("postgresql/site_db");
+        var missing = new RemoteTestResult();
+        RemoteDatabaseCheck.Read(helper, info, selected, missing, TestContext.Current.CancellationToken);
+        Assert.Equal(Messages.RemoteDbSelectionMissing, missing.Error);
+
+        _server.DatabaseReplies["db-list mariadb"] = ("site_db\n"u8.ToArray(), 1, "PRIVATE");
+        var broken = new RemoteTestResult();
+        RemoteDatabaseCheck.Read(helper, info, null, broken, TestContext.Current.CancellationToken);
+        Assert.Equal("MariaDB: " + Messages.RemoteDbListFailed, broken.Error);
+        Assert.Empty(Assert.Single(broken.Databases).Names);
+    }
+
+    [Fact]
+    public void The_Bash_job_restores_the_last_root_and_the_last_selected_database_and_detects_a_missing_root()
+    {
+        var task = Task(ArchiveFormats.Zip);
+        _server.Roots.Add("/srv/wiki");
+        _server.AddFile("/srv/wiki/index.txt", "wiki");
+        string[] selected = ["alpha", "bravo", "charlie", "delta", "echo"];
+        _server.Databases[DbEngines.MariaDb] = ["other", .. selected];
+        task.Sources[0].Helper = new RemoteHelperSettings
+        {
+            Roots = [.. _server.Roots], DbEngines = [DbEngines.MariaDb],
+            // Exclusions are server-side. The real Bash test verifies all four against actual files.
+            Excludes = ["/var/www/*/cache", "/var/www/tmp", "/etc/nginx/*.bak", "/srv/wiki/logs"],
+        };
+        task.Sources[0].Databases = new RemoteDatabaseChoice
+        {
+            AllDatabases = false,
+            Include = [.. selected.Select(db => RemoteDatabaseChoice.Key(DbEngines.MariaDb, db))],
+        };
+        var result = Run(task, Start);
+        Assert.True(result.Status == RunStatuses.Success, Log());
+        Assert.Equal(selected, result.Databases.Select(db => db.Name));
+        string target = Restore(Sets(task), result.SetName!);
+        Assert.Equal("v1", ReadTar(Path.Combine(target, "var-www.tar"))["var/www/site/index.php"]);
+        Assert.Equal("worker_processes 1;", ReadTar(Path.Combine(target, "etc-nginx.tar"))["etc/nginx/nginx.conf"]);
+        Assert.Equal("wiki", ReadTar(Path.Combine(target, "srv-wiki.tar"))["srv/wiki/index.txt"]);
+        string dumps = Path.Combine(target, "db", DbEngines.MariaDb);
+        foreach (string db in selected)
+        {
+            Assert.Equal(FakeLinuxServer.SqlOf(DbEngines.MariaDb, db), File.ReadAllText(Path.Combine(dumps, db + ".sql")));
+        }
+        Assert.False(File.Exists(Path.Combine(dumps, "other.sql")));
+        _server.Roots.RemoveAt(2);
+        _server.Commands.Clear();
+        _server.Now += 3600;
+        var incomplete = Run(task, Start.AddDays(1));
+        Assert.Equal(RunStatuses.Error, incomplete.Status);
+        Assert.Contains(Messages.RemoteSourceMismatch, Log(), StringComparison.Ordinal);
+        Assert.DoesNotContain(_server.Commands, c => c.StartsWith("tar-", StringComparison.Ordinal));
+        Assert.Single(Sets(task));
+    }
+
     [Fact]
     public void The_databases_ticked_in_the_wizard_are_dumped_and_the_rest_is_named_in_the_log()
     {
@@ -359,15 +584,150 @@ public sealed class RemoteBackupTests : IDisposable
         Assert.DoesNotContain(_server.Commands, c => c.StartsWith("db-dump ", StringComparison.Ordinal));
     }
 
-    [Fact]
-    public void Files_that_change_while_read_make_a_warning()
+    [Theory]
+    [InlineData(0, "permission denied")]
+    [InlineData(1, "")]
+    [InlineData(1, "directory skipped")]
+    public void An_incomplete_manifest_stops_before_reading_any_payload(int code, string errors)
     {
-        _server.TarExit = (1, "tar: /var/www/site/index.php: file changed as we read it");
+        var task = Task(ArchiveFormats.Zip);
+        Assert.Equal(RunStatuses.Success, Run(task, Start).Status);
+        _server.Commands.Clear();
+        _server.ManifestExit = (code, errors);
+        var result = Run(task, Start.AddDays(1));
+        Assert.Equal(RunStatuses.Error, result.Status);
+        Assert.Contains(Messages.RemoteListingIncomplete, result.ErrorMessage, StringComparison.Ordinal);
+        Assert.DoesNotContain(_server.Commands, c => c.StartsWith("db-dump ", StringComparison.Ordinal) || c.StartsWith("tar-", StringComparison.Ordinal));
+        Assert.Single(Sets(task));
+    }
 
-        var result = Run(Task(ArchiveFormats.Zip), Start);
+    [Theory]
+    [InlineData(ArchiveFormats.Zip, BackupTypes.Incremental)]
+    [InlineData(ArchiveFormats.None, BackupTypes.Full)]
+    [InlineData(ArchiveFormats.Zip, BackupTypes.Differential)]
+    public void Losing_only_one_roots_files_keeps_the_last_good_chain_until_it_returns(string format, string type)
+    {
+        var task = Task(format);
+        task.BackupType = type;
+        Assert.Equal(RunStatuses.Success, Run(task, Start).Status);
+        var good = _store.GetBackupState(task.Id);
+        _server.Delete("/etc/nginx/nginx.conf");
+        _server.AddFile("/var/www/site/new.txt", "a different volume");
+        for (int day = 1; day <= 2; day++)
+        {
+            _server.Now += 3600;
+            _server.Commands.Clear();
+            var result = Run(task, Start.AddDays(day));
+            Assert.Equal(RunStatuses.Error, result.Status);
+            Assert.Contains("/etc/nginx", result.ErrorMessage, StringComparison.Ordinal);
+            Assert.DoesNotContain(_server.Commands, c => c.StartsWith("tar-", StringComparison.Ordinal));
+            Assert.Equal(good, _store.GetBackupState(task.Id));
+            Assert.Single(Sets(task));
+        }
 
-        Assert.Equal(RunStatuses.Warning, result.Status);
-        Assert.Contains(_log.Lines, l => l.Message.Contains("file changed as we read it", StringComparison.Ordinal));
+        _server.AddFile("/etc/nginx/nginx.conf", "restored");
+        var recovered = Run(task, Start.AddDays(3));
+        Assert.True(recovered.Status == RunStatuses.Success, Log());
+        var sets = Sets(task);
+        Assert.Equal(2, sets.Count);
+        Assert.Equal("worker_processes 1;", ReadTar(Path.Combine(Restore(sets, good.FullSetName!), "etc-nginx.tar"))["etc/nginx/nginx.conf"]);
+        Assert.Equal("restored", ReadTar(Path.Combine(Restore(sets, recovered.SetName!), "etc-nginx.tar"))["etc/nginx/nginx.conf"]);
+    }
+
+    [Theory]
+    [InlineData("manifest")]
+    [InlineData("tar")]
+    public void Missing_gzip_footer_invalidates_even_a_complete_payload(string stream)
+    {
+        _server.TruncatedStream = stream;
+        var task = Task(ArchiveFormats.Zip);
+        Assert.Equal(RunStatuses.Error, Run(task, Start).Status);
+        Assert.Empty(Sets(task));
+        Assert.Null(_store.GetBackupState(task.Id).LastRunId);
+    }
+
+    [Theory]
+    [InlineData("added")]
+    [InlineData("type")]
+    [InlineData("link")]
+    [InlineData("size")]
+    [InlineData("directory")]
+    [InlineData("warning")]
+    [InlineData("stderr")]
+    [InlineData("failure")]
+    public void A_changed_or_incomplete_tar_is_never_the_next_base(string change)
+    {
+        var task = Task(ArchiveFormats.Zip);
+        Assert.Equal(RunStatuses.Success, Run(task, Start).Status);
+        var first = _store.GetBackupState(task.Id);
+        _server.Now += 3600;
+        _server.AddLink("/var/www/current", "site");
+        _server.AddFile("/var/www/old.txt", "new");
+        _server.BeforeTar = () =>
+        {
+            switch (change)
+            {
+                case "added": _server.AddFile("/var/www/extra.txt", "extra"); break;
+                case "type": _server.AddLink("/var/www/old.txt", "new"); break;
+                case "link": _server.AddLink("/var/www/current", "other"); break;
+                case "size": _server.AddFile("/var/www/old.txt", "size changed"); break;
+                case "directory": _server.OmitFromTar = "/var/www/site"; break;
+                case "warning": _server.TarExit = (1, "file changed as we read it"); break;
+                case "stderr": _server.TarExit = (0, "read failed"); break;
+                case "failure": _server.TarExit = (2, "read failed"); break;
+            }
+        };
+
+        Assert.Equal(RunStatuses.Error, Run(task, Start.AddDays(1)).Status);
+        Assert.Single(Sets(task));
+        Assert.Equal(first, _store.GetBackupState(task.Id));
+    }
+
+    [Theory]
+    [InlineData("/var/www/../private")]
+    [InlineData("/var/www/./bad")]
+    [InlineData("/var/www/current/child")]
+    public void A_manifest_cannot_escape_or_descend_through_a_link(string path)
+    {
+        _server.AddFile(path, "unexpected");
+        var task = Task(ArchiveFormats.None);
+        Assert.Equal(RunStatuses.Error, Run(task, Start).Status);
+        Assert.Empty(Sets(task));
+    }
+
+    [Theory]
+    [InlineData("/var/../etc")]
+    [InlineData("/var/www/site")]
+    [InlineData("/var/www")]
+    public void An_invalid_or_overlapping_root_is_an_error_before_the_scan(string root)
+    {
+        _server.Roots.Add(root);
+        var task = Task(ArchiveFormats.None);
+        Assert.Equal(RunStatuses.Error, Run(task, Start).Status);
+        Assert.Equal(["info"], _server.Commands);
+        Assert.Empty(Sets(task));
+    }
+
+    [Fact]
+    public void A_different_server_selection_is_not_silently_adopted_on_the_first_run()
+    {
+        var task = Task(ArchiveFormats.Zip);
+        task.Sources[0].Helper = new RemoteHelperSettings { Roots = ["/var/www"], DbEngines = [DbEngines.MariaDb] };
+        var result = Run(task, Start);
+        Assert.Equal(RunStatuses.Error, result.Status);
+        Assert.Equal(Messages.RemoteSourceMismatch, result.ErrorMessage);
+        Assert.Equal(["info"], _server.Commands);
+        Assert.Empty(Sets(task));
+    }
+
+    [Fact]
+    public async System.Threading.Tasks.Task Long_diagnostics_are_marked_and_drained()
+    {
+        using var errors = new MemoryStream(Encoding.UTF8.GetBytes(new string('e', 40000)));
+        string message = await SshNetConnector.ReadErrorsAsync(errors);
+        Assert.StartsWith("…\n", message, StringComparison.Ordinal);
+        Assert.True(message.Length < 17000);
+        Assert.Equal(errors.Length, errors.Position);
     }
 
     [Theory]

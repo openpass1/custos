@@ -458,7 +458,7 @@ static partial class Messages
     /// <summary>manually, {0}</summary>
     public static string TriggerManualBy => Get(nameof(TriggerManualBy));
 
-    /// <summary>by the monitoring server</summary>
+    /// <summary>from the Control Panel</summary>
     public static string TriggerRemote => Get(nameof(TriggerRemote));
 
     /// <summary>A task with this id already exists: «{0}».</summary>
@@ -1217,6 +1217,180 @@ static partial class Messages
     /// <summary>The connection to the server broke: {0}</summary>
     public static string RemoteConnectionLost => Get(nameof(RemoteConnectionLost));
 
+    /// <summary>The isolated archive reader is unavailable or stopped responding. No new backup was accepted.</summary>
+    public static string SnapshotIsolation => Get(nameof(SnapshotIsolation));
+
+    /// <summary>The connection list is full. Revoke unused permissions before creating a new one.</summary>
+    public static string HelperRegistryFull => Get(nameof(HelperRegistryFull));
+
+    /// <summary>The permission or task has changed, or the confirmation expired. Check the plan again.</summary>
+    public static string HelperPlanExpired => Get(nameof(HelperPlanExpired));
+
+    /// <summary>The task is running or already queued.</summary>
+    public static string HelperBusy => Get(nameof(HelperBusy));
+
+    /// <summary>Check the folder, release, signing key fingerprint, snapshot reserve and timeout.</summary>
+    public static string HelperParameters => Get(nameof(HelperParameters));
+
+    /// <summary>There are no pending changes to review. After a restart, run the task again to compare the data.</summary>
+    public static string HelperNoReview => Get(nameof(HelperNoReview));
+
+    /// <summary>The connection was revoked on this computer. Remove its public key separately on the source server.</summary>
+    public static string HelperRevoked => Get(nameof(HelperRevoked));
+
+    /// <summary>Helper 2.0 tasks and keys belong to this computer. Select other tasks for transfer and set up Helper again ...</summary>
+    public static string HelperLocalOnly => Get(nameof(HelperLocalOnly));
+
+    /// <summary>To test the Helper 2.0 connection, open the source in the task editor.</summary>
+    public static string HelperCheckConnection => Get(nameof(HelperCheckConnection));
+
+    /// <summary>Check the run log on the computer that ran the backup.</summary>
+    public static string HelperCheckLog => Get(nameof(HelperCheckLog));
+
+    /// <summary>The source has changed substantially. Review and approve the changes on the receiving computer before retry...</summary>
+    public static string SnapshotReviewRequired => Get(nameof(SnapshotReviewRequired));
+
+    /// <summary>The previous approval is no longer valid. Review the current changes on the receiving computer.</summary>
+    public static string SnapshotReviewChanged => Get(nameof(SnapshotReviewChanged));
+
+    /// <summary>Cannot verify the stored snapshot data. Check the backup and the isolated archive reader.</summary>
+    public static string SnapshotReplayFailed => Get(nameof(SnapshotReplayFailed));
+
+    /// <summary>Cannot verify the previous snapshot backup. Check that the last set is available.</summary>
+    public static string SnapshotHistory => Get(nameof(SnapshotHistory));
+
+    /// <summary>Could not connect to Helper. Check the SSH connection and key permissions.</summary>
+    public static string SnapshotConnect => Get(nameof(SnapshotConnect));
+
+    /// <summary>The SSH host key differs from the approved key. The snapshot was not requested.</summary>
+    public static string SnapshotHostKey => Get(nameof(SnapshotHostKey));
+
+    /// <summary>This task requires a separate approval for an SSH snapshot. Check the task, key and permissions.</summary>
+    public static string SnapshotRequired => Get(nameof(SnapshotRequired));
+
+    /// <summary>Requesting a read-only snapshot over SSH.</summary>
+    public static string SnapshotStarted => Get(nameof(SnapshotStarted));
+
+    /// <summary>Received the files from the snapshot. Helper confirmed its release.</summary>
+    public static string SnapshotReceived => Get(nameof(SnapshotReceived));
+
+    /// <summary>The server refused the WordPress check. Verify the SSH key and update Helper and its launcher.</summary>
+    public static string SnapshotInspectionRefused => Get(nameof(SnapshotInspectionRefused));
+
+    /// <summary>Helper could not verify the approved local database. No export was requested.</summary>
+    public static string SnapshotInspectionDatabase => Get(nameof(SnapshotInspectionDatabase));
+
+    /// <summary>The server refused the snapshot operation. Check the SSH key and Helper version.</summary>
+    public static string SnapshotRefused => Get(nameof(SnapshotRefused));
+
+    /// <summary>The server could not verify the permission for this key. Check its local policy.</summary>
+    public static string SnapshotPolicy => Get(nameof(SnapshotPolicy));
+
+    /// <summary>The source folder or volume has changed. Check the mount and the approved source.</summary>
+    public static string SnapshotChanged => Get(nameof(SnapshotChanged));
+
+    /// <summary>This layout does not support the requested snapshot. Live files were not read.</summary>
+    public static string SnapshotUnsupported => Get(nameof(SnapshotUnsupported));
+
+    /// <summary>Insufficient free space in the source LVM volume group for the snapshot. Check the reserved size and free e...</summary>
+    public static string SnapshotNoSpace => Get(nameof(SnapshotNoSpace));
+
+    /// <summary>The source has insufficient space for a snapshot. Check free space and quotas.</summary>
+    public static string SnapshotNativeNoSpace => Get(nameof(SnapshotNativeNoSpace));
+
+    /// <summary>The server could not create or access the snapshot. Check the source volume and permissions.</summary>
+    public static string SnapshotCreation => Get(nameof(SnapshotCreation));
+
+    /// <summary>The snapshot became unavailable. Check available space and the source volume.</summary>
+    public static string SnapshotLvmLost => Get(nameof(SnapshotLvmLost));
+
+    /// <summary>The server could not confirm snapshot cleanup. Check its temporary snapshots before retrying.</summary>
+    public static string SnapshotCleanup => Get(nameof(SnapshotCleanup));
+
+    /// <summary>The server could not finish reading the snapshot. Check access to the files and GNU tar.</summary>
+    public static string SnapshotRead => Get(nameof(SnapshotRead));
+
+    /// <summary>The server interrupted the snapshot operation.</summary>
+    public static string SnapshotInterrupted => Get(nameof(SnapshotInterrupted));
+
+    /// <summary>The helper could not complete the transfer. Check the SSH connection.</summary>
+    public static string SnapshotTransfer => Get(nameof(SnapshotTransfer));
+
+    /// <summary>The server time limit for the snapshot expired. Check the transfer speed and the allowed duration.</summary>
+    public static string SnapshotTimeout => Get(nameof(SnapshotTimeout));
+
+    /// <summary>The server did not start Helper with the required permissions and mount isolation.</summary>
+    public static string SnapshotUnsafe => Get(nameof(SnapshotUnsafe));
+
+    /// <summary>The source folders span several volumes. Choose folders on one volume or create separate tasks.</summary>
+    public static string SnapshotMixedVolumes => Get(nameof(SnapshotMixedVolumes));
+
+    /// <summary>A selected database could not be exported and verified by Helper. No new backup set was published.</summary>
+    public static string SnapshotDatabaseFailed => Get(nameof(SnapshotDatabaseFailed));
+
+    /// <summary>SQLite journal or WAL files already exist at the destination. Restore into an empty folder to avoid mixing ...</summary>
+    public static string SnapshotSqliteSidecar => Get(nameof(SnapshotSqliteSidecar));
+
+    /// <summary>One of the backup destinations has insufficient space. Check its free space before the next run.</summary>
+    public static string HelperDestinationFull => Get(nameof(HelperDestinationFull));
+
+    /// <summary>Helper needs more temporary space under /var/tmp on the source to prepare SQLite. The new set was discarded.</summary>
+    public static string SnapshotSqliteNoSpace => Get(nameof(SnapshotSqliteNoSpace));
+
+    /// <summary>The source cannot start the isolated SQLite worker. Check Python 3, sqlite3, ctypes and libseccomp on the s...</summary>
+    public static string SnapshotSqliteUnavailable => Get(nameof(SnapshotSqliteUnavailable));
+
+    /// <summary>Helper could not obtain a verified SQLite copy from the file snapshot. The new set was discarded. Check the...</summary>
+    public static string SnapshotSqliteFailed => Get(nameof(SnapshotSqliteFailed));
+
+    /// <summary>SQLite and the folder contents came from a single filesystem snapshot. Receiver interval in UTC {0}.</summary>
+    public static string SnapshotSqliteInterval => Get(nameof(SnapshotSqliteInterval));
+
+    /// <summary>The .sqlite files include committed changes from WAL. The original databases and their sidecars were exclud...</summary>
+    public static string SnapshotReadmeSqlite => Get(nameof(SnapshotReadmeSqlite));
+
+    /// <summary>Receiver times in UTC. File snapshot and transfer {0}. Database exports {1}. They have independent consiste...</summary>
+    public static string SnapshotIntervals => Get(nameof(SnapshotIntervals));
+
+    /// <summary>SSH transfer ended without confirmation. Snapshot cleanup is unknown.</summary>
+    public static string SnapshotUnconfirmed => Get(nameof(SnapshotUnconfirmed));
+
+    /// <summary>The receiving client timed out. Snapshot cleanup is unknown.</summary>
+    public static string SnapshotDeadline => Get(nameof(SnapshotDeadline));
+
+    /// <summary>The data exceeded the limit approved on the receiving computer.</summary>
+    public static string SnapshotLimit => Get(nameof(SnapshotLimit));
+
+    /// <summary>The client could not verify the snapshot data or the final receipt. No new backup was accepted.</summary>
+    public static string SnapshotInvalid => Get(nameof(SnapshotInvalid));
+
+    /// <summary>Folders on the source server</summary>
+    public static string SnapshotReadmeRoots => Get(nameof(SnapshotReadmeRoots));
+
+    /// <summary>Excluded paths and patterns</summary>
+    public static string SnapshotReadmeMasks => Get(nameof(SnapshotReadmeMasks));
+
+    /// <summary>SQL files contain data and executable statements. Inspect them before importing into an isolated test insta...</summary>
+    public static string SnapshotReadmeSql => Get(nameof(SnapshotReadmeSql));
+
+    /// <summary>Files are relative to the source mount {0}. Inspect the archive in an empty, isolated folder before restori...</summary>
+    public static string SnapshotReadme => Get(nameof(SnapshotReadme));
+
+    /// <summary>The SSH source returned an invalid folder or database list. Check the helper configuration.</summary>
+    public static string RemoteSourceInvalid => Get(nameof(RemoteSourceInvalid));
+
+    /// <summary>The folders or database engines on the SSH server differ from the task. Check the connection and permissions.</summary>
+    public static string RemoteSourceMismatch => Get(nameof(RemoteSourceMismatch));
+
+    /// <summary>The SSH file list may be incomplete. Check the source folders, mounts and read permissions.</summary>
+    public static string RemoteListingIncomplete => Get(nameof(RemoteListingIncomplete));
+
+    /// <summary>No files remain in {0} on the SSH server. Check that the volume is mounted. Earlier copies have been kept.</summary>
+    public static string RemoteRootEmptied => Get(nameof(RemoteRootEmptied));
+
+    /// <summary>The SSH archive differs from the file list. Check for changes to the source during copying and try again.</summary>
+    public static string RemoteFilesMismatch => Get(nameof(RemoteFilesMismatch));
+
     /// <summary>Add at least one folder to take.</summary>
     public static string RemoteNoRoots => Get(nameof(RemoteNoRoots));
 
@@ -1337,20 +1511,11 @@ static partial class Messages
     /// <summary>Files of the server: {0}</summary>
     public static string RemoteTarFailed => Get(nameof(RemoteTarFailed));
 
-    /// <summary>custos-helper: {0}</summary>
-    public static string RemoteHelperSays => Get(nameof(RemoteHelperSays));
-
-    /// <summary>… and {0} more lines</summary>
-    public static string RemoteMoreLines => Get(nameof(RemoteMoreLines));
-
     /// <summary>Some files changed or disappeared while they were read.</summary>
     public static string RemoteTarWarning => Get(nameof(RemoteTarWarning));
 
     /// <summary>Files of the server taken: {0} files and {1} folders and links ({2})</summary>
     public static string RemoteTarWritten => Get(nameof(RemoteTarWritten));
-
-    /// <summary>custos-helper reported an error. The set is kept but marked as failed; old sets were not deleted, the next ...</summary>
-    public static string RemoteSetKeptNotCommitted => Get(nameof(RemoteSetKeptNotCommitted));
 
     /// <summary>A copy of a Linux server is restored only into a folder of this computer: choose one.</summary>
     public static string RestoreRemoteNeedsFolder => Get(nameof(RestoreRemoteNeedsFolder));
@@ -1421,7 +1586,7 @@ static partial class Messages
     /// <summary>The server did not finish answering in {0} minutes.</summary>
     public static string RemoteTestTooLong => Get(nameof(RemoteTestTooLong));
 
-    /// <summary>The registration code must start with a key of {0} letters and digits (as on the site: K7QHM-2XARV-…).</summary>
+    /// <summary>The registration code must start with a key of {0} letters and digits (as in the Control Panel: K7QHM-2XARV...</summary>
     public static string MonitorCodeBad => Get(nameof(MonitorCodeBad));
 
     /// <summary>After «#» the code must have the fingerprint of the server key: 16 characters 0–9 and A–F (3F2A-91C0-77DE-0...</summary>
@@ -1445,7 +1610,7 @@ static partial class Messages
     /// <summary>the file is larger than {0} MB</summary>
     public static string MonitorDownloadTooBig => Get(nameof(MonitorDownloadTooBig));
 
-    /// <summary>The server did not accept the registration key. Check the code on the site (Settings → Agents) and enter it...</summary>
+    /// <summary>The server rejected the registration key. Check the code in the Control Panel under Connect → Desktop clien...</summary>
     public static string MonitorKeyRejected => Get(nameof(MonitorKeyRejected));
 
     /// <summary>the answer is not confirmed by the registration key</summary>
@@ -1478,7 +1643,7 @@ static partial class Messages
     /// <summary>The server approved this computer: reports and commands go now.</summary>
     public static string MonitorApproved => Get(nameof(MonitorApproved));
 
-    /// <summary>The server did not take the whole log of a run (too large): the report goes without it; the log can be requ...</summary>
+    /// <summary>The run log was too large for the server to accept. The report will be sent without it. You can request the...</summary>
     public static string MonitorLogTooLarge => Get(nameof(MonitorLogTooLarge));
 
     /// <summary>The web server did not take the whole log of a run (413 without a signature): the report goes without it. C...</summary>
@@ -1502,10 +1667,10 @@ static partial class Messages
     /// <summary>Command of the server {0}: {1} ({2}).</summary>
     public static string MonitorCommandNotDone => Get(nameof(MonitorCommandNotDone));
 
-    /// <summary>The computer is not connected to a monitoring server.</summary>
+    /// <summary>This computer is not connected to the CUSTOS Control Panel.</summary>
     public static string MonitorNotConnected => Get(nameof(MonitorNotConnected));
 
-    /// <summary>The server does not know this computer (it was deleted on the site?): registering again with the stored code.</summary>
+    /// <summary>The server does not recognize this computer. It may have been removed from the Control Panel. Registering a...</summary>
     public static string MonitorUnknownAgent => Get(nameof(MonitorUnknownAgent));
 
     /// <summary>The server asked to wait {0} s before the next request.</summary>
@@ -1514,10 +1679,10 @@ static partial class Messages
     /// <summary>the clock of this computer differs from the server by more than 5 minutes (server time {0}). Set the time r...</summary>
     public static string MonitorClockSkew => Get(nameof(MonitorClockSkew));
 
-    /// <summary>No connection to the monitoring server {0} for {1} min: {2}. The reports wait on this computer and will be ...</summary>
+    /// <summary>No connection to the Control Panel at {0} for {1} min. Reason: {2}. Reports are saved on this computer and ...</summary>
     public static string MonitorConnectionLost => Get(nameof(MonitorConnectionLost));
 
-    /// <summary>The connection to the monitoring server {0} is back after {1} min.</summary>
+    /// <summary>Connection to the Control Panel at {0} restored after {1} min.</summary>
     public static string MonitorConnectionRestored => Get(nameof(MonitorConnectionRestored));
 
     /// <summary>The server refused the report {0}: {1}. It is not sent again.</summary>
@@ -1526,13 +1691,13 @@ static partial class Messages
     /// <summary>{0}: {1}</summary>
     public static string MonitorStateDetail => Get(nameof(MonitorStateDetail));
 
-    /// <summary>Not connected to a monitoring server.</summary>
+    /// <summary>Not connected to the Control Panel.</summary>
     public static string MonitorStateOff => Get(nameof(MonitorStateOff));
 
     /// <summary>The server address is set, but there is no registration code: paste the connection line in the settings.</summary>
     public static string MonitorStateNoCode => Get(nameof(MonitorStateNoCode));
 
-    /// <summary>Connecting to the monitoring server…</summary>
+    /// <summary>Connecting to the Control Panel…</summary>
     public static string MonitorStateConnecting => Get(nameof(MonitorStateConnecting));
 
     /// <summary>The registration key was not accepted</summary>
@@ -1541,22 +1706,22 @@ static partial class Messages
     /// <summary>The answer of the server failed a check</summary>
     public static string MonitorStateRefused => Get(nameof(MonitorStateRefused));
 
-    /// <summary>The computer is registered and waits for approval on the site.</summary>
+    /// <summary>This computer is registered and awaiting approval in the Control Panel.</summary>
     public static string MonitorStatePending => Get(nameof(MonitorStatePending));
 
-    /// <summary>Connected to the monitoring server.</summary>
+    /// <summary>Connected to the Control Panel.</summary>
     public static string MonitorStateApproved => Get(nameof(MonitorStateApproved));
 
-    /// <summary>The computer is disabled on the site: it works on its own and only checks in now and then.</summary>
+    /// <summary>This computer is disabled in the Control Panel. It works independently and checks in occasionally.</summary>
     public static string MonitorStateDisabled => Get(nameof(MonitorStateDisabled));
 
-    /// <summary>The server does not take agents from the address of this computer (Settings → Security on the site)</summary>
+    /// <summary>The server does not accept agents from this address. Check Settings → Security in the Control Panel</summary>
     public static string MonitorStateForbidden => Get(nameof(MonitorStateForbidden));
 
     /// <summary>The clocks differ</summary>
     public static string MonitorStateClockSkew => Get(nameof(MonitorStateClockSkew));
 
-    /// <summary>No connection to the monitoring server</summary>
+    /// <summary>No connection to the Control Panel</summary>
     public static string MonitorStateOffline => Get(nameof(MonitorStateOffline));
 
     /// <summary>The task of the command is not an object.</summary>
@@ -1573,6 +1738,9 @@ static partial class Messages
 
     /// <summary>The settings of the command are not an object.</summary>
     public static string MonitorSettingsNotObject => Get(nameof(MonitorSettingsNotObject));
+
+    /// <summary>The agent configuration changed. Reload the settings and try again.</summary>
+    public static string MonitorSettingsStale => Get(nameof(MonitorSettingsStale));
 
     /// <summary>The settings of the command cannot be read: {0}</summary>
     public static string MonitorSettingsUnreadable => Get(nameof(MonitorSettingsUnreadable));
@@ -1592,13 +1760,13 @@ static partial class Messages
     /// <summary>«{0}» is not an address of a server: it must start with http:// or https:// (http://custos.example.lan).</summary>
     public static string MonitorUrlBad => Get(nameof(MonitorUrlBad));
 
-    /// <summary>Monitoring server {0} set by {1}: registering.</summary>
+    /// <summary>Control Panel address set to {0} by {1}. Registering this computer.</summary>
     public static string MonitorConnectedBy => Get(nameof(MonitorConnectedBy));
 
-    /// <summary>The binding to the monitoring server was reset by {0}: the program works on its own.</summary>
+    /// <summary>Control Panel connection reset by {0}. The program now runs independently.</summary>
     public static string MonitorResetBy => Get(nameof(MonitorResetBy));
 
-    /// <summary>Only an administrator of this computer can connect it to a server or disconnect it.</summary>
+    /// <summary>Only an administrator of this computer can connect it to the Control Panel or disconnect it.</summary>
     public static string MonitorNotAllowed => Get(nameof(MonitorNotAllowed));
 
     /// <summary>The command has no «{0}».</summary>
@@ -1619,16 +1787,16 @@ static partial class Messages
     /// <summary>The password of the account {0} cannot be decrypted with the key of this agent: {1}</summary>
     public static string MonitorSecretUnreadable => Get(nameof(MonitorSecretUnreadable));
 
-    /// <summary>Task «{0}»: the change from the site replaced revision {1} made here ({2}); the site keeps that version.</summary>
+    /// <summary>Task «{0}»: an edit in the Control Panel replaced local revision {1} ({2}). The Control Panel retains that ...</summary>
     public static string MonitorTaskOverwritten => Get(nameof(MonitorTaskOverwritten));
 
-    /// <summary>Task «{0}» created from the site by {1}.</summary>
+    /// <summary>Task «{0}» created in the Control Panel by {1}.</summary>
     public static string MonitorTaskCreated => Get(nameof(MonitorTaskCreated));
 
-    /// <summary>Task «{0}» changed from the site by {1}.</summary>
+    /// <summary>Task «{0}» changed in the Control Panel by {1}.</summary>
     public static string MonitorTaskChanged => Get(nameof(MonitorTaskChanged));
 
-    /// <summary>Settings changed from the site: {0}.</summary>
+    /// <summary>Settings changed in the Control Panel: {0}.</summary>
     public static string MonitorSettingsChanged => Get(nameof(MonitorSettingsChanged));
 
     /// <summary>the log of this run is no longer kept on the computer</summary>
@@ -1649,7 +1817,7 @@ static partial class Messages
     /// <summary>the download failed: {0}</summary>
     public static string MonitorDownloadFailed => Get(nameof(MonitorDownloadFailed));
 
-    /// <summary>Downloading 7-Zip {0} from the monitoring server…</summary>
+    /// <summary>Downloading 7-Zip {0} from the Control Panel…</summary>
     public static string MonitorSevenZipDownloading => Get(nameof(MonitorSevenZipDownloading));
 
     /// <summary>version {0} is already installed</summary>
@@ -1661,7 +1829,7 @@ static partial class Messages
     /// <summary>another update is being installed</summary>
     public static string MonitorUpdateBusy => Get(nameof(MonitorUpdateBusy));
 
-    /// <summary>Downloading the update of CUSTOS to {0} from the monitoring server…</summary>
+    /// <summary>Downloading the update to CUSTOS {0} from the Control Panel…</summary>
     public static string MonitorUpdateDownloading => Get(nameof(MonitorUpdateDownloading));
 
     /// <summary>The update to {0} is checked; it is installed when the task in progress ends.</summary>
@@ -1751,7 +1919,7 @@ static partial class Messages
     /// <summary>Only administrators may update CUSTOS.</summary>
     public static string ProgramNotAllowed => Get(nameof(ProgramNotAllowed));
 
-    /// <summary>This computer is connected to a monitoring site: new versions of CUSTOS come from the site.</summary>
+    /// <summary>This computer receives CUSTOS updates through the Control Panel.</summary>
     public static string ProgramManagedBySite => Get(nameof(ProgramManagedBySite));
 
     /// <summary>Update CUSTOS using the system package manager.</summary>
@@ -1970,7 +2138,7 @@ static partial class Messages
     /// <summary>This package is CUSTOS for macOS; it is not installed on Windows.</summary>
     public static string MonitorPackageMac => Get(nameof(MonitorPackageMac));
 
-    /// <summary>CUSTOS for Windows 7 and 8.1 does not take 7-Zip from the site (the site keeps the 64-bit 7-Zip). Update 7z...</summary>
+    /// <summary>CUSTOS for Windows 7 and 8.1 cannot use the 64-bit 7-Zip available in the Control Panel. Update 7z.dll in t...</summary>
     public static string SevenZipRemoteNotInLegacy => Get(nameof(SevenZipRemoteNotInLegacy));
 
     /// <summary>{0} is not a 32-bit 7z.dll. CUSTOS for Windows 7 and 8.1 needs 7z.dll from the 32-bit 7-Zip (7zXXXX.exe, wi...</summary>
@@ -2176,4 +2344,112 @@ static partial class Messages
 
     /// <summary>The ZIP/7z archive cannot preserve this Unix path: {0}. Choose a plain file backup or rename the source entry.</summary>
     public static string CopyPathArchiveCannotRepresent => Get(nameof(CopyPathArchiveCannotRepresent));
+
+    /// <summary>Use a TCP host name or IP address and a port from 1 to 65535.</summary>
+    public static string DbNativeBadHost => Get(nameof(DbNativeBadHost));
+
+    /// <summary>The database or schema name is missing or unsupported.</summary>
+    public static string DbNativeBadName => Get(nameof(DbNativeBadName));
+
+    /// <summary>{0} did not confirm successful completion. Check permissions, the database and the staging directory.</summary>
+    public static string DbNativeBadResponse => Get(nameof(DbNativeBadResponse));
+
+    /// <summary>Oracle requires an ordinary user name and a non-empty password without double quotes or control characters.</summary>
+    public static string DbOracleAccount => Get(nameof(DbOracleAccount));
+
+    /// <summary>Enter the Oracle service name and an unquoted DIRECTORY object name.</summary>
+    public static string DbOracleService => Get(nameof(DbOracleService));
+
+    /// <summary>The Oracle DIRECTORY object must point to the same absolute path as the local staging folder. Check the pat...</summary>
+    public static string DbOracleDirectory => Get(nameof(DbOracleDirectory));
+
+    /// <summary>Could not confirm cancellation of Oracle Data Pump job {0}. Check its status and the staging folder.</summary>
+    public static string DbOracleStop => Get(nameof(DbOracleStop));
+
+    /// <summary>Specify a Firebird alias or an absolute path on the database server.</summary>
+    public static string DbFirebirdSource => Get(nameof(DbFirebirdSource));
+
+    /// <summary>Select a valid MongoDB database name.</summary>
+    public static string DbMongoInvalidName => Get(nameof(DbMongoInvalidName));
+
+    /// <summary>The MongoDB archive is incomplete or has no collections. Check that the selected database still exists.</summary>
+    public static string DbMongoArchiveInvalid => Get(nameof(DbMongoArchiveInvalid));
+
+    /// <summary>Firebird did not create a valid gbak backup file.</summary>
+    public static string DbFirebirdBackupInvalid => Get(nameof(DbFirebirdBackupInvalid));
+
+    /// <summary>Choose an existing, dedicated staging folder that the server and CUSTOS can both access at the same absolut...</summary>
+    public static string DbStageDirectory => Get(nameof(DbStageDirectory));
+
+    /// <summary>Could not create or read the database backup file in {0}. Check permissions and available space.</summary>
+    public static string DbStageFailed => Get(nameof(DbStageFailed));
+
+    /// <summary>Could not remove a temporary database backup. Check {0}.</summary>
+    public static string DbStageCleanup => Get(nameof(DbStageCleanup));
+
+    /// <summary>The database backup is empty, incomplete or has changed.</summary>
+    public static string DbOutputInvalid => Get(nameof(DbOutputInvalid));
+
+    /// <summary>Choose an existing local SQLite database file with an absolute path.</summary>
+    public static string DbSqliteSource => Get(nameof(DbSqliteSource));
+
+    /// <summary>SQLite error {0}. Check file access, locks, integrity and available space.</summary>
+    public static string DbSqliteFailed => Get(nameof(DbSqliteFailed));
+
+    /// <summary>Specify one file or alias without a list of databases or exceptions.</summary>
+    public static string DbSingleSource => Get(nameof(DbSingleSource));
+
+    /// <summary>No user databases or schemas selected for backup. Check permissions and exclusions.</summary>
+    public static string DbNoVisible => Get(nameof(DbNoVisible));
+
+    /// <summary>Restore these files into an isolated location first. Check the restored data before using it. CUSTOS does n...</summary>
+    public static string ReadmeBinary => Get(nameof(ReadmeBinary));
+
+    /// <summary>Open the copy with SQLite in a new directory without old WAL or SHM files. Run PRAGMA integrity_check.</summary>
+    public static string ReadmeSqlite => Get(nameof(ReadmeSqlite));
+
+    /// <summary>Use RESTORE VERIFYONLY and RESTORE DATABASE with new database and file names. Encrypted databases also requ...</summary>
+    public static string ReadmeSqlServer => Get(nameof(ReadmeSqlServer));
+
+    /// <summary>Use Oracle Data Pump (impdp) with a DIRECTORY object. This is a schema export and does not include the enti...</summary>
+    public static string ReadmeOracle => Get(nameof(ReadmeOracle));
+
+    /// <summary>Use mongorestore --archive=&lt;file&gt; on an isolated instance. Each database was exported independently, withou...</summary>
+    public static string ReadmeMongo => Get(nameof(ReadmeMongo));
+
+    /// <summary>Use gbak -create with a new database path.</summary>
+    public static string ReadmeFirebird => Get(nameof(ReadmeFirebird));
+
+    /// <summary>Could not verify the full list of databases. Check the database service and the read permissions of custos-...</summary>
+    public static string RemoteDbListFailed => Get(nameof(RemoteDbListFailed));
+
+    /// <summary>custos-helper skipped unsupported database names. To back up specific databases, choose «Selected databases...</summary>
+    public static string RemoteDbListPartial => Get(nameof(RemoteDbListPartial));
+
+    /// <summary>{0} · custos-helper skipped unsupported database names. Only the selected databases will be copied.</summary>
+    public static string RemoteDbNamesSkipped => Get(nameof(RemoteDbNamesSkipped));
+
+    /// <summary>Some selected databases are missing from the server list. Check the selection and access permissions.</summary>
+    public static string RemoteDbSelectionMissing => Get(nameof(RemoteDbSelectionMissing));
+
+    /// <summary>{0} · No databases remain to back up, although the previous backup included databases. Check access and exc...</summary>
+    public static string RemoteDbListDisappeared => Get(nameof(RemoteDbListDisappeared));
+
+    /// <summary>custos-helper could not confirm a complete database export. Check the database tools and permissions on the...</summary>
+    public static string RemoteDbDumpFailed => Get(nameof(RemoteDbDumpFailed));
+
+    /// <summary>This database task requires a new plan in the Control Panel. It cannot be imported or exported.</summary>
+    public static string WorkspaceDbProtected => Get(nameof(WorkspaceDbProtected));
+
+    /// <summary>The approved database plan or the machine permission is no longer valid. Check the connection and approve a...</summary>
+    public static string WorkspaceDbPermission => Get(nameof(WorkspaceDbPermission));
+
+    /// <summary>Could not confirm the selected databases. Check the instance, its local access and the export tools.</summary>
+    public static string WorkspaceDbSource => Get(nameof(WorkspaceDbSource));
+
+    /// <summary>Could not confirm the storage folder or volume. Check the mount and the allowed destinations.</summary>
+    public static string WorkspaceDbStorage => Get(nameof(WorkspaceDbStorage));
+
+    /// <summary>Could not verify the entire backup. Check the database and destination results, then the agent log.</summary>
+    public static string WorkspaceDbFailed => Get(nameof(WorkspaceDbFailed));
 }

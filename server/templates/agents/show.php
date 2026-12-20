@@ -10,6 +10,7 @@
  * Every block that the agent changes is a live part (data-part): the page refreshes it by itself (app.js).
  */
 use Custos\Domain\Agents;
+use Custos\Domain\TaskEdits;
 
 $machine = $agent; // the live parts below replace $agent with the board's copy of the machine
 $online = $state['online'];
@@ -34,17 +35,23 @@ $post = function (string $action, string $label, string $class, ?string $iconNam
         . ($iconName === null ? '' : icon($iconName)) . e($label) . '</button></form>';
 };
 ?>
-<p class="crumbs"><a href="<?= e(url('/agents')) ?>"><?= e(t('agents.title')) ?></a></p>
+<p class="crumbs"><a href="<?= e(url('/agents')) ?>" data-list-return><?= e(t('agents.title')) ?></a> ·
+    <a href="<?= e(url('/tasks')) ?>" data-list-return><?= e(t('tasks.list.link')) ?></a></p>
 <div data-part="head">
 <div class="page-head">
     <h1><?= e($name) ?>
-        <button type="button" class="icon-button" data-dialog="agent-rename" title="<?= e(t('agents.action.rename')) ?>" aria-label="<?= e(t('agents.action.rename')) ?>"><?= icon('pencil') ?></button>
+        <?php if (!$limited): ?><button type="button" class="icon-button" data-dialog="agent-rename" title="<?= e(t('agents.action.rename')) ?>" aria-label="<?= e(t('agents.action.rename')) ?>"><?= icon('pencil') ?></button><?php endif ?>
         <?php if ($pending): ?><?= badge('pending') ?>
         <?php elseif ($status === 'disabled'): ?><?= badge('disabled') ?>
         <?php else: ?><?= $online ? badge('online') : badge('offline') ?><?php endif ?>
     </h1>
     <div class="page-tools">
-        <?php if ($pending): ?>
+        <?php if ($limited): ?>
+            <?php include __DIR__ . '/_application-entry.php' ?>
+            <?php include __DIR__ . '/_database-entry.php' ?>
+            <?php if ($workspace !== null): ?><a class="button-link" href="<?= e(url($base . '/workspace')) ?>"><?= icon('folder') ?><?= e(t('workspace.title')) ?></a><?php endif ?>
+            <span class="note"><?= e(t('workspace.limited')) ?></span>
+        <?php elseif ($pending): ?>
             <?= $post('approve', t($replaces === null ? 'agents.action.approve' : 'agents.action.approve_new'), '', 'check') ?>
             <?php if ($replaces !== null): ?>
                 <?= $post('replace', t('agents.action.replace', ['name' => Agents::name($replaces)]), 'secondary', null,
@@ -53,7 +60,18 @@ $post = function (string $action, string $label, string $class, ?string $iconNam
             <?= $post('delete', t('agents.action.reject'), 'danger', null, t('agents.confirm.reject', ['name' => $name])) ?>
         <?php else: ?>
             <?php if ($approved): ?>
-                <a class="button-link primary" href="<?= e(url($base . '/tasks/new')) ?>"><?= icon('plus') ?><?= e(t('agent.action.add_task')) ?></a>
+                <?php if (!ordinary_controls($agent)): ?>
+                    <span class="note"><?= e(t($securePanel ? 'caps.pending' : 'workspace.https')) ?></span>
+                <?php elseif (TaskEdits::remoteEditOff($agent)): ?>
+                    <span class="note"><?= e(t('tasks.read_only')) ?></span>
+                <?php else: ?>
+                    <a class="button-link primary" href="<?= e(url($base . '/tasks/new')) ?>"><?= icon('plus') ?><?= e(t('agent.action.add_task')) ?></a>
+                <?php endif ?>
+                <?php if ($workspace !== null): ?>
+                    <?php include __DIR__ . '/_application-entry.php' ?>
+                    <?php include __DIR__ . '/_database-entry.php' ?>
+                    <a class="button-link" href="<?= e(url($base . '/workspace')) ?>"><?= icon('folder') ?><?= e(t('workspace.title')) ?></a>
+                <?php endif ?>
                 <a class="button-link" href="<?= e(url($base . '/settings')) ?>"><?= icon('sliders') ?><?= e(t('agent.action.settings')) ?></a>
             <?php else: ?>
                 <?= $post('enable', t('agents.action.enable'), '', 'power') ?>
@@ -100,14 +118,14 @@ $post = function (string $action, string $label, string $class, ?string $iconNam
 <?php elseif ($status === 'disabled'): ?>
     <div class="alert alert-muted"><?= e(t('agent.disabled.hint')) ?></div>
 <?php endif ?>
-<?php if ($agentOld): ?>
+<?php if ($agentOld && !$limited): ?>
     <div class="alert alert-info with-action">
         <span><?= e(t('agent.update.available', ['version' => $currentVersion['version'], 'have' => (string) $agent['agent_version'] !== '' ? $agent['agent_version'] : '—'])) ?></span>
         <?= $post('update', t('agent.action.update', ['version' => $currentVersion['version']]), 'secondary', 'refresh',
             t('agent.confirm.update', ['version' => $currentVersion['version']])) ?>
     </div>
 <?php endif ?>
-<?php if ($sevenZipOld): ?>
+<?php if ($sevenZipOld && !$limited): ?>
     <div class="alert alert-info with-action">
         <span><?= e(t('agent.sevenzip.available', ['version' => $latestSevenZip['version'], 'have' => $agent['sevenzip_version'] ?? '—'])) ?></span>
         <?= $post('sevenzip', t('agent.action.sevenzip', ['version' => $latestSevenZip['version']]), 'secondary', 'refresh',
@@ -150,12 +168,21 @@ $post = function (string $action, string $label, string $class, ?string $iconNam
         <dt><?= e(t('agent.config')) ?></dt>
         <dd><?= $agent['config_revision'] === null ? e(t('agent.config.none'))
                 : e(t('agent.config.revision', ['n' => $agent['config_revision'], 'time' => fmt_time($agent['config_received_at'])])) ?></dd>
+        <?php $policy = \Custos\Domain\ServiceSettings::values($agent); ?>
+        <?php if ($approved && ordinary_controls($agent) && isset($policy['log_retention_days'])): ?>
+            <dt><?= e(t('agent_settings.retention')) ?></dt>
+            <dd><a href="<?= e(url($base . '/settings')) ?>#service-retention"><?= e(t('task.rotation.logs', ['days' => $policy['log_retention_days']])) ?></a>
+                <?php if (isset($policy['history_retention_days'])): ?>
+                    · <?= e(t('agent_settings.history_days', ['days' => $policy['history_retention_days']])) ?>
+                <?php endif ?>
+            </dd>
+        <?php endif ?>
     </dl>
     <?php if ($replaces !== null && !$pending): ?>
         <p class="note"><?= e(t('agents.rereg', ['name' => Agents::name($replaces)])) ?>
             <a href="<?= e(url('/agents/' . $replaces['id'])) ?>"><?= e(t('agent.open_old')) ?></a></p>
     <?php endif ?>
-    <?php if ($credentials !== []): ?>
+    <?php if (!$limited && $credentials !== []): ?>
         <h3><?= e(t('agent.credentials')) ?></h3>
         <div class="table-wrap">
             <table>
@@ -173,6 +200,9 @@ $post = function (string $action, string $label, string $class, ?string $iconNam
         </div>
     <?php endif ?>
 </details>
+<?php if ($approved): ?>
+    <?php include __DIR__ . '/_capabilities.php' ?>
+<?php endif ?>
 </div>
 
 <?php extract($state); ?>

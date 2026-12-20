@@ -4,6 +4,18 @@ using Custos.Core.Json;
 
 namespace Custos.Core.Model;
 
+/// <summary>Local approval reference. The agent keeps the actual application inputs outside tasks.json.</summary>
+public sealed record ApplicationReference(string Kind, string PlanId, int Version = 1)
+{
+    // Version 1 derives the operation from the kind. Version 2 always names it explicitly.
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Capture { get; init; }
+
+    // Local reference for protecting accounts in use. Omitted from Monitor and set metadata.
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? CredentialId { get; init; }
+}
+
 /// <summary>
 /// A backup task: the <c>task</c> object of appendix A.9. Defaults are the ones given there.
 /// Fields this version does not know are kept in <see cref="ExtensionData"/> and written back unchanged.
@@ -16,6 +28,13 @@ public sealed class TaskDefinition
     public string Id { get; set; } = NewId();
 
     public int Revision { get; set; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public ApplicationReference? Application { get; set; }
+
+    /// <summary>Machine-local database approval reference. An id alone never authorizes a run.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? WorkspaceDatabaseId { get; set; }
 
     public DateTimeOffset? UpdatedAt { get; set; }
 
@@ -141,6 +160,10 @@ public sealed class TaskSource
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public int? SpeedLimitKbps { get; set; }
 
+    /// <summary>Local permission reference. Its presence requires the snapshot protocol even if approval is missing.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? SnapshotGrantId { get; set; }
+
     /// <summary>The settings of helper.conf the wizard wrote into the install block; only the wizard needs them.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public RemoteHelperSettings? Helper { get; set; }
@@ -202,7 +225,7 @@ public sealed class RemoteDatabaseChoice
         int slash = key?.IndexOf('/', StringComparison.Ordinal) ?? -1;
         engine = slash > 0 ? key![..slash] : string.Empty;
         name = slash > 0 ? key![(slash + 1)..] : string.Empty;
-        return DbEngines.IsKnown(engine) && name.Length > 0 && !name.Contains('/', StringComparison.Ordinal);
+        return DbEngines.IsSqlDump(engine) && name.Length > 0 && !name.Contains('/', StringComparison.Ordinal);
     }
 
     /// <summary>The names of one engine among the entries.</summary>
@@ -219,12 +242,15 @@ public sealed class RemoteDatabaseChoice
 }
 
 /// <summary>
-/// A local MySQL, MariaDB or PostgreSQL server (for example the one of OSPanel): its databases are dumped with the
-/// programs of its client into <c>db/&lt;engine&gt;/&lt;name&gt;.sql</c> of every set (section 6.2).
+/// A database source. Its provider produces a separate file per database or schema under db/ in every set.
 /// </summary>
 public sealed class TaskDatabaseServer
 {
     public string Id { get; set; } = TaskDefinition.NewId();
+
+    /// <summary>Identity of the local socket instance checked by the agent for a workspace database plan.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? WorkspaceInstanceId { get; set; }
 
     /// <summary>One of <see cref="DbEngines"/>.</summary>
     public string Engine { get; set; } = DbEngines.MySql;
@@ -234,7 +260,19 @@ public sealed class TaskDatabaseServer
 
     public string Host { get; set; } = "127.0.0.1";
 
-    /// <summary>Null = the usual port of the engine (3306 or 5432).</summary>
+    /// <summary>The absolute local SQLite file or the Firebird path/alias on its server.</summary>
+    public string? DatabasePath { get; set; }
+
+    /// <summary>Local staging directory also accessible by SQL Server or Oracle.</summary>
+    public string? BackupDirectory { get; set; }
+
+    /// <summary>Oracle Net service.</summary>
+    public string? ServiceName { get; set; }
+
+    /// <summary>Oracle DIRECTORY referring to BackupDirectory.</summary>
+    public string? DirectoryObject { get; set; }
+
+    /// <summary>Null = the usual port of the engine.</summary>
     public int? Port { get; set; }
 
     /// <summary>An account of kind <see cref="CredentialKinds.Db"/>: login and password of the database server.</summary>

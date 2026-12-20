@@ -8,6 +8,9 @@
  * While a task runs, its last-run cell says "now" with a ring of how far it has got (app.js lets the ring glide).
  * A row has one button (run, or stop while it runs) and the rest under "⋯".
  */
+use Custos\Domain\ApplicationTasks;
+
+include __DIR__ . '/../tasks/_actions.php';
 $approved = $agent['status'] === 'approved';
 $created = array_diff_key($edits, array_column($tasks, null, 'id'));
 $progressOf = [];
@@ -16,18 +19,6 @@ foreach ($running as $item) {
         $progressOf[$item['task']['id']] = min(100.0, (float) $item['progress']['percent']);
     }
 }
-$taskBase = fn(array $task): string => '/agents/' . $agent['id'] . '/tasks/' . $task['id'];
-$button = function (array $task, string $action, string $class, string $iconName) use ($taskBase): string {
-    $confirm = match ($action) {
-        'delete' => t('task.confirm.delete', ['name' => $task['name']]),
-        'stop' => t('task.confirm.stop'),
-        default => null,
-    };
-    return '<form method="post" action="' . e(url($taskBase($task) . '/' . $action)) . '"'
-        . ($confirm === null ? '' : ' data-confirm="' . e($confirm) . '"') . '>'
-        . csrf_field() . '<input type="hidden" name="back" value="agent"><button type="submit" class="' . e($class) . '">'
-        . icon($iconName) . e(t('task.action.' . $action)) . '</button></form>';
-};
 ?>
 <section class="panel">
     <h2><?= e(t('agent.tasks')) ?><?php if ($tasks !== []): ?> <span class="count"><?= count($tasks) ?></span><?php endif ?></h2>
@@ -48,10 +39,14 @@ $button = function (array $task, string $action, string $class, string $iconName
                 </thead>
                 <tbody>
                 <?php foreach ($tasks as $task): ?>
-                    <?php $summary = task_summary($task['def']); $busy = in_array($task['status'], ['running', 'paused'], true); ?>
+                    <?php
+                    $check = ApplicationTasks::check($agent, $task);
+                    $summary = task_summary($task['def'], $check, $agent);
+                    $busy = in_array($task['status'], ['running', 'paused'], true);
+                    ?>
                     <tr data-key="t<?= e($task['id']) ?>" data-sig="<?= e(implode('|', [$task['status'], implode(',', $task['flags']), (string) $task['last_run_id'], $task['queued'] ? 'q' : '', $edits[$task['id']]['status'] ?? ''])) ?>">
-                        <td><a href="<?= e(url($taskBase($task))) ?>"><strong><?= e($task['name']) ?></strong></a>
-                            <div class="note task-desc" title="<?= e($summary) ?>"><?= e($summary) ?></div></td>
+                        <td><a href="<?= e(url('/agents/' . $agent['id'] . '/tasks/' . $task['id'])) ?>"><strong><?= e($task['name']) ?></strong></a>
+                            <div class="note task-desc" title="<?= e($summary) ?>"><?= e(task_route($task['def'], $check)) ?></div></td>
                         <td>
                             <?= badge($task['status']) ?>
                             <?php foreach (array_diff($task['flags'], [$task['status'], 'ok', 'never', 'disabled']) as $flag): ?>
@@ -67,7 +62,7 @@ $button = function (array $task, string $action, string $class, string $iconName
                                     <?= ring($progressOf[$task['id']]) ?><span class="percent"><?= (int) floor($progressOf[$task['id']]) ?>%</span><?php endif ?></span>
                             <?php elseif ($task['last_run_id'] !== null): ?>
                                 <a href="<?= e(url('/runs/' . $task['last_run_id'])) ?>"><?= e(fmt_time($task['last_run_at'])) ?></a>
-                                <?php if ($task['last_run_status'] !== $task['status']): ?><?= badge($task['last_run_status']) ?><?php endif ?>
+                                <?php if ($task['last_run_status'] !== ($task['status'] === 'ok' ? 'success' : $task['status'])): ?><?= badge($task['last_run_status']) ?><?php endif ?>
                                 <?php if ($task['last_run_status'] !== 'success' && $task['last_success_at'] !== null): ?>
                                     <div class="note"><?= e(t('tasks.last_success_note', ['time' => fmt_time($task['last_success_at'])])) ?></div>
                                 <?php endif ?>
@@ -77,23 +72,7 @@ $button = function (array $task, string $action, string $class, string $iconName
                         </td>
                         <td class="nowrap" data-label="<?= e(t('tasks.col.next')) ?>"><?= e(fmt_unix($task['next_at'])) ?></td>
                         <?php if ($approved): ?>
-                            <td class="row-actions card-side">
-                                <?= $busy ? $button($task, 'stop', 'small danger', 'stop') : $button($task, 'run', 'small secondary', 'play') ?>
-                                <details class="dropdown">
-                                    <summary class="dots" title="<?= e(t('common.more')) ?>"><?= icon('dots') ?><span class="visually-hidden"><?= e(t('tasks.more_for', ['name' => $task['name']])) ?></span></summary>
-                                    <div class="dropdown-menu">
-                                        <a class="menu-item" href="<?= e(url($taskBase($task) . '/edit')) ?>"><?= icon('pencil') ?><?= e(t('task.action.edit')) ?></a>
-                                        <?php if ($task['status'] === 'paused'): ?><?= $button($task, 'resume', 'menu-item', 'play') ?>
-                                        <?php elseif ($task['status'] === 'running'): ?><?= $button($task, 'pause', 'menu-item', 'pause') ?><?php endif ?>
-                                        <?= !empty($task['def']['enabled']) ? $button($task, 'disable', 'menu-item', 'power') : $button($task, 'enable', 'menu-item', 'power') ?>
-                                        <a class="menu-item" href="<?= e(url('/agents/' . $agent['id'] . '/tasks/new', ['from' => $task['id']])) ?>"><?= icon('copy') ?><?= e(t('task.action.clone')) ?></a>
-                                        <a class="menu-item" href="<?= e(url($taskBase($task) . '/versions')) ?>"><?= icon('clock') ?><?= e(t('task.action.history')) ?></a>
-                                        <a class="menu-item" href="<?= e(url('/templates/new', ['agent' => $agent['id'], 'task' => $task['id']])) ?>"><?= icon('template') ?><?= e(t('task.action.template')) ?></a>
-                                        <div class="menu-sep"></div>
-                                        <?= $button($task, 'delete', 'menu-item danger', 'trash') ?>
-                                    </div>
-                                </details>
-                            </td>
+                            <td class="row-actions card-side"><?php $taskActions($agent, $task, $check, 'agent'); ?></td>
                         <?php endif ?>
                     </tr>
                 <?php endforeach ?>

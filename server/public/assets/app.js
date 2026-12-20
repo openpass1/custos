@@ -1,4 +1,4 @@
-// CUSTOS Monitor: small helpers for the pages. No build step, no dependencies.
+// CUSTOS Control Panel: small helpers for the pages. No build step, no dependencies.
 'use strict';
 
 // Less motion: Windows with its animation effects off, or "reduce motion" on another system. app.css then shows
@@ -194,14 +194,74 @@ const drawRing = (ring, p) => {
 })();
 
 // A form on its way: the button shows that the site is working, and a second click does not send the form again.
-// Browser downloads can leave the page in place. Server-side transfers redirect after the ZIP and installers
-// have finished, which can take several minutes. Keep these busy until navigation or a cancelled request.
+// Browser downloads can leave the page in place. A package transfer to Monitor can take several minutes.
 (() => {
     const ready = (form) => {
         form.removeAttribute('data-sending');
         for (const button of form.querySelectorAll('.busy')) {
             button.classList.remove('busy');
             button.removeAttribute('aria-busy');
+        }
+    };
+    const download = async (form) => {
+        const messages = form.closest('[data-downloading]').dataset;
+        const result = form.closest('tr').querySelector('.catalog-result');
+        const keys = form.dataset.serverDownload.split(' ');
+        const refresh = () => document.dispatchEvent(new CustomEvent('custos:refresh'));
+        const controller = new AbortController();
+        const show = (message, error = false) => {
+            result.setAttribute('role', error ? 'alert' : 'status');
+            result.textContent = message;
+        };
+        let finished = false;
+        const finish = (ok, message) => {
+            if (finished) return;
+            finished = true;
+            clearTimeout(limit);
+            document.removeEventListener('custos:catalog', check);
+            ready(form);
+            show(message, !ok);
+            if (ok) {
+                // Keep the old action disabled until the row with the saved version arrives.
+                form.querySelector('button').disabled = true;
+                setTimeout(() => {
+                    if (result.textContent === message) result.textContent = '';
+                    if (form.isConnected) form.querySelector('button').disabled = false;
+                }, 15000);
+            }
+            refresh();
+        };
+        // A proxy can close a long POST before PHP has finished. Only the exact saved files confirm it.
+        // Never repeat a POST automatically or infer success from a button disappearing on a channel change.
+        const check = ({ detail: files }) => {
+            if (keys.every(key => files.has(key))) finish(true, messages.saved);
+        };
+        let limit = setTimeout(() => {
+            controller.abort();
+            finish(false, messages.uncertain);
+        }, keys[0].startsWith('installer:') ? 610000 : 310000);
+        show(messages.downloading);
+        document.addEventListener('custos:catalog', check);
+        try {
+            const response = await fetch(form.action, {
+                method: 'POST', credentials: 'same-origin', cache: 'no-store', body: new FormData(form),
+                headers: { 'X-Custos-Download': '1' }, signal: controller.signal, redirect: 'error',
+            });
+            if (response.status >= 400 && response.status < 500 && response.status !== 408) {
+                finish(false, messages.rejected);
+                return;
+            }
+            if (!response.ok) throw new Error('HTTP ' + response.status);
+            const data = await response.json();
+            if (typeof data.ok !== 'boolean' || typeof data.message !== 'string') throw new Error('Invalid response');
+            finish(data.ok, data.message);
+        } catch {
+            if (finished) return;
+            show(messages.confirming);
+            // Allow four more normal polls, then leave the choice to retry with the operator.
+            clearTimeout(limit);
+            limit = setTimeout(() => finish(false, messages.uncertain), 60000);
+            refresh();
         }
     };
     document.addEventListener('submit', (event) => {
@@ -219,10 +279,9 @@ const drawRing = (ring, p) => {
             button.classList.add('busy');
             button.setAttribute('aria-busy', 'true');
         }
-        if (form.hasAttribute('data-server-download') && window.navigation) {
-            window.navigation.addEventListener('navigate', ({ signal }) => {
-                signal.addEventListener('abort', () => ready(form), { once: true });
-            }, { once: true });
+        if (form.hasAttribute('data-server-download') && window.fetch && window.AbortController) {
+            event.preventDefault();
+            download(form);
         } else {
             setTimeout(() => ready(form), 10000);
         }
@@ -299,6 +358,57 @@ document.addEventListener('click', (event) => {
         window.location.href = link.href;
     }
 });
+
+// The operator chooses directories on the receiving computer. This form does not send
+// paths to the panel, and no server response or URL parameter preselects a permission.
+(() => {
+    const box = document.getElementById('install-workspace');
+    if (!box) return;
+    const mode = box.querySelector('select');
+    const paths = box.querySelector('textarea');
+    const helper = box.querySelector('[data-workspace-helper]');
+    const database = box.querySelector('[data-workspace-database]');
+    const cloud = box.querySelector('[data-workspace-cloud]');
+    const warning = box.querySelector('[role="alert"]');
+    const commands = ['install-curl', 'install-wget'].map(id => ({
+        field: document.getElementById(id),
+        button: document.querySelector('[data-copy="' + id + '"]'),
+    }));
+    const bytes = value => new TextEncoder().encode(value).length;
+    function valid(path) {
+        const parts = path.split('/').slice(1);
+        return path.startsWith('/') && parts.length <= 64 && bytes(path) <= 1024
+            && !/[\p{Cc}\p{Cf}\\\uFFFD]/u.test(path)
+            && !/^\/(boot|dev|etc|proc|root|run|sys|opt\/custos|var\/(lib|log)\/custos)(\/|$)/.test(path)
+            && parts.every(p => p !== '' && p !== '.' && p !== '..' && p.trim() === p && bytes(p) <= 255);
+    }
+    function refresh() {
+        const grant = mode.value === 'grant';
+        paths.parentElement.hidden = helper.parentElement.hidden = database.parentElement.hidden = cloud.parentElement.hidden = !grant;
+        const roots = paths.value.split('\n').filter(line => line !== '');
+        const bad = grant && (roots.length < 1 || roots.length > 8 || roots.some((p, i) =>
+            !valid(p) || roots.some((other, j) => i !== j && (p === other || p.startsWith(other + '/')))));
+        paths.setAttribute('aria-invalid', bad ? 'true' : 'false');
+        warning.hidden = !bad;
+        let suffix = '';
+        if (grant && !bad) {
+            suffix = ' -s --' + roots.map(path => " --workspace-root '" + path.replaceAll("'", "'\\''") + "'").join('');
+            if (helper.checked) suffix += ' --workspace-helper';
+            if (database.checked) suffix += ' --workspace-database';
+            if (cloud.checked) suffix += ' --workspace-cloud';
+        } else if (mode.value === 'off') {
+            suffix = ' -s -- --workspace-off';
+        }
+        for (const {field, button} of commands) {
+            field.value = bad ? '' : field.defaultValue + suffix;
+            button.disabled = bad;
+        }
+    }
+    box.hidden = false;
+    box.addEventListener('input', refresh);
+    window.addEventListener('pageshow', refresh);
+    refresh();
+})();
 
 document.addEventListener('click', async (event) => {
     const button = event.target.closest('[data-copy]');
@@ -530,6 +640,9 @@ document.addEventListener('change', (event) => {
     const every = Math.max(5, seconds || 15) * 1000;
     const scope = json ? block : document;
     const last = new WeakMap(); // the HTML each part got last time, to leave a part alone when nothing changed
+    // Chart.js adds dimensions and styles to canvases. Keep the original markup for the first poll.
+    const charts = block.querySelector('[data-part="task-charts"]');
+    if (charts) last.set(charts, charts.innerHTML);
     let busy = false;
 
     // What changed is shown for a moment: a row whose state changed ([data-key] with a new data-sig) lights up, a new
@@ -610,7 +723,7 @@ document.addEventListener('change', (event) => {
         const field = event.target;
         if (field instanceof Element && field.matches('input, select, textarea')) {
             const part = field.closest('[data-part]');
-            if (part) {
+            if (part && part.dataset.part !== 'saved-files') {
                 part.setAttribute('data-touched', '');
             }
         }
@@ -657,7 +770,13 @@ document.addEventListener('change', (event) => {
         }
         const open = new Map(folds(part).map((el, i) => [foldKey(el, i), el.open]));
         const before = snapshot(part);
+        const receipt = part.querySelector('.catalog-result:not(:empty)');
+        const scroll = part.querySelector('.heatmap')?.parentElement.scrollLeft;
         part.innerHTML = html;
+        if (receipt) part.querySelector('.catalog-result')?.replaceWith(receipt);
+        if (scroll) {
+            part.querySelector('.heatmap')?.parentElement.scrollTo(scroll, 0);
+        }
         last.set(part, html);
         folds(part).forEach((el, i) => {
             const was = open.get(foldKey(el, i));
@@ -669,11 +788,15 @@ document.addEventListener('change', (event) => {
         return true;
     };
 
-    const counters = (bell, counts) => {
+    const counters = (bell, counts, bellError) => {
         if (typeof bell === 'number') {
             for (const el of document.querySelectorAll('[data-bell]')) {
-                const was = parseInt(el.textContent, 10) || 0;
-                el.textContent = String(bell);
+                const was = Number(el.dataset.bell);
+                el.dataset.bell = String(bell);
+                el.dataset.error = bellError ? '1' : '0';
+                el.textContent = bell > 99 ? '99+' : String(bell);
+                el.parentElement.querySelector('[data-bell-count]').textContent = String(bell);
+                el.parentElement.querySelector('[data-bell-error]').hidden = !bellError;
                 el.hidden = bell === 0;
                 if (bell > was) {
                     flag(el, 'bump', 700);
@@ -701,14 +824,20 @@ document.addEventListener('change', (event) => {
 
     // The fresh parts, the bell and the menu counters: from the JSON of the live URL, or from the page itself.
     const fetchFresh = async () => {
+        const headers = url ? { 'Accept': 'application/json' } : { 'X-Custos-Live': '1' };
+        const revision = block.querySelector('[data-fleet-revision]');
+        if (revision) {
+            headers['X-Custos-Fleet'] = revision.dataset.fleetRevision;
+        }
         const response = await fetch(url || window.location.href, {
-            headers: url ? { 'Accept': 'application/json' } : { 'X-Custos-Live': '1' },
+            headers,
             credentials: 'same-origin',
             cache: 'no-store',
         });
         // 401: the session has ended; 403 on the wall screen: its token was replaced; 503 with X-Custos-Maintenance:
         // the site is being updated. The page shows why (the update page reloads itself until the site is back).
         if (response.status === 401 || (response.status === 403 && block.hasAttribute('data-live-public'))
+            || ([403, 404].includes(response.status) && block.querySelector('.workspace'))
             || (response.status === 503 && response.headers.get('X-Custos-Maintenance'))) {
             window.location.reload();
             return null;
@@ -717,7 +846,13 @@ document.addEventListener('change', (event) => {
             throw new Error('HTTP ' + response.status);
         }
         if (url) {
-            return response.json();
+            const data = await response.json();
+            const shown = document.querySelector('footer[data-version]');
+            if (data.version && shown && data.version !== shown.dataset.version) {
+                window.location.reload();
+                return null;
+            }
+            return data;
         }
         // Somewhere else now (the machine or task was deleted): the page stays as it is.
         if (response.redirected) {
@@ -740,9 +875,12 @@ document.addEventListener('change', (event) => {
         for (const el of doc.querySelectorAll('[data-nav-count]')) {
             counts[el.getAttribute('data-nav-count')] = parseInt(el.textContent, 10) || 0;
         }
-        return { parts, bell: bell ? parseInt(bell.textContent, 10) || 0 : undefined, counts };
+        const files = doc.getElementById('saved-files');
+        const saved = files && new Set([...files.querySelectorAll('[data-saved-file]')].map(el => el.dataset.savedFile));
+        return { parts, bell: bell ? Number(bell.dataset.bell) : undefined, bellError: bell?.dataset.error === '1', counts, saved };
     };
 
+    let requested = false;
     const refresh = async () => {
         if (busy || document.hidden) {
             return;
@@ -750,10 +888,11 @@ document.addEventListener('change', (event) => {
         busy = true;
         try {
             const data = await fetchFresh();
-            if (data === null) {
+            if (data === null || requested) {
                 return;
             }
             offline(false);
+            if (data.saved) document.dispatchEvent(new CustomEvent('custos:catalog', { detail: data.saved }));
             // A question or a small form open over the page: its button may belong to a part, so nothing moves.
             if (document.querySelector('dialog[open]')) {
                 return;
@@ -765,7 +904,7 @@ document.addEventListener('change', (event) => {
                     changed = true;
                 }
             }
-            counters(data.bell, data.counts);
+            counters(data.bell, data.counts, data.bellError);
             if (changed) {
                 document.dispatchEvent(new CustomEvent('custos:parts'));
             }
@@ -774,9 +913,21 @@ document.addEventListener('change', (event) => {
             offline(true);
         } finally {
             busy = false;
+            if (requested) {
+                requested = false;
+                refresh();
+            }
         }
     };
 
+    // Discard a poll started before a completed transfer and coalesce concurrent completions.
+    document.addEventListener('custos:refresh', () => {
+        if (busy) requested = true;
+        else refresh();
+    });
+    document.addEventListener('submit', event => {
+        if (pressedOn && event.target.contains(pressedOn)) pressedOn = null;
+    });
     setInterval(refresh, every);
     document.addEventListener('visibilitychange', () => {
         if (!document.hidden) {
@@ -949,6 +1100,18 @@ document.addEventListener('change', (event) => {
     init();
 })();
 
+// Upgraded servers may still have the 100 MiB limit. Warn before sending a large multipart request.
+document.querySelectorAll('input[type="file"][data-upload-limit]').forEach(input => {
+    const limit = Number(input.dataset.uploadLimit);
+    if (limit > 0) {
+        const check = () => input.setCustomValidity(input.files[0]?.size > limit ? input.dataset.tooLarge : '');
+        input.addEventListener('change', check);
+        input.form.addEventListener('reset', () => input.setCustomValidity(''));
+        window.addEventListener('pageshow', check);
+        check();
+    }
+});
+
 // CUSTOS ZIPs carry their version in the manifest. Only the 7-Zip installer needs these fields.
 (() => {
     const form = document.querySelector('[data-package-upload]');
@@ -978,8 +1141,8 @@ document.addEventListener('change', (event) => {
     const tools = saved.querySelector('[data-saved-tools]');
     const search = saved.querySelector('[data-saved-search]');
     const bulk = document.getElementById('saved-files-delete');
-    const rows = [...saved.querySelectorAll('[data-saved-file]')];
-    const boxes = [...saved.querySelectorAll('input[name="files[]"]')];
+    let rows = [];
+    let boxes = [];
     const storageKey = 'custos-saved-files:' + window.location.pathname;
     const selected = () => boxes.filter(box => box.checked).map(box => box.value);
 
@@ -993,7 +1156,7 @@ document.addEventListener('change', (event) => {
         for (const group of saved.querySelectorAll('.catalog-files')) {
             group.hidden = !group.querySelector('[data-saved-file]:not([hidden])');
         }
-        saved.querySelector('[data-saved-no-matches]').hidden = rows.some(row => !row.hidden);
+        saved.querySelector('[data-saved-no-matches]').hidden = !rows.length || rows.some(row => !row.hidden);
     };
 
     if (tools) {
@@ -1006,14 +1169,23 @@ document.addEventListener('change', (event) => {
             bulk.dataset.confirm = confirmation.replace('{n}', n);
             submit.disabled = n === 0;
         };
-        for (const box of boxes) {
-            box.hidden = false;
-        }
-        tools.hidden = false;
+        const bindRows = () => {
+            const keep = new Set(selected());
+            rows = [...saved.querySelectorAll('[data-saved-file]')];
+            boxes = [...saved.querySelectorAll('input[name="files[]"]')];
+            for (const box of boxes) {
+                box.hidden = false;
+                box.checked = keep.has(box.value);
+            }
+            tools.hidden = !rows.length;
+            filter();
+            syncSelection();
+        };
+        document.addEventListener('custos:parts', bindRows);
         search.addEventListener('input', filter);
         saved.addEventListener('change', syncSelection);
         window.addEventListener('pageshow', syncSelection);
-        syncSelection();
+        bindRows();
     }
 
     document.addEventListener('submit', event => {
@@ -1340,11 +1512,7 @@ document.addEventListener('change', (event) => {
 // Charts of the task page (7.4): source size, written volume and duration of the latest runs, anomalies in red.
 // Chart.js (public/assets/vendor) is loaded only on that page; the data comes in <script id="task-chart-data">.
 // A click on a point opens that run.
-document.addEventListener('DOMContentLoaded', () => {
-    const holder = document.getElementById('task-chart-data');
-    if (!holder || typeof window.Chart === 'undefined') {
-        return;
-    }
+const drawTaskCharts = (holder, canvases) => {
     let data;
     try {
         data = JSON.parse(holder.textContent);
@@ -1429,7 +1597,7 @@ document.addEventListener('DOMContentLoaded', () => {
         },
     });
 
-    for (const canvas of document.querySelectorAll('canvas[data-chart]')) {
+    for (const canvas of canvases) {
         const which = canvas.getAttribute('data-chart');
         if (which === 'source') {
             make(canvas, 'line', data.source, bytes);
@@ -1439,6 +1607,23 @@ document.addEventListener('DOMContentLoaded', () => {
             make(canvas, 'line', data.duration, minutes);
         }
     }
+};
+
+document.addEventListener('DOMContentLoaded', () => {
+    const part = document.querySelector('[data-part="task-charts"]');
+    if (!part || !window.Chart) return;
+
+    let canvases = [];
+    const sync = () => {
+        // Other parts refresh independently. Keep the current charts until their own canvases are replaced.
+        if (canvases[0]?.isConnected) return;
+        for (const canvas of canvases) window.Chart.getChart(canvas)?.destroy();
+        canvases = part.querySelectorAll('canvas[data-chart]');
+        const holder = part.querySelector('#task-chart-data');
+        if (holder) drawTaskCharts(holder, canvases);
+    };
+    document.addEventListener('custos:parts', sync);
+    sync();
 });
 
 // "Back to top" (layout.php): the button shows once the menu and the top lines of the page have scrolled away.
@@ -1567,16 +1752,111 @@ document.addEventListener('DOMContentLoaded', () => {
     document.addEventListener('change', changed);
 })();
 
+// The dashboard keeps filters, expanded machines and the chosen history range across live updates.
+(() => {
+    const fleet = document.querySelector('.fleet');
+    if (!fleet) {
+        return;
+    }
+    const expanded = new Set();
+    const history = fleet.querySelector('[data-fleet-history]');
+    const setOpen = (button, open) => {
+        button.setAttribute('aria-expanded', String(open));
+        document.getElementById(button.getAttribute('aria-controls')).hidden = !open;
+    };
+    fleet.addEventListener('click', event => {
+        const button = event.target.closest('.fleet-toggle');
+        if (button) {
+            const id = button.getAttribute('aria-controls');
+            expanded.has(id) ? expanded.delete(id) : expanded.add(id);
+            setOpen(button, expanded.has(id));
+        } else if (history.contains(event.target)) {
+            const full = fleet.classList.toggle('fleet-full');
+            history.setAttribute('aria-pressed', String(full));
+            const wrap = fleet.querySelector('.table-wrap');
+            if (wrap) {
+                wrap.scrollLeft = wrap.scrollWidth;
+            }
+        }
+    });
+    // Keep reasons readable without JavaScript and in an older tab polling during an upgrade.
+    const enhance = () => {
+        const chips = fleet.querySelector('[data-fleet-revision]');
+        if (!chips || !chips.hidden) return;
+        chips.hidden = false;
+        history.hidden = !fleet.querySelector('.heatmap');
+        for (const button of fleet.querySelectorAll('.fleet-toggle')) {
+            button.hidden = false;
+            setOpen(button, expanded.has(button.getAttribute('aria-controls')));
+        }
+        for (const id of expanded) {
+            if (!document.getElementById(id)) expanded.delete(id);
+        }
+    };
+    enhance();
+    document.addEventListener('custos:parts', enhance);
+})();
+
 // Lists with quick choices and a search ([data-list-filter="id of the list"], the machine list): rows carry
 // data-flags and data-search; a group (tbody[data-group]) without a shown row hides with its heading. The list and
 // the choices are live parts (they come again from the server every few seconds): the choice made and the search typed
 // are applied to them again each time.
 (() => {
+    // Keep the search in this tab, out of server logs and links copied to other people. Each sign-in has its own
+    // list state. Opening a list from the dashboard or main menu still shows the whole fleet.
+    const key = 'custos:fleet:' + document.body.dataset.listSession + ':';
+    const read = id => {
+        try {
+            const state = JSON.parse(sessionStorage.getItem(key + id));
+            return state && Date.now() - state.at < 1800000 ? state : null;
+        } catch { return null; }
+    };
+    const rememberLinks = () => {
+        for (const link of document.querySelectorAll('a[data-list-return]')) {
+            const url = new URL(link.href);
+            const state = read(url.pathname.endsWith('/agents') ? 'agent-list' : 'task-list');
+            url.search = '';
+            url.hash = '';
+            if (state) {
+                if (state.group && /^(none|[0-9]+)$/.test(state.group)) {
+                    url.searchParams.set('group', state.group);
+                }
+                url.hash = 'return';
+            }
+            link.href = url.href;
+        }
+    };
+    window.addEventListener('pageshow', rememberLinks);
+    document.addEventListener('custos:parts', rememberLinks);
     for (const tools of document.querySelectorAll('[data-list-filter]')) {
         const id = tools.getAttribute('data-list-filter');
         const search = tools.querySelector('[data-list-search]');
         const pressed = tools.querySelector('[data-filter][aria-pressed="true"]');
         let filter = pressed ? pressed.getAttribute('data-filter') || '' : '';
+        let selected = '';
+        let posted = false;
+        const save = () => {
+            const row = selected && [...document.querySelectorAll('tr[data-key]')].find(el => el.dataset.key === selected && !el.hidden);
+            const state = { filter, search: search?.value || '', group: new URLSearchParams(location.search).get('group'),
+                selected, top: row ? row.getBoundingClientRect().top : null, posted, at: Date.now() };
+            try {
+                history.replaceState({ list: state, key: key + id }, '');
+                sessionStorage.setItem(key + id, JSON.stringify(state));
+            } catch { /* Navigation still works with storage disabled. */ }
+        };
+        document.addEventListener('click', event => {
+            const row = event.target.closest('tr[data-key]');
+            if (row && document.getElementById(id)?.contains(row)) {
+                selected = row.dataset.key;
+            }
+        }, true);
+        document.addEventListener('submit', event => {
+            if (!event.defaultPrevented && event.target.elements.back?.value === 'tasks') {
+                selected = event.target.closest('tr[data-key]')?.dataset.key || '';
+                posted = true;
+            }
+        });
+        window.addEventListener('pagehide', save);
         const apply = () => {
             for (const chip of tools.querySelectorAll('[data-filter]')) {
                 chip.setAttribute('aria-pressed', String((chip.getAttribute('data-filter') || '') === filter));
@@ -1587,6 +1867,10 @@ document.addEventListener('DOMContentLoaded', () => {
             }
             const empty = list.querySelector('[data-list-empty]');
             const table = list.querySelector('table');
+            const total = list.querySelector('.fleet-total');
+            if (total) {
+                total.hidden = filter !== '';
+            }
             const words = (search ? search.value : '').trim().toLowerCase().split(/\s+/).filter(Boolean);
             let shown = 0;
             for (const body of list.querySelectorAll('tbody[data-group]')) {
@@ -1613,20 +1897,45 @@ document.addEventListener('DOMContentLoaded', () => {
             if (chip && !chip.disabled) {
                 filter = chip.getAttribute('data-filter') || '';
                 apply();
+                save();
             }
         });
         if (search) {
-            search.addEventListener('input', apply);
+            search.addEventListener('input', () => {
+                apply();
+                save();
+            });
             search.addEventListener('keydown', (event) => {
                 if (event.key === 'Escape' && search.value !== '') {
                     search.value = '';
                     apply();
+                    save();
                 }
             });
         }
-        // The browser may bring back the search text when the page is opened again with "Back".
+        const restore = () => {
+            const last = read(id);
+            const state = history.state?.key === key + id ? history.state.list
+                : (location.hash === '#return' || last?.posted) ? last : null;
+            if (state) {
+                if (search) search.value = state.search;
+                filter = state.filter;
+                selected = state.selected;
+                posted = false;
+            }
+            apply();
+            if (last?.posted) {
+                try { sessionStorage.removeItem(key + id); } catch { /* Optional. */ }
+            }
+            if (state && Number.isFinite(state.top)) {
+                requestAnimationFrame(() => {
+                    const row = [...document.querySelectorAll('tr[data-key]')].find(el => el.dataset.key === selected && !el.hidden);
+                    if (row) window.scrollBy(0, row.getBoundingClientRect().top - state.top);
+                });
+            }
+        };
+        window.addEventListener('pageshow', restore);
         apply();
-        window.addEventListener('pageshow', apply);
         document.addEventListener('custos:parts', apply);
     }
 })();

@@ -10,10 +10,16 @@ on:
     branches: [main]
     paths:
       - 'client/**'
+      - 'helper/v2/**'
+      - 'helper/tests/check_native_package.py'
+      - 'helper/systemd/**'
       - '.github/workflows/linux.yml'
   pull_request:
     paths:
       - 'client/**'
+      - 'helper/v2/**'
+      - 'helper/tests/check_native_package.py'
+      - 'helper/systemd/**'
       - '.github/workflows/linux.yml'
   workflow_dispatch:
 
@@ -53,8 +59,116 @@ jobs:
 
       - name: Tools for the tests of snapshots
         run: |
-          sudo apt-get update -qq
-          sudo apt-get install -y -qq lvm2 btrfs-progs xfsprogs > /dev/null
+          # Only Ubuntu packages are needed here. Unrelated third-party feeds can be unavailable.
+          apt_sources=()
+          if test -f /etc/apt/sources.list.d/ubuntu.sources; then
+            apt_sources=(-o Dir::Etc::sourcelist=/etc/apt/sources.list.d/ubuntu.sources -o Dir::Etc::sourceparts=-)
+          fi
+          sudo apt-get "${apt_sources[@]}" update -qq
+          sudo apt-get install -y -qq lvm2 btrfs-progs xfsprogs util-linux openssh-client > /dev/null
+          if ! test -x /usr/sbin/sshd; then
+            sudo apt-get install -y -qq openssh-server > /dev/null
+          fi
+          if ! test -x /usr/lib/postgresql/16/bin/initdb; then
+            sudo apt-get "${apt_sources[@]}" install -y -qq --no-install-recommends postgresql-16 postgresql-client-16 > /dev/null
+          fi
+          probe='import sqlite3, ctypes; ctypes.CDLL("libseccomp.so.2"); assert hasattr(sqlite3.Connection, "deserialize")'
+          if ! /usr/bin/python3 -I -S -c "$probe" 2>/dev/null; then
+            sudo apt-get "${apt_sources[@]}" install -y -qq --no-install-recommends python3 libseccomp2 > /dev/null
+            /usr/bin/python3 -I -S -c "$probe"
+          fi
+          sudo systemd-analyze verify helper/systemd/custos-helper-recover.{service,timer}
+
+      - name: Exercise SSH Helper with PostgreSQL and SQLite in WAL mode, restore folders and recover interrupted LVM snapshots
+        id: helper
+        working-directory: client
+        run: |
+          set -euo pipefail
+          dotnet build tests/Custos.Linux.Tests -c Release
+          lab="$RUNNER_TEMP/custos-helper-pilot"
+          dotnet publish src/Custos.Helper -r linux-${{ matrix.arch }} --self-contained -c Release -o "$lab" \
+            -p:PublishSingleFile=true -p:EnableCompressionInSingleFile=true -p:DebugType=None
+          python3 -I -S ../helper/tests/check_native_package.py "$lab/custos-helper"
+          sudo mkdir -m 0700 /etc/custos /etc/custos/helper.d
+          created_run=no
+          created_pg=no
+          cleanup_lab() {
+            if test "$created_run" = yes; then sudo rmdir /run/sshd; fi
+            if test "$created_pg" = yes; then sudo rmdir /run/postgresql; fi
+            sudo rmdir /etc/custos/helper.d /etc/custos
+          }
+          trap cleanup_lab EXIT
+          if ! sudo test -d /run/sshd; then
+            sudo mkdir -m 0755 /run/sshd
+            created_run=yes
+          fi
+          sudo -E env "PATH=$PATH" "DOTNET_ROOT=${DOTNET_ROOT:-}" CUSTOS_HELPER_LAB="$lab/custos-helper" \
+            dotnet tests/Custos.Linux.Tests/bin/Release/net11.0/Custos.Linux.Tests.dll -failSkips \
+            -class Custos.Linux.Tests.HelperProcessTests -class Custos.Linux.Tests.StrictLvmSnapshotReadTests \
+            -class Custos.Linux.Tests.HelperSnapshotTests -class Custos.Linux.Tests.HelperScopeTests
+
+          # An isolated tmpfs hides any preinstalled sockets. Never start, stop or write to an
+          # existing runner cluster. Both the temporary cluster and its peer socket disappear on exit.
+          if ! sudo test -d /run/postgresql; then
+            sudo mkdir -m 0755 /run/postgresql
+            created_pg=yes
+          fi
+          sudo env "PATH=$PATH" "DOTNET_ROOT=${DOTNET_ROOT:-}" CUSTOS_HELPER_LAB="$lab/custos-helper" \
+            CUSTOS_HELPER_SSH_LAB=1 CUSTOS_HELPER_SSH_POSTGRES_LAB=1 CUSTOS_HELPER_SSH_SQLITE_LAB=1 \
+            unshare --mount --propagation private /bin/bash -s <<'SSH_PG_LAB'
+          set -euo pipefail
+          test ! -L /var/tmp
+          mount -t tmpfs -o nodev,nosuid,noexec,size=768M,mode=1777 tmpfs /var/tmp
+          CUSTOS_SQLITE_LAB=1 dotnet tests/Custos.Linux.Tests/bin/Release/net11.0/Custos.Linux.Tests.dll -failSkips \
+            -class Custos.Linux.Tests.HelperSqliteTests </dev/null
+          pg=/usr/lib/postgresql/16/bin
+          data=/run/postgresql/lab
+          test ! -L /run/postgresql
+          pg_uid=$(id -u postgres)
+          pg_gid=$(id -g postgres)
+          test "$pg_uid" -gt 0
+          test "$pg_gid" -gt 0
+          mount -t tmpfs -o "nodev,nosuid,noexec,size=384M,mode=0700,uid=$pg_uid,gid=$pg_gid" tmpfs /run/postgresql
+          as_postgres() {
+            (cd / && /usr/sbin/runuser -u postgres -- /usr/bin/env -i LC_ALL=C PATH=/usr/bin:/bin HOME=/run/postgresql/home "$@") </dev/null
+          }
+          as_postgres /usr/bin/mkdir -m 0700 /run/postgresql/home
+          if test -d /var/lib/postgresql; then
+            test ! -L /var/lib/postgresql
+            mount --bind /run/postgresql/home /var/lib/postgresql
+          fi
+          as_postgres "$pg/initdb" -D "$data" -E UTF8 --locale=C --auth-local=peer --auth-host=reject --no-sync > /dev/null
+          stop_cluster() {
+            if test -f "$data/postmaster.pid"; then as_postgres "$pg/pg_ctl" -D "$data" -m fast -w -t 30 stop; fi
+          }
+          trap stop_cluster EXIT
+          as_postgres "$pg/pg_ctl" -D "$data" -l /run/postgresql/lab.log -w -t 30 \
+            -o "-c cluster_name=custos-helper-lab -c listen_addresses='' -k /run/postgresql -p 55291 -c max_connections=12 -c shared_buffers=16MB" start
+          dotnet tests/Custos.Linux.Tests/bin/Release/net11.0/Custos.Linux.Tests.dll -failSkips \
+            -class Custos.Linux.Tests.HelperSshLabTests </dev/null
+          SSH_PG_LAB
+
+      - name: Exercise Helper on a disposable Btrfs subvolume in a private mount namespace
+        if: ${{ !cancelled() && steps.helper.outcome != 'skipped' }}
+        working-directory: client
+        run: |
+          sudo -E env "PATH=$PATH" "DOTNET_ROOT=${DOTNET_ROOT:-}" CUSTOS_HELPER_BTRFS_LAB=1 \
+            unshare --mount --propagation private dotnet tests/Custos.Linux.Tests/bin/Release/net11.0/Custos.Linux.Tests.dll \
+            -failSkips -class Custos.Linux.Tests.HelperNativeSnapshotTests
+
+      - name: Exercise Helper on a disposable file-backed ZFS pool
+        if: ${{ !cancelled() && matrix.core && steps.helper.outcome != 'skipped' }}
+        working-directory: client
+        run: |
+          if ! sudo modprobe zfs; then
+            sudo apt-get install -y -qq "linux-modules-extra-$(uname -r)" > /dev/null
+            sudo modprobe zfs
+          fi
+          sudo apt-get install -y -qq zfsutils-linux > /dev/null
+          sudo zfs version
+          sudo -E env "PATH=$PATH" "DOTNET_ROOT=${DOTNET_ROOT:-}" CUSTOS_HELPER_ZFS_LAB=1 \
+            unshare --mount --propagation private dotnet tests/Custos.Linux.Tests/bin/Release/net11.0/Custos.Linux.Tests.dll \
+            -failSkips -class Custos.Linux.Tests.HelperNativeSnapshotTestsZfs
 
       - name: Build 7z.so and SQLite in AlmaLinux 8
         run: bash client/linux/build-native-linux.sh client/artifacts-linux/native-${{ matrix.arch }}
@@ -76,6 +190,19 @@ jobs:
           cp artifacts-linux/native-${{ matrix.arch }}/7z.so tests/Custos.Linux.Tests/bin/Release/net11.0/
           dotnet test --project tests/Custos.Linux.Tests/Custos.Linux.Tests.csproj -c Release --no-build
 
+      - name: Validate the Linux workspace protocol against the panel
+        if: matrix.core
+        working-directory: client
+        env:
+          CUSTOS_PANEL_PROTOCOL: ${{ github.workspace }}/server/src/Domain/WorkspaceProtocol.php
+        run: |
+          php -r 'exit(extension_loaded("mbstring") ? 0 : 1);'
+          dotnet tests/Custos.Linux.Tests/bin/Release/net11.0/Custos.Linux.Tests.dll -class Custos.Linux.Tests.WorkspaceHelperTests -class Custos.Linux.Tests.WorkspaceDatabaseTests -class Custos.Linux.Tests.WorkspaceSftpTests -class Custos.Linux.Tests.WorkspaceCloudTests -failSkips
+
+          CUSTOS_PANEL_PRESET_LAB=1 dotnet tests/Custos.Linux.Tests/bin/Release/net11.0/Custos.Linux.Tests.dll -class Custos.Linux.Tests.ApplicationPresetPanelTests -failSkips
+          CUSTOS_PANEL_SFTP_LAB=1 dotnet tests/Custos.Linux.Tests/bin/Release/net11.0/Custos.Linux.Tests.dll -class Custos.Linux.Tests.WorkspaceSftpLabTests -failSkips
+          CUSTOS_PANEL_TASK_LAB=1 dotnet tests/Custos.Linux.Tests/bin/Release/net11.0/Custos.Linux.Tests.dll -class Custos.Linux.Tests.PanelTaskTestTests -failSkips
+
       # As root the service mounts, and makes snapshots of volumes on loop disks: these tests must not be skipped here.
       - name: Test the agent as root
         working-directory: client
@@ -84,7 +211,21 @@ jobs:
           CUSTOS_REQUIRE_SNAPSHOTS: '1'
         run: sudo -E env "PATH=$PATH" "DOTNET_ROOT=${DOTNET_ROOT:-}" dotnet test --project tests/Custos.Linux.Tests/Custos.Linux.Tests.csproj -c Release --no-build
 
+      - name: Install a signed Office profile and exercise pinned tasks through a restart
+        working-directory: client
+        run: |
+          sudo -E env "PATH=$PATH" "DOTNET_ROOT=${DOTNET_ROOT:-}" CUSTOS_PROFILE_LAB=1 CUSTOS_REQUIRE_7Z=1 \
+            dotnet tests/Custos.Linux.Tests/bin/Release/net11.0/Custos.Linux.Tests.dll -class Custos.Linux.Tests.ProfileExecutionTests -failSkips
+
+      - name: Discover mixed formats and refuse ambiguous application identities
+        working-directory: client
+        run: |
+          sudo -E env "PATH=$PATH" "DOTNET_ROOT=${DOTNET_ROOT:-}" CUSTOS_FORMAT_LAB=1 \
+            dotnet tests/Custos.Linux.Tests/bin/Release/net11.0/Custos.Linux.Tests.dll -class Custos.Linux.Tests.MixedFormatsLabTests -failSkips
+
       - name: Build the archive of the program
+        env:
+          CustosCheckInstalledParser: 'true'
         run: bash client/linux/build-linux.sh "$VERSION" ${{ matrix.arch }} client/artifacts-linux
 
       - name: Install it with install.sh
@@ -94,10 +235,29 @@ jobs:
           systemctl is-active custos
           systemctl is-enabled custos
           [ "$(custos version)" = "$VERSION" ]
+          python3 client/tests/check-installed-parser.py "$VERSION" /opt/custos/custos-snapshot-parser /var/log/custos
           # Nothing in the program may need a glibc newer than 2.28 (AlmaLinux 8, Debian 10).
-          newest=$(objdump -T /opt/custos/custos /opt/custos/7z.so /opt/custos/libe_sqlite3.so | grep -o 'GLIBC_[0-9.]*' | sed 's/GLIBC_//' | sort -uV | tail -n 1)
+          newest=$(objdump -T /opt/custos/custos /opt/custos/custos-snapshot-parser /opt/custos/7z.so /opt/custos/libe_sqlite3.so | grep -o 'GLIBC_[0-9.]*' | sed 's/GLIBC_//' | sort -uV | tail -n 1)
           echo "Newest glibc symbol: $newest"
           [ "$(printf '%s\n2.28\n' "$newest" | sort -V | tail -n 1)" = 2.28 ]
+
+      - name: Check embedded profiles and an offline example as an ordinary user
+        run: |
+          set -euo pipefail
+          custos profile list
+          custos profile operations
+          for id in wordpress dovecot carbonio nextcloud; do
+            custos profile show "$id" | cmp - "client/src/Custos.Linux/Profiles/BuiltIn/$id.json"
+            custos profile show "$id" | custos profile validate
+          done
+          custos profile validate < client/tests/fixtures/profiles/office.json
+          if custos profile show office-example > /dev/null; then
+            echo "Validating a description installed it."
+            exit 1
+          fi
+          code=0
+          printf '%s' '{"schema":1,"exec":"invalid"}' | custos profile validate || code=$?
+          test "$code" = 2
 
       - name: Recover the installed agent after a failed upgrade
         if: matrix.core
@@ -126,6 +286,9 @@ jobs:
         run: |
           sudo -E env "PATH=$PATH" "DOTNET_ROOT=${DOTNET_ROOT:-}" CUSTOS_INSTALLED_SERVICE=1 CUSTOS_EXPECTED_VERSION="$VERSION" \
             dotnet test --project tests/Custos.Linux.Tests/Custos.Linux.Tests.csproj -c Release --no-build --filter "FullyQualifiedName~ServiceTests|FullyQualifiedName~SnapshotTests"
+
+      - name: Verify the profile CLI and two signed revisions on the installed agent
+        run: bash client/tools/ci-profile-install.sh
 
       - name: The log of the service
         if: always()
@@ -172,7 +335,7 @@ jobs:
       - name: Make the update package
         run: bash client/linux/build-linux.sh package "$VERSION" client/artifacts-linux
 
-      - name: Verify the update package for Monitor
+      - name: Verify the update package for the control panel
         run: python3 client/tests/check-update-package.py linux "$VERSION" "client/artifacts-linux/custos-linux-$VERSION.zip"
 
       # Each in a container without systemd: install.sh --packages-only, then the service started by hand.

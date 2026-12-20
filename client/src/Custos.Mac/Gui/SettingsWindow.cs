@@ -11,6 +11,7 @@ using Custos.Core.Json;
 using Custos.Core.Model;
 using Custos.Core.Updates;
 using Custos.Gui;
+using Custos.Desktop;
 
 namespace Custos.Mac.Gui;
 
@@ -33,6 +34,7 @@ internal sealed class SettingsWindow : Window
     private readonly ComboBox _theme;
     private readonly ComboBox _color;
     private readonly ComboBox _language;
+    private readonly ComboBox _priority;
     private readonly NumericUpDown _logDays;
     private readonly NumericUpDown _historyDays;
     private readonly ComboBox _logLevel;
@@ -75,6 +77,7 @@ internal sealed class SettingsWindow : Window
         _interfaceLanguage = Ui.Choice([("auto", Strings.LanguageAuto), ("en", "English"), ("ru", "Русский")], UiState.Load().InterfaceLanguage, ChoiceWidth);
         _language = Ui.Choice([("auto", Strings.LanguageAuto), ("ru", Strings.LanguageRussian), ("en", Strings.LanguageEnglish)],
             Languages.Contains(settings.Language) ? settings.Language : "auto", ChoiceWidth);
+        _priority = Ui.Choice([("low", Strings.PriorityLow), ("normal", Strings.PriorityNormal)], settings.ProcessPriority, ChoiceWidth);
         _logDays = Ui.Number(settings.LogRetentionDays, 1, 3650);
         _historyDays = Ui.Number(settings.HistoryRetentionDays, 1, 3650);
         _logLevel = Ui.Choice([(LogLevels.Summary, Strings.LogLevelSummary), (LogLevels.Files, Strings.LogLevelFiles)], settings.DefaultLogLevel, ChoiceWidth);
@@ -98,6 +101,9 @@ internal sealed class SettingsWindow : Window
         removePassword.OnClick(RemovePasswordAsync, ShowError);
         var addAccount = Ui.Tonal("person_add", Strings.ButtonAddAccount, () => { });
         addAccount.OnClick(AddAccountAsync, ShowError);
+        var snapshot = Ui.Tonal("lan", DesktopStrings.SnapshotManage, () => { });
+        snapshot.OnClick(() => SnapshotSourceDialog.OpenAsync(this, monitor, manage: true), ShowError);
+        snapshot.IsVisible = _isAdmin;
         _editAccount = Ui.Text(Strings.ButtonEdit, () => { });
         _editAccount.OnClick(EditAccountAsync, ShowError);
         _deleteAccount = Ui.Text(Strings.ButtonRemove, () => { });
@@ -112,7 +118,8 @@ internal sealed class SettingsWindow : Window
                 Ui.Row(Strings.ThemeLabel, _theme, MacStrings.ThemeHelp, LabelWidth),
                 Ui.Row(MacStrings.ColorLabel, _color, MacStrings.ColorHelp, LabelWidth),
                 Ui.Row(MacStrings.InterfaceLanguage, _interfaceLanguage, labelWidth: LabelWidth),
-                Ui.Row(Strings.ServiceLanguage, _language, MacStrings.ServiceLanguageHelp, LabelWidth))),
+                Ui.Row(Strings.ServiceLanguage, _language, MacStrings.ServiceLanguageHelp, LabelWidth),
+                Ui.Row(Strings.CopyPriority, _priority, Strings.CopyPriorityHelp, LabelWidth))),
             (Strings.SettingsServer, "cloud", server.View),
             (Strings.SettingsUpdates, "update", Ui.Page(
                 Ui.Title(Strings.SettingsUpdates),
@@ -134,7 +141,8 @@ internal sealed class SettingsWindow : Window
                 Ui.Title(Strings.SettingsAccounts),
                 Ui.Note(MacStrings.SettingsAccountsNote),
                 _accounts,
-                Ui.Actions(addAccount, _editAccount, _deleteAccount))),
+                Ui.Actions(addAccount, _editAccount, _deleteAccount),
+                snapshot)),
             (Strings.SettingsRights, "shield", Ui.Page(
                 Ui.Title(Strings.SettingsRights),
                 _allowAll,
@@ -188,7 +196,7 @@ internal sealed class SettingsWindow : Window
         Content = dock;
         nav.SelectedIndex = 0;
 
-        foreach (var control in new Control[] { _theme, _language, _logDays, _historyDays, _logLevel, _debugLogging, _allowAll, _allowRemoteEdit,
+        foreach (var control in new Control[] { _theme, _language, _priority, _logDays, _historyDays, _logLevel, _debugLogging, _allowAll, _allowRemoteEdit,
             setPassword, removePassword, addAccount })
         {
             control.IsEnabled = _isAdmin;
@@ -323,6 +331,7 @@ internal sealed class SettingsWindow : Window
         var settings = Copy(current);
         settings.Theme = Edited(Ui.Read(_theme), _initialSettings.Theme, current.Theme);
         settings.Language = Edited(Ui.Read(_language), _initialSettings.Language, current.Language);
+        settings.ProcessPriority = Edited(Ui.Read(_priority), _initialSettings.ProcessPriority, current.ProcessPriority);
         settings.LogRetentionDays = Edited(Ui.Read(_logDays), _initialSettings.LogRetentionDays, current.LogRetentionDays);
         settings.HistoryRetentionDays = Edited(Ui.Read(_historyDays), _initialSettings.HistoryRetentionDays, current.HistoryRetentionDays);
         settings.DefaultLogLevel = Edited(Ui.Read(_logLevel), _initialSettings.DefaultLogLevel, current.DefaultLogLevel);
@@ -332,7 +341,7 @@ internal sealed class SettingsWindow : Window
         settings.AllowRemoteEdit = Edited(Ui.Read(_allowRemoteEdit), _initialSettings.AllowRemoteEdit, current.AllowRemoteEdit);
         if (settings.Theme != current.Theme || settings.Language != current.Language || settings.LogRetentionDays != current.LogRetentionDays
             || settings.HistoryRetentionDays != current.HistoryRetentionDays || settings.DefaultLogLevel != current.DefaultLogLevel
-            || settings.DebugLogging != current.DebugLogging
+            || settings.DebugLogging != current.DebugLogging || settings.ProcessPriority != current.ProcessPriority
             || settings.CheckUpdates != current.CheckUpdates || settings.AllowAllUsersEdit != current.AllowAllUsersEdit
             || settings.AllowRemoteEdit != current.AllowRemoteEdit)
         {

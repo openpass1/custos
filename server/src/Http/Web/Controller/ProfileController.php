@@ -56,6 +56,7 @@ final class ProfileController extends Controller
             $this->session->flash('error', $this->t($e->getMessage(), ['min' => Users::MIN_PASSWORD]));
             return $this->back();
         }
+        $this->session->login($users->find((int) $me['id']));
         $this->audit('profile.password', 'user', (string) $me['id']);
         $this->session->flash('info', $this->t('profile.flash.password'));
         return $this->back();

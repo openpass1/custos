@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Custos\Tests\Integration;
 
 use Custos\App;
+use Custos\Domain\Installers;
 use Custos\Domain\Packages;
 use Custos\Domain\RegistrationKey;
 use Custos\Domain\TaskDiff;
@@ -193,6 +194,73 @@ final class ManagementTest extends TestCase
         $result = $templates->apply($cloudTemplate, [$agent], [], self::USER);
         $this->assertSame('templates.apply.cloud_account', $result[0]['error']['key']);
         $this->assertNull($result[0]['command']);
+    }
+
+    public function testDatabaseTemplateKeepsProviderSettingsAndSecretsAndSkipsLegacy(): void
+    {
+        $agent = $this->approvedAgent();
+        $legacy = array_replace($agent, ['edition' => 'legacy', 'os' => 'Windows 11']);
+        $task = TaskForm::defaults();
+        $task['name'] = 'Database sources';
+        $account = 'aaaaaaaa-1111-4111-8111-111111111111';
+        $task['db_servers'] = [
+            ['id' => 'bbbbbbbb-1111-4111-8111-111111111111', 'engine' => 'oracle', 'credential_id' => $account,
+             'service_name' => 'TESTPDB', 'backup_directory' => '/srv/exports', 'directory_object' => 'EXPORTS', 'include' => ['SHOP']],
+            ['id' => 'cccccccc-1111-4111-8111-111111111111', 'engine' => 'sqlite', 'database_path' => '/srv/web/notes.db'],
+        ];
+        $task['destinations'] = [['kind' => 'local', 'path' => '/srv/copies', 'credential_id' => null, 'speed_limit_kbps' => 0,
+                                 'usb_label' => null, 'host' => null, 'port' => null, 'endpoint' => null, 'bucket' => null, 'region' => null]];
+        $templates = $this->app->templates();
+        $incomplete = $templates->fromTask($agent, $task);
+        $this->assertNotNull($incomplete['task']['db_servers'][0]['credential_id'], 'losing a login must never select implicit authentication');
+        $form = TaskForm::parse($incomplete['task'], TaskFormTest::formFor($incomplete['task']), $incomplete['credentials'], template: true);
+        $this->assertContains('task_form.error.credential_missing', array_column($form->errors, 'key'));
+        $template = $templates->find($templates->save(null, $task, [$account => ['kind' => 'db', 'user' => 'backup']], 'admin'));
+        $missing = $templates->apply($template, [$agent], [], self::USER)[0];
+        $this->assertSame('templates.apply.no_password', $missing['error']['key']);
+        $this->assertNull($missing['command']);
+        [$refused, $sent] = $templates->apply($template, [$legacy, $agent], [$account => 'database-secret'], self::USER);
+        $this->assertNull($refused['command']);
+        $this->assertSame('db.unsupported_legacy', $refused['error']['key']);
+        $this->assertNull($sent['error']);
+        $payload = $this->command($sent['command'])['payload'];
+        $this->assertStringNotContainsString('database-secret', $payload);
+        $data = json_decode($payload, true);
+        [$oracle, $sqlite] = $data['task']['db_servers'];
+        $this->assertSame('EXPORTS', $oracle['directory_object']);
+        $this->assertSame('TESTPDB', $oracle['service_name']);
+        $this->assertSame('/srv/web/notes.db', $sqlite['database_path']);
+        $this->assertNotSame($account, $oracle['credential_id']);
+        $this->assertNotEmpty($data['secrets'][$oracle['credential_id']]['secret_enc']);
+
+        // A replacement running Legacy must not receive an edit queued while the machine used the standard client.
+        $this->assertSame([], $this->app->commands()->deliver($agent['id'], edition: 'legacy'));
+        $this->assertSame([$sent['command']], array_column($this->app->commands()->deliver($agent['id']), 'id'));
+        $agent['credentials'] = json_encode([['id' => $oracle['credential_id'], 'kind' => 'db', 'user' => 'backup', 'has_secret' => true]]);
+        $reused = $templates->apply($template, [$agent], [], self::USER)[0];
+        $this->assertNull($reused['error']);
+        $this->assertSame([], json_decode($this->command($reused['command'])['payload'], true)['secrets']);
+        $this->expectExceptionMessage('db.unsupported_legacy');
+        $this->app->taskEdits()->upsert($legacy, $task, 0, [], self::USER);
+    }
+
+    public function testOriginalDatabaseTemplateStillWorksOnLegacyWithAnEmptyPassword(): void
+    {
+        $legacy = array_replace($this->approvedAgent(), ['edition' => 'legacy']);
+        $account = 'aaaaaaaa-1111-4111-8111-111111111111';
+        $task = TaskForm::defaults();
+        $task['name'] = 'Legacy database';
+        $task['db_servers'] = [
+            ['id' => 'bbbbbbbb-1111-4111-8111-111111111111', 'engine' => 'mysql', 'credential_id' => $account, 'all_databases' => true],
+        ];
+        $task['destinations'] = [['kind' => 'local', 'path' => 'D:\\Backup']];
+        $templates = $this->app->templates();
+        $template = $templates->find($templates->save(null, $task, [$account => ['kind' => 'db', 'user' => 'backup']], 'admin'));
+        $applied = $templates->apply($template, [$legacy], [], self::USER)[0];
+        $this->assertNull($applied['error']);
+        $delivered = $this->app->commands()->deliver($legacy['id'], edition: 'legacy');
+        $this->assertSame([$applied['command']], array_column($delivered, 'id'));
+        $this->assertSame('mysql', $delivered[0]['payload']->task->db_servers[0]->engine);
     }
 
     public function testTemplateWithShorteningRequiresASupportedAgentAndKeepsTheSettingInTheCommand(): void
@@ -438,6 +506,56 @@ final class ManagementTest extends TestCase
         $this->agentPass(['linux' => true, 'once_run' => true, 'snapshot' => 'low_space']);
         $this->assertSame([], $problems(), 'little room is only shown on the machine page');
         $this->assertSame(4, (int) $this->app->db()->value("SELECT COUNT(*) FROM problems WHERE agent_id = ? AND closed_by = 'snapshot_ok'", [$agent['id']]));
+    }
+
+    public function testLinuxDesktopPackagesForQueueDownloadAndNotices(): void
+    {
+        $agent = $this->approvedAgent(['linux' => true]);
+        $this->app->settings()->set('sevenzip_check', '0');
+        $packages = $this->app->packages();
+        $packages->addAgent($this->package('1.8.0', 1, 'linux'), 'admin');
+        $packages->setCurrent('1.8.0', 'linux');
+        $client = $this->client();
+        $this->assertTrue($client->download('agent/updates/1.8.0')['ok'], 'old agents can still download the CLI archive');
+        $this->app->db()->exec("UPDATE agents SET linux_client = 'desktop' WHERE id = ?", [$agent['id']]);
+        $agent = $this->app->agents()->find($agent['id']);
+        $this->assertNull($packages->currentFor($agent));
+        $this->assertSame(['queued' => [], 'skipped' => [$agent]], $packages->install('linux', '1.8.0', [$agent], self::USER));
+        $this->assertFalse($client->download('agent/updates/1.8.0')['ok'], 'a previously queued download is also checked');
+        $this->assertSame(0, $this->app->updateWatch()->pass(time())['linux_outdated']);
+
+        $assets = [];
+        foreach (Installers::PARTS['desktop'] as $variant) {
+            $assets[sprintf(Installers::FILES[$variant], '1.8.1')] = ['size' => 42, 'sha256' => hash('sha256', $variant)];
+        }
+        $descriptor = json_encode(['version' => '1.8.1', 'packages' => $assets]);
+        $zip = TestEnv::dir() . '/linux-desktop-' . uniqid() . '.zip';
+        $write = static function (string $contents, string $hash) use ($zip): void {
+            \Custos\Tests\ZipWriter::write($zip, [
+                'manifest.json' => json_encode(['edition' => 'linux', 'version' => '1.8.1', 'min_protocol' => 1, 'files' => [
+                    ['path' => 'custos-linux-x64.tar.gz', 'sha256' => hash('sha256', 'archive')],
+                    ['path' => 'linux-desktop-packages.json', 'sha256' => $hash],
+                ]]),
+                'custos-linux-x64.tar.gz' => 'archive', 'linux-desktop-packages.json' => $contents,
+            ]);
+        };
+        $incomplete = json_encode(['version' => '1.8.1', 'packages' => array_slice($assets, 0, 3)]);
+        foreach ([[$descriptor, str_repeat('0', 64)], [$incomplete, hash('sha256', $incomplete)]] as [$contents, $hash]) {
+            $write($contents, $hash);
+            try {
+                $packages->addAgent($zip, 'admin');
+                $this->fail('an invalid desktop descriptor must not be signed');
+            } catch (\InvalidArgumentException $e) {
+                $this->assertSame('updates.error.manifest', $e->getMessage());
+            }
+        }
+        $write($descriptor, hash('sha256', $descriptor));
+        $packages->addAgent($zip, 'admin');
+        $packages->setCurrent('1.8.1', 'linux');
+        $this->assertSame('1.8.1', $packages->currentFor($agent)['version']);
+        $this->assertSame(1, $this->app->updateWatch()->pass(time())['linux_outdated']);
+        $this->assertCount(1, $packages->install('linux', '1.8.1', [$agent], self::USER)['queued']);
+        $this->assertSame(file_get_contents($zip), $client->download('agent/updates/1.8.1')['body']);
     }
 
     public function testSevenZipReleasesOnGitHub(): void

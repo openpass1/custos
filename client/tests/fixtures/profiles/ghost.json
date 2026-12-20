@@ -1,0 +1,25 @@
+{
+  "schema": 1,
+  "id": "ghost",
+  "revision": 1,
+  "name": "Ghost",
+  "operations": [
+    {
+      "op": "database.json",
+      "version": 2,
+      "path": "config.production.json",
+      "keys": {
+        "engine": "database.client",
+        "host": "database.connection.host",
+        "port": "database.connection.port",
+        "name": "database.connection.database"
+      }
+    },
+    { "op": "include.directory", "version": 1, "path": "content" },
+    { "op": "capture.logical", "version": 1 }
+  ],
+  "restore": {
+    "en": "On an isolated host, install the same Ghost version. Restore config.production.json and content with their original permissions and import the database into an empty instance. Check the content path and database connection before startup. Verify login, a published post and its attachment.",
+    "ru": "Установите ту же версию Ghost на изолированном сервере. Верните config.production.json и каталог content с исходными правами и импортируйте дамп в пустую базу. Перед запуском проверьте путь к данным и подключение к базе. Проверьте вход, опубликованную запись и вложение."
+  }
+}

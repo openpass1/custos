@@ -71,7 +71,7 @@ internal sealed partial class AgentService
         foreach (var server in task.DbServers)
         {
             token.ThrowIfCancellationRequested();
-            string label = $"{server.Engine} · {server.Host}";
+            string label = $"{server.Engine} · {DbEngines.Address(server)}";
             if (work.Manual)
             {
                 var db = TestDatabase(new DbTestRequest { Server = server, TaskName = task.Name, ProfileSid = task.ProfileSid }, task.ProfileSid, token);

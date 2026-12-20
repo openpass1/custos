@@ -19,6 +19,13 @@ final class IntegrationsController extends Controller
         return $this->form();
     }
 
+    /** Keep the wall token out of every authenticated page. The wall still enforces its own address list. */
+    public function openWall(): Response
+    {
+        $this->app->integrations()->ensureTokens();
+        return $this->redirect('/wall', ['token' => $this->app->settings()->get('wall_token')]);
+    }
+
     public function save(): Response
     {
         try {

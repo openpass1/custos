@@ -57,9 +57,11 @@ final class Reports
     /** runs/progress: one row per agent with the latest progress of its current run. */
     public function progress(string $agentId, Input $in): void
     {
+        $runId = $in->uuid('run_id');
+        $file = $in->string('current_file', 4096, true);
         $values = [
             $agentId,
-            $in->uuid('run_id'),
+            $runId,
             $in->enum('phase', self::PHASES),
             $in->number('percent', true, 0, 100),
             $in->int('files_done', true),
@@ -68,7 +70,7 @@ final class Reports
             $in->int('bytes_total', true),
             $in->int('speed_bps', true),
             $in->int('eta_s', true),
-            $in->string('current_file', 4096, true),
+            $file !== null && ApplicationTasks::privateRun($this->db, $agentId, $runId) ? null : $file,
             Time::now(),
         ];
         $this->db->exec(
@@ -85,6 +87,20 @@ final class Reports
         $runId = $in->uuid('run_id');
         $taskId = $in->uuid('task_id');
         $finishedAt = $in->time('finished_at');
+        $definition = ApplicationTasks::runTask($this->db, $agentId, $runId, $taskId);
+        $private = ApplicationTasks::protectedTask($definition);
+        $database = Workspace::databaseTask($definition);
+        $verify = $in->object('verify', true);
+        $retention = $in->object('retention', true);
+        if ($private) {
+            // Keep verification counts and flags, never the set names, diagnostics or command output.
+            $verify = $verify === null ? null : new Input([
+                'performed' => $verify->bool('performed', true), 'ok' => $verify->bool('ok', true),
+                'scope' => $verify->enum('scope', ['new', 'stored'], true),
+                'sets_checked' => $verify->int('sets_checked', true), 'failed_sets' => [],
+            ]);
+            $retention = $retention === null ? null : new Input(['deleted_sets' => $retention->int('deleted_sets', true)]);
+        }
         $fields = [
             'status' => $in->enum('status', self::FINAL_STATUSES),
             'source_files' => $in->int('source_files', true),
@@ -93,22 +109,24 @@ final class Reports
             'bytes_written' => $in->int('bytes_written', true),
             'errors' => $in->int('errors', true),
             'warnings' => $in->int('warnings', true),
-            'error_message' => $in->string('error_message', 65535, true),
-            'verify' => self::json($in->object('verify', true)),
-            'retention' => self::json($in->object('retention', true)),
-            'db_dumps' => self::dumps($in),
-            'log_tail' => $in->string('log_tail', self::MAX_LOG_TAIL, true),
+            'error_message' => $private
+                ? ($database && WorkspaceDatabase::messageKey($in->raw('error_message')) ? $in->raw('error_message') : null)
+                : $in->string('error_message', 65535, true),
+            'verify' => self::json($verify),
+            'retention' => self::json($retention),
+            'db_dumps' => $private && !$database ? null : self::dumps($in, $database),
+            'log_tail' => $private ? null : $in->string('log_tail', self::MAX_LOG_TAIL, true),
         ];
         $destinations = [];
         foreach ($in->objects('destinations') as $d) {
             $destinations[$d->uuid('destination_id')] = [
-                $d->code('status'),
-                $d->string('set_name', 255, true),
+                $private ? $d->enum('status', self::FINAL_STATUSES) : $d->code('status'),
+                $private ? ($database ? self::position($d->raw('set_name'), 4) : null) : $d->string('set_name', 255, true),
                 $d->int('bytes', true),
-                $d->string('error', 65535, true),
+                $private ? null : $d->string('error', 65535, true),
             ];
         }
-        $log = self::decodeLog($in, 'log_gz_b64', true);
+        $log = $private ? null : self::decodeLog($in, 'log_gz_b64', true);
 
         $this->db->transaction(function () use ($agentId, $runId, $taskId, $finishedAt, $fields, $destinations, $log) {
             $existing = $this->ownRun($agentId, $runId, $taskId);
@@ -160,6 +178,9 @@ final class Reports
         if ($owner !== $agentId) {
             throw new InvalidInput("run $runId is not known for this agent");
         }
+        if (ApplicationTasks::privateRun($this->db, $agentId, $runId)) {
+            throw new InvalidInput('application logs stay on the agent');
+        }
         $this->storeLog($runId, $log, 'fetch');
     }
 
@@ -202,18 +223,26 @@ final class Reports
                 // Keep fresh inventory for other tasks in the same report. Older clients omit task_revision.
                 $taskId = $d['task_id'];
                 if (!isset($definitions[$taskId])) {
-                    $task = $this->db->one('SELECT revision, data FROM tasks WHERE agent_id = ? AND id = ? AND deleted = 0 FOR UPDATE',
+                    $task = $this->db->one('SELECT revision, data, deleted FROM tasks WHERE agent_id = ? AND id = ? FOR UPDATE',
                         [$agentId, $taskId]);
                     $data = json_decode((string) ($task['data'] ?? ''), true);
+                    $application = isset($data['application'])
+                        || ($task === null && ApplicationTasks::savedByWorkspace($this->db, $agentId, $taskId));
+                    if (!empty($task['deleted'])) {
+                        $data = $task = null;
+                    }
                     $configured = [];
                     foreach ((array) ($data['destinations'] ?? []) as $dest) {
                         if (is_array($dest) && is_string($dest['id'] ?? null)) {
                             $configured[strtolower($dest['id'])] = $dest;
                         }
                     }
-                    $definitions[$taskId] = ['revision' => (int) ($task['revision'] ?? -1), 'destinations' => $configured];
+                    $definitions[$taskId] = ['application' => $application, 'revision' => (int) ($task['revision'] ?? -1), 'destinations' => $configured];
                 }
                 $definition = $definitions[$taskId];
+                if ($definition['application']) {
+                    continue;
+                }
                 $dest = $definition['destinations'][$d['destination_id']] ?? null;
                 if ($d['task_revision'] !== null && ($d['task_revision'] !== $definition['revision'] || $dest === null)) {
                     continue;
@@ -280,15 +309,28 @@ final class Reports
 
     /**
      * "databases" of runs/finish (A.5, client stage 2b): one entry per dumped database. Optional: missing for tasks
-     * without database servers. Unknown fields of an entry are kept.
+     * without database servers. Protected exports carry counts and ordinal positions only, even if an agent
+     * mistakenly sends raw names, errors or credentials. Retain unknown fields only on ordinary tasks.
      */
-    private static function dumps(Input $in): ?string
+    private static function dumps(Input $in, bool $database): ?string
     {
         if (!$in->has('databases') || $in->raw('databases') === null) {
             return null;
         }
         $dumps = [];
         foreach ($in->objects('databases') as $d) {
+            if ($database) {
+                if (count($dumps) >= 64) {
+                    throw new InvalidInput('too many database results');
+                }
+                $dumps[] = [
+                    'engine' => $d->enum('engine', ['postgresql', 'mysql', 'mariadb']),
+                    'name' => self::position($d->raw('name'), 64) ?? '—',
+                    'bytes' => $d->int('bytes', true),
+                    'ok' => $d->bool('ok'),
+                ];
+                continue;
+            }
             $dumps[] = [
                 'engine' => $d->code('engine', true),
                 'name' => $d->string('name', 255),
@@ -298,6 +340,11 @@ final class Reports
             ] + $d->toArray();
         }
         return json_encode($dumps, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+    }
+
+    private static function position(mixed $value, int $max): ?string
+    {
+        return is_string($value) && preg_match('/\A#[1-9][0-9]?\z/', $value) && (int) substr($value, 1) <= $max ? $value : null;
     }
 
     private static function json(?Input $value): ?string

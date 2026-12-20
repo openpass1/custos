@@ -3,8 +3,8 @@
 #
 #   bash client/linux/build-linux.sh <version> <x64|arm64> [<output folder>]
 #       custos-linux-<arch>.tar.gz: the program for one processor, as it lies in /opt/custos (the program with its own
-#       .NET, 7z.so, libe_sqlite3.so, the systemd unit, install.sh and uninstall.sh). The two libraries are built for
-#       the processor of this machine (build-native-linux.sh) unless they are in <output folder>/native-<arch> already.
+#       .NET, isolated snapshot reader, 7z.so, libe_sqlite3.so, the systemd unit, install.sh and uninstall.sh).
+#       The libraries are built for this processor unless already in <output folder>/native-<arch>.
 #
 #   bash client/linux/build-linux.sh package <version> [<output folder> [<desktop packages folder>]]
 #       custos-linux-<version>.zip: the update package (A.10) with manifest.json and both archives, which must be in
@@ -69,9 +69,15 @@ if [ "${1:-}" = package ]; then
   archive="custos-linux-$version.zip"
   step "$archive"
   entries=(custos-linux-x64.tar.gz custos-linux-arm64.tar.gz)
+  # Advertise workspace flags only when both archived installers match this build's
+  # install.sh. The two tarballs may come from separate jobs or an older release.
+  workspace_install=$'  "workspace_install": 1,\n'
   for name in "${entries[@]}"; do
     [ -f "$out/$name" ] || { echo "$out/$name is missing: build it first." >&2; exit 1; }
     cp "$out/$name" "$work/$name"
+    if ! tar -xOzf "$work/$name" ./install.sh 2>/dev/null | cmp -s - "$here/install.sh"; then
+      workspace_install=''
+    fi
   done
   if [ -n "${4:-}" ]; then
     name=linux-desktop-packages.json
@@ -86,7 +92,8 @@ if [ "${1:-}" = package ]; then
   done
   # "edition": "linux" keeps the package away from Windows and macOS: their service and the site refuse an edition
   # they do not run.
-  printf '{\n  "version": "%s",\n  "edition": "linux",\n  "min_protocol": 1,\n  "files": [\n%s\n  ]\n}\n' "$version" "$files" > "$work/manifest.json"
+  printf '{\n  "version": "%s",\n  "edition": "linux",\n  "min_protocol": 1,\n%s  "files": [\n%s\n  ]\n}\n' \
+    "$version" "$workspace_install" "$files" > "$work/manifest.json"
   (cd "$work" && zip -q -X "$archive" manifest.json "${entries[@]}")
   mv -fT -- "$work/$archive" "$out/$archive"
   ls -l "$out/$archive"
@@ -120,11 +127,15 @@ step "The program $version for $arch"
 # One file with the .NET assemblies inside; the native libraries (SQLite) stay next to it.
 dotnet publish "$client/src/Custos.Linux/Custos.Linux.csproj" -c Release -r "linux-$arch" --self-contained true \
   -p:Version="$version" -p:PublishSingleFile=true -p:DebugType=none -o "$work/publish" -nologo
+dotnet publish "$client/src/Custos.SnapshotParser/Custos.SnapshotParser.csproj" -c Release -r "linux-$arch" --self-contained true \
+  -p:Version="$version" -p:PublishSingleFile=true -p:EnableCompressionInSingleFile=true -p:DebugType=none \
+  -o "$work/parser" -nologo
 
 step "custos-linux-$arch.tar.gz"
 program="$work/custos"
 mkdir -p "$program"
 cp -R "$work/publish/." "$program/"
+install -m 755 "$work/parser/custos-snapshot-parser" "$program/custos-snapshot-parser"
 # The SQLite of the package needs glibc 2.34: the one built for 2.28 takes its place.
 cp "$native/7z.so" "$native/libe_sqlite3.so" "$program/"
 cp "$here/custos.service" "$here/install.sh" "$here/uninstall.sh" "$program/"

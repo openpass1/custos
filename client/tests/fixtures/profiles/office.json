@@ -1,0 +1,26 @@
+{
+  "schema": 1,
+  "id": "office-example",
+  "revision": 1,
+  "name": "Office example",
+  "operations": [
+    {
+      "op": "database.json",
+      "version": 1,
+      "path": "config/service.json",
+      "keys": {
+        "engine": "driver",
+        "host": "dbhost",
+        "port": "dbport",
+        "name": "dbname"
+      }
+    },
+    { "op": "include.directory", "version": 1, "path": "documents" },
+    { "op": "include.file", "version": 1, "path": "office.ini" },
+    { "op": "capture.logical", "version": 1 }
+  ],
+  "restore": {
+    "en": "Restore both configuration files, documents and the database. Open a test record and compare the attached file.",
+    "ru": "Восстановите оба файла конфигурации, документы и базу. Откройте контрольную запись и сверьте вложенный файл."
+  }
+}

@@ -1,9 +1,31 @@
+using System.IO.Compression;
+using Custos.Core.Archives;
+using Custos.Core.Model;
 using Custos.Service.Platform;
 
 namespace Custos.Linux.Tests;
 
 public sealed class MonitorRestoreFilesTests
 {
+    [Fact]
+    public void Confined_reader_can_seek_from_the_zip_directory_back_to_the_dump()
+    {
+        string source = TestPlace.NewFolder("restore-source");
+        string path = Path.Combine(source, "Копия 1С.zip");
+        using (var zip = ZipFile.Open(path, ZipArchiveMode.Create))
+        using (var output = zip.CreateEntry("db/one.sql").Open())
+        {
+            output.Write("SELECT 1;"u8);
+        }
+
+        using var stream = MonitorRestoreFiles.OpenSource(source, path);
+        using var reader = new ArchiveProvider(string.Empty).OpenReader(ArchiveFormats.Zip, stream, null);
+        using var restored = new MemoryStream();
+        int index = Assert.Single(reader.Entries).Index;
+        reader.Extract([index], _ => restored, (_, result) => Assert.Equal(ExtractOutcome.Ok, result), TestContext.Current.CancellationToken);
+        Assert.Equal("SELECT 1;"u8.ToArray(), restored.ToArray());
+    }
+
     [Fact]
     public void Source_reads_stay_in_the_destination_without_following_links_or_opening_special_files()
     {

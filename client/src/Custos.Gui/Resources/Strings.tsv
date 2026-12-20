@@ -13,7 +13,7 @@ ProblemNotRunning	The CUSTOS service is not running or does not answer.	Служ
 ProblemAccessDenied	Windows denied access to the CUSTOS service channel.	Windows не дала доступ к каналу службы CUSTOS.
 ProblemVersionMismatch	The interface and the service are different versions. Reinstall CUSTOS.	Версии интерфейса и службы не совпадают. Переустановите CUSTOS.
 ProblemConnectionLost	The service closed the connection.	Служба разорвала соединение.
-ServerNotConnected	Server not connected — working standalone	Сервер не подключён — программа работает автономно
+ServerNotConnected	Control Panel disconnected — running independently	Панель не подключена — автономная работа
 RightsAdmin	administrator	администратор
 RightsUser	view and run	просмотр и запуск
 UserWithRights	{0} — {1}	{0} — {1}
@@ -99,7 +99,7 @@ CardFailedRun	{0} — {1}: {2}	{0} — {1}: {2}
 CardDisabledNoRuns	none: the task is off	нет: задание отключено
 CardOnRequest	only when started by hand	только вручную
 CardChangedBy	{0}, {1}	{0}, {1}
-CardChangedOnServer	monitoring site ({0})	сайт мониторинга ({0})
+CardChangedOnServer	Control Panel ({0})	Панель управления ({0})
 # ---- Log, run history, progress
 ColumnTime	Time	Время
 ColumnMessage	Message	Сообщение
@@ -414,7 +414,7 @@ SettingsLogs	Logs and copying	Журналы и копирование
 DefaultLogLevel	Log detail:	Детальность журнала:
 DefaultLogLevelHelp	«Totals and errors»: what each run did, and every problem. «Every file»: also the list of copied files in the log of the run (it does not go to the window: open the run on the «Run history» tab); handy to find out what went into a backup, but the logs grow large. A task can choose its own detail.	«Итоги и ошибки» — что сделал каждый запуск и все проблемы. «Каждый файл» — ещё и список скопированных файлов в журнале запуска (в окно он не выводится, откройте запуск на вкладке «История запусков»): удобно, чтобы выяснить, что попало в копию, но журналы становятся большими. В задании можно выбрать свою детальность.
 DebugLogging	Backup diagnostics (Debug)	Диагностика копирования (Debug)
-DebugLoggingHelp	New runs log timings, sizes, memory use and error codes under Run history. If Monitor is connected, it can receive this log.	Для новых запусков записывает этапы, объёмы, расход памяти и коды ошибок. Записи доступны в «Истории запусков» и могут быть отправлены подключённому Monitor.
+DebugLoggingHelp	New runs log timings, sizes, memory use and error codes under Run history. If connected, the Control Panel can receive these logs.	Для новых запусков записывает этапы, объёмы, расход памяти и коды ошибок. Записи доступны в «Истории запусков». Если панель управления подключена, она может получать эти записи.
 LogRetention	Keep logs, days:	Хранить журналы, дней:
 LogRetentionHelp	The log files in C:\ProgramData\CUSTOS\logs: the journal of every day, the log of every run and the service log.	Файлы журналов в C:\ProgramData\CUSTOS\logs: журнал каждого дня, журнал каждого запуска и журнал службы.
 HistoryRetention	Keep run history, days:	Хранить историю запусков, дней:
@@ -443,7 +443,7 @@ TrayModeFull	Full	Полный
 TrayModeStatus	State only	Только состояние
 TrayModeHidden	Hidden	Скрыт
 ProgramPasswordLabel	Program password:	Пароль программы:
-ProgramPasswordHelp	When it is set, changing tasks and settings and restoring need it as well as the rights. Once typed, it is not asked again for 30 minutes after the last change, or until the window is closed. It can also be set or removed on the monitoring site. It guards against changes by mistake or by a passer-by, not against an administrator of Windows.	Если он задан, для изменения заданий и настроек и для восстановления нужен он, а не только права. После ввода его не спрашивают 30 минут после последнего изменения или пока окно не закрыто. Задать или убрать его можно и на сайте мониторинга. Он защищает от случайных правок и от посторонних, но не от администратора Windows.
+ProgramPasswordHelp	When it is set, changing tasks and settings and restoring need it as well as the rights. Once typed, it is not asked again for 30 minutes after the last change, or until the window is closed. You can also set or remove it in the Control Panel. It guards against changes by mistake or by a passer-by, not against an administrator of Windows.	Если он задан, для изменения заданий и настроек и для восстановления нужен он, а не только права. После ввода его не спрашивают 30 минут после последнего изменения или пока окно не закрыто. Задать или убрать его можно и в панели управления. Он защищает от случайных правок и от посторонних, но не от администратора Windows.
 ProgramPasswordIsSet	set	задан
 ProgramPasswordNotSet	not set	не задан
 ProgramPasswordSetButton	Set…	Задать…
@@ -456,7 +456,7 @@ SettingsRightsAdminOnly	Only an administrator of this computer can change the ri
 PasswordSetTitle	Program password	Пароль программы
 PasswordNew	New password:	Новый пароль:
 PasswordAgain	Once more:	Ещё раз:
-PasswordSetNote	At least {0} characters. Only a hash of it is kept. If it is forgotten, remove it on the monitoring site, or see «Program password» in the client README.	Не короче {0} знаков. Хранится только его хэш. Если пароль забыт, уберите его на сайте мониторинга или посмотрите раздел «Пароль программы» в README клиента.
+PasswordSetNote	At least {0} characters. Only a hash of it is kept. If it is forgotten, remove it in the Control Panel, or see «Program password» in the client README.	Не короче {0} знаков. Хранится только его хэш. Если пароль забыт, уберите его в панели управления или посмотрите раздел «Пароль программы» в README клиента.
 PasswordMismatch	The two passwords differ.	Пароли не совпадают.
 PasswordTooShortUi	The password must be at least {0} characters long.	Пароль должен быть не короче {0} знаков.
 PasswordPromptTitle	Program password	Пароль программы
@@ -619,7 +619,7 @@ UpdatesLatest	CUSTOS {0} is the newest version	CUSTOS {0} — последняя
 UpdatesAvailable	CUSTOS {0} is out	вышла CUSTOS {0}
 UpdatesNone	no release on GitHub yet	на GitHub пока нет выпусков
 UpdatesOff	The check is off.	Проверка выключена.
-UpdatesManagedBySite	This computer is connected to a monitoring site: new versions come from the site.	Компьютер подключён к сайту мониторинга: новые версии приходят с сайта.
+UpdatesManagedBySite	This computer receives CUSTOS updates through the Control Panel.	Этот компьютер получает обновления через Панель управления CUSTOS.
 Settings7Zip	Archiver	Архиватор
 Settings7ZipVersion	7-Zip (7z.dll) version {0}	7-Zip (7z.dll) версии {0}
 Settings7ZipProblem	7z.dll cannot be used: {0}	7z.dll нельзя использовать: {0}
@@ -738,41 +738,41 @@ RemoteKeyChangedShort	The key of the server has changed!	Ключ сервера
 RemoteKeyConfirm	The server {0} shows the key\n{1}\n\nTrust it only if it is the key of your server. On the server the keys are shown by:\nfor f in /etc/ssh/ssh_host_*_key.pub; do ssh-keygen -lf "$f"; done\n\nTrust this key?	Сервер {0} показывает ключ\n{1}\n\nДоверяйте ему, только если это ключ вашего сервера. На сервере ключи показывает команда:\nfor f in /etc/ssh/ssh_host_*_key.pub; do ssh-keygen -lf "$f"; done\n\nДоверять этому ключу?
 RemoteKeyChanged	{0}\n\nTrust the new key only if you know why it changed.	{0}\n\nДоверяйте новому ключу, только если знаете, почему он изменился.
 RemoteSaveUnconfirmed	The key of the server is not confirmed: runs fail until «Test connection» is passed. Save anyway?	Ключ сервера не подтверждён: запуски будут завершаться ошибкой, пока не пройдена «Проверка подключения». Всё равно сохранить?
-RemoteTestFailed	No connection: {0}	Нет подключения: {0}
+RemoteTestFailed	Check failed. {0}	Проверка не пройдена. {0}
 RemoteTestOk	custos-helper {0}, {1}. Files: {2} ({3}); free on the server: {4}.	custos-helper {0}, {1}. Файлов: {2} ({3}); свободно на сервере: {4}.
 RemoteTestNoDatabases	no databases	баз нет
 RemoteTestOutdated	custos-helper {0} is older than {1}: run the block on the server again.	custos-helper {0} старше {1}: выполните блок на сервере ещё раз.
 RemoteTestWarnings	Warnings: {0}	Предупреждения: {0}
 RemoteNextPages	Schedule, archive, destinations and retention are set on the other pages, as for any task.	Расписание, архив, назначения и хранение задаются на остальных страницах, как в любом задании.
-# ---- Monitoring server (section 8, docs/client-ui.md)
-ServerOnline	Server: connected — {0}	Сервер: на связи — {0}
-ServerPending	Server: waiting for approval on the site — {0}	Сервер: ждёт подтверждения на сайте — {0}
-ServerDisabled	Server: this computer is disabled on the site — {0}	Сервер: компьютер отключён на сайте — {0}
-ServerConnecting	Server: connecting to {0}…	Сервер: подключение к {0}…
-ServerOffline	No connection to the server for {0} min	Нет связи с сервером {0} мин
+# ---- CUSTOS Control Panel (section 8, docs/client-ui.md)
+ServerOnline	Control Panel connected — {0}	Панель на связи — {0}
+ServerPending	Awaiting approval in the Control Panel — {0}	Ожидание подтверждения в панели — {0}
+ServerDisabled	Computer disabled in the Control Panel — {0}	Компьютер отключён в панели — {0}
+ServerConnecting	Connecting to the Control Panel at {0}…	Подключение к панели — {0}…
+ServerOffline	No connection to the Control Panel for {0} min	Нет связи с панелью {0} мин
 ServerReportsOne	{0} report waiting to be sent	{0} отчёт ждёт отправки
 ServerReportsFew	{0} reports waiting to be sent	{0} отчёта ждут отправки
 ServerReportsMany	{0} reports waiting to be sent	{0} отчётов ждут отправки
-ServerProblem	Server {0}: {1}	Сервер {0}: {1}
-SettingsServer	Monitoring server	Сервер мониторинга
+ServerProblem	Control Panel at {0}: {1}	Панель {0}: {1}
+SettingsServer	Control Panel	Панель управления
 ServerNamed	(«{0}»)	(«{0}»)
 ServerLineLabel	Connection line:	Строка подключения:
-ServerLineHelp	The line is copied on the site: Settings → Connecting agents. It holds the address of the site and the registration code. It is needed once, to register; after that this computer knows the server by its key. The last part, after the second «#», is the fingerprint of the server key: with it the program makes sure that it talks to your server. The line is not shown here again.	Строка копируется на сайте: «Настройки» → «Подключение агентов». В ней адрес сайта и код регистрации. Она нужна один раз, для регистрации; после неё компьютер узнаёт сервер по его ключу. Последняя часть, после второго «#», — отпечаток ключа сервера: по нему программа проверяет, что говорит именно с вашим сервером. Повторно строка здесь не показывается.
+ServerLineHelp	In the CUSTOS Control Panel, go to Connect → Desktop client and copy the connection line. It contains the address and registration code. The part after the second «#» is the server key fingerprint. The program uses it to verify the server. You only need the line once, during registration. It will not be shown here again.	В Панели управления CUSTOS откройте «Подключение» → «Клиент с интерфейсом» и скопируйте строку подключения. В ней указаны адрес и код регистрации. После второго знака «#» идёт отпечаток ключа сервера. По нему программа проверяет, что подключается к вашему серверу. Строка нужна только при регистрации. Повторно она здесь не показывается.
 ServerConnectButton	Connect	Подключить
 ServerResetButton	Reset the binding to the server…	Сбросить привязку к серверу…
-ServerResetConfirm	Forget the server {0}? The program goes on working on its own; reports not yet sent are dropped. To connect again you need the connection line from the site.	Забыть сервер {0}? Программа продолжит работать автономно, ещё не отправленные отчёты будут удалены. Чтобы подключиться снова, понадобится строка подключения с сайта.
-ServerConnectDone	The connection line is accepted; the computer registers on the server now. If the server asks for approval, approve the computer on the site (Machines).	Строка подключения принята, компьютер регистрируется на сервере. Если сервер требует подтверждения, подтвердите компьютер на сайте (раздел «Машины»).
-ServerAdminOnly	Only an administrator of this computer can connect it to a server or reset the binding.	Подключить компьютер к серверу или сбросить привязку может только администратор этого компьютера.
+ServerResetConfirm	Forget the server at {0}? The program will continue to run independently. Unsent reports will be deleted. To reconnect, you will need the connection line from the Control Panel.	Забыть сервер {0}? Программа продолжит работать автономно. Неотправленные отчёты будут удалены. Для повторного подключения понадобится строка из панели управления.
+ServerConnectDone	Connection line accepted. This computer is registering with the server. If approval is required, open Machines in the Control Panel and approve the computer.	Строка подключения принята. Компьютер регистрируется на сервере. Если требуется подтверждение, откройте раздел «Машины» в панели управления и подтвердите компьютер.
+ServerAdminOnly	Only an administrator of this computer can connect it to the Control Panel or reset the connection.	Подключить компьютер к панели управления или сбросить привязку может только администратор этого компьютера.
 ServerFingerprints	Key fingerprints: server {0}, this computer {1}	Отпечатки ключей: сервера {0}, этого компьютера {1}
 ServerLastContact	Last answer of the server: {0}	Последний ответ сервера: {0}
 ServerWaiting	Reports waiting to be sent: {0}	Отчётов ждут отправки: {0}
-ServerLineRequired	Paste the connection line from the site (Settings → Connecting agents).	Вставьте строку подключения с сайта («Настройки» → «Подключение агентов»).
-ServerLineBad	This does not look like a connection line. Copy it on the site whole (Settings → Connecting agents): the address of the site, «#» and the registration code, like\n\n{0}	Это не похоже на строку подключения. Скопируйте её на сайте целиком («Настройки» → «Подключение агентов»): адрес сайта, «#» и код регистрации, например\n\n{0}
+ServerLineRequired	Paste the connection line from the Control Panel (Connect → Desktop client).	Вставьте строку подключения из панели управления («Подключение» → «Клиент с интерфейсом»).
+ServerLineBad	This connection line is invalid. In the Control Panel, go to Connect → Desktop client and copy the entire line, including the address, «#» and the registration code. Example:\n\n{0}	Неверная строка подключения. В панели управления откройте «Подключение» → «Клиент с интерфейсом» и скопируйте строку целиком, включая адрес, «#» и код регистрации. Пример:\n\n{0}
 ServerAddress	Server: {0}	Сервер: {0}
 ServerPasteTip	Paste from the clipboard	Вставить из буфера обмена
-ServerPasteEmpty	The clipboard holds no text. Copy the connection line on the site (Settings → Connecting agents) and press the button again.	В буфере обмена нет текста. Скопируйте строку подключения на сайте («Настройки» → «Подключение агентов») и нажмите кнопку ещё раз.
+ServerPasteEmpty	The clipboard contains no text. In the Control Panel, go to Connect → Desktop client, copy the connection line and press the button again.	В буфере обмена нет текста. В панели управления откройте «Подключение» → «Клиент с интерфейсом», скопируйте строку подключения и нажмите кнопку ещё раз.
 AllowRemoteEdit	Allow the server to change tasks	Разрешить серверу менять задания
-AllowRemoteEditHelp	When it is on, tasks, accounts and settings can be changed from the site. When it is off, the site only shows them; starting, stopping and updates from the site still work.	Если включено, задания, учётные записи и настройки можно менять с сайта. Если выключено, сайт их только показывает; запуск, остановка и обновления с сайта работают и так.
+AllowRemoteEditHelp	Allow changes to tasks, accounts and settings from the Control Panel. If this is off, you can still view them, start and stop tasks and install updates from the Control Panel.	Разрешает менять задания, учётные записи и настройки из панели управления. Если выключить, в панели по-прежнему можно просматривать их, запускать и останавливать задания и устанавливать обновления.
 # ---- Stage 4: remote destinations
 KindSftp	SFTP server	Сервер SFTP
 KindFtp	FTP server	Сервер FTP
@@ -857,7 +857,7 @@ AccountKindDropbox	Dropbox	Dropbox
 CloudAppFolder	Apps/CUSTOS	Приложения/CUSTOS
 DestinationFolderInCloud	Folder in «{0}»:	Папка в «{0}»:
 DestinationFolderCloudHelp	A folder inside the folder of CUSTOS in the account, for example office/pc01. Empty: the folder of CUSTOS itself. CUSTOS gets access to that folder only; the other files of the account stay out of its reach.	Папка внутри папки CUSTOS в аккаунте, например office/pc01. Пусто — сама папка CUSTOS. Доступ у CUSTOS только к этой папке, остальные файлы аккаунта ему недоступны.
-DestinationAccountHelpCloud	The account of the service, connected in the browser: press «Connect…», sign in and allow access. CUSTOS never sees the password: the service gives it a token that reaches only the folder of CUSTOS. Only an administrator can connect an account, and only on this computer: the monitoring server can choose an account connected here but cannot add one.	Аккаунт сервиса подключается через браузер: нажмите «Подключить…», войдите и разрешите доступ. Пароль CUSTOS не видит: сервис выдаёт ему токен, который открывает только папку CUSTOS. Подключить аккаунт может только администратор и только на этом компьютере: сервер мониторинга может выбрать подключённый здесь аккаунт, но не добавить новый.
+DestinationAccountHelpCloud	The account of the service, connected in the browser: press «Connect…», sign in and allow access. CUSTOS never sees the password: the service gives it a token that reaches only the folder of CUSTOS. Only an administrator can connect an account, and only on this computer: in the Control Panel you can select an account already connected here, but you cannot add one.	Аккаунт сервиса подключается через браузер: нажмите «Подключить…», войдите и разрешите доступ. Пароль CUSTOS не видит: сервис выдаёт ему токен, который открывает только папку CUSTOS. Подключить аккаунт может только администратор и только на этом компьютере: в панели управления можно выбрать уже подключённый здесь аккаунт, но нельзя добавить новый.
 ButtonConnectAccount	Connect…	Подключить…
 DestinationPartSize	Part size:	Размер части:
 DestinationPartUnit	MB (0: one file)	МБ (0 — одним файлом)
@@ -895,7 +895,7 @@ ButtonReconnect	Connect again…	Подключить заново…
 CloudAppsTitle	Own applications of the cloud drives	Свои приложения облачных дисков
 CloudAppsClientId	Client ID:	Client ID:
 CloudAppsSecret	Client secret:	Секрет клиента:
-CloudAppsNote	Applications you registered at the services yourself (see «Cloud drives» in the README of the client). They stay on this computer and never go to the monitoring server. Empty: the built-in application is used. An account keeps working with the application it was connected with while that application is known here.	Приложения, которые вы сами зарегистрировали у сервисов (раздел «Облачные диски» в README клиента). Они хранятся только на этом компьютере и на сервер мониторинга не уходят. Пусто — используется встроенное приложение. Аккаунт работает с тем приложением, через которое он подключён, пока оно здесь известно.
+CloudAppsNote	Applications you registered at the services yourself (see «Cloud drives» in the README of the client). They stay on this computer and are never sent to the Control Panel. Empty: the built-in application is used. An account keeps working with the application it was connected with while that application is known here.	Приложения, которые вы сами зарегистрировали у сервисов (раздел «Облачные диски» в README клиента). Они хранятся только на этом компьютере и не передаются в панель управления. Пусто — используется встроенное приложение. Аккаунт работает с тем приложением, через которое он подключён, пока оно здесь известно.
 CloudAppsBuiltIn	built-in application: yes	встроенное приложение: есть
 CloudAppsNoBuiltIn	built-in application: none	встроенного приложения нет
 CloudAppsSecretNote	Google needs the secret too; Yandex takes it if the application has one; Dropbox needs none.	Google нужен и секрет; Яндексу — если он есть у приложения; Dropbox секрет не нужен.

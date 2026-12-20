@@ -11,6 +11,11 @@ public sealed record CommandOutcome(string Status, string? Message)
 {
     public MonitorRestoreResult? Restore { get; init; }
 
+    public WorkspaceResult? Workspace { get; init; }
+
+    public static CommandOutcome WorkspaceError(string code, string status = CommandStatuses.Rejected) =>
+        new(status, null) { Workspace = new WorkspaceResult { Code = code } };
+
     public static CommandOutcome Done(string? message = null) => new(CommandStatuses.Done, message);
 
     public static CommandOutcome Failed(string message) => new(CommandStatuses.Failed, message);
@@ -74,6 +79,7 @@ public sealed class ServerLink : IDisposable
 {
     public const string InventoryPath = "agent/inventory";
     public const string InventoryKey = "inventory";
+    private const string ProfileReportPrefix = "profile-v2:";
 
     /// <summary>A snapshot goes this long after the last local change (A.6).</summary>
     public static readonly TimeSpan ConfigDelay = TimeSpan.FromSeconds(10);
@@ -95,15 +101,16 @@ public sealed class ServerLink : IDisposable
     private static readonly HashSet<string> LongCommands = new(StringComparer.Ordinal)
     {
         CommandKinds.UpdateInstall, CommandKinds.SevenZipUpdate, CommandKinds.LogFetch, CommandKinds.InventoryRefresh,
-        CommandKinds.RestoreList, CommandKinds.RestoreStart,
+        CommandKinds.ApplicationAnalyze, CommandKinds.RestoreList, CommandKinds.RestoreStart, CommandKinds.RestoreExport,
     };
 
     private static readonly HashSet<string> KnownCommands = new(StringComparer.Ordinal)
     {
-        CommandKinds.TaskRun, CommandKinds.TaskStop, CommandKinds.TaskPause, CommandKinds.TaskResume, CommandKinds.TaskEnable,
+        CommandKinds.TaskTest, CommandKinds.TaskRun, CommandKinds.TaskStop, CommandKinds.TaskPause, CommandKinds.TaskResume, CommandKinds.TaskEnable,
         CommandKinds.TaskDisable, CommandKinds.TaskUpsert, CommandKinds.TaskSchedule, CommandKinds.TaskDelete, CommandKinds.SettingsUpdate,
         CommandKinds.LogFetch, CommandKinds.InventoryRefresh, CommandKinds.UpdateInstall, CommandKinds.SevenZipUpdate,
-        CommandKinds.RestoreList, CommandKinds.RestoreStart, CommandKinds.RestoreStatus, CommandKinds.RestoreStop,
+        CommandKinds.ApplicationAnalyze, CommandKinds.RestoreList, CommandKinds.RestoreStart, CommandKinds.RestoreStatus, CommandKinds.RestoreStop,
+        CommandKinds.RestoreExport,
     };
 
     private readonly LinkStore _store;
@@ -124,6 +131,8 @@ public sealed class ServerLink : IDisposable
     private DateTimeOffset _retryAt = DateTimeOffset.MinValue;
     private DateTimeOffset _nextHeartbeat = DateTimeOffset.MinValue;
     private DateTimeOffset? _configDueAt;
+    private bool _includeCarbonio;
+    private volatile bool _includeProfiles;
     private DateTimeOffset _nextProgress = DateTimeOffset.MinValue;
     private DateTimeOffset? _lastContact;
     private DateTimeOffset? _offlineSince;
@@ -131,6 +140,7 @@ public sealed class ServerLink : IDisposable
     private int _failures;
     private TimeSpan _interval = TimeSpan.FromSeconds(60);
     private int _waiting = -1;
+    private int _registrationEpoch;
 
     public ServerLink(LinkStore store, AgentDatabase database, IMonitorHost host, MonitorClient client, TimeProvider? time = null)
     {
@@ -217,8 +227,14 @@ public sealed class ServerLink : IDisposable
     }
 
     /// <summary>Queues a report (runs/start, runs/finish, inventory, a command result); it is sent strictly in order.</summary>
-    public void Enqueue(string path, byte[] body, string? key = null)
+    public void Enqueue(string path, byte[] body, string? key = null, bool profileRun = false)
     {
+        // Keep the capability requirement across restarts and task deletion without changing A.5.
+        // A unique local key preserves each report individually in the existing outbox.
+        if (profileRun)
+        {
+            key = ProfileReportPrefix + Guid.NewGuid().ToString("N");
+        }
         _database.AddReport(path, body, key);
         Interlocked.Exchange(ref _waiting, -1);
         Wake();
@@ -228,8 +244,9 @@ public sealed class ServerLink : IDisposable
     /// Stores a new address and registration code (from the program window or the installer). With another address
     /// the binding starts over; with the same one the pinned server key stays (A.3).
     /// </summary>
-    public void Connect(string code, bool newServer)
+    public void Connect(string code, bool newServer, WorkspaceGrant? workspace = null)
     {
+        Interlocked.Increment(ref _registrationEpoch);
         _store.Update(state =>
         {
             state.RegistrationCodeDpapi = _store.ProtectCode(code);
@@ -241,6 +258,12 @@ public sealed class ServerLink : IDisposable
             {
                 state.AgentId = null;
             }
+
+            // A plain reconnect cannot silently grant or revoke access to local directories.
+            if (workspace is not null && state.Workspace?.Equivalent(workspace) != true)
+            {
+                state.Workspace = workspace;
+            }
         });
         if (newServer)
         {
@@ -251,6 +274,8 @@ public sealed class ServerLink : IDisposable
         {
             _retryAt = DateTimeOffset.MinValue;
             _nextHeartbeat = DateTimeOffset.MinValue;
+            _includeCarbonio = false;
+            _includeProfiles = false;
             _failures = 0;
             _offlineSince = null;
             _lostReported = false;
@@ -265,6 +290,7 @@ public sealed class ServerLink : IDisposable
     /// <summary>«Reset the binding to the server» (A.3): forgets the server, its key, the code and the queued reports.</summary>
     public void Reset()
     {
+        Interlocked.Increment(ref _registrationEpoch);
         _store.Update(state =>
         {
             Forget(state);
@@ -280,6 +306,8 @@ public sealed class ServerLink : IDisposable
             _lostReported = false;
             _lastReported = null;
             _configDueAt = null;
+            _includeCarbonio = false;
+            _includeProfiles = false;
         }
 
         Interlocked.Exchange(ref _waiting, -1);
@@ -319,6 +347,20 @@ public sealed class ServerLink : IDisposable
                 AgentFingerprint = MonitorCrypto.Fingerprint(_store.AgentKey),
                 AgentId = state.AgentId,
                 HasCode = state.RegistrationCodeDpapi is not null,
+                WorkspaceDatabaseSupported = CustosEdition.IsLinux,
+                WorkspaceApplicationSupported = CustosEdition.IsLinux,
+                WorkspaceApplicationGranted = state.Workspace is { Revoked: false, Roots.Count: > 0, Application: not null },
+                WorkspaceCloudSupported = CustosEdition.IsLinux,
+                WorkspaceCloudGranted = state.Workspace is { Revoked: false, Roots.Count: > 0, Cloud: true },
+                WorkspaceSftpSupported = CustosEdition.IsLinux,
+                WorkspaceSftpGranted = state.Workspace is { Revoked: false, Roots.Count: > 0, Sftp: not null },
+                WorkspaceMode = state.Workspace switch
+                {
+                    null => null,
+                    { Revoked: true, Helper: false, Database: false, Application: null, Cloud: false, Sftp: null, Roots.Count: 0 } => "off",
+                    { Revoked: false, Roots.Count: > 0 } grant => ServerLinkInfo.GrantedMode(grant.Helper, grant.Database),
+                    _ => "suspended",
+                },
                 LastContact = _lastContact,
                 OfflineSince = _offlineSince,
                 Waiting = waiting,
@@ -439,6 +481,7 @@ public sealed class ServerLink : IDisposable
 
     private async Task<TimeSpan> RegisterAsync(string url, LinkState state, CancellationToken cancellationToken)
     {
+        int epoch = Volatile.Read(ref _registrationEpoch);
         string? text = _store.GetCode();
         if (text is null)
         {
@@ -459,22 +502,47 @@ public sealed class ServerLink : IDisposable
         }
 
         var body = _host.DescribeMachine(_store.AgentPublicPem);
+        if (body.Edition == CustosEdition.LinuxName && state.Workspace is { Revoked: false })
+        {
+            body.WorkspaceManaged = true;
+        }
         var outcome = await _client.RegisterAsync(url, code, body, _store.AgentKey, state.ServerPublicKey, cancellationToken).ConfigureAwait(false);
+        // An administrator may have selected a different panel while registration was in flight.
+        // Never install the old response's identity or key over that new local choice.
+        if (epoch != Volatile.Read(ref _registrationEpoch) || !MonitorClient.HaveSameServerUrl(url, _host.ServerUrl))
+        {
+            return TimeSpan.Zero;
+        }
         if (outcome.Accepted && outcome.Answer is { } answer)
         {
+            int acceptedEpoch = unchecked(epoch + 1);
+            if (Interlocked.CompareExchange(ref _registrationEpoch, acceptedEpoch, epoch) != epoch)
+            {
+                return TimeSpan.Zero;
+            }
             var now = Now;
             _store.Update(s =>
             {
+                if (acceptedEpoch != Volatile.Read(ref _registrationEpoch))
+                {
+                    return;
+                }
                 s.AgentId = answer.AgentId;
                 s.ServerPublicKey = answer.ServerPublicKey;
                 s.ServerName = answer.ServerName;
                 s.Status = answer.Status;
                 s.RegisteredAt = now;
             });
+            if (acceptedEpoch != Volatile.Read(ref _registrationEpoch))
+            {
+                return TimeSpan.Zero;
+            }
             Contact(now);
             lock (_lock)
             {
                 _nextHeartbeat = DateTimeOffset.MinValue;
+                _includeCarbonio = false;
+                _includeProfiles = false;
             }
 
             _host.Report(LinkEvent.Info, Messages.Format(Messages.MonitorRegistered, Host(url), answer.AgentId,
@@ -507,11 +575,37 @@ public sealed class ServerLink : IDisposable
     /// <summary>The heartbeat (A.4). False when the round should end here.</summary>
     private async Task<bool> HeartbeatAsync(CancellationToken cancellationToken)
     {
+        int epoch = Volatile.Read(ref _registrationEpoch);
         string? restoreBinding = RestoreBinding;
-        var body = JsonSerializer.SerializeToUtf8Bytes(_host.DescribeState(), MonitorJsonContext.Default.HeartbeatBody);
-        var answer = await CallAsync("agent/heartbeat", body, cancellationToken).ConfigureAwait(false);
+        var state = _host.DescribeState();
+        bool approved = _store.Get().Status == ServerLinkStates.Approved;
+        if (!approved || !CanAdvertiseTaskTests())
+        {
+            state.TaskTests = null;
+        }
+        bool applications = approved && state.ApplicationVersion == 1;
+        if (!applications)
+        {
+            state.ApplicationChecks = null;
+        }
+        if (!approved || !_host.AllowRemoteEdit || state.Edition != CustosEdition.LinuxName
+            || _host.ServerUrl?.StartsWith("https://", StringComparison.OrdinalIgnoreCase) != true)
+        {
+            state.Workspace = null;
+            state.WorkspaceRevoked = false;
+            state.RestoreExport = null;
+        }
+        ProjectProfiles(state, applications && _includeProfiles);
+        var body = JsonSerializer.SerializeToUtf8Bytes(state, MonitorJsonContext.Default.HeartbeatBody);
+        var answer = await CallAsync("agent/heartbeat", body, cancellationToken,
+            allowRedirects: state.Workspace is null && !state.WorkspaceRevoked && state.RestoreExport is null && state.TaskTests is null).ConfigureAwait(false);
+        if (epoch != Volatile.Read(ref _registrationEpoch))
+        {
+            return false;
+        }
         if (!answer.Ok)
         {
+            _includeProfiles = false;
             Failed(answer);
             return false;
         }
@@ -526,7 +620,8 @@ public sealed class ServerLink : IDisposable
         var now = Now;
         Contact(now);
         string status = beat.Status is ServerLinkStates.Approved or ServerLinkStates.Pending or ServerLinkStates.Disabled ? beat.Status : ServerLinkStates.Pending;
-        if (_store.Get().Status != status)
+        var link = _store.Get();
+        if (link.Status != status)
         {
             _store.Update(s => s.Status = status);
             if (status == ServerLinkStates.Approved)
@@ -535,13 +630,20 @@ public sealed class ServerLink : IDisposable
             }
         }
 
+        // Before approval there must be no capability disclosure. Once approved, send the
+        // new permissions immediately, before the first editable config can reach the panel.
+        bool offerGrant = !approved && status == ServerLinkStates.Approved && link.Workspace is { Revoked: false };
         lock (_lock)
         {
             // A disabled agent sends only heartbeats, as often as the server says: rarely, but so that enabling it on
             // the site takes effect within minutes (A.4).
             _interval = TimeSpan.FromSeconds(Math.Clamp(beat.HeartbeatIntervalS, 10, 3600));
-            _nextHeartbeat = now + _interval;
-            if (beat.WantConfig && status == ServerLinkStates.Approved)
+            _nextHeartbeat = offerGrant ? now : now + _interval;
+            // A Monitor upgrade changes the full task list even when the local revision did not change.
+            _includeCarbonio = status == ServerLinkStates.Approved && state.ApplicationVersion == 1 && beat.CarbonioVersion == 1;
+            _includeProfiles = status == ServerLinkStates.Approved && state.ApplicationVersion == 1 && beat.ProfileVersion == 2;
+            if (status == ServerLinkStates.Approved && (beat.WantConfig || link.SentCarbonio != _includeCarbonio
+                || link.SentProfiles != _includeProfiles))
             {
                 _configDueAt = now;
             }
@@ -550,23 +652,70 @@ public sealed class ServerLink : IDisposable
         SetState(status, null);
         if (status == ServerLinkStates.Approved)
         {
+            int workspaceCount = 0;
             foreach (var command in beat.Commands)
             {
+                if (CommandKinds.IsWorkspace(command.Kind) && ++workspaceCount > 16)
+                {
+                    continue;
+                }
+                command.ApplicationBinding = ApplicationBindingAt(restoreBinding, epoch);
+                command.OfferedWorkspace = state.Workspace;
+                command.TaskTestOffered = command.Kind == CommandKinds.TaskTest && state.TaskTests is not null;
                 if (CommandKinds.IsRestore(command.Kind))
                 {
                     command.RestoreBinding = restoreBinding;
+                    command.OfferedRestoreExport = state.RestoreExport;
+                }
+                if (command.HasApplicationReference)
+                {
+                    command.ApplicationAuthorized = ApplicationChecks.Offered(state, command);
                 }
 
                 Accept(command);
             }
         }
 
-        return status == ServerLinkStates.Approved;
+        return status == ServerLinkStates.Approved && !offerGrant;
+    }
+
+    private static void ProjectProfiles(HeartbeatBody state, bool include)
+    {
+        if (state.ProfileTaskIds is not { Count: > 0 } ids)
+        {
+            return;
+        }
+
+        if (state.ApplicationChecks is { } checks)
+        {
+            // This same projection determines which requests can be authorized by Offered().
+            state.ApplicationChecks = [.. checks.Where(c => !ids.Contains(c.TaskId) || include && !c.Remote)];
+        }
+        if (!include)
+        {
+            bool Hidden(string id) => Guid.TryParse(id, out var taskId) && ids.Contains(taskId);
+            state.Queue = [.. state.Queue.Where(id => !Hidden(id))];
+            if (state.Running is { } running && Hidden(running.TaskId))
+            {
+                state.Running = null;
+                state.State = HeartbeatStates.Idle;
+            }
+            if (state.TaskPathChecks is { } paths)
+            {
+                state.TaskPathChecks = [.. paths.Where(p => !ids.Contains(p.TaskId))];
+            }
+        }
     }
 
     /// <summary>Identity of the currently registered agent at a pinned monitoring server.</summary>
     public string? RestoreBinding => _store.Get() is { AgentId: { } id, ServerPublicKey: { } key }
         ? id + ":" + Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(key))) : null;
+
+    /// <summary>A re-registration invalidates outstanding application requests even if the server reuses the agent ID.</summary>
+    public string? ApplicationBinding => ApplicationBindingAt(RestoreBinding, Volatile.Read(ref _registrationEpoch));
+
+    private static string? ApplicationBindingAt(string? binding, int epoch) =>
+        binding is null ? null : binding + ":" + epoch.ToString(System.Globalization.CultureInfo.InvariantCulture);
 
     /// <summary>Sends the queued reports in order (A.5, A.11). False when the round should end here.</summary>
     private async Task<bool> FlushAsync(CancellationToken cancellationToken)
@@ -581,6 +730,12 @@ public sealed class ServerLink : IDisposable
 
             foreach (var report in reports)
             {
+                if (report.Key?.StartsWith(ProfileReportPrefix, StringComparison.Ordinal) == true && !_includeProfiles)
+                {
+                    // This Monitor cannot display these runs. Keep local history, and let ordinary reports through.
+                    _database.DeleteReport(report.Seq);
+                    continue;
+                }
                 byte[] body = report.Body;
                 while (true)
                 {
@@ -629,15 +784,21 @@ public sealed class ServerLink : IDisposable
     /// <summary>The configuration snapshot when due (A.6). False when the round should end here.</summary>
     private async Task<bool> SendConfigAsync(CancellationToken cancellationToken)
     {
+        bool includeCarbonio, includeProfiles;
         lock (_lock)
         {
             if (_configDueAt is not { } due || Now < due)
             {
                 return true;
             }
+
+            includeCarbonio = _includeCarbonio;
+            includeProfiles = _includeProfiles;
         }
 
         var notes = _store.Get();
+        notes.IncludeCarbonio = includeCarbonio;
+        notes.IncludeProfiles = includeProfiles;
         byte[] body = _host.BuildConfigSnapshot(notes);
         var answer = await CallAsync("agent/config", body, cancellationToken).ConfigureAwait(false);
         if (answer.Ok)
@@ -680,6 +841,10 @@ public sealed class ServerLink : IDisposable
         }
 
         _nextProgress = now + ProgressInterval;
+        if (progress.ProfileRun && !_includeProfiles)
+        {
+            return;
+        }
         var answer = await CallAsync("agent/runs/progress", JsonSerializer.SerializeToUtf8Bytes(progress, MonitorJsonContext.Default.RunProgressBody), cancellationToken).ConfigureAwait(false);
         if (answer.Status == 0 || !answer.Authentic)
         {
@@ -710,6 +875,17 @@ public sealed class ServerLink : IDisposable
             return;
         }
 
+        if (CommandKinds.IsWorkspace(command.Kind))
+        {
+            // The Linux host journals the exact request and reply across restarts. A lost
+            // result must be deliverable again, including on the next heartbeat.
+            if (Guid.TryParseExact(command.Id, "D", out var id) && id.ToString("D") == command.Id)
+            {
+                _commands.Writer.TryWrite(command);
+            }
+            return;
+        }
+
         lock (_lock)
         {
             // A command comes once (A.4); a repeat after a lost answer is not carried out twice.
@@ -734,19 +910,24 @@ public sealed class ServerLink : IDisposable
         {
             await foreach (var command in _commands.Reader.ReadAllAsync(cancellationToken).ConfigureAwait(false))
             {
-                if (Check(command) is { } refused)
+                bool workspace = CommandKinds.IsWorkspace(command.Kind);
+                if (!workspace && Check(command) is { } refused)
                 {
                     Finish(command, refused);
                     continue;
                 }
 
-                if (LongCommands.Contains(command.Kind))
+                if (workspace || LongCommands.Contains(command.Kind))
                 {
-                    var task = Task.Run(() => ExecuteAsync(command, cancellationToken), CancellationToken.None);
                     lock (_lock)
                     {
                         _detached.RemoveAll(t => t.IsCompleted);
-                        _detached.Add(task);
+                        if (workspace && _detached.Count >= 16)
+                        {
+                            continue; // Same id will be retried by the next heartbeat.
+                        }
+                        _detached.Add(Task.Run(() => workspace ? DispatchWorkspaceAsync(command, cancellationToken)
+                            : ExecuteAsync(command, cancellationToken), CancellationToken.None));
                     }
                 }
                 else
@@ -758,6 +939,68 @@ public sealed class ServerLink : IDisposable
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
             // The service is stopping; commands not carried out yet stay undone and expire on the server.
+        }
+    }
+
+    // Workspace results can contain private folder names. Never put them into the
+    // generic outbox: they must only go to the same pinned panel, before expiry.
+    private async Task DispatchWorkspaceAsync(MonitorCommand command, CancellationToken cancellationToken)
+    {
+        try
+        {
+            var (url, agentId) = Target();
+            using var serverKey = MonitorCrypto.LoadPublicPem(_store.Get().ServerPublicKey);
+            bool Current() => command.ApplicationBinding is not null && command.ApplicationBinding == ApplicationBinding
+                && _store.Get().Status == ServerLinkStates.Approved && _host.ServerUrl == url;
+
+            if (serverKey is null || !Current() || !url.StartsWith("https://", StringComparison.OrdinalIgnoreCase))
+            {
+                return;
+            }
+
+            CommandOutcome outcome;
+            if (command.ExpiresAt is not { } expires || expires <= Now || expires > Now.AddMinutes(5))
+            {
+                outcome = CommandOutcome.WorkspaceError("expired");
+            }
+            else if (!_host.AllowRemoteEdit || command.OfferedWorkspace?.Allows(command.Kind) != true)
+            {
+                outcome = CommandOutcome.WorkspaceError("not_allowed");
+            }
+            else if (command.Payload.ValueKind != JsonValueKind.Object
+                || !command.Payload.TryGetProperty("revision", out var revision) || revision.ValueKind != JsonValueKind.String
+                || revision.GetString() != command.OfferedWorkspace.Revision)
+            {
+                outcome = CommandOutcome.WorkspaceError("stale_revision");
+            }
+            else
+            {
+                using var expiry = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+                expiry.CancelAfter(TimeSpan.FromMilliseconds(Math.Max(1, (expires - Now).TotalMilliseconds)));
+                outcome = await _host.ExecuteAsync(command, expiry.Token).ConfigureAwait(false)
+                    ?? CommandOutcome.WorkspaceError("internal_error", CommandStatuses.Failed);
+                if (!_host.AllowRemoteEdit || _host.DescribeState().Workspace != command.OfferedWorkspace)
+                {
+                    outcome = CommandOutcome.WorkspaceError("stale_revision");
+                }
+                if (expires <= Now)
+                {
+                    outcome = CommandOutcome.WorkspaceError("expired");
+                }
+            }
+
+            var result = new CommandResultBody { Status = outcome.Status, Workspace = outcome.Workspace };
+            byte[] body = WorkspaceJson.SerializeResult(result);
+            if (Current())
+            {
+                await _client.CallAsync(url, "POST", $"agent/commands/{command.Id}/result", body, agentId,
+                    _store.AgentKey, serverKey, cancellationToken, allowRedirects: false).ConfigureAwait(false);
+            }
+        }
+#pragma warning disable CA1031 // Connection reset or an invalid reply: retry from the durable journal, never log paths or helper data.
+        catch (Exception)
+#pragma warning restore CA1031
+        {
         }
     }
 
@@ -773,6 +1016,18 @@ public sealed class ServerLink : IDisposable
             return CommandOutcome.Rejected(Messages.Format(Messages.MonitorCommandUnknown, command.Kind));
         }
 
+        if (command.HasApplicationReference
+            && (!command.ApplicationAuthorized || command.ApplicationBinding is null || command.ApplicationBinding != ApplicationBinding
+                || _store.Get().Status != ServerLinkStates.Approved || !_host.AllowRemoteEdit
+                || command.ExpiresAt is not { } until || until <= Now || until > Now + ApplicationChecks.Lifetime))
+        {
+            return new CommandOutcome(CommandStatuses.Rejected, null);
+        }
+
+        if (command.Kind == CommandKinds.TaskTest && !CanStartTaskTest(command))
+        {
+            return new CommandOutcome(CommandStatuses.Rejected, null);
+        }
         if (CommandKinds.Edits.Contains(command.Kind) && !_host.AllowRemoteEdit)
         {
             return CommandOutcome.Rejected(Messages.MonitorRemoteEditOff);
@@ -781,12 +1036,73 @@ public sealed class ServerLink : IDisposable
         return null;
     }
 
+    // Archive preparation may take minutes. Ask the same pinned panel to recheck the owner and
+    // spend this exact approval once, immediately before making the anonymous inode visible.
+    public async Task<bool> ConfirmRestoreExportAsync(MonitorCommand command, CancellationToken token)
+    {
+        ArgumentNullException.ThrowIfNull(command);
+        var (url, agentId) = Target();
+        bool Current() => command.Kind == CommandKinds.RestoreExport && OrdinaryAuthorityCurrent(command)
+            && command.ExpiresAt > Now && command.OfferedRestoreExport is not null && _host.AllowRemoteEdit
+            && url.StartsWith("https://", StringComparison.OrdinalIgnoreCase) && (url, agentId) == Target();
+        if (!Current() || !Guid.TryParseExact(command.Id, "D", out Guid id))
+        {
+            return false;
+        }
+        using var key = MonitorCrypto.LoadPublicPem(_store.Get().ServerPublicKey);
+        byte[] body = System.Text.Encoding.UTF8.GetBytes(command.Payload.GetRawText());
+        var reply = await _client.CallAsync(url, "POST", $"agent/commands/{id:D}/restore-export", body, agentId,
+            _store.AgentKey, key, token, allowRedirects: false).ConfigureAwait(false);
+        return reply.Ok && reply.Body.AsSpan().SequenceEqual("{\"permitted\":true}"u8) && Current();
+    }
+
+    private bool CanAdvertiseTaskTests() => !CustosEdition.IsLegacy && _host.AllowRemoteEdit
+        && _host.ServerUrl?.StartsWith("https://", StringComparison.OrdinalIgnoreCase) == true;
+
+    // A check can wait behind a running backup. Revalidate before any network
+    // access, including when a backup interrupts the first scan.
+    public bool CanStartTaskTest(MonitorCommand command)
+    {
+        ArgumentNullException.ThrowIfNull(command);
+        return command.Kind == CommandKinds.TaskTest && command.TaskTestOffered && CanAdvertiseTaskTests()
+            && command.ExpiresAt is { } expiry && expiry > Now && expiry <= Now.AddMinutes(5)
+            && OrdinaryAuthorityCurrent(command);
+    }
+
+    public void TaskTestChanged()
+    {
+        lock (_lock)
+        {
+            _nextHeartbeat = Now;
+        }
+        Wake();
+    }
+
+    // Traditional task editing, scripts and restore are just as privileged as the new
+    // operations. Require the owner's authorization on *every* ordinary A.4 command.
+    private bool OrdinaryAuthorityCurrent(MonitorCommand command)
+    {
+        var state = _store.Get();
+        if (command.ApplicationBinding is null || command.ApplicationBinding != ApplicationBinding || state.Status != ServerLinkStates.Approved)
+        {
+            return false;
+        }
+        if (command.OfferedWorkspace is not { } offered)
+        {
+            return command.WorkspaceRevision is null && (state.Workspace is null
+                || (state.Workspace is { Revoked: true, Roots.Count: 0 } && _host.DescribeState().WorkspaceRevoked));
+        }
+        return command.WorkspaceRevision == offered.Revision && _host.AllowRemoteEdit && _host.DescribeState().Workspace == offered;
+    }
+
     private async Task ExecuteAsync(MonitorCommand command, CancellationToken cancellationToken)
     {
         CommandOutcome? outcome;
         try
         {
-            outcome = await _host.ExecuteAsync(command, cancellationToken).ConfigureAwait(false);
+            outcome = OrdinaryAuthorityCurrent(command)
+                ? await _host.ExecuteAsync(command, cancellationToken).ConfigureAwait(false)
+                : new CommandOutcome(CommandStatuses.Rejected, null);
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
@@ -810,6 +1126,24 @@ public sealed class ServerLink : IDisposable
     {
         ArgumentNullException.ThrowIfNull(command);
         ArgumentNullException.ThrowIfNull(outcome);
+        if (command.HasApplicationReference)
+        {
+            if (command.ApplicationBinding != ApplicationBinding || _store.Get().Status != ServerLinkStates.Approved)
+            {
+                return;
+            }
+
+            // Do not forward exception text or diagnostic payloads. Status details go in the next heartbeat.
+            outcome = new CommandOutcome(outcome.Status, null);
+            if (command.Kind == CommandKinds.ApplicationAnalyze && outcome.Status == CommandStatuses.Done)
+            {
+                lock (_lock)
+                {
+                    _nextHeartbeat = Now;
+                }
+            }
+        }
+
         FinishById(command.Id, outcome);
         if (outcome.Status != CommandStatuses.Done)
         {
@@ -832,11 +1166,11 @@ public sealed class ServerLink : IDisposable
 
     // ---- Answers -----------------------------------------------------------------------------------------------
 
-    private async Task<MonitorAnswer> CallAsync(string path, byte[] body, CancellationToken cancellationToken)
+    private async Task<MonitorAnswer> CallAsync(string path, byte[] body, CancellationToken cancellationToken, bool allowRedirects = true)
     {
         var (url, agentId) = Target();
         using var serverKey = MonitorCrypto.LoadPublicPem(_store.Get().ServerPublicKey);
-        return await _client.CallAsync(url, "POST", path, body, agentId, _store.AgentKey, serverKey, cancellationToken).ConfigureAwait(false);
+        return await _client.CallAsync(url, "POST", path, body, agentId, _store.AgentKey, serverKey, cancellationToken, allowRedirects).ConfigureAwait(false);
     }
 
     private (string Url, string AgentId) Target()
@@ -865,6 +1199,7 @@ public sealed class ServerLink : IDisposable
                 {
                     s.AgentId = null;
                     s.Status = null;
+                    s.Workspace = s.Workspace?.Suspend();
                 });
                 _host.Report(LinkEvent.Warning, Messages.MonitorUnknownAgent);
                 SetState(ServerLinkStates.Connecting, null);
@@ -902,6 +1237,7 @@ public sealed class ServerLink : IDisposable
     /// <summary>No answer, or none with a valid signature: retry after 1, 2, 5, 10, 10… minutes (A.11).</summary>
     private void Unreachable(MonitorAnswer answer)
     {
+        _includeProfiles = false;
         var now = Now;
         bool lost = false;
         TimeSpan since;
@@ -1019,12 +1355,15 @@ public sealed class ServerLink : IDisposable
 
     private static void Forget(LinkState state)
     {
+        state.Workspace = null;
         state.AgentId = null;
         state.ServerPublicKey = null;
         state.ServerName = null;
         state.Status = null;
         state.RegisteredAt = null;
         state.LastInventoryAt = null;
+        state.SentCarbonio = false;
+        state.SentProfiles = false;
     }
 
     /// <summary>The report carries a whole log (not just <c>"log_gz_b64": null</c>).</summary>

@@ -4,6 +4,7 @@ using System.Text;
 using System.Text.Encodings.Web;
 using System.Text.Json;
 using Custos.Core.Json;
+using Custos.Core.Model;
 
 namespace Custos.Core.Backup;
 
@@ -42,6 +43,9 @@ public sealed class SetManifestHeader
     public string SetName { get; set; } = string.Empty;
 
     public string TaskId { get; set; } = string.Empty;
+
+    /// <summary>Present only for a complete application plan. No configuration or credentials are embedded.</summary>
+    public ApplicationReference? Application { get; set; }
 
     public string TaskName { get; set; } = string.Empty;
 
@@ -114,6 +118,24 @@ public sealed class ManifestRemote
 
     public string ConfigSha256 { get; set; } = string.Empty;
 
+    /// <summary>For a v2 full set, paths in the tar are relative to this locally approved mount.</summary>
+    public string? SnapshotMount { get; set; }
+
+    /// <summary>Receiver-computed hash of the entire tar, including directory and link headers.</summary>
+    public string? SnapshotTarSha256 { get; set; }
+
+    public string? SnapshotMethod { get; set; }
+
+    /// <summary>Present only with an extended source permission. Paths are relative to the snapshot mount.</summary>
+    public List<string>? SnapshotExcludes { get; set; }
+
+    public int? SnapshotDatabaseCount { get; set; }
+
+    /// <summary>Receiver UTC observation windows, not a claim of a common transaction or server clock.</summary>
+    public string? SnapshotWindow { get; set; }
+
+    public string? DatabaseWindow { get; set; }
+
     /// <summary>The roots of helper.conf: one tar each when restoring.</summary>
     public List<string> Roots { get; set; } = [];
 
@@ -167,6 +189,9 @@ public sealed class ManifestDatabase
     public string? Error { get; set; }
 
     public bool IsUsers => Name is null;
+
+    // A native export is always staged in full, even before an early 7z manifest.
+    internal bool HasBinaryContent => Ok == true && File is { Length: > 0 } && Sha256 is { Length: 64 } && Bytes is > 0;
 }
 
 /// <summary>One file of the manifest.</summary>
@@ -228,6 +253,11 @@ public static class SetManifest
         ArgumentNullException.ThrowIfNull(stream);
         ArgumentNullException.ThrowIfNull(header);
         ArgumentNullException.ThrowIfNull(files);
+        if (header.Application is not null && !ApplicationPolicy.IsLogical(header.Application))
+        {
+            throw new InvalidDataException("Invalid logical application marker.");
+        }
+
         using var writer = new Utf8JsonWriter(stream, HeaderOptions);
         var line = new ArrayBufferWriter<byte>(1024);
         using var lineWriter = new Utf8JsonWriter(line, new JsonWriterOptions { Encoder = TextEncoder });
@@ -240,6 +270,18 @@ public static class SetManifest
         }
         writer.WriteString("set_name", header.SetName);
         writer.WriteString("task_id", header.TaskId);
+        if (header.Application is { } application)
+        {
+            writer.WriteStartObject("application");
+            writer.WriteString("kind", application.Kind);
+            writer.WriteString("plan_id", application.PlanId);
+            writer.WriteNumber("version", application.Version);
+            if (application.Capture is not null)
+            {
+                writer.WriteString("capture", application.Capture);
+            }
+            writer.WriteEndObject();
+        }
         writer.WriteString("task_name", header.TaskName);
         writer.WriteString("run_id", header.RunId);
         writer.WriteString("backup_type", header.BackupType);
@@ -440,7 +482,7 @@ public static class SetManifest
         }
     }
 
-    private static List<ManifestFile> ParseFiles(JsonElement root)
+    internal static List<ManifestFile> ParseFiles(JsonElement root)
     {
         bool mapped = root.TryGetProperty("format", out var format) && format.GetString() == SetManifestHeader.MappedFormatName;
         var result = new List<ManifestFile>();
@@ -546,6 +588,44 @@ public static class SetManifest
                 if (!reader.Read())
                 {
                     return false;
+                }
+
+                if (name == "application")
+                {
+                    if (!JsonDocument.TryParseValue(ref reader, out var document))
+                    {
+                        return false;
+                    }
+
+                    using (document)
+                    {
+                        var marker = document.RootElement;
+                        if (header.Application is not null || marker.ValueKind != JsonValueKind.Object
+                            || !marker.TryGetProperty("kind", out var kind) || kind.ValueKind != JsonValueKind.String
+                            || !marker.TryGetProperty("plan_id", out var id) || id.ValueKind != JsonValueKind.String
+                            || !marker.TryGetProperty("version", out var version) || version.ValueKind != JsonValueKind.Number
+                            || !version.TryGetInt32(out int number))
+                        {
+                            throw new InvalidDataException("Invalid application marker.");
+                        }
+                        // A v1 marker has exactly three fields. Never silently drop a capture
+                        // discriminator, a duplicate field or a local credential reference.
+                        bool explicitCapture = marker.TryGetProperty("capture", out var capture);
+                        if (marker.EnumerateObject().Count() != (explicitCapture ? 4 : 3)
+                            || explicitCapture && capture.ValueKind != JsonValueKind.String)
+                        {
+                            throw new InvalidDataException("Invalid application marker.");
+                        }
+                        header.Application = new ApplicationReference(kind.GetString()!, id.GetString()!, number)
+                        {
+                            Capture = explicitCapture ? capture.GetString() : null,
+                        };
+                        if (!ApplicationPolicy.IsLogical(header.Application))
+                        {
+                            throw new InvalidDataException("Invalid logical application marker.");
+                        }
+                    }
+                    continue;
                 }
 
                 if (name == "sources")
@@ -753,6 +833,36 @@ public static class SetManifest
         writer.WriteNumber("server_now", remote.ServerNow);
         writer.WriteNumber("since", remote.Since);
         writer.WriteString("config_sha256", remote.ConfigSha256);
+        if (remote.SnapshotMount is { } mount)
+        {
+            writer.WriteString("snapshot_mount", mount);
+            if (remote.SnapshotTarSha256 is { } digest)
+            {
+                writer.WriteString("snapshot_tar_sha256", digest);
+            }
+            if (remote.SnapshotMethod is { } method)
+            {
+                writer.WriteString("snapshot_method", method);
+            }
+            if (remote.SnapshotExcludes is { } masks)
+            {
+                writer.WriteStartArray("snapshot_excludes");
+                foreach (string mask in masks)
+                {
+                    writer.WriteStringValue(mask);
+                }
+                writer.WriteEndArray();
+                writer.WriteNumber("snapshot_database_count", remote.SnapshotDatabaseCount ?? 0);
+                if (remote.SnapshotWindow is not null)
+                {
+                    writer.WriteString("snapshot_window", remote.SnapshotWindow);
+                }
+                if (remote.DatabaseWindow is not null)
+                {
+                    writer.WriteString("database_window", remote.DatabaseWindow);
+                }
+            }
+        }
         writer.WriteStartArray("roots");
         foreach (string root in remote.Roots)
         {
@@ -791,6 +901,36 @@ public static class SetManifest
             if (!reader.Read())
             {
                 return false;
+            }
+
+            if (property == "snapshot_window" && (remote.SnapshotWindow is not null || reader.TokenType != JsonTokenType.String)
+                || property == "database_window" && (remote.DatabaseWindow is not null || reader.TokenType != JsonTokenType.String)
+                || property == "snapshot_database_count" && reader.TokenType != JsonTokenType.Number)
+            {
+                throw new InvalidDataException(Messages.SnapshotReplayFailed);
+            }
+            if (property == "snapshot_excludes")
+            {
+                if (reader.TokenType != JsonTokenType.StartArray || remote.SnapshotExcludes is not null)
+                {
+                    throw new InvalidDataException(Messages.SnapshotReplayFailed);
+                }
+                var masks = new List<string>();
+                while (reader.Read() && reader.TokenType != JsonTokenType.EndArray)
+                {
+                    if (reader.TokenType != JsonTokenType.String || masks.Count >= 64
+                        || reader.GetString() is not { Length: > 0 and <= 1024 } mask)
+                    {
+                        throw new InvalidDataException(Messages.SnapshotReplayFailed);
+                    }
+                    masks.Add(mask);
+                }
+                if (reader.TokenType != JsonTokenType.EndArray)
+                {
+                    return false;
+                }
+                remote.SnapshotExcludes = masks;
+                continue;
             }
 
             if (property == "roots" && reader.TokenType == JsonTokenType.StartArray)
@@ -835,6 +975,18 @@ public static class SetManifest
                 case "server_now": remote.ServerNow = number ?? 0; break;
                 case "since": remote.Since = number ?? 0; break;
                 case "config_sha256": remote.ConfigSha256 = text; break;
+                case "snapshot_mount": remote.SnapshotMount = text; break;
+                case "snapshot_window": remote.SnapshotWindow = text; break;
+                case "database_window": remote.DatabaseWindow = text; break;
+                case "snapshot_database_count":
+                    if (remote.SnapshotDatabaseCount is not null || number is not (>= 0 and <= 64))
+                    {
+                        throw new InvalidDataException(Messages.SnapshotReplayFailed);
+                    }
+                    remote.SnapshotDatabaseCount = (int)number.Value;
+                    break;
+                case "snapshot_tar_sha256": remote.SnapshotTarSha256 = text; break;
+                case "snapshot_method": remote.SnapshotMethod = text; break;
                 case "server_free_bytes": remote.ServerFreeBytes = number; break;
                 case "files_changed": remote.FilesChanged = number; break;
                 case "files_deleted": remote.FilesDeleted = number; break;

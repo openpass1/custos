@@ -72,13 +72,15 @@ public sealed partial class BackupEngine
         {
             run.Cancellation.ThrowIfCancellationRequested();
             string stored = LocalSetPath(dump.File!);
-            if (CheckFile(run, target.Store, target.Store.Combine(target.WriteFolder, stored), dump.Sha256!) is { } problem)
+            if (CheckFile(run, target.Store, target.Store.Combine(target.WriteFolder, stored), dump.Sha256!,
+                run.Remote?.Exports?.Sqlite == true ? dump.Bytes : null) is { } problem)
             {
                 throw new BackupException(Messages.Format(Messages.VerifyNewFailed, target.Label, Messages.Format(Messages.VerifyFileProblem, stored, problem)));
             }
         }
 
-        if (run.Remote is { } remote && CheckTarFile(run, target.Store, target.Store.Combine(target.WriteFolder, RemoteTarName), RemoteExpected(remote)) is { } tarProblem)
+        if (run.Remote is { } remote && CheckTarFile(run, target.Store, target.Store.Combine(target.WriteFolder, RemoteTarName),
+            RemoteExpected(remote), SnapshotReplay.ForNew(run.Request.Snapshot, remote.SnapshotTarSha256)) is { } tarProblem)
         {
             throw new BackupException(Messages.Format(Messages.VerifyNewFailed, target.Label, tarProblem));
         }
@@ -103,7 +105,8 @@ public sealed partial class BackupEngine
         }
 
         string? problem = CheckArchive(run, run.Access!.WithStore(target.Store), run.Task.Archive.Format, target.Temps, expected,
-            run.Remote is { } remote ? RemoteExpected(remote) : null);
+            run.Remote is { } remote ? RemoteExpected(remote) : null,
+            snapshot: SnapshotReplay.ForNew(run.Request.Snapshot, run.Remote?.SnapshotTarSha256));
         if (problem is not null)
         {
             throw new BackupException(Messages.Format(Messages.VerifyNewFailed, target.Label, problem));
@@ -185,15 +188,18 @@ public sealed partial class BackupEngine
         var access = run.Access?.WithStore(target.Store);
         List<ManifestFile> files;
         List<ManifestDatabase> databases;
+        SnapshotReplay? snapshot;
         try
         {
             var manifest = SetCatalog.ReadManifest(set, access, target.Store);
-            if (manifest.Header.Status == RunStatuses.Error || manifest.Header.Databases.Any(d => d.Ok == false))
+            if (manifest.Header.Status == RunStatuses.Error || manifest.Header.Databases.Any(d =>
+                d.Ok == false || DbEngines.IsBinary(d.Engine) && !d.HasBinaryContent))
             {
                 return Messages.CopyIncomplete;
             }
             databases = manifest.Header.Databases;
             files = manifest.Files;
+            snapshot = SnapshotReplay.ForStored(set.Header, manifest.Header, files);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException or ArchiveException)
         {
@@ -214,10 +220,10 @@ public sealed partial class BackupEngine
             if (set.Storage == SetStorage.Archive)
             {
                 var expectedDumps = dumps.ToDictionary(d => ArchivePaths.ToWindows(d.File!), d => d.Sha256!, PathNames.Comparer);
-                return CheckArchive(run, access!, set.Format ?? ArchiveFormats.SevenZip, set.Parts, expectedDumps, inTar, databases);
+                return CheckArchive(run, access!, set.Format ?? ArchiveFormats.SevenZip, set.Parts, expectedDumps, inTar, databases, snapshot: snapshot);
             }
 
-            if (CheckTarFile(run, target.Store, target.Store.Combine(set.Location, RemoteTarName), inTar) is { } tarProblem)
+            if (CheckTarFile(run, target.Store, target.Store.Combine(set.Location, RemoteTarName), inTar, snapshot) is { } tarProblem)
             {
                 return tarProblem;
             }
@@ -238,7 +244,8 @@ public sealed partial class BackupEngine
         {
             run.Cancellation.ThrowIfCancellationRequested();
             string stored = LocalSetPath(dump.File!);
-            if (CheckFile(run, target.Store, target.Store.Combine(set.Location, stored), dump.Sha256!) is { } problem)
+            if (CheckFile(run, target.Store, target.Store.Combine(set.Location, stored), dump.Sha256!,
+                snapshot is not null && SnapshotScope.Sqlite(dump.Engine) ? dump.Bytes : null) is { } problem)
             {
                 return Messages.Format(Messages.VerifyFileProblem, stored, problem);
             }
@@ -284,15 +291,15 @@ public sealed partial class BackupEngine
     private static bool IsRemoteTar(string archivePath) => string.Equals(ArchivePaths.ToZip(archivePath), RemoteTarName, StringComparison.Ordinal);
 
     /// <summary>Null if the tar file of a plain set holds every expected file with its SHA-256, or what is wrong.</summary>
-    private static string? CheckTarFile(RunContext run, DestinationStore store, string path, IReadOnlyDictionary<string, string> expected)
+    private static string? CheckTarFile(RunContext run, DestinationStore store, string path, IReadOnlyDictionary<string, string> expected, SnapshotReplay? snapshot)
     {
         try
         {
             using var stream = store.OpenRead(path);
-            using var check = new TarCheckStream(expected);
+            using var check = new TarCheckStream(expected, snapshot, run.Cancellation);
             var buffer = new byte[BufferSize];
             int read;
-            while ((read = stream.Read(buffer, 0, buffer.Length)) > 0)
+            while ((snapshot is null || check.Broken is null) && (read = stream.Read(buffer, 0, buffer.Length)) > 0)
             {
                 run.Cancellation.ThrowIfCancellationRequested();
                 check.Write(buffer, 0, read);
@@ -314,21 +321,22 @@ public sealed partial class BackupEngine
     private static string LocalSetPath(string setPath) => ArchivePaths.ToWindows(setPath).Replace('\\', Path.DirectorySeparatorChar);
 
     /// <summary>Null if the file has this SHA-256, or what is wrong with it.</summary>
-    private static string? CheckFile(RunContext run, DestinationStore store, string path, string expected)
+    private static string? CheckFile(RunContext run, DestinationStore store, string path, string expected, long? sqliteBytes = null)
     {
         try
         {
             using var stream = store.OpenRead(path);
-            using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+            using var hash = new HashingStream { SqliteLength = sqliteBytes };
             var buffer = new byte[BufferSize];
             int read;
             while ((read = stream.Read(buffer, 0, buffer.Length)) > 0)
             {
                 run.Cancellation.ThrowIfCancellationRequested();
-                hash.AppendData(buffer, 0, read);
+                hash.Write(buffer, 0, read);
             }
 
-            return string.Equals(SetManifest.ToHex(hash.GetHashAndReset()), expected, StringComparison.OrdinalIgnoreCase) ? null : Messages.VerifyContentDiffers;
+            return hash.SqliteValid && string.Equals(hash.Finish(), expected, StringComparison.OrdinalIgnoreCase)
+                ? null : Messages.VerifyContentDiffers;
         }
         catch (Exception ex) when (ex is FileNotFoundException or DirectoryNotFoundException)
         {
@@ -346,11 +354,15 @@ public sealed partial class BackupEngine
     /// </summary>
     /// <param name="inTar">For a set of a Linux server: what its files.tar must hold, by key, with the SHA-256.</param>
     private static string? CheckArchive(RunContext run, ArchiveAccess access, string format, IReadOnlyList<string> parts, IReadOnlyDictionary<string, string> expected,
-        IReadOnlyDictionary<string, string>? inTar = null, List<ManifestDatabase>? databases = null, List<ManifestFile>? files = null)
+        IReadOnlyDictionary<string, string>? inTar = null, List<ManifestDatabase>? databases = null, List<ManifestFile>? files = null, SnapshotReplay? snapshot = null)
     {
         try
         {
             using var reader = access.Open(format, parts);
+            if (snapshot is not null && reader.Entries.Count(e => !e.IsFolder && IsRemoteTar(e.Path)) != 1)
+            {
+                return Messages.SnapshotReplayFailed;
+            }
             // 7z may have packed the manifest before the data. A good CRC alone cannot tell whether a
             // promised file actually made it into the archive, or whether the SQL dump was interrupted.
             var pending = new Dictionary<string, string>(PathNames.Comparer);
@@ -362,6 +374,15 @@ public sealed partial class BackupEngine
                 }
             }
 
+            // The archive may have been replaced since the catalog was loaded. Check
+            // the binary envelope, even when the new manifest carries a matching hash.
+            Dictionary<string, long?>? sqlite = null;
+            if (snapshot?.Selection.SqliteParents.Count > 0)
+            {
+                sqlite = databases is not null
+                    ? databases.ToDictionary(d => ArchivePaths.ToWindows(d.File!), d => d.Bytes, PathNames.Comparer)
+                    : run.Dumps.ToDictionary(d => ArchivePaths.ToWindows(d.File!), d => (long?)d.Bytes, PathNames.Comparer);
+            }
             var required = new HashSet<string>(pending.Keys, PathNames.Comparer);
             if (files is not null)
             {
@@ -377,8 +398,12 @@ public sealed partial class BackupEngine
                 reader.Extract(
                     [.. reader.Entries.Where(e => !e.IsFolder).Select(e => e.Index)],
                     entry => sinks[entry.Index] = inTar is not null && IsRemoteTar(entry.Path)
-                        ? new TarCheckStream(inTar)
-                        : new HashingStream { Tail = pending.ContainsKey(entry.Path) ? new DumpTail() : null },
+                        ? new TarCheckStream(inTar, snapshot, run.Cancellation)
+                        : new HashingStream
+                        {
+                            Tail = pending.ContainsKey(entry.Path) ? new DumpTail() : null,
+                            SqliteLength = sqlite?.GetValueOrDefault(entry.Path),
+                        },
                     (entry, outcome) =>
                     {
                         string? hash = null;
@@ -397,6 +422,10 @@ public sealed partial class BackupEngine
                             {
                                 var content = (HashingStream)sink;
                                 hash = content.Finish();
+                                if (!content.SqliteValid)
+                                {
+                                    problem ??= Messages.SnapshotReplayFailed;
+                                }
                                 if (content.Tail is { } tail && !DumpCheck.HasEndLine(pending[entry.Path], tail.Bytes))
                                 {
                                     problem ??= Messages.Format(Messages.VerifyFileProblem, entry.Path, Messages.DumpNoEndLine);
@@ -413,7 +442,10 @@ public sealed partial class BackupEngine
 
                         if (expected.TryGetValue(entry.Path, out string? want))
                         {
-                            seen.Add(entry.Path);
+                            if (!seen.Add(entry.Path) && sqlite is not null)
+                            {
+                                problem ??= Messages.SnapshotReplayFailed;
+                            }
                             if (!string.Equals(hash, want, StringComparison.OrdinalIgnoreCase))
                             {
                                 problem ??= Messages.Format(Messages.VerifyFileProblem, entry.Path, Messages.VerifyContentDiffers);
@@ -435,7 +467,7 @@ public sealed partial class BackupEngine
                 problem = Messages.Format(Messages.VerifyFileProblem, missing, Messages.VerifyFileMissing);
             }
 
-            if (problem is null && inTar is { Count: > 0 } && !tarSeen)
+            if (problem is null && (inTar is { Count: > 0 } || snapshot is not null) && !tarSeen)
             {
                 problem = Messages.Format(Messages.VerifyFileProblem, RemoteTarName, Messages.VerifyFileMissing);
             }
@@ -464,6 +496,10 @@ public sealed class HashingStream : Stream
     private long _length;
 
     internal DumpTail? Tail { get; init; }
+    private byte[]? _sqliteHeader;
+    internal long? SqliteLength { get; init; }
+    internal bool SqliteValid => SqliteLength is null || SqliteLength == _length
+        && _sqliteHeader is not null && SnapshotDatabaseClient.ValidSqlite(_sqliteHeader, _length);
 
     public override bool CanRead => false;
 
@@ -487,6 +523,12 @@ public sealed class HashingStream : Stream
     public override void Write(ReadOnlySpan<byte> buffer)
     {
         Tail?.Append(buffer);
+        if (SqliteLength is not null && _length < 100)
+        {
+            _sqliteHeader ??= new byte[100];
+            int offset = (int)_length;
+            buffer[..Math.Min(buffer.Length, _sqliteHeader.Length - offset)].CopyTo(_sqliteHeader.AsSpan(offset));
+        }
         _hash.AppendData(buffer);
         _length += buffer.Length;
     }

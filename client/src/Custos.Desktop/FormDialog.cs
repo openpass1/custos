@@ -8,7 +8,12 @@ using Avalonia.Media;
 using Avalonia.Platform.Storage;
 using Custos.Gui;
 
+#if CUSTOS_MAC
+using Custos.Desktop;
+namespace Custos.Mac.Gui;
+#else
 namespace Custos.Desktop;
+#endif
 
 /// <summary>
 /// A dialog of the new window made of form pieces (Form.cs): the title, the pieces in a pane that scrolls when the
@@ -29,6 +34,7 @@ internal abstract class FormDialog : Window
     private readonly StackPanel _buttons = new() { Orientation = Orientation.Horizontal, Spacing = 8, VerticalAlignment = VerticalAlignment.Center };
     private readonly Button _cancel;
     private bool _busy;
+    private bool _allowOk = true;
     private bool _result;
 
     protected FormDialog(string title, double width = 640, bool sizable = false)
@@ -82,9 +88,11 @@ internal abstract class FormDialog : Window
                 Close();
             }
         };
-        Opened += (_, _) => TitleBar.Paint(this);
         ScreenFit.Keep(this);
+#if !CUSTOS_MAC
+        Opened += (_, _) => TitleBar.Paint(this);
         ActualThemeVariantChanged += (_, _) => TitleBar.Paint(this);
+#endif
         Closing += (_, e) => e.Cancel = _busy;
     }
 
@@ -92,6 +100,18 @@ internal abstract class FormDialog : Window
     public ObservableCollection<FormItem> Items { get; } = [];
 
     protected Button OkButton { get; }
+
+    /// <summary>Keep the main button disabled across the end of a request, for example until explicit consent.</summary>
+    protected bool AllowOk
+    {
+        get => _allowOk;
+        set
+        {
+            _allowOk = value;
+            OkButton.IsEnabled = value && !Busy;
+            OkButton.Opacity = value ? 1 : 0.45;
+        }
+    }
 
     /// <summary>«Отмена», or «Закрыть» where nothing can be changed.</summary>
     protected Button CancelButton => _cancel;
@@ -142,7 +162,7 @@ internal abstract class FormDialog : Window
         set
         {
             _busy = value;
-            OkButton.IsEnabled = !value;
+            OkButton.IsEnabled = !value && AllowOk;
             _cancel.IsEnabled = !value;
             Cursor = value ? new Cursor(StandardCursorType.Wait) : Cursor.Default;
         }
@@ -230,7 +250,7 @@ internal abstract class FormDialog : Window
 
     private async Task OkPressedAsync()
     {
-        if (_busy)
+        if (_busy || !AllowOk)
         {
             return;
         }

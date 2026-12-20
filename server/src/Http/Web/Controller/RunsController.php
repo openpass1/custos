@@ -5,10 +5,13 @@ declare(strict_types=1);
 namespace Custos\Http\Web\Controller;
 
 use Custos\Domain\Agents;
+use Custos\Domain\ApplicationTasks;
 use Custos\Domain\Reports;
+use Custos\Domain\ServiceSettings;
 use Custos\Domain\StorageLocation;
 use Custos\Http\Response;
 use Custos\Http\Web\Controller;
+use Custos\Http\Web\Session;
 use Custos\Infra\Time;
 
 /** Run history, run page and run logs (section 7.4). */
@@ -104,7 +107,7 @@ final class RunsController extends Controller
                 (string) ($r['errors'] ?? ''),
                 (string) ($r['warnings'] ?? ''),
                 $r['anomaly'] === null ? '' : self::csvText(anomaly_text($r['anomaly'])),
-                self::csvText((string) ($r['error_message'] ?? '')),
+                self::csvText(run_message((string) ($r['error_message'] ?? ''))),
                 $r['id'],
             ]);
         }
@@ -197,6 +200,8 @@ final class RunsController extends Controller
             'destinations' => $db->all('SELECT * FROM run_destinations WHERE run_id = ? ORDER BY set_name', [$run['id']]),
             'destinationInfo' => $this->destinationInfo($run),
             'log' => $log,
+            'logDays' => ServiceSettings::values($run)['log_retention_days'] ?? null,
+            'panelDays' => $this->app->settings()->int('log_days'),
             'verify' => json_decode((string) $run['verify'], true),
             'retention' => json_decode((string) $run['retention'], true),
             'dumps' => array_values(array_filter((array) json_decode((string) $run['db_dumps'], true), 'is_array')),
@@ -206,14 +211,14 @@ final class RunsController extends Controller
                 [$run['agent_id'], '%' . $run['id'] . '%']
             ),
             // A finished run with its log does not change any more.
-            'live' => $run['finished_at'] === null || $log === null ? self::REFRESH_S : 0,
+            'live' => $run['finished_at'] === null || (!$run['private_log'] && $log === null) ? self::REFRESH_S : 0,
         ], $this->runTitle($run));
     }
 
     public function log(string $id): Response
     {
         $run = $this->find($id);
-        $gz = $run === null ? null : $this->app->db()->value('SELECT log_gz FROM run_logs WHERE run_id = ?', [$run['id']]);
+        $gz = $run === null || $run['private_log'] ? null : $this->app->db()->value('SELECT log_gz FROM run_logs WHERE run_id = ?', [$run['id']]);
         if ($gz === null) {
             return $this->notFound();
         }
@@ -229,7 +234,7 @@ final class RunsController extends Controller
     public function download(string $id): Response
     {
         $run = $this->find($id);
-        $gz = $run === null ? null : $this->app->db()->value('SELECT log_gz FROM run_logs WHERE run_id = ?', [$run['id']]);
+        $gz = $run === null || $run['private_log'] ? null : $this->app->db()->value('SELECT log_gz FROM run_logs WHERE run_id = ?', [$run['id']]);
         if ($gz === null) {
             return $this->notFound();
         }
@@ -246,8 +251,15 @@ final class RunsController extends Controller
         if ($run === null) {
             return $this->notFound();
         }
+        if ($run['restricted_log']) {
+            return Response::text($this->t('workspace.denied'), 403);
+        }
         $agent = $this->app->agents()->find($run['agent_id']);
-        if ($agent['status'] !== 'approved') {
+        if ($run['private_log']) {
+            $this->session->flash('error', $this->t('application.log_local'));
+        } elseif ($run['finished_at'] === null) {
+            $this->session->flash('error', $this->t('agent_settings.log.running'));
+        } elseif ($agent['status'] !== 'approved') {
             $this->session->flash('error', $this->t('commands.error.not_approved'));
         } else {
             $this->app->commands()->queue($agent['id'], 'log.fetch', ['run_id' => $run['id']], $this->user());
@@ -259,10 +271,10 @@ final class RunsController extends Controller
 
     private function find(string $id): ?array
     {
-        return $this->app->db()->one(
+        $run = $this->app->db()->one(
             'SELECT r.*, t.name AS task_name,
                     CASE WHEN r.task_revision = t.revision THEN t.data ELSE v.data END AS task_data,
-                    a.hostname, a.display_name
+                    a.hostname, a.display_name, a.edition, a.settings, a.workspace_managed, a.workspace, a.status AS agent_status
              FROM runs r
              JOIN agents a ON a.id = r.agent_id
              LEFT JOIN tasks t ON t.agent_id = r.agent_id AND t.id = r.task_id
@@ -270,6 +282,14 @@ final class RunsController extends Controller
              WHERE r.id = ?',
             [strtolower($id)]
         );
+        if ($run !== null) {
+            $run['restricted_log'] = $run['workspace_managed'] && (empty($this->user()['workspace_owner'])
+                || !Session::secureCookie($this->request, $this->app->config->url()));
+            $run['private_log'] = $run['restricted_log'] || ($run['task_data'] === null
+                ? ApplicationTasks::privateRun($this->app->db(), $run['agent_id'], $run['id'])
+                : ApplicationTasks::protectedTask(['data' => $run['task_data']]));
+        }
+        return $run;
     }
 
     private function runTitle(array $run): string

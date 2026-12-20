@@ -151,7 +151,7 @@ TriggerSchedule	on schedule	по расписанию
 TriggerCatchUp	catch-up for {0}	догоняющий за {0}
 TriggerManual	manually	вручную
 TriggerManualBy	manually, {0}	вручную, {0}
-TriggerRemote	by the monitoring server	командой с сервера
+TriggerRemote	from the Control Panel	по команде из панели управления
 ConfigTaskExists	A task with this id already exists: «{0}».	Задание с таким идентификатором уже есть: «{0}».
 ConfigTaskGone	The task was deleted meanwhile.	Задание тем временем удалено.
 ConfigTaskChanged	The task was changed meanwhile by {0}. Close the editor and open the task again.	Задание тем временем изменил {0}. Закройте редактор и откройте задание снова.
@@ -413,6 +413,64 @@ RemoteHostKeyChanged	{0}: THE KEY OF THE SERVER HAS CHANGED. Expected {1}, the s
 RemoteKeyRefused	{0}: the server does not accept the key of CUSTOS for the user «{1}». If the task has an office IP, the key works only from that address: check which address this computer goes out to the internet from, add it to «Office IP» separated by a comma and run the install block on the server again. Otherwise run the install block from the task on the server again.	{0}: сервер не принимает ключ CUSTOS для пользователя «{1}». Если в задании указан «IP офиса», ключ работает только с этого адреса: проверьте, с какого адреса этот компьютер выходит в интернет, допишите его в «IP офиса» через запятую и выполните блок установки на сервере ещё раз. Иначе просто выполните на сервере блок установки из задания ещё раз.
 RemoteUnreachable	{0}: no connection: {1}	{0}: нет соединения: {1}
 RemoteConnectionLost	The connection to the server broke: {0}	Соединение с сервером оборвалось: {0}
+SnapshotIsolation	The isolated archive reader is unavailable or stopped responding. No new backup was accepted.	Изолированный обработчик архива недоступен или перестал отвечать. Новая копия отклонена.
+HelperRegistryFull	The connection list is full. Revoke unused permissions before creating a new one.	Список подключений заполнен. Перед созданием нового подключения отзовите неиспользуемые разрешения.
+HelperPlanExpired	The permission or task has changed, or the confirmation expired. Check the plan again.	Права или задание изменились либо время подтверждения истекло. Проверьте план ещё раз.
+HelperBusy	The task is running or already queued.	Задание выполняется или уже стоит в очереди.
+HelperParameters	Check the folder, release, signing key fingerprint, snapshot reserve and timeout.	Проверьте папку, версию, отпечаток ключа подписи, резерв для снимка и время ожидания.
+HelperNoReview	There are no pending changes to review. After a restart, run the task again to compare the data.	Нет изменений для подтверждения. После перезапуска службы запустите задание ещё раз для сравнения данных.
+HelperRevoked	The connection was revoked on this computer. Remove its public key separately on the source server.	Подключение отозвано на этом компьютере. На сервере-источнике отдельно удалите открытый ключ.
+HelperLocalOnly	Helper 2.0 tasks and keys belong to this computer. Select other tasks for transfer and set up Helper again on the new computer.	Задания и ключи Helper 2.0 привязаны к этому компьютеру. Для переноса выберите другие задания, а на новом компьютере настройте Helper заново.
+HelperCheckConnection	To test the Helper 2.0 connection, open the source in the task editor.	Чтобы проверить подключение Helper 2.0, откройте источник в редакторе задания.
+HelperCheckLog	Check the run log on the computer that ran the backup.	Проверьте журнал запуска на компьютере, который выполнял резервное копирование.
+SnapshotReviewRequired	The source has changed substantially. Review and approve the changes on the receiving computer before retrying.	В источнике много изменений или есть признаки отката. Сверьте список и подтвердите изменения на принимающей машине.
+SnapshotReviewChanged	The previous approval is no longer valid. Review the current changes on the receiving computer.	Подтверждение устарело или уже использовано. Сверьте текущие изменения на принимающей машине.
+SnapshotReplayFailed	Cannot verify the stored snapshot data. Check the backup and the isolated archive reader.	Не удалось проверить сохранённые данные снимка. Проверьте целостность копии и доступность изолированного обработчика.
+SnapshotHistory	Cannot verify the previous snapshot backup. Check that the last set is available.	Не удалось проверить предыдущую копию со снимка. Проверьте доступность последней копии.
+SnapshotConnect	Could not connect to Helper. Check the SSH connection and key permissions.	Не удалось подключиться к Helper. Проверьте соединение SSH и разрешение для ключа.
+SnapshotHostKey	The SSH host key differs from the approved key. The snapshot was not requested.	Ключ SSH сервера отличается от подтверждённого. Запрос снимка не отправлен.
+SnapshotRequired	This task requires a separate approval for an SSH snapshot. Check the task, key and permissions.	Для задания требуется отдельное разрешение на снимок по SSH. Проверьте задание, ключ и права доступа.
+SnapshotStarted	Requesting a read-only snapshot over SSH.	Запрошен снимок для чтения по SSH.
+SnapshotReceived	Received the files from the snapshot. Helper confirmed its release.	Файлы со снимка получены. Helper подтвердил освобождение снимка.
+SnapshotInspectionRefused	The server refused the WordPress check. Verify the SSH key and update Helper and its launcher.	Сервер отклонил проверку WordPress. Проверьте ключ SSH и версию Helper вместе со скриптом запуска.
+SnapshotInspectionDatabase	Helper could not verify the approved local database. No export was requested.	Helper не смог подтвердить разрешённую локальную базу. Выгрузка не запрашивалась.
+SnapshotRefused	The server refused the snapshot operation. Check the SSH key and Helper version.	Сервер отклонил запрос снимка. Проверьте ключ SSH и версию Helper.
+SnapshotPolicy	The server could not verify the permission for this key. Check its local policy.	Сервер не смог проверить разрешение для этого ключа. Проверьте настройки доступа на сервере.
+SnapshotChanged	The source folder or volume has changed. Check the mount and the approved source.	Исходная папка или том изменились. Проверьте монтирование и разрешённый источник.
+SnapshotUnsupported	This layout does not support the requested snapshot. Live files were not read.	Для текущей разметки запрошенный способ создания снимка недоступен. Чтение без снимка отключено.
+SnapshotNoSpace	Insufficient free space in the source LVM volume group for the snapshot. Check the reserved size and free extents.	В группе томов LVM на сервере недостаточно места для снимка. Проверьте размер резерва и свободное место в группе томов.
+SnapshotNativeNoSpace	The source has insufficient space for a snapshot. Check free space and quotas.	На исходном томе недостаточно места для снимка. Проверьте свободное место и квоты.
+SnapshotCreation	The server could not create or access the snapshot. Check the source volume and permissions.	Сервер не смог создать или подключить снимок. Проверьте состояние исходного тома и права доступа.
+SnapshotLvmLost	The snapshot became unavailable. Check available space and the source volume.	Снимок стал недоступен. Проверьте свободное место и состояние исходного тома.
+SnapshotCleanup	The server could not confirm snapshot cleanup. Check its temporary snapshots before retrying.	Сервер не подтвердил освобождение снимка. Перед повтором проверьте временные снимки на сервере.
+SnapshotRead	The server could not finish reading the snapshot. Check access to the files and GNU tar.	Сервер не смог завершить чтение снимка. Проверьте доступ к файлам и наличие GNU tar.
+SnapshotInterrupted	The server interrupted the snapshot operation.	Сервер прервал работу со снимком.
+SnapshotTransfer	The helper could not complete the transfer. Check the SSH connection.	Helper не смог завершить передачу данных. Проверьте соединение SSH.
+SnapshotTimeout	The server time limit for the snapshot expired. Check the transfer speed and the allowed duration.	Истекло время работы со снимком на сервере. Проверьте скорость передачи и допустимую длительность.
+SnapshotUnsafe	The server did not start Helper with the required permissions and mount isolation.	На сервере у Helper нет необходимых прав или изолированной области монтирования.
+SnapshotMixedVolumes	The source folders span several volumes. Choose folders on one volume or create separate tasks.	Папки источника расположены на разных томах. Выберите папки на одном томе или создайте отдельные задания.
+SnapshotDatabaseFailed	A selected database could not be exported and verified by Helper. No new backup set was published.	Не удалось получить и проверить выгрузку выбранной базы через Helper. Новый набор не опубликован.
+SnapshotSqliteSidecar	SQLite journal or WAL files already exist at the destination. Restore into an empty folder to avoid mixing versions.	В папке восстановления уже есть служебные файлы SQLite. Выберите пустую папку, чтобы не смешать версии базы.
+HelperDestinationFull	One of the backup destinations has insufficient space. Check its free space before the next run.	На одном из назначений недостаточно места. Проверьте свободное место перед следующим запуском.
+SnapshotSqliteNoSpace	Helper needs more temporary space under /var/tmp on the source to prepare SQLite. The new set was discarded.	Helper не хватает места в /var/tmp на источнике для сборки копии SQLite. Новый набор не сохранён.
+SnapshotSqliteUnavailable	The source cannot start the isolated SQLite worker. Check Python 3, sqlite3, ctypes and libseccomp on the source.	На источнике не удалось запустить изолированный процесс SQLite. Проверьте Python 3, модули sqlite3 и ctypes и библиотеку libseccomp.
+SnapshotSqliteFailed	Helper could not obtain a verified SQLite copy from the file snapshot. The new set was discarded. Check the source database and its journal.	Helper не смог получить проверенную копию SQLite из снимка файлов. Новый набор не сохранён. Проверьте базу и журнал на источнике.
+SnapshotSqliteInterval	SQLite and the folder contents came from a single filesystem snapshot. Receiver interval in UTC {0}.	Базы SQLite и папки получены из одного снимка файловой системы. Время получения по часам исполнителя в UTC {0}.
+SnapshotReadmeSqlite	The .sqlite files include committed changes from WAL. The original databases and their sidecars were excluded from the tar files. Open each copy in an empty, isolated folder. Do not mix it with older WAL, SHM or journal files.	Файлы .sqlite включают подтверждённые записи из WAL. Исходные базы и служебные файлы исключены из tar. Проверьте копии в отдельной пустой папке. Не смешивайте их с прежними файлами WAL, SHM или journal.
+SnapshotIntervals	Receiver times in UTC. File snapshot and transfer {0}. Database exports {1}. They have independent consistency points.	По времени получателя в UTC. Снимок и передача файлов {0}. Выгрузки баз {1}. У каждого источника свой момент согласованности.
+SnapshotUnconfirmed	SSH transfer ended without confirmation. Snapshot cleanup is unknown.	Передача по SSH завершилась без подтверждения. Неизвестно, освобождён ли снимок.
+SnapshotDeadline	The receiving client timed out. Snapshot cleanup is unknown.	Истекло время ожидания на клиенте. Неизвестно, освобождён ли снимок на сервере.
+SnapshotLimit	The data exceeded the limit approved on the receiving computer.	Объём данных превысил лимит, заданный на принимающей машине.
+SnapshotInvalid	The client could not verify the snapshot data or the final receipt. No new backup was accepted.	Клиент не смог проверить данные снимка или итоговое подтверждение. Новая копия отклонена.
+SnapshotReadmeRoots	Folders on the source server	Папки на сервере-источнике
+SnapshotReadmeMasks	Excluded paths and patterns	Исключённые пути и маски
+SnapshotReadmeSql	SQL files contain data and executable statements. Inspect them before importing into an isolated test instance. Accounts and global privileges are not included.	Файлы SQL содержат данные и исполняемые команды. Проверьте их перед импортом в изолированный тестовый экземпляр. Учётные записи и глобальные права не выгружались.
+SnapshotReadme	Files are relative to the source mount {0}. Inspect the archive in an empty, isolated folder before restoring. This file snapshot does not confirm application or database consistency.	Пути в архиве указаны относительно точки монтирования {0}. Перед восстановлением проверьте архив в отдельной пустой папке. Снимок файлов не гарантирует согласованность приложений и баз данных.
+RemoteSourceInvalid	The SSH source returned an invalid folder or database list. Check the helper configuration.	Источник SSH вернул некорректный список папок или СУБД. Проверьте конфигурацию Helper.
+RemoteSourceMismatch	The folders or database engines on the SSH server differ from the task. Check the connection and permissions.	Папки или СУБД на SSH-сервере отличаются от указанных в задании. Проверьте подключение и разрешения.
+RemoteListingIncomplete	The SSH file list may be incomplete. Check the source folders, mounts and read permissions.	Список файлов по SSH может быть неполным. Проверьте исходные папки, подключение томов и права на чтение.
+RemoteRootEmptied	No files remain in {0} on the SSH server. Check that the volume is mounted. Earlier copies have been kept.	В папке {0} на SSH-сервере исчезли все файлы. Проверьте, смонтирован ли том. Предыдущие копии сохранены.
+RemoteFilesMismatch	The SSH archive differs from the file list. Check for changes to the source during copying and try again.	Состав архива SSH отличается от списка файлов. Проверьте, не менялись ли исходные данные во время копирования, и повторите попытку.
 RemoteNoRoots	Add at least one folder to take.	Добавьте хотя бы одну папку, которую забирать.
 RemotePathNotAbsolute	«{0}» is not an absolute Linux path (it must start with «/»).	«{0}» — не абсолютный путь Linux (он должен начинаться с «/»).
 RemotePathComponents	«{0}» must not contain empty, «.» or «..» path components.	В пути «{0}» не должно быть пустых частей, «.» или «..».
@@ -453,11 +511,8 @@ RemoteLastListUnreadable	The list of files of the set «{0}» could not be read:
 RemoteDbReady	{0}: databases to dump: {1} ({2})	{0}: баз для дампа: {1} ({2})
 RemoteDbNotChosen	{0}: not chosen in the task, not dumped: {1}	{0}: не выбраны в задании, дампы не снимаются: {1}
 RemoteTarFailed	Files of the server: {0}	Файлы сервера: {0}
-RemoteHelperSays	custos-helper: {0}	custos-helper: {0}
-RemoteMoreLines	… and {0} more lines	… и ещё строк: {0}
 RemoteTarWarning	Some files changed or disappeared while they were read.	Часть файлов изменилась или исчезла во время чтения.
 RemoteTarWritten	Files of the server taken: {0} files and {1} folders and links ({2})	Файлы сервера забраны: файлов {0}, папок и ссылок {1} ({2})
-RemoteSetKeptNotCommitted	custos-helper reported an error. The set is kept but marked as failed; old sets were not deleted, the next run takes the changes again.	custos-helper сообщил об ошибке. Набор сохранён, но помечен как ошибочный; старые наборы не удалялись, следующий запуск снова заберёт изменения.
 
 # Restore of sets of Linux servers (CUSTOS-remote-pull.md 4.5)
 RestoreRemoteNeedsFolder	A copy of a Linux server is restored only into a folder of this computer: choose one.	Копия Linux-сервера восстанавливается только в папку на этом компьютере: выберите папку.
@@ -486,8 +541,8 @@ ConfigSshBadOfficeIp	«{0}» is not an IP address or a network (203.0.113.10, 20
 RemoteKeyCreated	New SSH key {0} made by {1}.	Создан ключ SSH {0}, создал {1}.
 RemoteTestTooLong	The server did not finish answering in {0} minutes.	Сервер не закончил отвечать за {0} мин.
 
-# Monitoring server (section 8, appendix A)
-MonitorCodeBad	The registration code must start with a key of {0} letters and digits (as on the site: K7QHM-2XARV-…).	Код регистрации должен начинаться с ключа из {0} букв и цифр (как на сайте: K7QHM-2XARV-…).
+# CUSTOS Control Panel (section 8, appendix A)
+MonitorCodeBad	The registration code must start with a key of {0} letters and digits (as in the Control Panel: K7QHM-2XARV-…).	Код регистрации должен начинаться с ключа из {0} букв и цифр (как в панели управления, например K7QHM-2XARV-…).
 MonitorCodeBadFingerprint	After «#» the code must have the fingerprint of the server key: 16 characters 0–9 and A–F (3F2A-91C0-77DE-0B14).	После «#» в коде должен быть отпечаток ключа сервера: 16 знаков 0–9 и A–F (3F2A-91C0-77DE-0B14).
 MonitorCodeUnreadable	The stored registration code cannot be read on this computer: paste the connection line again.	Сохранённый код регистрации не читается на этом компьютере: вставьте строку подключения заново.
 MonitorNoConnection	no connection: {0}	нет связи: {0}
@@ -495,7 +550,7 @@ MonitorTimeout	the server did not answer in time	сервер не ответи�
 MonitorUnsigned	{0} without a valid signature of the server	{0} без верной подписи сервера
 MonitorAnswerTooBig	the answer is larger than {0} MB	ответ больше {0} МБ
 MonitorDownloadTooBig	the file is larger than {0} MB	файл больше {0} МБ
-MonitorKeyRejected	The server did not accept the registration key. Check the code on the site (Settings → Agents) and enter it again.	Ключ регистрации не подошёл. Проверьте код на сайте (Настройки → Агенты) и введите его заново.
+MonitorKeyRejected	The server rejected the registration key. Check the code in the Control Panel under Connect → Desktop client and enter it again.	Ключ регистрации не подошёл. Проверьте код в панели управления («Подключение» → «Клиент с интерфейсом») и введите его заново.
 MonitorCheckMac	the answer is not confirmed by the registration key	ответ не подтверждён ключом регистрации
 MonitorCheckBody	the answer has no agent id or no server key	в ответе нет номера агента или ключа сервера
 MonitorCheckSignature	the answer is not signed by the key it carries	ответ не подписан ключом, который в нём пришёл
@@ -506,7 +561,7 @@ MonitorKeyUnreadable	The key of the agent cannot be read ({0}); a new one was ma
 MonitorStepFailed	Connection to the server: internal error ({0}); trying again in a minute.	Связь с сервером: внутренняя ошибка ({0}); новая попытка через минуту.
 MonitorRegistered	Registered on the server {0}: agent {1}, server key {2}.	Компьютер зарегистрирован на сервере {0}: агент {1}, ключ сервера {2}.
 MonitorApproved	The server approved this computer: reports and commands go now.	Сервер подтвердил этот компьютер: отчёты и команды теперь идут.
-MonitorLogTooLarge	The server did not take the whole log of a run (too large): the report goes without it; the log can be requested from the site later.	Сервер не принял полный журнал запуска (слишком большой): отчёт уходит без него, журнал можно запросить с сайта позже.
+MonitorLogTooLarge	The run log was too large for the server to accept. The report will be sent without it. You can request the log later in the Control Panel.	Сервер не принял полный журнал запуска из-за его размера. Отчёт отправится без журнала. Позже его можно запросить из панели управления.
 MonitorLogTooLargeProxy	The web server did not take the whole log of a run (413 without a signature): the report goes without it. Check client_max_body_size in nginx (at least 10m).	Веб-сервер не принял полный журнал запуска (413 без подписи): отчёт уходит без него. Проверьте client_max_body_size в nginx (не меньше 10m).
 MonitorConfigRefused	The server did not take the configuration of this computer: {0}.	Сервер не принял настройки этого компьютера: {0}.
 MonitorCommandBadId	A command of the server without a valid id ({0}, {1}) was ignored.	Команда сервера без правильного номера ({0}, {1}) пропущена.
@@ -514,60 +569,61 @@ MonitorCommandExpired	the command expired before it reached this computer	сро
 MonitorCommandUnknown	unknown command «{0}»: this version of the program cannot do it	неизвестная команда «{0}»: эта версия программы её не умеет
 MonitorRemoteEditOff	«Allow the server to change tasks» is off on this computer	на этом компьютере выключено «Разрешить серверу менять задания»
 MonitorCommandNotDone	Command of the server {0}: {1} ({2}).	Команда сервера {0}: {1} ({2}).
-MonitorNotConnected	The computer is not connected to a monitoring server.	Компьютер не подключён к серверу мониторинга.
-MonitorUnknownAgent	The server does not know this computer (it was deleted on the site?): registering again with the stored code.	Сервер не знает этот компьютер (его удалили на сайте?): регистрация заново по сохранённому коду.
+MonitorNotConnected	This computer is not connected to the CUSTOS Control Panel.	Компьютер не подключён к Панели управления CUSTOS.
+MonitorUnknownAgent	The server does not recognize this computer. It may have been removed from the Control Panel. Registering again with the saved code.	Сервер не узнаёт этот компьютер. Возможно, его удалили из панели управления. Повторная регистрация по сохранённому коду.
 MonitorRateLimited	The server asked to wait {0} s before the next request.	Сервер попросил подождать {0} с перед следующим запросом.
 MonitorClockSkew	the clock of this computer differs from the server by more than 5 minutes (server time {0}). Set the time right (Windows time synchronization).	часы этого компьютера расходятся с сервером больше чем на 5 минут (время сервера {0}). Поправьте время (синхронизация времени Windows).
-MonitorConnectionLost	No connection to the monitoring server {0} for {1} min: {2}. The reports wait on this computer and will be sent later.	Нет связи с сервером мониторинга {0} уже {1} мин: {2}. Отчёты ждут на этом компьютере и будут отправлены позже.
-MonitorConnectionRestored	The connection to the monitoring server {0} is back after {1} min.	Связь с сервером мониторинга {0} восстановлена через {1} мин.
+MonitorConnectionLost	No connection to the Control Panel at {0} for {1} min. Reason: {2}. Reports are saved on this computer and will be sent later.	Нет связи с панелью управления по адресу {0} уже {1} мин. Причина: {2}. Отчёты хранятся на этом компьютере и будут отправлены позже.
+MonitorConnectionRestored	Connection to the Control Panel at {0} restored after {1} min.	Связь с панелью управления по адресу {0} восстановлена через {1} мин.
 MonitorReportDropped	The server refused the report {0}: {1}. It is not sent again.	Сервер отклонил отчёт {0}: {1}. Повторно он не отправляется.
 MonitorStateDetail	{0}: {1}	{0}: {1}
-MonitorStateOff	Not connected to a monitoring server.	Сервер мониторинга не подключён.
+MonitorStateOff	Not connected to the Control Panel.	Панель управления не подключена.
 MonitorStateNoCode	The server address is set, but there is no registration code: paste the connection line in the settings.	Адрес сервера задан, но нет кода регистрации: вставьте строку подключения в настройках.
-MonitorStateConnecting	Connecting to the monitoring server…	Подключение к серверу мониторинга…
+MonitorStateConnecting	Connecting to the Control Panel…	Подключение к панели управления…
 MonitorStateKeyRejected	The registration key was not accepted	Ключ регистрации не подошёл
 MonitorStateRefused	The answer of the server failed a check	Ответ сервера не прошёл проверку
-MonitorStatePending	The computer is registered and waits for approval on the site.	Компьютер зарегистрирован и ждёт подтверждения на сайте.
-MonitorStateApproved	Connected to the monitoring server.	Связь с сервером мониторинга есть.
-MonitorStateDisabled	The computer is disabled on the site: it works on its own and only checks in now and then.	Компьютер отключён на сайте: работает автономно и лишь изредка сообщает о себе.
-MonitorStateForbidden	The server does not take agents from the address of this computer (Settings → Security on the site)	Сервер не принимает агентов с адреса этого компьютера (Настройки → Безопасность на сайте)
+MonitorStatePending	This computer is registered and awaiting approval in the Control Panel.	Компьютер зарегистрирован и ждёт подтверждения в панели управления.
+MonitorStateApproved	Connected to the Control Panel.	Связь с панелью управления установлена.
+MonitorStateDisabled	This computer is disabled in the Control Panel. It works independently and checks in occasionally.	Компьютер отключён в панели управления. Он работает автономно и лишь изредка сообщает о себе.
+MonitorStateForbidden	The server does not accept agents from this address. Check Settings → Security in the Control Panel	Сервер не принимает агентов с адреса этого компьютера. Проверьте раздел «Настройки» → «Безопасность» в панели управления
 MonitorStateClockSkew	The clocks differ	Расходится время
-MonitorStateOffline	No connection to the monitoring server	Нет связи с сервером мониторинга
+MonitorStateOffline	No connection to the Control Panel	Нет связи с панелью управления
 MonitorTaskNotObject	The task of the command is not an object.	Задание в команде — не объект.
 MonitorTaskUnreadable	The task of the command cannot be read: {0}	Задание в команде не читается: {0}
 MonitorTaskBadId	«{0}» is not a valid id (UUID).	«{0}» — неправильный номер (UUID).
 MonitorCredentialKindRefused	Accounts of the kind «{0}» are not taken from the server.	Учётные записи вида «{0}» с сервера не принимаются.
 MonitorSettingsNotObject	The settings of the command are not an object.	Настройки в команде — не объект.
+MonitorSettingsStale	The agent configuration changed. Reload the settings and try again.	Конфигурация агента изменилась. Откройте настройки заново и повторите изменение.
 MonitorSettingsUnreadable	The settings of the command cannot be read: {0}	Настройки в команде не читаются: {0}
 MonitorPasswordHashBad	The program password from the server is not a hash of the form pbkdf2-sha256$…	Пароль программы с сервера — не хеш вида pbkdf2-sha256$…
 MonitorSettingBad	The setting {0} cannot be «{1}».	Настройка {0} не может быть «{1}».
 MonitorSetupUnreadable	The server settings from the installer were not taken: {0}	Настройки сервера из установщика не приняты: {0}
 MonitorByInstaller	the installer	установщик
 MonitorUrlBad	«{0}» is not an address of a server: it must start with http:// or https:// (http://custos.example.lan).	«{0}» — не адрес сервера: он должен начинаться с http:// или https:// (http://custos.example.lan).
-MonitorConnectedBy	Monitoring server {0} set by {1}: registering.	Сервер мониторинга {0} задан ({1}): идёт регистрация.
-MonitorResetBy	The binding to the monitoring server was reset by {0}: the program works on its own.	Привязка к серверу мониторинга сброшена ({0}): программа работает автономно.
-MonitorNotAllowed	Only an administrator of this computer can connect it to a server or disconnect it.	Подключить компьютер к серверу или отключить от него может только администратор этого компьютера.
+MonitorConnectedBy	Control Panel address set to {0} by {1}. Registering this computer.	Задан адрес панели управления {0} ({1}). Идёт регистрация компьютера.
+MonitorResetBy	Control Panel connection reset by {0}. The program now runs independently.	Привязка к панели управления сброшена ({0}). Программа работает автономно.
+MonitorNotAllowed	Only an administrator of this computer can connect it to the Control Panel or disconnect it.	Подключить компьютер к панели управления или отключить его может только администратор этого компьютера.
 MonitorPayloadMissing	The command has no «{0}».	В команде нет «{0}».
 MonitorNothingToStop	the task was not running or queued	задание не выполнялось и не стояло в очереди
 MonitorTaskNotRunning	the task is not running	задание сейчас не выполняется
 MonitorTaskEnabled	Task «{0}» enabled by the server.	Задание «{0}» включено командой с сервера.
 MonitorTaskDisabled	Task «{0}» disabled by the server.	Задание «{0}» отключено командой с сервера.
 MonitorSecretUnreadable	The password of the account {0} cannot be decrypted with the key of this agent: {1}	Пароль учётной записи {0} не расшифровывается ключом этого агента: {1}
-MonitorTaskOverwritten	Task «{0}»: the change from the site replaced revision {1} made here ({2}); the site keeps that version.	Задание «{0}»: правка с сайта заменила версию {1}, сделанную здесь ({2}); эта версия сохранена на сайте.
-MonitorTaskCreated	Task «{0}» created from the site by {1}.	Задание «{0}» создано с сайта, автор {1}.
-MonitorTaskChanged	Task «{0}» changed from the site by {1}.	Задание «{0}» изменено с сайта, автор {1}.
-MonitorSettingsChanged	Settings changed from the site: {0}.	Настройки изменены с сайта: {0}.
+MonitorTaskOverwritten	Task «{0}»: an edit in the Control Panel replaced local revision {1} ({2}). The Control Panel retains that revision.	Задание «{0}»: правка в панели управления заменила локальную версию {1} ({2}). Эта версия сохранена в панели.
+MonitorTaskCreated	Task «{0}» created in the Control Panel by {1}.	Задание «{0}» создано в панели управления, автор {1}.
+MonitorTaskChanged	Task «{0}» changed in the Control Panel by {1}.	Задание «{0}» изменено в панели управления, автор {1}.
+MonitorSettingsChanged	Settings changed in the Control Panel: {0}.	Настройки изменены в панели управления: {0}.
 MonitorLogGone	the log of this run is no longer kept on the computer	журнал этого запуска на компьютере уже не хранится
 MonitorInventoryFailed	The list of copies in the destinations was not made: {0}	Список копий в хранилищах не составлен: {0}
 MonitorPackageBadCommand	the command has no proper version, SHA-256 or signature	в команде нет правильной версии, SHA-256 или подписи
 MonitorPackageBadSignature	the signature of the server does not match: the file is not taken	подпись сервера не сходится: файл не принят
 MonitorPackageBadHash	the SHA-256 of the downloaded file differs from the one in the command	SHA-256 скачанного файла не совпадает с указанным в команде
 MonitorDownloadFailed	the download failed: {0}	не удалось скачать: {0}
-MonitorSevenZipDownloading	Downloading 7-Zip {0} from the monitoring server…	Скачивание 7-Zip {0} с сервера мониторинга…
+MonitorSevenZipDownloading	Downloading 7-Zip {0} from the Control Panel…	Загрузка 7-Zip {0} из панели управления…
 MonitorUpdateSame	version {0} is already installed	версия {0} уже установлена
 MonitorUpdateConsole	the service runs in a console window: updates are installed only to the installed service	служба запущена в окне консоли: обновления ставятся только в установленную службу
 MonitorUpdateBusy	another update is being installed	уже устанавливается другое обновление
-MonitorUpdateDownloading	Downloading the update of CUSTOS to {0} from the monitoring server…	Скачивание обновления CUSTOS до {0} с сервера мониторинга…
+MonitorUpdateDownloading	Downloading the update to CUSTOS {0} from the Control Panel…	Загрузка обновления до CUSTOS {0} из панели управления…
 MonitorUpdateWaiting	The update to {0} is checked; it is installed when the task in progress ends.	Обновление до {0} проверено; оно установится, когда закончится текущее задание.
 MonitorUpdateRestoreRunning	a restore is running; the update can be sent again when it is over	идёт восстановление; обновление можно отправить ещё раз, когда оно закончится
 MonitorUpdateInstalling	Installing the update from {0} to {1}: the service stops for a minute and starts again.	Установка обновления с {0} до {1}: служба остановится на минуту и запустится снова.
@@ -597,7 +653,7 @@ ProgramVerified	{0}: SHA-256 matches the release on GitHub.	{0}: SHA-256 сов�
 ProgramUpdateBy	Update to CUSTOS {0} from GitHub started ({1}).	Запущено обновление до CUSTOS {0} с GitHub ({1}).
 ProgramUpdateStarted	CUSTOS {0} is being installed. The service restarts in about a minute; the window connects again by itself.	Устанавливается CUSTOS {0}. Примерно через минуту служба перезапустится, окно подключится само.
 ProgramNotAllowed	Only administrators may update CUSTOS.	Обновлять CUSTOS могут только администраторы.
-ProgramManagedBySite	This computer is connected to a monitoring site: new versions of CUSTOS come from the site.	Компьютер подключён к сайту мониторинга: новые версии CUSTOS приходят с сайта.
+ProgramManagedBySite	This computer receives CUSTOS updates through the Control Panel.	Этот компьютер получает обновления через Панель управления CUSTOS.
 ProgramManagedByPackage	Update CUSTOS using the system package manager.	Обновляйте CUSTOS через пакетный менеджер системы.
 ProgramUpdateChannelChanged	The update channel changed. Check for updates again.	Канал обновлений изменился. Проверьте наличие обновлений ещё раз.
 ProgramInvalidUpdateChannel	The stable and preview channels are available for a standalone agent.	Каналы stable и preview доступны для автономной службы.
@@ -674,7 +730,7 @@ MonitorPackageNotLegacy	This package is for Windows 10 and later; CUSTOS for Win
 MonitorPackageLegacy	This package is CUSTOS for Windows 7 and 8.1; this computer runs the edition for Windows 10 and later.	Это пакет CUSTOS для Windows 7 и 8.1, а на этом компьютере версия для Windows 10 и новее.
 MonitorPackageNotMac	This package is not CUSTOS for macOS; a Mac installs only its own packages (custos-macos-….zip).	Это не пакет CUSTOS для macOS, а Mac ставит только свои пакеты (custos-macos-….zip).
 MonitorPackageMac	This package is CUSTOS for macOS; it is not installed on Windows.	Это пакет CUSTOS для macOS, на Windows он не ставится.
-SevenZipRemoteNotInLegacy	CUSTOS for Windows 7 and 8.1 does not take 7-Zip from the site (the site keeps the 64-bit 7-Zip). Update 7z.dll with the button in the CUSTOS settings.	CUSTOS для Windows 7 и 8.1 не берёт 7-Zip с сайта (на сайте 64-битный 7-Zip). Обновите 7z.dll кнопкой в настройках CUSTOS.
+SevenZipRemoteNotInLegacy	CUSTOS for Windows 7 and 8.1 cannot use the 64-bit 7-Zip available in the Control Panel. Update 7z.dll in the CUSTOS settings.	Для Windows 7 и 8.1 не подходит 64-битная версия 7-Zip из панели управления. Обновите 7z.dll кнопкой в настройках CUSTOS.
 SevenZipNot32Bit	{0} is not a 32-bit 7z.dll. CUSTOS for Windows 7 and 8.1 needs 7z.dll from the 32-bit 7-Zip (7zXXXX.exe, without -x64).	{0} — не 32-битный 7z.dll. CUSTOS для Windows 7 и 8.1 нужен 7z.dll из 32-битного 7-Zip (7zXXXX.exe, без -x64).
 SevenZipMissingLegacy	7z.dll was not found: {0}. Tasks with 7z cannot run; reinstall CUSTOS or put 7z.dll from 32-bit 7-Zip there.	Не найден 7z.dll: {0}. Задания с 7z выполнить нельзя; переустановите CUSTOS или положите туда 7z.dll из 32-битного 7-Zip.
 
@@ -745,3 +801,41 @@ SourceMountStateInvalid	The list of source volumes from the previous backup is u
 PathMountMissing	The expected filesystem is not mounted at “{0}”.	Ожидаемая файловая система не смонтирована в «{0}».
 FullBecauseUnixNames	A full backup starts a new chain to preserve the original Unix paths.	Полная копия начнёт новую цепочку, чтобы сохранить исходные имена и пути Unix.
 CopyPathArchiveCannotRepresent	The ZIP/7z archive cannot preserve this Unix path: {0}. Choose a plain file backup or rename the source entry.	Архив ZIP/7z не может сохранить этот путь Unix: {0}. Выберите копирование отдельных файлов или переименуйте объект источника.
+DbNativeBadHost	Use a TCP host name or IP address and a port from 1 to 65535.	Укажите имя узла или IP-адрес и TCP-порт от 1 до 65535.
+DbNativeBadName	The database or schema name is missing or unsupported.	Имя базы или схемы не указано либо не поддерживается.
+DbNativeBadResponse	{0} did not confirm successful completion. Check permissions, the database and the staging directory.	Программа {0} не подтвердила успешное завершение. Проверьте права, базу и промежуточную папку.
+DbOracleAccount	Oracle requires an ordinary user name and a non-empty password without double quotes or control characters.	Для Oracle укажите обычное имя пользователя и непустой пароль без двойных кавычек и управляющих символов.
+DbOracleService	Enter the Oracle service name and an unquoted DIRECTORY object name.	Введите имя службы Oracle и имя объекта DIRECTORY без кавычек.
+DbOracleDirectory	The Oracle DIRECTORY object must point to the same absolute path as the local staging folder. Check the path and access rights.	Объект DIRECTORY в Oracle и локальная промежуточная папка должны иметь одинаковый абсолютный путь. Проверьте путь и права доступа.
+DbOracleStop	Could not confirm cancellation of Oracle Data Pump job {0}. Check its status and the staging folder.	Не удалось подтвердить остановку задания Oracle Data Pump {0}. Проверьте его состояние и промежуточную папку.
+DbFirebirdSource	Specify a Firebird alias or an absolute path on the database server.	Укажите псевдоним Firebird или абсолютный путь на сервере базы данных.
+DbMongoInvalidName	Select a valid MongoDB database name.	Выберите допустимое имя базы MongoDB.
+DbMongoArchiveInvalid	The MongoDB archive is incomplete or has no collections. Check that the selected database still exists.	Архив MongoDB неполный или не содержит коллекций. Проверьте, что выбранная база ещё существует.
+DbFirebirdBackupInvalid	Firebird did not create a valid gbak backup file.	Firebird не создал корректный файл резервной копии gbak.
+DbStageDirectory	Choose an existing, dedicated staging folder that the server and CUSTOS can both access at the same absolute path.	Укажите существующую отдельную промежуточную папку, доступную серверу и CUSTOS по одному абсолютному пути.
+DbStageFailed	Could not create or read the database backup file in {0}. Check permissions and available space.	Не удалось создать или прочитать файл копии базы данных в папке {0}. Проверьте права и свободное место.
+DbStageCleanup	Could not remove a temporary database backup. Check {0}.	Не удалось удалить временный файл копии базы данных. Проверьте папку {0}.
+DbOutputInvalid	The database backup is empty, incomplete or has changed.	Копия базы данных пуста, неполна или изменилась.
+DbSqliteSource	Choose an existing local SQLite database file with an absolute path.	Укажите абсолютный путь к существующему локальному файлу базы SQLite.
+DbSqliteFailed	SQLite error {0}. Check file access, locks, integrity and available space.	Ошибка SQLite {0}. Проверьте доступ к файлу, блокировки, целостность базы и свободное место.
+DbSingleSource	Specify one file or alias without a list of databases or exceptions.	Укажите один файл или псевдоним без списка баз и исключений.
+DbNoVisible	No user databases or schemas selected for backup. Check permissions and exclusions.	Для копирования не выбрано ни одной пользовательской базы или схемы. Проверьте права и исключения.
+ReadmeBinary	Restore these files into an isolated location first. Check the restored data before using it. CUSTOS does not automatically import data, users or server settings.	Сначала восстановите файлы в изолированном окружении и проверьте данные. CUSTOS не выполняет автоматический импорт данных, пользователей и настроек сервера.
+ReadmeSqlite	Open the copy with SQLite in a new directory without old WAL or SHM files. Run PRAGMA integrity_check.	Откройте копию через SQLite в отдельной папке без старых файлов WAL и SHM. Выполните PRAGMA integrity_check.
+ReadmeSqlServer	Use RESTORE VERIFYONLY and RESTORE DATABASE with new database and file names. Encrypted databases also require the original certificate and key.	Используйте RESTORE VERIFYONLY и RESTORE DATABASE с новыми именами базы и файлов. Для зашифрованных баз также нужны исходные сертификат и ключ.
+ReadmeOracle	Use Oracle Data Pump (impdp) with a DIRECTORY object. This is a schema export and does not include the entire server.	Используйте Oracle Data Pump (impdp) с объектом DIRECTORY. Экспорт содержит схему. Для восстановления всего сервера потребуются дополнительные данные.
+ReadmeMongo	Use mongorestore --archive=<file> on an isolated instance. Each database was exported independently, without an oplog.	Используйте mongorestore --archive=<файл> на отдельном экземпляре. Каждая база экспортирована независимо, без oplog.
+ReadmeFirebird	Use gbak -create with a new database path.	Используйте gbak -create с путём к новой базе.
+RemoteDbListFailed	Could not verify the full list of databases. Check the database service and the read permissions of custos-helper.	Не удалось проверить полный список баз. Проверьте работу СУБД и права доступа custos-helper.
+RemoteDbListPartial	custos-helper skipped unsupported database names. To back up specific databases, choose «Selected databases» and check the selection. For a full backup, resolve the unsupported names first.	custos-helper пропустил базы с неподдерживаемыми именами. Чтобы копировать отдельные базы, выберите «Выбранные базы» и проверьте список. Для копирования всех баз сначала устраните проблему с именами.
+RemoteDbNamesSkipped	{0} · custos-helper skipped unsupported database names. Only the selected databases will be copied.	{0} · custos-helper пропустил базы с неподдерживаемыми именами. В копию войдут только выбранные базы.
+RemoteDbSelectionMissing	Some selected databases are missing from the server list. Check the selection and access permissions.	Не все выбранные базы найдены на сервере. Проверьте выбор баз и права доступа.
+RemoteDbListDisappeared	{0} · No databases remain to back up, although the previous backup included databases. Check access and exclusions.	{0} · В предыдущей копии были базы, а сейчас список для копирования пуст. Проверьте доступ и исключения.
+RemoteDbDumpFailed	custos-helper could not confirm a complete database export. Check the database tools and permissions on the server.	custos-helper не подтвердил полноту выгрузки. Проверьте утилиты СУБД и права доступа на сервере.
+
+# Linux agent. Approved local database jobs.
+WorkspaceDbProtected	This database task requires a new plan in the Control Panel. It cannot be imported or exported.	Для этого задания с базами данных нужен новый план в панели управления. Импорт и экспорт недоступны.
+WorkspaceDbPermission	The approved database plan or the machine permission is no longer valid. Check the connection and approve a new plan.	План копирования баз или разрешение на машине изменились. Проверьте подключение и подтвердите новый план.
+WorkspaceDbSource	Could not confirm the selected databases. Check the instance, its local access and the export tools.	Не удалось подтвердить выбранные базы. Проверьте экземпляр, локальный доступ и программы выгрузки.
+WorkspaceDbStorage	Could not confirm the storage folder or volume. Check the mount and the allowed destinations.	Не удалось подтвердить папку или том. Проверьте подключение диска и разрешённые назначения.
+WorkspaceDbFailed	Could not verify the entire backup. Check the database and destination results, then the agent log.	Не удалось проверить всю копию. Сверьте результаты по базам и назначениям, затем журнал агента.

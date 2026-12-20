@@ -471,7 +471,7 @@
     <value>manually, {0}</value>
   </data>
   <data name="TriggerRemote" xml:space="preserve">
-    <value>by the monitoring server</value>
+    <value>from the Control Panel</value>
   </data>
   <data name="ConfigTaskExists" xml:space="preserve">
     <value>A task with this id already exists: «{0}».</value>
@@ -1233,6 +1233,180 @@ Load a database into an empty one: tables already there get in the way.</value>
   <data name="RemoteConnectionLost" xml:space="preserve">
     <value>The connection to the server broke: {0}</value>
   </data>
+  <data name="SnapshotIsolation" xml:space="preserve">
+    <value>The isolated archive reader is unavailable or stopped responding. No new backup was accepted.</value>
+  </data>
+  <data name="HelperRegistryFull" xml:space="preserve">
+    <value>The connection list is full. Revoke unused permissions before creating a new one.</value>
+  </data>
+  <data name="HelperPlanExpired" xml:space="preserve">
+    <value>The permission or task has changed, or the confirmation expired. Check the plan again.</value>
+  </data>
+  <data name="HelperBusy" xml:space="preserve">
+    <value>The task is running or already queued.</value>
+  </data>
+  <data name="HelperParameters" xml:space="preserve">
+    <value>Check the folder, release, signing key fingerprint, snapshot reserve and timeout.</value>
+  </data>
+  <data name="HelperNoReview" xml:space="preserve">
+    <value>There are no pending changes to review. After a restart, run the task again to compare the data.</value>
+  </data>
+  <data name="HelperRevoked" xml:space="preserve">
+    <value>The connection was revoked on this computer. Remove its public key separately on the source server.</value>
+  </data>
+  <data name="HelperLocalOnly" xml:space="preserve">
+    <value>Helper 2.0 tasks and keys belong to this computer. Select other tasks for transfer and set up Helper again on the new computer.</value>
+  </data>
+  <data name="HelperCheckConnection" xml:space="preserve">
+    <value>To test the Helper 2.0 connection, open the source in the task editor.</value>
+  </data>
+  <data name="HelperCheckLog" xml:space="preserve">
+    <value>Check the run log on the computer that ran the backup.</value>
+  </data>
+  <data name="SnapshotReviewRequired" xml:space="preserve">
+    <value>The source has changed substantially. Review and approve the changes on the receiving computer before retrying.</value>
+  </data>
+  <data name="SnapshotReviewChanged" xml:space="preserve">
+    <value>The previous approval is no longer valid. Review the current changes on the receiving computer.</value>
+  </data>
+  <data name="SnapshotReplayFailed" xml:space="preserve">
+    <value>Cannot verify the stored snapshot data. Check the backup and the isolated archive reader.</value>
+  </data>
+  <data name="SnapshotHistory" xml:space="preserve">
+    <value>Cannot verify the previous snapshot backup. Check that the last set is available.</value>
+  </data>
+  <data name="SnapshotConnect" xml:space="preserve">
+    <value>Could not connect to Helper. Check the SSH connection and key permissions.</value>
+  </data>
+  <data name="SnapshotHostKey" xml:space="preserve">
+    <value>The SSH host key differs from the approved key. The snapshot was not requested.</value>
+  </data>
+  <data name="SnapshotRequired" xml:space="preserve">
+    <value>This task requires a separate approval for an SSH snapshot. Check the task, key and permissions.</value>
+  </data>
+  <data name="SnapshotStarted" xml:space="preserve">
+    <value>Requesting a read-only snapshot over SSH.</value>
+  </data>
+  <data name="SnapshotReceived" xml:space="preserve">
+    <value>Received the files from the snapshot. Helper confirmed its release.</value>
+  </data>
+  <data name="SnapshotInspectionRefused" xml:space="preserve">
+    <value>The server refused the WordPress check. Verify the SSH key and update Helper and its launcher.</value>
+  </data>
+  <data name="SnapshotInspectionDatabase" xml:space="preserve">
+    <value>Helper could not verify the approved local database. No export was requested.</value>
+  </data>
+  <data name="SnapshotRefused" xml:space="preserve">
+    <value>The server refused the snapshot operation. Check the SSH key and Helper version.</value>
+  </data>
+  <data name="SnapshotPolicy" xml:space="preserve">
+    <value>The server could not verify the permission for this key. Check its local policy.</value>
+  </data>
+  <data name="SnapshotChanged" xml:space="preserve">
+    <value>The source folder or volume has changed. Check the mount and the approved source.</value>
+  </data>
+  <data name="SnapshotUnsupported" xml:space="preserve">
+    <value>This layout does not support the requested snapshot. Live files were not read.</value>
+  </data>
+  <data name="SnapshotNoSpace" xml:space="preserve">
+    <value>Insufficient free space in the source LVM volume group for the snapshot. Check the reserved size and free extents.</value>
+  </data>
+  <data name="SnapshotNativeNoSpace" xml:space="preserve">
+    <value>The source has insufficient space for a snapshot. Check free space and quotas.</value>
+  </data>
+  <data name="SnapshotCreation" xml:space="preserve">
+    <value>The server could not create or access the snapshot. Check the source volume and permissions.</value>
+  </data>
+  <data name="SnapshotLvmLost" xml:space="preserve">
+    <value>The snapshot became unavailable. Check available space and the source volume.</value>
+  </data>
+  <data name="SnapshotCleanup" xml:space="preserve">
+    <value>The server could not confirm snapshot cleanup. Check its temporary snapshots before retrying.</value>
+  </data>
+  <data name="SnapshotRead" xml:space="preserve">
+    <value>The server could not finish reading the snapshot. Check access to the files and GNU tar.</value>
+  </data>
+  <data name="SnapshotInterrupted" xml:space="preserve">
+    <value>The server interrupted the snapshot operation.</value>
+  </data>
+  <data name="SnapshotTransfer" xml:space="preserve">
+    <value>The helper could not complete the transfer. Check the SSH connection.</value>
+  </data>
+  <data name="SnapshotTimeout" xml:space="preserve">
+    <value>The server time limit for the snapshot expired. Check the transfer speed and the allowed duration.</value>
+  </data>
+  <data name="SnapshotUnsafe" xml:space="preserve">
+    <value>The server did not start Helper with the required permissions and mount isolation.</value>
+  </data>
+  <data name="SnapshotMixedVolumes" xml:space="preserve">
+    <value>The source folders span several volumes. Choose folders on one volume or create separate tasks.</value>
+  </data>
+  <data name="SnapshotDatabaseFailed" xml:space="preserve">
+    <value>A selected database could not be exported and verified by Helper. No new backup set was published.</value>
+  </data>
+  <data name="SnapshotSqliteSidecar" xml:space="preserve">
+    <value>SQLite journal or WAL files already exist at the destination. Restore into an empty folder to avoid mixing versions.</value>
+  </data>
+  <data name="HelperDestinationFull" xml:space="preserve">
+    <value>One of the backup destinations has insufficient space. Check its free space before the next run.</value>
+  </data>
+  <data name="SnapshotSqliteNoSpace" xml:space="preserve">
+    <value>Helper needs more temporary space under /var/tmp on the source to prepare SQLite. The new set was discarded.</value>
+  </data>
+  <data name="SnapshotSqliteUnavailable" xml:space="preserve">
+    <value>The source cannot start the isolated SQLite worker. Check Python 3, sqlite3, ctypes and libseccomp on the source.</value>
+  </data>
+  <data name="SnapshotSqliteFailed" xml:space="preserve">
+    <value>Helper could not obtain a verified SQLite copy from the file snapshot. The new set was discarded. Check the source database and its journal.</value>
+  </data>
+  <data name="SnapshotSqliteInterval" xml:space="preserve">
+    <value>SQLite and the folder contents came from a single filesystem snapshot. Receiver interval in UTC {0}.</value>
+  </data>
+  <data name="SnapshotReadmeSqlite" xml:space="preserve">
+    <value>The .sqlite files include committed changes from WAL. The original databases and their sidecars were excluded from the tar files. Open each copy in an empty, isolated folder. Do not mix it with older WAL, SHM or journal files.</value>
+  </data>
+  <data name="SnapshotIntervals" xml:space="preserve">
+    <value>Receiver times in UTC. File snapshot and transfer {0}. Database exports {1}. They have independent consistency points.</value>
+  </data>
+  <data name="SnapshotUnconfirmed" xml:space="preserve">
+    <value>SSH transfer ended without confirmation. Snapshot cleanup is unknown.</value>
+  </data>
+  <data name="SnapshotDeadline" xml:space="preserve">
+    <value>The receiving client timed out. Snapshot cleanup is unknown.</value>
+  </data>
+  <data name="SnapshotLimit" xml:space="preserve">
+    <value>The data exceeded the limit approved on the receiving computer.</value>
+  </data>
+  <data name="SnapshotInvalid" xml:space="preserve">
+    <value>The client could not verify the snapshot data or the final receipt. No new backup was accepted.</value>
+  </data>
+  <data name="SnapshotReadmeRoots" xml:space="preserve">
+    <value>Folders on the source server</value>
+  </data>
+  <data name="SnapshotReadmeMasks" xml:space="preserve">
+    <value>Excluded paths and patterns</value>
+  </data>
+  <data name="SnapshotReadmeSql" xml:space="preserve">
+    <value>SQL files contain data and executable statements. Inspect them before importing into an isolated test instance. Accounts and global privileges are not included.</value>
+  </data>
+  <data name="SnapshotReadme" xml:space="preserve">
+    <value>Files are relative to the source mount {0}. Inspect the archive in an empty, isolated folder before restoring. This file snapshot does not confirm application or database consistency.</value>
+  </data>
+  <data name="RemoteSourceInvalid" xml:space="preserve">
+    <value>The SSH source returned an invalid folder or database list. Check the helper configuration.</value>
+  </data>
+  <data name="RemoteSourceMismatch" xml:space="preserve">
+    <value>The folders or database engines on the SSH server differ from the task. Check the connection and permissions.</value>
+  </data>
+  <data name="RemoteListingIncomplete" xml:space="preserve">
+    <value>The SSH file list may be incomplete. Check the source folders, mounts and read permissions.</value>
+  </data>
+  <data name="RemoteRootEmptied" xml:space="preserve">
+    <value>No files remain in {0} on the SSH server. Check that the volume is mounted. Earlier copies have been kept.</value>
+  </data>
+  <data name="RemoteFilesMismatch" xml:space="preserve">
+    <value>The SSH archive differs from the file list. Check for changes to the source during copying and try again.</value>
+  </data>
   <data name="RemoteNoRoots" xml:space="preserve">
     <value>Add at least one folder to take.</value>
   </data>
@@ -1353,20 +1527,11 @@ Load a database into an empty one: tables already there get in the way.</value>
   <data name="RemoteTarFailed" xml:space="preserve">
     <value>Files of the server: {0}</value>
   </data>
-  <data name="RemoteHelperSays" xml:space="preserve">
-    <value>custos-helper: {0}</value>
-  </data>
-  <data name="RemoteMoreLines" xml:space="preserve">
-    <value>… and {0} more lines</value>
-  </data>
   <data name="RemoteTarWarning" xml:space="preserve">
     <value>Some files changed or disappeared while they were read.</value>
   </data>
   <data name="RemoteTarWritten" xml:space="preserve">
     <value>Files of the server taken: {0} files and {1} folders and links ({2})</value>
-  </data>
-  <data name="RemoteSetKeptNotCommitted" xml:space="preserve">
-    <value>custos-helper reported an error. The set is kept but marked as failed; old sets were not deleted, the next run takes the changes again.</value>
   </data>
   <data name="RestoreRemoteNeedsFolder" xml:space="preserve">
     <value>A copy of a Linux server is restored only into a folder of this computer: choose one.</value>
@@ -1442,7 +1607,7 @@ is missing on the new server gets the number of the old one. To see what a tar h
     <value>The server did not finish answering in {0} minutes.</value>
   </data>
   <data name="MonitorCodeBad" xml:space="preserve">
-    <value>The registration code must start with a key of {0} letters and digits (as on the site: K7QHM-2XARV-…).</value>
+    <value>The registration code must start with a key of {0} letters and digits (as in the Control Panel: K7QHM-2XARV-…).</value>
   </data>
   <data name="MonitorCodeBadFingerprint" xml:space="preserve">
     <value>After «#» the code must have the fingerprint of the server key: 16 characters 0–9 and A–F (3F2A-91C0-77DE-0B14).</value>
@@ -1466,7 +1631,7 @@ is missing on the new server gets the number of the old one. To see what a tar h
     <value>the file is larger than {0} MB</value>
   </data>
   <data name="MonitorKeyRejected" xml:space="preserve">
-    <value>The server did not accept the registration key. Check the code on the site (Settings → Agents) and enter it again.</value>
+    <value>The server rejected the registration key. Check the code in the Control Panel under Connect → Desktop client and enter it again.</value>
   </data>
   <data name="MonitorCheckMac" xml:space="preserve">
     <value>the answer is not confirmed by the registration key</value>
@@ -1499,7 +1664,7 @@ is missing on the new server gets the number of the old one. To see what a tar h
     <value>The server approved this computer: reports and commands go now.</value>
   </data>
   <data name="MonitorLogTooLarge" xml:space="preserve">
-    <value>The server did not take the whole log of a run (too large): the report goes without it; the log can be requested from the site later.</value>
+    <value>The run log was too large for the server to accept. The report will be sent without it. You can request the log later in the Control Panel.</value>
   </data>
   <data name="MonitorLogTooLargeProxy" xml:space="preserve">
     <value>The web server did not take the whole log of a run (413 without a signature): the report goes without it. Check client_max_body_size in nginx (at least 10m).</value>
@@ -1523,10 +1688,10 @@ is missing on the new server gets the number of the old one. To see what a tar h
     <value>Command of the server {0}: {1} ({2}).</value>
   </data>
   <data name="MonitorNotConnected" xml:space="preserve">
-    <value>The computer is not connected to a monitoring server.</value>
+    <value>This computer is not connected to the CUSTOS Control Panel.</value>
   </data>
   <data name="MonitorUnknownAgent" xml:space="preserve">
-    <value>The server does not know this computer (it was deleted on the site?): registering again with the stored code.</value>
+    <value>The server does not recognize this computer. It may have been removed from the Control Panel. Registering again with the saved code.</value>
   </data>
   <data name="MonitorRateLimited" xml:space="preserve">
     <value>The server asked to wait {0} s before the next request.</value>
@@ -1535,10 +1700,10 @@ is missing on the new server gets the number of the old one. To see what a tar h
     <value>the clock of this computer differs from the server by more than 5 minutes (server time {0}). Set the time right (Windows time synchronization).</value>
   </data>
   <data name="MonitorConnectionLost" xml:space="preserve">
-    <value>No connection to the monitoring server {0} for {1} min: {2}. The reports wait on this computer and will be sent later.</value>
+    <value>No connection to the Control Panel at {0} for {1} min. Reason: {2}. Reports are saved on this computer and will be sent later.</value>
   </data>
   <data name="MonitorConnectionRestored" xml:space="preserve">
-    <value>The connection to the monitoring server {0} is back after {1} min.</value>
+    <value>Connection to the Control Panel at {0} restored after {1} min.</value>
   </data>
   <data name="MonitorReportDropped" xml:space="preserve">
     <value>The server refused the report {0}: {1}. It is not sent again.</value>
@@ -1547,13 +1712,13 @@ is missing on the new server gets the number of the old one. To see what a tar h
     <value>{0}: {1}</value>
   </data>
   <data name="MonitorStateOff" xml:space="preserve">
-    <value>Not connected to a monitoring server.</value>
+    <value>Not connected to the Control Panel.</value>
   </data>
   <data name="MonitorStateNoCode" xml:space="preserve">
     <value>The server address is set, but there is no registration code: paste the connection line in the settings.</value>
   </data>
   <data name="MonitorStateConnecting" xml:space="preserve">
-    <value>Connecting to the monitoring server…</value>
+    <value>Connecting to the Control Panel…</value>
   </data>
   <data name="MonitorStateKeyRejected" xml:space="preserve">
     <value>The registration key was not accepted</value>
@@ -1562,22 +1727,22 @@ is missing on the new server gets the number of the old one. To see what a tar h
     <value>The answer of the server failed a check</value>
   </data>
   <data name="MonitorStatePending" xml:space="preserve">
-    <value>The computer is registered and waits for approval on the site.</value>
+    <value>This computer is registered and awaiting approval in the Control Panel.</value>
   </data>
   <data name="MonitorStateApproved" xml:space="preserve">
-    <value>Connected to the monitoring server.</value>
+    <value>Connected to the Control Panel.</value>
   </data>
   <data name="MonitorStateDisabled" xml:space="preserve">
-    <value>The computer is disabled on the site: it works on its own and only checks in now and then.</value>
+    <value>This computer is disabled in the Control Panel. It works independently and checks in occasionally.</value>
   </data>
   <data name="MonitorStateForbidden" xml:space="preserve">
-    <value>The server does not take agents from the address of this computer (Settings → Security on the site)</value>
+    <value>The server does not accept agents from this address. Check Settings → Security in the Control Panel</value>
   </data>
   <data name="MonitorStateClockSkew" xml:space="preserve">
     <value>The clocks differ</value>
   </data>
   <data name="MonitorStateOffline" xml:space="preserve">
-    <value>No connection to the monitoring server</value>
+    <value>No connection to the Control Panel</value>
   </data>
   <data name="MonitorTaskNotObject" xml:space="preserve">
     <value>The task of the command is not an object.</value>
@@ -1593,6 +1758,9 @@ is missing on the new server gets the number of the old one. To see what a tar h
   </data>
   <data name="MonitorSettingsNotObject" xml:space="preserve">
     <value>The settings of the command are not an object.</value>
+  </data>
+  <data name="MonitorSettingsStale" xml:space="preserve">
+    <value>The agent configuration changed. Reload the settings and try again.</value>
   </data>
   <data name="MonitorSettingsUnreadable" xml:space="preserve">
     <value>The settings of the command cannot be read: {0}</value>
@@ -1613,13 +1781,13 @@ is missing on the new server gets the number of the old one. To see what a tar h
     <value>«{0}» is not an address of a server: it must start with http:// or https:// (http://custos.example.lan).</value>
   </data>
   <data name="MonitorConnectedBy" xml:space="preserve">
-    <value>Monitoring server {0} set by {1}: registering.</value>
+    <value>Control Panel address set to {0} by {1}. Registering this computer.</value>
   </data>
   <data name="MonitorResetBy" xml:space="preserve">
-    <value>The binding to the monitoring server was reset by {0}: the program works on its own.</value>
+    <value>Control Panel connection reset by {0}. The program now runs independently.</value>
   </data>
   <data name="MonitorNotAllowed" xml:space="preserve">
-    <value>Only an administrator of this computer can connect it to a server or disconnect it.</value>
+    <value>Only an administrator of this computer can connect it to the Control Panel or disconnect it.</value>
   </data>
   <data name="MonitorPayloadMissing" xml:space="preserve">
     <value>The command has no «{0}».</value>
@@ -1640,16 +1808,16 @@ is missing on the new server gets the number of the old one. To see what a tar h
     <value>The password of the account {0} cannot be decrypted with the key of this agent: {1}</value>
   </data>
   <data name="MonitorTaskOverwritten" xml:space="preserve">
-    <value>Task «{0}»: the change from the site replaced revision {1} made here ({2}); the site keeps that version.</value>
+    <value>Task «{0}»: an edit in the Control Panel replaced local revision {1} ({2}). The Control Panel retains that revision.</value>
   </data>
   <data name="MonitorTaskCreated" xml:space="preserve">
-    <value>Task «{0}» created from the site by {1}.</value>
+    <value>Task «{0}» created in the Control Panel by {1}.</value>
   </data>
   <data name="MonitorTaskChanged" xml:space="preserve">
-    <value>Task «{0}» changed from the site by {1}.</value>
+    <value>Task «{0}» changed in the Control Panel by {1}.</value>
   </data>
   <data name="MonitorSettingsChanged" xml:space="preserve">
-    <value>Settings changed from the site: {0}.</value>
+    <value>Settings changed in the Control Panel: {0}.</value>
   </data>
   <data name="MonitorLogGone" xml:space="preserve">
     <value>the log of this run is no longer kept on the computer</value>
@@ -1670,7 +1838,7 @@ is missing on the new server gets the number of the old one. To see what a tar h
     <value>the download failed: {0}</value>
   </data>
   <data name="MonitorSevenZipDownloading" xml:space="preserve">
-    <value>Downloading 7-Zip {0} from the monitoring server…</value>
+    <value>Downloading 7-Zip {0} from the Control Panel…</value>
   </data>
   <data name="MonitorUpdateSame" xml:space="preserve">
     <value>version {0} is already installed</value>
@@ -1682,7 +1850,7 @@ is missing on the new server gets the number of the old one. To see what a tar h
     <value>another update is being installed</value>
   </data>
   <data name="MonitorUpdateDownloading" xml:space="preserve">
-    <value>Downloading the update of CUSTOS to {0} from the monitoring server…</value>
+    <value>Downloading the update to CUSTOS {0} from the Control Panel…</value>
   </data>
   <data name="MonitorUpdateWaiting" xml:space="preserve">
     <value>The update to {0} is checked; it is installed when the task in progress ends.</value>
@@ -1772,7 +1940,7 @@ is missing on the new server gets the number of the old one. To see what a tar h
     <value>Only administrators may update CUSTOS.</value>
   </data>
   <data name="ProgramManagedBySite" xml:space="preserve">
-    <value>This computer is connected to a monitoring site: new versions of CUSTOS come from the site.</value>
+    <value>This computer receives CUSTOS updates through the Control Panel.</value>
   </data>
   <data name="ProgramManagedByPackage" xml:space="preserve">
     <value>Update CUSTOS using the system package manager.</value>
@@ -1991,7 +2159,7 @@ is missing on the new server gets the number of the old one. To see what a tar h
     <value>This package is CUSTOS for macOS; it is not installed on Windows.</value>
   </data>
   <data name="SevenZipRemoteNotInLegacy" xml:space="preserve">
-    <value>CUSTOS for Windows 7 and 8.1 does not take 7-Zip from the site (the site keeps the 64-bit 7-Zip). Update 7z.dll with the button in the CUSTOS settings.</value>
+    <value>CUSTOS for Windows 7 and 8.1 cannot use the 64-bit 7-Zip available in the Control Panel. Update 7z.dll in the CUSTOS settings.</value>
   </data>
   <data name="SevenZipNot32Bit" xml:space="preserve">
     <value>{0} is not a 32-bit 7z.dll. CUSTOS for Windows 7 and 8.1 needs 7z.dll from the 32-bit 7-Zip (7zXXXX.exe, without -x64).</value>
@@ -2196,5 +2364,113 @@ is missing on the new server gets the number of the old one. To see what a tar h
   </data>
   <data name="CopyPathArchiveCannotRepresent" xml:space="preserve">
     <value>The ZIP/7z archive cannot preserve this Unix path: {0}. Choose a plain file backup or rename the source entry.</value>
+  </data>
+  <data name="DbNativeBadHost" xml:space="preserve">
+    <value>Use a TCP host name or IP address and a port from 1 to 65535.</value>
+  </data>
+  <data name="DbNativeBadName" xml:space="preserve">
+    <value>The database or schema name is missing or unsupported.</value>
+  </data>
+  <data name="DbNativeBadResponse" xml:space="preserve">
+    <value>{0} did not confirm successful completion. Check permissions, the database and the staging directory.</value>
+  </data>
+  <data name="DbOracleAccount" xml:space="preserve">
+    <value>Oracle requires an ordinary user name and a non-empty password without double quotes or control characters.</value>
+  </data>
+  <data name="DbOracleService" xml:space="preserve">
+    <value>Enter the Oracle service name and an unquoted DIRECTORY object name.</value>
+  </data>
+  <data name="DbOracleDirectory" xml:space="preserve">
+    <value>The Oracle DIRECTORY object must point to the same absolute path as the local staging folder. Check the path and access rights.</value>
+  </data>
+  <data name="DbOracleStop" xml:space="preserve">
+    <value>Could not confirm cancellation of Oracle Data Pump job {0}. Check its status and the staging folder.</value>
+  </data>
+  <data name="DbFirebirdSource" xml:space="preserve">
+    <value>Specify a Firebird alias or an absolute path on the database server.</value>
+  </data>
+  <data name="DbMongoInvalidName" xml:space="preserve">
+    <value>Select a valid MongoDB database name.</value>
+  </data>
+  <data name="DbMongoArchiveInvalid" xml:space="preserve">
+    <value>The MongoDB archive is incomplete or has no collections. Check that the selected database still exists.</value>
+  </data>
+  <data name="DbFirebirdBackupInvalid" xml:space="preserve">
+    <value>Firebird did not create a valid gbak backup file.</value>
+  </data>
+  <data name="DbStageDirectory" xml:space="preserve">
+    <value>Choose an existing, dedicated staging folder that the server and CUSTOS can both access at the same absolute path.</value>
+  </data>
+  <data name="DbStageFailed" xml:space="preserve">
+    <value>Could not create or read the database backup file in {0}. Check permissions and available space.</value>
+  </data>
+  <data name="DbStageCleanup" xml:space="preserve">
+    <value>Could not remove a temporary database backup. Check {0}.</value>
+  </data>
+  <data name="DbOutputInvalid" xml:space="preserve">
+    <value>The database backup is empty, incomplete or has changed.</value>
+  </data>
+  <data name="DbSqliteSource" xml:space="preserve">
+    <value>Choose an existing local SQLite database file with an absolute path.</value>
+  </data>
+  <data name="DbSqliteFailed" xml:space="preserve">
+    <value>SQLite error {0}. Check file access, locks, integrity and available space.</value>
+  </data>
+  <data name="DbSingleSource" xml:space="preserve">
+    <value>Specify one file or alias without a list of databases or exceptions.</value>
+  </data>
+  <data name="DbNoVisible" xml:space="preserve">
+    <value>No user databases or schemas selected for backup. Check permissions and exclusions.</value>
+  </data>
+  <data name="ReadmeBinary" xml:space="preserve">
+    <value>Restore these files into an isolated location first. Check the restored data before using it. CUSTOS does not automatically import data, users or server settings.</value>
+  </data>
+  <data name="ReadmeSqlite" xml:space="preserve">
+    <value>Open the copy with SQLite in a new directory without old WAL or SHM files. Run PRAGMA integrity_check.</value>
+  </data>
+  <data name="ReadmeSqlServer" xml:space="preserve">
+    <value>Use RESTORE VERIFYONLY and RESTORE DATABASE with new database and file names. Encrypted databases also require the original certificate and key.</value>
+  </data>
+  <data name="ReadmeOracle" xml:space="preserve">
+    <value>Use Oracle Data Pump (impdp) with a DIRECTORY object. This is a schema export and does not include the entire server.</value>
+  </data>
+  <data name="ReadmeMongo" xml:space="preserve">
+    <value>Use mongorestore --archive=&lt;file&gt; on an isolated instance. Each database was exported independently, without an oplog.</value>
+  </data>
+  <data name="ReadmeFirebird" xml:space="preserve">
+    <value>Use gbak -create with a new database path.</value>
+  </data>
+  <data name="RemoteDbListFailed" xml:space="preserve">
+    <value>Could not verify the full list of databases. Check the database service and the read permissions of custos-helper.</value>
+  </data>
+  <data name="RemoteDbListPartial" xml:space="preserve">
+    <value>custos-helper skipped unsupported database names. To back up specific databases, choose «Selected databases» and check the selection. For a full backup, resolve the unsupported names first.</value>
+  </data>
+  <data name="RemoteDbNamesSkipped" xml:space="preserve">
+    <value>{0} · custos-helper skipped unsupported database names. Only the selected databases will be copied.</value>
+  </data>
+  <data name="RemoteDbSelectionMissing" xml:space="preserve">
+    <value>Some selected databases are missing from the server list. Check the selection and access permissions.</value>
+  </data>
+  <data name="RemoteDbListDisappeared" xml:space="preserve">
+    <value>{0} · No databases remain to back up, although the previous backup included databases. Check access and exclusions.</value>
+  </data>
+  <data name="RemoteDbDumpFailed" xml:space="preserve">
+    <value>custos-helper could not confirm a complete database export. Check the database tools and permissions on the server.</value>
+  </data>
+  <data name="WorkspaceDbProtected" xml:space="preserve">
+    <value>This database task requires a new plan in the Control Panel. It cannot be imported or exported.</value>
+  </data>
+  <data name="WorkspaceDbPermission" xml:space="preserve">
+    <value>The approved database plan or the machine permission is no longer valid. Check the connection and approve a new plan.</value>
+  </data>
+  <data name="WorkspaceDbSource" xml:space="preserve">
+    <value>Could not confirm the selected databases. Check the instance, its local access and the export tools.</value>
+  </data>
+  <data name="WorkspaceDbStorage" xml:space="preserve">
+    <value>Could not confirm the storage folder or volume. Check the mount and the allowed destinations.</value>
+  </data>
+  <data name="WorkspaceDbFailed" xml:space="preserve">
+    <value>Could not verify the entire backup. Check the database and destination results, then the agent log.</value>
   </data>
 </root>

@@ -44,6 +44,10 @@ public sealed class StoredCredential
 
     /// <summary>Base64 of the DPAPI blob; null when there is no secret.</summary>
     public string? SecretDpapi { get; set; }
+
+    /// <summary>Local digest of the account identifier verified by the provider. Absent on older installations.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? CloudIdentity { get; set; }
 }
 
 /// <summary>Agent settings (A.9).</summary>

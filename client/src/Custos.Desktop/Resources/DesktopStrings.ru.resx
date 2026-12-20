@@ -16,6 +16,18 @@
   <data name="Tasks" xml:space="preserve">
     <value>Задания</value>
   </data>
+  <data name="ApplicationProfile" xml:space="preserve">
+    <value>Профиль приложения · {0}</value>
+  </data>
+  <data name="ApplicationManual" xml:space="preserve">
+    <value>Задание запускает локальный администратор отдельно от остальных.</value>
+  </data>
+  <data name="ApplicationSkipped" xml:space="preserve">
+    <value>Задание «{0}» пропущено. Для запуска выберите его отдельно.</value>
+  </data>
+  <data name="ApplicationConfirm" xml:space="preserve">
+    <value>Запустить «{0}» ({1}) сейчас? Убедитесь, что приложение готово к копированию и запись остановлена, если это требуется.</value>
+  </data>
   <data name="Now" xml:space="preserve">
     <value>сейчас</value>
   </data>
@@ -29,10 +41,10 @@
     <value>Сменить сервер…</value>
   </data>
   <data name="MonitorSwitchConfirm" xml:space="preserve">
-    <value>Сменить сервер мониторинга с {0} на {1}? Ещё не отправленные на прежний сервер отчёты будут удалены.</value>
+    <value>Сменить адрес панели управления с {0} на {1}? Неотправленные отчёты для прежнего сервера будут удалены.</value>
   </data>
   <data name="MonitorConnectionChanged" xml:space="preserve">
-    <value>Подключение к Monitor изменилось. Проверьте текущий сервер и повторите действие.</value>
+    <value>Подключение к панели управления изменилось. Проверьте текущий адрес и повторите действие.</value>
   </data>
   <data name="InterfaceLanguage" xml:space="preserve">
     <value>Язык интерфейса</value>
@@ -440,5 +452,674 @@
   </data>
   <data name="SourceMultiSelectHint" xml:space="preserve">
     <value>В окне выбора можно выделить несколько элементов с помощью Ctrl или Shift.</value>
+  </data>
+  <data name="DatabasesNote" xml:space="preserve">
+    <value>Добавьте файл базы или сервер. При каждом запуске CUSTOS сохраняет новую копию в папку db. Для импорта восстановленных файлов используйте средства СУБД.</value>
+  </data>
+  <data name="DbAdd" xml:space="preserve">
+    <value>Добавить базу данных</value>
+  </data>
+  <data name="DbEdit" xml:space="preserve">
+    <value>База данных</value>
+  </data>
+  <data name="DbEngine" xml:space="preserve">
+    <value>СУБД</value>
+  </data>
+  <data name="DbFile" xml:space="preserve">
+    <value>Файл базы данных</value>
+  </data>
+  <data name="DbFirebirdPath" xml:space="preserve">
+    <value>Путь или псевдоним</value>
+  </data>
+  <data name="DbService" xml:space="preserve">
+    <value>Имя сервиса</value>
+  </data>
+  <data name="DbDirectoryObject" xml:space="preserve">
+    <value>Объект DIRECTORY</value>
+  </data>
+  <data name="DbBackupFolder" xml:space="preserve">
+    <value>Временная папка</value>
+  </data>
+  <data name="DbSqliteHelp" xml:space="preserve">
+    <value>Выберите существующий локальный файл SQLite. CUSTOS использует SQLite Online Backup. Устанавливать дополнительные программы не нужно.</value>
+  </data>
+  <data name="DbFirebirdHelp" xml:space="preserve">
+    <value>Укажите папку с gbak и isql (в Linux — isql-fb). Введите путь к базе на сервере Firebird или её псевдоним.</value>
+  </data>
+  <data name="DbMongoHelp" xml:space="preserve">
+    <value>Укажите папку с mongosh и mongodump (Database Tools 100.3+). Для входа используется база admin. Для каждой базы создаётся отдельный архив без журнала операций oplog.</value>
+  </data>
+  <data name="DbSqlServerHelp" xml:space="preserve">
+    <value>Укажите папку с sqlcmd и порт TCP нужного экземпляра. CUSTOS создаёт полные копии COPY_ONLY с контрольными суммами и выполняет RESTORE VERIFYONLY.</value>
+  </data>
+  <data name="DbOracleHelp" xml:space="preserve">
+    <value>Укажите папку с sqlplus. Для Oracle 12c и новее CUSTOS выполняет логический экспорт отдельных схем через Data Pump.</value>
+  </data>
+  <data name="DbSharedPathHelp" xml:space="preserve">
+    <value>Выберите отдельную локальную папку с одинаковым путём для СУБД и CUSTOS. СУБД нужны права на запись, а CUSTOS — на чтение и удаление временных файлов.</value>
+  </data>
+  <data name="DbDirectoryHelp" xml:space="preserve">
+    <value>Объект DIRECTORY в Oracle должен указывать на временную папку.</value>
+  </data>
+  <data name="DbNoCredentials" xml:space="preserve">
+    <value>Подключаться без учётной записи</value>
+  </data>
+  <data name="DbIntegratedAuth" xml:space="preserve">
+    <value>Использовать встроенную проверку подлинности от имени службы CUSTOS</value>
+  </data>
+  <data name="DbListNote" xml:space="preserve">
+    <value>Нажмите «Проверить подключение», чтобы получить список баз. При выборе «Все базы» новые базы тоже попадут в копию. Учётные записи и права сервера сохраните отдельно.</value>
+  </data>
+  <data name="DbAllSchemas" xml:space="preserve">
+    <value>Все схемы</value>
+  </data>
+  <data name="DbOnlySchemas" xml:space="preserve">
+    <value>Выбранные схемы</value>
+  </data>
+  <data name="DbSchemas" xml:space="preserve">
+    <value>Схемы</value>
+  </data>
+  <data name="DbSchemasNote" xml:space="preserve">
+    <value>Нажмите «Проверить подключение» и отметьте схемы для выгрузки. В экспорт не входят настройки экземпляра и журналы восстановления.</value>
+  </data>
+  <data name="DbSelectSchema" xml:space="preserve">
+    <value>Выберите хотя бы одну схему для экспорта.</value>
+  </data>
+  <data name="DbTestFile" xml:space="preserve">
+    <value>Проверить файл</value>
+  </data>
+  <data name="DbTestSchemas" xml:space="preserve">
+    <value>Установлено подключение к Oracle {0}. Доступно схем: {1}.</value>
+  </data>
+  <data name="DbTestSingle" xml:space="preserve">
+    <value>База открыта. Версия {0}.</value>
+  </data>
+  <data name="DbFindNothing" xml:space="preserve">
+    <value>Серверы не найдены. Выберите СУБД и укажите папку с утилитами вручную.</value>
+  </data>
+  <data name="RestoreDumpsNote" xml:space="preserve">
+    <value>Выберите папку для восстановления файлов баз данных. CUSTOS поместит их в подпапку db вместе с инструкцией README.txt. Для импорта используйте средства СУБД. Без папки CUSTOS пропустит базы.</value>
+  </data>
+  <data name="DbToolsFound" xml:space="preserve">
+    <value>Найдены утилиты, состояние сервера неизвестно</value>
+  </data>
+  <data name="DbToolsMissing" xml:space="preserve">
+    <value>Укажите папку с утилитами</value>
+  </data>
+  <data name="SnapshotAdd" xml:space="preserve">
+    <value>Linux со снимком…</value>
+  </data>
+  <data name="SnapshotBashAdd" xml:space="preserve">
+    <value>Linux без снимка…</value>
+  </data>
+  <data name="SnapshotLive" xml:space="preserve">
+    <value>Bash читает файлы без снимка. Во время копирования они могут измениться.</value>
+  </data>
+  <data name="SnapshotSource" xml:space="preserve">
+    <value>{0} · SSH {1} · Helper 2.0</value>
+  </data>
+  <data name="SnapshotRequired" xml:space="preserve">
+    <value>Заданию нужен снимок на сервере. Если создать или прочитать его не удастся, задание остановится.</value>
+  </data>
+  <data name="SnapshotRules" xml:space="preserve">
+    <value>Файлы читаются из одного снимка. Каждая копия полная, в ZIP или отдельной папке, с обязательной проверкой. Предыдущие копии сохраняются.</value>
+  </data>
+  <data name="SnapshotNoDatabases" xml:space="preserve">
+    <value>Базы на Linux-сервере выбираются в подключении Helper в разделе «Источники». Уберите из этого задания отдельные подключения к базам.</value>
+  </data>
+  <data name="SnapshotNoEvents" xml:space="preserve">
+    <value>Для снимка по SSH удалите все события и отключите действие после копирования.</value>
+  </data>
+  <data name="SnapshotDestinationPath" xml:space="preserve">
+    <value>Укажите постоянный путь назначения без переменных.</value>
+  </data>
+  <data name="SnapshotToggle" xml:space="preserve">
+    <value>Чтобы включить или выключить такое задание, администратор должен отдельно подтвердить его настройки.</value>
+  </data>
+  <data name="SnapshotTitle" xml:space="preserve">
+    <value>Linux-сервер · Helper 2.0</value>
+  </data>
+  <data name="SnapshotPermission" xml:space="preserve">
+    <value>Подключение</value>
+  </data>
+  <data name="SnapshotNew" xml:space="preserve">
+    <value>Новое разрешение</value>
+  </data>
+  <data name="SnapshotIntro" xml:space="preserve">
+    <value>Укажите до 16 папок на одном томе, по одному полному пути в строке. Папки не должны включать друг друга или вложенные тома.</value>
+  </data>
+  <data name="SnapshotRoot" xml:space="preserve">
+    <value>Папки на сервере</value>
+  </data>
+  <data name="SnapshotEnterRoot" xml:space="preserve">
+    <value>Укажите адрес сервера и хотя бы один полный путь к папке внутри тома.</value>
+  </data>
+  <data name="SnapshotExcludes" xml:space="preserve">
+    <value>Исключения</value>
+  </data>
+  <data name="SnapshotExcludesHint" xml:space="preserve">
+    <value>До 64 полных путей или масок внутри выбранных папок, по одному в строке. Знаки * и ? действуют только до следующего /. Папка исключается вместе с содержимым.</value>
+  </data>
+  <data name="SnapshotEngine" xml:space="preserve">
+    <value>СУБД на сервере</value>
+  </data>
+  <data name="SnapshotNoEngine" xml:space="preserve">
+    <value>Только файлы</value>
+  </data>
+  <data name="SnapshotNames" xml:space="preserve">
+    <value>Выбранные базы</value>
+  </data>
+  <data name="SnapshotNamesHint" xml:space="preserve">
+    <value>До 64 точных имён, по одному в строке. Через локальный сокет выгружаются только указанные базы. Новые базы автоматически не добавляются.</value>
+  </data>
+  <data name="SnapshotTiming" xml:space="preserve">
+    <value>Каждая база выгружается отдельно. Время выгрузки баз и время снимка файлов могут различаться.</value>
+  </data>
+  <data name="SnapshotSqlitePaths" xml:space="preserve">
+    <value>Укажите полные пути внутри выбранных папок, по одному в строке. Размер каждой базы вместе с журналом WAL — до 1 ГиБ.</value>
+  </data>
+  <data name="SnapshotSqliteFiles" xml:space="preserve">
+    <value>Файлы SQLite</value>
+  </data>
+  <data name="SnapshotSqliteHint" xml:space="preserve">
+    <value>Укажите до 64 разных баз. Файлы -wal, -shm и -journal указывать не нужно. Выбор баз не даёт доступа к дополнительным папкам.</value>
+  </data>
+  <data name="SnapshotSqliteTiming" xml:space="preserve">
+    <value>Базы SQLite и остальные файлы берутся из одного снимка. Каждая база сохраняется отдельно с учётом подтверждённых изменений из журнала WAL. Исходные базы и их служебные файлы в копию папок не попадают.</value>
+  </data>
+  <data name="SnapshotSqliteDetails" xml:space="preserve">
+    <value>SQLite · выбрано баз {0}</value>
+  </data>
+  <data name="SnapshotBadSqlite" xml:space="preserve">
+    <value>Укажите от 1 до 64 разных путей к базам внутри выбранных папок. Проверьте, что база и её папка не исключены. Файлы -wal, -shm и -journal указывать нельзя.</value>
+  </data>
+  <data name="SnapshotBadRoots" xml:space="preserve">
+    <value>Проверьте число папок и пути. Укажите разные полные пути без масок, завершающего / и вложения друг в друга.</value>
+  </data>
+  <data name="SnapshotBadExcludes" xml:space="preserve">
+    <value>Проверьте исключения. Нужен полный путь внутри выбранной папки. Нельзя использовать **, квадратные скобки и повторяющиеся маски.</value>
+  </data>
+  <data name="SnapshotBadNames" xml:space="preserve">
+    <value>Укажите от 1 до 64 разных имён пользовательских баз. Допустимы буквы, цифры, пробелы, _ и дефис. В PostgreSQL также допустима точка.</value>
+  </data>
+  <data name="SnapshotInvalidScope" xml:space="preserve">
+    <value>Проверьте состав. Общий предел — 8 КиБ.</value>
+  </data>
+  <data name="SnapshotScopeMismatch" xml:space="preserve">
+    <value>Служба вернула другой состав данных. Проверьте её версию и создайте разрешение заново.</value>
+  </data>
+  <data name="SnapshotScopeSummary" xml:space="preserve">
+    <value>Папок {0} · Исключений {1} · Баз {2}</value>
+  </data>
+  <data name="SnapshotDatabaseDetails" xml:space="preserve">
+    <value>{0} · порт {1} · выбрано баз {2}</value>
+  </data>
+  <data name="SnapshotToPackage" xml:space="preserve">
+    <value>К установке</value>
+  </data>
+  <data name="SnapshotEditSelection" xml:space="preserve">
+    <value>Изменить выбор</value>
+  </data>
+  <data name="SnapshotPackage" xml:space="preserve">
+    <value>Подписанный пакет</value>
+  </data>
+  <data name="SnapshotPublisher" xml:space="preserve">
+    <value>SHA-256 ключа издателя</value>
+  </data>
+  <data name="SnapshotIssuerHint" xml:space="preserve">
+    <value>Служба создаст отдельный ключ SSH. Введите 64 шестнадцатеричные цифры хеша открытого ключа издателя в формате DER. Получите их из доверенного источника, независимого от этого сервера.</value>
+  </data>
+  <data name="SnapshotVersion" xml:space="preserve">
+    <value>Версия</value>
+  </data>
+  <data name="SnapshotReserve" xml:space="preserve">
+    <value>Резерв LVM, МиБ</value>
+  </data>
+  <data name="SnapshotTimeout" xml:space="preserve">
+    <value>Лимит времени, с</value>
+  </data>
+  <data name="SnapshotOffline" xml:space="preserve">
+    <value>Установить из локальных файлов на сервере без GitHub</value>
+  </data>
+  <data name="SnapshotPrepare" xml:space="preserve">
+    <value>Подготовить установку</value>
+  </data>
+  <data name="SnapshotInstall" xml:space="preserve">
+    <value>Сохраните блок сейчас. Администратор должен один раз выполнить его на указанном сервере Linux с правами sudo. Затем нажмите «Проверить подключение». Закрытый ключ останется на этом компьютере.</value>
+  </data>
+  <data name="SnapshotFiles" xml:space="preserve">
+    <value>Выполните блок в папке с файлом custos-helper-{0}-linux-x64.tar и одноимёнными .meta, .sig и .pub. Для ARM64 замените x64 на arm64.</value>
+  </data>
+  <data name="SnapshotPending" xml:space="preserve">
+    <value>Если блок уже установлен, переходите к проверке ключа SSH. Если блок потерян до установки, отзовите разрешение и создайте новое.</value>
+  </data>
+  <data name="SnapshotUnavailable" xml:space="preserve">
+    <value>Helper 2.0 недоступен. Проверьте версию локальной службы и права администратора.</value>
+  </data>
+  <data name="SnapshotCompare" xml:space="preserve">
+    <value>Сверьте отпечаток ключа SSH с полученным в консоли сервера или у администратора. При несовпадении отмените подключение.</value>
+  </data>
+  <data name="SnapshotTrust" xml:space="preserve">
+    <value>Я сверил отпечаток сервера, он совпадает.</value>
+  </data>
+  <data name="SnapshotPin" xml:space="preserve">
+    <value>Подтвердить и проверить</value>
+  </data>
+  <data name="SnapshotChecked" xml:space="preserve">
+    <value>Доступ проверен. Снимок не создавался.</value>
+  </data>
+  <data name="SnapshotVolume" xml:space="preserve">
+    <value>Том {0} · {1} · проверен {2}</value>
+  </data>
+  <data name="SnapshotNext" xml:space="preserve">
+    <value>В редакторе задания выберите назначения и расписание. Перед сохранением вы сможете их сверить.</value>
+  </data>
+  <data name="SnapshotAttach" xml:space="preserve">
+    <value>Выбрать источники</value>
+  </data>
+  <data name="SnapshotBack" xml:space="preserve">
+    <value>Подключения</value>
+  </data>
+  <data name="SnapshotInspectWordPress" xml:space="preserve">
+    <value>Проверить WordPress</value>
+  </data>
+  <data name="SnapshotWpHint" xml:space="preserve">
+    <value>Проверяем wp-config.php в корне каждой разрешённой папки. Задание не меняется, снимок не создаётся. При копировании снимок файлов и экспорт SQL выполняются в разные моменты.</value>
+  </data>
+  <data name="SnapshotWpMissing" xml:space="preserve">
+    <value>В этой папке нет wp-config.php.</value>
+  </data>
+  <data name="SnapshotWpExcluded" xml:space="preserve">
+    <value>Пропущено. В папке есть исключения или отдельный источник SQLite.</value>
+  </data>
+  <data name="SnapshotWpUnsafe" xml:space="preserve">
+    <value>Не удалось подтвердить конфигурацию или безопасно открыть нужные папки.</value>
+  </data>
+  <data name="SnapshotWpOutside" xml:space="preserve">
+    <value>Сайт, содержимое или загрузки выходят за пределы этой папки.</value>
+  </data>
+  <data name="SnapshotWpDatabase" xml:space="preserve">
+    <value>База не подтверждена. Проверьте разрешённое имя базы MySQL или MariaDB и явный путь к локальному сокету в DB_HOST. Одного localhost недостаточно.</value>
+  </data>
+  <data name="SnapshotWpUnapproved" xml:space="preserve">
+    <value>База WordPress не входит в разрешение.</value>
+  </data>
+  <data name="SnapshotWpMatched" xml:space="preserve">
+    <value>Папка и база входят в разрешение. {0} · {1}.</value>
+  </data>
+  <data name="SnapshotWpDefault" xml:space="preserve">
+    <value>Папка загрузок предполагается стандартной. Настройки в базе и плагины не проверялись.</value>
+  </data>
+  <data name="SnapshotWpSqlite" xml:space="preserve">
+    <value>Файлы SQLite остаются отдельными источниками. Проверка не связывает их с WordPress.</value>
+  </data>
+  <data name="SnapshotRevoke" xml:space="preserve">
+    <value>Отозвать разрешение</value>
+  </data>
+  <data name="SnapshotRevokeAsk" xml:space="preserve">
+    <value>Отозвать доступ на этом компьютере для {0} ({1})? Все задания с этим разрешением потеряют доступ. Администратору нужно будет отдельно удалить открытый ключ на сервере.</value>
+  </data>
+  <data name="SnapshotRevoked" xml:space="preserve">
+    <value>Разрешение отозвано на этом компьютере. Удалите также открытый ключ пользователя {0} на сервере.</value>
+  </data>
+  <data name="SnapshotMigrate" xml:space="preserve">
+    <value>Создать задание со снимком…</value>
+  </data>
+  <data name="SnapshotMigration" xml:space="preserve">
+    <value>Задание Bash и его копии сохранятся. Для нового задания заново укажите назначения и расписание. По умолчанию оно выключено.</value>
+  </data>
+  <data name="SnapshotMigrationMasks" xml:space="preserve">
+    <value>Сверьте маски. В Bash они могли охватывать несколько уровней пути. Теперь * и ? не захватывают /. Ранее исключённые файлы могут попасть в копию.</value>
+  </data>
+  <data name="SnapshotMigrationIp" xml:space="preserve">
+    <value>Новый ключ SSH не наследует ограничение по IP-адресу. Перед установкой проверьте правила доступа по IP на сервере.</value>
+  </data>
+  <data name="SnapshotMigrationIpConsent" xml:space="preserve">
+    <value>Я проверил состав копии и правила доступа по SSH для нового ключа.</value>
+  </data>
+  <data name="SnapshotMigrationNoDb" xml:space="preserve">
+    <value>Это разрешение действует только на файлы. Базы данных выгружаться не будут.</value>
+  </data>
+  <data name="SnapshotMigrationManual" xml:space="preserve">
+    <value>Автоматически перенести выбор баз нельзя. Выберите одну локальную СУБД и укажите имена баз, а для SQLite — пути к файлам.</value>
+  </data>
+  <data name="SnapshotMigrationFiles" xml:space="preserve">
+    <value>Я выбрал копию только файлов, без выгрузки баз из задания Bash.</value>
+  </data>
+  <data name="SnapshotMigrationScope" xml:space="preserve">
+    <value>Задание Bash · Папок {0} · Масок исключения {1} · Баз данных {2}</value>
+  </data>
+  <data name="SnapshotMigrationSelected" xml:space="preserve">
+    <value>выбрано {0}</value>
+  </data>
+  <data name="SnapshotMigrationAll" xml:space="preserve">
+    <value>все доступные</value>
+  </data>
+  <data name="SnapshotMigrationExcept" xml:space="preserve">
+    <value>все доступные, кроме {0}</value>
+  </data>
+  <data name="SnapshotMigrationUnknown" xml:space="preserve">
+    <value>Список папок задания Bash не сохранён. Проверьте конфигурацию на сервере.</value>
+  </data>
+  <data name="SnapshotMigrationConsent" xml:space="preserve">
+    <value>Я сверил папки, исключения и выбор баз для нового задания.</value>
+  </data>
+  <data name="SnapshotDraft" xml:space="preserve">
+    <value>{0} · снимок</value>
+  </data>
+  <data name="SnapshotPlan" xml:space="preserve">
+    <value>Проверка задания со снимком</value>
+  </data>
+  <data name="SnapshotExecutor" xml:space="preserve">
+    <value>Исполнитель · {0}</value>
+  </data>
+  <data name="SnapshotPlanConsent" xml:space="preserve">
+    <value>Я проверил источник, все назначения и расписание.</value>
+  </data>
+  <data name="SnapshotConsent" xml:space="preserve">
+    <value>Поставьте отметку для подтверждения.</value>
+  </data>
+  <data name="SnapshotSave" xml:space="preserve">
+    <value>Подтвердить и сохранить</value>
+  </data>
+  <data name="SnapshotReview" xml:space="preserve">
+    <value>Сверить изменения</value>
+  </data>
+  <data name="SnapshotRollback" xml:space="preserve">
+    <value>Есть признаки возврата источника к более ранней версии.</value>
+  </data>
+  <data name="SnapshotCounts" xml:space="preserve">
+    <value>Добавлено {0} · Изменено {1} · Удалено {2}</value>
+  </data>
+  <data name="SnapshotBytes" xml:space="preserve">
+    <value>В последней проверенной копии {0} · Сейчас {1}</value>
+  </data>
+  <data name="SnapshotExamples" xml:space="preserve">
+    <value>Примеры изменений</value>
+  </data>
+  <data name="SnapshotOnce" xml:space="preserve">
+    <value>Подтверждение действует на одну попытку с этими изменениями. Оно не разрешает удалять предыдущие копии.</value>
+  </data>
+  <data name="SnapshotReviewConsent" xml:space="preserve">
+    <value>Я проверил изменения и хочу повторить задание сейчас.</value>
+  </data>
+  <data name="SnapshotRetry" xml:space="preserve">
+    <value>Подтвердить и повторить</value>
+  </data>
+  <data name="SnapshotQueued" xml:space="preserve">
+    <value>Задание добавлено в очередь.</value>
+  </data>
+  <data name="SnapshotRetryFailed" xml:space="preserve">
+    <value>Изменения подтверждены. Не удалось поставить задание в очередь.</value>
+  </data>
+  <data name="SnapshotStreamLimit" xml:space="preserve">
+    <value>Лимит приёма одного потока · 64 ГиБ</value>
+  </data>
+  <data name="SnapshotPanelLimit" xml:space="preserve">
+    <value>Подключение создано в панели управления. Выберите одну локальную папку назначения из разрешённых на этом агенте.</value>
+  </data>
+  <data name="SnapshotCheckOnly" xml:space="preserve">
+    <value>Доступ к источнику проверен. Снимок не создавался, назначения не открывались.</value>
+  </data>
+  <data name="SnapshotManage" xml:space="preserve">
+    <value>Подключения Helper 2.0…</value>
+  </data>
+  <data name="SnapshotManaged" xml:space="preserve">
+    <value>Теперь это подключение можно выбрать в разделе «Источники» нового задания.</value>
+  </data>
+  <data name="SnapshotExportNote" xml:space="preserve">
+    <value>Задания и ключи Helper 2.0 остаются на этом компьютере. Экспортировать остальные задания и используемые ими учётные записи?</value>
+  </data>
+  <data name="SnapshotExportOthers" xml:space="preserve">
+    <value>Экспортировать остальные</value>
+  </data>
+  <data name="SnapshotLegend" xml:space="preserve">
+    <value>+ добавлено   − удалено   Δ изменено   ↗ новая цель ссылки   → смена типа</value>
+  </data>
+  <data name="ApplicationCreate" xml:space="preserve">
+    <value>Резервная копия приложения…</value>
+  </data>
+  <data name="ApplicationReview" xml:space="preserve">
+    <value>Сверить план приложения</value>
+  </data>
+  <data name="ApplicationTitle" xml:space="preserve">
+    <value>Резервная копия приложения</value>
+  </data>
+  <data name="ApplicationBack" xml:space="preserve">
+    <value>Назад</value>
+  </data>
+  <data name="ApplicationWait" xml:space="preserve">
+    <value>Подождите…</value>
+  </data>
+  <data name="ApplicationSearch" xml:space="preserve">
+    <value>1 из 3 · Где искать</value>
+  </data>
+  <data name="ApplicationFind" xml:space="preserve">
+    <value>Найти приложения</value>
+  </data>
+  <data name="ApplicationSearchHint" xml:space="preserve">
+    <value>Выберите до восьми папок на этом компьютере, по одной в строке. Оставьте поле пустым для поиска в стандартных папках. Поиск не меняет задания и не запускает копирование.</value>
+  </data>
+  <data name="ApplicationRoots" xml:space="preserve">
+    <value>Папки для поиска</value>
+  </data>
+  <data name="ApplicationDefaultRoots" xml:space="preserve">
+    <value>Стандартные папки</value>
+  </data>
+  <data name="ApplicationInvalidRoots" xml:space="preserve">
+    <value>Укажите до восьми полных путей к папкам без переменных. Корневой каталог / выбрать нельзя.</value>
+  </data>
+  <data name="ApplicationPresetAdd" xml:space="preserve">
+    <value>Добавить базу и папки назначения</value>
+  </data>
+  <data name="ApplicationPresetName" xml:space="preserve">
+    <value>Название набора</value>
+  </data>
+  <data name="ApplicationPresetHint" xml:space="preserve">
+    <value>После поиска выберите готовый набор или задание. Для первой копии можно сразу добавить базу и папки.</value>
+  </data>
+  <data name="ApplicationPresetInfo" xml:space="preserve">
+    <value>Служба проверит локальную базу по TCP и запись в каждую папку. Набор не создаёт задание. Копии с этим набором запускаются вручную.</value>
+  </data>
+  <data name="ApplicationPresetSave" xml:space="preserve">
+    <value>Проверить и сохранить набор</value>
+  </data>
+  <data name="ApplicationPresetSaved" xml:space="preserve">
+    <value>Набор сохранён</value>
+  </data>
+  <data name="ApplicationPresetChooseAccount" xml:space="preserve">
+    <value>Выберите или добавьте учётную запись.</value>
+  </data>
+  <data name="ApplicationPresetAccount" xml:space="preserve">
+    <value>Для PostgreSQL и стандартного порта MariaDB или MySQL нужна сохранённая учётная запись.</value>
+  </data>
+  <data name="ApplicationPresetFolders" xml:space="preserve">
+    <value>Выберите от 1 до 16 существующих локальных папок, по одной в строке. Нужны полные пути без ссылок и переменных.</value>
+  </data>
+  <data name="ApplicationPresetDuplicate" xml:space="preserve">
+    <value>Так уже называется набор или задание.</value>
+  </data>
+  <data name="ApplicationPresetDatabase" xml:space="preserve">
+    <value>Введите точное имя одной базы приложения.</value>
+  </data>
+  <data name="ApplicationPresetRequired" xml:space="preserve">
+    <value>Добавьте базу и папки назначения или проверьте доступ к готовому набору или заданию.</value>
+  </data>
+  <data name="ApplicationTemplate" xml:space="preserve">
+    <value>База и назначения</value>
+  </data>
+  <data name="ApplicationPrepare" xml:space="preserve">
+    <value>Подготовьте обычное задание с локальными папками назначения и подключением к базе данных. Вы сможете выбрать его на следующем шаге.</value>
+  </data>
+  <data name="ApplicationKeepTemplate" xml:space="preserve">
+    <value>Для сверки используются исходные настройки. При обновлении нужно сохранить все назначения.</value>
+  </data>
+  <data name="ApplicationSelect" xml:space="preserve">
+    <value>2 из 3 · Приложение и параметры копии</value>
+  </data>
+  <data name="ApplicationPreview" xml:space="preserve">
+    <value>Проверить план</value>
+  </data>
+  <data name="ApplicationSearched" xml:space="preserve">
+    <value>Папки поиска · {0}</value>
+  </data>
+  <data name="ApplicationPartial" xml:space="preserve">
+    <value>Показана только часть результатов. Сузьте область поиска.</value>
+  </data>
+  <data name="ApplicationNotFound" xml:space="preserve">
+    <value>Приложения не найдены. Проверьте папку, где установлено приложение.</value>
+  </data>
+  <data name="ApplicationNoTemplate" xml:space="preserve">
+    <value>Нет подходящего шаблона. Сначала создайте обычное задание с локальными назначениями и подключением к базе данных.</value>
+  </data>
+  <data name="ApplicationNotLocal" xml:space="preserve">
+    <value>Проверьте, что исходный набор или задание сохранились и план утвердили на этом компьютере.</value>
+  </data>
+  <data name="ApplicationAction" xml:space="preserve">
+    <value>Действие</value>
+  </data>
+  <data name="ApplicationReplace" xml:space="preserve">
+    <value>Обновить «{0}»</value>
+  </data>
+  <data name="ApplicationRename" xml:space="preserve">
+    <value>Обновить «{0}» под именем «{1}»</value>
+  </data>
+  <data name="ApplicationSite" xml:space="preserve">
+    <value>Установка</value>
+  </data>
+  <data name="ApplicationMissing" xml:space="preserve">
+    <value>Установка не найдена. Проверьте исходную папку и подключённые тома.</value>
+  </data>
+  <data name="ApplicationUnverified" xml:space="preserve">
+    <value>Службе нужно проверить установку. Сверьте план перед сохранением.</value>
+  </data>
+  <data name="ApplicationChooseTemplate" xml:space="preserve">
+    <value>Выберите набор или задание</value>
+  </data>
+  <data name="ApplicationTemplateHint" xml:space="preserve">
+    <value>Подключение к базе и назначения берутся из локального набора или обычного задания. Профиль не может их изменить.</value>
+  </data>
+  <data name="ApplicationInvalidName" xml:space="preserve">
+    <value>Укажите название без управляющих символов, до 160 байт в UTF-8.</value>
+  </data>
+  <data name="ApplicationCheck" xml:space="preserve">
+    <value>3 из 3 · Проверка плана</value>
+  </data>
+  <data name="ApplicationScheduled" xml:space="preserve">
+    <value>По расписанию шаблона</value>
+  </data>
+  <data name="ApplicationDisabled" xml:space="preserve">
+    <value>Задание отключено</value>
+  </data>
+  <data name="ApplicationToggle" xml:space="preserve">
+    <value>Чтобы изменить расписание или состояние задания приложения, сверьте его план с подходящим шаблоном.</value>
+  </data>
+  <data name="ApplicationPreviousSources" xml:space="preserve">
+    <value>Прежние источники</value>
+  </data>
+  <data name="ApplicationAdded" xml:space="preserve">
+    <value>+ Добавлено · {0}</value>
+  </data>
+  <data name="ApplicationRemoved" xml:space="preserve">
+    <value>− Исключено · {0}</value>
+  </data>
+  <data name="ApplicationPreviousDb" xml:space="preserve">
+    <value>Прежняя база данных</value>
+  </data>
+  <data name="ApplicationDb" xml:space="preserve">
+    <value>База данных</value>
+  </data>
+  <data name="ApplicationCompared" xml:space="preserve">
+    <value>Было {0}   /   Стало {1}</value>
+  </data>
+  <data name="ApplicationTargets" xml:space="preserve">
+    <value>Назначения из «{0}»</value>
+  </data>
+  <data name="ApplicationPreviousProfile" xml:space="preserve">
+    <value>Прежний профиль · редакция {0} · SHA-256</value>
+  </data>
+  <data name="ApplicationFingerprint" xml:space="preserve">
+    <value>Профиль · SHA-256</value>
+  </data>
+  <data name="ApplicationShowDigest" xml:space="preserve">
+    <value>Показать SHA-256 профиля</value>
+  </data>
+  <data name="ApplicationHideDigest" xml:space="preserve">
+    <value>Скрыть SHA-256 профиля</value>
+  </data>
+  <data name="ApplicationConsent" xml:space="preserve">
+    <value>Я проверил источники, назначения и расписание. Сохранить план без запуска копирования.</value>
+  </data>
+  <data name="ApplicationSave" xml:space="preserve">
+    <value>Создать задание</value>
+  </data>
+  <data name="ApplicationUpdate" xml:space="preserve">
+    <value>Обновить задание</value>
+  </data>
+  <data name="ApplicationSaved" xml:space="preserve">
+    <value>План сохранён. Чтобы сделать копию сейчас, выберите задание и нажмите «{0}».</value>
+  </data>
+  <data name="ApplicationExternal" xml:space="preserve">
+    <value>{0} · локальный профиль · редакция {1}</value>
+  </data>
+  <data name="ApplicationBuiltIn" xml:space="preserve">
+    <value>{0} · встроенный профиль · редакция {1}</value>
+  </data>
+  <data name="ApplicationNew" xml:space="preserve">
+    <value>Новый план</value>
+  </data>
+  <data name="ApplicationProfileChanged" xml:space="preserve">
+    <value>Изменился профиль</value>
+  </data>
+  <data name="ApplicationSourcesChanged" xml:space="preserve">
+    <value>Изменились источники</value>
+  </data>
+  <data name="ApplicationDbChanged" xml:space="preserve">
+    <value>Изменилась база</value>
+  </data>
+  <data name="ApplicationStorageChanged" xml:space="preserve">
+    <value>Изменились назначения</value>
+  </data>
+  <data name="ApplicationScheduleChanged" xml:space="preserve">
+    <value>Изменилось расписание</value>
+  </data>
+  <data name="ApplicationSettingsChanged" xml:space="preserve">
+    <value>Изменились настройки</value>
+  </data>
+  <data name="ApplicationUnchanged" xml:space="preserve">
+    <value>Изменений нет</value>
+  </data>
+  <data name="ApplicationExpired" xml:space="preserve">
+    <value>Срок подтверждения истёк. Повторите поиск и сверьте план заново.</value>
+  </data>
+  <data name="ApplicationChanged" xml:space="preserve">
+    <value>Задание или установка изменились. Повторите поиск перед сохранением.</value>
+  </data>
+  <data name="ApplicationBusy" xml:space="preserve">
+    <value>Служба занята. Повторите попытку после завершения проверки или копирования.</value>
+  </data>
+  <data name="ApplicationDatabaseError" xml:space="preserve">
+    <value>Проверка базы не прошла. Сверьте сервер, утилиты, базу и учётную запись.</value>
+  </data>
+  <data name="ApplicationStorageError" xml:space="preserve">
+    <value>Проверьте папки назначения и право на запись. При обновлении должны сохраниться все утверждённые назначения.</value>
+  </data>
+  <data name="ApplicationUnavailable" xml:space="preserve">
+    <value>Проверьте версию локальной службы, доступность установки и её профиля.</value>
+  </data>
+  <data name="ApplicationOutside" xml:space="preserve">
+    <value>Установка находится вне разрешённых папок поиска. Проверьте выбранную папку.</value>
+  </data>
+  <data name="ApplicationLocal" xml:space="preserve">
+    <value>Профилю требуется подтверждение локального администратора. Проверьте его требования на этом компьютере.</value>
+  </data>
+  <data name="ApplicationLimit" xml:space="preserve">
+    <value>Слишком много результатов. Ограничьте поиск папкой установки.</value>
+  </data>
+  <data name="ApplicationUnknownSave" xml:space="preserve">
+    <value>Служба не ответила при сохранении. Проверьте список заданий перед повторной попыткой.</value>
+  </data>
+  <data name="ApplicationFailed" xml:space="preserve">
+    <value>Служба не смогла подтвердить план. Проверьте профиль и шаблон и повторите попытку.</value>
   </data>
 </root>

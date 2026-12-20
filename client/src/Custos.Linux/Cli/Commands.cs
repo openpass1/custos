@@ -29,11 +29,19 @@ internal static partial class Commands
             return command switch
             {
                 "status" => await StatusAsync().ConfigureAwait(false),
+                "analyze" => await AnalyzeAsync(rest).ConfigureAwait(false),
+                "application" => await ApplicationAsync(rest).ConfigureAwait(false),
+                "profile" => await ProfileAsync(rest).ConfigureAwait(false),
                 "snapshots" => await SnapshotsAsync().ConfigureAwait(false),
                 "run" => await RunTaskAsync(rest).ConfigureAwait(false),
                 "test" => await TestTaskAsync(rest).ConfigureAwait(false),
                 "paths" => await TaskPathsAsync(rest).ConfigureAwait(false),
                 "stop" => await StopAsync(rest).ConfigureAwait(false),
+                "pause" => await SetPausedAsync(rest, paused: true).ConfigureAwait(false),
+                "resume" => await SetPausedAsync(rest, paused: false).ConfigureAwait(false),
+                "settings" => await SettingsAsync(rest).ConfigureAwait(false),
+                "history" => await HistoryAsync(rest).ConfigureAwait(false),
+                "log" when rest is ["--run" or "--help" or "-h" or "help", ..] => await RunLogAsync(rest).ConfigureAwait(false),
                 "log" => await LogAsync(rest).ConfigureAwait(false),
                 "restore" => await RestoreAsync(rest).ConfigureAwait(false),
                 "cloud" => await CloudAsync(rest).ConfigureAwait(false),
@@ -82,6 +90,10 @@ internal static partial class Commands
         var output = new StringBuilder();
         output.AppendLine(LinuxStrings.Format(LinuxStrings.CliStatusService, session.Hello.ServiceVersion, Time(session.Hello.StartedAt)));
         output.AppendLine(LinuxStrings.Format(LinuxStrings.CliStatusSite, Site(state.Server)));
+        if (WorkspaceStatus(state.Server) is { } workspace)
+        {
+            output.AppendLine(workspace);
+        }
         output.AppendLine();
         output.AppendLine(state.Tasks.Count == 0 ? LinuxStrings.CliNoTasks : LinuxStrings.CliTasks);
         foreach (var task in state.Tasks)
@@ -100,7 +112,8 @@ internal static partial class Commands
         if (state.Current is { } current)
         {
             output.AppendLine();
-            output.AppendLine(LinuxStrings.Format(LinuxStrings.CliRunning, current.TaskName, Progress(current.Progress)));
+            output.AppendLine(LinuxStrings.Format(current.Paused ? LinuxStrings.CliPaused : LinuxStrings.CliRunning,
+                Terminal(current.TaskName), Progress(current.Progress)));
         }
 
         var problems = state.Snapshots.Where(s => SnapshotStates.IsProblem(s.State) && s.State != SnapshotStates.Unsupported).ToList();
@@ -173,7 +186,7 @@ internal static partial class Commands
         }
 
         var task = await session.FindTaskAsync(string.Join(' ', rest)).ConfigureAwait(false);
-        var result = await session.RequestAsync(PipeProtocol.Methods.TaskRun, new TaskRequest { TaskId = task.Id },
+        var result = await session.RequestAsync(PipeProtocol.Methods.TaskRun, TaskRequest.ForRun(task, individual: true)!,
             IpcJsonContext.Default.TaskRequest, IpcJsonContext.Default.OkResult).ConfigureAwait(false);
         return result.Ok ? Done(result.Message ?? LinuxStrings.Format(LinuxStrings.CliTaskQueued, task.Name))
             : Fail(result.Message ?? LinuxStrings.CliNothingQueued);
@@ -193,7 +206,29 @@ internal static partial class Commands
         return result.Ok ? Done(result.Message ?? LinuxStrings.CliStopping) : Fail(result.Message ?? LinuxStrings.CliNothingToStop);
     }
 
-    /// <summary>Use the ID when names overlap. Run, stop, test, restore and paths must all select the same task.</summary>
+    private static async Task<int> SetPausedAsync(string[] rest, bool paused)
+    {
+        if (rest is ["--help" or "-h"])
+        {
+            return Done(LinuxStrings.CliPauseWhich);
+        }
+
+        if (rest.Length == 0 || rest is ["--all" or "-a", ..])
+        {
+            return Fail(LinuxStrings.CliPauseWhich);
+        }
+
+        await using var session = await Session.OpenAsync().ConfigureAwait(false);
+        var task = await session.FindTaskAsync(string.Join(' ', rest)).ConfigureAwait(false);
+        var result = await session.RequestAsync(paused ? PipeProtocol.Methods.RunPause : PipeProtocol.Methods.RunResume,
+            new RunControlRequest { TaskId = task.Id }, IpcJsonContext.Default.RunControlRequest,
+            IpcJsonContext.Default.OkResult).ConfigureAwait(false);
+        return result.Ok
+            ? Done(Messages.Format(paused ? Messages.RunPaused : Messages.RunResumed, Terminal(task.Name), Terminal(session.Hello.User ?? Environment.UserName)))
+            : Fail(result.Message ?? LinuxStrings.CliPauseUnchanged);
+    }
+
+    /// <summary>Use the ID when names overlap. All task commands must select the same task.</summary>
     internal static TaskDefinition FindTask(AgentSnapshot snapshot, string text)
     {
         if (snapshot.Tasks.FirstOrDefault(t => string.Equals(t.Id, text, StringComparison.OrdinalIgnoreCase)) is { } byId)
@@ -273,9 +308,91 @@ internal static partial class Commands
         return 0;
     }
 
+    internal static bool TryConnectOptions(string[] rest, out string line, out ServerConnectRequest request)
+    {
+        request = new();
+        int offset = Array.FindIndex(rest, value => value.StartsWith('-'));
+        if (offset < 0)
+        {
+            offset = rest.Length;
+        }
+
+        line = string.Join(' ', rest, 0, offset).Trim();
+        if (offset == rest.Length)
+        {
+            return true;
+        }
+
+        // Plain reconnects omit every scope. Explicit replacements carry all lists,
+        // even when empty, so the daemon can distinguish this CLI from a previous one.
+        var roots = request.WorkspaceRoots = [];
+        var templates = request.WorkspaceApplications = [];
+        var applicationRoots = request.ApplicationRoots = [];
+        var sftpTasks = request.WorkspaceSftpTasks = [];
+        request.WorkspaceCloud = false;
+        request.WorkspaceDatabase = false;
+        if (rest[offset] == "--workspace-off" && offset == rest.Length - 1)
+        {
+            return true;
+        }
+
+        for (int i = offset; i < rest.Length; i++)
+        {
+            if (rest[i] == "--workspace-helper" && request.WorkspaceHelper is null)
+            {
+                request.WorkspaceHelper = true;
+            }
+            else if (rest[i] == "--workspace-database" && request.WorkspaceDatabase == false)
+            {
+                request.WorkspaceDatabase = true;
+            }
+            else if (rest[i] == "--workspace-cloud" && request.WorkspaceCloud == false)
+            {
+                request.WorkspaceCloud = true;
+            }
+            else if (rest[i] == "--workspace-sftp" && i + 1 < rest.Length
+                && WorkspaceFiles.ApplicationSelector(rest[i + 1]) is { } task && !sftpTasks.Contains(task))
+            {
+                sftpTasks.Add(task);
+                i++;
+            }
+            else if (rest[i] == "--workspace-root" && i + 1 < rest.Length && rest[i + 1].StartsWith('/'))
+            {
+                roots.Add(rest[++i]);
+            }
+            else if (rest[i] == "--workspace-application" && i + 1 < rest.Length
+                && WorkspaceFiles.ApplicationSelector(rest[i + 1]) is { } selector && !templates.Contains(selector))
+            {
+                templates.Add(selector);
+                i++;
+            }
+            else if (rest[i] == "--application-root" && i + 1 < rest.Length
+                && WorkspaceFiles.ValidApplicationRoot(rest[i + 1]) && !applicationRoots.Contains(rest[i + 1]))
+            {
+                applicationRoots.Add(rest[++i]);
+            }
+            else
+            {
+                return false;
+            }
+        }
+
+        return roots.Count is > 0 and <= 8 && templates.Count <= 8 && applicationRoots.Count <= 8 && sftpTasks.Count <= 8
+            && (templates.Count == 0) == (applicationRoots.Count == 0);
+    }
+
     private static async Task<int> ConnectAsync(string[] rest)
     {
-        string line = string.Join(' ', rest).Trim();
+        if (rest is ["--help"] or ["-h"] or ["help"])
+        {
+            return Done(LinuxStrings.CliWorkspaceHelp);
+        }
+
+        if (!TryConnectOptions(rest, out string line, out var request))
+        {
+            return Fail(LinuxStrings.CliWorkspaceHelp);
+        }
+
         if (line.Length == 0)
         {
             return Fail(LinuxStrings.CliConnectWhat);
@@ -287,7 +404,23 @@ internal static partial class Commands
         }
 
         await using var session = await Session.OpenAsync().ConfigureAwait(false);
-        await session.RequestAsync(PipeProtocol.Methods.ServerConnect, new ServerConnectRequest { ServerUrl = url, Code = code },
+        // An older daemon would ignore the extra permission but still replace its existing folder grant.
+        bool database = request.WorkspaceDatabase == true;
+        bool applications = request.WorkspaceApplications is { Count: > 0 };
+        bool cloud = request.WorkspaceCloud == true;
+        bool sftp = request.WorkspaceSftpTasks is { Count: > 0 };
+        if (database || applications || cloud || sftp)
+        {
+            var support = (await session.SnapshotAsync().ConfigureAwait(false)).Server;
+            if ((database && !support.WorkspaceDatabaseSupported) || (applications && !support.WorkspaceApplicationSupported)
+                || (cloud && !support.WorkspaceCloudSupported) || (sftp && !support.WorkspaceSftpSupported))
+            {
+                return Fail(LinuxStrings.CliWorkspaceNotApplied);
+            }
+        }
+        request.ServerUrl = url;
+        request.Code = code;
+        await session.RequestAsync(PipeProtocol.Methods.ServerConnect, request,
             IpcJsonContext.Default.ServerConnectRequest, IpcJsonContext.Default.OkResult).ConfigureAwait(false);
 
         // The registration goes on in the service: wait a little for its answer.
@@ -301,6 +434,17 @@ internal static partial class Commands
         while (server.State is ServerLinkStates.Connecting or ServerLinkStates.NoCode && DateTime.UtcNow < until);
 
         Console.WriteLine(LinuxStrings.Format(LinuxStrings.CliStatusSite, Site(server)));
+        if (request.WorkspaceRoots is { } roots && (server.WorkspaceMode !=
+            (roots.Count == 0 ? "off" : ServerLinkInfo.GrantedMode(request.WorkspaceHelper == true, database))
+            || server.WorkspaceApplicationGranted != applications || server.WorkspaceCloudGranted != cloud
+            || server.WorkspaceSftpGranted != sftp))
+        {
+            return Fail(LinuxStrings.CliWorkspaceNotApplied);
+        }
+        if (WorkspaceStatus(server) is { } workspace)
+        {
+            Console.WriteLine(workspace);
+        }
         return server.State switch
         {
             ServerLinkStates.Approved => 0,
@@ -317,6 +461,29 @@ internal static partial class Commands
             IpcJsonContext.Default.EmptyRequest, IpcJsonContext.Default.OkResult).ConfigureAwait(false);
         Console.WriteLine(result.Message ?? LinuxStrings.CliDisconnected);
         return 0;
+    }
+
+    private static string? WorkspaceStatus(ServerLinkInfo server)
+    {
+        string? status = server.WorkspaceMode switch
+        {
+            "folders" => LinuxStrings.CliWorkspaceFolders,
+            "helper" => LinuxStrings.CliWorkspaceHelper,
+            "database" => LinuxStrings.CliWorkspaceDatabase,
+            "helper+database" => LinuxStrings.CliWorkspaceBoth,
+            "off" => LinuxStrings.CliWorkspaceOff,
+            "suspended" => LinuxStrings.CliWorkspaceSuspended,
+            _ => null,
+        };
+        if (server.WorkspaceApplicationGranted)
+        {
+            status += " " + LinuxStrings.CliWorkspaceApplication;
+        }
+        if (server.WorkspaceCloudGranted)
+        {
+            status += " " + LinuxStrings.CliWorkspaceCloud;
+        }
+        return server.WorkspaceSftpGranted ? status + " " + LinuxStrings.CliWorkspaceSftp : status;
     }
 
     private static string Site(ServerLinkInfo server)
@@ -416,7 +583,7 @@ internal static partial class Commands
             return LinuxStrings.CliUpdatePasswordNeedsTerminal;
         }
 
-        string? password = ReadSecret(LinuxStrings.CliUpdatePasswordPrompt);
+        string? password = ReadSecret(LinuxStrings.CliUpdatePasswordPrompt, Console.Error);
         if (string.IsNullOrEmpty(password))
         {
             return LinuxStrings.CliUpdatePasswordCancelled;

@@ -144,15 +144,29 @@ public sealed class ProgramPasswordTests : IDisposable
         _store.UpdateSettingsFromServer(changes);
 
         var settings = _store.GetSettings();
-        Assert.Equal(TrayModes.Status, settings.TrayMode);
-        Assert.Equal(Themes.Dark, settings.Theme);
+        Assert.Equal(CustosEdition.IsMac ? TrayModes.Full : TrayModes.Status, settings.TrayMode);
+        Assert.Equal(CustosEdition.IsLegacy ? Themes.Auto : Themes.Dark, settings.Theme);
         Assert.True(settings.AllowAllUsersEdit);
         Assert.True(ProgramPassword.Verify("from-site", settings.ProgramPasswordHash!));
 
         var badMode = JsonSerializer.SerializeToElement(new JsonObject { ["tray_mode"] = "icon" }, TestJson.Default.JsonNode);
-        Assert.Throws<ConfigException>(() => _store.UpdateSettingsFromServer(badMode));
+        if (CustosEdition.IsMac)
+        {
+            Assert.Empty(_store.UpdateSettingsFromServer(badMode));
+        }
+        else
+        {
+            Assert.Throws<ConfigException>(() => _store.UpdateSettingsFromServer(badMode));
+        }
         var badTheme = JsonSerializer.SerializeToElement(new JsonObject { ["theme"] = "purple" }, TestJson.Default.JsonNode);
-        Assert.Throws<ConfigException>(() => _store.UpdateSettingsFromServer(badTheme));
-        Assert.Equal(TrayModes.Status, _store.GetSettings().TrayMode);
+        if (CustosEdition.IsLegacy)
+        {
+            Assert.Empty(_store.UpdateSettingsFromServer(badTheme));
+        }
+        else
+        {
+            Assert.Throws<ConfigException>(() => _store.UpdateSettingsFromServer(badTheme));
+        }
+        Assert.Equal(CustosEdition.IsMac ? TrayModes.Full : TrayModes.Status, _store.GetSettings().TrayMode);
     }
 }

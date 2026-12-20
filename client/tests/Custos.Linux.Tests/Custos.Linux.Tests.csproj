@@ -16,6 +16,8 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <ProjectReference Include="../../src/Custos.SnapshotParser/Custos.SnapshotParser.csproj" Aliases="SnapshotParser" />
+    <ProjectReference Include="../../src/Custos.Helper/Custos.Helper.csproj" Aliases="SshHelper" />
     <ProjectReference Include="..\..\src\Custos.Linux\Custos.Linux.csproj" />
   </ItemGroup>
 
@@ -26,7 +28,9 @@
   </ItemGroup>
 
   <ItemGroup>
+    <Compile Include="../Custos.Core.Tests/MonitorTestSupport.cs" Link="MonitorTestSupport.cs" />
     <Compile Include="..\fixtures\UnixFileBackupTests.cs" Link="UnixFileBackupTests.cs" />
+    <EmbeddedResource Include="../fixtures/profiles/*.json" LogicalName="Examples.%(Filename)%(Extension)" />
     <Using Include="Xunit" />
   </ItemGroup>
 

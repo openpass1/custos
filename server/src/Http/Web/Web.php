@@ -29,6 +29,7 @@ use Custos\Http\Web\Controller\TemplatesController;
 use Custos\Http\Web\Controller\UpdatesController;
 use Custos\Http\Web\Controller\UsersController;
 use Custos\Http\Web\Controller\WallController;
+use Custos\Http\Web\Controller\WorkspaceController;
 use Custos\Infra\Cidr;
 use Custos\Infra\Log;
 
@@ -62,18 +63,20 @@ final class Web
         ['GET', '#^/agents/' . self::ID . '$#', AgentsController::class, 'show', 'user'],
         ['POST', '#^/agents/' . self::ID . '/(approve|replace|disable|enable|delete|rename|group|inventory|update|sevenzip)$#', AgentsController::class, 'action', 'user'],
         ['POST', '#^/agents/' . self::ID . '/commands/' . self::ID . '/cancel$#', AgentsController::class, 'cancel', 'user'],
+        ['GET', '#^/agents/' . self::ID . '/workspace$#', WorkspaceController::class, 'show', 'user'],
+        ['POST', '#^/agents/' . self::ID . '/workspace/([a-z]+)$#', WorkspaceController::class, 'command', 'user'],
         ['GET', '#^/agents/' . self::ID . '/settings$#', AgentsController::class, 'settings', 'user'],
         ['POST', '#^/agents/' . self::ID . '/settings$#', AgentsController::class, 'saveSettings', 'user'],
         ['GET', '#^/agents/' . self::ID . '/tasks/new$#', TasksController::class, 'create', 'user'],
         ['POST', '#^/agents/' . self::ID . '/tasks/new$#', TasksController::class, 'store', 'user'],
         ['GET', '#^/agents/' . self::ID . '/tasks/' . self::ID . '$#', TasksController::class, 'show', 'user'],
-        ['POST', '#^/agents/' . self::ID . '/tasks/' . self::ID . '/(run|stop|pause|resume|enable|disable|delete)$#', TasksController::class, 'command', 'user'],
+        ['POST', '#^/agents/' . self::ID . '/tasks/' . self::ID . '/(run|stop|pause|resume|enable|disable|delete|analyze|test)$#', TasksController::class, 'command', 'user'],
         ['GET', '#^/agents/' . self::ID . '/tasks/' . self::ID . '/edit$#', TasksController::class, 'edit', 'user'],
         ['POST', '#^/agents/' . self::ID . '/tasks/' . self::ID . '/edit$#', TasksController::class, 'save', 'user'],
         ['GET', '#^/agents/' . self::ID . '/tasks/' . self::ID . '/versions$#', TasksController::class, 'versions', 'user'],
         ['POST', '#^/agents/' . self::ID . '/tasks/' . self::ID . '/versions/(\d{1,18})/restore$#', TasksController::class, 'restore', 'user'],
         ['GET', '#^/agents/' . self::ID . '/tasks/' . self::ID . '/backup-restore$#', RemoteRestoreController::class, 'show', 'user'],
-        ['POST', '#^/agents/' . self::ID . '/tasks/' . self::ID . '/backup-restore/(list|start|status|stop)$#', RemoteRestoreController::class, 'command', 'user'],
+        ['POST', '#^/agents/' . self::ID . '/tasks/' . self::ID . '/backup-restore/(list|start|status|stop|export)$#', RemoteRestoreController::class, 'command', 'user'],
         ['GET', '#^/templates$#', TemplatesController::class, 'index', 'user'],
         ['GET', '#^/templates/new$#', TemplatesController::class, 'create', 'user'],
         ['POST', '#^/templates/new$#', TemplatesController::class, 'store', 'user'],
@@ -130,6 +133,7 @@ final class Web
         ['POST', '#^/settings/registration-key$#', SettingsController::class, 'regenerateKey', 'user'],
         ['GET', '#^/settings/notifications$#', NotificationsController::class, 'index', 'user'],
         ['POST', '#^/settings/notifications$#', NotificationsController::class, 'save', 'user'],
+        ['GET', '#^/settings/integrations/wall$#', IntegrationsController::class, 'openWall', 'user'],
         ['GET', '#^/settings/integrations$#', IntegrationsController::class, 'index', 'user'],
         ['POST', '#^/settings/integrations$#', IntegrationsController::class, 'save', 'user'],
         ['POST', '#^/settings/integrations/wall-display$#', IntegrationsController::class, 'saveWallDisplay', 'user'],
@@ -211,7 +215,39 @@ final class Web
         $view = new View($this->app, $request, $session);
         /** @var Controller $controller */
         $controller = new $class($this->app, $request, $session, $view);
-        return $controller->$action(...$params);
+        $user = $session->user();
+        if ($user !== null && $class !== WorkspaceController::class) {
+            $secure = Session::secureCookie($request, $this->app->config->url());
+            $locked = empty($user['workspace_owner']) || !$secure;
+            $shared = in_array($class, [InstallController::class, SettingsController::class, IntegrationsController::class], true)
+                || ($class === UpdatesController::class && $request->method === 'POST')
+                || (!$secure && in_array($class, [TemplatesController::class, StoragePlanningController::class], true)
+                    && in_array($action, ['apply', 'restore', 'undo'], true));
+            if ($shared && !$session->canManageSharedSettings($request)) {
+                return $view->render('agents/workspace-limited', ['section' => 'agents'], $this->app->lang()->get('workspace.title'), 403);
+            }
+            if ($locked && $class === GroupsController::class && $action === 'action'
+                && $this->app->db()->value('SELECT id FROM agents WHERE workspace_managed = 1 AND group_id = ? LIMIT 1', [(int) $params[0]])) {
+                return Response::text($lang->get('workspace.denied'), 403);
+            }
+            if ($locked && in_array($class, [AgentsController::class, RemoteRestoreController::class, TasksController::class], true)
+                && isset($params[0]) && ($request->method === 'POST' || $class === RemoteRestoreController::class || in_array($action, ['settings', 'create', 'edit', 'versions'], true))) {
+                $agent = $this->app->agents()->find($params[0]);
+                $previous = ($params[1] ?? '') === 'replace' && isset($agent['reregistration_of'])
+                    ? $this->app->agents()->find($agent['reregistration_of']) : null;
+                if (!empty($agent['workspace_managed']) || !empty($previous['workspace_managed'])) {
+                    return $view->render('agents/workspace-limited', ['section' => 'agents'], $this->app->lang()->get('workspace.title'), 403);
+                }
+            }
+        }
+        try {
+            return $controller->$action(...$params);
+        } catch (\DomainException $e) {
+            if ($e->getMessage() !== 'workspace.denied') {
+                throw $e;
+            }
+            return Response::text($lang->get('workspace.denied'), 403);
+        }
     }
 
     /** The wall screen: the wall token and the integrations allow-list instead of a login, no session cookie. */

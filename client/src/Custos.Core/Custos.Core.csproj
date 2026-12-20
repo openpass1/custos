@@ -13,6 +13,7 @@
 
   <ItemGroup>
     <InternalsVisibleTo Include="Custos.Core.Tests" />
+    <InternalsVisibleTo Include="Custos.Linux.Tests" />
   </ItemGroup>
 
   <ItemGroup>
@@ -44,6 +45,7 @@
 
   <ItemGroup>
     <!-- custos-helper as it is in the repository: the wizard puts it into the install block (stage 2a). -->
+    <EmbeddedResource Include="../../../helper/v2/install.py" LogicalName="Custos.Core.snapshot-install.py" Condition="'$(CustosLegacy)' != 'true'" />
     <EmbeddedResource Include="..\..\..\helper\custos-helper" LogicalName="Custos.Core.custos-helper" />
   </ItemGroup>
 

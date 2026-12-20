@@ -61,6 +61,9 @@ public sealed class AgentSnapshot
 
     /// <summary>CUSTOS for Linux: whether the sources of the tasks with snapshots on can have them; empty elsewhere.</summary>
     public List<SnapshotReadiness> Snapshots { get; set; } = [];
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool ApplicationPresetSupported { get; set; }
 }
 
 /// <summary>What the service knows about new versions of the program on GitHub.</summary>
@@ -111,6 +114,40 @@ public sealed class ProgramChannelRequest
 /// <summary>The connection to the monitoring server as the program window shows it.</summary>
 public sealed class ServerLinkInfo
 {
+    /// <summary>Local grant only. Never includes roots, credentials, or remote operator identities.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? WorkspaceMode { get; set; }
+
+    /// <summary>A new CLI checks support before changing a grant on an older running service.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool WorkspaceDatabaseSupported { get; set; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool WorkspaceApplicationSupported { get; set; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool WorkspaceApplicationGranted { get; set; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool WorkspaceCloudSupported { get; set; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool WorkspaceCloudGranted { get; set; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool WorkspaceSftpSupported { get; set; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool WorkspaceSftpGranted { get; set; }
+
+    public static string GrantedMode(bool helper, bool database) => (helper, database) switch
+    {
+        (true, true) => "helper+database",
+        (false, true) => "database",
+        (true, false) => "helper",
+        _ => "folders",
+    };
+
     /// <summary>One of <see cref="ServerLinkStates"/>.</summary>
     public string State { get; set; } = ServerLinkStates.Off;
 
@@ -243,7 +280,30 @@ public sealed class QueuedRun
     public string? RequestedBy { get; set; }
 
     public DateTimeOffset QueuedAt { get; set; }
+
+    /// <summary>Local delivery context for revalidation when this entry reaches the front of the queue.</summary>
+    [JsonIgnore]
+    public ApplicationCommandReference? ApplicationCommand { get; init; }
+
+    /// <summary>Executor permission at enqueue time. A normal entry cannot turn into a snapshot job.</summary>
+    [JsonIgnore]
+    public (int Revision, string Connection)? HelperPermission { get; init; }
+
+    /// <summary>Bind the scheduled or requested database export to the approved revision at enqueue.</summary>
+    [JsonIgnore]
+    public (int Revision, string PlanId)? DatabasePermission { get; init; }
+
+    /// <summary>Only an individual admin request can consume a change approval.</summary>
+    [JsonIgnore]
+    public string? HelperOperator { get; init; }
+
+    /// <summary>Individual privileged local request. Never supplied by a client or persisted.</summary>
+    [JsonIgnore]
+    public (int Revision, string PlanId)? StrictApproval { get; init; }
 }
+
+/// <summary>Bound to the approved plan, agent registration and expiry of one request from Monitor.</summary>
+public sealed record ApplicationCommandReference(Guid TaskId, int TaskRevision, string PlanId, string Binding, DateTimeOffset ExpiresAt);
 
 /// <summary>The run in progress.</summary>
 public sealed class CurrentRun
@@ -328,10 +388,38 @@ public sealed class EmptyRequest
     public static readonly EmptyRequest Instance = new();
 }
 
+/// <summary>The exact application plan the local administrator chose to run individually.</summary>
+public sealed record IndividualRunApproval(int Revision, string PlanId);
+
 /// <summary>A request about one task.</summary>
 public sealed class TaskRequest
 {
     public required string TaskId { get; set; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public IndividualRunApproval? Approval { get; init; }
+
+    /// <summary>A bulk selection must never turn into a series of individual approvals.</summary>
+    public static TaskRequest? ForRun(TaskDefinition task, bool individual)
+    {
+        if (!ApplicationPolicy.RequiresManualApproval(task.Application))
+        {
+            return new TaskRequest { TaskId = task.Id };
+        }
+
+        return individual ? new TaskRequest
+        {
+            TaskId = task.Id,
+            Approval = new IndividualRunApproval(task.Revision, task.Application!.PlanId),
+        } : null;
+    }
+
+    /// <summary>The service checks a fresh task and the authenticated caller, including for old clients.</summary>
+    public bool MatchesRun(TaskDefinition task, bool isAdmin) =>
+        string.Equals(TaskId, task.Id, StringComparison.OrdinalIgnoreCase)
+        && (ApplicationPolicy.RequiresManualApproval(task.Application)
+            ? isAdmin && Approval is { } approval && approval.Revision == task.Revision && approval.PlanId == task.Application!.PlanId
+            : Approval is null);
 }
 
 /// <summary>Parameters of <see cref="PipeProtocol.Methods.HistoryGet"/>.</summary>
@@ -912,6 +1000,29 @@ public sealed class RestoreStatusResult
 /// <summary><see cref="PipeProtocol.Methods.ServerConnect"/>.</summary>
 public sealed class ServerConnectRequest
 {
+    /// <summary>Local Linux administrator grant. Null preserves a grant on reconnect, empty explicitly revokes it.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public List<string>? WorkspaceRoots { get; set; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public bool? WorkspaceHelper { get; set; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public bool? WorkspaceDatabase { get; set; }
+
+    /// <summary>Both lists absent on older clients, both empty to remove application access.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public List<string>? WorkspaceApplications { get; set; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public List<string>? ApplicationRoots { get; set; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public bool? WorkspaceCloud { get; set; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public List<string>? WorkspaceSftpTasks { get; set; }
+
     public string ServerUrl { get; set; } = string.Empty;
 
     /// <summary>The registration code as shown on the site: the key and, after «#», the fingerprint of the server key.</summary>

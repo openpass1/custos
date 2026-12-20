@@ -48,6 +48,9 @@ internal sealed class KeyFileProtector : ISecretProtector
         return plain;
     }
 
+    internal static string SignPlan(byte[] payload) => Convert.ToHexString(HMACSHA256.HashData(
+        HMACSHA256.HashData(Key(), "custos:application-approval:v1"u8), payload));
+
     private static byte[] Key()
     {
         lock (KeyLock)

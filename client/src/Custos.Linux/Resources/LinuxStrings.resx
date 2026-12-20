@@ -89,21 +89,29 @@
     <value>CUSTOS for Linux {0}
 
 Usage:
-  custos status            the service, the tasks and the connection to the site
-  custos run &lt;task&gt;        start a task now (its name or id); custos run --all starts every task
+  custos status            the service, tasks and Control Panel connection
+  custos run &lt;task&gt;        start a task now (its name or id); custos run --all skips Carbonio CE
   custos test &lt;task&gt;       test saved paths and show the result (test --help for options)
   custos paths &lt;task&gt;      show or change path shortening (paths --help for options)
+  custos pause &lt;task&gt;      pause the named task at the next safe point
+  custos resume &lt;task&gt;     continue the paused task
   custos stop [&lt;task&gt;]     stop the run in progress (or the run of that task)
+  custos settings help     service language, priority, logging and retention
+  custos history &lt;task&gt;    list recent runs and their IDs
+  custos log --run &lt;id&gt;    read the local log of a run
   custos log [-f] [-n N]   the last lines of the journal; -f keeps showing new ones
   custos restore help      list and restore backup sets
   custos cloud help        connect to cloud drives
   custos update help       manage the Linux agent update channel
+  custos analyze           find applications and inspect volumes and databases (analyze --help)
+  custos application help  inspect, review, approve or check an application backup
+  custos profile help      check profiles offline and manage installed revisions
   custos snapshots         whether the volumes of the tasks can have snapshots, and what to do if not
-  custos connect '&lt;line&gt;'  connect to the monitoring site (the connection line from the site)
-  custos disconnect        disconnect from the site
+  custos connect '&lt;line&gt;'  connect using the connection line from the Control Panel (connect --help)
+  custos disconnect        disconnect from the Control Panel
   custos version           the version
 
-The full task editor is in CUSTOS Monitor. Service log: /var/log/custos.</value>
+The full task editor is in the CUSTOS Control Panel. Service log: /var/log/custos.</value>
   </data>
   <data name="CliUnknownCommand" xml:space="preserve">
     <value>unknown command «{0}»; custos help lists them</value>
@@ -121,10 +129,10 @@ The full task editor is in CUSTOS Monitor. Service log: /var/log/custos.</value>
     <value>CUSTOS {0}, the service runs since {1}</value>
   </data>
   <data name="CliStatusSite" xml:space="preserve">
-    <value>Monitoring site: {0}</value>
+    <value>Control Panel: {0}</value>
   </data>
   <data name="CliNoTasks" xml:space="preserve">
-    <value>No tasks yet. Create a task in CUSTOS Monitor or the CUSTOS desktop app.</value>
+    <value>No tasks yet. Create a task in the CUSTOS Control Panel or the CUSTOS desktop app.</value>
   </data>
   <data name="CliTasks" xml:space="preserve">
     <value>Tasks (last run → next run):</value>
@@ -156,6 +164,15 @@ The full task editor is in CUSTOS Monitor. Service log: /var/log/custos.</value>
   <data name="CliSnapshotTasks" xml:space="preserve">
     <value>tasks: {0}</value>
   </data>
+  <data name="CliPauseWhich" xml:space="preserve">
+    <value>Use custos pause &lt;name or id&gt; or custos resume &lt;name or id&gt; for a single running task.</value>
+  </data>
+  <data name="CliPaused" xml:space="preserve">
+    <value>Paused: {0} {1}</value>
+  </data>
+  <data name="CliPauseUnchanged" xml:space="preserve">
+    <value>The task state did not change. Check the current run with custos status. Tasks requiring manual approval cannot be paused.</value>
+  </data>
   <data name="CliRunWhich" xml:space="preserve">
     <value>which task? custos run &lt;name or id&gt;, or custos run --all</value>
   </data>
@@ -164,6 +181,37 @@ The full task editor is in CUSTOS Monitor. Service log: /var/log/custos.</value>
   Check a saved task and wait for its path report. Ctrl+C stops waiting.
 custos test --status &lt;task name or id&gt;
   Show the current check or its last result. Exit codes: 0 passed, 1 request failed, 2 needs attention, 3 pending or no result.</value>
+  </data>
+  <data name="CliSettingsHelp" xml:space="preserve">
+    <value>custos settings [--language auto|ru|en] [--log-level summary|files] [--priority low|normal]
+                [--log-days 1..3650] [--history-days 1..3650] [--debug on|off]
+Without options, show the current settings. Only a local administrator can make changes.
+Debug adds details to new run logs. The Control Panel may receive ordinary task logs.</value>
+  </data>
+  <data name="CliSettingsReport" xml:space="preserve">
+    <value>Service language  {0}
+Default run log  {1}
+Priority  {2}
+Local logs (days)  {3}
+Local run history (days)  {4}
+Debug  {5}</value>
+  </data>
+  <data name="CliHistoryHelp" xml:space="preserve">
+    <value>custos history &lt;task&gt; [-n 1..200] [--problems]
+custos log --run &lt;run-id&gt; [--problems]
+custos log [-f] [-n N]</value>
+  </data>
+  <data name="CliHistoryEmpty" xml:space="preserve">
+    <value>No matching runs in local history.</value>
+  </data>
+  <data name="CliHistoryHint" xml:space="preserve">
+    <value>Use custos log --run &lt;run-id&gt; to read a run log.</value>
+  </data>
+  <data name="CliHistoryGone" xml:space="preserve">
+    <value>The run log is unavailable. The local retention period is {0} days. Private logs require a local administrator.</value>
+  </data>
+  <data name="CliHistoryLines" xml:space="preserve">
+    <value>Showing the last {0} of {1} matching lines.</value>
   </data>
   <data name="CliPathsHelp" xml:space="preserve">
     <value>custos paths &lt;task name or ID&gt;
@@ -236,16 +284,65 @@ custos paths &lt;task name or ID&gt; --shorten on|off
     <value>Stopping.</value>
   </data>
   <data name="CliConnectWhat" xml:space="preserve">
-    <value>give the connection line from the site: custos connect '&lt;line&gt;'</value>
+    <value>provide the connection line from the Control Panel: custos connect '&lt;line&gt;'</value>
   </data>
   <data name="CliConnectBadLine" xml:space="preserve">
-    <value>this is not a connection line of the site (address#key#fingerprint); copy it again from the site</value>
+    <value>invalid connection line (address#key#fingerprint). Copy it again from the Control Panel</value>
+  </data>
+  <data name="CliWorkspaceHelp" xml:space="preserve">
+    <value>custos connect '&lt;line&gt;' [--workspace-root /srv/backup ... [--workspace-helper] [--workspace-database] [--workspace-cloud] [--workspace-sftp &lt;task&gt; ...] [--workspace-application &lt;id-or-name&gt; ... --application-root /var/www ...] | --workspace-off]
+An administrator can allow the panel to list folders and test writes under up to 8 existing local roots.
+Choose --workspace-helper to manage Helper.
+Choose --workspace-database to list local databases and configure their export.
+Choose --workspace-cloud to let the panel owner check cloud accounts, sign in with Yandex Disk or Dropbox and disconnect unused accounts.
+--workspace-sftp &lt;task&gt; permits SFTP checks and initial host key confirmation for saved destinations. Up to eight tasks by name or UUID.
+For application tasks, specify --workspace-application with the UUID or exact unique name of a local preset or regular task and --application-root with a separate read-only discovery directory. Repeat each option up to 8 times. Use application preset add to select the database and existing folders under --workspace-root without creating a regular task. Renew this permission after changes.
+Each explicit grant replaces the previous selection. The line must include HTTPS and the panel fingerprint. A plain reconnect to the same panel keeps your choice. When enabled, only the panel owner can send ordinary management commands to this machine.</value>
+  </data>
+  <data name="CliWorkspaceFolders" xml:space="preserve">
+    <value>Local permission granted for folder browsing and storage checks. Only the panel owner can issue ordinary commands.</value>
+  </data>
+  <data name="CliWorkspaceHelper" xml:space="preserve">
+    <value>Local permission granted for folders, storage checks and Helper. Only the panel owner can issue ordinary commands.</value>
+  </data>
+  <data name="CliWorkspaceDatabase" xml:space="preserve">
+    <value>Local permission granted for folders, storage checks and database tasks. Only the panel owner can issue ordinary commands.</value>
+  </data>
+  <data name="CliWorkspaceBoth" xml:space="preserve">
+    <value>Local permission granted for folders, storage checks, Helper and database tasks. Only the panel owner can issue ordinary commands.</value>
+  </data>
+  <data name="CliWorkspaceCloud" xml:space="preserve">
+    <value>Cloud account management enabled.</value>
+  </data>
+  <data name="CliWorkspaceSftp" xml:space="preserve">
+    <value>SFTP checks enabled.</value>
+  </data>
+  <data name="CliWorkspaceSftpInvalid" xml:space="preserve">
+    <value>Check SFTP task IDs or names and destinations.</value>
+  </data>
+  <data name="CliWorkspaceApplication" xml:space="preserve">
+    <value>Application tasks can also use the approved search folders and settings.</value>
+  </data>
+  <data name="CliWorkspaceApplicationInvalid" xml:space="preserve">
+    <value>Check the IDs or exact unique names of application presets or tasks, database access and local destinations under --workspace-root. Specify separate existing search folders owned by root, without symbolic links or write access for others.</value>
+  </data>
+  <data name="CliWorkspaceOff" xml:space="preserve">
+    <value>Local permission revoked. The owner can confirm the return to ordinary management in the panel.</value>
+  </data>
+  <data name="CliWorkspaceSuspended" xml:space="preserve">
+    <value>Remote management suspended. Use custos connect --help to renew or revoke local permission.</value>
+  </data>
+  <data name="CliWorkspaceNotApplied" xml:space="preserve">
+    <value>The service did not confirm the requested permission. Check the service version and the connection.</value>
+  </data>
+  <data name="CliWorkspaceInvalid" xml:space="preserve">
+    <value>Verify HTTPS, the panel fingerprint, permission to edit tasks and existing local folders owned by root, without symbolic links or write access for others.</value>
   </data>
   <data name="CliConnectPending" xml:space="preserve">
-    <value>Approve the computer on the site (Computers), then it gets its tasks.</value>
+    <value>Approve the computer under Machines in the Control Panel so it can receive tasks.</value>
   </data>
   <data name="CliDisconnected" xml:space="preserve">
-    <value>Disconnected from the site.</value>
+    <value>Disconnected from the Control Panel.</value>
   </data>
   <data name="CliSiteOff" xml:space="preserve">
     <value>not connected</value>
@@ -254,7 +351,7 @@ custos paths &lt;task name or ID&gt; --shorten on|off
     <value>connected</value>
   </data>
   <data name="CliSitePending" xml:space="preserve">
-    <value>waiting for approval on the site</value>
+    <value>waiting for approval</value>
   </data>
   <data name="CliSiteConnecting" xml:space="preserve">
     <value>connecting</value>
@@ -437,6 +534,946 @@ Changing the channel, checking and installing require local administrator rights
     <value>no program password was entered</value>
   </data>
   <data name="DesktopUpdateUnavailable" xml:space="preserve">
-    <value>This Linux update contains only the archive agent. In Monitor, select a Linux release that includes desktop packages for managed updates.</value>
+    <value>This Linux update contains only the archive agent. In the Control Panel, select a Linux release that includes desktop packages for managed updates.</value>
+  </data>
+  <data name="AnalyzeUsage" xml:space="preserve">
+    <value>custos analyze [--path /path]... [--wordpress /site]... [--sites /parent] [--dovecot /config-folder] [--compare report.json] [--sqlite /file | --task NAME_OR_ID [--check-db]] [--json]
+custos analyze --discover [/folder] [--path /path]... [--compare report.json] [--task NAME_OR_ID [--check-db]] [--json]
+
+--discover looks for WordPress, Nextcloud and Dovecot in standard locations. Use --discover /folder to search that directory and its immediate subdirectories instead. Repeat with a path for each additional location. Discovery does not execute PHP, create tasks or change destinations.
+Inspect mounts and database processes as administrator. Up to 16 local paths. --sqlite checks file metadata only. --check-db explicitly opens the saved task's databases, including remote servers. No exports or restore tests.</value>
+  </data>
+  <data name="AnalyzeBusy" xml:space="preserve">
+    <value>Another analysis is in progress. Try again later.</value>
+  </data>
+  <data name="AnalyzeTimeout" xml:space="preserve">
+    <value>Analysis timed out. No current report is available.</value>
+  </data>
+  <data name="AnalyzeTitle" xml:space="preserve">
+    <value>Linux · Local inventory · {0}</value>
+  </data>
+  <data name="AnalyzeScope" xml:space="preserve">
+    <value>Metadata only. No snapshots created, database connections made or file contents checked.</value>
+  </data>
+  <data name="AnalyzeVolumes" xml:space="preserve">
+    <value>Mounts and snapshot estimates</value>
+  </data>
+  <data name="AnalyzeStorageUnknown" xml:space="preserve">
+    <value>Not checked. The mount table is unavailable, has changed or exceeds the limit.</value>
+  </data>
+  <data name="AnalyzeDatabases" xml:space="preserve">
+    <value>Local database candidates · Application ownership not checked</value>
+  </data>
+  <data name="AnalyzeUnknown" xml:space="preserve">
+    <value>not checked</value>
+  </data>
+  <data name="AnalyzeFound" xml:space="preserve">
+    <value>found</value>
+  </data>
+  <data name="AnalyzeMissing" xml:space="preserve">
+    <value>not found</value>
+  </data>
+  <data name="AnalyzeLinkLimit" xml:space="preserve">
+    <value>link cycle or too many links</value>
+  </data>
+  <data name="AnalyzeBlocked" xml:space="preserve">
+    <value>blocked</value>
+  </data>
+  <data name="AnalyzeReview" xml:space="preserve">
+    <value>review</value>
+  </data>
+  <data name="AnalyzeEligible" xml:space="preserve">
+    <value>possible based on metadata</value>
+  </data>
+  <data name="AnalyzeExternal" xml:space="preserve">
+    <value>system or remote filesystem</value>
+  </data>
+  <data name="AnalyzeBind" xml:space="preserve">
+    <value>ZFS subtree bind mount</value>
+  </data>
+  <data name="AnalyzeTool" xml:space="preserve">
+    <value>required utility missing</value>
+  </data>
+  <data name="AnalyzeBtrfs" xml:space="preserve">
+    <value>subvolume coverage not verified</value>
+  </data>
+  <data name="AnalyzeZfs" xml:space="preserve">
+    <value>pool health and quotas not verified</value>
+  </data>
+  <data name="AnalyzeLvm" xml:space="preserve">
+    <value>logical volume details unavailable</value>
+  </data>
+  <data name="AnalyzePlain" xml:space="preserve">
+    <value>no local snapshot provider</value>
+  </data>
+  <data name="AnalyzeSnapshot" xml:space="preserve">
+    <value>source is itself a snapshot</value>
+  </data>
+  <data name="AnalyzeThin" xml:space="preserve">
+    <value>thin pool data and metadata space not verified</value>
+  </data>
+  <data name="AnalyzeNoSpace" xml:space="preserve">
+    <value>not enough free extents in the volume group</value>
+  </data>
+  <data name="AnalyzeLowSpace" xml:space="preserve">
+    <value>limited space for changes</value>
+  </data>
+  <data name="AnalyzeBudget" xml:space="preserve">
+    <value>estimated space for changes</value>
+  </data>
+  <data name="AnalyzeHints" xml:space="preserve">
+    <value>Standard paths · Use by an application is unverified</value>
+  </data>
+  <data name="AnalyzeTooMany" xml:space="preserve">
+    <value>Up to {0} database sources can be checked in one task.</value>
+  </data>
+  <data name="AnalyzeActiveScope" xml:space="preserve">
+    <value>Checking saved database connections and visibility. No snapshot, export or restore requested.</value>
+  </data>
+  <data name="AnalyzePartial" xml:space="preserve">
+    <value>Partial results. Some processes, ports or namespaces could not be verified.</value>
+  </data>
+  <data name="AnalyzeOracleProcess" xml:space="preserve">
+    <value>Oracle process (instance unconfirmed)</value>
+  </data>
+  <data name="AnalyzeRuntime" xml:space="preserve">
+    <value>Possible container runtime · {0}</value>
+  </data>
+  <data name="AnalyzeNamespaces" xml:space="preserve">
+    <value>Network · {0}    Mounts · {1}</value>
+  </data>
+  <data name="AnalyzeHost" xml:space="preserve">
+    <value>same as agent</value>
+  </data>
+  <data name="AnalyzeIsolated" xml:space="preserve">
+    <value>isolated from agent</value>
+  </data>
+  <data name="AnalyzeIsolatedHint" xml:space="preserve">
+    <value>Ports and paths belong to the process. Check access from the agent separately.</value>
+  </data>
+  <data name="AnalyzeSources" xml:space="preserve">
+    <value>Database sources · task revision {0}</value>
+  </data>
+  <data name="AnalyzeSqlite" xml:space="preserve">
+    <value>Selected SQLite file</value>
+  </data>
+  <data name="AnalyzeNoSources" xml:space="preserve">
+    <value>This task has no database sources.</value>
+  </data>
+  <data name="AnalyzeConfiguration" xml:space="preserve">
+    <value>Settings · {0}</value>
+  </data>
+  <data name="AnalyzeValid" xml:space="preserve">
+    <value>basic checks passed</value>
+  </data>
+  <data name="AnalyzeInvalid" xml:space="preserve">
+    <value>check settings and paths</value>
+  </data>
+  <data name="AnalyzeCredentials" xml:space="preserve">
+    <value>account or saved password missing</value>
+  </data>
+  <data name="AnalyzeFileFound" xml:space="preserve">
+    <value>regular file found</value>
+  </data>
+  <data name="AnalyzeDefaultUtilities" xml:space="preserve">
+    <value>Tools in standard locations · {0}</value>
+  </data>
+  <data name="AnalyzeUtilities" xml:space="preserve">
+    <value>Agent tools · {0}</value>
+  </data>
+  <data name="AnalyzeIncompleteTools" xml:space="preserve">
+    <value>required tools not together in one directory</value>
+  </data>
+  <data name="AnalyzeExecutable" xml:space="preserve">
+    <value>not executable</value>
+  </data>
+  <data name="AnalyzeEmbedded" xml:space="preserve">
+    <value>built into CUSTOS</value>
+  </data>
+  <data name="AnalyzeFree" xml:space="preserve">
+    <value>{0} free, required size unknown</value>
+  </data>
+  <data name="AnalyzeAgentOnly" xml:space="preserve">
+    <value>visible to the agent, server write access not checked</value>
+  </data>
+  <data name="AnalyzeNoFreeSpace" xml:space="preserve">
+    <value>no free space</value>
+  </data>
+  <data name="AnalyzeStageHint" xml:space="preserve">
+    <value>Check that the server and the agent share a staging folder.</value>
+  </data>
+  <data name="AnalyzeStaging" xml:space="preserve">
+    <value>Shared staging folder · {0}</value>
+  </data>
+  <data name="AnalyzeProbe" xml:space="preserve">
+    <value>Connection · {0}    Selected databases or schemas · {1}</value>
+  </data>
+  <data name="AnalyzeBudgetExhausted" xml:space="preserve">
+    <value>skipped due to overall time limit</value>
+  </data>
+  <data name="AnalyzeProbeTimeout" xml:space="preserve">
+    <value>timed out</value>
+  </data>
+  <data name="AnalyzeFailed" xml:space="preserve">
+    <value>check failed, review settings and access</value>
+  </data>
+  <data name="AnalyzeVerified" xml:space="preserve">
+    <value>verified</value>
+  </data>
+  <data name="AnalyzeVisible" xml:space="preserve">
+    <value>visible to this account</value>
+  </data>
+  <data name="AnalyzeEmpty" xml:space="preserve">
+    <value>no visible objects selected</value>
+  </data>
+  <data name="AnalyzeMissingSelection" xml:space="preserve">
+    <value>some requested objects are missing or hidden</value>
+  </data>
+  <data name="AnalyzeNoExport" xml:space="preserve">
+    <value>Export permissions, data consistency and restore have not been tested.</value>
+  </data>
+  <data name="AppPlans" xml:space="preserve">
+    <value>Application plans for review</value>
+  </data>
+  <data name="AppDiscovery" xml:space="preserve">
+    <value>Local application discovery</value>
+  </data>
+  <data name="AppSearchRoots" xml:space="preserve">
+    <value>Search locations · {0}</value>
+  </data>
+  <data name="AppDiscoveryEmpty" xml:space="preserve">
+    <value>No supported applications identified in these locations.</value>
+  </data>
+  <data name="AppEvidence" xml:space="preserve">
+    <value>Identified by · {0}</value>
+  </data>
+  <data name="AppDiscoveryPartial" xml:space="preserve">
+    <value>Some paths in the search area could not be checked.</value>
+  </data>
+  <data name="AppDiscoveryLimit" xml:space="preserve">
+    <value>The search reached its limit for folders or installations. Try a narrower scope with --discover /folder.</value>
+  </data>
+  <data name="AppDiscoveryAmbiguous" xml:space="preserve">
+    <value>Several applications may share this folder. Check the installation roots.</value>
+  </data>
+  <data name="AppMarkerChanged" xml:space="preserve">
+    <value>Installation markers changed</value>
+  </data>
+  <data name="AppScope" xml:space="preserve">
+    <value>Reading selected configuration and filesystem metadata. No connection or backup requested.</value>
+  </data>
+  <data name="AppBadBaseline" xml:space="preserve">
+    <value>Select a complete JSON report for the same application roots.</value>
+  </data>
+  <data name="AppUnavailable" xml:space="preserve">
+    <value>Update the Linux agent to inspect applications.</value>
+  </data>
+  <data name="AppIncomplete" xml:space="preserve">
+    <value>Review incomplete. Check access, links and limits.</value>
+  </data>
+  <data name="AppNoPlans" xml:space="preserve">
+    <value>No application configurations identified.</value>
+  </data>
+  <data name="AppChanges" xml:space="preserve">
+    <value>Differences from the reference report</value>
+  </data>
+  <data name="AppUnchangedSummary" xml:space="preserve">
+    <value>No differences found within the observed scope.</value>
+  </data>
+  <data name="AppNote" xml:space="preserve">
+    <value>Review paths, per-user overrides and consistency before backing up. The analysis never starts a backup or verifies export rights.</value>
+  </data>
+  <data name="AppDb" xml:space="preserve">
+    <value>Database</value>
+  </data>
+  <data name="AppBinding" xml:space="preserve">
+    <value>Task source</value>
+  </data>
+  <data name="AppNotice" xml:space="preserve">
+    <value>Check</value>
+  </data>
+  <data name="AppSite" xml:space="preserve">
+    <value>Site root</value>
+  </data>
+  <data name="AppConfig" xml:space="preserve">
+    <value>Configuration</value>
+  </data>
+  <data name="AppData" xml:space="preserve">
+    <value>Data directory</value>
+  </data>
+  <data name="AppThemes" xml:space="preserve">
+    <value>Themes</value>
+  </data>
+  <data name="AppApps" xml:space="preserve">
+    <value>Applications</value>
+  </data>
+  <data name="AppCustomApps" xml:space="preserve">
+    <value>Additional apps directory (check whether in use)</value>
+  </data>
+  <data name="AppContent" xml:space="preserve">
+    <value>Site content</value>
+  </data>
+  <data name="AppUploads" xml:space="preserve">
+    <value>Uploads</value>
+  </data>
+  <data name="AppMail" xml:space="preserve">
+    <value>Mailboxes</value>
+  </data>
+  <data name="AppHome" xml:space="preserve">
+    <value>Home directories</value>
+  </data>
+  <data name="AppArchive" xml:space="preserve">
+    <value>Mail archive</value>
+  </data>
+  <data name="AppIndex" xml:space="preserve">
+    <value>Indexes</value>
+  </data>
+  <data name="AppControl" xml:space="preserve">
+    <value>Control files</value>
+  </data>
+  <data name="AppTransportUncertain" xml:space="preserve">
+    <value>Confirm the socket or TCP host and port manually</value>
+  </data>
+  <data name="AppNoTask" xml:space="preserve">
+    <value>No saved task selected</value>
+  </data>
+  <data name="AppNoMatch" xml:space="preserve">
+    <value>No matching task endpoint confirmed</value>
+  </data>
+  <data name="AppAmbiguous" xml:space="preserve">
+    <value>Multiple matching sources</value>
+  </data>
+  <data name="AppConfigured" xml:space="preserve">
+    <value>address matches</value>
+  </data>
+  <data name="AppNotVisible" xml:space="preserve">
+    <value>not visible with this account</value>
+  </data>
+  <data name="AppCaseUnknown" xml:space="preserve">
+    <value>confirm name case rules</value>
+  </data>
+  <data name="AppSelected" xml:space="preserve">
+    <value>included in selection</value>
+  </data>
+  <data name="AppExcluded" xml:space="preserve">
+    <value>outside selection</value>
+  </data>
+  <data name="AppSingle" xml:space="preserve">
+    <value>one database selected</value>
+  </data>
+  <data name="AppAll" xml:space="preserve">
+    <value>all databases except exclusions</value>
+  </data>
+  <data name="AppMultiple" xml:space="preserve">
+    <value>other databases also selected</value>
+  </data>
+  <data name="AppServerAccounts" xml:space="preserve">
+    <value>SQL dumps also include server accounts and grants.</value>
+  </data>
+  <data name="AppClusterGlobals" xml:space="preserve">
+    <value>SQL dumps also include cluster roles and tablespaces.</value>
+  </data>
+  <data name="AppConfigIncomplete" xml:space="preserve">
+    <value>Some configuration files could not be checked.</value>
+  </data>
+  <data name="AppPathUnconfirmed" xml:space="preserve">
+    <value>Path or mount could not be confirmed</value>
+  </data>
+  <data name="AppProbeIncomplete" xml:space="preserve">
+    <value>Check connection details in the task source section.</value>
+  </data>
+  <data name="AppAdded" xml:space="preserve">
+    <value>New application</value>
+  </data>
+  <data name="AppRemoved" xml:space="preserve">
+    <value>Application no longer found</value>
+  </data>
+  <data name="AppNotObserved" xml:space="preserve">
+    <value>Application could not be checked</value>
+  </data>
+  <data name="AppChanged" xml:space="preserve">
+    <value>Composition or observations changed</value>
+  </data>
+  <data name="AppUnchanged" xml:space="preserve">
+    <value>No changes observed</value>
+  </data>
+  <data name="AppBlocked" xml:space="preserve">
+    <value>Backup sources unconfirmed</value>
+  </data>
+  <data name="AppDatabaseChanged" xml:space="preserve">
+    <value>Database name or address changed</value>
+  </data>
+  <data name="AppBindingChanged" xml:space="preserve">
+    <value>Task selection or visibility changed</value>
+  </data>
+  <data name="AppObservationsChanged" xml:space="preserve">
+    <value>Review notes changed</value>
+  </data>
+  <data name="AppPathAdded" xml:space="preserve">
+    <value>New path</value>
+  </data>
+  <data name="AppPathRemoved" xml:space="preserve">
+    <value>Path dropped from plan</value>
+  </data>
+  <data name="AppTargetChanged" xml:space="preserve">
+    <value>Resolved path changed</value>
+  </data>
+  <data name="AppMountMissing" xml:space="preserve">
+    <value>Missing mount</value>
+  </data>
+  <data name="AppMountAdded" xml:space="preserve">
+    <value>New mount</value>
+  </data>
+  <data name="AppMountReplaced" xml:space="preserve">
+    <value>Different filesystem or mounted directory</value>
+  </data>
+  <data name="AppWpConfigUnsupported" xml:space="preserve">
+    <value>Confirm wp-config.php settings manually.</value>
+  </data>
+  <data name="AppWpDatabaseUnknown" xml:space="preserve">
+    <value>Confirm the WordPress database and endpoint.</value>
+  </data>
+  <data name="AppWpContentUnknown" xml:space="preserve">
+    <value>Confirm the content directory.</value>
+  </data>
+  <data name="AppWpUploadsUnknown" xml:space="preserve">
+    <value>Confirm the uploads directory.</value>
+  </data>
+  <data name="AppWpUploadsDefault" xml:space="preserve">
+    <value>Default uploads path assumed. Check upload_path and plugin settings.</value>
+  </data>
+  <data name="AppWpMultisite" xml:space="preserve">
+    <value>Multisite requires a per-site review.</value>
+  </data>
+  <data name="AppDovecotConfig" xml:space="preserve">
+    <value>Review Dovecot configuration and include files.</value>
+  </data>
+  <data name="AppDovecotLimit" xml:space="preserve">
+    <value>Dovecot configuration exceeds analysis limits.</value>
+  </data>
+  <data name="AppMailLocation" xml:space="preserve">
+    <value>Maildir location not established.</value>
+  </data>
+  <data name="AppMailTemplate" xml:space="preserve">
+    <value>Only the common mailbox root is known. Check individual paths.</value>
+  </data>
+  <data name="AppMailOverrides" xml:space="preserve">
+    <value>Check conditional and per-user settings.</value>
+  </data>
+  <data name="AppMailSql" xml:space="preserve">
+    <value>Confirm how mail accounts are stored and their database address.</value>
+  </data>
+  <data name="AppMailSqlAmbiguous" xml:space="preserve">
+    <value>Multiple mail database endpoints require review.</value>
+  </data>
+  <data name="AppNcFragments" xml:space="preserve">
+    <value>Additional *.config.php files may override config.php. Check the effective settings.</value>
+  </data>
+  <data name="AppNcRoot" xml:space="preserve">
+    <value>The installation markers do not confirm the Nextcloud root.</value>
+  </data>
+  <data name="AppNcPath" xml:space="preserve">
+    <value>Check the directory path for symbolic links or unsupported locations.</value>
+  </data>
+  <data name="AppNcConfig" xml:space="preserve">
+    <value>Could not determine settings from config.php without running PHP.</value>
+  </data>
+  <data name="AppNcInstalled" xml:space="preserve">
+    <value>Could not confirm that Nextcloud setup is complete.</value>
+  </data>
+  <data name="AppNcDatabase" xml:space="preserve">
+    <value>Confirm the database engine, name, server address and port.</value>
+  </data>
+  <data name="AppNcDataMarker" xml:space="preserve">
+    <value>Could not confirm .ncdata as a regular file. Check the data path and mount.</value>
+  </data>
+  <data name="AppNcData" xml:space="preserve">
+    <value>Check the data directory specified by datadirectory.</value>
+  </data>
+  <data name="AppNcObjectStore" xml:space="preserve">
+    <value>Object storage detected. A local copy alone cannot cover all files.</value>
+  </data>
+  <data name="AppNcApps" xml:space="preserve">
+    <value>Check every app directory in apps_paths.</value>
+  </data>
+  <data name="AppNcStorage" xml:space="preserve">
+    <value>Review additional storage and encryption settings.</value>
+  </data>
+  <data name="AppNcLive" xml:space="preserve">
+    <value>Maintenance mode is unconfirmed. Files and database records may change during copying.</value>
+  </data>
+  <data name="AppNcReview" xml:space="preserve">
+    <value>Discovery does not confirm backup readiness. Check the active config location, apps, external storage and encryption. Planning requires an offline site.</value>
+  </data>
+  <data name="AppNcVersion" xml:space="preserve">
+    <value>Check that version.php, occ and the installed version match the tested Nextcloud 32.0.5 distribution.</value>
+  </data>
+  <data name="AppNcOverrides" xml:space="preserve">
+    <value>The profile cannot confirm all settings in config.php. Check for unsupported overrides.</value>
+  </data>
+  <data name="AppNcEndpoint" xml:space="preserve">
+    <value>This profile requires a loopback TCP address with port in dbhost and the oc_ table prefix.</value>
+  </data>
+  <data name="AppNcSource" xml:space="preserve">
+    <value>Choose one matching database by name and a saved account in the source task.</value>
+  </data>
+  <data name="AppNcDatabaseLayout" xml:space="preserve">
+    <value>Could not confirm local Nextcloud storage in the database. Check read permissions, the data path, installed apps, encryption and external mounts.</value>
+  </data>
+  <data name="AppNcStock" xml:space="preserve">
+    <value>The apps tree differs from the clean Nextcloud 32.0.5 distribution. Back up local changes separately before proceeding.</value>
+  </data>
+  <data name="AppNcOffline" xml:space="preserve">
+    <value>Confirm a single offline server, default config directory, maintenance mode and stopped writers including background jobs. Resume service yourself after success, cancellation or failure.</value>
+  </data>
+  <data name="AppNcDistribution" xml:space="preserve">
+    <value>The stock apps directory matches the tested Nextcloud 32.0.5 distribution. Keep this release for recovery. Stock code is not archived.</value>
+  </data>
+  <data name="AppNcCaptureChanged" xml:space="preserve">
+    <value>Could not reconfirm the offline installation after copying. No set was published. Check Nextcloud before resuming service.</value>
+  </data>
+  <data name="AppNcResume" xml:space="preserve">
+    <value>CUSTOS never changes maintenance mode. After checking the result, resume service and background jobs if you stopped them.</value>
+  </data>
+  <data name="AppExpected" xml:space="preserve">
+    <value>Expected mount</value>
+  </data>
+  <data name="AppActual" xml:space="preserve">
+    <value>Current filesystem</value>
+  </data>
+  <data name="AppSharedDatabase" xml:space="preserve">
+    <value>Another application refers to this database. The whole database is exported, including tables with other prefixes.</value>
+  </data>
+  <data name="AppPlanChanged" xml:space="preserve">
+    <value>The application or its settings have changed. Review the plan again before accepting it.</value>
+  </data>
+  <data name="AppDatabaseError" xml:space="preserve">
+    <value>Confirm the database host, port, exact database name, installed tools and access for the saved account.</value>
+  </data>
+  <data name="AppStorageError" xml:space="preserve">
+    <value>Check that all data paths, mounts and local destinations are present and match the approved plan.</value>
+  </data>
+  <data name="AppPlanUnavailable" xml:space="preserve">
+    <value>Could not verify the application plan. Check access and configuration on this machine.</value>
+  </data>
+  <data name="AppApprovalError" xml:space="preserve">
+    <value>The approval is missing or invalid. Review the plan and repeat the command with its current --accept value.</value>
+  </data>
+  <data name="AppPresetHelp" xml:space="preserve">
+    <value>custos application preset account
+custos application preset add --name NAME --engine mariadb|mysql|postgresql --port PORT --database DB --to DIR [--to DIR ...] [--host 127.0.0.1|::1] [--account UUID] [--tools DIR]
+custos application preset list
+custos application preset remove UUID
+
+Use the saved preset with application plan --preset UUID or connect --workspace-application UUID. The service checks a single local TCP database and each destination folder. Use a stored database account for PostgreSQL and the default MySQL or MariaDB port. The account command prompts privately. Do not pass passwords on the command line. Tasks run manually. Removing the preset blocks subsequent runs.</value>
+  </data>
+  <data name="AppPresetTerminal" xml:space="preserve">
+    <value>Open an interactive terminal to add a database account.</value>
+  </data>
+  <data name="AppPresetUser" xml:space="preserve">
+    <value>Database user (hidden)</value>
+  </data>
+  <data name="AppPresetPassword" xml:space="preserve">
+    <value>Database password (hidden)</value>
+  </data>
+  <data name="AppPresetCancelled" xml:space="preserve">
+    <value>Database account was not saved.</value>
+  </data>
+  <data name="AppPresetDuplicate" xml:space="preserve">
+    <value>A preset or task already has that name. Choose a unique name.</value>
+  </data>
+  <data name="AppPresetLimit" xml:space="preserve">
+    <value>This machine already has 64 application presets.</value>
+  </data>
+  <data name="AppPresetAdded" xml:space="preserve">
+    <value>Preset saved. No task was created. To grant panel access separately, use its UUID with --workspace-application.</value>
+  </data>
+  <data name="AppPresetRemoved" xml:space="preserve">
+    <value>Preset removed. Tasks using it can no longer run.</value>
+  </data>
+  <data name="AppPresetEmpty" xml:space="preserve">
+    <value>No saved application presets.</value>
+  </data>
+  <data name="AppTaskHelp" xml:space="preserve">
+    <value>custos application plan --profile ID [--root PATH] --name NAME (--from TASK | --to PATH) [--replace APP_TASK] [--accept HEX] [--json]
+custos application inspect --carbonio
+custos application plan (--from TASK | --to /backup/mail) --name NAME --carbonio [--replace APP_TASK] [--accept HEX] [--json]
+custos application plan --from TASK --name NAME (--wordpress /site | --dovecot /config-folder) [--monitor] [--replace APP_TASK] [--accept HEX] [--json]
+custos application check APP_TASK [--json]
+
+Specify a saved regular task by name or ID. Review the plan, then repeat the command with --accept and the displayed fingerprint to save it. Use --replace to revise an approved task.
+
+Carbonio CE · Run sudo custos application inspect --carbonio to inspect the root LVM volume, local packages and mailstore mounts. This does not test the databases or create a snapshot. Add --check-layout to explicitly query the local services and validate the source layout even without free VG space. Use --to for a local path without a template or --from for a saved task’s destinations. The plan detects the sources on one server. Each must be a dedicated directory owned by root with mode 0700 on a separate local ext4 or XFS filesystem. Create it before planning. Only a local administrator can start this task manually with sudo custos run ID. No schedule, --all or --monitor.
+
+Nextcloud 32.0.5 · Use --profile nextcloud --root /path --from TASK. Enable maintenance mode and stop all writers first. Choose one database and local destinations. Manual local runs only. The administrator resumes service.
+
+WordPress and Dovecot · The agent uses the saved database connections, local destinations, schedule and enabled state. With remote editing enabled, --monitor allows the Control Panel to request a readiness check and separately start a ready task.
+
+Planning and checking may connect to databases. A local check reads backup sets and can take time. Exit code 2 means the task or a set needs attention. Before the first run, readiness alone is enough for exit code 0.</value>
+  </data>
+  <data name="AppTaskConnecting" xml:space="preserve">
+    <value>The agent will only connect to databases specified in the saved task. The local report includes the selected database name and address.</value>
+  </data>
+  <data name="AppTaskChecking" xml:space="preserve">
+    <value>Checking the approved connection and reading backup sets. This can take time.</value>
+  </data>
+  <data name="AppTaskPreview" xml:space="preserve">
+    <value>Preview · {0} · {1} · no changes saved</value>
+  </data>
+  <data name="AppTaskReplace" xml:space="preserve">
+    <value>Approval will replace application task {0} (revision {1}).</value>
+  </data>
+  <data name="AppTaskEnabled" xml:space="preserve">
+    <value>Enabled</value>
+  </data>
+  <data name="AppTaskDisabled" xml:space="preserve">
+    <value>Disabled</value>
+  </data>
+  <data name="AppTaskSchedule" xml:space="preserve">
+    <value>Schedule · {0}</value>
+  </data>
+  <data name="AppTaskSources" xml:space="preserve">
+    <value>Files and directories</value>
+  </data>
+  <data name="AppTaskDestinations" xml:space="preserve">
+    <value>Local destinations</value>
+  </data>
+  <data name="AppTaskRemote" xml:space="preserve">
+    <value>With remote editing enabled, the Control Panel can check readiness without reading backup sets and separately start a ready task.</value>
+  </data>
+  <data name="AppTaskLocal" xml:space="preserve">
+    <value>Remote checks and runs from the Control Panel are disabled.</value>
+  </data>
+  <data name="AppTaskRisk" xml:space="preserve">
+    <value>The full database, configuration and grants can contain secrets. Protect each destination. Full copies are plain files without encryption, snapshots or automatic pruning. Recreate symbolic links manually after reviewing the restored paths.</value>
+  </data>
+  <data name="AppTaskAccept" xml:space="preserve">
+    <value>To save this plan, repeat the same command with the following option added.</value>
+  </data>
+  <data name="AppTaskSaved" xml:space="preserve">
+    <value>Application task saved · {0} · {1}</value>
+  </data>
+  <data name="AppTaskReady" xml:space="preserve">
+    <value>Ready for the next run</value>
+  </data>
+  <data name="AppTaskBlocked" xml:space="preserve">
+    <value>Run blocked</value>
+  </data>
+  <data name="AppTaskUnknown" xml:space="preserve">
+    <value>Readiness unknown</value>
+  </data>
+  <data name="AppTaskNoRun" xml:space="preserve">
+    <value>No recorded backup attempt</value>
+  </data>
+  <data name="AppTaskVerified" xml:space="preserve">
+    <value>Backup set verified</value>
+  </data>
+  <data name="AppTaskMissing" xml:space="preserve">
+    <value>Backup set missing</value>
+  </data>
+  <data name="AppTaskIncomplete" xml:space="preserve">
+    <value>Backup set incomplete</value>
+  </data>
+  <data name="AppTaskMismatch" xml:space="preserve">
+    <value>Backup set does not match the approved plan or manifest</value>
+  </data>
+  <data name="AppTaskUnverified" xml:space="preserve">
+    <value>Backup set not verified</value>
+  </data>
+  <data name="AppTaskLastVerified" xml:space="preserve">
+    <value>Last verified set</value>
+  </data>
+  <data name="AppTaskNoRestore" xml:space="preserve">
+    <value>Verifying a set does not test the restored application.</value>
+  </data>
+  <data name="AppStrictPlanning" xml:space="preserve">
+    <value>Checking local Carbonio CE components, database paths, LVM and destinations. This preview does not create a snapshot.</value>
+  </data>
+  <data name="AppStrictChecking" xml:space="preserve">
+    <value>Checking the local Carbonio CE layout and reading backup sets. This can take time.</value>
+  </data>
+  <data name="AppStrictManual" xml:space="preserve">
+    <value>A local administrator must start this task separately with sudo custos run ID or confirm it in Linux Desktop. Scheduling, bulk runs (--all) and remote checks and runs from the Control Panel are disabled.</value>
+  </data>
+  <data name="AppStrictRisk" xml:space="preserve">
+    <value>CUSTOS reads files and databases from one physical snapshot of the root volume (classic LVM, ext4 or XFS) while services keep running. Expect the state after a sudden power loss. Test recovery on an isolated clone before relying on this copy.
+The unencrypted tar.gz archive contains mail, keys and other secrets. Use a dedicated root-owned directory with mode 0700 on another local ext4 or XFS filesystem. Manage retention manually.</value>
+  </data>
+  <data name="AppStrictInventoryError" xml:space="preserve">
+    <value>Could not confirm a single local Carbonio CE server. Check the installed packages and all mailstore volumes with sudo custos application inspect --carbonio.</value>
+  </data>
+  <data name="AppStrictStorageError" xml:space="preserve">
+    <value>Check the root filesystem (ext4 or XFS on classic LVM) and VFree with sudo custos application inspect --carbonio. All sources must be on this volume without nested mounts. Check the separate destination mounts.</value>
+  </data>
+  <data name="AppStrictDatabaseError" xml:space="preserve">
+    <value>Could not confirm all local database paths. Check the MariaDB socket, LDAP configuration and the running PostgreSQL cluster on this server.</value>
+  </data>
+  <data name="AppStrictPostgresError" xml:space="preserve">
+    <value>Could not associate Carbonio CE with the local PostgreSQL cluster. Check the installed packages, HCL files in /etc/zextras/service-discover and the cluster port.</value>
+  </data>
+  <data name="AppStrictDestinationError" xml:space="preserve">
+    <value>For each saved destination, use an existing dedicated directory owned by root with mode 0700 on another local ext4 or XFS filesystem. The entire path must be owned by root, free of symbolic links and protected from group and other writes.</value>
+  </data>
+  <data name="AppStrictToolsError" xml:space="preserve">
+    <value>Check that the agent can run tar, gzip, blkid, lvs, lvcreate, lvremove, mount and umount.</value>
+  </data>
+  <data name="AppStrictCaptureError" xml:space="preserve">
+    <value>Could not create or publish the backup. Check the service log before retrying.</value>
+  </data>
+  <data name="AppStrictDenied" xml:space="preserve">
+    <value>A local administrator must check the current task and run it separately with sudo custos run ID or Linux Desktop.</value>
+  </data>
+  <data name="CliCarbonioLayoutOk" xml:space="preserve">
+    <value>Source layout confirmed. Mail volumes {0}, PostgreSQL databases {1}, archive roots {2}. No snapshot created.</value>
+  </data>
+  <data name="CliCarbonioPackages" xml:space="preserve">
+    <value>Installed Carbonio, Mesh and PostgreSQL server packages</value>
+  </data>
+  <data name="CliCarbonioPackageError" xml:space="preserve">
+    <value>Could not read the installed packages with dpkg-query or rpm.</value>
+  </data>
+  <data name="CliCarbonioNoPackages" xml:space="preserve">
+    <value>No matching packages found.</value>
+  </data>
+  <data name="CliCarbonioNoTools" xml:space="preserve">
+    <value>Could not find zmvolume or the zextras account. Run this command on the Carbonio mailstore host.</value>
+  </data>
+  <data name="CliCarbonioUser" xml:space="preserve">
+    <value>To list mailstore volumes, run sudo custos application inspect --carbonio or use the zextras account.</value>
+  </data>
+  <data name="CliCarbonioVolumeError" xml:space="preserve">
+    <value>Could not read the full volume list. Check the local mailstore and run /opt/zextras/bin/zmvolume -l as zextras.</value>
+  </data>
+  <data name="CliCarbonioVolumes" xml:space="preserve">
+    <value>Mailstore volumes and their mounts</value>
+  </data>
+  <data name="CliCarbonioCurrent" xml:space="preserve">
+    <value>current</value>
+  </data>
+  <data name="CliCarbonioPrevious" xml:space="preserve">
+    <value>not current</value>
+  </data>
+  <data name="CliCarbonioMissingPath" xml:space="preserve">
+    <value>Could not locate this directory on a mounted filesystem.</value>
+  </data>
+  <data name="CliCarbonioRoot" xml:space="preserve">
+    <value>To inspect the root LVM volume, run sudo custos application inspect --carbonio.</value>
+  </data>
+  <data name="CliCarbonioLvmError" xml:space="preserve">
+    <value>Could not read root volume details. Check that lvm2 is installed and sudo lvs works.</value>
+  </data>
+  <data name="CliCarbonioReserve" xml:space="preserve">
+    <value>The snapshot needs unallocated space in this volume group. On an isolated clone, extend the group and leave space unallocated. Free space inside the filesystem cannot be used.</value>
+  </data>
+  <data name="CliCarbonioRootFs" xml:space="preserve">
+    <value>The backup requires an ext4 or XFS root filesystem on an LVM logical volume.</value>
+  </data>
+  <data name="CliCarbonioClassic" xml:space="preserve">
+    <value>This backup requires an active conventional LVM origin (linear or striped).</value>
+  </data>
+  <data name="CliCarbonioOtherMount" xml:space="preserve">
+    <value>{0} is on another mount or contains a nested mount. A root volume snapshot cannot capture this layout.</value>
+  </data>
+  <data name="CliCarbonioInvalidPath" xml:space="preserve">
+    <value>Cannot establish a local backup path for {0}.</value>
+  </data>
+  <data name="CliCarbonioPlan" xml:space="preserve">
+    <value>Root LV {0} ({1}) · VFree {2} · estimated snapshot reserve {3}</value>
+  </data>
+  <data name="CliCarbonioLayoutChanged" xml:space="preserve">
+    <value>Carbonio source paths or mounts changed while taking the snapshot. Repeat the backup after the layout stabilizes.</value>
+  </data>
+  <data name="CliCarbonioSingleServer" xml:space="preserve">
+    <value>Could not confirm a single registered Carbonio server matching this host. Check zmhostname and zmprov -l gas as zextras.</value>
+  </data>
+  <data name="ProfileHelp" xml:space="preserve">
+    <value>Offline commands (no service or root required)
+  custos profile list            list built-in profiles
+  custos profile show ID         print the original built-in profile JSON
+  custos profile operations      list supported operations and versions
+  custos profile validate        check a UTF-8 JSON description on stdin, up to {0} bytes
+  custos profile inspect &lt; package.json    verify a signed package, up to {1} bytes
+  custos profile show wordpress | custos profile validate
+
+Local administrator commands
+  sudo custos profile installed                         list installed revisions
+  sudo custos profile installed ID [--revision N]       print the exact profile JSON (latest by default)
+  sudo custos profile install --trust HEX [--accept HEX] &lt; package.json
+  sudo custos profile install --trust HEX [--accept HEX] --file PATH
+
+Check the key fingerprint independently before using --trust. A valid signature alone does not establish trust. Preview first, then repeat with the same package and the displayed --accept value. If the agent requires a password, use --file with a regular file instead of redirecting stdin. Symbolic links are refused.
+Exit codes are 0 for success, 1 for command or I/O errors and 2 for a rejected description, package or request.</value>
+  </data>
+  <data name="ProfileList" xml:space="preserve">
+    <value>Built-in profiles · ID, revision, name</value>
+  </data>
+  <data name="ProfileOperations" xml:space="preserve">
+    <value>Supported operations · ID, version</value>
+  </data>
+  <data name="ProfileNotFound" xml:space="preserve">
+    <value>Unknown built-in profile. Use custos profile list to see available IDs.</value>
+  </data>
+  <data name="ProfileValid" xml:space="preserve">
+    <value>Compatible description · {0} · revision {1} · SHA-256 {2}
+Only compatibility was checked. This command did not grant trust, install or execute the profile.</value>
+  </data>
+  <data name="ProfileTooLarge" xml:space="preserve">
+    <value>The profile description exceeds the limit of {0} bytes.</value>
+  </data>
+  <data name="ProfileJson" xml:space="preserve">
+    <value>Provide one JSON document encoded as UTF-8 on standard input.</value>
+  </data>
+  <data name="ProfileDuplicate" xml:space="preserve">
+    <value>Remove duplicate property names from the JSON object.</value>
+  </data>
+  <data name="ProfileSchema" xml:space="preserve">
+    <value>This version of CUSTOS does not support the profile schema.</value>
+  </data>
+  <data name="ProfileOperation" xml:space="preserve">
+    <value>Check the operation ID and version against custos profile operations.</value>
+  </data>
+  <data name="ProfileSequence" xml:space="preserve">
+    <value>Check the order and composition of the profile operations.</value>
+  </data>
+  <data name="ProfilePath" xml:space="preserve">
+    <value>The profile contains an invalid path.</value>
+  </data>
+  <data name="ProfileInvalid" xml:space="preserve">
+    <value>The description does not match the application profile format.</value>
+  </data>
+  <data name="ProfileCatalogError" xml:space="preserve">
+    <value>Could not read the built-in profile catalogue.</value>
+  </data>
+  <data name="ProfileIoError" xml:space="preserve">
+    <value>Could not read the file or standard input, or write standard output.</value>
+  </data>
+  <data name="ProfileApproval" xml:space="preserve">
+    <value>Profile {0} · revision {1} · SHA-256 {2}</value>
+  </data>
+  <data name="ProfilePackageTooLarge" xml:space="preserve">
+    <value>The signed package exceeds the limit of {0} bytes.</value>
+  </data>
+  <data name="ProfilePackage" xml:space="preserve">
+    <value>Expected a signed profile package in UTF-8 JSON format.</value>
+  </data>
+  <data name="ProfileSignature" xml:space="preserve">
+    <value>The signature does not match the profile and public key.</value>
+  </data>
+  <data name="ProfileReserved" xml:space="preserve">
+    <value>A built-in profile already uses this ID.</value>
+  </data>
+  <data name="ProfileRestricted" xml:space="preserve">
+    <value>This operation is reserved for built-in profiles.</value>
+  </data>
+  <data name="ProfileUntrustedPublisher" xml:space="preserve">
+    <value>The signing key differs from the fingerprint specified with --trust. Check the source of the package.</value>
+  </data>
+  <data name="ProfilePublisherChanged" xml:space="preserve">
+    <value>An installed revision uses a different signing key.</value>
+  </data>
+  <data name="ProfileRevisionConflict" xml:space="preserve">
+    <value>Use a newer revision. An older revision or another profile with the same revision cannot replace an installed profile.</value>
+  </data>
+  <data name="ProfileApprovalChanged" xml:space="preserve">
+    <value>The preview is out of date or the approval code is invalid. Review the package again without --accept.</value>
+  </data>
+  <data name="ProfileLimit" xml:space="preserve">
+    <value>The local profile store has reached its limit.</value>
+  </data>
+  <data name="ProfileStorage" xml:space="preserve">
+    <value>Could not access or verify the local profile store. Check the service log.</value>
+  </data>
+  <data name="ProfileInstalledNotFound" xml:space="preserve">
+    <value>No matching revision is installed. Run sudo custos profile installed to list revisions.</value>
+  </data>
+  <data name="ProfileBadRequest" xml:space="preserve">
+    <value>The agent rejected the profile request. Check the command and service version.</value>
+  </data>
+  <data name="ProfileBadResponse" xml:space="preserve">
+    <value>Could not confirm that the service response matches the requested profile.</value>
+  </data>
+  <data name="ProfileUntrusted" xml:space="preserve">
+    <value>Signature verified. The signing key is untrusted. Check the SHA-256 fingerprint independently before using --trust. No profile was installed.</value>
+  </data>
+  <data name="ProfileInstalledList" xml:space="preserve">
+    <value>Installed profiles · ID, revision, name, profile SHA-256, signing key SHA-256</value>
+  </data>
+  <data name="ProfilePublisher" xml:space="preserve">
+    <value>Signing key fingerprint (SHA-256)</value>
+  </data>
+  <data name="ProfileName" xml:space="preserve">
+    <value>Name</value>
+  </data>
+  <data name="ProfileRevision" xml:space="preserve">
+    <value>Revision</value>
+  </data>
+  <data name="ProfileConfigPath" xml:space="preserve">
+    <value>Configuration file</value>
+  </data>
+  <data name="ProfileConfigKeys" xml:space="preserve">
+    <value>Database keys</value>
+  </data>
+  <data name="ProfileSteps" xml:space="preserve">
+    <value>Operations in order</value>
+  </data>
+  <data name="ProfileRestore" xml:space="preserve">
+    <value>Publisher’s restore notes</value>
+  </data>
+  <data name="ProfilePreview" xml:space="preserve">
+    <value>Installation preview · no changes saved</value>
+  </data>
+  <data name="ProfileFirst" xml:space="preserve">
+    <value>First installation of this profile</value>
+  </data>
+  <data name="ProfileComparison" xml:space="preserve">
+    <value>Changes since the last installed revision. A minus sign marks the previous value and a plus sign marks the proposed value.</value>
+  </data>
+  <data name="ProfileTasks" xml:space="preserve">
+    <value>The administrator chooses backup destinations. Existing tasks keep their approved revision until you review and approve a new application plan with --replace.</value>
+  </data>
+  <data name="ProfileAccept" xml:space="preserve">
+    <value>To install, repeat the same command with the same package and add the following option.</value>
+  </data>
+  <data name="ProfileInstalled" xml:space="preserve">
+    <value>Profile installed.</value>
+  </data>
+  <data name="ProfileUnchanged" xml:space="preserve">
+    <value>This exact revision is already installed. No changes were made.</value>
+  </data>
+  <data name="AppExternalDirectory" xml:space="preserve">
+    <value>Profile directory</value>
+  </data>
+  <data name="AppExternalFile" xml:space="preserve">
+    <value>Profile file</value>
+  </data>
+  <data name="AppExternalChanged" xml:space="preserve">
+    <value>The installed profile revision or publisher changed.</value>
+  </data>
+  <data name="AppExternalDatabase" xml:space="preserve">
+    <value>Select just the matching database by name in the template. Installed profiles cannot choose among several databases.</value>
+  </data>
+  <data name="AppStorageUnconfirmed" xml:space="preserve">
+    <value>The settings file does not confirm local storage. Check the active storage settings for files and attachments.</value>
+  </data>
+  <data name="AppStorageOutside" xml:space="preserve">
+    <value>The selected folders may not contain all application data. Check external storage and the actual paths before copying.</value>
+  </data>
+  <data name="AppStorageOverride" xml:space="preserve">
+    <value>An override may change the storage location or database connection. Check the active settings.</value>
+  </data>
+  <data name="AppStorageReview" xml:space="preserve">
+    <value>The file matches the local storage rules. Check service and container overrides, cached settings and actual volumes. Stop all writers before the backup.</value>
+  </data>
+  <data name="AppStorageChanged" xml:space="preserve">
+    <value>Application settings or a required directory changed during the backup. No new copy was published.</value>
+  </data>
+  <data name="AppStorageAttachments" xml:space="preserve">
+    <value>Attachments may be outside the selected folders. Check the attachment storage settings.</value>
+  </data>
+  <data name="AppStorageImages" xml:space="preserve">
+    <value>Images may be outside the selected folders. Check the image storage settings.</value>
+  </data>
+  <data name="AppStorageDocuments" xml:space="preserve">
+    <value>Documents may be outside the selected folders. Check the storage settings for documents and private downloads.</value>
   </data>
 </root>

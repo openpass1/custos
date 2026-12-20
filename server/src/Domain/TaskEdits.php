@@ -69,7 +69,7 @@ final class TaskEdits
     public function current(array $agent, string $taskId): ?array
     {
         $stored = $this->tasks->find($agent['id'], $taskId);
-        $pending = $this->pending($agent, $taskId);
+        $pending = ApplicationTasks::protectedTask($stored) ? null : $this->pending($agent, $taskId);
         if ($stored === null && $pending === null) {
             return null;
         }
@@ -104,6 +104,9 @@ final class TaskEdits
      */
     public function upsert(array $agent, array $task, int $baseRevision, array $secrets, array $user): string
     {
+        if (($error = TaskForm::editError($task, $agent['edition'] ?? '')) !== null) {
+            throw new \DomainException($error);
+        }
         $key = Crypto::loadPublicKey($agent['public_key']) ?? throw new \RuntimeException('The agent key cannot be read.');
         $task['revision'] = $baseRevision;
         $task['updated_at'] = Time::isoNow();
@@ -174,7 +177,11 @@ final class TaskEdits
      */
     public function updateSettings(array $agent, array $changes, array $user): string
     {
-        return $this->commands->queue($agent['id'], 'settings.update', ['settings' => self::object($changes)], $user);
+        $payload = ['settings' => self::object($changes)];
+        if (isset($agent['config_revision'])) {
+            $payload['base_revision'] = (int) $agent['config_revision'];
+        }
+        return $this->commands->queue($agent['id'], 'settings.update', $payload, $user);
     }
 
     /** Versions of a task, newest first. */

@@ -140,6 +140,18 @@ public sealed class LinkStoreTests : IDisposable
     }
 
     [Fact]
+    public void Profile_deletion_is_reported_by_omission_without_exposing_a_stale_id()
+    {
+        var store = new LinkStore(_temp.Combine("config"), new XorProtector());
+        store.Load();
+        store.NoteChanged(new TaskChangeNote { TaskId = "profile", Revision = 2 });
+        store.NoteDeleted("ordinary");
+        store.NoteDeleted("profile", profile: true);
+        Assert.Empty(store.Get().Changed);
+        Assert.Equal(["ordinary"], store.Get().DeletedTaskIds);
+    }
+
+    [Fact]
     public void A_new_key_means_registering_again()
     {
         var store = new LinkStore(_temp.Combine("config"), new XorProtector());
@@ -321,6 +333,95 @@ public sealed class RunReportsTests : IDisposable
         var manual = RunReports.Start(Record(null), 7);
         Assert.Null(manual.ScheduledFor);
         Assert.Equal(7, manual.TaskRevision);
+    }
+
+    [Fact]
+    public void Application_reports_preserve_counters_without_sending_logs_names_or_free_text()
+    {
+        const string sentinel = "PRIVATE_MARKER";
+        string log = _temp.Combine("application.log");
+        File.WriteAllText(log, sentinel);
+        var record = Record(RunStatuses.Error);
+        record.ErrorMessage = sentinel;
+        record.Errors = 2;
+        record.Destinations.Add(new DestinationResult
+        {
+            DestinationId = Guid.NewGuid().ToString(), Status = RunStatuses.Error, SetName = sentinel, Error = sentinel,
+        });
+        record.Verify = new RunVerify { Ok = false, SetsChecked = 1, FailedSets = [sentinel] };
+        record.Databases.Add(new DatabaseResult { Engine = "mysql", Name = sentinel, Error = sentinel });
+        record.Remote = new RemoteResult { HelperVersion = sentinel };
+
+        var result = RunReports.Finish(record, new BackupResult { BackupType = BackupTypes.Full }, log, application: true);
+        Assert.DoesNotContain(sentinel, JsonSerializer.Serialize(result, MonitorJsonContext.Default.RunFinishBody), StringComparison.Ordinal);
+        Assert.Null(result.LogTail);
+        Assert.Null(result.LogGzB64);
+        Assert.Null(result.Databases);
+        Assert.Equal(2, result.Errors);
+        Assert.Equal(RunStatuses.Error, Assert.Single(result.Destinations).Status);
+        Assert.False(result.Verify.Ok);
+        Assert.Equal(sentinel, record.ErrorMessage);
+    }
+
+    [Fact]
+    public void Helper_reports_only_exact_local_reasons_without_hosts_paths_or_log_content()
+    {
+        const string sentinel = "PRIVATE_MARKER";
+        var result = new BackupResult { BackupType = BackupTypes.Full };
+        var record = Record(RunStatuses.Error);
+        record.Errors = 1;
+        record.Remote = new RemoteResult { HelperVersion = sentinel };
+        record.Destinations.Add(new DestinationResult { DestinationId = sentinel, Status = RunStatuses.Error, Error = sentinel });
+        record.Verify = new RunVerify { Ok = false, SetsChecked = 1, FailedSets = [sentinel] };
+        foreach (string reason in new[] { Messages.SnapshotRequired, Messages.SnapshotNoSpace,
+            Messages.SnapshotReviewRequired, Messages.SnapshotCleanup, Messages.SnapshotHostKey, Messages.SnapshotInvalid })
+        {
+            record.ErrorMessage = reason;
+            var report = RunReports.FinishHelper(record, result);
+            Assert.Equal(reason, report.ErrorMessage);
+            Assert.Equal(1, report.Errors);
+            Assert.Empty(report.Destinations);
+            Assert.Null(report.LogTail);
+            Assert.Null(report.LogGzB64);
+            Assert.DoesNotContain(sentinel, JsonSerializer.Serialize(report, MonitorJsonContext.Default.RunFinishBody), StringComparison.Ordinal);
+        }
+
+        foreach (string message in new[] { sentinel, Messages.SnapshotRequired + "\n" + sentinel,
+            Messages.SnapshotReviewRequired + " ", Messages.Format(Messages.SnapshotLost, sentinel) })
+        {
+            record.ErrorMessage = message;
+            Assert.Equal(Messages.HelperCheckLog, RunReports.FinishHelper(record, result).ErrorMessage);
+            Assert.Equal(message, record.ErrorMessage);
+        }
+        Assert.Null(RunReports.FinishHelper(Record(RunStatuses.Success), result).ErrorMessage);
+        Assert.Null(RunReports.FinishHelper(Record(RunStatuses.Aborted), result).ErrorMessage);
+    }
+
+    [Fact]
+    public void Database_workspace_reports_follow_plan_order_without_names_paths_or_error_details()
+    {
+        const string sentinel = "PRIVATE_MARKER";
+        var task = new TaskDefinition
+        {
+            DbServers = [new TaskDatabaseServer { Engine = DbEngines.PostgreSql, Include = ["first", sentinel] }],
+            Destinations = [new TaskDestination { Path = "/backup" }, new TaskDestination { Path = "/" + sentinel }],
+        };
+        var record = Record(RunStatuses.Error);
+        record.Destinations.Add(new DestinationResult
+        {
+            DestinationId = task.Destinations[1].Id, Status = RunStatuses.Error, SetName = sentinel, Error = sentinel,
+        });
+        record.Databases.Add(new DatabaseResult { Engine = DbEngines.PostgreSql, Name = sentinel, Error = sentinel, Bytes = 12 });
+        record.Databases.Add(new DatabaseResult { Engine = DbEngines.PostgreSql, Name = "not approved", Ok = true });
+        record.ErrorMessage = Messages.WorkspaceDbSource + sentinel;
+        var result = new BackupResult { BackupType = BackupTypes.Full };
+        var report = RunReports.FinishWorkspaceDatabase(record, result, task);
+        Assert.Equal("#2", Assert.Single(report.Databases!).Name);
+        Assert.Equal("#2", Assert.Single(report.Destinations).SetName);
+        Assert.Equal("workspace_database:failed", report.ErrorMessage);
+        Assert.DoesNotContain(sentinel, JsonSerializer.Serialize(report, MonitorJsonContext.Default.RunFinishBody), StringComparison.Ordinal);
+        record.ErrorMessage = Messages.WorkspaceDbSource;
+        Assert.Equal("workspace_database:source", RunReports.FinishWorkspaceDatabase(record, result, task).ErrorMessage);
     }
 
     private static RunRecord Record(string? status) => new()
@@ -537,6 +638,94 @@ public sealed class ServerConfigTests : IDisposable
         var snapshot = JsonNode.Parse(_store.BuildSnapshot(notes))!;
 
         Assert.Equal(["0b8f5a2e-1c3d-4e5f-8a9b-0c1d2e3f4a5b"], snapshot["deleted_task_ids"]!.AsArray().Select(n => n!.GetValue<string>()));
+    }
+
+    [Fact]
+    public void An_approved_application_has_a_local_only_definition_and_cannot_be_replaced_from_monitor()
+    {
+        const string sentinel = "PRIVATE_MARKER";
+        _store.SaveCredential(new Credential { Id = CredentialId, Kind = CredentialKinds.Db, User = sentinel }, "secret");
+        var app = new TaskDefinition
+        {
+            Id = TaskId, Name = "Blog", BackupType = BackupTypes.Full, Comment = sentinel,
+            Application = new ApplicationReference("wordpress", new string('A', 64)) { CredentialId = CredentialId },
+            Destinations = [new TaskDestination { Path = "/backup/" + sentinel }],
+            ExtensionData = new() { [sentinel] = TaskJson("hidden", "local:admin") },
+        };
+        var task = _store.SaveApplication(app, null, _store.ConfigRevision, "local:admin", Now).Saved;
+        var local = JsonSerializer.SerializeToElement(task, ConfigJsonContext.Default.TaskDefinition);
+        var json = JsonNode.Parse(_store.BuildSnapshot(new LinkState { Overwritten = [local] }))!;
+        var snapshot = Assert.Single(json["tasks"]!.AsArray())!;
+        Assert.DoesNotContain(sentinel, json.ToJsonString(), StringComparison.Ordinal);
+        Assert.DoesNotContain(CredentialId, json.ToJsonString(), StringComparison.Ordinal);
+        Assert.Empty(json["overwritten"]!.AsArray());
+        Assert.Empty(snapshot["destinations"]!.AsArray());
+        Assert.Equal(3, snapshot["application"]!.AsObject().Count);
+        Assert.Equal(app.Application.PlanId, snapshot["application"]!["plan_id"]!.GetValue<string>());
+        Assert.Equal(task.Revision, Assert.Single(_store.GetApplicationTasks()).Revision);
+
+        Assert.Throws<ConfigException>(() => _store.SetEnabled(task.Id, false, "server:alice", Now));
+        Assert.Throws<ConfigException>(() => _store.UpsertFromServer(TaskJson("ordinary", "server:alice"), task.Revision, [], Now));
+        app.Id = Guid.NewGuid().ToString();
+        Assert.Throws<ConfigException>(() => _store.UpsertFromServer(JsonSerializer.SerializeToElement(app, ConfigJsonContext.Default.TaskDefinition), 0, [], Now));
+        app.Application = null;
+        Assert.Throws<ConfigException>(() => _store.UpsertFromServer(JsonSerializer.SerializeToElement(app, ConfigJsonContext.Default.TaskDefinition),
+            0, [new ServerCredential(CredentialId, CredentialKinds.Db, "other", null, "changed")], Now));
+        Assert.Equal("secret", _store.GetPassword(CredentialId));
+        Assert.Equal(CredentialId, Assert.Single(_store.GetTasks()).Application!.CredentialId);
+    }
+
+    [Theory]
+    [InlineData("logical")]
+    [InlineData("lvm")]
+    public void Profile_snapshots_hide_unnegotiated_tasks_and_only_project_the_approved_reference(string capture)
+    {
+        const string sentinel = "PRIVATE_MARKER";
+        bool strict = capture == "lvm";
+        if (!strict)
+        {
+            _store.SaveCredential(new Credential { Id = CredentialId, Kind = CredentialKinds.Db, User = sentinel }, "secret");
+        }
+        var app = new TaskDefinition
+        {
+            Id = TaskId, Name = "Example", BackupType = BackupTypes.Full, Comment = sentinel,
+            Application = new ApplicationReference("example", new string('A', 64), 2)
+            {
+                Capture = capture, CredentialId = strict ? null : CredentialId,
+            },
+            Schedule = new() { Type = ScheduleTypes.Manual, CatchUp = false },
+            Vss = new() { Enabled = true, OnFailure = VssFailureActions.Abort },
+            Destinations = [new TaskDestination { Path = "/backup/" + sentinel }],
+            ExtensionData = new() { [sentinel] = TaskJson("hidden", "local:admin") },
+        };
+        var task = _store.SaveApplication(app, null, _store.ConfigRevision, "local:admin", Now).Saved;
+        var notes = new LinkState
+        {
+            IncludeCarbonio = true,
+            Changed = [new() { TaskId = task.Id, Revision = task.Revision }],
+            Overwritten = [TaskJson(sentinel, "local:admin"), JsonSerializer.SerializeToElement(task, ConfigJsonContext.Default.TaskDefinition)],
+        };
+        Assert.Equal(Guid.Parse(task.Id), Assert.Single(_store.GetProfileTaskIds()));
+        string hidden = Encoding.UTF8.GetString(_store.BuildSnapshot(notes));
+        Assert.DoesNotContain(task.Id, hidden, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain(sentinel, hidden, StringComparison.Ordinal);
+        Assert.DoesNotContain(CredentialId, hidden, StringComparison.Ordinal);
+        notes.IncludeProfiles = true;
+        notes.IncludeCarbonio = false;
+        var snapshot = JsonNode.Parse(_store.BuildSnapshot(notes))!;
+        var shown = Assert.Single(snapshot["tasks"]!.AsArray())!;
+        var reference = shown["application"]!.AsObject();
+        Assert.Equal(4, reference.Count);
+        Assert.Equal(2, reference["version"]!.GetValue<int>());
+        Assert.Equal(capture, reference["capture"]!.GetValue<string>());
+        Assert.Equal("example", reference["kind"]!.GetValue<string>());
+        Assert.Equal(app.Application.PlanId, reference["plan_id"]!.GetValue<string>());
+        Assert.Empty(shown["destinations"]!.AsArray());
+        Assert.Empty(snapshot["overwritten"]!.AsArray());
+        Assert.Single(snapshot["changed"]!.AsArray());
+        Assert.DoesNotContain(sentinel, snapshot.ToJsonString(), StringComparison.Ordinal);
+        Assert.DoesNotContain(CredentialId, snapshot.ToJsonString(), StringComparison.Ordinal);
+        Assert.DoesNotContain(task.Destinations[0].Id, snapshot.ToJsonString(), StringComparison.Ordinal);
     }
 
     private static JsonElement SftpTaskJson(string host, string? fingerprint) => JsonSerializer.SerializeToElement(new JsonObject
@@ -899,6 +1088,179 @@ public sealed class ServerLinkTests : IDisposable
     }
 
     [Fact]
+    public async Task Carbonio_is_advertised_only_after_a_signed_capability_and_refreshes_the_same_revision_on_upgrade()
+    {
+        var config = new ConfigStore(_temp.Combine("tasks"), new XorProtector());
+        config.Load();
+        TaskDefinition Save(string profile) => config.SaveApplication(new TaskDefinition
+        {
+            Name = profile, BackupType = BackupTypes.Full,
+            Application = new ApplicationReference(profile, new string('A', 64)),
+            Schedule = new() { Type = ScheduleTypes.Manual, CatchUp = false },
+            Vss = new() { Enabled = true, OnFailure = VssFailureActions.Abort },
+            Destinations = [new TaskDestination { Path = "/backup/PRIVATE_MARKER/" + profile }],
+        }, null, config.ConfigRevision, "local:admin", _time.Now).Saved;
+        Save("dovecot");
+        var task = Save("carbonio");
+        var status = new ApplicationStatus(Guid.Parse(task.Id), task.Revision, task.Application!.PlanId, false, "ready",
+            null, _time.Now, [new(Guid.Parse(task.Destinations[0].Id), "unknown", null, null, null, null)]);
+        Assert.True(ApplicationChecks.Matches(task, status));
+        Assert.False(ApplicationChecks.Matches(task, status with { Remote = true }));
+        Assert.False(ApplicationChecks.Allows(status, CommandKinds.TaskRun, status.TaskId, status.TaskRevision, status.PlanId));
+        _host.ConfigRevision = config.ConfigRevision;
+        _host.ApplicationChecks = [status];
+        _host.Snapshot = config.BuildSnapshot;
+        await Approved();
+
+        async Task Beat(int? version)
+        {
+            _server.CarbonioVersion = version;
+            _time.Advance(TimeSpan.FromSeconds(61));
+            await _link.StepAsync(Token);
+        }
+        string[] Profiles()
+        {
+            var snapshot = _server.To("agent/config").Last().Json;
+            Assert.DoesNotContain("PRIVATE_MARKER", snapshot.ToJsonString(), StringComparison.Ordinal);
+            Assert.Equal(config.ConfigRevision, snapshot["config_revision"]!.GetValue<long>());
+            return [.. snapshot["tasks"]!.AsArray().Select(t => t!["application"]!["kind"]!.GetValue<string>())];
+        }
+
+        _server.WantConfig = true;
+        await Beat(null);
+        Assert.Equal(["dovecot"], Profiles());
+        var check = Assert.Single(_server.To("agent/heartbeat")).Json["application_checks"]![0]!;
+        Assert.Null(check["kind"]);
+        Assert.False(check["remote"]!.GetValue<bool>());
+        await Beat(1);
+        Assert.Equal(["dovecot", "carbonio"], Profiles());
+        await Beat(1);
+        Assert.Equal(2, _host.Snapshots);
+        await Beat(2);
+        Assert.Equal(["dovecot"], Profiles());
+        await Beat(1);
+        await Beat(null);
+        Assert.Equal(["dovecot"], Profiles());
+        Assert.Equal(5, _host.Snapshots);
+    }
+
+    [Fact]
+    public async Task Profile_visibility_requires_a_signed_v2_answer_and_is_renegotiated_after_restart()
+    {
+        var id = Guid.NewGuid();
+        var ordinary = Guid.NewGuid();
+        var profile = new ApplicationStatus(id, 1, new string('C', 64), false, "ready", null, _time.Now,
+            [new(Guid.NewGuid(), "unknown", null, null, null, null)]);
+        _host.ApplicationChecks = [profile, profile with { TaskId = ordinary, Remote = true }];
+        _host.ProfileTaskIds = [id];
+        _host.Running = new() { TaskId = id.ToString(), RunId = Guid.NewGuid().ToString() };
+        _host.Queue = [id.ToString(), ordinary.ToString()];
+        _host.TaskPathChecks = [new(id, 1, _time.Now, 0, 0, false, false)];
+        _server.CarbonioVersion = 1;
+        var snapshots = new List<bool>();
+        _host.Snapshot = notes =>
+        {
+            snapshots.Add(notes.IncludeProfiles);
+            return "{}"u8.ToArray();
+        };
+        await Approved();
+
+        async Task<JsonNode> Beat(int? version)
+        {
+            _server.ProfileVersion = version;
+            _time.Advance(TimeSpan.FromSeconds(61));
+            await _link.StepAsync(Token);
+            return _server.To("agent/heartbeat").Last().Json;
+        }
+
+        void Hidden(JsonNode beat)
+        {
+            Assert.DoesNotContain(id.ToString(), beat.ToJsonString(), StringComparison.OrdinalIgnoreCase);
+            Assert.Equal(HeartbeatStates.Idle, beat["state"]!.GetValue<string>());
+            Assert.Null(beat["running"]);
+            Assert.Equal(ordinary.ToString(), Assert.Single(beat["queue"]!.AsArray())!.GetValue<string>());
+            Assert.Equal(ordinary.ToString(), Assert.Single(beat["application_checks"]!.AsArray())!["task_id"]!.GetValue<string>());
+        }
+
+        Hidden(await Beat(1));
+        Hidden(await Beat(2));
+        var visible = await Beat(2);
+        Assert.Equal(1, visible["application_version"]!.GetValue<int>());
+        Assert.Null(visible["profile_task_ids"]);
+        Assert.Equal(id.ToString(), visible["running"]!["task_id"]!.GetValue<string>());
+        Assert.False(visible["application_checks"]![0]!["remote"]!.GetValue<bool>());
+        Assert.Equal([false, true], snapshots);
+
+        // Even a previously acknowledged capability is forgotten on an unsigned answer.
+        _server.Reply = _ => new(200, """{"status":"approved","profile_version":2}""", Signed: false);
+        await Beat(2);
+        Assert.False(_link.Online);
+        _server.Reply = null;
+        Hidden(await Beat(2));
+
+        // A receipt on disk never authorizes the first heartbeat after a restart.
+        var reloaded = new LinkStore(_temp.Combine("config"), new XorProtector());
+        reloaded.Load();
+        Assert.True(reloaded.Get().SentProfiles);
+        Assert.False(reloaded.Get().IncludeProfiles);
+        using var restarted = new ServerLink(reloaded, _database, _host, _client, _time);
+        _server.ProfileVersion = null;
+        await restarted.StepAsync(Token);
+        Hidden(_server.To("agent/heartbeat").Last().Json);
+        Assert.False(reloaded.Get().SentProfiles);
+        Assert.Equal([false, true, false], snapshots);
+    }
+
+    [Fact]
+    public async Task Profile_run_reports_survive_the_outbox_but_do_not_go_to_an_older_server()
+    {
+        _host.ApplicationChecks = [];
+        _server.ProfileVersion = 2;
+        await Approved();
+        _host.CurrentProgress = new() { RunId = "profile", Phase = "copy", ProfileRun = true };
+        _link.Enqueue(RunReports.StartPath, """{"run_id":"profile"}"""u8.ToArray(), profileRun: true);
+        _link.Enqueue(RunReports.FinishPath, """{"run_id":"profile"}"""u8.ToArray(), profileRun: true);
+        await _link.StepAsync(Token);
+        Assert.Equal([RunReports.StartPath, RunReports.FinishPath, "agent/runs/progress"], _server.Reports().Select(r => r.Path));
+        Assert.All(_server.Reports(), report => Assert.Null(report.Json["profile_run"]));
+
+        _server.Requests.Clear();
+        _server.ProfileVersion = 3;
+        _link.Enqueue(RunReports.StartPath, """{"run_id":"hidden"}"""u8.ToArray(), profileRun: true);
+        _link.Enqueue(RunReports.FinishPath, """{"run_id":"hidden"}"""u8.ToArray(), profileRun: true);
+        _link.Enqueue(RunReports.StartPath, """{"run_id":"ordinary"}"""u8.ToArray());
+        _time.Advance(TimeSpan.FromSeconds(61));
+        await _link.StepAsync(Token);
+        Assert.Equal("ordinary", Assert.Single(_server.To(RunReports.StartPath)).Json["run_id"]!.GetValue<string>());
+        Assert.Empty(_server.To(RunReports.FinishPath));
+        Assert.Empty(_server.To("agent/runs/progress"));
+        Assert.Empty(_database.GetReports(10));
+        Assert.False(_store.Get().SentProfiles);
+    }
+
+    [Fact]
+    public async Task Profiles_cannot_offer_remote_control_even_if_a_stale_check_says_they_can()
+    {
+        var id = Guid.NewGuid();
+        string plan = new('D', 64);
+        _host.ApplicationChecks = [new(id, 4, plan, true, "ready", null, _time.Now, [])];
+        _host.ProfileTaskIds = [id];
+        _server.ProfileVersion = 2;
+        await Approved();
+        var payload = new JsonObject { ["task_id"] = id.ToString(), ["task_revision"] = 4, ["plan_id"] = plan };
+        _server.Command(CommandKinds.ApplicationAnalyze, payload, _time.Now.AddMinutes(4));
+        _server.Command(CommandKinds.TaskRun, payload, _time.Now.AddMinutes(4));
+        _time.Advance(TimeSpan.FromSeconds(61));
+        using var stop = CancellationTokenSource.CreateLinkedTokenSource(Token);
+        var loop = _link.RunAsync(stop.Token);
+        await Waiting.Until(() => _server.Reports().Count(r => r.Path.EndsWith("/result", StringComparison.Ordinal)) >= 2, "profile command results");
+        await stop.CancelAsync();
+        await loop;
+        Assert.Empty(_host.Executed);
+        Assert.All(_server.Reports(), r => Assert.Equal(CommandStatuses.Rejected, r.Json["status"]!.GetValue<string>()));
+    }
+
+    [Fact]
     public async Task Pending_and_disabled_agents_keep_their_reports()
     {
         await Approved();
@@ -941,6 +1303,462 @@ public sealed class ServerLinkTests : IDisposable
         Assert.Equal(CommandStatuses.Rejected, results[unknown.Id]);
         Assert.Equal(CommandStatuses.Rejected, results[edit.Id]);
         Assert.Equal(4, results.Count);
+    }
+
+    [Fact]
+    public void Application_reports_accept_only_matching_local_destinations_and_closed_status_codes()
+    {
+        var task = new TaskDefinition
+        {
+            Revision = 3, Application = new ApplicationReference("dovecot", new string('A', 64)),
+            Destinations = [new(), new()],
+        };
+        var first = new ApplicationDestination(Guid.Parse(task.Destinations[0].Id), "unknown", null, null, null, null);
+        var second = first with { DestinationId = Guid.Parse(task.Destinations[1].Id) };
+        var status = new ApplicationStatus(Guid.Parse(task.Id), 3, task.Application.PlanId, true,
+            "ready", null, _time.Now, [first, second]);
+
+        Assert.True(ApplicationChecks.Matches(task, status));
+        Assert.False(ApplicationChecks.Matches(task, status with { Reason = "/private/path" }));
+        Assert.False(ApplicationChecks.Matches(task, status with { TaskRevision = 2 }));
+        Assert.False(ApplicationChecks.Matches(task, status with { PlanId = new string('B', 64) }));
+        Assert.False(ApplicationChecks.Matches(task, status with { Destinations = [first, first] }));
+        Assert.False(ApplicationChecks.Matches(task, status with { Destinations = [first] }));
+        Assert.False(ApplicationChecks.Matches(task, status with { Destinations = [first, second with { State = "/private/path" }] }));
+        Assert.False(ApplicationChecks.Matches(task, status with { Destinations = [first, second with { DestinationId = Guid.NewGuid() }] }));
+        Assert.False(ApplicationChecks.Allows(status with { Reason = "approval" }, CommandKinds.ApplicationAnalyze,
+            status.TaskId, status.TaskRevision, status.PlanId));
+    }
+
+    [Fact]
+    public async Task A_new_registration_discards_late_application_results_even_if_the_agent_id_is_reused()
+    {
+        await Approved();
+        var earlier = new MonitorCommand
+        {
+            Id = Guid.NewGuid().ToString(), Kind = CommandKinds.ApplicationAnalyze, ApplicationBinding = _link.ApplicationBinding,
+        };
+        Assert.NotNull(earlier.ApplicationBinding);
+        await Approved();
+        Assert.NotEqual(earlier.ApplicationBinding, _link.ApplicationBinding);
+        _link.Finish(earlier, CommandOutcome.Failed("/private/path"));
+        Assert.Equal(0, _database.CountReports());
+    }
+
+    [Fact]
+    public async Task Application_heartbeat_distinguishes_an_attempt_from_the_last_verified_backup()
+    {
+        var task = Guid.NewGuid();
+        var attempt = Guid.NewGuid();
+        var verified = Guid.NewGuid();
+        var destination = new ApplicationDestination(Guid.NewGuid(), "incomplete", _time.Now, attempt, _time.Now.AddDays(-1), verified);
+        _host.ApplicationChecks = [new(task, 7, new string('C', 64), true, "blocked", "database", _time.Now, [destination])];
+        _link.Connect(_server.Code, newServer: true);
+        await _link.StepAsync(Token);
+        var registration = Assert.Single(_server.To("agent/register")).Json;
+        Assert.Equal(1, registration["application_version"]!.GetValue<int>());
+        Assert.Null(registration["application_checks"]);
+        await _link.StepAsync(Token);
+        Assert.Null(Assert.Single(_server.To("agent/heartbeat")).Json["application_checks"]);
+
+        _server.Status = "approved";
+        _time.Advance(TimeSpan.FromMinutes(6));
+        await _link.StepAsync(Token);
+        _server.Requests.Clear();
+        _time.Advance(TimeSpan.FromMinutes(6));
+        await _link.StepAsync(Token);
+        var beat = Assert.Single(_server.To("agent/heartbeat"));
+        Assert.True(beat.SignatureValid);
+        var report = Assert.Single(beat.Json["application_checks"]!.AsArray())!;
+        Assert.Equal(task.ToString(), report["task_id"]!.GetValue<string>());
+        Assert.Equal(7, report["task_revision"]!.GetValue<int>());
+        Assert.Equal("blocked", report["readiness"]!.GetValue<string>());
+        Assert.Equal("database", report["reason"]!.GetValue<string>());
+        var item = Assert.Single(report["destinations"]!.AsArray())!;
+        Assert.Equal("incomplete", item["state"]!.GetValue<string>());
+        Assert.Equal(attempt.ToString(), item["run_id"]!.GetValue<string>());
+        Assert.Equal(verified.ToString(), item["verified_run_id"]!.GetValue<string>());
+        Assert.Equal("2026-11-11T09:00:00Z", item["verified_at"]!.GetValue<string>());
+    }
+
+    [Theory]
+    [InlineData(true, true, true, "ready", 2)]
+    [InlineData(true, true, true, "blocked", 1)]
+    [InlineData(true, true, false, "ready", 0)]
+    [InlineData(true, false, true, "ready", 0)]
+    [InlineData(false, true, true, "ready", 0)]
+    public async Task Only_offered_current_application_references_can_run(bool capability, bool edit, bool remote, string readiness, int executed)
+    {
+        var id = Guid.NewGuid();
+        string plan = new('D', 64);
+        _host.ApplicationChecks = capability ? [new(id, 4, plan, remote, readiness, null, _time.Now, [])] : null;
+        _host.AllowRemoteEdit = edit;
+        _host.Execute = _ => CommandOutcome.Done("/private/path");
+        await Approved();
+        _time.Advance(TimeSpan.FromSeconds(61));
+        var expiry = _time.Now.AddMinutes(5);
+        JsonObject Payload() => new() { ["task_id"] = id.ToString(), ["task_revision"] = 4, ["plan_id"] = plan };
+        var check = _server.Command(CommandKinds.ApplicationAnalyze, Payload(), expiry);
+        _server.Command(CommandKinds.ApplicationAnalyze, Payload(), expiry, check.Id);
+        var run = _server.Command(CommandKinds.TaskRun, Payload(), expiry);
+        var stale = Payload();
+        stale["task_revision"] = 3;
+        _server.Command(CommandKinds.ApplicationAnalyze, stale, expiry);
+        var wrong = Payload();
+        wrong["plan_id"] = new string('A', 64);
+        _server.Command(CommandKinds.ApplicationAnalyze, wrong, expiry);
+        var extra = Payload();
+        extra["root"] = "/private/path";
+        _server.Command(CommandKinds.ApplicationAnalyze, extra, expiry);
+        _server.Command(CommandKinds.ApplicationAnalyze, Payload(), expiry.AddSeconds(1));
+        _server.Command(CommandKinds.ApplicationAnalyze, Payload(), _time.Now);
+
+        using var stop = CancellationTokenSource.CreateLinkedTokenSource(Token);
+        var loop = _link.RunAsync(stop.Token);
+        await Waiting.Until(() => _server.Reports().Count(r => r.Path.EndsWith("/result", StringComparison.Ordinal)) >= 7, "application results");
+        await stop.CancelAsync();
+        await loop;
+        Assert.Equal(executed, _host.Executed.Count);
+        var results = _server.Reports().Where(r => r.Path.EndsWith("/result", StringComparison.Ordinal))
+            .ToDictionary(r => r.Path.Split('/')[2], r => r.Json);
+        Assert.Equal(executed > 0 ? CommandStatuses.Done : CommandStatuses.Rejected, results[check.Id]["status"]!.GetValue<string>());
+        Assert.Equal(executed > 1 ? CommandStatuses.Done : CommandStatuses.Rejected, results[run.Id]["status"]!.GetValue<string>());
+        Assert.All(results.Values, r => Assert.Null(r["message"]));
+        Assert.Equal(7, results.Count);
+    }
+
+    [Fact]
+    public async Task New_restricted_agent_reserves_its_permissions_then_sends_them_before_editable_configuration()
+    {
+        _host.LinuxProfileLab = true;
+        _host.AllowRemoteEdit = true;
+        _host.Workspace = new WorkspaceCapabilities(1, new string('b', 64), true, true, false);
+        var grant = new WorkspaceGrant(Guid.NewGuid().ToString("N"), FakeMonitorServer.Url, "0123456789ABCDEF", false,
+            [new WorkspaceAnchor("/srv/backup", new string('a', 64))]);
+        _link.Connect(_server.Code, newServer: true, workspace: grant);
+        await _link.StepAsync(Token);
+        var registration = Assert.Single(_server.To("agent/register"));
+        Assert.True(registration.Json["workspace_managed"]!.GetValue<bool>());
+        Assert.DoesNotContain("/srv/backup", registration.Body, StringComparison.Ordinal);
+        _server.Status = "approved";
+        _server.WantConfig = true;
+        Assert.Equal(TimeSpan.Zero, await _link.StepAsync(Token));
+        Assert.Null(Assert.Single(_server.To("agent/heartbeat")).Json["workspace"]);
+        Assert.Empty(_server.To("agent/config"));
+        await _link.StepAsync(Token);
+        Assert.Equal(_host.Workspace.Revision, _server.To("agent/heartbeat").Last().Json["workspace"]!["revision"]!.GetValue<string>());
+        Assert.Single(_server.To("agent/config"));
+    }
+
+    [Fact]
+    public async Task A_late_registration_cannot_attach_the_old_panel_to_a_new_local_grant()
+    {
+        _link.Connect(_server.Code, newServer: true);
+        var grant = new WorkspaceGrant(Guid.NewGuid().ToString("N"), "https://next.example.test", "0123456789ABCDEF", false,
+            [new WorkspaceAnchor("/srv/backup", new string('b', 64))]);
+        _server.Reply = request =>
+        {
+            if (request.Path == "agent/register")
+            {
+                _host.ServerUrl = grant.Url;
+                _link.Connect(_server.Code, newServer: true, workspace: grant);
+            }
+            return null;
+        };
+        await _link.StepAsync(Token);
+        Assert.NotNull(_server.AgentId);
+        Assert.Null(_store.Get().AgentId);
+        Assert.Null(_store.Get().ServerPublicKey);
+        Assert.Equal(grant.Nonce, _store.Get().Workspace!.Nonce);
+    }
+
+    [Fact]
+    public void Workspace_database_access_is_independent_and_existing_revisions_keep_the_same_bytes()
+    {
+        const string previous = """{"nonce":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","url":"https://panel.test","fingerprint":"0123456789ABCDEF","helper":true,"roots":[{"path":"/srv/backup","identity":"abcd"}],"revoked":false}""";
+        const string advertised = """{"version":1,"revision":"abc","browse":true,"check":true,"helper":true}""";
+        var json = MonitorJsonContext.Default;
+        var grant = JsonSerializer.Deserialize(previous, json.WorkspaceGrant)!;
+        var caps = JsonSerializer.Deserialize(advertised, json.WorkspaceCapabilities)!;
+        Assert.False(grant.Database);
+        Assert.False(caps.Allows(CommandKinds.WorkspaceDatabase));
+        Assert.True(caps.Allows(CommandKinds.WorkspaceHelper));
+        Assert.Equal(previous, JsonSerializer.Serialize(grant, json.WorkspaceGrant));
+        Assert.Equal(advertised, JsonSerializer.Serialize(caps, json.WorkspaceCapabilities));
+
+        grant = grant with { Url = FakeMonitorServer.Url };
+        _link.Connect(_server.Code, newServer: true, workspace: grant);
+        var extended = grant with { Nonce = Guid.NewGuid().ToString("N"), Database = true };
+        _link.Connect(_server.Code, newServer: false, workspace: extended);
+        _link.Connect(_server.Code, newServer: false);
+        _store.Load();
+        Assert.Equal(extended.Nonce, _store.Get().Workspace!.Nonce);
+        Assert.True(_store.Get().Workspace!.Database);
+        Assert.Equal("helper+database", _link.Describe().WorkspaceMode);
+        Assert.False(extended.Suspend().Database);
+        _link.Connect(_server.Code, newServer: false, workspace: grant);
+        Assert.False(_store.Get().Workspace!.Database);
+        Assert.Equal("helper", _link.Describe().WorkspaceMode);
+    }
+
+    [Fact]
+    public void Application_scope_is_never_implied_by_database_and_is_bound_to_the_local_roots_and_templates()
+    {
+        const string previous = """{"nonce":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","url":"https://panel.test","fingerprint":"0123456789ABCDEF","helper":true,"roots":[{"path":"/srv/backup","identity":"abcd"}],"revoked":false,"database":true}""";
+        const string advertised = """{"version":1,"revision":"abc","browse":true,"check":true,"helper":true,"database":true}""";
+        var json = MonitorJsonContext.Default;
+        var old = JsonSerializer.Deserialize(previous, json.WorkspaceGrant)!;
+        var caps = JsonSerializer.Deserialize(advertised, json.WorkspaceCapabilities)!;
+        Assert.Null(old.Application);
+        Assert.False(caps.Allows(CommandKinds.WorkspaceApplication));
+        Assert.Equal(previous, JsonSerializer.Serialize(old, json.WorkspaceGrant));
+        Assert.Equal(advertised, JsonSerializer.Serialize(caps, json.WorkspaceCapabilities));
+
+        var source = new WorkspaceAnchor("/srv/web", new string('b', 64));
+        var template = new WorkspaceTemplate(TaskDefinition.NewId(), 1, new string('c', 64));
+        var grant = old with
+        {
+            Url = FakeMonitorServer.Url,
+            Application = new WorkspaceApplicationGrant([source], [template]),
+        };
+        _link.Connect(_server.Code, newServer: true, workspace: grant);
+        _link.Connect(_server.Code, newServer: false);
+        _store.Load();
+        Assert.True(_link.Describe().WorkspaceApplicationGranted);
+        Assert.Equal(source, Assert.Single(_store.Get().Workspace!.Application!.Roots));
+        Assert.Equal(template, Assert.Single(_store.Get().Workspace!.Application!.Templates));
+        Assert.Null(grant.Suspend().Application);
+
+        var replace = grant with { Nonce = Guid.NewGuid().ToString("N") };
+        _link.Connect(_server.Code, newServer: false, workspace: replace);
+        Assert.Equal(grant.Nonce, _store.Get().Workspace!.Nonce);
+        replace = replace with { Application = new WorkspaceApplicationGrant([source], [template with { Digest = new string('d', 64) }]) };
+        _link.Connect(_server.Code, newServer: false, workspace: replace);
+        Assert.Equal(replace.Nonce, _store.Get().Workspace!.Nonce);
+        _link.Connect(_server.Code, newServer: false, workspace: old with { Url = FakeMonitorServer.Url });
+        Assert.False(_link.Describe().WorkspaceApplicationGranted);
+        Assert.Null(_store.Get().Workspace!.Application);
+        Assert.True(_store.Get().Workspace!.Database);
+    }
+
+    [Fact]
+    public void Workspace_choice_is_local_and_preserved_only_when_reconnecting_to_the_same_panel()
+    {
+        var anchor = new WorkspaceAnchor("/srv/backup", new string('b', 64));
+        var grant = new WorkspaceGrant(Guid.NewGuid().ToString("N"), FakeMonitorServer.Url, "0123456789ABCDEF", true, [anchor]);
+        _link.Connect(_server.Code, newServer: true, workspace: grant);
+        _link.Connect(_server.Code, newServer: false);
+        _store.Load();
+        Assert.Equal(grant.Nonce, _store.Get().Workspace!.Nonce);
+        Assert.Equal("helper", _link.Describe().WorkspaceMode);
+        Assert.Equal(anchor, Assert.Single(_store.Get().Workspace!.Roots));
+        _link.Connect(_server.Code, newServer: false, workspace: grant with { Nonce = Guid.NewGuid().ToString("N") });
+        Assert.Equal(grant.Nonce, _store.Get().Workspace!.Nonce);
+        _link.Connect(_server.Code, newServer: false, workspace: grant with { Roots = [], Helper = false, Revoked = true });
+        Assert.True(_store.Get().Workspace!.Revoked);
+        Assert.Equal("off", _link.Describe().WorkspaceMode);
+        _link.Connect(_server.Code, newServer: true, workspace: grant);
+        _link.Connect(_server.Code, newServer: true);
+        Assert.Null(_store.Get().Workspace);
+        _link.Connect(_server.Code, newServer: true, workspace: grant);
+        _link.Reset();
+        Assert.Null(_store.Get().Workspace);
+    }
+
+    [Theory]
+    [InlineData(true, true, true)]
+    [InlineData(false, true, false)]
+    [InlineData(true, false, false)]
+    public async Task Workspace_results_only_go_to_the_current_panel_after_approval(bool edit, bool optIn, bool accepted)
+    {
+        _host.LinuxProfileLab = true;
+        _host.ApplicationChecks = [];
+        string revision = new('c', 64);
+        _host.Workspace = optIn ? new WorkspaceCapabilities(1, revision, true, true, false) : null;
+        _host.AllowRemoteEdit = edit;
+        await Approved();
+        var operation = _server.Command(CommandKinds.WorkspaceList, new JsonObject { ["revision"] = revision, ["path"] = "" },
+            _time.Now.AddMinutes(4));
+        string path = $"agent/commands/{operation.Id}/result";
+        _host.Execute = _ => CommandOutcome.Done() with
+        {
+            Workspace = new WorkspaceResult { Revision = revision, Entries = [new WorkspaceEntry("folder", "/private/folder")], Truncated = false },
+        };
+        _time.Advance(TimeSpan.FromSeconds(61));
+        using var stop = CancellationTokenSource.CreateLinkedTokenSource(Token);
+        var loop = _link.RunAsync(stop.Token);
+        await Waiting.Until(() => _server.To(path).Any(), "workspace reply");
+        await stop.CancelAsync();
+        await loop;
+        var reply = Assert.Single(_server.To(path));
+        Assert.True(reply.SignatureValid);
+        Assert.Null(reply.Json["message"]);
+        Assert.Equal(accepted ? CommandStatuses.Done : CommandStatuses.Rejected, reply.Json["status"]!.GetValue<string>());
+        Assert.DoesNotContain(_server.To("agent/heartbeat"), r => r.Body.Contains("/private/", StringComparison.Ordinal));
+        Assert.Equal(0, _database.CountReports());
+        if (accepted)
+        {
+            var executed = Assert.Single(_host.Executed);
+            Assert.Equal(_host.Workspace, executed.OfferedWorkspace);
+            Assert.Equal(_link.ApplicationBinding, executed.ApplicationBinding);
+            Assert.Equal(revision, reply.Json["workspace"]!["revision"]!.GetValue<string>());
+        }
+        else
+        {
+            Assert.Empty(_host.Executed);
+            Assert.Equal("not_allowed", reply.Json["workspace"]!["code"]!.GetValue<string>());
+        }
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Workspace_application_commands_need_their_own_permission_and_never_advertise_local_grants(bool allowed)
+    {
+        _host.LinuxProfileLab = true;
+        string revision = new('c', 64);
+        _host.Workspace = new WorkspaceCapabilities(1, revision, true, true, !allowed, Database: !allowed, Application: allowed);
+        await Approved();
+        var operation = _server.Command(CommandKinds.WorkspaceApplication, new JsonObject
+        {
+            ["revision"] = revision,
+            ["application"] = new JsonObject { ["operator_id"] = new string('b', 64), ["action"] = "discover" },
+        }, _time.Now.AddMinutes(4));
+        string path = $"agent/commands/{operation.Id}/result";
+        _host.Execute = _ => CommandOutcome.Done() with
+        {
+            Workspace = new WorkspaceResult { Revision = revision, Application = JsonElement.Parse("""{"ok":true,"discovery":{"sites":[]}}""") },
+        };
+        _time.Advance(TimeSpan.FromSeconds(61));
+        using var stop = CancellationTokenSource.CreateLinkedTokenSource(Token);
+        var loop = _link.RunAsync(stop.Token);
+        await Waiting.Until(() => _server.To(path).Any(), "workspace application reply");
+        await stop.CancelAsync();
+        await loop;
+        var beat = Assert.Single(_server.To("agent/heartbeat")).Json["workspace"]!;
+        Assert.Equal(allowed, beat["application"]?.GetValue<bool>() ?? false);
+        Assert.Null(beat["roots"]);
+        Assert.Null(beat["templates"]);
+        var reply = Assert.Single(_server.To(path));
+        Assert.True(reply.SignatureValid);
+        Assert.Equal(0, _database.CountReports());
+        var result = reply.Json["workspace"]!;
+        Assert.Null(result["helper"]);
+        Assert.Null(result["database"]);
+        if (allowed)
+        {
+            Assert.Equal(_host.Workspace, Assert.Single(_host.Executed).OfferedWorkspace);
+            Assert.True(result["application"]!["ok"]!.GetValue<bool>());
+        }
+        else
+        {
+            Assert.Empty(_host.Executed);
+            Assert.Equal("not_allowed", result["code"]!.GetValue<string>());
+            Assert.Null(result["application"]);
+        }
+    }
+
+    [Theory]
+    [InlineData(true, false, 4, null)]
+    [InlineData(false, false, 4, "not_allowed")]
+    [InlineData(true, true, 4, "stale_revision")]
+    [InlineData(true, false, 1, "expired")]
+    [InlineData(true, false, 7, "expired")]
+    public async Task Workspace_database_operations_need_current_approval_and_a_short_expiry(bool database, bool stale,
+        int minutes, string? error)
+    {
+        _host.LinuxProfileLab = true;
+        string revision = new('c', 64);
+        _host.Workspace = new WorkspaceCapabilities(1, revision, true, true, !database, database);
+        await Approved();
+        var operation = _server.Command(CommandKinds.WorkspaceDatabase, new JsonObject
+        {
+            ["revision"] = stale ? new string('d', 64) : revision,
+            ["database"] = new JsonObject { ["operator_id"] = new string('b', 64), ["action"] = "discover" },
+        }, _time.Now.AddMinutes(minutes));
+        string path = $"agent/commands/{operation.Id}/result";
+        _host.Execute = _ => CommandOutcome.Done() with
+        {
+            Workspace = new WorkspaceResult { Revision = revision, Database = JsonElement.Parse("""{"ok":true,"instances":[]}""") },
+        };
+        _time.Advance(TimeSpan.FromSeconds(61));
+        using var stop = CancellationTokenSource.CreateLinkedTokenSource(Token);
+        var loop = _link.RunAsync(stop.Token);
+        await Waiting.Until(() => _server.To(path).Any(), "workspace database reply");
+        await stop.CancelAsync();
+        await loop;
+        var beat = Assert.Single(_server.To("agent/heartbeat"));
+        Assert.Equal(database, beat.Json["workspace"]!["database"]?.GetValue<bool>() ?? false);
+        var reply = Assert.Single(_server.To(path));
+        Assert.True(reply.SignatureValid);
+        var result = reply.Json["workspace"]!;
+        Assert.Null(result["helper"]);
+        Assert.Equal(0, _database.CountReports());
+        if (error is null)
+        {
+            Assert.Equal(_host.Workspace, Assert.Single(_host.Executed).OfferedWorkspace);
+            Assert.Equal(CommandStatuses.Done, reply.Json["status"]!.GetValue<string>());
+            Assert.True(result["database"]!["ok"]!.GetValue<bool>());
+            Assert.Empty(result["database"]!["instances"]!.AsArray());
+            Assert.Equal(revision, result["revision"]!.GetValue<string>());
+        }
+        else
+        {
+            Assert.Empty(_host.Executed);
+            Assert.Equal(CommandStatuses.Rejected, reply.Json["status"]!.GetValue<string>());
+            Assert.Equal(error, result["code"]!.GetValue<string>());
+            Assert.Null(result["database"]);
+        }
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task An_enrolled_machine_never_falls_back_to_unscoped_legacy_commands(bool enabled)
+    {
+        _host.LinuxProfileLab = true;
+        await Approved();
+        string revision = new('c', 64);
+        var grant = new WorkspaceGrant(Guid.NewGuid().ToString("N"), FakeMonitorServer.Url, "0123456789ABCDEF", false,
+            [new WorkspaceAnchor("/srv/backup", new string('b', 64))]);
+        _link.Connect(_server.Code, newServer: false, workspace: enabled ? grant : grant.Suspend());
+        _host.Workspace = enabled ? new WorkspaceCapabilities(1, revision, true, true, false) : null;
+        _server.Command(CommandKinds.TaskUpsert);
+        _server.Command(CommandKinds.SettingsUpdate);
+        _server.Command(CommandKinds.RestoreStart);
+        _server.Command(CommandKinds.UpdateInstall);
+        _server.Command(CommandKinds.TaskRun).WorkspaceRevision = new string('d', 64);
+        var owned = _server.Command(CommandKinds.TaskRun);
+        owned.WorkspaceRevision = revision;
+        _time.Advance(TimeSpan.FromSeconds(61));
+        using var stop = CancellationTokenSource.CreateLinkedTokenSource(Token);
+        var loop = _link.RunAsync(stop.Token);
+        await Waiting.Until(() => _server.Reports().Count(r => r.Path.EndsWith("/result", StringComparison.Ordinal)) >= 6, "traditional replies");
+        await stop.CancelAsync();
+        await loop;
+        Assert.Equal(enabled ? [owned.Id] : Array.Empty<string>(), _host.Executed.Select(c => c.Id));
+    }
+
+    [Fact]
+    public async Task Only_a_signed_local_release_announces_the_end_of_managed_mode()
+    {
+        _host.LinuxProfileLab = true;
+        await Approved();
+        var grant = new WorkspaceGrant(Guid.NewGuid().ToString("N"), FakeMonitorServer.Url, "0123456789ABCDEF", false, [], Revoked: true);
+        _link.Connect(_server.Code, newServer: false, grant);
+        _host.WorkspaceRevoked = true;
+        _host.AllowRemoteEdit = false;
+        await _link.StepAsync(Token);
+        var first = Assert.Single(_server.To("agent/heartbeat"));
+        Assert.False(first.Json.AsObject().ContainsKey("workspace_revoked"));
+        _host.AllowRemoteEdit = true;
+        _server.Requests.Clear();
+        _time.Advance(TimeSpan.FromSeconds(61));
+        await _link.StepAsync(Token);
+        var release = Assert.Single(_server.To("agent/heartbeat"));
+        Assert.True(release.SignatureValid);
+        Assert.True(release.Json["workspace_revoked"]!.GetValue<bool>());
+        Assert.False(release.Json.AsObject().ContainsKey("workspace"));
     }
 
     [Fact]

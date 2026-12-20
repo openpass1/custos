@@ -1,0 +1,54 @@
+# Debian 12 supplies Dovecot 2.3. The application profile does not target 2.4.
+FROM debian:bookworm-slim AS base
+RUN apt-get -o APT::Update::Error-Mode=any update \
+    && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+        mariadb-server-core mariadb-client php-cli php-mysql php-xml php-mbstring \
+        dovecot-imapd dovecot-mysql libicu72 python3 \
+    && rm -rf /var/lib/apt/lists/* \
+    && useradd --uid 20000 --create-home lab \
+    && install -d -o lab -g lab -m 0700 /sets /receipts
+USER lab
+
+# Exercise the agent's real local authorization. The container has no sudo, network or capabilities.
+FROM base AS agent
+USER root
+RUN groupadd --system admin && usermod -a -G admin lab
+USER lab
+
+# Separate database/agent server. The app container shares only loopback and its own /work volume.
+FROM agent AS profiles
+USER root
+RUN usermod -u 1000 lab && install -d -o lab -g lab -m 0700 /work /sets /receipts
+USER lab
+
+# Same signed profile and lab identity, with only PostgreSQL running at test time.
+FROM profiles AS profiles-pg
+USER root
+RUN apt-get -o APT::Update::Error-Mode=any update \
+    && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends postgresql-common \
+    && echo 'create_main_cluster = false' >> /etc/postgresql-common/createcluster.conf \
+    && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends postgresql-15 postgresql-client-15 \
+    && rm -rf /var/lib/apt/lists/*
+USER lab
+
+# Use the same pristine application code on both servers. Never run the Docker entrypoint.
+FROM nextcloud:32.0.5-fpm@sha256:622ed3dd5d63a78c52c6879f98ef2fea9a6313a5e205189fc89b1412c893e732 AS distribution
+FROM agent AS nextcloud
+USER root
+RUN apt-get -o APT::Update::Error-Mode=any update \
+    && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+        php-curl php-gd php-intl php-zip \
+    && rm -rf /var/lib/apt/lists/*
+COPY --from=distribution --chown=lab:lab /usr/src/nextcloud/ /nextcloud/
+USER lab
+
+# The worker initializes its own PostgreSQL cluster after the network is disconnected.
+FROM nextcloud AS nextcloud-pg
+USER root
+RUN apt-get -o APT::Update::Error-Mode=any update \
+    && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends postgresql-common \
+    && echo 'create_main_cluster = false' >> /etc/postgresql-common/createcluster.conf \
+    && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+        php-pgsql postgresql-15 postgresql-client-15 \
+    && rm -rf /var/lib/apt/lists/*
+USER lab

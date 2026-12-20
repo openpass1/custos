@@ -1,5 +1,6 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using Custos.Core.Backup;
 using Custos.Core.Json;
 using Custos.Core.Model;
 using Custos.Core.Monitor;
@@ -26,16 +27,57 @@ public sealed partial class ConfigStore
         CredentialKinds.ArchivePassword, CredentialKinds.Db,
     };
 
-    /// <summary>Settings the server can never change (A.9).</summary>
-    private static readonly HashSet<string> LocalSettings = new(StringComparer.Ordinal)
+    // Unknown keys in an installed configuration survive edits, but neither a command nor an older UI
+    // may use extension data to opt in to a future permission. Debug logging requires a local administrator.
+    private static bool CanChangeSetting(string name, bool localService, bool linuxDesktop) => name switch
     {
-        "allow_remote_edit", "server_url", "heartbeat_interval_s", "program_update_channel", "debug_logging",
+        "language" or "default_log_level" or "process_priority" or "log_retention_days" or "history_retention_days" => true,
+        "debug_logging" => localService,
+        "program_password_hash" or "allow_all_users_edit" => !localService && !CustosEdition.IsLinux,
+        "theme" => !localService && !CustosEdition.IsLegacy && (!CustosEdition.IsLinux || linuxDesktop),
+        "tray_mode" => !localService && !CustosEdition.IsLinux && !CustosEdition.IsMac,
+        _ => false,
+    };
+
+    /// <summary>The heartbeat needs only local application references, never a clone of every regular task.</summary>
+    public List<TaskDefinition> GetApplicationTasks()
+    {
+        lock (_lock)
+        {
+            return [.. _tasks.Tasks.Where(t => t.Application is not null).Take(ApplicationChecks.MaxTasks).Select(t => t.Clone())];
+        }
+    }
+
+    /// <summary>Local IDs for filtering a heartbeat before a server has acknowledged profile support.</summary>
+    public HashSet<Guid> GetProfileTaskIds()
+    {
+        lock (_lock)
+        {
+            var ids = new HashSet<Guid>();
+            foreach (var task in _tasks.Tasks)
+            {
+                if (task.Application is { Version: 2 } && Guid.TryParseExact(task.Id, "D", out var id))
+                {
+                    ids.Add(id);
+                }
+            }
+            return ids;
+        }
+    }
+
+    private static bool Visible(ApplicationReference application, LinkState notes) => application.Version switch
+    {
+        1 => ApplicationSetCheck.Supported(application) || notes.IncludeCarbonio && ApplicationChecks.IsStrict(application),
+        2 => notes.IncludeProfiles && (ApplicationSetCheck.Supported(application) || ApplicationChecks.IsStrict(application)),
+        _ => false,
     };
 
     /// <summary>
     /// The configuration snapshot (A.6): every task, the accounts without secrets and the settings, read at one moment.
     /// </summary>
-    public byte[] BuildSnapshot(LinkState notes)
+    public byte[] BuildSnapshot(LinkState notes) => BuildSnapshot(notes, linuxDesktop: false);
+
+    public byte[] BuildSnapshot(LinkState notes, bool linuxDesktop)
     {
         ArgumentNullException.ThrowIfNull(notes);
         using var buffer = new MemoryStream();
@@ -43,11 +85,17 @@ public sealed partial class ConfigStore
         {
             lock (_lock)
             {
+                var hidden = _tasks.Tasks.Where(t => t.Application is { } app && !Visible(app, notes))
+                    .Select(t => t.Id).ToHashSet(StringComparer.OrdinalIgnoreCase);
                 writer.WriteStartObject();
                 writer.WriteNumber("config_revision", _tasks.ConfigRevision);
                 writer.WriteStartArray("changed");
                 foreach (var note in notes.Changed)
                 {
+                    if (hidden.Contains(note.TaskId))
+                    {
+                        continue;
+                    }
                     writer.WriteStartObject();
                     writer.WriteString("task_id", note.TaskId);
                     writer.WriteNumber("revision", note.Revision);
@@ -65,12 +113,39 @@ public sealed partial class ConfigStore
                 }
 
                 writer.WriteEndArray();
-                writer.WritePropertyName("settings");
-                JsonSerializer.Serialize(writer, _settings, ConfigJsonContext.Default.AgentSettings);
+                // A.6 reports service capabilities and safe values only. Keep the password verifier,
+                // connection details and unknown local extensions out of the signed snapshot.
+                writer.WriteStartObject("settings");
+                writer.WriteString("language", _settings.Language);
+                writer.WriteNumber("log_retention_days", _settings.LogRetentionDays);
+                writer.WriteNumber("history_retention_days", _settings.HistoryRetentionDays);
+                writer.WriteString("default_log_level", _settings.DefaultLogLevel);
+                writer.WriteString("process_priority", _settings.ProcessPriority);
+                writer.WriteBoolean("debug_logging", _settings.DebugLogging);
+                writer.WriteBoolean("allow_remote_edit", _settings.AllowRemoteEdit);
+                writer.WriteBoolean("program_password_set", _settings.ProgramPasswordHash is not null);
+                if (CanChangeSetting("theme", false, linuxDesktop))
+                {
+                    writer.WriteString("theme", _settings.Theme);
+                }
+                if (!CustosEdition.IsLinux)
+                {
+                    writer.WriteBoolean("allow_all_users_edit", _settings.AllowAllUsersEdit);
+                    if (!CustosEdition.IsMac)
+                    {
+                        writer.WriteString("tray_mode", _settings.TrayMode);
+                    }
+                }
+                writer.WriteEndObject();
                 writer.WriteStartArray("credentials");
                 foreach (var stored in _credentials.Credentials)
                 {
                     var credential = stored.Credential;
+                    if (IsSnapshotKey(credential) || ProtectedCredential(credential.Id)
+                        && !_tasks.Tasks.Any(t => !IsProtected(t) && UsesCredential(t, credential.Id)))
+                    {
+                        continue;
+                    }
                     writer.WriteStartObject();
                     writer.WriteString("id", credential.Id);
                     writer.WriteString("kind", credential.Kind);
@@ -84,7 +159,10 @@ public sealed partial class ConfigStore
                 writer.WriteStartArray("tasks");
                 foreach (var task in _tasks.Tasks)
                 {
-                    JsonSerializer.Serialize(writer, task, ConfigJsonContext.Default.TaskDefinition);
+                    if (!hidden.Contains(task.Id))
+                    {
+                        JsonSerializer.Serialize(writer, SnapshotTask(task), ConfigJsonContext.Default.TaskDefinition);
+                    }
                 }
 
                 writer.WriteEndArray();
@@ -98,6 +176,19 @@ public sealed partial class ConfigStore
                 writer.WriteStartArray("overwritten");
                 foreach (var task in notes.Overwritten)
                 {
+                    if (task.ValueKind == JsonValueKind.Object
+                        && (task.TryGetProperty("application", out var reference) && reference.ValueKind != JsonValueKind.Null
+                            || task.EnumerateObject().Any(p => DatabaseReference(p.Name))
+                            || task.TryGetProperty("db_servers", out var databases) && databases.ValueKind == JsonValueKind.Array
+                                && databases.EnumerateArray().Any(db => db.ValueKind == JsonValueKind.Object
+                                    && db.EnumerateObject().Any(p => DatabaseReference(p.Name)))
+                            || task.TryGetProperty("sources", out var sources) && sources.ValueKind == JsonValueKind.Array
+                                && sources.EnumerateArray().Any(s => s.ValueKind == JsonValueKind.Object && s.TryGetProperty("snapshot_grant_id", out _))
+                            || task.TryGetProperty("id", out var id) && id.ValueKind == JsonValueKind.String
+                                && Find(id.GetString()!) is { } current && IsProtected(current)))
+                    {
+                        continue;
+                    }
                     task.WriteTo(writer);
                 }
 
@@ -107,6 +198,42 @@ public sealed partial class ConfigStore
         }
 
         return buffer.ToArray();
+    }
+
+    // Build an allowlist projection. Local destinations, credentials, extension data and even a materialised
+    // application's sources, database names and local instance identities must never reach the monitoring configuration.
+    private static TaskDefinition SnapshotTask(TaskDefinition task)
+    {
+        if (!IsProtected(task))
+        {
+            return task;
+        }
+        string? marker = IsWorkspaceDatabaseTask(task) ? DatabaseMarker : IsSnapshotTask(task) ? HelperMarker : null;
+        return new TaskDefinition
+        {
+            Id = task.Id,
+            Revision = task.Revision,
+            Application = task.Application is { } application ? new ApplicationReference(application.Kind, application.PlanId, application.Version)
+            {
+                Capture = application.Version == 2 ? application.Capture : null,
+            } : null,
+            ExtensionData = marker is null ? null
+                : new() { [marker] = JsonSerializer.SerializeToElement(true, ConfigJsonContext.Default.Boolean) },
+            UpdatedAt = task.UpdatedAt,
+            UpdatedBy = task.UpdatedBy,
+            Name = task.Name,
+            Enabled = task.Enabled,
+            BackupType = task.BackupType,
+            Schedule = new ScheduleOptions
+            {
+                Type = task.Schedule.Type,
+                Times = task.Schedule.Times,
+                DaysOfWeek = task.Schedule.DaysOfWeek,
+                DaysOfMonth = task.Schedule.DaysOfMonth,
+                IntervalMinutes = task.Schedule.IntervalMinutes,
+                CatchUp = task.Schedule.CatchUp,
+            },
+        };
     }
 
     /// <summary>
@@ -136,12 +263,25 @@ public sealed partial class ConfigStore
 
         lock (_lock)
         {
+            Normalize(task);
+            var existing = Find(task.Id);
+            if (_tasks.Tasks.Any(t => t.Application?.CredentialId is { } credentialId && UsesCredential(task, credentialId))
+                || !KeepsSnapshotAccounts(task, existing))
+            {
+                throw new ConfigException(Messages.NotAllowed);
+            }
+
             var stored = new List<StoredCredential>(_credentials.Credentials);
             foreach (var input in credentials)
             {
                 if (!Guid.TryParse(input.Id, out _))
                 {
                     throw new ConfigException(Messages.Format(Messages.MonitorTaskBadId, input.Id));
+                }
+
+                if (ProtectedCredential(input.Id))
+                {
+                    throw new ConfigException(Messages.NotAllowed);
                 }
 
                 if (!ServerCredentialKinds.Contains(input.Kind))
@@ -175,8 +315,6 @@ public sealed partial class ConfigStore
                 }
             }
 
-            Normalize(task);
-            var existing = Find(task.Id);
             KeepLocalFields(task, existing);
 
             Validate(task, AccountKinds(stored));
@@ -215,6 +353,10 @@ public sealed partial class ConfigStore
         lock (_lock)
         {
             var existing = Find(taskId) ?? throw new ConfigException(Messages.ConfigTaskGone) { IsNotFound = true };
+            if (IsProtected(existing))
+            {
+                throw ProtectedTaskError(existing);
+            }
             if (existing.Enabled == enabled)
             {
                 return null;
@@ -242,7 +384,14 @@ public sealed partial class ConfigStore
     /// </summary>
     /// <returns>The names of the settings changed.</returns>
     /// <exception cref="ConfigException">A value is not valid.</exception>
-    public List<string> UpdateSettingsFromServer(JsonElement changes)
+    public List<string> UpdateSettingsFromServer(JsonElement changes, long? baseRevision = null, bool linuxDesktop = false) =>
+        UpdateSettings(changes, baseRevision, localService: false, linuxDesktop);
+
+    /// <summary>Local administrator IPC. The patch can never change permissions or how the service connects.</summary>
+    public List<string> UpdateServiceSettings(JsonElement changes) =>
+        UpdateSettings(changes, null, localService: true, linuxDesktop: false);
+
+    private List<string> UpdateSettings(JsonElement changes, long? baseRevision, bool localService, bool linuxDesktop)
     {
         if (changes.ValueKind != JsonValueKind.Object)
         {
@@ -251,17 +400,37 @@ public sealed partial class ConfigStore
 
         lock (_lock)
         {
+            if (!localService && !_settings.AllowRemoteEdit)
+            {
+                throw new ConfigException(Messages.MonitorRemoteEditOff);
+            }
+
+            if (baseRevision is { } revision)
+            {
+                CheckConfigRevision(revision);
+            }
+
             var current = JsonNode.Parse(JsonSerializer.SerializeToUtf8Bytes(_settings, ConfigJsonContext.Default.AgentSettings))!.AsObject();
             var changed = new List<string>();
             foreach (var property in changes.EnumerateObject())
             {
-                if (LocalSettings.Contains(property.Name))
+                if (!CanChangeSetting(property.Name, localService, linuxDesktop))
                 {
                     continue;
                 }
 
+                if (changed.Contains(property.Name))
+                {
+                    throw new ConfigException(Messages.MonitorSettingsNotObject);
+                }
+
                 current[property.Name] = JsonNode.Parse(property.Value.GetRawText());
                 changed.Add(property.Name);
+            }
+
+            if (changed.Count == 0)
+            {
+                return changed;
             }
 
             AgentSettings settings;
@@ -274,42 +443,42 @@ public sealed partial class ConfigStore
                 throw new ConfigException(Messages.Format(Messages.MonitorSettingsUnreadable, ex.Message), ex);
             }
 
-            if (settings.ProgramPasswordHash is { } hash && !IsPasswordHash(hash))
+            if (changed.Contains("program_password_hash") && settings.ProgramPasswordHash is { } hash && !IsPasswordHash(hash))
             {
                 throw new ConfigException(Messages.MonitorPasswordHashBad);
             }
 
-            if (settings.LogRetentionDays is < 1 or > 3650)
+            if (changed.Contains("log_retention_days") && settings.LogRetentionDays is < 1 or > 3650)
             {
                 throw new ConfigException(Messages.Format(Messages.ConfigBadRetentionDays, 1, 3650));
             }
 
-            if (settings.HistoryRetentionDays is < 1 or > 3650)
+            if (changed.Contains("history_retention_days") && settings.HistoryRetentionDays is < 1 or > 3650)
             {
                 throw new ConfigException(Messages.Format(Messages.ConfigBadHistoryDays, 1, 3650));
             }
 
-            if (settings.DefaultLogLevel is not (LogLevels.Summary or LogLevels.Files))
+            if (changed.Contains("default_log_level") && settings.DefaultLogLevel is not (LogLevels.Summary or LogLevels.Files))
             {
                 throw new ConfigException(Messages.Format(Messages.MonitorSettingBad, "default_log_level", settings.DefaultLogLevel));
             }
 
-            if (settings.ProcessPriority is not ("low" or "normal"))
+            if (changed.Contains("process_priority") && settings.ProcessPriority is not ("low" or "normal"))
             {
                 throw new ConfigException(Messages.Format(Messages.MonitorSettingBad, "process_priority", settings.ProcessPriority));
             }
 
-            if (settings.Language is not ("auto" or "ru" or "en"))
+            if (changed.Contains("language") && settings.Language is not ("auto" or "ru" or "en"))
             {
                 throw new ConfigException(Messages.Format(Messages.MonitorSettingBad, "language", settings.Language));
             }
 
-            if (!TrayModes.IsKnown(settings.TrayMode))
+            if (changed.Contains("tray_mode") && !TrayModes.IsKnown(settings.TrayMode))
             {
                 throw new ConfigException(Messages.Format(Messages.MonitorSettingBad, "tray_mode", settings.TrayMode));
             }
 
-            if (!Themes.IsKnown(settings.Theme))
+            if (changed.Contains("theme") && !Themes.IsKnown(settings.Theme))
             {
                 throw new ConfigException(Messages.Format(Messages.MonitorSettingBad, "theme", settings.Theme));
             }

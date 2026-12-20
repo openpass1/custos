@@ -47,12 +47,16 @@ for arch in $archs; do
   # program, the native libraries (Avalonia, Skia, SQLite) stay next to it.
   dotnet publish "$client/src/Custos.Mac/Custos.Mac.csproj" -c Release -r "$(rid "$arch")" --self-contained true \
     -p:Version="$version" -p:UseAppHost=true -p:PublishSingleFile=true -p:DebugType=none -o "$work/$arch/publish" -nologo
+  dotnet publish "$client/src/Custos.SnapshotParser/Custos.SnapshotParser.csproj" -c Release -r "$(rid "$arch")" --self-contained true \
+    -p:Version="$version" -p:PublishSingleFile=true -p:EnableCompressionInSingleFile=true -p:DebugType=none \
+    -o "$work/$arch/parser" -nologo
 
   step "Custos.app for $arch"
   root="$work/$arch/root"
   app="$root/Applications/Custos.app"
   mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources" "$root/Library/LaunchDaemons" "$root/Library/LaunchAgents"
   cp -R "$work/$arch/publish/." "$app/Contents/MacOS/"
+  install -m 755 "$work/$arch/parser/custos-snapshot-parser" "$app/Contents/MacOS/custos-snapshot-parser"
   cp "$out/7z/7z.so" "$app/Contents/MacOS/7z.so"
   cp "$client/src/Custos.Mac/Assets/custos.icns" "$app/Contents/Resources/custos.icns"
   cp "$here/uninstall.sh" "$app/Contents/Resources/uninstall.sh"
@@ -65,9 +69,10 @@ for arch in $archs; do
   cp "$here/org.custos.menu.plist" "$root/Library/LaunchAgents/org.custos.menu.plist"
   plutil -lint "$root/Library/LaunchDaemons/org.custos.agent.plist" "$root/Library/LaunchAgents/org.custos.menu.plist"
   lipo "$app/Contents/MacOS/Custos" -verify_arch "$arch"
+  lipo "$app/Contents/MacOS/custos-snapshot-parser" -verify_arch "$arch"
 
   step "Ad-hoc signature for $arch"
-  others=$(find "$app/Contents/MacOS" -type f | while read -r f; do file -b "$f" | grep -q 'Mach-O' || echo "$f"; done)
+  others=$(find "$app/Contents/MacOS" -type f | while read -r f; do [[ $(file -b "$f") == *Mach-O* ]] || echo "$f"; done)
   if [ -n "$others" ]; then
     echo "Contents/MacOS may hold only programs and libraries; these are not:" >&2
     echo "$others" >&2
@@ -88,7 +93,14 @@ for arch in $archs; do
   # The bundle must land in /Applications even if someone moved an older copy: not relocatable.
   pkgbuild --analyze --root "$root" "$work/$arch/components.plist"
   plutil -replace 0.BundleIsRelocatable -bool NO "$work/$arch/components.plist"
-  pkgbuild --root "$root" --component-plist "$work/$arch/components.plist" --scripts "$here/scripts" \
+  # A repair with the identical signed program is safe even when the System keychain owns the key.
+  scripts="$work/$arch/scripts"
+  mkdir "$scripts"
+  digest=$(shasum -a 256 "$app/Contents/MacOS/Custos" | cut -d' ' -f1)
+  sed "s/__CUSTOS_SHA256__/$digest/g" "$here/scripts/preinstall" > "$scripts/preinstall"
+  chmod 755 "$scripts/preinstall"
+  install -m 755 "$here/scripts/postinstall" "$scripts/postinstall"
+  pkgbuild --root "$root" --component-plist "$work/$arch/components.plist" --scripts "$scripts" \
     --identifier "org.custos.pkg.$arch" --version "$version" --install-location / "$work/Custos-$arch.pkg"
 done
 

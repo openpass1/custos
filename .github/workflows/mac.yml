@@ -11,10 +11,12 @@ on:
     branches: [main]
     paths:
       - 'client/**'
+      - 'helper/v2/install.py'
       - '.github/workflows/mac.yml'
   pull_request:
     paths:
       - 'client/**'
+      - 'helper/v2/install.py'
       - '.github/workflows/mac.yml'
   workflow_dispatch:
 
@@ -86,9 +88,11 @@ jobs:
         run: dotnet run --project tests/Custos.Mac.Shots -c Release -- "${{ github.workspace }}/mac-shots"
 
       - name: Build the installer and the update package
+        env:
+          CustosCheckInstalledParser: 'true'
         run: bash client/mac/build-mac.sh "$VERSION" client/artifacts-mac
 
-      - name: Verify the update package for Monitor
+      - name: Verify the update package for the control panel
         run: python3 client/tests/check-update-package.py macos "$VERSION" "client/artifacts-mac/custos-macos-$VERSION.zip"
 
       - name: Install it on this Mac
@@ -110,6 +114,10 @@ jobs:
           [ "$(uname -m)" = "${{ matrix.arch }}" ] || { echo "This Mac is $(uname -m), not ${{ matrix.arch }}"; exit 1; }
           echo "The installed program: $(lipo /Applications/Custos.app/Contents/MacOS/Custos -archs)"
           [ "$(lipo /Applications/Custos.app/Contents/MacOS/Custos -archs)" = "${{ matrix.arch }}" ]
+          reader=/Applications/Custos.app/Contents/MacOS/custos-snapshot-parser
+          [ "$(lipo "$reader" -archs)" = "${{ matrix.arch }}" ]
+          codesign --verify --strict --verbose=2 "$reader"
+          python3 client/tests/check-installed-parser.py "$VERSION" "$reader" "/Library/Application Support/CUSTOS/logs"
           pkgutil --pkgs | grep '^org\.custos\.' | tee receipts.txt
           grep -qx "org.custos.pkg.${{ matrix.arch }}" receipts.txt
           [ "$(wc -l < receipts.txt | tr -d ' ')" = 1 ]

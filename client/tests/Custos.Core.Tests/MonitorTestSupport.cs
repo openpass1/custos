@@ -36,6 +36,10 @@ internal sealed class FakeMonitorServer : HttpMessageHandler
 
     public bool WantConfig { get; set; }
 
+    public int? CarbonioVersion { get; set; }
+
+    public int? ProfileVersion { get; set; }
+
     public string? AgentId { get; private set; }
 
     public string? AgentPublicPem { get; private set; }
@@ -169,6 +173,7 @@ internal sealed class FakeMonitorServer : HttpMessageHandler
                     {
                         ["id"] = command.Id,
                         ["kind"] = command.Kind,
+                        ["workspace_revision"] = command.WorkspaceRevision,
                         ["payload"] = JsonNode.Parse(command.Payload.GetRawText()),
                         ["expires_at"] = command.ExpiresAt?.ToString("yyyy-MM-ddTHH:mm:ssZ", CultureInfo.InvariantCulture),
                     });
@@ -185,6 +190,14 @@ internal sealed class FakeMonitorServer : HttpMessageHandler
                 ["want_config"] = WantConfig && Status == "approved",
                 ["commands"] = commands,
             };
+            if (CarbonioVersion is { } version)
+            {
+                beat["carbonio_version"] = version;
+            }
+            if (ProfileVersion is { } profileVersion)
+            {
+                beat["profile_version"] = profileVersion;
+            }
             WantConfig = false;
             return new Answer(200, beat.ToJsonString());
         }
@@ -225,6 +238,22 @@ internal sealed class FakeMonitorHost : IMonitorHost
 
     public List<HeartbeatTaskPathCheck>? TaskPathChecks { get; set; }
 
+    public List<ApplicationStatus>? ApplicationChecks { get; set; }
+
+    public HashSet<Guid>? ProfileTaskIds { get; set; }
+
+    public bool LinuxProfileLab { get; set; }
+
+    public WorkspaceCapabilities? Workspace { get; set; }
+
+    public bool WorkspaceRevoked { get; set; }
+
+    public string? RestoreExport { get; set; }
+
+    public HeartbeatRun? Running { get; set; }
+
+    public List<string> Queue { get; set; } = [];
+
     public int InventoryRequests { get; private set; }
 
     public int Snapshots { get; private set; }
@@ -232,16 +261,20 @@ internal sealed class FakeMonitorHost : IMonitorHost
     /// <summary>How a command is carried out; default: done.</summary>
     public Func<MonitorCommand, CommandOutcome?> Execute { get; set; } = _ => CommandOutcome.Done();
 
+    public Func<MonitorCommand, CancellationToken, Task<CommandOutcome?>>? AsyncExecute { get; set; }
+
     public List<MonitorCommand> Executed { get; } = [];
 
     public List<(LinkEvent Kind, string Text)> Events { get; } = [];
 
     public RegisterBody DescribeMachine(string publicKeyPem) => new()
     {
-        Hostname = "TESTPC",
-        MachineGuid = "6b2c3a51-8a3f-4e2b-9c41-0a1b2c3d4e5f",
-        Os = "Windows 11 Pro 24H2 (build 26100)",
+        Hostname = LinuxProfileLab ? "LINUX-PROFILES" : "TESTPC",
+        MachineGuid = LinuxProfileLab ? "6c3e6f4a-28d0-468c-887a-e86dcb6fc59c" : "6b2c3a51-8a3f-4e2b-9c41-0a1b2c3d4e5f",
+        Edition = LinuxProfileLab ? "linux" : CustosEdition.Wire,
+        Os = LinuxProfileLab ? "Debian 13" : "Windows 11 Pro 24H2 (build 26100)",
         AgentVersion = "0.3.0",
+        ApplicationVersion = ApplicationChecks is null ? null : 1,
         TimeZone = "UTC",
         PublicKey = publicKeyPem,
     };
@@ -249,10 +282,20 @@ internal sealed class FakeMonitorHost : IMonitorHost
     public HeartbeatBody DescribeState() => new()
     {
         AgentVersion = "0.3.0",
-        Os = HeartbeatOs,
+        ApplicationVersion = ApplicationChecks is null ? null : 1,
+        Edition = LinuxProfileLab ? "linux" : CustosEdition.Wire,
+        Os = LinuxProfileLab ? "Debian 13" : HeartbeatOs,
         SevenzipVersion = "24.09",
         ConfigRevision = ConfigRevision,
         TaskPathChecks = TaskPathChecks,
+        Workspace = Workspace,
+        WorkspaceRevoked = WorkspaceRevoked,
+        RestoreExport = RestoreExport,
+        ApplicationChecks = ApplicationChecks,
+        ProfileTaskIds = ProfileTaskIds,
+        Running = Running,
+        State = Running is null ? HeartbeatStates.Idle : HeartbeatStates.Running,
+        Queue = Queue,
         TimeZone = "UTC",
         ServiceStartedAt = new DateTimeOffset(2026, 11, 12, 8, 0, 0, TimeSpan.Zero),
     };
@@ -279,7 +322,7 @@ internal sealed class FakeMonitorHost : IMonitorHost
             Executed.Add(command);
         }
 
-        return Task.FromResult(Execute(command));
+        return AsyncExecute?.Invoke(command, cancellationToken) ?? Task.FromResult(Execute(command));
     }
 
     public void Report(LinkEvent kind, string text)

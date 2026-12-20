@@ -11,6 +11,7 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <ProjectReference Include="../../src/Custos.SnapshotParser/Custos.SnapshotParser.csproj" Aliases="SnapshotParser" Condition="'$(OS)' != 'Windows_NT'" />
     <ProjectReference Include="..\..\src\Custos.Core\Custos.Core.csproj" />
   </ItemGroup>
 
@@ -26,4 +27,10 @@
     <None Include="..\fixtures\**\*" Exclude="..\fixtures\README.md" Link="fixtures\%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
+  <!-- A framework-dependent Windows apphost loads USER32 and SHELL32 before Main.
+       The isolated Windows worker is one Native AOT image with no private runtime folder. -->
+  <Target Name="PublishWindowsSnapshotParser" AfterTargets="Build" Condition="'$(OS)' == 'Windows_NT' and '$(DesignTimeBuild)' != 'true'">
+    <Exec Command="dotnet publish &quot;$(MSBuildThisFileDirectory)../../src/Custos.SnapshotParser/Custos.SnapshotParser.csproj&quot; -r win-x64 -c $(Configuration) -p:PublishAot=true -p:DebugType=None -o &quot;$(TargetDir)parser-native&quot;" />
+    <Copy SourceFiles="$(TargetDir)parser-native/custos-snapshot-parser.exe" DestinationFolder="$(TargetDir)" SkipUnchangedFiles="true" />
+  </Target>
 </Project>

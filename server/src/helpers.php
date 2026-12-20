@@ -4,6 +4,7 @@
 
 declare(strict_types=1);
 
+use Custos\Domain\ApplicationTasks;
 use Custos\Http\Web\View;
 
 function e(mixed $value): string
@@ -26,9 +27,25 @@ function asset(string $file): string
     return View::$current->asset($file);
 }
 
+/** A restricted Linux executor accepts its ordinary controls only from the panel owner. */
+function ordinary_controls(array $agent): bool
+{
+    $view = View::$current;
+    return empty($agent['workspace_managed']) || ($agent['workspace'] !== null && $view !== null
+        && !empty($view->session?->user()['workspace_owner'])
+        && \Custos\Http\Web\Session::secureCookie($view->request, $view->app->config->url()));
+}
+
 function csrf_field(): string
 {
     return '<input type="hidden" name="_csrf" value="' . e(View::$current->session->csrf()) . '">';
+}
+
+/** Bind application actions to the exact task snapshot displayed, including on a stale browser tab. */
+function application_fields(?array $check): string
+{
+    return $check === null ? '' : '<input type="hidden" name="task_revision" value="' . (int) $check['task_revision'] . '">'
+        . '<input type="hidden" name="plan_id" value="' . e($check['plan_id']) . '">';
 }
 
 /** A UTC time from the database shown in the site time zone. */
@@ -269,6 +286,13 @@ function fmt_unix(?int $time): string
     return $time === null ? '—' : fmt_time(gmdate('Y-m-d H:i:s', $time));
 }
 
+/** Translate only the closed list of database run reasons, keeping ordinary client messages intact. */
+function run_message(string $message): string
+{
+    $key = \Custos\Domain\WorkspaceDatabase::messageKey($message);
+    return $key === null ? $message : t($key);
+}
+
 /** What a problem is about, in one line for the site. */
 function problem_text(array $p): string
 {
@@ -282,7 +306,7 @@ function problem_text(array $p): string
             ['mount' => $s['mount'], 'group' => $s['group'] ?? '?']);
     }
     if ($p['kind'] === 'error') {
-        $text = $p['message'] === null ? t('problem.error') : t('problem.error.message', ['message' => $p['message']]);
+        $text = $p['message'] === null ? t('problem.error') : t('problem.error.message', ['message' => run_message($p['message'])]);
     } else {
         $time = fmt_local($p['first_slot_at'], (string) ($p['time_zone'] ?? 'UTC'));
         $text = t($p['slot_kind'] === 'interval' ? 'problem.missed.interval' : 'problem.missed', ['time' => $time]);
@@ -323,13 +347,24 @@ function destination_label(array $d): string
     };
 }
 
-/**
- * A task in human language (7.6), so that a wrong setting is easy to spot:
- * "Инкрементальная копия D:\Data → \\fileserver\docs · ежедневно 00:00 · без сжатия · хранить 12 полных копий · VSS".
- */
-function task_summary(array $task): string
+/** Compact description for lists which already show the schedule and last run. */
+function task_route(array $task, ?array $applicationCheck = null): string
 {
-    $parts = [];
+    if (isset($task['workspace_database'])) {
+        return t('workspace.db_task');
+    }
+    if (isset($task['workspace_helper'])) {
+        return t('workspace.tasks');
+    }
+    if (isset($task['application'])) {
+        $app = $task['application'];
+        $label = match (true) {
+            !ApplicationTasks::supported($app) => t('application.title'),
+            $app['version'] === ApplicationTasks::PROFILE_VERSION => $app['kind'] . ' · ' . t('application.capture.' . $app['capture']),
+            default => t('application.' . $app['kind']),
+        };
+        return $label . ' · ' . t('application.readiness.' . ($applicationCheck['readiness'] ?? 'unknown'));
+    }
     $sources = array_map(fn($s) => (string) ($s['path'] ?? ''), array_filter((array) ($task['sources'] ?? []), 'is_array'));
     $destinations = array_map('destination_label', array_filter((array) ($task['destinations'] ?? []), 'is_array'));
     $type = (string) ($task['backup_type'] ?? '');
@@ -341,7 +376,17 @@ function task_summary(array $task): string
     if ($databases !== '') {
         $sources[] = t('summary.databases', ['servers' => $databases]);
     }
-    $parts[] = trim($head . ' ' . implode(', ', $sources) . ($destinations === [] ? '' : ' → ' . implode(', ', $destinations)));
+    return trim($head . ' ' . implode(', ', $sources) . ($destinations === [] ? '' : ' → ' . implode(', ', $destinations)));
+}
+
+/** Full description for task details, history and the list tooltip. */
+function task_summary(array $task, ?array $applicationCheck = null, ?array $agent = null, bool $includeRetention = true): string
+{
+    $route = task_route($task, $applicationCheck);
+    if (isset($task['application']) || isset($task['workspace_helper']) || isset($task['workspace_database'])) {
+        return $route;
+    }
+    $parts = [$route];
     $parts[] = schedule_label($task['schedule'] ?? null);
 
     $archive = (array) ($task['archive'] ?? []);
@@ -359,18 +404,16 @@ function task_summary(array $task): string
         $parts[] = $text;
     }
 
-    $retention = (array) ($task['retention'] ?? []);
-    $parts[] = match ($retention['mode'] ?? 'count') {
-        'none' => t('summary.keep_all'),
-        'age' => t('summary.keep_days', ['n' => (int) ($retention['max_age_days'] ?? 0)]),
-        'gfs' => t('summary.keep_gfs', [
-            'd' => (int) ($retention['gfs']['daily'] ?? 0), 'w' => (int) ($retention['gfs']['weekly'] ?? 0),
-            'm' => (int) ($retention['gfs']['monthly'] ?? 0),
-        ]),
-        default => t('summary.keep_full', ['n' => (int) ($retention['keep_full'] ?? 0)]),
-    };
+    if ($includeRetention) {
+        [$rule, $params] = \Custos\Domain\TaskRetention::describe($task);
+        $parts[] = t($rule, $params);
+    }
     if (!empty($task['vss']['enabled'])) {
-        $parts[] = 'VSS';
+        $parts[] = t(match ($agent['edition'] ?? null) {
+            \Custos\Domain\Agents::LINUX => 'task_form.fold.vss_linux',
+            \Custos\Domain\Agents::MACOS => 'task_form.fold.vss_mac',
+            default => 'task_form.fold.vss',
+        });
     }
     $pre = count((array) ($task['events']['pre'] ?? []));
     $post = count((array) ($task['events']['post'] ?? []));
@@ -406,7 +449,15 @@ function storage_anchor(array $storage): string
     return 'storage-' . $storage['task_id'] . '-' . $storage['destination_id'];
 }
 
-/** Database servers of a task (A.9 db_servers, client stage 2b) in a few words: "MySQL 127.0.0.1 (все базы)". */
+/** Keep an engine from a newer client readable even before the site has a name for it. */
+function db_engine_label(string $engine): string
+{
+    $key = 'db.engine.' . $engine;
+    $name = t($key);
+    return $name === $key ? $engine : $name;
+}
+
+/** Source names only. A server-side staging directory is neither the source nor a backup destination. */
 function db_servers_label(array $task): string
 {
     $parts = [];
@@ -414,14 +465,40 @@ function db_servers_label(array $task): string
         if (!is_array($server)) {
             continue;
         }
-        $engine = (string) ($server['engine'] ?? '');
-        $name = t('db.engine.' . $engine) === 'db.engine.' . $engine ? $engine : t('db.engine.' . $engine);
-        $host = (string) ($server['host'] ?? '');
-        $port = $server['port'] ?? null;
-        $which = !empty($server['all_databases'])
-            ? t('db.all')
-            : implode(', ', array_map('strval', array_filter((array) ($server['include'] ?? []), 'is_scalar')));
-        $parts[] = trim($name . ' ' . $host . ($port !== null ? ':' . (int) $port : '')) . ($which === '' ? '' : ' (' . $which . ')');
+        $engine = is_string($server['engine'] ?? null) ? $server['engine'] : '';
+        $name = db_engine_label($engine);
+        $path = is_string($server['database_path'] ?? null) ? $server['database_path'] : '';
+        if ($engine === 'sqlite') {
+            $parts[] = trim($name . ' ' . $path);
+            continue;
+        }
+        $host = is_string($server['host'] ?? null) ? $server['host'] : '';
+        // A host field should never contain a connection URI with embedded credentials.
+        if (str_contains($host, '@') || str_contains($host, '://')) {
+            $host = '…';
+        }
+        if (isset($server['port'])) {
+            $host = (filter_var($host, FILTER_VALIDATE_IP, FILTER_FLAG_IPV6) ? "[$host]" : $host) . ':' . (int) $server['port'];
+        }
+        if ($engine === 'oracle' && is_string($server['service_name'] ?? null) && $server['service_name'] !== '') {
+            $host .= '/' . $server['service_name'];
+        }
+        if ($engine === 'firebird') {
+            $which = $path;
+        } else {
+            $all = !empty($server['all_databases']);
+            $list = $server[$all ? 'exclude' : 'include'] ?? [];
+            $names = implode(', ', array_filter((array) $list, 'is_string'));
+            if ($all) {
+                $which = t($engine === 'oracle' ? 'db.all_schemas' : 'db.all');
+                if ($names !== '') {
+                    $which .= t('db.except', ['names' => $names]);
+                }
+            } else {
+                $which = $engine === 'oracle' && $names !== '' ? t('db.schemas', ['names' => $names]) : $names;
+            }
+        }
+        $parts[] = trim($name . ' ' . $host) . ($which === '' ? '' : ' (' . $which . ')');
     }
     return implode(', ', $parts);
 }

@@ -1,0 +1,23 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- A closed set of forced operations. Deliberately no project or package reference to the services, GUI, destinations or CLI. -->
+  <PropertyGroup>
+    <TargetFramework>net11.0</TargetFramework>
+    <OutputType>Exe</OutputType>
+    <AssemblyName>custos-helper</AssemblyName>
+    <RootNamespace>Custos.Helper</RootNamespace>
+    <PlatformTarget>AnyCPU</PlatformTarget>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <InvariantGlobalization>true</InvariantGlobalization>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="../Custos.Linux/Platform/Native.cs;../Custos.Linux/Platform/Lvm.cs;../Custos.Linux/Platform/MountTable.cs;../Custos.Linux/Platform/StrictLvmSnapshot.cs" Link="Platform/%(Filename)%(Extension)" />
+    <Compile Include="../Custos.Linux/Analysis/ApplicationLiterals.cs;../Custos.Linux/Analysis/WordPressConfig.cs" Link="Analysis/%(Filename)%(Extension)" />
+    <Compile Include="../Custos.Core/Remote/SnapshotApplications.cs" Link="SnapshotApplications.cs" />
+    <Compile Include="../Custos.Core/Remote/SnapshotWire.cs" Link="SnapshotWire.cs" />
+    <Compile Include="../Custos.Core/Remote/SnapshotScope.cs" Link="SnapshotScope.cs" />
+    <Compile Include="../Custos.Core/Remote/SnapshotStatus.cs" Link="SnapshotStatus.cs" />
+    <Compile Include="../Custos.Linux/Platform/LocalDatabaseFiles.cs" Link="Platform/LocalDatabaseFiles.cs" />
+    <Compile Include="../Custos.Core/Databases/SocketInventory.cs" Link="SocketInventory.cs" />
+    <InternalsVisibleTo Include="Custos.Linux.Tests" />
+  </ItemGroup>
+</Project>

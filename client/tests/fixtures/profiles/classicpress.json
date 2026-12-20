@@ -1,0 +1,16 @@
+{
+  "schema": 1,
+  "id": "classicpress",
+  "revision": 1,
+  "name": "ClassicPress",
+  "operations": [
+    { "op": "wordpress.config", "version": 1 },
+    { "op": "include.file", "version": 1, "path": "wp-settings.php" },
+    { "op": "include.file", "version": 1, "path": "wp-includes/version.php" },
+    { "op": "capture.logical", "version": 1 }
+  ],
+  "restore": {
+    "en": "Restore the site, uploads and database on an isolated server. Check the ClassicPress version and open a published page and its attachment.",
+    "ru": "Восстановите сайт, загрузки и базу на изолированном сервере. Проверьте версию ClassicPress, откройте опубликованную страницу и скачайте вложение."
+  }
+}

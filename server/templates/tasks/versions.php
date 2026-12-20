@@ -3,6 +3,7 @@
  * @var array $agent @var array $task @var list<array> $versions @var ?array $version @var ?list<array> $diff @var ?string $refusal
  */
 use Custos\Domain\Agents;
+use Custos\Domain\ApplicationTasks;
 
 $latest = (int) ($versions[0]['revision'] ?? 0);
 $taskUrl = '/agents/' . $agent['id'] . '/tasks/' . $task['id'];
@@ -11,7 +12,7 @@ $taskUrl = '/agents/' . $agent['id'] . '/tasks/' . $task['id'];
     <a href="<?= e(url('/agents/' . $agent['id'])) ?>"><?= e(Agents::name($agent)) ?></a> ›
     <a href="<?= e(url($taskUrl)) ?>"><?= e($task['name']) ?></a></p>
 <h1><?= e(t('versions.title', ['name' => $task['name']])) ?></h1>
-<p class="hint"><?= e(t('versions.hint')) ?></p>
+<p class="hint"><?= e(t(ApplicationTasks::protectedTask($task) ? 'versions.application_hint' : 'versions.hint')) ?></p>
 
 <?php if ($versions === []): ?>
     <p class="empty"><?= e(t('versions.empty')) ?></p>
@@ -40,7 +41,7 @@ $taskUrl = '/agents/' . $agent['id'] . '/tasks/' . $task['id'];
     <?php if ($version !== null): ?>
     <section class="panel">
         <h2><?= e(t('versions.version', ['n' => (int) $version['revision']])) ?></h2>
-        <p class="summary"><?= e(task_summary($version['task'])) ?></p>
+        <p class="summary"><?= e(task_summary($version['task'], agent: $agent)) ?></p>
         <?php if ($version['overwritten']): ?>
             <p class="note"><?= e(t('versions.overwritten.hint')) ?></p>
         <?php endif ?>

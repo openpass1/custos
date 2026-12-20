@@ -33,8 +33,15 @@ internal sealed class RestoreWindow : Window
     private readonly TextBlock _state = new() { TextWrapping = TextWrapping.Wrap };
     private readonly ProgressLine _bar = new() { Height = 8, IsVisible = false };
     private readonly Button _start;
+    private readonly Button _stop;
     private readonly DispatcherTimer _poll = new() { Interval = TimeSpan.FromSeconds(1) };
     private List<RestoreSetInfo> _found_sets = [];
+    private bool _polling;
+    private bool _starting;
+    private string? _stopping;
+
+    // An unbound restore.stop could cancel a different job if the service has moved on.
+    internal RestoreStopRequest? StopRequest { get; private set; }
 
     public RestoreWindow(ServiceMonitor monitor, string? taskId)
     {
@@ -63,7 +70,10 @@ internal sealed class RestoreWindow : Window
         _start = Ui.Filled(Strings.RestoreStart, () => { });
         _start.OnClick(StartAsync, ex => _state.Text = ex.Message);
         _start.IsEnabled = false;
-        _sets.SelectionChanged += (_, _) => _start.IsEnabled = _sets.SelectedIndex >= 0;
+        _stop = Ui.Text(Strings.ToolStop, () => { });
+        _stop.OnClick(StopAsync, ex => _state.Text = ex.Message);
+        _stop.IsVisible = false;
+        _sets.SelectionChanged += (_, _) => UpdateStart();
         _folder.Width = _target.Width = 420;
 
         var body = Ui.Page(
@@ -86,7 +96,7 @@ internal sealed class RestoreWindow : Window
 
         // As the dialogs: the form on the light surface, a divider, the buttons at the bottom right.
         Classes.Add("surface");
-        var buttons = Ui.Horizontal(Ui.Text(Strings.ButtonClose, Close), _start);
+        var buttons = Ui.Horizontal(Ui.Text(Strings.ButtonClose, Close), _stop, _start);
         buttons.HorizontalAlignment = HorizontalAlignment.Right;
         buttons.Margin = new Thickness(20, 8, 16, 10);
         var dock = new DockPanel();
@@ -96,7 +106,7 @@ internal sealed class RestoreWindow : Window
         dock.Children.Add(body);
         Content = dock;
         _poll.Tick += (_, _) => Safe.Run(PollAsync);
-        Closed += (_, _) => _poll.Stop();
+        Closed += (_, _) => { _poll.Stop(); StopRequest = null; };
         Opened += (_, _) => Safe.Run(PollAsync);
     }
 
@@ -159,7 +169,7 @@ internal sealed class RestoreWindow : Window
     private async Task StartAsync()
     {
         int index = _sets.SelectedIndex;
-        if (index < 0 || index >= _found_sets.Count)
+        if (!_start.IsEnabled || index < 0 || index >= _found_sets.Count)
         {
             return;
         }
@@ -181,37 +191,124 @@ internal sealed class RestoreWindow : Window
             return;
         }
 
-        var request = Source(new RestoreStartRequest { Location = set.Location, Where = set.Where, TargetFolder = target, Existing = existing });
-        _start.IsEnabled = false;
+        var request = Source(new RestoreStartRequest
+        {
+            Location = set.Location, Where = set.Where, SetRunId = set.Header.RunId, DestinationId = set.DestinationId,
+            TargetFolder = target, Existing = existing,
+        });
+        _starting = true;
+        UpdateStart();
         _state.Text = Strings.RestoreStarting;
-        await _monitor.RequestAsync(PipeProtocol.Methods.RestoreStart, request, IpcJsonContext.Default.RestoreStartRequest, IpcJsonContext.Default.OkResult,
-            TimeSpan.FromMinutes(2));
-        _poll.Start();
+        try
+        {
+            var started = await _monitor.RequestAsync(PipeProtocol.Methods.RestoreStart, request, IpcJsonContext.Default.RestoreStartRequest,
+                IpcJsonContext.Default.RestoreStartResult, TimeSpan.FromMinutes(2));
+            if (IsVisible)
+            {
+                ShowStatus(new RestoreStatusResult { Running = true, JobId = started.JobId, SetName = set.Header.SetName });
+            }
+        }
+        finally
+        {
+            _starting = false;
+            UpdateStart();
+        }
+    }
+
+    private void UpdateStart() => _start.IsEnabled = !_starting && !_polling && !_poll.IsEnabled && _sets.SelectedIndex >= 0;
+
+    private async Task StopAsync()
+    {
+        if (StopRequest is not { JobId: { Length: > 0 } id } request || _stopping is not null)
+        {
+            return;
+        }
+
+        _stopping = id;
+        _stop.IsEnabled = false;
+        _state.Text = Strings.ResultStopping;
+        bool accepted = false;
+        try
+        {
+            var result = await _monitor.RequestAsync(PipeProtocol.Methods.RestoreStop, request,
+                IpcJsonContext.Default.RestoreStopRequest, IpcJsonContext.Default.OkResult);
+            accepted = result.Ok;
+            if (!accepted && StopRequest?.JobId == id)
+            {
+                _state.Text = result.Message;
+            }
+        }
+        finally
+        {
+            if (!accepted && _stopping == id)
+            {
+                _stopping = null;
+                _stop.IsEnabled = true;
+            }
+        }
     }
 
     private async Task PollAsync()
     {
-        var status = await _monitor.RequestAsync(PipeProtocol.Methods.RestoreStatus, EmptyRequest.Instance, IpcJsonContext.Default.EmptyRequest,
-            IpcJsonContext.Default.RestoreStatusResult);
-        if (status.Running && status.Progress is { } progress)
+        if (_polling || _starting)
         {
-            _poll.Start();
-            _bar.IsVisible = true;
-            _bar.Value = progress.Percent;
-            _bar.Live = true;
-            _state.Text = Strings.Format(Strings.RestoreProgressText, status.SetName, Mac.Gui.Describe.Number(progress.FilesDone),
-                Mac.Gui.Describe.Number(progress.FilesTotal), Sizes.Format(progress.BytesDone)) + "\n" + Strings.RestoreGoesOn;
-            _start.IsEnabled = false;
+            return;
         }
-        else if (status.Result is { } result && _poll.IsEnabled)
+        _polling = true;
+        UpdateStart();
+        try
         {
-            _poll.Stop();
-            _bar.Live = false;
+            var status = await _monitor.RequestAsync(PipeProtocol.Methods.RestoreStatus, EmptyRequest.Instance, IpcJsonContext.Default.EmptyRequest,
+                IpcJsonContext.Default.RestoreStatusResult);
+            if (IsVisible)
+            {
+                ShowStatus(status);
+            }
+        }
+        finally
+        {
+            _polling = false;
+            UpdateStart();
+        }
+    }
+
+    internal void ShowStatus(RestoreStatusResult status)
+    {
+        bool replaced = StopRequest is { } previous && previous.JobId != status.JobId;
+        if (status.Running && !replaced)
+        {
+            StopRequest = string.IsNullOrEmpty(status.JobId) ? null : new RestoreStopRequest { JobId = status.JobId };
+            _stop.IsVisible = StopRequest is not null;
+            _stop.IsEnabled = _stopping is null;
+            _poll.Start();
+            UpdateStart();
+            _bar.IsVisible = true;
+            _bar.Value = status.Progress?.Percent ?? 0;
+            _bar.Live = true;
+            _state.Text = _stopping is not null ? Strings.ResultStopping : status.Progress is { } progress
+                ? Strings.Format(Strings.RestoreProgressText, status.SetName, Mac.Gui.Describe.Number(progress.FilesDone),
+                    Mac.Gui.Describe.Number(progress.FilesTotal), Sizes.Format(progress.BytesDone)) + "\n" + Strings.RestoreGoesOn
+                : Strings.RestoreStarting;
+            return;
+        }
+
+        _poll.Stop();
+        _stopping = null;
+        StopRequest = null;
+        _stop.IsVisible = false;
+        _bar.Live = false;
+        UpdateStart();
+        if (replaced)
+        {
+            _bar.IsVisible = false;
+            _state.Text = Core.Messages.RestoreNotRunning;
+        }
+        else if (status.Result is { } result)
+        {
             _bar.Value = 100;
             _state.Text = Strings.Format(Strings.RestoreResultText, Words.Status(result.Status), result.FilesRestored, result.FilesSkipped, result.FilesFailed)
                 + (result.ErrorMessage is { } error ? "\n" + error : string.Empty)
                 + (status.LogFile is { } log ? "\n" + Strings.Format(Strings.RestoreLogFile, log) : string.Empty);
-            _start.IsEnabled = _sets.SelectedIndex >= 0;
         }
     }
 }

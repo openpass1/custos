@@ -1,0 +1,56 @@
+name: Helper recovery after reboot
+
+on:
+  pull_request:
+    paths:
+      - 'client/src/Custos.Helper/**'
+      - 'client/src/Custos.Linux/Platform/*.cs'
+      - 'client/src/Custos.Core/Remote/Snapshot*.cs'
+      - 'helper/systemd/**'
+      - 'helper/v2/**'
+      - 'helper/tests/test_signed_package.py'
+      - 'helper/tests/reboot/**'
+      - '.github/workflows/helper-reboot.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: helper-reboot-${{ github.ref }}
+  # Finish both boots of an active guest. Only the most recent pending revision needs to follow it.
+  cancel-in-progress: false
+
+jobs:
+  recovery:
+    name: Ubuntu guest with two private file-backed disks
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: '11.0.x'
+
+      - name: Check release signatures, architecture, digest and downgrade refusal offline
+        run: python3 -I -S helper/tests/test_signed_package.py -v
+
+      - name: Build the pilot and verify the timer
+        working-directory: client
+        run: |
+          systemd-analyze verify ../helper/systemd/custos-helper-recover.{service,timer}
+          dotnet publish src/Custos.Helper -r linux-x64 --self-contained -c Release -o "$RUNNER_TEMP/pilot" \
+            -p:PublishSingleFile=true -p:EnableCompressionInSingleFile=true -p:DebugType=None
+
+      - name: Install QEMU from Ubuntu
+        run: |
+          sudo apt-get -o Dir::Etc::sourcelist=/etc/apt/sources.list.d/ubuntu.sources -o Dir::Etc::sourceparts=- update -qq
+          sudo apt-get install -y --no-install-recommends -qq qemu-system-x86 > /dev/null
+
+      - name: Install a test-signed helper, check forced SSH, interrupt and verify recovery after guest restart
+        env:
+          CUSTOS_HELPER_REBOOT_LAB: '1'
+        run: bash helper/tests/reboot/run.sh "$RUNNER_TEMP/pilot/custos-helper"

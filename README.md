@@ -1,6 +1,6 @@
 # CUSTOS
 
-Backup agents for Windows, macOS and Linux with CUSTOS Monitor, a self-hosted backup control panel.
+Backup agents for Windows, macOS and Linux with the self-hosted CUSTOS Control Panel.
 
 [Русская версия](README.ru.md)
 
@@ -10,9 +10,15 @@ Backup agents for Windows, macOS and Linux with CUSTOS Monitor, a self-hosted ba
 [![Server](https://github.com/openpass1/custos/actions/workflows/server.yml/badge.svg)](https://github.com/openpass1/custos/actions/workflows/server.yml)
 [![License: GPL-3.0](https://img.shields.io/badge/license-GPL--3.0-blue)](LICENSE)
 
-The agents make backups on each machine. In CUSTOS Monitor you can change schedules, start tasks and investigate
+> **CUSTOS 2.0 is in development.** Some features in this branch are still unavailable in stable releases.
+> For 1.x, use the [published packages](https://github.com/openpass1/custos/releases)
+> and the guides for [Agent 1.7.4](https://github.com/openpass1/custos/blob/client-v1.7.4/client/README.md)
+> and [Monitor 1.5.6](https://github.com/openpass1/custos/blob/server-v1.5.6/server/INSTALL.en.md).
+> Only install test packages numbered 1.99.x in isolated environments.
+
+The agents make backups on each machine. In the panel you can change schedules, start tasks and investigate
 errors across machines. The panel alerts you to problems. On Windows, macOS or Linux Desktop, you can also set up
-tasks locally. For a headless Linux server, configure its tasks in Monitor.
+tasks locally. For a headless Linux server, configure its tasks in the panel.
 
 ## Backup destinations
 
@@ -23,7 +29,9 @@ tasks locally. For a headless Linux server, configure its tasks in Monitor.
 - **[Cloud drives](client/README.md#cloud-drives-google-drive-yandex-disk-dropbox)** include Google Drive, Yandex Disk
   and Dropbox for ZIP archives or backups without compression. Connect an account in the standard Windows client,
   on [macOS](client/README.md#macos) or in [Linux Desktop](client/linux/desktop/README.md#connect-a-cloud-drive).
-  On a headless Linux server, connect the account from the terminal, then select it in a task in Monitor.
+  On a headless Linux server, you can connect the account from the terminal. In 2.0, the panel owner can also
+  start the Yandex Disk and Dropbox sign-in flows after the local administrator grants cloud access.
+  For Google Drive, complete the first sign-in in Desktop or the CLI.
 
 One task can write to several destinations in the same run.
 
@@ -45,32 +53,35 @@ On an older Windows PC you can choose the separate Windows Legacy installer.
 Choose the installer or archive for your platform under **Assets**. Windows, macOS and Linux share one client
 version sequence. A release contains packages for the platforms updated in it. See all published versions on [Releases](https://github.com/openpass1/custos/releases).
 
-ZIP packages such as `custos-linux-<version>.zip` are for the **Updates** page in Monitor. To include pre-releases
-in checks, select the **Preview** release channel in Monitor.
+ZIP packages such as `custos-linux-<version>.zip` are for the **Updates** page in the panel. To include pre-releases
+in checks, select the **Preview** release channel there.
 
 The [custos-helper](helper/README.md) script is a separate tool that lets a CUSTOS agent read files and database dumps
 from a Linux server over SSH.
 
 ## Quick start
 
-- **Windows:** run the installer and [set up your first backup](client/README.md#windows). To connect to Monitor,
+In 2.0, CUSTOS Monitor is called CUSTOS Control Panel. In 1.x clients, choose **Monitoring server**
+where this guide says **Control Panel**.
+
+- **Windows:** run the installer and [set up your first backup](client/README.md#windows). To connect to the panel,
   copy the connection string from its **Connect** page, then paste it under
-  **Settings → All settings… → Monitoring server**. Approve the machine in Monitor under **Machines**.
+  **Settings → All settings… → Control Panel**. Approve the machine in the panel under **Machines**.
 - **Windows legacy and macOS:** use the platform guides in the table for the system requirements and installation steps.
 - **Linux Desktop.** [Install the `.deb` or `.rpm`](client/linux/desktop/README.md#download-and-install).
   The package installs the backup service and the window. Open **CUSTOS** from the applications menu to create a task.
-  To connect to Monitor, use **Settings → All settings… → Monitoring server**.
-- **Linux server.** In Monitor, save the `custos-linux-<version>.zip` package on **Updates**,
+  To connect to the panel, use **Settings → All settings… → Control Panel**.
+- **Linux server.** In the panel, save the `custos-linux-<version>.zip` package on **Updates**,
   copy the Linux command from **Connect**, run it on the Linux machine and approve the machine under **Machines**.
   [Linux installation and commands](client/README.md#custos-for-linux)
-- **Monitor on Linux.** Follow the guide for [CloudPanel](server/INSTALL.en.md) or [plain Debian or Ubuntu](server/INSTALL.en.md#debian-and-ubuntu-one-command).
+- **Control Panel on Linux.** Follow the guide for [CloudPanel](server/INSTALL.en.md) or [plain Debian or Ubuntu](server/INSTALL.en.md#debian-and-ubuntu-one-command).
   The [update section](server/INSTALL.en.md#updating) covers the web UI and offline upgrades.
-- **Monitor on Windows.** Run the [offline installer](packaging/windows-monitor/README.md) to set up Monitor with its
+- **Control Panel on Windows.** Run the [offline installer](packaging/windows-monitor/README.md) to set up the panel with its
   bundled web server and database.
 
 <img src="docs/screenshots/en/client-main-window.png" alt="CUSTOS for Windows: the main window with the task list and the card of the selected task">
 
-<img src="docs/screenshots/en/site-dashboard.png" alt="CUSTOS Monitor in dark mode with the Manage sidebar, backup progress and 30-day results">
+<img src="docs/screenshots/en/site-dashboard.png" alt="CUSTOS Control Panel in dark mode with the Manage sidebar, backup progress and 30-day results">
 
 Desktop clients show the size of the selected source files, estimate 7-Zip compression memory, and let you copy
 several journal entries or the full log of a run. [Task settings and logs](client/README.md#task-settings-and-logs)
@@ -93,7 +104,9 @@ several journal entries or the full log of a run. [Task settings and logs](clien
   several tasks at once.
 - Russian and English, light and dark theme.
 
-## CUSTOS Monitor
+<a id="custos-monitor"></a>
+
+## CUSTOS Control Panel
 
 - Notices not only failed backups but also the ones that never happened: a disabled task, a hung service, a computer
   that was switched off.
@@ -104,7 +117,7 @@ several journal entries or the full log of a run. [Task settings and logs](clien
   [Open the wall screen](server/INSTALL.en.md#wall-screen)
 - Telegram and email alerts, and a Zabbix template.
 - Remote control: run and stop tasks, edit them, apply templates to groups of computers, update the program and 7-Zip.
-- Keep desktop installers on Monitor for download from **Connect** on networks without access to GitHub.
+- Keep desktop installers in the panel for download from **Connect** on networks without access to GitHub.
 - A computer is approved on the site by its key fingerprint; every request and answer is signed.
 - Search of machines and tasks; Russian and English, light and dark theme, works on a phone.
 
@@ -113,9 +126,9 @@ several journal entries or the full log of a run. [Task settings and logs](clien
 | Document | What is in it |
 |---|---|
 | Agent guides | [Windows](client/README.md#windows), [legacy](client/README.md#edition-for-windows-7-and-81), [macOS](client/README.md#macos), [Linux desktop](client/linux/desktop/README.md), [Linux server](client/README.md#custos-for-linux). Backups, destinations, updates, task migration and development. |
-| Monitor setup and operation | [Linux setup](server/INSTALL.en.md), [Windows setup](packaging/windows-monitor/README.md), [Optimization](server/INSTALL.en.md#shared-storage-load), alerts and site updates |
-| [Recover or move Monitor](server/RECOVERY.en.md) | Restore the database, server keys, configuration and access for existing agents |
-| [Release CUSTOS](docs/RELEASING.md) | Build and publish Windows, macOS, Linux, Legacy and Monitor releases |
+| Control Panel setup and operation | [Linux setup](server/INSTALL.en.md), [Windows setup](packaging/windows-monitor/README.md), [Optimization](server/INSTALL.en.md#shared-storage-load), alerts and site updates |
+| [Recover or move the control panel](server/RECOVERY.en.md) | Restore the database, server keys, configuration and access for existing agents |
+| [Release CUSTOS](docs/RELEASING.md) | Build and publish Windows, macOS, Linux, Legacy and Control Panel releases |
 | [server/README.md](server/README.md) | How the site is built, tests, the fake agent |
 | [helper/README.md](helper/README.md) | Using custos-helper to read backups over SSH (in Russian) |
 | [docs/](docs/) | Specifications (in Russian) and the [protocol](docs/protocol.md) between the program and the site |

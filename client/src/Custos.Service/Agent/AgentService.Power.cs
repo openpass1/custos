@@ -1,4 +1,5 @@
 using Custos.Core;
+using Custos.Core.Agent;
 using Custos.Core.Backup;
 using Custos.Core.Ipc;
 using Custos.Core.Model;
@@ -47,6 +48,11 @@ internal sealed partial class AgentService
     /// <summary>Remembers the action of a task after its run. A stopped run asks for nothing.</summary>
     private void NotePowerAction(TaskDefinition task, BackupResult result)
     {
+        // A missing or invalid permission must never trigger a power action from a modified task file.
+        if (ConfigStore.IsSnapshotTask(task) || ConfigStore.IsWorkspaceDatabaseTask(task))
+        {
+            return;
+        }
         string action = task.Events.After;
         if (action is not (AfterActions.Shutdown or AfterActions.Restart or AfterActions.Sleep or AfterActions.Hibernate)
             || result.Status == RunStatuses.Aborted

@@ -8,6 +8,18 @@ static partial class DesktopStrings
     /// <summary>Tasks</summary>
     public static string Tasks => Get(nameof(Tasks));
 
+    /// <summary>Application profile · {0}</summary>
+    public static string ApplicationProfile => Get(nameof(ApplicationProfile));
+
+    /// <summary>A local administrator must start this task separately.</summary>
+    public static string ApplicationManual => Get(nameof(ApplicationManual));
+
+    /// <summary>Skipped “{0}”. Select it separately to start it.</summary>
+    public static string ApplicationSkipped => Get(nameof(ApplicationSkipped));
+
+    /// <summary>Start “{0}” ({1}) now? Check that the application is ready for backup and that writes have stopped if requi...</summary>
+    public static string ApplicationConfirm => Get(nameof(ApplicationConfirm));
+
     /// <summary>now</summary>
     public static string Now => Get(nameof(Now));
 
@@ -20,10 +32,10 @@ static partial class DesktopStrings
     /// <summary>Change server…</summary>
     public static string MonitorChangeServer => Get(nameof(MonitorChangeServer));
 
-    /// <summary>Change the monitoring server from {0} to {1}? Reports not yet sent to the old server will be discarded.</summary>
+    /// <summary>Change the Control Panel address from {0} to {1}? Reports waiting to be sent to the previous server will be...</summary>
     public static string MonitorSwitchConfirm => Get(nameof(MonitorSwitchConfirm));
 
-    /// <summary>The monitoring connection changed. Review the current server and try again.</summary>
+    /// <summary>The Control Panel connection has changed. Check the current address and try again.</summary>
     public static string MonitorConnectionChanged => Get(nameof(MonitorConnectionChanged));
 
     /// <summary>Interface language</summary>
@@ -430,4 +442,673 @@ static partial class DesktopStrings
 
     /// <summary>Use Ctrl or Shift to select several items in the browse window.</summary>
     public static string SourceMultiSelectHint => Get(nameof(SourceMultiSelectHint));
+
+    /// <summary>Add a database file or a server. CUSTOS saves a fresh copy under db on every run. Use the database tools to...</summary>
+    public static string DatabasesNote => Get(nameof(DatabasesNote));
+
+    /// <summary>Add a database</summary>
+    public static string DbAdd => Get(nameof(DbAdd));
+
+    /// <summary>Database</summary>
+    public static string DbEdit => Get(nameof(DbEdit));
+
+    /// <summary>Database engine</summary>
+    public static string DbEngine => Get(nameof(DbEngine));
+
+    /// <summary>Database file</summary>
+    public static string DbFile => Get(nameof(DbFile));
+
+    /// <summary>Path or alias</summary>
+    public static string DbFirebirdPath => Get(nameof(DbFirebirdPath));
+
+    /// <summary>Service name</summary>
+    public static string DbService => Get(nameof(DbService));
+
+    /// <summary>Oracle DIRECTORY</summary>
+    public static string DbDirectoryObject => Get(nameof(DbDirectoryObject));
+
+    /// <summary>Temporary folder</summary>
+    public static string DbBackupFolder => Get(nameof(DbBackupFolder));
+
+    /// <summary>Select an existing local SQLite file. CUSTOS uses SQLite Online Backup and needs no external programs.</summary>
+    public static string DbSqliteHelp => Get(nameof(DbSqliteHelp));
+
+    /// <summary>Choose the folder with gbak and isql (isql-fb on Linux). Enter the database path as seen by Firebird or its...</summary>
+    public static string DbFirebirdHelp => Get(nameof(DbFirebirdHelp));
+
+    /// <summary>Choose the folder with mongosh and mongodump (Database Tools 100.3+). Authentication uses admin. Each datab...</summary>
+    public static string DbMongoHelp => Get(nameof(DbMongoHelp));
+
+    /// <summary>Choose the folder with sqlcmd and the TCP port of the instance. CUSTOS makes full COPY_ONLY backups with ch...</summary>
+    public static string DbSqlServerHelp => Get(nameof(DbSqlServerHelp));
+
+    /// <summary>Choose the folder with sqlplus. CUSTOS exports individual schemas via Data Pump on Oracle 12c or newer. Thi...</summary>
+    public static string DbOracleHelp => Get(nameof(DbOracleHelp));
+
+    /// <summary>Use a dedicated local folder at the same path for the database and CUSTOS. The database must be able to wri...</summary>
+    public static string DbSharedPathHelp => Get(nameof(DbSharedPathHelp));
+
+    /// <summary>The Oracle DIRECTORY object must point to the temporary folder.</summary>
+    public static string DbDirectoryHelp => Get(nameof(DbDirectoryHelp));
+
+    /// <summary>Connect without an account</summary>
+    public static string DbNoCredentials => Get(nameof(DbNoCredentials));
+
+    /// <summary>Use the CUSTOS service identity for integrated authentication</summary>
+    public static string DbIntegratedAuth => Get(nameof(DbIntegratedAuth));
+
+    /// <summary>Test the connection to list the databases. “All databases” includes new ones as well. Back up server logins...</summary>
+    public static string DbListNote => Get(nameof(DbListNote));
+
+    /// <summary>All schemas</summary>
+    public static string DbAllSchemas => Get(nameof(DbAllSchemas));
+
+    /// <summary>Selected schemas</summary>
+    public static string DbOnlySchemas => Get(nameof(DbOnlySchemas));
+
+    /// <summary>Schemas</summary>
+    public static string DbSchemas => Get(nameof(DbSchemas));
+
+    /// <summary>Test the connection, then select the schemas to export. The export excludes instance settings and recovery ...</summary>
+    public static string DbSchemasNote => Get(nameof(DbSchemasNote));
+
+    /// <summary>Select at least one schema to export.</summary>
+    public static string DbSelectSchema => Get(nameof(DbSelectSchema));
+
+    /// <summary>Check file</summary>
+    public static string DbTestFile => Get(nameof(DbTestFile));
+
+    /// <summary>Connected to Oracle {0}. Available schemas: {1}.</summary>
+    public static string DbTestSchemas => Get(nameof(DbTestSchemas));
+
+    /// <summary>Opened the database. Version {0}.</summary>
+    public static string DbTestSingle => Get(nameof(DbTestSingle));
+
+    /// <summary>No servers found. Choose the database engine and tools folder manually.</summary>
+    public static string DbFindNothing => Get(nameof(DbFindNothing));
+
+    /// <summary>Select a folder to restore database files under db with README.txt. Import the files using the database too...</summary>
+    public static string RestoreDumpsNote => Get(nameof(RestoreDumpsNote));
+
+    /// <summary>Tools found, server status unknown</summary>
+    public static string DbToolsFound => Get(nameof(DbToolsFound));
+
+    /// <summary>Choose the tools folder</summary>
+    public static string DbToolsMissing => Get(nameof(DbToolsMissing));
+
+    /// <summary>Linux with snapshot…</summary>
+    public static string SnapshotAdd => Get(nameof(SnapshotAdd));
+
+    /// <summary>Linux without snapshot…</summary>
+    public static string SnapshotBashAdd => Get(nameof(SnapshotBashAdd));
+
+    /// <summary>Bash reads live files. They can change during the backup.</summary>
+    public static string SnapshotLive => Get(nameof(SnapshotLive));
+
+    /// <summary>{0} · SSH {1} · Helper 2.0</summary>
+    public static string SnapshotSource => Get(nameof(SnapshotSource));
+
+    /// <summary>This task requires a snapshot on the server. It stops if the snapshot fails.</summary>
+    public static string SnapshotRequired => Get(nameof(SnapshotRequired));
+
+    /// <summary>Files come from one snapshot. Each backup is a full ZIP or folder and is verified. Earlier copies are kept.</summary>
+    public static string SnapshotRules => Get(nameof(SnapshotRules));
+
+    /// <summary>Select databases on the Linux server in the Helper connection under Sources. Remove any separate database c...</summary>
+    public static string SnapshotNoDatabases => Get(nameof(SnapshotNoDatabases));
+
+    /// <summary>Remove all events and select no action after the backup to use a snapshot over SSH.</summary>
+    public static string SnapshotNoEvents => Get(nameof(SnapshotNoEvents));
+
+    /// <summary>Use a fixed destination path without variables.</summary>
+    public static string SnapshotDestinationPath => Get(nameof(SnapshotDestinationPath));
+
+    /// <summary>To change the state, an administrator must open and confirm each snapshot task separately.</summary>
+    public static string SnapshotToggle => Get(nameof(SnapshotToggle));
+
+    /// <summary>Linux server · Helper 2.0</summary>
+    public static string SnapshotTitle => Get(nameof(SnapshotTitle));
+
+    /// <summary>Connection</summary>
+    public static string SnapshotPermission => Get(nameof(SnapshotPermission));
+
+    /// <summary>New permission</summary>
+    public static string SnapshotNew => Get(nameof(SnapshotNew));
+
+    /// <summary>Enter up to 16 folders on the same volume, one full path per line. Folders cannot contain one another or ot...</summary>
+    public static string SnapshotIntro => Get(nameof(SnapshotIntro));
+
+    /// <summary>Folders on the server</summary>
+    public static string SnapshotRoot => Get(nameof(SnapshotRoot));
+
+    /// <summary>Enter a server address and at least one absolute folder path below the mount point.</summary>
+    public static string SnapshotEnterRoot => Get(nameof(SnapshotEnterRoot));
+
+    /// <summary>Exclusions</summary>
+    public static string SnapshotExcludes => Get(nameof(SnapshotExcludes));
+
+    /// <summary>Up to 64 absolute paths or patterns inside the selected folders, one per line. * and ? match within a singl...</summary>
+    public static string SnapshotExcludesHint => Get(nameof(SnapshotExcludesHint));
+
+    /// <summary>Local database engine</summary>
+    public static string SnapshotEngine => Get(nameof(SnapshotEngine));
+
+    /// <summary>Files only</summary>
+    public static string SnapshotNoEngine => Get(nameof(SnapshotNoEngine));
+
+    /// <summary>Selected databases</summary>
+    public static string SnapshotNames => Get(nameof(SnapshotNames));
+
+    /// <summary>Enter up to 64 exact names, one per line. Only these databases will be dumped over a local socket. New data...</summary>
+    public static string SnapshotNamesHint => Get(nameof(SnapshotNamesHint));
+
+    /// <summary>Each database is dumped separately. The dumps and the file snapshot can reflect different points in time.</summary>
+    public static string SnapshotTiming => Get(nameof(SnapshotTiming));
+
+    /// <summary>Enter full paths inside the selected folders, one per line. Each database and its WAL can total up to 1 GiB.</summary>
+    public static string SnapshotSqlitePaths => Get(nameof(SnapshotSqlitePaths));
+
+    /// <summary>SQLite files</summary>
+    public static string SnapshotSqliteFiles => Get(nameof(SnapshotSqliteFiles));
+
+    /// <summary>Enter up to 64 distinct database files. Do not list -wal, -shm or -journal files. The selection does not gr...</summary>
+    public static string SnapshotSqliteHint => Get(nameof(SnapshotSqliteHint));
+
+    /// <summary>SQLite uses the same snapshot as the other files. Each database is saved separately with committed changes ...</summary>
+    public static string SnapshotSqliteTiming => Get(nameof(SnapshotSqliteTiming));
+
+    /// <summary>SQLite · {0} selected</summary>
+    public static string SnapshotSqliteDetails => Get(nameof(SnapshotSqliteDetails));
+
+    /// <summary>Enter 1 to 64 distinct database paths inside the selected folders. Check that the exclusions do not match a...</summary>
+    public static string SnapshotBadSqlite => Get(nameof(SnapshotBadSqlite));
+
+    /// <summary>Check the folder count and paths. Use distinct absolute paths with no wildcards, trailing slash or nested f...</summary>
+    public static string SnapshotBadRoots => Get(nameof(SnapshotBadRoots));
+
+    /// <summary>Check every exclusion. Use a full path inside a selected folder. **, brackets and duplicate patterns are no...</summary>
+    public static string SnapshotBadExcludes => Get(nameof(SnapshotBadExcludes));
+
+    /// <summary>Enter 1 to 64 distinct user database names. Use letters, digits, spaces, underscores or hyphens. PostgreSQL...</summary>
+    public static string SnapshotBadNames => Get(nameof(SnapshotBadNames));
+
+    /// <summary>Check the selection. The total limit is 8 KiB.</summary>
+    public static string SnapshotInvalidScope => Get(nameof(SnapshotInvalidScope));
+
+    /// <summary>The service returned a different selection. Check its version and create a new permission.</summary>
+    public static string SnapshotScopeMismatch => Get(nameof(SnapshotScopeMismatch));
+
+    /// <summary>Folders {0} · Exclusions {1} · Databases {2}</summary>
+    public static string SnapshotScopeSummary => Get(nameof(SnapshotScopeSummary));
+
+    /// <summary>{0} · port {1} · {2} selected</summary>
+    public static string SnapshotDatabaseDetails => Get(nameof(SnapshotDatabaseDetails));
+
+    /// <summary>Continue to installation</summary>
+    public static string SnapshotToPackage => Get(nameof(SnapshotToPackage));
+
+    /// <summary>Edit selection</summary>
+    public static string SnapshotEditSelection => Get(nameof(SnapshotEditSelection));
+
+    /// <summary>Signed package</summary>
+    public static string SnapshotPackage => Get(nameof(SnapshotPackage));
+
+    /// <summary>Publisher key SHA-256</summary>
+    public static string SnapshotPublisher => Get(nameof(SnapshotPublisher));
+
+    /// <summary>The service will create a separate SSH key. Enter the 64 hex digits of the publisher's DER public key hash ...</summary>
+    public static string SnapshotIssuerHint => Get(nameof(SnapshotIssuerHint));
+
+    /// <summary>Release</summary>
+    public static string SnapshotVersion => Get(nameof(SnapshotVersion));
+
+    /// <summary>LVM reserve, MiB</summary>
+    public static string SnapshotReserve => Get(nameof(SnapshotReserve));
+
+    /// <summary>Time limit, s</summary>
+    public static string SnapshotTimeout => Get(nameof(SnapshotTimeout));
+
+    /// <summary>Use local files on the server instead of GitHub</summary>
+    public static string SnapshotOffline => Get(nameof(SnapshotOffline));
+
+    /// <summary>Prepare installation</summary>
+    public static string SnapshotPrepare => Get(nameof(SnapshotPrepare));
+
+    /// <summary>Save this block now. An administrator must run it once on this Linux server with sudo, then select “Test co...</summary>
+    public static string SnapshotInstall => Get(nameof(SnapshotInstall));
+
+    /// <summary>Run the block in a folder containing custos-helper-{0}-linux-x64.tar and matching .meta, .sig and .pub file...</summary>
+    public static string SnapshotFiles => Get(nameof(SnapshotFiles));
+
+    /// <summary>If the block was installed, continue with the SSH key check. If it was lost before installation, revoke thi...</summary>
+    public static string SnapshotPending => Get(nameof(SnapshotPending));
+
+    /// <summary>Helper 2.0 is unavailable. Check the local service version and administrator permissions.</summary>
+    public static string SnapshotUnavailable => Get(nameof(SnapshotUnavailable));
+
+    /// <summary>Compare the SSH host key fingerprint with a trusted copy from the server console or administrator. Stop if ...</summary>
+    public static string SnapshotCompare => Get(nameof(SnapshotCompare));
+
+    /// <summary>I checked the server fingerprint and it matches.</summary>
+    public static string SnapshotTrust => Get(nameof(SnapshotTrust));
+
+    /// <summary>Trust and check</summary>
+    public static string SnapshotPin => Get(nameof(SnapshotPin));
+
+    /// <summary>Access checked. No snapshot was created.</summary>
+    public static string SnapshotChecked => Get(nameof(SnapshotChecked));
+
+    /// <summary>Mount {0} · {1} · checked {2}</summary>
+    public static string SnapshotVolume => Get(nameof(SnapshotVolume));
+
+    /// <summary>Choose the destinations and schedule in the task editor. You will review them before saving.</summary>
+    public static string SnapshotNext => Get(nameof(SnapshotNext));
+
+    /// <summary>Use these sources</summary>
+    public static string SnapshotAttach => Get(nameof(SnapshotAttach));
+
+    /// <summary>Connections</summary>
+    public static string SnapshotBack => Get(nameof(SnapshotBack));
+
+    /// <summary>Check WordPress</summary>
+    public static string SnapshotInspectWordPress => Get(nameof(SnapshotInspectWordPress));
+
+    /// <summary>Checks wp-config.php directly in each approved folder. No task changes or snapshots. The file snapshot and ...</summary>
+    public static string SnapshotWpHint => Get(nameof(SnapshotWpHint));
+
+    /// <summary>No wp-config.php in this folder.</summary>
+    public static string SnapshotWpMissing => Get(nameof(SnapshotWpMissing));
+
+    /// <summary>Skipped. This folder contains exclusions or a separate SQLite source.</summary>
+    public static string SnapshotWpExcluded => Get(nameof(SnapshotWpExcluded));
+
+    /// <summary>Cannot confirm the configuration or safely open the required folders.</summary>
+    public static string SnapshotWpUnsafe => Get(nameof(SnapshotWpUnsafe));
+
+    /// <summary>The site, its content or uploads are outside this folder.</summary>
+    public static string SnapshotWpOutside => Get(nameof(SnapshotWpOutside));
+
+    /// <summary>Database not confirmed. Check the authorised MySQL or MariaDB name and the explicit local socket in DB_HOST...</summary>
+    public static string SnapshotWpDatabase => Get(nameof(SnapshotWpDatabase));
+
+    /// <summary>The WordPress database is outside this permission.</summary>
+    public static string SnapshotWpUnapproved => Get(nameof(SnapshotWpUnapproved));
+
+    /// <summary>The folder and database match the permission. {0} · {1}.</summary>
+    public static string SnapshotWpMatched => Get(nameof(SnapshotWpMatched));
+
+    /// <summary>Assumes the standard uploads folder. Database settings and plugins were not checked.</summary>
+    public static string SnapshotWpDefault => Get(nameof(SnapshotWpDefault));
+
+    /// <summary>SQLite files remain separate sources. This check does not associate them with WordPress.</summary>
+    public static string SnapshotWpSqlite => Get(nameof(SnapshotWpSqlite));
+
+    /// <summary>Revoke permission</summary>
+    public static string SnapshotRevoke => Get(nameof(SnapshotRevoke));
+
+    /// <summary>Revoke local access for {0} ({1})? All tasks using this permission will lose access. The administrator must...</summary>
+    public static string SnapshotRevokeAsk => Get(nameof(SnapshotRevokeAsk));
+
+    /// <summary>Permission revoked locally. Remove the public key of {0} on the server as well.</summary>
+    public static string SnapshotRevoked => Get(nameof(SnapshotRevoked));
+
+    /// <summary>New snapshot task…</summary>
+    public static string SnapshotMigrate => Get(nameof(SnapshotMigrate));
+
+    /// <summary>The Bash task and its backups stay unchanged. Choose destinations and a schedule for the new task, which st...</summary>
+    public static string SnapshotMigration => Get(nameof(SnapshotMigration));
+
+    /// <summary>Review the patterns. Bash patterns could span multiple levels. Here * and ? stop at a slash. Previously exc...</summary>
+    public static string SnapshotMigrationMasks => Get(nameof(SnapshotMigrationMasks));
+
+    /// <summary>The new SSH key does not inherit the source IP restriction. Check the server's IP access rules before insta...</summary>
+    public static string SnapshotMigrationIp => Get(nameof(SnapshotMigrationIp));
+
+    /// <summary>I checked the selection and the SSH access rules for the new key.</summary>
+    public static string SnapshotMigrationIpConsent => Get(nameof(SnapshotMigrationIpConsent));
+
+    /// <summary>This permission only covers files. Database dumps are excluded.</summary>
+    public static string SnapshotMigrationNoDb => Get(nameof(SnapshotMigrationNoDb));
+
+    /// <summary>The existing database selection cannot be transferred automatically. Choose one local database engine and e...</summary>
+    public static string SnapshotMigrationManual => Get(nameof(SnapshotMigrationManual));
+
+    /// <summary>I want a files-only copy without the database dumps from the Bash task.</summary>
+    public static string SnapshotMigrationFiles => Get(nameof(SnapshotMigrationFiles));
+
+    /// <summary>Bash task · Folders {0} · Exclusion patterns {1} · Databases {2}</summary>
+    public static string SnapshotMigrationScope => Get(nameof(SnapshotMigrationScope));
+
+    /// <summary>{0} selected</summary>
+    public static string SnapshotMigrationSelected => Get(nameof(SnapshotMigrationSelected));
+
+    /// <summary>all available</summary>
+    public static string SnapshotMigrationAll => Get(nameof(SnapshotMigrationAll));
+
+    /// <summary>all available except {0}</summary>
+    public static string SnapshotMigrationExcept => Get(nameof(SnapshotMigrationExcept));
+
+    /// <summary>The Bash task does not specify which folders the server provides. Check its configuration.</summary>
+    public static string SnapshotMigrationUnknown => Get(nameof(SnapshotMigrationUnknown));
+
+    /// <summary>I checked the folders, exclusions and databases for the new task.</summary>
+    public static string SnapshotMigrationConsent => Get(nameof(SnapshotMigrationConsent));
+
+    /// <summary>{0} · snapshot</summary>
+    public static string SnapshotDraft => Get(nameof(SnapshotDraft));
+
+    /// <summary>Review snapshot task</summary>
+    public static string SnapshotPlan => Get(nameof(SnapshotPlan));
+
+    /// <summary>Receiving computer · {0}</summary>
+    public static string SnapshotExecutor => Get(nameof(SnapshotExecutor));
+
+    /// <summary>I checked the source, all destinations and the schedule.</summary>
+    public static string SnapshotPlanConsent => Get(nameof(SnapshotPlanConsent));
+
+    /// <summary>Tick the confirmation box to continue.</summary>
+    public static string SnapshotConsent => Get(nameof(SnapshotConsent));
+
+    /// <summary>Confirm and save</summary>
+    public static string SnapshotSave => Get(nameof(SnapshotSave));
+
+    /// <summary>Review changes</summary>
+    public static string SnapshotReview => Get(nameof(SnapshotReview));
+
+    /// <summary>The source appears to have reverted to an earlier version.</summary>
+    public static string SnapshotRollback => Get(nameof(SnapshotRollback));
+
+    /// <summary>Added {0} · Changed {1} · Removed {2}</summary>
+    public static string SnapshotCounts => Get(nameof(SnapshotCounts));
+
+    /// <summary>Last verified copy {0} · Now {1}</summary>
+    public static string SnapshotBytes => Get(nameof(SnapshotBytes));
+
+    /// <summary>Examples of changes</summary>
+    public static string SnapshotExamples => Get(nameof(SnapshotExamples));
+
+    /// <summary>This approval applies to the next attempt with these exact changes. It does not allow deletion of earlier b...</summary>
+    public static string SnapshotOnce => Get(nameof(SnapshotOnce));
+
+    /// <summary>I recognize these changes and want to retry the task now.</summary>
+    public static string SnapshotReviewConsent => Get(nameof(SnapshotReviewConsent));
+
+    /// <summary>Approve and retry</summary>
+    public static string SnapshotRetry => Get(nameof(SnapshotRetry));
+
+    /// <summary>Backup queued.</summary>
+    public static string SnapshotQueued => Get(nameof(SnapshotQueued));
+
+    /// <summary>Changes approved. Could not queue the task.</summary>
+    public static string SnapshotRetryFailed => Get(nameof(SnapshotRetryFailed));
+
+    /// <summary>Receiving limit per stream · 64 GiB</summary>
+    public static string SnapshotStreamLimit => Get(nameof(SnapshotStreamLimit));
+
+    /// <summary>This connection is managed by the Control Panel. Choose one local destination folder allowed on this agent.</summary>
+    public static string SnapshotPanelLimit => Get(nameof(SnapshotPanelLimit));
+
+    /// <summary>Source access checked. No snapshot was created and the destinations were not opened.</summary>
+    public static string SnapshotCheckOnly => Get(nameof(SnapshotCheckOnly));
+
+    /// <summary>Helper 2.0 connections…</summary>
+    public static string SnapshotManage => Get(nameof(SnapshotManage));
+
+    /// <summary>This connection is available in Sources when you create a task.</summary>
+    public static string SnapshotManaged => Get(nameof(SnapshotManaged));
+
+    /// <summary>Helper 2.0 tasks and keys stay on this computer. Export the other tasks and the accounts they use?</summary>
+    public static string SnapshotExportNote => Get(nameof(SnapshotExportNote));
+
+    /// <summary>Export other tasks</summary>
+    public static string SnapshotExportOthers => Get(nameof(SnapshotExportOthers));
+
+    /// <summary>+ added   − removed   Δ changed   ↗ link target changed   → type changed</summary>
+    public static string SnapshotLegend => Get(nameof(SnapshotLegend));
+
+    /// <summary>Back up an application…</summary>
+    public static string ApplicationCreate => Get(nameof(ApplicationCreate));
+
+    /// <summary>Compare the application plan</summary>
+    public static string ApplicationReview => Get(nameof(ApplicationReview));
+
+    /// <summary>Application backup</summary>
+    public static string ApplicationTitle => Get(nameof(ApplicationTitle));
+
+    /// <summary>Back</summary>
+    public static string ApplicationBack => Get(nameof(ApplicationBack));
+
+    /// <summary>Please wait…</summary>
+    public static string ApplicationWait => Get(nameof(ApplicationWait));
+
+    /// <summary>1 of 3 · Where to search</summary>
+    public static string ApplicationSearch => Get(nameof(ApplicationSearch));
+
+    /// <summary>Find applications</summary>
+    public static string ApplicationFind => Get(nameof(ApplicationFind));
+
+    /// <summary>Choose up to eight folders on this computer, one per line. Leave the field empty to search in the usual loc...</summary>
+    public static string ApplicationSearchHint => Get(nameof(ApplicationSearchHint));
+
+    /// <summary>Search folders</summary>
+    public static string ApplicationRoots => Get(nameof(ApplicationRoots));
+
+    /// <summary>Standard folders</summary>
+    public static string ApplicationDefaultRoots => Get(nameof(ApplicationDefaultRoots));
+
+    /// <summary>Enter up to eight absolute folder paths. Omit variables and the root folder /.</summary>
+    public static string ApplicationInvalidRoots => Get(nameof(ApplicationInvalidRoots));
+
+    /// <summary>Add a database and destination folders</summary>
+    public static string ApplicationPresetAdd => Get(nameof(ApplicationPresetAdd));
+
+    /// <summary>Preset name</summary>
+    public static string ApplicationPresetName => Get(nameof(ApplicationPresetName));
+
+    /// <summary>Select an existing preset or task after discovery. For a first backup, you can add a database and folders now.</summary>
+    public static string ApplicationPresetHint => Get(nameof(ApplicationPresetHint));
+
+    /// <summary>The service will check the local TCP database and test each folder for writes. The preset creates no task. ...</summary>
+    public static string ApplicationPresetInfo => Get(nameof(ApplicationPresetInfo));
+
+    /// <summary>Check and save preset</summary>
+    public static string ApplicationPresetSave => Get(nameof(ApplicationPresetSave));
+
+    /// <summary>Preset saved</summary>
+    public static string ApplicationPresetSaved => Get(nameof(ApplicationPresetSaved));
+
+    /// <summary>Choose or add an account.</summary>
+    public static string ApplicationPresetChooseAccount => Get(nameof(ApplicationPresetChooseAccount));
+
+    /// <summary>PostgreSQL and the default MariaDB or MySQL port require a saved account.</summary>
+    public static string ApplicationPresetAccount => Get(nameof(ApplicationPresetAccount));
+
+    /// <summary>Choose 1 to 16 existing local folders, one per line. Use full paths without links or variables.</summary>
+    public static string ApplicationPresetFolders => Get(nameof(ApplicationPresetFolders));
+
+    /// <summary>A preset or task already has that name.</summary>
+    public static string ApplicationPresetDuplicate => Get(nameof(ApplicationPresetDuplicate));
+
+    /// <summary>Enter the exact name of a single application database.</summary>
+    public static string ApplicationPresetDatabase => Get(nameof(ApplicationPresetDatabase));
+
+    /// <summary>Add a database and destination folders, or check access to an existing preset or task.</summary>
+    public static string ApplicationPresetRequired => Get(nameof(ApplicationPresetRequired));
+
+    /// <summary>Database and destinations</summary>
+    public static string ApplicationTemplate => Get(nameof(ApplicationTemplate));
+
+    /// <summary>Use a regular task with local destination folders and a database connection. You can select it at the next ...</summary>
+    public static string ApplicationPrepare => Get(nameof(ApplicationPrepare));
+
+    /// <summary>The comparison uses the original settings. An update must keep all destinations.</summary>
+    public static string ApplicationKeepTemplate => Get(nameof(ApplicationKeepTemplate));
+
+    /// <summary>2 of 3 · Application and backup settings</summary>
+    public static string ApplicationSelect => Get(nameof(ApplicationSelect));
+
+    /// <summary>Review plan</summary>
+    public static string ApplicationPreview => Get(nameof(ApplicationPreview));
+
+    /// <summary>Search folders · {0}</summary>
+    public static string ApplicationSearched => Get(nameof(ApplicationSearched));
+
+    /// <summary>Only part of the results is available. Narrow the search to check a specific folder.</summary>
+    public static string ApplicationPartial => Get(nameof(ApplicationPartial));
+
+    /// <summary>No applications found. Try the application’s installation folder.</summary>
+    public static string ApplicationNotFound => Get(nameof(ApplicationNotFound));
+
+    /// <summary>No suitable template. Create a regular task with local destinations and a database connection first.</summary>
+    public static string ApplicationNoTemplate => Get(nameof(ApplicationNoTemplate));
+
+    /// <summary>Check that the original preset or task still exists and the plan was approved on this computer.</summary>
+    public static string ApplicationNotLocal => Get(nameof(ApplicationNotLocal));
+
+    /// <summary>Action</summary>
+    public static string ApplicationAction => Get(nameof(ApplicationAction));
+
+    /// <summary>Update “{0}”</summary>
+    public static string ApplicationReplace => Get(nameof(ApplicationReplace));
+
+    /// <summary>Update “{0}” as “{1}”</summary>
+    public static string ApplicationRename => Get(nameof(ApplicationRename));
+
+    /// <summary>Installation</summary>
+    public static string ApplicationSite => Get(nameof(ApplicationSite));
+
+    /// <summary>Installation missing. Check the original folder and mounted volumes.</summary>
+    public static string ApplicationMissing => Get(nameof(ApplicationMissing));
+
+    /// <summary>The agent needs to check this installation. Review the plan before saving.</summary>
+    public static string ApplicationUnverified => Get(nameof(ApplicationUnverified));
+
+    /// <summary>Choose a preset or task</summary>
+    public static string ApplicationChooseTemplate => Get(nameof(ApplicationChooseTemplate));
+
+    /// <summary>A local preset or regular task supplies the database connection and destinations. The profile cannot change...</summary>
+    public static string ApplicationTemplateHint => Get(nameof(ApplicationTemplateHint));
+
+    /// <summary>Use a name without control characters, up to 160 UTF-8 bytes.</summary>
+    public static string ApplicationInvalidName => Get(nameof(ApplicationInvalidName));
+
+    /// <summary>3 of 3 · Review the plan</summary>
+    public static string ApplicationCheck => Get(nameof(ApplicationCheck));
+
+    /// <summary>On the template schedule</summary>
+    public static string ApplicationScheduled => Get(nameof(ApplicationScheduled));
+
+    /// <summary>The task is off</summary>
+    public static string ApplicationDisabled => Get(nameof(ApplicationDisabled));
+
+    /// <summary>To change an application’s schedule or status, review its plan with the required template.</summary>
+    public static string ApplicationToggle => Get(nameof(ApplicationToggle));
+
+    /// <summary>Previous sources</summary>
+    public static string ApplicationPreviousSources => Get(nameof(ApplicationPreviousSources));
+
+    /// <summary>+ Added · {0}</summary>
+    public static string ApplicationAdded => Get(nameof(ApplicationAdded));
+
+    /// <summary>− Excluded · {0}</summary>
+    public static string ApplicationRemoved => Get(nameof(ApplicationRemoved));
+
+    /// <summary>Previous database</summary>
+    public static string ApplicationPreviousDb => Get(nameof(ApplicationPreviousDb));
+
+    /// <summary>Database</summary>
+    public static string ApplicationDb => Get(nameof(ApplicationDb));
+
+    /// <summary>Previously {0}   /   Now {1}</summary>
+    public static string ApplicationCompared => Get(nameof(ApplicationCompared));
+
+    /// <summary>Destinations from “{0}”</summary>
+    public static string ApplicationTargets => Get(nameof(ApplicationTargets));
+
+    /// <summary>Previous profile · revision {0} · SHA-256</summary>
+    public static string ApplicationPreviousProfile => Get(nameof(ApplicationPreviousProfile));
+
+    /// <summary>Profile · SHA-256</summary>
+    public static string ApplicationFingerprint => Get(nameof(ApplicationFingerprint));
+
+    /// <summary>Show profile SHA-256</summary>
+    public static string ApplicationShowDigest => Get(nameof(ApplicationShowDigest));
+
+    /// <summary>Hide profile SHA-256</summary>
+    public static string ApplicationHideDigest => Get(nameof(ApplicationHideDigest));
+
+    /// <summary>I checked the sources, destinations and schedule. Save this plan without running a backup.</summary>
+    public static string ApplicationConsent => Get(nameof(ApplicationConsent));
+
+    /// <summary>Create task</summary>
+    public static string ApplicationSave => Get(nameof(ApplicationSave));
+
+    /// <summary>Update task</summary>
+    public static string ApplicationUpdate => Get(nameof(ApplicationUpdate));
+
+    /// <summary>Plan saved. To start a backup now, select the task and click “{0}”.</summary>
+    public static string ApplicationSaved => Get(nameof(ApplicationSaved));
+
+    /// <summary>{0} · local profile · revision {1}</summary>
+    public static string ApplicationExternal => Get(nameof(ApplicationExternal));
+
+    /// <summary>{0} · built-in profile · revision {1}</summary>
+    public static string ApplicationBuiltIn => Get(nameof(ApplicationBuiltIn));
+
+    /// <summary>New plan</summary>
+    public static string ApplicationNew => Get(nameof(ApplicationNew));
+
+    /// <summary>Profile changed</summary>
+    public static string ApplicationProfileChanged => Get(nameof(ApplicationProfileChanged));
+
+    /// <summary>Sources changed</summary>
+    public static string ApplicationSourcesChanged => Get(nameof(ApplicationSourcesChanged));
+
+    /// <summary>Database changed</summary>
+    public static string ApplicationDbChanged => Get(nameof(ApplicationDbChanged));
+
+    /// <summary>Destinations changed</summary>
+    public static string ApplicationStorageChanged => Get(nameof(ApplicationStorageChanged));
+
+    /// <summary>Schedule changed</summary>
+    public static string ApplicationScheduleChanged => Get(nameof(ApplicationScheduleChanged));
+
+    /// <summary>Settings changed</summary>
+    public static string ApplicationSettingsChanged => Get(nameof(ApplicationSettingsChanged));
+
+    /// <summary>No changes detected</summary>
+    public static string ApplicationUnchanged => Get(nameof(ApplicationUnchanged));
+
+    /// <summary>Confirmation expired. Search again and review the new plan.</summary>
+    public static string ApplicationExpired => Get(nameof(ApplicationExpired));
+
+    /// <summary>The task or installation changed. Search again before saving.</summary>
+    public static string ApplicationChanged => Get(nameof(ApplicationChanged));
+
+    /// <summary>The service is busy. Try again when the current check or backup finishes.</summary>
+    public static string ApplicationBusy => Get(nameof(ApplicationBusy));
+
+    /// <summary>Database check failed. Verify the server, tools, database and account.</summary>
+    public static string ApplicationDatabaseError => Get(nameof(ApplicationDatabaseError));
+
+    /// <summary>Check the destination folders and write access. An update must keep all approved destinations.</summary>
+    public static string ApplicationStorageError => Get(nameof(ApplicationStorageError));
+
+    /// <summary>Check that the local service is up to date and the installation and its profile are available.</summary>
+    public static string ApplicationUnavailable => Get(nameof(ApplicationUnavailable));
+
+    /// <summary>The installation is outside the permitted search folders. Check the chosen folder.</summary>
+    public static string ApplicationOutside => Get(nameof(ApplicationOutside));
+
+    /// <summary>This profile requires local administrator approval. Check its requirements on this computer.</summary>
+    public static string ApplicationLocal => Get(nameof(ApplicationLocal));
+
+    /// <summary>Too many results. Narrow the search to the installation folder.</summary>
+    public static string ApplicationLimit => Get(nameof(ApplicationLimit));
+
+    /// <summary>No reply after saving. Check the task list before trying again.</summary>
+    public static string ApplicationUnknownSave => Get(nameof(ApplicationUnknownSave));
+
+    /// <summary>The service could not verify the plan. Check the profile and template, then try again.</summary>
+    public static string ApplicationFailed => Get(nameof(ApplicationFailed));
 }

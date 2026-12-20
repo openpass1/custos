@@ -546,6 +546,8 @@ internal sealed partial class MainWindow : Window
 
     private void OnCreate(object? sender, RoutedEventArgs e) => Safe.Run(_actions.CreateAsync, ShowProblem);
 
+    private void OnApplication(object? sender, RoutedEventArgs e) => ToolbarAction(sender, _actions.CreateApplicationAsync);
+
     private void OnEdit(object? sender, RoutedEventArgs e) => ToolbarAction(sender, _actions.EditAsync);
 
     private void OnClone(object? sender, RoutedEventArgs e) => ToolbarAction(sender, _actions.CloneAsync);
@@ -555,6 +557,10 @@ internal sealed partial class MainWindow : Window
     private void OnToggle(object? sender, RoutedEventArgs e) => ToolbarAction(sender, _actions.ToggleAsync);
 
     private void OnTest(object? sender, RoutedEventArgs e) => ToolbarAction(sender, _actions.TestAsync);
+
+    private void OnMigrateSnapshot(object? sender, RoutedEventArgs e) => ToolbarAction(sender, _actions.MigrateSnapshotAsync);
+
+    private void OnReviewSnapshot(object? sender, RoutedEventArgs e) => ToolbarAction(sender, _actions.ReviewSnapshotAsync);
 
     private void OnPathArchive(object? sender, RoutedEventArgs e) => Safe.Run(_actions.ConfigureArchiveAsync, ShowProblem);
 

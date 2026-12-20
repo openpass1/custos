@@ -36,6 +36,9 @@ internal sealed partial class AgentService : IMonitorHost
 
     // ---- Start -------------------------------------------------------------------------------------------------
 
+    // Integration tests supply a signed, in-memory panel without changing the agent protocol or opening sockets.
+    internal MonitorClient? TestMonitorClient { private get; init; }
+
     private void StartMonitor(CancellationToken stoppingToken)
     {
         var store = new LinkStore(DataFolders.Config, new HostSecretProtector());
@@ -50,7 +53,7 @@ internal sealed partial class AgentService : IMonitorHost
         }
 
         _linkStore = store;
-        _link = new ServerLink(store, Database, this, new MonitorClient());
+        _link = new ServerLink(store, Database, this, TestMonitorClient ?? new MonitorClient());
         TakeServerSetup();
         FinishPendingUpdate();
         _linkLoop = Task.Run(async () =>
@@ -109,7 +112,9 @@ internal sealed partial class AgentService : IMonitorHost
     // ---- Requests from the interface ---------------------------------------------------------------------------
 
     /// <summary>«Connect» in the settings: the address of the server and the registration code (A.3).</summary>
-    public OkResult ConnectServer(string url, string code, string user)
+    public OkResult ConnectServer(string url, string code, string user, List<string>? workspaceRoots = null, bool? workspaceHelper = null,
+        bool? workspaceDatabase = null, List<string>? workspaceApplications = null, List<string>? applicationRoots = null,
+        bool? workspaceCloud = null, List<string>? workspaceSftpTasks = null)
     {
         var link = _link ?? throw new AgentRequestException(PipeProtocol.Errors.Internal, "The service is starting.");
 
@@ -128,15 +133,52 @@ internal sealed partial class AgentService : IMonitorHost
             throw new AgentRequestException(PipeProtocol.Errors.Invalid, Messages.Format(Messages.MonitorUrlBad, url));
         }
 
-        if (RegistrationCode.TryParse(code, out string? problem) is null)
+        if (RegistrationCode.TryParse(code, out string? problem) is not { } parsed)
         {
             throw new AgentRequestException(PipeProtocol.Errors.Invalid, problem ?? Messages.MonitorCodeBad);
         }
 
+        WorkspaceGrant? workspace = null;
+        if (workspaceRoots is not null || workspaceHelper.HasValue || workspaceDatabase.HasValue
+            || workspaceApplications is not null || applicationRoots is not null || workspaceCloud.HasValue || workspaceSftpTasks is not null)
+        {
+#if CUSTOS_LINUX
+            workspace = WorkspaceFiles.CreateGrant(normalized, parsed.Fingerprint, workspaceRoots, workspaceHelper == true,
+                _config.GetSettings().AllowRemoteEdit, database: workspaceDatabase == true, cloud: workspaceCloud == true)
+                ?? throw new AgentRequestException(PipeProtocol.Errors.Invalid, LinuxStrings.CliWorkspaceInvalid);
+            workspace = WorkspaceFiles.GrantApplications(workspace, workspaceApplications, applicationRoots, _config)
+                ?? throw new AgentRequestException(PipeProtocol.Errors.Invalid, LinuxStrings.CliWorkspaceApplicationInvalid);
+            if (workspaceSftpTasks is not null)
+            {
+                workspace = WorkspaceFiles.GrantSftp(workspace, workspaceSftpTasks, _config)
+                    ?? throw new AgentRequestException(PipeProtocol.Errors.Invalid, LinuxStrings.CliWorkspaceSftpInvalid);
+            }
+#else
+            throw new AgentRequestException(PipeProtocol.Errors.Invalid, Messages.MonitorNotAllowed);
+#endif
+        }
+
         string? old = _config.GetSettings().ServerUrl;
         bool newServer = !MonitorClient.HaveSameServerUrl(old, normalized);
+#if CUSTOS_LINUX
+        // A previous CLI cannot confirm whether a permission it does not know should be removed.
+        // Plain reconnects and explicit revocation of the entire grant remain possible.
+        if (!newServer && workspace is { Revoked: false } && _linkStore?.Get().Workspace is { } previous
+            && ((workspaceDatabase is null && previous.Database) || (workspaceApplications is null && previous.Application is not null)
+                || (workspaceCloud is null && previous.Cloud) || (workspaceSftpTasks is null && previous.Sftp is not null)))
+        {
+            throw new AgentRequestException(PipeProtocol.Errors.Invalid, LinuxStrings.CliWorkspaceNotApplied);
+        }
+        // A reconnect keeps the pinned key. Do not silently replace the grant with one bound
+        // to an unrelated fingerprint supplied on the command line.
+        if (!newServer && workspace is not null && _linkStore?.Get().ServerPublicKey is { } key
+            && (MonitorCrypto.Fingerprint(key) is not { } fingerprint || MonitorCrypto.NormalizeFingerprint(fingerprint) != workspace.Fingerprint))
+        {
+            throw new AgentRequestException(PipeProtocol.Errors.Invalid, LinuxStrings.CliWorkspaceInvalid);
+        }
+#endif
         _config.SetServerUrl(normalized);
-        link.Connect(code.Trim(), newServer);
+        link.Connect(code.Trim(), newServer, workspace);
         Log(LogLineLevels.Info, Messages.Format(Messages.MonitorConnectedBy, normalized, user));
         PublishSnapshot();
         return OkResult.Instance;
@@ -156,7 +198,7 @@ internal sealed partial class AgentService : IMonitorHost
     // ---- What the configuration and the runs report -------------------------------------------------------------
 
     /// <summary>A change of the configuration here or by a command: noted for the next snapshot (A.6).</summary>
-    private void NoteConfigChange(TaskDefinition? saved = null, string? deletedTaskId = null)
+    private void NoteConfigChange(TaskDefinition? saved = null, string? deletedTaskId = null, bool deletedProfile = false)
     {
         SourceVolumeTaskChanged(saved, deletedTaskId);
         if (!ServerConfigured || _linkStore is null)
@@ -173,7 +215,7 @@ internal sealed partial class AgentService : IMonitorHost
 
             if (deletedTaskId is not null)
             {
-                _linkStore.NoteDeleted(deletedTaskId);
+                _linkStore.NoteDeleted(deletedTaskId, deletedProfile);
             }
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
@@ -184,15 +226,16 @@ internal sealed partial class AgentService : IMonitorHost
         _link!.ConfigChanged();
     }
 
-    private void ReportRunStart(RunRecord record, int taskRevision)
+    private void ReportRunStart(RunRecord record, int taskRevision, bool profileRun)
     {
         if (ServerConfigured)
         {
-            Queue(RunReports.StartPath, JsonSerializer.SerializeToUtf8Bytes(RunReports.Start(record, taskRevision), MonitorJsonContext.Default.RunStartBody));
+            Queue(RunReports.StartPath, JsonSerializer.SerializeToUtf8Bytes(RunReports.Start(record, taskRevision),
+                MonitorJsonContext.Default.RunStartBody), profileRun: profileRun);
         }
     }
 
-    private void ReportRunFinish(RunRecord record, BackupResult result, string logFile)
+    private void ReportRunFinish(RunRecord record, BackupResult result, string? logFile, TaskDefinition task)
     {
         if (result.Verify.Checks.Count > 0)
         {
@@ -208,15 +251,30 @@ internal sealed partial class AgentService : IMonitorHost
             return;
         }
 
-        Queue(RunReports.FinishPath, JsonSerializer.SerializeToUtf8Bytes(RunReports.Finish(record, result, logFile), MonitorJsonContext.Default.RunFinishBody));
-        StartInventory(record.TaskId);
+        bool helper = ConfigStore.IsSnapshotTask(task);
+        bool database = ConfigStore.IsWorkspaceDatabaseTask(task);
+        var report = database ? RunReports.FinishWorkspaceDatabase(record, result, task)
+            : helper ? RunReports.FinishHelper(record, result)
+            : RunReports.Finish(record, result, logFile, task.Application is not null);
+        bool profileRun = task.Application?.Version == 2;
+        if (profileRun)
+        {
+            // Only A.4 carries per-destination status for these profiles.
+            report.Destinations.Clear();
+        }
+        Queue(RunReports.FinishPath, JsonSerializer.SerializeToUtf8Bytes(report, MonitorJsonContext.Default.RunFinishBody),
+            profileRun: profileRun);
+        if (task.Application is null && !helper && !database)
+        {
+            StartInventory(record.TaskId);
+        }
     }
 
-    private void Queue(string path, byte[] body, string? key = null)
+    private void Queue(string path, byte[] body, string? key = null, bool profileRun = false)
     {
         try
         {
-            _link!.Enqueue(path, body, key);
+            _link!.Enqueue(path, body, key, profileRun);
         }
         catch (Microsoft.Data.Sqlite.SqliteException ex)
         {
@@ -263,17 +321,27 @@ internal sealed partial class AgentService : IMonitorHost
         ActiveRun? current;
         long configRevision;
         List<HeartbeatTaskPathCheck>? checks;
+        List<HeartbeatTaskTest>? tests;
         lock (_lock)
         {
             current = _current;
-            (configRevision, checks) = HeartbeatPathChecks();
+            (configRevision, checks, tests) = HeartbeatPathChecks();
         }
 
+#if CUSTOS_LINUX
+        var workspace = WorkspacePermission();
+#endif
         return new HeartbeatBody
         {
             AgentVersion = info.Version,
+            Queue = [.. _queue.Snapshot(_ => null).Select(q => q.TaskId)],
 #if CUSTOS_LINUX
             LinuxClient = MachineInfo.LinuxClient(ProgramManagedByPackage, File.Exists),
+            ProfileTaskIds = _config.GetProfileTaskIds(),
+            ApplicationChecks = HeartbeatApplicationChecks(configRevision),
+            RestoreExport = RestoreExportFiles.LocalApproval(),
+            Workspace = DescribeWorkspace(workspace),
+            WorkspaceRevoked = workspace is { Revoked: true, Helper: false, Database: false, Application: null, Cloud: false, Sftp: null, Roots.Count: 0 },
 #endif
             Os = ReportedOs.Value,
             SevenzipVersion = _platform?.Archives.SevenZipVersion,
@@ -282,37 +350,54 @@ internal sealed partial class AgentService : IMonitorHost
             ServiceStartedAt = info.StartedAt,
             State = current is null ? HeartbeatStates.Idle : current.Pause.IsPaused ? HeartbeatStates.Paused : HeartbeatStates.Running,
             Running = current is null ? null : new HeartbeatRun { RunId = current.RunId, TaskId = current.Task.Id, PausedAt = current.Pause.PausedAt },
-            Queue = [.. _queue.Snapshot(_ => null).Select(q => q.TaskId)],
             TaskPathChecks = checks,
+            TaskTests = tests,
         };
     }
 
     // Called with _lock held. A local save can update the config before its new scan reaches the queue.
-    private (long ConfigRevision, List<HeartbeatTaskPathCheck>? Checks) HeartbeatPathChecks()
+    private (long ConfigRevision, List<HeartbeatTaskPathCheck>? Checks, List<HeartbeatTaskTest>? Tests) HeartbeatPathChecks()
     {
         if (!SourceVolumesEnabled)
         {
-            return (_config.ConfigRevision, null);
+            return (_config.ConfigRevision, null, null);
         }
 
         var (configRevision, tasks) = _config.GetTaskRevisions();
         var checks = new List<HeartbeatTaskPathCheck>();
+        var tests = new List<HeartbeatTaskTest>();
         foreach (var (id, revision) in tasks)
         {
             if (revision < 1 || !_sourceVolumes.TryGetValue(id, out var work) || work.Task.Revision != revision
-                || work.Info is not { Queued: false, Checking: false, PathCheck: { } check }
                 || !Guid.TryParseExact(id, "D", out var taskId))
             {
                 continue;
             }
 
+            if (work.PanelCommand is { } command && command.ApplicationBinding == _link?.ApplicationBinding)
+            {
+                string state = work.Cancelled ? "cancelled" : work.Info.Queued ? "queued"
+                    : work.Info.Checking ? "checking" : "complete";
+                long? bytes = state == "complete" && CanMeasureSourceVolume(work.Task) ? work.SelectedBytes : null;
+                tests.Add(new(taskId, revision, Guid.Parse(command.Id), state, bytes.HasValue ? work.SelectedFiles : null, bytes));
+            }
+            if (work.Info is not { Queued: false, Checking: false, PathCheck: { } check })
+            {
+                continue;
+            }
             checks.Add(new HeartbeatTaskPathCheck(taskId, revision, check.CheckedAt, check.Issues,
                 check.UnresolvedIssues, check.Incomplete, check.CheckFailed));
         }
-        return (configRevision, checks);
+        return (configRevision, checks, CustosEdition.IsLegacy ? null : tests);
     }
 
-    byte[] IMonitorHost.BuildConfigSnapshot(LinkState notes) => _config.BuildSnapshot(notes);
+#if CUSTOS_LINUX
+    private static bool LinuxDesktopSettings => MachineInfo.LinuxClient(ProgramManagedByPackage, File.Exists) is "desktop" or "cli_gui";
+#else
+    private const bool LinuxDesktopSettings = false;
+#endif
+
+    byte[] IMonitorHost.BuildConfigSnapshot(LinkState notes) => _config.BuildSnapshot(notes, LinuxDesktopSettings);
 
     RunProgressBody? IMonitorHost.Progress()
     {
@@ -327,9 +412,11 @@ internal sealed partial class AgentService : IMonitorHost
             return null;
         }
 
-        string? file = progress.CurrentFile;
+        string? file = current.Task.Application is null && !ConfigStore.IsSnapshotTask(current.Task)
+            && !ConfigStore.IsWorkspaceDatabaseTask(current.Task) ? progress.CurrentFile : null;
         return new RunProgressBody
         {
+            ProfileRun = current.Task.Application?.Version == 2,
             RunId = current.RunId,
             Phase = progress.Phase,
             Percent = Math.Round(progress.Percent, 1),
@@ -347,6 +434,7 @@ internal sealed partial class AgentService : IMonitorHost
 
     Task<CommandOutcome?> IMonitorHost.ExecuteAsync(MonitorCommand command, CancellationToken cancellationToken) => command.Kind switch
     {
+        CommandKinds.TaskTest => Sync(() => RemoteTaskTest(command)),
         CommandKinds.TaskRun => Sync(() => RemoteRun(command)),
         CommandKinds.TaskStop => Sync(() => RemoteStop(command)),
         CommandKinds.TaskPause => Sync(() => RemotePause(command, paused: true)),
@@ -362,6 +450,11 @@ internal sealed partial class AgentService : IMonitorHost
         CommandKinds.UpdateInstall => InstallUpdateAsync(command, cancellationToken),
         CommandKinds.SevenZipUpdate => RemoteSevenZipAsync(command, cancellationToken),
 #if CUSTOS_LINUX
+        CommandKinds.ApplicationAnalyze => RemoteAnalyzeAsync(command, cancellationToken),
+        CommandKinds.WorkspaceList or CommandKinds.WorkspaceCheck or CommandKinds.WorkspaceHelper or CommandKinds.WorkspaceDatabase
+            or CommandKinds.WorkspaceApplication or CommandKinds.WorkspaceCloud or CommandKinds.WorkspaceSftp =>
+            ExecuteWorkspaceAsync(command, cancellationToken),
+        CommandKinds.RestoreExport => MonitorRestoreExportAsync(command, cancellationToken),
         CommandKinds.RestoreList or CommandKinds.RestoreStart or CommandKinds.RestoreStatus or CommandKinds.RestoreStop =>
             Sync(() => ExecuteMonitorRestore(command, cancellationToken)),
 #endif
@@ -401,11 +494,56 @@ internal sealed partial class AgentService : IMonitorHost
 
     private static Task<CommandOutcome?> Sync(Func<CommandOutcome> action) => Task.FromResult<CommandOutcome?>(action());
 
+    private CommandOutcome RemoteTaskTest(MonitorCommand command)
+    {
+        var input = command.Payload;
+        if (_link?.CanStartTaskTest(command) != true || !SourceVolumesEnabled
+            || !Guid.TryParseExact(command.Id, "D", out var job) || job == Guid.Empty
+            || input.ValueKind != JsonValueKind.Object || input.EnumerateObject().Count() != 2
+            || !input.TryGetProperty("task_id", out var id) || id.ValueKind != JsonValueKind.String
+            || !Guid.TryParseExact(id.GetString(), "D", out var task) || task == Guid.Empty
+            || !input.TryGetProperty("task_revision", out var version) || version.ValueKind != JsonValueKind.Number
+            || !version.TryGetInt32(out int revision) || revision < 1)
+        {
+            return new(CommandStatuses.Rejected, null);
+        }
+        try
+        {
+            QueueTaskTest(task.ToString("D"), revision, command);
+            // Done means the request was accepted. Only a subsequent heartbeat
+            // with this command id and revision contains the actual result.
+            _link.TaskTestChanged();
+            return CommandOutcome.Done();
+        }
+        catch (AgentRequestException)
+        {
+            return new(CommandStatuses.Rejected, null);
+        }
+    }
+
     private CommandOutcome RemoteRun(MonitorCommand command)
     {
         if (TaskOf(command) is not { } task)
         {
             return CommandOutcome.Failed(Messages.ConfigTaskGone);
+        }
+
+        if (ConfigStore.IsSnapshotTask(task) || ConfigStore.IsWorkspaceDatabaseTask(task))
+        {
+            return CommandOutcome.Rejected(Messages.NotAllowed);
+        }
+
+        if (task.Application is not null || command.HasApplicationReference)
+        {
+#if CUSTOS_LINUX
+            if (ApplicationPolicy.CanRemote(task.Application) && ApplicationCommand(command) is { } reference
+                && CanUseApplication(task, command.Kind, reference))
+            {
+                return Enqueue(task, RunTriggers.Remote, null, ServerUser, applicationCommand: reference) is null
+                    ? CommandOutcome.Done() : new CommandOutcome(CommandStatuses.Rejected, null);
+            }
+#endif
+            return new CommandOutcome(CommandStatuses.Rejected, null);
         }
 
         string? refused = Enqueue(task, RunTriggers.Remote, null, ServerUser);
@@ -420,6 +558,11 @@ internal sealed partial class AgentService : IMonitorHost
             return CommandOutcome.Failed(Messages.Format(Messages.MonitorPayloadMissing, "task_id"));
         }
 
+        if (_config.GetTask(taskId) is { } task && (ConfigStore.IsSnapshotTask(task) || ConfigStore.IsWorkspaceDatabaseTask(task)
+            || task.Application is { } app && !ApplicationPolicy.CanRemote(app)))
+        {
+            return new CommandOutcome(CommandStatuses.Rejected, null);
+        }
         return Stop(taskId, ServerUser).Ok ? CommandOutcome.Done() : CommandOutcome.Done(Messages.MonitorNothingToStop);
     }
 
@@ -431,6 +574,11 @@ internal sealed partial class AgentService : IMonitorHost
             return CommandOutcome.Failed(Messages.Format(Messages.MonitorPayloadMissing, "task_id"));
         }
 
+        if (_config.GetTask(taskId) is { } task && (ConfigStore.IsSnapshotTask(task) || ConfigStore.IsWorkspaceDatabaseTask(task)
+            || task.Application is { } app && !ApplicationPolicy.CanRemote(app)))
+        {
+            return new CommandOutcome(CommandStatuses.Rejected, null);
+        }
         return SetPaused(taskId, paused, ServerUser).Ok ? CommandOutcome.Done() : CommandOutcome.Failed(Messages.MonitorTaskNotRunning);
     }
 
@@ -484,6 +632,11 @@ internal sealed partial class AgentService : IMonitorHost
         if (task is null)
         {
             return CommandOutcome.Failed(Messages.ConfigTaskGone);
+        }
+
+        if (task.Application is not null || ConfigStore.IsSnapshotTask(task) || ConfigStore.IsWorkspaceDatabaseTask(task))
+        {
+            return CommandOutcome.Rejected(Messages.NotAllowed);
         }
 
         if (task.Revision != expected)
@@ -599,14 +752,30 @@ internal sealed partial class AgentService : IMonitorHost
             return CommandOutcome.Failed(Messages.Format(Messages.MonitorPayloadMissing, "task_id"));
         }
 
-        if (_config.GetTask(taskId) is null)
+        var task = _config.GetTask(taskId);
+        if (task is null)
         {
             return CommandOutcome.Done(Messages.ConfigTaskGone);
+        }
+        if (task.Application is not null || ConfigStore.IsSnapshotTask(task))
+        {
+            return CommandOutcome.Rejected(Messages.NotAllowed);
+        }
+
+        bool database = ConfigStore.IsWorkspaceDatabaseTask(task);
+        if (database || command.Payload.TryGetProperty("workspace_database", out _))
+        {
+#if CUSTOS_LINUX
+            if (!database || !CanDeleteWorkspaceDatabase(command, task))
+#endif
+            {
+                return CommandOutcome.Rejected(Messages.WorkspaceDbPermission);
+            }
         }
 
         try
         {
-            DeleteTask(taskId, ServerUser);
+            DeleteTask(taskId, ServerUser, allowWorkspaceDatabase: database);
         }
         catch (AgentRequestException ex)
         {
@@ -623,14 +792,30 @@ internal sealed partial class AgentService : IMonitorHost
             return CommandOutcome.Failed(Messages.Format(Messages.MonitorPayloadMissing, "settings"));
         }
 
+        // Older panels did not send a revision. A supplied revision must always match the current
+        // configuration under the same lock as the write, even if a local edit happened after delivery.
+        long? expected = null;
+        if (command.Payload.TryGetProperty("base_revision", out var revision))
+        {
+            if (revision.ValueKind != JsonValueKind.Number || !revision.TryGetInt64(out long value) || value < 0)
+            {
+                return CommandOutcome.Rejected(Messages.Format(Messages.MonitorPayloadMissing, "base_revision"));
+            }
+            expected = value;
+        }
+
         List<string> changed;
         try
         {
-            changed = _config.UpdateSettingsFromServer(settings);
+            changed = _config.UpdateSettingsFromServer(settings, expected, LinuxDesktopSettings);
+            if (changed.Count == 0)
+            {
+                return CommandOutcome.Rejected(Messages.NotAllowed);
+            }
         }
         catch (ConfigException ex)
         {
-            return CommandOutcome.Failed(ex.Message);
+            return ex.IsConflict ? CommandOutcome.Rejected(Messages.MonitorSettingsStale) : CommandOutcome.Failed(ex.Message);
         }
 
         ApplyLanguage();
@@ -656,7 +841,8 @@ internal sealed partial class AgentService : IMonitorHost
         }
 
         string? file = RunLogFile.Find(DataFolders.RunLogs, runId);
-        if (file is null)
+        // Application, database workspace and Helper 2.0 logs stay local, including after deletion of their tasks.
+        if (file is null || file.StartsWith(Path.Combine(DataFolders.RunLogs, "applications") + Path.DirectorySeparatorChar, StringComparison.Ordinal))
         {
             return CommandOutcome.Failed(Messages.MonitorLogGone);
         }
@@ -697,7 +883,10 @@ internal sealed partial class AgentService : IMonitorHost
                 var body = new InventoryBody();
                 foreach (var task in tasks)
                 {
-                    body.Destinations.AddRange(InventoryOf(task));
+                    if (task.Application is null && !ConfigStore.IsSnapshotTask(task) && !ConfigStore.IsWorkspaceDatabaseTask(task))
+                    {
+                        body.Destinations.AddRange(InventoryOf(task));
+                    }
                 }
 
                 AddPlatformInventory(body);

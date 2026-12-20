@@ -243,7 +243,7 @@ internal sealed partial class FakeGoogleDrive : FakeCloud
             {
                 return Json(HttpStatusCode.OK, new JsonObject
                 {
-                    ["user"] = new JsonObject { ["emailAddress"] = "backup@example.org", ["displayName"] = "Backup" },
+                    ["user"] = new JsonObject { ["emailAddress"] = "backup@example.org", ["permissionId"] = "google-user-id", ["displayName"] = "Backup" },
                     ["storageQuota"] = new JsonObject { ["limit"] = Total.ToString(CultureInfo.InvariantCulture), ["usage"] = Used.ToString(CultureInfo.InvariantCulture) },
                 });
             }
@@ -550,7 +550,7 @@ internal sealed class FakeDropbox : FakeCloud
         switch (endpoint)
         {
             case "users/get_current_account":
-                return Json(HttpStatusCode.OK, new JsonObject { ["email"] = "backup@example.org", ["name"] = new JsonObject { ["display_name"] = "Backup" } });
+                return Json(HttpStatusCode.OK, new JsonObject { ["email"] = "backup@example.org", ["account_id"] = "dbid:account", ["name"] = new JsonObject { ["display_name"] = "Backup" } });
             case "users/get_space_usage":
                 return Json(HttpStatusCode.OK, new JsonObject { ["used"] = Used, ["allocation"] = new JsonObject { [".tag"] = "individual", ["allocated"] = Total } });
             case "files/create_folder_v2":
@@ -809,7 +809,7 @@ internal sealed class FakeYandexDisk : FakeCloud
             {
                 return Json(HttpStatusCode.OK, new JsonObject
                 {
-                    ["user"] = new JsonObject { ["login"] = "backup.office", ["display_name"] = "Backup" },
+                    ["user"] = new JsonObject { ["login"] = "backup.office", ["uid"] = 123456789, ["display_name"] = "Backup" },
                     ["total_space"] = Total,
                     ["used_space"] = Used,
                 });
