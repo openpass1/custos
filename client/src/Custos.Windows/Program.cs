@@ -21,7 +21,7 @@ internal static class Program
     private const string ActivateEventName = @"Local\CUSTOS.Gui.Activate";
 
     /// <summary>
-    /// <c>Custos.exe [--tray] [--demo]</c>: the window and the tray icon of the CUSTOS service on this computer;
+    /// <c>Custos.exe [--tray] [--demo] [--software-rendering]</c>: the window and the tray icon of the CUSTOS service on this computer;
     /// <c>--demo</c> shows made-up tasks and needs no service. A copy started from the tray menu with administrator
     /// rights only starts or stops the service.
     /// </summary>
@@ -70,7 +70,20 @@ internal static class Program
         var wait = ThreadPool.RegisterWaitForSingleObject(activate, (_, _) => App.Activate(), null, Timeout.Infinite, executeOnlyOnce: false);
         try
         {
-            return BuildAvaloniaApp().StartWithClassicDesktopLifetime(args, Avalonia.Controls.ShutdownMode.OnExplicitShutdown);
+            // Both WinUIComposition and DirectComposition run a DwmRenderTimerLoop that can keep
+            // a core busy even after the last window is hidden. Use Avalonia's regular render timer
+            // on a redirected window surface, retaining ANGLE and its software fallback.
+            var options = new Win32PlatformOptions
+            {
+                CompositionMode = [Win32CompositionMode.RedirectionSurface],
+            };
+            if (args.Contains("--software-rendering", StringComparer.OrdinalIgnoreCase))
+            {
+                options.RenderingMode = [Win32RenderingMode.Software];
+            }
+
+            return BuildAvaloniaApp().With(options)
+                .StartWithClassicDesktopLifetime(args, Avalonia.Controls.ShutdownMode.OnExplicitShutdown);
         }
         finally
         {

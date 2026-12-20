@@ -16,6 +16,11 @@ How to write it:
 
 The edition for Windows 7 and 8.1 has its own file, [CHANGELOG-legacy.md](CHANGELOG-legacy.md).
 
+## 1.7.5
+
+### Fixed
+- Windows: Prevent the idle interface from using a full CPU core, even after the window closes to the system tray.
+
 ## 1.7.4
 
 ### Improved
