@@ -2064,7 +2064,7 @@ final class WebTest extends TestCase
             }
         }
         [, $page] = $this->http('GET', $url);
-        foreach (["$url/analyze", $dest, $plan, '12.10.2026', '11.10.2026', '10.10.2026'] as $field) {
+        foreach (["$url/analyze", $dest, $plan, 'Копирование заблокировано', '12.10.2026', '11.10.2026', '10.10.2026'] as $field) {
             $this->assertStringContainsString($field, $page);
         }
         $this->checkApplicationRunLinks($agent, $task, $report['destinations'][0]);

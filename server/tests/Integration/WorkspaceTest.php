@@ -546,6 +546,8 @@ final class WorkspaceTest extends TestCase
                 $this->assertStringContainsString('id="restore-local"', $page);
                 $this->assertStringContainsString("/runs/$runs[$task]", $page);
                 if ($task === $application) {
+                    $this->assertStringContainsString('Резервное копирование приложения', $page);
+                    $this->assertStringContainsString('Можно создавать копию', $page);
                     $this->assertStringContainsString("href=\"/runs/$runs[$task]\">Отчёт о запуске", $page);
                 }
                 $report = $this->get("/runs/$runs[$task]")->body;
