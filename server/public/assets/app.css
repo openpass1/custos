@@ -1776,8 +1776,9 @@ li.problem.arrived, .progress-item.arrived { animation: slide-in .35s var(--ease
 @keyframes appear { from { opacity: 0; transform: translateY(-4px); } }
 
 @media (prefers-reduced-motion: reduce) {
+    /* A non-zero duration here would also animate layout properties like the history table's min-width. */
     *, *::before, *::after { animation-duration: 1ms !important; animation-iteration-count: 1 !important; animation-delay: 0s !important;
-        transition-duration: 1ms !important; transition-delay: 0s !important; scroll-behavior: auto !important; }
+        transition: none !important; scroll-behavior: auto !important; }
     .ripple { display: none; }
     tr.changed > td, tr.arrived > td, li.problem.arrived, .progress-item.arrived { background-color: var(--md-primary-container); }
     button.busy::after { content: "…"; width: auto; height: auto; border: 0; }

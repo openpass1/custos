@@ -37,7 +37,8 @@ login() {
     for asset in app.css app.js; do
         curl -fsS "$url/assets/$asset" | cmp - "public/assets/$asset" || fail "$asset not served correctly on $1."
     done
-    curl -fsS "$url/api/health" | grep -q '"status":"ok"' || fail "Health check failed on $1."
+    curl -fsS "$url/api/health" -o "$work/health"
+    grep -q '"status":"ok"' "$work/health" || fail "Health check failed on $1."
 }
 
 successful_runs() { db "SELECT COUNT(*) FROM runs WHERE agent_id='$id' AND status='success'"; }
@@ -91,6 +92,16 @@ code=$(curl -sS -b "$cookies" -o /dev/null -w '%{http_code}' "$url/")
 login "$version"
 agent --url="$url"
 [ "$(successful_runs)" -gt "$runs" ] || fail "The old agent could not report another run with its original keys."
+
+# Capture the installed page and its next poll on the disposable runner only. Neither sessions nor
+# HTML are published with the installer. Exercise a machine with expandable reasons and a changed run.
+if [ -d /opt/browser ]; then
+    agent --url="$url" --result=error
+    curl -fsS -b "$cookies" "$url/" -o /opt/browser/dashboard.html
+    agent --url="$url" --result=error
+    curl -fsS -b "$cookies" -H 'Accept: application/json' "$url/dashboard/live" -o /opt/browser/live.json
+    cp public/assets/app.{css,js} /opt/browser/
+fi
 
 echo 'Checking rollback to Monitor 1.5.6'
 runs=$(successful_runs)

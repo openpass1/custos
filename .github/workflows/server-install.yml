@@ -24,10 +24,15 @@ concurrency:
   group: server-install-${{ github.ref }}
   cancel-in-progress: true
 
+env:
+  LAB_VERSION: 1.99.${{ github.run_number }}
+
 jobs:
   package:
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    outputs:
+      lab_sha256: ${{ steps.lab.outputs.sha256 }}
     steps:
       - uses: actions/checkout@v6
         with:
@@ -56,10 +61,30 @@ jobs:
           cd ../dist
           zip -q -r -X ../custos-server.zip server
 
+      # Keep the original ZIP for the install matrix. Both upgrade tests consume these same versioned bytes.
+      - name: Make the Control Panel test package for Linux and Windows
+        id: lab
+        run: |
+          set -euo pipefail
+          sed -i "s/const VERSION = '[^']*'/const VERSION = '$LAB_VERSION'/" dist/server/src/App.php
+          grep -qF "const VERSION = '$LAB_VERSION'" dist/server/src/App.php
+          zip="custos-server-$LAB_VERSION.zip"
+          (cd dist && zip -q -r -X "../$zip" server)
+          hash=$(sha256sum "$zip" | cut -d' ' -f1)
+          echo "sha256=$hash" >> "$GITHUB_OUTPUT"
+          {
+            echo "### CUSTOS Control Panel $LAB_VERSION · test package"
+            echo "Commit: $(git rev-parse HEAD)"
+            echo
+            echo "SHA-256: $hash  $zip"
+          } >> "$GITHUB_STEP_SUMMARY"
+
       - uses: actions/upload-artifact@v6
         with:
           name: install-test-package
-          path: custos-server.zip
+          path: |
+            custos-server.zip
+            custos-server-${{ env.LAB_VERSION }}.zip
           if-no-files-found: error
           retention-days: 1
 
@@ -91,8 +116,6 @@ jobs:
     needs: package
     runs-on: ubuntu-latest
     timeout-minutes: 20
-    env:
-      VERSION: 1.99.${{ github.run_number }}
     steps:
       - uses: actions/checkout@v6
         with:
@@ -103,20 +126,14 @@ jobs:
         with:
           name: install-test-package
 
-      - name: Give the test copy a version higher than the installed Monitor
+      - name: Verify the shared test package
+        env:
+          LAB_SHA256: ${{ needs.package.outputs.lab_sha256 }}
         run: |
           set -euo pipefail
+          echo "$LAB_SHA256  custos-server-$LAB_VERSION.zip" | sha256sum --strict -c
           mkdir packages
-          unzip -q custos-server.zip -d dist
-          sed -i "s/const VERSION = '[^']*'/const VERSION = '$VERSION'/" dist/server/src/App.php
-          grep -qF "const VERSION = '$VERSION'" dist/server/src/App.php
-          (cd dist && zip -q -r -X "../packages/custos-server-$VERSION.zip" server)
-          {
-            echo "### CUSTOS Control Panel $VERSION · test package"
-            echo "Commit: $(git rev-parse HEAD)"
-            echo
-            echo "SHA-256: $(cd packages && sha256sum "custos-server-$VERSION.zip")"
-          } >> "$GITHUB_STEP_SUMMARY"
+          mv "custos-server-$LAB_VERSION.zip" packages/
 
       - name: Download and verify the published Monitor before extracting its installer
         working-directory: packages
@@ -131,13 +148,77 @@ jobs:
 
       - name: Upgrade through install.sh and check data, authentication, agent and rollback
         run: |
+          mkdir browser
           docker run --init --rm -v "$PWD/packages:/opt/packages:ro" \
-            -v "$PWD/server/tests/install/upgrade.sh:/opt/upgrade.sh:ro" debian:13 bash /opt/upgrade.sh "$VERSION"
+            -v "$PWD/browser:/opt/browser" \
+            -v "$PWD/server/tests/install/upgrade.sh:/opt/upgrade.sh:ro" debian:13 bash /opt/upgrade.sh "$LAB_VERSION"
+
+      - name: Check responsive layout and a live dashboard update in Chrome
+        run: |
+          npm install --prefix "$RUNNER_TEMP/contour" --ignore-scripts --no-save playwright-core@1.62.1
+          NODE_PATH="$RUNNER_TEMP/contour/node_modules" node server/tests/install/contour.cjs browser "$(command -v google-chrome)"
 
       - name: Keep the tested installation and update ZIP for seven days
         uses: actions/upload-artifact@v7
         with:
-          path: packages/custos-server-${{ env.VERSION }}.zip
+          path: packages/custos-server-${{ env.LAB_VERSION }}.zip
+          archive: false
+          if-no-files-found: error
+          retention-days: 7
+
+  windows:
+    name: Control Panel offline installer (Windows x64)
+    needs: package
+    runs-on: windows-2022
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+
+      - uses: actions/download-artifact@v7
+        with:
+          name: install-test-package
+
+      - name: Verify and unpack the same site as the Linux upgrade
+        env:
+          LAB_SHA256: ${{ needs.package.outputs.lab_sha256 }}
+        shell: pwsh
+        run: |
+          $zip = "custos-server-$env:LAB_VERSION.zip"
+          if ((Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash -ne $env:LAB_SHA256) {
+            throw 'Unexpected Control Panel ZIP digest'
+          }
+          Expand-Archive -LiteralPath $zip -DestinationPath . -Force
+          if (!(Get-Content server/src/App.php -Raw).Contains("const VERSION = '$env:LAB_VERSION'")) {
+            throw 'Unexpected Control Panel version'
+          }
+
+      - name: Build, verify, install, connect an agent, upgrade and uninstall
+        shell: pwsh
+        run: |
+          ./packaging/windows-monitor/build.ps1 -Output dist
+          $exe = Get-Item -LiteralPath "dist/CUSTOS-Monitor-Setup-$env:LAB_VERSION-x64.exe"
+          $info = $exe.VersionInfo
+          $version = "$($info.FileMajorPart).$($info.FileMinorPart).$($info.FileBuildPart)"
+          if ($version -ne $env:LAB_VERSION -or $info.FilePrivatePart -ne 0) {
+            throw "Unexpected Windows installer version: $($info.FileVersion)"
+          }
+          $hash = (Get-FileHash -LiteralPath $exe.FullName -Algorithm SHA256).Hash
+          ./packaging/windows-monitor/smoke.ps1 -Installer $exe.FullName
+          if ((Get-FileHash -LiteralPath $exe.FullName -Algorithm SHA256).Hash -ne $hash) {
+            throw 'Windows installer changed during the smoke test'
+          }
+          "### CUSTOS Control Panel $version · Windows x64" >> $env:GITHUB_STEP_SUMMARY
+          "Commit: $(git rev-parse HEAD)" >> $env:GITHUB_STEP_SUMMARY
+          "" >> $env:GITHUB_STEP_SUMMARY
+          "SHA-256: $hash  $($exe.Name)" >> $env:GITHUB_STEP_SUMMARY
+
+      - name: Keep the tested offline installer for seven days
+        uses: actions/upload-artifact@v7
+        with:
+          path: dist/CUSTOS-Monitor-Setup-${{ env.LAB_VERSION }}-x64.exe
           archive: false
           if-no-files-found: error
           retention-days: 7

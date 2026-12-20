@@ -106,6 +106,79 @@ jobs:
           compression-level: 0
           retention-days: 14
 
+  windows-upgrade:
+    name: Windows x64 · upgrade 1.7.4 and verify the agent identity
+    needs: windows
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/download-artifact@v7
+        with:
+          name: lab-windows
+      - name: Verify the lab build and download the pinned official installer
+        shell: bash
+        run: |
+          sha256sum --strict -c SHA256SUMS.txt
+          test "$(cat COMMIT.txt)" = "$SOURCE_SHA"
+          # Pinned from docs/download-catalog.json at abc7456.
+          curl --proto '=https' --proto-redir '=https' -fsSL --retry 3 -o CUSTOS-Setup-1.7.4.exe \
+            https://github.com/openpass1/custos/releases/download/client-v1.7.4/CUSTOS-Setup-1.7.4.exe
+          echo 'e43dc971dd5096571c80d0d7f65ee98b723f39d66b206ee0f7c19fdb3515b255  CUSTOS-Setup-1.7.4.exe' | sha256sum --strict -c
+
+      - name: Check both running services and compare the protected key without logging it
+        shell: pwsh
+        timeout-minutes: 10
+        run: |
+          function Invoke-CustosRequest($pipe, $id, $method, $data) {
+            $json = @{kind='request'; id=$id; method=$method; data=$data} | ConvertTo-Json -Compress
+            $bytes = [Text.Encoding]::UTF8.GetBytes($json)
+            $pipe.Write([BitConverter]::GetBytes([int]$bytes.Length), 0, 4)
+            $pipe.Write($bytes, 0, $bytes.Length)
+            $reader = [IO.BinaryReader]::new($pipe, [Text.Encoding]::UTF8, $true)
+            try {
+              do {
+                $length = $reader.ReadInt32()
+                if ($length -lt 1 -or $length -gt (16 * 1024 * 1024)) { throw 'Invalid service response length.' }
+                $reply = [Text.Encoding]::UTF8.GetString($reader.ReadBytes($length)) | ConvertFrom-Json
+              } while ($reply.kind -eq 'event')
+              if ($reply.kind -ne 'response' -or $reply.id -ne $id -or $reply.error) { throw "Failed: $method" }
+              return $reply.data
+            } finally { $reader.Dispose() }
+          }
+
+          function Install-CustosAndCheckService($version) {
+            $setup = Join-Path $PWD "CUSTOS-Setup-$version.exe"
+            $result = Start-Process $setup -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART' -Wait -PassThru
+            if ($result.ExitCode -ne 0) { throw "Setup $version failed with code $($result.ExitCode)." }
+            (Get-Service CustosService).WaitForStatus('Running', [TimeSpan]::FromSeconds(60))
+            # Use the same access rights and impersonation level as the desktop client.
+            $pipe = [IO.Pipes.NamedPipeClientStream]::new('.', 'custos', [IO.Pipes.PipeAccessRights]::ReadWrite,
+              [IO.Pipes.PipeOptions]::Asynchronous, [Security.Principal.TokenImpersonationLevel]::Identification, [IO.HandleInheritability]::None)
+            try {
+              $pipe.Connect(60000)
+              $hello = Invoke-CustosRequest $pipe 1 'hello' @{protocol=1; client_version=$version}
+              if ($hello.state -ne 'running' -or $hello.service_version -ne $version) { throw "Expected service $version." }
+              # agent.snapshot waits for LinkStore.Load, even on a standalone installation.
+              $snapshot = Invoke-CustosRequest $pipe 2 'agent.snapshot' @{}
+              $fingerprint = $snapshot.server.agent_fingerprint
+              if (!$fingerprint) { throw "No active agent key on $version." }
+              Write-Host "Service $version is running and has loaded its key."
+              return $fingerprint
+            } finally { $pipe.Dispose() }
+          }
+
+          # Windows uses SYSTEM's DPAPI for the local secrets. Only the encrypted
+          # agent key is a separate key file. Keep both comparisons in memory.
+          $key = "$env:ProgramData/CUSTOS/config/agent.key"
+          if (Test-Path $key) { throw 'Expected a clean Windows runner.' }
+          $before = Install-CustosAndCheckService '1.7.4'
+          $digest = (Get-FileHash $key -Algorithm SHA256).Hash
+          $after = Install-CustosAndCheckService $env:VERSION
+          if ($before -ne $after -or $digest -ne (Get-FileHash $key -Algorithm SHA256).Hash) {
+            throw 'The Windows agent key changed during the upgrade.'
+          }
+          Write-Host 'The active agent identity and the encrypted key file were preserved.'
+
   macos:
     runs-on: macos-15
     timeout-minutes: 45
