@@ -1,22 +1,26 @@
 name: Window (Avalonia)
-run-name: Validate Windows idle diagnostics and tray startup with both rendering modes
+run-name: Build and verify standalone read-only CUSTOS idle CPU meter
 on:
   workflow_dispatch:
 permissions:
   contents: read
-env:
-  AVALONIA_TELEMETRY_OPTOUT: '1'
-  DOTNET_CLI_TELEMETRY_OPTOUT: '1'
-  DOTNET_NOLOGO: '1'
 jobs:
-  idle:
+  meter:
     runs-on: windows-latest
-    timeout-minutes: 15
+    timeout-minutes: 8
     steps:
       - uses: actions/checkout@v6
         with:
           persist-credentials: false
-      - name: Validate PowerShell 5.1 with a standalone named hot test thread on Windows
+      - name: Build with Windows .NET Framework
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Path meter | Out-Null
+          Copy-Item CustosIdle.cs meter
+          & "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\csc.exe" /nologo /target:exe /optimize+ /warnaserror+ /out:meter\CustosIdle.exe CustosIdle.cs
+          if ($LASTEXITCODE -ne 0) { throw 'Compile failed' }
+          Get-FileHash meter\CustosIdle.exe | Format-List
+      - name: Require positive detection on isolated synthetic process
         shell: powershell
         run: |
           New-Item -ItemType Directory -Path synthetic | Out-Null
@@ -30,38 +34,37 @@ jobs:
               public static void Main() {
                   SetThreadDescription(GetCurrentThread(),"DwmRenderTimerLoop");
                   var timer = Stopwatch.StartNew();
-                  while (timer.Elapsed.TotalSeconds < 24) { }
+                  while (timer.Elapsed.TotalSeconds < 45) { }
               }
           }
           '@ -OutputAssembly "$pwd\synthetic\Custos.exe" -OutputType ConsoleApplication
-          $p = Start-Process "$pwd\synthetic\Custos.exe" -PassThru
+          $p = Start-Process "$pwd\synthetic\Custos.exe" -PassThru -NoNewWindow
           try {
             Start-Sleep 1
-            $samples = @(./client/tools/Measure-CustosIdle.ps1 -Samples 2 -IntervalSeconds 3 -AsObject)
-            $samples | Format-List | Out-Host
-            $found = @($samples | Where-Object { $_.Id -eq $p.Id -and $_.CpuOnePercent -gt 50 -and $_.TopKind -eq 'DwmRenderTimerLoop' })
-            if (!$found.Count) { throw 'Synthetic work not detected' }
-            ./client/tools/Measure-CustosIdle.ps1 -Samples 1 -IntervalSeconds 2
+            $out = & .\meter\CustosIdle.exe --batch
+            $out | Out-Host
+            if ($LASTEXITCODE -ne 0 -or @($out | Where-Object { $_ -match 'process=Custos.exe .*top_kind=DwmRenderTimerLoop' }).Count -lt 2) { throw 'Synthetic thread not classified' }
           } finally {
             if (!$p.HasExited) { $p.Kill(); $p.WaitForExit() }
           }
-      - uses: actions/setup-dotnet@v5
-        if: always()
-        with:
-          dotnet-version: '11.0.x'
-      - name: Build patched 2.0
-        if: always()
+      - name: Test release client 1.7.4 and diagnostic process as original Windows user
         shell: pwsh
-        working-directory: client
         run: |
-          dotnet publish src/Custos.Windows -r win-x64 -c Release -p:RuntimeFrameworkVersion=11.0.1 --self-contained -o "$env:GITHUB_WORKSPACE/original" -v:q
-          if ($LASTEXITCODE -ne 0) { throw "Publish failed" }
-          dotnet publish src/Custos.Service -r win-x64 -c Release -p:RuntimeFrameworkVersion=11.0.1 --self-contained -o "$env:GITHUB_WORKSPACE/svc" -v:q
-      - name: Tray first, service reconnect, restore and hide with default renderer
-        if: always()
-        shell: pwsh
-        run: ./probe.ps1 -Folder original -Service svc
-      - name: Tray first, service reconnect, restore and hide with software rendering
-        if: always()
-        shell: pwsh
-        run: ./probe.ps1 -Folder original -Service svc -Software
+          Invoke-WebRequest 'https://github.com/openpass1/custos/releases/download/client-v1.7.4/custos-1.7.4.zip' -OutFile release.zip
+          if ((Get-FileHash release.zip).Hash -ne 'd9467485fb95f44407fdb665a3bfcda7efe45e4831270d663d1089ac8cf516c4') { throw 'Wrong download' }
+          Expand-Archive release.zip -DestinationPath original
+          $app = Start-Process .\original\Custos.exe -ArgumentList '--tray' -PassThru
+          try {
+            Start-Sleep 8
+            $out = & .\meter\CustosIdle.exe --batch
+            $out | Out-Host
+            if ($LASTEXITCODE -ne 0 -or @($out | Where-Object { $_ -match "process=Custos.exe pid=$($app.Id) cpu_one_pct=" }).Count -ne 3) { throw 'Missing 1.7.4 CPU' }
+          } finally {
+            if (!$app.HasExited) { $app.Kill(); $app.WaitForExit() }
+          }
+      - uses: actions/upload-artifact@v6
+        with:
+          name: CustosIdle-Windows
+          path: meter/
+          retention-days: 7
+          if-no-files-found: error
