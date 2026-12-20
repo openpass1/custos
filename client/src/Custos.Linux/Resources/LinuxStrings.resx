@@ -344,6 +344,13 @@ Each explicit grant replaces the previous selection. The line must include HTTPS
   <data name="CliConnectPending" xml:space="preserve">
     <value>Approve the computer under Machines in the Control Panel so it can receive tasks.</value>
   </data>
+  <data name="CliDisconnectHelp" xml:space="preserve">
+    <value>sudo custos disconnect
+Disconnect this computer from the Control Panel. This command takes no arguments.</value>
+  </data>
+  <data name="CliPanelChanged" xml:space="preserve">
+    <value>The Control Panel connection or settings changed while you were entering the password. Check the connection with custos status and try again.</value>
+  </data>
   <data name="CliDisconnected" xml:space="preserve">
     <value>Disconnected from the Control Panel.</value>
   </data>

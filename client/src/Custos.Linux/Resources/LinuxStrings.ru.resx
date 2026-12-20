@@ -344,6 +344,13 @@ custos paths &lt;имя или ID задания&gt; --shorten on|off
   <data name="CliConnectPending" xml:space="preserve">
     <value>Подтвердите компьютер в разделе «Машины» панели управления, чтобы он получил задания.</value>
   </data>
+  <data name="CliDisconnectHelp" xml:space="preserve">
+    <value>sudo custos disconnect
+Отключить этот компьютер от Панели управления. Команда не принимает аргументов.</value>
+  </data>
+  <data name="CliPanelChanged" xml:space="preserve">
+    <value>Пока вы вводили пароль, изменились подключение к Панели или настройки. Проверьте подключение командой custos status и повторите попытку.</value>
+  </data>
   <data name="CliDisconnected" xml:space="preserve">
     <value>Компьютер отключён от панели управления.</value>
   </data>

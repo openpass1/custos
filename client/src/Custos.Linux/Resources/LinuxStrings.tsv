@@ -95,6 +95,8 @@ CliWorkspaceNotApplied	The service did not confirm the requested permission. Che
 WorkspaceChanged	The connection, permissions or configuration changed. Reopen the panel permissions and check the new settings.	Подключение, разрешения или настройки изменились. Откройте разрешения Панели заново и проверьте новые параметры.
 CliWorkspaceInvalid	Verify HTTPS, the panel fingerprint, permission to edit tasks and existing local folders owned by root, without symbolic links or write access for others.	Проверьте HTTPS, отпечаток панели, разрешение на изменение заданий и наличие локальных папок с владельцем root, без символических ссылок и права записи для других пользователей.
 CliConnectPending	Approve the computer under Machines in the Control Panel so it can receive tasks.	Подтвердите компьютер в разделе «Машины» панели управления, чтобы он получил задания.
+CliDisconnectHelp	sudo custos disconnect\nDisconnect this computer from the Control Panel. This command takes no arguments.	sudo custos disconnect\nОтключить этот компьютер от Панели управления. Команда не принимает аргументов.
+CliPanelChanged	The Control Panel connection or settings changed while you were entering the password. Check the connection with custos status and try again.	Пока вы вводили пароль, изменились подключение к Панели или настройки. Проверьте подключение командой custos status и повторите попытку.
 CliDisconnected	Disconnected from the Control Panel.	Компьютер отключён от панели управления.
 CliSiteOff	not connected	не подключена
 CliSiteApproved	connected	на связи

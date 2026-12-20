@@ -393,6 +393,12 @@ custos snapshots                                 # the volumes and their state
 **Commands:** `custos status` (the service, the tasks, the connection), `custos run <task>`, `custos stop`,
 `custos log -f`, `custos snapshots`, `custos connect '<line>'`, `custos disconnect`, `custos version`, `custos help`.
 
+`connect`, `disconnect`, `cloud login` and `cloud app` require administrator privileges. If a program password is set,
+these commands prompt for it in an interactive terminal. The terminal hides the password as you type.
+Redirected input cannot unlock the program.
+If the connection settings change while you enter the password, check `custos status` before trying again.
+Use `custos disconnect` to disconnect from the Control Panel. With `--help` it only displays instructions.
+
 Use `sudo custos pause <task>` and `sudo custos resume <task>` with the name or ID of a single running task.
 Copying pauses at the next safe point. Check the state with `custos status`. A different task, a queued task
 or a task requiring manual approval cannot be paused by this command.
@@ -719,8 +725,9 @@ enter a password for this restore.
 
 **Cloud drives.** On the desktop, [connect accounts in the CUSTOS window](linux/desktop/README.md#connect-a-cloud-drive).
 On a headless server, connect each account from the terminal, then select it as a destination in the panel.
-`custos cloud list` shows the connected accounts and their IDs. To renew access without changing tasks,
-pass `--account <id>` to the login command.
+`custos cloud list` shows the connected accounts and their IDs. Viewing the list requires administrator privileges.
+No program password is required. To renew access without changing tasks, pass `--account <id>` to the login command.
+If the program password changes during sign-in, `cloud login` may prompt for it again.
 
 ```sh
 sudo custos cloud login gdrive
@@ -738,9 +745,11 @@ sudo custos cloud list
   Dropbox displays the code without a redirect.
 
 The official release uses the project's Google Desktop app if configured at build time. If a provider needs your own
-application, follow the [registration steps](#custos-applications-at-the-services), then enter its client ID and secret
-with `sudo custos cloud app gdrive` (or `yadisk` or `dropbox`). Google Drive and Yandex Disk require the app secret.
-The terminal hides the code and secret as you type. The service keeps the account tokens on the Linux server.
+application, follow the [registration steps](#custos-applications-at-the-services), then run `sudo custos cloud app gdrive`
+(or `yadisk` or `dropbox`). If a program password is set, `cloud app` checks it before asking for the client ID and
+app secret. Google Drive and Yandex Disk require the app secret. Enter the code from the browser and the app secret
+separately from the program password. The terminal hides both as you type. The service keeps the account tokens on
+the Linux server.
 
 **Updates.** For an agent managed through the panel, use the `custos-linux-<version>.zip` package in **Updates**. The service
 rolls back the update if the new version fails to start. For a standalone agent, run `custos update channel` to see

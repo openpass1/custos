@@ -47,7 +47,9 @@ internal static partial class Commands
                 "cloud" => await CloudAsync(rest).ConfigureAwait(false),
                 "update" => await UpdateAsync(rest).ConfigureAwait(false),
                 "connect" => await ConnectAsync(rest).ConfigureAwait(false),
-                "disconnect" => await DisconnectAsync().ConfigureAwait(false),
+                "disconnect" when rest.Length == 0 => await DisconnectAsync().ConfigureAwait(false),
+                "disconnect" when rest is ["--help"] or ["-h"] or ["help"] => Done(LinuxStrings.CliDisconnectHelp),
+                "disconnect" => Fail(LinuxStrings.CliDisconnectHelp),
                 "version" or "v" => Version(),
                 "help" or "h" or "?" => Help(),
                 _ => Fail(LinuxStrings.Format(LinuxStrings.CliUnknownCommand, args[0])),
@@ -404,24 +406,37 @@ internal static partial class Commands
         }
 
         await using var session = await Session.OpenAsync().ConfigureAwait(false);
+        if (!session.Hello.IsAdmin)
+        {
+            return Fail(LinuxStrings.CliForbidden);
+        }
+
         // An older daemon would ignore the extra permission but still replace its existing folder grant.
         bool database = request.WorkspaceDatabase == true;
         bool applications = request.WorkspaceApplications is { Count: > 0 };
         bool cloud = request.WorkspaceCloud == true;
         bool sftp = request.WorkspaceSftpTasks is { Count: > 0 };
-        if (database || applications || cloud || sftp)
+        var support = (await session.SnapshotAsync().ConfigureAwait(false)).Server;
+        if (request.WorkspaceRoots is { } requestedRoots)
         {
-            var support = (await session.SnapshotAsync().ConfigureAwait(false)).Server;
             if ((database && !support.WorkspaceDatabaseSupported) || (applications && !support.WorkspaceApplicationSupported)
                 || (cloud && !support.WorkspaceCloudSupported) || (sftp && !support.WorkspaceSftpSupported))
             {
                 return Fail(LinuxStrings.CliWorkspaceNotApplied);
             }
+
+            // Keep the original stamp across a password prompt. The service can guard a first grant or
+            // an edit on the same panel. Plain reconnects and switching panels have different semantics.
+            if (MonitorClient.HaveSameServerUrl(support.ServerUrl, url) || (support.ServerUrl is null && requestedRoots.Count > 0))
+            {
+                request.ExpectedWorkspaceChangeStamp = support.WorkspaceChangeStamp;
+            }
         }
         request.ServerUrl = url;
         request.Code = code;
-        await session.RequestAsync(PipeProtocol.Methods.ServerConnect, request,
-            IpcJsonContext.Default.ServerConnectRequest, IpcJsonContext.Default.OkResult).ConfigureAwait(false);
+        await WithProgramPasswordAsync(session, () => session.RequestAsync(PipeProtocol.Methods.ServerConnect, request,
+            IpcJsonContext.Default.ServerConnectRequest, IpcJsonContext.Default.OkResult),
+            beforeRetry: request.ExpectedWorkspaceChangeStamp is null ? () => RecheckPanelAsync(session, support) : null).ConfigureAwait(false);
 
         // The registration goes on in the service: wait a little for its answer.
         var until = DateTime.UtcNow + TimeSpan.FromSeconds(30);
@@ -457,10 +472,28 @@ internal static partial class Commands
     private static async Task<int> DisconnectAsync()
     {
         await using var session = await Session.OpenAsync().ConfigureAwait(false);
-        var result = await session.RequestAsync(PipeProtocol.Methods.ServerReset, EmptyRequest.Instance,
-            IpcJsonContext.Default.EmptyRequest, IpcJsonContext.Default.OkResult).ConfigureAwait(false);
+        if (!session.Hello.IsAdmin)
+        {
+            return Fail(LinuxStrings.CliForbidden);
+        }
+
+        var before = (await session.SnapshotAsync().ConfigureAwait(false)).Server;
+        var result = await WithProgramPasswordAsync(session, () => session.RequestAsync(PipeProtocol.Methods.ServerReset, EmptyRequest.Instance,
+            IpcJsonContext.Default.EmptyRequest, IpcJsonContext.Default.OkResult),
+            beforeRetry: () => RecheckPanelAsync(session, before)).ConfigureAwait(false);
         Console.WriteLine(result.Message ?? LinuxStrings.CliDisconnected);
         return 0;
+    }
+
+    // Reset and plain reconnect have no conditional write in the protocol. Refuse a stale retry after user input.
+    private static async Task RecheckPanelAsync(Session session, ServerLinkInfo before)
+    {
+        var current = (await session.SnapshotAsync().ConfigureAwait(false)).Server;
+        if (current.WorkspaceChangeStamp != before.WorkspaceChangeStamp || current.ServerUrl != before.ServerUrl
+            || current.AgentId != before.AgentId || current.ServerFingerprint != before.ServerFingerprint || current.HasCode != before.HasCode)
+        {
+            throw new ServiceRequestException(PipeProtocol.Errors.Conflict, LinuxStrings.CliPanelChanged);
+        }
     }
 
     private static string? WorkspaceStatus(ServerLinkInfo server)
@@ -551,7 +584,7 @@ internal static partial class Commands
         return 1;
     }
 
-    private static async Task<T> WithProgramPasswordAsync<T>(Session session, Func<Task<T>> action)
+    private static async Task<T> WithProgramPasswordAsync<T>(Session session, Func<Task<T>> action, Func<Task>? beforeRetry = null)
     {
         try
         {
@@ -565,6 +598,10 @@ internal static partial class Commands
                 throw new ServiceRequestException(ex.Code, refusal);
             }
 
+            if (beforeRetry is not null)
+            {
+                await beforeRetry().ConfigureAwait(false);
+            }
             return await action().ConfigureAwait(false);
         }
     }

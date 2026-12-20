@@ -1,5 +1,3 @@
-using System.Diagnostics;
-using System.Text;
 using Custos.Core;
 using Custos.Core.Ipc;
 using Custos.Core.Model;
@@ -79,29 +77,10 @@ public sealed class RestoreCliTests(ServiceFixture service)
 
         async Task<string> Restore(int expected, params string[] arguments)
         {
-            var command = new ProcessStartInfo(Path.Combine(AppContext.BaseDirectory, "custos"))
-            {
-                UseShellExecute = false, RedirectStandardInput = true, RedirectStandardOutput = true, RedirectStandardError = true,
-            };
-            foreach (string argument in arguments.Prepend("restore").Append("--from").Append(destination).Append("--password-stdin"))
-            {
-                command.ArgumentList.Add(argument);
-            }
-            using var process = Process.Start(command)!;
-            using var timeout = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
-            timeout.CancelAfter(TimeSpan.FromSeconds(60));
-            using var stop = timeout.Token.Register(() => { if (!process.HasExited) { process.Kill(); } });
-            var output = process.StandardOutput.ReadToEndAsync(timeout.Token);
-            var errors = process.StandardError.ReadToEndAsync(timeout.Token);
             // Even the correct program password on a second line must not unlock the service.
-            await process.StandardInput.WriteLineAsync(archivePassword.AsMemory(), timeout.Token);
-            await process.StandardInput.WriteLineAsync(programPassword.AsMemory(), timeout.Token);
-            process.StandardInput.Close();
-            await process.WaitForExitAsync(timeout.Token);
-            string text = await output + await errors;
-            Assert.DoesNotContain(archivePassword, text, StringComparison.Ordinal);
-            Assert.DoesNotContain(programPassword, text, StringComparison.Ordinal);
-            Assert.Equal(expected, process.ExitCode);
+            var text = await CliProcess.RunAsync(expected, ["restore", .. arguments, "--from", destination, "--password-stdin"],
+                archivePassword + "\n" + programPassword + "\n");
+            Assert.False(text.Contains(archivePassword, StringComparison.Ordinal) || text.Contains(programPassword, StringComparison.Ordinal));
             return text;
         }
 
@@ -142,39 +121,10 @@ public sealed class RestoreCliTests(ServiceFixture service)
 
     private static async Task RestoreInTerminal(string task, string set, string folder, string password, bool cancel)
     {
-        var command = new ProcessStartInfo("script")
-        {
-            UseShellExecute = false, RedirectStandardInput = true, RedirectStandardOutput = true, RedirectStandardError = true,
-            ArgumentList =
-            {
-                "-qef", "--echo=never", "-c",
-                "exec \"$LAB_CLI\" restore start --task \"$LAB_TASK\" --set \"$LAB_SET\" --to \"$LAB_TARGET\"", "/dev/null",
-            },
-        };
-        command.Environment["LAB_CLI"] = Path.Combine(AppContext.BaseDirectory, "custos");
-        command.Environment["LAB_TASK"] = task;
-        command.Environment["LAB_SET"] = set;
-        command.Environment["LAB_TARGET"] = folder;
-        using var process = Process.Start(command)!;
-        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
-        timeout.CancelAfter(TimeSpan.FromSeconds(45));
-        using var stop = timeout.Token.Register(() => { if (!process.HasExited) { process.Kill(entireProcessTree: true); } });
-        var errors = process.StandardError.ReadToEndAsync(timeout.Token);
-        var prompt = new StringBuilder();
-        var buffer = new char[256];
-        while (!prompt.ToString().Contains(LinuxStrings.CliUpdatePasswordPrompt, StringComparison.Ordinal))
-        {
-            int count = await process.StandardOutput.ReadAsync(buffer.AsMemory(), timeout.Token);
-            Assert.True(count > 0 && prompt.Length < 8192, "Expected the program password prompt in a terminal.");
-            prompt.Append(buffer, 0, count);
-        }
-
-        await process.StandardInput.WriteAsync((cancel ? "\u0003" : password + "\r").AsMemory(), timeout.Token);
-        await process.StandardInput.FlushAsync(timeout.Token);
-        var output = process.StandardOutput.ReadToEndAsync(timeout.Token);
-        await process.WaitForExitAsync(timeout.Token);
-        Assert.DoesNotContain(password, await output + await errors, StringComparison.Ordinal);
-        Assert.Equal(cancel ? 130 : 0, process.ExitCode);
+        var text = await CliProcess.RunAsync(cancel ? 130 : 0,
+            ["restore", "start", "--task", task, "--set", set, "--to", folder],
+            replies: [new(LinuxStrings.CliUpdatePasswordPrompt, cancel ? "\u0003" : password + "\r")]);
+        Assert.False(text.Contains(password, StringComparison.Ordinal));
     }
 
     [Fact]

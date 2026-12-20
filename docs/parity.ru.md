@@ -9,6 +9,8 @@
 
 ## Подключение и обычные задания
 
+Если задан пароль программы, [Linux CLI](../client/tests/Custos.Linux.Tests/ConnectionCliTests.cs) запрашивает его в терминале для `connect`, `disconnect`, `cloud login` и `cloud app`. Для `cloud list` достаточно прав администратора. Ввод пароля разблокирует только текущее соединение. [Завершение ранее начатой операции](../client/tests/Custos.Linux.Tests/PasswordSessionTests.cs) не разблокирует сеанс после смены пароля.
+
 | Сценарий | CLI | Desktop | Windows | macOS | Legacy | Панель | Helper |
 |---|---|---|---|---|---|---|---|
 | [A1](../server/tests/Integration/AgentApiTest.php "testRegistrationIsCheckedBothWays") Привязка и разрыв связи | да | да | да | да | да | часть | — |

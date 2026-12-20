@@ -235,7 +235,7 @@ jobs:
           CUSTOS_PANEL_SFTP_LAB=1 dotnet tests/Custos.Linux.Tests/bin/Release/net11.0/Custos.Linux.Tests.dll -class Custos.Linux.Tests.WorkspaceSftpLabTests -failSkips
           CUSTOS_PANEL_TASK_LAB=1 dotnet tests/Custos.Linux.Tests/bin/Release/net11.0/Custos.Linux.Tests.dll -class Custos.Linux.Tests.PanelTaskTestTests -failSkips
 
-      - name: Verify local panel grants, restore passwords, cancellation and administrator access
+      - name: Verify panel grants and CLI passwords for connections, cloud accounts and restores as root and nobody
         if: matrix.core
         working-directory: client
         run: |
@@ -250,6 +250,12 @@ jobs:
             dotnet Custos.Linux.Tests.dll -class Custos.Linux.Tests.WorkspaceAccessIpcTests -failSkips)
           sudo env "PATH=$PATH" "DOTNET_ROOT=${DOTNET_ROOT:-}" CUSTOS_WORKSPACE_ACCESS_LAB=1 \
             dotnet "$tests" -class Custos.Linux.Tests.WorkspaceAccessIpcTests -failSkips
+          (cd "$unprivileged" && sudo -u nobody env "HOME=$unprivileged/home" "PATH=$PATH" "DOTNET_ROOT=${DOTNET_ROOT:-}" CUSTOS_CONNECTION_CLI_LAB=user \
+            dotnet Custos.Linux.Tests.dll -class Custos.Linux.Tests.ConnectionCliTests -failSkips)
+          sudo env "PATH=$PATH" "DOTNET_ROOT=${DOTNET_ROOT:-}" CUSTOS_CONNECTION_CLI_LAB=1 \
+            dotnet "$tests" -class Custos.Linux.Tests.ConnectionCliTests -failSkips
+          sudo env "PATH=$PATH" "DOTNET_ROOT=${DOTNET_ROOT:-}" \
+            dotnet "$tests" -class Custos.Linux.Tests.PasswordSessionTests -failSkips
           unprivileged_test=Custos.Linux.Tests.RestoreCliTests.A_non_administrator_cannot_list_start_read_or_stop_a_restore
           (cd "$unprivileged" && sudo -u nobody env "HOME=$unprivileged/home" "PATH=$PATH" "DOTNET_ROOT=${DOTNET_ROOT:-}" \
             dotnet Custos.Linux.Tests.dll -method "$unprivileged_test" -failSkips)

@@ -287,6 +287,12 @@ static partial class LinuxStrings
     /// <summary>Approve the computer under Machines in the Control Panel so it can receive tasks.</summary>
     public static string CliConnectPending => Get(nameof(CliConnectPending));
 
+    /// <summary>sudo custos disconnect</summary>
+    public static string CliDisconnectHelp => Get(nameof(CliDisconnectHelp));
+
+    /// <summary>The Control Panel connection or settings changed while you were entering the password. Check the connection...</summary>
+    public static string CliPanelChanged => Get(nameof(CliPanelChanged));
+
     /// <summary>Disconnected from the Control Panel.</summary>
     public static string CliDisconnected => Get(nameof(CliDisconnected));
 

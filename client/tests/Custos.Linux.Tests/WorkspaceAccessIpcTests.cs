@@ -65,9 +65,12 @@ public sealed class WorkspaceAccessIpcTests
     }
 
     [Fact]
-    public async Task Only_a_local_administrator_can_replace_or_revoke_the_grant_seen_in_the_dialog()
+    public Task Only_a_local_administrator_can_replace_or_revoke_the_grant_seen_in_the_dialog() =>
+        WithAgentAsync(Environment.GetEnvironmentVariable("CUSTOS_WORKSPACE_ACCESS_LAB"), ExerciseAsync);
+
+    internal static async Task WithAgentAsync(string? role,
+        Func<ServiceClient, FakeMonitorServer, bool, CancellationToken, Task> exercise)
     {
-        string? role = Environment.GetEnvironmentVariable("CUSTOS_WORKSPACE_ACCESS_LAB");
         Assert.SkipUnless(role is "1" or "user", "Requires its own Linux service and socket.");
         Assert.False(TestPlace.Installed);
         Assert.Equal(TestPlace.Socket, PipeProtocol.UnixSocketPath);
@@ -76,9 +79,14 @@ public sealed class WorkspaceAccessIpcTests
         var config = new ConfigStore(DataFolders.Config, new KeyFileProtector());
         config.Load();
         config.SaveSettings(new AgentSettings { CheckUpdates = false, AllowAllUsersEdit = true, AllowRemoteEdit = true });
+        if (role == "user")
+        {
+            // An ordinary peer must be refused before the service considers a program password.
+            config.SetProgramPasswordHash(ProgramPassword.Hash(Guid.NewGuid().ToString("N")));
+        }
 
         using var limit = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
-        limit.CancelAfter(TimeSpan.FromMinutes(1));
+        limit.CancelAfter(TimeSpan.FromMinutes(3));
         var token = limit.Token;
         using var panel = new FakeMonitorServer { Status = "approved" };
         using var monitor = new MonitorClient(panel);
@@ -96,7 +104,7 @@ public sealed class WorkspaceAccessIpcTests
                 new HelloRequest { Protocol = PipeProtocol.Version, ClientVersion = CustosInfo.Version },
                 IpcJsonContext.Default.HelloRequest, IpcJsonContext.Default.HelloResult, token);
             Assert.Equal(role == "1", hello.IsAdmin);
-            await ExerciseAsync(client, panel, hello.IsAdmin, token);
+            await exercise(client, panel, hello.IsAdmin, token);
             if (hello.IsAdmin)
             {
                 var pending = agent.GetSnapshot().Settings;
@@ -218,7 +226,7 @@ public sealed class WorkspaceAccessIpcTests
         var staleChange = await Change(first);
         var staleOff = await Change();
         var other = await Change(second);
-        other.ExpectedWorkspaceChangeStamp = null; // Existing CLI.
+        other.ExpectedWorkspaceChangeStamp = null; // Older CLI.
         var replaced = await Apply(other, "folders");
         Assert.NotEqual(staleOff.ExpectedWorkspaceChangeStamp, replaced.WorkspaceChangeStamp);
         await Reject(staleChange, PipeProtocol.Errors.Conflict);
