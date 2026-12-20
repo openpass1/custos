@@ -133,7 +133,7 @@ internal static class Program
         File.Delete(cobian);
         if (!MenuWorks() | !EditorWorks() | !NewTaskWorks() | !SelectionWorks() | !ToolbarWorks(folder)
             | !OfflineAppearanceWorks() | !UpdateChannelWorks() | !JournalTimestampsIncludeDate()
-            | !MonitorIndicatorWorks() | !PathCheckCardWorks() | !ApplicationSelectionWorks(folder)
+            | !MonitorIndicatorWorks() | !PathCheckCardWorks() | !IdleAfterActivity() | !ApplicationSelectionWorks(folder)
             | !BackupControlsWork() | !SchedulingWorks() | !ConnectionFormCheck.Run(CaptureHelper) | !cobianWorks)
         {
             return 1;
@@ -179,6 +179,54 @@ internal static class Program
 
         Console.WriteLine("Journal rows retain their local dates across midnight in English and Russian.");
         return true;
+    }
+
+    private static bool IdleAfterActivity()
+    {
+        var window = App.CreateMainWindow(demo: true);
+        var vm = window.ViewModel;
+        try
+        {
+            window.Show();
+            vm.Start();
+            var snapshot = DemoData.Snapshot();
+            string id = snapshot.Current!.TaskId;
+            vm.SelectedTask = vm.Tasks.Single(row => row.TaskId == id);
+            vm.ShowCard = true;
+            vm.IsProgressTab = true;
+            Pump();
+            bool running = vm.Progress is { Active: true, Live: true } && vm.Card is { ShowProgress: true, Live: true };
+
+            vm.Snack("first");
+            vm.Snack("second");
+            bool replaced = vm.SnackVisible && vm.SnackText == "second";
+            vm.DismissSnack();
+            window.Hide();
+            snapshot.Current = null;
+            foreach (var task in snapshot.Tasks)
+            {
+                task.Enabled = false;
+            }
+
+            var state = snapshot.States.Single(item => item.TaskId == id);
+            state.SourceVolume = new SourceVolumeInfo(null, Checking: true);
+            snapshot.Version++;
+            vm.Monitor.SimulateSnapshot(snapshot);
+            bool measuring = vm.SelectedTask?.IsMeasuringVolume == true;
+            state.SourceVolume = new SourceVolumeInfo(444416);
+            snapshot.Version++;
+            vm.Monitor.SimulateSnapshot(snapshot);
+            window.Show();
+            Pump();
+            bool idle = !vm.SnackVisible && vm.Progress is { Active: false, Live: false } && vm.Card is { ShowProgress: false, Live: false }
+                && vm.Tasks.All(row => !row.IsRunning && !row.IsMeasuringVolume);
+            Console.WriteLine($"Hidden window: running={running}, notification replaced={replaced}, measuring={measuring}, idle on return={idle}.");
+            return running && replaced && measuring && idle;
+        }
+        finally
+        {
+            Close(window);
+        }
     }
 
     private static bool ApplicationSelectionWorks(string folder)

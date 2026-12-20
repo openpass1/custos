@@ -734,7 +734,7 @@ internal sealed partial class MainWindow : Window
         }
     }
 
-    private void OnSnackClose(object? sender, RoutedEventArgs e) => _vm.SnackVisible = false;
+    private void OnSnackClose(object? sender, RoutedEventArgs e) => _vm.DismissSnack();
 
     /// <summary>A request the service refused or could not answer: its words in the snackbar.</summary>
     private void ShowProblem(Exception ex) => _vm.Snack(ex.Message);

@@ -42,7 +42,6 @@ internal sealed class MainViewModel : Observable, IDisposable
     private string _userText = string.Empty;
     private string _emptyText = string.Empty;
     private string _snackText = string.Empty;
-    private bool _snackVisible;
     private readonly string? _knownTheme;
     private string _demoTheme = Themes.Auto;
     private string _colorChoice;
@@ -69,7 +68,7 @@ internal sealed class MainViewModel : Observable, IDisposable
         _monitor.LogReset += (_, _) => RebuildLog();
         _monitor.LogAdded += (_, e) => AddLog(e.Lines);
         _clock.Tick += (_, _) => Progress.Tick();
-        _snackTimer.Tick += (_, _) => SnackVisible = false;
+        _snackTimer.Tick += (_, _) => DismissSnack();
         VersionText = "CUSTOS " + Core.CustosInfo.Version;
         ShowStatus();
         ShowSnapshot();
@@ -344,7 +343,7 @@ internal sealed class MainViewModel : Observable, IDisposable
 
     public string SnackText { get => _snackText; private set => Set(ref _snackText, value); }
 
-    public bool SnackVisible { get => _snackVisible; set => Set(ref _snackVisible, value); }
+    public bool SnackVisible => _snackTimer.IsEnabled;
 
     /// <summary>The colour scheme of this user (Palettes.cs), picked in the «Настройки» menu and kept in ui.json.</summary>
     public string ColorChoice
@@ -486,9 +485,15 @@ internal sealed class MainViewModel : Observable, IDisposable
     public void Snack(string text)
     {
         SnackText = text;
-        SnackVisible = true;
         _snackTimer.Stop();
         _snackTimer.Start();
+        Changed(nameof(SnackVisible));
+    }
+
+    public void DismissSnack()
+    {
+        _snackTimer.Stop();
+        Changed(nameof(SnackVisible));
     }
 
     public void Dispose()
@@ -633,6 +638,7 @@ internal sealed class MainViewModel : Observable, IDisposable
             _clock.Stop();
             if (_card is not null)
             {
+                _card.Live = false;
                 _card.ShowProgress = false;
             }
         }
@@ -1027,6 +1033,7 @@ internal sealed class ProgressModel : Observable
         Active = run is not null;
         if (run is null)
         {
+            Live = false;
             return;
         }
 
