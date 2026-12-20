@@ -153,10 +153,17 @@ jobs:
           function Test-Idle($phase) {
             # ServiceCheck deleted both tasks. Catch sustained busy loops, ignoring a single transient spike.
             $samples = @(./client/tools/Measure-CustosIdle.ps1 -AsObject -Samples 3 -IntervalSeconds 5)
-            $samples | Format-Table ProcessName, Id, Sample, State, CpuOnePercent, TopId, TopKind | Out-Host
+            $samples | Format-Table ProcessName, Id, Sample, State, CpuOnePercent, TopId, TopKind, HasDwmRenderTimerLoop | Out-Host
             foreach ($target in @($p, $service)) {
               $rows = @($samples | Where-Object { $_.Id -eq $target.Id -and $_.State -eq 'ok' })
               if ($rows.Count -ne 3) { throw "Missing $phase CPU samples for $($target.ProcessName)" }
+              if ($target.Id -eq $p.Id) {
+                # This runner may not reproduce a driver-specific spin. Check the thread even when it is asleep.
+                if ($rows.HasDwmRenderTimerLoop -contains $true) { throw "DwmRenderTimerLoop present ($phase)" }
+                if (@($rows | Where-Object { $false -eq $_.HasDwmRenderTimerLoop }).Count -lt 2) {
+                  throw "Could not verify the Windows render timer ($phase)"
+                }
+              }
               $cpu = ($rows.CpuOnePercent | ForEach-Object { '{0:F2}' -f $_ }) -join ', '
               "| $phase | $($target.ProcessName) | $cpu |" >> $env:GITHUB_STEP_SUMMARY
               if (@($rows | Where-Object CpuOnePercent -ge 50).Count -ge 2) {

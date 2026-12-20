@@ -70,18 +70,20 @@ internal static class Program
         var wait = ThreadPool.RegisterWaitForSingleObject(activate, (_, _) => App.Activate(), null, Timeout.Infinite, executeOnlyOnce: false);
         try
         {
-            var builder = BuildAvaloniaApp();
+            // Both WinUIComposition and DirectComposition run a DwmRenderTimerLoop that can keep
+            // a core busy even after the last window is hidden. Use Avalonia's regular render timer
+            // on a redirected window surface, retaining ANGLE and its software fallback.
+            var options = new Win32PlatformOptions
+            {
+                CompositionMode = [Win32CompositionMode.RedirectionSurface],
+            };
             if (args.Contains("--software-rendering", StringComparer.OrdinalIgnoreCase))
             {
-                // Compare idle CPU without ANGLE or the Windows compositor timer for this session only.
-                builder.With(new Win32PlatformOptions
-                {
-                    RenderingMode = [Win32RenderingMode.Software],
-                    CompositionMode = [Win32CompositionMode.RedirectionSurface],
-                });
+                options.RenderingMode = [Win32RenderingMode.Software];
             }
 
-            return builder.StartWithClassicDesktopLifetime(args, Avalonia.Controls.ShutdownMode.OnExplicitShutdown);
+            return BuildAvaloniaApp().With(options)
+                .StartWithClassicDesktopLifetime(args, Avalonia.Controls.ShutdownMode.OnExplicitShutdown);
         }
         finally
         {
