@@ -485,6 +485,7 @@ internal static class Program
         CheckStop("next");
         restore.ShowStatus(new RestoreStatusResult { JobId = "next", Result = new RestoreResult { Status = RunStatuses.Aborted } });
         CheckStop(null);
+        CheckRestoreTarget(restore, start);
         restore.Close();
         Close(main);
 
@@ -496,6 +497,83 @@ internal static class Program
             {
                 Failures.Add("restore: the Stop button must target only the visible running job");
             }
+        }
+    }
+
+    private static void CheckRestoreTarget(RestoreWindow restore, Button start)
+    {
+        var local = new RestoreSetInfo { Location = "local", Header = new() { TaskName = "Local" } };
+        restore.ShowSets(new()
+        {
+            Sets =
+            [
+                local,
+                new() { Location = "ssh", Header = new() { TaskName = "SSH", SourceKind = SourceKinds.Ssh } },
+                new() { Location = "snapshot", Header = new() { TaskName = "Snapshot", SetName = "VPS", Remote = new() { SnapshotMount = "/srv" } } },
+            ],
+        });
+        Pump();
+        RadioButton Radio(string title) => restore.GetVisualDescendants().OfType<RadioButton>()
+            .Single(button => button.Content is TextBlock label && label.Text == title);
+        var original = Radio(Strings.RestoreToOriginal);
+        var folder = Radio(Strings.RestoreToFolder);
+        var target = restore.GetVisualDescendants().OfType<TextBox>().Single(box => box.PlaceholderText == "/Users/Shared/Restored");
+        var sets = restore.GetVisualDescendants().OfType<ListBox>().Single();
+        var note = restore.GetVisualDescendants().OfType<TextBlock>().Single(block => block.Text == Strings.RestoreRemoteNote);
+        for (int i = 1; i < 3; i++)
+        {
+            sets.SelectedIndex = 0;
+            original.IsChecked = true;
+            Pump();
+            if (!original.IsEnabled || original.IsChecked != true || target.IsEffectivelyEnabled || note.IsVisible)
+            {
+                Failures.Add("restore: the local set should allow restore to the original places");
+            }
+
+            sets.SelectedIndex = i;
+            Pump();
+            if (original.IsEnabled || original.IsChecked == true || folder.IsChecked != true || !target.IsEffectivelyEnabled
+                || !note.IsEffectivelyVisible || !start.IsEnabled)
+            {
+                Failures.Add("restore: SSH and snapshot sets must require a separate folder");
+            }
+        }
+
+        target.Text = "relative";
+        start.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Pump();
+        if (restore.OwnedWindows.Count != 0 || !restore.GetVisualDescendants().OfType<TextBlock>().Any(block => block.Text == Strings.RestoreChooseTarget))
+        {
+            Failures.Add("restore: a relative target cannot reach confirmation");
+        }
+
+        const string destination = "/Users/Shared/VPS";
+        target.Text = destination;
+        start.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Pump();
+        var question = restore.OwnedWindows.Single();
+        if (!question.GetVisualDescendants().OfType<TextBlock>().Any(block => block.Text == Strings.Format(Strings.RestoreConfirmFolder, "VPS", destination)))
+        {
+            Failures.Add("restore: confirmation must identify the snapshot and destination folder");
+        }
+        question.Close(false);
+        Pump();
+
+        sets.SelectedIndex = 0;
+        original.IsChecked = true;
+        local.Header.Remote = new() { SnapshotMethod = "lvm" };
+        start.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Pump();
+        if (original.IsEnabled || folder.IsChecked != true || restore.OwnedWindows.Count != 0)
+        {
+            Failures.Add("restore: the selected set must be checked again at start");
+        }
+
+        restore.GetVisualDescendants().OfType<TextBox>().Single(box => box.PasswordChar != '\0').Text = "changed";
+        Pump();
+        if (sets.ItemCount != 0 || start.IsEnabled || note.IsVisible || !original.IsEnabled)
+        {
+            Failures.Add("restore: changing the password must invalidate restore selection");
         }
     }
 

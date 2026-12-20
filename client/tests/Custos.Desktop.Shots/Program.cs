@@ -628,10 +628,69 @@ internal static class Program
         if (dialog is RestoreDialog restore)
         {
             CheckRestoreStop(restore);
+            CheckRestoreTarget(restore);
         }
 
         dialog.Close();
         Close(window);
+    }
+
+    private static void CheckRestoreTarget(RestoreDialog dialog)
+    {
+        var local = new RestoreSetInfo { Location = "local", Header = new() { SetName = "Local" } };
+        dialog.ShowSets(new()
+        {
+            Sets =
+            [
+                local,
+                new() { Location = "ssh", Header = new() { SetName = "SSH", SourceKind = SourceKinds.Ssh } },
+                new() { Location = "snapshot", Header = new() { SetName = "Snapshot", Remote = new() { SnapshotMount = "/srv" } } },
+            ],
+        });
+        var original = dialog.Items.OfType<RadioItem>().Single(item => item.Title == Strings.RestoreToOriginal);
+        var folder = dialog.Items.OfType<RadioItem>().Single(item => item.Title == Strings.RestoreToFolder);
+        var target = (TextItem)dialog.Items[dialog.Items.IndexOf(folder) + 1];
+        var start = dialog.GetVisualDescendants().OfType<Button>().Single(button => button.IsDefault);
+        bool RemoteNote() => dialog.Items.OfType<NoteItem>().Any(item => item.IsVisible && item.Text == Strings.RestoreRemoteNote);
+        foreach (var item in dialog.SetItems.Skip(1))
+        {
+            dialog.SetItems[0].On = true;
+            original.On = true;
+            if (!original.IsEnabled || !original.On || target.IsEnabled || RemoteNote())
+            {
+                throw new InvalidOperationException("The local set must allow restore to the original places.");
+            }
+
+            item.On = true;
+            if (original.IsEnabled || original.On || !folder.On || !target.IsEnabled || !RemoteNote())
+            {
+                throw new InvalidOperationException("SSH and snapshot sets must require a separate folder.");
+            }
+        }
+
+        target.Text = "relative";
+        start.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Pump();
+        if (target.Error != Strings.RestoreChooseTarget || dialog.OwnedWindows.Count != 0)
+        {
+            throw new InvalidOperationException("A relative target cannot reach restore confirmation.");
+        }
+
+        dialog.SetItems[0].On = true;
+        original.On = true;
+        local.Header.Remote = new() { SnapshotMethod = "lvm" };
+        start.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Pump();
+        if (original.IsEnabled || !folder.On || dialog.OwnedWindows.Count != 0)
+        {
+            throw new InvalidOperationException("Restore must recheck the selected set at start.");
+        }
+
+        dialog.Items.OfType<TextItem>().Single(item => item.Secret).Text = "changed";
+        if (dialog.SetItems.Count != 0 || start.IsEnabled || RemoteNote())
+        {
+            throw new InvalidOperationException("Changing the password must invalidate restore selection.");
+        }
     }
 
     private static void CheckRestoreStop(RestoreDialog dialog)

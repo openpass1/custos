@@ -30,7 +30,6 @@ internal sealed class RestoreDialog : FormDialog
     private readonly TextItem _password = new(L(Strings.RestorePassword), width: 360) { Secret = true };
     private readonly ButtonItem _search;
     private readonly NoteItem _found = new(string.Empty) { IsVisible = false };
-    private readonly RadioGroup _sets = new();
     private readonly List<RadioItem> _setItems = [];
     private readonly HeadingItem _whereHeading = new(Strings.RestoreWhereTo);
     private readonly RadioGroup _to = new();
@@ -141,8 +140,15 @@ internal sealed class RestoreDialog : FormDialog
     /// <summary>Starts the restore of the chosen set; the window stays open and shows how it goes.</summary>
     protected override async Task<bool> OkAsync()
     {
-        if (Chosen() is not { } set)
+        if (_running || _searching || Chosen() is not { } set)
         {
+            return false;
+        }
+
+        if (!_toFolder.On && RestoreEngine.IsRemote(set.Header))
+        {
+            UpdateControls();
+            ShowError(Messages.RestoreRemoteNeedsFolder);
             return false;
         }
 
@@ -177,7 +183,7 @@ internal sealed class RestoreDialog : FormDialog
         string question = target is null
             ? Strings.Format(existing == RestoreExisting.Skip ? Strings.RestoreConfirmOriginal : Strings.RestoreConfirmOriginalOverwrite, set.Header.SetName)
             : Strings.Format(Strings.RestoreConfirmFolder, set.Header.SetName, target);
-        if (!await Dialogs.Ask(this, question, Strings.RestoreStart, Strings.ButtonCancel))
+        if (!await Dialogs.Ask(this, question, Strings.RestoreStart, Strings.ButtonCancel) || Chosen() != set || _running || _searching)
         {
             return false;
         }
@@ -214,11 +220,12 @@ internal sealed class RestoreDialog : FormDialog
     {
         ClearSets();
         int at = Items.IndexOf(_found) + 1;
+        var choices = new RadioGroup();
         foreach (var set in result.Sets)
         {
             var header = set.Header;
             string size = set.Storage == "folder" ? Sizes.Format(header.SetBytes) : Sizes.Format(set.Bytes);
-            var item = new RadioItem(_sets,
+            var item = new RadioItem(choices,
                 Describe.Time(header.StartedAt) + " · " + Words.BackupType(header.BackupType) + " · " + header.SetName + StorageSuffix(set),
                 Strings.Format(DesktopStrings.RestoreSetHint, Describe.Number(header.SetFileCount), size, set.Where),
                 on: _setItems.Count == 0)
@@ -299,8 +306,8 @@ internal sealed class RestoreDialog : FormDialog
 
         // A copy of a Linux server goes into a folder only, as tars and dumps (CUSTOS-remote-pull.md 4.5).
         var set = Chosen();
-        bool remote = set?.Header.SourceKind == SourceKinds.Ssh;
-        if (remote && _toOriginal.On)
+        bool remote = set is not null && RestoreEngine.IsRemote(set.Header);
+        if (remote && !_toFolder.On)
         {
             _toFolder.Load();
         }
@@ -318,7 +325,7 @@ internal sealed class RestoreDialog : FormDialog
         _dumpsNote.IsVisible = dumps || remote;
         _dumps.IsVisible = dumps && _toOriginal.On;
         _dumps.IsEnabled = idle;
-        OkButton.IsEnabled = idle && set is not null;
+        AllowOk = idle && set is not null;
         _stop.IsVisible = StopRequest is not null;
         _progress.IsVisible = _goesOn.IsVisible = _running;
     }

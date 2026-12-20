@@ -1,5 +1,6 @@
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Controls.Templates;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Platform.Storage;
@@ -28,14 +29,16 @@ internal sealed class RestoreWindow : Window
     private readonly TextBlock _found = Ui.Note(string.Empty);
     private readonly RadioButton _toOriginal;
     private readonly RadioButton _toFolder;
+    private readonly TextBlock _remoteNote = Ui.Note(Strings.RestoreRemoteNote);
     private readonly TextBox _target = Ui.TextBox(null, "/Users/Shared/Restored", multiline: true);
+    private readonly TextBlock _targetError = Ui.Error();
     private readonly ComboBox _existing;
     private readonly TextBlock _state = new() { TextWrapping = TextWrapping.Wrap };
     private readonly ProgressLine _bar = new() { Height = 8, IsVisible = false };
     private readonly Button _start;
     private readonly Button _stop;
     private readonly DispatcherTimer _poll = new() { Interval = TimeSpan.FromSeconds(1) };
-    private List<RestoreSetInfo> _found_sets = [];
+    private int _sourceVersion;
     private bool _polling;
     private bool _starting;
     private string? _stopping;
@@ -73,8 +76,22 @@ internal sealed class RestoreWindow : Window
         _stop = Ui.Text(Strings.ToolStop, () => { });
         _stop.OnClick(StopAsync, ex => _state.Text = ex.Message);
         _stop.IsVisible = false;
-        _sets.SelectionChanged += (_, _) => UpdateStart();
+        // Avalonia can pass null when recycling a row after the list is cleared.
+        _sets.ItemTemplate = new FuncDataTemplate<RestoreSetInfo>((set, _) => set is null ? null : new TextBlock { Text = Describe(set) });
+        _sets.SelectionChanged += (_, _) => UpdateSelection();
+        _byTask.IsCheckedChanged += (_, _) => ClearSets();
+        _task.SelectionChanged += (_, _) => ClearSets();
+        _folder.TextChanging += (_, _) => ClearSets();
+        _password.TextChanging += (_, _) => ClearSets();
         _folder.Width = _target.Width = 420;
+        var targetRow = Ui.Horizontal(_target, browseTarget);
+        _target.TextChanging += (_, _) => Ui.Show(_targetError, null);
+        _toFolder.IsCheckedChanged += (_, _) =>
+        {
+            targetRow.IsEnabled = _toFolder.IsChecked == true;
+            Ui.Show(_targetError, null);
+        };
+        UpdateSelection();
 
         var body = Ui.Page(
             Ui.Title(Strings.RestoreTitle),
@@ -89,7 +106,9 @@ internal sealed class RestoreWindow : Window
             Ui.Heading(Strings.RestoreWhereTo),
             _toOriginal,
             _toFolder,
-            Ui.Horizontal(_target, browseTarget),
+            targetRow,
+            _targetError,
+            _remoteNote,
             Ui.Row(Strings.RestoreExisting, _existing, labelWidth: 220),
             _bar,
             _state);
@@ -141,21 +160,55 @@ internal sealed class RestoreWindow : Window
     private async Task SearchAsync(Button search)
     {
         search.IsEnabled = false;
+        ClearSets();
+        int version = _sourceVersion;
         _found.Text = Strings.RestoreSearching;
-        _sets.ItemsSource = null;
         try
         {
             var result = await _monitor.RequestAsync(PipeProtocol.Methods.RestoreList, Source(new RestoreListRequest()),
                 IpcJsonContext.Default.RestoreListRequest, IpcJsonContext.Default.RestoreListResult, TimeSpan.FromMinutes(5));
-            _found_sets = result.Sets;
-            _sets.ItemsSource = result.Sets.Select(Describe).ToList();
-            string text = result.Sets.Count == 0 ? Strings.RestoreNothingFound : Strings.Format(Strings.RestoreFound, result.Sets.Count);
-            _found.Text = result.Problems.Count == 0 ? text : text + "\n" + string.Join("\n", result.Problems);
+            // A slow search must not repopulate the list for a different source or password.
+            if (version == _sourceVersion)
+            {
+                ShowSets(result);
+            }
         }
         finally
         {
             search.IsEnabled = true;
         }
+    }
+
+    private void ClearSets()
+    {
+        _sourceVersion++;
+        _sets.SelectedIndex = -1;
+        _sets.ItemsSource = null;
+        _found.Text = string.Empty;
+        UpdateSelection();
+    }
+
+    internal void ShowSets(RestoreListResult result)
+    {
+        _sets.SelectedIndex = -1;
+        _sets.ItemsSource = result.Sets;
+        string text = result.Sets.Count == 0 ? Strings.RestoreNothingFound : Strings.Format(Strings.RestoreFound, result.Sets.Count);
+        _found.Text = result.Problems.Count == 0 ? text : text + "\n" + string.Join("\n", result.Problems);
+        UpdateSelection();
+    }
+
+    private void UpdateSelection()
+    {
+        bool remote = _sets.SelectedItem is RestoreSetInfo set && RestoreEngine.IsRemote(set.Header);
+        if (remote)
+        {
+            _toFolder.IsChecked = true;
+        }
+
+        _toOriginal.IsEnabled = !remote;
+        _remoteNote.IsVisible = remote;
+        Ui.Show(_targetError, null);
+        UpdateStart();
     }
 
     private static string Describe(RestoreSetInfo set)
@@ -168,17 +221,22 @@ internal sealed class RestoreWindow : Window
 
     private async Task StartAsync()
     {
-        int index = _sets.SelectedIndex;
-        if (!_start.IsEnabled || index < 0 || index >= _found_sets.Count)
+        if (!_start.IsEnabled || _sets.SelectedItem is not RestoreSetInfo set)
         {
             return;
         }
 
-        var set = _found_sets[index];
         string? target = _toFolder.IsChecked == true ? ReadFolder(_target) : null;
-        if (target is { Length: 0 })
+        if (target is null && RestoreEngine.IsRemote(set.Header))
         {
-            _state.Text = Strings.RestoreChooseTarget;
+            UpdateSelection();
+            Ui.Show(_targetError, Core.Messages.RestoreRemoteNeedsFolder);
+            return;
+        }
+
+        if (target is not null && (!Path.IsPathFullyQualified(target) || target.Contains('\0', StringComparison.Ordinal)))
+        {
+            Ui.Show(_targetError, Strings.RestoreChooseTarget);
             return;
         }
 
@@ -186,7 +244,7 @@ internal sealed class RestoreWindow : Window
         string question = target is null
             ? Strings.Format(existing == RestoreExisting.Skip ? Strings.RestoreConfirmOriginal : Strings.RestoreConfirmOriginalOverwrite, set.Header.SetName)
             : Strings.Format(Strings.RestoreConfirmFolder, set.Header.SetName, target);
-        if (!await Dialogs.Ask(this, question, Strings.RestoreStart))
+        if (!await Dialogs.Ask(this, question, Strings.RestoreStart) || _sets.SelectedItem != set || !_start.IsEnabled)
         {
             return;
         }
@@ -215,7 +273,7 @@ internal sealed class RestoreWindow : Window
         }
     }
 
-    private void UpdateStart() => _start.IsEnabled = !_starting && !_polling && !_poll.IsEnabled && _sets.SelectedIndex >= 0;
+    private void UpdateStart() => _start.IsEnabled = !_starting && !_polling && !_poll.IsEnabled && _sets.SelectedItem is RestoreSetInfo;
 
     private async Task StopAsync()
     {

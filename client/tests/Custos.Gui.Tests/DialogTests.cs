@@ -690,8 +690,10 @@ public sealed class DialogTests
         Assert.False(note.Visible);
     });
 
-    [Fact]
-    public void The_restore_window_puts_a_copy_of_a_linux_server_into_a_folder() => Sta.Run("ru-RU", () =>
+    [Theory]
+    [InlineData("ru-RU", false)]
+    [InlineData("en-US", true)]
+    public void The_restore_window_puts_a_copy_of_a_linux_server_into_a_folder(string culture, bool missingKind) => Sta.Run(culture, () =>
     {
         using var monitor = Samples.Monitor();
         using var form = new RestoreForm(monitor, Samples.OfficeId);
@@ -702,7 +704,8 @@ public sealed class DialogTests
             SetName = "Web 1",
             BackupType = BackupTypes.Full,
             StartedAt = new DateTimeOffset(2026, 11, 2, 18, 0, 0, TimeSpan.Zero),
-            SourceKind = SourceKinds.Ssh,
+            SourceKind = missingKind ? null : SourceKinds.Ssh,
+            Remote = missingKind ? new() { SnapshotMount = "/srv" } : null,
         };
 
         form.ShowSets(new Custos.Core.Ipc.RestoreListResult
@@ -717,6 +720,12 @@ public sealed class DialogTests
         Assert.True(Sta.Find<RadioButton>(form).Single(r => r.Text == Strings.RestoreToFolder).Checked);
         Assert.True(Sta.Find<Label>(form).Single(l => l.Text == Strings.RestoreRemoteNote).Visible);
         Assert.False(Sta.Find<Label>(form).Single(l => l.Text == Strings.RestoreDumpsFolder).Visible);
+
+        Sta.Find<RadioButton>(form).Single(r => r.Text == Strings.RestoreByFolder).Checked = true;
+        Sta.Pump();
+        Assert.Empty(form.SetList.Items);
+        Assert.True(original.Enabled);
+        Assert.False(Sta.Find<Button>(form).Single(b => b.Text == Strings.RestoreStart).Enabled);
     });
 
     [Theory]
