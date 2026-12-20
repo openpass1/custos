@@ -54,6 +54,8 @@ else
         https://codeload.github.com/WordPress/WordPress/tar.gz/refs/tags/6.8.3 -o "$stage/wordpress.tar.gz"
     echo "0fc5c8f7f95282f4df30b1688468f35332bd806a4791e2e34343b98baa492478  $stage/wordpress.tar.gz" | sha256sum --check
     seed+=(-v "$stage/wordpress.tar.gz:/wordpress.tar.gz:ro")
+    # The restore test runs the CLI apphost in the same isolated container as the agent.
+    options+=(-e DOTNET_ROOT=/dotnet)
 fi
 chmod -R a+rX "$stage"
 image=custos-application-lab-$target

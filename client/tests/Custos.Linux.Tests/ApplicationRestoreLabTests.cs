@@ -32,6 +32,7 @@ public sealed partial class ApplicationRestoreLabTests
         Assert.SkipWhen(string.IsNullOrEmpty(phase), "Run tools/ci-application-restore.sh in CI.");
         Assert.True(phase is "backup" or "restore");
         Assert.False(TestPlace.IsRoot);
+        Assert.False(TestPlace.Installed);
         bool external = Environment.GetEnvironmentVariable("CUSTOS_SIGNED_PROFILE") == "1";
         string site = external ? SignedSite : "wordpress";
         Assert.Null(ProfileCatalog.Resolve(SignedSite));
@@ -49,8 +50,7 @@ public sealed partial class ApplicationRestoreLabTests
         }
         else
         {
-            Restore(site, "shop", ["site"], platform, token);
-            Restore("dovecot", "mail", ["config", "mail"], platform, token);
+            await RestoreThroughCli(site, platform, token);
             DetectSiteAndMail(token);
         }
         File.WriteAllText($"{Lab}/{phase}.passed", phase);
@@ -529,7 +529,17 @@ public sealed partial class ApplicationRestoreLabTests
     internal static void RestoreInto(string kind, string database, string target, string output,
         LinuxBackupPlatform platform, CancellationToken token)
     {
+        var copy = RestoreVerified(kind, database, target, platform, token);
+        File.Move(Path.Combine(target, copy.DumpFile), Path.Combine(output, database + ".sql"));
+    }
+
+    private sealed record VerifiedRestore(string Kind, string Database, string Target, SetManifestHeader Header, string DumpFile);
+
+    private static VerifiedRestore RestoreVerified(string kind, string database, string target,
+        LinuxBackupPlatform platform, CancellationToken token)
+    {
         var receipt = File.ReadAllLines($"/receipts/{kind}.receipt");
+        Assert.Equal(3, receipt.Length);
         var sets = SetCatalog.Scan($"/sets/{kind}", receipt[0]);
         var set = Assert.Single(sets);
         Assert.Equal("verified", ApplicationSetCheck.Check(set.Location, receipt[0],
@@ -539,13 +549,25 @@ public sealed partial class ApplicationRestoreLabTests
         {
             Sets = sets, Set = set, TargetFolder = target, Access = new ArchiveAccess(platform.Archives, null),
         }, token);
-        Assert.True(restore.Status == RunStatuses.Success, restore.ErrorMessage);
+        CheckRestoreTotals(set.Header, restore);
 
         // The worker imports only this dump. Server accounts are provisioned independently.
         var dump = Assert.Single(set.Header.Databases, d => !d.IsUsers);
         Assert.Equal(database, dump.Name);
         Assert.True(dump.Ok);
-        File.Move(Path.Combine(target, dump.File!), Path.Combine(output, database + ".sql"));
+        Assert.NotNull(dump.File);
+        return new VerifiedRestore(kind, database, target, set.Header, dump.File);
+    }
+
+    // Logical application sets contain all files and both database dumps. A generated README is not part of the set.
+    private static void CheckRestoreTotals(SetManifestHeader header, RestoreResult result)
+    {
+        Assert.Equal(RunStatuses.Success, result.Status);
+        Assert.Equal(0, result.FilesFailed);
+        Assert.Equal(0, result.FilesSkipped);
+        Assert.Equal(0, result.Warnings);
+        Assert.Equal(header.FileCount, result.FilesRestored);
+        Assert.Equal(header.SetBytes, result.Bytes);
     }
 
     private sealed class Log : IRunLog

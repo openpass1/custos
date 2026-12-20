@@ -50,7 +50,7 @@ def serve(command, port):
 
 def sql(script):
     subprocess.run(["mariadb", "--no-defaults", "--protocol=SOCKET", "--socket=/tmp/fixture/db.sock",
-                    "--user=lab"], input=script.encode(), check=True)
+                    "--user=lab"], input=script.encode(), stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=True)
 
 
 def initialize():
@@ -194,8 +194,8 @@ def exercise(token, create):
 
 
 def custos(phase):
-    subprocess.run(["/dotnet/dotnet", "/tests/Custos.Linux.Tests.dll", "-noColor",
-                    "-class", "Custos.Linux.Tests.ApplicationRestoreLabTests"],
+    subprocess.run(["/dotnet/dotnet", "/tests/Custos.Linux.Tests.dll", "-noColor", "-failSkips",
+                    "-method", "Custos.Linux.Tests.ApplicationRestoreLabTests.Transfer_wordpress_and_dovecot_between_disposable_servers"],
                    env={**os.environ, "CUSTOS_APPLICATION_LAB": phase}, check=True)
     # A missing or skipped test must never produce a green run.
     if not (LAB / f"{phase}.passed").is_file():
@@ -244,6 +244,7 @@ def main():
         else:
             token = (RECEIPTS / "marker").read_text()
             custos(phase)
+            print("PASS fresh CLI restore matched both verified sets and refused cross-folder run IDs", flush=True)
             # Only import application data. This socket account cannot create users or change global grants.
             sql("""
             CREATE USER 'loader'@'localhost';
@@ -252,8 +253,10 @@ def main():
             """)
             for database in ("shop", "mail"):
                 with (LAB / f"{database}.sql").open("rb") as dump:
+                    # A failed import can echo application SQL and credentials into the job log.
                     subprocess.run(["mariadb", "--no-defaults", "--protocol=SOCKET", "--binary-mode",
-                                    "--socket=/tmp/fixture/db.sock", "--user=loader", database], stdin=dump, check=True)
+                                    "--socket=/tmp/fixture/db.sock", "--user=loader", database],
+                                   stdin=dump, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=True)
             exercise(token, False)
             if os.environ.get("CUSTOS_SIGNED_PROFILE") == "1":
                 print("PASS signed WordPress profile restored on a clean server without the profile", flush=True)
