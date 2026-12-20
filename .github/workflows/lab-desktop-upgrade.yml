@@ -1,0 +1,83 @@
+name: Linux Desktop package upgrades
+
+on:
+  workflow_call:
+    inputs:
+      version:
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  desktop:
+    name: ${{ matrix.platform }} · ${{ matrix.arch }} · 1.7.4 to ${{ inputs.version }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        # Official release digests pinned from docs/download-catalog.json at abc7456.
+        include:
+          - platform: Ubuntu DEB with systemd
+            runner: ubuntu-24.04
+            arch: x64
+            package: custos-desktop_1.7.4_amd64.deb
+            sha: 9d21a5ca9be8fb9783e2af9fc2d63d3246f477e42615352c28c47dc474da1027
+          - platform: Ubuntu DEB with systemd
+            runner: ubuntu-24.04-arm
+            arch: arm64
+            package: custos-desktop_1.7.4_arm64.deb
+            sha: ee0e540c44b637652717ea76de12edf52e039d9fa4272115c828e1e4f66bb6ca
+          - platform: Fedora 45 RPM with manual agent start
+            runner: ubuntu-24.04
+            arch: x64
+            package: custos-desktop-1.7.4-1.x86_64.rpm
+            sha: 6aa842354c4c9dc974d9bff6c4a748edbaa48f85ceca08341bcd34e911578ebe
+          - platform: Fedora 45 RPM with manual agent start
+            runner: ubuntu-24.04-arm
+            arch: arm64
+            package: custos-desktop-1.7.4-1.aarch64.rpm
+            sha: e68cf66909ba8e18bba14cdc3ab24357a01bde2ea5cf8b1deafcc66e92090b77
+    env:
+      SOURCE_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+      VERSION: ${{ inputs.version }}
+      STABLE: ${{ matrix.package }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ env.SOURCE_SHA }}
+          persist-credentials: false
+      - uses: actions/download-artifact@v7
+        with:
+          name: lab-desktop-${{ matrix.arch }}
+          path: packages
+
+      - name: Verify the lab build, published package and original Bash Helper
+        working-directory: packages
+        env:
+          STABLE_SHA: ${{ matrix.sha }}
+        run: |
+          set -euo pipefail
+          [[ "$VERSION" =~ ^1\.99\.[0-9]+$ ]]
+          sha256sum --strict -c SHA256SUMS.txt
+          test "$(cat COMMIT.txt)" = "$SOURCE_SHA"
+          grep -Fq "  ./${STABLE/1.7.4/$VERSION}" SHA256SUMS.txt
+          curl --proto '=https' -fsSL --retry 3 -o "$STABLE" \
+            "https://github.com/openpass1/custos/releases/download/client-v1.7.4/$STABLE"
+          echo "$STABLE_SHA  $STABLE" | sha256sum --strict -c
+          curl --proto '=https' -fsSL --retry 3 -o custos-helper \
+            https://raw.githubusercontent.com/openpass1/custos/abc7456dc6e5faed2961a824857302dc671f2ae8/helper/custos-helper
+          echo 'e73ac278c991f9b459e52d5defb74fcacf91e87ed785a480258a52f9fed42905  custos-helper' | sha256sum --strict -c
+
+      - name: Install, back up, upgrade and restore both revisions
+        run: |
+          set -euo pipefail
+          if [[ "$STABLE" == *.deb ]]; then
+            sudo apt-get update -qq
+            sudo bash .github/scripts/lab-desktop-upgrade.sh "$PWD/packages" "$STABLE" "$VERSION"
+          else
+            docker run --init --rm -v "$PWD/packages:/packages:ro" -v "$PWD/.github/scripts:/lab:ro" \
+              fedora:45 bash /lab/lab-desktop-upgrade.sh /packages "$STABLE" "$VERSION"
+          fi

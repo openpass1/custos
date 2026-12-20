@@ -179,6 +179,62 @@ jobs:
           }
           Write-Host 'The active agent identity and the encrypted key file were preserved.'
 
+  windows-legacy:
+    name: Windows Legacy 1.1.4 · register with the lab Control Panel
+    runs-on: windows-2022
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ env.SOURCE_SHA }}
+          persist-credentials: false
+          # Install the panel from the same package as the Linux lab.
+          sparse-checkout: |
+            .github/scripts
+            packaging/windows-monitor
+      - uses: actions/download-artifact@v7
+        with:
+          name: lab-control-panel
+          path: panel
+      - name: Verify the panel and pin the official x86 installer
+        shell: bash
+        run: |
+          (cd panel && sha256sum --strict -c SHA256SUMS.txt && test "$(cat COMMIT.txt)" = "$SOURCE_SHA")
+          # Pinned from docs/download-catalog.json at abc7456.
+          curl --proto '=https' --proto-redir '=https' -fsSL --retry 3 -o legacy.exe \
+            https://github.com/openpass1/custos/releases/download/client-legacy-v1.1.4/CUSTOS-Legacy-Setup-1.1.4.exe
+          echo 'd1c1144d2c38c9d5d8fb305dcffcf72159db1d71eaaddaf99a55b81f6c02399d  legacy.exe' | sha256sum --strict -c
+      - name: Build and install the panel on loopback and connect the Legacy service
+        shell: pwsh
+        run: |
+          Expand-Archive -LiteralPath panel/custos-server.zip -DestinationPath .
+          & "$PWD/packaging/windows-monitor/build.ps1" -Output dist
+          function Install-LabPackage($file) {
+            $result = Start-Process $file -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART' -Wait -PassThru
+            if ($result.ExitCode -ne 0) { throw "Setup failed for $file with code $($result.ExitCode)." }
+          }
+          if (Get-Service CustosService -ErrorAction SilentlyContinue) { throw 'Expected a clean Windows runner.' }
+          Install-LabPackage "$PWD/legacy.exe"
+          (Get-Service CustosService).WaitForStatus('Running', [TimeSpan]::FromSeconds(60))
+          $service = [IO.File]::ReadAllBytes("${env:ProgramFiles(x86)}/CUSTOS/CustosService.exe")
+          if ([BitConverter]::ToUInt16($service, [BitConverter]::ToInt32($service, 0x3C) + 4) -ne 0x014C) {
+            throw 'The installed Legacy service must be x86.'
+          }
+          $env:CUSTOS_ADMIN_PASSWORD = [guid]::NewGuid().ToString()
+          Install-LabPackage "$PWD/dist/CUSTOS-Monitor-Setup-$env:VERSION-x64.exe"
+          $env:CUSTOS_ADMIN_PASSWORD = $null
+          $panel = "$env:ProgramFiles/CUSTOS Monitor"
+          $env:PHPRC = "$panel/php/php.ini"
+          $env:OPENSSL_CONF = "$panel/php/extras/ssl/openssl.cnf"
+          $connection = & "$panel/php/php.exe" packaging/windows-monitor/smoke-check.php "$panel/site" connection
+          if ($LASTEXITCODE -ne 0 -or !$connection) { throw 'Could not obtain the local connection string.' }
+          $url, $code = $connection -split '#', 2
+          if ($url -ne 'http://127.0.0.1:8088' -or !$code) { throw 'Expected a loopback-only panel.' }
+          Stop-Service CustosService
+          @{server_url=$url; registration_code=$code} | ConvertTo-Json | Set-Content "$env:ProgramData/CUSTOS/config/server-setup.json"
+          Start-Service CustosService
+          & "$panel/php/php.exe" .github/scripts/lab-windows-legacy.php "$panel/site"
+
   macos:
     runs-on: macos-15
     timeout-minutes: 45
@@ -219,6 +275,94 @@ jobs:
           test "$(lipo "$app/Contents/MacOS/Custos" -archs)" = "$(uname -m)"
           for _ in {1..60}; do test -S /var/run/custos.sock && break; sleep 1; done
           test -S /var/run/custos.sock
+
+  mac-upgrade:
+    name: macOS · upgrade 1.7.4 and restore a backup (${{ matrix.runner }})
+    needs: macos
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [macos-15, macos-15-intel]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 15
+    steps:
+      - *checkout
+      - uses: actions/download-artifact@v7
+        with:
+          name: lab-macos
+      - name: Verify the lab package and the pinned official installer
+        run: |
+          shasum -a 256 -c SHA256SUMS.txt
+          test "$(cat COMMIT.txt)" = "$SOURCE_SHA"
+          # Pinned from docs/download-catalog.json at abc7456.
+          curl --proto '=https' --proto-redir '=https' -fsSL --retry 3 -o Custos-1.7.4.pkg \
+            https://github.com/openpass1/custos/releases/download/client-v1.7.4/Custos-1.7.4.pkg
+          echo '34485b3b80674205635bbd07229fdd91ce6a09f79ddb4ddad4fd2d2af0eb4a41  Custos-1.7.4.pkg' | shasum -a 256 -c -
+      - name: Upgrade through Installer and verify the identity, task, history and original ZIP
+        run: |
+          sudo python3 -I - "$VERSION" <<'PY'
+          import hashlib, runpy, subprocess, sys, tempfile, time
+          from pathlib import Path
+
+          # Both platforms expose the same local service protocol over a Unix socket.
+          lab = runpy.run_path('.github/scripts/lab-linux-upgrade.py')
+          key = Path('/Library/Application Support/CUSTOS/config/agent.key')
+          app = Path('/Applications/Custos.app')
+
+          def install(version):
+              subprocess.run(['/usr/sbin/installer', '-pkg', f'Custos-{version}.pkg', '-target', '/'], check=True)
+              subprocess.run(['codesign', '--verify', '--strict', app], check=True)
+              deadline = time.monotonic() + 60
+              while True:
+                  try:
+                      agent = lab['Agent']('/var/run/custos.sock', version)
+                      break
+                  except (FileNotFoundError, ConnectionRefusedError):
+                      if time.monotonic() > deadline:
+                          raise
+                      time.sleep(1)
+              snapshot = agent.call('agent.snapshot')
+              fingerprint = snapshot['server']['agent_fingerprint']
+              assert fingerprint and key.stat().st_size
+              return agent, snapshot, (fingerprint, hashlib.sha256(key.read_bytes()).digest())
+
+          assert not key.exists() and not app.exists()
+          with tempfile.TemporaryDirectory(dir='/private/var/tmp') as directory:
+              root = Path(directory)
+              src, dest = root / 'source', root / 'copies'
+              src.mkdir()
+              dest.mkdir()
+              sample = bytes(range(256))
+              (src / 'original.bin').write_bytes(sample)
+              agent, snapshot, before = install('1.7.4')
+              assert not snapshot['tasks']
+              task = agent.call('tasks.save', task={
+                  'name': 'macOS upgrade', 'backup_type': 'full', 'schedule': {'type': 'manual'},
+                  'sources': [{'kind': 'folder', 'path': str(src)}], 'filters': {'include': ['*.bin']},
+                  'destinations': [{'kind': 'local', 'path': str(dest)}],
+                  'archive': {'format': 'zip'}, 'vss': {'enabled': False},
+              })['task']
+              original = lab['identity'](agent.backup(task['id']))
+              agent.reader.close()
+              agent.socket.close()
+              (src / 'original.bin').write_bytes(b'changed after backup')
+              agent, snapshot, after = install(sys.argv[1])
+              assert before == after, 'The agent key changed on upgrade'
+              assert original == lab['identity'](snapshot), 'Task or history changed on upgrade'
+              copies = agent.call('restore.list', task_id=task['id'])
+              assert not copies['problems']
+              copy, = copies['sets']
+              assert copy['storage'] == 'zip' and copy['header']['run_id'] == original['run']
+              restored = root / 'restored'
+              restored.mkdir()
+              assert agent.call('restore.start', task_id=task['id'], location=copy['location'], where=copy['where'],
+                                set_run_id=original['run'], target_folder=str(restored))['ok']
+              result = agent.wait('restore.status', lambda s: not s['running'] and s.get('result'))['result']
+              assert result['status'] == 'success'
+              recovered, = restored.rglob('original.bin')
+              assert recovered.read_bytes() == sample and (src / 'original.bin').read_bytes() == b'changed after backup'
+              print('macOS upgrade preserved the identity, task and run. Restored the original bytes to a new folder.')
+          PY
 
   linux:
     strategy:

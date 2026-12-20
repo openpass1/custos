@@ -1,0 +1,44 @@
+name: Test private restore and ZIP pickup
+
+on:
+  workflow_call:
+    inputs:
+      version:
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  pickup:
+    name: Linux x64 · restore privately, grant one pickup and revoke the next
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      VERSION: ${{ inputs.version }}
+      SOURCE_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ env.SOURCE_SHA }}
+          persist-credentials: false
+      - uses: actions/download-artifact@v7
+        with:
+          name: lab-control-panel
+          path: panel
+      - uses: actions/download-artifact@v7
+        with:
+          name: lab-linux
+          path: agent
+      - name: Test the packaged agent and panel together in a fresh HTTPS installation
+        run: |
+          set -euo pipefail
+          for package in panel agent; do
+            (cd "$package" && sha256sum --strict -c SHA256SUMS.txt && test "$(cat COMMIT.txt)" = "$SOURCE_SHA")
+          done
+          shellcheck .github/scripts/lab-pickup.sh
+          mkdir packages
+          mv panel/custos-server.zip agent/custos-linux-x64.tar.gz packages/
+          docker run --init --rm -v "$PWD/packages:/packages:ro" -v "$PWD/.github/scripts:/lab:ro" \
+            debian:13 bash /lab/lab-pickup.sh "$VERSION"

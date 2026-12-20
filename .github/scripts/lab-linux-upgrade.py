@@ -113,12 +113,20 @@ def main(phase, version, directory):
         assert len(list(dest.rglob("*.zip"))) == 1
         print("Created the original filtered ZIP on", version)
         return
-    if phase == "upgrade":
+    if phase in ("upgrade", "rollback"):
         saved = json.loads(state.read_text())
         original = identity(snapshot)
         assert original == saved["identity"], "Task, destinations or last run changed during upgrade"
         assert keys() == saved["keys"], "Local keys changed during upgrade"
         task_id = original["task"]["id"]
+        if phase == "rollback":
+            found = agent.call("restore.list", task_id=task_id)
+            assert not found["problems"]
+            copy, = found["sets"]
+            assert copy["header"]["run_id"] == original["run"]
+            restore(agent, root / "after-rollback", {"task_id": task_id}, copy, 1)
+            print("Original service restored the first copy after automatic rollback")
+            return
         for name, data in files(2).items():
             (src / name).write_bytes(data)
         agent.backup(task_id, original["run"])
