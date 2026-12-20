@@ -8,6 +8,8 @@ on:
   push:
     branches: [main]
     paths:
+      - 'client/Directory.Packages.props'
+      - 'client/tools/Measure-CustosIdle.ps1'
       - 'client/src/Custos.Desktop/**'
       - 'client/src/Custos.Windows/**'
       - 'client/tests/Custos.Desktop.Shots/**'
@@ -19,6 +21,8 @@ on:
       - '.github/workflows/desktop.yml'
   pull_request:
     paths:
+      - 'client/Directory.Packages.props'
+      - 'client/tools/Measure-CustosIdle.ps1'
       - 'client/src/Custos.Desktop/**'
       - 'client/src/Custos.Windows/**'
       - 'client/tests/Custos.Desktop.Shots/**'
@@ -143,10 +147,26 @@ jobs:
           CUSTOS_REQUIRE_VSS: '1'
         run: dotnet run -c Release --project tests/Custos.Desktop.Shots -- --service "$env:GITHUB_WORKSPACE\shots"
 
-      - name: Start Custos.exe with the service, measure the memory, take a picture of the screen
+      - name: Check idle CPU with the window open and in the tray, measure memory and capture the screen
         shell: pwsh
         run: |
+          function Test-Idle($phase) {
+            # ServiceCheck deleted both tasks. Catch sustained busy loops, ignoring a single transient spike.
+            $samples = @(./client/tools/Measure-CustosIdle.ps1 -AsObject -Samples 3 -IntervalSeconds 5)
+            $samples | Format-Table ProcessName, Id, Sample, State, CpuOnePercent, TopId, TopKind | Out-Host
+            foreach ($target in @($p, $service)) {
+              $rows = @($samples | Where-Object { $_.Id -eq $target.Id -and $_.State -eq 'ok' })
+              if ($rows.Count -ne 3) { throw "Missing $phase CPU samples for $($target.ProcessName)" }
+              $cpu = ($rows.CpuOnePercent | ForEach-Object { '{0:F2}' -f $_ }) -join ', '
+              "| $phase | $($target.ProcessName) | $cpu |" >> $env:GITHUB_STEP_SUMMARY
+              if (@($rows | Where-Object CpuOnePercent -ge 50).Count -ge 2) {
+                throw "$($target.ProcessName) used at least half a core while idle ($phase): $cpu"
+              }
+            }
+          }
+
           $exe = Join-Path $PWD 'custos-window\Custos.exe'
+          $service = Get-Process CustosService
           $p = Start-Process -FilePath $exe -PassThru
           Start-Sleep -Seconds 20
           $p.Refresh()
@@ -163,14 +183,30 @@ jobs:
           New-Item -ItemType Directory -Force -Path shots | Out-Null
           $bitmap.Save((Join-Path $PWD 'shots\windows-screen.png'), [System.Drawing.Imaging.ImageFormat]::Png)
 
+          "| Окно | Процесс | % одного логического ядра, три замера по 5 с |" >> $env:GITHUB_STEP_SUMMARY
+          "|---|---|---|" >> $env:GITHUB_STEP_SUMMARY
+          if ($p.MainWindowHandle -eq [IntPtr]::Zero) { throw 'Custos.exe did not open its main window.' }
+          Test-Idle 'Visible'
+          if (!$p.CloseMainWindow()) { throw 'Could not close the window to the tray.' }
+          Start-Sleep -Seconds 5
+          $p.Refresh()
+          if ($p.HasExited -or $p.MainWindowHandle -ne [IntPtr]::Zero) { throw 'Custos.exe did not stay in the tray.' }
+          Test-Idle 'Tray'
+
           # A second start only brings the first one up and quits.
           $second = Start-Process -FilePath $exe -PassThru
           if (-not $second.WaitForExit(15000)) { throw 'A second Custos.exe did not quit.' }
+          for ($i = 0; $i -lt 10 -and $p.MainWindowHandle -eq [IntPtr]::Zero; $i++) {
+            Start-Sleep -Seconds 1
+            $p.Refresh()
+          }
+          if ($p.HasExited -or $p.MainWindowHandle -eq [IntPtr]::Zero) { throw 'The first Custos.exe did not reopen its window.' }
           Stop-Process -Id $p.Id -Force
 
           $os = (Get-CimInstance Win32_OperatingSystem).Caption
           Write-Host "::notice title=Memory after 20 s::working set $ws MB, private $private MB, peak working set $peak MB ($os)"
           @"
+
           ### Запуск на Windows со службой CUSTOS (без видеокарты)
 
           $os, экран $($bounds.Width)×$($bounds.Height). Кнопки окна проверены с настоящей службой: клонирование, включение и отключение одного и двух заданий, запуск, пауза, продолжение, остановка, удаление двух заданий, тема.
