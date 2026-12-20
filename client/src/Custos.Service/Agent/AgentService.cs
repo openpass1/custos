@@ -180,11 +180,12 @@ internal sealed partial class AgentService(ServiceInfo info, AgentEvents events,
         settings.ProgramPasswordHash = null;
         // Unknown keys may belong to a newer service. Never publish them to every local session.
         settings.ExtensionData = null;
+        long revision = _config.ConfigRevision;
         var snapshot = new AgentSnapshot
         {
             ProgramPasswordSet = passwordSet,
             Version = version,
-            ConfigRevision = _config.ConfigRevision,
+            ConfigRevision = revision,
             ComputerName = Environment.MachineName,
             Tasks = tasks,
             Credentials = _config.GetCredentials(),
@@ -216,7 +217,7 @@ internal sealed partial class AgentService(ServiceInfo info, AgentEvents events,
             SevenZipProblem = _sevenZipProblem,
             SevenZipPhysicalCores = _platform?.CompressionPhysicalCores,
             Power = power,
-            Server = _link?.Describe() ?? new ServerLinkInfo
+            Server = _link?.Describe(revision) ?? new ServerLinkInfo
             {
                 State = settings.ServerUrl is null ? ServerLinkStates.Off : ServerLinkStates.Offline,
                 ServerUrl = settings.ServerUrl,
@@ -689,32 +690,39 @@ internal sealed partial class AgentService(ServiceInfo info, AgentEvents events,
     public OkResult SaveSettings(AgentSettings settings, string user, bool isAdmin)
     {
         ArgumentNullException.ThrowIfNull(settings);
-        var current = _config.GetSettings();
-        settings.ExtensionData = current.ExtensionData;
-        if (!isAdmin)
-        {
-            settings.AllowAllUsersEdit = current.AllowAllUsersEdit;
-            settings.TrayMode = current.TrayMode;
-            settings.AllowRemoteEdit = current.AllowRemoteEdit;
-            settings.CheckUpdates = current.CheckUpdates;
-            settings.DebugLogging = current.DebugLogging;
-        }
-
         try
         {
+            // Recheck local authorization at the write, including when a previous
+            // administrator request completed after the IPC permission check.
+            lock (_bindingLock)
+            {
+                var current = _config.GetSettings();
+                settings.ExtensionData = current.ExtensionData;
+                if (!isAdmin)
+                {
+                    if (!current.AllowAllUsersEdit)
+                    {
+                        throw new AgentRequestException(PipeProtocol.Errors.Forbidden, Messages.NotAllowed);
+                    }
+                    settings.AllowAllUsersEdit = current.AllowAllUsersEdit;
+                    settings.TrayMode = current.TrayMode;
+                    settings.AllowRemoteEdit = current.AllowRemoteEdit;
+                    settings.CheckUpdates = current.CheckUpdates;
+                    settings.DebugLogging = current.DebugLogging;
+                }
 #if CUSTOS_LINUX
-            // A later generic settings edit must never reactivate a previously revoked workspace.
-            if (isAdmin && !current.AllowRemoteEdit && settings.AllowRemoteEdit && _monitorProblem is not null)
-            {
-                throw new AgentRequestException(PipeProtocol.Errors.Internal, _monitorProblem);
-            }
-            if (isAdmin && (!settings.AllowRemoteEdit || !current.AllowRemoteEdit)
-                && _linkStore?.Get().Workspace is { Revoked: false })
-            {
-                _linkStore.Update(state => state.Workspace = state.Workspace?.Suspend());
-            }
+                bool enabled = current.AllowRemoteEdit;
+                if (isAdmin && !enabled && settings.AllowRemoteEdit && _monitorProblem is not null)
+                {
+                    throw new AgentRequestException(PipeProtocol.Errors.Internal, _monitorProblem);
+                }
+                if (isAdmin && (!settings.AllowRemoteEdit || !enabled) && _linkStore?.Get().Workspace is { Revoked: false })
+                {
+                    _linkStore.Update(state => state.Workspace = state.Workspace?.Suspend());
+                }
 #endif
-            _config.SaveSettings(settings);
+                _config.SaveSettings(settings);
+            }
         }
         catch (ConfigException ex)
         {

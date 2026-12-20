@@ -127,6 +127,144 @@
   <data name="MonitorChangeServer" xml:space="preserve">
     <value>Сменить сервер…</value>
   </data>
+  <data name="WorkspacePermissions" xml:space="preserve">
+    <value>Разрешения Панели</value>
+  </data>
+  <data name="WorkspaceConnectionHelp" xml:space="preserve">
+    <value>В Панели управления CUSTOS откройте «Подключение» → «Клиент с интерфейсом» и скопируйте строку с адресом, кодом регистрации и отпечатком ключа сервера. Для изменения разрешений скопируйте строку из Панели заново.</value>
+  </data>
+  <data name="WorkspaceUnsupported" xml:space="preserve">
+    <value>Для изменения разрешений Панели обновите службу Linux.</value>
+  </data>
+  <data name="WorkspaceNoAccess" xml:space="preserve">
+    <value>На этой машине дополнительные разрешения Панели не выдавались.</value>
+  </data>
+  <data name="WorkspaceOff" xml:space="preserve">
+    <value>Дополнительные разрешения Панели на этой машине отозваны.</value>
+  </data>
+  <data name="WorkspaceSuspended" xml:space="preserve">
+    <value>Действие разрешений приостановлено. Повторное включение удалённого редактирования их не вернёт.</value>
+  </data>
+  <data name="WorkspaceCurrent" xml:space="preserve">
+    <value>Разрешения Панели на этой машине — {0}.</value>
+  </data>
+  <data name="WorkspaceFolders" xml:space="preserve">
+    <value>Просмотр папок и проверка записи</value>
+  </data>
+  <data name="WorkspaceHelper" xml:space="preserve">
+    <value>Источники по SSH с Helper 2</value>
+  </data>
+  <data name="WorkspaceDatabase" xml:space="preserve">
+    <value>Задания для баз данных</value>
+  </data>
+  <data name="WorkspaceCloud" xml:space="preserve">
+    <value>Облачные учётные записи и хранилища</value>
+  </data>
+  <data name="WorkspaceApplications" xml:space="preserve">
+    <value>Планы копирования приложений</value>
+  </data>
+  <data name="WorkspaceSftp" xml:space="preserve">
+    <value>Назначения SFTP выбранных заданий</value>
+  </data>
+  <data name="WorkspaceRevoke" xml:space="preserve">
+    <value>Отозвать все разрешения</value>
+  </data>
+  <data name="WorkspaceRestoreControl" xml:space="preserve">
+    <value>Привязка сохранится. Для возврата к обычному управлению включите «Разрешить серверу менять задания» и дождитесь отчёта службы об отзыве. Затем владелец сможет вернуть обычное управление в Панели.</value>
+  </data>
+  <data name="WorkspaceRevoked" xml:space="preserve">
+    <value>Разрешения на этой машине отозваны. Служба передаст отзыв в Панель, только когда разрешено удалённое редактирование.</value>
+  </data>
+  <data name="WorkspaceNeedEdit" xml:space="preserve">
+    <value>Чтобы выдать доступ, включите «Разрешить серверу менять задания» и сохраните настройки.</value>
+  </data>
+  <data name="WorkspaceUnsaved" xml:space="preserve">
+    <value>Сначала сохраните или отмените изменение настройки «Разрешить серверу менять задания».</value>
+  </data>
+  <data name="WorkspaceReplace" xml:space="preserve">
+    <value>Укажите все разрешения заново. Служба не показывает сохранённые пути. Доступ ко всему, что вы пропустите, будет отозван.</value>
+  </data>
+  <data name="WorkspacePaste" xml:space="preserve">
+    <value>Вставьте полную строку из раздела «Подключение» Панели. Нужны адрес HTTPS, код регистрации и отпечаток ключа сервера.</value>
+  </data>
+  <data name="WorkspaceLineBad" xml:space="preserve">
+    <value>Вставьте одну строку подключения по HTTPS с отпечатком ключа сервера.</value>
+  </data>
+  <data name="WorkspaceOtherPanel" xml:space="preserve">
+    <value>Здесь можно изменить разрешения только для текущей Панели. Проверьте адрес и отпечаток ключа сервера.</value>
+  </data>
+  <data name="WorkspaceStorage" xml:space="preserve">
+    <value>Папки хранилищ</value>
+  </data>
+  <data name="WorkspaceScope" xml:space="preserve">
+    <value>Панель сможет просматривать эти папки и проверять запись. До восьми отдельных локальных папок владельца root, по одной на строку.</value>
+  </data>
+  <data name="WorkspaceExtra" xml:space="preserve">
+    <value>Дополнительные разрешения</value>
+  </data>
+  <data name="WorkspaceAppRoots" xml:space="preserve">
+    <value>Папки поиска источников приложений (только чтение)</value>
+  </data>
+  <data name="WorkspaceAppTemplates" xml:space="preserve">
+    <value>Локальные задания-шаблоны или сохранённые наборы</value>
+  </data>
+  <data name="WorkspaceSftpTasks" xml:space="preserve">
+    <value>Задания, для которых разрешены все назначения SFTP</value>
+  </data>
+  <data name="WorkspaceTasksHint" xml:space="preserve">
+    <value>Точное имя или UUID, по одному на строку (до 8)</value>
+  </data>
+  <data name="WorkspacePathHint" xml:space="preserve">
+    <value>Абсолютный путь, по одному на строку (до 8)</value>
+  </data>
+  <data name="WorkspaceInvalidPath" xml:space="preserve">
+    <value>Укажите от 1 до 8 абсолютных путей, по одному на строку. Исключите системные папки, конечную косую черту и пробелы по краям имён.</value>
+  </data>
+  <data name="WorkspaceOverlap" xml:space="preserve">
+    <value>Папки хранения и поиска должны быть разными и не могут находиться одна внутри другой.</value>
+  </data>
+  <data name="WorkspaceInvalidTask" xml:space="preserve">
+    <value>Укажите от 1 до 8 разных имён или идентификаторов заданий, по одному на строку, без лишних пробелов.</value>
+  </data>
+  <data name="WorkspaceInvalidSelection" xml:space="preserve">
+    <value>Выберите до восьми допустимых папок. При неоднозначных именах добавляйте их по одной.</value>
+  </data>
+  <data name="WorkspaceReview" xml:space="preserve">
+    <value>Проверить разрешения</value>
+  </data>
+  <data name="WorkspaceReviewGrant" xml:space="preserve">
+    <value>Выдать доступ</value>
+  </data>
+  <data name="WorkspaceReviewReplace" xml:space="preserve">
+    <value>Заменить разрешения</value>
+  </data>
+  <data name="WorkspaceReviewRevoke" xml:space="preserve">
+    <value>Отозвать доступ</value>
+  </data>
+  <data name="WorkspaceKey" xml:space="preserve">
+    <value>Отпечаток ключа сервера · {0}</value>
+  </data>
+  <data name="WorkspaceConfirm" xml:space="preserve">
+    <value>Перед подтверждением сверьте адрес и отпечаток с вашей Панелью. Изменение на этой машине вступит в силу сразу.</value>
+  </data>
+  <data name="WorkspaceGrantWarning" xml:space="preserve">
+    <value>Прежние разрешения Панели будут полностью заменены. Задания, которым нужны снятые разрешения, могут перестать работать.</value>
+  </data>
+  <data name="WorkspaceRevokeWarning" xml:space="preserve">
+    <value>Панель потеряет все дополнительные разрешения. Задания, которым они нужны, могут перестать работать.</value>
+  </data>
+  <data name="WorkspaceConfirmed" xml:space="preserve">
+    <value>Я сверил Панель и разрешения</value>
+  </data>
+  <data name="WorkspaceStale" xml:space="preserve">
+    <value>Служба, подключение, разрешения или задания изменились. Откройте редактор заново.</value>
+  </data>
+  <data name="WorkspaceUnverified" xml:space="preserve">
+    <value>Не удалось подтвердить новые разрешения. Перед повтором проверьте состояние службы и текущие разрешения.</value>
+  </data>
+  <data name="WorkspaceSaved" xml:space="preserve">
+    <value>Служба сохранила разрешения на этой машине. Проверьте подключение и одобрение машины в Панели.</value>
+  </data>
   <data name="MonitorSwitchConfirm" xml:space="preserve">
     <value>Сменить адрес панели управления с {0} на {1}? Неотправленные отчёты для прежнего сервера будут удалены.</value>
   </data>

@@ -624,7 +624,8 @@ internal sealed class PipeServer(ServiceInfo info, AgentService agent, AgentEven
 
     private PipeMessage ServerConnect(long id, ServerConnectRequest request, string user) =>
         Ok(id, agent.ConnectServer(request.ServerUrl, request.Code, user, request.WorkspaceRoots, request.WorkspaceHelper,
-            request.WorkspaceDatabase, request.WorkspaceApplications, request.ApplicationRoots, request.WorkspaceCloud, request.WorkspaceSftpTasks));
+            request.WorkspaceDatabase, request.WorkspaceApplications, request.ApplicationRoots, request.WorkspaceCloud,
+            request.WorkspaceSftpTasks, request.ExpectedWorkspaceChangeStamp));
 
     private static PipeMessage Ok(long id, OkResult result) => PipeMessage.Success(id, result, IpcJsonContext.Default.OkResult);
 

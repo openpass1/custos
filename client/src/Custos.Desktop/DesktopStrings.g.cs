@@ -119,6 +119,144 @@ static partial class DesktopStrings
     /// <summary>Change server…</summary>
     public static string MonitorChangeServer => Get(nameof(MonitorChangeServer));
 
+    /// <summary>Control Panel permissions</summary>
+    public static string WorkspacePermissions => Get(nameof(WorkspacePermissions));
+
+    /// <summary>In the CUSTOS Control Panel, go to Connect → Desktop client and copy the connection line. It includes the a...</summary>
+    public static string WorkspaceConnectionHelp => Get(nameof(WorkspaceConnectionHelp));
+
+    /// <summary>Update the Linux service before changing Control Panel permissions.</summary>
+    public static string WorkspaceUnsupported => Get(nameof(WorkspaceUnsupported));
+
+    /// <summary>No workspace permissions have been granted on this machine.</summary>
+    public static string WorkspaceNoAccess => Get(nameof(WorkspaceNoAccess));
+
+    /// <summary>Workspace permissions revoked on this machine.</summary>
+    public static string WorkspaceOff => Get(nameof(WorkspaceOff));
+
+    /// <summary>Permissions suspended. Turning remote editing back on will not restore them.</summary>
+    public static string WorkspaceSuspended => Get(nameof(WorkspaceSuspended));
+
+    /// <summary>Permissions saved on this machine — {0}.</summary>
+    public static string WorkspaceCurrent => Get(nameof(WorkspaceCurrent));
+
+    /// <summary>Browse folders and test writes</summary>
+    public static string WorkspaceFolders => Get(nameof(WorkspaceFolders));
+
+    /// <summary>SSH sources with Helper 2</summary>
+    public static string WorkspaceHelper => Get(nameof(WorkspaceHelper));
+
+    /// <summary>Database tasks</summary>
+    public static string WorkspaceDatabase => Get(nameof(WorkspaceDatabase));
+
+    /// <summary>Cloud accounts and storage</summary>
+    public static string WorkspaceCloud => Get(nameof(WorkspaceCloud));
+
+    /// <summary>Application backup plans</summary>
+    public static string WorkspaceApplications => Get(nameof(WorkspaceApplications));
+
+    /// <summary>SFTP destinations of selected tasks</summary>
+    public static string WorkspaceSftp => Get(nameof(WorkspaceSftp));
+
+    /// <summary>Revoke all permissions</summary>
+    public static string WorkspaceRevoke => Get(nameof(WorkspaceRevoke));
+
+    /// <summary>The binding stays in place. To return to ordinary management, enable “Allow the server to change tasks”, wa...</summary>
+    public static string WorkspaceRestoreControl => Get(nameof(WorkspaceRestoreControl));
+
+    /// <summary>Permissions revoked on this machine. The service reports the revocation to the Control Panel only while rem...</summary>
+    public static string WorkspaceRevoked => Get(nameof(WorkspaceRevoked));
+
+    /// <summary>To grant access, enable “Allow the server to change tasks” and save the settings first.</summary>
+    public static string WorkspaceNeedEdit => Get(nameof(WorkspaceNeedEdit));
+
+    /// <summary>Save or cancel the change to “Allow the server to change tasks” first.</summary>
+    public static string WorkspaceUnsaved => Get(nameof(WorkspaceUnsaved));
+
+    /// <summary>Specify all permissions again. Existing folders are private to the service. Anything omitted will lose access.</summary>
+    public static string WorkspaceReplace => Get(nameof(WorkspaceReplace));
+
+    /// <summary>From Connect in the Control Panel, paste the full HTTPS line with the registration code and server key fing...</summary>
+    public static string WorkspacePaste => Get(nameof(WorkspacePaste));
+
+    /// <summary>Paste one HTTPS connection line including the server key fingerprint.</summary>
+    public static string WorkspaceLineBad => Get(nameof(WorkspaceLineBad));
+
+    /// <summary>This editor only changes permissions for the current Control Panel. Check the address and server key finger...</summary>
+    public static string WorkspaceOtherPanel => Get(nameof(WorkspaceOtherPanel));
+
+    /// <summary>Storage folders</summary>
+    public static string WorkspaceStorage => Get(nameof(WorkspaceStorage));
+
+    /// <summary>Allow the Control Panel to browse these folders and test writes. Enter up to eight separate local folders o...</summary>
+    public static string WorkspaceScope => Get(nameof(WorkspaceScope));
+
+    /// <summary>Additional permissions</summary>
+    public static string WorkspaceExtra => Get(nameof(WorkspaceExtra));
+
+    /// <summary>Search folders for application sources (read-only)</summary>
+    public static string WorkspaceAppRoots => Get(nameof(WorkspaceAppRoots));
+
+    /// <summary>Local task templates or saved presets</summary>
+    public static string WorkspaceAppTemplates => Get(nameof(WorkspaceAppTemplates));
+
+    /// <summary>Tasks whose SFTP destinations may be used</summary>
+    public static string WorkspaceSftpTasks => Get(nameof(WorkspaceSftpTasks));
+
+    /// <summary>Exact name or UUID, one per line (up to 8)</summary>
+    public static string WorkspaceTasksHint => Get(nameof(WorkspaceTasksHint));
+
+    /// <summary>Absolute path, one per line (up to 8)</summary>
+    public static string WorkspacePathHint => Get(nameof(WorkspacePathHint));
+
+    /// <summary>Enter 1–8 absolute paths, one per line. Avoid system folders, trailing slashes and spaces around names.</summary>
+    public static string WorkspaceInvalidPath => Get(nameof(WorkspaceInvalidPath));
+
+    /// <summary>Storage and search folders must be distinct and cannot be inside one another.</summary>
+    public static string WorkspaceOverlap => Get(nameof(WorkspaceOverlap));
+
+    /// <summary>Enter 1–8 unique task names or IDs, one per line, without extra spaces.</summary>
+    public static string WorkspaceInvalidTask => Get(nameof(WorkspaceInvalidTask));
+
+    /// <summary>Select up to eight valid folders. Add folders one at a time if their names are ambiguous.</summary>
+    public static string WorkspaceInvalidSelection => Get(nameof(WorkspaceInvalidSelection));
+
+    /// <summary>Review permissions</summary>
+    public static string WorkspaceReview => Get(nameof(WorkspaceReview));
+
+    /// <summary>Grant access</summary>
+    public static string WorkspaceReviewGrant => Get(nameof(WorkspaceReviewGrant));
+
+    /// <summary>Replace permissions</summary>
+    public static string WorkspaceReviewReplace => Get(nameof(WorkspaceReviewReplace));
+
+    /// <summary>Revoke access</summary>
+    public static string WorkspaceReviewRevoke => Get(nameof(WorkspaceReviewRevoke));
+
+    /// <summary>Server key fingerprint · {0}</summary>
+    public static string WorkspaceKey => Get(nameof(WorkspaceKey));
+
+    /// <summary>Check the address and fingerprint against your Control Panel before confirming. This change takes effect im...</summary>
+    public static string WorkspaceConfirm => Get(nameof(WorkspaceConfirm));
+
+    /// <summary>This will replace all previous workspace permissions. Tasks that rely on removed permissions may stop working.</summary>
+    public static string WorkspaceGrantWarning => Get(nameof(WorkspaceGrantWarning));
+
+    /// <summary>The Control Panel will lose all workspace permissions. Tasks that rely on them may stop working.</summary>
+    public static string WorkspaceRevokeWarning => Get(nameof(WorkspaceRevokeWarning));
+
+    /// <summary>I have checked the Control Panel and the permissions</summary>
+    public static string WorkspaceConfirmed => Get(nameof(WorkspaceConfirmed));
+
+    /// <summary>The service, connection, permissions or tasks changed. Reopen the editor before trying again.</summary>
+    public static string WorkspaceStale => Get(nameof(WorkspaceStale));
+
+    /// <summary>Unable to confirm the new permissions. Check the service status and current permissions before retrying.</summary>
+    public static string WorkspaceUnverified => Get(nameof(WorkspaceUnverified));
+
+    /// <summary>The service saved the permissions locally. Check the connection and approval status in the Control Panel.</summary>
+    public static string WorkspaceSaved => Get(nameof(WorkspaceSaved));
+
     /// <summary>Change the Control Panel address from {0} to {1}? Reports waiting to be sent to the previous server will be...</summary>
     public static string MonitorSwitchConfirm => Get(nameof(MonitorSwitchConfirm));
 

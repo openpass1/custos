@@ -278,6 +278,9 @@ static partial class LinuxStrings
     /// <summary>The service did not confirm the requested permission. Check the service version and the connection.</summary>
     public static string CliWorkspaceNotApplied => Get(nameof(CliWorkspaceNotApplied));
 
+    /// <summary>The connection, permissions or configuration changed. Reopen the panel permissions and check the new settings.</summary>
+    public static string WorkspaceChanged => Get(nameof(WorkspaceChanged));
+
     /// <summary>Verify HTTPS, the panel fingerprint, permission to edit tasks and existing local folders owned by root, wit...</summary>
     public static string CliWorkspaceInvalid => Get(nameof(CliWorkspaceInvalid));
 

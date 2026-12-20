@@ -335,6 +335,9 @@ custos paths &lt;имя или ID задания&gt; --shorten on|off
   <data name="CliWorkspaceNotApplied" xml:space="preserve">
     <value>Служба не подтвердила запрошенное разрешение. Проверьте версию службы и подключение к панели.</value>
   </data>
+  <data name="WorkspaceChanged" xml:space="preserve">
+    <value>Подключение, разрешения или настройки изменились. Откройте разрешения Панели заново и проверьте новые параметры.</value>
+  </data>
   <data name="CliWorkspaceInvalid" xml:space="preserve">
     <value>Проверьте HTTPS, отпечаток панели, разрешение на изменение заданий и наличие локальных папок с владельцем root, без символических ссылок и права записи для других пользователей.</value>
   </data>

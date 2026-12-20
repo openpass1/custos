@@ -117,6 +117,10 @@ public sealed class ProgramChannelRequest
 /// <summary>The connection to the monitoring server as the program window shows it.</summary>
 public sealed class ServerLinkInfo
 {
+    /// <summary>Opaque, local-only version for guarded permission changes. Absent on older services.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? WorkspaceChangeStamp { get; set; }
+
     /// <summary>Local grant only. Never includes roots, credentials, or remote operator identities.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? WorkspaceMode { get; set; }
@@ -1003,6 +1007,10 @@ public sealed class RestoreStatusResult
 /// <summary><see cref="PipeProtocol.Methods.ServerConnect"/>.</summary>
 public sealed class ServerConnectRequest
 {
+    /// <summary>A full replacement from the local editor must still refer to the reviewed binding and grant.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? ExpectedWorkspaceChangeStamp { get; set; }
+
     /// <summary>Local Linux administrator grant. Null preserves a grant on reconnect, empty explicitly revokes it.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public List<string>? WorkspaceRoots { get; set; }

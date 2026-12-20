@@ -127,6 +127,144 @@
   <data name="MonitorChangeServer" xml:space="preserve">
     <value>Change server…</value>
   </data>
+  <data name="WorkspacePermissions" xml:space="preserve">
+    <value>Control Panel permissions</value>
+  </data>
+  <data name="WorkspaceConnectionHelp" xml:space="preserve">
+    <value>In the CUSTOS Control Panel, go to Connect → Desktop client and copy the connection line. It includes the address, registration code and server key fingerprint. To change permissions later, copy a fresh line from the Control Panel.</value>
+  </data>
+  <data name="WorkspaceUnsupported" xml:space="preserve">
+    <value>Update the Linux service before changing Control Panel permissions.</value>
+  </data>
+  <data name="WorkspaceNoAccess" xml:space="preserve">
+    <value>No workspace permissions have been granted on this machine.</value>
+  </data>
+  <data name="WorkspaceOff" xml:space="preserve">
+    <value>Workspace permissions revoked on this machine.</value>
+  </data>
+  <data name="WorkspaceSuspended" xml:space="preserve">
+    <value>Permissions suspended. Turning remote editing back on will not restore them.</value>
+  </data>
+  <data name="WorkspaceCurrent" xml:space="preserve">
+    <value>Permissions saved on this machine — {0}.</value>
+  </data>
+  <data name="WorkspaceFolders" xml:space="preserve">
+    <value>Browse folders and test writes</value>
+  </data>
+  <data name="WorkspaceHelper" xml:space="preserve">
+    <value>SSH sources with Helper 2</value>
+  </data>
+  <data name="WorkspaceDatabase" xml:space="preserve">
+    <value>Database tasks</value>
+  </data>
+  <data name="WorkspaceCloud" xml:space="preserve">
+    <value>Cloud accounts and storage</value>
+  </data>
+  <data name="WorkspaceApplications" xml:space="preserve">
+    <value>Application backup plans</value>
+  </data>
+  <data name="WorkspaceSftp" xml:space="preserve">
+    <value>SFTP destinations of selected tasks</value>
+  </data>
+  <data name="WorkspaceRevoke" xml:space="preserve">
+    <value>Revoke all permissions</value>
+  </data>
+  <data name="WorkspaceRestoreControl" xml:space="preserve">
+    <value>The binding stays in place. To return to ordinary management, enable “Allow the server to change tasks”, wait for the service to report the revocation, then have the owner confirm in the Control Panel.</value>
+  </data>
+  <data name="WorkspaceRevoked" xml:space="preserve">
+    <value>Permissions revoked on this machine. The service reports the revocation to the Control Panel only while remote editing is enabled.</value>
+  </data>
+  <data name="WorkspaceNeedEdit" xml:space="preserve">
+    <value>To grant access, enable “Allow the server to change tasks” and save the settings first.</value>
+  </data>
+  <data name="WorkspaceUnsaved" xml:space="preserve">
+    <value>Save or cancel the change to “Allow the server to change tasks” first.</value>
+  </data>
+  <data name="WorkspaceReplace" xml:space="preserve">
+    <value>Specify all permissions again. Existing folders are private to the service. Anything omitted will lose access.</value>
+  </data>
+  <data name="WorkspacePaste" xml:space="preserve">
+    <value>From Connect in the Control Panel, paste the full HTTPS line with the registration code and server key fingerprint.</value>
+  </data>
+  <data name="WorkspaceLineBad" xml:space="preserve">
+    <value>Paste one HTTPS connection line including the server key fingerprint.</value>
+  </data>
+  <data name="WorkspaceOtherPanel" xml:space="preserve">
+    <value>This editor only changes permissions for the current Control Panel. Check the address and server key fingerprint.</value>
+  </data>
+  <data name="WorkspaceStorage" xml:space="preserve">
+    <value>Storage folders</value>
+  </data>
+  <data name="WorkspaceScope" xml:space="preserve">
+    <value>Allow the Control Panel to browse these folders and test writes. Enter up to eight separate local folders owned by root, one per line.</value>
+  </data>
+  <data name="WorkspaceExtra" xml:space="preserve">
+    <value>Additional permissions</value>
+  </data>
+  <data name="WorkspaceAppRoots" xml:space="preserve">
+    <value>Search folders for application sources (read-only)</value>
+  </data>
+  <data name="WorkspaceAppTemplates" xml:space="preserve">
+    <value>Local task templates or saved presets</value>
+  </data>
+  <data name="WorkspaceSftpTasks" xml:space="preserve">
+    <value>Tasks whose SFTP destinations may be used</value>
+  </data>
+  <data name="WorkspaceTasksHint" xml:space="preserve">
+    <value>Exact name or UUID, one per line (up to 8)</value>
+  </data>
+  <data name="WorkspacePathHint" xml:space="preserve">
+    <value>Absolute path, one per line (up to 8)</value>
+  </data>
+  <data name="WorkspaceInvalidPath" xml:space="preserve">
+    <value>Enter 1–8 absolute paths, one per line. Avoid system folders, trailing slashes and spaces around names.</value>
+  </data>
+  <data name="WorkspaceOverlap" xml:space="preserve">
+    <value>Storage and search folders must be distinct and cannot be inside one another.</value>
+  </data>
+  <data name="WorkspaceInvalidTask" xml:space="preserve">
+    <value>Enter 1–8 unique task names or IDs, one per line, without extra spaces.</value>
+  </data>
+  <data name="WorkspaceInvalidSelection" xml:space="preserve">
+    <value>Select up to eight valid folders. Add folders one at a time if their names are ambiguous.</value>
+  </data>
+  <data name="WorkspaceReview" xml:space="preserve">
+    <value>Review permissions</value>
+  </data>
+  <data name="WorkspaceReviewGrant" xml:space="preserve">
+    <value>Grant access</value>
+  </data>
+  <data name="WorkspaceReviewReplace" xml:space="preserve">
+    <value>Replace permissions</value>
+  </data>
+  <data name="WorkspaceReviewRevoke" xml:space="preserve">
+    <value>Revoke access</value>
+  </data>
+  <data name="WorkspaceKey" xml:space="preserve">
+    <value>Server key fingerprint · {0}</value>
+  </data>
+  <data name="WorkspaceConfirm" xml:space="preserve">
+    <value>Check the address and fingerprint against your Control Panel before confirming. This change takes effect immediately on this machine.</value>
+  </data>
+  <data name="WorkspaceGrantWarning" xml:space="preserve">
+    <value>This will replace all previous workspace permissions. Tasks that rely on removed permissions may stop working.</value>
+  </data>
+  <data name="WorkspaceRevokeWarning" xml:space="preserve">
+    <value>The Control Panel will lose all workspace permissions. Tasks that rely on them may stop working.</value>
+  </data>
+  <data name="WorkspaceConfirmed" xml:space="preserve">
+    <value>I have checked the Control Panel and the permissions</value>
+  </data>
+  <data name="WorkspaceStale" xml:space="preserve">
+    <value>The service, connection, permissions or tasks changed. Reopen the editor before trying again.</value>
+  </data>
+  <data name="WorkspaceUnverified" xml:space="preserve">
+    <value>Unable to confirm the new permissions. Check the service status and current permissions before retrying.</value>
+  </data>
+  <data name="WorkspaceSaved" xml:space="preserve">
+    <value>The service saved the permissions locally. Check the connection and approval status in the Control Panel.</value>
+  </data>
   <data name="MonitorSwitchConfirm" xml:space="preserve">
     <value>Change the Control Panel address from {0} to {1}? Reports waiting to be sent to the previous server will be deleted.</value>
   </data>

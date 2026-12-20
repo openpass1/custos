@@ -83,7 +83,7 @@ internal sealed class SettingsDialog : FormDialog
         Items.Add(new HeadingItem(Strings.SettingsLook));
         Items.Add(_interfaceLanguage);
 
-        _ = new MonitorSettingsSection(this, monitor, ShowError);
+        _ = new MonitorSettingsSection(this, monitor, ShowError, _allowRemoteEdit);
         Items.Add(_allowRemoteEdit);
 
         // Section 4: who may change things, what users see, the program password.

@@ -303,6 +303,36 @@ Ubuntu 22.04 or newer, Debian 12 or newer, or a compatible Linux Mint release. U
 Set up and run local backup tasks from the window. Connecting to the panel is optional for local backups. See the
 [desktop guide](linux/desktop/README.md) for downloads, installation and setup.
 
+### Control Panel permissions
+
+A local administrator can grant permissions on the first connection. If the machine is already linked, you can
+change permissions only for that panel. The service must be running and support the permissions editor.
+If a program password is set, enter it when prompted.
+
+1. Open **Settings → All settings… → Control Panel**. To grant or change permissions, enable
+   **Allow the server to change tasks** and save the settings. You can revoke access locally with this option off.
+2. In the same section, select **Control Panel permissions**. Paste the full connection string from **Connect → Desktop client**
+   in the panel, including the HTTPS address, registration code and key fingerprint.
+   To revoke access, select **Revoke all permissions** and skip to step 5.
+3. Enter **all** permissions you want to keep or add. The service does not show previous paths.
+   Add at least one local storage folder owned by `root`, such as `/srv/backup`. The panel can browse these folders
+   and test writes. Optionally allow Helper 2, databases and cloud drives. For applications, list search
+   folders in one field and local task templates or saved presets in the other.
+   SFTP access covers every SFTP destination in the tasks you list.
+4. Each list accepts up to eight entries. Enter one absolute path, exact task name or task UUID per line.
+   Storage and search folders must be distinct and cannot contain one another.
+5. Select **Review permissions** and verify the address, fingerprint and permissions.
+   Tick **I have checked the Control Panel and the permissions** and select **Grant access**, **Replace permissions**
+   or **Revoke access**. Any permissions you omit will be revoked.
+
+After the first connection, approve the machine in the panel. A normal reconnect to the same panel preserves
+permissions. A service upgrade does not grant new permissions.
+
+**Revocation** takes effect immediately on the machine and keeps it linked. The service reports revocation to the
+panel only when remote editing is enabled. To return to ordinary management, check **Allow the server to change tasks**.
+If it is off, turn it on, save the settings and wait for the service to report. This does not restore previous permissions.
+Once the panel receives confirmation, the owner selects **Restore ordinary management** and enters their password.
+
 ## CUSTOS for Linux
 
 The Linux agent is a systemd service for backups, archives, schedules, retention and verification. For a headless
@@ -358,7 +388,7 @@ custos snapshots                                 # the volumes and their state
 - «Owners and permissions» are copied instead of NTFS rights.
 - Scripts before and after a run are run as root by `/bin/sh`; a service to stop is a systemd unit (`mariadb`).
 - 7-Zip comes inside the program (`7z.so`) and is updated together with it.
-- No window and no program password: the service is used with the commands of the terminal and from the site.
+- On a headless server, use the terminal and the panel. [Linux Desktop](#linux-desktop) includes a window and an optional program password.
 
 **Commands:** `custos status` (the service, the tasks, the connection), `custos run <task>`, `custos stop`,
 `custos log -f`, `custos snapshots`, `custos connect '<line>'`, `custos disconnect`, `custos version`, `custos help`.
@@ -369,8 +399,8 @@ or a task requiring manual approval cannot be paused by this command.
 
 #### Optional Linux administration from the Control Panel
 
-A local administrator can let a specific panel list subfolders and check backup storage on this machine.
-Use the HTTPS connection line including its key fingerprint, with remote editing enabled. Choose existing,
+A local administrator can grant the panel access from [Linux Desktop](#control-panel-permissions) or the command line.
+To grant permissions, enable remote editing and use the HTTPS connection string with its key fingerprint. Choose existing,
 dedicated local directories owned by root. The command accepts up to eight separate roots. Choose
 `--workspace-helper` to manage Helper connections and tasks, `--workspace-database` for the database
 backup wizard, or both flags together. Neither permission implies the other.
@@ -430,8 +460,9 @@ within the granted roots, then review and confirm the plan. The agent rechecks t
 identity before a run. To verify recovery, a panel owner can restore the exports into an isolated folder
 and test importing the files into a separate instance.
 
-**Revoke access** using the same pinned panel connection, then have the owner confirm the return to ordinary
-management in the panel. Disabling remote editing or losing the connection does not grant other users access.
+**Revoke access** using the same pinned panel connection. To [restore ordinary management](#control-panel-permissions),
+the owner needs a fresh report from the service with remote editing enabled.
+Disabling remote editing or losing the connection does not grant other users access.
 A suspended grant requires renewed permission for affected Helper and database tasks.
 
 ```sh
@@ -996,6 +1027,8 @@ In 1.x clients, the **Control Panel** section is called **Monitoring server**.
 Connecting is optional: CUSTOS works fully without a server. Connecting needs the connection line. It is copied on the
 **Connect** page in the panel, also available from **Machines → Add a machine**. The line contains the site
 address, the registration code and the server key fingerprint: `http://custos.example.lan#K7QHM-2XARV-4NTB6-EWZ3P-LC5DQ#3F2A-91C0-77DE-0B14`.
+[Managing permissions in Linux Desktop](#control-panel-permissions) requires an HTTPS connection string.
+
 Paste the line in the installer or open **Settings → All settings… → Control Panel**, use the paste button in the
 connection field, then select **Connect** as an administrator. The fingerprint verifies the server on first
 contact. Once connected, the page shows the address and both key fingerprints. In the standard Windows client,

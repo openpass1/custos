@@ -12,10 +12,7 @@ namespace Custos.Service.Platform;
 
 internal static partial class WorkspaceFiles
 {
-    // The Dovecot configuration directory is the only explicit exception for /etc.
-    // Never use this predicate to validate a storage root, list or write request.
-    internal static bool ValidApplicationRoot(string? path) => (path == "/etc/dovecot" || ValidPath(path))
-        && AgentService.WizardPath(path);
+    internal static bool ValidApplicationRoot(string? path) => WorkspaceInputs.ValidApplicationRoot(path);
 
     internal static string? ApplicationVolumeId(WorkspaceGrant grant, string path) =>
         grant is { Revoked: false, Application: { } scope } ? VolumeId(scope.Roots, path, application: true) : null;
@@ -23,29 +20,13 @@ internal static partial class WorkspaceFiles
     private static bool TemplateId(string? value) => Guid.TryParseExact(value, "D", out var id)
         && id != Guid.Empty && id.ToString("D") == value;
 
-    // A UUID always means an id. A missing, noncanonical or mistyped UUID must
-    // never fall through to a task deliberately named after that id.
-    internal static string? ApplicationSelector(string? value)
-    {
-        if (value is null || !AgentService.WizardText(value) || value.StartsWith('-')
-            || value.EnumerateRunes().Any(r => r == Rune.ReplacementChar || Rune.GetUnicodeCategory(r) == UnicodeCategory.Format))
-        {
-            return null;
-        }
-        if (Guid.TryParse(value, out var id))
-        {
-            string canonical = id.ToString("D");
-            return id != Guid.Empty && value.Equals(canonical, StringComparison.OrdinalIgnoreCase) ? canonical : null;
-        }
-        return value is { Length: >= 24 } && value[8] == '-' && value[13] == '-' && value[18] == '-' && value[23] == '-'
-            ? null : value;
-    }
+    internal static string? ApplicationSelector(string? value) => WorkspaceInputs.ApplicationSelector(value);
 
     internal static bool ApplicationScopeValid(WorkspaceGrant grant) =>
         grant is { Revoked: false, Roots.Count: > 0 and <= 8,
             Application: { Roots.Count: > 0 and <= 8, Templates.Count: > 0 and <= 8 } scope }
         && scope.Roots.TrueForAll(r => r is { Identity.Length: 64 } && r.Identity.All(char.IsAsciiHexDigitLower)
-            && ValidApplicationRoot(r.Path) && !grant.Roots.Exists(d => Below(r.Path, d.Path) || Below(d.Path, r.Path)))
+            && ValidApplicationRoot(r.Path) && !grant.Roots.Exists(d => WorkspaceInputs.Overlap(r.Path, d.Path)))
         && scope.Templates.TrueForAll(t => t is { Revision: >= 0, Digest.Length: 64 }
             && t.Digest.All(char.IsAsciiHexDigitLower) && TemplateId(t.Id));
 
@@ -71,7 +52,7 @@ internal static partial class WorkspaceFiles
             foreach (string path in roots.Order(StringComparer.Ordinal))
             {
                 if (!ValidApplicationRoot(path) || sources.Exists(a => Below(path, a.Path))
-                    || grant.Roots.Exists(a => Below(path, a.Path) || Below(a.Path, path)))
+                    || grant.Roots.Exists(a => WorkspaceInputs.Overlap(path, a.Path)))
                 {
                     return null;
                 }

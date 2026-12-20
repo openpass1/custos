@@ -3,7 +3,6 @@ using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
-using Custos.Core;
 using Custos.Core.Monitor;
 using Microsoft.Win32.SafeHandles;
 
@@ -15,8 +14,6 @@ namespace Custos.Service.Platform;
 /// </summary>
 internal static partial class WorkspaceFiles
 {
-    private static readonly string[] Protected = ["/boot", "/dev", "/etc", "/proc", "/root", "/run", "/sys",
-        "/opt/custos", "/var/lib/custos", "/var/log/custos", CustosInfo.DataDirectory, CustosInfo.LogsDirectory];
     private const int ListLimit = 32 * 1024;
 
     internal static string Hash(string value) => Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(value)));
@@ -37,7 +34,7 @@ internal static partial class WorkspaceFiles
             var anchors = new List<WorkspaceAnchor>();
             foreach (string path in roots)
             {
-                if (!ValidPath(path) || anchors.Any(a => Below(path, a.Path) || Below(a.Path, path)))
+                if (!ValidPath(path) || anchors.Any(a => WorkspaceInputs.Overlap(path, a.Path)))
                 {
                     return null;
                 }
@@ -57,20 +54,14 @@ internal static partial class WorkspaceFiles
 
     private static bool Below(string path, string root) => path == root || path.StartsWith(root + "/", StringComparison.Ordinal);
 
-    internal static bool ValidPath(string? path) => ValidPath(path, application: false);
-
-    private static bool ValidPath(string? path, bool application) => path is { Length: > 1 and <= 1024 } && path[0] == '/' && !path.EndsWith('/')
-        && !path.Contains("//", StringComparison.Ordinal) && !path.Contains('\\') && !path.Contains('\ufffd')
-        && !path.EnumerateRunes().Any(r => r == Rune.ReplacementChar || Rune.GetUnicodeCategory(r) is UnicodeCategory.Control or UnicodeCategory.Format)
-        && Encoding.UTF8.GetByteCount(path) <= 1024 && path.Count(c => c == '/') <= 64
-        && !path.Split('/').Any(s => s is "." or ".." || s.Trim() != s || Encoding.UTF8.GetByteCount(s) > 255)
-        && !Protected.Any(p => Below(path, p) && !(application && p == "/etc" && Below(path, "/etc/dovecot")));
+    internal static bool ValidPath(string? path) => WorkspaceInputs.ValidPath(path);
 
     internal static string? VolumeId(WorkspaceGrant grant, string path) => VolumeId(grant.Roots, path, application: false);
 
     private static string? VolumeId(List<WorkspaceAnchor> roots, string path, bool application)
     {
-        if (!ValidPath(path, application) || roots.Find(a => Below(path, a.Path)) is not { } anchor)
+        if (!(application ? WorkspaceInputs.ValidApplicationPath(path) : ValidPath(path))
+            || roots.Find(a => Below(path, a.Path)) is not { } anchor)
         {
             return null;
         }
@@ -181,7 +172,7 @@ internal static partial class WorkspaceFiles
         bool application = false)
     {
         identity = string.Empty;
-        if (!(application ? ValidApplicationRoot(root) && ValidPath(path, application: true) : ValidPath(path) && ValidPath(root))
+        if (!(application ? ValidApplicationRoot(root) && WorkspaceInputs.ValidApplicationPath(path) : ValidPath(path) && ValidPath(root))
             || !Below(path, root) || mounts.Of(root) is not { } origin)
         {
             throw new IOException();

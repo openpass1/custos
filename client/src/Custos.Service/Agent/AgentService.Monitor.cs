@@ -126,7 +126,7 @@ internal sealed partial class AgentService : IMonitorHost
     /// <summary>«Connect» in the settings: the address of the server and the registration code (A.3).</summary>
     public OkResult ConnectServer(string url, string code, string user, List<string>? workspaceRoots = null, bool? workspaceHelper = null,
         bool? workspaceDatabase = null, List<string>? workspaceApplications = null, List<string>? applicationRoots = null,
-        bool? workspaceCloud = null, List<string>? workspaceSftpTasks = null)
+        bool? workspaceCloud = null, List<string>? workspaceSftpTasks = null, string? expectedWorkspaceChangeStamp = null)
     {
         var link = _link ?? throw new AgentRequestException(PipeProtocol.Errors.Internal, _monitorProblem ?? "The service is starting.");
 
@@ -148,6 +148,12 @@ internal sealed partial class AgentService : IMonitorHost
         if (RegistrationCode.TryParse(code, out string? problem) is not { } parsed)
         {
             throw new AgentRequestException(PipeProtocol.Errors.Invalid, problem ?? Messages.MonitorCodeBad);
+        }
+
+        if (expectedWorkspaceChangeStamp is not null && (workspaceRoots is null || workspaceDatabase is null
+            || workspaceApplications is null || applicationRoots is null || workspaceCloud is null || workspaceSftpTasks is null))
+        {
+            throw new AgentRequestException(PipeProtocol.Errors.Invalid, Messages.MonitorNotAllowed);
         }
 
         WorkspaceGrant? workspace = null;
@@ -173,7 +179,17 @@ internal sealed partial class AgentService : IMonitorHost
         lock (_bindingLock)
         {
 #if CUSTOS_LINUX
-            bool newServer = !MonitorClient.HaveSameServerUrl(_config.GetSettings().ServerUrl, normalized);
+            var settings = _config.GetSettings();
+            bool newServer = !MonitorClient.HaveSameServerUrl(settings.ServerUrl, normalized);
+            // Changing the server is a separate, destructive operation with its own confirmation.
+            if (expectedWorkspaceChangeStamp is not null && newServer && (settings.ServerUrl is not null || workspace is { Revoked: true }))
+            {
+                throw new AgentRequestException(PipeProtocol.Errors.Invalid, LinuxStrings.CliWorkspaceInvalid);
+            }
+            if (workspace is { Revoked: false } && !settings.AllowRemoteEdit)
+            {
+                throw new AgentRequestException(PipeProtocol.Errors.Invalid, LinuxStrings.CliWorkspaceInvalid);
+            }
             // A previous CLI cannot confirm whether a permission it does not know should be removed.
             // Plain reconnects and explicit revocation of the entire grant remain possible.
             if (!newServer && workspace is { Revoked: false } && _linkStore?.Get().Workspace is { } previous
@@ -189,8 +205,13 @@ internal sealed partial class AgentService : IMonitorHost
             {
                 throw new AgentRequestException(PipeProtocol.Errors.Invalid, LinuxStrings.CliWorkspaceInvalid);
             }
-#endif
+            if (!link.TryConnect(_config, normalized, code.Trim(), workspace, expectedWorkspaceChangeStamp))
+            {
+                throw new AgentRequestException(PipeProtocol.Errors.Conflict, LinuxStrings.WorkspaceChanged);
+            }
+#else
             link.Connect(_config, normalized, code.Trim(), workspace);
+#endif
         }
         Log(LogLineLevels.Info, Messages.Format(Messages.MonitorConnectedBy, normalized, user));
         PublishSnapshot();

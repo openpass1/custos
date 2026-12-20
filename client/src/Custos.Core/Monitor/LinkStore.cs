@@ -133,6 +133,16 @@ public sealed class LinkStore
     public LinkState Update(Action<LinkState> change)
     {
         ArgumentNullException.ThrowIfNull(change);
+        return TryUpdate(state =>
+        {
+            change(state);
+            return true;
+        })!;
+    }
+
+    /// <summary>Validate and change the same snapshot. A rejected change writes nothing.</summary>
+    internal LinkState? TryUpdate(Func<LinkState, bool> change)
+    {
         lock (_lock)
         {
             if (_key is null)
@@ -141,7 +151,10 @@ public sealed class LinkStore
             }
 
             var copy = Copy(_state);
-            change(copy);
+            if (!change(copy))
+            {
+                return null;
+            }
             Write(copy);
             _state = copy;
             return Copy(copy);

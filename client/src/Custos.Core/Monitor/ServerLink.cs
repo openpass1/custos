@@ -142,6 +142,8 @@ public sealed class ServerLink : IDisposable
     private TimeSpan _interval = TimeSpan.FromSeconds(60);
     private int _waiting = -1;
     private int _registrationEpoch;
+    private readonly Guid _session = Guid.NewGuid();
+    private long _presetRevision;
 
     public ServerLink(LinkStore store, AgentDatabase database, IMonitorHost host, MonitorClient client, TimeProvider? time = null)
     {
@@ -252,11 +254,19 @@ public sealed class ServerLink : IDisposable
     /// Stores a new address and registration code (from the program window or the installer). With another address
     /// the binding starts over; with the same one the pinned server key stays (A.3).
     /// </summary>
-    public void Connect(ConfigStore config, string url, string code, WorkspaceGrant? workspace = null)
+    public void Connect(ConfigStore config, string url, string code, WorkspaceGrant? workspace = null) =>
+        TryConnect(config, url, code, workspace, null);
+
+    /// <summary>For a reviewed change, recheck the local binding inside the same transaction that writes it.</summary>
+    public bool TryConnect(ConfigStore config, string url, string code, WorkspaceGrant? workspace, string? expectedWorkspaceChangeStamp)
     {
         ArgumentNullException.ThrowIfNull(config);
         string? old = config.GetSettings().ServerUrl;
         bool newServer = !MonitorClient.HaveSameServerUrl(old, url);
+        if (expectedWorkspaceChangeStamp is not null && (workspace is null || newServer && (old is not null || workspace.Revoked)))
+        {
+            return false;
+        }
         // Check the secret store before discarding the previous binding or its outbox.
         string protectedCode = _store.ProtectCode(code);
         if (newServer && old is not null)
@@ -269,29 +279,49 @@ public sealed class ServerLink : IDisposable
             // Resume an interrupted switch. Its queue may still belong to the previous site.
             newServer = true;
         }
-        ConnectProtected(protectedCode, newServer, workspace);
+        if (!ConnectProtected(protectedCode, newServer, workspace, config, expectedWorkspaceChangeStamp))
+        {
+            return false;
+        }
         if (old is null)
         {
             // A failed first write must not leave the next startup expecting a missing server.json.
             config.SetServerUrl(url);
             Wake();
         }
+        return true;
     }
 
     internal void Connect(string code, bool newServer, WorkspaceGrant? workspace = null) =>
         ConnectProtected(_store.ProtectCode(code), newServer, workspace);
 
-    private void ConnectProtected(string protectedCode, bool newServer, WorkspaceGrant? workspace)
+    private bool ConnectProtected(string protectedCode, bool newServer, WorkspaceGrant? workspace,
+        ConfigStore? config = null, string? expected = null)
     {
-        Interlocked.Increment(ref _registrationEpoch);
-        if (newServer)
+        if (expected is null)
         {
-            // Do not publish a registration code until the previous outbox is gone.
-            _database.ClearReports();
-            Interlocked.Exchange(ref _waiting, -1);
+            Interlocked.Increment(ref _registrationEpoch);
         }
-        _store.Update(state =>
+        var saved = _store.TryUpdate(state =>
         {
+            if (expected is not null)
+            {
+                // Registration can complete and a signed 404 can suspend access while the
+                // code is being protected. Neither must be overwritten by a stale form.
+                int epoch = Volatile.Read(ref _registrationEpoch);
+                var settings = config!.GetSettings();
+                if (expected != WorkspaceStamp(state, settings.ServerUrl, config.ConfigRevision, settings.AllowRemoteEdit, epoch)
+                    || Interlocked.CompareExchange(ref _registrationEpoch, unchecked(epoch + 1), epoch) != epoch)
+                {
+                    return false;
+                }
+            }
+            if (newServer)
+            {
+                // Do not publish a registration code until the previous outbox is gone.
+                _database.ClearReports();
+                Interlocked.Exchange(ref _waiting, -1);
+            }
             state.RegistrationCodeDpapi = protectedCode;
             if (newServer)
             {
@@ -307,7 +337,12 @@ public sealed class ServerLink : IDisposable
             {
                 state.Workspace = workspace;
             }
+            return true;
         });
+        if (saved is null)
+        {
+            return false;
+        }
         lock (_lock)
         {
             _retryAt = DateTimeOffset.MinValue;
@@ -323,6 +358,7 @@ public sealed class ServerLink : IDisposable
         Interlocked.Exchange(ref _waiting, -1);
         SetState(ServerLinkStates.Connecting, null);
         Wake();
+        return true;
     }
 
     /// <summary>«Reset the binding to the server» (A.3): forgets the server, its key, the code and the queued reports.</summary>
@@ -353,11 +389,26 @@ public sealed class ServerLink : IDisposable
         Wake();
     }
 
+    // Same mode does not imply the same roots, templates or targets. The grant nonce changes on
+    // replacement, but suspension clears the roots in place. Never publish the nonce or paths.
+    private string WorkspaceStamp(LinkState state, string? url, long revision, bool editable, int epoch)
+    {
+        string value = FormattableString.Invariant(
+            $"{_session:N}\0{epoch}\0{url}\0{state.AgentId}\0{state.ServerPublicKey}\0{state.Workspace?.Nonce}\0{state.Workspace?.Roots?.Count}\0{editable}\0{revision}\0{Volatile.Read(ref _presetRevision)}");
+        return MonitorCrypto.Sha256Hex(System.Text.Encoding.UTF8.GetBytes(value));
+    }
+
+    // Application presets live outside ConfigStore. A replacement with the same name must
+    // invalidate a pending approval just as replacing a task does.
+    public void WorkspacePresetsChanged() => Interlocked.Increment(ref _presetRevision);
+
     /// <summary>The state for the program window.</summary>
-    public ServerLinkInfo Describe()
+    public ServerLinkInfo Describe(long configRevision = 0)
     {
         var state = _store.Get();
         string? url = _host.ServerUrl;
+        string? stamp = CustosEdition.IsLinux
+            ? WorkspaceStamp(state, url, configRevision, _host.AllowRemoteEdit, Volatile.Read(ref _registrationEpoch)) : null;
         int waiting = Volatile.Read(ref _waiting);
         if (waiting < 0)
         {
@@ -385,6 +436,7 @@ public sealed class ServerLink : IDisposable
                 AgentFingerprint = MonitorCrypto.Fingerprint(_store.AgentKey),
                 AgentId = state.AgentId,
                 HasCode = state.RegistrationCodeDpapi is not null,
+                WorkspaceChangeStamp = stamp,
                 WorkspaceDatabaseSupported = CustosEdition.IsLinux,
                 WorkspaceApplicationSupported = CustosEdition.IsLinux,
                 WorkspaceApplicationGranted = state.Workspace is { Revoked: false, Roots.Count: > 0, Application: not null },

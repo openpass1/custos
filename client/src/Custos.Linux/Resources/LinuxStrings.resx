@@ -335,6 +335,9 @@ Each explicit grant replaces the previous selection. The line must include HTTPS
   <data name="CliWorkspaceNotApplied" xml:space="preserve">
     <value>The service did not confirm the requested permission. Check the service version and the connection.</value>
   </data>
+  <data name="WorkspaceChanged" xml:space="preserve">
+    <value>The connection, permissions or configuration changed. Reopen the panel permissions and check the new settings.</value>
+  </data>
   <data name="CliWorkspaceInvalid" xml:space="preserve">
     <value>Verify HTTPS, the panel fingerprint, permission to edit tasks and existing local folders owned by root, without symbolic links or write access for others.</value>
   </data>
