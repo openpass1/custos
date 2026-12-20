@@ -390,11 +390,15 @@ custos paths &lt;имя или ID задания&gt; --shorten on|off
         (--to ПАПКА | --original) [--dumps-to ПАПКА] [--existing skip|overwrite-older|overwrite]
         [--account ID] [--password-stdin]
   custos restore status
-  custos restore stop
+  custos restore stop [--job ID]
 
 'list' показывает ID для --set. Указывайте полные пути к папкам. --account задаёт сохранённую учётную запись для сетевой папки --from.
---password-stdin читает одну строку из перенаправленного ввода. По умолчанию используется пароль задания.
+--password-stdin читает пароль архива. Для разблокировки программы нужен терминал.
+Передайте в --job ID из 'start' или 'status'. Без --job команда 'stop' остановит текущее восстановление.
 'start' ждёт завершения. Ctrl+C запрашивает остановку. Коды завершения: 0 успех, 1 предупреждение или ошибка, 130 отмена.</value>
+  </data>
+  <data name="CliRestoreJobId" xml:space="preserve">
+    <value>ID восстановления — {0}</value>
   </data>
   <data name="CliRestorePasswordInput" xml:space="preserve">
     <value>при --password-stdin передайте одну строку с паролем архива через перенаправление ввода</value>

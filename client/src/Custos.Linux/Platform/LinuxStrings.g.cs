@@ -329,6 +329,9 @@ static partial class LinuxStrings
     /// <summary>Usage:</summary>
     public static string CliRestoreHelp => Get(nameof(CliRestoreHelp));
 
+    /// <summary>Restore ID — {0}</summary>
+    public static string CliRestoreJobId => Get(nameof(CliRestoreJobId));
+
     /// <summary>redirect one archive password line to standard input when using --password-stdin</summary>
     public static string CliRestorePasswordInput => Get(nameof(CliRestorePasswordInput));
 

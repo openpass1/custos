@@ -390,11 +390,15 @@ Each explicit grant replaces the previous selection. The line must include HTTPS
         (--to FOLDER | --original) [--dumps-to FOLDER] [--existing skip|overwrite-older|overwrite]
         [--account ID] [--password-stdin]
   custos restore status
-  custos restore stop
+  custos restore stop [--job JOB_ID]
 
 'list' shows the ID to use with --set. Use absolute paths for folders. --account is a saved account for --from on a share.
---password-stdin reads one line from redirected input. The task's saved password is used by default.
+--password-stdin reads the archive password. Unlocking the program requires a terminal.
+Use the ID shown by 'start' or 'status' with --job. Without --job, 'stop' stops the current restore.
 'start' waits for the restore. Ctrl+C requests cancellation. Exit codes: 0 success, 1 warning or error, 130 cancelled.</value>
+  </data>
+  <data name="CliRestoreJobId" xml:space="preserve">
+    <value>Restore ID — {0}</value>
   </data>
   <data name="CliRestorePasswordInput" xml:space="preserve">
     <value>redirect one archive password line to standard input when using --password-stdin</value>
