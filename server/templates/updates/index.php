@@ -4,6 +4,7 @@
  * @var list<array> $groups @var array<string, array> $custosOutdated @var bool $custosUpdateAvailable
  * @var array<string, array> $sevenZipOutdated
  * @var ?array $github @var string $checkedAt @var string $checkError @var bool $checkOn @var array<string, array> $waitingAgent
+ * @var int $releasesNextAt @var int $sevenZipNextAt
  * @var array<string, array> $waitingSevenZip @var int $uploadLimit
  * @var string $repo @var bool $releasesOn @var string $releasesCheckedAt @var string $releasesError @var ?array $siteLatest
  * @var string $releaseChannel
@@ -12,6 +13,7 @@
 use Custos\Domain\Agents;
 use Custos\Domain\Packages;
 use Custos\Domain\Releases;
+use Custos\Infra\Time;
 
 $storedSevenZip = $sevenZipPackages[0] ?? null;
 $published = fn(?array $release) => !empty($release['published_at'])
@@ -57,7 +59,12 @@ $cronAge = $cronLastRun === '' ? null : time() - (int) strtotime($cronLastRun . 
             <?php else: ?><?= e(t('site.latest.none')) ?><?php endif ?></dd>
         <dt><?= e(t('releases.checked')) ?></dt>
         <dd><?= e($releasesCheckedAt === '' ? t('time.never') : fmt_time($releasesCheckedAt)) ?>
-            <?php if ($releasesError !== ''): ?><div class="note bad-text"><?= e(t('releases.check_error', ['error' => $releasesError])) ?></div><?php endif ?></dd>
+            <?php if ($releasesError !== ''): ?>
+                <div class="note bad-text"><?= e(t('releases.check_error', ['error' => $releasesError])) ?></div>
+                <?php if ($releasesOn && $releasesNextAt): ?>
+                    <div class="note"><?= e(t('github.check.next', ['time' => fmt_time(Time::db($releasesNextAt))])) ?></div>
+                <?php endif ?>
+            <?php endif ?></dd>
     </dl>
 
     <?php if ($siteStatus === 'queued'): ?>

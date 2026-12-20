@@ -5,7 +5,6 @@ declare(strict_types=1);
 namespace Custos\Domain;
 
 use Custos\App;
-use Custos\Infra\Time;
 
 /**
  * Releases of CUSTOS on GitHub (section 8). The checker reads the list of releases of the repository and
@@ -31,7 +30,7 @@ use Custos\Infra\Time;
  */
 final class Releases
 {
-    public const CHECK_EVERY_S = 86400;
+    public const CHECK_EVERY_S = GitHubCheck::DAILY;
     public const DEFAULT_REPO = 'openpass1/custos';
     public const STABLE = 'stable';
     public const PREVIEW = 'preview';
@@ -61,12 +60,9 @@ final class Releases
     public function pass(int $now): array
     {
         $stats = [];
-        if ($this->checkOn()) {
-            $last = $this->settings->get('releases_checked_at');
-            if ($last === '' || Time::unix($last) <= $now - self::CHECK_EVERY_S) {
-                $this->check($now);
-                $stats['check'] = $this->settings->get('releases_check_error') === '' ? 'ok' : 'failed';
-            }
+        if (GitHubCheck::Custos->due($this->settings, $now)) {
+            $this->check($now);
+            $stats['check'] = $this->settings->get('releases_check_error') === '' ? 'ok' : 'failed';
         }
         foreach (self::PARTS as $part) {
             if (!in_array($part, ['server', 'client'], true) && !$this->packages->inUse(self::kind($part))) {
@@ -130,12 +126,12 @@ final class Releases
     /** Reads the releases on GitHub and remembers the newest of each part. False when the list could not be read. */
     public function check(int $now): bool
     {
-        $this->settings->set('releases_checked_at', Time::db($now));
         $base = $this->apiUrl . '/repos/' . $this->repo;
-        [$status, $body, $error] = ($this->http)($base . '/releases?per_page=50', 4 * 1024 * 1024);
+        $response = ($this->http)($base . '/releases?per_page=50', 4 * 1024 * 1024);
+        [$status, $body] = $response;
         $releases = json_decode($body, true);
         if ($status !== 200 || !is_array($releases) || !str_starts_with(ltrim($body), '[')) {
-            $this->settings->set('releases_check_error', $error !== '' ? $error : "HTTP $status");
+            GitHubCheck::Custos->record($this->settings, $now, GitHubCheck::error($response));
             return false;
         }
         $verified = [];
@@ -152,17 +148,18 @@ final class Releases
             $this->remember('release_' . $part . '_preview', self::pick($preview, $part, true), $tags, false, $incomplete);
         }
         $this->settings->set('releases_channels_checked', '1');
-        $this->settings->set('releases_check_error', $siteError);
+        GitHubCheck::Custos->record($this->settings, $now, $siteError);
         return true;
     }
 
     /** The release list can omit a published release even when both its Git ref and its release by tag are visible. */
     private function checkServerTags(string $base, ?array $listed, array &$verified): string
     {
-        [$status, $body, $error] = ($this->http)("$base/git/matching-refs/tags/server-v", 4 * 1024 * 1024);
+        $response = ($this->http)("$base/git/matching-refs/tags/server-v", 4 * 1024 * 1024);
+        [$status, $body] = $response;
         $refs = json_decode($body, true);
         if ($status !== 200 || !is_array($refs) || !str_starts_with(ltrim($body), '[')) {
-            return 'Git refs: ' . ($error ?: ($status === 200 ? 'invalid response' : "HTTP $status"));
+            return 'Git refs: ' . GitHubCheck::error($response);
         }
         $versions = [];
         foreach ($refs as $ref) {
@@ -174,7 +171,8 @@ final class Releases
         usort($versions, static fn($a, $b) => version_compare($b, $a));
         foreach ($versions as $version) {
             $tag = 'server-v' . $version;
-            [$status, $body, $error] = ($this->http)("$base/releases/tags/$tag", 4 * 1024 * 1024);
+            $response = ($this->http)("$base/releases/tags/$tag", 4 * 1024 * 1024);
+            [$status, $body] = $response;
             if ($status === 404) {
                 // A Git tag alone is not a published release. Mark it ineligible even if the list still contains it.
                 $verified[$tag] = ['tag_name' => $tag];
@@ -182,7 +180,7 @@ final class Releases
             }
             $release = json_decode($body, true);
             if ($status !== 200 || ($release['tag_name'] ?? null) !== $tag) {
-                return "$tag: " . ($error ?: ($status === 200 ? 'invalid response' : "HTTP $status"));
+                return "$tag: " . GitHubCheck::error($response);
             }
             $verified[$tag] = $release;
             if (self::pick([$release], 'server') !== null) {

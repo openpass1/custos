@@ -48,8 +48,9 @@ Legacy receives only tasks using the original MySQL, MariaDB and PostgreSQL prov
 partially applied. If a machine switches to Legacy while such an edit is queued, delivery waits for a compatible
 client or the usual expiry of the command.
 
-The site updates itself (0.4.11): once a day `Domain\Releases` reads the CUSTOS releases on GitHub (one request,
-tags `server-v*` and `client-v*`, newest by version number) and gives a bell notice about a newer site or program.
+Once a day `Domain\Releases` reads the CUSTOS releases on GitHub, cross-checks Monitor tags
+and gives a bell notice about a newer site or program. `Domain\GitHubCheck` schedules independent retries
+for CUSTOS and 7-Zip metadata on later cron passes. See [the update guide](INSTALL.en.md).
 The «Update the site» button on the Updates page (or an uploaded `custos-server-X.Y.Z.zip`) only queues the update in
 `var/update/state.json`; `bin/cron.php` runs it with `Infra\Updater` instead of its pass, and `bin/update.php` does the
 same over SSH (`--package=FILE`, `--rollback`, `--check`). The updater checks the package, PHP, disk space and

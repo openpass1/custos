@@ -123,6 +123,10 @@ final class WebTest extends TestCase
                 return;
             }
             if ($path === '/repos/openpass1/custos/releases') {
+                if (is_file(__DIR__ . '/releases-unavailable')) {
+                    http_response_code(503);
+                    return;
+                }
                 header('Content-Type: application/json');
                 readfile(__DIR__ . '/custos-releases.json');
                 return;
@@ -921,9 +925,31 @@ final class WebTest extends TestCase
         $this->assertStringContainsString('Будет установлена версия 1.2.3, самая новая на сайте', $this->http('GET', '/install?tab=linux')[1]);
         $this->assertSame(303, $this->post('/updates/linux/1.2.3/delete', [])[0]);
 
+        $offline = TestEnv::dir() . '/telegram/releases-unavailable';
+        touch($offline);
+        try {
+            $this->assertSame(303, $this->post('/updates/releases/check', [])[0]);
+            [, $failed] = $this->http('GET', '/updates');
+            $this->assertStringContainsString('Не удалось проверить выпуски CUSTOS.', $failed);
+            $this->assertStringContainsString('GitHub временно не может обработать запрос.', $failed);
+            $this->assertStringContainsString('Следующая автоматическая проверка не раньше', $failed);
+            $this->assertStringContainsString('Обновить панель до 9.9.0', $failed);
+            $settings = new Settings($this->db());
+            $settings->set('releases_check_error', 'Could not resolve host: api.github.com');
+            $settings->set('releases_check', '0');
+            [, $dns] = $this->http('GET', '/updates');
+            $this->assertStringContainsString('Проверьте DNS и доступ к GitHub на сервере.', $dns);
+            $this->assertStringNotContainsString('Could not resolve host', $dns);
+            $this->assertStringNotContainsString('Следующая автоматическая проверка', $dns);
+        } finally {
+            unlink($offline);
+            (new Settings($this->db()))->set('releases_check', '1');
+        }
         [$status] = $this->post('/updates/releases/check', []);
         $this->assertSame(303, $status);
-        $this->assertStringContainsString('Вышла версия панели 9.9.0.', $this->http('GET', '/updates')[1]);
+        [, $recovered] = $this->http('GET', '/updates');
+        $this->assertStringContainsString('Вышла версия панели 9.9.0.', $recovered);
+        $this->assertStringNotContainsString('Следующая автоматическая проверка', $recovered);
 
         // Queued, shown, and taken back before any cron pass could run it.
         [$status] = $this->post('/updates/site/install', ['release_selection' => 'stable:9.9.0:stable']);
@@ -1192,6 +1218,16 @@ final class WebTest extends TestCase
         $this->assertSame('en', $headers['content-language']);
         $this->assertStringContainsString('CUSTOS Control Panel', $home);
         $this->assertStringContainsString('Results for 30 days', $home);
+        $settings = new Settings($this->db());
+        $settings->set('sevenzip_check_error', 'cURL 6: Could not resolve host: api.github.com');
+        try {
+            [, $diagnostic] = $this->http('GET', '/updates');
+            $this->assertStringContainsString('Check DNS and access to GitHub on that server.', $diagnostic);
+            $this->assertStringContainsString('The next automatic check will run no earlier than', $diagnostic);
+            $this->assertStringNotContainsString('Could not resolve host', $diagnostic);
+        } finally {
+            $settings->set('sevenzip_check_error', '');
+        }
         $this->assertMatchesRegularExpression('/name="theme" value="dark" aria-pressed="true"/', $home);
         // The colour scheme: a form sends only it, the theme and language stay; an unknown one is the base scheme.
         $this->assertMatchesRegularExpression('/name="color" value="neutral" aria-pressed="true"/', $home);

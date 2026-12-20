@@ -449,6 +449,13 @@ separately under **For deployment**.
 
 **In a browser.** The panel checks GitHub for new CUSTOS releases once a day. The bell notifies you when a new version is available.
 
+If the host name could not be resolved, check DNS and access to `api.github.com` on the panel server.
+After a temporary network failure, the panel retries after 5 minutes, then 30 minutes and then 2 hours.
+Each interval starts at the last attempt. The scheduler checks on its first pass after the displayed time.
+After success or the final retry, the panel resumes daily checks.
+CUSTOS and 7-Zip have separate schedules. Turning off daily checks still lets you use **Check now**.
+Retries never start an installation or remove saved packages.
+
 1. Open Management → Updates. The **Control Panel** section shows the installed and available versions. In 1.x this section is called **Monitoring site**. "What is new" opens the release page.
 2. Press **Update the control panel to X.Y.Z** and confirm.
 
