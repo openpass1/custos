@@ -4,8 +4,7 @@
  * @var list<array> $runs @var ?array $progress @var list<array> $commands @var ?array $pending @var ?array $templateLink
  * @var int $versionCount @var list<array> $chart
  *
- * Everything but the charts is a live part (data-part): the page refreshes it by itself (app.js), so a run, its result
- * and a change confirmed by the agent show up without reloading. The charts are history and come with the page only.
+ * The live parts stay on the page even before the agent confirms a new task, so its first reports can fill them.
  */
 use Custos\Domain\ApplicationTasks;
 use Custos\Domain\TaskEdits;
@@ -222,9 +221,11 @@ $command = function (string $action, string $class, string $iconName, ?string $c
     <?php endif ?>
 </div>
 
-<?php if (empty($task['new'])): ?>
+<div data-part="task-charts">
+<?php if (!$isNew): ?>
     <?php include __DIR__ . '/_charts.php' ?>
 <?php endif ?>
+</div>
 
 <div data-part="problems">
 <section class="panel<?= $problems === [] ? ' panel-empty' : '' ?>">

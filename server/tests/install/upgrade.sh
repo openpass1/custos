@@ -101,7 +101,17 @@ if [ -d /opt/browser ]; then
     curl -fsS -b "$cookies" "$url/updates" -o /opt/browser/updates.html
     agent --url="$url" --result=error
     curl -fsS -b "$cookies" -H 'Accept: application/json' "$url/dashboard/live" -o /opt/browser/live.json
-    cp public/assets/app.{css,js} /opt/browser/
+    cp public/assets/app.{css,js} public/assets/vendor/chart.umd.min.js /opt/browser/
+
+    # A second task has no runs yet. Capture the same page across the two-point chart threshold.
+    task=$(db "SELECT id FROM tasks t WHERE agent_id='$id' AND NOT EXISTS
+        (SELECT 1 FROM runs r WHERE r.agent_id=t.agent_id AND r.task_id=t.id) LIMIT 1")
+    [[ "$task" =~ ^[0-9a-f-]{36}$ ]] || fail "No unused task for the live chart test."
+    for n in 1 2 3; do
+        db "INSERT INTO runs (id,agent_id,task_id,started_at,finished_at,duration_s,source_bytes,bytes_written,status,received_at)
+            VALUES (UUID(),'$id','$task',UTC_TIMESTAMP()-INTERVAL $((4-n)) MINUTE,UTC_TIMESTAMP(),$n,$n*100,$n*10,'success',UTC_TIMESTAMP())"
+        curl -fsS -b "$cookies" "$url/agents/$id/tasks/$task" -o "/opt/browser/task-$n.html"
+    done
 fi
 
 echo 'Checking rollback to Monitor 1.5.6'

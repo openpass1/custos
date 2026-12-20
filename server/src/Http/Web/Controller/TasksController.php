@@ -123,7 +123,8 @@ final class TasksController extends Controller
             'applicationPlan' => $application
                 ? $workspace->applicationPlan($agentId, $taskId, (int) $this->user()['id'], $access) : null,
             'siblings' => $board->tasksOf($agentId),
-            'scripts' => count($chart) >= 2 ? ['vendor/chart.umd.min.js'] : [],
+            // The second run can arrive while the task page is open.
+            'scripts' => ['vendor/chart.umd.min.js'],
             'problems' => $db->all(
                 'SELECT * FROM problems WHERE agent_id = ? AND task_id = ? ORDER BY closed_at IS NULL DESC, opened_at DESC LIMIT 20',
                 [$agentId, $taskId]

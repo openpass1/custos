@@ -640,6 +640,9 @@ document.addEventListener('change', (event) => {
     const every = Math.max(5, seconds || 15) * 1000;
     const scope = json ? block : document;
     const last = new WeakMap(); // the HTML each part got last time, to leave a part alone when nothing changed
+    // Chart.js adds dimensions and styles to canvases. Keep the original markup for the first poll.
+    const charts = block.querySelector('[data-part="task-charts"]');
+    if (charts) last.set(charts, charts.innerHTML);
     let busy = false;
 
     // What changed is shown for a moment: a row whose state changed ([data-key] with a new data-sig) lights up, a new
@@ -1509,11 +1512,7 @@ document.querySelectorAll('input[type="file"][data-upload-limit]').forEach(input
 // Charts of the task page (7.4): source size, written volume and duration of the latest runs, anomalies in red.
 // Chart.js (public/assets/vendor) is loaded only on that page; the data comes in <script id="task-chart-data">.
 // A click on a point opens that run.
-document.addEventListener('DOMContentLoaded', () => {
-    const holder = document.getElementById('task-chart-data');
-    if (!holder || typeof window.Chart === 'undefined') {
-        return;
-    }
+const drawTaskCharts = (holder, canvases) => {
     let data;
     try {
         data = JSON.parse(holder.textContent);
@@ -1598,7 +1597,7 @@ document.addEventListener('DOMContentLoaded', () => {
         },
     });
 
-    for (const canvas of document.querySelectorAll('canvas[data-chart]')) {
+    for (const canvas of canvases) {
         const which = canvas.getAttribute('data-chart');
         if (which === 'source') {
             make(canvas, 'line', data.source, bytes);
@@ -1608,6 +1607,23 @@ document.addEventListener('DOMContentLoaded', () => {
             make(canvas, 'line', data.duration, minutes);
         }
     }
+};
+
+document.addEventListener('DOMContentLoaded', () => {
+    const part = document.querySelector('[data-part="task-charts"]');
+    if (!part || !window.Chart) return;
+
+    let canvases = [];
+    const sync = () => {
+        // Other parts refresh independently. Keep the current charts until their own canvases are replaced.
+        if (canvases[0]?.isConnected) return;
+        for (const canvas of canvases) window.Chart.getChart(canvas)?.destroy();
+        canvases = part.querySelectorAll('canvas[data-chart]');
+        const holder = part.querySelector('#task-chart-data');
+        if (holder) drawTaskCharts(holder, canvases);
+    };
+    document.addEventListener('custos:parts', sync);
+    sync();
 });
 
 // "Back to top" (layout.php): the button shows once the menu and the top lines of the page have scrolled away.

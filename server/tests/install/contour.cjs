@@ -11,6 +11,7 @@ async function check(browser, reducedMotion) {
     const routes = new Map([
         ['/', 'dashboard.html'], ['/assets/app.css', 'app.css'], ['/assets/app.js', 'app.js'],
         ['/dashboard/live', 'live.json'], ['/updates', 'updates.html'],
+        ['/task', 'task-1.html'], ['/assets/vendor/chart.umd.min.js', 'chart.umd.min.js'],
     ]);
     await page.route('**/*', route => {
         const file = routes.get(new URL(route.request().url()).pathname);
@@ -73,9 +74,47 @@ async function check(browser, reducedMotion) {
         });
         assert.deepEqual(checks, [true, '', false]);
     }
+    // Keep the tab open as a second and third result arrive, then age the history back below two points.
+    await page.goto('http://panel.test/task');
+    const charts = page.locator('[data-part="task-charts"]');
+    assert.match(await charts.locator('h2').innerText(), /\(1\)/);
+    assert.equal(await charts.locator('canvas').count(), 0);
+    for (const n of [2, 3, 1]) {
+        routes.set('/task', 'task-' + n + '.html');
+        const request = page.waitForRequest('**/task');
+        await page.evaluate(() => document.dispatchEvent(new CustomEvent('custos:refresh')));
+        assert.equal((await request).headers()['x-custos-live'], '1');
+        await charts.locator('h2').filter({ hasText: '(' + n + ')' }).waitFor();
+        const points = await charts.evaluate(part => {
+            const canvases = [...part.querySelectorAll('canvas')];
+            const current = canvases.map(canvas => Chart.getChart(canvas));
+            document.dispatchEvent(new CustomEvent('custos:parts'));
+            return {
+                instances: Object.keys(Chart.instances).length,
+                stable: canvases.every((canvas, i) => Chart.getChart(canvas) === current[i]),
+                data: current.map(chart => [...chart.data.datasets[0].data]),
+            };
+        });
+        const series = scale => Array.from({ length: n }, (_, i) => (i + 1) * scale);
+        assert.deepEqual(points, {
+            instances: n < 2 ? 0 : 3, stable: true,
+            data: n < 2 ? [] : [series(100), series(10), series(1)],
+        });
+    }
+    // On a tab opened with existing charts, the first unchanged poll must keep the original canvases.
+    routes.set('/task', 'task-3.html');
+    await page.goto('http://panel.test/task');
+    const canvas = await charts.locator('canvas').first().elementHandle();
+    await page.evaluate(() => {
+        // Make an unrelated part visibly different so we can wait for this specific poll to finish.
+        document.querySelector('[data-part="head"]').appendChild(document.createElement('span')).id = 'poll-marker';
+        document.dispatchEvent(new CustomEvent('custos:refresh'));
+    });
+    await page.locator('#poll-marker').waitFor({ state: 'detached' });
+    assert.ok(await canvas.evaluate(el => el.isConnected && !!Chart.getChart(el)));
     assert.deepEqual(errors, []);
     await page.close();
-    console.log('Contour (' + reducedMotion + '): live dashboard and both upload limits verified.');
+    console.log('Contour (' + reducedMotion + '): live dashboard, task charts and both upload limits verified.');
 }
 
 (async () => {
