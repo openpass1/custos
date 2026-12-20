@@ -1,5 +1,5 @@
 name: Window (Avalonia)
-run-name: Isolated idle CPU comparison on Windows
+run-name: Validate Windows idle diagnostics and tray startup with both rendering modes
 on:
   workflow_dispatch:
 permissions:
@@ -11,57 +11,57 @@ env:
 jobs:
   idle:
     runs-on: windows-latest
-    timeout-minutes: 18
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v6
         with:
           persist-credentials: false
-      - uses: actions/checkout@v6
-        with:
-          ref: 42087760c0749fbd59eb11d04668d58d9e3325a8
-          path: stable
-          persist-credentials: false
+      - name: Validate PowerShell 5.1 with a standalone named hot test thread on Windows
+        shell: powershell
+        run: |
+          New-Item -ItemType Directory -Path synthetic | Out-Null
+          Add-Type -TypeDefinition @'
+          using System;
+          using System.Diagnostics;
+          using System.Runtime.InteropServices;
+          public class TestLoad {
+              [DllImport("kernel32.dll")] static extern IntPtr GetCurrentThread();
+              [DllImport("kernel32.dll",CharSet=CharSet.Unicode,ExactSpelling=true)] static extern int SetThreadDescription(IntPtr thread,string name);
+              public static void Main() {
+                  SetThreadDescription(GetCurrentThread(),"DwmRenderTimerLoop");
+                  var timer = Stopwatch.StartNew();
+                  while (timer.Elapsed.TotalSeconds < 24) { }
+              }
+          }
+          '@ -OutputAssembly "$pwd\synthetic\Custos.exe" -OutputType ConsoleApplication
+          $p = Start-Process "$pwd\synthetic\Custos.exe" -PassThru
+          try {
+            Start-Sleep 1
+            $samples = @(./client/tools/Measure-CustosIdle.ps1 -Samples 2 -IntervalSeconds 3 -AsObject)
+            $samples | Format-List | Out-Host
+            $found = @($samples | Where-Object { $_.Id -eq $p.Id -and $_.CpuOnePercent -gt 50 -and $_.TopKind -eq 'DwmRenderTimerLoop' })
+            if (!$found.Count) { throw 'Synthetic work not detected' }
+            ./client/tools/Measure-CustosIdle.ps1 -Samples 1 -IntervalSeconds 2
+          } finally {
+            if (!$p.HasExited) { $p.Kill(); $p.WaitForExit() }
+          }
       - uses: actions/setup-dotnet@v5
+        if: always()
         with:
           dotnet-version: '11.0.x'
-      - name: Fetch and verify the actual Windows distribution from 1.7.4
+      - name: Build patched 2.0
+        if: always()
         shell: pwsh
+        working-directory: client
         run: |
-          Invoke-WebRequest 'https://github.com/openpass1/custos/releases/download/client-v1.7.4/custos-1.7.4.zip' -OutFile release.zip
-          if ((Get-FileHash release.zip).Hash -ne 'd9467485fb95f44407fdb665a3bfcda7efe45e4831270d663d1089ac8cf516c4') { throw 'Wrong download' }
-          Expand-Archive release.zip -DestinationPath original
-          Write-Host "Logical processors $([environment]::ProcessorCount)"
-          Get-CimInstance Win32_VideoController | Select-Object Name,DriverVersion | Format-Table
-      - name: Baseline - released 1.7.4
+          dotnet publish src/Custos.Windows -r win-x64 -c Release -p:RuntimeFrameworkVersion=11.0.1 --self-contained -o "$env:GITHUB_WORKSPACE/original" -v:q
+          if ($LASTEXITCODE -ne 0) { throw "Publish failed" }
+          dotnet publish src/Custos.Service -r win-x64 -c Release -p:RuntimeFrameworkVersion=11.0.1 --self-contained -o "$env:GITHUB_WORKSPACE/svc" -v:q
+      - name: Tray first, service reconnect, restore and hide with default renderer
+        if: always()
         shell: pwsh
-        run: ./probe.ps1 -Folder original -Service original
-      - name: Build comparisons with pinned runtime
+        run: ./probe.ps1 -Folder original -Service svc
+      - name: Tray first, service reconnect, restore and hide with software rendering
+        if: always()
         shell: pwsh
-        run: |
-          function Publish-Client([string] $Folder, [string] $Project='Custos.Windows') {
-            dotnet publish "src/$Project" -r win-x64 -c Release -p:RuntimeFrameworkVersion=11.0.1 --self-contained -o "$env:GITHUB_WORKSPACE/$Folder" -v:q
-            if ($LASTEXITCODE -ne 0) { throw "Publish failed" }
-          }
-          function Set-AvaloniaPatch {
-            $props = 'Directory.Packages.props'
-            (Get-Content $props -Raw).Replace('Version="12.2.1"','Version="12.2.2"') | Set-Content $props
-          }
-          Push-Location stable/client
-          Set-AvaloniaPatch
-          Publish-Client stablepatch
-          Pop-Location
-          Push-Location client
-          Publish-Client candidate
-          Publish-Client svc Custos.Service
-          Set-AvaloniaPatch
-          Publish-Client patched
-          Pop-Location
-      - name: 1.7.4 with Avalonia 12.2.2
-        shell: pwsh
-        run: ./probe.ps1 -Folder stablepatch -Service original
-      - name: 2.0 with Avalonia 12.2.1
-        shell: pwsh
-        run: ./probe.ps1 -Folder candidate -Service svc
-      - name: 2.0 with Avalonia 12.2.2
-        shell: pwsh
-        run: ./probe.ps1 -Folder patched -Service svc
+        run: ./probe.ps1 -Folder original -Service svc -Software

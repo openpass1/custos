@@ -21,7 +21,7 @@ internal static class Program
     private const string ActivateEventName = @"Local\CUSTOS.Gui.Activate";
 
     /// <summary>
-    /// <c>Custos.exe [--tray] [--demo]</c>: the window and the tray icon of the CUSTOS service on this computer;
+    /// <c>Custos.exe [--tray] [--demo] [--software-rendering]</c>: the window and the tray icon of the CUSTOS service on this computer;
     /// <c>--demo</c> shows made-up tasks and needs no service. A copy started from the tray menu with administrator
     /// rights only starts or stops the service.
     /// </summary>
@@ -70,7 +70,18 @@ internal static class Program
         var wait = ThreadPool.RegisterWaitForSingleObject(activate, (_, _) => App.Activate(), null, Timeout.Infinite, executeOnlyOnce: false);
         try
         {
-            return BuildAvaloniaApp().StartWithClassicDesktopLifetime(args, Avalonia.Controls.ShutdownMode.OnExplicitShutdown);
+            var builder = BuildAvaloniaApp();
+            if (args.Contains("--software-rendering", StringComparer.OrdinalIgnoreCase))
+            {
+                // Compare idle CPU without ANGLE or the Windows compositor timer for this session only.
+                builder.With(new Win32PlatformOptions
+                {
+                    RenderingMode = [Win32RenderingMode.Software],
+                    CompositionMode = [Win32CompositionMode.RedirectionSurface],
+                });
+            }
+
+            return builder.StartWithClassicDesktopLifetime(args, Avalonia.Controls.ShutdownMode.OnExplicitShutdown);
         }
         finally
         {
