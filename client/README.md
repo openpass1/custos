@@ -414,6 +414,11 @@ Use README.txt to match each original path to its image in db/sqlite/. See the
 [installation requirements](../docs/helper-2-install.ru.md) and [restore procedure](../docs/helper-2.ru.md).
 The original Bash Helper and Legacy client have no such mode.
 
+**Moving from Bash to Helper 2.** Check exclusions on nested paths. The old `/site/*.tmp` pattern also matched
+`/site/sub/skip.tmp`. Add that path explicitly if it must remain excluded. Helper 2 omits `_users.sql`.
+Before turning off the Bash task, [save application privileges separately](../docs/helper-2-grants.md)
+and verify that you can restore both backups to clean locations.
+
 **Database wizard.** Enable `--workspace-database` to let authorized panel users see instance details and database
 names and plan exports. The wizard supports PostgreSQL, MariaDB and MySQL on the Linux agent itself. It requires
 local query and dump tools and access through a trusted Unix socket. The agent chooses the socket, local account

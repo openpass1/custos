@@ -22,7 +22,7 @@ namespace Custos.Linux.Tests;
 /// <summary>Disposable CI machine only. The daemon has its own mount namespace, account table,
 /// host key, allow-list and loopback port. No system account, daemon or SSH configuration is edited.</summary>
 [Collection(HelperLabGroup.Name)]
-public sealed class HelperSshLabTests
+public sealed partial class HelperSshLabTests
 {
     private const int PostgresPort = 55291;
 
@@ -263,8 +263,7 @@ public sealed class HelperSshLabTests
         }
     }
 
-    [Fact]
-    public async Task One_SSH_grant_restores_three_roots_four_exclusions_and_five_of_six_Postgres_databases()
+    private static string RequirePostgresLab()
     {
         Assert.SkipUnless(Environment.GetEnvironmentVariable("CUSTOS_HELPER_SSH_POSTGRES_LAB") == "1"
             && Environment.GetEnvironmentVariable("CUSTOS_HELPER_SSH_LAB") == "1", "Needs the disposable socket and SSH lab.");
@@ -281,6 +280,13 @@ public sealed class HelperSshLabTests
         Assert.True(postgres is { Uid: > 0, Gid: > 0 });
         Assert.Equal(postgres.Gid, Native.GroupId("postgres"));
         Assert.True(DbFinder.IsSocket("/run/postgresql/.s.PGSQL.55291", postgres.Uid));
+        return executable;
+    }
+
+    [Fact]
+    public async Task One_SSH_grant_restores_three_roots_four_exclusions_and_five_of_six_Postgres_databases()
+    {
+        string executable = RequirePostgresLab();
         using var limit = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
         limit.CancelAfter(TimeSpan.FromMinutes(3));
         var token = limit.Token;
@@ -393,7 +399,8 @@ public sealed class HelperSshLabTests
 
     // Only the known local peer of this synthetic lab receives SQL on stdin. The product restores
     // files only. It never invokes a database client on the destination to execute remote output.
-    private static async Task<string> SqlAsync(string database, string sql, CancellationToken token)
+    private static async Task<string> SqlAsync(string database, string sql, CancellationToken token,
+        int port = PostgresPort, bool expectDenied = false)
     {
         var start = new ProcessStartInfo("/usr/sbin/runuser")
         {
@@ -403,8 +410,8 @@ public sealed class HelperSshLabTests
             {
                 "-u", "postgres", "--", "/usr/bin/env", "-i", "LC_ALL=C", "PGCLIENTENCODING=UTF8",
                 "HOME=/run/postgresql/home", "PATH=/usr/bin:/bin", "/usr/lib/postgresql/16/bin/psql",
-                "-X", "-w", "-qAt", "-v", "ON_ERROR_STOP=1",
-                "--host=/run/postgresql", "--port=" + PostgresPort.ToString(CultureInfo.InvariantCulture), "--dbname", database,
+                "-X", "-w", "-qAt", "-v", "ON_ERROR_STOP=1", "-v", "VERBOSITY=verbose",
+                "--host=/run/postgresql", "--port=" + port.ToString(CultureInfo.InvariantCulture), "--dbname", database,
             },
         };
         start.Environment.Clear();
@@ -415,7 +422,17 @@ public sealed class HelperSshLabTests
         await process.StandardInput.WriteLineAsync(sql.AsMemory(), token);
         process.StandardInput.Close();
         await process.WaitForExitAsync(token);
-        Assert.True(process.ExitCode == 0, await errors);
+        if (expectDenied)
+        {
+            Assert.Equal(3, process.ExitCode);
+            string message = await errors;
+            Assert.Contains("42501:", message, StringComparison.Ordinal);
+            Assert.Contains("permission denied for table inventory", message, StringComparison.Ordinal);
+        }
+        else
+        {
+            Assert.True(process.ExitCode == 0, await errors);
+        }
         return (await output).Trim();
     }
 
@@ -711,15 +728,17 @@ public sealed class HelperSshLabTests
 
     private sealed class Source : IDisposable
     {
-        public string Id { get; } = Guid.NewGuid().ToString("N");
-        public byte[] Seed { get; } = SshKeys.NewSeed();
+        public string Id { get; }
+        public byte[] Seed { get; }
         public Policy Policy { get; }
         public string Marker { get; }
         public byte[] Hash { get; }
         private string Config => "/etc/custos/helper.d/" + Id + ".json";
 
-        public Source(Policy policy, string marker)
+        public Source(Policy policy, string marker, string? id = null, byte[]? seed = null)
         {
+            Id = id ?? Guid.NewGuid().ToString("N");
+            Seed = seed ?? SshKeys.NewSeed();
             Policy = policy;
             Marker = marker;
             Directory.CreateDirectory(policy.Root);
@@ -740,16 +759,16 @@ public sealed class HelperSshLabTests
         }
     }
 
-    private sealed class LabDaemon : IDisposable
+    private sealed partial class LabDaemon : IDisposable
     {
         private const string Address = "127.0.0.1";
         private readonly string _home = "/run/custos-ssh-lab-" + Guid.NewGuid().ToString("N");
-        private readonly string _login = "custoslab" + Guid.NewGuid().ToString("N")[..12];
-        private int _port;
+        private string _login = "custoslab" + Guid.NewGuid().ToString("N")[..12];
+        public int Port { get; } = FreePort();
         private string? _fingerprint;
         private Process? _process;
 
-        public SshTarget Target(Source source) => new(Address, _port, _login, source.Seed, _fingerprint);
+        public SshTarget Target(Source source) => new(Address, Port, _login, source.Seed, _fingerprint);
 
         public void Authorize(params Source[] sources)
         {
@@ -759,13 +778,19 @@ public sealed class HelperSshLabTests
             File.SetUnixFileMode(path, UnixFileMode.UserRead | UnixFileMode.UserWrite);
         }
 
-        public async Task StartAsync(string executable, Source first, Source second, CancellationToken token)
+        private static int FreePort()
+        {
+            using var listener = new TcpListener(IPAddress.Loopback, 0);
+            listener.Start();
+            return ((IPEndPoint)listener.LocalEndpoint).Port;
+        }
+
+        public async Task StartAsync(string executable, Source first, Source? second, CancellationToken token, BashGrant? bash = null)
         {
             Directory.CreateDirectory(_home, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
-            using (var listener = new TcpListener(IPAddress.Loopback, 0))
+            if (bash is not null)
             {
-                listener.Start();
-                _port = ((IPEndPoint)listener.LocalEndpoint).Port;
+                _login = SnapshotSetup.LoginName(first.Id);
             }
             string key = Path.Combine(_home, "host");
             Disks.Run("ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-f", key, "-C", "lab");
@@ -799,11 +824,15 @@ public sealed class HelperSshLabTests
                 exec /usr/bin/env -i LC_ALL=C PATH=/usr/sbin:/usr/bin:/sbin:/bin "SSH_ORIGINAL_COMMAND=${SSH_ORIGINAL_COMMAND-}" \
                     /usr/bin/unshare --mount --propagation private "$HOME/helper" "$1"
                 """);
-            Authorize(first, second);
+            Authorize(second is null ? [first] : [first, second]);
+            if (bash is not null)
+            {
+                AuthorizeBash(bash);
+            }
             File.WriteAllText(Path.Combine(_home, "config"), $"""
                 AddressFamily inet
                 ListenAddress {Address}
-                Port {_port.ToString(CultureInfo.InvariantCulture)}
+                Port {Port.ToString(CultureInfo.InvariantCulture)}
                 HostKey {key}
                 PidFile {_home}/pid
                 AuthorizedKeysFile {_home}/authorized_keys
@@ -852,7 +881,7 @@ public sealed class HelperSshLabTests
                 using var probe = new TcpClient(AddressFamily.InterNetwork);
                 try
                 {
-                    await probe.ConnectAsync(IPAddress.Loopback, _port, ready.Token);
+                    await probe.ConnectAsync(IPAddress.Loopback, Port, ready.Token);
                     return;
                 }
                 catch (SocketException)

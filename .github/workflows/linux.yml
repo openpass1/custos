@@ -11,6 +11,7 @@ on:
     paths:
       - 'client/**'
       - 'helper/v2/**'
+      - 'helper/custos-helper'
       - 'helper/tests/check_native_package.py'
       - 'helper/systemd/**'
       - '.github/workflows/linux.yml'
@@ -18,6 +19,7 @@ on:
     paths:
       - 'client/**'
       - 'helper/v2/**'
+      - 'helper/custos-helper'
       - 'helper/tests/check_native_package.py'
       - 'helper/systemd/**'
       - '.github/workflows/linux.yml'
@@ -79,7 +81,7 @@ jobs:
           fi
           sudo systemd-analyze verify helper/systemd/custos-helper-recover.{service,timer}
 
-      - name: Exercise SSH Helper with PostgreSQL and SQLite in WAL mode, restore folders and recover interrupted LVM snapshots
+      - name: Check Bash to Helper 2 migration, SSH, PostgreSQL, SQLite WAL, restores and interrupted LVM snapshots
         id: helper
         working-directory: client
         run: |
@@ -114,6 +116,7 @@ jobs:
             created_pg=yes
           fi
           sudo env "PATH=$PATH" "DOTNET_ROOT=${DOTNET_ROOT:-}" CUSTOS_HELPER_LAB="$lab/custos-helper" \
+            CUSTOS_HELPER_BASH_LAB="$PWD/../helper/custos-helper" \
             CUSTOS_HELPER_SSH_LAB=1 CUSTOS_HELPER_SSH_POSTGRES_LAB=1 CUSTOS_HELPER_SSH_SQLITE_LAB=1 \
             unshare --mount --propagation private /bin/bash -s <<'SSH_PG_LAB'
           set -euo pipefail
@@ -122,13 +125,21 @@ jobs:
           CUSTOS_SQLITE_LAB=1 dotnet tests/Custos.Linux.Tests/bin/Release/net11.0/Custos.Linux.Tests.dll -failSkips \
             -class Custos.Linux.Tests.HelperSqliteTests </dev/null
           pg=/usr/lib/postgresql/16/bin
+          # Keep the dump client and the disposable restore clusters on the same major.
+          # A preinstalled newer pg_dump can emit SET statements unknown to PostgreSQL 16.
+          for version in /usr/lib/postgresql/[0-9]*; do
+            if [[ ${version##*/} =~ ^[0-9]+$ ]] && (( ${version##*/} > 16 )); then
+              test ! -L "$version"
+              mount -t tmpfs -o nodev,nosuid,noexec,size=1m,mode=0755 tmpfs "$version"
+            fi
+          done
           data=/run/postgresql/lab
           test ! -L /run/postgresql
           pg_uid=$(id -u postgres)
           pg_gid=$(id -g postgres)
           test "$pg_uid" -gt 0
           test "$pg_gid" -gt 0
-          mount -t tmpfs -o "nodev,nosuid,noexec,size=384M,mode=0700,uid=$pg_uid,gid=$pg_gid" tmpfs /run/postgresql
+          mount -t tmpfs -o "nodev,nosuid,noexec,size=512M,mode=0700,uid=$pg_uid,gid=$pg_gid" tmpfs /run/postgresql
           as_postgres() {
             (cd / && /usr/sbin/runuser -u postgres -- /usr/bin/env -i LC_ALL=C PATH=/usr/bin:/bin HOME=/run/postgresql/home "$@") </dev/null
           }
@@ -139,7 +150,13 @@ jobs:
           fi
           as_postgres "$pg/initdb" -D "$data" -E UTF8 --locale=C --auth-local=peer --auth-host=reject --no-sync > /dev/null
           stop_cluster() {
-            if test -f "$data/postmaster.pid"; then as_postgres "$pg/pg_ctl" -D "$data" -m fast -w -t 30 stop; fi
+            # Also cover a test process that exited before disposing a migration cluster.
+            local cluster
+            for cluster in "$data" /run/postgresql/migration-{55292,55293,55294}; do
+              if test -f "$cluster/postmaster.pid"; then
+                as_postgres "$pg/pg_ctl" -D "$cluster" -m fast -w -t 30 stop
+              fi
+            done
           }
           trap stop_cluster EXIT
           as_postgres "$pg/pg_ctl" -D "$data" -l /run/postgresql/lab.log -w -t 30 \
@@ -180,6 +197,21 @@ jobs:
           CUSTOS_7Z_DLL: ${{ github.workspace }}/client/artifacts-linux/native-x64/7z.so
           CUSTOS_REQUIRE_7Z: '1'
         run: dotnet test --project tests/Custos.Core.Tests/Custos.Core.Tests.csproj -c Release
+
+      - name: Fill a private filesystem while receiving a Helper 2 set and retry
+        if: matrix.core
+        working-directory: client
+        run: |
+          set -euo pipefail
+          vol=$(mktemp -d)
+          trap 'rmdir "$vol"' EXIT
+          sudo env "PATH=$PATH" "DOTNET_ROOT=${DOTNET_ROOT:-}" "CUSTOS_HELPER_VOLUME_LAB=$vol" \
+            unshare --mount --propagation private /bin/bash -s <<'VOLUME_LAB'
+          set -euo pipefail
+          mount -t tmpfs -o nodev,nosuid,noexec,size=8m,mode=0700 tmpfs "$CUSTOS_HELPER_VOLUME_LAB"
+          dotnet tests/Custos.Core.Tests/bin/Release/net11.0/Custos.Core.Tests.dll -failSkips \
+            -method Custos.Core.Tests.SnapshotSessionTests.Real_ENOSPC_preserves_the_previous_snapshot_and_allows_retry
+          VOLUME_LAB
 
       - name: Test the agent as a user
         working-directory: client
@@ -352,7 +384,7 @@ jobs:
             echo "::group::$image"
             options=()
             if [ "$image" = ubuntu:20.04 ]; then
-              options+=(--mount type=bind,src=/etc/ssl/certs/ca-certificates.crt,dst=/run/custos-ci-ca.crt,readonly)
+              options+=(--mount "type=bind,src=/etc/ssl/certs/ca-certificates.crt,dst=/run/custos-ci-ca.crt,readonly")
             fi
             docker run --rm -v "$PWD:/w:ro" "${options[@]}" "$image" \
               bash /w/client/linux/ci-smoke.sh /w/client/artifacts-linux/custos-linux-x64.tar.gz
