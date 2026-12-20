@@ -217,6 +217,13 @@ about an hour after the first try. Another way, in Terminal: type `xattr -c ` wi
 Terminal window, press Enter; then the .pkg opens with a double click. The installer puts `Custos.app` into
 Applications, starts the service and the menu bar icon, and opens the window.
 
+**Updating from 1.7.4.** A new ad-hoc build may lose access to the CUSTOS item in the System keychain.
+For these installations the package stops before replacing the program. The existing service keeps running.
+Check the macOS installation log for the reason. Keep the existing version, keychain item and configuration.
+Deleting the item, manually creating `credentials.key` or performing a full uninstall can make saved passwords
+unreadable. Upgrades are supported if the agent already uses the private key file. Reinstalling the exact same
+package is also supported.
+
 **Full Disk Access.** Without it macOS hides the Desktop, Documents, Mail and other folders of the users from the
 service, and APFS snapshots cannot be read. System Settings → Privacy & Security → **Full Disk Access** → **+** →
 Applications → **Custos**, and switch it on. While the program is signed only ad hoc, macOS may forget the switch after

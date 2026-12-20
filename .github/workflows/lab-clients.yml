@@ -277,12 +277,13 @@ jobs:
           test -S /var/run/custos.sock
 
   mac-upgrade:
-    name: macOS · upgrade 1.7.4 and restore a backup (${{ matrix.runner }})
+    name: macOS · ${{ matrix.scenario }} · restore the 1.7.4 backup (${{ matrix.runner }})
     needs: macos
     strategy:
       fail-fast: false
       matrix:
         runner: [macos-15, macos-15-intel]
+        scenario: [keychain-refusal, file-key-upgrade]
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 15
     steps:
@@ -298,84 +299,8 @@ jobs:
           curl --proto '=https' --proto-redir '=https' -fsSL --retry 3 -o Custos-1.7.4.pkg \
             https://github.com/openpass1/custos/releases/download/client-v1.7.4/Custos-1.7.4.pkg
           echo '34485b3b80674205635bbd07229fdd91ce6a09f79ddb4ddad4fd2d2af0eb4a41  Custos-1.7.4.pkg' | shasum -a 256 -c -
-      - name: Upgrade through Installer and verify the identity, task, history and original ZIP
-        run: |
-          sudo python3 -I - "$VERSION" <<'PY'
-          import hashlib, runpy, subprocess, sys, tempfile, time
-          from pathlib import Path
-
-          # Both platforms expose the same local service protocol over a Unix socket.
-          lab = runpy.run_path('.github/scripts/lab-linux-upgrade.py')
-          key = Path('/Library/Application Support/CUSTOS/config/agent.key')
-          app = Path('/Applications/Custos.app')
-
-          def connect(version):
-              subprocess.run(['codesign', '--verify', '--strict', app], check=True)
-              deadline = time.monotonic() + 60
-              while True:
-                  try:
-                      agent = lab['Agent']('/var/run/custos.sock', version)
-                      break
-                  except (FileNotFoundError, ConnectionRefusedError):
-                      if time.monotonic() > deadline:
-                          raise
-                      time.sleep(1)
-              snapshot = agent.call('agent.snapshot')
-              fingerprint = snapshot['server']['agent_fingerprint']
-              assert fingerprint and key.stat().st_size
-              file_key = (key.parent / 'credentials.key').is_file()
-              saved = len(list(key.parent.glob('agent.key.damaged-*')))
-              print(f'{version}: file-backed credentials={file_key}, unreadable key files={saved}', flush=True)
-              return agent, snapshot, (fingerprint, hashlib.sha256(key.read_bytes()).digest())
-
-          def install(version):
-              subprocess.run(['/usr/sbin/installer', '-pkg', f'Custos-{version}.pkg', '-target', '/'], check=True)
-              return connect(version)
-
-          assert not key.exists() and not app.exists()
-          with tempfile.TemporaryDirectory(dir='/private/var/tmp') as directory:
-              root = Path(directory)
-              src, dest = root / 'source', root / 'copies'
-              src.mkdir()
-              dest.mkdir()
-              sample = bytes(range(256))
-              (src / 'original.bin').write_bytes(sample)
-              agent, snapshot, before = install('1.7.4')
-              assert not snapshot['tasks']
-              task = agent.call('tasks.save', task={
-                  'name': 'macOS upgrade', 'backup_type': 'full', 'schedule': {'type': 'manual'},
-                  'sources': [{'kind': 'folder', 'path': str(src)}], 'filters': {'include': ['*.bin']},
-                  'destinations': [{'kind': 'local', 'path': str(dest)}],
-                  'archive': {'format': 'zip'}, 'vss': {'enabled': False},
-              })['task']
-              original = lab['identity'](agent.backup(task['id']))
-              agent.reader.close()
-              agent.socket.close()
-              subprocess.run(['/bin/launchctl', 'bootout', 'system/org.custos.agent'], check=True)
-              subprocess.run(['/bin/launchctl', 'bootstrap', 'system', '/Library/LaunchDaemons/org.custos.agent.plist'], check=True)
-              agent, snapshot, restarted = connect('1.7.4')
-              assert before == restarted and original == lab['identity'](snapshot), '1.7.4 restart lost state'
-              agent.reader.close()
-              agent.socket.close()
-              (src / 'original.bin').write_bytes(b'changed after backup')
-              agent, snapshot, after = install(sys.argv[1])
-              assert before[0] == after[0], 'The public fingerprint changed on upgrade'
-              assert before[1] == after[1], 'The protected key file changed on upgrade'
-              assert original == lab['identity'](snapshot), 'Task or history changed on upgrade'
-              copies = agent.call('restore.list', task_id=task['id'])
-              assert not copies['problems']
-              copy, = copies['sets']
-              assert copy['storage'] == 'zip' and copy['header']['run_id'] == original['run']
-              restored = root / 'restored'
-              restored.mkdir()
-              assert agent.call('restore.start', task_id=task['id'], location=copy['location'], where=copy['where'],
-                                set_run_id=original['run'], target_folder=str(restored))['ok']
-              result = agent.wait('restore.status', lambda s: not s['running'] and s.get('result'))['result']
-              assert result['status'] == 'success'
-              recovered, = restored.rglob('original.bin')
-              assert recovered.read_bytes() == sample and (src / 'original.bin').read_bytes() == b'changed after backup'
-              print('macOS upgrade preserved the identity, task and run. Restored the original bytes to a new folder.')
-          PY
+      - name: Check the package, identity, task, history and original ZIP
+        run: sudo python3 -I .github/scripts/lab-mac-upgrade.py "$VERSION" "${{ matrix.scenario }}"
 
   linux:
     strategy:

@@ -72,7 +72,7 @@ for arch in $archs; do
   lipo "$app/Contents/MacOS/custos-snapshot-parser" -verify_arch "$arch"
 
   step "Ad-hoc signature for $arch"
-  others=$(find "$app/Contents/MacOS" -type f | while read -r f; do file -b "$f" | grep -q 'Mach-O' || echo "$f"; done)
+  others=$(find "$app/Contents/MacOS" -type f | while read -r f; do [[ $(file -b "$f") == *Mach-O* ]] || echo "$f"; done)
   if [ -n "$others" ]; then
     echo "Contents/MacOS may hold only programs and libraries; these are not:" >&2
     echo "$others" >&2
@@ -93,7 +93,14 @@ for arch in $archs; do
   # The bundle must land in /Applications even if someone moved an older copy: not relocatable.
   pkgbuild --analyze --root "$root" "$work/$arch/components.plist"
   plutil -replace 0.BundleIsRelocatable -bool NO "$work/$arch/components.plist"
-  pkgbuild --root "$root" --component-plist "$work/$arch/components.plist" --scripts "$here/scripts" \
+  # A repair with the identical signed program is safe even when the System keychain owns the key.
+  scripts="$work/$arch/scripts"
+  mkdir "$scripts"
+  digest=$(shasum -a 256 "$app/Contents/MacOS/Custos" | cut -d' ' -f1)
+  sed "s/__CUSTOS_SHA256__/$digest/g" "$here/scripts/preinstall" > "$scripts/preinstall"
+  chmod 755 "$scripts/preinstall"
+  install -m 755 "$here/scripts/postinstall" "$scripts/postinstall"
+  pkgbuild --root "$root" --component-plist "$work/$arch/components.plist" --scripts "$scripts" \
     --identifier "org.custos.pkg.$arch" --version "$version" --install-location / "$work/Custos-$arch.pkg"
 done
 
