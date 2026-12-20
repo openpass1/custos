@@ -2,6 +2,7 @@
 # CPU rates are interval averages. 100 cpu_one_pct is one logical processor.
 # top_tid is the busiest readable thread present at both ends of the interval.
 # -AsObject returns one record per process and sample, with null for missing counters.
+# HasDwmRenderTimerLoop checks both GUI snapshots. Null means unknown or not applicable.
 [CmdletBinding()]
 param(
     [ValidateRange(1, 120)] [int]$Samples = 6,
@@ -71,6 +72,26 @@ function Read-CustosCounter($Item) {
     } catch { return $null }
 }
 
+function Test-CustosDwmTimer($Process) {
+    try {
+        # A thread can exit between enumeration and OpenThread. Retry once with
+        # a fresh list. A thread we still cannot inspect precludes a negative.
+        for ($pass = 0; $pass -lt 2; $pass++) {
+            if ($pass -gt 0) { $Process.Refresh() }
+            $threads = $Process.Threads
+            if ($null -eq $threads -or $threads.Count -eq 0) { return $null }
+            $complete = $true
+            foreach ($thread in $threads) {
+                $kind = [CustosIdleNative]::Kind($Process.Id, $thread.Id)
+                if ($kind -eq 'DwmRenderTimerLoop') { return $true }
+                if (-not $kind -or $kind -eq 'unavailable') { $complete = $false }
+            }
+            if ($complete) { return $false }
+        }
+    } catch { return $null }
+    return $null
+}
+
 function Get-CustosSnapshot {
     $snapshot = @{}
     foreach ($name in 'Custos', 'CustosService') {
@@ -84,9 +105,12 @@ function Get-CustosSnapshot {
             $snapshot[$name] = @{ Name = $name; Id = $null; State = 'not_running' }
         }
         foreach ($process in $processes) {
-            $row = @{ Name = $name; Id = $process.Id; Cpu = Read-CustosCounter $process; Threads = @{} }
+            $row = @{ Name = $name; Id = $process.Id; Cpu = Read-CustosCounter $process; Threads = @{}; DwmTimer = $null }
             $snapshot["$name-$($row.Id)"] = $row
             try {
+                if ($native -and $name -eq 'Custos') {
+                    $row.DwmTimer = Test-CustosDwmTimer $process
+                }
                 if ($null -eq $row.Cpu) { continue }
                 foreach ($thread in $process.Threads) {
                     $row.Threads[$thread.Id] = Read-CustosCounter $thread
@@ -123,14 +147,21 @@ function Get-CustosSample($Before, $After, $Number) {
         TopId = $null
         TopOnePercent = $null
         TopKind = 'unavailable'
+        HasDwmRenderTimerLoop = $null
     }
     if ($null -eq $After.Id) {
         $result.State = $After.State
         return $result
     }
+    if ($After.DwmTimer) { $result.HasDwmRenderTimerLoop = $true }
     if ($null -eq $Before) { return $result }
     $rate = Get-CustosRate $Before.Cpu $After.Cpu
     if ($null -eq $rate) { return $result }
+    if ($Before.DwmTimer) {
+        $result.HasDwmRenderTimerLoop = $true
+    } elseif ($Before.DwmTimer -eq $false -and $After.DwmTimer -eq $false) {
+        $result.HasDwmRenderTimerLoop = $false
+    }
     $result.State = 'ok'
     $result.ElapsedSeconds = $rate.Seconds
     $result.CpuOnePercent = $rate.Percent
@@ -146,6 +177,9 @@ function Get-CustosSample($Before, $After, $Number) {
     if ($native -and $null -ne $result.TopId) {
         try { $result.TopKind = [CustosIdleNative]::Kind($result.Id, $result.TopId) }
         catch { $result.TopKind = 'unavailable' } # Older Windows versions
+        if ($result.ProcessName -eq 'Custos' -and $result.TopKind -eq 'DwmRenderTimerLoop') {
+            $result.HasDwmRenderTimerLoop = $true
+        }
     }
     return $result
 }
@@ -163,8 +197,13 @@ for ($sample = 1; $sample -le $Samples; $sample++) {
         }
         $processId = if ($null -eq $row.Id) { '-' } else { $row.Id }
         $prefix = "sample=$sample process=$($row.ProcessName).exe pid=$processId"
+        $timer = ''
+        if ($row.ProcessName -eq 'Custos') {
+            $flag = if ($null -eq $row.HasDwmRenderTimerLoop) { 'unavailable' } else { $row.HasDwmRenderTimerLoop.ToString().ToLowerInvariant() }
+            $timer = " dwm_render_timer=$flag"
+        }
         if ($row.State -ne 'ok') {
-            "$prefix state=$($row.State)"
+            "$prefix state=$($row.State)$timer"
             continue
         }
         $topId = $row.TopId
@@ -176,7 +215,7 @@ for ($sample = 1; $sample -le $Samples; $sample++) {
             $topId = 'none'
         }
         [string]::Format([Globalization.CultureInfo]::InvariantCulture,
-            "$prefix elapsed_s={0:F3} cpu_one_pct={1:F2} cpu_machine_pct={2:F2} top_tid=$topId top_one_pct={3:F2} top_kind=$($row.TopKind)",
+            "$prefix elapsed_s={0:F3} cpu_one_pct={1:F2} cpu_machine_pct={2:F2} top_tid=$topId top_one_pct={3:F2} top_kind=$($row.TopKind)$timer",
             [object[]]@($row.ElapsedSeconds, $row.CpuOnePercent, $row.CpuMachinePercent, $top))
     }
     $previous = $current

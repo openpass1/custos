@@ -1,5 +1,5 @@
 name: Window (Avalonia)
-run-name: Measure five minutes of Windows tray time after a real local backup
+run-name: Isolate Avalonia update from Windows composition and observe the open window for ten minutes
 on:
   workflow_dispatch:
 permissions:
@@ -9,61 +9,75 @@ env:
   DOTNET_CLI_TELEMETRY_OPTOUT: '1'
   DOTNET_NOLOGO: '1'
 jobs:
-  after-backup:
+  rendering:
     runs-on: windows-latest
-    timeout-minutes: 17
+    timeout-minutes: 27
     strategy:
       fail-fast: false
       matrix:
-        version: [released, candidate]
+        version: [released, update-only, redirected, candidate]
     steps:
       - uses: actions/checkout@v6
         with:
           persist-credentials: false
+      - uses: actions/checkout@v6
+        with:
+          ref: 42087760c0749fbd59eb11d04668d58d9e3325a8
+          path: stable
+          persist-credentials: false
       - uses: actions/setup-dotnet@v5
         with:
-          dotnet-version: '11.0.101'
-      - name: Fetch and verify Windows 1.7.4 distribution
-        if: matrix.version == 'released'
+          dotnet-version: '11.0.x'
+      - name: Fetch and verify the actual Windows distribution from 1.7.4
         shell: pwsh
         run: |
           Invoke-WebRequest 'https://github.com/openpass1/custos/releases/download/client-v1.7.4/custos-1.7.4.zip' -OutFile release.zip
           if ((Get-FileHash release.zip).Hash -ne 'd9467485fb95f44407fdb665a3bfcda7efe45e4831270d663d1089ac8cf516c4') { throw 'Wrong download' }
           Expand-Archive release.zip -DestinationPath original
-      - name: Build patched 2.0
-        if: matrix.version == 'candidate'
+          Get-CimInstance Win32_VideoController | Select-Object Name,DriverVersion | Format-Table
+      - name: Build only the selected variation of the same GUI
+        if: matrix.version != 'released'
         shell: pwsh
-        working-directory: client
+        env:
+          VARIANT: ${{ matrix.version }}
         run: |
-          dotnet publish src/Custos.Windows -r win-x64 -c Release -p:RuntimeFrameworkVersion=11.0.1 --self-contained -o "$env:GITHUB_WORKSPACE/original" -v:q
-          if ($LASTEXITCODE -ne 0) { throw "Publish failed" }
-          dotnet publish src/Custos.Service -r win-x64 -c Release -p:RuntimeFrameworkVersion=11.0.1 --self-contained -o "$env:GITHUB_WORKSPACE/svc" -v:q
-      - name: Build the isolated service client
-        run: dotnet publish activity -c Release -o ipc -v:q
-      - name: Confirm the independent reproducible build of the read-only meter
-        if: matrix.version == 'released'
-        shell: pwsh
-        run: |
-          $uri = 'https://api.nuget.org/v3-flatcontainer/microsoft.netframework.referenceassemblies.net48/1.0.3/microsoft.netframework.referenceassemblies.net48.1.0.3.nupkg'
-          Invoke-WebRequest $uri -OutFile refs.zip
-          if ((Get-FileHash refs.zip).Hash -ne '8a7e348538e7eb91351696911689f49e3d4f63f8bab517432bbe159b8b1104a2') { throw 'Reference assembly package changed' }
-          Expand-Archive refs.zip refs
-          New-Item -ItemType Directory -Path meter | Out-Null
-          foreach ($dll in 'mscorlib.dll','System.dll','System.Core.dll') { Copy-Item "refs/build/.NETFramework/v4.8/$dll" meter }
-          (Get-Content CustosIdle.cs -Raw).Replace("`r`n","`n") | Set-Content -NoNewline -Encoding utf8NoBOM meter/CustosIdle.cs
-          Push-Location meter
-          $sdk = ((dotnet --list-sdks | Where-Object { $_ -like "11.0.101 *" } | Select-Object -First 1) -split '\[|\]')[1]
-          dotnet "$sdk/11.0.101/Roslyn/bincore/csc.dll" -target:exe -nologo -warnaserror+ -nostdlib -noconfig -r:mscorlib.dll -r:System.dll -r:System.Core.dll -langversion:5 -optimize+ -deterministic+ -out:CustosIdle.exe CustosIdle.cs
-          if ($LASTEXITCODE -ne 0) { throw 'Compile failed' }
-          Write-Host "METER HASH $((Get-FileHash CustosIdle.exe).Hash)"
-          Copy-Item CustosIdle.exe ../CustosIdle.exe
+          $version = '1.7.4'
+          if ($env:VARIANT -eq 'candidate') {
+            $version = '2.0.0-idle-test'
+            Push-Location client
+          } else {
+            if ($env:VARIANT -eq 'redirected') {
+              Copy-Item client/src/Custos.Windows/Program.cs stable/client/src/Custos.Windows/Program.cs
+            } else {
+              $props = 'stable/client/Directory.Packages.props'
+              (Get-Content $props -Raw).Replace('Version="12.2.1"','Version="12.2.2"') | Set-Content $props
+            }
+            Push-Location stable/client
+            git diff --stat
+          }
+          dotnet publish src/Custos.Windows -r win-x64 -c Release -p:RuntimeFrameworkVersion=11.0.1 "-p:Version=$version" --self-contained -o "$env:GITHUB_WORKSPACE/ui" -v:q
+          if ($LASTEXITCODE -ne 0) { throw 'Publish failed' }
           Pop-Location
-      - name: Measure after completing a backup in the tray
+          if (Test-Path ui/CustosService.exe) { throw 'GUI only' }
+      - name: Test launch, tray, restore and look for the actual DWM render thread
         shell: pwsh
-        run: ./probe.ps1 -Folder original -Service ${{ matrix.version == 'released' && 'original' || 'svc' }}
-      - name: Inspect service errors
-        if: failure()
+        run: ./probe.ps1 -Variant ${{ matrix.version }}
+      - name: Upload the standalone lab window with its original IPC protocol, no service and no installer
+        if: matrix.version == 'redirected' || matrix.version == 'update-only'
+        uses: actions/upload-artifact@v6
+        with:
+          name: CUSTOS-1.7.4-window-${{ matrix.version }}-x64
+          path: ui/
+          if-no-files-found: error
+          retention-days: 7
+      - name: Measure ten minutes continuously open with the same configuration, then hide
         shell: pwsh
-        run: |
-          Get-ChildItem "$env:ProgramData\CUSTOS\logs\service-*.log" -ErrorAction SilentlyContinue |
-            ForEach-Object { Get-Content $_.FullName | Select-Object -Last 35 }
+        run: ./probe.ps1 -Variant ${{ matrix.version }} -LongRun
+      - name: Save window image for visual inspection
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: window-view-${{ matrix.version }}
+          path: screen.png
+          if-no-files-found: ignore
+          retention-days: 7
