@@ -12,6 +12,7 @@ use Custos\Domain\TaskForm;
 
 $def = $task['def'];
 $application = isset($def['application']);
+$localRestore = isset($def['workspace_helper']) || ($application && ApplicationTasks::supported($def['application']));
 $check = $application ? ApplicationTasks::check($agent, $task) : null;
 $taskUrl = '/agents/' . $agent['id'] . '/tasks/' . $task['id'];
 $isNew = !empty($task['new']);
@@ -165,6 +166,22 @@ $command = function (string $action, string $class, string $iconName, ?string $c
                 <?php if ($versionCount > 0): ?>· <a href="<?= e(url($taskUrl . '/versions')) ?>"><?= e(t('task.versions', ['n' => $versionCount])) ?></a><?php endif ?></dd>
         </dl>
         <p><a href="<?= e(url('/runs', ['agent' => $agent['id'], 'task' => $task['id']])) ?>"><?= e(t('task.all_runs')) ?></a></p>
+        <?php if ($localRestore && !$isNew && empty($task['deleted'])): ?>
+            <details id="restore-local" open>
+                <summary><?= e(t('restore.local_title')) ?></summary>
+                <p><?= e(t('restore.local_intro')) ?></p>
+                <ol>
+                    <li>
+                        <?php if (($agent['linux_client'] ?? null) !== 'cli'): ?>
+                            <?= e(t('restore.local_task', ['agent' => $agent['name'], 'task' => $task['name']])) ?>
+                        <?php endif ?>
+                        <?= e(t('restore.local_folder')) ?>
+                    </li>
+                    <li><?= e(t('restore.local_target')) ?></li>
+                </ol>
+                <p class="hint"><?= e(t($application ? 'restore.local_application' : 'restore.local_helper')) ?></p>
+            </details>
+        <?php endif ?>
     </section>
 
     <?php /* While the task does not run, the head says when it runs next: no panel for one line. */ ?>

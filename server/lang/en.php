@@ -810,6 +810,13 @@ return [
     'restore.error.export_failed' => 'Could not create the ZIP. Check whether the files changed or the pickup directory already contains this archive. The agent never overwrites existing files.',
 
     'restore.title' => 'Restore backup files',
+    'restore.local_title' => 'How to restore a backup in the client',
+    'restore.local_intro' => 'This task cannot be restored through the Control Panel. You need administrator rights on a machine with the CUSTOS desktop client.',
+    'restore.local_task' => 'On “{agent}”, open “Restore” → “Backups of the task” and select “{task}”.',
+    'restore.local_folder' => 'To restore on another machine, open “Restore” → “Backups in the folder” in CUSTOS for Linux Desktop. Select the folder containing the entire backup chain.',
+    'restore.local_target' => 'Click “Find backups”, choose the date and select “Another folder”. Pick an empty folder outside the source and backup storage. Click “Restore” and check the result.',
+    'restore.local_helper' => 'The client saves the SSH server folders as tar archives with a README.txt file. Check the contents and any database dumps in an isolated environment. Do not unpack the archives directly on a production server.',
+    'restore.local_application' => 'The client restores the data without starting the application. In an isolated environment, import any database dumps, then verify that the application starts and its data is intact.',
     'restore.intro' => 'The agent restores files into a new directory on the Linux server.',
     'restore.sets' => 'Backup sets',
     'restore.find' => 'Find available backups',
