@@ -5,7 +5,10 @@ declare(strict_types=1);
 namespace Custos\Tests\Integration;
 
 use Custos\Http\Web\Controller\AgentsController;
+use Custos\Http\Web\Controller\InstallController;
 use Custos\Http\Web\Controller\TasksController;
+use Custos\Http\Web\View;
+use Custos\Http\Request;
 use Custos\Domain\Settings;
 use Custos\Infra\Db;
 use Custos\Infra\Crypto;
@@ -1446,16 +1449,16 @@ final class WebTest extends TestCase
         file_put_contents("$bin/id", "#!/bin/sh\n[ \"\$1\" = -u ] && echo 0 || exec /usr/bin/id \"\$@\"\n");
         file_put_contents("$bin/curl", "#!/bin/bash\nargs=()\nfor a in \"\$@\"; do\n"
             . "  [[ \$a != http://*.tar.gz ]] || exit 22\n"  // A static-file rule in nginx keeps these URLs out of PHP.
-            . "  args+=(\"\${a/http:\\/\\/custos.test/\$TEST_SITE}\")\ndone\n"
+            . "  args+=(\"\${a/http*:\\/\\/custos.test/\$TEST_SITE}\")\ndone\n"
             . "\"\$REAL_CURL\" --noproxy '*' \"\${args[@]}\" || exit \$?\n"
             . "[ -z \"\${DAMAGE:-}\" ] || for a in \"\$@\"; do [ \"\$prev\" = -o ] && printf x >> \"\$a\"; prev=\$a; done\n");
         chmod("$bin/id", 0755);
         chmod("$bin/curl", 0755);
         file_put_contents("$bin/script.sh", $script);
         $log = TestEnv::dir() . '/install-args.txt';
-        $run = function (array $env) use ($bin, $log): array {
+        $run = function (array $env, array $args = []) use ($bin, $log): array {
             @unlink($log);
-            $process = proc_open(['bash', "$bin/script.sh"], [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => ['redirect', 1]], $pipes, $bin, $env + [
+            $process = proc_open(['bash', "$bin/script.sh", ...$args], [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => ['redirect', 1]], $pipes, $bin, $env + [
                 'PATH' => "$bin:" . getenv('PATH'), 'REAL_CURL' => trim((string) shell_exec('command -v curl')), 'TEST_SITE' => self::$base,
                 'CUSTOS_FAKE_INSTALL_LOG' => $log, 'LANG' => 'C', 'HOME' => $bin,
             ]);
@@ -1480,8 +1483,41 @@ final class WebTest extends TestCase
         $this->assertStringContainsString('the downloaded program is damaged', $output);
         $this->assertFileDoesNotExist($log, 'a damaged program is never run');
 
+        // Upgrade the panel first. Even on HTTPS the old ZIP must keep working without workspace flags.
+        $https = new \Custos\App(\Custos\Infra\Config::fromArray(['url' => 'https://custos.test'] + TestEnv::config(), dirname(__DIR__, 2)));
+        $request = new Request('GET', '/install?tab=linux', https: true, query: ['tab' => 'linux']);
+        $controller = new InstallController($https, $request, null, new View($https, $request, null));
+        $old = $controller->index()->content();
+        $this->assertStringContainsString('id="install-curl"', $old);
+        $this->assertStringContainsString('id="install-wget"', $old);
+        $this->assertStringContainsString($https->lang()->get('workspace.install_update'), $old);
+        $this->assertStringNotContainsString('id="install-workspace"', $old);
+        $this->assertStringNotContainsString('--workspace-', $old);
+        file_put_contents("$bin/script.sh", $https->install()->script());
+        [$exit, $output] = $run([], ['--workspace-off']);
+        $this->assertSame(1, $exit);
+        $this->assertStringContainsString('the selected Linux package', $output);
+        $this->assertFileDoesNotExist($log, 'a stale command cannot accidentally install without revoking access');
+
+        $next = TestEnv::dir() . '/custos-linux-1.0.2.zip';
+        [$code, $output] = self::php(['tools/make-update-package.php', '--version=1.0.2', '--edition=linux', '--workspace-install=1', '--out=' . $next]);
+        $this->assertSame(0, $code, $output);
+        $https->packages()->addAgent($next, 'admin');
+        $supported = $controller->index()->content();
+        $this->assertStringContainsString('id="install-workspace"', $supported);
+        $this->assertStringContainsString('--workspace-root', $supported);
+        $this->assertStringNotContainsString('id="install-workspace"', $this->http('GET', '/install?tab=linux')[1], 'still hidden over HTTP');
+        file_put_contents("$bin/script.sh", $https->install()->script());
+        foreach ([['--workspace-root', "/srv/it's here", '--workspace-helper', '--workspace-database', '--workspace-cloud'], ['--workspace-off']] as $flags) {
+            [$exit, $output] = $run([], $flags);
+            $this->assertSame(0, $exit, $output);
+            $this->assertSame($flags, array_slice(file($log, FILE_IGNORE_NEW_LINES), 3));
+        }
+
         // Current: the page says so. The Linux server registers, is approved and sends its snapshots.
         $this->assertSame(303, $this->post('/updates/linux/1.0.1/current', [])[0]);
+        $this->assertStringNotContainsString('id="install-workspace"', $controller->index()->content(), 'current beats the newer stored ZIP');
+        $this->assertTrue($https->packages()->delete('linux', '1.0.2'));
         $this->assertStringContainsString('Будет установлена версия 1.0.1, текущая для Linux', $this->http('GET', '/install?tab=linux')[1]);
         [$exit, $output] = $this->fakeAgent(['--name=WEB-SRV', '--linux', '--connect=' . $this->connectionString(), '--result=success', '--skip-schedule']);
         $this->assertSame(0, $exit, $output);

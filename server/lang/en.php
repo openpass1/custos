@@ -218,6 +218,7 @@ return [
     'workspace.stale' => 'Permissions changed or the confirmation expired. Open the machine page and check again.',
     'workspace.busy' => 'Your previous request is still in progress. Check the operation history.',
     'workspace.install' => 'Folders and connections in CUSTOS 2.0',
+    'workspace.install_update' => 'You can connect this machine now. To set folder permissions during installation, select a Linux package that supports this option under Updates.',
     'workspace.install_hint' => 'Requires Linux agent 2.0, HTTPS, a verified panel fingerprint and permission to edit tasks. After the connection string, specify --workspace-root for each allowed folder, up to eight. Use existing root-owned local folders without group or public write access. Add --workspace-helper for SSH connections and --workspace-database for local databases.',
     'workspace.install_off' => 'Reconnect with --workspace-off to withdraw access. Reconnecting to the same panel without these flags preserves permissions.',
     'workspace.grant_hint' => 'Permissions apply only to this machine within its local grant. Creating Helper and local database tasks needs source access and destination checks. Scheduling those tasks requires run permission. Trial exports and run control require both database permissions. Clear all boxes and save to revoke access. Changing permissions closes previous requests for this user.',

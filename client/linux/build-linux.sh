@@ -69,9 +69,15 @@ if [ "${1:-}" = package ]; then
   archive="custos-linux-$version.zip"
   step "$archive"
   entries=(custos-linux-x64.tar.gz custos-linux-arm64.tar.gz)
+  # Advertise workspace flags only when both archived installers match this build's
+  # install.sh. The two tarballs may come from separate jobs or an older release.
+  workspace_install=$'  "workspace_install": 1,\n'
   for name in "${entries[@]}"; do
     [ -f "$out/$name" ] || { echo "$out/$name is missing: build it first." >&2; exit 1; }
     cp "$out/$name" "$work/$name"
+    if ! tar -xOzf "$work/$name" ./install.sh 2>/dev/null | cmp -s - "$here/install.sh"; then
+      workspace_install=''
+    fi
   done
   if [ -n "${4:-}" ]; then
     name=linux-desktop-packages.json
@@ -86,7 +92,8 @@ if [ "${1:-}" = package ]; then
   done
   # "edition": "linux" keeps the package away from Windows and macOS: their service and the site refuse an edition
   # they do not run.
-  printf '{\n  "version": "%s",\n  "edition": "linux",\n  "min_protocol": 1,\n  "files": [\n%s\n  ]\n}\n' "$version" "$files" > "$work/manifest.json"
+  printf '{\n  "version": "%s",\n  "edition": "linux",\n  "min_protocol": 1,\n%s  "files": [\n%s\n  ]\n}\n' \
+    "$version" "$workspace_install" "$files" > "$work/manifest.json"
   (cd "$work" && zip -q -X "$archive" manifest.json "${entries[@]}")
   mv -fT -- "$work/$archive" "$out/$archive"
   ls -l "$out/$archive"

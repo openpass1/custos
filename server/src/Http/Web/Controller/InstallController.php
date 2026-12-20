@@ -33,6 +33,7 @@ final class InstallController extends Controller
             'connectionProblem' => $key === '' ? 'settings.connection.no_key' : 'settings.connection.no_url',
             'package' => $package,
             'packageCurrent' => $package !== null && $this->app->packages()->current(Agents::LINUX) !== null,
+            'workspaceInstall' => $package !== null && Install::supportsWorkspace($package),
             'archives' => $package === null ? [] : array_keys(Install::archiveSums($package)),
             'linux' => $this->query('tab') === 'linux',
             'saved' => $saved,

@@ -25,7 +25,8 @@ $copy = fn(string $id, string $value, int $size = 72): string => '<span class="c
         <p class="alert alert-warn"><?= e(t('install.no_command', ['why' => t($connectionProblem)])) ?></p>
     <?php else: ?>
         <p><?= e(t('install.linux.run')) ?></p>
-        <?php if (str_starts_with($connection ?? '', 'https://')): ?>
+        <?php $workspaceAvailable = $workspaceInstall && str_starts_with($connection ?? '', 'https://'); ?>
+        <?php if ($workspaceAvailable): ?>
         <div class="workspace connect-details" id="install-workspace" hidden>
             <label><?= e(t('workspace.install')) ?>
                 <select autocomplete="off">
@@ -52,6 +53,7 @@ $copy = fn(string $id, string $value, int $size = 72): string => '<span class="c
         <p class="hint"><?= e(t($packageCurrent ? 'install.linux.version' : 'install.linux.version_newest', [
             'version' => $package['version'], 'arch' => implode(', ', $archives) ?: '—'])) ?>
             <a href="<?= e(url('/updates')) ?>#package-catalog-title"><?= e(t('connect.manage')) ?></a></p>
+        <?php if ($workspaceAvailable): ?>
         <details class="connect-details">
             <summary><?= e(t('workspace.install')) ?></summary>
             <p><?= e(t('workspace.install_hint')) ?></p>
@@ -59,6 +61,9 @@ $copy = fn(string $id, string $value, int $size = 72): string => '<span class="c
             <p class="hint"><?= e(t('workspace.app_grant_local')) ?></p>
             <p class="hint"><?= e(t('workspace.install_off')) ?></p>
         </details>
+        <?php else: ?>
+            <p class="hint"><?= e(t($workspaceInstall ? 'workspace.https' : 'workspace.install_update')) ?></p>
+        <?php endif ?>
         <details><summary><?= e(t('connect.requirements')) ?></summary>
             <p><?= e(t('install.linux.step.root')) ?> <?= e(t('install.linux.step.reach')) ?></p>
             <p><?= e(t('install.linux.systems')) ?></p>

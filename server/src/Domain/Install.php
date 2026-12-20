@@ -89,6 +89,17 @@ final class Install
         return $this->packages->current(Agents::LINUX) ?? ($this->packages->all(Agents::LINUX)[0] ?? null);
     }
 
+    /** build-linux.sh opts in for both installers. A version number alone says nothing about their flags. */
+    public static function supportsWorkspace(array $package): bool
+    {
+        $manifest = json_decode((string) ($package['manifest'] ?? ''), true);
+        return ($manifest['workspace_install'] ?? null) === 1
+            && ($manifest['edition'] ?? null) === Agents::LINUX
+            && ($manifest['min_protocol'] ?? null) === 1
+            && is_string($package['version'] ?? null) && ($manifest['version'] ?? null) === $package['version']
+            && count(self::archiveSums($package)) === count(self::ARCHES);
+    }
+
     /**
      * SHA-256 of the archive of each processor, from the manifest of the package (build-linux.sh writes them).
      *
@@ -164,6 +175,7 @@ final class Install
             'token' => $token,
             'version' => (string) $package['version'],
             'line' => $line,
+            'workspace_install' => self::supportsWorkspace($package) ? '1' : '0',
             'sha_x64' => $sums['x64'] ?? '',
             'sha_arm64' => $sums['arm64'] ?? '',
         ];
@@ -207,6 +219,14 @@ final class Install
           fail() { if $ru; then echo "Ошибка: $2" >&2; else echo "Error: $1" >&2; fi; exit 1; }
 
           [ "$(id -u)" = 0 ] || fail "run it as root: ... | sudo bash" "запустите от root: ... | sudo bash"
+          # A command may have been copied before a different Linux package became current.
+          local arg
+          for arg in "$@"; do
+            if [[ $arg == --workspace-* && $workspace_install != 1 ]]; then
+              fail "the selected Linux package does not advertise workspace options. Check Updates in the control panel" \
+                "выбранный пакет Linux не заявляет поддержку настройки прав. Проверьте раздел «Обновления» в панели"
+            fi
+          done
           local arch sha
           case "$(uname -m)" in
             x86_64|amd64) arch=x64; sha=$sha_x64 ;;
