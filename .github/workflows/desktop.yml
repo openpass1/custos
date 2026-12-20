@@ -1,22 +1,45 @@
 name: Window (Avalonia)
-run-name: Measure shipped CUSTOS 1.7.4 GUI and agent idle CPU on macOS and Linux
+run-name: Validate exact Windows 1.7.5 release artifacts and upgrade from the official 1.7.4
 on:
   workflow_dispatch:
 permissions:
   contents: read
+  actions: read
 jobs:
-  idle:
-    runs-on: ${{ matrix.runner }}
+  install:
+    runs-on: windows-latest
     strategy:
       fail-fast: false
       matrix:
-        runner: [macos-15, macos-15-intel, ubuntu-24.04, ubuntu-24.04-arm]
+        mode: [installer, zip, clean]
     timeout-minutes: 12
     steps:
       - uses: actions/checkout@v6
         with:
           persist-credentials: false
-      - name: Measure installed agent and window separately
+      - uses: actions/checkout@v6
+        with:
+          ref: 6cfd8b3120014bb6c165a595ba82bde6b5516036
+          path: checkout
+          persist-credentials: false
+      - uses: actions/download-artifact@v7
+        with:
+          name: release-client
+          run-id: 50659807737
+          github-token: ${{ github.token }}
+      - name: Validate release files, manifest, x64, checksums and helper
         shell: bash
         run: |
-          if [ "$RUNNER_OS" = "Linux" ]; then bash idle-linux.sh; else bash idle-mac.sh; fi
+          set -euo pipefail
+          sha256sum CUSTOS-Setup-1.7.5.exe custos-1.7.5.zip custos-helper
+          cmp checkout/helper/custos-helper custos-helper
+          python checkout/client/tests/check-update-package.py standard 1.7.5 custos-1.7.5.zip
+      - name: Fetch and verify the previous installer
+        if: matrix.mode != 'clean'
+        shell: bash
+        run: |
+          curl --proto '=https' --proto-redir '=https' -fsSL --retry 3 -o CUSTOS-Setup-1.7.4.exe https://github.com/openpass1/custos/releases/download/client-v1.7.4/CUSTOS-Setup-1.7.4.exe
+          echo 'e43dc971dd5096571c80d0d7f65ee98b723f39d66b206ee0f7c19fdb3515b255  CUSTOS-Setup-1.7.4.exe' | sha256sum --strict -c
+      - name: Test release, service identity, timer and native tray
+        shell: pwsh
+        run: ./verify-175.ps1 -Mode ${{ matrix.mode }}
