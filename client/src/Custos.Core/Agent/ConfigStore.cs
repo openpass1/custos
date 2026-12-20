@@ -129,11 +129,17 @@ public sealed partial class ConfigStore
             Directory.CreateDirectory(_directory);
             _problems.Clear();
             _tasks = Read(TasksFileName, ConfigJsonContext.Default.TasksFile) ?? new TasksFile();
+            // The previous settings can have a different panel address, password or remote permissions.
+            // Do not mistake a sharing violation or denied access for a damaged JSON file.
             _settings = Read(SettingsFileName, ConfigJsonContext.Default.AgentSettings) ?? new AgentSettings();
             _credentialsUnavailable = false;
             try
             {
                 _credentials = Read(CredentialsFileName, ConfigJsonContext.Default.CredentialsFile) ?? new CredentialsFile();
+                if (_credentials.Credentials is null || _credentials.Credentials.Any(item => item?.Credential is null))
+                {
+                    throw new IOException(Messages.CredentialFileUnavailable);
+                }
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {
@@ -1202,7 +1208,8 @@ public sealed partial class ConfigStore
         string path = Path.Combine(_directory, name);
         string backup = path + ".bak";
         bool credentials = name == CredentialsFileName;
-        bool Exists(string file) => credentials ? CredentialFileExists(file) : File.Exists(file);
+        bool requireAccess = credentials || name == SettingsFileName;
+        bool Exists(string file) => requireAccess ? ExistsOrThrow(file) : File.Exists(file);
         if (!Exists(path))
         {
             if (!Exists(backup))
@@ -1210,7 +1217,7 @@ public sealed partial class ConfigStore
                 return null;
             }
 
-            if (!TryRead(backup, type, out var restored, out _, credentials))
+            if (!TryRead(backup, type, out var restored, out _, requireAccess))
             {
                 if (credentials)
                 {
@@ -1222,14 +1229,14 @@ public sealed partial class ConfigStore
             return restored;
         }
 
-        if (TryRead(path, type, out var value, out string? error, credentials))
+        if (TryRead(path, type, out var value, out string? error, requireAccess))
         {
             return value;
         }
 
         // Never start with writable empty accounts when neither copy can be read.
         T? fromBackup = null;
-        bool useBackup = Exists(backup) && TryRead(backup, type, out fromBackup, out _, credentials);
+        bool useBackup = Exists(backup) && TryRead(backup, type, out fromBackup, out _, requireAccess);
         if (credentials && !useBackup)
         {
             throw new IOException(Messages.CredentialFileUnavailable);
@@ -1241,7 +1248,7 @@ public sealed partial class ConfigStore
         {
             File.Move(path, kept);
         }
-        catch (Exception ex) when (!credentials && ex is IOException or UnauthorizedAccessException)
+        catch (Exception ex) when (!requireAccess && ex is IOException or UnauthorizedAccessException)
         {
             kept = path;
         }
@@ -1256,7 +1263,7 @@ public sealed partial class ConfigStore
         return null;
     }
 
-    private static bool CredentialFileExists(string path)
+    private static bool ExistsOrThrow(string path)
     {
         try
         {
@@ -1269,7 +1276,7 @@ public sealed partial class ConfigStore
         }
     }
 
-    private static bool TryRead<T>(string path, JsonTypeInfo<T> type, out T? value, out string? error, bool credentials)
+    private static bool TryRead<T>(string path, JsonTypeInfo<T> type, out T? value, out string? error, bool requireAccess)
         where T : class
     {
         try
@@ -1279,7 +1286,7 @@ public sealed partial class ConfigStore
             error = value is null ? "null" : null;
             return value is not null;
         }
-        catch (Exception ex) when (ex is JsonException or NotSupportedException || (!credentials && ex is IOException or UnauthorizedAccessException))
+        catch (Exception ex) when (ex is JsonException or NotSupportedException || (!requireAccess && ex is IOException or UnauthorizedAccessException))
         {
             value = null;
             error = ex.Message;

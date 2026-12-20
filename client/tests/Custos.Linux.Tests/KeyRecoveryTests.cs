@@ -3,6 +3,7 @@ using Custos.Core.Agent;
 using Custos.Core.Ipc;
 using Custos.Core.Model;
 using Custos.Core.Monitor;
+using Custos.Core.Storage;
 using Custos.Core.Tests;
 using Custos.Service;
 using Custos.Service.Agent;
@@ -40,6 +41,7 @@ public sealed class KeyRecoveryTests
     [InlineData("application-presets/test.bin")]
     [InlineData("applications/test.bin")]
     [InlineData("helper-v2/test.connection")]
+    [InlineData("workspace-databases/test.permission")]
     public void A_first_write_cannot_replace_the_key_of_an_existing_installation(string evidence)
     {
         string directory = TestPlace.NewFolder("saved-state");
@@ -99,6 +101,10 @@ public sealed class KeyRecoveryLabTests
                 Assert.Equal(ServerLinkStates.Offline, snapshot.Server.State);
                 Assert.Contains(LinkStore.KeyFileName, snapshot.Server.Detail, StringComparison.Ordinal);
                 Assert.Null(snapshot.Server.AgentFingerprint);
+                Assert.True(snapshot.ProgramUpdate.ManagedBySite);
+                Assert.False(snapshot.ProgramUpdate.Checking);
+                Assert.Null(snapshot.ProgramUpdate.Channel);
+                Assert.False((await service.UpdateProgramAsync("local", token)).Ok);
                 Assert.Throws<AgentRequestException>(() => service.ResetServer("local"));
                 Assert.Throws<AgentRequestException>(() => service.ConnectServer(FakeMonitorServer.Url, panel.Code, "local"));
                 snapshot.Settings.AllowRemoteEdit = true;
@@ -119,6 +125,8 @@ public sealed class KeyRecoveryLabTests
         }
 
         Assert.Empty(panel.Requests);
+        var pending = new AgentDatabase(DataFolders.DatabaseFile).GetReports(10);
+        Assert.Equal([RunReports.StartPath, RunReports.FinishPath], pending.Select(r => r.Path));
         Assert.False(File.Exists(KeyFileProtector.KeyFile));
         foreach (var (path, before) in files)
         {
@@ -134,5 +142,43 @@ public sealed class KeyRecoveryLabTests
         var reloaded = new ConfigStore(DataFolders.Config, new KeyFileProtector());
         reloaded.Load();
         Assert.Equal("original", reloaded.GetPassword(account.Id));
+
+        await CheckRestartAndInterruptedConnect(fingerprint, id, token);
+    }
+
+    private static async Task CheckRestartAndInterruptedConnect(string fingerprint, string id, CancellationToken token)
+    {
+        using var panel = new FakeMonitorServer { Down = true };
+        using var service = new AgentService(new ServiceInfo(RunMode.Console), new AgentEvents(), NullLogger<AgentService>.Instance)
+        {
+            TestMonitorClient = new MonitorClient(panel),
+        };
+        await service.StartAsync(token);
+        try
+        {
+            await service.Ready.WaitAsync(token);
+            var restored = service.GetSnapshot().Server;
+            Assert.Equal(fingerprint, restored.AgentFingerprint);
+            Assert.Equal(id, restored.AgentId);
+            Assert.Equal(2, restored.Waiting);
+
+            // A local administrator deliberately resets the connection. Force the next first connect
+            // to fail writing server.json and verify that it cannot persist a URL with no binding.
+            Assert.True(service.ResetServer("local").Ok);
+            string path = Path.Combine(DataFolders.Config, LinkStore.FileName);
+            File.Move(path, path + ".saved");
+            Directory.CreateDirectory(path);
+            Assert.ThrowsAny<IOException>(() => service.ConnectServer(FakeMonitorServer.Url, panel.Code, "local"));
+            Assert.Null(service.GetSnapshot().Settings.ServerUrl);
+            Directory.Delete(path);
+            Assert.True(service.ConnectServer(FakeMonitorServer.Url, panel.Code, "local").Ok);
+            Assert.Equal(FakeMonitorServer.Url, service.GetSnapshot().Settings.ServerUrl);
+            Assert.Equal(fingerprint, service.GetSnapshot().Server.AgentFingerprint);
+            Assert.True(File.Exists(path));
+        }
+        finally
+        {
+            await service.StopAsync(token);
+        }
     }
 }

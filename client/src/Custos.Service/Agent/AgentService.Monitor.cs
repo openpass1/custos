@@ -27,13 +27,14 @@ internal sealed partial class AgentService : IMonitorHost
     private static readonly string ServerSetupFile = Path.Combine(DataFolders.Config, "server-setup.json");
 
     private LinkStore? _linkStore;
+    private readonly Lock _bindingLock = new();
     private ServerLink? _link;
     private string? _monitorProblem;
     private Task _linkLoop = Task.CompletedTask;
     private int _fullInventoryRunning;
 
-    /// <summary>A server address is set: reports are kept for it.</summary>
-    private bool ServerConfigured => _link is not null && _config.GetSettings().ServerUrl is not null;
+    /// <summary>Update policy and the outbox still belong to the configured site during a local key failure.</summary>
+    private bool ServerConfigured => _config.GetSettings().ServerUrl is not null;
 
     // ---- Start -------------------------------------------------------------------------------------------------
 
@@ -168,27 +169,28 @@ internal sealed partial class AgentService : IMonitorHost
 #endif
         }
 
-        string? old = _config.GetSettings().ServerUrl;
-        bool newServer = !MonitorClient.HaveSameServerUrl(old, normalized);
+        lock (_bindingLock)
+        {
 #if CUSTOS_LINUX
-        // A previous CLI cannot confirm whether a permission it does not know should be removed.
-        // Plain reconnects and explicit revocation of the entire grant remain possible.
-        if (!newServer && workspace is { Revoked: false } && _linkStore?.Get().Workspace is { } previous
-            && ((workspaceDatabase is null && previous.Database) || (workspaceApplications is null && previous.Application is not null)
-                || (workspaceCloud is null && previous.Cloud) || (workspaceSftpTasks is null && previous.Sftp is not null)))
-        {
-            throw new AgentRequestException(PipeProtocol.Errors.Invalid, LinuxStrings.CliWorkspaceNotApplied);
-        }
-        // A reconnect keeps the pinned key. Do not silently replace the grant with one bound
-        // to an unrelated fingerprint supplied on the command line.
-        if (!newServer && workspace is not null && _linkStore?.Get().ServerPublicKey is { } key
-            && (MonitorCrypto.Fingerprint(key) is not { } fingerprint || MonitorCrypto.NormalizeFingerprint(fingerprint) != workspace.Fingerprint))
-        {
-            throw new AgentRequestException(PipeProtocol.Errors.Invalid, LinuxStrings.CliWorkspaceInvalid);
-        }
+            bool newServer = !MonitorClient.HaveSameServerUrl(_config.GetSettings().ServerUrl, normalized);
+            // A previous CLI cannot confirm whether a permission it does not know should be removed.
+            // Plain reconnects and explicit revocation of the entire grant remain possible.
+            if (!newServer && workspace is { Revoked: false } && _linkStore?.Get().Workspace is { } previous
+                && ((workspaceDatabase is null && previous.Database) || (workspaceApplications is null && previous.Application is not null)
+                    || (workspaceCloud is null && previous.Cloud) || (workspaceSftpTasks is null && previous.Sftp is not null)))
+            {
+                throw new AgentRequestException(PipeProtocol.Errors.Invalid, LinuxStrings.CliWorkspaceNotApplied);
+            }
+            // A reconnect keeps the pinned key. Do not silently replace the grant with one bound
+            // to an unrelated fingerprint supplied on the command line.
+            if (!newServer && workspace is not null && _linkStore?.Get().ServerPublicKey is { } key
+                && (MonitorCrypto.Fingerprint(key) is not { } fingerprint || MonitorCrypto.NormalizeFingerprint(fingerprint) != workspace.Fingerprint))
+            {
+                throw new AgentRequestException(PipeProtocol.Errors.Invalid, LinuxStrings.CliWorkspaceInvalid);
+            }
 #endif
-        _config.SetServerUrl(normalized);
-        link.Connect(code.Trim(), newServer, workspace);
+            link.Connect(_config, normalized, code.Trim(), workspace);
+        }
         Log(LogLineLevels.Info, Messages.Format(Messages.MonitorConnectedBy, normalized, user));
         PublishSnapshot();
         return OkResult.Instance;
@@ -198,8 +200,11 @@ internal sealed partial class AgentService : IMonitorHost
     public OkResult ResetServer(string user)
     {
         var link = _link ?? throw new AgentRequestException(PipeProtocol.Errors.Internal, _monitorProblem ?? "The service is starting.");
-        _config.SetServerUrl(null);
-        link.Reset();
+        lock (_bindingLock)
+        {
+            _config.SetServerUrl(null);
+            link.Reset();
+        }
         Log(LogLineLevels.Warning, Messages.Format(Messages.MonitorResetBy, user));
         PublishSnapshot();
         return OkResult.Instance;
@@ -284,7 +289,14 @@ internal sealed partial class AgentService : IMonitorHost
     {
         try
         {
-            _link!.Enqueue(path, body, key, profileRun);
+            if (_link is { } link)
+            {
+                link.Enqueue(path, body, key, profileRun);
+            }
+            else
+            {
+                ServerLink.QueueOffline(Database, path, body, key, profileRun);
+            }
         }
         catch (Microsoft.Data.Sqlite.SqliteException ex)
         {
@@ -875,7 +887,7 @@ internal sealed partial class AgentService : IMonitorHost
     /// <summary>Builds the inventory in the background and queues it: of one task after its run, of all otherwise.</summary>
     private void StartInventory(string? taskId)
     {
-        if (!ServerConfigured)
+        if (!ServerConfigured || _link is null)
         {
             return;
         }

@@ -1,6 +1,7 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Threading.Channels;
+using Custos.Core.Agent;
 using Custos.Core.Ipc;
 using Custos.Core.Storage;
 
@@ -229,27 +230,60 @@ public sealed class ServerLink : IDisposable
     /// <summary>Queues a report (runs/start, runs/finish, inventory, a command result); it is sent strictly in order.</summary>
     public void Enqueue(string path, byte[] body, string? key = null, bool profileRun = false)
     {
+        QueueOffline(_database, path, body, key, profileRun);
+        Interlocked.Exchange(ref _waiting, -1);
+        Wake();
+    }
+
+    /// <summary>Keep run reports even when the agent could not load its identity at startup.</summary>
+    public static void QueueOffline(AgentDatabase database, string path, byte[] body, string? key, bool profileRun)
+    {
+        ArgumentNullException.ThrowIfNull(database);
         // Keep the capability requirement across restarts and task deletion without changing A.5.
         // A unique local key preserves each report individually in the existing outbox.
         if (profileRun)
         {
             key = ProfileReportPrefix + Guid.NewGuid().ToString("N");
         }
-        _database.AddReport(path, body, key);
-        Interlocked.Exchange(ref _waiting, -1);
-        Wake();
+        database.AddReport(path, body, key);
     }
 
     /// <summary>
     /// Stores a new address and registration code (from the program window or the installer). With another address
     /// the binding starts over; with the same one the pinned server key stays (A.3).
     /// </summary>
-    public void Connect(string code, bool newServer, WorkspaceGrant? workspace = null)
+    public void Connect(ConfigStore config, string url, string code, WorkspaceGrant? workspace = null)
+    {
+        ArgumentNullException.ThrowIfNull(config);
+        string? old = config.GetSettings().ServerUrl;
+        bool newServer = !MonitorClient.HaveSameServerUrl(old, url);
+        // Check the secret store before discarding the previous binding or its outbox.
+        string protectedCode = _store.ProtectCode(code);
+        if (newServer && old is not null)
+        {
+            // An interruption between file replacements must never pair one panel's
+            // identity, registration code or queued reports with another panel's URL.
+            Reset();
+            config.SetServerUrl(url);
+        }
+        ConnectProtected(protectedCode, newServer, workspace);
+        if (old is null)
+        {
+            // A failed first write must not leave the next startup expecting a missing server.json.
+            config.SetServerUrl(url);
+            Wake();
+        }
+    }
+
+    internal void Connect(string code, bool newServer, WorkspaceGrant? workspace = null) =>
+        ConnectProtected(_store.ProtectCode(code), newServer, workspace);
+
+    private void ConnectProtected(string protectedCode, bool newServer, WorkspaceGrant? workspace)
     {
         Interlocked.Increment(ref _registrationEpoch);
         _store.Update(state =>
         {
-            state.RegistrationCodeDpapi = _store.ProtectCode(code);
+            state.RegistrationCodeDpapi = protectedCode;
             if (newServer)
             {
                 Forget(state);
@@ -505,6 +539,10 @@ public sealed class ServerLink : IDisposable
         if (body.Edition == CustosEdition.LinuxName && state.Workspace is { Revoked: false })
         {
             body.WorkspaceManaged = true;
+        }
+        if (epoch != Volatile.Read(ref _registrationEpoch) || !MonitorClient.HaveSameServerUrl(url, _host.ServerUrl))
+        {
+            return TimeSpan.Zero;
         }
         var outcome = await _client.RegisterAsync(url, code, body, _store.AgentKey, state.ServerPublicKey, cancellationToken).ConfigureAwait(false);
         // An administrator may have selected a different panel while registration was in flight.

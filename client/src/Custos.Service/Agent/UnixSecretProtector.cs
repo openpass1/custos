@@ -177,6 +177,7 @@ internal sealed class KeyStore(string directory, IKeychain? keychain = null)
     {
         string name = Path.GetFileName(path);
         if (name.Equals("helper-v2", StringComparison.OrdinalIgnoreCase)
+            || name.Equals("workspace-databases", StringComparison.OrdinalIgnoreCase)
             || name.Equals("application-presets", StringComparison.OrdinalIgnoreCase)
             || name.Equals("applications", StringComparison.OrdinalIgnoreCase))
         {

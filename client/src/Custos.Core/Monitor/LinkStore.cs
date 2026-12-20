@@ -242,6 +242,14 @@ public sealed class LinkStore
         }
         catch (FileNotFoundException) when (allowCreation)
         {
+            // Partial restores may include the account file and a different machine's key.
+            // Do not make that key authoritative by using it to create a fresh agent identity.
+            if (Directory.EnumerateFiles(_directory).Any(file =>
+                Path.GetFileName(file).StartsWith(ConfigStore.CredentialsFileName, StringComparison.OrdinalIgnoreCase)
+                || Path.GetFileName(file).StartsWith(KeyFileName + ".damaged-", StringComparison.OrdinalIgnoreCase)))
+            {
+                throw;
+            }
             return CreateKey(path);
         }
 

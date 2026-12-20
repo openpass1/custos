@@ -140,7 +140,8 @@ internal sealed partial class AgentService(ServiceInfo info, AgentEvents events,
         }
         finally
         {
-            _ready.TrySetResult();
+            // A failed startup must not let IPC requests run against default permissions.
+            _ready.TrySetCanceled(stoppingToken);
             StopRuns(runner);
             await sourceVolumes.WaitAsync(TimeSpan.FromSeconds(2), CancellationToken.None).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
             await _linkLoop.WaitAsync(TimeSpan.FromSeconds(10), CancellationToken.None).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);

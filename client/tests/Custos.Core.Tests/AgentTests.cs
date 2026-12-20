@@ -290,6 +290,37 @@ public sealed class ConfigStoreTests : IDisposable
         Assert.Equal(credential.Id, _store.GetTasks()[0].Sources[0].CredentialId);
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void A_settings_access_error_cannot_restore_an_older_permission_or_panel_url(bool changeAddressLast)
+    {
+        _store.SaveSettings(new AgentSettings { AllowRemoteEdit = true });
+        _store.SetServerUrl("https://old.example");
+        if (changeAddressLast)
+        {
+            _store.SaveSettings(new AgentSettings { AllowRemoteEdit = false });
+            _store.SetServerUrl("https://current.example");
+        }
+        else
+        {
+            _store.SetServerUrl("https://current.example");
+            _store.SaveSettings(new AgentSettings { AllowRemoteEdit = false });
+        }
+        string path = _temp.Combine("config", ConfigStore.SettingsFileName);
+        byte[] before = File.ReadAllBytes(path);
+        using (File.Open(path, FileMode.Open, FileAccess.Read, FileShare.None))
+        {
+            Assert.ThrowsAny<IOException>(() => _store.Load());
+        }
+        Assert.False(_store.GetSettings().AllowRemoteEdit);
+        Assert.Equal("https://current.example", _store.GetSettings().ServerUrl);
+        Assert.Equal(before, File.ReadAllBytes(path));
+        _store.Load();
+        Assert.False(_store.GetSettings().AllowRemoteEdit);
+        Assert.Equal("https://current.example", _store.GetSettings().ServerUrl);
+    }
+
     [Fact]
     public void Locked_accounts_do_not_fall_back_to_stale_passwords_or_allow_writes_until_a_good_reload()
     {

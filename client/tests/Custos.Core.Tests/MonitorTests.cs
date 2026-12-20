@@ -192,6 +192,22 @@ public sealed class LinkStoreTests : IDisposable
     }
 
     [Fact]
+    public void Partial_account_restore_does_not_authorize_a_fresh_agent_key()
+    {
+        string directory = _temp.Combine("config");
+        var protector = new UnavailableProtector();
+        var config = new ConfigStore(directory, protector);
+        config.Load();
+        config.SaveCredential(new Credential { User = "account" }, "original");
+        int writes = protector.Writes;
+        var store = new LinkStore(directory, protector);
+
+        Assert.False(store.Load());
+        Assert.Equal(writes, protector.Writes);
+        Assert.False(File.Exists(Path.Combine(directory, LinkStore.KeyFileName)));
+    }
+
+    [Fact]
     public void A_configured_server_with_no_binding_is_not_a_fresh_installation()
     {
         var store = new LinkStore(_temp.Combine("config"), new XorProtector());
@@ -868,6 +884,42 @@ public sealed class ServerLinkTests : IDisposable
     private string State => _link.Describe().State;
 
     private static CancellationToken Token => TestContext.Current.CancellationToken;
+
+    private sealed class WriteFailureProtector : ISecretProtector
+    {
+        private readonly XorProtector _inner = new();
+        public bool Fail { get; set; }
+        public byte[] Protect(byte[] data) => Fail ? throw new CryptographicException() : _inner.Protect(data);
+        public byte[] Unprotect(byte[] data) => _inner.Unprotect(data);
+    }
+
+    [Fact]
+    public void An_unavailable_secret_store_cannot_discard_the_current_site_when_switching()
+    {
+        string directory = _temp.Combine("switch");
+        var protector = new WriteFailureProtector();
+        var config = new ConfigStore(directory, protector);
+        config.Load();
+        var store = new LinkStore(directory, protector);
+        Assert.True(store.Load());
+        using var link = new ServerLink(store, _database, _host, _client, _time);
+        link.Connect(config, FakeMonitorServer.Url, _server.Code);
+        store.Update(s => s.AgentId = "original");
+        link.Enqueue(RunReports.StartPath, "{}"u8.ToArray());
+        const string next = "https://second.example";
+        protector.Fail = true;
+        Assert.Throws<CryptographicException>(() => link.Connect(config, next, "new-code"));
+        Assert.Equal(FakeMonitorServer.Url, config.GetSettings().ServerUrl);
+        Assert.Equal("original", store.Get().AgentId);
+        Assert.Equal(_server.Code, store.GetCode());
+        Assert.Equal(1, _database.CountReports());
+        protector.Fail = false;
+        link.Connect(config, next, "new-code");
+        Assert.Equal(next, config.GetSettings().ServerUrl);
+        Assert.Null(store.Get().AgentId);
+        Assert.Equal("new-code", store.GetCode());
+        Assert.Equal(0, _database.CountReports());
+    }
 
     [Fact]
     public void Linux_client_type_is_optional_and_independent_of_the_update_edition()

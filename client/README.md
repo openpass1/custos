@@ -1008,10 +1008,13 @@ the panel connection is not configured. The settings show the address and last c
   machine: it comes back with its previous status, without a new approval. A machine deleted on the site registers
   anew and waits for approval.
 - **If the agent key or binding is unavailable at startup**, the service pauses the Control Panel connection.
-  Local jobs can continue if they have access to the data they need. If the service cannot access
+  Local jobs can continue if they have access to the data they need. When a Control Panel address is configured,
+  run reports stay queued and the Control Panel retains control of updates. If the service cannot access
   `credentials.json`, it also blocks account changes. Keep the original files in `config`. Restore the service's
   access to `agent.key`, `server.json`, the accounts and the original key store, then restart the service.
   Compare the agent fingerprint with the Control Panel and test restoring an earlier backup to a separate folder.
+- If access to `settings.json` is blocked, the service stops during startup. The backup file could contain older
+  permissions or a previous Control Panel address. Restore access to the current file and restart the service.
 - **A machine switched off on the site** works on its own and sends only heartbeats, at the interval the server sets
   (5 minutes), so after it is switched on again on the site the connection returns within a few minutes.
 
