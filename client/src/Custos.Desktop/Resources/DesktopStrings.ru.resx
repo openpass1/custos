@@ -1231,7 +1231,22 @@
     <value>Теперь это подключение можно выбрать в разделе «Источники» нового задания.</value>
   </data>
   <data name="SnapshotExportNote" xml:space="preserve">
-    <value>Задания и ключи Helper 2.0 остаются на этом компьютере. Экспортировать остальные задания и используемые ими учётные записи?</value>
+    <value>Эти задания требуют настройки на самой машине и не попадут в файл.</value>
+  </data>
+  <data name="SnapshotExportHelper" xml:space="preserve">
+    <value>• Задания Helper 2.0 и их ключи SSH · {0}</value>
+  </data>
+  <data name="SnapshotExportDatabase" xml:space="preserve">
+    <value>• Задания мастера баз данных Панели · {0}</value>
+  </data>
+  <data name="SnapshotExportApplication" xml:space="preserve">
+    <value>• Задания копирования приложений · {0}</value>
+  </data>
+  <data name="SnapshotExportNone" xml:space="preserve">
+    <value>Обычных заданий для экспорта нет.</value>
+  </data>
+  <data name="SnapshotExportConfirm" xml:space="preserve">
+    <value>Экспортировать остальные задания ({0}) и только те учётные записи, которые они используют?</value>
   </data>
   <data name="SnapshotExportOthers" xml:space="preserve">
     <value>Экспортировать остальные</value>

@@ -184,6 +184,36 @@ public sealed partial class ConfigStore
         }
     }
 
+    /// <summary>Validate the selection and collect account metadata under the same lock. An empty
+    /// selection means all tasks. A machine-local task may have appeared while the export dialog was open.</summary>
+    public (List<TaskDefinition> Tasks, List<Credential> Credentials) GetExportSelection(IReadOnlyCollection<string> taskIds, bool allAccounts)
+    {
+        ArgumentNullException.ThrowIfNull(taskIds);
+        lock (_lock)
+        {
+            var ids = new HashSet<string>(taskIds, StringComparer.OrdinalIgnoreCase);
+            var tasks = _tasks.Tasks.Where(t => ids.Count == 0 || ids.Contains(t.Id)).ToList();
+            if (tasks.Count == 0)
+            {
+                throw new ConfigException(Messages.ExportNoTasks);
+            }
+            if (tasks.Any(IsWorkspaceDatabaseTask))
+            {
+                throw new ConfigException(Messages.WorkspaceDbProtected);
+            }
+            if (tasks.Any(IsSnapshotTask) || Transfer.TaskExport.UsedCredentialIds(tasks).Any(IsSnapshotKey))
+            {
+                throw new ConfigException(Messages.HelperLocalOnly);
+            }
+            if (tasks.Any(t => t.Application is not null) || (allAccounts && _tasks.Tasks.Any(IsProtected))
+                || (ids.Count != 0 && ids.Count != tasks.Count))
+            {
+                throw new ConfigException(Messages.ExportLocalTasks);
+            }
+            return ([.. tasks.Select(t => t.Clone())], GetCredentials());
+        }
+    }
+
     /// <summary>The saved task versions and their configuration revision at one instant, without copying task settings.</summary>
     public (long ConfigRevision, Dictionary<string, int> Tasks) GetTaskRevisions()
     {

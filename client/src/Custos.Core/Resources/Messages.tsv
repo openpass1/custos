@@ -726,6 +726,7 @@ ExportNoSecrets	The file has no passwords or keys.	В файле нет паро
 ExportWrongPassword	Wrong export password, or the file was changed.	Неверный пароль экспорта, или файл был изменён.
 ExportPasswordTooShort	The export password must be at least {0} characters long.	Пароль экспорта должен быть не короче {0} символов.
 ExportNoTasks	There are no tasks to export.	Нет заданий для экспорта.
+ExportLocalTasks	The selection has changed or includes tasks that need local setup. Reopen export and select only ordinary tasks and the accounts they use.	Список изменился или содержит задания, требующие местной настройки. Откройте экспорт заново и выберите только обычные задания и связанные с ними учётные записи.
 TasksExportedBy	Tasks exported to a file without passwords: {0} ({1}).	Задания выгружены в файл без паролей: {0} ({1}).
 TasksExportedWithSecretsBy	Tasks exported to a file with passwords and keys, encrypted with the export password: {0} ({1}).	Задания выгружены в файл вместе с паролями и ключами, зашифрованными паролем экспорта: {0} ({1}).
 TasksLoadedBy	Tasks imported from a CUSTOS file: {0} ({1}).	Импортировано заданий из файла CUSTOS: {0} ({1}).

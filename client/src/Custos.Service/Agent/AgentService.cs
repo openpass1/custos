@@ -597,19 +597,15 @@ internal sealed partial class AgentService(ServiceInfo info, AgentEvents events,
     /// </summary>
     public TasksExportResult ExportTasks(TasksExportRequest request, string user)
     {
-        var all = _config.GetTasks();
-        var tasks = request.TaskIds.Count == 0 ? all : [.. all.Where(t => request.TaskIds.Any(id => SameId(id, t.Id)))];
-        if (tasks.Count == 0)
+        List<TaskDefinition> tasks;
+        List<Credential> credentials;
+        try
         {
-            throw new AgentRequestException(PipeProtocol.Errors.Invalid, Messages.ExportNoTasks);
+            (tasks, credentials) = _config.GetExportSelection(request.TaskIds, request.AllAccounts);
         }
-        if (tasks.Any(ConfigStore.IsWorkspaceDatabaseTask))
+        catch (ConfigException ex)
         {
-            throw new AgentRequestException(PipeProtocol.Errors.Invalid, Messages.WorkspaceDbProtected);
-        }
-        if (tasks.Any(ConfigStore.IsSnapshotTask) || Core.Transfer.TaskExport.UsedCredentialIds(tasks).Any(_config.IsSnapshotKey))
-        {
-            throw new AgentRequestException(PipeProtocol.Errors.Invalid, Messages.HelperLocalOnly);
+            throw Refused(ex);
         }
 
         var unreadable = new List<string>();
@@ -630,7 +626,7 @@ internal sealed partial class AgentService(ServiceInfo info, AgentEvents events,
         try
         {
             bool secrets = request.Password is not null;
-            file = Core.Transfer.TaskExport.Create(tasks, _config.GetCredentials(), secrets ? Secret : null, secrets ? _config.GetCloudApps() : null,
+            file = Core.Transfer.TaskExport.Create(tasks, credentials, secrets ? Secret : null, secrets ? _config.GetCloudApps() : null,
                 request.Password, Environment.MachineName, DateTimeOffset.UtcNow, request.AllAccounts);
         }
         catch (Core.Transfer.ExportException ex)

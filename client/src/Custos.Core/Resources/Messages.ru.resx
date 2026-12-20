@@ -2152,6 +2152,9 @@
   <data name="ExportNoTasks" xml:space="preserve">
     <value>Нет заданий для экспорта.</value>
   </data>
+  <data name="ExportLocalTasks" xml:space="preserve">
+    <value>Список изменился или содержит задания, требующие местной настройки. Откройте экспорт заново и выберите только обычные задания и связанные с ними учётные записи.</value>
+  </data>
   <data name="TasksExportedBy" xml:space="preserve">
     <value>Задания выгружены в файл без паролей: {0} ({1}).</value>
   </data>

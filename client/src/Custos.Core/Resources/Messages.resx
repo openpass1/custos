@@ -2152,6 +2152,9 @@ is missing on the new server gets the number of the old one. To see what a tar h
   <data name="ExportNoTasks" xml:space="preserve">
     <value>There are no tasks to export.</value>
   </data>
+  <data name="ExportLocalTasks" xml:space="preserve">
+    <value>The selection has changed or includes tasks that need local setup. Reopen export and select only ordinary tasks and the accounts they use.</value>
+  </data>
   <data name="TasksExportedBy" xml:space="preserve">
     <value>Tasks exported to a file without passwords: {0} ({1}).</value>
   </data>

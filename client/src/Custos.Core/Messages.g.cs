@@ -2132,6 +2132,9 @@ static partial class Messages
     /// <summary>There are no tasks to export.</summary>
     public static string ExportNoTasks => Get(nameof(ExportNoTasks));
 
+    /// <summary>The selection has changed or includes tasks that need local setup. Reopen export and select only ordinary t...</summary>
+    public static string ExportLocalTasks => Get(nameof(ExportLocalTasks));
+
     /// <summary>Tasks exported to a file without passwords: {0} ({1}).</summary>
     public static string TasksExportedBy => Get(nameof(TasksExportedBy));
 

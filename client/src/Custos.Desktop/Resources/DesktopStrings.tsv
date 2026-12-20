@@ -416,8 +416,13 @@ SnapshotPanelLimit	This connection is managed by the Control Panel. Choose one l
 SnapshotCheckOnly	Source access checked. No snapshot was created and the destinations were not opened.	Доступ к источнику проверен. Снимок не создавался, назначения не открывались.
 SnapshotManage	Helper 2.0 connections…	Подключения Helper 2.0…
 SnapshotManaged	This connection is available in Sources when you create a task.	Теперь это подключение можно выбрать в разделе «Источники» нового задания.
-SnapshotExportNote	Helper 2.0 tasks and keys stay on this computer. Export the other tasks and the accounts they use?	Задания и ключи Helper 2.0 остаются на этом компьютере. Экспортировать остальные задания и используемые ими учётные записи?
-SnapshotExportOthers	Export other tasks	Экспортировать остальные
+SnapshotExportNote	These tasks require local setup and will be skipped.	Эти задания требуют настройки на самой машине и не попадут в файл.
+SnapshotExportHelper	• Helper 2.0 tasks and their SSH keys · {0}	• Задания Helper 2.0 и их ключи SSH · {0}
+SnapshotExportDatabase	• Tasks created in the Control Panel database wizard · {0}	• Задания мастера баз данных Панели · {0}
+SnapshotExportApplication	• Application backup tasks · {0}	• Задания копирования приложений · {0}
+SnapshotExportNone	There are no ordinary tasks to export.	Обычных заданий для экспорта нет.
+SnapshotExportConfirm	Export the remaining tasks ({0}) and only the accounts they use?	Экспортировать остальные задания ({0}) и только те учётные записи, которые они используют?
+SnapshotExportOthers	Export remaining tasks	Экспортировать остальные
 SnapshotLegend	+ added   − removed   Δ changed   ↗ link target changed   → type changed	+ добавлено   − удалено   Δ изменено   ↗ новая цель ссылки   → смена типа
 # ---- Local Linux applications
 ApplicationCreate	Back up an application…	Резервная копия приложения…

@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Text;
 using Avalonia.Controls;
 using Custos.Core;
+using Custos.Core.Agent;
 using Custos.Core.Ipc;
 using Custos.Core.Model;
 using Custos.Core.Remote;
@@ -82,20 +83,72 @@ internal static class SnapshotWorkspace
         return true;
     }
 
-    internal static async Task<TasksExportRequest?> ExportAsync(Window window, AgentSnapshot snapshot)
+    internal static Task<TasksExportRequest?> ExportAsync(Window window, AgentSnapshot snapshot) =>
+        SelectExportAsync(snapshot,
+            text => Dialogs.Ask(window, text, DesktopStrings.SnapshotExportOthers, title: Strings.ExportTitle),
+            text => Dialogs.Show(window, text, Strings.ExportTitle));
+
+    internal static async Task<TasksExportRequest?> SelectExportAsync(AgentSnapshot snapshot,
+        Func<string, Task<bool>> confirm, Func<string, Task> notify)
     {
-        var portable = snapshot.Tasks.Where(t => t.Sources.All(s => s.SnapshotGrantId is null)).Select(t => t.Id).ToList();
-        if (portable.Count == snapshot.Tasks.Count)
+        if (snapshot.Tasks.Count == 0)
         {
-            return new TasksExportRequest { AllAccounts = true };
-        }
-        if (portable.Count == 0)
-        {
-            await Dialogs.Show(window, Messages.HelperLocalOnly);
+            await notify(Messages.ExportNoTasks);
             return null;
         }
-        return await Dialogs.Ask(window, DesktopStrings.SnapshotExportNote, DesktopStrings.SnapshotExportOthers)
-            ? new TasksExportRequest { TaskIds = portable } : null;
+
+        var portable = new List<string>();
+        int helpers = 0, databases = 0, applications = 0;
+        foreach (var task in snapshot.Tasks)
+        {
+            if (ConfigStore.IsSnapshotTask(task))
+            {
+                helpers++;
+            }
+            else if (ConfigStore.IsWorkspaceDatabaseTask(task))
+            {
+                databases++;
+            }
+            else if (task.Application is not null)
+            {
+                applications++;
+            }
+            else
+            {
+                portable.Add(task.Id);
+            }
+        }
+
+        // An empty list means all tasks at execution time, including those added while the dialog was open.
+        if (portable.Count == snapshot.Tasks.Count)
+        {
+            return new TasksExportRequest { TaskIds = portable, AllAccounts = true };
+        }
+
+        var lines = new List<string> { DesktopStrings.SnapshotExportNote };
+        if (helpers > 0)
+        {
+            lines.Add(Strings.Format(DesktopStrings.SnapshotExportHelper, helpers));
+        }
+        if (databases > 0)
+        {
+            lines.Add(Strings.Format(DesktopStrings.SnapshotExportDatabase, databases));
+        }
+        if (applications > 0)
+        {
+            lines.Add(Strings.Format(DesktopStrings.SnapshotExportApplication, applications));
+        }
+        lines.Add(string.Empty);
+        if (portable.Count == 0)
+        {
+            lines.Add(DesktopStrings.SnapshotExportNone);
+            await notify(string.Join(Environment.NewLine, lines));
+            return null;
+        }
+
+        lines.Add(Strings.Format(DesktopStrings.SnapshotExportConfirm, portable.Count));
+        return await confirm(string.Join(Environment.NewLine, lines))
+            ? new TasksExportRequest { TaskIds = portable, AllAccounts = false } : null;
     }
 
     // Display filenames literally, including any direction or newline control characters.

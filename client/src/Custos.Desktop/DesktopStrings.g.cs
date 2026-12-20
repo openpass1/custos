@@ -1220,10 +1220,25 @@ static partial class DesktopStrings
     /// <summary>This connection is available in Sources when you create a task.</summary>
     public static string SnapshotManaged => Get(nameof(SnapshotManaged));
 
-    /// <summary>Helper 2.0 tasks and keys stay on this computer. Export the other tasks and the accounts they use?</summary>
+    /// <summary>These tasks require local setup and will be skipped.</summary>
     public static string SnapshotExportNote => Get(nameof(SnapshotExportNote));
 
-    /// <summary>Export other tasks</summary>
+    /// <summary>• Helper 2.0 tasks and their SSH keys · {0}</summary>
+    public static string SnapshotExportHelper => Get(nameof(SnapshotExportHelper));
+
+    /// <summary>• Tasks created in the Control Panel database wizard · {0}</summary>
+    public static string SnapshotExportDatabase => Get(nameof(SnapshotExportDatabase));
+
+    /// <summary>• Application backup tasks · {0}</summary>
+    public static string SnapshotExportApplication => Get(nameof(SnapshotExportApplication));
+
+    /// <summary>There are no ordinary tasks to export.</summary>
+    public static string SnapshotExportNone => Get(nameof(SnapshotExportNone));
+
+    /// <summary>Export the remaining tasks ({0}) and only the accounts they use?</summary>
+    public static string SnapshotExportConfirm => Get(nameof(SnapshotExportConfirm));
+
+    /// <summary>Export remaining tasks</summary>
     public static string SnapshotExportOthers => Get(nameof(SnapshotExportOthers));
 
     /// <summary>+ added   − removed   Δ changed   ↗ link target changed   → type changed</summary>
