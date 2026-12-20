@@ -1,42 +1,22 @@
 name: Window (Avalonia)
-run-name: Check cold tray start and native Windows popup interactions on redirected surfaces
+run-name: Measure shipped CUSTOS 1.7.4 GUI and agent idle CPU on macOS and Linux
 on:
   workflow_dispatch:
 permissions:
   contents: read
-env:
-  AVALONIA_TELEMETRY_OPTOUT: '1'
-  DOTNET_CLI_TELEMETRY_OPTOUT: '1'
-  DOTNET_NOLOGO: '1'
 jobs:
-  native:
-    runs-on: windows-latest
+  idle:
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [macos-15, macos-15-intel, ubuntu-24.04, ubuntu-24.04-arm]
     timeout-minutes: 12
     steps:
       - uses: actions/checkout@v6
         with:
           persist-credentials: false
-      - uses: actions/setup-dotnet@v5
-        with:
-          dotnet-version: '11.0.x'
-      - name: Fetch and verify the standard 1.7.4 distribution
-        shell: pwsh
+      - name: Measure installed agent and window separately
+        shell: bash
         run: |
-          Invoke-WebRequest 'https://github.com/openpass1/custos/releases/download/client-v1.7.4/custos-1.7.4.zip' -OutFile release.zip
-          if ((Get-FileHash release.zip).Hash -ne 'd9467485fb95f44407fdb665a3bfcda7efe45e4831270d663d1089ac8cf516c4') { throw 'Wrong download' }
-          Expand-Archive release.zip -DestinationPath original
-          ./tray-start.ps1 -Folder original
-      - name: Instrument only the lab window with native popup checks
-        working-directory: client
-        shell: pwsh
-        run: |
-          Copy-Item ../MenuProbe.cs src/Custos.Desktop/
-          $app = 'src/Custos.Desktop/App.axaml.cs'
-          (Get-Content $app -Raw).Replace('window.ViewModel.Start();','window.ViewModel.Start(); ObserveMenus(window);') | Set-Content $app
-          dotnet publish src/Custos.Windows -r win-x64 -c Release -p:RuntimeFrameworkVersion=11.0.1 --self-contained -p:RunAnalyzers=false -o "$env:GITHUB_WORKSPACE/ui" -v:q
-      - name: Exercise redirected ANGLE with software fallback on Windows
-        shell: pwsh
-        run: ./tray-start.ps1 -Folder ui
-      - name: Require independent software rendering to work as well
-        shell: pwsh
-        run: ./tray-start.ps1 -Folder ui -Software
+          if [ "$RUNNER_OS" = "Linux" ]; then bash idle-linux.sh; else bash idle-mac.sh; fi
