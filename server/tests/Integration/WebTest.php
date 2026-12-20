@@ -424,7 +424,7 @@ final class WebTest extends TestCase
         $this->assertStringContainsString('class="toasts"', $machine, 'the message waits for the page the person opens');
         foreach (['/agents' => ['pending', 'chips', 'list'], "/agents/$agentId/tasks/$taskId" => ['head', 'state', 'problems', 'slots', 'runs', 'commands'],
                   '/tasks' => ['create-task', 'chips', 'list'], '/runs' => ['list'], '/problems' => ['open', 'closed'], '/notices' => ['head', 'list'],
-                  '/updates' => ['site', 'machines', 'package-agent', 'package-linux', 'package-7zip', 'installer-client', 'installer-desktop', 'saved-files'],
+                  '/updates' => ['site', 'machines', 'package-agent', 'package-linux', 'package-7zip', 'sevenzip-check', 'installer-client', 'installer-desktop', 'saved-files'],
                   "/agents/$agentId/settings" => ['state', 'form']] as $path => $parts) {
             [$status, $page] = $this->http('GET', $path, null, ['X-Custos-Live: 1']);
             $this->assertSame(200, $status, $path);
@@ -1221,13 +1221,17 @@ final class WebTest extends TestCase
         $settings = new Settings($this->db());
         $settings->set('sevenzip_check_error', 'cURL 6: Could not resolve host: api.github.com');
         try {
-            [, $diagnostic] = $this->http('GET', '/updates');
+            [, $diagnostic] = $this->http('GET', '/updates', null, ['X-Custos-Live: 1']);
             $this->assertStringContainsString('Check DNS and access to GitHub on that server.', $diagnostic);
             $this->assertStringContainsString('The next automatic check will run no earlier than', $diagnostic);
             $this->assertStringNotContainsString('Could not resolve host', $diagnostic);
         } finally {
             $settings->set('sevenzip_check_error', '');
         }
+        [, $fresh] = $this->http('GET', '/updates', null, ['X-Custos-Live: 1']);
+        $this->assertStringContainsString('data-part="sevenzip-check"', $fresh);
+        $this->assertStringNotContainsString('Check DNS and access to GitHub', $fresh);
+        $this->assertStringNotContainsString('The next automatic check will run no earlier than', $fresh);
         $this->assertMatchesRegularExpression('/name="theme" value="dark" aria-pressed="true"/', $home);
         // The colour scheme: a form sends only it, the theme and language stay; an unknown one is the base scheme.
         $this->assertMatchesRegularExpression('/name="color" value="neutral" aria-pressed="true"/', $home);

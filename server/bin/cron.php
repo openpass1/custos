@@ -39,7 +39,7 @@ try {
         exit(($work === 'queued' ? $updater->runQueued($app->releases()->allowsPreview(...)) : $updater->recover()) === false ? 1 : 0);
     }
 
-    $result = (new Cron($app))->run(time());
+    $result = (new Cron($app))->run();
     if (isset($options['verbose'])) {
         fwrite(STDOUT, json_encode($result['stats'], JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE) . "\n");
     }

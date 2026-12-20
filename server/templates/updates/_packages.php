@@ -257,7 +257,7 @@ $assign = function (string $kind, string $version, bool $fromSaved = false) use 
 
     <details class="catalog-disclosure">
         <summary><?= e(t('catalog.sevenzip.check')) ?></summary>
-        <div class="updates-flow">
+        <div class="updates-flow" data-part="sevenzip-check">
             <p><?= e(t('sevenzip.checked')) ?> · <?= e($checkedAt === '' ? t('time.never') : fmt_time($checkedAt)) ?></p>
             <?php if ($checkError !== ''): ?>
                 <p class="note bad-text"><?= e(t('sevenzip.check_error', ['error' => $checkError])) ?></p>

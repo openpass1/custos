@@ -61,7 +61,8 @@ enum GitHubCheck: string
             return match ((int) $m[1]) {
                 CURLE_COULDNT_RESOLVE_HOST, CURLE_COULDNT_RESOLVE_PROXY => 'dns',
                 CURLE_OPERATION_TIMEDOUT => 'timeout',
-                CURLE_COULDNT_CONNECT, CURLE_SEND_ERROR, CURLE_RECV_ERROR, CURLE_GOT_NOTHING => 'connection',
+                CURLE_COULDNT_CONNECT, CURLE_SEND_ERROR, CURLE_RECV_ERROR, CURLE_GOT_NOTHING,
+                    CURLE_PARTIAL_FILE => 'connection',
                 default => null,
             };
         }

@@ -52,6 +52,7 @@ final class GitHubCheckTest extends TestCase
             $this->assertSame('1.7.5', $releases->latest('client')['version']);
             $now += $delay;
         }
+        $failure = [0, '[', 'localized diagnostic', CURLE_PARTIAL_FILE];
         $this->assertSame('failed', $releases->pass($now)['check']);
         $this->assertSame($now + 300, GitHubCheck::Custos->nextAt($settings));
         $settings->set('releases_check', '0');
@@ -108,7 +109,8 @@ final class GitHubCheckTest extends TestCase
         $settings = $app->settings();
         $settings->set('releases_check', '1');
         $now = 1800000000;
-        foreach ([[403, '', ''], [404, '', ''], [429, '', ''], [200, 'unexpected', ''], [0, '', 'TLS failure', 60]] as $failure) {
+        foreach ([[403, '', ''], [404, '', ''], [429, '', ''], [200, 'unexpected', ''],
+            [0, '', 'TLS failure', 60], [0, '', 'too large', CURLE_WRITE_ERROR]] as $failure) {
             $app->setHttp(static fn() => $failure);
             $this->assertFalse($app->releases()->check($now));
             $this->assertSame($now + 86400, GitHubCheck::Custos->nextAt($settings));
