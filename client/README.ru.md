@@ -678,8 +678,10 @@ bash client/linux/build-linux.sh package 1.7.0      # custos-linux-1.7.0.zip и�
 
 ## Базы данных
 
-В стандартном клиенте появились SQLite, SQL Server, Firebird, Oracle Data Pump и MongoDB.
-[Настройка, ограничения и восстановление](database-providers.ru.md). В Legacy и при работе через custos-helper по SSH доступны прежние три движка.
+В обычном задании Windows Standard, Linux Desktop и macOS можно выбрать MySQL, MariaDB,
+PostgreSQL, SQLite, SQL Server, Firebird, Oracle Data Pump и MongoDB. Можно создать задание только с базой.
+[Настройка, ограничения и восстановление](database-providers.ru.md). В Windows Legacy и при работе через
+прежний Bash Helper доступны MySQL, MariaDB и PostgreSQL. В Helper 2 базы выбираются отдельно.
 
 ### MySQL, MariaDB, PostgreSQL и OSPanel
 

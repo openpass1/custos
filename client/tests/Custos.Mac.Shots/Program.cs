@@ -23,7 +23,7 @@ namespace Custos.Mac.Shots;
 /// screen). The time and the light on the progress bar are fixed, so the pictures are the same on every run. Any
 /// exception while a window opens fails the run: that is the test of the windows on a machine without a screen.
 /// </summary>
-internal static class Program
+internal static partial class Program
 {
     private const double Scale = 2;
     private static readonly List<string> Failures = [];
@@ -66,7 +66,9 @@ internal static class Program
         Step("history without the card", () => MainShot("03-istoriya-bez-kartochki", "light", "Accounting", Tab.History, card: false));
         Step("colour schemes", Colors);
         Step("task editor", Editor);
+        Step("database sources and accounts", Databases);
         Step("interval weekdays and queue priority", Scheduling);
+        Step("mirror and retention limits", Retention);
         Step("path check, settings and live history", PathCheckAndHistory);
         Step("multiple file and folder sources", MultipleSources);
         Step("destinations", Destinations);
@@ -275,14 +277,15 @@ internal static class Program
     {
         var main = Open();
         var task = main.ViewModel.Monitor.Snapshot!.Tasks.First(t => t.Name == "Documents").Clone();
+        task.DbServers.Add(new TaskDatabaseServer { Engine = DbEngines.Sqlite, DatabasePath = "/Users/Shared/office.sqlite" });
         var editor = new TaskEditorWindow(main.ViewModel.Monitor, task, isNew: false);
         editor.Show(main);
         Pump();
         var nav = Nav(editor);
         int count = nav.ItemCount;
-        if (count != 8)
+        if (count != 9)
         {
-            Failures.Add($"task editor: {count} pages instead of 8");
+            Failures.Add($"task editor: {count} pages instead of 9");
         }
 
         for (int i = 0; i < count; i++)
@@ -346,6 +349,47 @@ internal static class Program
         }
     }
 
+    private static void Retention()
+    {
+        var main = Open();
+        try
+        {
+            foreach (int safeDays in new[] { 0, 100_000, 110_000 })
+            {
+                int count = safeDays > 100_000 ? 11_000 : 10_000;
+                string mode = safeDays == 0 ? RetentionModes.Gfs : RetentionModes.Age;
+                int age = safeDays == 0 ? 0 : count * 10;
+                var task = new TaskDefinition
+                {
+                    Name = "From Monitor",
+                    BackupType = BackupTypes.Mirror,
+                    MirrorMode = MirrorModes.Safe,
+                    Retention = new RetentionOptions
+                    {
+                        SafeMirrorDays = safeDays,
+                        Mode = mode,
+                        KeepFull = count,
+                        MaxAgeDays = age,
+                        Gfs = new GfsOptions { Daily = count, Weekly = count - 1, Monthly = count - 2 },
+                    },
+                };
+                var context = new EditorContext(main, main.ViewModel.Monitor, task);
+                new BasicPage(context).Save(task);
+                new RetentionPage(context).Save(task);
+                var saved = task.Retention;
+                if (saved.SafeMirrorDays != safeDays || saved.KeepFull != count || saved.MaxAgeDays != age
+                    || saved.Mode != mode || saved.Gfs.Daily != count || saved.Gfs.Weekly != count - 1 || saved.Gfs.Monthly != count - 2)
+                {
+                    Failures.Add($"retention: changed on save with safe mirror days = {safeDays}");
+                }
+            }
+        }
+        finally
+        {
+            Close(main);
+        }
+    }
+
     private static void PathCheckAndHistory()
     {
         var main = Open();
@@ -393,10 +437,10 @@ internal static class Program
             }
 
             var nav = Nav(editor);
-            nav.SelectedIndex = 4;
+            nav.SelectedIndex = 5;
             Pump();
             editor.GetVisualDescendants().OfType<RadioButton>().Single(r => r.GetVisualDescendants().OfType<TextBlock>().Any(label => label.Text == Strings.ArchiveZip)).IsChecked = true;
-            nav.SelectedIndex = 2;
+            nav.SelectedIndex = 3;
             Pump();
             if (toggle.IsEffectivelyVisible)
             {
@@ -468,12 +512,30 @@ internal static class Program
         try
         {
             var task = new TaskDefinition();
+            task.Filters.Include = ["sales;final*.csv", "a,b*.txt"];
+            task.Filters.Exclude = ["*.bak,copy"];
+            task.Filters.ExcludeDirs = ["/Users/Shared/private;archive", "temp,old"];
             var page = new SourcesPage(new EditorContext(main, main.ViewModel.Monitor, task));
             page.AddSources(["/Users/test/Documents/", "/"], SourceKinds.Folder);
             const string special = "/Users/test/line\nbreak ";
             page.AddSources(["/Users/test/one", special], SourceKinds.File);
             page.AddSources([], SourceKinds.File);
             page.Save(task);
+            if (task.Filters.Include is not ["sales;final*.csv", "a,b*.txt"] || task.Filters.Exclude is not ["*.bak,copy"]
+                || task.Filters.ExcludeDirs is not ["/Users/Shared/private;archive", "temp,old"])
+            {
+                Failures.Add("editing sources split an imported filename or folder mask");
+            }
+            var boxes = page.View.GetLogicalDescendants().OfType<TextBox>().ToList();
+            boxes.Single(box => !box.AcceptsReturn && box.Text == "*.bak,copy").Text = "report,old*.csv; *.tmp";
+            boxes.Single(box => box.AcceptsReturn && box.Text == "sales;final*.csv\na,b*.txt").Text += "\n*.txt";
+            boxes.Single(box => box.AcceptsReturn && box.Text == "/Users/Shared/private;archive\ntemp,old").Text += "\nMore";
+            page.Save(task);
+            if (task.Filters.Exclude is not ["report,old*.csv", "*.tmp"] || task.Filters.Include is not ["sales;final*.csv", "a,b*.txt", "*.txt"]
+                || task.Filters.ExcludeDirs is not ["/Users/Shared/private;archive", "temp,old", "More"])
+            {
+                Failures.Add("editing file filters should use the advertised semicolon and preserve commas");
+            }
             if (!task.Sources.Select(s => s.Path).SequenceEqual(["/Users/test/Documents", "/", "/Users/test/one", special])
                 || task.Sources.Select(s => s.Id).Distinct().Count() != 4
                 || task.Sources.Any(s => s.Recursive != (s.Kind == SourceKinds.Folder)))

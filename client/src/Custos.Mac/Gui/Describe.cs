@@ -93,15 +93,17 @@ internal static class Describe
             : s.Kind == SourceKinds.Ssh ? s.Path + " (" + PresetTitle(s.Preset) + ")"
             : s.Recursive ? s.Path : Strings.Format(Strings.CardNotRecursive, s.Path)));
 
+    public static string Database(TaskDatabaseServer server) =>
+        DbEngines.Title(server.Engine) + " " + DbEngines.Address(server)
+        + (DbEngines.IsSingleDatabase(server.Engine) ? string.Empty : " — " + (server.AllDatabases
+            ? server.Exclude.Count == 0 ? Strings.DbAll : Strings.Format(Strings.DbAllExcept, string.Join(", ", server.Exclude))
+            : Strings.Format(Strings.DbOnly, string.Join(", ", server.Include))));
+
     public static string? Databases(TaskDefinition task)
     {
         if (task.DbServers.Count > 0)
         {
-            return string.Join(Environment.NewLine, task.DbServers.Select(d =>
-                DbEngines.Title(d.Engine) + " " + DbEngines.Address(d)
-                + (DbEngines.IsSingleDatabase(d.Engine) ? string.Empty : " — " + (d.AllDatabases
-                    ? d.Exclude.Count == 0 ? Strings.DbAll : Strings.Format(Strings.DbAllExcept, string.Join(", ", d.Exclude))
-                    : Strings.Format(Strings.DbOnly, string.Join(", ", d.Include))))));
+            return string.Join(Environment.NewLine, task.DbServers.Select(Database));
         }
 
         if (task.Sources.FirstOrDefault(s => s.Kind == SourceKinds.Ssh) is { Helper.DbEngines: { Count: > 0 } engines } remote)

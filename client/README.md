@@ -737,7 +737,12 @@ open the first part.
 
 ## Databases
 
-The standard desktop editor on Windows and Linux also supports these providers. The Mac agent shares the engine and keeps its existing editor. Legacy and the SSH helper still support the three SQL dump engines below.
+Open Databases in the standard desktop task editor on Windows, Linux or macOS. You can create a database-only task.
+The Mac service must be able to access the database and any required export tools. Only an administrator can add a
+database account or edit a connection that uses one. A new password is sent for storage only when saving the task.
+Changing credentials creates a separate entry so other tasks keep their original login. If the task fails to save,
+check for an unused account in Settings before retrying in another editor session.
+Windows Legacy and the former Bash SSH helper support MySQL, MariaDB and PostgreSQL. Helper 2 uses a separate selection.
 
 | Provider | Required settings and tools | Restore the file from the set |
 |---|---|---|

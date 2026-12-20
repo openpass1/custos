@@ -16,7 +16,7 @@ namespace Custos.Mac.Gui;
 
 /// <summary>
 /// The task editor of macOS: the pages of the editor of Windows (docs/client-ui.md, 3) in a list on the left. What a
-/// page does not show (a Linux server, database servers, cloud drives set up elsewhere) is kept as it was.
+/// page does not show (a Linux server, cloud drives set up elsewhere) is kept as it was.
 /// </summary>
 internal sealed class TaskEditorWindow : Window
 {
@@ -48,10 +48,12 @@ internal sealed class TaskEditorWindow : Window
         _snapshotTask = !isNew && task.Sources.Any(s => s.SnapshotGrantId is not null);
         var context = _context = new EditorContext(this, monitor, task) { IsNew = isNew };
         Closing += (_, args) => args.Cancel = _saving;
+        Closed += (_, _) => context.DatabaseAccounts.Clear();
         _pages =
         [
             new BasicPage(context),
             new SourcesPage(context),
+            new DatabasesPage(context),
             new DestinationsPage(context),
             new SchedulePage(context),
             new ArchivePage(context),
@@ -176,6 +178,8 @@ internal sealed class TaskEditorWindow : Window
 
         _saving = true;
         _save.IsEnabled = _view.IsEnabled = false;
+        var previousPrompt = _monitor.AskPassword;
+        _monitor.AskPassword = () => Dialogs.ProgramPassword(this, _monitor);
         try
         {
             if (_snapshotTask || _task.Sources.Any(s => s.SnapshotGrantId is not null))
@@ -184,6 +188,8 @@ internal sealed class TaskEditorWindow : Window
             }
             else
             {
+                await _context.DatabaseAccounts.SaveAsync(_task.DbServers, input => _monitor.RequestAsync(
+                    PipeProtocol.Methods.CredentialSave, input, IpcJsonContext.Default.CredentialInput, IpcJsonContext.Default.CredentialSaveResult));
                 var result = await _monitor.RequestAsync(PipeProtocol.Methods.TaskSave, new TaskSaveRequest { Task = _task, BaseRevision = _baseRevision },
                     IpcJsonContext.Default.TaskSaveRequest, IpcJsonContext.Default.TaskSaveResult);
                 Saved = result.Task;
@@ -195,6 +201,7 @@ internal sealed class TaskEditorWindow : Window
         }
         finally
         {
+            _monitor.AskPassword = previousPrompt;
             _saving = false;
             _view.IsEnabled = true;
             _save.IsEnabled = _monitor.CanEdit;
@@ -219,27 +226,52 @@ internal sealed class EditorContext(Window window, ServiceMonitor monitor, TaskD
 
     public TaskDefinition Task { get; } = task;
 
+    public string TaskName { get; set; } = task.Name;
+
+    public string? ProfileSid => Task.ProfileSid;
+
+    public DatabaseAccounts DatabaseAccounts { get; } = new();
+
+    public bool CanManageDatabaseAccounts { get; init; } = monitor.Status.Hello?.IsAdmin == true;
+
     /// <summary>The backup type chosen on the first page right now (other pages show what fits it).</summary>
     public string BackupType { get; set; } = task.BackupType;
 
     public event EventHandler? TypeChanged;
 
-    public bool HasRemoteSource { get; set; } = task.Sources.Any(s => s.Kind == SourceKinds.Ssh);
+    public bool HasRemoteSource { get; private set; } = task.Sources.Any(s => s.Kind == SourceKinds.Ssh);
+
+    public bool HasDatabases { get; private set; } = task.DbServers.Count > 0;
+
+    public event EventHandler? SourcesChanged;
+
+    public void SetDatabases(bool value)
+    {
+        if (HasDatabases != value)
+        {
+            HasDatabases = value;
+            SourcesChanged?.Invoke(this, EventArgs.Empty);
+        }
+    }
 
     public bool HasSnapshotSource { get; private set; } = task.Sources.Any(s => s.SnapshotGrantId is not null);
 
     public event EventHandler? SnapshotChanged;
 
-    public void SetSnapshotSource(bool value)
+    public void SetSources(List<TaskSource> sources)
     {
-        if (value != HasSnapshotSource)
+        HasRemoteSource = sources.Any(s => s.Kind == SourceKinds.Ssh);
+        bool snapshot = sources.Any(s => s.SnapshotGrantId is not null);
+        if (snapshot != HasSnapshotSource)
         {
-            HasSnapshotSource = value;
+            HasSnapshotSource = snapshot;
             SnapshotChanged?.Invoke(this, EventArgs.Empty);
         }
+        SourcesChanged?.Invoke(this, EventArgs.Empty);
     }
 
-    public Credential? FindCredential(string id) => Credentials.FirstOrDefault(c => Describe.SameId(c.Id, id));
+    public Credential? FindCredential(string? id) => id is null ? null :
+        DatabaseAccounts.Find(id)?.Credential ?? Credentials.FirstOrDefault(c => Describe.SameId(c.Id, id));
 
     public string ArchiveFormat { get; set; } = task.Archive.Format;
 
@@ -306,6 +338,7 @@ internal sealed class BasicPage : EditorPage
     {
         var task = context.Task;
         _name = Ui.TextBox(task.Name);
+        _name.TextChanged += (_, _) => context.TaskName = _name.Text?.Trim() ?? string.Empty;
         _enabled = Ui.Check(Strings.EditorEnabled, task.Enabled);
         var typeHints = new Dictionary<string, (string Title, string Hint)>
         {
@@ -360,7 +393,7 @@ internal sealed class BasicPage : EditorPage
         }
 
         _mirrorMode = Ui.Choice([(MirrorModes.Safe, Strings.MirrorSafe), (MirrorModes.Exact, Strings.MirrorExact)], task.MirrorMode ?? MirrorModes.Safe, 560);
-        _safeDays = Ui.Number(task.Retention.SafeMirrorDays, 1, 3650);
+        _safeDays = Ui.Number(task.Retention.SafeMirrorDays, 0, Math.Max(RetentionOptions.DaysLimit, task.Retention.SafeMirrorDays));
         _mirrorRow = Ui.Stack(_mirrorMode, Ui.Horizontal(_safeDays, new TextBlock { Text = Strings.MirrorSafeDays }), Ui.Note(Strings.MirrorNote));
         _comment = Ui.Lines([task.Comment], 70);
         _comment.TextWrapping = TextWrapping.Wrap;
@@ -406,7 +439,10 @@ internal sealed class BasicPage : EditorPage
         task.Enabled = Ui.Read(_enabled);
         task.BackupType = Context.BackupType;
         task.MirrorMode = task.BackupType == BackupTypes.Mirror ? Ui.Read(_mirrorMode) : task.MirrorMode;
-        task.Retention.SafeMirrorDays = Ui.Read(_safeDays);
+        if (task.BackupType == BackupTypes.Mirror && task.MirrorMode == MirrorModes.Safe)
+        {
+            task.Retention.SafeMirrorDays = Ui.Read(_safeDays);
+        }
         task.ForceFull.EveryRuns = Ui.Read(_forceEveryOn) ? Ui.Read(_forceEvery) : 0;
         task.ForceFull.Weekday = Ui.Read(_forceWeekdayOn) ? int.Parse(Ui.Read(_forceWeekday), CultureInfo.InvariantCulture) : null;
         task.ForceFull.MonthDay = Ui.Read(_forceMonthDayOn) ? int.Parse(Ui.Read(_forceMonthDay), CultureInfo.InvariantCulture) : null;
@@ -446,8 +482,8 @@ internal sealed class SourcesPage : EditorPage
     {
         var task = context.Task;
         _sources = task.Sources.Select(s => s).ToList();
-        _include = Ui.TextBox(string.Join("; ", task.Filters.Include), "*.docx; *.xlsx");
-        _exclude = Ui.TextBox(string.Join("; ", task.Filters.Exclude));
+        _include = Masks(task.Filters.Include, "*.docx; *.xlsx");
+        _exclude = Masks(task.Filters.Exclude);
         _excludeDirs = Ui.Lines(task.Filters.ExcludeDirs, 80);
         _skipHidden = Ui.Check(MacStrings.FilterSkipHidden, task.Filters.SkipHidden);
         _list.SelectionChanged += (_, _) => ShowSelected();
@@ -481,15 +517,13 @@ internal sealed class SourcesPage : EditorPage
             notes.Children.Add(Ui.Note(DesktopStrings.SnapshotLive + Environment.NewLine + MacStrings.SourceRemoteKept));
         }
 
-        if (task.DbServers.Count > 0)
-        {
-            notes.Children.Add(Ui.Note(Strings.Format(MacStrings.DatabasesKept, task.DbServers.Count)));
-        }
+        context.SourcesChanged += (_, _) => _addSnapshot.IsEnabled =
+            _sources.Count == 0 && !context.HasDatabases && context.Monitor.Status.Hello?.IsAdmin == true;
 
         _filters = Ui.Stack(
             Ui.Heading(MacStrings.FiltersHeading),
-            Ui.Row(MacStrings.FilterInclude, _include, MacStrings.FilterIncludeNote),
-            Ui.Row(MacStrings.FilterExclude, _exclude, MacStrings.FilterExcludeNote),
+            Ui.Row(MacStrings.FilterInclude, _include, _include.AcceptsReturn ? Strings.FiltersNote : MacStrings.FilterIncludeNote),
+            Ui.Row(MacStrings.FilterExclude, _exclude, _exclude.AcceptsReturn ? Strings.FiltersNote : MacStrings.FilterExcludeNote),
             Ui.Row(MacStrings.FilterExcludeDirs, _excludeDirs, MacStrings.FilterExcludeDirsNote),
             Ui.Row(string.Empty, _skipHidden));
         View = Ui.Page(
@@ -522,9 +556,9 @@ internal sealed class SourcesPage : EditorPage
             task.ForceFull = new ForceFullOptions();
             return;
         }
-        task.Filters.Include = Masks(_include);
-        task.Filters.Exclude = Masks(_exclude);
-        task.Filters.ExcludeDirs = Ui.ReadLines(_excludeDirs);
+        task.Filters.Include = FilterText.Read(_include.Text ?? string.Empty, _include.AcceptsReturn, task.Filters.Include);
+        task.Filters.Exclude = FilterText.Read(_exclude.Text ?? string.Empty, _exclude.AcceptsReturn, task.Filters.Exclude);
+        task.Filters.ExcludeDirs = FilterText.Read(_excludeDirs.Text ?? string.Empty, true, task.Filters.ExcludeDirs);
         task.Filters.SkipHidden = Ui.Read(_skipHidden);
     }
 
@@ -543,17 +577,15 @@ internal sealed class SourcesPage : EditorPage
             : null;
     }
 
-    private static List<string> Masks(TextBox box) =>
-        (box.Text ?? string.Empty).Split([';', ','], StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries).ToList();
+    private static TextBox Masks(List<string> masks, string? hint = null) =>
+        FilterText.NeedsLines(masks) ? Ui.Lines(masks, 80) : Ui.TextBox(FilterText.Display(masks, multiline: false), hint);
 
     private void Fill()
     {
         int index = _list.SelectedIndex;
-        Context.HasRemoteSource = _sources.Any(s => s.Kind == SourceKinds.Ssh);
-        Context.SetSnapshotSource(_sources.Any(s => s.SnapshotGrantId is not null));
+        Context.SetSources(_sources);
         _local.IsEnabled = !Context.HasRemoteSource;
         _addSnapshot.IsVisible = Context.IsNew;
-        _addSnapshot.IsEnabled = _sources.Count == 0 && Context.Monitor.Status.Hello?.IsAdmin == true;
         _snapshotNote.IsVisible = Context.HasSnapshotSource;
         _remove.IsEnabled = !Context.HasSnapshotSource || Context.IsNew;
         _filters.IsVisible = _recursive.IsVisible = !Context.HasSnapshotSource;
@@ -661,7 +693,7 @@ internal sealed class SourcesPage : EditorPage
 
     private async Task SnapshotAsync()
     {
-        if (_sources.Count == 0 ? !Context.IsNew : _sources is not [{ SnapshotGrantId: not null }])
+        if (Context.HasDatabases || (_sources.Count == 0 ? !Context.IsNew : _sources is not [{ SnapshotGrantId: not null }]))
         {
             return;
         }
@@ -1263,11 +1295,12 @@ internal sealed class RetentionPage : EditorPage
         _count = Ui.Radio("keep", Strings.RetentionCount, retention.Mode == RetentionModes.Count);
         _age = Ui.Radio("keep", Strings.RetentionAge, retention.Mode == RetentionModes.Age);
         _gfs = Ui.Radio("keep", Strings.RetentionGfs, retention.Mode == RetentionModes.Gfs);
-        _keepFull = Ui.Number(retention.KeepFull, 1, 1000);
-        _maxAge = Ui.Number(retention.MaxAgeDays > 0 ? retention.MaxAgeDays : 90, 1, 36500);
-        _daily = Ui.Number(retention.Gfs.Daily, 0, 1000, 100);
-        _weekly = Ui.Number(retention.Gfs.Weekly, 0, 1000, 100);
-        _monthly = Ui.Number(retention.Gfs.Monthly, 0, 1000, 100);
+        // Opening an older task must never shorten its retention, even when it exceeds today's limits.
+        _keepFull = Ui.Number(retention.KeepFull, 1, Math.Max(RetentionOptions.CountLimit, retention.KeepFull));
+        _maxAge = Ui.Number(retention.MaxAgeDays > 0 ? retention.MaxAgeDays : 90, 1, Math.Max(RetentionOptions.DaysLimit, retention.MaxAgeDays));
+        _daily = Ui.Number(retention.Gfs.Daily, 0, Math.Max(RetentionOptions.CountLimit, retention.Gfs.Daily));
+        _weekly = Ui.Number(retention.Gfs.Weekly, 0, Math.Max(RetentionOptions.CountLimit, retention.Gfs.Weekly));
+        _monthly = Ui.Number(retention.Gfs.Monthly, 0, Math.Max(RetentionOptions.CountLimit, retention.Gfs.Monthly));
         _separate = Ui.Check(Strings.SeparateFolders, layout.SeparateFolders);
         _template = Ui.TextBox(layout.NameTemplate);
         _keepTop = Ui.Check(Strings.KeepTopDir, layout.KeepTopDir);
@@ -1310,7 +1343,11 @@ internal sealed class RetentionPage : EditorPage
         retention.Mode = _none.IsChecked == true ? RetentionModes.None : _age.IsChecked == true ? RetentionModes.Age
             : _gfs.IsChecked == true ? RetentionModes.Gfs : RetentionModes.Count;
         retention.KeepFull = Ui.Read(_keepFull);
-        retention.MaxAgeDays = Ui.Read(_maxAge);
+        if (_age.IsChecked == true)
+        {
+            // The suggested age is not a setting until the user chooses the age rule.
+            retention.MaxAgeDays = Ui.Read(_maxAge);
+        }
         retention.Gfs.Daily = Ui.Read(_daily);
         retention.Gfs.Weekly = Ui.Read(_weekly);
         retention.Gfs.Monthly = Ui.Read(_monthly);

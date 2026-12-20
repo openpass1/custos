@@ -4,7 +4,7 @@
              x:Class="Custos.Mac.Gui.FormView"
              x:ClassModifier="internal">
 
-  <!-- The Mac app has its own Avalonia themes. Only presentation differs from the shared Helper forms. -->
+  <!-- The Mac app uses its own Avalonia themes for the shared Helper and database forms. -->
   <UserControl.Styles>
     <Style Selector="ItemsControl.helper > ContentPresenter" x:DataType="p:FormItem">
       <Setter Property="IsVisible" Value="{Binding IsVisible}" />
@@ -35,9 +35,15 @@
     <DataTemplate DataType="p:TextItem">
       <StackPanel Spacing="3">
         <TextBlock Text="{Binding Label}" IsVisible="{Binding Label, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
-        <TextBox Text="{Binding Text}" Width="{Binding Width}" Height="{Binding Height}" AcceptsReturn="{Binding Multiline}"
-                 Classes.mono="{Binding Mono}" IsReadOnly="{Binding ReadOnly}" PlaceholderText="{Binding Placeholder}"
-                 ScrollViewer.HorizontalScrollBarVisibility="{Binding HorizontalScrollbar}" HorizontalAlignment="{Binding Align}" />
+        <Grid ColumnDefinitions="*,Auto" HorizontalAlignment="{Binding Align}">
+          <TextBox Text="{Binding Text}" Width="{Binding Width}" Height="{Binding Height}" AcceptsReturn="{Binding Multiline}"
+                   Classes.mono="{Binding Mono}" IsReadOnly="{Binding ReadOnly}" PlaceholderText="{Binding Placeholder}"
+                   PasswordChar="{Binding Mask}" ScrollViewer.HorizontalScrollBarVisibility="{Binding HorizontalScrollbar}" />
+          <Button Grid.Column="1" Theme="{StaticResource IconButton}" IsVisible="{Binding HasAction}"
+                  IsEnabled="{Binding IsActionEnabled}" ToolTip.Tip="{Binding ActionTip}" Command="{Binding Run}">
+            <p:Icon Kind="{Binding ActionIcon}" Size="20" />
+          </Button>
+        </Grid>
         <TextBlock Text="{Binding Tip}" TextWrapping="Wrap" IsVisible="{Binding HasHelp}" Classes="small var" />
         <TextBlock Text="{Binding Error}" IsVisible="{Binding HasError}" TextWrapping="Wrap" Classes="small helperError" />
       </StackPanel>
@@ -64,6 +70,21 @@
     </DataTemplate>
     <DataTemplate DataType="p:CheckItem">
       <CheckBox IsChecked="{Binding On}"><TextBlock Text="{Binding Title}" TextWrapping="Wrap" /></CheckBox>
+    </DataTemplate>
+    <DataTemplate DataType="p:RadioItem">
+      <RadioButton IsChecked="{Binding On}">
+        <StackPanel>
+          <TextBlock Text="{Binding Title}" TextWrapping="Wrap" />
+          <TextBlock Text="{Binding Hint}" IsVisible="{Binding HasHint}" Classes="small var" TextWrapping="Wrap" />
+        </StackPanel>
+      </RadioButton>
+    </DataTemplate>
+    <DataTemplate DataType="p:CheckListItem">
+      <Border Classes="pane" Height="{Binding Height}" Padding="8,4">
+        <ScrollViewer HorizontalScrollBarVisibility="Disabled">
+          <ItemsControl ItemsSource="{Binding Items}" Classes="helper" />
+        </ScrollViewer>
+      </Border>
     </DataTemplate>
     <DataTemplate DataType="p:ButtonItem">
       <Button Theme="{StaticResource OutlinedButton}" Command="{Binding Press}" Content="{Binding Text}" IsEnabled="{Binding IsFree}" />

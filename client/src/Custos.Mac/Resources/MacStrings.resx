@@ -175,8 +175,20 @@
   <data name="SourceRemoteKept" xml:space="preserve">
     <value>Set up Linux servers in CUSTOS for Windows or in the CUSTOS Control Panel. The task keeps the existing settings.</value>
   </data>
-  <data name="DatabasesKept" xml:space="preserve">
-    <value>Set up database servers ({0}) in CUSTOS for Windows or in the CUSTOS Control Panel. The task keeps the existing settings.</value>
+  <data name="DbBinDirHelp" xml:space="preserve">
+    <value>Choose the folder with the database tools. Find checks running servers and common locations, including Homebrew, Postgres.app and MAMP. Only use tools installed by a trusted administrator.</value>
+  </data>
+  <data name="DbKeepPassword" xml:space="preserve">
+    <value>Leave the password empty to keep the current account. If you change the login, enter the password again. Changes create a separate account when you save the task.</value>
+  </data>
+  <data name="DbAdmin" xml:space="preserve">
+    <value>Only a Mac administrator can add a database account or change a connection that uses one.</value>
+  </data>
+  <data name="DbManaged" xml:space="preserve">
+    <value>Change the database settings in the application or database plan that created this task.</value>
+  </data>
+  <data name="DbAccountMissing" xml:space="preserve">
+    <value>The database account is missing or has the wrong type. Restore the original configuration or remove this connection and add it again.</value>
   </data>
   <data name="SourcesNote" xml:space="preserve">
     <value>The service reads the files as root. For the folders of users (Desktop, Documents, Mail) macOS needs Full Disk Access for CUSTOS: System Settings → Privacy &amp; Security → Full Disk Access.</value>
