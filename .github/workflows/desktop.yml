@@ -1,70 +1,69 @@
 name: Window (Avalonia)
-run-name: Build and verify standalone read-only CUSTOS idle CPU meter
+run-name: Measure five minutes of Windows tray time after a real local backup
 on:
   workflow_dispatch:
 permissions:
   contents: read
+env:
+  AVALONIA_TELEMETRY_OPTOUT: '1'
+  DOTNET_CLI_TELEMETRY_OPTOUT: '1'
+  DOTNET_NOLOGO: '1'
 jobs:
-  meter:
+  after-backup:
     runs-on: windows-latest
-    timeout-minutes: 8
+    timeout-minutes: 17
+    strategy:
+      fail-fast: false
+      matrix:
+        version: [released, candidate]
     steps:
       - uses: actions/checkout@v6
         with:
           persist-credentials: false
-      - name: Build with Windows .NET Framework
-        shell: pwsh
-        run: |
-          New-Item -ItemType Directory -Path meter | Out-Null
-          Copy-Item CustosIdle.cs meter
-          & "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\csc.exe" /nologo /target:exe /optimize+ /warnaserror+ /out:meter\CustosIdle.exe CustosIdle.cs
-          if ($LASTEXITCODE -ne 0) { throw 'Compile failed' }
-          Get-FileHash meter\CustosIdle.exe | Format-List
-      - name: Require positive detection on isolated synthetic process
-        shell: powershell
-        run: |
-          New-Item -ItemType Directory -Path synthetic | Out-Null
-          Add-Type -TypeDefinition @'
-          using System;
-          using System.Diagnostics;
-          using System.Runtime.InteropServices;
-          public class TestLoad {
-              [DllImport("kernel32.dll")] static extern IntPtr GetCurrentThread();
-              [DllImport("kernel32.dll",CharSet=CharSet.Unicode,ExactSpelling=true)] static extern int SetThreadDescription(IntPtr thread,string name);
-              public static void Main() {
-                  SetThreadDescription(GetCurrentThread(),"DwmRenderTimerLoop");
-                  var timer = Stopwatch.StartNew();
-                  while (timer.Elapsed.TotalSeconds < 45) { }
-              }
-          }
-          '@ -OutputAssembly "$pwd\synthetic\Custos.exe" -OutputType ConsoleApplication
-          $p = Start-Process "$pwd\synthetic\Custos.exe" -PassThru -NoNewWindow
-          try {
-            Start-Sleep 1
-            $out = & .\meter\CustosIdle.exe --batch
-            $out | Out-Host
-            if ($LASTEXITCODE -ne 0 -or @($out | Where-Object { $_ -match 'process=Custos.exe .*top_kind=DwmRenderTimerLoop' }).Count -lt 2) { throw 'Synthetic thread not classified' }
-          } finally {
-            if (!$p.HasExited) { $p.Kill(); $p.WaitForExit() }
-          }
-      - name: Test release client 1.7.4 and diagnostic process as original Windows user
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: '11.0.101'
+      - name: Fetch and verify Windows 1.7.4 distribution
+        if: matrix.version == 'released'
         shell: pwsh
         run: |
           Invoke-WebRequest 'https://github.com/openpass1/custos/releases/download/client-v1.7.4/custos-1.7.4.zip' -OutFile release.zip
           if ((Get-FileHash release.zip).Hash -ne 'd9467485fb95f44407fdb665a3bfcda7efe45e4831270d663d1089ac8cf516c4') { throw 'Wrong download' }
           Expand-Archive release.zip -DestinationPath original
-          $app = Start-Process .\original\Custos.exe -ArgumentList '--tray' -PassThru
-          try {
-            Start-Sleep 8
-            $out = & .\meter\CustosIdle.exe --batch
-            $out | Out-Host
-            if ($LASTEXITCODE -ne 0 -or @($out | Where-Object { $_ -match "process=Custos.exe pid=$($app.Id) cpu_one_pct=" }).Count -ne 3) { throw 'Missing 1.7.4 CPU' }
-          } finally {
-            if (!$app.HasExited) { $app.Kill(); $app.WaitForExit() }
-          }
-      - uses: actions/upload-artifact@v6
-        with:
-          name: CustosIdle-Windows
-          path: meter/
-          retention-days: 7
-          if-no-files-found: error
+      - name: Build patched 2.0
+        if: matrix.version == 'candidate'
+        shell: pwsh
+        working-directory: client
+        run: |
+          dotnet publish src/Custos.Windows -r win-x64 -c Release -p:RuntimeFrameworkVersion=11.0.1 --self-contained -o "$env:GITHUB_WORKSPACE/original" -v:q
+          if ($LASTEXITCODE -ne 0) { throw "Publish failed" }
+          dotnet publish src/Custos.Service -r win-x64 -c Release -p:RuntimeFrameworkVersion=11.0.1 --self-contained -o "$env:GITHUB_WORKSPACE/svc" -v:q
+      - name: Build the isolated service client
+        run: dotnet publish activity -c Release -o ipc -v:q
+      - name: Confirm the independent reproducible build of the read-only meter
+        if: matrix.version == 'released'
+        shell: pwsh
+        run: |
+          $uri = 'https://api.nuget.org/v3-flatcontainer/microsoft.netframework.referenceassemblies.net48/1.0.3/microsoft.netframework.referenceassemblies.net48.1.0.3.nupkg'
+          Invoke-WebRequest $uri -OutFile refs.zip
+          if ((Get-FileHash refs.zip).Hash -ne '8a7e348538e7eb91351696911689f49e3d4f63f8bab517432bbe159b8b1104a2') { throw 'Reference assembly package changed' }
+          Expand-Archive refs.zip refs
+          New-Item -ItemType Directory -Path meter | Out-Null
+          foreach ($dll in 'mscorlib.dll','System.dll','System.Core.dll') { Copy-Item "refs/build/.NETFramework/v4.8/$dll" meter }
+          (Get-Content CustosIdle.cs -Raw).Replace("`r`n","`n") | Set-Content -NoNewline -Encoding utf8NoBOM meter/CustosIdle.cs
+          Push-Location meter
+          $sdk = ((dotnet --list-sdks | Where-Object { $_ -like "11.0.101 *" } | Select-Object -First 1) -split '\[|\]')[1]
+          dotnet "$sdk/11.0.101/Roslyn/bincore/csc.dll" -target:exe -nologo -warnaserror+ -nostdlib -noconfig -r:mscorlib.dll -r:System.dll -r:System.Core.dll -langversion:5 -optimize+ -deterministic+ -out:CustosIdle.exe CustosIdle.cs
+          if ($LASTEXITCODE -ne 0) { throw 'Compile failed' }
+          Write-Host "METER HASH $((Get-FileHash CustosIdle.exe).Hash)"
+          Copy-Item CustosIdle.exe ../CustosIdle.exe
+          Pop-Location
+      - name: Measure after completing a backup in the tray
+        shell: pwsh
+        run: ./probe.ps1 -Folder original -Service ${{ matrix.version == 'released' && 'original' || 'svc' }}
+      - name: Inspect service errors
+        if: failure()
+        shell: pwsh
+        run: |
+          Get-ChildItem "$env:ProgramData\CUSTOS\logs\service-*.log" -ErrorAction SilentlyContinue |
+            ForEach-Object { Get-Content $_.FullName | Select-Object -Last 35 }
