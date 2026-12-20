@@ -477,8 +477,8 @@ listen.owner = www-data
 listen.group = www-data
 pm = ondemand
 pm.max_children = 10
-php_admin_value[upload_max_filesize] = 100M
-php_admin_value[post_max_size] = 100M
+php_admin_value[upload_max_filesize] = 256M
+php_admin_value[post_max_size] = 260M
 EOF
 service_restart "php$php_version-fpm"
 
@@ -507,7 +507,7 @@ $listen_v6
     server_name $host;
     root $dir/server/public;
     index index.php;
-    client_max_body_size 100m;   # agents need 10m; more is needed to upload update packages through the site
+    client_max_body_size 260m;   # agents need 10m; more is needed to upload update packages through the site
 
     location / {
         try_files \$uri /index.php?\$query_string;

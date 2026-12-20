@@ -270,7 +270,7 @@ php8.4 tools/fake-agent.php --reset
 
 Агенты присылают журналы до 8 МБ, поэтому nginx и PHP должны пропускать запросы до 10 МБ. Имитатору это не нужно, поэтому шаг можно сделать позже.
 
-**Шаг 18. PHP.** В сайте вкладка **Settings**, блок **PHP Settings**: значение `post_max_size` не меньше `10M` (обычно там уже больше).
+**Шаг 18. PHP.** В настройках сайта откройте **Settings → PHP Settings**. Для связи с агентами достаточно `post_max_size` от `10M`. Для ручной загрузки больших пакетов выберите `upload_max_filesize = 256M` и `post_max_size = 260M`.
 
 **Шаг 19. nginx.** Эта команда выполняется **под root**:
 
@@ -278,7 +278,7 @@ php8.4 tools/fake-agent.php --reset
 nginx -T 2>/dev/null | grep client_max_body_size
 ```
 
-✅ Значение не меньше `10m` (например `client_max_body_size 64m;`). Если команда ничего не вывела, у nginx лимит 1 МБ: в сайте вкладка **Vhost**, внутри блока `server { ... }` добавьте строку `client_max_body_size 100m;` и нажмите **Save** (агентам хватает 10 МБ, больше нужно для загрузки пакетов обновления через сайт).
+✅ Для связи с агентами нужно не менее `10m`. Для ручной загрузки пакетов до 256 МиБ в разделе **Vhost** укажите `client_max_body_size 260m;` внутри блока `server { ... }` этого сайта. Нажмите **Save**. Такой же лимит нужен на внешнем прокси.
 
 **Подключение агента.** Откройте **«Подключение»** или выберите **«Машины» → «Добавить машину»**. Из вкладки
 **«Клиент с интерфейсом»** скопируйте строку подключения для Windows, macOS или [Linux Desktop](../client/linux/desktop/README.ru.md#подключение-к-custos-monitor)
@@ -608,9 +608,11 @@ listen.owner = www-data
 listen.group = www-data
 pm = ondemand
 pm.max_children = 10
-php_admin_value[upload_max_filesize] = 100M
-php_admin_value[post_max_size] = 100M
+php_admin_value[upload_max_filesize] = 256M
+php_admin_value[post_max_size] = 260M
 ```
+
+**Если сайт уже установлен.** Обновление Панели сохраняет настройки веб-сервера. Старый лимит 100 МиБ может остановить загрузку ZIP для двух архитектур ещё до входа в PHP (HTTP 413). При установке через `install.sh` проверьте параметры выше в `/etc/php/<версия>/fpm/pool.d/custos.conf` и лимит nginx ниже в `/etc/nginx/sites-available/custos`. Сохраните локальные изменения, проверьте конфигурацию и перезагрузите настройки PHP-FPM и nginx. При загрузке пакетов самой Панелью с GitHub менять эти лимиты не требуется.
 
 ```bash
 systemctl restart php8.3-fpm
@@ -628,7 +630,7 @@ server {
     server_name custos.lan;
     root /var/www/custos/server/public;
     index index.php;
-    client_max_body_size 100m;   # агентам хватает 10m; больше нужно для загрузки пакетов обновления через сайт
+    client_max_body_size 260m;   # агентам хватает 10m; больше нужно для загрузки пакетов обновления через сайт
 
     location / {
         try_files $uri /index.php?$query_string;

@@ -43,6 +43,9 @@ grep -q 'Add a cron job' /tmp/"$name"-install.txt && fail "The output asks to ad
 echo "Connection string: $connection"
 php=$(in_box 'sed -n "s/^PHP=//p" /etc/custos/install.conf')
 [ -n "$php" ] || fail "/etc/custos/install.conf has no PHP version."
+in_box "grep -qFx 'php_admin_value[upload_max_filesize] = 256M' /etc/php/$php/fpm/pool.d/custos.conf"
+in_box "grep -qFx 'php_admin_value[post_max_size] = 260M' /etc/php/$php/fpm/pool.d/custos.conf"
+in_box "grep -q 'client_max_body_size 260m;' /etc/nginx/sites-available/custos"
 
 step "The site answers"
 code=$(in_box 'curl -s -o /dev/null -w "%{http_code}" http://localhost/login')

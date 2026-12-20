@@ -267,7 +267,7 @@ The installation is finished.
 
 Agents send logs of up to 8 MB, so nginx and PHP must accept requests of up to 10 MB. The fake agent does not need this, so the step can wait.
 
-**Step 18. PHP.** In the site, **Settings** tab, **PHP Settings** block: `post_max_size` is at least `10M` (usually it is already more).
+**Step 18. PHP.** Open **Settings → PHP Settings** for the site. A `post_max_size` of at least `10M` is enough for agent traffic. For manual uploads of large packages set `upload_max_filesize = 256M` and `post_max_size = 260M`.
 
 **Step 19. nginx.** This command runs **as root**:
 
@@ -275,7 +275,7 @@ Agents send logs of up to 8 MB, so nginx and PHP must accept requests of up to 1
 nginx -T 2>/dev/null | grep client_max_body_size
 ```
 
-✅ The value is at least `10m` (for example `client_max_body_size 64m;`). If the command prints nothing, nginx allows only 1 MB: in the site, **Vhost** tab, inside the `server { ... }` block add the line `client_max_body_size 100m;` and press **Save** (agents need 10 MB; more is needed to upload update packages through the site).
+✅ Allow at least `10m` for agent traffic. For manual uploads up to 256 MiB set `client_max_body_size 260m;` in this site’s `server { ... }` block on the **Vhost** tab. Click **Save**. Allow the same request size on any reverse proxy.
 
 **Connect an agent.** Open **Connect** or choose **Machines → Add a machine**. Under **Desktop client**, copy the
 connection string for Windows, macOS or [Linux Desktop](../client/linux/desktop/README.md#connect-to-custos-monitor).
@@ -604,9 +604,11 @@ listen.owner = www-data
 listen.group = www-data
 pm = ondemand
 pm.max_children = 10
-php_admin_value[upload_max_filesize] = 100M
-php_admin_value[post_max_size] = 100M
+php_admin_value[upload_max_filesize] = 256M
+php_admin_value[post_max_size] = 260M
 ```
+
+**Existing installations.** Panel upgrades preserve web server settings. An older 100 MiB limit can reject a two-architecture ZIP before PHP receives it (HTTP 413). If you installed with `install.sh`, check the settings above in `/etc/php/<version>/fpm/pool.d/custos.conf` and the nginx limit below in `/etc/nginx/sites-available/custos`. Preserve local customizations, validate the configuration and reload PHP-FPM and nginx. Downloads made directly by the panel from GitHub do not require this change.
 
 ```bash
 systemctl restart php8.3-fpm
@@ -624,7 +626,7 @@ server {
     server_name custos.lan;
     root /var/www/custos/server/public;
     index index.php;
-    client_max_body_size 100m;   # agents need 10m; more is needed to upload update packages through the site
+    client_max_body_size 260m;   # agents need 10m; more is needed to upload update packages through the site
 
     location / {
         try_files $uri /index.php?$query_string;
