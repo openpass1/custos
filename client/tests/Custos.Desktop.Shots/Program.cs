@@ -62,6 +62,10 @@ internal static class Program
         Console.WriteLine($"Icons: {IconData.CheckAll()} parse.");
         void CaptureHelper(Window window, string name) => Save(window, Path.Combine(folder, name + ".png"));
         string? only = Environment.GetEnvironmentVariable("CUSTOS_SHOTS_ONLY");
+        if (only == "storage")
+        {
+            return StorageCheck.Run(CaptureHelper) ? 0 : 1;
+        }
         if (only == "newtask")
         {
             return NewTaskWorks() ? 0 : 1;
@@ -139,7 +143,8 @@ internal static class Program
             return 1;
         }
 
-        if (!ApplicationWizardCheck.Run(CaptureHelper) || OperatingSystem.IsLinux() && !LinuxPickerPreservesPaths())
+        if (!ApplicationWizardCheck.Run(CaptureHelper) || !StorageCheck.Run(CaptureHelper)
+            || OperatingSystem.IsLinux() && !LinuxPickerPreservesPaths())
         {
             return 1;
         }

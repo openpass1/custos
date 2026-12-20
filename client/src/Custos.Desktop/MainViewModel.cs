@@ -283,7 +283,11 @@ internal sealed class MainViewModel : Observable, IDisposable
 
     public bool CanImportTasks => !_demo && CanEdit;
 
-    public bool CanPlanApplication => Core.CustosEdition.IsLinux && !_demo && CanEdit && _monitor.Status.Hello?.IsAdmin == true;
+    private bool IsLocalLinuxAdmin => Core.CustosEdition.IsLinux && !_demo && CanEdit && _monitor.Status.Hello?.IsAdmin == true;
+
+    public bool CanAnalyzeStorage => IsLocalLinuxAdmin;
+
+    public bool CanPlanApplication => IsLocalLinuxAdmin;
 
     public bool CanExportTasks => ShowsTaskManagement && !_demo && _monitor.IsConnected && _monitor.Status.Hello?.IsAdmin == true;
 
@@ -524,7 +528,7 @@ internal sealed class MainViewModel : Observable, IDisposable
     private void ShowCommands()
     {
         foreach (string name in (string[])[nameof(IsConnected), nameof(CanOpenSettings), nameof(CanEdit), nameof(CanImportTasks), nameof(CanExportTasks), nameof(ShowAdminsOnly), nameof(CanEditOne), nameof(CanDelete),
-            nameof(CanPlanApplication), nameof(CanClone), nameof(CanToggle), nameof(ToggleOn), nameof(ToggleText), nameof(ToggleIcon), nameof(CanTest), nameof(CanRun), nameof(CanStop), nameof(CanPause),
+            nameof(CanPlanApplication), nameof(CanAnalyzeStorage), nameof(CanClone), nameof(CanToggle), nameof(ToggleOn), nameof(ToggleText), nameof(ToggleIcon), nameof(CanTest), nameof(CanRun), nameof(CanStop), nameof(CanPause),
             nameof(IsPaused), nameof(PauseText), nameof(PauseIcon), nameof(CanRestore)])
         {
             Changed(name);

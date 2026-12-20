@@ -32,6 +32,9 @@
                 <Button.Flyout>
                   <Flyout Placement="BottomEdgeAlignedLeft" FlyoutPresenterClasses="menu">
                     <StackPanel MinWidth="300">
+                      <Button Theme="{StaticResource MenuItemButton}" Click="OnStorage" IsVisible="{Binding CanAnalyzeStorage}">
+                        <StackPanel Orientation="Horizontal" Spacing="12"><p:Icon Kind="hard_drive" /><TextBlock Text="{x:Static p:DesktopStrings.StorageTitle}" VerticalAlignment="Center" /></StackPanel>
+                      </Button>
                       <Button Theme="{StaticResource MenuItemButton}" Click="OnApplication" IsVisible="{Binding CanPlanApplication}">
                         <StackPanel Orientation="Horizontal" Spacing="12"><p:Icon Kind="search" /><TextBlock Text="{x:Static p:DesktopStrings.ApplicationCreate}" VerticalAlignment="Center" /></StackPanel>
                       </Button>

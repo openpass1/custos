@@ -16,6 +16,93 @@
   <data name="Tasks" xml:space="preserve">
     <value>Tasks</value>
   </data>
+  <data name="StorageTitle" xml:space="preserve">
+    <value>Disks and snapshots</value>
+  </data>
+  <data name="StorageScope" xml:space="preserve">
+    <value>The service estimates snapshot availability from metadata. It does not create a snapshot or connect to a database.</value>
+  </data>
+  <data name="StoragePaths" xml:space="preserve">
+    <value>Paths · one per line</value>
+  </data>
+  <data name="StoragePlaceholder" xml:space="preserve">
+    <value>Leave empty for an overview of local mounts</value>
+  </data>
+  <data name="StorageInvalid" xml:space="preserve">
+    <value>Enter up to {0} absolute Linux paths without control characters or “.” and “..” segments.</value>
+  </data>
+  <data name="StorageCheck" xml:space="preserve">
+    <value>Check disks</value>
+  </data>
+  <data name="StorageResult" xml:space="preserve">
+    <value>Snapshot estimates · {0}</value>
+  </data>
+  <data name="StorageInvalidReply" xml:space="preserve">
+    <value>The service returned an incompatible report. Check the installed agent version.</value>
+  </data>
+  <data name="StorageUnknown" xml:space="preserve">
+    <value>Could not reliably identify the mounts. Retry after checking the mount configuration.</value>
+  </data>
+  <data name="StorageNoVolumes" xml:space="preserve">
+    <value>No matching mounts found.</value>
+  </data>
+  <data name="StorageMore" xml:space="preserve">
+    <value>Show more mounts ({0} remaining)</value>
+  </data>
+  <data name="StorageMissing" xml:space="preserve">
+    <value>Path not found</value>
+  </data>
+  <data name="StorageInaccessible" xml:space="preserve">
+    <value>Could not resolve the path</value>
+  </data>
+  <data name="StorageLinkLimit" xml:space="preserve">
+    <value>Link cycle or too many symbolic links</value>
+  </data>
+  <data name="StorageRemote" xml:space="preserve">
+    <value>System or remote filesystem</value>
+  </data>
+  <data name="StorageBudget" xml:space="preserve">
+    <value>Estimated space for changes · {0}</value>
+  </data>
+  <data name="StorageAvailable" xml:space="preserve">
+    <value>Volume group free space · {0}</value>
+  </data>
+  <data name="StorageEligible" xml:space="preserve">
+    <value>Snapshot looks possible based on metadata</value>
+  </data>
+  <data name="StorageLow" xml:space="preserve">
+    <value>Little space for changes. Check the expected write volume during backup.</value>
+  </data>
+  <data name="StorageBlocked" xml:space="preserve">
+    <value>Not enough space in the volume group for a snapshot</value>
+  </data>
+  <data name="StorageTools" xml:space="preserve">
+    <value>A required snapshot tool is missing</value>
+  </data>
+  <data name="StoragePlain" xml:space="preserve">
+    <value>No supported local snapshot method</value>
+  </data>
+  <data name="StorageSource" xml:space="preserve">
+    <value>The source is already a snapshot</value>
+  </data>
+  <data name="StorageBtrfs" xml:space="preserve">
+    <value>Check which subvolumes the snapshot will cover</value>
+  </data>
+  <data name="StorageZfs" xml:space="preserve">
+    <value>Check pool health and quotas</value>
+  </data>
+  <data name="StorageBind" xml:space="preserve">
+    <value>Only a subtree of the ZFS dataset is mounted</value>
+  </data>
+  <data name="StorageLvm" xml:space="preserve">
+    <value>Could not verify the logical volume settings</value>
+  </data>
+  <data name="StorageThin" xml:space="preserve">
+    <value>Check data and metadata space in the thin pool</value>
+  </data>
+  <data name="StorageUncertain" xml:space="preserve">
+    <value>Snapshot availability is unknown</value>
+  </data>
   <data name="ApplicationProfile" xml:space="preserve">
     <value>Application profile · {0}</value>
   </data>

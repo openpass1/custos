@@ -2,6 +2,36 @@
 # Columns: key, English, Russian (TAB-separated). After a change run: python tools/make-strings.py
 # ---- Main window
 Tasks	Tasks	Задания
+# ---- Linux storage assessment
+StorageTitle	Disks and snapshots	Диски и снимки
+StorageScope	The service estimates snapshot availability from metadata. It does not create a snapshot or connect to a database.	Служба оценит по метаданным, можно ли создать снимок. Проверка не создаёт снимки и не подключается к базам данных.
+StoragePaths	Paths · one per line	Пути · по одному в строке
+StoragePlaceholder	Leave empty for an overview of local mounts	Оставьте пустым для обзора точек монтирования
+StorageInvalid	Enter up to {0} absolute Linux paths without control characters or “.” and “..” segments.	Укажите до {0} полных путей Linux без управляющих символов и частей «.» и «..».
+StorageCheck	Check disks	Проверить диски
+StorageResult	Snapshot estimates · {0}	Оценка снимков · {0}
+StorageInvalidReply	The service returned an incompatible report. Check the installed agent version.	Служба вернула несовместимый отчёт. Проверьте версию установленного агента.
+StorageUnknown	Could not reliably identify the mounts. Retry after checking the mount configuration.	Не удалось надёжно определить точки монтирования. Проверьте подключение томов и повторите попытку.
+StorageNoVolumes	No matching mounts found.	Подходящие точки монтирования не найдены.
+StorageMore	Show more mounts ({0} remaining)	Показать ещё тома (осталось {0})
+StorageMissing	Path not found	Путь не найден
+StorageInaccessible	Could not resolve the path	Не удалось определить путь
+StorageLinkLimit	Link cycle or too many symbolic links	Цикл или слишком много символических ссылок
+StorageRemote	System or remote filesystem	Системная или сетевая файловая система
+StorageBudget	Estimated space for changes · {0}	Расчётный запас для изменений · {0}
+StorageAvailable	Volume group free space · {0}	Свободно в группе томов · {0}
+StorageEligible	Snapshot looks possible based on metadata	Судя по метаданным, снимок возможен
+StorageLow	Little space for changes. Check the expected write volume during backup.	Мало места для изменений. Оцените объём записи во время копирования.
+StorageBlocked	Not enough space in the volume group for a snapshot	В группе томов не хватает места для снимка
+StorageTools	A required snapshot tool is missing	Нет необходимой утилиты для снимка
+StoragePlain	No supported local snapshot method	Нет поддерживаемого способа создать локальный снимок
+StorageSource	The source is already a snapshot	Источник уже является снимком
+StorageBtrfs	Check which subvolumes the snapshot will cover	Проверьте, какие подтома попадут в снимок
+StorageZfs	Check pool health and quotas	Проверьте состояние пула и квоты
+StorageBind	Only a subtree of the ZFS dataset is mounted	Подключена только часть набора данных ZFS
+StorageLvm	Could not verify the logical volume settings	Не удалось подтвердить параметры логического тома
+StorageThin	Check data and metadata space in the thin pool	Проверьте запас места для данных и метаданных в thin pool
+StorageUncertain	Snapshot availability is unknown	Возможность создания снимка не определена
 ApplicationProfile	Application profile · {0}	Профиль приложения · {0}
 ApplicationManual	A local administrator must start this task separately.	Задание запускает локальный администратор отдельно от остальных.
 ApplicationSkipped	Skipped “{0}”. Select it separately to start it.	Задание «{0}» пропущено. Для запуска выберите его отдельно.

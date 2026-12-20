@@ -16,6 +16,93 @@
   <data name="Tasks" xml:space="preserve">
     <value>Задания</value>
   </data>
+  <data name="StorageTitle" xml:space="preserve">
+    <value>Диски и снимки</value>
+  </data>
+  <data name="StorageScope" xml:space="preserve">
+    <value>Служба оценит по метаданным, можно ли создать снимок. Проверка не создаёт снимки и не подключается к базам данных.</value>
+  </data>
+  <data name="StoragePaths" xml:space="preserve">
+    <value>Пути · по одному в строке</value>
+  </data>
+  <data name="StoragePlaceholder" xml:space="preserve">
+    <value>Оставьте пустым для обзора точек монтирования</value>
+  </data>
+  <data name="StorageInvalid" xml:space="preserve">
+    <value>Укажите до {0} полных путей Linux без управляющих символов и частей «.» и «..».</value>
+  </data>
+  <data name="StorageCheck" xml:space="preserve">
+    <value>Проверить диски</value>
+  </data>
+  <data name="StorageResult" xml:space="preserve">
+    <value>Оценка снимков · {0}</value>
+  </data>
+  <data name="StorageInvalidReply" xml:space="preserve">
+    <value>Служба вернула несовместимый отчёт. Проверьте версию установленного агента.</value>
+  </data>
+  <data name="StorageUnknown" xml:space="preserve">
+    <value>Не удалось надёжно определить точки монтирования. Проверьте подключение томов и повторите попытку.</value>
+  </data>
+  <data name="StorageNoVolumes" xml:space="preserve">
+    <value>Подходящие точки монтирования не найдены.</value>
+  </data>
+  <data name="StorageMore" xml:space="preserve">
+    <value>Показать ещё тома (осталось {0})</value>
+  </data>
+  <data name="StorageMissing" xml:space="preserve">
+    <value>Путь не найден</value>
+  </data>
+  <data name="StorageInaccessible" xml:space="preserve">
+    <value>Не удалось определить путь</value>
+  </data>
+  <data name="StorageLinkLimit" xml:space="preserve">
+    <value>Цикл или слишком много символических ссылок</value>
+  </data>
+  <data name="StorageRemote" xml:space="preserve">
+    <value>Системная или сетевая файловая система</value>
+  </data>
+  <data name="StorageBudget" xml:space="preserve">
+    <value>Расчётный запас для изменений · {0}</value>
+  </data>
+  <data name="StorageAvailable" xml:space="preserve">
+    <value>Свободно в группе томов · {0}</value>
+  </data>
+  <data name="StorageEligible" xml:space="preserve">
+    <value>Судя по метаданным, снимок возможен</value>
+  </data>
+  <data name="StorageLow" xml:space="preserve">
+    <value>Мало места для изменений. Оцените объём записи во время копирования.</value>
+  </data>
+  <data name="StorageBlocked" xml:space="preserve">
+    <value>В группе томов не хватает места для снимка</value>
+  </data>
+  <data name="StorageTools" xml:space="preserve">
+    <value>Нет необходимой утилиты для снимка</value>
+  </data>
+  <data name="StoragePlain" xml:space="preserve">
+    <value>Нет поддерживаемого способа создать локальный снимок</value>
+  </data>
+  <data name="StorageSource" xml:space="preserve">
+    <value>Источник уже является снимком</value>
+  </data>
+  <data name="StorageBtrfs" xml:space="preserve">
+    <value>Проверьте, какие подтома попадут в снимок</value>
+  </data>
+  <data name="StorageZfs" xml:space="preserve">
+    <value>Проверьте состояние пула и квоты</value>
+  </data>
+  <data name="StorageBind" xml:space="preserve">
+    <value>Подключена только часть набора данных ZFS</value>
+  </data>
+  <data name="StorageLvm" xml:space="preserve">
+    <value>Не удалось подтвердить параметры логического тома</value>
+  </data>
+  <data name="StorageThin" xml:space="preserve">
+    <value>Проверьте запас места для данных и метаданных в thin pool</value>
+  </data>
+  <data name="StorageUncertain" xml:space="preserve">
+    <value>Возможность создания снимка не определена</value>
+  </data>
   <data name="ApplicationProfile" xml:space="preserve">
     <value>Профиль приложения · {0}</value>
   </data>

@@ -8,6 +8,93 @@ static partial class DesktopStrings
     /// <summary>Tasks</summary>
     public static string Tasks => Get(nameof(Tasks));
 
+    /// <summary>Disks and snapshots</summary>
+    public static string StorageTitle => Get(nameof(StorageTitle));
+
+    /// <summary>The service estimates snapshot availability from metadata. It does not create a snapshot or connect to a da...</summary>
+    public static string StorageScope => Get(nameof(StorageScope));
+
+    /// <summary>Paths · one per line</summary>
+    public static string StoragePaths => Get(nameof(StoragePaths));
+
+    /// <summary>Leave empty for an overview of local mounts</summary>
+    public static string StoragePlaceholder => Get(nameof(StoragePlaceholder));
+
+    /// <summary>Enter up to {0} absolute Linux paths without control characters or “.” and “..” segments.</summary>
+    public static string StorageInvalid => Get(nameof(StorageInvalid));
+
+    /// <summary>Check disks</summary>
+    public static string StorageCheck => Get(nameof(StorageCheck));
+
+    /// <summary>Snapshot estimates · {0}</summary>
+    public static string StorageResult => Get(nameof(StorageResult));
+
+    /// <summary>The service returned an incompatible report. Check the installed agent version.</summary>
+    public static string StorageInvalidReply => Get(nameof(StorageInvalidReply));
+
+    /// <summary>Could not reliably identify the mounts. Retry after checking the mount configuration.</summary>
+    public static string StorageUnknown => Get(nameof(StorageUnknown));
+
+    /// <summary>No matching mounts found.</summary>
+    public static string StorageNoVolumes => Get(nameof(StorageNoVolumes));
+
+    /// <summary>Show more mounts ({0} remaining)</summary>
+    public static string StorageMore => Get(nameof(StorageMore));
+
+    /// <summary>Path not found</summary>
+    public static string StorageMissing => Get(nameof(StorageMissing));
+
+    /// <summary>Could not resolve the path</summary>
+    public static string StorageInaccessible => Get(nameof(StorageInaccessible));
+
+    /// <summary>Link cycle or too many symbolic links</summary>
+    public static string StorageLinkLimit => Get(nameof(StorageLinkLimit));
+
+    /// <summary>System or remote filesystem</summary>
+    public static string StorageRemote => Get(nameof(StorageRemote));
+
+    /// <summary>Estimated space for changes · {0}</summary>
+    public static string StorageBudget => Get(nameof(StorageBudget));
+
+    /// <summary>Volume group free space · {0}</summary>
+    public static string StorageAvailable => Get(nameof(StorageAvailable));
+
+    /// <summary>Snapshot looks possible based on metadata</summary>
+    public static string StorageEligible => Get(nameof(StorageEligible));
+
+    /// <summary>Little space for changes. Check the expected write volume during backup.</summary>
+    public static string StorageLow => Get(nameof(StorageLow));
+
+    /// <summary>Not enough space in the volume group for a snapshot</summary>
+    public static string StorageBlocked => Get(nameof(StorageBlocked));
+
+    /// <summary>A required snapshot tool is missing</summary>
+    public static string StorageTools => Get(nameof(StorageTools));
+
+    /// <summary>No supported local snapshot method</summary>
+    public static string StoragePlain => Get(nameof(StoragePlain));
+
+    /// <summary>The source is already a snapshot</summary>
+    public static string StorageSource => Get(nameof(StorageSource));
+
+    /// <summary>Check which subvolumes the snapshot will cover</summary>
+    public static string StorageBtrfs => Get(nameof(StorageBtrfs));
+
+    /// <summary>Check pool health and quotas</summary>
+    public static string StorageZfs => Get(nameof(StorageZfs));
+
+    /// <summary>Only a subtree of the ZFS dataset is mounted</summary>
+    public static string StorageBind => Get(nameof(StorageBind));
+
+    /// <summary>Could not verify the logical volume settings</summary>
+    public static string StorageLvm => Get(nameof(StorageLvm));
+
+    /// <summary>Check data and metadata space in the thin pool</summary>
+    public static string StorageThin => Get(nameof(StorageThin));
+
+    /// <summary>Snapshot availability is unknown</summary>
+    public static string StorageUncertain => Get(nameof(StorageUncertain));
+
     /// <summary>Application profile · {0}</summary>
     public static string ApplicationProfile => Get(nameof(ApplicationProfile));
 

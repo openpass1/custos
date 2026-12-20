@@ -438,7 +438,12 @@ A suspended grant requires renewed permission for affected Helper and database t
 sudo custos connect '<line>' --workspace-off
 ```
 
-**Linux inventory and database source checks.** An administrator can ask the local service to check standard paths,
+**Linux inventory and database source checks.** In Linux Desktop, an administrator can use the arrow next to Create and choose Disks and snapshots.
+Leave the input empty for an overview or enter up to 16 absolute paths, one per line. Click Check disks.
+Match each path to its mount by number and check any nested mounts. Multiple LVM volumes may share the same free space.
+The service estimates availability from metadata without taking a snapshot or connecting to a database.
+
+With `custos analyze`, an administrator can ask the same local service to check standard paths,
 list mounted filesystems and identify MariaDB, MySQL, PostgreSQL, SQL Server, Firebird, MongoDB and Oracle candidates. A separate Oracle listener does not identify a database. A conventional directory alone
 does not establish which application uses it.
 

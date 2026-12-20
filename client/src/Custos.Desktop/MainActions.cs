@@ -7,6 +7,7 @@ using Custos.Core.Model;
 using Custos.Core.Text;
 using Custos.Core.Transfer;
 using Custos.Gui;
+using Custos.Linux.Analysis;
 
 namespace Custos.Desktop;
 
@@ -66,6 +67,16 @@ internal sealed class MainActions(MainWindow window, MainViewModel vm)
     }
 
     public Task EditAsync() => EditAsync(null);
+
+    public async Task AnalyzeStorageAsync()
+    {
+        if (vm.CanAnalyzeStorage && await Monitor.EnsureUnlockedAsync() && vm.CanAnalyzeStorage)
+        {
+            var dialog = new StorageDialog(request => Monitor.RequestAsync(StorageQuery.Method, request,
+                StorageJson.Default.StorageQuery, StorageJson.Default.StorageObservation, TimeSpan.FromSeconds(30)));
+            await dialog.ShowAsync(window, Monitor);
+        }
+    }
 
     public async Task CreateApplicationAsync()
     {
