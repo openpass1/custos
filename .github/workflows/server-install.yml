@@ -2,7 +2,7 @@ name: Server install script
 
 # Tests server/install.sh on clean Debian and Ubuntu containers with a freshly made server package: installation
 # without questions, the site and its health check, a fake agent, a second run and an update
-# (server/tests/install/run.sh). Runs only when the script, its test or this file changes.
+# (server/tests/install/run.sh). Also upgrade a published Monitor with the package from the PR head, then roll back.
 on:
   push:
     branches: [main]
@@ -30,9 +30,12 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v6
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
 
       - name: ShellCheck
-        run: shellcheck server/install.sh server/tests/install/run.sh
+        run: shellcheck server/install.sh server/tests/install/*.sh
 
       - uses: shivammathur/setup-php@v2
         with:
@@ -70,6 +73,9 @@ jobs:
         base: ['debian:12', 'debian:13', 'ubuntu:24.04', 'ubuntu:26.04']
     steps:
       - uses: actions/checkout@v6
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
 
       - uses: actions/download-artifact@v7
         with:
@@ -79,3 +85,59 @@ jobs:
         env:
           BASE: ${{ matrix.base }}
         run: bash server/tests/install/run.sh "$BASE" custos-server.zip
+
+  upgrade:
+    name: Monitor 1.5.6 to Control Panel and back (Debian 13)
+    needs: package
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      VERSION: 1.99.${{ github.run_number }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+
+      - uses: actions/download-artifact@v7
+        with:
+          name: install-test-package
+
+      - name: Give the test copy a version higher than the installed Monitor
+        run: |
+          set -euo pipefail
+          mkdir packages
+          unzip -q custos-server.zip -d dist
+          sed -i "s/const VERSION = '[^']*'/const VERSION = '$VERSION'/" dist/server/src/App.php
+          grep -qF "const VERSION = '$VERSION'" dist/server/src/App.php
+          (cd dist && zip -q -r -X "../packages/custos-server-$VERSION.zip" server)
+          {
+            echo "### CUSTOS Control Panel $VERSION · test package"
+            echo "Commit: $(git rev-parse HEAD)"
+            echo
+            echo "SHA-256: $(cd packages && sha256sum "custos-server-$VERSION.zip")"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Download and verify the published Monitor before extracting its installer
+        working-directory: packages
+        run: |
+          set -euo pipefail
+          # Pinned from docs/download-catalog.json at abc7456, independent of later catalog updates.
+          curl --proto '=https' -fsSL --retry 3 \
+            https://github.com/openpass1/custos/releases/download/server-v1.5.6/custos-server-1.5.6.zip \
+            -o custos-server-1.5.6.zip
+          echo '7bda513117e92f062caf34d877c3e5a84b8b0b6fc7b48bca323a097176e9a328  custos-server-1.5.6.zip' | sha256sum --strict -c
+          unzip -p custos-server-1.5.6.zip server/install.sh > install.sh
+
+      - name: Upgrade through install.sh and check data, authentication, agent and rollback
+        run: |
+          docker run --init --rm -v "$PWD/packages:/opt/packages:ro" \
+            -v "$PWD/server/tests/install/upgrade.sh:/opt/upgrade.sh:ro" debian:13 bash /opt/upgrade.sh "$VERSION"
+
+      - name: Keep the tested installation and update ZIP for seven days
+        uses: actions/upload-artifact@v7
+        with:
+          path: packages/custos-server-${{ env.VERSION }}.zip
+          archive: false
+          if-no-files-found: error
+          retention-days: 7

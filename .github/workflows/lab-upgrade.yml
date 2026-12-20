@@ -1,0 +1,113 @@
+name: Test installers and Linux upgrade
+
+# Use lab numbers only on disposable machines. Never publish to the update channel.
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/lab-*.yml'
+      - '.github/scripts/lab-linux-upgrade.py'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: installation-lab-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  SOURCE_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+
+jobs:
+  clients:
+    uses: ./.github/workflows/lab-clients.yml
+
+  upgrade:
+    name: Linux x64 · install 1.7.4 and upgrade with existing data
+    needs: clients
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      VERSION: ${{ needs.clients.outputs.version }}
+    steps:
+      - &checkout
+        uses: actions/checkout@v6
+        with:
+          ref: ${{ env.SOURCE_SHA }}
+          persist-credentials: false
+      - &download
+        uses: actions/download-artifact@v7
+        with:
+          name: lab-linux
+          path: packages
+      - &verify
+        name: Verify the build from this commit
+        working-directory: packages
+        run: |
+          sha256sum --strict -c SHA256SUMS.txt
+          test "$(cat COMMIT.txt)" = "$SOURCE_SHA"
+          test -f "custos-linux-$VERSION.zip"
+
+      - name: Install the pinned official client and create a filtered ZIP
+        run: |
+          set -euo pipefail
+          # Pinned from docs/download-catalog.json at abc7456.
+          mkdir stable
+          curl --proto '=https' -fsSL --retry 3 -o stable/agent.tar.gz \
+            https://github.com/openpass1/custos/releases/download/client-v1.7.4/custos-linux-x64.tar.gz
+          echo '03ac3194fe35197174647c942a5b94b6971cedea4c5da06f04806007ae139812  stable/agent.tar.gz' | sha256sum --strict -c
+          tar -xzf stable/agent.tar.gz -C stable
+          sudo bash stable/install.sh --archive "$PWD/stable/agent.tar.gz"
+          systemctl is-active custos
+          test "$(custos version)" = 1.7.4
+          lab=$(sudo mktemp -d /var/tmp/custos-upgrade.XXXXXX)
+          echo "LAB=$lab" >> "$GITHUB_ENV"
+          sudo python3 -I .github/scripts/lab-linux-upgrade.py prepare 1.7.4 "$lab"
+
+      - name: Upgrade through install.sh, make another copy and restore both
+        run: |
+          set -euo pipefail
+          sudo bash client/linux/install.sh --archive "$PWD/packages/custos-linux-x64.tar.gz"
+          systemctl is-enabled custos
+          systemctl is-active custos
+          test "$(custos version)" = "$VERSION"
+          sudo python3 -I .github/scripts/lab-linux-upgrade.py upgrade "$VERSION" "$LAB"
+          # Transfer only the test archives, never the agent state or keys.
+          mkdir transfer
+          sudo find "$LAB/copies" -type f -name '*.zip' -exec cp --target-directory=transfer -- {} +
+          sudo chown "$(id -u):$(id -g)" transfer/*.zip
+          (cd transfer && sha256sum ./*.zip > SHA256SUMS.txt)
+      - uses: actions/upload-artifact@v6
+        with:
+          name: lab-test-copies
+          path: transfer/
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 1
+
+  clean-restore:
+    name: Linux ARM64 · recover the x64 copies on a clean host
+    needs: [clients, upgrade]
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 15
+    env:
+      VERSION: ${{ needs.clients.outputs.version }}
+    steps:
+      - *checkout
+      - *download
+      - *verify
+      - uses: actions/download-artifact@v7
+        with:
+          name: lab-test-copies
+          path: transfer
+      - name: Recover from archives without the old task or original files
+        run: |
+          set -euo pipefail
+          (cd transfer && sha256sum --strict -c SHA256SUMS.txt)
+          sudo bash client/linux/install.sh --archive "$PWD/packages/custos-linux-arm64.tar.gz"
+          systemctl is-active custos
+          test "$(custos version)" = "$VERSION"
+          lab=$(sudo mktemp -d /var/tmp/custos-recovery.XXXXXX)
+          sudo mkdir "$lab/copies"
+          sudo cp transfer/*.zip "$lab/copies/"
+          sudo python3 -I .github/scripts/lab-linux-upgrade.py clean "$VERSION" "$lab"
