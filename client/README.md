@@ -690,7 +690,7 @@ Use `--task` to search a task's destinations, or `--from /mnt/backup` to search 
 sudo custos restore list --task 'Documents'
 sudo custos restore start --task 'Documents' --set RUN_ID --to /srv/restored
 sudo custos restore status
-sudo custos restore stop
+sudo custos restore stop --job JOB_ID
 ```
 
 If the set appears at multiple destinations, pass `--destination DEST_ID` with the destination ID shown in the list. The service
@@ -698,6 +698,13 @@ restores to the selected date and leaves existing files alone by default. Use `-
 `--existing overwrite` to replace files. Use `--original` instead of `--to` to put the files back in their original
 locations. `--dumps-to /srv/dumps` puts saved database dumps in a separate folder. Use `custos restore help` for encrypted
 archives and the exit codes. `start` shows progress until the restore finishes. Ctrl+C requests cancellation of that restore.
+
+If a program password is set, `list` and `start` prompt for it in the terminal. The `--password-stdin` option reads only
+the archive password. Redirected input cannot unlock the program. For an encrypted backup of a known task, use `--task`
+with its saved archive password.
+
+Use the restore ID shown by `start` or `status` for `JOB_ID` to stop only that restore. Without `--job`,
+`stop` stops the current restore, even if a different one has started since you checked the status.
 
 **Restore from CUSTOS Control Panel.** Open an existing task on an approved Linux machine.
 Choose **Restore backup files** (under **More** in 1.x) → **Find available backups**, then select a backup
@@ -810,7 +817,9 @@ only the ticked ones are dumped.
   files and the other databases are copied and old backups are not deleted.
 - On restore the dumps are written as `.sql` files into the `db` folder together with `README.txt`, which gives the
   commands to load them into a server (run them in `cmd`, not in PowerShell). CUSTOS does not load dumps into a server
-  itself. To restore to the original places, give a separate folder in «Database dumps to:».
+  itself. When restoring to the original locations, select a separate folder for database dumps. On macOS,
+  check the path to the `db` subfolder in the confirmation dialog. If you leave the field blank, the dialog
+  warns that CUSTOS will skip the databases.
 - A 1C .dt export can still be scheduled via the «Events» page before copying.
 
 ## Linux servers (custos-helper over SSH)
@@ -853,6 +862,10 @@ share the same server configuration. Check other tasks using it before reinstall
 - Restore goes to a folder only: a tar for each folder of the server (`var-www.tar` …), the dumps and `README.txt` with
   the commands for the server. Settings (`/etc` and `etc` folders) are unpacked on the server into `/root/old-etc`, not
   over the system.
+- The existing-file policy applies to tar files, dumps and instructions. The older-file option compares the
+  backup start time with each file's modification time. New instructions cover only the files restored.
+  If CUSTOS skipped an existing README, it may describe a different backup. The old Bash helper's `_users.sql`
+  contains server-wide grants. [Review the required accounts](../docs/helper-2-grants.ru.md) before migration.
 - If the server sends data faster than the archive can compress it (more than 256 MB waiting in memory), the run stops:
   set a speed limit in the server window or lower the compression level.
 
@@ -966,6 +979,8 @@ checks and restore work as they do with a folder.
   task are written), and the next run starts the file again. So it is better to write to Yandex Disk in parts.
 - **Restore on another computer.** Connect the same account there, then in the restore window «Backups on a server or
   a cloud drive» → «Choose…», and pick the service, the account and the destination folder.
+  On macOS, search by task or folder. If the task is unavailable, first copy the complete set with its parts
+  and required earlier backups to a separate folder, then search that folder.
 - **Speed limit** is set as for servers, in KB/s.
 
 ### CUSTOS applications at the services
@@ -1106,7 +1121,13 @@ before installing. Everything the program sends over the network is listed in th
 
 Needed when you reinstall Windows or move the tasks to another computer. Administrators do it.
 
-**Export.** Main window → the arrow next to «Create» → «Export tasks to a file…». Tick the tasks (all are ticked by
+**Export.** Main window → the arrow next to «Create» → «Export tasks to a file…».
+On Windows x64, Linux Desktop and macOS, tasks created for Helper 2, the Control Panel database wizard
+and application backups need local setup on the new machine. If any are present, CUSTOS shows how many
+will be skipped and asks before exporting ordinary tasks, including regular database tasks, with only
+the accounts they use. If no tasks can be transferred, CUSTOS creates no file.
+
+**In the Legacy task selection window**, tick the tasks (all are ticked by
 default) and press «Save…». The file `custos-tasks-<computer>-<date>.json` is plain JSON; it can be read and edited
 in Notepad.
 
