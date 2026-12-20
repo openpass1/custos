@@ -16,6 +16,9 @@
   <data name="Tasks" xml:space="preserve">
     <value>Задания</value>
   </data>
+  <data name="RestoreSkipDumps" xml:space="preserve">
+    <value>Папка для дампов не указана. CUSTOS пропустит базы данных.</value>
+  </data>
   <data name="Now" xml:space="preserve">
     <value>сейчас</value>
   </data>

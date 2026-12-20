@@ -6,9 +6,11 @@ using Avalonia.Media;
 using Avalonia.Platform.Storage;
 using Avalonia.Threading;
 using Custos.Core.Backup;
+using Custos.Core.Databases;
 using Custos.Core.Ipc;
 using Custos.Core.Model;
 using Custos.Core.Text;
+using Custos.Desktop;
 using Custos.Gui;
 
 namespace Custos.Mac.Gui;
@@ -31,6 +33,9 @@ internal sealed class RestoreWindow : Window
     private readonly RadioButton _toFolder;
     private readonly TextBlock _remoteNote = Ui.Note(Strings.RestoreRemoteNote);
     private readonly TextBox _target = Ui.TextBox(null, "/Users/Shared/Restored", multiline: true);
+    private readonly TextBox _dumps = Ui.TextBox(null, "/Users/Shared/Dumps", multiline: true);
+    private readonly Control _dumpsRow;
+    private readonly TextBlock _dumpsNote = Ui.Note(DesktopStrings.RestoreDumpsNote);
     private readonly TextBlock _targetError = Ui.Error();
     private readonly ComboBox _existing;
     private readonly TextBlock _state = new() { TextWrapping = TextWrapping.Wrap };
@@ -68,6 +73,19 @@ internal sealed class RestoreWindow : Window
         browseFolder.OnClick(async () => _folder.Text = await PickAsync() ?? _folder.Text);
         var browseTarget = Ui.Text(Strings.ButtonBrowse, () => { });
         browseTarget.OnClick(async () => _target.Text = await PickAsync() ?? _target.Text);
+        var browseDumps = Ui.Text(Strings.ButtonBrowse, () => { });
+        browseDumps.Margin = new Thickness(8, 0, 0, 0);
+        Grid.SetColumn(browseDumps, 1);
+        var dumps = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto"), Children = { _dumps, browseDumps } };
+        _dumpsRow = Ui.Row(Strings.RestoreDumpsFolder, dumps, labelWidth: 170);
+        browseDumps.OnClick(async () =>
+        {
+            var set = _sets.SelectedItem;
+            if (await PickAsync() is { } path && _sets.SelectedItem == set && _dumpsRow.IsVisible && _dumpsRow.IsEnabled)
+            {
+                _dumps.Text = path;
+            }
+        });
         var search = Ui.Tonal("search", Strings.RestoreSearch, () => { });
         search.OnClick(() => SearchAsync(search), ex => _found.Text = ex.Message);
         _start = Ui.Filled(Strings.RestoreStart, () => { });
@@ -78,7 +96,11 @@ internal sealed class RestoreWindow : Window
         _stop.IsVisible = false;
         // Avalonia can pass null when recycling a row after the list is cleared.
         _sets.ItemTemplate = new FuncDataTemplate<RestoreSetInfo>((set, _) => set is null ? null : new TextBlock { Text = Describe(set) });
-        _sets.SelectionChanged += (_, _) => UpdateSelection();
+        _sets.SelectionChanged += (_, _) =>
+        {
+            _dumps.Text = string.Empty;
+            UpdateSelection();
+        };
         _byTask.IsCheckedChanged += (_, _) => ClearSets();
         _task.SelectionChanged += (_, _) => ClearSets();
         _folder.TextChanging += (_, _) => ClearSets();
@@ -86,10 +108,11 @@ internal sealed class RestoreWindow : Window
         _folder.Width = _target.Width = 420;
         var targetRow = Ui.Horizontal(_target, browseTarget);
         _target.TextChanging += (_, _) => Ui.Show(_targetError, null);
+        _dumps.TextChanging += (_, _) => Ui.Show(_targetError, null);
         _toFolder.IsCheckedChanged += (_, _) =>
         {
             targetRow.IsEnabled = _toFolder.IsChecked == true;
-            Ui.Show(_targetError, null);
+            UpdateSelection();
         };
         UpdateSelection();
 
@@ -107,7 +130,9 @@ internal sealed class RestoreWindow : Window
             _toOriginal,
             _toFolder,
             targetRow,
+            _dumpsRow,
             _targetError,
+            _dumpsNote,
             _remoteNote,
             Ui.Row(Strings.RestoreExisting, _existing, labelWidth: 220),
             _bar,
@@ -199,7 +224,8 @@ internal sealed class RestoreWindow : Window
 
     private void UpdateSelection()
     {
-        bool remote = _sets.SelectedItem is RestoreSetInfo set && RestoreEngine.IsRemote(set.Header);
+        var set = _sets.SelectedItem as RestoreSetInfo;
+        bool remote = set is not null && RestoreEngine.IsRemote(set.Header);
         if (remote)
         {
             _toFolder.IsChecked = true;
@@ -207,6 +233,10 @@ internal sealed class RestoreWindow : Window
 
         _toOriginal.IsEnabled = !remote;
         _remoteNote.IsVisible = remote;
+        _dumpsNote.IsVisible = !remote && set is { Header.Databases.Count: > 0 };
+        _dumpsRow.IsVisible = _dumpsNote.IsVisible && _toFolder.IsChecked != true;
+        // Keep the existing-file policy in view when the database controls appear.
+        _sets.Height = _dumpsNote.IsVisible ? 112 : 200;
         Ui.Show(_targetError, null);
         UpdateStart();
     }
@@ -219,11 +249,11 @@ internal sealed class RestoreWindow : Window
         return $"{Mac.Gui.Describe.Time(set.Header.StartedAt)} · {Words.BackupType(set.Header.BackupType)} · {set.Header.TaskName}{storage} — {set.Where}";
     }
 
-    private async Task StartAsync()
+    internal RestoreStartRequest? BuildStartRequest()
     {
         if (!_start.IsEnabled || _sets.SelectedItem is not RestoreSetInfo set)
         {
-            return;
+            return null;
         }
 
         string? target = _toFolder.IsChecked == true ? ReadFolder(_target) : null;
@@ -231,29 +261,48 @@ internal sealed class RestoreWindow : Window
         {
             UpdateSelection();
             Ui.Show(_targetError, Core.Messages.RestoreRemoteNeedsFolder);
-            return;
+            return null;
         }
 
-        if (target is not null && (!Path.IsPathFullyQualified(target) || target.Contains('\0', StringComparison.Ordinal)))
+        // A separate destination applies only to original-place restores. Otherwise the service uses target/db.
+        string? dumps = target is null && set.Header.Databases.Count > 0 && ReadFolder(_dumps) is { Length: > 0 } path ? path : null;
+        if ((target ?? dumps) is { } folder && (!Path.IsPathFullyQualified(folder) || folder.Contains('\0', StringComparison.Ordinal)))
         {
             Ui.Show(_targetError, Strings.RestoreChooseTarget);
-            return;
+            return null;
         }
 
-        var existing = Enum.Parse<RestoreExisting>(Ui.Read(_existing));
-        string question = target is null
-            ? Strings.Format(existing == RestoreExisting.Skip ? Strings.RestoreConfirmOriginal : Strings.RestoreConfirmOriginalOverwrite, set.Header.SetName)
-            : Strings.Format(Strings.RestoreConfirmFolder, set.Header.SetName, target);
-        if (!await Dialogs.Ask(this, question, Strings.RestoreStart) || _sets.SelectedItem != set || !_start.IsEnabled)
-        {
-            return;
-        }
-
-        var request = Source(new RestoreStartRequest
+        return Source(new RestoreStartRequest
         {
             Location = set.Location, Where = set.Where, SetRunId = set.Header.RunId, DestinationId = set.DestinationId,
-            TargetFolder = target, Existing = existing,
+            TargetFolder = target, DumpsFolder = dumps, Existing = Enum.Parse<RestoreExisting>(Ui.Read(_existing)),
         });
+    }
+
+    private async Task StartAsync()
+    {
+        if (_sets.SelectedItem is not RestoreSetInfo set || BuildStartRequest() is not { } request)
+        {
+            return;
+        }
+
+        string question = request.TargetFolder is null
+            ? Strings.Format(request.Existing == RestoreExisting.Skip ? Strings.RestoreConfirmOriginal : Strings.RestoreConfirmOriginalOverwrite, set.Header.SetName)
+            : Strings.Format(Strings.RestoreConfirmFolder, set.Header.SetName, request.TargetFolder);
+        if (set.Header.Databases.Count > 0 && !RestoreEngine.IsRemote(set.Header))
+        {
+            question += "\n\n" + ((request.DumpsFolder ?? request.TargetFolder) is { } folder
+                ? Strings.RestoreDumpsFolder + " " + Path.Combine(folder, DbTools.SetFolder)
+                : MacStrings.RestoreSkipDumps);
+        }
+
+        if (!await Dialogs.Ask(this, question, Strings.RestoreStart) || _sets.SelectedItem != set
+            || BuildStartRequest() is not { } current || current.TargetFolder != request.TargetFolder
+            || current.DumpsFolder != request.DumpsFolder || current.Existing != request.Existing)
+        {
+            return;
+        }
+
         _starting = true;
         UpdateStart();
         _state.Text = Strings.RestoreStarting;
@@ -273,7 +322,8 @@ internal sealed class RestoreWindow : Window
         }
     }
 
-    private void UpdateStart() => _start.IsEnabled = !_starting && !_polling && !_poll.IsEnabled && _sets.SelectedItem is RestoreSetInfo;
+    private void UpdateStart() => _dumpsRow.IsEnabled = _start.IsEnabled =
+        !_starting && !_polling && !_poll.IsEnabled && _sets.SelectedItem is RestoreSetInfo;
 
     private async Task StopAsync()
     {

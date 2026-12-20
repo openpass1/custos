@@ -1,5 +1,6 @@
 # Texts of the macOS window only; the others come from src/Custos.Gui/Resources/Strings.tsv. Run tools/make-strings.py after a change.
 Tasks	Tasks	Задания
+RestoreSkipDumps	No folder was selected for database dumps. CUSTOS will skip the databases.	Папка для дампов не указана. CUSTOS пропустит базы данных.
 Now	now	сейчас
 HistoryCount	{0}: {1} runs	{0}: запусков {1}
 HistoryOpenLog	Double-click a run to see its log.	Двойной щелчок по запуску открывает его журнал.

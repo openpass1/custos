@@ -638,6 +638,7 @@ internal static partial class Program
 
         var stop = restore.GetVisualDescendants().OfType<Button>().Single(b => Equals(b.Content, Strings.ToolStop));
         var start = restore.GetVisualDescendants().OfType<Button>().Single(b => Equals(b.Content, Strings.RestoreStart));
+        CheckRestoreDumps(restore, start);
         CheckStop(null);
         restore.ShowStatus(new RestoreStatusResult { Running = true });
         CheckStop(null);

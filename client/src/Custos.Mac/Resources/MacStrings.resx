@@ -16,6 +16,9 @@
   <data name="Tasks" xml:space="preserve">
     <value>Tasks</value>
   </data>
+  <data name="RestoreSkipDumps" xml:space="preserve">
+    <value>No folder was selected for database dumps. CUSTOS will skip the databases.</value>
+  </data>
   <data name="Now" xml:space="preserve">
     <value>now</value>
   </data>

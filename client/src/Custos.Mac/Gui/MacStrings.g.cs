@@ -8,6 +8,9 @@ static partial class MacStrings
     /// <summary>Tasks</summary>
     public static string Tasks => Get(nameof(Tasks));
 
+    /// <summary>No folder was selected for database dumps. CUSTOS will skip the databases.</summary>
+    public static string RestoreSkipDumps => Get(nameof(RestoreSkipDumps));
+
     /// <summary>now</summary>
     public static string Now => Get(nameof(Now));
 
