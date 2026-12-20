@@ -142,13 +142,13 @@ jobs:
           set -euo pipefail
           sudo python3 -I .github/scripts/lab-linux-upgrade.py prepare 1.7.4 "$LAB"
           sudo bash client/linux/install.sh --archive "$PWD/packages/custos-linux-x64.tar.gz"
-      - name: Check identity and history, make another copy and restore both
+          sudo python3 -I .github/scripts/lab-linux-upgrade.py upgrade "$VERSION" "$LAB"
+      - name: Confirm the updated service is active and enabled
         run: |
           set -euo pipefail
           systemctl is-enabled custos
           systemctl is-active custos
           test "$(custos version)" = "$VERSION"
-          sudo python3 -I .github/scripts/lab-linux-upgrade.py upgrade "$VERSION" "$LAB"
 
       - name: Transfer only the two test archives from the panel upgrade
         if: matrix.method == 'panel'

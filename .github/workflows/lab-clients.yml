@@ -309,8 +309,7 @@ jobs:
           key = Path('/Library/Application Support/CUSTOS/config/agent.key')
           app = Path('/Applications/Custos.app')
 
-          def install(version):
-              subprocess.run(['/usr/sbin/installer', '-pkg', f'Custos-{version}.pkg', '-target', '/'], check=True)
+          def connect(version):
               subprocess.run(['codesign', '--verify', '--strict', app], check=True)
               deadline = time.monotonic() + 60
               while True:
@@ -324,7 +323,14 @@ jobs:
               snapshot = agent.call('agent.snapshot')
               fingerprint = snapshot['server']['agent_fingerprint']
               assert fingerprint and key.stat().st_size
+              file_key = (key.parent / 'credentials.key').is_file()
+              saved = len(list(key.parent.glob('agent.key.damaged-*')))
+              print(f'{version}: file-backed credentials={file_key}, unreadable key files={saved}', flush=True)
               return agent, snapshot, (fingerprint, hashlib.sha256(key.read_bytes()).digest())
+
+          def install(version):
+              subprocess.run(['/usr/sbin/installer', '-pkg', f'Custos-{version}.pkg', '-target', '/'], check=True)
+              return connect(version)
 
           assert not key.exists() and not app.exists()
           with tempfile.TemporaryDirectory(dir='/private/var/tmp') as directory:
@@ -345,9 +351,16 @@ jobs:
               original = lab['identity'](agent.backup(task['id']))
               agent.reader.close()
               agent.socket.close()
+              subprocess.run(['/bin/launchctl', 'bootout', 'system/org.custos.agent'], check=True)
+              subprocess.run(['/bin/launchctl', 'bootstrap', 'system', '/Library/LaunchDaemons/org.custos.agent.plist'], check=True)
+              agent, snapshot, restarted = connect('1.7.4')
+              assert before == restarted and original == lab['identity'](snapshot), '1.7.4 restart lost state'
+              agent.reader.close()
+              agent.socket.close()
               (src / 'original.bin').write_bytes(b'changed after backup')
               agent, snapshot, after = install(sys.argv[1])
-              assert before == after, 'The agent key changed on upgrade'
+              assert before[0] == after[0], 'The public fingerprint changed on upgrade'
+              assert before[1] == after[1], 'The protected key file changed on upgrade'
               assert original == lab['identity'](snapshot), 'Task or history changed on upgrade'
               copies = agent.call('restore.list', task_id=task['id'])
               assert not copies['problems']

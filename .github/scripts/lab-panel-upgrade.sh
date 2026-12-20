@@ -97,8 +97,9 @@ docker exec "$box" bash -ec '
     sed -i "/upload_max_filesize/s/100M/256M/; /post_max_size/s/100M/260M/" "$pool"
     sed -i "s/client_max_body_size 100m;/client_max_body_size 260m;/" /etc/nginx/sites-available/custos
     nginx -t
-    service "php$php-fpm" reload
-    service nginx reload
+    # A graceful reload can still serve the next request with the old 100 MiB limit.
+    service "php$php-fpm" restart
+    service nginx restart
 '
 post /updates/upload -F "package=@$zip"
 [[ "$(db "SELECT sha256 FROM agent_updates WHERE kind='linux' AND version='$VERSION' AND LENGTH(signature)>0")" == "$sha" ]] || fail 'ZIP not signed and stored'
@@ -111,7 +112,8 @@ updates="SELECT COUNT(*) FROM commands WHERE kind='update.install' AND agent_id=
 # The original service can start normally. Never change the package or bypass its signature check.
 echo 'Simulating a startup failure after a signed update'
 sudo mkdir -p "$(dirname "$unit")"
-printf '%s\n' '[Service]' "ExecStartPre=/bin/sh -c 'test \"\$(/opt/custos/custos version)\" != \"$VERSION\"'" | sudo tee "$unit" >/dev/null
+printf '%s\n' "test \"\$(/opt/custos/custos version)\" != \"$VERSION\"" | sudo tee "$LAB/start-check.sh" >/dev/null
+printf '%s\n' '[Service]' "ExecStartPre=/bin/sh $LAB/start-check.sh" | sudo tee "$unit" >/dev/null
 sudo systemctl daemon-reload
 send_update
 wait_for "$updates AND status='failed'" 1 'No failure receipt from the original service'
@@ -134,9 +136,11 @@ echo "Reverting the panel only, retaining the updated service $VERSION"
 docker exec -w "$site" "$box" bash -ec '
     php=$(sed -n "s/^PHP=//p" /etc/custos/install.conf)
     runuser -u custos -- "php$php" bin/update.php --rollback --yes
-    service "php$php-fpm" reload
+    service "php$php-fpm" restart
 '
 login 1.5.6
 heartbeat=$(db 'SELECT last_heartbeat_at FROM agents')
 wait_for "SELECT COUNT(*) FROM agents WHERE id='$id' AND agent_version='$VERSION' AND last_heartbeat_at > '$heartbeat'" 1 'New agent could not report to 1.5.6'
-echo 'Old and new versions communicated in both directions. The original task and keys are checked again by the restore probe.'
+sudo python3 -I .github/scripts/lab-linux-upgrade.py upgrade "$VERSION" "$LAB"
+wait_for "SELECT COUNT(*) FROM runs WHERE agent_id='$id' AND status='success'" 2 'Missing new backup report on Monitor 1.5.6'
+echo 'Monitor 1.5.6 accepted the new backup report under the same identity.'
