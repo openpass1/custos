@@ -97,7 +97,7 @@ internal sealed class BasicPage : EditorPage
     private readonly RadioGroup _mirrorModes = new();
     private readonly RadioItem _mirrorExact;
     private readonly RadioItem _mirrorSafe;
-    private readonly NumberItem _safeDays = new(null, 30, 1, 3650, 80) { Compact = true };
+    private readonly NumberItem _safeDays = new(null, 30, 0, RetentionOptions.DaysLimit, 90) { Compact = true };
     private readonly RowItem _mirrorSafeRow;
     private readonly NoteItem _mirrorNote;
     private readonly HeadingItem _forceHeading;
@@ -193,7 +193,7 @@ internal sealed class BasicPage : EditorPage
         _name.Load(task.Name);
         _enabled.On = task.Enabled;
         (task.MirrorMode == MirrorModes.Safe ? _mirrorSafe : _mirrorExact).Load();
-        _safeDays.Value = task.Retention.SafeMirrorDays > 0 ? task.Retention.SafeMirrorDays : 30;
+        _safeDays.LoadStoredValue(task.Retention.SafeMirrorDays);
         (task.BackupType switch
         {
             BackupTypes.Full => _full,
@@ -1495,13 +1495,13 @@ internal sealed class RetentionPage : EditorPage
     private readonly RadioGroup _modes = new();
     private readonly RadioItem _keepAll;
     private readonly RadioItem _byCount;
-    private readonly NumberItem _keepFull = new(null, 12, 1, 1000, 80) { Compact = true };
+    private readonly NumberItem _keepFull = new(null, 12, 1, RetentionOptions.CountLimit, 80) { Compact = true };
     private readonly RadioItem _byAge;
-    private readonly NumberItem _maxAge = new(null, 30, 1, 3650, 80) { Compact = true };
+    private readonly NumberItem _maxAge = new(null, 30, 1, RetentionOptions.DaysLimit, 90) { Compact = true };
     private readonly RadioItem _gfs;
-    private readonly NumberItem _daily = new(null, 7, 0, 1000, 72) { Compact = true };
-    private readonly NumberItem _weekly = new(null, 4, 0, 1000, 72) { Compact = true };
-    private readonly NumberItem _monthly = new(null, 12, 0, 1000, 72) { Compact = true };
+    private readonly NumberItem _daily = new(null, 7, 0, RetentionOptions.CountLimit, 80) { Compact = true };
+    private readonly NumberItem _weekly = new(null, 4, 0, RetentionOptions.CountLimit, 80) { Compact = true };
+    private readonly NumberItem _monthly = new(null, 12, 0, RetentionOptions.CountLimit, 80) { Compact = true };
     private readonly RowItem _gfsCounts;
     private readonly NoteItem _noFullWarning;
     private readonly NoteItem _wormNote;
@@ -1542,11 +1542,11 @@ internal sealed class RetentionPage : EditorPage
     public override void LoadFrom(TaskDefinition task)
     {
         var retention = task.Retention;
-        _keepFull.Value = retention.KeepFull;
-        _maxAge.Value = retention.MaxAgeDays > 0 ? retention.MaxAgeDays : 30;
-        _daily.Value = retention.Gfs.Daily;
-        _weekly.Value = retention.Gfs.Weekly;
-        _monthly.Value = retention.Gfs.Monthly;
+        _keepFull.LoadStoredValue(retention.KeepFull);
+        _maxAge.LoadStoredValue(retention.MaxAgeDays > 0 ? retention.MaxAgeDays : 30);
+        _daily.LoadStoredValue(retention.Gfs.Daily);
+        _weekly.LoadStoredValue(retention.Gfs.Weekly);
+        _monthly.LoadStoredValue(retention.Gfs.Monthly);
         (retention.Mode switch
         {
             RetentionModes.Count => _byCount,

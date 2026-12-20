@@ -131,6 +131,57 @@ public sealed class EditorTests
     });
 
     [Theory]
+    [InlineData(RetentionModes.Count, 10_000, 100_000)]
+    [InlineData(RetentionModes.Age, 10_000, 100_000)]
+    [InlineData(RetentionModes.Gfs, 10_000, 100_000)]
+    [InlineData(RetentionModes.Age, 10_001, 100_001)]
+    public void Editing_a_comment_does_not_shorten_retention(string mode, int count, int age) => Sta.Run("en-US", () =>
+    {
+        var task = Samples.Office();
+        task.Retention = new RetentionOptions
+        {
+            Mode = mode, KeepFull = count, MaxAgeDays = age,
+            Gfs = new GfsOptions { Daily = count, Weekly = count - 1, Monthly = count - 2 },
+        };
+        using var monitor = Samples.Monitor();
+        using var editor = new TaskEditorForm(monitor, task.Clone(), isNew: false);
+        Sta.Find<TextBox>(editor.Pages[0]).Single(t => t.Multiline).Text = "Updated";
+        task.Comment = "Updated";
+        var collected = editor.Collect(out string? problem);
+        Assert.Null(problem);
+        Assert.Equal(Samples.Json(task), Samples.Json(collected!));
+    });
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(100_000)]
+    [InlineData(100_001)]
+    public void Safe_mirror_retention_is_preserved_until_edited(int days) => Sta.Run("ru-RU", () =>
+    {
+        var task = Samples.Office();
+        task.BackupType = BackupTypes.Mirror;
+        task.MirrorMode = MirrorModes.Safe;
+        task.Retention.SafeMirrorDays = days;
+        using var monitor = Samples.Monitor();
+        using var editor = new TaskEditorForm(monitor, task.Clone(), isNew: false);
+        var basic = editor.Pages[0];
+        var keep = Sta.Find<NumericUpDown>(basic).Single(n => n.Minimum == 0);
+        Assert.Equal(days, keep.Value);
+        Sta.Find<TextBox>(basic).Single(t => t.Multiline).Text = "Updated";
+        Assert.Equal(days, editor.Collect(out _)!.Retention.SafeMirrorDays);
+
+        Sta.Find<RadioButton>(basic).Single(r => r.Text == Strings.MirrorExact).Checked = true;
+        Assert.False(keep.Enabled);
+        Assert.Equal(days, editor.Collect(out _)!.Retention.SafeMirrorDays);
+        Sta.Find<RadioButton>(basic).Single(r => r.Text == Strings.MirrorSafe).Checked = true;
+        Assert.True(keep.Enabled);
+        keep.Value = 30;
+        Assert.Equal(30, editor.Collect(out _)!.Retention.SafeMirrorDays);
+        keep.Value = 0;
+        Assert.Equal(0, editor.Collect(out _)!.Retention.SafeMirrorDays);
+    });
+
+    [Theory]
     [InlineData(MirrorModes.Exact)]
     [InlineData(MirrorModes.Safe)]
     public void A_mirror_comes_back_unchanged(string mode) => Sta.Run("ru-RU", () =>

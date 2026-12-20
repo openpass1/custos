@@ -746,6 +746,9 @@
   <data name="DescMirrorExact" xml:space="preserve">
     <value>Files deleted in the sources are deleted from the mirror too.</value>
   </data>
+  <data name="DescMirrorSafeAll" xml:space="preserve">
+    <value>Replaced and deleted files are kept indefinitely in _custos_deleted.</value>
+  </data>
   <data name="DescMirrorSafeOne" xml:space="preserve">
     <value>Replaced and deleted files are moved to the folder _custos_deleted and kept for {0} day.</value>
   </data>

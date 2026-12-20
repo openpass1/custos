@@ -243,6 +243,7 @@ DescKeepAgeFew	Backups older than {0} days are deleted; a full backup stays whil
 DescKeepAgeMany	Backups older than {0} days are deleted; a full backup stays while newer backups need it.	Копии старше {0} дней удаляются; полная копия остаётся, пока она нужна более новым.
 DescKeepGfs	Kept: the last backup of each of the last days ({0}) and the last full backup of each of the last weeks ({1}) and months ({2}).	Хранится последняя копия каждого из последних дней ({0}) и последняя полная копия каждой из последних недель ({1}) и месяцев ({2}).
 DescMirrorExact	Files deleted in the sources are deleted from the mirror too.	Файлы, удалённые в источниках, удаляются и из зеркала.
+DescMirrorSafeAll	Replaced and deleted files are kept indefinitely in _custos_deleted.	Заменённые и удалённые файлы хранятся в папке _custos_deleted бессрочно.
 DescMirrorSafeOne	Replaced and deleted files are moved to the folder _custos_deleted and kept for {0} day.	Заменённые и удалённые файлы переносятся в папку _custos_deleted и хранятся {0} день.
 DescMirrorSafeFew	Replaced and deleted files are moved to the folder _custos_deleted and kept for {0} days.	Заменённые и удалённые файлы переносятся в папку _custos_deleted и хранятся {0} дня.
 DescMirrorSafeMany	Replaced and deleted files are moved to the folder _custos_deleted and kept for {0} days.	Заменённые и удалённые файлы переносятся в папку _custos_deleted и хранятся {0} дней.

@@ -734,6 +734,9 @@ static partial class Messages
     /// <summary>Files deleted in the sources are deleted from the mirror too.</summary>
     public static string DescMirrorExact => Get(nameof(DescMirrorExact));
 
+    /// <summary>Replaced and deleted files are kept indefinitely in _custos_deleted.</summary>
+    public static string DescMirrorSafeAll => Get(nameof(DescMirrorSafeAll));
+
     /// <summary>Replaced and deleted files are moved to the folder _custos_deleted and kept for {0} day.</summary>
     public static string DescMirrorSafeOne => Get(nameof(DescMirrorSafeOne));
 

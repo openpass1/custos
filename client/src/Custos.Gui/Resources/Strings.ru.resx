@@ -630,13 +630,13 @@
     <value>Точное: файлы, удалённые в источниках, удаляются и из зеркала</value>
   </data>
   <data name="MirrorSafe" xml:space="preserve">
-    <value>Безопасное: заменённые и удалённые файлы переносятся в папку _custos_deleted и хранятся</value>
+    <value>Безопасное. Хранить заменённые и удалённые файлы</value>
   </data>
   <data name="MirrorSafeDays" xml:space="preserve">
-    <value>дней</value>
+    <value>дней (0 — бессрочно)</value>
   </data>
   <data name="MirrorNote" xml:space="preserve">
-    <value>Удаляются только файлы, которые положил в зеркало сам CUSTOS, остальные файлы в папке не трогаются. Если папка источника не прочиталась, в этот раз ничего не удаляется.</value>
+    <value>В безопасном режиме CUSTOS переносит заменённые и удалённые файлы в папку _custos_deleted. CUSTOS удаляет только файлы, которые сам скопировал в зеркало. Если папку источника не удалось прочитать, в этот раз ничего не удаляется.</value>
   </data>
   <data name="EditorForceFull" xml:space="preserve">
     <value>Принудительная полная копия</value>

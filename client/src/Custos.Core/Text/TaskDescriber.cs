@@ -281,10 +281,14 @@ public static class TaskDescriber
         ArgumentNullException.ThrowIfNull(task);
         if (task.BackupType == BackupTypes.Mirror)
         {
-            int keep = Math.Max(1, task.Retention.SafeMirrorDays);
-            return task.MirrorMode == MirrorModes.Safe
-                ? Messages.Format(Sizes.Plural(keep, Messages.DescMirrorSafeOne, Messages.DescMirrorSafeFew, Messages.DescMirrorSafeMany), keep)
-                : Messages.DescMirrorExact;
+            if (task.MirrorMode != MirrorModes.Safe)
+            {
+                return Messages.DescMirrorExact;
+            }
+
+            int keep = task.Retention.SafeMirrorDays;
+            return keep <= 0 ? Messages.DescMirrorSafeAll
+                : Messages.Format(Sizes.Plural(keep, Messages.DescMirrorSafeOne, Messages.DescMirrorSafeFew, Messages.DescMirrorSafeMany), keep);
         }
 
         if (!KeepsSets(task))

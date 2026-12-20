@@ -558,6 +558,13 @@ internal abstract class EditorPage : UserControl
 
     protected ToolTip ToolTip => Context.ToolTip;
 
+    /// <summary>Show a larger value from an existing task without shortening it on save.</summary>
+    protected static void LoadStoredValue(NumericUpDown field, int value)
+    {
+        field.Maximum = Math.Max(field.Maximum, value);
+        field.Value = Math.Max(field.Minimum, value);
+    }
+
     protected static TableLayoutPanel InformationPanel(int columns = 1) => new()
     {
         AutoSize = true,

@@ -746,6 +746,9 @@
   <data name="DescMirrorExact" xml:space="preserve">
     <value>Файлы, удалённые в источниках, удаляются и из зеркала.</value>
   </data>
+  <data name="DescMirrorSafeAll" xml:space="preserve">
+    <value>Заменённые и удалённые файлы хранятся в папке _custos_deleted бессрочно.</value>
+  </data>
   <data name="DescMirrorSafeOne" xml:space="preserve">
     <value>Заменённые и удалённые файлы переносятся в папку _custos_deleted и хранятся {0} день.</value>
   </data>

@@ -611,13 +611,13 @@ static partial class Strings
     /// <summary>Exact: files deleted in the sources are deleted from the mirror too</summary>
     public static string MirrorExact => Get(nameof(MirrorExact));
 
-    /// <summary>Safe: replaced and deleted files are moved to the folder _custos_deleted and kept for</summary>
+    /// <summary>Safe. Keep replaced and deleted files for</summary>
     public static string MirrorSafe => Get(nameof(MirrorSafe));
 
-    /// <summary>days</summary>
+    /// <summary>days (0 keeps them indefinitely)</summary>
     public static string MirrorSafeDays => Get(nameof(MirrorSafeDays));
 
-    /// <summary>Only files CUSTOS put into the mirror are ever deleted; other files in that folder stay. If a folder of the...</summary>
+    /// <summary>In safe mode CUSTOS moves replaced and deleted files to _custos_deleted. CUSTOS only deletes files it copie...</summary>
     public static string MirrorNote => Get(nameof(MirrorNote));
 
     /// <summary>Forced full backup</summary>
