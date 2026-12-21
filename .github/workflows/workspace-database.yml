@@ -4,6 +4,8 @@ on:
   pull_request:
     paths:
       - '.github/workflows/workspace-database.yml'
+      - 'client/tools/ci-helper-grants.sh'
+      - 'helper/custos-helper'
       - 'client/tests/Custos.Linux.Tests/**'
       - 'client/tests/Custos.Core.Tests/MonitorTestSupport.cs'
       - 'client/src/Custos.Linux/**'
@@ -125,3 +127,20 @@ jobs:
           /dotnet/dotnet /tests/Custos.Linux.Tests.dll -noColor -class Custos.Linux.Tests.WorkspaceDatabaseLabTests -failSkips
           /dotnet/dotnet /tests/Custos.Linux.Tests.dll -noColor -class Custos.Linux.Tests.HelperDatabaseLabTests -failSkips
           LAB
+
+      - name: Restore application grants on clean servers after Bash and Helper 2 exports
+        if: matrix.engine != 'postgresql'
+        working-directory: client
+        run: |
+          set -euo pipefail
+          shellcheck tools/ci-helper-grants.sh
+          runtime=$(dirname "$(readlink -f "$(command -v dotnet)")")
+          tests="$PWD/tests/Custos.Linux.Tests/bin/Release/net11.0"
+          timeout -k 15s 240s docker run --rm --pull=never --network none --security-opt=no-new-privileges \
+            --cap-drop=ALL --cap-add=CHOWN --cap-add=DAC_OVERRIDE --cap-add=FOWNER --cap-add=SETUID --cap-add=SETGID \
+            --tmpfs /var/lib/mysql:mode=0755,size=1g \
+            -v "$runtime/dotnet:/dotnet/dotnet:ro" -v "$runtime/host/fxr:/dotnet/host/fxr:ro" \
+            -v "$runtime/shared/Microsoft.NETCore.App:/dotnet/shared/Microsoft.NETCore.App:ro" \
+            -v "$tests:/tests:ro" -v "$PWD/../helper/custos-helper:/bash-helper:ro" \
+            -v "$PWD/tools/ci-helper-grants.sh:/grants.sh:ro" -e "CUSTOS_HELPER_GRANTS_LAB=$ENGINE" \
+            custos-workspace-lab bash /grants.sh

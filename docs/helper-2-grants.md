@@ -163,5 +163,18 @@ One import uses the Bash helper's actual `db-dump` command, the other uses `mari
 with [Helper 2's options](../client/src/Custos.Helper/SnapshotDatabases.Tools.cs).
 Expect `PASS bash` and `PASS v2-options`. This test does not run SSH, Helper 2, a filesystem snapshot or MySQL.
 
+## Checking privileges on MySQL 8.0 and MariaDB 10.11
+
+Before the grant, the application must sign in successfully and receive error `1142` when it tries to read the table.
+In [GitHub Actions](../.github/workflows/workspace-database.yml), [ci-helper-grants.sh](../client/tools/ci-helper-grants.sh)
+checks login as Linux user `www-data` via `auth_socket` on MySQL and `unix_socket` on MariaDB.
+
+The script runs the original Bash helper's `db-dump` and changes the source data.
+For the second dump, the [Helper 2 test](../client/tests/Custos.Linux.Tests/HelperGrantLabTests.cs) calls `SnapshotDatabases.ExportAsync`.
+The script imports each dump into a separate, freshly initialized instance using a restricted account, without applying `_users.sql`.
+After `GRANT`, the application must read the data specific to that backup (`SELECT`) and add a row (`INSERT`).
+Deleting rows and reading the private table must still fail with error `1142`.
+This test runs locally without SSH or filesystem snapshots.
+
 Before switching jobs, repeat the exercise with an actual application backup on a test server.
 Check application startup, reads, writes and denied operations. Keep the Bash job available until the checks pass.

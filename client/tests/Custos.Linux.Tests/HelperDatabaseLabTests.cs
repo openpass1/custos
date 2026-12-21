@@ -175,7 +175,7 @@ public sealed class HelperDatabaseLabTests
         Assert.Equal(0, wire.Length);
     }
 
-    private static byte[] Read(ReadOnlySpan<byte> wire, byte[] pin, bool committed)
+    internal static byte[] Read(ReadOnlySpan<byte> wire, byte[] pin, bool committed)
     {
         Assert.True(wire.StartsWith(SnapshotWire.DatabaseMagic));
         wire = wire[SnapshotWire.DatabaseMagic.Length..];

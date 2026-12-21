@@ -163,5 +163,18 @@ GRANT SELECT ON TABLE public.inventory TO custos_read;
 с [параметрами Helper 2](../client/src/Custos.Helper/SnapshotDatabases.Tools.cs).
 Ожидайте `PASS bash` и `PASS v2-options`. Этот тест не запускает сеанс SSH, Helper 2, снимок файлов или MySQL.
 
+## Проверка прав в MySQL 8.0 и MariaDB 10.11
+
+До выдачи прав приложение должно войти в СУБД и получить ошибку `1142` при чтении таблицы.
+В [GitHub Actions](../.github/workflows/workspace-database.yml) сценарий [ci-helper-grants.sh](../client/tools/ci-helper-grants.sh)
+проверяет вход от имени пользователя Linux `www-data` через `auth_socket` в MySQL и `unix_socket` в MariaDB.
+
+Сценарий получает первый дамп командой `db-dump` старого помощника Bash и меняет исходные данные.
+Для второго дампа [тест Helper 2](../client/tests/Custos.Linux.Tests/HelperGrantLabTests.cs) вызывает `SnapshotDatabases.ExportAsync`.
+Каждый дамп импортируется в отдельный чистый экземпляр СУБД под учётной записью с ограниченными правами, без `_users.sql`.
+После `GRANT` приложение должно прочитать данные именно этой копии (`SELECT`) и добавить строку (`INSERT`).
+Удаление строк и чтение закрытой таблицы по-прежнему должны завершаться ошибкой `1142`.
+Проверка выполняется локально, без SSH и снимков файловой системы.
+
 Перед переключением повторите проверку с реальной копией своего приложения на тестовой машине.
 Проверьте его запуск, чтение, запись и отказы. Сохраните возможность вернуться к заданию Bash до успешной проверки.
