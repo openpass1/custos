@@ -49,7 +49,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        app: [directus, erpnext, classicpress, gitea, gitea-pg, grafana, bookstack, snipeit, ghost, wikijs, redmine, hedgedoc, firefly, kuma, invoice]
+        app: [directus, erpnext, classicpress, gitea, gitea-pg, grafana, bookstack, snipeit, ghost, ghost-mysql8, wikijs, redmine, hedgedoc, firefly, kuma, invoice]
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:

@@ -408,7 +408,7 @@ PHP. Учитываются MySQL/MariaDB и PostgreSQL, локальные да
 | [Grafana OSS 11.6.11](../client/tests/fixtures/profiles/grafana.json) | `grafana.ini`, папка, панель и её связь с источником данных из локального файла |
 | [BookStack 25.11.3](../client/tests/fixtures/profiles/bookstack.json) | `.env`, книга, две редакции страницы, изображение и закрытое вложение |
 | [Snipe-IT 8.3.4](../client/tests/fixtures/profiles/snipeit.json) | `.env`, учётная запись, модель оборудования, изготовитель, категория и документы |
-| [Ghost 5.130.6](../client/tests/fixtures/profiles/ghost.json) | `config.production.json`, публикация, файл по ссылке и на диске |
+| [Ghost 5.130.6](../client/tests/fixtures/profiles/ghost.json) | `config.production.json`, вход владельца, опубликованная запись и её вложение по HTTP и на диске. Один профиль для MySQL 8.0 и MariaDB 10.11 |
 | [Wiki.js 2.5.308](../client/tests/fixtures/profiles/wikijs.json) | `config.yml`, учётная запись, статья, вложение и локальный Markdown |
 | [Redmine 6.0.13](../client/tests/fixtures/profiles/redmine.json) | `database.yml`, закрытый проект, задача, автор, доступ гостя и SHA-256 вложения |
 | [HedgeDoc 1.12.3](../client/tests/fixtures/profiles/hedgedoc.json) | `config.json`, заметка и локальная иллюстрация на диске и по ссылке из Markdown |
@@ -422,7 +422,7 @@ PHP. Учитываются MySQL/MariaDB и PostgreSQL, локальные да
 bash client/tools/profile-lab/run.sh directus
 bash client/tools/profile-lab/run.sh erpnext
 bash client/tools/profile-lab/run.sh classicpress
-for app in gitea gitea-pg grafana bookstack snipeit ghost wikijs redmine hedgedoc firefly kuma invoice; do
+for app in gitea gitea-pg grafana bookstack snipeit ghost ghost-mysql8 wikijs redmine hedgedoc firefly kuma invoice; do
     bash client/tools/profile-lab/run.sh "$app" || exit 1
 done
 bash client/tools/profile-lab/refusals.sh
@@ -436,9 +436,12 @@ bash client/tools/profile-lab/refusals.sh
 не проверено.
 
 [Directus](https://github.com/directus/directus/blob/v11.14.1/license) используется для испытания.
-На стендах используются локальные файлы и MariaDB 10.11, в варианте `gitea-pg` — PostgreSQL 15.
+На стендах используются локальные файлы и по умолчанию MariaDB 10.11. Вариант `gitea-pg` использует PostgreSQL 15.
 Сервис приложения остановлен на время копирования.
-Для Ghost это проверка совместимости в лаборатории. В рабочей установке следуйте
+Вариант `ghost-mysql8` проверяет восстановление на чистом экземпляре MySQL 8.0.
+Вариант `ghost` проверяет совместимость с MariaDB в лаборатории. В обоих случаях
+стенд сверяет версию сервера до копирования и перед восстановлением, проверяет тип СУБД
+в манифесте и импортирует только дамп сайта. В рабочей установке следуйте
 [требованиям Ghost к MySQL 8](https://ghost.org/docs/faq/supported-databases/).
 В BookStack, Snipe-IT, Firefly III и Invoice Ninja данные читаются через модели и службы Laravel. Проверка не охватывает
 веб-сервер и всю настройку развёртывания. Каталоги `public` и `storage` в стендах содержат

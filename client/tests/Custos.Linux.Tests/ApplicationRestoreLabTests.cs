@@ -526,11 +526,12 @@ public sealed partial class ApplicationRestoreLabTests
         }
     }
 
-    internal static void RestoreInto(string kind, string database, string target, string output,
+    internal static SetManifestHeader RestoreInto(string kind, string database, string target, string output,
         LinuxBackupPlatform platform, CancellationToken token)
     {
         var copy = RestoreVerified(kind, database, target, platform, token);
         File.Move(Path.Combine(target, copy.DumpFile), Path.Combine(output, database + ".sql"));
+        return copy.Header;
     }
 
     private sealed record VerifiedRestore(string Kind, string Database, string Target, SetManifestHeader Header, string DumpFile);

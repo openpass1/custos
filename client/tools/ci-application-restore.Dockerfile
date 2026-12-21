@@ -31,6 +31,18 @@ RUN apt-get -o APT::Update::Error-Mode=any update \
     && rm -rf /var/lib/apt/lists/*
 USER lab
 
+# Ghost's production database family, with the matching mysql and mysqldump binaries.
+# Ubuntu images can already have an account at the UID used by the application volume.
+FROM ubuntu:24.04 AS profiles-mysql8
+RUN apt-get -o APT::Update::Error-Mode=any update \
+    && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+        libicu74 libssl3t64 mysql-server-core-8.0 mysql-client-core-8.0 \
+    && rm -rf /var/lib/apt/lists/* \
+    && if ! getent passwd 1000 >/dev/null; then useradd --uid 1000 --create-home lab; fi \
+    && groupadd --force --system admin && usermod -G admin "$(id -nu 1000)" \
+    && install -d -o 1000 -g admin -m 0700 /work /sets /receipts
+USER 1000
+
 # Use the same pristine application code on both servers. Never run the Docker entrypoint.
 FROM nextcloud:32.0.5-fpm@sha256:622ed3dd5d63a78c52c6879f98ef2fea9a6313a5e205189fc89b1412c893e732 AS distribution
 FROM agent AS nextcloud

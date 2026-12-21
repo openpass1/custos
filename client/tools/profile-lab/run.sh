@@ -2,14 +2,19 @@
 # Disposable Docker runner. Everything except the archive and receipts is new on restore.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
-[[ $# == 1 && $1 =~ ^(directus|erpnext|classicpress|gitea|gitea-pg|grafana|bookstack|snipeit|ghost|wikijs|redmine|hedgedoc|firefly|invoice|kuma)$ ]] || exit 2
+[[ $# == 1 && $1 =~ ^(directus|erpnext|classicpress|gitea|gitea-pg|grafana|bookstack|snipeit|ghost|ghost-mysql8|wikijs|redmine|hedgedoc|firefly|invoice|kuma)$ ]] || exit 2
 app=$1
+# The default applications use the mysql driver with the MariaDB fixture.
 export LAB_ENGINE=mysql
 build_target=profiles
 if [[ $app == gitea-pg ]]; then
     app=gitea
     LAB_ENGINE=postgres
     build_target=profiles-pg
+elif [[ $app == ghost-mysql8 ]]; then
+    app=ghost
+    LAB_ENGINE=mysql8
+    build_target=profiles-mysql8
 fi
 lab=tools/profile-lab
 project=tests/Custos.Linux.Tests
@@ -34,8 +39,9 @@ cp -R "$project/bin/Release/net11.0" "$stage/tests"
 cp "tests/fixtures/profiles/$app.json" "$stage/profile.json"
 cp "$lab/database.sh" "$stage/"
 chmod -R a+rX "$stage"
-image=custos-profile-lab
-docker build --target "$build_target" -t "$image" - < tools/ci-application-restore.Dockerfile
+# Concurrent runs on the same host must use their own database image for both phases.
+docker build --target "$build_target" --iidfile "$stage/image-id" - < tools/ci-application-restore.Dockerfile
+image=$(<"$stage/image-id")
 LAB_TOKEN=$(openssl rand -hex 16)
 export LAB_TOKEN LAB_CONTAINER LAB_VOLUME
 sets=$(docker volume create)
@@ -54,9 +60,15 @@ start_server() {
     LAB_CONTAINER=$(docker run -d --init --network none --cap-drop ALL --security-opt no-new-privileges \
         -v "$stage/dotnet:/dotnet:ro" -v "$stage/tests:/tests:ro" -v "$stage/database.sh:/database.sh:ro" \
         -v "$LAB_VOLUME:/work" -v "$sets:/sets:$mode" -v "$receipts:/receipts:$mode" "${options[@]}" \
-        "$image" bash /database.sh "$LAB_ENGINE")
-    for i in {1..100}; do
-        if docker exec "$LAB_CONTAINER" test -f /tmp/ready 2>/dev/null; then return; fi
+        "$image" bash /database.sh "$LAB_ENGINE" "$1")
+    for _ in {1..240}; do
+        if docker exec "$LAB_CONTAINER" test -f /tmp/ready 2>/dev/null; then
+            if [[ $app == ghost ]]; then
+                printf 'PASS Ghost %s database server ' "$1"
+                docker exec "$LAB_CONTAINER" cat /tmp/version
+            fi
+            return
+        fi
         if [[ $(docker inspect -f '{{.State.Running}}' "$LAB_CONTAINER") != true ]]; then break; fi
         sleep 0.25
     done
@@ -116,7 +128,9 @@ docker exec "$LAB_CONTAINER" bash -ec '
         PGPASSWORD=Lab-Db-1-local /usr/lib/postgresql/15/bin/psql -Xqw -v ON_ERROR_STOP=1 \
             -h 127.0.0.1 -p 15432 -U custoslab -d custoslab < /work/custoslab.sql
     else
-        mariadb --no-defaults --protocol=SOCKET --socket=/tmp/db.sock --user=loader \
+        client=mariadb
+        if [[ $1 == mysql8 ]]; then client=mysql; fi
+        "$client" --no-defaults --protocol=SOCKET --socket=/tmp/db.sock --user=loader \
             --binary-mode custoslab < /work/custoslab.sql
     fi
     rm -- /work/custoslab.sql

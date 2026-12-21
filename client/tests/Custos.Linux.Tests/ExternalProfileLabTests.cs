@@ -1,6 +1,5 @@
 using System.Text.Json;
 using Custos.Core.Agent;
-using Custos.Core.Databases;
 using Custos.Core.Model;
 using Custos.Linux.Analysis;
 using Custos.Linux.Profiles;
@@ -15,7 +14,6 @@ public sealed class ExternalProfileLabTests
 {
     private const string Root = "/work/site";
     private const string Database = "custoslab";
-    private static bool Postgres => Environment.GetEnvironmentVariable("LAB_ENGINE") == "postgres";
 
     [Fact]
     public async Task Transfer_an_application_between_clean_servers()
@@ -26,6 +24,14 @@ public sealed class ExternalProfileLabTests
         Assert.Null(ProfileCatalog.Resolve(kind));
         string? phase = Environment.GetEnvironmentVariable("CUSTOS_EXTERNAL_PHASE");
         Assert.True(phase is "backup" or "restore");
+        // Both Ghost fixtures declare the mysql driver. The lab selects the actual dump provider.
+        string provider = Environment.GetEnvironmentVariable("LAB_ENGINE") switch
+        {
+            "mysql" => DbEngines.MariaDb,
+            "mysql8" when kind == "ghost" => DbEngines.MySql,
+            "postgres" => DbEngines.PostgreSql,
+            _ => throw new InvalidOperationException("Unsupported lab database engine."),
+        };
         (string marker, string[] paths) = kind switch
         {
             "directus" or "hedgedoc" => ("config.json", new[] { "config.json", "uploads" }),
@@ -49,9 +55,16 @@ public sealed class ExternalProfileLabTests
         if (phase == "restore")
         {
             Assert.False(File.Exists("/profile.json"));
+            Assert.Empty(config.GetCredentials());
             Assert.Empty(Directory.GetFileSystemEntries(Root));
             string target = Directory.CreateDirectory("/work/recovery").FullName;
-            ApplicationRestoreLabTests.RestoreInto(kind, Database, target, "/work", platform, token);
+            var header = ApplicationRestoreLabTests.RestoreInto(kind, Database, target, "/work", platform, token);
+            string users = $"db/{provider}/_users.sql";
+            Assert.All(header.Databases, dump =>
+            {
+                Assert.Equal(provider, dump.Engine);
+                Assert.Equal(dump.IsUsers ? users : $"db/{provider}/{Database}.sql", dump.File);
+            });
             foreach (string path in paths)
             {
                 string to = Path.Combine(site ? "/work" : Root, path);
@@ -64,8 +77,7 @@ public sealed class ExternalProfileLabTests
             }
             // The common DB engine also produces server-wide grants and instructions.
             // Never hand them to the application or import them into the replacement instance.
-            string provider = Postgres ? DbEngines.PostgreSql : DbEngines.MariaDb;
-            string[] ancillary = [Path.Combine(target, "db/README.txt"), Path.Combine(target, $"db/{provider}/_users.sql")];
+            string[] ancillary = [Path.Combine(target, "db/README.txt"), Path.Combine(target, users)];
             Assert.Equal(ancillary.Order(StringComparer.Ordinal),
                 Directory.EnumerateFiles(target, "*", SearchOption.AllDirectories).Order(StringComparer.Ordinal));
             foreach (string file in ancillary) File.Delete(file);
@@ -79,14 +91,16 @@ public sealed class ExternalProfileLabTests
             Assert.Equal(kind, parsed.Id);
             await ApplicationRestoreLabTests.InstallProfile(kind, source);
             var expected = paths.Select(path => Path.Combine(site ? "/work" : Root, path)).ToArray();
-            await Discover(kind, parsed, site, expected);
+            bool postgres = provider == DbEngines.PostgreSql;
+            var endpoint = new AppDatabase(postgres ? "postgresql" : "mysql", "127.0.0.1", postgres ? 15432 : 14306, Database);
+            await Discover(kind, parsed, site, expected, endpoint);
             var template = new TaskDefinition
             {
                 Name = "Restricted", Enabled = true,
                 DbServers = [new TaskDatabaseServer
                 {
-                    Engine = Postgres ? DbEngines.PostgreSql : DbEngines.MariaDb, Host = "127.0.0.1",
-                    Port = Postgres ? 15432 : 14306, BinDir = Postgres ? "/usr/lib/postgresql/15/bin" : "/usr/bin",
+                    Engine = provider, Host = endpoint.Host, Port = endpoint.Port,
+                    BinDir = postgres ? "/usr/lib/postgresql/15/bin" : "/usr/bin",
                     CredentialId = account.Id, AllDatabases = false, Include = [Database],
                 }],
                 Destinations = [new() { Path = Directory.CreateDirectory($"/sets/{kind}").FullName },
@@ -122,7 +136,7 @@ public sealed class ExternalProfileLabTests
         File.WriteAllText($"/tmp/{phase}.passed", kind);
     }
 
-    private static async Task Discover(string kind, ApplicationProfile profile, bool site, string[] expected)
+    private static async Task Discover(string kind, ApplicationProfile profile, bool site, string[] expected, AppDatabase endpoint)
     {
         await using var agent = new ServiceFixture();
         await agent.InitializeAsync();
@@ -145,7 +159,7 @@ public sealed class ExternalProfileLabTests
         Assert.False(review.Incomplete);
         var plan = Assert.Single(review.Plans, p => p.Kind == kind);
         Assert.Equal(Root, plan.Root);
-        Assert.Equal(new AppDatabase(Postgres ? "postgresql" : "mysql", "127.0.0.1", Postgres ? 15432 : 14306, Database), plan.Database);
+        Assert.Equal(endpoint, plan.Database);
         Assert.Equal(profile.Digest, plan.Installed?.Sha256);
         Assert.Equal(ProfileCatalog.Resolve(kind)!.Pin, plan.Installed);
         Assert.DoesNotContain("Lab-Db-1-local", JsonSerializer.Serialize(report, AnalysisJson.Default.AnalysisReport),
