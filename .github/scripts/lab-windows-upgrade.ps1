@@ -30,11 +30,47 @@ function Invoke-CustosRequest($Connection, $Method, $Data = @{}) {
     return $reply.data
 }
 
-function Open-CustosService($Version) {
-    $setup = Join-Path $PWD "packages/CUSTOS-Setup-$Version.exe"
+function Assert-LegacyInstall($Version) {
+    # Both editions use the same service name, pipe and installer AppId.
+    $dir = Join-Path ${env:ProgramFiles(x86)} 'CUSTOS'
+    $service = Get-CimInstance Win32_Service -Filter "Name = 'CustosService'"
+    if ($service.PathName.Trim('"') -ne (Join-Path $dir 'CustosService.exe') -or
+        (Test-Path -LiteralPath "$dir/custos-snapshot-parser.exe")) {
+        throw "Expected the Legacy installation for $Version."
+    }
+    foreach ($name in 'CustosService.exe', 'Custos.exe', '7z.dll', 'e_sqlite3.dll') {
+        $bytes = [IO.File]::ReadAllBytes((Join-Path $dir $name))
+        $offset = [BitConverter]::ToInt32($bytes, 0x3C)
+        if ([BitConverter]::ToUInt32($bytes, $offset) -ne 0x4550 -or
+            [BitConverter]::ToUInt16($bytes, $offset + 4) -ne 0x014C) {
+            throw "Expected an x86 binary for $name in $Version."
+        }
+    }
+    Write-Host "Verified the Legacy x86 service path and binaries for $Version."
+    if ($Version -ne $env:VERSION) { return }
+
+    # Compare the upgraded tree to the manifest already verified against this build's ZIP.
+    $zip = Join-Path $PWD "client/artifacts-legacy/update/custos-legacy-$Version.zip"
+    $package = [IO.Compression.ZipFile]::OpenRead($zip)
+    try {
+        $reader = [IO.StreamReader]::new($package.GetEntry('manifest.json').Open())
+        try { $files = ($reader.ReadToEnd() | ConvertFrom-Json).files } finally { $reader.Dispose() }
+        foreach ($file in $files) {
+            if ((Get-FileHash -LiteralPath (Join-Path $dir $file.path)).Hash -ne $file.sha256) {
+                throw "Installed $($file.path) differs from the Legacy update ZIP."
+            }
+        }
+        Write-Host "Verified $($files.Count) installed files against the Legacy update ZIP."
+    } finally { $package.Dispose() }
+}
+
+function Open-CustosService($Version, [switch]$Legacy) {
+    $prefix = if ($Legacy) { 'CUSTOS-Legacy-Setup' } else { 'CUSTOS-Setup' }
+    $setup = Join-Path $PWD "packages/$prefix-$Version.exe"
     $result = Start-Process $setup -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART' -Wait -PassThru
     if ($result.ExitCode -ne 0) { throw "Setup $Version failed with code $($result.ExitCode)." }
     (Get-Service CustosService).WaitForStatus('Running', [TimeSpan]::FromSeconds(60))
+    if ($Legacy) { Assert-LegacyInstall $Version }
     # Use the same access rights and impersonation level as the desktop client.
     $pipe = [IO.Pipes.NamedPipeClientStream]::new('.', 'custos', [IO.Pipes.PipeAccessRights]::ReadWrite,
         [IO.Pipes.PipeOptions]::Asynchronous, [Security.Principal.TokenImpersonationLevel]::Identification,
@@ -219,21 +255,26 @@ function Test-LabRecovery($Connection, $Root, $Expected) {
 }
 
 function Test-WindowsUpgrade {
+    param([switch]$Legacy)
     if (!$IsWindows -or $env:GITHUB_ACTIONS -ne 'true' -or $env:RUNNER_ENVIRONMENT -ne 'github-hosted') {
         throw 'This installer test requires a disposable GitHub-hosted Windows runner.'
     }
     $key = "$env:ProgramData/CUSTOS/config/agent.key"
-    if ((Test-Path -LiteralPath "$env:ProgramData/CUSTOS") -or (Get-Service CustosService -ErrorAction SilentlyContinue)) {
+    if ((Test-Path -LiteralPath "$env:ProgramData/CUSTOS") -or
+        (Test-Path -LiteralPath "$env:ProgramFiles/CUSTOS") -or
+        (Test-Path -LiteralPath "${env:ProgramFiles(x86)}/CUSTOS") -or
+        (Get-Service CustosService -ErrorAction SilentlyContinue) -or
+        (Get-Process -Name Custos, CustosService -ErrorAction SilentlyContinue)) {
         throw 'Expected a clean Windows runner.'
     }
     $root = (New-Item -ItemType Directory -Path (Join-Path $env:RUNNER_TEMP ([Guid]::NewGuid().ToString('N')))).FullName
-    $before = Open-CustosService $env:STABLE
+    $before = Open-CustosService $env:STABLE -Legacy:$Legacy
     try {
         $expected = New-LabBackup $before $root
         $digest = (Get-FileHash -LiteralPath $key).Hash
     } finally { $before.Pipe.Dispose() }
 
-    $after = Open-CustosService $env:VERSION
+    $after = Open-CustosService $env:VERSION -Legacy:$Legacy
     try {
         # Keep both the protected file digest and the public fingerprint in memory.
         if ($before.Snapshot.server.agent_fingerprint -ne $after.Snapshot.server.agent_fingerprint -or

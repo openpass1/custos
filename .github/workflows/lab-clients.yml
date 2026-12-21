@@ -151,6 +151,10 @@ jobs:
     name: Windows Legacy 1.1.4 · register with the lab Control Panel
     runs-on: windows-2022
     timeout-minutes: 30
+    env: &legacy-release
+      STABLE: '1.1.4'
+      # Pinned from docs/download-catalog.json at abc7456.
+      INSTALLER_SHA256: d1c1144d2c38c9d5d8fb305dcffcf72159db1d71eaaddaf99a55b81f6c02399d
     steps:
       - uses: actions/checkout@v6
         with:
@@ -164,14 +168,19 @@ jobs:
         with:
           name: lab-control-panel
           path: panel
-      - name: Verify the panel and pin the official x86 installer
+      - name: Verify the panel
         shell: bash
         run: |
           (cd panel && sha256sum --strict -c SHA256SUMS.txt && test "$(cat COMMIT.txt)" = "$SOURCE_SHA")
-          # Pinned from docs/download-catalog.json at abc7456.
-          curl --proto '=https' --proto-redir '=https' -fsSL --retry 3 -o legacy.exe \
-            https://github.com/openpass1/custos/releases/download/client-legacy-v1.1.4/CUSTOS-Legacy-Setup-1.1.4.exe
-          echo 'd1c1144d2c38c9d5d8fb305dcffcf72159db1d71eaaddaf99a55b81f6c02399d  legacy.exe' | sha256sum --strict -c
+      - &legacy-installer
+        name: Download and verify the pinned official x86 installer
+        shell: bash
+        run: |
+          mkdir packages
+          installer="CUSTOS-Legacy-Setup-$STABLE.exe"
+          curl --proto '=https' --proto-redir '=https' -fsSL --retry 3 -o "packages/$installer" \
+            "https://github.com/openpass1/custos/releases/download/client-legacy-v$STABLE/$installer"
+          echo "$INSTALLER_SHA256  packages/$installer" | sha256sum --strict -c
       - name: Build and install the panel on loopback and connect the Legacy service
         shell: pwsh
         run: |
@@ -182,7 +191,7 @@ jobs:
             if ($result.ExitCode -ne 0) { throw "Setup failed for $file with code $($result.ExitCode)." }
           }
           if (Get-Service CustosService -ErrorAction SilentlyContinue) { throw 'Expected a clean Windows runner.' }
-          Install-LabPackage "$PWD/legacy.exe"
+          Install-LabPackage "$PWD/packages/CUSTOS-Legacy-Setup-$env:STABLE.exe"
           (Get-Service CustosService).WaitForStatus('Running', [TimeSpan]::FromSeconds(60))
           $service = [IO.File]::ReadAllBytes("${env:ProgramFiles(x86)}/CUSTOS/CustosService.exe")
           if ([BitConverter]::ToUInt16($service, [BitConverter]::ToInt32($service, 0x3C) + 4) -ne 0x014C) {
@@ -202,6 +211,35 @@ jobs:
           @{server_url=$url; registration_code=$code} | ConvertTo-Json | Set-Content "$env:ProgramData/CUSTOS/config/server-setup.json"
           Start-Service CustosService
           & "$panel/php/php.exe" .github/scripts/lab-windows-legacy.php "$panel/site"
+
+  windows-legacy-upgrade:
+    name: Windows Legacy x86 · upgrade 1.1.4 and restore an encrypted ZIP
+    runs-on: windows-latest
+    timeout-minutes: 30
+    env: *legacy-release
+    steps:
+      - *checkout
+      - *dotnet
+      - *legacy-installer
+      - name: Build the Legacy installer and update ZIP
+        shell: powershell
+        working-directory: client
+        run: |
+          if (!(Test-Path "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe")) {
+            choco install innosetup --yes --no-progress
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          }
+          .\build.ps1 -Configuration Release -Legacy -Version $env:VERSION
+      - name: Verify the x86 package and recover the original ZIP through the upgraded service
+        shell: pwsh
+        timeout-minutes: 10
+        run: |
+          if ((git rev-parse HEAD) -ne $env:SOURCE_SHA) { throw 'Wrong source commit.' }
+          python client/tests/check-update-package.py legacy $env:VERSION "client/artifacts-legacy/update/custos-legacy-$env:VERSION.zip"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Copy-Item -LiteralPath "client/artifacts-legacy/installer/CUSTOS-Legacy-Setup-$env:VERSION.exe" -Destination packages
+          . ./.github/scripts/lab-windows-upgrade.ps1
+          Test-WindowsUpgrade -Legacy
 
   macos:
     runs-on: macos-15
