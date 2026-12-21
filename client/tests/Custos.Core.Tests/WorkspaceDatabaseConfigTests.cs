@@ -222,6 +222,20 @@ public sealed class WorkspaceDatabaseConfigTests : IDisposable
         Assert.Throws<ConfigException>(() => _store.UpsertFromServer(view, 1, [], Now));
     }
 
+    [Theory]
+    [InlineData("00:00", true)]
+    [InlineData("23:00", true)]
+    [InlineData("23:59", false)]
+    [InlineData("24:00", false)]
+    [InlineData("7:00", false)]
+    [InlineData(" 7:00", false)]
+    public void The_database_policy_checks_the_hour_before_the_general_task_validator(string time, bool valid)
+    {
+        var task = Plan();
+        task.Schedule.Times = [time];
+        Assert.Equal(valid, WorkspaceDatabasePolicy.IsTask(task));
+    }
+
     [Fact]
     public void The_panel_can_request_only_a_manual_run_or_a_single_daily_hour_without_catch_up()
     {

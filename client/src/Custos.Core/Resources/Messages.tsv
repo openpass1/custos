@@ -160,7 +160,9 @@ ConfigBadRetentionDays	Logs can be kept from {0} to {1} days.	Журналы м�
 ConfigBadHistoryDays	The run history can be kept from {0} to {1} days.	Историю запусков можно хранить от {0} до {1} дней.
 ConfigCredentialInUse	The account {0} is used by the tasks: {1}.	Учётная запись {0} используется в заданиях: {1}.
 ConfigCredentialMissing	The task refers to an account that is not stored (id {0}).	Задание ссылается на несохранённую учётную запись (id {0}).
-CredentialUnreadable	The password of {0} cannot be read on this computer. Enter it again.	Пароль учётной записи {0} не читается на этом компьютере. Введите его заново.
+CredentialUnreadable	This computer cannot read the password for {0}. Check access to the original key store before changing the password.	Этот компьютер не может прочитать пароль учётной записи «{0}». Прежде чем менять пароль, проверьте доступ к исходному хранилищу ключей.
+CredentialNotSaved	CUSTOS could not protect the new secret. Nothing was saved. Check access to the original key store.	CUSTOS не удалось защитить новый секрет. Изменения не сохранены. Проверьте доступ к исходному хранилищу ключей.
+CredentialFileUnavailable	CUSTOS cannot read the accounts in credentials.json. Changes to accounts are blocked. Restore access to the file and restart the service.	CUSTOS не удалось прочитать учётные записи из credentials.json. Изменение учётных записей заблокировано. Восстановите доступ к файлу и перезапустите службу.
 ConfigNameRequired	Enter the task name.	Введите название задания.
 ConfigNameTooLong	The task name may have at most {0} characters.	Название задания — не длиннее {0} символов.
 ConfigBadTime	«{0}» is not a time. Use HH:MM, for example 21:30.	«{0}» — не время. Пишите ЧЧ:ММ, например 21:30.
@@ -241,6 +243,7 @@ DescKeepAgeFew	Backups older than {0} days are deleted; a full backup stays whil
 DescKeepAgeMany	Backups older than {0} days are deleted; a full backup stays while newer backups need it.	Копии старше {0} дней удаляются; полная копия остаётся, пока она нужна более новым.
 DescKeepGfs	Kept: the last backup of each of the last days ({0}) and the last full backup of each of the last weeks ({1}) and months ({2}).	Хранится последняя копия каждого из последних дней ({0}) и последняя полная копия каждой из последних недель ({1}) и месяцев ({2}).
 DescMirrorExact	Files deleted in the sources are deleted from the mirror too.	Файлы, удалённые в источниках, удаляются и из зеркала.
+DescMirrorSafeAll	Replaced and deleted files are kept indefinitely in _custos_deleted.	Заменённые и удалённые файлы хранятся в папке _custos_deleted бессрочно.
 DescMirrorSafeOne	Replaced and deleted files are moved to the folder _custos_deleted and kept for {0} day.	Заменённые и удалённые файлы переносятся в папку _custos_deleted и хранятся {0} день.
 DescMirrorSafeFew	Replaced and deleted files are moved to the folder _custos_deleted and kept for {0} days.	Заменённые и удалённые файлы переносятся в папку _custos_deleted и хранятся {0} дня.
 DescMirrorSafeMany	Replaced and deleted files are moved to the folder _custos_deleted and kept for {0} days.	Заменённые и удалённые файлы переносятся в папку _custos_deleted и хранятся {0} дней.
@@ -250,6 +253,7 @@ DatabaseRecreated	The database of the service was damaged and has been started a
 NotAllowed	Only administrators of this computer may change tasks and settings.	Менять задания и настройки могут только администраторы этого компьютера.
 PasswordRequired	The program password is set: type it to change tasks and settings or to restore.	Задан пароль программы: введите его, чтобы менять задания и настройки или восстанавливать копии.
 PasswordWrong	Wrong program password.	Неверный пароль программы.
+PasswordChanged	The program password changed in another session. Check the current settings and try again.	Пароль программы изменился в другом сеансе. Проверьте текущие настройки и повторите попытку.
 PasswordTooShort	The program password must be at least {0} characters long.	Пароль программы должен быть не короче {0} знаков.
 PasswordTooLong	The program password must be at most {0} characters long.	Пароль программы должен быть не длиннее {0} знаков.
 PasswordSetBy	Program password set ({0}).	Пароль программы задан ({0}).
@@ -427,6 +431,7 @@ SnapshotReviewRequired	The source has changed substantially. Review and approve 
 SnapshotReviewChanged	The previous approval is no longer valid. Review the current changes on the receiving computer.	Подтверждение устарело или уже использовано. Сверьте текущие изменения на принимающей машине.
 SnapshotReplayFailed	Cannot verify the stored snapshot data. Check the backup and the isolated archive reader.	Не удалось проверить сохранённые данные снимка. Проверьте целостность копии и доступность изолированного обработчика.
 SnapshotHistory	Cannot verify the previous snapshot backup. Check that the last set is available.	Не удалось проверить предыдущую копию со снимка. Проверьте доступность последней копии.
+SnapshotMissingReceipt	The destination contains a backup with no confirmed run in local history. Keep it and check the agent history and the first run log.	В назначении есть копия без подтверждённого запуска в локальной истории. Сохраните копию и проверьте историю агента и журнал первого запуска.
 SnapshotConnect	Could not connect to Helper. Check the SSH connection and key permissions.	Не удалось подключиться к Helper. Проверьте соединение SSH и разрешение для ключа.
 SnapshotHostKey	The SSH host key differs from the approved key. The snapshot was not requested.	Ключ SSH сервера отличается от подтверждённого. Запрос снимка не отправлен.
 SnapshotRequired	This task requires a separate approval for an SSH snapshot. Check the task, key and permissions.	Для задания требуется отдельное разрешение на снимок по SSH. Проверьте задание, ключ и права доступа.
@@ -462,7 +467,9 @@ SnapshotUnconfirmed	SSH transfer ended without confirmation. Snapshot cleanup is
 SnapshotDeadline	The receiving client timed out. Snapshot cleanup is unknown.	Истекло время ожидания на клиенте. Неизвестно, освобождён ли снимок на сервере.
 SnapshotLimit	The data exceeded the limit approved on the receiving computer.	Объём данных превысил лимит, заданный на принимающей машине.
 SnapshotInvalid	The client could not verify the snapshot data or the final receipt. No new backup was accepted.	Клиент не смог проверить данные снимка или итоговое подтверждение. Новая копия отклонена.
-SnapshotReadmeRoots	Folders on the source server	Папки на сервере-источнике
+SnapshotReadmeRoots	Source folders and archives written during this restore	Исходные папки и архивы, записанные при этом восстановлении
+RestoreInvalidPolicy	Choose how to handle existing files before restoring.	Выберите, как поступить с существующими файлами при восстановлении.
+RestorePartialTar	Some archive members could not be restored. Do not rely on these archives as complete copies. Check the log and retry in an empty folder.	Часть файлов не удалось восстановить. Архивы могут быть неполными. Проверьте журнал и повторите восстановление в пустую папку.
 SnapshotReadmeMasks	Excluded paths and patterns	Исключённые пути и маски
 SnapshotReadmeSql	SQL files contain data and executable statements. Inspect them before importing into an isolated test instance. Accounts and global privileges are not included.	Файлы SQL содержат данные и исполняемые команды. Проверьте их перед импортом в изолированный тестовый экземпляр. Учётные записи и глобальные права не выгружались.
 SnapshotReadme	Files are relative to the source mount {0}. Inspect the archive in an empty, isolated folder before restoring. This file snapshot does not confirm application or database consistency.	Пути в архиве указаны относительно точки монтирования {0}. Перед восстановлением проверьте архив в отдельной пустой папке. Снимок файлов не гарантирует согласованность приложений и баз данных.
@@ -522,13 +529,14 @@ RestoreRemoteTarWritten	Written {0}: {1} entries ({2})	Записан {0}: за�
 RestoreRemoteReadme	How to put the files and the databases back on a server: {0}	Как вернуть файлы и базы на сервер: {0}
 RemoteRestoreCut	the tar of the set breaks off in this file	tar набора обрывается на этом файле
 RemoteReadmeTitle	Copy of the Linux server {0}, set «{1}» ({2})	Копия Linux-сервера {0}, набор «{1}» ({2})
-RemoteReadmeIntro	CUSTOS does not put anything back on a server by itself. Copy this folder to the server (for example with WinSCP),\nlog on as root (sudo -i), go into the folder (cd) and run the commands you need from below.	CUSTOS сам ничего не возвращает на сервер. Скопируйте эту папку на сервер (например, WinSCP),\nвойдите как root (sudo -i), перейдите в папку (cd) и выполните нужные команды ниже.
+RemoteReadmeIntro	CUSTOS does not restore anything on the server automatically. Copy this folder to a private location on the server,\nchange to that directory and review each command. Use elevated privileges only where required.	CUSTOS не возвращает данные на сервер автоматически. Скопируйте эту папку в закрытый каталог на сервере,\nперейдите в него и проверьте каждую команду. Повышайте права только там, где это необходимо.
 RemoteReadmeFiles	Files: a tar for each folder taken from the server, with the newest version of every file on the date of the set.	Файлы: по tar на каждую папку, забранную с сервера, с последней версией каждого файла на дату набора.
 RemoteReadmeOther	Other files	Прочие файлы
 RemoteReadmeEtc	Settings from /etc: do not unpack them over a working server, that replaces its own settings.\nUnpack them into a separate folder and take what you need from there:	Настройки из /etc: не распаковывайте их поверх рабочего сервера, это затрёт его собственные настройки.\nРаспакуйте в отдельную папку и берите оттуда нужное:
 RemoteReadmeWholeEtc	This is the whole /etc: over a server it would also replace the network settings, fstab, the users with their\npasswords and the SSH keys of the server. Unpack it only into a separate folder and take what you need from there:	Это весь /etc: поверх сервера он заменит ещё и сеть, fstab, пользователей с паролями и ключи SSH сервера.\nРаспаковывайте его только в отдельную папку и берите оттуда нужное:
 RemoteReadmeTarNotes	Run tar as root: then it gives the files their owners and rights back. Owners are matched by name; a user that\nis missing on the new server gets the number of the old one. To see what a tar holds: tar -tvf <file>	Запускайте tar от root: тогда он вернёт файлам владельцев и права. Владельцы ищутся по имени; пользователь,\nкоторого нет на новом сервере, получит номер со старого. Посмотреть, что внутри tar: tar -tvf <файл>
-RemoteReadmeDatabases	Databases (on the server as root; the database server must be running):	Базы данных (на сервере от root; сервер баз данных должен быть запущен):
+RemoteReadmeDatabases	Databases · use an isolated database server and an account with the required privileges	Базы данных · используйте отдельный экземпляр СУБД и учётную запись с нужными правами
+RemoteReadmeAccounts	{0} is for review only. It can contain password hashes and grants for the entire server. Do not execute it in full. Create only the required roles and owners before importing. Then restore the selected grants and test access as the application.	{0} — только для сверки. Файл может содержать хеши паролей и права всего сервера. Не исполняйте его целиком. До импорта создайте только нужные роли и владельцев. Затем восстановите выбранные права и проверьте доступ от имени приложения.
 
 # Settings of tasks with a Linux server (CUSTOS-remote-pull.md 4.1)
 ConfigSshKeyOnlyMade	An SSH key is made by the agent itself and cannot be entered or replaced.	Ключ SSH создаёт сам агент, его нельзя ввести или заменить.
@@ -557,7 +565,7 @@ MonitorCheckSignature	the answer is not signed by the key it carries	ответ 
 MonitorCheckFingerprint	the key of the server has the fingerprint {0}, not the one in the code	у ключа сервера отпечаток {0}, а не тот, что в коде
 MonitorCheckPinned	the server has another key than at the first registration. If the server was set up anew, reset the binding to the server in the settings	у сервера другой ключ, чем при первой регистрации. Если сервер установлен заново, сбросьте привязку к серверу в настройках
 MonitorRegistrationRefused	Registration refused: {0}.	Регистрация отклонена: {0}.
-MonitorKeyUnreadable	The key of the agent cannot be read ({0}); a new one was made, the old file is kept as {1}. The computer registers on the server again with the stored code.	Ключ агента не читается ({0}); создан новый, старый файл сохранён как {1}. Компьютер заново зарегистрируется на сервере по сохранённому коду.
+MonitorKeyUnreadable	CUSTOS cannot load {0}. The agent has paused its Control Panel connection. Restore access to the original files and key store, then restart the service.	CUSTOS не удалось загрузить {0}. Агент приостановил связь с Панелью управления. Восстановите доступ к исходным файлам и хранилищу ключей, затем перезапустите службу.
 MonitorStepFailed	Connection to the server: internal error ({0}); trying again in a minute.	Связь с сервером: внутренняя ошибка ({0}); новая попытка через минуту.
 MonitorRegistered	Registered on the server {0}: agent {1}, server key {2}.	Компьютер зарегистрирован на сервере {0}: агент {1}, ключ сервера {2}.
 MonitorApproved	The server approved this computer: reports and commands go now.	Сервер подтвердил этот компьютер: отчёты и команды теперь идут.
@@ -719,6 +727,7 @@ ExportNoSecrets	The file has no passwords or keys.	В файле нет паро
 ExportWrongPassword	Wrong export password, or the file was changed.	Неверный пароль экспорта, или файл был изменён.
 ExportPasswordTooShort	The export password must be at least {0} characters long.	Пароль экспорта должен быть не короче {0} символов.
 ExportNoTasks	There are no tasks to export.	Нет заданий для экспорта.
+ExportLocalTasks	The selection has changed or includes tasks that need local setup. Reopen export and select only ordinary tasks and the accounts they use.	Список изменился или содержит задания, требующие местной настройки. Откройте экспорт заново и выберите только обычные задания и связанные с ними учётные записи.
 TasksExportedBy	Tasks exported to a file without passwords: {0} ({1}).	Задания выгружены в файл без паролей: {0} ({1}).
 TasksExportedWithSecretsBy	Tasks exported to a file with passwords and keys, encrypted with the export password: {0} ({1}).	Задания выгружены в файл вместе с паролями и ключами, зашифрованными паролем экспорта: {0} ({1}).
 TasksLoadedBy	Tasks imported from a CUSTOS file: {0} ({1}).	Импортировано заданий из файла CUSTOS: {0} ({1}).

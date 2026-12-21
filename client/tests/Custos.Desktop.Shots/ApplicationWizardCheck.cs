@@ -63,7 +63,8 @@ internal static class ApplicationWizardCheck
         bool valid = roots.HasError && requests.Count == 0;
         roots.Text = "/srv/www/";
         Click(dialog, DesktopStrings.ApplicationFind);
-        valid &= requests.Single() is { Action: "discover", Roots: ["/srv/www"], OperatorId: null };
+        valid &= requests.Single() is { Action: "discover", Roots: ["/srv/www"], OperatorId: null, IncludePresetSchedules: null }
+            && !dialog.Items.OfType<SegmentsItem>().Any();
         var name = dialog.Items.OfType<TextItem>().Single();
         var basis = dialog.Items.OfType<ChoiceItem>().Single(c => c.Label == DesktopStrings.ApplicationTemplate);
         name.Text = new string('Я', 81);
@@ -79,7 +80,7 @@ internal static class ApplicationWizardCheck
             Action = "plan", Kind = site.Kind, Root = site.Root, Name = plan.Name, TemplateId = template.Id, TemplateRevision = template.Revision,
         };
         var save = dialog.GetVisualDescendants().OfType<Button>().Single(b => Equals(b.Content, DesktopStrings.ApplicationSave));
-        create &= !save.IsEnabled && !save.IsDefault && save.Opacity < 1;
+        create &= WarnsBeforeConsent(dialog) && !save.IsEnabled && !save.IsDefault && save.Opacity < 1;
         save.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         Program.Pump();
         create &= requests.Count == 2 && dialog.SavedId is null && dialog.IsVisible;
@@ -99,7 +100,7 @@ internal static class ApplicationWizardCheck
             Sources = [discovery.Sites[1].Root], Destinations = ["/mnt/backup/cloud"], Confirmation = new string('c', 64),
         };
         Click(dialog, DesktopStrings.ApplicationPreview);
-        create &= !dialog.Items.OfType<CheckItem>().Single().On
+        create &= WarnsBeforeConsent(dialog) && !dialog.Items.OfType<CheckItem>().Single().On
             && requests.Last() == new ApplicationWizardRequest
             {
                 Action = "plan", Kind = plan.Kind, Root = plan.Root, Name = plan.Name, TemplateId = other.Id, TemplateRevision = other.Revision,
@@ -119,7 +120,7 @@ internal static class ApplicationWizardCheck
             && dialog.Items.OfType<InfoItem>().Any(item => item.IsVisible && item.Detail == template.Name);
         plan = original with { Changes = ["sources", "database"], PreviousSources = [site.Root, "/srv/media-2025"], PreviousEngine = "mariadb", PreviousDatabase = "shop_2025" };
         Click(dialog, DesktopStrings.ApplicationPreview);
-        bool update = fixedTemplate && requests.Last().TemplateId == template.Id
+        bool update = fixedTemplate && WarnsBeforeConsent(dialog) && requests.Last().TemplateId == template.Id
             && requests.Last().ReplaceId == task.Id && requests.Last().ReplaceRevision == task.Revision
             && dialog.Items.OfType<InfoItem>().Any(item => item.Title == Strings.CardSources && item.Detail == string.Join(Environment.NewLine,
                 site.Root, Strings.Format(DesktopStrings.ApplicationAdded, "/srv/shop-media"), Strings.Format(DesktopStrings.ApplicationRemoved, "/srv/media-2025")))
@@ -141,7 +142,9 @@ internal static class ApplicationWizardCheck
         Click(dialog, DesktopStrings.ApplicationFind);
         plan = plan with { Changes = ["missing"], Sources = [], Database = null, Engine = null, Confirmation = null, Blocked = "unavailable" };
         Click(dialog, DesktopStrings.ApplicationPreview);
-        bool blocked = !dialog.Items.OfType<CheckItem>().Any() && dialog.Items.OfType<NoteItem>().Any(n => n.Text == DesktopStrings.ApplicationUnavailable);
+        bool blocked = !dialog.Items.OfType<CheckItem>().Any()
+            && dialog.Items.OfType<NoteItem>().Any(n => n.Text == DesktopStrings.ApplicationUnavailable)
+            && dialog.Items.OfType<NoteItem>().All(n => n.Text != DesktopStrings.ApplicationLogicalWarning);
         Click(dialog, DesktopStrings.ApplicationBack);
         plan = plan with { Sources = [site.Root], Changes = ["unchanged"], Blocked = null };
         Click(dialog, DesktopStrings.ApplicationPreview);
@@ -158,13 +161,13 @@ internal static class ApplicationWizardCheck
         };
         using var monitor = new ServiceMonitor();
         ApplicationPresetRequest? added = null;
-        var preset = template with { Revision = 1 };
+        var preset = template with { Revision = 1, CanSchedulePreset = true };
         dialog = new ApplicationWizardDialog(null, Send, presetContext: new EditorContext(monitor), addPreset: request =>
         {
             added = request;
             return Task.FromResult(new ApplicationPresetResult(true) { Presets = [preset] });
-        });
-        discovery = discovery with { Templates = [other, preset], Sites = [site], Tasks = [] };
+        }, presetSchedules: true);
+        discovery = discovery with { Templates = [other, preset], Sites = [site, site with { Kind = "nextcloud" }], Tasks = [] };
         dialog.Show();
         Program.Pump();
         dialog.Items.OfType<ButtonItem>().Single().Press();
@@ -182,11 +185,57 @@ internal static class ApplicationWizardCheck
         setup &= added is { Action: "add", Spec: { Database: "shop", Port: 3411, Host: "127.0.0.1",
             Folders: ["/srv/backup/one", "/srv/backup/two"], AccountId: null } };
         Click(dialog, DesktopStrings.ApplicationFind);
-        setup &= dialog.Items.OfType<ChoiceItem>().Single(c => c.Label == DesktopStrings.ApplicationTemplate).Selected == 2;
+        var selectedTemplate = dialog.Items.OfType<ChoiceItem>().Single(c => c.Label == DesktopStrings.ApplicationTemplate);
+        setup &= selectedTemplate.Selected == 2 && requests.Last().IncludePresetSchedules == true;
+        var schedule = dialog.Items.OfType<SegmentsItem>().Single();
+        var time = dialog.Items.OfType<TextItem>().Single(t => t.Label != Strings.EditorName);
+        bool daily = schedule.IsVisible && schedule.Selected == 0 && !time.IsVisible;
+        schedule.Selected = 1;
+        time.Text = "04:15";
+        selectedTemplate.Selected = 1;
+        daily &= !schedule.IsVisible && !time.IsVisible;
+        selectedTemplate.Selected = 2;
+        var chosenSite = dialog.Items.OfType<ChoiceItem>().Single(c => c.Label == DesktopStrings.ApplicationSite);
+        chosenSite.Selected = 1;
+        daily &= !schedule.IsVisible && !time.IsVisible;
+        chosenSite.Selected = 0;
+        daily &= schedule.IsVisible && schedule.Selected == 0 && !time.IsVisible;
+        var title = dialog.Items.OfType<TextItem>().Single(t => t.Label == Strings.EditorName).Text;
+        plan = original with { Name = title, PresetSchedule = "manual", Schedule = "manual" };
+        Click(dialog, DesktopStrings.ApplicationPreview);
+        daily &= requests.Last().PresetSchedule == "manual" && dialog.Items.OfType<InfoItem>().Any(i => i.Detail == Strings.ScheduleManual);
+        Click(dialog, DesktopStrings.ApplicationBack);
+        schedule.Selected = 1;
+        time.Text = "25:30";
+        int before = requests.Count;
+        Click(dialog, DesktopStrings.ApplicationPreview);
+        daily &= time.IsVisible && time.HasError && requests.Count == before;
+        time.Text = "3:27";
+        Click(dialog, DesktopStrings.ApplicationPreview);
+        // A service silently discarding the slot must never offer a confirmation.
+        daily &= requests.Last().PresetSchedule == "03:27" && !dialog.Items.OfType<CheckItem>().Any();
+        plan = plan with { PresetSchedule = "03:27", Schedule = "scheduled" };
+        Click(dialog, DesktopStrings.ApplicationPreview);
+        daily &= dialog.Items.OfType<InfoItem>().Any(i => i.Detail?.Contains("03:27", StringComparison.Ordinal) == true);
+        dialog.Items.OfType<CheckItem>().Single().On = true;
+        Click(dialog, DesktopStrings.ApplicationSave);
+        daily &= !dialog.IsVisible && requests.Last() == new ApplicationWizardRequest { Action = "save", Confirmation = plan.Confirmation };
+
+        discovery = discovery with { Tasks = [task with { PresetSchedule = "03:27" }] };
+        dialog = new ApplicationWizardDialog(task.Id, Send, presetSchedules: true);
+        dialog.Show();
+        Program.Pump();
+        Click(dialog, DesktopStrings.ApplicationFind);
+        daily &= dialog.Items.OfType<SegmentsItem>().Single() is { IsVisible: true, Selected: 1 }
+            && dialog.Items.OfType<TextItem>().Any(t => t.IsVisible && t.Text == "03:27");
         dialog.Close();
-        Console.WriteLine($"Application wizard: inputs={valid}, create and confirm only once={create}, comparison and expiry={update}, refused or incomplete={blocked}, first preset={setup}.");
-        return valid && create && update && blocked && setup;
+        Console.WriteLine($"Application wizard: inputs={valid}, create and confirm only once={create}, comparison and expiry={update}, refused or incomplete={blocked}, first preset={setup}, schedule={daily}.");
+        return valid && create && update && blocked && setup && daily;
     }
+
+    private static bool WarnsBeforeConsent(ApplicationWizardDialog dialog) =>
+        dialog.Items.TakeWhile(item => item is not CheckItem).OfType<NoteItem>()
+            .Any(note => note.IsVisible && note.Text == DesktopStrings.ApplicationLogicalWarning);
 
     private static void Click(Window window, string label)
     {

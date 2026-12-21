@@ -108,7 +108,8 @@ internal sealed class ServiceMonitor : IDisposable
         TParams parameters,
         JsonTypeInfo<TParams> parametersType,
         JsonTypeInfo<TResult> resultType,
-        TimeSpan? timeout = null)
+        TimeSpan? timeout = null,
+        bool retryAfterUnlock = true)
     {
         try
         {
@@ -117,7 +118,7 @@ internal sealed class ServiceMonitor : IDisposable
         catch (PasswordRequiredException)
         {
             // A program password is set and was not typed yet, or too long ago (section 4): ask once, then try again.
-            if (AskPassword is { } ask && await ask())
+            if (retryAfterUnlock && AskPassword is { } ask && await ask())
             {
                 try
                 {

@@ -8,6 +8,93 @@ static partial class DesktopStrings
     /// <summary>Tasks</summary>
     public static string Tasks => Get(nameof(Tasks));
 
+    /// <summary>Disks and snapshots</summary>
+    public static string StorageTitle => Get(nameof(StorageTitle));
+
+    /// <summary>The service estimates snapshot availability from metadata. It does not create a snapshot or connect to a da...</summary>
+    public static string StorageScope => Get(nameof(StorageScope));
+
+    /// <summary>Paths · one per line</summary>
+    public static string StoragePaths => Get(nameof(StoragePaths));
+
+    /// <summary>Leave empty for an overview of local mounts</summary>
+    public static string StoragePlaceholder => Get(nameof(StoragePlaceholder));
+
+    /// <summary>Enter up to {0} absolute Linux paths without control characters or “.” and “..” segments.</summary>
+    public static string StorageInvalid => Get(nameof(StorageInvalid));
+
+    /// <summary>Check disks</summary>
+    public static string StorageCheck => Get(nameof(StorageCheck));
+
+    /// <summary>Snapshot estimates · {0}</summary>
+    public static string StorageResult => Get(nameof(StorageResult));
+
+    /// <summary>The service returned an incompatible report. Check the installed agent version.</summary>
+    public static string StorageInvalidReply => Get(nameof(StorageInvalidReply));
+
+    /// <summary>Could not reliably identify the mounts. Retry after checking the mount configuration.</summary>
+    public static string StorageUnknown => Get(nameof(StorageUnknown));
+
+    /// <summary>No matching mounts found.</summary>
+    public static string StorageNoVolumes => Get(nameof(StorageNoVolumes));
+
+    /// <summary>Show more mounts ({0} remaining)</summary>
+    public static string StorageMore => Get(nameof(StorageMore));
+
+    /// <summary>Path not found</summary>
+    public static string StorageMissing => Get(nameof(StorageMissing));
+
+    /// <summary>Could not resolve the path</summary>
+    public static string StorageInaccessible => Get(nameof(StorageInaccessible));
+
+    /// <summary>Link cycle or too many symbolic links</summary>
+    public static string StorageLinkLimit => Get(nameof(StorageLinkLimit));
+
+    /// <summary>System or remote filesystem</summary>
+    public static string StorageRemote => Get(nameof(StorageRemote));
+
+    /// <summary>Estimated space for changes · {0}</summary>
+    public static string StorageBudget => Get(nameof(StorageBudget));
+
+    /// <summary>Volume group free space · {0}</summary>
+    public static string StorageAvailable => Get(nameof(StorageAvailable));
+
+    /// <summary>Snapshot looks possible based on metadata</summary>
+    public static string StorageEligible => Get(nameof(StorageEligible));
+
+    /// <summary>Little space for changes. Check the expected write volume during backup.</summary>
+    public static string StorageLow => Get(nameof(StorageLow));
+
+    /// <summary>Not enough space in the volume group for a snapshot</summary>
+    public static string StorageBlocked => Get(nameof(StorageBlocked));
+
+    /// <summary>A required snapshot tool is missing</summary>
+    public static string StorageTools => Get(nameof(StorageTools));
+
+    /// <summary>No supported local snapshot method</summary>
+    public static string StoragePlain => Get(nameof(StoragePlain));
+
+    /// <summary>The source is already a snapshot</summary>
+    public static string StorageSource => Get(nameof(StorageSource));
+
+    /// <summary>Check which subvolumes the snapshot will cover</summary>
+    public static string StorageBtrfs => Get(nameof(StorageBtrfs));
+
+    /// <summary>Check pool health and quotas</summary>
+    public static string StorageZfs => Get(nameof(StorageZfs));
+
+    /// <summary>Only a subtree of the ZFS dataset is mounted</summary>
+    public static string StorageBind => Get(nameof(StorageBind));
+
+    /// <summary>Could not verify the logical volume settings</summary>
+    public static string StorageLvm => Get(nameof(StorageLvm));
+
+    /// <summary>Check data and metadata space in the thin pool</summary>
+    public static string StorageThin => Get(nameof(StorageThin));
+
+    /// <summary>Snapshot availability is unknown</summary>
+    public static string StorageUncertain => Get(nameof(StorageUncertain));
+
     /// <summary>Application profile · {0}</summary>
     public static string ApplicationProfile => Get(nameof(ApplicationProfile));
 
@@ -31,6 +118,279 @@ static partial class DesktopStrings
 
     /// <summary>Change server…</summary>
     public static string MonitorChangeServer => Get(nameof(MonitorChangeServer));
+
+    /// <summary>Control Panel permissions</summary>
+    public static string WorkspacePermissions => Get(nameof(WorkspacePermissions));
+
+    /// <summary>Application profiles</summary>
+    public static string ProfilesTitle => Get(nameof(ProfilesTitle));
+
+    /// <summary>Open a signed JSON package to check its signature and review the backup steps on this computer. The service...</summary>
+    public static string ProfilesIntro => Get(nameof(ProfilesIntro));
+
+    /// <summary>Open package…</summary>
+    public static string ProfilesOpen => Get(nameof(ProfilesOpen));
+
+    /// <summary>Installed revisions</summary>
+    public static string ProfilesHistory => Get(nameof(ProfilesHistory));
+
+    /// <summary>To view installed revisions or install a profile, connect to the Linux service as a local administrator and...</summary>
+    public static string ProfilesAdmin => Get(nameof(ProfilesAdmin));
+
+    /// <summary>Signature valid. The publisher’s key still needs independent verification.</summary>
+    public static string ProfilesVerified => Get(nameof(ProfilesVerified));
+
+    /// <summary>{0} · revision {1}</summary>
+    public static string ProfilesIdentity => Get(nameof(ProfilesIdentity));
+
+    /// <summary>Publisher key fingerprint (SHA-256)</summary>
+    public static string ProfilesPublisher => Get(nameof(ProfilesPublisher));
+
+    /// <summary>Profile name</summary>
+    public static string ProfilesName => Get(nameof(ProfilesName));
+
+    /// <summary>Revision</summary>
+    public static string ProfilesRevision => Get(nameof(ProfilesRevision));
+
+    /// <summary>Configuration file</summary>
+    public static string ProfilesConfig => Get(nameof(ProfilesConfig));
+
+    /// <summary>Database fields</summary>
+    public static string ProfilesKeys => Get(nameof(ProfilesKeys));
+
+    /// <summary>Operations and paths</summary>
+    public static string ProfilesSteps => Get(nameof(ProfilesSteps));
+
+    /// <summary>Publisher’s restore notes · Russian</summary>
+    public static string ProfilesRestoreRu => Get(nameof(ProfilesRestoreRu));
+
+    /// <summary>Publisher’s restore notes · English</summary>
+    public static string ProfilesRestoreEn => Get(nameof(ProfilesRestoreEn));
+
+    /// <summary>Obtain the key fingerprint from the publisher through an independent channel. Enter it below to compare thi...</summary>
+    public static string ProfilesIndependent => Get(nameof(ProfilesIndependent));
+
+    /// <summary>Expected fingerprint</summary>
+    public static string ProfilesKey => Get(nameof(ProfilesKey));
+
+    /// <summary>64 hexadecimal digits</summary>
+    public static string ProfilesKeyHint => Get(nameof(ProfilesKeyHint));
+
+    /// <summary>This fingerprint does not match the signing key.</summary>
+    public static string ProfilesKeyMismatch => Get(nameof(ProfilesKeyMismatch));
+
+    /// <summary>Compare</summary>
+    public static string ProfilesCompare => Get(nameof(ProfilesCompare));
+
+    /// <summary>Review installation</summary>
+    public static string ProfilesReview => Get(nameof(ProfilesReview));
+
+    /// <summary>This will be the first revision installed for this profile.</summary>
+    public static string ProfilesFirst => Get(nameof(ProfilesFirst));
+
+    /// <summary>Check the changes. Each changed field shows its installed value and its new value.</summary>
+    public static string ProfilesUpdate => Get(nameof(ProfilesUpdate));
+
+    /// <summary>Installed</summary>
+    public static string ProfilesBefore => Get(nameof(ProfilesBefore));
+
+    /// <summary>New</summary>
+    public static string ProfilesAfter => Get(nameof(ProfilesAfter));
+
+    /// <summary>Existing tasks keep their approved revision. To change it, review and approve a new application plan.</summary>
+    public static string ProfilesTasks => Get(nameof(ProfilesTasks));
+
+    /// <summary>I trust this key and have reviewed the profile</summary>
+    public static string ProfilesConsent => Get(nameof(ProfilesConsent));
+
+    /// <summary>Install</summary>
+    public static string ProfilesInstall => Get(nameof(ProfilesInstall));
+
+    /// <summary>Profile installed. Existing tasks are unchanged.</summary>
+    public static string ProfilesInstalled => Get(nameof(ProfilesInstalled));
+
+    /// <summary>This profile revision is already installed.</summary>
+    public static string ProfilesUnchanged => Get(nameof(ProfilesUnchanged));
+
+    /// <summary>View description</summary>
+    public static string ProfilesView => Get(nameof(ProfilesView));
+
+    /// <summary>No additional profiles are installed.</summary>
+    public static string ProfilesEmpty => Get(nameof(ProfilesEmpty));
+
+    /// <summary>Open a readable local file. Links and devices are not allowed.</summary>
+    public static string ProfilesReadError => Get(nameof(ProfilesReadError));
+
+    /// <summary>The package exceeds 96 KiB or the profile exceeds its size limit.</summary>
+    public static string ProfilesTooLarge => Get(nameof(ProfilesTooLarge));
+
+    /// <summary>The package or profile is invalid. Check the original file.</summary>
+    public static string ProfilesBadFile => Get(nameof(ProfilesBadFile));
+
+    /// <summary>Invalid signature. Obtain the original package from the publisher.</summary>
+    public static string ProfilesBadSignature => Get(nameof(ProfilesBadSignature));
+
+    /// <summary>This profile uses a reserved ID or unsupported operations.</summary>
+    public static string ProfilesUnsupported => Get(nameof(ProfilesUnsupported));
+
+    /// <summary>The service requires a newer revision of this profile.</summary>
+    public static string ProfilesRevisionConflict => Get(nameof(ProfilesRevisionConflict));
+
+    /// <summary>The key does not match the expected or installed publisher key.</summary>
+    public static string ProfilesWrongPublisher => Get(nameof(ProfilesWrongPublisher));
+
+    /// <summary>The installed revision changed. Check the list and compare again.</summary>
+    public static string ProfilesStale => Get(nameof(ProfilesStale));
+
+    /// <summary>The local profile store has reached its limit.</summary>
+    public static string ProfilesLimit => Get(nameof(ProfilesLimit));
+
+    /// <summary>The service could not open or verify the local profile store.</summary>
+    public static string ProfilesStorage => Get(nameof(ProfilesStorage));
+
+    /// <summary>The service response does not match the requested profile.</summary>
+    public static string ProfilesBadResponse => Get(nameof(ProfilesBadResponse));
+
+    /// <summary>Check your administrator rights and service connection, then reopen this window.</summary>
+    public static string ProfilesUnavailable => Get(nameof(ProfilesUnavailable));
+
+    /// <summary>Installation could not be confirmed. Check installed revisions before retrying.</summary>
+    public static string ProfilesUnverified => Get(nameof(ProfilesUnverified));
+
+    /// <summary>In the CUSTOS Control Panel, go to Connect → Desktop client and copy the connection line. It includes the a...</summary>
+    public static string WorkspaceConnectionHelp => Get(nameof(WorkspaceConnectionHelp));
+
+    /// <summary>Update the Linux service before changing Control Panel permissions.</summary>
+    public static string WorkspaceUnsupported => Get(nameof(WorkspaceUnsupported));
+
+    /// <summary>No workspace permissions have been granted on this machine.</summary>
+    public static string WorkspaceNoAccess => Get(nameof(WorkspaceNoAccess));
+
+    /// <summary>Workspace permissions revoked on this machine.</summary>
+    public static string WorkspaceOff => Get(nameof(WorkspaceOff));
+
+    /// <summary>Permissions suspended. Turning remote editing back on will not restore them.</summary>
+    public static string WorkspaceSuspended => Get(nameof(WorkspaceSuspended));
+
+    /// <summary>Permissions saved on this machine — {0}.</summary>
+    public static string WorkspaceCurrent => Get(nameof(WorkspaceCurrent));
+
+    /// <summary>Browse folders and test writes</summary>
+    public static string WorkspaceFolders => Get(nameof(WorkspaceFolders));
+
+    /// <summary>SSH sources with Helper 2</summary>
+    public static string WorkspaceHelper => Get(nameof(WorkspaceHelper));
+
+    /// <summary>Database tasks</summary>
+    public static string WorkspaceDatabase => Get(nameof(WorkspaceDatabase));
+
+    /// <summary>Cloud accounts and storage</summary>
+    public static string WorkspaceCloud => Get(nameof(WorkspaceCloud));
+
+    /// <summary>Application backup plans</summary>
+    public static string WorkspaceApplications => Get(nameof(WorkspaceApplications));
+
+    /// <summary>SFTP destinations of selected tasks</summary>
+    public static string WorkspaceSftp => Get(nameof(WorkspaceSftp));
+
+    /// <summary>Revoke all permissions</summary>
+    public static string WorkspaceRevoke => Get(nameof(WorkspaceRevoke));
+
+    /// <summary>The binding stays in place. To return to ordinary management, enable “Allow the server to change tasks”, wa...</summary>
+    public static string WorkspaceRestoreControl => Get(nameof(WorkspaceRestoreControl));
+
+    /// <summary>Permissions revoked on this machine. The service reports the revocation to the Control Panel only while rem...</summary>
+    public static string WorkspaceRevoked => Get(nameof(WorkspaceRevoked));
+
+    /// <summary>To grant access, enable “Allow the server to change tasks” and save the settings first.</summary>
+    public static string WorkspaceNeedEdit => Get(nameof(WorkspaceNeedEdit));
+
+    /// <summary>Save or cancel the change to “Allow the server to change tasks” first.</summary>
+    public static string WorkspaceUnsaved => Get(nameof(WorkspaceUnsaved));
+
+    /// <summary>Specify all permissions again. Existing folders are private to the service. Anything omitted will lose access.</summary>
+    public static string WorkspaceReplace => Get(nameof(WorkspaceReplace));
+
+    /// <summary>From Connect in the Control Panel, paste the full HTTPS line with the registration code and server key fing...</summary>
+    public static string WorkspacePaste => Get(nameof(WorkspacePaste));
+
+    /// <summary>Paste one HTTPS connection line including the server key fingerprint.</summary>
+    public static string WorkspaceLineBad => Get(nameof(WorkspaceLineBad));
+
+    /// <summary>This editor only changes permissions for the current Control Panel. Check the address and server key finger...</summary>
+    public static string WorkspaceOtherPanel => Get(nameof(WorkspaceOtherPanel));
+
+    /// <summary>Storage folders</summary>
+    public static string WorkspaceStorage => Get(nameof(WorkspaceStorage));
+
+    /// <summary>Allow the Control Panel to browse these folders and test writes. Enter up to eight separate local folders o...</summary>
+    public static string WorkspaceScope => Get(nameof(WorkspaceScope));
+
+    /// <summary>Additional permissions</summary>
+    public static string WorkspaceExtra => Get(nameof(WorkspaceExtra));
+
+    /// <summary>Search folders for application sources (read-only)</summary>
+    public static string WorkspaceAppRoots => Get(nameof(WorkspaceAppRoots));
+
+    /// <summary>Local task templates or saved presets</summary>
+    public static string WorkspaceAppTemplates => Get(nameof(WorkspaceAppTemplates));
+
+    /// <summary>Tasks whose SFTP destinations may be used</summary>
+    public static string WorkspaceSftpTasks => Get(nameof(WorkspaceSftpTasks));
+
+    /// <summary>Exact name or UUID, one per line (up to 8)</summary>
+    public static string WorkspaceTasksHint => Get(nameof(WorkspaceTasksHint));
+
+    /// <summary>Absolute path, one per line (up to 8)</summary>
+    public static string WorkspacePathHint => Get(nameof(WorkspacePathHint));
+
+    /// <summary>Enter 1–8 absolute paths, one per line. Avoid system folders, trailing slashes and spaces around names.</summary>
+    public static string WorkspaceInvalidPath => Get(nameof(WorkspaceInvalidPath));
+
+    /// <summary>Storage and search folders must be distinct and cannot be inside one another.</summary>
+    public static string WorkspaceOverlap => Get(nameof(WorkspaceOverlap));
+
+    /// <summary>Enter 1–8 unique task names or IDs, one per line, without extra spaces.</summary>
+    public static string WorkspaceInvalidTask => Get(nameof(WorkspaceInvalidTask));
+
+    /// <summary>Select up to eight valid folders. Add folders one at a time if their names are ambiguous.</summary>
+    public static string WorkspaceInvalidSelection => Get(nameof(WorkspaceInvalidSelection));
+
+    /// <summary>Review permissions</summary>
+    public static string WorkspaceReview => Get(nameof(WorkspaceReview));
+
+    /// <summary>Grant access</summary>
+    public static string WorkspaceReviewGrant => Get(nameof(WorkspaceReviewGrant));
+
+    /// <summary>Replace permissions</summary>
+    public static string WorkspaceReviewReplace => Get(nameof(WorkspaceReviewReplace));
+
+    /// <summary>Revoke access</summary>
+    public static string WorkspaceReviewRevoke => Get(nameof(WorkspaceReviewRevoke));
+
+    /// <summary>Server key fingerprint · {0}</summary>
+    public static string WorkspaceKey => Get(nameof(WorkspaceKey));
+
+    /// <summary>Check the address and fingerprint against your Control Panel before confirming. This change takes effect im...</summary>
+    public static string WorkspaceConfirm => Get(nameof(WorkspaceConfirm));
+
+    /// <summary>This will replace all previous workspace permissions. Tasks that rely on removed permissions may stop working.</summary>
+    public static string WorkspaceGrantWarning => Get(nameof(WorkspaceGrantWarning));
+
+    /// <summary>The Control Panel will lose all workspace permissions. Tasks that rely on them may stop working.</summary>
+    public static string WorkspaceRevokeWarning => Get(nameof(WorkspaceRevokeWarning));
+
+    /// <summary>I have checked the Control Panel and the permissions</summary>
+    public static string WorkspaceConfirmed => Get(nameof(WorkspaceConfirmed));
+
+    /// <summary>The service, connection, permissions or tasks changed. Reopen the editor before trying again.</summary>
+    public static string WorkspaceStale => Get(nameof(WorkspaceStale));
+
+    /// <summary>Unable to confirm the new permissions. Check the service status and current permissions before retrying.</summary>
+    public static string WorkspaceUnverified => Get(nameof(WorkspaceUnverified));
+
+    /// <summary>The service saved the permissions locally. Check the connection and approval status in the Control Panel.</summary>
+    public static string WorkspaceSaved => Get(nameof(WorkspaceSaved));
 
     /// <summary>Change the Control Panel address from {0} to {1}? Reports waiting to be sent to the previous server will be...</summary>
     public static string MonitorSwitchConfirm => Get(nameof(MonitorSwitchConfirm));
@@ -758,7 +1118,7 @@ static partial class DesktopStrings
     /// <summary>The Bash task and its backups stay unchanged. Choose destinations and a schedule for the new task, which st...</summary>
     public static string SnapshotMigration => Get(nameof(SnapshotMigration));
 
-    /// <summary>Review the patterns. Bash patterns could span multiple levels. Here * and ? stop at a slash. Previously exc...</summary>
+    /// <summary>Review your exclusions. In Helper 2, * and ? stop at a slash. For example, the Bash pattern /site/*.tmp als...</summary>
     public static string SnapshotMigrationMasks => Get(nameof(SnapshotMigrationMasks));
 
     /// <summary>The new SSH key does not inherit the source IP restriction. Check the server's IP access rules before insta...</summary>
@@ -769,6 +1129,9 @@ static partial class DesktopStrings
 
     /// <summary>This permission only covers files. Database dumps are excluded.</summary>
     public static string SnapshotMigrationNoDb => Get(nameof(SnapshotMigrationNoDb));
+
+    /// <summary>Helper 2 does not create _users.sql. Back up database accounts and privileges separately and test their rec...</summary>
+    public static string SnapshotMigrationAccounts => Get(nameof(SnapshotMigrationAccounts));
 
     /// <summary>The existing database selection cannot be transferred automatically. Choose one local database engine and e...</summary>
     public static string SnapshotMigrationManual => Get(nameof(SnapshotMigrationManual));
@@ -857,10 +1220,25 @@ static partial class DesktopStrings
     /// <summary>This connection is available in Sources when you create a task.</summary>
     public static string SnapshotManaged => Get(nameof(SnapshotManaged));
 
-    /// <summary>Helper 2.0 tasks and keys stay on this computer. Export the other tasks and the accounts they use?</summary>
+    /// <summary>These tasks require local setup and will be skipped.</summary>
     public static string SnapshotExportNote => Get(nameof(SnapshotExportNote));
 
-    /// <summary>Export other tasks</summary>
+    /// <summary>• Helper 2.0 tasks and their SSH keys · {0}</summary>
+    public static string SnapshotExportHelper => Get(nameof(SnapshotExportHelper));
+
+    /// <summary>• Tasks created in the Control Panel database wizard · {0}</summary>
+    public static string SnapshotExportDatabase => Get(nameof(SnapshotExportDatabase));
+
+    /// <summary>• Application backup tasks · {0}</summary>
+    public static string SnapshotExportApplication => Get(nameof(SnapshotExportApplication));
+
+    /// <summary>There are no ordinary tasks to export.</summary>
+    public static string SnapshotExportNone => Get(nameof(SnapshotExportNone));
+
+    /// <summary>Export the remaining tasks ({0}) and only the accounts they use?</summary>
+    public static string SnapshotExportConfirm => Get(nameof(SnapshotExportConfirm));
+
+    /// <summary>Export remaining tasks</summary>
     public static string SnapshotExportOthers => Get(nameof(SnapshotExportOthers));
 
     /// <summary>+ added   − removed   Δ changed   ↗ link target changed   → type changed</summary>
@@ -989,6 +1367,9 @@ static partial class DesktopStrings
     /// <summary>A local preset or regular task supplies the database connection and destinations. The profile cannot change...</summary>
     public static string ApplicationTemplateHint => Get(nameof(ApplicationTemplateHint));
 
+    /// <summary>Enter one time in HH:mm on this computer. Missed runs are skipped. Each run creates a full backup. Check fr...</summary>
+    public static string ApplicationDailyHint => Get(nameof(ApplicationDailyHint));
+
     /// <summary>Use a name without control characters, up to 160 UTF-8 bytes.</summary>
     public static string ApplicationInvalidName => Get(nameof(ApplicationInvalidName));
 
@@ -1036,6 +1417,9 @@ static partial class DesktopStrings
 
     /// <summary>Hide profile SHA-256</summary>
     public static string ApplicationHideDigest => Get(nameof(ApplicationHideDigest));
+
+    /// <summary>The SQL dump and files may reflect different points in time. These backups may include sensitive settings, ...</summary>
+    public static string ApplicationLogicalWarning => Get(nameof(ApplicationLogicalWarning));
 
     /// <summary>I checked the sources, destinations and schedule. Save this plan without running a backup.</summary>
     public static string ApplicationConsent => Get(nameof(ApplicationConsent));

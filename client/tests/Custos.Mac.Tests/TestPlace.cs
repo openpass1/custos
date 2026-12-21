@@ -1,4 +1,5 @@
 using System.Runtime.CompilerServices;
+using Custos.Service.Platform;
 
 namespace Custos.Mac.Tests;
 
@@ -29,6 +30,12 @@ internal static class TestPlace
         {
             Environment.SetEnvironmentVariable("CUSTOS_DATA_DIR", Data);
             Environment.SetEnvironmentVariable("CUSTOS_SOCKET", Socket);
+            if (OperatingSystem.IsMacOS() && Native.IsRoot)
+            {
+                // This copy of the agent runs under dotnet's signature. Keep it away from the installed
+                // agent's System keychain item. KeychainProtectorTests uses a separate, temporary item.
+                new KeychainProtector(Path.Combine(Data, "config"), keychain: null).Protect([]);
+            }
         }
 
         AppDomain.CurrentDomain.ProcessExit += (_, _) =>

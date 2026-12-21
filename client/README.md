@@ -232,7 +232,9 @@ an update: check it after each update.
 **What differs from Windows:**
 - Instead of a shadow copy (VSS) the files are read from an APFS snapshot of the disk («Read files from a snapshot»);
   it is deleted when the run ends.
-- Passwords of accounts are encrypted with a key kept in the System keychain (item `org.custos.agent`), instead of DPAPI.
+- The service keeps its password protection key in the System keychain (item `org.custos.agent`).
+  Installations with an existing file key continue to use `config/credentials.key`. Keychain access errors
+  never create a new file key. Keep the original key and check that the service can read it.
 - A network folder (`//server/share` or `\\server\share`) is mounted with the stored account for the run and unmounted
   after it. A USB disk is found by its name under `/Volumes`.
 - The window can connect Google Drive, Yandex Disk and Dropbox from **All settings → Accounts** or while adding a
@@ -301,6 +303,36 @@ Ubuntu 22.04 or newer, Debian 12 or newer, or a compatible Linux Mint release. U
 Set up and run local backup tasks from the window. Connecting to the panel is optional for local backups. See the
 [desktop guide](linux/desktop/README.md) for downloads, installation and setup.
 
+### Control Panel permissions
+
+A local administrator can grant permissions on the first connection. If the machine is already linked, you can
+change permissions only for that panel. The service must be running and support the permissions editor.
+If a program password is set, enter it when prompted.
+
+1. Open **Settings → All settings… → Control Panel**. To grant or change permissions, enable
+   **Allow the server to change tasks** and save the settings. You can revoke access locally with this option off.
+2. In the same section, select **Control Panel permissions**. Paste the full connection string from **Connect → Desktop client**
+   in the panel, including the HTTPS address, registration code and key fingerprint.
+   To revoke access, select **Revoke all permissions** and skip to step 5.
+3. Enter **all** permissions you want to keep or add. The service does not show previous paths.
+   Add at least one local storage folder owned by `root`, such as `/srv/backup`. The panel can browse these folders
+   and test writes. Optionally allow Helper 2, databases and cloud drives. For applications, list search
+   folders in one field and local task templates or saved presets in the other.
+   SFTP access covers every SFTP destination in the tasks you list.
+4. Each list accepts up to eight entries. Enter one absolute path, exact task name or task UUID per line.
+   Storage and search folders must be distinct and cannot contain one another.
+5. Select **Review permissions** and verify the address, fingerprint and permissions.
+   Tick **I have checked the Control Panel and the permissions** and select **Grant access**, **Replace permissions**
+   or **Revoke access**. Any permissions you omit will be revoked.
+
+After the first connection, approve the machine in the panel. A normal reconnect to the same panel preserves
+permissions. A service upgrade does not grant new permissions.
+
+**Revocation** takes effect immediately on the machine and keeps it linked. The service reports revocation to the
+panel only when remote editing is enabled. To return to ordinary management, check **Allow the server to change tasks**.
+If it is off, turn it on, save the settings and wait for the service to report. This does not restore previous permissions.
+Once the panel receives confirmation, the owner selects **Restore ordinary management** and enters their password.
+
 ## CUSTOS for Linux
 
 The Linux agent is a systemd service for backups, archives, schedules, retention and verification. For a headless
@@ -356,10 +388,16 @@ custos snapshots                                 # the volumes and their state
 - «Owners and permissions» are copied instead of NTFS rights.
 - Scripts before and after a run are run as root by `/bin/sh`; a service to stop is a systemd unit (`mariadb`).
 - 7-Zip comes inside the program (`7z.so`) and is updated together with it.
-- No window and no program password: the service is used with the commands of the terminal and from the site.
+- On a headless server, use the terminal and the panel. [Linux Desktop](#linux-desktop) includes a window and an optional program password.
 
 **Commands:** `custos status` (the service, the tasks, the connection), `custos run <task>`, `custos stop`,
 `custos log -f`, `custos snapshots`, `custos connect '<line>'`, `custos disconnect`, `custos version`, `custos help`.
+
+`connect`, `disconnect`, `cloud login` and `cloud app` require administrator privileges. If a program password is set,
+these commands prompt for it in an interactive terminal. The terminal hides the password as you type.
+Redirected input cannot unlock the program.
+If the connection settings change while you enter the password, check `custos status` before trying again.
+Use `custos disconnect` to disconnect from the Control Panel. With `--help` it only displays instructions.
 
 Use `sudo custos pause <task>` and `sudo custos resume <task>` with the name or ID of a single running task.
 Copying pauses at the next safe point. Check the state with `custos status`. A different task, a queued task
@@ -367,8 +405,8 @@ or a task requiring manual approval cannot be paused by this command.
 
 #### Optional Linux administration from the Control Panel
 
-A local administrator can let a specific panel list subfolders and check backup storage on this machine.
-Use the HTTPS connection line including its key fingerprint, with remote editing enabled. Choose existing,
+A local administrator can grant the panel access from [Linux Desktop](#control-panel-permissions) or the command line.
+To grant permissions, enable remote editing and use the HTTPS connection string with its key fingerprint. Choose existing,
 dedicated local directories owned by root. The command accepts up to eight separate roots. Choose
 `--workspace-helper` to manage Helper connections and tasks, `--workspace-database` for the database
 backup wizard, or both flags together. Neither permission implies the other.
@@ -412,6 +450,11 @@ Use README.txt to match each original path to its image in db/sqlite/. See the
 [installation requirements](../docs/helper-2-install.ru.md) and [restore procedure](../docs/helper-2.ru.md).
 The original Bash Helper and Legacy client have no such mode.
 
+**Moving from Bash to Helper 2.** Check exclusions on nested paths. The old `/site/*.tmp` pattern also matched
+`/site/sub/skip.tmp`. Add that path explicitly if it must remain excluded. Helper 2 omits `_users.sql`.
+Before turning off the Bash task, [save application privileges separately](../docs/helper-2-grants.md)
+and verify that you can restore both backups to clean locations.
+
 **Database wizard.** Enable `--workspace-database` to let authorized panel users see instance details and database
 names and plan exports. The wizard supports PostgreSQL, MariaDB and MySQL on the Linux agent itself. It requires
 local query and dump tools and access through a trusted Unix socket. The agent chooses the socket, local account
@@ -423,15 +466,21 @@ within the granted roots, then review and confirm the plan. The agent rechecks t
 identity before a run. To verify recovery, a panel owner can restore the exports into an isolated folder
 and test importing the files into a separate instance.
 
-**Revoke access** using the same pinned panel connection, then have the owner confirm the return to ordinary
-management in the panel. Disabling remote editing or losing the connection does not grant other users access.
+**Revoke access** using the same pinned panel connection. To [restore ordinary management](#control-panel-permissions),
+the owner needs a fresh report from the service with remote editing enabled.
+Disabling remote editing or losing the connection does not grant other users access.
 A suspended grant requires renewed permission for affected Helper and database tasks.
 
 ```sh
 sudo custos connect '<line>' --workspace-off
 ```
 
-**Linux inventory and database source checks.** An administrator can ask the local service to check standard paths,
+**Linux inventory and database source checks.** In Linux Desktop, an administrator can use the arrow next to Create and choose Disks and snapshots.
+Leave the input empty for an overview or enter up to 16 absolute paths, one per line. Click Check disks.
+Match each path to its mount by number and check any nested mounts. Multiple LVM volumes may share the same free space.
+The service estimates availability from metadata without taking a snapshot or connecting to a database.
+
+With `custos analyze`, an administrator can ask the same local service to check standard paths,
 list mounted filesystems and identify MariaDB, MySQL, PostgreSQL, SQL Server, Firebird, MongoDB and Oracle candidates. A separate Oracle listener does not identify a database. A conventional directory alone
 does not establish which application uses it.
 
@@ -486,10 +535,20 @@ Only the operator selects destinations. Profiles cannot change them or run comma
 The panel shows the status of new profile IDs without granting remote control.
 
 **[Install signed profiles (Russian)](../docs/application-profiles.ru.md#установка-и-обновление).**
-Use `custos profile inspect < package.json` to verify a signature offline. Confirm the publisher's
-key fingerprint over an independent channel. A local administrator can preview and approve the changes.
-Run `sudo custos profile installed` to list installed revisions. Existing tasks keep their approved revision
-until you review and approve a new plan with `--replace`.
+In Linux Desktop, choose **Settings → Application profiles → Open package…**. This verifies the signature
+locally without administrator privileges or a service connection. In the terminal, use
+`custos profile inspect < package.json`. A valid signature alone does not establish trust in the publisher.
+
+To compare or install a profile or view **Installed revisions**, connect to the service as a local administrator.
+If you opened the window before connecting, reopen it and select the package again.
+Obtain the SHA-256 fingerprint of the publisher's public key through an independent channel. Enter all 64
+hexadecimal digits in **Expected fingerprint** and select **Compare**. Review the changes, tick
+**I trust this key and have reviewed the profile** and select **Install**. The client sends the same package
+bytes it verified. If the operation fails, check **Installed revisions** or run `sudo custos profile installed`
+before retrying.
+
+The Control Panel cannot manage profiles. Existing tasks keep their approved revision until you review and
+approve a new plan with `--replace`.
 
 **Discover Linux installations.** Run `sudo custos analyze --discover` to look for WordPress,
 Dovecot and Nextcloud in conventional locations. To replace the defaults, use
@@ -637,7 +696,7 @@ Use `--task` to search a task's destinations, or `--from /mnt/backup` to search 
 sudo custos restore list --task 'Documents'
 sudo custos restore start --task 'Documents' --set RUN_ID --to /srv/restored
 sudo custos restore status
-sudo custos restore stop
+sudo custos restore stop --job JOB_ID
 ```
 
 If the set appears at multiple destinations, pass `--destination DEST_ID` with the destination ID shown in the list. The service
@@ -645,6 +704,13 @@ restores to the selected date and leaves existing files alone by default. Use `-
 `--existing overwrite` to replace files. Use `--original` instead of `--to` to put the files back in their original
 locations. `--dumps-to /srv/dumps` puts saved database dumps in a separate folder. Use `custos restore help` for encrypted
 archives and the exit codes. `start` shows progress until the restore finishes. Ctrl+C requests cancellation of that restore.
+
+If a program password is set, `list` and `start` prompt for it in the terminal. The `--password-stdin` option reads only
+the archive password. Redirected input cannot unlock the program. For an encrypted backup of a known task, use `--task`
+with its saved archive password.
+
+Use the restore ID shown by `start` or `status` for `JOB_ID` to stop only that restore. Without `--job`,
+`stop` stops the current restore, even if a different one has started since you checked the status.
 
 **Restore from CUSTOS Control Panel.** Open an existing task on an approved Linux machine.
 Choose **Restore backup files** (under **More** in 1.x) → **Find available backups**, then select a backup
@@ -659,8 +725,9 @@ enter a password for this restore.
 
 **Cloud drives.** On the desktop, [connect accounts in the CUSTOS window](linux/desktop/README.md#connect-a-cloud-drive).
 On a headless server, connect each account from the terminal, then select it as a destination in the panel.
-`custos cloud list` shows the connected accounts and their IDs. To renew access without changing tasks,
-pass `--account <id>` to the login command.
+`custos cloud list` shows the connected accounts and their IDs. Viewing the list requires administrator privileges.
+No program password is required. To renew access without changing tasks, pass `--account <id>` to the login command.
+If the program password changes during sign-in, `cloud login` may prompt for it again.
 
 ```sh
 sudo custos cloud login gdrive
@@ -678,9 +745,11 @@ sudo custos cloud list
   Dropbox displays the code without a redirect.
 
 The official release uses the project's Google Desktop app if configured at build time. If a provider needs your own
-application, follow the [registration steps](#custos-applications-at-the-services), then enter its client ID and secret
-with `sudo custos cloud app gdrive` (or `yadisk` or `dropbox`). Google Drive and Yandex Disk require the app secret.
-The terminal hides the code and secret as you type. The service keeps the account tokens on the Linux server.
+application, follow the [registration steps](#custos-applications-at-the-services), then run `sudo custos cloud app gdrive`
+(or `yadisk` or `dropbox`). If a program password is set, `cloud app` checks it before asking for the client ID and
+app secret. Google Drive and Yandex Disk require the app secret. Enter the code from the browser and the app secret
+separately from the program password. The terminal hides both as you type. The service keeps the account tokens on
+the Linux server.
 
 **Updates.** For an agent managed through the panel, use the `custos-linux-<version>.zip` package in **Updates**. The service
 rolls back the update if the new version fails to start. For a standalone agent, run `custos update channel` to see
@@ -725,7 +794,12 @@ open the first part.
 
 ## Databases
 
-The standard desktop editor on Windows and Linux also supports these providers. The Mac agent shares the engine and keeps its existing editor. Legacy and the SSH helper still support the three SQL dump engines below.
+Open Databases in the standard desktop task editor on Windows, Linux or macOS. You can create a database-only task.
+The Mac service must be able to access the database and any required export tools. Only an administrator can add a
+database account or edit a connection that uses one. A new password is sent for storage only when saving the task.
+Changing credentials creates a separate entry so other tasks keep their original login. If the task fails to save,
+check for an unused account in Settings before retrying in another editor session.
+Windows Legacy and the former Bash SSH helper support MySQL, MariaDB and PostgreSQL. Helper 2 uses a separate selection.
 
 | Provider | Required settings and tools | Restore the file from the set |
 |---|---|---|
@@ -752,7 +826,9 @@ only the ticked ones are dumped.
   files and the other databases are copied and old backups are not deleted.
 - On restore the dumps are written as `.sql` files into the `db` folder together with `README.txt`, which gives the
   commands to load them into a server (run them in `cmd`, not in PowerShell). CUSTOS does not load dumps into a server
-  itself. To restore to the original places, give a separate folder in «Database dumps to:».
+  itself. When restoring to the original locations, select a separate folder for database dumps. On macOS,
+  check the path to the `db` subfolder in the confirmation dialog. If you leave the field blank, the dialog
+  warns that CUSTOS will skip the databases.
 - A 1C .dt export can still be scheduled via the «Events» page before copying.
 
 ## Linux servers (custos-helper over SSH)
@@ -795,6 +871,10 @@ share the same server configuration. Check other tasks using it before reinstall
 - Restore goes to a folder only: a tar for each folder of the server (`var-www.tar` …), the dumps and `README.txt` with
   the commands for the server. Settings (`/etc` and `etc` folders) are unpacked on the server into `/root/old-etc`, not
   over the system.
+- The existing-file policy applies to tar files, dumps and instructions. The older-file option compares the
+  backup start time with each file's modification time. New instructions cover only the files restored.
+  If CUSTOS skipped an existing README, it may describe a different backup. The old Bash helper's `_users.sql`
+  contains server-wide grants. [Review the required accounts](../docs/helper-2-grants.ru.md) before migration.
 - If the server sends data faster than the archive can compress it (more than 256 MB waiting in memory), the run stops:
   set a speed limit in the server window or lower the compression level.
 
@@ -908,6 +988,8 @@ checks and restore work as they do with a folder.
   task are written), and the next run starts the file again. So it is better to write to Yandex Disk in parts.
 - **Restore on another computer.** Connect the same account there, then in the restore window «Backups on a server or
   a cloud drive» → «Choose…», and pick the service, the account and the destination folder.
+  On macOS, search by task or folder. If the task is unavailable, first copy the complete set with its parts
+  and required earlier backups to a separate folder, then search that folder.
 - **Speed limit** is set as for servers, in KB/s.
 
 ### CUSTOS applications at the services
@@ -979,6 +1061,8 @@ In 1.x clients, the **Control Panel** section is called **Monitoring server**.
 Connecting is optional: CUSTOS works fully without a server. Connecting needs the connection line. It is copied on the
 **Connect** page in the panel, also available from **Machines → Add a machine**. The line contains the site
 address, the registration code and the server key fingerprint: `http://custos.example.lan#K7QHM-2XARV-4NTB6-EWZ3P-LC5DQ#3F2A-91C0-77DE-0B14`.
+[Managing permissions in Linux Desktop](#control-panel-permissions) requires an HTTPS connection string.
+
 Paste the line in the installer or open **Settings → All settings… → Control Panel**, use the paste button in the
 connection field, then select **Connect** as an administrator. The fingerprint verifies the server on first
 contact. Once connected, the page shows the address and both key fingerprints. In the standard Windows client,
@@ -1005,6 +1089,14 @@ the panel connection is not configured. The settings show the address and last c
   reports. The agent's own key (`config\agent.key`) stays, so after a new connection the server recognises the
   machine: it comes back with its previous status, without a new approval. A machine deleted on the site registers
   anew and waits for approval.
+- **If the agent key or binding is unavailable at startup**, the service pauses the Control Panel connection.
+  Local jobs can continue if they have access to the data they need. When a Control Panel address is configured,
+  run reports stay queued and the Control Panel retains control of updates. The service blocks account changes
+  while the key, binding or `credentials.json` is unavailable. Keep the original files in `config`. Restore the service's
+  access to `agent.key`, `server.json`, the accounts and the original key store, then restart the service.
+  Compare the agent fingerprint with the Control Panel and test restoring an earlier backup to a separate folder.
+- If access to `settings.json` is blocked, the service stops during startup. The backup file could contain older
+  permissions or a previous Control Panel address. Restore access to the current file and restart the service.
 - **A machine switched off on the site** works on its own and sends only heartbeats, at the interval the server sets
   (5 minutes), so after it is switched on again on the site the connection returns within a few minutes.
 
@@ -1038,7 +1130,13 @@ before installing. Everything the program sends over the network is listed in th
 
 Needed when you reinstall Windows or move the tasks to another computer. Administrators do it.
 
-**Export.** Main window → the arrow next to «Create» → «Export tasks to a file…». Tick the tasks (all are ticked by
+**Export.** Main window → the arrow next to «Create» → «Export tasks to a file…».
+On Windows x64, Linux Desktop and macOS, tasks created for Helper 2, the Control Panel database wizard
+and application backups need local setup on the new machine. If any are present, CUSTOS shows how many
+will be skipped and asks before exporting ordinary tasks, including regular database tasks, with only
+the accounts they use. If no tasks can be transferred, CUSTOS creates no file.
+
+**In the Legacy task selection window**, tick the tasks (all are ticked by
 default) and press «Save…». The file `custos-tasks-<computer>-<date>.json` is plain JSON; it can be read and edited
 in Notepad.
 

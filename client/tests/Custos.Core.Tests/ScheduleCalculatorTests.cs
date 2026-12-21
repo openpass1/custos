@@ -183,6 +183,18 @@ public sealed class ScheduleCalculatorTests
         Assert.Equal(new TimeSpan(hours, minutes, 0), ScheduleCalculator.ParseTime(text));
     }
 
+    [Fact]
+    public void Reviewed_times_are_exact_and_regular_tasks_keep_their_permissive_syntax()
+    {
+        Assert.Equal(TimeSpan.Zero, ScheduleCalculator.ParseCanonicalTime("00:00"));
+        Assert.Equal(new TimeSpan(23, 59, 0), ScheduleCalculator.ParseCanonicalTime("23:59"));
+        foreach (string value in new[] { "7:05", " 7:05", "07:05 ", "07:0\0" })
+        {
+            Assert.Null(ScheduleCalculator.ParseCanonicalTime(value));
+        }
+        Assert.Equal(new TimeSpan(7, 5, 0), ScheduleCalculator.ParseTime("7:05"));
+    }
+
     [Theory]
     [InlineData("24:00")]
     [InlineData("007:05")]
@@ -194,6 +206,7 @@ public sealed class ScheduleCalculatorTests
     public void Bad_times_are_rejected(string? text)
     {
         Assert.Null(ScheduleCalculator.ParseTime(text));
+        Assert.Null(ScheduleCalculator.ParseCanonicalTime(text));
     }
 
     private static DateTimeOffset At(int year, int month, int day, int hour, int minute) =>

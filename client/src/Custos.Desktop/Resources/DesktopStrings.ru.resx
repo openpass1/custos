@@ -16,6 +16,93 @@
   <data name="Tasks" xml:space="preserve">
     <value>Задания</value>
   </data>
+  <data name="StorageTitle" xml:space="preserve">
+    <value>Диски и снимки</value>
+  </data>
+  <data name="StorageScope" xml:space="preserve">
+    <value>Служба оценит по метаданным, можно ли создать снимок. Проверка не создаёт снимки и не подключается к базам данных.</value>
+  </data>
+  <data name="StoragePaths" xml:space="preserve">
+    <value>Пути · по одному в строке</value>
+  </data>
+  <data name="StoragePlaceholder" xml:space="preserve">
+    <value>Оставьте пустым для обзора точек монтирования</value>
+  </data>
+  <data name="StorageInvalid" xml:space="preserve">
+    <value>Укажите до {0} полных путей Linux без управляющих символов и частей «.» и «..».</value>
+  </data>
+  <data name="StorageCheck" xml:space="preserve">
+    <value>Проверить диски</value>
+  </data>
+  <data name="StorageResult" xml:space="preserve">
+    <value>Оценка снимков · {0}</value>
+  </data>
+  <data name="StorageInvalidReply" xml:space="preserve">
+    <value>Служба вернула несовместимый отчёт. Проверьте версию установленного агента.</value>
+  </data>
+  <data name="StorageUnknown" xml:space="preserve">
+    <value>Не удалось надёжно определить точки монтирования. Проверьте подключение томов и повторите попытку.</value>
+  </data>
+  <data name="StorageNoVolumes" xml:space="preserve">
+    <value>Подходящие точки монтирования не найдены.</value>
+  </data>
+  <data name="StorageMore" xml:space="preserve">
+    <value>Показать ещё тома (осталось {0})</value>
+  </data>
+  <data name="StorageMissing" xml:space="preserve">
+    <value>Путь не найден</value>
+  </data>
+  <data name="StorageInaccessible" xml:space="preserve">
+    <value>Не удалось определить путь</value>
+  </data>
+  <data name="StorageLinkLimit" xml:space="preserve">
+    <value>Цикл или слишком много символических ссылок</value>
+  </data>
+  <data name="StorageRemote" xml:space="preserve">
+    <value>Системная или сетевая файловая система</value>
+  </data>
+  <data name="StorageBudget" xml:space="preserve">
+    <value>Расчётный запас для изменений · {0}</value>
+  </data>
+  <data name="StorageAvailable" xml:space="preserve">
+    <value>Свободно в группе томов · {0}</value>
+  </data>
+  <data name="StorageEligible" xml:space="preserve">
+    <value>Судя по метаданным, снимок возможен</value>
+  </data>
+  <data name="StorageLow" xml:space="preserve">
+    <value>Мало места для изменений. Оцените объём записи во время копирования.</value>
+  </data>
+  <data name="StorageBlocked" xml:space="preserve">
+    <value>В группе томов не хватает места для снимка</value>
+  </data>
+  <data name="StorageTools" xml:space="preserve">
+    <value>Нет необходимой утилиты для снимка</value>
+  </data>
+  <data name="StoragePlain" xml:space="preserve">
+    <value>Нет поддерживаемого способа создать локальный снимок</value>
+  </data>
+  <data name="StorageSource" xml:space="preserve">
+    <value>Источник уже является снимком</value>
+  </data>
+  <data name="StorageBtrfs" xml:space="preserve">
+    <value>Проверьте, какие подтома попадут в снимок</value>
+  </data>
+  <data name="StorageZfs" xml:space="preserve">
+    <value>Проверьте состояние пула и квоты</value>
+  </data>
+  <data name="StorageBind" xml:space="preserve">
+    <value>Подключена только часть набора данных ZFS</value>
+  </data>
+  <data name="StorageLvm" xml:space="preserve">
+    <value>Не удалось подтвердить параметры логического тома</value>
+  </data>
+  <data name="StorageThin" xml:space="preserve">
+    <value>Проверьте запас места для данных и метаданных в thin pool</value>
+  </data>
+  <data name="StorageUncertain" xml:space="preserve">
+    <value>Возможность создания снимка не определена</value>
+  </data>
   <data name="ApplicationProfile" xml:space="preserve">
     <value>Профиль приложения · {0}</value>
   </data>
@@ -39,6 +126,279 @@
   </data>
   <data name="MonitorChangeServer" xml:space="preserve">
     <value>Сменить сервер…</value>
+  </data>
+  <data name="WorkspacePermissions" xml:space="preserve">
+    <value>Разрешения Панели</value>
+  </data>
+  <data name="ProfilesTitle" xml:space="preserve">
+    <value>Профили приложений</value>
+  </data>
+  <data name="ProfilesIntro" xml:space="preserve">
+    <value>Откройте подписанный пакет JSON, чтобы проверить подпись и изучить шаги копирования на этом компьютере. Служба получит пакет только после нажатия «Сравнить».</value>
+  </data>
+  <data name="ProfilesOpen" xml:space="preserve">
+    <value>Открыть пакет…</value>
+  </data>
+  <data name="ProfilesHistory" xml:space="preserve">
+    <value>Установленные редакции</value>
+  </data>
+  <data name="ProfilesAdmin" xml:space="preserve">
+    <value>Для просмотра установленных редакций и установки профиля подключитесь к службе Linux как локальный администратор и откройте это окно заново.</value>
+  </data>
+  <data name="ProfilesVerified" xml:space="preserve">
+    <value>Подпись действительна. Ключ издателя ещё нужно сверить по независимому каналу.</value>
+  </data>
+  <data name="ProfilesIdentity" xml:space="preserve">
+    <value>{0} · редакция {1}</value>
+  </data>
+  <data name="ProfilesPublisher" xml:space="preserve">
+    <value>Отпечаток ключа издателя (SHA-256)</value>
+  </data>
+  <data name="ProfilesName" xml:space="preserve">
+    <value>Название профиля</value>
+  </data>
+  <data name="ProfilesRevision" xml:space="preserve">
+    <value>Редакция</value>
+  </data>
+  <data name="ProfilesConfig" xml:space="preserve">
+    <value>Файл конфигурации</value>
+  </data>
+  <data name="ProfilesKeys" xml:space="preserve">
+    <value>Поля базы данных</value>
+  </data>
+  <data name="ProfilesSteps" xml:space="preserve">
+    <value>Операции и пути</value>
+  </data>
+  <data name="ProfilesRestoreRu" xml:space="preserve">
+    <value>Указания издателя по восстановлению · русский</value>
+  </data>
+  <data name="ProfilesRestoreEn" xml:space="preserve">
+    <value>Указания издателя по восстановлению · английский</value>
+  </data>
+  <data name="ProfilesIndependent" xml:space="preserve">
+    <value>Получите отпечаток ключа у издателя по независимому каналу. Введите его ниже, чтобы сравнить пакет с установленной редакцией.</value>
+  </data>
+  <data name="ProfilesKey" xml:space="preserve">
+    <value>Ожидаемый отпечаток</value>
+  </data>
+  <data name="ProfilesKeyHint" xml:space="preserve">
+    <value>64 шестнадцатеричные цифры</value>
+  </data>
+  <data name="ProfilesKeyMismatch" xml:space="preserve">
+    <value>Этот отпечаток не совпадает с ключом подписи.</value>
+  </data>
+  <data name="ProfilesCompare" xml:space="preserve">
+    <value>Сравнить</value>
+  </data>
+  <data name="ProfilesReview" xml:space="preserve">
+    <value>Проверка перед установкой</value>
+  </data>
+  <data name="ProfilesFirst" xml:space="preserve">
+    <value>Это первая редакция профиля на этой машине.</value>
+  </data>
+  <data name="ProfilesUpdate" xml:space="preserve">
+    <value>Проверьте изменения. Для каждого изменённого поля показаны прежнее и новое значения.</value>
+  </data>
+  <data name="ProfilesBefore" xml:space="preserve">
+    <value>Было</value>
+  </data>
+  <data name="ProfilesAfter" xml:space="preserve">
+    <value>Станет</value>
+  </data>
+  <data name="ProfilesTasks" xml:space="preserve">
+    <value>Существующие задания сохранят согласованную редакцию. Чтобы сменить её, проверьте и подтвердите новый план приложения.</value>
+  </data>
+  <data name="ProfilesConsent" xml:space="preserve">
+    <value>Я доверяю этому ключу и проверил профиль</value>
+  </data>
+  <data name="ProfilesInstall" xml:space="preserve">
+    <value>Установить</value>
+  </data>
+  <data name="ProfilesInstalled" xml:space="preserve">
+    <value>Профиль установлен. Существующие задания не изменились.</value>
+  </data>
+  <data name="ProfilesUnchanged" xml:space="preserve">
+    <value>Эта редакция профиля уже установлена.</value>
+  </data>
+  <data name="ProfilesView" xml:space="preserve">
+    <value>Показать описание</value>
+  </data>
+  <data name="ProfilesEmpty" xml:space="preserve">
+    <value>Дополнительных профилей пока нет.</value>
+  </data>
+  <data name="ProfilesReadError" xml:space="preserve">
+    <value>Выберите доступный для чтения локальный файл. Ссылки и устройства не подходят.</value>
+  </data>
+  <data name="ProfilesTooLarge" xml:space="preserve">
+    <value>Пакет больше 96 КиБ или превышен лимит размера профиля.</value>
+  </data>
+  <data name="ProfilesBadFile" xml:space="preserve">
+    <value>Ошибка в пакете или описании профиля. Проверьте исходный файл.</value>
+  </data>
+  <data name="ProfilesBadSignature" xml:space="preserve">
+    <value>Подпись недействительна. Запросите исходный пакет у издателя.</value>
+  </data>
+  <data name="ProfilesUnsupported" xml:space="preserve">
+    <value>Этот идентификатор зарезервирован или в профиле есть неподдерживаемые операции.</value>
+  </data>
+  <data name="ProfilesRevisionConflict" xml:space="preserve">
+    <value>Службе нужна более новая редакция профиля.</value>
+  </data>
+  <data name="ProfilesWrongPublisher" xml:space="preserve">
+    <value>Ключ не совпадает с ожидаемым или ранее установленным ключом издателя.</value>
+  </data>
+  <data name="ProfilesStale" xml:space="preserve">
+    <value>Установленная редакция изменилась. Проверьте список и повторите сравнение.</value>
+  </data>
+  <data name="ProfilesLimit" xml:space="preserve">
+    <value>Достигнут лимит профилей или редакций на этой машине.</value>
+  </data>
+  <data name="ProfilesStorage" xml:space="preserve">
+    <value>Службе не удалось открыть или проверить хранилище профилей.</value>
+  </data>
+  <data name="ProfilesBadResponse" xml:space="preserve">
+    <value>Ответ службы не соответствует запрошенному профилю.</value>
+  </data>
+  <data name="ProfilesUnavailable" xml:space="preserve">
+    <value>Проверьте права администратора и подключение к службе. Откройте окно заново.</value>
+  </data>
+  <data name="ProfilesUnverified" xml:space="preserve">
+    <value>Не удалось подтвердить установку. Перед повтором проверьте установленные редакции.</value>
+  </data>
+  <data name="WorkspaceConnectionHelp" xml:space="preserve">
+    <value>В Панели управления CUSTOS откройте «Подключение» → «Клиент с интерфейсом» и скопируйте строку с адресом, кодом регистрации и отпечатком ключа сервера. Для изменения разрешений скопируйте строку из Панели заново.</value>
+  </data>
+  <data name="WorkspaceUnsupported" xml:space="preserve">
+    <value>Для изменения разрешений Панели обновите службу Linux.</value>
+  </data>
+  <data name="WorkspaceNoAccess" xml:space="preserve">
+    <value>На этой машине дополнительные разрешения Панели не выдавались.</value>
+  </data>
+  <data name="WorkspaceOff" xml:space="preserve">
+    <value>Дополнительные разрешения Панели на этой машине отозваны.</value>
+  </data>
+  <data name="WorkspaceSuspended" xml:space="preserve">
+    <value>Действие разрешений приостановлено. Повторное включение удалённого редактирования их не вернёт.</value>
+  </data>
+  <data name="WorkspaceCurrent" xml:space="preserve">
+    <value>Разрешения Панели на этой машине — {0}.</value>
+  </data>
+  <data name="WorkspaceFolders" xml:space="preserve">
+    <value>Просмотр папок и проверка записи</value>
+  </data>
+  <data name="WorkspaceHelper" xml:space="preserve">
+    <value>Источники по SSH с Helper 2</value>
+  </data>
+  <data name="WorkspaceDatabase" xml:space="preserve">
+    <value>Задания для баз данных</value>
+  </data>
+  <data name="WorkspaceCloud" xml:space="preserve">
+    <value>Облачные учётные записи и хранилища</value>
+  </data>
+  <data name="WorkspaceApplications" xml:space="preserve">
+    <value>Планы копирования приложений</value>
+  </data>
+  <data name="WorkspaceSftp" xml:space="preserve">
+    <value>Назначения SFTP выбранных заданий</value>
+  </data>
+  <data name="WorkspaceRevoke" xml:space="preserve">
+    <value>Отозвать все разрешения</value>
+  </data>
+  <data name="WorkspaceRestoreControl" xml:space="preserve">
+    <value>Привязка сохранится. Для возврата к обычному управлению включите «Разрешить серверу менять задания» и дождитесь отчёта службы об отзыве. Затем владелец сможет вернуть обычное управление в Панели.</value>
+  </data>
+  <data name="WorkspaceRevoked" xml:space="preserve">
+    <value>Разрешения на этой машине отозваны. Служба передаст отзыв в Панель, только когда разрешено удалённое редактирование.</value>
+  </data>
+  <data name="WorkspaceNeedEdit" xml:space="preserve">
+    <value>Чтобы выдать доступ, включите «Разрешить серверу менять задания» и сохраните настройки.</value>
+  </data>
+  <data name="WorkspaceUnsaved" xml:space="preserve">
+    <value>Сначала сохраните или отмените изменение настройки «Разрешить серверу менять задания».</value>
+  </data>
+  <data name="WorkspaceReplace" xml:space="preserve">
+    <value>Укажите все разрешения заново. Служба не показывает сохранённые пути. Доступ ко всему, что вы пропустите, будет отозван.</value>
+  </data>
+  <data name="WorkspacePaste" xml:space="preserve">
+    <value>Вставьте полную строку из раздела «Подключение» Панели. Нужны адрес HTTPS, код регистрации и отпечаток ключа сервера.</value>
+  </data>
+  <data name="WorkspaceLineBad" xml:space="preserve">
+    <value>Вставьте одну строку подключения по HTTPS с отпечатком ключа сервера.</value>
+  </data>
+  <data name="WorkspaceOtherPanel" xml:space="preserve">
+    <value>Здесь можно изменить разрешения только для текущей Панели. Проверьте адрес и отпечаток ключа сервера.</value>
+  </data>
+  <data name="WorkspaceStorage" xml:space="preserve">
+    <value>Папки хранилищ</value>
+  </data>
+  <data name="WorkspaceScope" xml:space="preserve">
+    <value>Панель сможет просматривать эти папки и проверять запись. До восьми отдельных локальных папок владельца root, по одной на строку.</value>
+  </data>
+  <data name="WorkspaceExtra" xml:space="preserve">
+    <value>Дополнительные разрешения</value>
+  </data>
+  <data name="WorkspaceAppRoots" xml:space="preserve">
+    <value>Папки поиска источников приложений (только чтение)</value>
+  </data>
+  <data name="WorkspaceAppTemplates" xml:space="preserve">
+    <value>Локальные задания-шаблоны или сохранённые наборы</value>
+  </data>
+  <data name="WorkspaceSftpTasks" xml:space="preserve">
+    <value>Задания, для которых разрешены все назначения SFTP</value>
+  </data>
+  <data name="WorkspaceTasksHint" xml:space="preserve">
+    <value>Точное имя или UUID, по одному на строку (до 8)</value>
+  </data>
+  <data name="WorkspacePathHint" xml:space="preserve">
+    <value>Абсолютный путь, по одному на строку (до 8)</value>
+  </data>
+  <data name="WorkspaceInvalidPath" xml:space="preserve">
+    <value>Укажите от 1 до 8 абсолютных путей, по одному на строку. Исключите системные папки, конечную косую черту и пробелы по краям имён.</value>
+  </data>
+  <data name="WorkspaceOverlap" xml:space="preserve">
+    <value>Папки хранения и поиска должны быть разными и не могут находиться одна внутри другой.</value>
+  </data>
+  <data name="WorkspaceInvalidTask" xml:space="preserve">
+    <value>Укажите от 1 до 8 разных имён или идентификаторов заданий, по одному на строку, без лишних пробелов.</value>
+  </data>
+  <data name="WorkspaceInvalidSelection" xml:space="preserve">
+    <value>Выберите до восьми допустимых папок. При неоднозначных именах добавляйте их по одной.</value>
+  </data>
+  <data name="WorkspaceReview" xml:space="preserve">
+    <value>Проверить разрешения</value>
+  </data>
+  <data name="WorkspaceReviewGrant" xml:space="preserve">
+    <value>Выдать доступ</value>
+  </data>
+  <data name="WorkspaceReviewReplace" xml:space="preserve">
+    <value>Заменить разрешения</value>
+  </data>
+  <data name="WorkspaceReviewRevoke" xml:space="preserve">
+    <value>Отозвать доступ</value>
+  </data>
+  <data name="WorkspaceKey" xml:space="preserve">
+    <value>Отпечаток ключа сервера · {0}</value>
+  </data>
+  <data name="WorkspaceConfirm" xml:space="preserve">
+    <value>Перед подтверждением сверьте адрес и отпечаток с вашей Панелью. Изменение на этой машине вступит в силу сразу.</value>
+  </data>
+  <data name="WorkspaceGrantWarning" xml:space="preserve">
+    <value>Прежние разрешения Панели будут полностью заменены. Задания, которым нужны снятые разрешения, могут перестать работать.</value>
+  </data>
+  <data name="WorkspaceRevokeWarning" xml:space="preserve">
+    <value>Панель потеряет все дополнительные разрешения. Задания, которым они нужны, могут перестать работать.</value>
+  </data>
+  <data name="WorkspaceConfirmed" xml:space="preserve">
+    <value>Я сверил Панель и разрешения</value>
+  </data>
+  <data name="WorkspaceStale" xml:space="preserve">
+    <value>Служба, подключение, разрешения или задания изменились. Откройте редактор заново.</value>
+  </data>
+  <data name="WorkspaceUnverified" xml:space="preserve">
+    <value>Не удалось подтвердить новые разрешения. Перед повтором проверьте состояние службы и текущие разрешения.</value>
+  </data>
+  <data name="WorkspaceSaved" xml:space="preserve">
+    <value>Служба сохранила разрешения на этой машине. Проверьте подключение и одобрение машины в Панели.</value>
   </data>
   <data name="MonitorSwitchConfirm" xml:space="preserve">
     <value>Сменить адрес панели управления с {0} на {1}? Неотправленные отчёты для прежнего сервера будут удалены.</value>
@@ -769,7 +1129,7 @@
     <value>Задание Bash и его копии сохранятся. Для нового задания заново укажите назначения и расписание. По умолчанию оно выключено.</value>
   </data>
   <data name="SnapshotMigrationMasks" xml:space="preserve">
-    <value>Сверьте маски. В Bash они могли охватывать несколько уровней пути. Теперь * и ? не захватывают /. Ранее исключённые файлы могут попасть в копию.</value>
+    <value>Сверьте исключения. В Helper 2 знаки * и ? не захватывают «/». Например, в Bash маска /site/*.tmp исключала и /site/sub/skip.tmp. Чтобы этот файл не попал в копию, добавьте его полный путь.</value>
   </data>
   <data name="SnapshotMigrationIp" xml:space="preserve">
     <value>Новый ключ SSH не наследует ограничение по IP-адресу. Перед установкой проверьте правила доступа по IP на сервере.</value>
@@ -779,6 +1139,9 @@
   </data>
   <data name="SnapshotMigrationNoDb" xml:space="preserve">
     <value>Это разрешение действует только на файлы. Базы данных выгружаться не будут.</value>
+  </data>
+  <data name="SnapshotMigrationAccounts" xml:space="preserve">
+    <value>Helper 2 не создаёт _users.sql. Сохраните учётные записи и права СУБД отдельно и проверьте их восстановление до отключения задания Bash.</value>
   </data>
   <data name="SnapshotMigrationManual" xml:space="preserve">
     <value>Автоматически перенести выбор баз нельзя. Выберите одну локальную СУБД и укажите имена баз, а для SQLite — пути к файлам.</value>
@@ -868,7 +1231,22 @@
     <value>Теперь это подключение можно выбрать в разделе «Источники» нового задания.</value>
   </data>
   <data name="SnapshotExportNote" xml:space="preserve">
-    <value>Задания и ключи Helper 2.0 остаются на этом компьютере. Экспортировать остальные задания и используемые ими учётные записи?</value>
+    <value>Эти задания требуют настройки на самой машине и не попадут в файл.</value>
+  </data>
+  <data name="SnapshotExportHelper" xml:space="preserve">
+    <value>• Задания Helper 2.0 и их ключи SSH · {0}</value>
+  </data>
+  <data name="SnapshotExportDatabase" xml:space="preserve">
+    <value>• Задания мастера баз данных Панели · {0}</value>
+  </data>
+  <data name="SnapshotExportApplication" xml:space="preserve">
+    <value>• Задания копирования приложений · {0}</value>
+  </data>
+  <data name="SnapshotExportNone" xml:space="preserve">
+    <value>Обычных заданий для экспорта нет.</value>
+  </data>
+  <data name="SnapshotExportConfirm" xml:space="preserve">
+    <value>Экспортировать остальные задания ({0}) и только те учётные записи, которые они используют?</value>
   </data>
   <data name="SnapshotExportOthers" xml:space="preserve">
     <value>Экспортировать остальные</value>
@@ -999,6 +1377,9 @@
   <data name="ApplicationTemplateHint" xml:space="preserve">
     <value>Подключение к базе и назначения берутся из локального набора или обычного задания. Профиль не может их изменить.</value>
   </data>
+  <data name="ApplicationDailyHint" xml:space="preserve">
+    <value>Укажите местное время этого компьютера в формате ЧЧ:ММ. Пропущенные запуски не повторяются. Каждый день создаётся полная копия. Следите за свободным местом, старые копии сохраняются.</value>
+  </data>
   <data name="ApplicationInvalidName" xml:space="preserve">
     <value>Укажите название без управляющих символов, до 160 байт в UTF-8.</value>
   </data>
@@ -1046,6 +1427,9 @@
   </data>
   <data name="ApplicationHideDigest" xml:space="preserve">
     <value>Скрыть SHA-256 профиля</value>
+  </data>
+  <data name="ApplicationLogicalWarning" xml:space="preserve">
+    <value>Выгрузка SQL и файлы могут отражать состояние приложения в разные моменты. В копиях могут быть конфиденциальные настройки приложения, роли и права СУБД. CUSTOS не шифрует эти копии и не удаляет старые автоматически. Ограничьте доступ к каждой папке назначения.</value>
   </data>
   <data name="ApplicationConsent" xml:space="preserve">
     <value>Я проверил источники, назначения и расписание. Сохранить план без запуска копирования.</value>

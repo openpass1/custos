@@ -2,6 +2,36 @@
 # Columns: key, English, Russian (TAB-separated). After a change run: python tools/make-strings.py
 # ---- Main window
 Tasks	Tasks	Задания
+# ---- Linux storage assessment
+StorageTitle	Disks and snapshots	Диски и снимки
+StorageScope	The service estimates snapshot availability from metadata. It does not create a snapshot or connect to a database.	Служба оценит по метаданным, можно ли создать снимок. Проверка не создаёт снимки и не подключается к базам данных.
+StoragePaths	Paths · one per line	Пути · по одному в строке
+StoragePlaceholder	Leave empty for an overview of local mounts	Оставьте пустым для обзора точек монтирования
+StorageInvalid	Enter up to {0} absolute Linux paths without control characters or “.” and “..” segments.	Укажите до {0} полных путей Linux без управляющих символов и частей «.» и «..».
+StorageCheck	Check disks	Проверить диски
+StorageResult	Snapshot estimates · {0}	Оценка снимков · {0}
+StorageInvalidReply	The service returned an incompatible report. Check the installed agent version.	Служба вернула несовместимый отчёт. Проверьте версию установленного агента.
+StorageUnknown	Could not reliably identify the mounts. Retry after checking the mount configuration.	Не удалось надёжно определить точки монтирования. Проверьте подключение томов и повторите попытку.
+StorageNoVolumes	No matching mounts found.	Подходящие точки монтирования не найдены.
+StorageMore	Show more mounts ({0} remaining)	Показать ещё тома (осталось {0})
+StorageMissing	Path not found	Путь не найден
+StorageInaccessible	Could not resolve the path	Не удалось определить путь
+StorageLinkLimit	Link cycle or too many symbolic links	Цикл или слишком много символических ссылок
+StorageRemote	System or remote filesystem	Системная или сетевая файловая система
+StorageBudget	Estimated space for changes · {0}	Расчётный запас для изменений · {0}
+StorageAvailable	Volume group free space · {0}	Свободно в группе томов · {0}
+StorageEligible	Snapshot looks possible based on metadata	Судя по метаданным, снимок возможен
+StorageLow	Little space for changes. Check the expected write volume during backup.	Мало места для изменений. Оцените объём записи во время копирования.
+StorageBlocked	Not enough space in the volume group for a snapshot	В группе томов не хватает места для снимка
+StorageTools	A required snapshot tool is missing	Нет необходимой утилиты для снимка
+StoragePlain	No supported local snapshot method	Нет поддерживаемого способа создать локальный снимок
+StorageSource	The source is already a snapshot	Источник уже является снимком
+StorageBtrfs	Check which subvolumes the snapshot will cover	Проверьте, какие подтома попадут в снимок
+StorageZfs	Check pool health and quotas	Проверьте состояние пула и квоты
+StorageBind	Only a subtree of the ZFS dataset is mounted	Подключена только часть набора данных ZFS
+StorageLvm	Could not verify the logical volume settings	Не удалось подтвердить параметры логического тома
+StorageThin	Check data and metadata space in the thin pool	Проверьте запас места для данных и метаданных в thin pool
+StorageUncertain	Snapshot availability is unknown	Возможность создания снимка не определена
 ApplicationProfile	Application profile · {0}	Профиль приложения · {0}
 ApplicationManual	A local administrator must start this task separately.	Задание запускает локальный администратор отдельно от остальных.
 ApplicationSkipped	Skipped “{0}”. Select it separately to start it.	Задание «{0}» пропущено. Для запуска выберите его отдельно.
@@ -10,6 +40,97 @@ Now	now	сейчас
 HistoryCount	{0}: {1} runs	{0}: запусков {1}
 SettingsAll	All settings…	Все настройки…
 MonitorChangeServer	Change server…	Сменить сервер…
+WorkspacePermissions	Control Panel permissions	Разрешения Панели
+ProfilesTitle	Application profiles	Профили приложений
+ProfilesIntro	Open a signed JSON package to check its signature and review the backup steps on this computer. The service receives the package only when you choose Compare.	Откройте подписанный пакет JSON, чтобы проверить подпись и изучить шаги копирования на этом компьютере. Служба получит пакет только после нажатия «Сравнить».
+ProfilesOpen	Open package…	Открыть пакет…
+ProfilesHistory	Installed revisions	Установленные редакции
+ProfilesAdmin	To view installed revisions or install a profile, connect to the Linux service as a local administrator and reopen this window.	Для просмотра установленных редакций и установки профиля подключитесь к службе Linux как локальный администратор и откройте это окно заново.
+ProfilesVerified	Signature valid. The publisher’s key still needs independent verification.	Подпись действительна. Ключ издателя ещё нужно сверить по независимому каналу.
+ProfilesIdentity	{0} · revision {1}	{0} · редакция {1}
+ProfilesPublisher	Publisher key fingerprint (SHA-256)	Отпечаток ключа издателя (SHA-256)
+ProfilesName	Profile name	Название профиля
+ProfilesRevision	Revision	Редакция
+ProfilesConfig	Configuration file	Файл конфигурации
+ProfilesKeys	Database fields	Поля базы данных
+ProfilesSteps	Operations and paths	Операции и пути
+ProfilesRestoreRu	Publisher’s restore notes · Russian	Указания издателя по восстановлению · русский
+ProfilesRestoreEn	Publisher’s restore notes · English	Указания издателя по восстановлению · английский
+ProfilesIndependent	Obtain the key fingerprint from the publisher through an independent channel. Enter it below to compare this package with the installed revision.	Получите отпечаток ключа у издателя по независимому каналу. Введите его ниже, чтобы сравнить пакет с установленной редакцией.
+ProfilesKey	Expected fingerprint	Ожидаемый отпечаток
+ProfilesKeyHint	64 hexadecimal digits	64 шестнадцатеричные цифры
+ProfilesKeyMismatch	This fingerprint does not match the signing key.	Этот отпечаток не совпадает с ключом подписи.
+ProfilesCompare	Compare	Сравнить
+ProfilesReview	Review installation	Проверка перед установкой
+ProfilesFirst	This will be the first revision installed for this profile.	Это первая редакция профиля на этой машине.
+ProfilesUpdate	Check the changes. Each changed field shows its installed value and its new value.	Проверьте изменения. Для каждого изменённого поля показаны прежнее и новое значения.
+ProfilesBefore	Installed	Было
+ProfilesAfter	New	Станет
+ProfilesTasks	Existing tasks keep their approved revision. To change it, review and approve a new application plan.	Существующие задания сохранят согласованную редакцию. Чтобы сменить её, проверьте и подтвердите новый план приложения.
+ProfilesConsent	I trust this key and have reviewed the profile	Я доверяю этому ключу и проверил профиль
+ProfilesInstall	Install	Установить
+ProfilesInstalled	Profile installed. Existing tasks are unchanged.	Профиль установлен. Существующие задания не изменились.
+ProfilesUnchanged	This profile revision is already installed.	Эта редакция профиля уже установлена.
+ProfilesView	View description	Показать описание
+ProfilesEmpty	No additional profiles are installed.	Дополнительных профилей пока нет.
+ProfilesReadError	Open a readable local file. Links and devices are not allowed.	Выберите доступный для чтения локальный файл. Ссылки и устройства не подходят.
+ProfilesTooLarge	The package exceeds 96 KiB or the profile exceeds its size limit.	Пакет больше 96 КиБ или превышен лимит размера профиля.
+ProfilesBadFile	The package or profile is invalid. Check the original file.	Ошибка в пакете или описании профиля. Проверьте исходный файл.
+ProfilesBadSignature	Invalid signature. Obtain the original package from the publisher.	Подпись недействительна. Запросите исходный пакет у издателя.
+ProfilesUnsupported	This profile uses a reserved ID or unsupported operations.	Этот идентификатор зарезервирован или в профиле есть неподдерживаемые операции.
+ProfilesRevisionConflict	The service requires a newer revision of this profile.	Службе нужна более новая редакция профиля.
+ProfilesWrongPublisher	The key does not match the expected or installed publisher key.	Ключ не совпадает с ожидаемым или ранее установленным ключом издателя.
+ProfilesStale	The installed revision changed. Check the list and compare again.	Установленная редакция изменилась. Проверьте список и повторите сравнение.
+ProfilesLimit	The local profile store has reached its limit.	Достигнут лимит профилей или редакций на этой машине.
+ProfilesStorage	The service could not open or verify the local profile store.	Службе не удалось открыть или проверить хранилище профилей.
+ProfilesBadResponse	The service response does not match the requested profile.	Ответ службы не соответствует запрошенному профилю.
+ProfilesUnavailable	Check your administrator rights and service connection, then reopen this window.	Проверьте права администратора и подключение к службе. Откройте окно заново.
+ProfilesUnverified	Installation could not be confirmed. Check installed revisions before retrying.	Не удалось подтвердить установку. Перед повтором проверьте установленные редакции.
+WorkspaceConnectionHelp	In the CUSTOS Control Panel, go to Connect → Desktop client and copy the connection line. It includes the address, registration code and server key fingerprint. To change permissions later, copy a fresh line from the Control Panel.	В Панели управления CUSTOS откройте «Подключение» → «Клиент с интерфейсом» и скопируйте строку с адресом, кодом регистрации и отпечатком ключа сервера. Для изменения разрешений скопируйте строку из Панели заново.
+WorkspaceUnsupported	Update the Linux service before changing Control Panel permissions.	Для изменения разрешений Панели обновите службу Linux.
+WorkspaceNoAccess	No workspace permissions have been granted on this machine.	На этой машине дополнительные разрешения Панели не выдавались.
+WorkspaceOff	Workspace permissions revoked on this machine.	Дополнительные разрешения Панели на этой машине отозваны.
+WorkspaceSuspended	Permissions suspended. Turning remote editing back on will not restore them.	Действие разрешений приостановлено. Повторное включение удалённого редактирования их не вернёт.
+WorkspaceCurrent	Permissions saved on this machine — {0}.	Разрешения Панели на этой машине — {0}.
+WorkspaceFolders	Browse folders and test writes	Просмотр папок и проверка записи
+WorkspaceHelper	SSH sources with Helper 2	Источники по SSH с Helper 2
+WorkspaceDatabase	Database tasks	Задания для баз данных
+WorkspaceCloud	Cloud accounts and storage	Облачные учётные записи и хранилища
+WorkspaceApplications	Application backup plans	Планы копирования приложений
+WorkspaceSftp	SFTP destinations of selected tasks	Назначения SFTP выбранных заданий
+WorkspaceRevoke	Revoke all permissions	Отозвать все разрешения
+WorkspaceRestoreControl	The binding stays in place. To return to ordinary management, enable “Allow the server to change tasks”, wait for the service to report the revocation, then have the owner confirm in the Control Panel.	Привязка сохранится. Для возврата к обычному управлению включите «Разрешить серверу менять задания» и дождитесь отчёта службы об отзыве. Затем владелец сможет вернуть обычное управление в Панели.
+WorkspaceRevoked	Permissions revoked on this machine. The service reports the revocation to the Control Panel only while remote editing is enabled.	Разрешения на этой машине отозваны. Служба передаст отзыв в Панель, только когда разрешено удалённое редактирование.
+WorkspaceNeedEdit	To grant access, enable “Allow the server to change tasks” and save the settings first.	Чтобы выдать доступ, включите «Разрешить серверу менять задания» и сохраните настройки.
+WorkspaceUnsaved	Save or cancel the change to “Allow the server to change tasks” first.	Сначала сохраните или отмените изменение настройки «Разрешить серверу менять задания».
+WorkspaceReplace	Specify all permissions again. Existing folders are private to the service. Anything omitted will lose access.	Укажите все разрешения заново. Служба не показывает сохранённые пути. Доступ ко всему, что вы пропустите, будет отозван.
+WorkspacePaste	From Connect in the Control Panel, paste the full HTTPS line with the registration code and server key fingerprint.	Вставьте полную строку из раздела «Подключение» Панели. Нужны адрес HTTPS, код регистрации и отпечаток ключа сервера.
+WorkspaceLineBad	Paste one HTTPS connection line including the server key fingerprint.	Вставьте одну строку подключения по HTTPS с отпечатком ключа сервера.
+WorkspaceOtherPanel	This editor only changes permissions for the current Control Panel. Check the address and server key fingerprint.	Здесь можно изменить разрешения только для текущей Панели. Проверьте адрес и отпечаток ключа сервера.
+WorkspaceStorage	Storage folders	Папки хранилищ
+WorkspaceScope	Allow the Control Panel to browse these folders and test writes. Enter up to eight separate local folders owned by root, one per line.	Панель сможет просматривать эти папки и проверять запись. До восьми отдельных локальных папок владельца root, по одной на строку.
+WorkspaceExtra	Additional permissions	Дополнительные разрешения
+WorkspaceAppRoots	Search folders for application sources (read-only)	Папки поиска источников приложений (только чтение)
+WorkspaceAppTemplates	Local task templates or saved presets	Локальные задания-шаблоны или сохранённые наборы
+WorkspaceSftpTasks	Tasks whose SFTP destinations may be used	Задания, для которых разрешены все назначения SFTP
+WorkspaceTasksHint	Exact name or UUID, one per line (up to 8)	Точное имя или UUID, по одному на строку (до 8)
+WorkspacePathHint	Absolute path, one per line (up to 8)	Абсолютный путь, по одному на строку (до 8)
+WorkspaceInvalidPath	Enter 1–8 absolute paths, one per line. Avoid system folders, trailing slashes and spaces around names.	Укажите от 1 до 8 абсолютных путей, по одному на строку. Исключите системные папки, конечную косую черту и пробелы по краям имён.
+WorkspaceOverlap	Storage and search folders must be distinct and cannot be inside one another.	Папки хранения и поиска должны быть разными и не могут находиться одна внутри другой.
+WorkspaceInvalidTask	Enter 1–8 unique task names or IDs, one per line, without extra spaces.	Укажите от 1 до 8 разных имён или идентификаторов заданий, по одному на строку, без лишних пробелов.
+WorkspaceInvalidSelection	Select up to eight valid folders. Add folders one at a time if their names are ambiguous.	Выберите до восьми допустимых папок. При неоднозначных именах добавляйте их по одной.
+WorkspaceReview	Review permissions	Проверить разрешения
+WorkspaceReviewGrant	Grant access	Выдать доступ
+WorkspaceReviewReplace	Replace permissions	Заменить разрешения
+WorkspaceReviewRevoke	Revoke access	Отозвать доступ
+WorkspaceKey	Server key fingerprint · {0}	Отпечаток ключа сервера · {0}
+WorkspaceConfirm	Check the address and fingerprint against your Control Panel before confirming. This change takes effect immediately on this machine.	Перед подтверждением сверьте адрес и отпечаток с вашей Панелью. Изменение на этой машине вступит в силу сразу.
+WorkspaceGrantWarning	This will replace all previous workspace permissions. Tasks that rely on removed permissions may stop working.	Прежние разрешения Панели будут полностью заменены. Задания, которым нужны снятые разрешения, могут перестать работать.
+WorkspaceRevokeWarning	The Control Panel will lose all workspace permissions. Tasks that rely on them may stop working.	Панель потеряет все дополнительные разрешения. Задания, которым они нужны, могут перестать работать.
+WorkspaceConfirmed	I have checked the Control Panel and the permissions	Я сверил Панель и разрешения
+WorkspaceStale	The service, connection, permissions or tasks changed. Reopen the editor before trying again.	Служба, подключение, разрешения или задания изменились. Откройте редактор заново.
+WorkspaceUnverified	Unable to confirm the new permissions. Check the service status and current permissions before retrying.	Не удалось подтвердить новые разрешения. Перед повтором проверьте состояние службы и текущие разрешения.
+WorkspaceSaved	The service saved the permissions locally. Check the connection and approval status in the Control Panel.	Служба сохранила разрешения на этой машине. Проверьте подключение и одобрение машины в Панели.
 MonitorSwitchConfirm	Change the Control Panel address from {0} to {1}? Reports waiting to be sent to the previous server will be deleted.	Сменить адрес панели управления с {0} на {1}? Неотправленные отчёты для прежнего сервера будут удалены.
 MonitorConnectionChanged	The Control Panel connection has changed. Check the current address and try again.	Подключение к панели управления изменилось. Проверьте текущий адрес и повторите действие.
 InterfaceLanguage	Interface language	Язык интерфейса
@@ -261,10 +382,11 @@ SnapshotRevokeAsk	Revoke local access for {0} ({1})? All tasks using this permis
 SnapshotRevoked	Permission revoked locally. Remove the public key of {0} on the server as well.	Разрешение отозвано на этом компьютере. Удалите также открытый ключ пользователя {0} на сервере.
 SnapshotMigrate	New snapshot task…	Создать задание со снимком…
 SnapshotMigration	The Bash task and its backups stay unchanged. Choose destinations and a schedule for the new task, which starts disabled.	Задание Bash и его копии сохранятся. Для нового задания заново укажите назначения и расписание. По умолчанию оно выключено.
-SnapshotMigrationMasks	Review the patterns. Bash patterns could span multiple levels. Here * and ? stop at a slash. Previously excluded files may be included.	Сверьте маски. В Bash они могли охватывать несколько уровней пути. Теперь * и ? не захватывают /. Ранее исключённые файлы могут попасть в копию.
+SnapshotMigrationMasks	Review your exclusions. In Helper 2, * and ? stop at a slash. For example, the Bash pattern /site/*.tmp also excluded /site/sub/skip.tmp. To keep that file out of the backup, add its full path.	Сверьте исключения. В Helper 2 знаки * и ? не захватывают «/». Например, в Bash маска /site/*.tmp исключала и /site/sub/skip.tmp. Чтобы этот файл не попал в копию, добавьте его полный путь.
 SnapshotMigrationIp	The new SSH key does not inherit the source IP restriction. Check the server's IP access rules before installation.	Новый ключ SSH не наследует ограничение по IP-адресу. Перед установкой проверьте правила доступа по IP на сервере.
 SnapshotMigrationIpConsent	I checked the selection and the SSH access rules for the new key.	Я проверил состав копии и правила доступа по SSH для нового ключа.
 SnapshotMigrationNoDb	This permission only covers files. Database dumps are excluded.	Это разрешение действует только на файлы. Базы данных выгружаться не будут.
+SnapshotMigrationAccounts	Helper 2 does not create _users.sql. Back up database accounts and privileges separately and test their recovery before disabling the Bash task.	Helper 2 не создаёт _users.sql. Сохраните учётные записи и права СУБД отдельно и проверьте их восстановление до отключения задания Bash.
 SnapshotMigrationManual	The existing database selection cannot be transferred automatically. Choose one local database engine and enter exact database names or file paths for SQLite.	Автоматически перенести выбор баз нельзя. Выберите одну локальную СУБД и укажите имена баз, а для SQLite — пути к файлам.
 SnapshotMigrationFiles	I want a files-only copy without the database dumps from the Bash task.	Я выбрал копию только файлов, без выгрузки баз из задания Bash.
 SnapshotMigrationScope	Bash task · Folders {0} · Exclusion patterns {1} · Databases {2}	Задание Bash · Папок {0} · Масок исключения {1} · Баз данных {2}
@@ -294,8 +416,13 @@ SnapshotPanelLimit	This connection is managed by the Control Panel. Choose one l
 SnapshotCheckOnly	Source access checked. No snapshot was created and the destinations were not opened.	Доступ к источнику проверен. Снимок не создавался, назначения не открывались.
 SnapshotManage	Helper 2.0 connections…	Подключения Helper 2.0…
 SnapshotManaged	This connection is available in Sources when you create a task.	Теперь это подключение можно выбрать в разделе «Источники» нового задания.
-SnapshotExportNote	Helper 2.0 tasks and keys stay on this computer. Export the other tasks and the accounts they use?	Задания и ключи Helper 2.0 остаются на этом компьютере. Экспортировать остальные задания и используемые ими учётные записи?
-SnapshotExportOthers	Export other tasks	Экспортировать остальные
+SnapshotExportNote	These tasks require local setup and will be skipped.	Эти задания требуют настройки на самой машине и не попадут в файл.
+SnapshotExportHelper	• Helper 2.0 tasks and their SSH keys · {0}	• Задания Helper 2.0 и их ключи SSH · {0}
+SnapshotExportDatabase	• Tasks created in the Control Panel database wizard · {0}	• Задания мастера баз данных Панели · {0}
+SnapshotExportApplication	• Application backup tasks · {0}	• Задания копирования приложений · {0}
+SnapshotExportNone	There are no ordinary tasks to export.	Обычных заданий для экспорта нет.
+SnapshotExportConfirm	Export the remaining tasks ({0}) and only the accounts they use?	Экспортировать остальные задания ({0}) и только те учётные записи, которые они используют?
+SnapshotExportOthers	Export remaining tasks	Экспортировать остальные
 SnapshotLegend	+ added   − removed   Δ changed   ↗ link target changed   → type changed	+ добавлено   − удалено   Δ изменено   ↗ новая цель ссылки   → смена типа
 # ---- Local Linux applications
 ApplicationCreate	Back up an application…	Резервная копия приложения…
@@ -339,6 +466,7 @@ ApplicationMissing	Installation missing. Check the original folder and mounted v
 ApplicationUnverified	The agent needs to check this installation. Review the plan before saving.	Службе нужно проверить установку. Сверьте план перед сохранением.
 ApplicationChooseTemplate	Choose a preset or task	Выберите набор или задание
 ApplicationTemplateHint	A local preset or regular task supplies the database connection and destinations. The profile cannot change them.	Подключение к базе и назначения берутся из локального набора или обычного задания. Профиль не может их изменить.
+ApplicationDailyHint	Enter one time in HH:mm on this computer. Missed runs are skipped. Each run creates a full backup. Check free space because older copies are kept.	Укажите местное время этого компьютера в формате ЧЧ:ММ. Пропущенные запуски не повторяются. Каждый день создаётся полная копия. Следите за свободным местом, старые копии сохраняются.
 ApplicationInvalidName	Use a name without control characters, up to 160 UTF-8 bytes.	Укажите название без управляющих символов, до 160 байт в UTF-8.
 ApplicationCheck	3 of 3 · Review the plan	3 из 3 · Проверка плана
 ApplicationScheduled	On the template schedule	По расписанию шаблона
@@ -355,6 +483,7 @@ ApplicationPreviousProfile	Previous profile · revision {0} · SHA-256	Преж�
 ApplicationFingerprint	Profile · SHA-256	Профиль · SHA-256
 ApplicationShowDigest	Show profile SHA-256	Показать SHA-256 профиля
 ApplicationHideDigest	Hide profile SHA-256	Скрыть SHA-256 профиля
+ApplicationLogicalWarning	The SQL dump and files may reflect different points in time. These backups may include sensitive settings, database roles and grants. CUSTOS does not encrypt these copies or automatically delete old ones. Restrict access to each destination folder.	Выгрузка SQL и файлы могут отражать состояние приложения в разные моменты. В копиях могут быть конфиденциальные настройки приложения, роли и права СУБД. CUSTOS не шифрует эти копии и не удаляет старые автоматически. Ограничьте доступ к каждой папке назначения.
 ApplicationConsent	I checked the sources, destinations and schedule. Save this plan without running a backup.	Я проверил источники, назначения и расписание. Сохранить план без запуска копирования.
 ApplicationSave	Create task	Создать задание
 ApplicationUpdate	Update task	Обновить задание

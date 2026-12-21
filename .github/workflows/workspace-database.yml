@@ -4,6 +4,11 @@ on:
   pull_request:
     paths:
       - '.github/workflows/workspace-database.yml'
+      - 'client/tools/ci-helper-grants.sh'
+      - 'client/tools/helper-mysql-lab.sh'
+      - 'client/tools/ci-helper-migration.sh'
+      - 'client/tools/helper-migration-*.sh'
+      - 'helper/custos-helper'
       - 'client/tests/Custos.Linux.Tests/**'
       - 'client/tests/Custos.Core.Tests/MonitorTestSupport.cs'
       - 'client/src/Custos.Linux/**'
@@ -24,6 +29,63 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  migration:
+    if: github.event.pull_request.head.repo.full_name == github.repository
+    name: Bash and Helper 2 via OpenSSH and LVM (${{ matrix.engine }}, ${{ matrix.arch }})
+    runs-on: ${{ matrix.arch == 'arm64' && 'ubuntu-24.04-arm' || 'ubuntu-24.04' }}
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        engine: [mysql, mariadb]
+        arch: [x64, arm64]
+    env:
+      ENGINE: ${{ matrix.engine }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: '11.0.x'
+      - name: Build the native helper and the Linux tests
+        working-directory: client
+        run: |
+          set -euo pipefail
+          shellcheck -x -P tools tools/ci-helper-migration.sh tools/helper-migration-phase.sh
+          dotnet build tests/Custos.Linux.Tests -c Release
+          dotnet publish src/Custos.Helper -r linux-${{ matrix.arch }} --self-contained -c Release \
+            -o "$RUNNER_TEMP/migration" -p:PublishSingleFile=true -p:EnableCompressionInSingleFile=true -p:DebugType=None
+          python3 -I -S ../helper/tests/check_native_package.py "$RUNNER_TEMP/migration/custos-helper"
+      - name: Fetch database tools without installing or switching the runner's database server
+        run: |
+          set -euo pipefail
+          sources=()
+          if [[ -f /etc/apt/sources.list.d/ubuntu.sources ]]; then
+            sources=(-o Dir::Etc::sourcelist=/etc/apt/sources.list.d/ubuntu.sources -o Dir::Etc::sourceparts=-)
+          fi
+          sudo apt-get "${sources[@]}" update -qq
+          tools=(lvm2 util-linux iproute2 openssh-client)
+          if [[ ! -x /usr/sbin/sshd ]]; then tools+=(openssh-server); fi
+          sudo apt-get "${sources[@]}" install --no-install-recommends -y -qq "${tools[@]}" >/dev/null
+          if [[ $ENGINE == mysql ]]; then
+            packages=(mysql-server-core-8.0 mysql-client-core-8.0)
+          else
+            packages=(mariadb-server-core mariadb-client-core mariadb-client)
+          fi
+          # The _apt user cannot traverse the runner's private temp directory.
+          sudo mkdir -m 0755 /var/cache/apt/custos-migration
+          sudo apt-get "${sources[@]}" -o Dir::Cache::archives=/var/cache/apt/custos-migration \
+            install --no-install-recommends --reinstall --download-only -y "${packages[@]}"
+      - name: Back up two dates over loopback SSH and restore on two fresh database servers
+        working-directory: client
+        run: |
+          set -euo pipefail
+          sudo env "PATH=$PATH" "DOTNET_ROOT=${DOTNET_ROOT:-}" "RUNNER_ENVIRONMENT=$RUNNER_ENVIRONMENT" \
+            CUSTOS_HELPER_LAB="$RUNNER_TEMP/migration/custos-helper" CUSTOS_HELPER_BASH_LAB="$PWD/../helper/custos-helper" \
+            CUSTOS_HELPER_SSH_MYSQL_LAB="$ENGINE" unshare --mount --propagation private --net --pid --fork \
+            --kill-child --mount-proc /bin/bash tools/ci-helper-migration.sh /var/cache/apt/custos-migration
+
   verify:
     if: github.event.pull_request.head.repo.full_name == github.repository
     name: Signed panel, ZIP and isolated restore (${{ matrix.engine }})
@@ -125,3 +187,21 @@ jobs:
           /dotnet/dotnet /tests/Custos.Linux.Tests.dll -noColor -class Custos.Linux.Tests.WorkspaceDatabaseLabTests -failSkips
           /dotnet/dotnet /tests/Custos.Linux.Tests.dll -noColor -class Custos.Linux.Tests.HelperDatabaseLabTests -failSkips
           LAB
+
+      - name: Restore application grants on clean servers after Bash and Helper 2 exports
+        if: matrix.engine != 'postgresql'
+        working-directory: client
+        run: |
+          set -euo pipefail
+          shellcheck -x -P tools tools/ci-helper-grants.sh
+          runtime=$(dirname "$(readlink -f "$(command -v dotnet)")")
+          tests="$PWD/tests/Custos.Linux.Tests/bin/Release/net11.0"
+          timeout -k 15s 240s docker run --rm --pull=never --network none --security-opt=no-new-privileges \
+            --cap-drop=ALL --cap-add=CHOWN --cap-add=DAC_OVERRIDE --cap-add=FOWNER --cap-add=SETUID --cap-add=SETGID \
+            --tmpfs /var/lib/mysql:mode=0755,size=1g \
+            -v "$runtime/dotnet:/dotnet/dotnet:ro" -v "$runtime/host/fxr:/dotnet/host/fxr:ro" \
+            -v "$runtime/shared/Microsoft.NETCore.App:/dotnet/shared/Microsoft.NETCore.App:ro" \
+            -v "$tests:/tests:ro" -v "$PWD/../helper/custos-helper:/bash-helper:ro" \
+            -v "$PWD/tools/ci-helper-grants.sh:/grants.sh:ro" -v "$PWD/tools/helper-mysql-lab.sh:/helper-mysql-lab.sh:ro" \
+            -e "CUSTOS_HELPER_GRANTS_LAB=$ENGINE" \
+            custos-workspace-lab bash /grants.sh

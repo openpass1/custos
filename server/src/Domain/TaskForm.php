@@ -419,10 +419,17 @@ final class TaskForm
 
     private function filters(array $base, array $post): array
     {
-        return array_replace($base, [
-            'include' => self::lines(self::str($post, 'include')),
-            'exclude' => self::lines(self::str($post, 'exclude')),
-            'exclude_dirs' => self::lines(self::str($post, 'exclude_dirs')),
+        $lists = [];
+        foreach (['include', 'exclude', 'exclude_dirs'] as $field) {
+            // In byte mode \R would split a UTF-8 character such as х (D1 85) in the middle.
+            $lines = preg_split('/\R/u', self::str($post, $field));
+            if ($lines === false) {
+                $this->error('task_form.error.filters_encoding');
+                return $base;
+            }
+            $lists[$field] = array_values(array_filter(array_map('trim', $lines), fn($line) => $line !== ''));
+        }
+        return array_replace($base, $lists, [
             'skip_hidden' => self::bool($post, 'skip_hidden'),
             'skip_system' => self::bool($post, 'skip_system'),
             'skip_temp' => self::bool($post, 'skip_temp'),
@@ -958,12 +965,6 @@ final class TaskForm
     private static function nullIfEmpty(string $value): ?string
     {
         return $value === '' ? null : $value;
-    }
-
-    /** @return list<string> one item per line, without empty lines */
-    private static function lines(string $text): array
-    {
-        return array_values(array_filter(array_map('trim', preg_split('/\R/', $text)), fn($l) => $l !== ''));
     }
 
     private static function isUnc(string $path): bool

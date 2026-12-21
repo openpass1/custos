@@ -186,6 +186,25 @@ public sealed class SnapshotConfigTests : IDisposable
     }
 
     [Fact]
+    public void Export_rechecks_protected_tasks_and_all_accounts_after_the_dialog_was_opened()
+    {
+        var saved = _store.SaveTask(new TaskDefinition { Name = "Ordinary" }, null, Author, Now).Saved;
+        string[] selected = [saved.Id];
+        Assert.Equal(saved.Id, Assert.Single(_store.GetExportSelection(selected, allAccounts: true).Tasks).Id);
+        Assert.Throws<ConfigException>(() => _store.GetExportSelection([saved.Id, TaskDefinition.NewId()], false));
+
+        var application = _store.SaveApplication(Application(TaskDefinition.NewId()), null, _store.ConfigRevision, Author, Now).Saved;
+        Assert.Throws<ConfigException>(() => _store.GetExportSelection([], false));
+        Assert.Throws<ConfigException>(() => _store.GetExportSelection([application.Id], false));
+        Assert.Throws<ConfigException>(() => _store.GetExportSelection(selected, allAccounts: true));
+        Assert.Equal(saved.Id, Assert.Single(_store.GetExportSelection(selected, allAccounts: false).Tasks).Id);
+
+        var helper = Save(_task).Saved;
+        Assert.Throws<ConfigException>(() => _store.GetExportSelection([helper.Id], false));
+        Assert.Equal(saved.Id, Assert.Single(_store.GetExportSelection(selected, allAccounts: false).Tasks).Id);
+    }
+
+    [Fact]
     public void Snapshot_secrets_cannot_be_exported_relabelled_injected_or_redirected_from_the_server()
     {
         Assert.True(_store.IsSnapshotKey(_key.Id));

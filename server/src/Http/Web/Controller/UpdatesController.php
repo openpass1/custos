@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Custos\Http\Web\Controller;
 
 use Custos\Domain\Agents;
+use Custos\Domain\GitHubCheck;
 use Custos\Domain\Installers;
 use Custos\Domain\Packages;
 use Custos\Domain\Releases;
@@ -23,6 +24,13 @@ final class UpdatesController extends Controller
 {
     /** Refresh the site, downloaded packages and machine versions this often (seconds). */
     public const REFRESH_S = 15;
+
+    private function checkError(GitHubCheck $check): string
+    {
+        $error = $this->app->settings()->get($check->value . '_check_error');
+        $problem = GitHubCheck::problem($error);
+        return $problem === null ? $error : $this->t('github.check.' . $problem);
+    }
 
     public function index(): Response
     {
@@ -62,7 +70,8 @@ final class UpdatesController extends Controller
             'releaseChannel' => $channel,
             'releasesOn' => $releases->checkOn(),
             'releasesCheckedAt' => $settings->get('releases_checked_at'),
-            'releasesError' => $settings->get('releases_check_error'),
+            'releasesError' => $this->checkError(GitHubCheck::Custos),
+            'releasesNextAt' => GitHubCheck::Custos->nextAt($settings),
             'siteLatest' => $releases->latest('server'),
             'siteNewer' => $siteNewer,
             'siteInstallerUrl' => $installerUrl,
@@ -83,7 +92,8 @@ final class UpdatesController extends Controller
             'sevenZipOutdated' => array_column(Packages::outdated(Packages::fitting('7zip', $agents), $sevenZipPackages[0]['version'] ?? null, 'sevenzip_version'), null, 'id'),
             'github' => json_decode($settings->get('sevenzip_latest'), true),
             'checkedAt' => $settings->get('sevenzip_checked_at'),
-            'checkError' => $settings->get('sevenzip_check_error'),
+            'checkError' => $this->checkError(GitHubCheck::SevenZip),
+            'sevenZipNextAt' => GitHubCheck::SevenZip->nextAt($settings),
             'checkOn' => $settings->get('sevenzip_check') !== '0',
             'waitingAgent' => $this->app->commands()->waiting('update.install'),
             'waitingSevenZip' => $this->app->commands()->waiting('sevenzip.update'),
@@ -326,7 +336,7 @@ final class UpdatesController extends Controller
     {
         $latest = $this->app->updateWatch()->check(time());
         if ($latest === null) {
-            $this->session->flash('error', $this->t('sevenzip.flash.check_failed', ['error' => $this->app->settings()->get('sevenzip_check_error')]));
+            $this->session->flash('error', $this->t('sevenzip.flash.check_failed', ['error' => $this->checkError(GitHubCheck::SevenZip)]));
         } else {
             $this->session->flash('info', $this->t('sevenzip.flash.checked', ['version' => $latest['version']]));
         }
@@ -383,8 +393,9 @@ final class UpdatesController extends Controller
     {
         $releases = $this->app->releases();
         $releases->check(time());
-        if ($this->app->settings()->get('releases_check_error') !== '') {
-            $this->session->flash('error', $this->t('releases.flash.check_failed', ['error' => $this->app->settings()->get('releases_check_error')]));
+        $error = $this->checkError(GitHubCheck::Custos);
+        if ($error !== '') {
+            $this->session->flash('error', $this->t('releases.flash.check_failed', ['error' => $error]));
             return $this->redirect('/updates');
         }
         $site = $releases->latest('server');

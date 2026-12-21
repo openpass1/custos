@@ -218,7 +218,7 @@ public sealed partial class BackupEngine
 
         _diagnostics?.Stage("check_space");
         CheckFreeSpace(run);
-        if (run.ActiveTargets.Count == 0)
+        if (run.ActiveTargets.Count == 0 || StopIncompleteFirstSnapshot(run))
         {
             return;
         }
@@ -856,7 +856,7 @@ public sealed partial class BackupEngine
     {
         // An archive needs about as much as the last one did per source byte (section 6.3).
         double ratio = IsArchive(run.Task) ? Math.Clamp(run.State.CompressionRatio ?? 1.0, 0.05, 1.1) : 1.0;
-        long needed = (long)(run.BytesToCopy * ratio) + (1024 * 1024);
+        long needed = (long)(run.BytesToCopy * ratio) + DestinationReserve;
         foreach (var target in run.ActiveTargets)
         {
             // A server that does not tell how much room it has is not checked (section 6.3).
@@ -864,8 +864,11 @@ public sealed partial class BackupEngine
             _diagnostics?.Write($"Destination {run.Targets.IndexOf(target) + 1}: kind={target.Destination.Kind}, seekable={target.Store.CanSeek}, worm={target.Store.Worm is not null}, free_bytes={free?.ToString(CultureInfo.InvariantCulture) ?? "unknown"}, estimated_bytes={needed}");
             if (free is { } available && available < needed)
             {
-                run.Result.OutOfSpace = true;
                 FailTarget(run, target, Messages.Format(Messages.NotEnoughSpace, target.Label, Sizes.Format(needed), Sizes.Format(available)), outOfSpace: true);
+            }
+            else if (run.Request.Snapshot is not null && DestinationKinds.IsFileSystem(target.Destination.Kind))
+            {
+                target.SnapshotSpace = new SnapshotSpace(target, free);
             }
         }
     }
@@ -961,7 +964,7 @@ public sealed partial class BackupEngine
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {
-                FailTarget(run, target, Messages.Format(Messages.DestinationWriteFailed, target.Label, ex.Message));
+                FailWriteTarget(run, target, ex);
             }
         }
     }
@@ -1186,7 +1189,7 @@ public sealed partial class BackupEngine
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {
                 _diagnostics?.Error("open_file_output", ex);
-                FailTarget(run, target, Messages.Format(Messages.DestinationWriteFailed, target.Label, ex.Message));
+                FailWriteTarget(run, target, ex);
             }
         }
 
@@ -1200,6 +1203,7 @@ public sealed partial class BackupEngine
             var output = outputs[i];
             try
             {
+                output.Target.SnapshotSpace?.BeforeWrite(count);
                 output.Writer.Stream.Write(buffer, 0, count);
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
@@ -1207,7 +1211,7 @@ public sealed partial class BackupEngine
                 outputs.RemoveAt(i);
                 Abandon(output);
                 _diagnostics?.Error("write_file", ex);
-                FailTarget(run, output.Target, Messages.Format(Messages.DestinationWriteFailed, output.Target.Label, ex.Message));
+                FailWriteTarget(run, output.Target, ex);
             }
         }
     }
@@ -1274,7 +1278,7 @@ public sealed partial class BackupEngine
             {
                 outputs.RemoveAt(i);
                 Abandon(output);
-                FailTarget(run, output.Target, Messages.Format(Messages.DestinationWriteFailed, output.Target.Label, ex.Message));
+                FailWriteTarget(run, output.Target, ex);
             }
         }
     }
@@ -1309,7 +1313,7 @@ public sealed partial class BackupEngine
     {
         // A set missing a whole source is not a backup of the task. A destination that failed does not stop the
         // others from finishing theirs (section 6.3), but then the run is an error and nothing is committed.
-        if (run.SourceErrors > 0)
+        if (run.SourceErrors > 0 || StopIncompleteFirstSnapshot(run))
         {
             return;
         }
@@ -1323,22 +1327,15 @@ public sealed partial class BackupEngine
         }
 
         var remoteFiles = run.Remote is not null ? RemoteManifestFiles(run, out _, out _) : null;
+        if (!SnapshotPublicationReady(run, remoteFiles, finished))
+        {
+            return;
+        }
         foreach (var target in run.ActiveTargets)
         {
             var files = run.BackupType == BackupTypes.Mirror ? MirrorFiles(run, target)
                 : remoteFiles ?? (target.Refused.Count > 0 ? [.. ManifestFiles(run, target: target)] : null);
-            var header = BuildHeader(run, target.SetName, finished, status);
-            if (target.MappedFormat)
-            {
-                header.FormatVersion = run.Task.Application is null
-                    ? SetManifestHeader.MappedVersionForPlatform : SetManifestHeader.UnixMappedPathsVersion;
-                header.InPlace = !SeparateSets(run.Task) && run.BackupType != BackupTypes.Mirror;
-            }
-            if (files is not null)
-            {
-                header.SetFileCount = files.Count(f => f.InSet && !f.IsDirectory && f.Posix?.Type is null or "f");
-                header.SetBytes = files.Where(f => f.InSet).Sum(f => f.Size);
-            }
+            var header = target.SnapshotManifest?.Header ?? FolderHeader(run, target, files, finished, status);
 
             try
             {
@@ -1349,9 +1346,15 @@ public sealed partial class BackupEngine
                     digest = WriteApplicationSet(run, target, header, files ?? ManifestFiles(run, target: target));
                     RequireApplicationMounts(run, target.Destination.Path, ReadMounts(target.Destination.Path));
                 }
+                else if (target.SnapshotManifest is { } staged)
+                {
+                    run.Request.SnapshotGuard?.Invoke();
+                    target.SnapshotSpace!.Recheck();
+                    staged.Writer.Commit();
+                }
                 else
                 {
-                    if (run.VerifyNew)
+                    if (run.VerifyNew && run.Request.Snapshot is null)
                     {
                         VerifyNewFolder(run, target);
                     }
@@ -1407,12 +1410,33 @@ public sealed partial class BackupEngine
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {
-                FailTarget(run, target, Messages.Format(Messages.DestinationWriteFailed, target.Label, ex.Message));
+                FailWriteTarget(run, target, ex);
+            }
+            if (StopIncompleteFirstSnapshot(run))
+            {
+                return;
             }
         }
 
         run.SetsFinished = run.Targets.All(t => t.Completed);
         run.Verified = run.VerifyNew && run.SetsFinished;
+    }
+
+    private SetManifestHeader FolderHeader(RunContext run, Target target, List<ManifestFile>? files, DateTimeOffset finished, string status)
+    {
+        var header = BuildHeader(run, target.SetName, finished, status);
+        if (target.MappedFormat)
+        {
+            header.FormatVersion = run.Task.Application is null
+                ? SetManifestHeader.MappedVersionForPlatform : SetManifestHeader.UnixMappedPathsVersion;
+            header.InPlace = !SeparateSets(run.Task) && run.BackupType != BackupTypes.Mirror;
+        }
+        if (files is not null)
+        {
+            header.SetFileCount = files.Count(f => f.InSet && !f.IsDirectory && f.Posix?.Type is null or "f");
+            header.SetBytes = files.Where(f => f.InSet).Sum(f => f.Size);
+        }
+        return header;
     }
 
     private SetManifestHeader BuildHeader(RunContext run, string setName, DateTimeOffset finished, string status, int pendingFiles = 0, long pendingBytes = 0) => new()
@@ -1656,9 +1680,13 @@ public sealed partial class BackupEngine
             }
         }
 
-        foreach (var target in run.Targets.Where(t => !t.Completed))
+        foreach (var target in run.Targets)
         {
-            RemoveArchiveLeftovers(target);
+            target.SnapshotManifest?.Writer.Dispose();
+            if (!target.Completed)
+            {
+                RemoveArchiveLeftovers(target);
+            }
         }
 
         foreach (var target in run.Targets.Where(t => !t.Completed && t.OwnsWriteFolder))
@@ -1701,6 +1729,13 @@ public sealed partial class BackupEngine
     private static void FinishResult(RunContext run)
     {
         var result = run.Result;
+        if (run.Request.Snapshot is not null && !run.SetsFinished)
+        {
+            // Only a published snapshot can be recorded as verified in the agent database.
+            // Keep failed checks, prior sets and any successfully committed destinations.
+            result.Verify.Checks.RemoveAll(check => check.Ok && check.RunId == run.Request.RunId
+                && !run.Targets.Any(t => t.Completed && t.Destination.Id == check.DestinationId));
+        }
         if (result.Status != RunStatuses.Aborted)
         {
             result.Status = result.Status == RunStatuses.Error ? RunStatuses.Error : ComputeStatus(run);
@@ -1758,6 +1793,16 @@ public sealed partial class BackupEngine
         _log.Write(RunLogLevel.Error, message);
     }
 
+    private void FailWriteTarget(RunContext run, Target target, Exception error)
+    {
+        // Another process may fill the disk between measurements. The failure can surface
+        // at flush or close, after the last block was accepted into a file buffer.
+        bool full = target.SnapshotSpace is not null && error is IOException && (OperatingSystem.IsWindows()
+            ? error.HResult is unchecked((int)0x80070070) or unchecked((int)0x80070027) // DISK_FULL, HANDLE_DISK_FULL
+            : error.HResult == 28); // ENOSPC on Linux and macOS
+        FailTarget(run, target, Messages.Format(Messages.DestinationWriteFailed, target.Label, error.Message), outOfSpace: full);
+    }
+
     private void FailTarget(RunContext run, Target target, string message, bool outOfSpace = false)
     {
         lock (_sync)
@@ -1767,8 +1812,11 @@ public sealed partial class BackupEngine
                 return;
             }
 
-            string reason = run.Request.Snapshot?.Scope?.Engine == DbEngines.Sqlite
-                ? Monitor.RunReports.SafeSqliteReason(message, outOfSpace) ?? Messages.HelperCheckLog : message;
+            outOfSpace |= target.SnapshotSpace?.Insufficient == true;
+            run.Result.OutOfSpace |= outOfSpace;
+            string reason = run.Request.Snapshot is not null && outOfSpace ? Messages.HelperDestinationFull
+                : run.Request.Snapshot?.Scope?.Engine == DbEngines.Sqlite
+                    ? Monitor.RunReports.SafeSqliteReason(message) ?? Messages.HelperCheckLog : message;
             target.Failed = true;
             target.Error = reason;
             run.Result.Errors++;
@@ -2016,6 +2064,9 @@ public sealed partial class BackupEngine
         public List<StoredSet> Sets { get; set; } = [];
 
         public SetManifestHeader? SharedManifest { get; set; }
+
+        public SnapshotSpace? SnapshotSpace { get; set; }
+        public (StoreWriter Writer, SetManifestHeader Header)? SnapshotManifest { get; set; }
 
         public string SetName { get; set; } = string.Empty;
 

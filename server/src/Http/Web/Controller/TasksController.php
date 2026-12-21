@@ -110,6 +110,7 @@ final class TasksController extends Controller
         $chart = $this->app->analytics()->taskChart($agentId, $taskId, time());
         $workspace = new Workspace($db);
         $application = isset($task['def']['application'], $agent['workspace']);
+        $check = ApplicationTasks::check($agent, $task);
         $sftp = in_array('sftp', array_column((array) ($task['def']['destinations'] ?? []), 'kind'), true);
         $access = Workspace::protectedTask($task) || $application || $sftp ? $workspace->access($agent, (int) $this->user()['id']) : null;
         return $this->render('tasks/show', [
@@ -117,6 +118,8 @@ final class TasksController extends Controller
             'agent' => $agent,
             'task' => $task,
             'chart' => $chart,
+            'check' => $check,
+            'copyRuns' => $this->copyRuns($task, $check['destinations'] ?? []),
             'workspace' => $access,
             'databasePlan' => Workspace::databaseTask($task)
                 ? $workspace->databasePlan($agentId, $taskId, (int) $this->user()['id'], $access) : null,
@@ -146,6 +149,21 @@ final class TasksController extends Controller
             'versionCount' => (int) $db->value('SELECT COUNT(*) FROM task_versions WHERE agent_id = ? AND task_id = ?', [$agentId, $taskId]),
             'live' => self::REFRESH_S,
         ], $task['name'] . ' · ' . Agents::name($agent));
+    }
+
+    /** The last verified copy can predate the 20 visible runs. Only link reports for this exact task. */
+    private function copyRuns(array $task, array $destinations): array
+    {
+        $ids = array_unique(array_filter([...array_column($destinations, 'run_id'), ...array_column($destinations, 'verified_run_id')]));
+        if ($ids === []) {
+            return [];
+        }
+        $marks = implode(',', array_fill(0, count($ids), '?'));
+        $rows = $this->app->db()->all(
+            "SELECT id, started_at FROM runs WHERE agent_id = ? AND task_id = ? AND task_revision = ? AND id IN ($marks)",
+            [$task['agent_id'], $task['id'], $task['revision'], ...$ids]
+        );
+        return array_column($rows, 'started_at', 'id');
     }
 
     /** Run, stop, pause, resume, enable, disable, delete or recheck: a command to the agent (A.4). */
@@ -369,6 +387,7 @@ final class TasksController extends Controller
         $refusal = $this->refusal($agent, 'task.upsert', $task);
         return $this->render('tasks/edit', [
             'section' => 'agents',
+            'scripts' => $refusal === null ? ['task-filters.js'] : [],
             'agent' => $agent,
             'task' => $task,
             'errors' => $errors,

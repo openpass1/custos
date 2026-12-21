@@ -1477,6 +1477,11 @@ fieldset[disabled] .remove, fieldset[disabled] [data-add-row] { display: none; }
 .row-fields { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 16px; margin-bottom: 16px; }
 .row-fields label { color: var(--md-on-surface-variant); font-size: 12px; line-height: 16px; }
 .row-fields .grow { flex: 1 1 260px; }
+.filter-check { --bg-here: var(--item-bg); padding: 16px; border-radius: 12px; background: var(--item-bg); }
+.filter-check .row-fields { align-items: center; margin-bottom: 8px; }
+.filter-check .note { margin: 0; }
+.filter-check output[data-state] { display: block; margin-top: 12px; font-weight: 500; overflow-wrap: anywhere; }
+.filter-check output[data-state="pass"] { color: var(--md-primary); }
 .form-row { --bg-here: var(--item-bg); position: relative; margin-bottom: 12px; padding: 20px 96px 4px 16px; border-radius: 16px; background: var(--item-bg); }
 .form-row .remove { position: absolute; top: 12px; right: 12px; }
 .form-row .cred { margin-top: 4px; padding-top: 16px; border-top: 1px dashed var(--md-outline-variant); }

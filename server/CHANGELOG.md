@@ -1,4 +1,4 @@
-# Changelog: CUSTOS Monitor
+# Changelog: CUSTOS Control Panel
 
 One section per release, newest first. The section of a version is the text of its `server-v…` release on the
 [Releases](https://github.com/openpass1/custos/releases) page, word for word.
@@ -11,6 +11,20 @@ How to write it:
 - The version at the top is always `VERSION` in `src/App.php`.
 
 `.github/release-notes.sh` prints the text of a release and checks these rules; CI runs it on every change.
+
+## 2.0.0
+
+### Added
+- Delegate specific operations on a managed Linux machine within the permissions granted by its local administrator.
+- Browse approved folders, test write access and set up database and Helper 2 tasks on a Linux agent.
+- Review application backup plans and start approved WordPress and Dovecot tasks on Linux.
+- Share a ZIP of restored files on Linux with the local custos-restore group.
+- Start Yandex Disk and Dropbox sign-in for Linux agents with local permission.
+
+### Improved
+- Use the redesigned CUSTOS Control Panel to manage machines, tasks, backup history and updates.
+- Show which update packages match each machine, including Linux Desktop installations.
+- Distinguish DNS errors from GitHub outages and retry update checks after temporary failures.
 
 ## 1.5.6
 

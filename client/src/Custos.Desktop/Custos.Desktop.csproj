@@ -28,11 +28,26 @@
     <PackageReference Include="Avalonia.Themes.Fluent" />
   </ItemGroup>
 
+  <!-- Verify the same profile bytes and reserved IDs as the Linux agent, without its private catalog. -->
+  <ItemGroup>
+    <Compile Include="..\Custos.Linux\Platform\ProfileFile.cs" Link="Shared\ProfileFile.cs" />
+    <Compile Include="..\Custos.Linux\Profiles\ApplicationProfile.cs" Link="Shared\Profiles\ApplicationProfile.cs" />
+    <Compile Include="..\Custos.Linux\Profiles\LocalStorageRules.cs" Link="Shared\Profiles\LocalStorageRules.cs" />
+    <Compile Include="..\Custos.Linux\Profiles\ProfileCatalog.cs" Link="Shared\Profiles\ProfileCatalog.cs" />
+    <Compile Include="..\Custos.Linux\Profiles\ProfileReader.cs" Link="Shared\Profiles\ProfileReader.cs" />
+    <Compile Include="..\Custos.Linux\Profiles\ProfileRequest.cs" Link="Shared\Profiles\ProfileRequest.cs" />
+    <Compile Include="..\Custos.Linux\Profiles\SignedProfile.cs" Link="Shared\Profiles\SignedProfile.cs" />
+    <EmbeddedResource Include="..\Custos.Linux\Profiles\BuiltIn\*.json" Link="Shared\Profiles\BuiltIn\%(Filename).json"
+                      LogicalName="Custos.Profiles.%(Filename).json" />
+  </ItemGroup>
+
   <!-- The connection to the service, the texts and the remembered look are the ones of Custos.exe, shared as files. -->
   <ItemGroup>
     <Compile Include="..\Custos.Gui\ServiceMonitor.cs" Link="Shared\ServiceMonitor.cs" />
+    <Compile Include="..\Custos.Linux\Analysis\StorageInventory.cs" Link="Shared\StorageInventory.cs" />
     <Compile Include="..\Custos.Gui\MonitorStatus.cs" Link="Shared\MonitorStatus.cs" />
     <Compile Include="..\Custos.Gui\UiState.cs" Link="Shared\UiState.cs" />
+    <Compile Include="..\Custos.Gui\FilterText.cs" Link="Shared\FilterText.cs" />
     <Compile Include="..\Custos.Gui\Strings.cs" Link="Shared\Strings.cs" />
     <Compile Include="..\Custos.Gui\Strings.g.cs" Link="Shared\Strings.g.cs" />
     <EmbeddedResource Include="..\Custos.Gui\Resources\Strings.resx" Link="Shared\Strings.resx" LogicalName="Custos.Gui.Resources.Strings.resources" />

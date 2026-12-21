@@ -2,6 +2,7 @@ using Custos.Core.Archives;
 using Custos.Core.Backup;
 using Custos.Core.Destinations;
 using Custos.Core.Model;
+using Custos.Core.Text;
 
 namespace Custos.Core.Tests;
 
@@ -115,11 +116,15 @@ public sealed class MirrorTests : IDisposable
         Assert.Equal("beta", File.ReadAllText(Mirrored("sub", "b.txt")));
     }
 
-    [Fact]
-    public void A_safe_mirror_keeps_replaced_and_deleted_files()
+    [Theory]
+    [InlineData(0, true)]
+    [InlineData(30, false)]
+    [InlineData(100000, true)]
+    public void A_safe_mirror_keeps_replaced_and_deleted_files(int days, bool keepOldBin)
     {
         var task = NewTask(MirrorModes.Safe, _mirror);
-        task.Retention.SafeMirrorDays = 30;
+        task.Retention.SafeMirrorDays = days;
+        Assert.Equal(days == 0, TaskDescriber.Retention(task) == Messages.DescMirrorSafeAll);
         Run(task, Start);
         string oldBin = Path.Combine(_mirror, BackupEngine.MirrorBinName, "2026-09-01 10-00");
         string youngBin = Path.Combine(_mirror, BackupEngine.MirrorBinName, "2026-10-20 10-00");
@@ -138,7 +143,7 @@ public sealed class MirrorTests : IDisposable
         Assert.False(File.Exists(Mirrored("sub", "b.txt")));
         // The folder is still in the source (empty now), so it stays in the mirror.
         Assert.True(Directory.Exists(Mirrored("sub")));
-        Assert.False(Directory.Exists(oldBin));
+        Assert.Equal(keepOldBin, Directory.Exists(oldBin));
         Assert.True(Directory.Exists(youngBin));
 
         // The bin is not part of the mirror: it is neither listed nor deleted.

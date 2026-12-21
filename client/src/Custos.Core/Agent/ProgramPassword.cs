@@ -91,18 +91,25 @@ public sealed class PasswordGate
         }
     }
 
-    /// <summary>The password was typed, or a change was just made: open for <see cref="ProgramPassword.UnlockTime"/> more.</summary>
+    /// <summary>The password was entered or set on this connection. Removing it clears the old approval.</summary>
     public void Open(string? hash, DateTimeOffset now)
     {
-        if (hash is null)
-        {
-            return;
-        }
-
         lock (_lock)
         {
             _hash = hash;
-            _until = now + ProgramPassword.UnlockTime;
+            _until = hash is null ? DateTimeOffset.MinValue : now + ProgramPassword.UnlockTime;
+        }
+    }
+
+    /// <summary>A successful command can extend an existing approval, never grant a new one.</summary>
+    public void Renew(string? hash, DateTimeOffset now)
+    {
+        lock (_lock)
+        {
+            if (hash is not null && _hash == hash && now < _until)
+            {
+                _until = now + ProgramPassword.UnlockTime;
+            }
         }
     }
 

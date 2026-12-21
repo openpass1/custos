@@ -107,82 +107,54 @@ jobs:
           retention-days: 14
 
   windows-upgrade:
-    name: Windows x64 · upgrade 1.7.4 and verify the agent identity
+    name: Windows x64 · upgrade ${{ matrix.stable }} and restore an encrypted ZIP
     needs: windows
     runs-on: windows-latest
     timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # Official installers from the catalog at abc7456 and c192f2e.
+          - stable: '1.7.4'
+            sha256: e43dc971dd5096571c80d0d7f65ee98b723f39d66b206ee0f7c19fdb3515b255
+          - stable: '1.7.5'
+            sha256: b3588cf8f317143a05ccb7baad555ee2c3e373b0fca4d645715069373b60a3b2
+    env:
+      STABLE: ${{ matrix.stable }}
+      INSTALLER_SHA256: ${{ matrix.sha256 }}
     steps:
+      - *checkout
       - uses: actions/download-artifact@v7
         with:
           name: lab-windows
+          path: packages
       - name: Verify the lab build and download the pinned official installer
         shell: bash
+        working-directory: packages
         run: |
           sha256sum --strict -c SHA256SUMS.txt
           test "$(cat COMMIT.txt)" = "$SOURCE_SHA"
-          # Pinned from docs/download-catalog.json at abc7456.
-          curl --proto '=https' --proto-redir '=https' -fsSL --retry 3 -o CUSTOS-Setup-1.7.4.exe \
-            https://github.com/openpass1/custos/releases/download/client-v1.7.4/CUSTOS-Setup-1.7.4.exe
-          echo 'e43dc971dd5096571c80d0d7f65ee98b723f39d66b206ee0f7c19fdb3515b255  CUSTOS-Setup-1.7.4.exe' | sha256sum --strict -c
+          installer="CUSTOS-Setup-$STABLE.exe"
+          curl --proto '=https' --proto-redir '=https' -fsSL --retry 3 -o "$installer" \
+            "https://github.com/openpass1/custos/releases/download/client-v$STABLE/$installer"
+          echo "$INSTALLER_SHA256  $installer" | sha256sum --strict -c
 
-      - name: Check both running services and compare the protected key without logging it
+      - name: Verify the agent identity, task, history and recovery with the saved password
         shell: pwsh
         timeout-minutes: 10
         run: |
-          function Invoke-CustosRequest($pipe, $id, $method, $data) {
-            $json = @{kind='request'; id=$id; method=$method; data=$data} | ConvertTo-Json -Compress
-            $bytes = [Text.Encoding]::UTF8.GetBytes($json)
-            $pipe.Write([BitConverter]::GetBytes([int]$bytes.Length), 0, 4)
-            $pipe.Write($bytes, 0, $bytes.Length)
-            $reader = [IO.BinaryReader]::new($pipe, [Text.Encoding]::UTF8, $true)
-            try {
-              do {
-                $length = $reader.ReadInt32()
-                if ($length -lt 1 -or $length -gt (16 * 1024 * 1024)) { throw 'Invalid service response length.' }
-                $reply = [Text.Encoding]::UTF8.GetString($reader.ReadBytes($length)) | ConvertFrom-Json
-              } while ($reply.kind -eq 'event')
-              if ($reply.kind -ne 'response' -or $reply.id -ne $id -or $reply.error) { throw "Failed: $method" }
-              return $reply.data
-            } finally { $reader.Dispose() }
-          }
-
-          function Install-CustosAndCheckService($version) {
-            $setup = Join-Path $PWD "CUSTOS-Setup-$version.exe"
-            $result = Start-Process $setup -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART' -Wait -PassThru
-            if ($result.ExitCode -ne 0) { throw "Setup $version failed with code $($result.ExitCode)." }
-            (Get-Service CustosService).WaitForStatus('Running', [TimeSpan]::FromSeconds(60))
-            # Use the same access rights and impersonation level as the desktop client.
-            $pipe = [IO.Pipes.NamedPipeClientStream]::new('.', 'custos', [IO.Pipes.PipeAccessRights]::ReadWrite,
-              [IO.Pipes.PipeOptions]::Asynchronous, [Security.Principal.TokenImpersonationLevel]::Identification, [IO.HandleInheritability]::None)
-            try {
-              $pipe.Connect(60000)
-              $hello = Invoke-CustosRequest $pipe 1 'hello' @{protocol=1; client_version=$version}
-              if ($hello.state -ne 'running' -or $hello.service_version -ne $version) { throw "Expected service $version." }
-              # agent.snapshot waits for LinkStore.Load, even on a standalone installation.
-              $snapshot = Invoke-CustosRequest $pipe 2 'agent.snapshot' @{}
-              $fingerprint = $snapshot.server.agent_fingerprint
-              if (!$fingerprint) { throw "No active agent key on $version." }
-              Write-Host "Service $version is running and has loaded its key."
-              return $fingerprint
-            } finally { $pipe.Dispose() }
-          }
-
-          # Windows uses SYSTEM's DPAPI for the local secrets. Only the encrypted
-          # agent key is a separate key file. Keep both comparisons in memory.
-          $key = "$env:ProgramData/CUSTOS/config/agent.key"
-          if (Test-Path $key) { throw 'Expected a clean Windows runner.' }
-          $before = Install-CustosAndCheckService '1.7.4'
-          $digest = (Get-FileHash $key -Algorithm SHA256).Hash
-          $after = Install-CustosAndCheckService $env:VERSION
-          if ($before -ne $after -or $digest -ne (Get-FileHash $key -Algorithm SHA256).Hash) {
-            throw 'The Windows agent key changed during the upgrade.'
-          }
-          Write-Host 'The active agent identity and the encrypted key file were preserved.'
+          . ./.github/scripts/lab-windows-upgrade.ps1
+          Test-WindowsUpgrade
 
   windows-legacy:
     name: Windows Legacy 1.1.4 · register with the lab Control Panel
     runs-on: windows-2022
     timeout-minutes: 30
+    env: &legacy-release
+      STABLE: '1.1.4'
+      # Pinned from docs/download-catalog.json at abc7456.
+      INSTALLER_SHA256: d1c1144d2c38c9d5d8fb305dcffcf72159db1d71eaaddaf99a55b81f6c02399d
     steps:
       - uses: actions/checkout@v6
         with:
@@ -196,14 +168,19 @@ jobs:
         with:
           name: lab-control-panel
           path: panel
-      - name: Verify the panel and pin the official x86 installer
+      - name: Verify the panel
         shell: bash
         run: |
           (cd panel && sha256sum --strict -c SHA256SUMS.txt && test "$(cat COMMIT.txt)" = "$SOURCE_SHA")
-          # Pinned from docs/download-catalog.json at abc7456.
-          curl --proto '=https' --proto-redir '=https' -fsSL --retry 3 -o legacy.exe \
-            https://github.com/openpass1/custos/releases/download/client-legacy-v1.1.4/CUSTOS-Legacy-Setup-1.1.4.exe
-          echo 'd1c1144d2c38c9d5d8fb305dcffcf72159db1d71eaaddaf99a55b81f6c02399d  legacy.exe' | sha256sum --strict -c
+      - &legacy-installer
+        name: Download and verify the pinned official x86 installer
+        shell: bash
+        run: |
+          mkdir packages
+          installer="CUSTOS-Legacy-Setup-$STABLE.exe"
+          curl --proto '=https' --proto-redir '=https' -fsSL --retry 3 -o "packages/$installer" \
+            "https://github.com/openpass1/custos/releases/download/client-legacy-v$STABLE/$installer"
+          echo "$INSTALLER_SHA256  packages/$installer" | sha256sum --strict -c
       - name: Build and install the panel on loopback and connect the Legacy service
         shell: pwsh
         run: |
@@ -214,7 +191,7 @@ jobs:
             if ($result.ExitCode -ne 0) { throw "Setup failed for $file with code $($result.ExitCode)." }
           }
           if (Get-Service CustosService -ErrorAction SilentlyContinue) { throw 'Expected a clean Windows runner.' }
-          Install-LabPackage "$PWD/legacy.exe"
+          Install-LabPackage "$PWD/packages/CUSTOS-Legacy-Setup-$env:STABLE.exe"
           (Get-Service CustosService).WaitForStatus('Running', [TimeSpan]::FromSeconds(60))
           $service = [IO.File]::ReadAllBytes("${env:ProgramFiles(x86)}/CUSTOS/CustosService.exe")
           if ([BitConverter]::ToUInt16($service, [BitConverter]::ToInt32($service, 0x3C) + 4) -ne 0x014C) {
@@ -234,6 +211,35 @@ jobs:
           @{server_url=$url; registration_code=$code} | ConvertTo-Json | Set-Content "$env:ProgramData/CUSTOS/config/server-setup.json"
           Start-Service CustosService
           & "$panel/php/php.exe" .github/scripts/lab-windows-legacy.php "$panel/site"
+
+  windows-legacy-upgrade:
+    name: Windows Legacy x86 · upgrade 1.1.4 and restore an encrypted ZIP
+    runs-on: windows-latest
+    timeout-minutes: 30
+    env: *legacy-release
+    steps:
+      - *checkout
+      - *dotnet
+      - *legacy-installer
+      - name: Build the Legacy installer and update ZIP
+        shell: powershell
+        working-directory: client
+        run: |
+          if (!(Test-Path "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe")) {
+            choco install innosetup --yes --no-progress
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          }
+          .\build.ps1 -Configuration Release -Legacy -Version $env:VERSION
+      - name: Verify the x86 package and recover the original ZIP through the upgraded service
+        shell: pwsh
+        timeout-minutes: 10
+        run: |
+          if ((git rev-parse HEAD) -ne $env:SOURCE_SHA) { throw 'Wrong source commit.' }
+          python client/tests/check-update-package.py legacy $env:VERSION "client/artifacts-legacy/update/custos-legacy-$env:VERSION.zip"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Copy-Item -LiteralPath "client/artifacts-legacy/installer/CUSTOS-Legacy-Setup-$env:VERSION.exe" -Destination packages
+          . ./.github/scripts/lab-windows-upgrade.ps1
+          Test-WindowsUpgrade -Legacy
 
   macos:
     runs-on: macos-15

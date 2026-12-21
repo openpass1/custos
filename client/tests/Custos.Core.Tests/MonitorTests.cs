@@ -152,31 +152,128 @@ public sealed class LinkStoreTests : IDisposable
     }
 
     [Fact]
-    public void A_new_key_means_registering_again()
+    public void A_missing_key_cannot_replace_the_identity_of_a_bound_agent()
     {
         var store = new LinkStore(_temp.Combine("config"), new XorProtector());
-        store.Load();
+        Assert.True(store.Load());
         store.Update(s => s.AgentId = "agent-1");
-        File.Delete(_temp.Combine("config", LinkStore.KeyFileName));
+        string key = _temp.Combine("config", LinkStore.KeyFileName);
+        string path = _temp.Combine("config", LinkStore.FileName);
+        byte[] binding = File.ReadAllBytes(path);
+        File.Move(key, key + ".saved");
 
-        var reloaded = new LinkStore(_temp.Combine("config"), new XorProtector());
-        reloaded.Load();
+        Assert.False(store.Load());
+        Assert.False(File.Exists(key));
+        Assert.Equal(binding, File.ReadAllBytes(path));
+        Assert.Throws<InvalidOperationException>(() => store.AgentKey);
+        Assert.Throws<InvalidOperationException>(() => store.Update(s => s.AgentId = null));
 
-        Assert.Null(reloaded.Get().AgentId);
+        File.Move(key + ".saved", key);
+        Assert.True(store.Load(expectBinding: true));
+        Assert.Equal("agent-1", store.Get().AgentId);
+    }
+
+    [Theory]
+    [InlineData(LinkStore.FileName, "{ not json")]
+    [InlineData(LinkStore.FileName, "null")]
+    [InlineData(LinkStore.KeyFileName, "not base64")]
+    [InlineData(LinkStore.KeyFileName, "YWJjZA==")]
+    public void A_damaged_identity_file_is_reported_in_place_without_creating_a_new_key(string file, string content)
+    {
+        Directory.CreateDirectory(_temp.Combine("config"));
+        string path = _temp.Combine("config", file);
+        File.WriteAllText(path, content);
+        var store = new LinkStore(_temp.Combine("config"), new XorProtector());
+
+        Assert.False(store.Load());
+        Assert.Contains(file, Assert.Single(store.Problems), StringComparison.Ordinal);
+        Assert.Equal(path, Assert.Single(Directory.GetFiles(_temp.Combine("config"))));
+        Assert.Equal(content, File.ReadAllText(path));
     }
 
     [Fact]
-    public void A_damaged_file_is_set_aside_and_reported()
+    public void Partial_account_restore_does_not_authorize_a_fresh_agent_key()
     {
-        Directory.CreateDirectory(_temp.Combine("config"));
-        File.WriteAllText(_temp.Combine("config", LinkStore.FileName), "{ not json");
+        string directory = _temp.Combine("config");
+        var protector = new UnavailableProtector();
+        var config = new ConfigStore(directory, protector);
+        config.Load();
+        config.SaveCredential(new Credential { User = "account" }, "original");
+        int writes = protector.Writes;
+        var store = new LinkStore(directory, protector);
 
+        Assert.False(store.Load());
+        Assert.Equal(writes, protector.Writes);
+        Assert.False(File.Exists(Path.Combine(directory, LinkStore.KeyFileName)));
+    }
+
+    [Fact]
+    public void A_configured_server_with_no_binding_is_not_a_fresh_installation()
+    {
         var store = new LinkStore(_temp.Combine("config"), new XorProtector());
-        store.Load();
+        Assert.False(store.Load(expectBinding: true));
+        Assert.Empty(Directory.GetFiles(_temp.Combine("config")));
+    }
 
-        Assert.Null(store.Get().AgentId);
-        Assert.NotEmpty(store.Problems);
-        Assert.Single(Directory.GetFiles(_temp.Combine("config"), LinkStore.FileName + ".damaged-*"));
+    [Fact]
+    public void Access_denied_then_retry_preserves_identity_permissions_and_pending_notes()
+    {
+        string directory = _temp.Combine("config");
+        var protector = new UnavailableProtector();
+        var store = new LinkStore(directory, protector);
+        Assert.True(store.Load());
+        string fingerprint = MonitorCrypto.Fingerprint(store.AgentKey);
+        var grant = new WorkspaceGrant(Guid.NewGuid().ToString("N"), FakeMonitorServer.Url, "0123456789ABCDEF", true,
+            [new WorkspaceAnchor("/srv/backup", new string('b', 64))]);
+        store.Update(s =>
+        {
+            s.AgentId = "agent-1";
+            s.Status = ServerLinkStates.Approved;
+            s.RegistrationCodeDpapi = store.ProtectCode(FakeMonitorServer.RegistrationKey);
+            s.Workspace = grant;
+        });
+        store.NoteDeleted("yesterday");
+        string key = Path.Combine(directory, LinkStore.KeyFileName);
+        string binding = Path.Combine(directory, LinkStore.FileName);
+        byte[] before = File.ReadAllBytes(key);
+        byte[] state = File.ReadAllBytes(binding);
+        int writes = protector.Writes;
+        foreach (var error in new Exception[] { new CryptographicException("private"), new UnauthorizedAccessException(),
+            new IOException(), new FileNotFoundException() })
+        {
+            protector.Error = error;
+            Assert.False(store.Load());
+            Assert.DoesNotContain("private", Assert.Single(store.Problems), StringComparison.Ordinal);
+            Assert.Equal(writes, protector.Writes);
+            Assert.Equal(before, File.ReadAllBytes(key));
+            Assert.Equal(state, File.ReadAllBytes(binding));
+            Assert.Equal(2, Directory.GetFiles(directory).Length);
+        }
+
+        protector.Error = null;
+        Assert.True(store.Load());
+        Assert.Empty(store.Problems);
+        Assert.Equal(fingerprint, MonitorCrypto.Fingerprint(store.AgentKey));
+        Assert.Equal("agent-1", store.Get().AgentId);
+        Assert.Equal(FakeMonitorServer.RegistrationKey, store.GetCode());
+        Assert.Equal("yesterday", Assert.Single(store.Get().DeletedTaskIds));
+        Assert.Equal(grant.Nonce, store.Get().Workspace!.Nonce);
+        Assert.False(store.Get().Workspace!.Revoked);
+    }
+
+    private sealed class UnavailableProtector : ISecretProtector
+    {
+        private readonly XorProtector _inner = new();
+        public Exception? Error { get; set; }
+        public int Writes { get; private set; }
+
+        public byte[] Protect(byte[] data)
+        {
+            Writes++;
+            return _inner.Protect(data);
+        }
+
+        public byte[] Unprotect(byte[] data) => Error is null ? _inner.Unprotect(data) : throw Error;
     }
 
     [Fact]
@@ -787,6 +884,99 @@ public sealed class ServerLinkTests : IDisposable
     private string State => _link.Describe().State;
 
     private static CancellationToken Token => TestContext.Current.CancellationToken;
+
+    private sealed class WriteFailureProtector : ISecretProtector
+    {
+        private readonly XorProtector _inner = new();
+        public bool Fail { get; set; }
+        public byte[] Protect(byte[] data) => Fail ? throw new CryptographicException() : _inner.Protect(data);
+        public byte[] Unprotect(byte[] data) => _inner.Unprotect(data);
+    }
+
+    [Fact]
+    public void A_blocked_identity_cannot_write_or_delete_an_account_before_an_existing_secret_is_read()
+    {
+        string directory = _temp.Combine("partial");
+        var protector = new XorProtector();
+        var config = new ConfigStore(directory, protector);
+        config.Load();
+        var account = config.SaveCredential(new Credential { Kind = CredentialKinds.ArchivePassword, User = "old" }, "original");
+        string path = Path.Combine(directory, ConfigStore.CredentialsFileName);
+        byte[] before = File.ReadAllBytes(path);
+        config.Load();
+        config.BlockCredentialChanges("identity unavailable");
+        Assert.Throws<ConfigException>(() => config.SaveCredential(account, "replacement"));
+        Assert.Throws<ConfigException>(() => config.DeleteCredential(account.Id));
+        Assert.Equal(before, File.ReadAllBytes(path));
+        Assert.Equal("original", config.GetPassword(account.Id));
+    }
+
+    [Theory]
+    [InlineData(ConfigStore.SettingsFileName, false)]
+    [InlineData(ConfigStore.TasksFileName, true)]
+    public void An_interrupted_address_change_never_reuses_the_previous_site_at_a_new_url(string blocked, bool addressWritten)
+    {
+        string directory = _temp.Combine("interrupted");
+        var protector = new XorProtector();
+        var config = new ConfigStore(directory, protector);
+        config.Load();
+        var store = new LinkStore(directory, protector);
+        Assert.True(store.Load());
+        using var link = new ServerLink(store, _database, _host, _client, _time);
+        link.Connect(config, FakeMonitorServer.Url, _server.Code);
+        store.Update(s => s.AgentId = "original");
+        link.Enqueue(RunReports.StartPath, "{}"u8.ToArray());
+        const string next = "https://second.example";
+        string temporary = Path.Combine(directory, blocked + ".tmp");
+        Directory.CreateDirectory(temporary);
+        var error = Record.Exception(() => link.Connect(config, next, "new-code"));
+        Assert.True(error is IOException or UnauthorizedAccessException, error?.ToString());
+        Directory.Delete(temporary);
+
+        string expected = addressWritten ? next : FakeMonitorServer.Url;
+        Assert.Equal(expected, config.GetSettings().ServerUrl);
+        Assert.Equal(addressWritten ? null : "original", store.Get().AgentId);
+        Assert.Equal(addressWritten ? null : _server.Code, store.GetCode());
+        Assert.Equal(1, _database.CountReports());
+        config.Load();
+        Assert.Equal(expected, config.GetSettings().ServerUrl);
+        Assert.True(store.Load(expectBinding: true));
+        Assert.Equal(addressWritten ? null : "original", store.Get().AgentId);
+        Assert.Equal(addressWritten ? null : _server.Code, store.GetCode());
+        link.Connect(config, next, "new-code");
+        Assert.Equal(next, config.GetSettings().ServerUrl);
+        Assert.Null(store.Get().AgentId);
+        Assert.Equal("new-code", store.GetCode());
+        Assert.Equal(0, _database.CountReports());
+    }
+
+    [Fact]
+    public void An_unavailable_secret_store_cannot_discard_the_current_site_when_switching()
+    {
+        string directory = _temp.Combine("switch");
+        var protector = new WriteFailureProtector();
+        var config = new ConfigStore(directory, protector);
+        config.Load();
+        var store = new LinkStore(directory, protector);
+        Assert.True(store.Load());
+        using var link = new ServerLink(store, _database, _host, _client, _time);
+        link.Connect(config, FakeMonitorServer.Url, _server.Code);
+        store.Update(s => s.AgentId = "original");
+        link.Enqueue(RunReports.StartPath, "{}"u8.ToArray());
+        const string next = "https://second.example";
+        protector.Fail = true;
+        Assert.Throws<CryptographicException>(() => link.Connect(config, next, "new-code"));
+        Assert.Equal(FakeMonitorServer.Url, config.GetSettings().ServerUrl);
+        Assert.Equal("original", store.Get().AgentId);
+        Assert.Equal(_server.Code, store.GetCode());
+        Assert.Equal(1, _database.CountReports());
+        protector.Fail = false;
+        link.Connect(config, next, "new-code");
+        Assert.Equal(next, config.GetSettings().ServerUrl);
+        Assert.Null(store.Get().AgentId);
+        Assert.Equal("new-code", store.GetCode());
+        Assert.Equal(0, _database.CountReports());
+    }
 
     [Fact]
     public void Linux_client_type_is_optional_and_independent_of_the_update_edition()

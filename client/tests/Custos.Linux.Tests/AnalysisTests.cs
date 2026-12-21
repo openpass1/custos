@@ -14,6 +14,17 @@ public sealed class AnalysisTests
     private static CancellationToken Token => TestContext.Current.CancellationToken;
 
     [Fact]
+    public void Desktop_and_service_agree_on_paths_before_an_inventory()
+    {
+        string[] names = ["/", "/srv/Files ", "/Папка/Новое", "relative", "/srv/../etc", "/a/.", "/srv\tapp", "/x\ny",
+            "/" + new string('a', 4095), "/" + new string('a', 4096)];
+        foreach (string name in names)
+        {
+            Assert.Equal(new AnalysisRequest([name]).IsValid(), StorageQuery.ValidPath(name));
+        }
+    }
+
+    [Fact]
     public void Fresh_report_needs_no_task_and_does_not_read_file_contents()
     {
         string root = TestPlace.NewFolder("inventory");
@@ -236,6 +247,33 @@ public sealed class AnalysisTests
 [Collection(ServiceGroup.Name)]
 public sealed class AnalysisServiceTests(ServiceFixture service)
 {
+    [Fact]
+    public async Task Desktop_storage_query_reuses_local_admin_checks_and_does_not_request_databases()
+    {
+        var query = new StorageQuery(["/"]);
+        var wire = JsonSerializer.Serialize(query, StorageJson.Default.StorageQuery);
+        Assert.Equal("{\"paths\":[\"/\"]}", wire);
+        var received = JsonSerializer.Deserialize(wire, AnalysisJson.Default.AnalysisRequest);
+        Assert.True(received is { CheckDatabases: false, TaskId: null, HasApplications: false, SqliteFile: null } && received.IsValid());
+        Task<StorageObservation> Send(StorageQuery request) => service.RequestAsync(StorageQuery.Method,
+            request, StorageJson.Default.StorageQuery, StorageJson.Default.StorageObservation);
+        if (!service.Hello.IsAdmin)
+        {
+            var refusal = await Assert.ThrowsAsync<ServiceRequestException>(() => Send(query));
+            Assert.Equal(PipeProtocol.Errors.Forbidden, refusal.Code);
+            return;
+        }
+        var selected = await Send(query);
+        Assert.True(selected is { Mode: "metadata", SchemaVersion: 1, SnapshotCreated: false, DatabaseConnectionAttempted: false });
+        Assert.Equal("selected", selected.Storage.Scope);
+        var root = Assert.Single(selected.Storage.Paths);
+        Assert.Equal("/", root.Resolved);
+        Assert.Contains(selected.Storage.Volumes, volume => volume.MountId == root.MountId);
+        var overview = await Send(new StorageQuery([]));
+        Assert.Equal("overview", overview.Storage.Scope);
+        Assert.Contains(overview.Storage.Volumes, volume => volume.MountPoint == "/");
+    }
+
     [Fact]
     public async Task Report_is_admin_only_and_never_queues_or_edits_a_task()
     {

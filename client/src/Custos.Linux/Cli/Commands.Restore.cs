@@ -19,15 +19,29 @@ internal static partial class Commands
             return Done(LinuxStrings.CliRestoreHelp);
         }
 
-        if (args is ["status"] or ["stop"])
+        if (args is ["status"] or ["stop"] or ["stop", "--job", _])
         {
+            // The service compares the exact ID. Local jobs use N, jobs started by the Control Panel use D.
+            string? jobId = args.Length == 3 ? args[2] : null;
+            if (args.Length == 3 && (jobId is not { Length: 32 or 36 }
+                || !Guid.TryParseExact(jobId, jobId.Length == 32 ? "N" : "D", out var id) || id == Guid.Empty))
+            {
+                return Fail(LinuxStrings.CliRestoreHelp);
+            }
+
             await using var control = await Session.OpenAsync().ConfigureAwait(false);
             if (args[0] == "status")
             {
-                return ShowRestoreStatus(await ReadRestoreStatusAsync(control).ConfigureAwait(false));
+                var status = await ReadRestoreStatusAsync(control).ConfigureAwait(false);
+                if (status.JobId is { Length: > 0 } current)
+                {
+                    ShowRestoreJobId(current);
+                }
+
+                return ShowRestoreStatus(status);
             }
 
-            var stopped = await StopRestoreAsync(control, null).ConfigureAwait(false);
+            var stopped = await StopRestoreAsync(control, jobId).ConfigureAwait(false);
             return stopped.Ok ? Done(LinuxStrings.CliRestoreStopping) : Fail(stopped.Message ?? Messages.RestoreNotRunning);
         }
 
@@ -55,7 +69,6 @@ internal static partial class Commands
             interrupt.Cancel();
         }
 
-        Console.CancelKeyPress += Cancel;
         try
         {
             await using var session = await Session.OpenAsync().ConfigureAwait(false);
@@ -92,9 +105,9 @@ internal static partial class Commands
                 CredentialId = options.GetValueOrDefault("--account"),
                 Password = password,
             };
-            var list = await session.RequestAsync(PipeProtocol.Methods.RestoreList, source,
+            var list = await WithProgramPasswordAsync(session, () => session.RequestAsync(PipeProtocol.Methods.RestoreList, source,
                 IpcJsonContext.Default.RestoreListRequest, IpcJsonContext.Default.RestoreListResult,
-                timeout: RestoreSearchTimeout, cancellationToken: interrupt.Token).ConfigureAwait(false);
+                timeout: RestoreSearchTimeout, cancellationToken: interrupt.Token)).ConfigureAwait(false);
             if (!starting)
             {
                 return ShowRestoreSets(list);
@@ -136,22 +149,38 @@ internal static partial class Commands
                 },
             };
 
-            interrupt.Token.ThrowIfCancellationRequested();
             // Wait for the acknowledgement even during a slow rescan. The service may still start the restore after
             // the CLI stops listening, so Ctrl+C must wait for a job id and a lost reply means the outcome is unknown.
             RestoreStartResult started;
             try
             {
-                started = await session.RequestAsync(PipeProtocol.Methods.RestoreStart, request,
-                    IpcJsonContext.Default.RestoreStartRequest, IpcJsonContext.Default.RestoreStartResult,
-                    timeout: Timeout.InfiniteTimeSpan).ConfigureAwait(false);
+                started = await WithProgramPasswordAsync(session, async () =>
+                {
+                    // Until a job can exist, leave Ctrl+C to the terminal, including during password entry.
+                    Console.CancelKeyPress += Cancel;
+                    try
+                    {
+                        interrupt.Token.ThrowIfCancellationRequested();
+                        return await session.RequestAsync(PipeProtocol.Methods.RestoreStart, request,
+                            IpcJsonContext.Default.RestoreStartRequest, IpcJsonContext.Default.RestoreStartResult,
+                            timeout: Timeout.InfiniteTimeSpan).ConfigureAwait(false);
+                    }
+                    catch (ServiceRequestException ex) when (ex.Code == PipeProtocol.Errors.PasswordRequired)
+                    {
+                        // The service rejected the start before creating a job. A retry may need another prompt.
+                        Console.CancelKeyPress -= Cancel;
+                        interrupt.Token.ThrowIfCancellationRequested();
+                        throw;
+                    }
+                }).ConfigureAwait(false);
             }
             catch (Exception ex) when (ex is IOException or System.Net.Sockets.SocketException or InvalidDataException)
             {
                 return Fail(LinuxStrings.Format(LinuxStrings.CliRestoreStartUnknown, ex.Message));
             }
 
-            Console.WriteLine(LinuxStrings.Format(LinuxStrings.CliRestoreStarted, chosen.Header.SetName, target ?? Messages.RestoreToOriginal));
+            Console.WriteLine(LinuxStrings.Format(LinuxStrings.CliRestoreStarted, Terminal(chosen.Header.SetName), Terminal(target ?? Messages.RestoreToOriginal)));
+            ShowRestoreJobId(started.JobId);
             return await FollowRestoreAsync(session, started, interrupt.Token).ConfigureAwait(false);
         }
         catch (OperationCanceledException) when (interrupt.IsCancellationRequested)
@@ -221,7 +250,7 @@ internal static partial class Commands
         {
             string destination = set.DestinationId is null ? set.Where : $"{set.DestinationId}  {set.Where}";
             Console.WriteLine(LinuxStrings.Format(LinuxStrings.CliRestoreListLine,
-                RestoreSelection(set), Time(set.Header.StartedAt), set.Header.SetName, set.Storage, destination));
+                Terminal(RestoreSelection(set)), Time(set.Header.StartedAt), Terminal(set.Header.SetName), Terminal(set.Storage), Terminal(destination)));
         }
 
         return 0;
@@ -272,6 +301,9 @@ internal static partial class Commands
         }
     }
 
+    private static void ShowRestoreJobId(string jobId) =>
+        Console.WriteLine(LinuxStrings.Format(LinuxStrings.CliRestoreJobId, Terminal(jobId)));
+
     private static int ShowRestoreStatus(RestoreStatusResult status)
     {
         if (status.Running)
@@ -282,7 +314,7 @@ internal static partial class Commands
             }
             else
             {
-                Console.WriteLine(LinuxStrings.Format(LinuxStrings.CliRestoreStarted, status.SetName, status.Target));
+                Console.WriteLine(LinuxStrings.Format(LinuxStrings.CliRestoreStarted, Terminal(status.SetName ?? ""), Terminal(status.Target ?? "")));
             }
 
             return 0;
@@ -302,7 +334,7 @@ internal static partial class Commands
 
         if (status.LogFile is { } log)
         {
-            Console.WriteLine(LinuxStrings.Format(LinuxStrings.CliRestoreLog, log));
+            Console.WriteLine(LinuxStrings.Format(LinuxStrings.CliRestoreLog, Terminal(log)));
         }
 
         return result.Status switch
@@ -315,5 +347,5 @@ internal static partial class Commands
 
     private static void ShowRestoreProgress(string? setName, RestoreProgress progress) =>
         Console.WriteLine(LinuxStrings.Format(LinuxStrings.CliRestoreProgress,
-            setName, progress.FilesDone, progress.FilesTotal, progress.Percent, Sizes.Format(progress.BytesDone)));
+            Terminal(setName ?? ""), progress.FilesDone, progress.FilesTotal, progress.Percent, Sizes.Format(progress.BytesDone)));
 }

@@ -335,11 +335,21 @@ Each explicit grant replaces the previous selection. The line must include HTTPS
   <data name="CliWorkspaceNotApplied" xml:space="preserve">
     <value>The service did not confirm the requested permission. Check the service version and the connection.</value>
   </data>
+  <data name="WorkspaceChanged" xml:space="preserve">
+    <value>The connection, permissions or configuration changed. Reopen the panel permissions and check the new settings.</value>
+  </data>
   <data name="CliWorkspaceInvalid" xml:space="preserve">
     <value>Verify HTTPS, the panel fingerprint, permission to edit tasks and existing local folders owned by root, without symbolic links or write access for others.</value>
   </data>
   <data name="CliConnectPending" xml:space="preserve">
     <value>Approve the computer under Machines in the Control Panel so it can receive tasks.</value>
+  </data>
+  <data name="CliDisconnectHelp" xml:space="preserve">
+    <value>sudo custos disconnect
+Disconnect this computer from the Control Panel. This command takes no arguments.</value>
+  </data>
+  <data name="CliPanelChanged" xml:space="preserve">
+    <value>The Control Panel connection or settings changed while you were entering the password. Check the connection with custos status and try again.</value>
   </data>
   <data name="CliDisconnected" xml:space="preserve">
     <value>Disconnected from the Control Panel.</value>
@@ -387,11 +397,15 @@ Each explicit grant replaces the previous selection. The line must include HTTPS
         (--to FOLDER | --original) [--dumps-to FOLDER] [--existing skip|overwrite-older|overwrite]
         [--account ID] [--password-stdin]
   custos restore status
-  custos restore stop
+  custos restore stop [--job JOB_ID]
 
 'list' shows the ID to use with --set. Use absolute paths for folders. --account is a saved account for --from on a share.
---password-stdin reads one line from redirected input. The task's saved password is used by default.
+--password-stdin reads the archive password. Unlocking the program requires a terminal.
+Use the ID shown by 'start' or 'status' with --job. Without --job, 'stop' stops the current restore.
 'start' waits for the restore. Ctrl+C requests cancellation. Exit codes: 0 success, 1 warning or error, 130 cancelled.</value>
+  </data>
+  <data name="CliRestoreJobId" xml:space="preserve">
+    <value>Restore ID — {0}</value>
   </data>
   <data name="CliRestorePasswordInput" xml:space="preserve">
     <value>redirect one archive password line to standard input when using --password-stdin</value>
@@ -1145,7 +1159,8 @@ Planning and checking may connect to databases. A local check reads backup sets 
     <value>Remote checks and runs from the Control Panel are disabled.</value>
   </data>
   <data name="AppTaskRisk" xml:space="preserve">
-    <value>The full database, configuration and grants can contain secrets. Protect each destination. Full copies are plain files without encryption, snapshots or automatic pruning. Recreate symbolic links manually after reviewing the restored paths.</value>
+    <value>The SQL dump and files may reflect different points in time. The full database, configuration, roles and grants can contain secrets. Restrict access to each destination folder.
+Full copies are plain files without encryption, snapshots or automatic pruning. Recreate symbolic links manually after reviewing the restored paths.</value>
   </data>
   <data name="AppTaskAccept" xml:space="preserve">
     <value>To save this plan, repeat the same command with the following option added.</value>

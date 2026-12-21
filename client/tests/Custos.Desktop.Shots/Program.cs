@@ -62,6 +62,26 @@ internal static class Program
         Console.WriteLine($"Icons: {IconData.CheckAll()} parse.");
         void CaptureHelper(Window window, string name) => Save(window, Path.Combine(folder, name + ".png"));
         string? only = Environment.GetEnvironmentVariable("CUSTOS_SHOTS_ONLY");
+        if (only == "export")
+        {
+            return PortableExportCheck.Run() ? 0 : 1;
+        }
+
+        if (only == "storage")
+        {
+            return StorageCheck.Run(CaptureHelper) ? 0 : 1;
+        }
+
+        if (only == "workspace" && OperatingSystem.IsLinux())
+        {
+            return WorkspaceAccessCheck.Run(CaptureHelper) ? 0 : 1;
+        }
+
+        if (only == "profile" && OperatingSystem.IsLinux())
+        {
+            return ProfileCheck.Run(CaptureHelper) ? 0 : 1;
+        }
+
         if (only == "newtask")
         {
             return NewTaskWorks() ? 0 : 1;
@@ -133,13 +153,15 @@ internal static class Program
         File.Delete(cobian);
         if (!MenuWorks() | !EditorWorks() | !NewTaskWorks() | !SelectionWorks() | !ToolbarWorks(folder)
             | !OfflineAppearanceWorks() | !UpdateChannelWorks() | !JournalTimestampsIncludeDate()
-            | !MonitorIndicatorWorks() | !PathCheckCardWorks() | !ApplicationSelectionWorks(folder)
+            | !MonitorIndicatorWorks() | !PathCheckCardWorks() | !IdleAfterActivity() | !ApplicationSelectionWorks(folder)
             | !BackupControlsWork() | !SchedulingWorks() | !ConnectionFormCheck.Run(CaptureHelper) | !cobianWorks)
         {
             return 1;
         }
 
-        if (!ApplicationWizardCheck.Run(CaptureHelper) || OperatingSystem.IsLinux() && !LinuxPickerPreservesPaths())
+        if (!PortableExportCheck.Run() || !ApplicationWizardCheck.Run(CaptureHelper) || !StorageCheck.Run(CaptureHelper)
+            || OperatingSystem.IsLinux() && (!WorkspaceAccessCheck.Run(CaptureHelper) || !ProfileCheck.Run(CaptureHelper)
+                || !LinuxPickerPreservesPaths()))
         {
             return 1;
         }
@@ -179,6 +201,54 @@ internal static class Program
 
         Console.WriteLine("Journal rows retain their local dates across midnight in English and Russian.");
         return true;
+    }
+
+    private static bool IdleAfterActivity()
+    {
+        var window = App.CreateMainWindow(demo: true);
+        var vm = window.ViewModel;
+        try
+        {
+            window.Show();
+            vm.Start();
+            var snapshot = DemoData.Snapshot();
+            string id = snapshot.Current!.TaskId;
+            vm.SelectedTask = vm.Tasks.Single(row => row.TaskId == id);
+            vm.ShowCard = true;
+            vm.IsProgressTab = true;
+            Pump();
+            bool running = vm.Progress is { Active: true, Live: true } && vm.Card is { ShowProgress: true, Live: true };
+
+            vm.Snack("first");
+            vm.Snack("second");
+            bool replaced = vm.SnackVisible && vm.SnackText == "second";
+            vm.DismissSnack();
+            window.Hide();
+            snapshot.Current = null;
+            foreach (var task in snapshot.Tasks)
+            {
+                task.Enabled = false;
+            }
+
+            var state = snapshot.States.Single(item => item.TaskId == id);
+            state.SourceVolume = new SourceVolumeInfo(null, Checking: true);
+            snapshot.Version++;
+            vm.Monitor.SimulateSnapshot(snapshot);
+            bool measuring = vm.SelectedTask?.IsMeasuringVolume == true;
+            state.SourceVolume = new SourceVolumeInfo(444416);
+            snapshot.Version++;
+            vm.Monitor.SimulateSnapshot(snapshot);
+            window.Show();
+            Pump();
+            bool idle = !vm.SnackVisible && vm.Progress is { Active: false, Live: false } && vm.Card is { ShowProgress: false, Live: false }
+                && vm.Tasks.All(row => !row.IsRunning && !row.IsMeasuringVolume);
+            Console.WriteLine($"Hidden window: running={running}, notification replaced={replaced}, measuring={measuring}, idle on return={idle}.");
+            return running && replaced && measuring && idle;
+        }
+        finally
+        {
+            Close(window);
+        }
     }
 
     private static bool ApplicationSelectionWorks(string folder)
@@ -439,7 +509,7 @@ internal static class Program
         weekdays.Chips[5].On = true;
         checkedDays &= schedule.SaveTo(task) is null && task.Schedule.DaysOfWeek.SequenceEqual([6]);
         Console.WriteLine($"Schedule: priority and empty filter preserved={unchanged}, interval weekdays={checkedDays}.");
-        return unchanged && checkedDays;
+        return unchanged && checkedDays && RetentionCheck.Run(monitor) && SourceFiltersCheck.Run(monitor);
     }
 
     private static bool UpdateChannelWorks()
@@ -628,10 +698,69 @@ internal static class Program
         if (dialog is RestoreDialog restore)
         {
             CheckRestoreStop(restore);
+            CheckRestoreTarget(restore);
         }
 
         dialog.Close();
         Close(window);
+    }
+
+    private static void CheckRestoreTarget(RestoreDialog dialog)
+    {
+        var local = new RestoreSetInfo { Location = "local", Header = new() { SetName = "Local" } };
+        dialog.ShowSets(new()
+        {
+            Sets =
+            [
+                local,
+                new() { Location = "ssh", Header = new() { SetName = "SSH", SourceKind = SourceKinds.Ssh } },
+                new() { Location = "snapshot", Header = new() { SetName = "Snapshot", Remote = new() { SnapshotMount = "/srv" } } },
+            ],
+        });
+        var original = dialog.Items.OfType<RadioItem>().Single(item => item.Title == Strings.RestoreToOriginal);
+        var folder = dialog.Items.OfType<RadioItem>().Single(item => item.Title == Strings.RestoreToFolder);
+        var target = (TextItem)dialog.Items[dialog.Items.IndexOf(folder) + 1];
+        var start = dialog.GetVisualDescendants().OfType<Button>().Single(button => button.IsDefault);
+        bool RemoteNote() => dialog.Items.OfType<NoteItem>().Any(item => item.IsVisible && item.Text == Strings.RestoreRemoteNote);
+        foreach (var item in dialog.SetItems.Skip(1))
+        {
+            dialog.SetItems[0].On = true;
+            original.On = true;
+            if (!original.IsEnabled || !original.On || target.IsEnabled || RemoteNote())
+            {
+                throw new InvalidOperationException("The local set must allow restore to the original places.");
+            }
+
+            item.On = true;
+            if (original.IsEnabled || original.On || !folder.On || !target.IsEnabled || !RemoteNote())
+            {
+                throw new InvalidOperationException("SSH and snapshot sets must require a separate folder.");
+            }
+        }
+
+        target.Text = "relative";
+        start.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Pump();
+        if (target.Error != Strings.RestoreChooseTarget || dialog.OwnedWindows.Count != 0)
+        {
+            throw new InvalidOperationException("A relative target cannot reach restore confirmation.");
+        }
+
+        dialog.SetItems[0].On = true;
+        original.On = true;
+        local.Header.Remote = new() { SnapshotMethod = "lvm" };
+        start.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Pump();
+        if (original.IsEnabled || !folder.On || dialog.OwnedWindows.Count != 0)
+        {
+            throw new InvalidOperationException("Restore must recheck the selected set at start.");
+        }
+
+        dialog.Items.OfType<TextItem>().Single(item => item.Secret).Text = "changed";
+        if (dialog.SetItems.Count != 0 || start.IsEnabled || RemoteNote())
+        {
+            throw new InvalidOperationException("Changing the password must invalidate restore selection.");
+        }
     }
 
     private static void CheckRestoreStop(RestoreDialog dialog)
@@ -985,7 +1114,7 @@ internal static class Program
         Console.WriteLine($"Linux source picker preserves literal names: {ok}.");
         dialog.Close();
         owner.Close();
-        return ok;
+        return ok && RetentionCheck.Run(monitor) && SourceFiltersCheck.Run(monitor);
     }
 
     /// <summary>Types the path into the first field of the open window of <typeparamref name="T"/>, presses «ОК» and

@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Text;
 using Custos.Core.Backup;
 using Custos.Core.Model;
+using Custos.Core.Scheduling;
 
 namespace Custos.Core.Databases;
 
@@ -88,7 +89,7 @@ public static class WorkspaceDatabasePolicy
             ExtensionData: null or { Count: 0 } }
         && (schedule is { Type: ScheduleTypes.Manual, Times.Count: 0 }
             || schedule is { Type: ScheduleTypes.Daily, Times: [var time] }
-            && TimeOnly.TryParseExact(time, "HH:mm", CultureInfo.InvariantCulture, DateTimeStyles.None, out var slot) && slot.Minute == 0);
+            && ScheduleCalculator.ParseCanonicalTime(time) is { Minutes: 0 });
 
     private static bool Printable(string text) => !text.EnumerateRunes().Any(r =>
         r == Rune.ReplacementChar || Rune.GetUnicodeCategory(r) is UnicodeCategory.Control or UnicodeCategory.Format);

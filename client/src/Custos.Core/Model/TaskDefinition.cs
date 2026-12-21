@@ -440,6 +440,10 @@ public sealed class VerifyOptions
 
 public sealed class RetentionOptions
 {
+    // The panel accepts these limits for new values. Existing tasks can have longer retention.
+    public const int CountLimit = 10_000;
+    public const int DaysLimit = 100_000;
+
     /// <summary>One of <see cref="RetentionModes"/>.</summary>
     public string Mode { get; set; } = RetentionModes.Count;
 
@@ -449,6 +453,7 @@ public sealed class RetentionOptions
 
     public GfsOptions Gfs { get; set; } = new();
 
+    /// <summary>Zero keeps replaced and deleted mirror files indefinitely.</summary>
     public int SafeMirrorDays { get; set; } = 30;
 
     [JsonExtensionData]

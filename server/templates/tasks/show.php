@@ -2,7 +2,7 @@
 /**
  * @var array $agent from the board @var array $task from the board @var list<array> $problems @var list<array> $slots
  * @var list<array> $runs @var ?array $progress @var list<array> $commands @var ?array $pending @var ?array $templateLink
- * @var int $versionCount @var list<array> $chart
+ * @var int $versionCount @var list<array> $chart @var ?array $check @var array<string, string> $copyRuns
  *
  * The live parts stay on the page even before the agent confirms a new task, so its first reports can fill them.
  */
@@ -12,7 +12,7 @@ use Custos\Domain\TaskForm;
 
 $def = $task['def'];
 $application = isset($def['application']);
-$check = $application ? ApplicationTasks::check($agent, $task) : null;
+$localRestore = ApplicationTasks::hasLocalRestoreGuide($def);
 $taskUrl = '/agents/' . $agent['id'] . '/tasks/' . $task['id'];
 $isNew = !empty($task['new']);
 $approved = $agent['status'] === 'approved';
@@ -65,7 +65,7 @@ $command = function (string $action, string $class, string $iconName, ?string $c
                 <?php endif ?>
             </div>
         <?php endif ?>
-    <?php elseif (isset($def['workspace_helper']) && !empty($workspace['rights']['run']) && empty($task['deleted'])): ?>
+    <?php elseif (($def['workspace_helper'] ?? null) === true && !empty($workspace['rights']['run']) && empty($task['deleted'])): ?>
         <a class="button-link" href="<?= e(url('/agents/' . $agent['id'] . '/workspace')) ?>#helper-<?= e($task['id']) ?>"><?= icon('server') ?><?= e(t('workspace.tasks')) ?></a>
     <?php elseif ($approved && ordinary_controls($agent) && empty($task['deleted']) && !ApplicationTasks::localOnly($task)): ?>
         <div class="page-tools">
@@ -165,6 +165,22 @@ $command = function (string $action, string $class, string $iconName, ?string $c
                 <?php if ($versionCount > 0): ?>· <a href="<?= e(url($taskUrl . '/versions')) ?>"><?= e(t('task.versions', ['n' => $versionCount])) ?></a><?php endif ?></dd>
         </dl>
         <p><a href="<?= e(url('/runs', ['agent' => $agent['id'], 'task' => $task['id']])) ?>"><?= e(t('task.all_runs')) ?></a></p>
+        <?php if ($localRestore && !$isNew && empty($task['deleted'])): ?>
+            <details id="restore-local" open>
+                <summary><?= e(t('restore.local_title')) ?></summary>
+                <p><?= e(t('restore.local_intro')) ?></p>
+                <ol>
+                    <li>
+                        <?php if (($agent['linux_client'] ?? null) !== 'cli'): ?>
+                            <?= e(t('restore.local_task', ['agent' => $agent['name'], 'task' => $task['name']])) ?>
+                        <?php endif ?>
+                        <?= e(t('restore.local_folder')) ?>
+                    </li>
+                    <li><?= e(t('restore.local_target')) ?></li>
+                </ol>
+                <p class="hint"><?= e(t($application ? 'restore.local_application' : 'restore.local_helper')) ?></p>
+            </details>
+        <?php endif ?>
     </section>
 
     <?php /* While the task does not run, the head says when it runs next: no panel for one line. */ ?>

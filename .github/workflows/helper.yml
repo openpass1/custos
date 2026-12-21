@@ -25,6 +25,18 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  grants:
+    name: Restore MariaDB data and application grants on clean servers
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - run: |
+          docker pull mariadb:10.11
+          bash helper/tests/mariadb-grants.sh
+
   shellcheck:
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -64,7 +76,7 @@ jobs:
         run: helper/tests/run.sh "$BASE" "$ENGINES"
 
   artifact:
-    needs: [shellcheck, test]
+    needs: [shellcheck, test, grants]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:

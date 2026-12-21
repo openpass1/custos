@@ -485,8 +485,14 @@ static partial class Messages
     /// <summary>The task refers to an account that is not stored (id {0}).</summary>
     public static string ConfigCredentialMissing => Get(nameof(ConfigCredentialMissing));
 
-    /// <summary>The password of {0} cannot be read on this computer. Enter it again.</summary>
+    /// <summary>This computer cannot read the password for {0}. Check access to the original key store before changing the ...</summary>
     public static string CredentialUnreadable => Get(nameof(CredentialUnreadable));
+
+    /// <summary>CUSTOS could not protect the new secret. Nothing was saved. Check access to the original key store.</summary>
+    public static string CredentialNotSaved => Get(nameof(CredentialNotSaved));
+
+    /// <summary>CUSTOS cannot read the accounts in credentials.json. Changes to accounts are blocked. Restore access to the...</summary>
+    public static string CredentialFileUnavailable => Get(nameof(CredentialFileUnavailable));
 
     /// <summary>Enter the task name.</summary>
     public static string ConfigNameRequired => Get(nameof(ConfigNameRequired));
@@ -728,6 +734,9 @@ static partial class Messages
     /// <summary>Files deleted in the sources are deleted from the mirror too.</summary>
     public static string DescMirrorExact => Get(nameof(DescMirrorExact));
 
+    /// <summary>Replaced and deleted files are kept indefinitely in _custos_deleted.</summary>
+    public static string DescMirrorSafeAll => Get(nameof(DescMirrorSafeAll));
+
     /// <summary>Replaced and deleted files are moved to the folder _custos_deleted and kept for {0} day.</summary>
     public static string DescMirrorSafeOne => Get(nameof(DescMirrorSafeOne));
 
@@ -754,6 +763,9 @@ static partial class Messages
 
     /// <summary>Wrong program password.</summary>
     public static string PasswordWrong => Get(nameof(PasswordWrong));
+
+    /// <summary>The program password changed in another session. Check the current settings and try again.</summary>
+    public static string PasswordChanged => Get(nameof(PasswordChanged));
 
     /// <summary>The program password must be at least {0} characters long.</summary>
     public static string PasswordTooShort => Get(nameof(PasswordTooShort));
@@ -1259,6 +1271,9 @@ static partial class Messages
     /// <summary>Cannot verify the previous snapshot backup. Check that the last set is available.</summary>
     public static string SnapshotHistory => Get(nameof(SnapshotHistory));
 
+    /// <summary>The destination contains a backup with no confirmed run in local history. Keep it and check the agent histo...</summary>
+    public static string SnapshotMissingReceipt => Get(nameof(SnapshotMissingReceipt));
+
     /// <summary>Could not connect to Helper. Check the SSH connection and key permissions.</summary>
     public static string SnapshotConnect => Get(nameof(SnapshotConnect));
 
@@ -1364,8 +1379,14 @@ static partial class Messages
     /// <summary>The client could not verify the snapshot data or the final receipt. No new backup was accepted.</summary>
     public static string SnapshotInvalid => Get(nameof(SnapshotInvalid));
 
-    /// <summary>Folders on the source server</summary>
+    /// <summary>Source folders and archives written during this restore</summary>
     public static string SnapshotReadmeRoots => Get(nameof(SnapshotReadmeRoots));
+
+    /// <summary>Choose how to handle existing files before restoring.</summary>
+    public static string RestoreInvalidPolicy => Get(nameof(RestoreInvalidPolicy));
+
+    /// <summary>Some archive members could not be restored. Do not rely on these archives as complete copies. Check the log...</summary>
+    public static string RestorePartialTar => Get(nameof(RestorePartialTar));
 
     /// <summary>Excluded paths and patterns</summary>
     public static string SnapshotReadmeMasks => Get(nameof(SnapshotReadmeMasks));
@@ -1538,7 +1559,7 @@ static partial class Messages
     /// <summary>Copy of the Linux server {0}, set «{1}» ({2})</summary>
     public static string RemoteReadmeTitle => Get(nameof(RemoteReadmeTitle));
 
-    /// <summary>CUSTOS does not put anything back on a server by itself. Copy this folder to the server (for example with W...</summary>
+    /// <summary>CUSTOS does not restore anything on the server automatically. Copy this folder to a private location on the...</summary>
     public static string RemoteReadmeIntro => Get(nameof(RemoteReadmeIntro));
 
     /// <summary>Files: a tar for each folder taken from the server, with the newest version of every file on the date of th...</summary>
@@ -1556,8 +1577,11 @@ static partial class Messages
     /// <summary>Run tar as root: then it gives the files their owners and rights back. Owners are matched by name; a user that</summary>
     public static string RemoteReadmeTarNotes => Get(nameof(RemoteReadmeTarNotes));
 
-    /// <summary>Databases (on the server as root; the database server must be running):</summary>
+    /// <summary>Databases · use an isolated database server and an account with the required privileges</summary>
     public static string RemoteReadmeDatabases => Get(nameof(RemoteReadmeDatabases));
+
+    /// <summary>{0} is for review only. It can contain password hashes and grants for the entire server. Do not execute it ...</summary>
+    public static string RemoteReadmeAccounts => Get(nameof(RemoteReadmeAccounts));
 
     /// <summary>An SSH key is made by the agent itself and cannot be entered or replaced.</summary>
     public static string ConfigSshKeyOnlyMade => Get(nameof(ConfigSshKeyOnlyMade));
@@ -1631,7 +1655,7 @@ static partial class Messages
     /// <summary>Registration refused: {0}.</summary>
     public static string MonitorRegistrationRefused => Get(nameof(MonitorRegistrationRefused));
 
-    /// <summary>The key of the agent cannot be read ({0}); a new one was made, the old file is kept as {1}. The computer re...</summary>
+    /// <summary>CUSTOS cannot load {0}. The agent has paused its Control Panel connection. Restore access to the original f...</summary>
     public static string MonitorKeyUnreadable => Get(nameof(MonitorKeyUnreadable));
 
     /// <summary>Connection to the server: internal error ({0}); trying again in a minute.</summary>
@@ -2110,6 +2134,9 @@ static partial class Messages
 
     /// <summary>There are no tasks to export.</summary>
     public static string ExportNoTasks => Get(nameof(ExportNoTasks));
+
+    /// <summary>The selection has changed or includes tasks that need local setup. Reopen export and select only ordinary t...</summary>
+    public static string ExportLocalTasks => Get(nameof(ExportLocalTasks));
 
     /// <summary>Tasks exported to a file without passwords: {0} ({1}).</summary>
     public static string TasksExportedBy => Get(nameof(TasksExportedBy));

@@ -16,7 +16,7 @@ final class HttpGet
 
     /**
      * @param resource|null $output Write large assets directly to this stream.
-     * @return array{0: int, 1: string, 2: string} HTTP status, body (empty for a stream), curl error
+     * @return array{int, string, string, int} HTTP status, body (empty for a stream), cURL message and error number
      */
     public function __invoke(string $url, int $limit, $output = null): array
     {
@@ -44,6 +44,6 @@ final class HttpGet
         $ok = curl_exec($curl);
         $status = (int) curl_getinfo($curl, CURLINFO_RESPONSE_CODE);
         $error = $ok === false ? curl_error($curl) : '';
-        return [$ok === false ? 0 : $status, $body, $error];
+        return [$ok === false ? 0 : $status, $body, $error, curl_errno($curl)];
     }
 }

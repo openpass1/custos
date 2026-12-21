@@ -29,6 +29,13 @@ public sealed partial class BackupEngine
             }
         }
 
+        // A crash between independent renames can leave a complete set but no first
+        // committed receipt. It is not safe to adopt that set, or to request another
+        // transfer as if the task were new. Recheck the local receipts at commit too.
+        if (run.State.LastRunId is null && run.ActiveTargets.Any(t => t.Sets.Count != 0))
+        {
+            throw new BackupException(Messages.SnapshotMissingReceipt);
+        }
         if (run.State.LastRunId is not null)
         {
             var last = RemoteSetHeader(run, run.State.LastRunId);

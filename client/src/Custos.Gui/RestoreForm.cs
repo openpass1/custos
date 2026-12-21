@@ -54,6 +54,7 @@ internal sealed class RestoreForm : Form
     private List<TaskDefinition> _tasks = [];
     private TaskDestination? _storeDestination;
     private bool _running;
+    private bool _searching;
     private bool _polling;
     private bool _starting;
     private string? _stopping;
@@ -151,14 +152,16 @@ internal sealed class RestoreForm : Form
         ResumeLayout(performLayout: true);
 
         FillChoices(taskId);
-        _byTask.CheckedChanged += (_, _) => UpdateControls();
-        _byFolder.CheckedChanged += (_, _) => UpdateControls();
-        _byStore.CheckedChanged += (_, _) => UpdateControls();
+        _byTask.CheckedChanged += (_, _) => ClearSets();
+        _byFolder.CheckedChanged += (_, _) => ClearSets();
+        _byStore.CheckedChanged += (_, _) => ClearSets();
         _chooseStore.Click += (_, _) => ChooseStore();
         _toFolder.CheckedChanged += (_, _) => UpdateControls();
         _sets.SelectedIndexChanged += (_, _) => UpdateControls();
         _task.SelectedIndexChanged += (_, _) => ClearSets();
         _folder.TextChanged += (_, _) => ClearSets();
+        _account.SelectedIndexChanged += (_, _) => ClearSets();
+        _password.TextChanged += (_, _) => ClearSets();
         _browseFolder.Click += (_, _) => Browse(_folder);
         _browseTarget.Click += (_, _) => Browse(_target);
         _browseDumps.Click += (_, _) => Browse(_dumps);
@@ -234,7 +237,7 @@ internal sealed class RestoreForm : Form
 
     private void UpdateControls()
     {
-        bool idle = !_running && !_starting;
+        bool idle = !_running && !_starting && !_searching;
         _task.Enabled = idle && _byTask.Checked;
         _folder.Enabled = idle && _byFolder.Checked;
         _browseFolder.Enabled = idle && _byFolder.Checked;
@@ -247,8 +250,9 @@ internal sealed class RestoreForm : Form
         _search.Enabled = idle;
         _sets.Enabled = idle;
         // A copy of a Linux server goes into a folder only, as tars and dumps (CUSTOS-remote-pull.md 4.5).
-        bool remote = _sets.SelectedItems.Count == 1 && _sets.SelectedItems[0].Tag is RestoreSetInfo { Header.SourceKind: SourceKinds.Ssh };
-        if (remote && _toOriginal.Checked)
+        var set = _sets.SelectedItems.Count == 1 ? _sets.SelectedItems[0].Tag as RestoreSetInfo : null;
+        bool remote = set is not null && RestoreEngine.IsRemote(set.Header);
+        if (remote && !_toFolder.Checked)
         {
             _toFolder.Checked = true;
         }
@@ -260,7 +264,7 @@ internal sealed class RestoreForm : Form
         _existing.Enabled = idle;
 
         // Dumps go into «db» of the other folder; to the original places they need a folder of their own.
-        bool dumps = _sets.SelectedItems.Count == 1 && _sets.SelectedItems[0].Tag is RestoreSetInfo { Header.Databases.Count: > 0 };
+        bool dumps = set is { Header.Databases.Count: > 0 };
         _dumpsNote.Text = remote ? Strings.RestoreRemoteNote : Strings.RestoreDumpsNote;
         _dumpsNote.Visible = dumps || remote;
         _dumpsLabel.Visible = _dumps.Visible = _browseDumps.Visible = dumps && _toOriginal.Checked;
@@ -337,9 +341,9 @@ internal sealed class RestoreForm : Form
             return;
         }
 
+        _searching = true;
         ClearSets();
         _found.Text = Strings.RestoreSearching;
-        _search.Enabled = false;
         UseWaitCursor = true;
         Ui.Run(this, async () =>
         {
@@ -357,6 +361,7 @@ internal sealed class RestoreForm : Form
             finally
             {
                 UseWaitCursor = false;
+                _searching = false;
                 UpdateControls();
             }
         });
@@ -405,6 +410,13 @@ internal sealed class RestoreForm : Form
     {
         if (_sets.SelectedItems.Count != 1 || _sets.SelectedItems[0].Tag is not RestoreSetInfo set)
         {
+            return;
+        }
+
+        if (!_toFolder.Checked && RestoreEngine.IsRemote(set.Header))
+        {
+            UpdateControls();
+            Ui.ShowWarning(this, Core.Messages.RestoreRemoteNeedsFolder);
             return;
         }
 

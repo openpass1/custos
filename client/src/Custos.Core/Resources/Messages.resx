@@ -498,7 +498,13 @@
     <value>The task refers to an account that is not stored (id {0}).</value>
   </data>
   <data name="CredentialUnreadable" xml:space="preserve">
-    <value>The password of {0} cannot be read on this computer. Enter it again.</value>
+    <value>This computer cannot read the password for {0}. Check access to the original key store before changing the password.</value>
+  </data>
+  <data name="CredentialNotSaved" xml:space="preserve">
+    <value>CUSTOS could not protect the new secret. Nothing was saved. Check access to the original key store.</value>
+  </data>
+  <data name="CredentialFileUnavailable" xml:space="preserve">
+    <value>CUSTOS cannot read the accounts in credentials.json. Changes to accounts are blocked. Restore access to the file and restart the service.</value>
   </data>
   <data name="ConfigNameRequired" xml:space="preserve">
     <value>Enter the task name.</value>
@@ -740,6 +746,9 @@
   <data name="DescMirrorExact" xml:space="preserve">
     <value>Files deleted in the sources are deleted from the mirror too.</value>
   </data>
+  <data name="DescMirrorSafeAll" xml:space="preserve">
+    <value>Replaced and deleted files are kept indefinitely in _custos_deleted.</value>
+  </data>
   <data name="DescMirrorSafeOne" xml:space="preserve">
     <value>Replaced and deleted files are moved to the folder _custos_deleted and kept for {0} day.</value>
   </data>
@@ -766,6 +775,9 @@
   </data>
   <data name="PasswordWrong" xml:space="preserve">
     <value>Wrong program password.</value>
+  </data>
+  <data name="PasswordChanged" xml:space="preserve">
+    <value>The program password changed in another session. Check the current settings and try again.</value>
   </data>
   <data name="PasswordTooShort" xml:space="preserve">
     <value>The program password must be at least {0} characters long.</value>
@@ -1275,6 +1287,9 @@ Load a database into an empty one: tables already there get in the way.</value>
   <data name="SnapshotHistory" xml:space="preserve">
     <value>Cannot verify the previous snapshot backup. Check that the last set is available.</value>
   </data>
+  <data name="SnapshotMissingReceipt" xml:space="preserve">
+    <value>The destination contains a backup with no confirmed run in local history. Keep it and check the agent history and the first run log.</value>
+  </data>
   <data name="SnapshotConnect" xml:space="preserve">
     <value>Could not connect to Helper. Check the SSH connection and key permissions.</value>
   </data>
@@ -1381,7 +1396,13 @@ Load a database into an empty one: tables already there get in the way.</value>
     <value>The client could not verify the snapshot data or the final receipt. No new backup was accepted.</value>
   </data>
   <data name="SnapshotReadmeRoots" xml:space="preserve">
-    <value>Folders on the source server</value>
+    <value>Source folders and archives written during this restore</value>
+  </data>
+  <data name="RestoreInvalidPolicy" xml:space="preserve">
+    <value>Choose how to handle existing files before restoring.</value>
+  </data>
+  <data name="RestorePartialTar" xml:space="preserve">
+    <value>Some archive members could not be restored. Do not rely on these archives as complete copies. Check the log and retry in an empty folder.</value>
   </data>
   <data name="SnapshotReadmeMasks" xml:space="preserve">
     <value>Excluded paths and patterns</value>
@@ -1555,8 +1576,8 @@ Load a database into an empty one: tables already there get in the way.</value>
     <value>Copy of the Linux server {0}, set «{1}» ({2})</value>
   </data>
   <data name="RemoteReadmeIntro" xml:space="preserve">
-    <value>CUSTOS does not put anything back on a server by itself. Copy this folder to the server (for example with WinSCP),
-log on as root (sudo -i), go into the folder (cd) and run the commands you need from below.</value>
+    <value>CUSTOS does not restore anything on the server automatically. Copy this folder to a private location on the server,
+change to that directory and review each command. Use elevated privileges only where required.</value>
   </data>
   <data name="RemoteReadmeFiles" xml:space="preserve">
     <value>Files: a tar for each folder taken from the server, with the newest version of every file on the date of the set.</value>
@@ -1577,7 +1598,10 @@ passwords and the SSH keys of the server. Unpack it only into a separate folder 
 is missing on the new server gets the number of the old one. To see what a tar holds: tar -tvf &lt;file&gt;</value>
   </data>
   <data name="RemoteReadmeDatabases" xml:space="preserve">
-    <value>Databases (on the server as root; the database server must be running):</value>
+    <value>Databases · use an isolated database server and an account with the required privileges</value>
+  </data>
+  <data name="RemoteReadmeAccounts" xml:space="preserve">
+    <value>{0} is for review only. It can contain password hashes and grants for the entire server. Do not execute it in full. Create only the required roles and owners before importing. Then restore the selected grants and test access as the application.</value>
   </data>
   <data name="ConfigSshKeyOnlyMade" xml:space="preserve">
     <value>An SSH key is made by the agent itself and cannot be entered or replaced.</value>
@@ -1652,7 +1676,7 @@ is missing on the new server gets the number of the old one. To see what a tar h
     <value>Registration refused: {0}.</value>
   </data>
   <data name="MonitorKeyUnreadable" xml:space="preserve">
-    <value>The key of the agent cannot be read ({0}); a new one was made, the old file is kept as {1}. The computer registers on the server again with the stored code.</value>
+    <value>CUSTOS cannot load {0}. The agent has paused its Control Panel connection. Restore access to the original files and key store, then restart the service.</value>
   </data>
   <data name="MonitorStepFailed" xml:space="preserve">
     <value>Connection to the server: internal error ({0}); trying again in a minute.</value>
@@ -2130,6 +2154,9 @@ is missing on the new server gets the number of the old one. To see what a tar h
   </data>
   <data name="ExportNoTasks" xml:space="preserve">
     <value>There are no tasks to export.</value>
+  </data>
+  <data name="ExportLocalTasks" xml:space="preserve">
+    <value>The selection has changed or includes tasks that need local setup. Reopen export and select only ordinary tasks and the accounts they use.</value>
   </data>
   <data name="TasksExportedBy" xml:space="preserve">
     <value>Tasks exported to a file without passwords: {0} ({1}).</value>

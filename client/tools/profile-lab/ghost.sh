@@ -1,6 +1,5 @@
 #!/usr/bin/env bash
-# Ghost 5.130.6. Test the MySQL driver on the disposable MariaDB fixture.
-# Ghost recommends MySQL 8 for production.
+# Ghost 5.130.6. Exercise the same MySQL driver with MySQL 8.0 and MariaDB 10.11.
 set -euo pipefail
 [[ $# == 1 && ( $1 == seed || $1 == verify ) ]] || exit 2
 [[ $LAB_CONTAINER =~ ^[a-zA-Z0-9][a-zA-Z0-9_.-]*$ && $LAB_VOLUME =~ ^[a-zA-Z0-9][a-zA-Z0-9_.-]*$ ]]

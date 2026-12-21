@@ -49,6 +49,12 @@ internal static partial class Commands
         }
 
         var service = CloudService.Of(kind);
+        // Do not listen for a callback while waiting for the program password.
+        if (service.CodeOnScreen is null && await UnlockProgramAsync(session).ConfigureAwait(false) is { } problem)
+        {
+            return Fail(problem);
+        }
+
         // Google no longer shows an authorization code on a page. Forward its loopback port over SSH when the
         // browser is on another computer. Yandex and Dropbox can show a code and need no listening socket.
         using var receiver = service.CodeOnScreen is null ? LoopbackReceiver.TryStart(service.LoopbackPort) : null;
@@ -57,9 +63,9 @@ internal static partial class Commands
             return Fail(LinuxStrings.CliCloudNoPort);
         }
 
-        var begun = await session.RequestAsync(PipeProtocol.Methods.CloudBegin,
-            new CloudBeginRequest { Kind = kind, CredentialId = id, RedirectUri = receiver is null ? null : service.LoopbackRedirect(receiver.Port) },
-            IpcJsonContext.Default.CloudBeginRequest, IpcJsonContext.Default.CloudBeginResult).ConfigureAwait(false);
+        var begin = new CloudBeginRequest { Kind = kind, CredentialId = id, RedirectUri = receiver is null ? null : service.LoopbackRedirect(receiver.Port) };
+        var begun = await WithProgramPasswordAsync(session, () => session.RequestAsync(PipeProtocol.Methods.CloudBegin, begin,
+            IpcJsonContext.Default.CloudBeginRequest, IpcJsonContext.Default.CloudBeginResult)).ConfigureAwait(false);
 
         if (receiver is not null)
         {
@@ -92,9 +98,10 @@ internal static partial class Commands
             return Fail(LinuxStrings.CliCloudCancelled);
         }
 
-        var result = await session.RequestAsync(PipeProtocol.Methods.CloudFinish,
-            new CloudFinishRequest { State = begun.State, Answer = answer }, IpcJsonContext.Default.CloudFinishRequest,
-            IpcJsonContext.Default.CredentialSaveResult, timeout: TimeSpan.FromMinutes(3)).ConfigureAwait(false);
+        // The password can change while the browser is open. Keep the pending sign-in and its single answer.
+        var finish = new CloudFinishRequest { State = begun.State, Answer = answer };
+        var result = await WithProgramPasswordAsync(session, () => session.RequestAsync(PipeProtocol.Methods.CloudFinish, finish,
+            IpcJsonContext.Default.CloudFinishRequest, IpcJsonContext.Default.CredentialSaveResult, timeout: TimeSpan.FromMinutes(3))).ConfigureAwait(false);
         return Done(LinuxStrings.Format(LinuxStrings.CliCloudConnected, result.Credential.DisplayName, result.Credential.Id));
     }
 
@@ -104,6 +111,12 @@ internal static partial class Commands
         if (!session.Hello.IsAdmin)
         {
             return Fail(LinuxStrings.CliForbidden);
+        }
+
+        // Piped input belongs to the application. Check the program password before reading either field.
+        if (await UnlockProgramAsync(session).ConfigureAwait(false) is { } problem)
+        {
+            return Fail(problem);
         }
 
         Console.Write(LinuxStrings.CliCloudClientId + " ");
@@ -127,8 +140,9 @@ internal static partial class Commands
             Yadisk = kind == DestinationKinds.YaDisk ? app : null,
             Dropbox = kind == DestinationKinds.Dropbox ? app : null,
         };
-        await session.RequestAsync(PipeProtocol.Methods.CloudAppsSave, new CloudAppsSaveRequest { Apps = apps, Kind = kind },
-            IpcJsonContext.Default.CloudAppsSaveRequest, IpcJsonContext.Default.OkResult).ConfigureAwait(false);
+        var save = new CloudAppsSaveRequest { Apps = apps, Kind = kind };
+        await WithProgramPasswordAsync(session, () => session.RequestAsync(PipeProtocol.Methods.CloudAppsSave, save,
+            IpcJsonContext.Default.CloudAppsSaveRequest, IpcJsonContext.Default.OkResult)).ConfigureAwait(false);
         return Done(LinuxStrings.Format(LinuxStrings.CliCloudAppSaved, service.Name));
     }
 

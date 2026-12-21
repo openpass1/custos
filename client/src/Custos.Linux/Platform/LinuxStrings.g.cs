@@ -278,11 +278,20 @@ static partial class LinuxStrings
     /// <summary>The service did not confirm the requested permission. Check the service version and the connection.</summary>
     public static string CliWorkspaceNotApplied => Get(nameof(CliWorkspaceNotApplied));
 
+    /// <summary>The connection, permissions or configuration changed. Reopen the panel permissions and check the new settings.</summary>
+    public static string WorkspaceChanged => Get(nameof(WorkspaceChanged));
+
     /// <summary>Verify HTTPS, the panel fingerprint, permission to edit tasks and existing local folders owned by root, wit...</summary>
     public static string CliWorkspaceInvalid => Get(nameof(CliWorkspaceInvalid));
 
     /// <summary>Approve the computer under Machines in the Control Panel so it can receive tasks.</summary>
     public static string CliConnectPending => Get(nameof(CliConnectPending));
+
+    /// <summary>sudo custos disconnect</summary>
+    public static string CliDisconnectHelp => Get(nameof(CliDisconnectHelp));
+
+    /// <summary>The Control Panel connection or settings changed while you were entering the password. Check the connection...</summary>
+    public static string CliPanelChanged => Get(nameof(CliPanelChanged));
 
     /// <summary>Disconnected from the Control Panel.</summary>
     public static string CliDisconnected => Get(nameof(CliDisconnected));
@@ -325,6 +334,9 @@ static partial class LinuxStrings
 
     /// <summary>Usage:</summary>
     public static string CliRestoreHelp => Get(nameof(CliRestoreHelp));
+
+    /// <summary>Restore ID — {0}</summary>
+    public static string CliRestoreJobId => Get(nameof(CliRestoreJobId));
 
     /// <summary>redirect one archive password line to standard input when using --password-stdin</summary>
     public static string CliRestorePasswordInput => Get(nameof(CliRestorePasswordInput));
@@ -1040,7 +1052,7 @@ static partial class LinuxStrings
     /// <summary>Remote checks and runs from the Control Panel are disabled.</summary>
     public static string AppTaskLocal => Get(nameof(AppTaskLocal));
 
-    /// <summary>The full database, configuration and grants can contain secrets. Protect each destination. Full copies are ...</summary>
+    /// <summary>The SQL dump and files may reflect different points in time. The full database, configuration, roles and gr...</summary>
     public static string AppTaskRisk => Get(nameof(AppTaskRisk));
 
     /// <summary>To save this plan, repeat the same command with the following option added.</summary>

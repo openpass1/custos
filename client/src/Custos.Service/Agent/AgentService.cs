@@ -140,7 +140,8 @@ internal sealed partial class AgentService(ServiceInfo info, AgentEvents events,
         }
         finally
         {
-            _ready.TrySetResult();
+            // A failed startup must not let IPC requests run against default permissions.
+            _ready.TrySetCanceled(stoppingToken);
             StopRuns(runner);
             await sourceVolumes.WaitAsync(TimeSpan.FromSeconds(2), CancellationToken.None).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
             await _linkLoop.WaitAsync(TimeSpan.FromSeconds(10), CancellationToken.None).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
@@ -179,11 +180,12 @@ internal sealed partial class AgentService(ServiceInfo info, AgentEvents events,
         settings.ProgramPasswordHash = null;
         // Unknown keys may belong to a newer service. Never publish them to every local session.
         settings.ExtensionData = null;
+        long revision = _config.ConfigRevision;
         var snapshot = new AgentSnapshot
         {
             ProgramPasswordSet = passwordSet,
             Version = version,
-            ConfigRevision = _config.ConfigRevision,
+            ConfigRevision = revision,
             ComputerName = Environment.MachineName,
             Tasks = tasks,
             Credentials = _config.GetCredentials(),
@@ -215,7 +217,12 @@ internal sealed partial class AgentService(ServiceInfo info, AgentEvents events,
             SevenZipProblem = _sevenZipProblem,
             SevenZipPhysicalCores = _platform?.CompressionPhysicalCores,
             Power = power,
-            Server = _link?.Describe() ?? new ServerLinkInfo(),
+            Server = _link?.Describe(revision) ?? new ServerLinkInfo
+            {
+                State = settings.ServerUrl is null ? ServerLinkStates.Off : ServerLinkStates.Offline,
+                ServerUrl = settings.ServerUrl,
+                Detail = _monitorProblem,
+            },
             ProgramUpdate = DescribeProgramUpdate(),
         };
         AddPlatformState(snapshot);
@@ -590,19 +597,15 @@ internal sealed partial class AgentService(ServiceInfo info, AgentEvents events,
     /// </summary>
     public TasksExportResult ExportTasks(TasksExportRequest request, string user)
     {
-        var all = _config.GetTasks();
-        var tasks = request.TaskIds.Count == 0 ? all : [.. all.Where(t => request.TaskIds.Any(id => SameId(id, t.Id)))];
-        if (tasks.Count == 0)
+        List<TaskDefinition> tasks;
+        List<Credential> credentials;
+        try
         {
-            throw new AgentRequestException(PipeProtocol.Errors.Invalid, Messages.ExportNoTasks);
+            (tasks, credentials) = _config.GetExportSelection(request.TaskIds, request.AllAccounts);
         }
-        if (tasks.Any(ConfigStore.IsWorkspaceDatabaseTask))
+        catch (ConfigException ex)
         {
-            throw new AgentRequestException(PipeProtocol.Errors.Invalid, Messages.WorkspaceDbProtected);
-        }
-        if (tasks.Any(ConfigStore.IsSnapshotTask) || Core.Transfer.TaskExport.UsedCredentialIds(tasks).Any(_config.IsSnapshotKey))
-        {
-            throw new AgentRequestException(PipeProtocol.Errors.Invalid, Messages.HelperLocalOnly);
+            throw Refused(ex);
         }
 
         var unreadable = new List<string>();
@@ -623,7 +626,7 @@ internal sealed partial class AgentService(ServiceInfo info, AgentEvents events,
         try
         {
             bool secrets = request.Password is not null;
-            file = Core.Transfer.TaskExport.Create(tasks, _config.GetCredentials(), secrets ? Secret : null, secrets ? _config.GetCloudApps() : null,
+            file = Core.Transfer.TaskExport.Create(tasks, credentials, secrets ? Secret : null, secrets ? _config.GetCloudApps() : null,
                 request.Password, Environment.MachineName, DateTimeOffset.UtcNow, request.AllAccounts);
         }
         catch (Core.Transfer.ExportException ex)
@@ -683,28 +686,39 @@ internal sealed partial class AgentService(ServiceInfo info, AgentEvents events,
     public OkResult SaveSettings(AgentSettings settings, string user, bool isAdmin)
     {
         ArgumentNullException.ThrowIfNull(settings);
-        var current = _config.GetSettings();
-        settings.ExtensionData = current.ExtensionData;
-        if (!isAdmin)
-        {
-            settings.AllowAllUsersEdit = current.AllowAllUsersEdit;
-            settings.TrayMode = current.TrayMode;
-            settings.AllowRemoteEdit = current.AllowRemoteEdit;
-            settings.CheckUpdates = current.CheckUpdates;
-            settings.DebugLogging = current.DebugLogging;
-        }
-
         try
         {
-#if CUSTOS_LINUX
-            // A later generic settings edit must never reactivate a previously revoked workspace.
-            if (isAdmin && (!settings.AllowRemoteEdit || !_config.GetSettings().AllowRemoteEdit)
-                && _linkStore?.Get().Workspace is { Revoked: false })
+            // Recheck local authorization at the write, including when a previous
+            // administrator request completed after the IPC permission check.
+            lock (_bindingLock)
             {
-                _linkStore.Update(state => state.Workspace = state.Workspace?.Suspend());
-            }
+                var current = _config.GetSettings();
+                settings.ExtensionData = current.ExtensionData;
+                if (!isAdmin)
+                {
+                    if (!current.AllowAllUsersEdit)
+                    {
+                        throw new AgentRequestException(PipeProtocol.Errors.Forbidden, Messages.NotAllowed);
+                    }
+                    settings.AllowAllUsersEdit = current.AllowAllUsersEdit;
+                    settings.TrayMode = current.TrayMode;
+                    settings.AllowRemoteEdit = current.AllowRemoteEdit;
+                    settings.CheckUpdates = current.CheckUpdates;
+                    settings.DebugLogging = current.DebugLogging;
+                }
+#if CUSTOS_LINUX
+                bool enabled = current.AllowRemoteEdit;
+                if (isAdmin && !enabled && settings.AllowRemoteEdit && _monitorProblem is not null)
+                {
+                    throw new AgentRequestException(PipeProtocol.Errors.Internal, _monitorProblem);
+                }
+                if (isAdmin && (!settings.AllowRemoteEdit || !enabled) && _linkStore?.Get().Workspace is { Revoked: false })
+                {
+                    _linkStore.Update(state => state.Workspace = state.Workspace?.Suspend());
+                }
 #endif
-            _config.SaveSettings(settings);
+                _config.SaveSettings(settings);
+            }
         }
         catch (ConfigException ex)
         {
@@ -720,14 +734,18 @@ internal sealed partial class AgentService(ServiceInfo info, AgentEvents events,
 
     /// <summary>Sets, changes or removes (null) the program password (section 4). The site learns from the next
     /// configuration snapshot that a password is set, never the password or its hash.</summary>
-    public OkResult SetProgramPassword(string? password, string user)
+    public OkResult SetProgramPassword(string? password, string user, string? expectedHash, out string? savedHash)
     {
         if (password is not null && ProgramPassword.Problem(password) is { } problem)
         {
             throw new AgentRequestException(PipeProtocol.Errors.Invalid, problem);
         }
 
-        _config.SetProgramPasswordHash(password is null ? null : ProgramPassword.Hash(password));
+        savedHash = password is null ? null : ProgramPassword.Hash(password);
+        if (!_config.TrySetProgramPasswordHash(expectedHash, savedHash))
+        {
+            throw new AgentRequestException(PipeProtocol.Errors.Conflict, Messages.PasswordChanged);
+        }
         Log(LogLineLevels.Info, Messages.Format(password is null ? Messages.PasswordRemovedBy : Messages.PasswordSetBy, user));
         NoteConfigChange();
         PublishSnapshot();

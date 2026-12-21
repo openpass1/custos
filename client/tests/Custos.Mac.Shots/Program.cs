@@ -23,7 +23,7 @@ namespace Custos.Mac.Shots;
 /// screen). The time and the light on the progress bar are fixed, so the pictures are the same on every run. Any
 /// exception while a window opens fails the run: that is the test of the windows on a machine without a screen.
 /// </summary>
-internal static class Program
+internal static partial class Program
 {
     private const double Scale = 2;
     private static readonly List<string> Failures = [];
@@ -62,10 +62,13 @@ internal static class Program
         });
         Step("main window, light", () => MainShot("01-glavnoe-okno-svetloe", "light", "Photos", Tab.Log, card: true));
         Step("main window, dark", () => MainShot("02-glavnoe-okno-tyomnoe", "dark", "Desktop", Tab.Progress, card: true));
+        Step("menu bar and idle timers", IdleAfterActivity);
         Step("history without the card", () => MainShot("03-istoriya-bez-kartochki", "light", "Accounting", Tab.History, card: false));
         Step("colour schemes", Colors);
         Step("task editor", Editor);
+        Step("database sources and accounts", Databases);
         Step("interval weekdays and queue priority", Scheduling);
+        Step("mirror and retention limits", Retention);
         Step("path check, settings and live history", PathCheckAndHistory);
         Step("multiple file and folder sources", MultipleSources);
         Step("destinations", Destinations);
@@ -143,6 +146,114 @@ internal static class Program
         Close(window);
     }
 
+    private static void IdleAfterActivity()
+    {
+        var window = App.CreateMainWindow(demo: true);
+        var vm = window.ViewModel;
+        try
+        {
+            vm.Start();
+            var snapshot = vm.Monitor.Snapshot!;
+            var current = snapshot.Current!;
+            var state = snapshot.States.Single(s => s.TaskId == current.TaskId);
+            vm.SelectedTask = vm.Tasks.Single(row => row.TaskId == current.TaskId);
+            vm.IsLogTab = false;
+            vm.IsProgressTab = true;
+            Check("started in the menu bar", visible: false, active: true);
+            window.Show();
+            Check("shown", visible: true, active: true);
+
+            vm.Snack("first");
+            vm.Snack("replacement");
+            Pump();
+            if (!vm.SnackVisible || vm.SnackText != "replacement")
+            {
+                throw new InvalidOperationException("Replacing a notification lost the new message.");
+            }
+            var dismiss = window.GetVisualDescendants().OfType<Button>().Single(button =>
+                button.IsEffectivelyVisible && button.Content as string == Strings.ButtonOk);
+            dismiss.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Check("dismissed", visible: true, active: true);
+
+            // Run the real six-second timer. Stop waiting on the UI notification, with a bound for regressions.
+            using (var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(20)))
+            {
+                vm.Snack("expires");
+                vm.PropertyChanged += OnDismissed;
+                try
+                {
+                    Dispatcher.UIThread.MainLoop(timeout.Token);
+                }
+                finally
+                {
+                    vm.PropertyChanged -= OnDismissed;
+                }
+                Check("expired", visible: true, active: true);
+
+                void OnDismissed(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
+                {
+                    if (e.PropertyName == nameof(vm.SnackVisible) && !vm.SnackVisible)
+                    {
+                        timeout.Cancel();
+                    }
+                }
+            }
+
+            vm.Snack("closing");
+            window.Close(); // The close button hides the window but keeps the service monitor.
+            vm.Snack("late response");
+            vm.Monitor.SimulateProgress(new RunProgressEvent
+            {
+                RunId = current.RunId, TaskId = current.TaskId, Progress = new BackupProgress { BytesDone = 3, BytesTotal = 4 },
+            });
+            Check("hidden during a run", visible: false, active: true);
+            if (vm.Progress.Percent != 75 || vm.Card?.Percent != 75)
+            {
+                throw new InvalidOperationException("The hidden window lost a progress update.");
+            }
+            window.Show();
+            Check("reopened during a run", visible: true, active: true);
+            SetRunning(false);
+            Check("completed", visible: true, active: false);
+            SetRunning(true);
+            Check("next run", visible: true, active: true);
+            window.Hide();
+            SetRunning(false);
+            window.Show();
+            Check("completed in the menu bar", visible: true, active: false);
+            Console.WriteLine("Checked notification expiry, dismissal and progress while hidden and after reopening.");
+
+            void SetRunning(bool running)
+            {
+                state.Running = running;
+                snapshot.Current = running ? current : null;
+                snapshot.Version++;
+                vm.Monitor.SimulateSnapshot(snapshot);
+            }
+
+            void Check(string phase, bool visible, bool active)
+            {
+                Pump();
+                bool live = visible && active;
+                if (window.IsVisible != visible || vm.SnackVisible || vm.Progress.Active != active || vm.Progress.Live != live
+                    || vm.Card is not { } card || card.ShowProgress != active || card.Live != live)
+                {
+                    throw new InvalidOperationException($"Unexpected progress or notification state when {phase}.");
+                }
+                var bars = window.GetVisualDescendants().OfType<ProgressLine>().Where(bar => bar.IsEffectivelyVisible);
+                if (bars.Count(bar => bar.Live) != (live ? 2 : 0))
+                {
+                    throw new InvalidOperationException($"Incorrect animation state of the card or progress tab when {phase}.");
+                }
+            }
+        }
+        finally
+        {
+            Close(window);
+            vm.Dispose();
+        }
+    }
+
     /// <summary>The main window in every colour scheme of the settings, light and dark (04-cvet-…).</summary>
     private static void Colors()
     {
@@ -166,14 +277,15 @@ internal static class Program
     {
         var main = Open();
         var task = main.ViewModel.Monitor.Snapshot!.Tasks.First(t => t.Name == "Documents").Clone();
+        task.DbServers.Add(new TaskDatabaseServer { Engine = DbEngines.Sqlite, DatabasePath = "/Users/Shared/office.sqlite" });
         var editor = new TaskEditorWindow(main.ViewModel.Monitor, task, isNew: false);
         editor.Show(main);
         Pump();
         var nav = Nav(editor);
         int count = nav.ItemCount;
-        if (count != 8)
+        if (count != 9)
         {
-            Failures.Add($"task editor: {count} pages instead of 8");
+            Failures.Add($"task editor: {count} pages instead of 9");
         }
 
         for (int i = 0; i < count; i++)
@@ -237,6 +349,47 @@ internal static class Program
         }
     }
 
+    private static void Retention()
+    {
+        var main = Open();
+        try
+        {
+            foreach (int safeDays in new[] { 0, 100_000, 110_000 })
+            {
+                int count = safeDays > 100_000 ? 11_000 : 10_000;
+                string mode = safeDays == 0 ? RetentionModes.Gfs : RetentionModes.Age;
+                int age = safeDays == 0 ? 0 : count * 10;
+                var task = new TaskDefinition
+                {
+                    Name = "From Monitor",
+                    BackupType = BackupTypes.Mirror,
+                    MirrorMode = MirrorModes.Safe,
+                    Retention = new RetentionOptions
+                    {
+                        SafeMirrorDays = safeDays,
+                        Mode = mode,
+                        KeepFull = count,
+                        MaxAgeDays = age,
+                        Gfs = new GfsOptions { Daily = count, Weekly = count - 1, Monthly = count - 2 },
+                    },
+                };
+                var context = new EditorContext(main, main.ViewModel.Monitor, task);
+                new BasicPage(context).Save(task);
+                new RetentionPage(context).Save(task);
+                var saved = task.Retention;
+                if (saved.SafeMirrorDays != safeDays || saved.KeepFull != count || saved.MaxAgeDays != age
+                    || saved.Mode != mode || saved.Gfs.Daily != count || saved.Gfs.Weekly != count - 1 || saved.Gfs.Monthly != count - 2)
+                {
+                    Failures.Add($"retention: changed on save with safe mirror days = {safeDays}");
+                }
+            }
+        }
+        finally
+        {
+            Close(main);
+        }
+    }
+
     private static void PathCheckAndHistory()
     {
         var main = Open();
@@ -284,10 +437,10 @@ internal static class Program
             }
 
             var nav = Nav(editor);
-            nav.SelectedIndex = 4;
+            nav.SelectedIndex = 5;
             Pump();
             editor.GetVisualDescendants().OfType<RadioButton>().Single(r => r.GetVisualDescendants().OfType<TextBlock>().Any(label => label.Text == Strings.ArchiveZip)).IsChecked = true;
-            nav.SelectedIndex = 2;
+            nav.SelectedIndex = 3;
             Pump();
             if (toggle.IsEffectivelyVisible)
             {
@@ -359,12 +512,30 @@ internal static class Program
         try
         {
             var task = new TaskDefinition();
+            task.Filters.Include = ["sales;final*.csv", "a,b*.txt"];
+            task.Filters.Exclude = ["*.bak,copy"];
+            task.Filters.ExcludeDirs = ["/Users/Shared/private;archive", "temp,old"];
             var page = new SourcesPage(new EditorContext(main, main.ViewModel.Monitor, task));
             page.AddSources(["/Users/test/Documents/", "/"], SourceKinds.Folder);
             const string special = "/Users/test/line\nbreak ";
             page.AddSources(["/Users/test/one", special], SourceKinds.File);
             page.AddSources([], SourceKinds.File);
             page.Save(task);
+            if (task.Filters.Include is not ["sales;final*.csv", "a,b*.txt"] || task.Filters.Exclude is not ["*.bak,copy"]
+                || task.Filters.ExcludeDirs is not ["/Users/Shared/private;archive", "temp,old"])
+            {
+                Failures.Add("editing sources split an imported filename or folder mask");
+            }
+            var boxes = page.View.GetLogicalDescendants().OfType<TextBox>().ToList();
+            boxes.Single(box => !box.AcceptsReturn && box.Text == "*.bak,copy").Text = "report,old*.csv; *.tmp";
+            boxes.Single(box => box.AcceptsReturn && box.Text == "sales;final*.csv\na,b*.txt").Text += "\n*.txt";
+            boxes.Single(box => box.AcceptsReturn && box.Text == "/Users/Shared/private;archive\ntemp,old").Text += "\nMore";
+            page.Save(task);
+            if (task.Filters.Exclude is not ["report,old*.csv", "*.tmp"] || task.Filters.Include is not ["sales;final*.csv", "a,b*.txt", "*.txt"]
+                || task.Filters.ExcludeDirs is not ["/Users/Shared/private;archive", "temp,old", "More"])
+            {
+                Failures.Add("editing file filters should use the advertised semicolon and preserve commas");
+            }
             if (!task.Sources.Select(s => s.Path).SequenceEqual(["/Users/test/Documents", "/", "/Users/test/one", special])
                 || task.Sources.Select(s => s.Id).Distinct().Count() != 4
                 || task.Sources.Any(s => s.Recursive != (s.Kind == SourceKinds.Folder)))
@@ -467,6 +638,7 @@ internal static class Program
 
         var stop = restore.GetVisualDescendants().OfType<Button>().Single(b => Equals(b.Content, Strings.ToolStop));
         var start = restore.GetVisualDescendants().OfType<Button>().Single(b => Equals(b.Content, Strings.RestoreStart));
+        CheckRestoreDumps(restore, start);
         CheckStop(null);
         restore.ShowStatus(new RestoreStatusResult { Running = true });
         CheckStop(null);
@@ -485,6 +657,7 @@ internal static class Program
         CheckStop("next");
         restore.ShowStatus(new RestoreStatusResult { JobId = "next", Result = new RestoreResult { Status = RunStatuses.Aborted } });
         CheckStop(null);
+        CheckRestoreTarget(restore, start);
         restore.Close();
         Close(main);
 
@@ -496,6 +669,83 @@ internal static class Program
             {
                 Failures.Add("restore: the Stop button must target only the visible running job");
             }
+        }
+    }
+
+    private static void CheckRestoreTarget(RestoreWindow restore, Button start)
+    {
+        var local = new RestoreSetInfo { Location = "local", Header = new() { TaskName = "Local" } };
+        restore.ShowSets(new()
+        {
+            Sets =
+            [
+                local,
+                new() { Location = "ssh", Header = new() { TaskName = "SSH", SourceKind = SourceKinds.Ssh } },
+                new() { Location = "snapshot", Header = new() { TaskName = "Snapshot", SetName = "VPS", Remote = new() { SnapshotMount = "/srv" } } },
+            ],
+        });
+        Pump();
+        RadioButton Radio(string title) => restore.GetVisualDescendants().OfType<RadioButton>()
+            .Single(button => button.Content is TextBlock label && label.Text == title);
+        var original = Radio(Strings.RestoreToOriginal);
+        var folder = Radio(Strings.RestoreToFolder);
+        var target = restore.GetVisualDescendants().OfType<TextBox>().Single(box => box.PlaceholderText == "/Users/Shared/Restored");
+        var sets = restore.GetVisualDescendants().OfType<ListBox>().Single();
+        var note = restore.GetVisualDescendants().OfType<TextBlock>().Single(block => block.Text == Strings.RestoreRemoteNote);
+        for (int i = 1; i < 3; i++)
+        {
+            sets.SelectedIndex = 0;
+            original.IsChecked = true;
+            Pump();
+            if (!original.IsEnabled || original.IsChecked != true || target.IsEffectivelyEnabled || note.IsVisible)
+            {
+                Failures.Add("restore: the local set should allow restore to the original places");
+            }
+
+            sets.SelectedIndex = i;
+            Pump();
+            if (original.IsEnabled || original.IsChecked == true || folder.IsChecked != true || !target.IsEffectivelyEnabled
+                || !note.IsEffectivelyVisible || !start.IsEnabled)
+            {
+                Failures.Add("restore: SSH and snapshot sets must require a separate folder");
+            }
+        }
+
+        target.Text = "relative";
+        start.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Pump();
+        if (restore.OwnedWindows.Count != 0 || !restore.GetVisualDescendants().OfType<TextBlock>().Any(block => block.Text == Strings.RestoreChooseTarget))
+        {
+            Failures.Add("restore: a relative target cannot reach confirmation");
+        }
+
+        const string destination = "/Users/Shared/VPS";
+        target.Text = destination;
+        start.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Pump();
+        var question = restore.OwnedWindows.Single();
+        if (!question.GetVisualDescendants().OfType<TextBlock>().Any(block => block.Text == Strings.Format(Strings.RestoreConfirmFolder, "VPS", destination)))
+        {
+            Failures.Add("restore: confirmation must identify the snapshot and destination folder");
+        }
+        question.Close(false);
+        Pump();
+
+        sets.SelectedIndex = 0;
+        original.IsChecked = true;
+        local.Header.Remote = new() { SnapshotMethod = "lvm" };
+        start.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Pump();
+        if (original.IsEnabled || folder.IsChecked != true || restore.OwnedWindows.Count != 0)
+        {
+            Failures.Add("restore: the selected set must be checked again at start");
+        }
+
+        restore.GetVisualDescendants().OfType<TextBox>().Single(box => box.PasswordChar != '\0').Text = "changed";
+        Pump();
+        if (sets.ItemCount != 0 || start.IsEnabled || note.IsVisible || !original.IsEnabled)
+        {
+            Failures.Add("restore: changing the password must invalidate restore selection");
         }
     }
 

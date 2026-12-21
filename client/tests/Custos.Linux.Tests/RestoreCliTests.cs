@@ -1,3 +1,4 @@
+using Custos.Core;
 using Custos.Core.Ipc;
 using Custos.Core.Model;
 using Custos.Linux.Cli;
@@ -56,6 +57,77 @@ public sealed class RestoreCliTests(ServiceFixture service)
     }
 
     [Fact]
+    public async Task Redirected_input_unlocks_only_the_archive_and_never_the_program()
+    {
+        Assert.SkipWhen(TestPlace.Installed, "Only the isolated service may change its program password.");
+        Assert.SkipUnless(service.Hello.IsAdmin, "Setting a program password requires an administrator.");
+        string archivePassword = Guid.NewGuid().ToString("N");
+        string programPassword = Guid.NewGuid().ToString("N");
+        var credential = await service.RequestAsync(PipeProtocol.Methods.CredentialSave,
+            new CredentialInput { Credential = new Credential { Kind = CredentialKinds.ArchivePassword, User = "archive" }, Password = archivePassword },
+            IpcJsonContext.Default.CredentialInput, IpcJsonContext.Default.CredentialSaveResult);
+        var (source, destination) = ServiceTests.Folders("cli-protected");
+        var task = ServiceTests.NewTask("Protected restore", source, destination);
+        task.Archive = new ArchiveOptions { Format = ArchiveFormats.Zip, Encrypt = true, PasswordCredentialId = credential.Credential.Id };
+        task = await service.SaveAsync(task);
+        var run = await service.RunAsync(task.Id);
+        Assert.Equal(RunStatuses.Success, run.Status);
+        string target = TestPlace.NewFolder("cli-protected-restore");
+        string[] start = ["start", "--set", run.RunId, "--to", target];
+
+        async Task<string> Restore(int expected, params string[] arguments)
+        {
+            // Even the correct program password on a second line must not unlock the service.
+            var text = await CliProcess.RunAsync(expected, ["restore", .. arguments, "--from", destination, "--password-stdin"],
+                archivePassword + "\n" + programPassword + "\n");
+            Assert.False(text.Contains(archivePassword, StringComparison.Ordinal) || text.Contains(programPassword, StringComparison.Ordinal));
+            return text;
+        }
+
+        await service.RequestAsync(PipeProtocol.Methods.PasswordSet, new PasswordRequest { Password = programPassword },
+            IpcJsonContext.Default.PasswordRequest, IpcJsonContext.Default.OkResult);
+        try
+        {
+            Assert.Contains(LinuxStrings.CliUpdatePasswordNeedsTerminal, await Restore(1, "list"), StringComparison.Ordinal);
+            Assert.Contains(LinuxStrings.CliUpdatePasswordNeedsTerminal, await Restore(1, start), StringComparison.Ordinal);
+            Assert.Empty(Directory.GetFileSystemEntries(target));
+
+            // A real terminal is required for the program password. The task supplies the archive password.
+            if (Environment.GetEnvironmentVariable("CUSTOS_RESTORE_TERMINAL_LAB") == "1")
+            {
+                string interactive = TestPlace.NewFolder("cli-interactive");
+                await RestoreInTerminal(task.Id, run.RunId, interactive, programPassword, cancel: true);
+                Assert.Empty(Directory.GetFileSystemEntries(interactive));
+                await RestoreInTerminal(task.Id, run.RunId, interactive, programPassword, cancel: false);
+                string file = Assert.Single(Directory.GetFiles(interactive, "a.txt", SearchOption.AllDirectories));
+                Assert.Equal(ServiceTests.Content("a.txt"), File.ReadAllText(file));
+            }
+        }
+        finally
+        {
+            await service.RequestAsync(PipeProtocol.Methods.PasswordSet, new PasswordRequest(),
+                IpcJsonContext.Default.PasswordRequest, IpcJsonContext.Default.OkResult);
+        }
+
+        Assert.Contains(run.RunId, await Restore(0, "list"), StringComparison.Ordinal);
+        string started = await Restore(0, start);
+        var completed = await service.RequestAsync(PipeProtocol.Methods.RestoreStatus, EmptyRequest.Instance,
+            IpcJsonContext.Default.EmptyRequest, IpcJsonContext.Default.RestoreStatusResult);
+        Assert.NotNull(completed.JobId);
+        Assert.Contains(LinuxStrings.Format(LinuxStrings.CliRestoreJobId, completed.JobId), started, StringComparison.Ordinal);
+        string restored = Assert.Single(Directory.GetFiles(target, "a.txt", SearchOption.AllDirectories));
+        Assert.Equal(ServiceTests.Content("a.txt"), File.ReadAllText(restored));
+    }
+
+    private static async Task RestoreInTerminal(string task, string set, string folder, string password, bool cancel)
+    {
+        var text = await CliProcess.RunAsync(cancel ? 130 : 0,
+            ["restore", "start", "--task", task, "--set", set, "--to", folder],
+            replies: [new(LinuxStrings.CliUpdatePasswordPrompt, cancel ? "\u0003" : password + "\r")]);
+        Assert.False(text.Contains(password, StringComparison.Ordinal));
+    }
+
+    [Fact]
     public async Task A_stop_for_another_job_leaves_the_active_restore_running()
     {
         var (source, destination) = ServiceTests.Folders("cli-stop");
@@ -73,23 +145,40 @@ public sealed class RestoreCliTests(ServiceFixture service)
 
         Task<RestoreStatusResult> Status() => service.RequestAsync(PipeProtocol.Methods.RestoreStatus, EmptyRequest.Instance,
             IpcJsonContext.Default.EmptyRequest, IpcJsonContext.Default.RestoreStatusResult);
-        Task<OkResult> Stop(string jobId) => service.RequestAsync(PipeProtocol.Methods.RestoreStop, new RestoreStopRequest { JobId = jobId },
-            IpcJsonContext.Default.RestoreStopRequest, IpcJsonContext.Default.OkResult);
 
-        // Keep the copied file blocked until both stop requests have reached the service.
+        // Keep the copied file blocked while another terminal inspects the active job and tries to stop it.
         using (var gate = new FileStream(first, FileMode.Open, FileAccess.ReadWrite, FileShare.ReadWrite))
         {
             var started = await service.RequestAsync(PipeProtocol.Methods.RestoreStart,
                 new RestoreStartRequest { TaskId = task.Id, Location = set.Location, TargetFolder = TestPlace.NewFolder("cli-stopped") },
                 IpcJsonContext.Default.RestoreStartRequest, IpcJsonContext.Default.RestoreStartResult);
-            Assert.False((await Stop(started.JobId + "-old")).Ok);
-            var running = await Status();
-            Assert.Equal(started.JobId, running.JobId);
-            Assert.True(running.Running);
+            try
+            {
+                string program = Path.Combine(AppContext.BaseDirectory, "custos");
+                var displayed = Tool.Run(program, ["restore", "status"]);
+                Assert.Equal(0, displayed.ExitCode);
+                Assert.Contains(started.JobId, displayed.Output, StringComparison.Ordinal);
 
-            Assert.True((await Stop(started.JobId)).Ok);
-            // Wake the reader so the copy loop can observe cancellation.
-            gate.WriteByte(0);
+                Assert.Equal(1, await Commands.RunAsync(["restore", "stop", "--job"]));
+                Assert.Equal(1, await Commands.RunAsync(["restore", "stop", "--job", ""]));
+                Assert.Equal(1, await Commands.RunAsync(["restore", "stop", "--job", started.JobId + "-old"]));
+                Assert.Equal(1, await Commands.RunAsync(["restore", "stop", "--job", Guid.NewGuid().ToString("N")]));
+                // A Control Panel ID must not be rewritten into a different, matching local ID.
+                string dashed = Guid.ParseExact(started.JobId, "N").ToString("D");
+                var mismatch = Tool.Run(program, ["restore", "stop", "--job", dashed]);
+                Assert.Equal(1, mismatch.ExitCode);
+                Assert.Contains(Messages.RestoreNotRunning, mismatch.Output, StringComparison.Ordinal);
+                var running = await Status();
+                Assert.Equal(started.JobId, running.JobId);
+                Assert.True(running.Running);
+
+                Assert.Equal(0, await Commands.RunAsync(["restore", "stop", "--job", started.JobId]));
+            }
+            finally
+            {
+                // Wake the reader so the copy loop can observe cancellation.
+                gate.WriteByte(0);
+            }
         }
 
         var finished = await ServiceFixture.WaitAsync(Status, status => !status.Running);
@@ -105,6 +194,7 @@ public sealed class RestoreCliTests(ServiceFixture service)
         Assert.Equal(1, await Commands.RunAsync(["restore", "start", "--from", folder, "--set", "any-set", "--to", folder]));
         Assert.Equal(1, await Commands.RunAsync(["restore", "status"]));
         Assert.Equal(1, await Commands.RunAsync(["restore", "stop"]));
+        Assert.Equal(1, await Commands.RunAsync(["restore", "stop", "--job", Guid.NewGuid().ToString("N")]));
 
         var deniedStart = await Assert.ThrowsAsync<ServiceRequestException>(() => service.RequestAsync(PipeProtocol.Methods.RestoreStart,
             new RestoreStartRequest { Folder = folder, Location = "any-set", TargetFolder = folder },

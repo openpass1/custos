@@ -772,6 +772,78 @@ public sealed class RemoteBackupTests : IDisposable
         Assert.Contains("/etc/nginx/nginx.conf", result.ErrorMessage, StringComparison.Ordinal);
     }
 
+    [Theory]
+    [MemberData(nameof(Formats))]
+    public void Bash_restore_compares_whole_tars_with_the_set_date_and_lists_only_restored_files(string format)
+    {
+        _server.Roots.Add("/srv/wiki");
+        _server.AddFile("/srv/wiki/index.txt", "wiki");
+        var task = Task(format);
+        Assert.True(Run(task, Start).Status == RunStatuses.Success, Log());
+        var sets = Sets(task);
+        var set = Assert.Single(sets);
+        DateTime date = set.Header.StartedAt.UtcDateTime;
+        string www = _temp.WriteFile("Restored/var-www.tar", "newer", date.AddDays(1));
+        string nginx = _temp.WriteFile("Restored/etc-nginx.tar", "same time", date);
+        string wiki = _temp.WriteFile("Restored/srv-wiki.tar", "older", date.AddDays(-1));
+        string sql = _temp.WriteFile("Restored/db/mariadb/site_db.sql", "other database", date.AddDays(1));
+
+        RestoreProgress? progress = null;
+        var engine = new RestoreEngine(_log, value => progress = value);
+        RestoreResult IntoFolder(RestoreExisting existing) => engine.Run(new RestoreRequest
+        {
+            Sets = sets, Set = set, TargetFolder = _temp.Combine("Restored"), Existing = existing,
+            Access = new ArchiveAccess(_platform.Archives, null),
+        }, TestContext.Current.CancellationToken);
+
+        var older = IntoFolder(RestoreExisting.OverwriteOlder);
+        Assert.True(older.Status == RunStatuses.Success, Log());
+        // Five entries under www (including the symlink), nginx.conf and the existing SQL are skipped.
+        Assert.Equal(7, older.FilesSkipped);
+        Assert.Equal(9, progress!.FilesTotal);
+        Assert.Equal(progress.FilesTotal, progress.FilesDone);
+        Assert.Equal(2, older.FilesRestored);
+        Assert.Equal("newer", File.ReadAllText(www));
+        Assert.Equal(date.AddDays(1), File.GetLastWriteTimeUtc(www));
+        Assert.Equal("same time", File.ReadAllText(nginx));
+        Assert.Equal(date, File.GetLastWriteTimeUtc(nginx));
+        Assert.Equal("other database", File.ReadAllText(sql));
+        Assert.Equal("wiki", ReadTar(wiki)["srv/wiki/index.txt"]);
+        Assert.Equal(FakeLinuxServer.SqlOf(DbEngines.MariaDb, "_users"),
+            File.ReadAllText(_temp.Combine("Restored", "db", "mariadb", "_users.sql")));
+        string readme = _temp.Combine("Restored", "README.txt");
+        string guide = File.ReadAllText(readme);
+        Assert.Contains("tar -xpf srv-wiki.tar -C /", guide, StringComparison.Ordinal);
+        Assert.DoesNotContain("tar -xpf var-www.tar", guide, StringComparison.Ordinal);
+        Assert.DoesNotContain("tar -xpf etc-nginx.tar", guide, StringComparison.Ordinal);
+        Assert.DoesNotContain("mariadb site_db <", guide, StringComparison.Ordinal);
+        Assert.DoesNotContain("mariadb < db/mariadb/_users.sql", guide, StringComparison.Ordinal);
+        Assert.Contains("db/mariadb/_users.sql", guide, StringComparison.Ordinal);
+
+        byte[] notes = "local instructions\r\n"u8.ToArray();
+        File.WriteAllBytes(readme, notes);
+        File.SetLastWriteTimeUtc(readme, date.AddDays(-1));
+        var skip = IntoFolder(RestoreExisting.Skip);
+        Assert.True(skip.Status == RunStatuses.Success, Log());
+        Assert.Equal(9, skip.FilesSkipped);
+        Assert.Equal(9, progress.FilesDone);
+        Assert.Equal(100, progress.Percent);
+        Assert.Equal(0, skip.FilesRestored);
+        Assert.Equal(notes, File.ReadAllBytes(readme));
+        Assert.Equal(date.AddDays(-1), File.GetLastWriteTimeUtc(readme));
+
+        var overwrite = IntoFolder(RestoreExisting.Overwrite);
+        Assert.True(overwrite.Status == RunStatuses.Success, Log());
+        Assert.Equal(0, overwrite.FilesSkipped);
+        Assert.Equal(9, overwrite.FilesRestored);
+        Assert.Equal("v1", ReadTar(www)["var/www/site/index.php"]);
+        Assert.Equal("worker_processes 1;", ReadTar(nginx)["etc/nginx/nginx.conf"]);
+        Assert.Equal(FakeLinuxServer.SqlOf(DbEngines.MariaDb, "site_db"), File.ReadAllText(sql));
+        guide = File.ReadAllText(readme);
+        Assert.Contains("tar -xpf var-www.tar -C /", guide, StringComparison.Ordinal);
+        Assert.Contains("mariadb site_db < db/mariadb/site_db.sql", guide, StringComparison.Ordinal);
+    }
+
     [Fact]
     public void Restore_needs_a_folder_and_marks_damaged_files_as_failed()
     {
@@ -797,6 +869,13 @@ public sealed class RemoteBackupTests : IDisposable
         var www = ReadTar(Path.Combine(target, "var-www.tar"));
         Assert.False(www.ContainsKey("var/www/site/logo.png"));
         Assert.Equal("big L", www["var/www/site/Logo.png"]);
+        Assert.DoesNotContain("tar -xpf", File.ReadAllText(Path.Combine(target, "README.txt")), StringComparison.Ordinal);
+        string prior = _temp.WriteFile("Restored/var-www.tar", "last good copy", sets[0].Header.StartedAt.UtcDateTime.AddDays(-1));
+        var retry = new RestoreEngine(_log).Run(
+            new RestoreRequest { Sets = sets, Set = sets[0], TargetFolder = target, Existing = RestoreExisting.OverwriteOlder, Access = access },
+            TestContext.Current.CancellationToken);
+        Assert.Equal(RunStatuses.Error, retry.Status);
+        Assert.Equal("last good copy", File.ReadAllText(prior));
     }
 
     private TaskDefinition Task(string format) => new()

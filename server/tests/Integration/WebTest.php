@@ -123,6 +123,10 @@ final class WebTest extends TestCase
                 return;
             }
             if ($path === '/repos/openpass1/custos/releases') {
+                if (is_file(__DIR__ . '/releases-unavailable')) {
+                    http_response_code(503);
+                    return;
+                }
                 header('Content-Type: application/json');
                 readfile(__DIR__ . '/custos-releases.json');
                 return;
@@ -420,7 +424,7 @@ final class WebTest extends TestCase
         $this->assertStringContainsString('class="toasts"', $machine, 'the message waits for the page the person opens');
         foreach (['/agents' => ['pending', 'chips', 'list'], "/agents/$agentId/tasks/$taskId" => ['head', 'state', 'problems', 'slots', 'runs', 'commands'],
                   '/tasks' => ['create-task', 'chips', 'list'], '/runs' => ['list'], '/problems' => ['open', 'closed'], '/notices' => ['head', 'list'],
-                  '/updates' => ['site', 'machines', 'package-agent', 'package-linux', 'package-7zip', 'installer-client', 'installer-desktop', 'saved-files'],
+                  '/updates' => ['site', 'machines', 'package-agent', 'package-linux', 'package-7zip', 'sevenzip-check', 'installer-client', 'installer-desktop', 'saved-files'],
                   "/agents/$agentId/settings" => ['state', 'form']] as $path => $parts) {
             [$status, $page] = $this->http('GET', $path, null, ['X-Custos-Live: 1']);
             $this->assertSame(200, $status, $path);
@@ -921,9 +925,31 @@ final class WebTest extends TestCase
         $this->assertStringContainsString('Будет установлена версия 1.2.3, самая новая на сайте', $this->http('GET', '/install?tab=linux')[1]);
         $this->assertSame(303, $this->post('/updates/linux/1.2.3/delete', [])[0]);
 
+        $offline = TestEnv::dir() . '/telegram/releases-unavailable';
+        touch($offline);
+        try {
+            $this->assertSame(303, $this->post('/updates/releases/check', [])[0]);
+            [, $failed] = $this->http('GET', '/updates');
+            $this->assertStringContainsString('Не удалось проверить выпуски CUSTOS.', $failed);
+            $this->assertStringContainsString('GitHub временно не может обработать запрос.', $failed);
+            $this->assertStringContainsString('Следующая автоматическая проверка не раньше', $failed);
+            $this->assertStringContainsString('Обновить панель до 9.9.0', $failed);
+            $settings = new Settings($this->db());
+            $settings->set('releases_check_error', 'Could not resolve host: api.github.com');
+            $settings->set('releases_check', '0');
+            [, $dns] = $this->http('GET', '/updates');
+            $this->assertStringContainsString('Проверьте DNS и доступ к GitHub на сервере.', $dns);
+            $this->assertStringNotContainsString('Could not resolve host', $dns);
+            $this->assertStringNotContainsString('Следующая автоматическая проверка', $dns);
+        } finally {
+            unlink($offline);
+            (new Settings($this->db()))->set('releases_check', '1');
+        }
         [$status] = $this->post('/updates/releases/check', []);
         $this->assertSame(303, $status);
-        $this->assertStringContainsString('Вышла версия панели 9.9.0.', $this->http('GET', '/updates')[1]);
+        [, $recovered] = $this->http('GET', '/updates');
+        $this->assertStringContainsString('Вышла версия панели 9.9.0.', $recovered);
+        $this->assertStringNotContainsString('Следующая автоматическая проверка', $recovered);
 
         // Queued, shown, and taken back before any cron pass could run it.
         [$status] = $this->post('/updates/site/install', ['release_selection' => 'stable:9.9.0:stable']);
@@ -1192,6 +1218,20 @@ final class WebTest extends TestCase
         $this->assertSame('en', $headers['content-language']);
         $this->assertStringContainsString('CUSTOS Control Panel', $home);
         $this->assertStringContainsString('Results for 30 days', $home);
+        $settings = new Settings($this->db());
+        $settings->set('sevenzip_check_error', 'cURL 6: Could not resolve host: api.github.com');
+        try {
+            [, $diagnostic] = $this->http('GET', '/updates', null, ['X-Custos-Live: 1']);
+            $this->assertStringContainsString('Check DNS and access to GitHub on that server.', $diagnostic);
+            $this->assertStringContainsString('The next automatic check will run no earlier than', $diagnostic);
+            $this->assertStringNotContainsString('Could not resolve host', $diagnostic);
+        } finally {
+            $settings->set('sevenzip_check_error', '');
+        }
+        [, $fresh] = $this->http('GET', '/updates', null, ['X-Custos-Live: 1']);
+        $this->assertStringContainsString('data-part="sevenzip-check"', $fresh);
+        $this->assertStringNotContainsString('Check DNS and access to GitHub', $fresh);
+        $this->assertStringNotContainsString('The next automatic check will run no earlier than', $fresh);
         $this->assertMatchesRegularExpression('/name="theme" value="dark" aria-pressed="true"/', $home);
         // The colour scheme: a form sends only it, the theme and language stay; an unknown one is the base scheme.
         $this->assertMatchesRegularExpression('/name="color" value="neutral" aria-pressed="true"/', $home);
@@ -2024,9 +2064,10 @@ final class WebTest extends TestCase
             }
         }
         [, $page] = $this->http('GET', $url);
-        foreach (["$url/analyze", $dest, $plan, '12.10.2026', '11.10.2026', '10.10.2026'] as $field) {
+        foreach (["$url/analyze", $dest, $plan, 'Копирование заблокировано', '12.10.2026', '11.10.2026', '10.10.2026'] as $field) {
             $this->assertStringContainsString($field, $page);
         }
+        $this->checkApplicationRunLinks($agent, $task, $report['destinations'][0]);
         foreach (["$url/edit", "/agents/$agent/tasks/new?from=$task", "/templates/new?agent=$agent&task=$task"] as $path) {
             $this->assertSame(303, $this->http('GET', $path)[0]);
         }
@@ -2087,6 +2128,43 @@ final class WebTest extends TestCase
         $this->assertStringNotContainsString("/runs/$runId/fetch-log", $this->http('GET', "/runs/$runId")[1]);
         $this->assertSame(303, $this->post("/runs/$runId/fetch-log", [])[0]);
         $this->assertSame(0, (int) $this->db()->value("SELECT COUNT(*) FROM commands WHERE kind='log.fetch' AND agent_id=?", [$agent]));
+    }
+
+    private function checkApplicationRunLinks(string $agent, string $task, array $destination): void
+    {
+        $url = "/agents/$agent/tasks/$task";
+        $latest = $destination['run_id'];
+        $verified = $destination['verified_run_id'];
+        $db = $this->db();
+        $insert = "INSERT INTO runs (id,agent_id,task_id,task_revision,started_at,finished_at,status,received_at)
+            VALUES (?,?,?,2,?,?,?,UTC_TIMESTAMP())";
+        $db->exec($insert, [$latest, $agent, $task, '2026-10-11 08:15:00', '2026-10-11 08:16:00', 'error']);
+        $db->exec($insert, [$verified, $agent, $task, '2026-10-07 07:15:00', '2026-10-07 07:16:00', 'success']);
+        // The verified copy predates both the latest unsuccessful attempt and the 20 visible history rows.
+        for ($i = 0; $i < 20; $i++) {
+            $db->exec($insert, [Crypto::uuid4(), $agent, $task, '2026-10-08 07:15:00', '2026-10-08 07:16:00', 'error']);
+        }
+        [, $page] = $this->http('GET', $url);
+        $this->assertStringContainsString("href=\"/runs/$latest\">Отчёт о запуске 11.10.2026 08:15", $page);
+        $this->assertStringContainsString("href=\"/runs/$verified\">Отчёт о запуске 07.10.2026 07:15", $page);
+        $this->assertStringContainsString('10.10.2026 08:00', $page);
+        $this->assertStringContainsString("$url#restore-local", $this->http('GET', "/runs/$verified")[1]);
+
+        $other = new AgentClient(self::$base, TestEnv::agentKey(33));
+        $this->assertTrue($other->register(explode('#', $this->connectionString(), 2)[1],
+            ['hostname' => 'OTHER-LINUX', 'machine_guid' => Crypto::uuid4(), 'edition' => 'linux', 'os' => 'Linux',
+                'agent_version' => '2.0.0', 'time_zone' => 'UTC'])['ok']);
+        $db->exec('UPDATE runs SET agent_id = ? WHERE id = ?', [$other->agentId, $latest]);
+        $db->exec('UPDATE runs SET task_id = ? WHERE id = ?', [Crypto::uuid4(), $verified]);
+        [, $page] = $this->http('GET', $url);
+        $this->assertStringNotContainsString("/runs/$latest", $page);
+        $this->assertStringNotContainsString("/runs/$verified", $page);
+        $db->exec('UPDATE runs SET task_id = ?, task_revision = 1 WHERE id = ?', [$task, $verified]);
+        $db->exec('DELETE FROM runs WHERE id = ?', [$latest]);
+        [, $page] = $this->http('GET', $url);
+        $this->assertStringNotContainsString('Отчёт о запуске', $page);
+        $this->assertStringContainsString('11.10.2026 09:00', $page);
+        $this->assertStringContainsString('10.10.2026 08:00', $page);
     }
 
     #[Depends('testLogin')]

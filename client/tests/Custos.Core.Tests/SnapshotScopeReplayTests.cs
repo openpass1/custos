@@ -331,13 +331,61 @@ public sealed class SnapshotScopeReplayTests : IDisposable
         Assert.Equal("old", File.ReadAllText(previous));
     }
 
-    [Fact]
-    public void Skipping_an_existing_tar_does_not_skip_integrity_checks_or_replace_its_data()
+    [Theory]
+    [InlineData(false, 0)]
+    [InlineData(true, 1)]
+    public void Snapshot_restore_applies_the_set_date_to_each_tar_even_when_root_names_collide(bool zip, int days)
+    {
+        var set = Store(zip, databases: true);
+        DateTime date = set.Header.StartedAt.UtcDateTime;
+        string first = _temp.WriteFile("restore/west-docs.tar", "old", date.AddDays(-1));
+        string second = _temp.WriteFile("restore/west-docs-2.tar", "keep", date.AddDays(days));
+        string readme = _temp.WriteFile("restore/README.txt", "local notes\r\n", date.AddDays(-1));
+        byte[] notes = File.ReadAllBytes(readme);
+
+        var skip = Restore(set, RestoreExisting.Skip);
+        Assert.Equal(RunStatuses.Success, skip.Status);
+        Assert.Equal(2, skip.FilesSkipped);
+        Assert.Equal(2, skip.FilesRestored); // Only the two SQL files were missing.
+        Assert.Equal("old", File.ReadAllText(first));
+        Assert.Equal("keep", File.ReadAllText(second));
+        Assert.Equal(notes, File.ReadAllBytes(readme));
+
+        File.SetLastWriteTimeUtc(readme, date.AddDays(days));
+        var older = Restore(set, RestoreExisting.OverwriteOlder);
+        Assert.Equal(RunStatuses.Success, older.Status);
+        Assert.Equal(3, older.FilesSkipped); // Both dumps already have the set time.
+        Assert.Equal(1, older.FilesRestored);
+        Assert.Equal("west/docs,west/docs/data", TarContents(first));
+        Assert.Equal("keep", File.ReadAllText(second));
+        Assert.Equal(date.AddDays(days), File.GetLastWriteTimeUtc(second));
+        Assert.Equal(notes, File.ReadAllBytes(readme));
+
+        File.Delete(readme);
+        File.Delete(first);
+        Assert.Equal(RunStatuses.Success, Restore(set, RestoreExisting.Skip).Status);
+        string guide = File.ReadAllText(readme);
+        Assert.Contains("/srv/west/docs → west-docs.tar", guide, StringComparison.Ordinal);
+        Assert.DoesNotContain("west-docs-2.tar", guide, StringComparison.Ordinal);
+        Assert.DoesNotContain(Messages.SnapshotReadmeSql, guide, StringComparison.Ordinal);
+
+        var overwrite = Restore(set, RestoreExisting.Overwrite);
+        Assert.Equal(RunStatuses.Success, overwrite.Status);
+        Assert.Equal(0, overwrite.FilesSkipped);
+        Assert.Equal(4, overwrite.FilesRestored);
+        Assert.Equal("west-docs,west-docs/record", TarContents(second));
+        Assert.Contains("/srv/west/docs", File.ReadAllText(readme), StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData(RestoreExisting.Skip)]
+    [InlineData(RestoreExisting.OverwriteOlder)]
+    public void Skipping_an_existing_tar_does_not_skip_integrity_checks_or_replace_its_data(RestoreExisting existing)
     {
         var set = Store(false, true, "wrong-hash");
         string first = _temp.WriteFile("restore/west-docs.tar", "old1", Stamp.UtcDateTime);
         string second = _temp.WriteFile("restore/west-docs-2.tar", "old2", Stamp.UtcDateTime);
-        var result = Restore(set, RestoreExisting.Skip);
+        var result = Restore(set, existing);
         Assert.Equal(RunStatuses.Error, result.Status);
         Assert.Equal(0, result.FilesRestored);
         Assert.Equal(2, result.FilesSkipped);

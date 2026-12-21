@@ -27,7 +27,12 @@ internal sealed partial class AgentService
                             Presets = [.. ApplicationPresets.All().Select(p => p.Summary).OrderBy(p => p.Name, StringComparer.Ordinal)],
                         };
                     case { Action: "remove", Id: { } id, Spec: null } when ApplicationPresets.Read(id) is { } existing:
-                        ApplicationPresets.Revoke(id);
+                        lock (_bindingLock)
+                        {
+                            ApplicationPresets.Revoke(id);
+                            _link?.WorkspacePresetsChanged();
+                        }
+                        PublishSnapshot();
                         return new ApplicationPresetResult(true) { Presets = [existing.Summary] };
                     case { Action: "add", Id: null, Spec: { } spec } when ApplicationPreset.Valid(spec):
                         return AddPreset(spec, token);
@@ -105,7 +110,12 @@ internal sealed partial class AgentService
         {
             return new(false, "changed");
         }
-        ApplicationPresets.Create(preset);
+        lock (_bindingLock)
+        {
+            ApplicationPresets.Create(preset);
+            _link?.WorkspacePresetsChanged();
+        }
+        PublishSnapshot();
         return new(true) { Presets = [preset.Summary] };
     }
 

@@ -498,7 +498,13 @@
     <value>Задание ссылается на несохранённую учётную запись (id {0}).</value>
   </data>
   <data name="CredentialUnreadable" xml:space="preserve">
-    <value>Пароль учётной записи {0} не читается на этом компьютере. Введите его заново.</value>
+    <value>Этот компьютер не может прочитать пароль учётной записи «{0}». Прежде чем менять пароль, проверьте доступ к исходному хранилищу ключей.</value>
+  </data>
+  <data name="CredentialNotSaved" xml:space="preserve">
+    <value>CUSTOS не удалось защитить новый секрет. Изменения не сохранены. Проверьте доступ к исходному хранилищу ключей.</value>
+  </data>
+  <data name="CredentialFileUnavailable" xml:space="preserve">
+    <value>CUSTOS не удалось прочитать учётные записи из credentials.json. Изменение учётных записей заблокировано. Восстановите доступ к файлу и перезапустите службу.</value>
   </data>
   <data name="ConfigNameRequired" xml:space="preserve">
     <value>Введите название задания.</value>
@@ -740,6 +746,9 @@
   <data name="DescMirrorExact" xml:space="preserve">
     <value>Файлы, удалённые в источниках, удаляются и из зеркала.</value>
   </data>
+  <data name="DescMirrorSafeAll" xml:space="preserve">
+    <value>Заменённые и удалённые файлы хранятся в папке _custos_deleted бессрочно.</value>
+  </data>
   <data name="DescMirrorSafeOne" xml:space="preserve">
     <value>Заменённые и удалённые файлы переносятся в папку _custos_deleted и хранятся {0} день.</value>
   </data>
@@ -766,6 +775,9 @@
   </data>
   <data name="PasswordWrong" xml:space="preserve">
     <value>Неверный пароль программы.</value>
+  </data>
+  <data name="PasswordChanged" xml:space="preserve">
+    <value>Пароль программы изменился в другом сеансе. Проверьте текущие настройки и повторите попытку.</value>
   </data>
   <data name="PasswordTooShort" xml:space="preserve">
     <value>Пароль программы должен быть не короче {0} знаков.</value>
@@ -1275,6 +1287,9 @@
   <data name="SnapshotHistory" xml:space="preserve">
     <value>Не удалось проверить предыдущую копию со снимка. Проверьте доступность последней копии.</value>
   </data>
+  <data name="SnapshotMissingReceipt" xml:space="preserve">
+    <value>В назначении есть копия без подтверждённого запуска в локальной истории. Сохраните копию и проверьте историю агента и журнал первого запуска.</value>
+  </data>
   <data name="SnapshotConnect" xml:space="preserve">
     <value>Не удалось подключиться к Helper. Проверьте соединение SSH и разрешение для ключа.</value>
   </data>
@@ -1381,7 +1396,13 @@
     <value>Клиент не смог проверить данные снимка или итоговое подтверждение. Новая копия отклонена.</value>
   </data>
   <data name="SnapshotReadmeRoots" xml:space="preserve">
-    <value>Папки на сервере-источнике</value>
+    <value>Исходные папки и архивы, записанные при этом восстановлении</value>
+  </data>
+  <data name="RestoreInvalidPolicy" xml:space="preserve">
+    <value>Выберите, как поступить с существующими файлами при восстановлении.</value>
+  </data>
+  <data name="RestorePartialTar" xml:space="preserve">
+    <value>Часть файлов не удалось восстановить. Архивы могут быть неполными. Проверьте журнал и повторите восстановление в пустую папку.</value>
   </data>
   <data name="SnapshotReadmeMasks" xml:space="preserve">
     <value>Исключённые пути и маски</value>
@@ -1555,8 +1576,8 @@
     <value>Копия Linux-сервера {0}, набор «{1}» ({2})</value>
   </data>
   <data name="RemoteReadmeIntro" xml:space="preserve">
-    <value>CUSTOS сам ничего не возвращает на сервер. Скопируйте эту папку на сервер (например, WinSCP),
-войдите как root (sudo -i), перейдите в папку (cd) и выполните нужные команды ниже.</value>
+    <value>CUSTOS не возвращает данные на сервер автоматически. Скопируйте эту папку в закрытый каталог на сервере,
+перейдите в него и проверьте каждую команду. Повышайте права только там, где это необходимо.</value>
   </data>
   <data name="RemoteReadmeFiles" xml:space="preserve">
     <value>Файлы: по tar на каждую папку, забранную с сервера, с последней версией каждого файла на дату набора.</value>
@@ -1577,7 +1598,10 @@
 которого нет на новом сервере, получит номер со старого. Посмотреть, что внутри tar: tar -tvf &lt;файл&gt;</value>
   </data>
   <data name="RemoteReadmeDatabases" xml:space="preserve">
-    <value>Базы данных (на сервере от root; сервер баз данных должен быть запущен):</value>
+    <value>Базы данных · используйте отдельный экземпляр СУБД и учётную запись с нужными правами</value>
+  </data>
+  <data name="RemoteReadmeAccounts" xml:space="preserve">
+    <value>{0} — только для сверки. Файл может содержать хеши паролей и права всего сервера. Не исполняйте его целиком. До импорта создайте только нужные роли и владельцев. Затем восстановите выбранные права и проверьте доступ от имени приложения.</value>
   </data>
   <data name="ConfigSshKeyOnlyMade" xml:space="preserve">
     <value>Ключ SSH создаёт сам агент, его нельзя ввести или заменить.</value>
@@ -1652,7 +1676,7 @@
     <value>Регистрация отклонена: {0}.</value>
   </data>
   <data name="MonitorKeyUnreadable" xml:space="preserve">
-    <value>Ключ агента не читается ({0}); создан новый, старый файл сохранён как {1}. Компьютер заново зарегистрируется на сервере по сохранённому коду.</value>
+    <value>CUSTOS не удалось загрузить {0}. Агент приостановил связь с Панелью управления. Восстановите доступ к исходным файлам и хранилищу ключей, затем перезапустите службу.</value>
   </data>
   <data name="MonitorStepFailed" xml:space="preserve">
     <value>Связь с сервером: внутренняя ошибка ({0}); новая попытка через минуту.</value>
@@ -2130,6 +2154,9 @@
   </data>
   <data name="ExportNoTasks" xml:space="preserve">
     <value>Нет заданий для экспорта.</value>
+  </data>
+  <data name="ExportLocalTasks" xml:space="preserve">
+    <value>Список изменился или содержит задания, требующие местной настройки. Откройте экспорт заново и выберите только обычные задания и связанные с ними учётные записи.</value>
   </data>
   <data name="TasksExportedBy" xml:space="preserve">
     <value>Задания выгружены в файл без паролей: {0} ({1}).</value>

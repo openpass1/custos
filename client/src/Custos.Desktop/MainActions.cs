@@ -7,6 +7,8 @@ using Custos.Core.Model;
 using Custos.Core.Text;
 using Custos.Core.Transfer;
 using Custos.Gui;
+using Custos.Linux.Analysis;
+using Custos.Linux.Profiles;
 
 namespace Custos.Desktop;
 
@@ -67,6 +69,42 @@ internal sealed class MainActions(MainWindow window, MainViewModel vm)
 
     public Task EditAsync() => EditAsync(null);
 
+    public async Task ProfilesAsync()
+    {
+        if (!vm.ShowsProfiles)
+        {
+            return;
+        }
+        var hello = Monitor.Status.Hello;
+        bool Admin() => vm.CanManageProfiles && ReferenceEquals(hello, Monitor.Status.Hello);
+        var dialog = new ProfileDialog(Admin() ? Request : null, Monitor);
+        if (await dialog.ShowAsync(window, Monitor))
+        {
+            await Dialogs.Show(window, dialog.Unchanged ? DesktopStrings.ProfilesUnchanged : DesktopStrings.ProfilesInstalled);
+        }
+
+        async Task<ProfileResponse> Request(ProfileRequest request)
+        {
+            if (!Admin() || !await Monitor.EnsureUnlockedAsync() || !Admin())
+            {
+                throw new ServiceUnavailableException(DesktopStrings.ProfilesUnavailable);
+            }
+            // Never replay an approval after a password prompt or a service restart.
+            return await Monitor.RequestAsync(ProfileRequest.Method, request,
+                ProfileJson.Default.ProfileRequest, ProfileJson.Default.ProfileResponse, TimeSpan.FromSeconds(30), retryAfterUnlock: false);
+        }
+    }
+
+    public async Task AnalyzeStorageAsync()
+    {
+        if (vm.CanAnalyzeStorage && await Monitor.EnsureUnlockedAsync() && vm.CanAnalyzeStorage)
+        {
+            var dialog = new StorageDialog(request => Monitor.RequestAsync(StorageQuery.Method, request,
+                StorageJson.Default.StorageQuery, StorageJson.Default.StorageObservation, TimeSpan.FromSeconds(30)));
+            await dialog.ShowAsync(window, Monitor);
+        }
+    }
+
     public async Task CreateApplicationAsync()
     {
         if (vm.CanPlanApplication && await Monitor.EnsureUnlockedAsync())
@@ -90,7 +128,8 @@ internal sealed class MainActions(MainWindow window, MainViewModel vm)
             presets ? new EditorContext(Monitor) : null,
             presets ? request => Monitor.RequestAsync(ApplicationPresetRequest.Method, request,
                 ApplicationPresetJson.Default.ApplicationPresetRequest, ApplicationPresetJson.Default.ApplicationPresetResult,
-                TimeSpan.FromMinutes(1)) : null);
+                TimeSpan.FromMinutes(1)) : null,
+            presetSchedules: Monitor.Snapshot?.ApplicationPresetScheduleSupported == true);
         if (await dialog.ShowAsync(window, Monitor) && dialog.SavedId is { } id)
         {
             vm.SelectWhenShown(id);
@@ -110,12 +149,12 @@ internal sealed class MainActions(MainWindow window, MainViewModel vm)
         {
             return;
         }
-        if (await SnapshotSourceDialog.OpenAsync(window, Monitor, bash) is not { Source: { } source })
+        if (await SnapshotSourceDialog.OpenAsync(window, Monitor, bash) is not { Source: not null, Selected: { } connection })
         {
             return;
         }
 
-        var draft = SnapshotWorkspace.Draft(vm.UniqueName(Strings.Format(DesktopStrings.SnapshotDraft, old.Name)), source);
+        var draft = connection.CreateDraft(vm.UniqueName(Strings.Format(DesktopStrings.SnapshotDraft, old.Name)));
         var editor = new EditorModel(Monitor, draft, isNew: true);
         editor.Open(Strings.PageDestinations);
         await OpenEditorAsync(editor);

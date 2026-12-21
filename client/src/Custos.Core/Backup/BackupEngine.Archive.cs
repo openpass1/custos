@@ -118,7 +118,7 @@ public sealed partial class BackupEngine
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {
                 _diagnostics?.Error("open_archive_output", ex);
-                FailTarget(run, target, Messages.Format(Messages.DestinationWriteFailed, target.Label, ex.Message));
+                FailWriteTarget(run, target, ex);
             }
         }
 
@@ -142,7 +142,7 @@ public sealed partial class BackupEngine
             _diagnostics?.Write($"Archive output failed: destination={run.Targets.IndexOf(target) + 1}, kind={target.Destination.Kind}, operation={operation}, offset={offset}, argument={argument}, input_bytes_read={_progress.BytesDone}, input_bytes_processed={run.StoredBytes}");
             _diagnostics?.Error(operation, ex);
             CloseOutput(target, abandon: true);
-            FailTarget(run, target, Messages.Format(Messages.DestinationWriteFailed, target.Label, ex.Message));
+            FailWriteTarget(run, target, ex);
         }))
         {
             try
@@ -178,7 +178,7 @@ public sealed partial class BackupEngine
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {
                 _diagnostics?.Error("close_archive_output", ex);
-                FailTarget(run, target, Messages.Format(Messages.DestinationWriteFailed, target.Label, ex.Message));
+                FailWriteTarget(run, target, ex);
             }
         }
 
@@ -217,17 +217,22 @@ public sealed partial class BackupEngine
     private void FinishArchives(RunContext run)
     {
         Phase(run.VerifyNew ? BackupPhases.Verify : BackupPhases.Copy);
+        if (!SnapshotPublicationReady(run))
+        {
+            return;
+        }
         foreach (var target in run.ActiveTargets)
         {
             try
             {
-                if (run.VerifyNew)
+                if (run.VerifyNew && run.Request.Snapshot is null)
                 {
                     VerifyNewArchive(run, target);
                 }
 
                 run.Request.SnapshotGuard?.Invoke();
                 run.Request.WorkspaceDatabaseGuard?.Invoke(run.Task, run.Cancellation);
+                target.SnapshotSpace?.Recheck();
                 _diagnostics?.Stage("publish_archive");
                 // The last volume first: until the first one has its name, the others are no archive to anybody.
                 for (int i = target.Writers.Count - 1; i >= 0; i--)
@@ -258,7 +263,11 @@ public sealed partial class BackupEngine
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {
                 _diagnostics?.Error("finish_archive", ex);
-                FailTarget(run, target, Messages.Format(Messages.DestinationWriteFailed, target.Label, ex.Message));
+                FailWriteTarget(run, target, ex);
+            }
+            if (StopIncompleteFirstSnapshot(run))
+            {
+                return;
             }
         }
 
@@ -292,7 +301,7 @@ public sealed partial class BackupEngine
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {
-                FailTarget(run, target, Messages.Format(Messages.DestinationWriteFailed, target.Label, ex.Message));
+                FailWriteTarget(run, target, ex);
             }
         }
 
@@ -309,7 +318,7 @@ public sealed partial class BackupEngine
         var writer = target.Store.BeginWrite(final, SetCatalog.PartialSuffix, mode);
         target.Parts.Add(final);
         target.Writers.Add(writer);
-        return new PartStream(writer.Stream, writer);
+        return new PartStream(writer.Stream, writer, target.SnapshotSpace);
     }
 
     /// <summary>Opens a volume written before, to change it in place (the header of a 7z archive in volumes).</summary>
@@ -364,10 +373,10 @@ public sealed partial class BackupEngine
     }
 
     /// <summary>
-    /// A file of an archive as the archive writer sees it. Closing it ends the writing in the destination, which is
-    /// where an upload reports its failure.
+    /// An archive part or a staged snapshot manifest. Closing it ends the writing in the destination, which is
+    /// where an upload reports its failure. Only forward-only snapshot outputs have a space budget.
     /// </summary>
-    private sealed class PartStream(Stream inner, StoreWriter? writer) : Stream
+    private sealed class PartStream(Stream inner, StoreWriter? writer, SnapshotSpace? space = null) : Stream
     {
         public override bool CanRead => false;
 
@@ -383,9 +392,17 @@ public sealed partial class BackupEngine
             set => inner.Position = value;
         }
 
-        public override void Write(byte[] buffer, int offset, int count) => inner.Write(buffer, offset, count);
+        public override void Write(byte[] buffer, int offset, int count)
+        {
+            space?.BeforeWrite(count);
+            inner.Write(buffer, offset, count);
+        }
 
-        public override void Write(ReadOnlySpan<byte> buffer) => inner.Write(buffer);
+        public override void Write(ReadOnlySpan<byte> buffer)
+        {
+            space?.BeforeWrite(buffer.Length);
+            inner.Write(buffer);
+        }
 
         public override void Flush() => inner.Flush();
 

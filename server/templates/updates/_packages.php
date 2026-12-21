@@ -257,9 +257,14 @@ $assign = function (string $kind, string $version, bool $fromSaved = false) use 
 
     <details class="catalog-disclosure">
         <summary><?= e(t('catalog.sevenzip.check')) ?></summary>
-        <div class="updates-flow">
+        <div class="updates-flow" data-part="sevenzip-check">
             <p><?= e(t('sevenzip.checked')) ?> · <?= e($checkedAt === '' ? t('time.never') : fmt_time($checkedAt)) ?></p>
-            <?php if ($checkError !== ''): ?><p class="note bad-text"><?= e(t('sevenzip.check_error', ['error' => $checkError])) ?></p><?php endif ?>
+            <?php if ($checkError !== ''): ?>
+                <p class="note bad-text"><?= e(t('sevenzip.check_error', ['error' => $checkError])) ?></p>
+                <?php if ($checkOn && $sevenZipNextAt): ?>
+                    <p class="note"><?= e(t('github.check.next', ['time' => fmt_time(\Custos\Infra\Time::db($sevenZipNextAt))])) ?></p>
+                <?php endif ?>
+            <?php endif ?>
             <?php if (isset($github['version']) && empty($github['url'])): ?>
                 <p class="note bad-text"><?= e(t('sevenzip.no_asset', ['asset' => (string) ($github['asset'] ?? '')])) ?></p>
             <?php elseif (isset($github['version']) && empty($github['sha256'])): ?>

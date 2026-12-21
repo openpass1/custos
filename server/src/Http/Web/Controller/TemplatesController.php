@@ -204,6 +204,7 @@ final class TemplatesController extends Controller
         $isNew = $template === null;
         return $this->render('templates/edit', [
             'section' => 'templates',
+            'scripts' => ['task-filters.js'],
             'tpl' => $template,
             'task' => $task,
             'credentials' => $credentials,

@@ -16,6 +16,93 @@
   <data name="Tasks" xml:space="preserve">
     <value>Tasks</value>
   </data>
+  <data name="StorageTitle" xml:space="preserve">
+    <value>Disks and snapshots</value>
+  </data>
+  <data name="StorageScope" xml:space="preserve">
+    <value>The service estimates snapshot availability from metadata. It does not create a snapshot or connect to a database.</value>
+  </data>
+  <data name="StoragePaths" xml:space="preserve">
+    <value>Paths · one per line</value>
+  </data>
+  <data name="StoragePlaceholder" xml:space="preserve">
+    <value>Leave empty for an overview of local mounts</value>
+  </data>
+  <data name="StorageInvalid" xml:space="preserve">
+    <value>Enter up to {0} absolute Linux paths without control characters or “.” and “..” segments.</value>
+  </data>
+  <data name="StorageCheck" xml:space="preserve">
+    <value>Check disks</value>
+  </data>
+  <data name="StorageResult" xml:space="preserve">
+    <value>Snapshot estimates · {0}</value>
+  </data>
+  <data name="StorageInvalidReply" xml:space="preserve">
+    <value>The service returned an incompatible report. Check the installed agent version.</value>
+  </data>
+  <data name="StorageUnknown" xml:space="preserve">
+    <value>Could not reliably identify the mounts. Retry after checking the mount configuration.</value>
+  </data>
+  <data name="StorageNoVolumes" xml:space="preserve">
+    <value>No matching mounts found.</value>
+  </data>
+  <data name="StorageMore" xml:space="preserve">
+    <value>Show more mounts ({0} remaining)</value>
+  </data>
+  <data name="StorageMissing" xml:space="preserve">
+    <value>Path not found</value>
+  </data>
+  <data name="StorageInaccessible" xml:space="preserve">
+    <value>Could not resolve the path</value>
+  </data>
+  <data name="StorageLinkLimit" xml:space="preserve">
+    <value>Link cycle or too many symbolic links</value>
+  </data>
+  <data name="StorageRemote" xml:space="preserve">
+    <value>System or remote filesystem</value>
+  </data>
+  <data name="StorageBudget" xml:space="preserve">
+    <value>Estimated space for changes · {0}</value>
+  </data>
+  <data name="StorageAvailable" xml:space="preserve">
+    <value>Volume group free space · {0}</value>
+  </data>
+  <data name="StorageEligible" xml:space="preserve">
+    <value>Snapshot looks possible based on metadata</value>
+  </data>
+  <data name="StorageLow" xml:space="preserve">
+    <value>Little space for changes. Check the expected write volume during backup.</value>
+  </data>
+  <data name="StorageBlocked" xml:space="preserve">
+    <value>Not enough space in the volume group for a snapshot</value>
+  </data>
+  <data name="StorageTools" xml:space="preserve">
+    <value>A required snapshot tool is missing</value>
+  </data>
+  <data name="StoragePlain" xml:space="preserve">
+    <value>No supported local snapshot method</value>
+  </data>
+  <data name="StorageSource" xml:space="preserve">
+    <value>The source is already a snapshot</value>
+  </data>
+  <data name="StorageBtrfs" xml:space="preserve">
+    <value>Check which subvolumes the snapshot will cover</value>
+  </data>
+  <data name="StorageZfs" xml:space="preserve">
+    <value>Check pool health and quotas</value>
+  </data>
+  <data name="StorageBind" xml:space="preserve">
+    <value>Only a subtree of the ZFS dataset is mounted</value>
+  </data>
+  <data name="StorageLvm" xml:space="preserve">
+    <value>Could not verify the logical volume settings</value>
+  </data>
+  <data name="StorageThin" xml:space="preserve">
+    <value>Check data and metadata space in the thin pool</value>
+  </data>
+  <data name="StorageUncertain" xml:space="preserve">
+    <value>Snapshot availability is unknown</value>
+  </data>
   <data name="ApplicationProfile" xml:space="preserve">
     <value>Application profile · {0}</value>
   </data>
@@ -39,6 +126,279 @@
   </data>
   <data name="MonitorChangeServer" xml:space="preserve">
     <value>Change server…</value>
+  </data>
+  <data name="WorkspacePermissions" xml:space="preserve">
+    <value>Control Panel permissions</value>
+  </data>
+  <data name="ProfilesTitle" xml:space="preserve">
+    <value>Application profiles</value>
+  </data>
+  <data name="ProfilesIntro" xml:space="preserve">
+    <value>Open a signed JSON package to check its signature and review the backup steps on this computer. The service receives the package only when you choose Compare.</value>
+  </data>
+  <data name="ProfilesOpen" xml:space="preserve">
+    <value>Open package…</value>
+  </data>
+  <data name="ProfilesHistory" xml:space="preserve">
+    <value>Installed revisions</value>
+  </data>
+  <data name="ProfilesAdmin" xml:space="preserve">
+    <value>To view installed revisions or install a profile, connect to the Linux service as a local administrator and reopen this window.</value>
+  </data>
+  <data name="ProfilesVerified" xml:space="preserve">
+    <value>Signature valid. The publisher’s key still needs independent verification.</value>
+  </data>
+  <data name="ProfilesIdentity" xml:space="preserve">
+    <value>{0} · revision {1}</value>
+  </data>
+  <data name="ProfilesPublisher" xml:space="preserve">
+    <value>Publisher key fingerprint (SHA-256)</value>
+  </data>
+  <data name="ProfilesName" xml:space="preserve">
+    <value>Profile name</value>
+  </data>
+  <data name="ProfilesRevision" xml:space="preserve">
+    <value>Revision</value>
+  </data>
+  <data name="ProfilesConfig" xml:space="preserve">
+    <value>Configuration file</value>
+  </data>
+  <data name="ProfilesKeys" xml:space="preserve">
+    <value>Database fields</value>
+  </data>
+  <data name="ProfilesSteps" xml:space="preserve">
+    <value>Operations and paths</value>
+  </data>
+  <data name="ProfilesRestoreRu" xml:space="preserve">
+    <value>Publisher’s restore notes · Russian</value>
+  </data>
+  <data name="ProfilesRestoreEn" xml:space="preserve">
+    <value>Publisher’s restore notes · English</value>
+  </data>
+  <data name="ProfilesIndependent" xml:space="preserve">
+    <value>Obtain the key fingerprint from the publisher through an independent channel. Enter it below to compare this package with the installed revision.</value>
+  </data>
+  <data name="ProfilesKey" xml:space="preserve">
+    <value>Expected fingerprint</value>
+  </data>
+  <data name="ProfilesKeyHint" xml:space="preserve">
+    <value>64 hexadecimal digits</value>
+  </data>
+  <data name="ProfilesKeyMismatch" xml:space="preserve">
+    <value>This fingerprint does not match the signing key.</value>
+  </data>
+  <data name="ProfilesCompare" xml:space="preserve">
+    <value>Compare</value>
+  </data>
+  <data name="ProfilesReview" xml:space="preserve">
+    <value>Review installation</value>
+  </data>
+  <data name="ProfilesFirst" xml:space="preserve">
+    <value>This will be the first revision installed for this profile.</value>
+  </data>
+  <data name="ProfilesUpdate" xml:space="preserve">
+    <value>Check the changes. Each changed field shows its installed value and its new value.</value>
+  </data>
+  <data name="ProfilesBefore" xml:space="preserve">
+    <value>Installed</value>
+  </data>
+  <data name="ProfilesAfter" xml:space="preserve">
+    <value>New</value>
+  </data>
+  <data name="ProfilesTasks" xml:space="preserve">
+    <value>Existing tasks keep their approved revision. To change it, review and approve a new application plan.</value>
+  </data>
+  <data name="ProfilesConsent" xml:space="preserve">
+    <value>I trust this key and have reviewed the profile</value>
+  </data>
+  <data name="ProfilesInstall" xml:space="preserve">
+    <value>Install</value>
+  </data>
+  <data name="ProfilesInstalled" xml:space="preserve">
+    <value>Profile installed. Existing tasks are unchanged.</value>
+  </data>
+  <data name="ProfilesUnchanged" xml:space="preserve">
+    <value>This profile revision is already installed.</value>
+  </data>
+  <data name="ProfilesView" xml:space="preserve">
+    <value>View description</value>
+  </data>
+  <data name="ProfilesEmpty" xml:space="preserve">
+    <value>No additional profiles are installed.</value>
+  </data>
+  <data name="ProfilesReadError" xml:space="preserve">
+    <value>Open a readable local file. Links and devices are not allowed.</value>
+  </data>
+  <data name="ProfilesTooLarge" xml:space="preserve">
+    <value>The package exceeds 96 KiB or the profile exceeds its size limit.</value>
+  </data>
+  <data name="ProfilesBadFile" xml:space="preserve">
+    <value>The package or profile is invalid. Check the original file.</value>
+  </data>
+  <data name="ProfilesBadSignature" xml:space="preserve">
+    <value>Invalid signature. Obtain the original package from the publisher.</value>
+  </data>
+  <data name="ProfilesUnsupported" xml:space="preserve">
+    <value>This profile uses a reserved ID or unsupported operations.</value>
+  </data>
+  <data name="ProfilesRevisionConflict" xml:space="preserve">
+    <value>The service requires a newer revision of this profile.</value>
+  </data>
+  <data name="ProfilesWrongPublisher" xml:space="preserve">
+    <value>The key does not match the expected or installed publisher key.</value>
+  </data>
+  <data name="ProfilesStale" xml:space="preserve">
+    <value>The installed revision changed. Check the list and compare again.</value>
+  </data>
+  <data name="ProfilesLimit" xml:space="preserve">
+    <value>The local profile store has reached its limit.</value>
+  </data>
+  <data name="ProfilesStorage" xml:space="preserve">
+    <value>The service could not open or verify the local profile store.</value>
+  </data>
+  <data name="ProfilesBadResponse" xml:space="preserve">
+    <value>The service response does not match the requested profile.</value>
+  </data>
+  <data name="ProfilesUnavailable" xml:space="preserve">
+    <value>Check your administrator rights and service connection, then reopen this window.</value>
+  </data>
+  <data name="ProfilesUnverified" xml:space="preserve">
+    <value>Installation could not be confirmed. Check installed revisions before retrying.</value>
+  </data>
+  <data name="WorkspaceConnectionHelp" xml:space="preserve">
+    <value>In the CUSTOS Control Panel, go to Connect → Desktop client and copy the connection line. It includes the address, registration code and server key fingerprint. To change permissions later, copy a fresh line from the Control Panel.</value>
+  </data>
+  <data name="WorkspaceUnsupported" xml:space="preserve">
+    <value>Update the Linux service before changing Control Panel permissions.</value>
+  </data>
+  <data name="WorkspaceNoAccess" xml:space="preserve">
+    <value>No workspace permissions have been granted on this machine.</value>
+  </data>
+  <data name="WorkspaceOff" xml:space="preserve">
+    <value>Workspace permissions revoked on this machine.</value>
+  </data>
+  <data name="WorkspaceSuspended" xml:space="preserve">
+    <value>Permissions suspended. Turning remote editing back on will not restore them.</value>
+  </data>
+  <data name="WorkspaceCurrent" xml:space="preserve">
+    <value>Permissions saved on this machine — {0}.</value>
+  </data>
+  <data name="WorkspaceFolders" xml:space="preserve">
+    <value>Browse folders and test writes</value>
+  </data>
+  <data name="WorkspaceHelper" xml:space="preserve">
+    <value>SSH sources with Helper 2</value>
+  </data>
+  <data name="WorkspaceDatabase" xml:space="preserve">
+    <value>Database tasks</value>
+  </data>
+  <data name="WorkspaceCloud" xml:space="preserve">
+    <value>Cloud accounts and storage</value>
+  </data>
+  <data name="WorkspaceApplications" xml:space="preserve">
+    <value>Application backup plans</value>
+  </data>
+  <data name="WorkspaceSftp" xml:space="preserve">
+    <value>SFTP destinations of selected tasks</value>
+  </data>
+  <data name="WorkspaceRevoke" xml:space="preserve">
+    <value>Revoke all permissions</value>
+  </data>
+  <data name="WorkspaceRestoreControl" xml:space="preserve">
+    <value>The binding stays in place. To return to ordinary management, enable “Allow the server to change tasks”, wait for the service to report the revocation, then have the owner confirm in the Control Panel.</value>
+  </data>
+  <data name="WorkspaceRevoked" xml:space="preserve">
+    <value>Permissions revoked on this machine. The service reports the revocation to the Control Panel only while remote editing is enabled.</value>
+  </data>
+  <data name="WorkspaceNeedEdit" xml:space="preserve">
+    <value>To grant access, enable “Allow the server to change tasks” and save the settings first.</value>
+  </data>
+  <data name="WorkspaceUnsaved" xml:space="preserve">
+    <value>Save or cancel the change to “Allow the server to change tasks” first.</value>
+  </data>
+  <data name="WorkspaceReplace" xml:space="preserve">
+    <value>Specify all permissions again. Existing folders are private to the service. Anything omitted will lose access.</value>
+  </data>
+  <data name="WorkspacePaste" xml:space="preserve">
+    <value>From Connect in the Control Panel, paste the full HTTPS line with the registration code and server key fingerprint.</value>
+  </data>
+  <data name="WorkspaceLineBad" xml:space="preserve">
+    <value>Paste one HTTPS connection line including the server key fingerprint.</value>
+  </data>
+  <data name="WorkspaceOtherPanel" xml:space="preserve">
+    <value>This editor only changes permissions for the current Control Panel. Check the address and server key fingerprint.</value>
+  </data>
+  <data name="WorkspaceStorage" xml:space="preserve">
+    <value>Storage folders</value>
+  </data>
+  <data name="WorkspaceScope" xml:space="preserve">
+    <value>Allow the Control Panel to browse these folders and test writes. Enter up to eight separate local folders owned by root, one per line.</value>
+  </data>
+  <data name="WorkspaceExtra" xml:space="preserve">
+    <value>Additional permissions</value>
+  </data>
+  <data name="WorkspaceAppRoots" xml:space="preserve">
+    <value>Search folders for application sources (read-only)</value>
+  </data>
+  <data name="WorkspaceAppTemplates" xml:space="preserve">
+    <value>Local task templates or saved presets</value>
+  </data>
+  <data name="WorkspaceSftpTasks" xml:space="preserve">
+    <value>Tasks whose SFTP destinations may be used</value>
+  </data>
+  <data name="WorkspaceTasksHint" xml:space="preserve">
+    <value>Exact name or UUID, one per line (up to 8)</value>
+  </data>
+  <data name="WorkspacePathHint" xml:space="preserve">
+    <value>Absolute path, one per line (up to 8)</value>
+  </data>
+  <data name="WorkspaceInvalidPath" xml:space="preserve">
+    <value>Enter 1–8 absolute paths, one per line. Avoid system folders, trailing slashes and spaces around names.</value>
+  </data>
+  <data name="WorkspaceOverlap" xml:space="preserve">
+    <value>Storage and search folders must be distinct and cannot be inside one another.</value>
+  </data>
+  <data name="WorkspaceInvalidTask" xml:space="preserve">
+    <value>Enter 1–8 unique task names or IDs, one per line, without extra spaces.</value>
+  </data>
+  <data name="WorkspaceInvalidSelection" xml:space="preserve">
+    <value>Select up to eight valid folders. Add folders one at a time if their names are ambiguous.</value>
+  </data>
+  <data name="WorkspaceReview" xml:space="preserve">
+    <value>Review permissions</value>
+  </data>
+  <data name="WorkspaceReviewGrant" xml:space="preserve">
+    <value>Grant access</value>
+  </data>
+  <data name="WorkspaceReviewReplace" xml:space="preserve">
+    <value>Replace permissions</value>
+  </data>
+  <data name="WorkspaceReviewRevoke" xml:space="preserve">
+    <value>Revoke access</value>
+  </data>
+  <data name="WorkspaceKey" xml:space="preserve">
+    <value>Server key fingerprint · {0}</value>
+  </data>
+  <data name="WorkspaceConfirm" xml:space="preserve">
+    <value>Check the address and fingerprint against your Control Panel before confirming. This change takes effect immediately on this machine.</value>
+  </data>
+  <data name="WorkspaceGrantWarning" xml:space="preserve">
+    <value>This will replace all previous workspace permissions. Tasks that rely on removed permissions may stop working.</value>
+  </data>
+  <data name="WorkspaceRevokeWarning" xml:space="preserve">
+    <value>The Control Panel will lose all workspace permissions. Tasks that rely on them may stop working.</value>
+  </data>
+  <data name="WorkspaceConfirmed" xml:space="preserve">
+    <value>I have checked the Control Panel and the permissions</value>
+  </data>
+  <data name="WorkspaceStale" xml:space="preserve">
+    <value>The service, connection, permissions or tasks changed. Reopen the editor before trying again.</value>
+  </data>
+  <data name="WorkspaceUnverified" xml:space="preserve">
+    <value>Unable to confirm the new permissions. Check the service status and current permissions before retrying.</value>
+  </data>
+  <data name="WorkspaceSaved" xml:space="preserve">
+    <value>The service saved the permissions locally. Check the connection and approval status in the Control Panel.</value>
   </data>
   <data name="MonitorSwitchConfirm" xml:space="preserve">
     <value>Change the Control Panel address from {0} to {1}? Reports waiting to be sent to the previous server will be deleted.</value>
@@ -769,7 +1129,7 @@ Off: the contents of /srv/data go straight into &lt;backup&gt;/…</value>
     <value>The Bash task and its backups stay unchanged. Choose destinations and a schedule for the new task, which starts disabled.</value>
   </data>
   <data name="SnapshotMigrationMasks" xml:space="preserve">
-    <value>Review the patterns. Bash patterns could span multiple levels. Here * and ? stop at a slash. Previously excluded files may be included.</value>
+    <value>Review your exclusions. In Helper 2, * and ? stop at a slash. For example, the Bash pattern /site/*.tmp also excluded /site/sub/skip.tmp. To keep that file out of the backup, add its full path.</value>
   </data>
   <data name="SnapshotMigrationIp" xml:space="preserve">
     <value>The new SSH key does not inherit the source IP restriction. Check the server's IP access rules before installation.</value>
@@ -779,6 +1139,9 @@ Off: the contents of /srv/data go straight into &lt;backup&gt;/…</value>
   </data>
   <data name="SnapshotMigrationNoDb" xml:space="preserve">
     <value>This permission only covers files. Database dumps are excluded.</value>
+  </data>
+  <data name="SnapshotMigrationAccounts" xml:space="preserve">
+    <value>Helper 2 does not create _users.sql. Back up database accounts and privileges separately and test their recovery before disabling the Bash task.</value>
   </data>
   <data name="SnapshotMigrationManual" xml:space="preserve">
     <value>The existing database selection cannot be transferred automatically. Choose one local database engine and enter exact database names or file paths for SQLite.</value>
@@ -868,10 +1231,25 @@ Off: the contents of /srv/data go straight into &lt;backup&gt;/…</value>
     <value>This connection is available in Sources when you create a task.</value>
   </data>
   <data name="SnapshotExportNote" xml:space="preserve">
-    <value>Helper 2.0 tasks and keys stay on this computer. Export the other tasks and the accounts they use?</value>
+    <value>These tasks require local setup and will be skipped.</value>
+  </data>
+  <data name="SnapshotExportHelper" xml:space="preserve">
+    <value>• Helper 2.0 tasks and their SSH keys · {0}</value>
+  </data>
+  <data name="SnapshotExportDatabase" xml:space="preserve">
+    <value>• Tasks created in the Control Panel database wizard · {0}</value>
+  </data>
+  <data name="SnapshotExportApplication" xml:space="preserve">
+    <value>• Application backup tasks · {0}</value>
+  </data>
+  <data name="SnapshotExportNone" xml:space="preserve">
+    <value>There are no ordinary tasks to export.</value>
+  </data>
+  <data name="SnapshotExportConfirm" xml:space="preserve">
+    <value>Export the remaining tasks ({0}) and only the accounts they use?</value>
   </data>
   <data name="SnapshotExportOthers" xml:space="preserve">
-    <value>Export other tasks</value>
+    <value>Export remaining tasks</value>
   </data>
   <data name="SnapshotLegend" xml:space="preserve">
     <value>+ added   − removed   Δ changed   ↗ link target changed   → type changed</value>
@@ -999,6 +1377,9 @@ Off: the contents of /srv/data go straight into &lt;backup&gt;/…</value>
   <data name="ApplicationTemplateHint" xml:space="preserve">
     <value>A local preset or regular task supplies the database connection and destinations. The profile cannot change them.</value>
   </data>
+  <data name="ApplicationDailyHint" xml:space="preserve">
+    <value>Enter one time in HH:mm on this computer. Missed runs are skipped. Each run creates a full backup. Check free space because older copies are kept.</value>
+  </data>
   <data name="ApplicationInvalidName" xml:space="preserve">
     <value>Use a name without control characters, up to 160 UTF-8 bytes.</value>
   </data>
@@ -1046,6 +1427,9 @@ Off: the contents of /srv/data go straight into &lt;backup&gt;/…</value>
   </data>
   <data name="ApplicationHideDigest" xml:space="preserve">
     <value>Hide profile SHA-256</value>
+  </data>
+  <data name="ApplicationLogicalWarning" xml:space="preserve">
+    <value>The SQL dump and files may reflect different points in time. These backups may include sensitive settings, database roles and grants. CUSTOS does not encrypt these copies or automatically delete old ones. Restrict access to each destination folder.</value>
   </data>
   <data name="ApplicationConsent" xml:space="preserve">
     <value>I checked the sources, destinations and schedule. Save this plan without running a backup.</value>

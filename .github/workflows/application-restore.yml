@@ -8,6 +8,8 @@ on:
       - 'client/src/Custos.Service/**'
       - 'client/tests/Custos.Linux.Tests/ApplicationRestoreLabTests*.cs'
       - 'client/tests/Custos.Linux.Tests/ApplicationPreset*Tests.cs'
+      - 'client/tests/Custos.Linux.Tests/ServiceTests.cs'
+      - 'client/tests/Custos.Linux.Tests/TestPlace.cs'
       - 'client/tests/Custos.Linux.Tests/WorkspaceLabPanel.cs'
       - 'client/tests/Custos.Linux.Tests/WorkspaceTests.cs'
       - 'client/tests/Custos.Core.Tests/MonitorTestSupport.cs'
@@ -37,9 +39,9 @@ jobs:
       - uses: actions/setup-dotnet@v5
         with:
           dotnet-version: '11.0.x'
-      - name: Check Linux IPC and signed panel approvals, restore WordPress and Dovecot
+      - name: Check signed panel approvals and restore WordPress and Dovecot through the Linux CLI
         run: bash client/tools/ci-application-restore.sh
-      - name: Transfer WordPress with a signed profile to a fresh server
+      - name: Back up WordPress with a signed profile and restore through the CLI without that profile
         run: bash client/tools/ci-application-restore.sh signed
 
   external:
@@ -47,7 +49,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        app: [directus, erpnext, classicpress, gitea, gitea-pg, grafana, bookstack, snipeit, ghost, wikijs, redmine, hedgedoc, firefly, kuma, invoice]
+        app: [directus, erpnext, classicpress, gitea, gitea-pg, grafana, bookstack, snipeit, ghost, ghost-mysql8, wikijs, redmine, hedgedoc, firefly, kuma, invoice]
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:

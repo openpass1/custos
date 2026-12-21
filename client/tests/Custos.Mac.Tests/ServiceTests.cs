@@ -7,6 +7,7 @@ using Custos.Core.Model;
 using Custos.Core.Updates;
 using Custos.Service;
 using Custos.Service.Platform;
+using Microsoft.Data.Sqlite;
 
 namespace Custos.Mac.Tests;
 
@@ -89,6 +90,44 @@ public sealed class ServiceTests(ServiceFixture service)
         Assert.NotEmpty(log.Lines);
 
         await RestoreAndCompareAsync(task.Id, "folder");
+    }
+
+    [Fact]
+    public async Task SQLite_only_task_checks_saves_and_backs_up_the_selected_file()
+    {
+        service.RequireAdmin();
+        string source = Path.Combine(TestPlace.NewFolder("sqlite"), "office.db");
+        string destination = TestPlace.NewFolder("sqlite-copy");
+        using (var connection = new SqliteConnection(new SqliteConnectionStringBuilder { DataSource = source, Pooling = false }.ToString()))
+        {
+            connection.Open();
+            using var write = connection.CreateCommand();
+            write.CommandText = "CREATE TABLE docs(id INTEGER); INSERT INTO docs VALUES(42);";
+            write.ExecuteNonQuery();
+        }
+
+        var server = new TaskDatabaseServer { Engine = DbEngines.Sqlite, DatabasePath = source };
+        var probe = await service.RequestAsync(PipeProtocol.Methods.DatabasesTest, new DbTestRequest { Server = server },
+            IpcJsonContext.Default.DbTestRequest, IpcJsonContext.Default.DbTestResult);
+        Assert.True(probe.Ok, probe.Error);
+        var definition = NewTask("Mac SQLite", source, destination);
+        definition.Sources.Clear();
+        definition.DbServers.Add(server);
+        var task = await service.SaveAsync(definition);
+        Assert.Empty(task.Sources);
+        Assert.Equal(source, Assert.Single(task.DbServers).DatabasePath);
+        var run = await service.RunAsync(task.Id);
+        Assert.True(run.Status == RunStatuses.Success, run.ErrorMessage);
+        Assert.True(Assert.Single(run.Databases).Ok);
+        string file = Assert.Single(Directory.GetFiles(destination, "*.sqlite", SearchOption.AllDirectories));
+        using var backup = new SqliteConnection(new SqliteConnectionStringBuilder
+        {
+            DataSource = file, Mode = SqliteOpenMode.ReadOnly, Pooling = false,
+        }.ToString());
+        backup.Open();
+        using var read = backup.CreateCommand();
+        read.CommandText = "SELECT id FROM docs";
+        Assert.Equal(42L, read.ExecuteScalar());
     }
 
     [Fact]

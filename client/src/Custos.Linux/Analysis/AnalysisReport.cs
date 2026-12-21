@@ -6,8 +6,8 @@ namespace Custos.Linux.Analysis;
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 internal sealed record AnalysisRequest(string[] Paths)
 {
-    internal const string Method = "linux.analyze";
-    internal const int MaxPaths = 16;
+    internal const string Method = StorageQuery.Method;
+    internal const int MaxPaths = StorageQuery.MaxPaths;
 
     // Active inspection takes only a saved reference. Never trust a client-supplied host, executable or login.
     public string? TaskId { get; init; }
@@ -49,10 +49,6 @@ internal sealed record AnalysisReport(DateTimeOffset ObservedAt, StorageInventor
     public bool DatabaseConnectionAttempted { get; init; }
 }
 
-internal sealed record StorageInventory(string State, string Scope, PathFact[] Paths, VolumeFact[] Volumes);
-internal sealed record PathFact(string Path, string State, string? Resolved, uint? MountId, string[] Links);
-internal sealed record VolumeFact(uint MountId, string MountPoint, string Root, string FileSystem, string Device, string Identity,
-    string? Volume, string Method, string Snapshot, string Reason, long? GroupFreeBytes = null, long? BudgetBytes = null);
 internal sealed record DatabaseInventory(string State, DatabaseCandidate[] Candidates)
 {
     // Do not infer a link between an observed PID and a selected source from a port number.

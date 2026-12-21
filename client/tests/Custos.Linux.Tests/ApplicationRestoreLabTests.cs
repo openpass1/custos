@@ -32,6 +32,7 @@ public sealed partial class ApplicationRestoreLabTests
         Assert.SkipWhen(string.IsNullOrEmpty(phase), "Run tools/ci-application-restore.sh in CI.");
         Assert.True(phase is "backup" or "restore");
         Assert.False(TestPlace.IsRoot);
+        Assert.False(TestPlace.Installed);
         bool external = Environment.GetEnvironmentVariable("CUSTOS_SIGNED_PROFILE") == "1";
         string site = external ? SignedSite : "wordpress";
         Assert.Null(ProfileCatalog.Resolve(SignedSite));
@@ -42,15 +43,14 @@ public sealed partial class ApplicationRestoreLabTests
         var token = TestContext.Current.CancellationToken;
         if (phase == "backup")
         {
-            var account = config.SaveCredential(new Credential { User = "copier", Kind = CredentialKinds.Db }, "backup-fixture");
+            var account = await SaveDatabaseAccount(config);
             DetectSiteAndMail(token);
             await Backup(site, "site", "shop", account.Id, config, platform, token, phase: external ? "backup" : null);
             await Backup("dovecot", "config", "mail", account.Id, config, platform, token);
         }
         else
         {
-            Restore(site, "shop", ["site"], platform, token);
-            Restore("dovecot", "mail", ["config", "mail"], platform, token);
+            await RestoreThroughCli(site, platform, token);
             DetectSiteAndMail(token);
         }
         File.WriteAllText($"{Lab}/{phase}.passed", phase);
@@ -106,11 +106,32 @@ public sealed partial class ApplicationRestoreLabTests
                 "apps" => "storage",
                 _ => "unavailable",
             };
-            var account = config.SaveCredential(new Credential { User = "copier", Kind = CredentialKinds.Db }, "backup-fixture");
+            var account = await SaveDatabaseAccount(config);
             await Backup(kind, "www/site", "cloud", account.Id, config, platform, token, refusal, phase);
         }
         Assert.False(File.Exists($"{CloudSite}/database.json"));
         File.WriteAllText($"{Lab}/{phase}.passed", phase);
+    }
+
+    // A real installation creates its agent identity before the first account is saved.
+    // Seeding credentials.json directly would instead simulate a partial restore without agent.key.
+    internal static async Task<Credential> SaveDatabaseAccount(ConfigStore config)
+    {
+        Assert.False(TestPlace.Installed);
+        CredentialSaveResult saved;
+        await using (var agent = new ServiceFixture())
+        {
+            await agent.InitializeAsync();
+            Assert.True(agent.Hello.IsAdmin);
+            Assert.NotNull((await agent.SnapshotAsync()).Server.AgentFingerprint);
+            saved = await agent.RequestAsync(PipeProtocol.Methods.CredentialSave,
+                new CredentialInput { Credential = new Credential { User = "copier", Kind = CredentialKinds.Db }, Password = "backup-fixture" },
+                IpcJsonContext.Default.CredentialInput, IpcJsonContext.Default.CredentialSaveResult);
+        }
+        config.Load();
+        Assert.Empty(config.Problems);
+        Assert.Equal("backup-fixture", config.GetPassword(saved.Credential.Id));
+        return saved.Credential;
     }
 
     private static void DiscoverNextcloud(bool live, CancellationToken token)
@@ -357,11 +378,14 @@ public sealed partial class ApplicationRestoreLabTests
         template.Schedule = new() { Type = ScheduleTypes.Manual, CatchUp = false };
         template.Name = kind == "wordpress" ? "Сайт магазина" : "Source";
         TaskDefinition saved;
+        string? fingerprint;
         var targets = template.Destinations.Select(d => (d.Id, d.Path)).ToArray();
         await using (var first = new ServiceFixture())
         {
             await first.InitializeAsync();
             Assert.True(first.Hello.IsAdmin);
+            fingerprint = (await first.SnapshotAsync()).Server.AgentFingerprint;
+            Assert.NotNull(fingerprint);
             var source = await first.SaveAsync(template);
             saved = kind == "wordpress" ? await CreateWordPressViaWizard(first, source, root) : await CreateViaCli(first, source);
             Assert.True(saved.Enabled);
@@ -398,7 +422,9 @@ public sealed partial class ApplicationRestoreLabTests
 
         await using var agent = new ServiceFixture();
         await agent.InitializeAsync();
-        var loaded = Assert.Single((await agent.SnapshotAsync()).Tasks, t => t.Id == saved.Id);
+        var restarted = await agent.SnapshotAsync();
+        Assert.Equal(fingerprint, restarted.Server.AgentFingerprint);
+        var loaded = Assert.Single(restarted.Tasks, t => t.Id == saved.Id);
         Assert.Equal(saved.Application, loaded.Application);
         Assert.Equal(targets, loaded.Destinations.Select(d => (d.Id, d.Path)));
         var run = kind == "nextcloud" ? await RunNextcloud(agent, loaded) : await agent.RunAsync(saved.Id);
@@ -500,10 +526,21 @@ public sealed partial class ApplicationRestoreLabTests
         }
     }
 
-    internal static void RestoreInto(string kind, string database, string target, string output,
+    internal static SetManifestHeader RestoreInto(string kind, string database, string target, string output,
+        LinuxBackupPlatform platform, CancellationToken token)
+    {
+        var copy = RestoreVerified(kind, database, target, platform, token);
+        File.Move(Path.Combine(target, copy.DumpFile), Path.Combine(output, database + ".sql"));
+        return copy.Header;
+    }
+
+    private sealed record VerifiedRestore(string Kind, string Database, string Target, SetManifestHeader Header, string DumpFile);
+
+    private static VerifiedRestore RestoreVerified(string kind, string database, string target,
         LinuxBackupPlatform platform, CancellationToken token)
     {
         var receipt = File.ReadAllLines($"/receipts/{kind}.receipt");
+        Assert.Equal(3, receipt.Length);
         var sets = SetCatalog.Scan($"/sets/{kind}", receipt[0]);
         var set = Assert.Single(sets);
         Assert.Equal("verified", ApplicationSetCheck.Check(set.Location, receipt[0],
@@ -513,13 +550,25 @@ public sealed partial class ApplicationRestoreLabTests
         {
             Sets = sets, Set = set, TargetFolder = target, Access = new ArchiveAccess(platform.Archives, null),
         }, token);
-        Assert.True(restore.Status == RunStatuses.Success, restore.ErrorMessage);
+        CheckRestoreTotals(set.Header, restore);
 
         // The worker imports only this dump. Server accounts are provisioned independently.
         var dump = Assert.Single(set.Header.Databases, d => !d.IsUsers);
         Assert.Equal(database, dump.Name);
         Assert.True(dump.Ok);
-        File.Move(Path.Combine(target, dump.File!), Path.Combine(output, database + ".sql"));
+        Assert.NotNull(dump.File);
+        return new VerifiedRestore(kind, database, target, set.Header, dump.File);
+    }
+
+    // Logical application sets contain all files and both database dumps. A generated README is not part of the set.
+    private static void CheckRestoreTotals(SetManifestHeader header, RestoreResult result)
+    {
+        Assert.Equal(RunStatuses.Success, result.Status);
+        Assert.Equal(0, result.FilesFailed);
+        Assert.Equal(0, result.FilesSkipped);
+        Assert.Equal(0, result.Warnings);
+        Assert.Equal(header.FileCount, result.FilesRestored);
+        Assert.Equal(header.SetBytes, result.Bytes);
     }
 
     private sealed class Log : IRunLog

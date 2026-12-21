@@ -32,6 +32,9 @@
                 <Button.Flyout>
                   <Flyout Placement="BottomEdgeAlignedLeft" FlyoutPresenterClasses="menu">
                     <StackPanel MinWidth="300">
+                      <Button Theme="{StaticResource MenuItemButton}" Click="OnStorage" IsVisible="{Binding CanAnalyzeStorage}">
+                        <StackPanel Orientation="Horizontal" Spacing="12"><p:Icon Kind="hard_drive" /><TextBlock Text="{x:Static p:DesktopStrings.StorageTitle}" VerticalAlignment="Center" /></StackPanel>
+                      </Button>
                       <Button Theme="{StaticResource MenuItemButton}" Click="OnApplication" IsVisible="{Binding CanPlanApplication}">
                         <StackPanel Orientation="Horizontal" Spacing="12"><p:Icon Kind="search" /><TextBlock Text="{x:Static p:DesktopStrings.ApplicationCreate}" VerticalAlignment="Center" /></StackPanel>
                       </Button>
@@ -131,6 +134,9 @@
                   <TextBlock Classes="menunote" Text="{x:Static p:DesktopStrings.ColorForYou}" />
                   <StackPanel Name="ColorMenu" />
                   <Border Classes="divider" Margin="0,8" IsVisible="{Binding ShowsSettings}" />
+                  <Button Theme="{StaticResource MenuItemButton}" Click="OnProfiles" IsVisible="{Binding ShowsProfiles}">
+                    <StackPanel Orientation="Horizontal" Spacing="12"><p:Icon Kind="shield" /><TextBlock Text="{x:Static p:DesktopStrings.ProfilesTitle}" VerticalAlignment="Center" /></StackPanel>
+                  </Button>
                   <Button Theme="{StaticResource MenuItemButton}" Click="OnSettings" IsEnabled="{Binding CanOpenSettings}" IsVisible="{Binding ShowsSettings}">
                     <StackPanel Orientation="Horizontal" Spacing="12"><p:Icon Kind="tune" /><TextBlock Text="{x:Static p:DesktopStrings.SettingsAll}" VerticalAlignment="Center" /></StackPanel>
                   </Button>

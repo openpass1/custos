@@ -16,6 +16,31 @@ How to write it:
 
 The edition for Windows 7 and 8.1 has its own file, [CHANGELOG-legacy.md](CHANGELOG-legacy.md).
 
+## 2.0.0
+
+### Added
+- Back up SQL Server, SQLite, Firebird, Oracle and MongoDB alongside the original three database engines.
+- Set up restricted SSH backups with Helper 2, review changes and select folders, exclusions and databases in the desktop app.
+- Linux: Review application backup plans and install signed profiles for approved applications.
+- Linux: Grant, change or revoke Control Panel permissions on the machine from the desktop app or command line.
+- Linux: Inspect filesystems and snapshot support before setting up a backup.
+
+### Improved
+- Review which tasks can be exported before transferring a mixed list of tasks to another machine.
+- Check database dumps before replacing files and apply the selected overwrite policy to recovery instructions.
+- Linux: Confirm the first SFTP host key in the Control Panel and test write access before saving the key.
+- macOS: Keep the installed service running if an update cannot guarantee access to its existing keychain credentials.
+
+### Fixed
+- Keep program password approvals local to the connection that supplied the password.
+- Linux: Allow password-protected panel and cloud commands to request approval for the current operation.
+- Prevent an incomplete database dump from replacing a usable file during recovery.
+
+## 1.7.5
+
+### Fixed
+- Windows: Prevent the idle interface from using a full CPU core, even after the window closes to the system tray.
+
 ## 1.7.4
 
 ### Improved

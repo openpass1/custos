@@ -208,10 +208,13 @@ public sealed class ApplicationCliTests
         var text = Commands.DescribeApplication(request, template, preview);
         foreach (var expected in new[] { "Blog", "/site/", "/archive", "blog_records", "[::1]:3511", "--accept " + Digest,
             LinuxStrings.AppWpUploadsDefault, LinuxStrings.AppTaskLocal, LinuxStrings.AppTaskDisabled,
-            LinuxStrings.AppTaskRisk, LinuxStrings.AppServerAccounts })
+            LinuxStrings.AppTaskAccept, LinuxStrings.AppServerAccounts })
         {
             Assert.Contains(expected, text, StringComparison.Ordinal);
         }
+        Assert.Contains("SQL", LinuxStrings.AppTaskRisk, StringComparison.Ordinal);
+        Assert.Contains(LinuxStrings.AppTaskRisk, text[..text.IndexOf(LinuxStrings.AppTaskAccept, StringComparison.Ordinal)], StringComparison.Ordinal);
+        Assert.DoesNotContain(LinuxStrings.AppStrictRisk, text, StringComparison.Ordinal);
         Assert.DoesNotContain("sensitive-approval-value", text, StringComparison.Ordinal);
         Assert.DoesNotContain('\u001b', text);
         using var field = JsonDocument.Parse("\"sensitive-approval-value\"");

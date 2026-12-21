@@ -5,6 +5,7 @@ using Custos.Core.Archives;
 using Custos.Core.Databases;
 using Custos.Core.Destinations;
 using Custos.Core.Model;
+using Custos.Core.Remote;
 using Custos.Core.Text;
 
 namespace Custos.Core.Backup;
@@ -104,9 +105,10 @@ public sealed partial class RestoreEngine(IRunLog log, Action<RestoreProgress>? 
     private static readonly TimeSpan ProgressInterval = TimeSpan.FromMilliseconds(250);
 
     private readonly IRunLog _log = log ?? throw new ArgumentNullException(nameof(log));
-    private readonly RestoreProgress _progress = new();
+    private RestoreProgress _progress = new();
     private readonly Stopwatch _clock = Stopwatch.StartNew();
-    private readonly HashSet<string> _restored = new(PathNames.Comparer);
+    private readonly Dictionary<Planned, (string Path, bool Complete)> _publishedDumps = new(ReferenceEqualityComparer.Instance);
+    private readonly HashSet<string> _reservedDumps = new(StringComparer.OrdinalIgnoreCase);
     private TimeSpan _lastProgress = TimeSpan.MinValue;
 
     /// <summary>Runs the restore. Problems with single files end up in the result; a set that cannot be read at all
@@ -116,6 +118,14 @@ public sealed partial class RestoreEngine(IRunLog log, Action<RestoreProgress>? 
     public RestoreResult Run(RestoreRequest request, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(request);
+        if (request.Existing is not (RestoreExisting.Skip or RestoreExisting.Overwrite or RestoreExisting.OverwriteOlder))
+        {
+            throw new InvalidDataException(Messages.RestoreInvalidPolicy);
+        }
+        _progress = new RestoreProgress();
+        _lastProgress = TimeSpan.MinValue;
+        _publishedDumps.Clear();
+        _reservedDumps.Clear();
         foreach (string? root in new[] { request.TargetFolder, request.DumpsFolder })
         {
             if (NeedsMountedPath(root))
@@ -210,6 +220,22 @@ public sealed partial class RestoreEngine(IRunLog log, Action<RestoreProgress>? 
         var dumps = PlanDumps(request, result);
         if (dumps.Count > 0)
         {
+            // The folder selected for dumps can also contain an operator's own restored documents.
+            string dumpRoot = Path.GetFullPath(Path.Combine(request.DumpsFolder ?? request.TargetFolder!, DbTools.SetFolder))
+                + Path.DirectorySeparatorChar;
+            foreach (var item in work.Values.SelectMany(list => list))
+            {
+                string path = Path.GetFullPath(item.Destination);
+                if (!path.StartsWith(dumpRoot, StringComparison.OrdinalIgnoreCase))
+                {
+                    continue;
+                }
+                if (!_reservedDumps.Add(path) && dumps.Any(dump =>
+                    string.Equals(path, Path.GetFullPath(dump.Destination), StringComparison.OrdinalIgnoreCase)))
+                {
+                    throw new InvalidDataException(Messages.Format(Messages.RestorePathConflict, path));
+                }
+            }
             foreach (var dump in dumps)
             {
                 if (destinations?.Add(request.DumpsFolder ?? request.TargetFolder!, dump.Destination, directory: false) is { } problem)
@@ -422,23 +448,42 @@ public sealed partial class RestoreEngine(IRunLog log, Action<RestoreProgress>? 
     private static bool NeedsMountedPath(string? path) =>
         !OperatingSystem.IsWindows() && path is not null && BackupEngine.IsNetworkPath(path);
 
+    private static bool KeepExisting(RestoreExisting mode, string path, DateTime sourceTime) =>
+        mode == RestoreExisting.Skip || mode == RestoreExisting.OverwriteOlder
+            && ((File.GetAttributes(path) & FileAttributes.ReparsePoint) != 0 || File.GetLastWriteTimeUtc(path) >= sourceTime);
+
+    // Recheck the final name just before the move. Planning can precede a long download
+    // and an incomplete dump can have a different destination from the planned one.
+    private static bool PublishTemporary(RestoreExisting mode, string temporary, string destination, DateTime sourceTime)
+    {
+        bool exists = File.Exists(destination);
+        if (exists && KeepExisting(mode, destination, sourceTime))
+        {
+            return false;
+        }
+        File.SetLastWriteTimeUtc(temporary, DateTime.SpecifyKind(sourceTime, DateTimeKind.Utc));
+        if (exists && OperatingSystem.IsWindows() && (File.GetAttributes(destination) & FileAttributes.ReparsePoint) == 0)
+        {
+            File.SetAttributes(destination, FileAttributes.Normal);
+        }
+        File.Move(temporary, destination, overwrite: exists && mode != RestoreExisting.Skip);
+        return true;
+    }
+
     private bool Wanted(RestoreRequest request, Planned planned, RestoreResult result)
     {
-        bool exists;
-        DateTime existingTime;
+        bool skip;
         try
         {
-            (exists, existingTime) = request.WriteSession.Run(() =>
-                File.Exists(planned.Destination) ? (true, File.GetLastWriteTimeUtc(planned.Destination)) : (false, default));
+            skip = request.WriteSession.Run(() => File.Exists(planned.Destination)
+                && KeepExisting(request.Existing, planned.Destination, planned.File.ModifiedUtc));
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            exists = false;
-            existingTime = default;
+            // A transient metadata failure never authorizes replacement. Recheck at publication.
+            return true;
         }
 
-        bool skip = exists && (request.Existing == RestoreExisting.Skip
-            || (request.Existing == RestoreExisting.OverwriteOlder && existingTime >= planned.File.ModifiedUtc));
         if (!skip)
         {
             return true;
@@ -633,29 +678,50 @@ public sealed partial class RestoreEngine(IRunLog log, Action<RestoreProgress>? 
             return;
         }
 
-        PublishRestoredFile(request, planned, output, result);
+        // Check the temporary file, before any old .sql is replaced. A truncated
+        // dump must never appear under a normal name, even if its warning name exists.
+        bool complete = planned.Database is not { } database || database.Ok != false && (DbEngines.IsBinary(database.Engine)
+            || request.WriteSession.Run(() => DumpCheck.HasEndLine(database.Engine, ReadTail(output.Temp))));
+        PublishRestoredFile(request, planned, output, result, complete);
     }
 
-    private void PublishRestoredFile(RestoreRequest request, Planned planned, Output output, RestoreResult result)
+    private bool PublishRestoredFile(RestoreRequest request, Planned planned, Output output, RestoreResult result, bool complete = true)
     {
-        request.WriteSession.Run(() =>
+        string destination = complete ? planned.Destination : IncompletePath(planned.Destination);
+        bool published = request.WriteSession.Run(() =>
         {
             if (planned.Database?.Engine == DbEngines.Sqlite && HasSqliteSidecar(planned.Destination))
             {
                 throw new IOException(Messages.SnapshotSqliteSidecar);
             }
-            if (File.Exists(planned.Destination))
-            {
-                File.SetAttributes(planned.Destination, FileAttributes.Normal);
-            }
-
-            File.Move(output.Temp, planned.Destination, overwrite: true);
-            File.SetLastWriteTimeUtc(planned.Destination, DateTime.SpecifyKind(planned.File.ModifiedUtc, DateTimeKind.Utc));
+            return PublishTemporary(request.Existing, output.Temp, destination, planned.File.ModifiedUtc);
         });
-        _restored.Add(planned.Destination);
+        if (!published)
+        {
+            output.Abandon(request.WriteSession);
+            result.FilesSkipped++;
+            _log.Write(RunLogLevel.Info, Messages.Format(Messages.RestoreSkipped, destination));
+            if (!complete)
+            {
+                result.Warnings++;
+                _log.Write(RunLogLevel.Warning, Messages.Format(Messages.RestoreDumpMissing, DumpName(planned.Database!),
+                    planned.Database!.Error ?? Messages.DumpNoEndLine));
+            }
+            return false;
+        }
+        if (planned.Database is not null)
+        {
+            _publishedDumps.Add(planned, (destination, complete));
+        }
+        if (!complete)
+        {
+            result.Warnings++;
+            _log.Write(RunLogLevel.Warning, Messages.Format(Messages.RestoreDumpIncomplete, destination));
+        }
         result.FilesRestored++;
         result.Bytes += output.Length;
-        _log.Write(RunLogLevel.Detail, Messages.Format(Messages.RestoreFileDone, planned.Destination, Sizes.Format(output.Length)));
+        _log.Write(RunLogLevel.Detail, Messages.Format(Messages.RestoreFileDone, destination, Sizes.Format(output.Length)));
+        return true;
     }
 
     private void Failed(RestoreResult result, string message)
@@ -715,8 +781,12 @@ public sealed partial class RestoreEngine(IRunLog log, Action<RestoreProgress>? 
         foreach (var database in databases)
         {
             bool binary = DbEngines.IsBinary(database.Engine);
-            if (database.File is null || (binary && !database.HasBinaryContent)
-                || (request.ConfinedSource ? !SafeSourcePath(database.File) : !ArchivePaths.IsSafeRelative(database.File)))
+            if (database.File is not null && (!SafeSourcePath(database.File)
+                || !ArchivePaths.ToZip(database.File).StartsWith(DbTools.SetFolder + "/", StringComparison.Ordinal)))
+            {
+                throw new InvalidDataException(Messages.Format(Messages.RestoreDumpMissing, DumpName(database), Messages.DbOutputInvalid));
+            }
+            if (database.File is null || (binary && !database.HasBinaryContent))
             {
                 if (binary)
                 {
@@ -726,30 +796,78 @@ public sealed partial class RestoreEngine(IRunLog log, Action<RestoreProgress>? 
             }
 
             var file = new ManifestFile(database.File, database.Bytes ?? 0, request.Set.Header.StartedAt.UtcDateTime, InSet: true, database.Sha256);
-            planned.Add(new Planned(file, Path.Combine(folder, Local(Key(database.File)))) { Database = database });
+            string destination = Path.Combine(folder, Local(Key(database.File)));
+            if (!_reservedDumps.Add(Path.GetFullPath(destination)))
+            {
+                throw new InvalidDataException(Messages.Format(Messages.RestorePathConflict, destination));
+            }
+            planned.Add(new Planned(file, destination) { Database = database });
         }
 
         return planned;
     }
 
-    /// <summary>
-    /// Checks the end line of every restored dump: an incomplete one is renamed «….incomplete.sql», so that nobody
-    /// loads it by mistake. Then writes db\README.txt with the commands to load them.
-    /// </summary>
+    // A real database can be named "shop.incomplete". Never give a failed shop
+    // export that database's final path, regardless of archive extraction order.
+    private string IncompletePath(string destination)
+    {
+        string path = Path.ChangeExtension(destination, ".incomplete.sql");
+        for (int i = 2; !_reservedDumps.Add(Path.GetFullPath(path)); i++)
+        {
+            path = Path.ChangeExtension(destination, FormattableString.Invariant($".incomplete-{i}.sql"));
+        }
+        return path;
+    }
+
+    /// <summary>Write db\README.txt for dumps published by this restore only.</summary>
     private void FinishDumps(RestoreRequest request, List<Planned> dumps, RestoreResult result)
     {
         var lines = CheckDumps(request, dumps, result);
         string folder = request.DumpsFolder ?? request.TargetFolder!;
         string readme = Path.Combine(folder, DbTools.SetFolder, "README.txt");
+        if (_reservedDumps.Contains(Path.GetFullPath(readme)))
+        {
+            result.Warnings++;
+            _log.Write(RunLogLevel.Warning, Messages.Format(Messages.RestoreSkipped, readme));
+            return;
+        }
+        WriteInstructions(request, readme, DumpReadme.Build(request.Set.Header, folder, lines), bom: true);
+    }
+
+    private void WriteInstructions(RestoreRequest request, string readme, string text, bool bom, bool preserve = false)
+    {
         try
         {
-            string text = DumpReadme.Build(request.Set.Header, folder, lines);
-            request.WriteSession.Run(() =>
+            bool written = request.WriteSession.Run(() =>
             {
                 Directory.CreateDirectory(Path.GetDirectoryName(readme)!);
-                File.WriteAllText(readme, text, new UTF8Encoding(encoderShouldEmitUTF8Identifier: true));
+                if (SnapshotReplay.IsSnapshot(request.Set.Header.Remote))
+                {
+                    SetManifest.CheckLocalPath(request.TargetFolder!, readme);
+                }
+                using var file = TemporaryCopyFile.Open(readme, BackupEngine.TempSuffix, FileAccess.Write, BufferSize);
+                string path = file.Name;
+                bool published = false;
+                try
+                {
+                    using (var writer = new StreamWriter(file, new UTF8Encoding(bom)))
+                    {
+                        writer.Write(text);
+                    }
+                    published = PublishTemporary(preserve ? RestoreExisting.Skip : request.Existing,
+                        path, readme, request.Set.Header.StartedAt.UtcDateTime);
+                    return published;
+                }
+                finally
+                {
+                    if (!published)
+                    {
+                        File.Delete(path);
+                    }
+                }
             });
-            _log.Write(RunLogLevel.Info, Messages.Format(Messages.RestoreDumpsReadme, readme));
+            string message = !written ? Messages.RestoreSkipped : IsRemote(request.Set.Header) ? Messages.RestoreRemoteReadme : Messages.RestoreDumpsReadme;
+            _log.Write(RunLogLevel.Info, Messages.Format(message, readme));
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
@@ -757,41 +875,16 @@ public sealed partial class RestoreEngine(IRunLog log, Action<RestoreProgress>? 
         }
     }
 
-    /// <summary>Renames incomplete dumps and warns about missing ones; gives every dump that is there.</summary>
+    /// <summary>Never put skipped or failed files in the recovery commands for this set.</summary>
     private List<(ManifestDatabase Database, string Path, bool Complete)> CheckDumps(RestoreRequest request, List<Planned> dumps, RestoreResult result)
     {
         var lines = new List<(ManifestDatabase Database, string Path, bool Complete)>();
         foreach (var planned in dumps)
         {
-            var database = planned.Database!;
-            string path = planned.Destination;
-            if (!_restored.Contains(path))
+            if (_publishedDumps.TryGetValue(planned, out var output))
             {
-                if (database.Ok == false || !request.WriteSession.Run(() => File.Exists(path)))
-                {
-                    continue;
-                }
-
-                // Never identify an unrelated, skipped file as a verified binary export.
-                if (!DbEngines.IsBinary(database.Engine))
-                {
-                    lines.Add((database, path, true));
-                }
-                continue;
+                lines.Add((planned.Database!, output.Path, output.Complete));
             }
-
-            bool complete = database.Ok != false && (DbEngines.IsBinary(database.Engine)
-                || request.WriteSession.Run(() => DumpCheck.HasEndLine(database.Engine, ReadTail(path))));
-            if (!complete)
-            {
-                string renamed = Path.ChangeExtension(path, ".incomplete.sql");
-                request.WriteSession.Run(() => File.Move(path, renamed, overwrite: true));
-                path = renamed;
-                result.Warnings++;
-                _log.Write(RunLogLevel.Warning, Messages.Format(Messages.RestoreDumpIncomplete, renamed));
-            }
-
-            lines.Add((database, path, complete));
         }
 
         foreach (var database in request.Set.Header.Databases.Where(d => d.Ok == false && d.File is null && !DbEngines.IsBinary(d.Engine)))

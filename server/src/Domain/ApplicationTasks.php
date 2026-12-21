@@ -49,6 +49,14 @@ final class ApplicationTasks
         return Workspace::protectedTask($task) || isset($task['def']['application']) || isset(json_decode($task['data'] ?? '{}', true)['application']);
     }
 
+    /** A protected log alone does not identify a backup the desktop client can restore. */
+    public static function hasLocalRestoreGuide(array $definition): bool
+    {
+        return isset($definition['workspace_helper'])
+            ? $definition['workspace_helper'] === true && !isset($definition['application']) && !Workspace::databaseReference($definition)
+            : self::supported($definition['application'] ?? null) && !Workspace::protectedDefinition($definition);
+    }
+
     /** Viewing a profile does not grant remote control, even with remote=true in a heartbeat. */
     public static function localOnly(?array $task): bool
     {

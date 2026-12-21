@@ -4,8 +4,6 @@ declare(strict_types=1);
 
 namespace Custos\Domain;
 
-use Custos\Infra\Time;
-
 /**
  * Keeps an eye on versions (7.1, 7.7, section 8):
  *   - machines with an agent older than the current version of their edition: one notice when their number grows or
@@ -18,7 +16,7 @@ use Custos\Infra\Time;
  */
 final class UpdateWatch
 {
-    public const CHECK_EVERY_S = 86400;
+    public const CHECK_EVERY_S = GitHubCheck::DAILY;
     public const GITHUB_REPO = 'ip7z/7zip';
     private const MAX_INSTALLER_BYTES = 50 * 1024 * 1024;
 
@@ -44,11 +42,8 @@ final class UpdateWatch
         foreach (Agents::EDITIONS as $edition) {
             $stats[$edition . '_outdated'] = $this->agentNotice($edition);
         }
-        if ($this->settings->get('sevenzip_check') !== '0') {
-            $last = $this->settings->get('sevenzip_checked_at');
-            if ($last === '' || Time::unix($last) <= $now - self::CHECK_EVERY_S) {
-                $stats['sevenzip_check'] = $this->check($now) === null ? 'failed' : 'ok';
-            }
+        if (GitHubCheck::SevenZip->due($this->settings, $now)) {
+            $stats['sevenzip_check'] = $this->check($now) === null ? 'failed' : 'ok';
         }
         $stats['sevenzip_outdated'] = $this->sevenZipNotice();
         return $stats;
@@ -74,11 +69,11 @@ final class UpdateWatch
      */
     public function check(int $now): ?array
     {
-        $this->settings->set('sevenzip_checked_at', Time::db($now));
-        [$status, $body, $error] = ($this->http)($this->apiUrl . '/repos/' . self::GITHUB_REPO . '/releases?per_page=30', 2 * 1024 * 1024);
+        $response = ($this->http)($this->apiUrl . '/repos/' . self::GITHUB_REPO . '/releases?per_page=30', 2 * 1024 * 1024);
+        [$status, $body] = $response;
         $releases = json_decode($body, true);
-        if ($status !== 200 || !is_array($releases)) {
-            $this->settings->set('sevenzip_check_error', $error !== '' ? $error : "HTTP $status");
+        if ($status !== 200 || !is_array($releases) || !str_starts_with(ltrim($body), '[')) {
+            GitHubCheck::SevenZip->record($this->settings, $now, GitHubCheck::error($response));
             return null;
         }
         $best = null;
@@ -93,7 +88,7 @@ final class UpdateWatch
             $best = $release;
         }
         if ($best === null) {
-            $this->settings->set('sevenzip_check_error', 'no 7-Zip release found');
+            GitHubCheck::SevenZip->record($this->settings, $now, 'no 7-Zip release found');
             return null;
         }
         $version = (string) $best['tag_name'];
@@ -107,7 +102,7 @@ final class UpdateWatch
             }
         }
         $this->settings->set('sevenzip_latest', json_encode($latest, JSON_UNESCAPED_SLASHES));
-        $this->settings->set('sevenzip_check_error', '');
+        GitHubCheck::SevenZip->record($this->settings, $now);
         return $latest;
     }
 

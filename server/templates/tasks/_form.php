@@ -315,7 +315,7 @@ if ($showAccounts) {
 $foldOpen = fn(): string => $folded ? '' : ' open';
 // An error on saving puts a red dot on its section in the table of contents (where the error says which one).
 $errorMap = ['name' => 'general', 'name_long' => 'general', 'source_path' => 'sources', 'no_sources' => 'sources',
-             'ssh_only' => 'sources', 'ssh_mirror' => 'type',
+             'ssh_only' => 'sources', 'filters_encoding' => 'sources', 'ssh_mirror' => 'type',
              'dest_path' => 'destinations', 'no_destinations' => 'destinations', 'host' => 'destinations', 'bucket' => 'destinations',
              'webdav_address' => 'destinations',
              'usb_label' => 'destinations', 'unc' => 'destinations', 'worm_needs_sets' => 'destinations',
@@ -442,6 +442,24 @@ foreach ($errors as $error) {
             <label class="check"><input type="checkbox" name="layout[delete_empty_dirs]" value="1"<?= checked((bool) ($layout['delete_empty_dirs'] ?? false)) ?>>
                 <?= e(t('task_form.layout.delete_empty_dirs')) ?></label>
         </div>
+        <?php if (!$readOnly): ?>
+            <?php $filterMessages = [];
+            foreach (['pass', 'matched', 'include', 'exclude', 'folder', 'absolute', 'invalid', 'unsupported'] as $state) {
+                $filterMessages[$state] = t('task_form.filters.result.' . $state);
+            } ?>
+            <div class="filter-check" hidden data-filter-check="<?= e(json_encode($filterMessages, JSON_UNESCAPED_UNICODE)) ?>"
+                 <?= $databases !== '' ? 'data-has-databases' : '' ?>>
+                <div class="row-fields">
+                    <label class="grow"><?= e(t('task_form.filters.sample')) ?>
+                        <input type="text" class="mono" id="filter-sample" data-filter-path placeholder="Reports/2026.xlsx"
+                               aria-describedby="filter-help" autocomplete="off" spellcheck="false">
+                    </label>
+                    <button type="button" class="secondary" data-filter-run><?= e(t('task_form.filters.check')) ?></button>
+                </div>
+                <p class="note" id="filter-help"><?= e(t('task_form.filters.local')) ?></p>
+                <output for="filter-sample" data-filter-result aria-live="polite" aria-atomic="true"></output>
+            </div>
+        <?php endif ?>
     </section>
 
     <section class="panel" id="task-destinations">

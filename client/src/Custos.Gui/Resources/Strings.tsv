@@ -210,9 +210,9 @@ MirrorProtectedNote	Not available: «{0}» protects written files from changes, 
 MirrorCloudNote	Not available: «{0}» is a cloud drive, and a mirror replaces and deletes single files.	Недоступно: «{0}» — облачный диск, а зеркало заменяет и удаляет отдельные файлы.
 MirrorRemoteNote	Not available: a Linux server is copied in sets only: full, incremental or differential.	Недоступно: Linux-сервер копируется только наборами: полной, инкрементальной или дифференциальной копией.
 MirrorExact	Exact: files deleted in the sources are deleted from the mirror too	Точное: файлы, удалённые в источниках, удаляются и из зеркала
-MirrorSafe	Safe: replaced and deleted files are moved to the folder _custos_deleted and kept for	Безопасное: заменённые и удалённые файлы переносятся в папку _custos_deleted и хранятся
-MirrorSafeDays	days	дней
-MirrorNote	Only files CUSTOS put into the mirror are ever deleted; other files in that folder stay. If a folder of the sources cannot be read, nothing is deleted that time.	Удаляются только файлы, которые положил в зеркало сам CUSTOS, остальные файлы в папке не трогаются. Если папка источника не прочиталась, в этот раз ничего не удаляется.
+MirrorSafe	Safe. Keep replaced and deleted files for	Безопасное. Хранить заменённые и удалённые файлы
+MirrorSafeDays	days (0 keeps them indefinitely)	дней (0 — бессрочно)
+MirrorNote	In safe mode CUSTOS moves replaced and deleted files to _custos_deleted. CUSTOS only deletes files it copied to the mirror. If a source folder cannot be read, CUSTOS skips deletions for that run.	В безопасном режиме CUSTOS переносит заменённые и удалённые файлы в папку _custos_deleted. CUSTOS удаляет только файлы, которые сам скопировал в зеркало. Если папку источника не удалось прочитать, в этот раз ничего не удаляется.
 EditorForceFull	Forced full backup	Принудительная полная копия
 ForceEvery	Every	Каждый
 ForceEveryRunsSuffix	runs	-й запуск
@@ -329,11 +329,11 @@ RetentionWormNote	A destination has WORM for {0} days: a backup there is deleted
 RetentionRules	Rules that always apply	Правила, которые действуют всегда
 RetentionRulesText	• The last successful full backup is never deleted.\n• If a run ends with an error, nothing is deleted.\n• The backups are found by looking into the destination itself, so the ones made before a reinstall count too.\n• Retention works with archives and with «A separate folder for each backup». One shared folder and a mirror are updated in place and have nothing to delete.	• Последняя успешная полная копия не удаляется никогда.\n• Если запуск завершился ошибкой, ничего не удаляется.\n• Копии находятся по содержимому назначения, поэтому учитываются и сделанные до переустановки.\n• Хранение работает для архивов и для «Отдельной папки для каждой копии». Общая папка и зеркало обновляются на месте, удалять в них нечего.
 FiltersHeading	Filters	Фильтры
-FiltersNote	They apply to all sources of the task. Masks are separated by semicolons: * stands for any characters, ? for one character.	Действуют на все источники задания. Маски разделяются точкой с запятой: * — любые символы, ? — один символ.
+FiltersNote	Filters apply to all sources. Separate file masks with semicolons in single-line fields. In multiline fields, enter one item per line. A semicolon there is part of the name. * matches any text and ? matches one character.	Фильтры действуют на все источники. В однострочных полях разделяйте маски файлов точкой с запятой. В многострочных полях указывайте по одному значению на строке. Точка с запятой там входит в имя. * заменяет любые символы, ? — один символ.
 FilterInclude	Only files:	Только файлы:
-FilterIncludeHelp	If set, only the files matching these masks are copied, for example *.docx; *.xlsx. Empty: all files.	Если задано, копируются только файлы по этим маскам, например *.docx; *.xlsx. Пусто — все файлы.
+FilterIncludeHelp	Only files matching the masks are copied, for example *.docx or *.xlsx. Leave the field empty to include all files.	Копируются только файлы по этим маскам, например *.docx или *.xlsx. Оставьте поле пустым, чтобы включить все файлы.
 FilterExclude	Skip files:	Пропускать файлы:
-FilterExcludeHelp	The files matching these masks are not copied, for example *.bak; Thumbs.db.	Файлы по этим маскам не копируются, например *.bak; Thumbs.db.
+FilterExcludeHelp	Files matching these masks are skipped, for example *.bak or Thumbs.db.	Файлы по этим маскам пропускаются, например *.bak или Thumbs.db.
 FilterExcludeDirs	Skip folders:	Пропускать папки:
 FilterExcludeDirsHelp	One folder per line; it is skipped with everything inside. A name (Temp, Cache) is skipped everywhere; a path from the source folder (Projects\Old) or a full path only in that place. «Browse…» adds a full path.	По одной папке на строке, она пропускается со всем содержимым. Имя (Temp, Cache) пропускается везде; путь от папки источника (Projects\Old) или полный путь — только в этом месте. «Обзор…» добавляет полный путь.
 FilterExcludeDirsBrowse	Folder not to copy	Папка, которую не нужно копировать

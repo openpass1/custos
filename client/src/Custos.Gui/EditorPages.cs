@@ -29,7 +29,7 @@ internal sealed class BasicPage : EditorPage
     private readonly TextBox _comment = new() { Multiline = true, AcceptsReturn = true, ScrollBars = ScrollBars.Vertical, Height = 64, Dock = DockStyle.Fill };
     private readonly RadioButton _mirrorExact = new() { Text = Strings.MirrorExact, AutoSize = true, Margin = new Padding(0, 2, 0, 2) };
     private readonly RadioButton _mirrorSafe = new() { Text = Strings.MirrorSafe, AutoSize = true, Margin = new Padding(0, 6, 0, 0) };
-    private readonly NumericUpDown _safeDays = new() { Minimum = 1, Maximum = 3650, Value = 30, Width = 70 };
+    private readonly NumericUpDown _safeDays = new() { Minimum = 0, Maximum = RetentionOptions.DaysLimit, Value = 30, Width = 80 };
     private readonly FlowLayoutPanel _mirrorOptions = new() { AutoSize = true, FlowDirection = FlowDirection.TopDown, WrapContents = false, Margin = new Padding(18, 0, 0, 0) };
     private readonly Label _mirrorLocked;
 
@@ -121,7 +121,7 @@ internal sealed class BasicPage : EditorPage
         _enabled.Checked = task.Enabled;
         _mirrorSafe.Checked = task.MirrorMode == MirrorModes.Safe;
         _mirrorExact.Checked = !_mirrorSafe.Checked;
-        _safeDays.Value = Math.Clamp(task.Retention.SafeMirrorDays > 0 ? task.Retention.SafeMirrorDays : 30, 1, 3650);
+        LoadStoredValue(_safeDays, task.Retention.SafeMirrorDays);
         switch (task.BackupType)
         {
             case BackupTypes.Full:
@@ -332,13 +332,24 @@ internal sealed class SourcesPage : EditorPage
         _sources.AddRange(task.Sources);
         _keepTopDir.Checked = task.Layout.KeepTopDir;
         var filters = task.Filters;
-        _exclude.Text = string.Join("; ", filters.Exclude);
+        LoadMasks(_exclude, filters.Exclude);
         _excludeDirs.Text = string.Join(Environment.NewLine, filters.ExcludeDirs);
         _skipHidden.Checked = filters.SkipHidden;
         _skipSystem.Checked = filters.SkipSystem;
         _skipTemp.Checked = filters.SkipTemp;
-        _include.Text = string.Join("; ", filters.Include);
+        LoadMasks(_include, filters.Include);
         Fill();
+    }
+
+    private static void LoadMasks(TextBox field, List<string> masks)
+    {
+        field.Multiline = field.AcceptsReturn = FilterText.NeedsLines(masks);
+        if (field.Multiline)
+        {
+            field.ScrollBars = ScrollBars.Vertical;
+            field.Height = 76;
+        }
+        field.Text = FilterText.Display(masks, field.Multiline);
     }
 
     public override string? SaveTo(TaskDefinition task)
@@ -352,18 +363,14 @@ internal sealed class SourcesPage : EditorPage
         task.Sources = [.. _sources];
         task.Layout.KeepTopDir = _keepTopDir.Checked;
         var filters = task.Filters;
-        filters.Exclude = Masks(_exclude.Text);
-        filters.ExcludeDirs = Masks(_excludeDirs.Text);
+        filters.Exclude = FilterText.Read(_exclude.Text, _exclude.Multiline, filters.Exclude);
+        filters.ExcludeDirs = FilterText.Read(_excludeDirs.Text, true, filters.ExcludeDirs);
         filters.SkipHidden = _skipHidden.Checked;
         filters.SkipSystem = _skipSystem.Checked;
         filters.SkipTemp = _skipTemp.Checked;
-        filters.Include = Masks(_include.Text);
+        filters.Include = FilterText.Read(_include.Text, _include.Multiline, filters.Include);
         return null;
     }
-
-    /// <summary>Masks separated by semicolons or line breaks, without repeats.</summary>
-    internal static List<string> Masks(string text) =>
-        [.. text.Split([';', '\n', '\r'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).Distinct(StringComparer.OrdinalIgnoreCase)];
 
     private void Fill()
     {
@@ -498,8 +505,8 @@ internal sealed class SourcesPage : EditorPage
     /// <summary>Adds a line to "Skip folders" unless it is there already.</summary>
     internal void AddExcludedFolder(string path)
     {
-        var lines = Masks(_excludeDirs.Text);
-        if (lines.Contains(path, StringComparer.OrdinalIgnoreCase))
+        var lines = FilterText.Read(_excludeDirs.Text, multiline: true);
+        if (lines.Contains(path, FilterText.Comparer))
         {
             return;
         }
@@ -1458,13 +1465,13 @@ internal sealed class RetentionPage : EditorPage
 {
     private readonly RadioButton _keepAll = new() { Text = Strings.RetentionNone, AutoSize = true };
     private readonly RadioButton _byCount = new() { Text = Strings.RetentionCount, AutoSize = true, Margin = new Padding(0, 6, 0, 0) };
-    private readonly NumericUpDown _keepFull = new() { Minimum = 1, Maximum = 1000, Value = 12, Width = 70 };
+    private readonly NumericUpDown _keepFull = new() { Minimum = 1, Maximum = RetentionOptions.CountLimit, Value = 12, Width = 70 };
     private readonly RadioButton _byAge = new() { Text = Strings.RetentionAge, AutoSize = true, Margin = new Padding(0, 6, 0, 0) };
-    private readonly NumericUpDown _maxAge = new() { Minimum = 1, Maximum = 3650, Value = 30, Width = 70 };
+    private readonly NumericUpDown _maxAge = new() { Minimum = 1, Maximum = RetentionOptions.DaysLimit, Value = 30, Width = 80 };
     private readonly RadioButton _gfs = new() { Text = Strings.RetentionGfs, AutoSize = true, Margin = new Padding(0, 6, 0, 0) };
-    private readonly NumericUpDown _daily = new() { Minimum = 0, Maximum = 1000, Value = 7, Width = 60 };
-    private readonly NumericUpDown _weekly = new() { Minimum = 0, Maximum = 1000, Value = 4, Width = 60 };
-    private readonly NumericUpDown _monthly = new() { Minimum = 0, Maximum = 1000, Value = 12, Width = 60 };
+    private readonly NumericUpDown _daily = new() { Minimum = 0, Maximum = RetentionOptions.CountLimit, Value = 7, Width = 70 };
+    private readonly NumericUpDown _weekly = new() { Minimum = 0, Maximum = RetentionOptions.CountLimit, Value = 4, Width = 70 };
+    private readonly NumericUpDown _monthly = new() { Minimum = 0, Maximum = RetentionOptions.CountLimit, Value = 12, Width = 70 };
     private readonly FlowLayoutPanel _gfsCounts = new() { AutoSize = true, WrapContents = true, Margin = new Padding(18, 0, 0, 0) };
     private readonly Label _mirrorNote = new() { Text = Strings.RetentionMirrorNote, AutoSize = true, Dock = DockStyle.Fill, ForeColor = Glyphs.WarningText, Margin = new Padding(0, 0, 0, 6), Visible = false };
     private readonly Label _sharedNote = new()
@@ -1525,11 +1532,11 @@ internal sealed class RetentionPage : EditorPage
     public override void LoadFrom(TaskDefinition task)
     {
         var retention = task.Retention;
-        _keepFull.Value = Math.Clamp(retention.KeepFull, 1, 1000);
-        _maxAge.Value = retention.MaxAgeDays > 0 ? Math.Clamp(retention.MaxAgeDays, 1, 3650) : 30;
-        _daily.Value = Math.Clamp(retention.Gfs.Daily, 0, 1000);
-        _weekly.Value = Math.Clamp(retention.Gfs.Weekly, 0, 1000);
-        _monthly.Value = Math.Clamp(retention.Gfs.Monthly, 0, 1000);
+        LoadStoredValue(_keepFull, retention.KeepFull);
+        LoadStoredValue(_maxAge, retention.MaxAgeDays > 0 ? retention.MaxAgeDays : 30);
+        LoadStoredValue(_daily, retention.Gfs.Daily);
+        LoadStoredValue(_weekly, retention.Gfs.Weekly);
+        LoadStoredValue(_monthly, retention.Gfs.Monthly);
         _keepAll.Checked = retention.Mode is not (RetentionModes.Count or RetentionModes.Age or RetentionModes.Gfs);
         _byCount.Checked = retention.Mode == RetentionModes.Count;
         _byAge.Checked = retention.Mode == RetentionModes.Age;

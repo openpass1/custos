@@ -7,7 +7,7 @@ using Custos.Gui;
 
 namespace Custos.Desktop;
 
-/// <summary>The service's monitoring status and the two local administrator operations.</summary>
+/// <summary>The service's monitoring status and local administrator operations.</summary>
 internal sealed class MonitorSettingsSection
 {
     // Example values, never the connection line received from the user.
@@ -19,6 +19,9 @@ internal sealed class MonitorSettingsSection
     private readonly NoteItem _state = new(string.Empty);
     private readonly NoteItem _details = new(string.Empty);
     private readonly NoteItem _administrators = new(Strings.ServerAdminOnly);
+    private readonly NoteItem _permissions = new(string.Empty);
+    private readonly ButtonItem _editPermissions;
+    private readonly CheckItem? _allowRemoteEdit;
     private readonly TextItem _line;
     private readonly ButtonItem _connect;
     private readonly ButtonItem _reset;
@@ -28,15 +31,16 @@ internal sealed class MonitorSettingsSection
     private bool _busy;
     private bool _changingServer;
 
-    public MonitorSettingsSection(FormDialog owner, ServiceMonitor monitor, Action<string?> showError)
+    public MonitorSettingsSection(FormDialog owner, ServiceMonitor monitor, Action<string?> showError, CheckItem? allowRemoteEdit = null)
     {
         _owner = owner;
         _monitor = monitor;
+        _allowRemoteEdit = allowRemoteEdit;
         _showError = showError;
         _line = new TextItem(Strings.ServerLineLabel.TrimEnd(':', ' '))
         {
             Placeholder = Example,
-            Help = Strings.ServerLineHelp,
+            Help = CustosEdition.IsLinux ? DesktopStrings.WorkspaceConnectionHelp : Strings.ServerLineHelp,
             ActionIcon = "content_paste",
             ActionTip = Strings.ServerPasteTip,
             Action = PasteAsync,
@@ -47,6 +51,8 @@ internal sealed class MonitorSettingsSection
         _changeServer = ButtonItem.Of("link", DesktopStrings.MonitorChangeServer, StartChangingServer, ButtonLook.Outlined);
         _cancelChange = ButtonItem.Of(null, Strings.ButtonCancel, EndChangingServer, ButtonLook.Text);
         _editorActions = new RowItem(_connect, _cancelChange);
+        _editPermissions = new ButtonItem("shield", DesktopStrings.WorkspacePermissions,
+            () => ChangeAsync(EditPermissionsAsync), ButtonLook.Outlined) { Failed = failed };
 
         owner.Items.Add(new HeadingItem(Strings.SettingsServer));
         owner.Items.Add(_state);
@@ -56,6 +62,11 @@ internal sealed class MonitorSettingsSection
         owner.Items.Add(_editorActions);
         owner.Items.Add(_reset);
         owner.Items.Add(_administrators);
+        if (CustosEdition.IsLinux)
+        {
+            owner.Items.Add(_permissions);
+            owner.Items.Add(_editPermissions);
+        }
         _monitor.StatusChanged += OnChanged;
         _monitor.SnapshotChanged += OnChanged;
         owner.Closing += (_, args) => args.Cancel |= _busy;
@@ -90,6 +101,21 @@ internal sealed class MonitorSettingsSection
         _cancelChange.IsEnabled = !_busy;
 
         _administrators.IsVisible = _monitor.IsConnected && _monitor.Status.Hello?.IsAdmin == false;
+        if (CustosEdition.IsLinux && !_changingServer && server is not null
+            && _monitor.Status.Hello?.IsAdmin == true && _monitor.Snapshot is { } view)
+        {
+            bool supported = WorkspaceAccess.Supported(server);
+            bool available = view.Settings.AllowRemoteEdit || WorkspaceAccess.HasGrant(server);
+            _editPermissions.IsVisible = true;
+            _editPermissions.IsEnabled = canChange && supported && available;
+            _permissions.Show(!supported ? DesktopStrings.WorkspaceUnsupported
+                : available ? WorkspaceAccess.Summary(server) : DesktopStrings.WorkspaceNeedEdit);
+        }
+        else
+        {
+            _editPermissions.IsVisible = false;
+            _permissions.Show(null);
+        }
         if (server is null)
         {
             _state.Show(Strings.ProblemNoConnection, Tone.Caution);
@@ -252,6 +278,79 @@ internal sealed class MonitorSettingsSection
         else
         {
             _showError(result.Message ?? Strings.ProblemNoAnswer);
+        }
+    }
+
+    private async Task EditPermissionsAsync()
+    {
+        if (!CustosEdition.IsLinux || _monitor.Status.Hello is not { IsAdmin: true } hello
+            || _monitor.Snapshot is not { } initial || !WorkspaceAccess.Supported(initial.Server))
+        {
+            return;
+        }
+        if (_allowRemoteEdit is not null && _allowRemoteEdit.On != initial.Settings.AllowRemoteEdit)
+        {
+            _showError(DesktopStrings.WorkspaceUnsaved);
+            return;
+        }
+        bool SameSession() => _monitor.IsConnected && ReferenceEquals(hello, _monitor.Status.Hello);
+        bool Current() => SameSession() && WorkspaceAccess.Current(initial, _monitor.Snapshot);
+        if (!await _monitor.EnsureUnlockedAsync())
+        {
+            return;
+        }
+        if (!Current())
+        {
+            _showError(DesktopStrings.WorkspaceStale);
+            return;
+        }
+
+        string outcome = DesktopStrings.WorkspaceUnverified;
+        var editor = new WorkspaceAccessDialog(initial, ApplyAsync);
+        if (await editor.ShowAsync(_owner, _monitor))
+        {
+            EndChangingServer();
+            await Dialogs.Show(_owner, outcome);
+        }
+
+        Task<AgentSnapshot> ReadAsync() => _monitor.RequestAsync(PipeProtocol.Methods.Snapshot, EmptyRequest.Instance,
+            IpcJsonContext.Default.EmptyRequest, IpcJsonContext.Default.AgentSnapshot);
+
+        async Task<bool> ApplyAsync(WorkspaceAccessDialog owner, ServerConnectRequest request)
+        {
+            if (!Current())
+            {
+                throw new ServiceUnavailableException(DesktopStrings.WorkspaceStale);
+            }
+            var review = new WorkspaceReviewDialog(request, WorkspaceAccess.HasGrant(initial.Server));
+            if (!await review.ShowAsync(owner) || !await _monitor.EnsureUnlockedAsync())
+            {
+                return false;
+            }
+            if (!Current() || !WorkspaceAccess.Current(initial, await ReadAsync()) || !Current())
+            {
+                throw new ServiceUnavailableException(DesktopStrings.WorkspaceStale);
+            }
+            // A retry after a password prompt could target a different (even older) running service.
+            var result = await _monitor.RequestAsync(PipeProtocol.Methods.ServerConnect, request,
+                IpcJsonContext.Default.ServerConnectRequest, IpcJsonContext.Default.OkResult, retryAfterUnlock: false);
+            if (!result.Ok)
+            {
+                throw new ServiceUnavailableException(result.Message ?? Strings.ProblemNoAnswer);
+            }
+            try
+            {
+                var server = (await ReadAsync()).Server;
+                if (SameSession() && WorkspaceAccess.Applied(request, server))
+                {
+                    outcome = server.WorkspaceMode == "off" ? DesktopStrings.WorkspaceRevoked : DesktopStrings.WorkspaceSaved;
+                }
+            }
+            catch (Exception ex) when (ex is ServiceUnavailableException or InvalidDataException)
+            {
+                // The service already accepted the change. Do not silently repeat it.
+            }
+            return true;
         }
     }
 

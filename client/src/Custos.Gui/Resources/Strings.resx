@@ -630,13 +630,13 @@ See the Windows «Application» event log, source CUSTOS.</value>
     <value>Exact: files deleted in the sources are deleted from the mirror too</value>
   </data>
   <data name="MirrorSafe" xml:space="preserve">
-    <value>Safe: replaced and deleted files are moved to the folder _custos_deleted and kept for</value>
+    <value>Safe. Keep replaced and deleted files for</value>
   </data>
   <data name="MirrorSafeDays" xml:space="preserve">
-    <value>days</value>
+    <value>days (0 keeps them indefinitely)</value>
   </data>
   <data name="MirrorNote" xml:space="preserve">
-    <value>Only files CUSTOS put into the mirror are ever deleted; other files in that folder stay. If a folder of the sources cannot be read, nothing is deleted that time.</value>
+    <value>In safe mode CUSTOS moves replaced and deleted files to _custos_deleted. CUSTOS only deletes files it copied to the mirror. If a source folder cannot be read, CUSTOS skips deletions for that run.</value>
   </data>
   <data name="EditorForceFull" xml:space="preserve">
     <value>Forced full backup</value>
@@ -985,19 +985,19 @@ Off: the files go straight into the destination folder and are updated there at 
     <value>Filters</value>
   </data>
   <data name="FiltersNote" xml:space="preserve">
-    <value>They apply to all sources of the task. Masks are separated by semicolons: * stands for any characters, ? for one character.</value>
+    <value>Filters apply to all sources. Separate file masks with semicolons in single-line fields. In multiline fields, enter one item per line. A semicolon there is part of the name. * matches any text and ? matches one character.</value>
   </data>
   <data name="FilterInclude" xml:space="preserve">
     <value>Only files:</value>
   </data>
   <data name="FilterIncludeHelp" xml:space="preserve">
-    <value>If set, only the files matching these masks are copied, for example *.docx; *.xlsx. Empty: all files.</value>
+    <value>Only files matching the masks are copied, for example *.docx or *.xlsx. Leave the field empty to include all files.</value>
   </data>
   <data name="FilterExclude" xml:space="preserve">
     <value>Skip files:</value>
   </data>
   <data name="FilterExcludeHelp" xml:space="preserve">
-    <value>The files matching these masks are not copied, for example *.bak; Thumbs.db.</value>
+    <value>Files matching these masks are skipped, for example *.bak or Thumbs.db.</value>
   </data>
   <data name="FilterExcludeDirs" xml:space="preserve">
     <value>Skip folders:</value>

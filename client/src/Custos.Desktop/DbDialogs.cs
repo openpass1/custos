@@ -5,7 +5,12 @@ using Custos.Core.Ipc;
 using Custos.Core.Model;
 using Custos.Gui;
 
+#if CUSTOS_MAC
+using Custos.Desktop;
+namespace Custos.Mac.Gui;
+#else
 namespace Custos.Desktop;
+#endif
 
 /// <summary>
 /// Adds or changes one database server of a task (section 6.2): its kind, the folder of its programs, where it
@@ -52,6 +57,9 @@ internal sealed class DbServerDialog : FormDialog
     {
         _context = context;
         _original = server;
+#if CUSTOS_MAC
+        Closed += (_, _) => _password.Load(string.Empty);
+#endif
         _file = new TextItem(DesktopStrings.DbFile)
         {
             ActionIcon = "folder_open",
@@ -123,7 +131,11 @@ internal sealed class DbServerDialog : FormDialog
         _file.Label = sqlite ? DesktopStrings.DbFile : DesktopStrings.DbFirebirdPath;
         _service.IsVisible = _directoryObject.IsVisible = oracle;
         _backupFolder.IsVisible = _folderNote.IsVisible = oracle || Engine == DbEngines.SqlServer;
+#if CUSTOS_MAC
+        _host.Help = null;
+#else
         _host.Help = DbEngines.IsSqlDump(Engine) ? Strings.DbHostHelp : null;
+#endif
         _help.Text = Engine switch
         {
             DbEngines.Sqlite => DesktopStrings.DbSqliteHelp,
@@ -131,7 +143,11 @@ internal sealed class DbServerDialog : FormDialog
             DbEngines.Oracle => DesktopStrings.DbOracleHelp,
             DbEngines.Firebird => DesktopStrings.DbFirebirdHelp,
             DbEngines.MongoDb => DesktopStrings.DbMongoHelp,
+#if CUSTOS_MAC
+            _ => MacStrings.DbBinDirHelp,
+#else
             _ => CustosEdition.IsLinux ? DesktopStrings.LinuxDbBinDirHelp : Strings.DbBinDirHelp,
+#endif
         };
         _test.Text = sqlite ? DesktopStrings.DbTestFile : Strings.ButtonTestConnection;
         _scope.IsVisible = _listNote.IsVisible = !single;
@@ -184,23 +200,46 @@ internal sealed class DbServerDialog : FormDialog
     private bool UsesLocalLogin => DbEngines.IsSqlDump(Engine) && CustosEdition.IsLinux && Credential is null && Password is null
         && _user.Value == DefaultUser(Engine) && _host.Value is "localhost" or "127.0.0.1" or "::1" or "[::1]";
 
-    protected override async Task<bool> OkAsync()
+    protected override Task<bool> OkAsync()
     {
         if (Check() is { } problem)
         {
             ShowError(problem);
-            return false;
+            return Task.FromResult(false);
         }
 
         string? password = Password;
         var server = Build();
-        if (WithoutAccount || UsesLocalLogin || Credential is { } existing && _user.Value == existing.User
+        if (WithoutAccount || UsesLocalLogin || Credential is { } existing && _user.Text.Trim() == existing.User
             && (password is null || password.Length == 0 && !existing.HasSecret))
         {
             Server = server;
-            return true;
+            return Task.FromResult(true);
         }
 
+        return SaveAccountAsync(server, password);
+    }
+
+#if CUSTOS_MAC
+    private Task<bool> SaveAccountAsync(TaskDatabaseServer server, string? password)
+    {
+        if (!_context.CanManageDatabaseAccounts)
+        {
+            ShowError(MacStrings.DbAdmin);
+            return Task.FromResult(false);
+        }
+        if (password is null)
+        {
+            _password.Error = Strings.ErrorPasswordRequired;
+            return Task.FromResult(false);
+        }
+        server.CredentialId = _context.DatabaseAccounts.Stage(_user.Text.Trim(), password);
+        Server = server;
+        return Task.FromResult(true);
+    }
+#else
+    private async Task<bool> SaveAccountAsync(TaskDatabaseServer server, string? password)
+    {
         if (Credential is null && password is null)
         {
             _password.Error = Strings.ErrorPasswordRequired;
@@ -222,6 +261,7 @@ internal sealed class DbServerDialog : FormDialog
         _password.Load(string.Empty);
         return true;
     }
+#endif
 
     /// <summary>Shows what the test found; the databases of the server join the list (also used by the pictures).</summary>
     internal void ShowTest(DbTestResult result)
@@ -268,13 +308,23 @@ internal sealed class DbServerDialog : FormDialog
         }
 
         return _binDir.Value.Length == 0 ? Strings.ErrorDbBinDirRequired
+#if CUSTOS_MAC
+            : SourcesPage.PathProblem(_binDir.Value, network: false) is { } invalidPath ? invalidPath
+            : _host.Text.Trim().Any(c => char.IsWhiteSpace(c) || char.IsControl(c)) ? Strings.ErrorDbHostRequired
+#else
             : !(CustosEdition.IsLinux ? LinuxEditorPaths.IsLocal(_binDir.Value) : PathVariables.LooksAbsolute(_binDir.Value))
                 ? Strings.Format(CustosEdition.IsLinux ? DesktopStrings.LinuxErrorLocalPath : Strings.ErrorPathNotAbsolute, _binDir.Value)
+#endif
             : string.IsNullOrWhiteSpace(_host.Text) ? Strings.ErrorDbHostRequired
             : !_port.IsValid ? _port.Range()
             : !WithoutAccount && string.IsNullOrWhiteSpace(_user.Text) ? Strings.ErrorUserRequired
+#if CUSTOS_MAC
+            : !WithoutAccount && Password is null && (Credential is not { HasSecret: true } previous || _user.Text.Trim() != previous.User)
+                ? Strings.ErrorPasswordRequired
+#else
             : !WithoutAccount && DbEngines.IsBinary(Engine) && Credential is not { HasSecret: true } && string.IsNullOrEmpty(Password)
                 ? Strings.ErrorPasswordRequired
+#endif
             : !testing && !DbEngines.IsSingleDatabase(Engine) && _only.On && !_databases.Items.Any(i => i.On)
                 ? Engine == DbEngines.Oracle ? DesktopStrings.DbSelectSchema : Strings.ErrorDbNothingChosen
             : null;
@@ -367,7 +417,11 @@ internal sealed class DbServerDialog : FormDialog
         string note = DbEngines.IsSqlDump(Engine) ? Strings.DbAccountNote : string.Empty;
         if (Credential is { HasSecret: true })
         {
+#if CUSTOS_MAC
+            note = (note + " " + MacStrings.DbKeepPassword).Trim();
+#else
             note = (note + " " + Strings.DbKeepPasswordNote).Trim();
+#endif
         }
 
         _accountNote.Show(WithoutAccount ? null : note);
@@ -401,7 +455,7 @@ internal sealed class DbServerDialog : FormDialog
     private async Task FindAsync()
     {
         var dialog = new DbFindDialog(_context.Monitor);
-        if (!await dialog.ShowAsync(this) || dialog.Selected is not { } found)
+        if (!await dialog.ShowAsync(this, _context.Monitor) || dialog.Selected is not { } found)
         {
             return;
         }
@@ -431,7 +485,11 @@ internal sealed class DbServerDialog : FormDialog
         var account = WithoutAccount || UsesLocalLogin ? null : new CredentialInput
         {
             Credential = new Credential { Id = Credential?.Id ?? TaskDefinition.NewId(), Kind = CredentialKinds.Db, User = _user.Text.Trim() },
+#if CUSTOS_MAC
+            Password = Password ?? _context.DatabaseAccounts.Find(Credential?.Id)?.Password,
+#else
             Password = Password,
+#endif
         };
         _testResult.Show(Strings.TestRunning, Tone.Plain);
         try

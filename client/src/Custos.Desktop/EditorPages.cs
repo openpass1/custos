@@ -97,7 +97,7 @@ internal sealed class BasicPage : EditorPage
     private readonly RadioGroup _mirrorModes = new();
     private readonly RadioItem _mirrorExact;
     private readonly RadioItem _mirrorSafe;
-    private readonly NumberItem _safeDays = new(null, 30, 1, 3650, 80) { Compact = true };
+    private readonly NumberItem _safeDays = new(null, 30, 0, RetentionOptions.DaysLimit, 90) { Compact = true };
     private readonly RowItem _mirrorSafeRow;
     private readonly NoteItem _mirrorNote;
     private readonly HeadingItem _forceHeading;
@@ -193,7 +193,7 @@ internal sealed class BasicPage : EditorPage
         _name.Load(task.Name);
         _enabled.On = task.Enabled;
         (task.MirrorMode == MirrorModes.Safe ? _mirrorSafe : _mirrorExact).Load();
-        _safeDays.Value = task.Retention.SafeMirrorDays > 0 ? task.Retention.SafeMirrorDays : 30;
+        _safeDays.LoadStoredValue(task.Retention.SafeMirrorDays);
         (task.BackupType switch
         {
             BackupTypes.Full => _full,
@@ -381,12 +381,14 @@ internal sealed class SourcesPage : EditorPage
         _sources.AddRange(task.Sources);
         _keepTopDir.On = task.Layout.KeepTopDir;
         var filters = task.Filters;
-        _exclude.Load(string.Join("; ", filters.Exclude));
+        _exclude.Multiline = FilterText.NeedsLines(filters.Exclude);
+        _exclude.Load(FilterText.Display(filters.Exclude, _exclude.Multiline));
         _excludeDirs.Load(string.Join(Environment.NewLine, filters.ExcludeDirs));
         _skipHidden.Load(filters.SkipHidden);
         _skipSystem.Load(filters.SkipSystem);
         _skipTemp.Load(filters.SkipTemp);
-        _include.Load(string.Join("; ", filters.Include));
+        _include.Multiline = FilterText.NeedsLines(filters.Include);
+        _include.Load(FilterText.Display(filters.Include, _include.Multiline));
         Fill();
     }
 
@@ -408,35 +410,21 @@ internal sealed class SourcesPage : EditorPage
         }
         task.Layout.KeepTopDir = _keepTopDir.On;
         var filters = task.Filters;
-        if (!string.Equals(_exclude.Text, string.Join("; ", filters.Exclude), StringComparison.Ordinal))
-        {
-            filters.Exclude = Masks(_exclude.Text);
-        }
-
-        if (!string.Equals(_excludeDirs.Text, string.Join(Environment.NewLine, filters.ExcludeDirs), StringComparison.Ordinal))
-        {
-            filters.ExcludeDirs = Masks(_excludeDirs.Text);
-        }
+        filters.Exclude = FilterText.Read(_exclude.Text, _exclude.Multiline, filters.Exclude);
+        filters.ExcludeDirs = FilterText.Read(_excludeDirs.Text, true, filters.ExcludeDirs);
         filters.SkipHidden = _skipHidden.On;
         filters.SkipSystem = _skipSystem.On;
         filters.SkipTemp = _skipTemp.On;
-        if (!string.Equals(_include.Text, string.Join("; ", filters.Include), StringComparison.Ordinal))
-        {
-            filters.Include = Masks(_include.Text);
-        }
+        filters.Include = FilterText.Read(_include.Text, _include.Multiline, filters.Include);
 
         return null;
     }
 
-    /// <summary>Masks separated by semicolons or line breaks, without repeats.</summary>
-    internal static List<string> Masks(string text) =>
-        [.. text.Split([';', '\n', '\r'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).Distinct(StringComparer.OrdinalIgnoreCase)];
-
     /// <summary>Adds a line to «Пропускать папки» unless it is there already.</summary>
     internal void AddExcludedFolder(string path)
     {
-        var lines = Masks(_excludeDirs.Text);
-        if (!lines.Contains(path, StringComparer.OrdinalIgnoreCase))
+        var lines = FilterText.Read(_excludeDirs.Text, multiline: true);
+        if (!lines.Contains(path, FilterText.Comparer))
         {
             lines.Add(path);
             _excludeDirs.Text = string.Join(Environment.NewLine, lines);
@@ -1495,13 +1483,13 @@ internal sealed class RetentionPage : EditorPage
     private readonly RadioGroup _modes = new();
     private readonly RadioItem _keepAll;
     private readonly RadioItem _byCount;
-    private readonly NumberItem _keepFull = new(null, 12, 1, 1000, 80) { Compact = true };
+    private readonly NumberItem _keepFull = new(null, 12, 1, RetentionOptions.CountLimit, 80) { Compact = true };
     private readonly RadioItem _byAge;
-    private readonly NumberItem _maxAge = new(null, 30, 1, 3650, 80) { Compact = true };
+    private readonly NumberItem _maxAge = new(null, 30, 1, RetentionOptions.DaysLimit, 90) { Compact = true };
     private readonly RadioItem _gfs;
-    private readonly NumberItem _daily = new(null, 7, 0, 1000, 72) { Compact = true };
-    private readonly NumberItem _weekly = new(null, 4, 0, 1000, 72) { Compact = true };
-    private readonly NumberItem _monthly = new(null, 12, 0, 1000, 72) { Compact = true };
+    private readonly NumberItem _daily = new(null, 7, 0, RetentionOptions.CountLimit, 80) { Compact = true };
+    private readonly NumberItem _weekly = new(null, 4, 0, RetentionOptions.CountLimit, 80) { Compact = true };
+    private readonly NumberItem _monthly = new(null, 12, 0, RetentionOptions.CountLimit, 80) { Compact = true };
     private readonly RowItem _gfsCounts;
     private readonly NoteItem _noFullWarning;
     private readonly NoteItem _wormNote;
@@ -1542,11 +1530,11 @@ internal sealed class RetentionPage : EditorPage
     public override void LoadFrom(TaskDefinition task)
     {
         var retention = task.Retention;
-        _keepFull.Value = retention.KeepFull;
-        _maxAge.Value = retention.MaxAgeDays > 0 ? retention.MaxAgeDays : 30;
-        _daily.Value = retention.Gfs.Daily;
-        _weekly.Value = retention.Gfs.Weekly;
-        _monthly.Value = retention.Gfs.Monthly;
+        _keepFull.LoadStoredValue(retention.KeepFull);
+        _maxAge.LoadStoredValue(retention.MaxAgeDays > 0 ? retention.MaxAgeDays : 30);
+        _daily.LoadStoredValue(retention.Gfs.Daily);
+        _weekly.LoadStoredValue(retention.Gfs.Weekly);
+        _monthly.LoadStoredValue(retention.Gfs.Monthly);
         (retention.Mode switch
         {
             RetentionModes.Count => _byCount,

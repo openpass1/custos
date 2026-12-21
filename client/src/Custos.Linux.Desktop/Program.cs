@@ -6,6 +6,7 @@ using Avalonia.Platform;
 using Custos.Core;
 using Custos.Desktop;
 using Custos.Gui;
+using Custos.Service.Platform;
 
 namespace Custos.Linux.Desktop;
 
@@ -86,6 +87,8 @@ internal static partial class Program
         }
 
         public override string ThemeAuto => DesktopStrings.LinuxThemeAuto;
+
+        public override Stream OpenProfile(string path) => Native.OpenProfile(path);
 
         public override IReadOnlyList<string> ServiceNames() => _unitNames.IsCompletedSuccessfully ? _unitNames.Result : [];
 

@@ -216,11 +216,17 @@ If "Needs attention" shows a red message about cron, wait a minute and reload th
 
 The first account created during installation owns the panel. On upgrade, this is the active account with ID 1. If this account is disabled or missing, ownership is left unassigned. To transfer or recover ownership, run `php bin/workspace-owner.php LOGIN` in the panel's `server` folder as the site user. Specify the exact login of an existing active user. Sign in again after upgrading.
 
-1. Configure HTTPS on the panel and in `config.php`. If you use a reverse proxy, list its address in `trusted_proxies`. Verify the panel key fingerprint and allow remote task editing on the executor.
-2. Open **Connect → Linux**. Explicitly allow local directories when installing or connecting the executor, for example `--workspace-root /srv/backup`. You may specify up to eight disjoint directories. Add `--workspace-helper` to pull backups from other Linux servers over SSH. The panel cannot extend these local permissions.
+1. Configure HTTPS on the panel and in `config.php`. If you use a reverse proxy, list its address in `trusted_proxies`. Verify the panel key fingerprint.
+2. A local administrator enables remote task editing and chooses the folders the panel can access on this machine. The panel cannot extend these local permissions.
+   - Under **Connect → Desktop client**, copy the connection string with the HTTPS address, registration code and fingerprint. In [Linux Desktop](../client/README.md#control-panel-permissions), open **Settings → All settings… → Control Panel**. Enable **Allow the server to change tasks** and save the settings. In the same section, select **Control Panel permissions**, paste the string, enter the full set of permissions and confirm the change.
+   - For a headless server, open **Connect → Headless Linux server**. Specify up to eight non-overlapping folders when installing or connecting the agent, for example `--workspace-root /srv/backup`. Add `--workspace-helper` to pull backups from other Linux servers over SSH.
 3. Approve the machine, wait for the settings and open **Machines → machine → Folders and connections**. Request the folder list and check write access to your chosen destination. Results refresh automatically. Each user sees their own requests. If disconnected, wait for a response with the same operation ID. If delivery has already occurred and the request expires, verify the state on the executor before retrying.
 4. The owner delegates permissions under **Access to this machine**. Creating a Helper task requires connections and destination checks. Scheduling and approving changes additionally require permission to run tasks. Approval authorises one manual run. Administrative password resets and account deactivation revoke the user's permissions.
-5. Ordinary commands and settings on managed machines are owner-only. This also applies to modifying shared packages, accessing registration codes and panel settings. To restore ordinary management, reconnect the executor to the same panel using `--workspace-off`. After receiving a fresh acknowledgement from the agent, the owner selects **Restore ordinary management** and confirms with their password. Missing heartbeats and disabling remote edits do not restore other users' access.
+5. Ordinary commands and settings on managed machines are owner-only. This also applies to modifying shared packages, accessing registration codes and panel settings.
+
+**Revoke access.** In Linux Desktop, open **Control Panel permissions**, paste the same panel's connection string, select **Revoke all permissions** and confirm. To revoke access from the terminal, reconnect to the same panel using `--workspace-off`. Revocation takes effect immediately on the machine even with remote task editing off.
+
+**Return to ordinary management.** The service reports revocation to the panel only when remote editing is enabled. If **Allow the server to change tasks** is off, turn it on, save the settings and wait for the service to report. This does not restore previous permissions. Once the panel receives confirmation, the owner selects **Restore ordinary management** and enters their password. Missing heartbeats and disabling remote edits do not restore other users' access.
 
 ## Part 7. Check the work with an agent (fake agent)
 
@@ -448,6 +454,13 @@ separately under **For deployment**.
 **On Windows.** Run the new CUSTOS Control Panel installer as an administrator. Setup keeps the database, settings, server keys and machine registrations. [Upgrade on Windows](https://github.com/openpass1/custos/blob/main/packaging/windows-monitor/README.md)
 
 **In a browser.** The panel checks GitHub for new CUSTOS releases once a day. The bell notifies you when a new version is available.
+
+If the host name could not be resolved, check DNS and access to `api.github.com` on the panel server.
+After a temporary network failure, the panel retries after 5 minutes, then 30 minutes and then 2 hours.
+Each interval starts at the last attempt. The scheduler checks on its first pass after the displayed time.
+After success or the final retry, the panel resumes daily checks.
+CUSTOS and 7-Zip have separate schedules. Turning off daily checks still lets you use **Check now**.
+Retries never start an installation or remove saved packages.
 
 1. Open Management → Updates. The **Control Panel** section shows the installed and available versions. In 1.x this section is called **Monitoring site**. "What is new" opens the release page.
 2. Press **Update the control panel to X.Y.Z** and confirm.

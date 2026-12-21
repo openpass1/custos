@@ -335,11 +335,21 @@ custos paths &lt;имя или ID задания&gt; --shorten on|off
   <data name="CliWorkspaceNotApplied" xml:space="preserve">
     <value>Служба не подтвердила запрошенное разрешение. Проверьте версию службы и подключение к панели.</value>
   </data>
+  <data name="WorkspaceChanged" xml:space="preserve">
+    <value>Подключение, разрешения или настройки изменились. Откройте разрешения Панели заново и проверьте новые параметры.</value>
+  </data>
   <data name="CliWorkspaceInvalid" xml:space="preserve">
     <value>Проверьте HTTPS, отпечаток панели, разрешение на изменение заданий и наличие локальных папок с владельцем root, без символических ссылок и права записи для других пользователей.</value>
   </data>
   <data name="CliConnectPending" xml:space="preserve">
     <value>Подтвердите компьютер в разделе «Машины» панели управления, чтобы он получил задания.</value>
+  </data>
+  <data name="CliDisconnectHelp" xml:space="preserve">
+    <value>sudo custos disconnect
+Отключить этот компьютер от Панели управления. Команда не принимает аргументов.</value>
+  </data>
+  <data name="CliPanelChanged" xml:space="preserve">
+    <value>Пока вы вводили пароль, изменились подключение к Панели или настройки. Проверьте подключение командой custos status и повторите попытку.</value>
   </data>
   <data name="CliDisconnected" xml:space="preserve">
     <value>Компьютер отключён от панели управления.</value>
@@ -387,11 +397,15 @@ custos paths &lt;имя или ID задания&gt; --shorten on|off
         (--to ПАПКА | --original) [--dumps-to ПАПКА] [--existing skip|overwrite-older|overwrite]
         [--account ID] [--password-stdin]
   custos restore status
-  custos restore stop
+  custos restore stop [--job ID]
 
 'list' показывает ID для --set. Указывайте полные пути к папкам. --account задаёт сохранённую учётную запись для сетевой папки --from.
---password-stdin читает одну строку из перенаправленного ввода. По умолчанию используется пароль задания.
+--password-stdin читает пароль архива. Для разблокировки программы нужен терминал.
+Передайте в --job ID из 'start' или 'status'. Без --job команда 'stop' остановит текущее восстановление.
 'start' ждёт завершения. Ctrl+C запрашивает остановку. Коды завершения: 0 успех, 1 предупреждение или ошибка, 130 отмена.</value>
+  </data>
+  <data name="CliRestoreJobId" xml:space="preserve">
+    <value>ID восстановления — {0}</value>
   </data>
   <data name="CliRestorePasswordInput" xml:space="preserve">
     <value>при --password-stdin передайте одну строку с паролем архива через перенаправление ввода</value>
@@ -1145,7 +1159,8 @@ WordPress и Dovecot · Служба использует сохранённые
     <value>Проверки и запуск из панели управления отключены.</value>
   </data>
   <data name="AppTaskRisk" xml:space="preserve">
-    <value>Полная выгрузка базы, настройки и права доступа могут содержать секреты. Защитите каждое назначение. Полные копии записываются обычными файлами без шифрования, снимков и автоматического удаления старых копий. После восстановления проверьте пути и создайте символьные ссылки вручную.</value>
+    <value>Выгрузка SQL и файлы могут отражать состояние приложения в разные моменты. Полная выгрузка базы, настройки, роли и права СУБД могут содержать секреты. Ограничьте доступ к каждой папке назначения.
+Полные копии записываются обычными файлами без шифрования, снимков и автоматического удаления старых копий. После восстановления проверьте пути и создайте символьные ссылки вручную.</value>
   </data>
   <data name="AppTaskAccept" xml:space="preserve">
     <value>Чтобы сохранить план, повторите ту же команду, добавив параметр ниже.</value>

@@ -1,7 +1,11 @@
+using System.Globalization;
 using System.Text;
 using Avalonia.Controls;
 using Custos.Core.Backup;
 using Custos.Core.Ipc;
+using Custos.Core.Model;
+using Custos.Core.Scheduling;
+using Custos.Core.Text;
 using Custos.Gui;
 using static Custos.Desktop.SnapshotWorkspace;
 
@@ -14,6 +18,7 @@ internal sealed partial class ApplicationWizardDialog : FormDialog
     private readonly string? _taskId;
     private readonly Func<ApplicationWizardRequest, Task<ApplicationWizardResult>> _send;
     private readonly Func<ApplicationWizardTemplate, string?>? _describeSchedule;
+    private readonly bool _presetSchedules;
     private readonly Button _back;
     private readonly TextItem _roots;
     private readonly NoteItem _issue = new(string.Empty, Tone.Error);
@@ -22,12 +27,13 @@ internal sealed partial class ApplicationWizardDialog : FormDialog
 
     internal ApplicationWizardDialog(string? taskId, Func<ApplicationWizardRequest, Task<ApplicationWizardResult>> send,
         Func<ApplicationWizardTemplate, string?>? describeSchedule = null, EditorContext? presetContext = null,
-        Func<ApplicationPresetRequest, Task<ApplicationPresetResult>>? addPreset = null)
+        Func<ApplicationPresetRequest, Task<ApplicationPresetResult>>? addPreset = null, bool presetSchedules = false)
         : base(DesktopStrings.ApplicationTitle, 700, sizable: true)
     {
         _taskId = taskId;
         _send = send;
         _describeSchedule = describeSchedule;
+        _presetSchedules = presetSchedules;
         _presetContext = presetContext;
         _addPreset = addPreset;
         _back = AddButton(DesktopStrings.ApplicationBack, () =>
@@ -155,7 +161,10 @@ internal sealed partial class ApplicationWizardDialog : FormDialog
             return false;
         }
         _roots.Error = null;
-        var result = await SendAsync(new ApplicationWizardRequest { Action = "discover", Roots = roots });
+        var result = await SendAsync(new ApplicationWizardRequest
+        {
+            Action = "discover", Roots = roots, IncludePresetSchedules = _presetSchedules ? true : null,
+        });
         if (result is not { Ok: true, Discovery: { } discovery })
         {
             Problem(result.Code);
@@ -198,7 +207,28 @@ internal sealed partial class ApplicationWizardDialog : FormDialog
             [DesktopStrings.ApplicationChooseTemplate, .. templates.Select(t => Literal(t.Name))], width: double.NaN);
         var fixedTemplate = new InfoItem("description", DesktopStrings.ApplicationTemplate);
         var name = new TextItem(Strings.EditorName);
+        var schedule = new SegmentsItem(Strings.PageSchedule, [Strings.ScheduleManual, Strings.ScheduleDaily], 0);
+        var time = new TextItem(Strings.ScheduleTimes.TrimEnd(':'), width: 140) { Placeholder = "02:00" };
+        var dailyHint = new NoteItem(DesktopStrings.ApplicationDailyHint);
         ApplicationWizardTask? Existing() => allowNew && action.Selected == 0 ? null : tasks[action.Selected - (allowNew ? 1 : 0)];
+        ApplicationWizardTemplate? Basis(ApplicationWizardTask? task) => task is null
+            ? templates.ElementAtOrDefault(template.Selected - 1) : templates.FirstOrDefault(t => t.Id == task.TemplateId);
+        void ShowTime()
+        {
+            time.IsVisible = dailyHint.IsVisible = schedule.IsVisible && schedule.Selected == 1;
+            time.Error = null;
+        }
+        void LoadSchedule()
+        {
+            var task = Existing();
+            schedule.IsVisible = _presetSchedules && Basis(task)?.CanSchedulePreset == true
+                && ApplicationPolicy.AllowsRemoteProfile(task?.Kind ?? sites[site.Selected].Kind)
+                && (task is null || task.PresetSchedule is not null);
+            string? slot = task?.PresetSchedule;
+            time.Text = slot is null or ScheduleTypes.Manual ? "" : slot;
+            schedule.Load(time.Text.Length == 0 ? 0 : 1);
+            ShowTime();
+        }
         void Refresh()
         {
             var task = Existing();
@@ -218,14 +248,26 @@ internal sealed partial class ApplicationWizardDialog : FormDialog
             fixedTemplate.IsVisible = task is not null;
             fixedTemplate.Detail = task is not null && templates.FirstOrDefault(t => t.Id == task.TemplateId) is { } basis
                 ? Literal(basis.Name) : null;
+            LoadSchedule();
         }
+        schedule.OnChange = ShowTime;
+        template.OnChange = LoadSchedule;
         action.OnChange = Refresh;
         site.OnChange = Refresh;
         Refresh();
-        void ShowChoice() => Page(DesktopStrings.ApplicationSelect, DesktopStrings.ApplicationPreview, PlanAsync, Search,
-            new NoteItem(Strings.Format(DesktopStrings.ApplicationSearched, string.Join(", ", discovery.Roots.Select(Literal)))),
-            new NoteItem(DesktopStrings.ApplicationPartial, Tone.Caution) { IsVisible = discovery.Partial },
-            action, site, selected, warning, template, fixedTemplate, name, new NoteItem(DesktopStrings.ApplicationTemplateHint));
+        void ShowChoice()
+        {
+            Page(DesktopStrings.ApplicationSelect, DesktopStrings.ApplicationPreview, PlanAsync, Search,
+                new NoteItem(Strings.Format(DesktopStrings.ApplicationSearched, string.Join(", ", discovery.Roots.Select(Literal)))),
+                new NoteItem(DesktopStrings.ApplicationPartial, Tone.Caution) { IsVisible = discovery.Partial },
+                action, site, selected, warning, template, fixedTemplate, name, new NoteItem(DesktopStrings.ApplicationTemplateHint));
+            if (_presetSchedules)
+            {
+                Items.Add(schedule);
+                Items.Add(time);
+                Items.Add(dailyHint);
+            }
+        }
         ShowChoice();
 
         async Task<bool> PlanAsync()
@@ -234,7 +276,7 @@ internal sealed partial class ApplicationWizardDialog : FormDialog
             name.Error = title.Length == 0 ? Strings.ErrorNameRequired
                 : title.Any(char.IsControl) || Encoding.UTF8.GetByteCount(title) > 160 ? DesktopStrings.ApplicationInvalidName : null;
             var task = Existing();
-            var basis = task is null ? templates.ElementAtOrDefault(template.Selected - 1) : templates.FirstOrDefault(t => t.Id == task.TemplateId);
+            var basis = Basis(task);
             template.Error = basis is null ? DesktopStrings.ApplicationChooseTemplate : null;
             if (task is not null && basis is null)
             {
@@ -244,13 +286,26 @@ internal sealed partial class ApplicationWizardDialog : FormDialog
             {
                 return false;
             }
+            string? selectedSchedule = schedule.IsVisible ? ScheduleTypes.Manual : null;
+            if (time.IsVisible)
+            {
+                if (ScheduleCalculator.ParseTime(time.Text) is not { } slot)
+                {
+                    time.Error = Strings.Format(Strings.ErrorBadTime, time.Text);
+                    return false;
+                }
+                selectedSchedule = slot.ToString(@"hh\:mm", CultureInfo.InvariantCulture);
+            }
             var request = new ApplicationWizardRequest
             {
                 Action = "plan", Name = title, Kind = task?.Kind ?? sites[site.Selected].Kind, Root = task?.Root ?? sites[site.Selected].Root,
                 TemplateId = basis.Id, TemplateRevision = basis.Revision, ReplaceId = task?.Id, ReplaceRevision = task?.Revision,
+                PresetSchedule = selectedSchedule,
             };
             var result = await SendAsync(request);
-            if (result is { Ok: true, Plan: { } plan } && plan.Name == title && plan.Kind == request.Kind && plan.Root == request.Root)
+            if (result is { Ok: true, Plan: { } plan } && plan.Name == title && plan.Kind == request.Kind && plan.Root == request.Root
+                && plan.PresetSchedule == selectedSchedule && (selectedSchedule is null || !plan.Manual && plan.Enabled
+                    && plan.Schedule == (selectedSchedule == ScheduleTypes.Manual ? "manual" : "scheduled")))
             {
                 Review(plan, basis, task, ShowChoice);
             }
@@ -272,6 +327,8 @@ internal sealed partial class ApplicationWizardDialog : FormDialog
             : plan.Name == previous.Name ? Strings.Format(DesktopStrings.ApplicationReplace, Literal(previous.Name))
             : Strings.Format(DesktopStrings.ApplicationRename, Literal(previous.Name), Literal(plan.Name));
         string schedule = plan.Manual ? DesktopStrings.ApplicationManual
+            : plan.PresetSchedule is { } time && time != ScheduleTypes.Manual
+                ? TaskDescriber.ScheduleWithCatchUp(new() { Type = ScheduleTypes.Daily, Times = [time], CatchUp = false })
             : plan.Schedule == "scheduled" ? _describeSchedule?.Invoke(basis) ?? DesktopStrings.ApplicationScheduled : Strings.ScheduleManual;
         List<FormItem> items =
         [
@@ -325,6 +382,10 @@ internal sealed partial class ApplicationWizardDialog : FormDialog
             return;
         }
 
+        if (plan.Kind != "carbonio")
+        {
+            items.Add(new NoteItem(DesktopStrings.ApplicationLogicalWarning, Tone.Warning));
+        }
         var consent = new CheckItem(DesktopStrings.ApplicationConsent);
         items.Add(consent);
         Page(DesktopStrings.ApplicationCheck, previous is null ? DesktopStrings.ApplicationSave : DesktopStrings.ApplicationUpdate,

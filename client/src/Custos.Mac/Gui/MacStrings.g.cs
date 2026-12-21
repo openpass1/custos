@@ -8,6 +8,9 @@ static partial class MacStrings
     /// <summary>Tasks</summary>
     public static string Tasks => Get(nameof(Tasks));
 
+    /// <summary>No folder was selected for database dumps. CUSTOS will skip the databases.</summary>
+    public static string RestoreSkipDumps => Get(nameof(RestoreSkipDumps));
+
     /// <summary>now</summary>
     public static string Now => Get(nameof(Now));
 
@@ -167,8 +170,20 @@ static partial class MacStrings
     /// <summary>Set up Linux servers in CUSTOS for Windows or in the CUSTOS Control Panel. The task keeps the existing sett...</summary>
     public static string SourceRemoteKept => Get(nameof(SourceRemoteKept));
 
-    /// <summary>Set up database servers ({0}) in CUSTOS for Windows or in the CUSTOS Control Panel. The task keeps the exis...</summary>
-    public static string DatabasesKept => Get(nameof(DatabasesKept));
+    /// <summary>Choose the folder with the database tools. Find checks running servers and common locations, including Home...</summary>
+    public static string DbBinDirHelp => Get(nameof(DbBinDirHelp));
+
+    /// <summary>Leave the password empty to keep the current account. If you change the login, enter the password again. Ch...</summary>
+    public static string DbKeepPassword => Get(nameof(DbKeepPassword));
+
+    /// <summary>Only a Mac administrator can add a database account or change a connection that uses one.</summary>
+    public static string DbAdmin => Get(nameof(DbAdmin));
+
+    /// <summary>Change the database settings in the application or database plan that created this task.</summary>
+    public static string DbManaged => Get(nameof(DbManaged));
+
+    /// <summary>The database account is missing or has the wrong type. Restore the original configuration or remove this co...</summary>
+    public static string DbAccountMissing => Get(nameof(DbAccountMissing));
 
     /// <summary>The service reads the files as root. For the folders of users (Desktop, Documents, Mail) macOS needs Full D...</summary>
     public static string SourcesNote => Get(nameof(SourcesNote));

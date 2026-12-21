@@ -1,5 +1,5 @@
 <?php
-/** @var array $agent @var ?array $check @var string $taskUrl */
+/** @var array $agent @var ?array $check @var string $taskUrl @var array<string, string> $copyRuns */
 use Custos\Domain\ApplicationTasks;
 
 $readiness = $check['readiness'] ?? 'unknown';
@@ -7,6 +7,13 @@ $reference = $def['application'];
 $supported = ApplicationTasks::supported($reference);
 $carbonio = $supported && $reference['kind'] === 'carbonio';
 $profile = $supported && $reference['version'] === ApplicationTasks::PROFILE_VERSION;
+// A local recheck can change the verification time without changing the backup run.
+$reportLink = static function (?string $id) use ($copyRuns): string {
+    if (!isset($copyRuns[$id])) {
+        return '';
+    }
+    return '<div><a href="' . e(url('/runs/' . $id)) . '">' . e(t('run.report', ['time' => fmt_time($copyRuns[$id])])) . '</a></div>';
+};
 ?>
 <section class="panel">
     <h2><?= e(t('application.title')) ?></h2>
@@ -40,7 +47,7 @@ $profile = $supported && $reference['version'] === ApplicationTasks::PROFILE_VER
     <?php else: ?>
         <p class="note"><?= e(t('application.local')) ?></p>
     <?php endif ?>
-    <?php if (ApplicationTasks::canAnalyze($agent, $check)): ?>
+    <?php if (ordinary_controls($agent) && ApplicationTasks::canAnalyze($agent, $check)): ?>
         <form method="post" action="<?= e(url($taskUrl . '/analyze')) ?>">
             <?= csrf_field() . application_fields($check) ?>
             <button type="submit" class="secondary"><?= e(t('task.action.analyze')) ?></button>
@@ -70,8 +77,12 @@ $profile = $supported && $reference['version'] === ApplicationTasks::PROFILE_VER
                             <?= badge(match ($d['state']) { 'verified' => 'success', 'unknown' => 'unknown', default => 'warning' },
                                 t('application.state.' . $d['state'])) ?>
                             <div class="note" title="<?= e($d['run_id']) ?>"><?= e(fmt_time($d['checked_at'])) ?></div>
+                            <?= $reportLink($d['run_id']) ?>
                         </td>
-                        <td data-label="<?= e(t('application.verified')) ?>" title="<?= e($d['verified_run_id']) ?>"><?= e(fmt_time($d['verified_at'])) ?></td>
+                        <td data-label="<?= e(t('application.verified')) ?>" title="<?= e($d['verified_run_id']) ?>">
+                            <?= e(fmt_time($d['verified_at'])) ?>
+                            <?= $reportLink($d['verified_run_id']) ?>
+                        </td>
                     </tr>
                 <?php endforeach ?>
                 </tbody>

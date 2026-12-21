@@ -47,6 +47,7 @@
   <ItemGroup>
     <Compile Include="..\Custos.Gui\Strings.cs" Link="Gui\Shared\Strings.cs" />
     <Compile Include="..\Custos.Gui\Strings.g.cs" Link="Gui\Shared\Strings.g.cs" />
+    <Compile Include="..\Custos.Gui\FilterText.cs" Link="Gui\Shared\FilterText.cs" />
     <Compile Include="..\Custos.Gui\ServiceMonitor.cs" Link="Gui\Shared\ServiceMonitor.cs" />
     <Compile Include="..\Custos.Gui\MonitorStatus.cs" Link="Gui\Shared\MonitorStatus.cs" />
     <Compile Include="..\Custos.Desktop\PathCheckCard.cs" Link="Gui\Shared\PathCheckCard.cs" />
@@ -59,8 +60,9 @@
     <AvaloniaResource Include="Assets\**" Exclude="Assets\**\*.txt" />
   </ItemGroup>
 
-  <!-- The same Helper 2.0 decisions and strings on all desktops. FormView uses this application's styles. -->
+  <!-- Share the Helper and database dialogs. FormView uses this application's styles. -->
   <ItemGroup>
+    <Compile Include="..\Custos.Desktop\DbDialogs.cs" Link="Gui\Shared\DbDialogs.cs" />
     <Compile Include="..\Custos.Desktop\SnapshotScopeForm.cs" Link="Gui\Shared\SnapshotScopeForm.cs" />
     <Compile Include="..\Custos.Desktop\Form.cs;..\Custos.Desktop\FormDialog.cs;..\Custos.Desktop\SnapshotSourceDialog.cs;..\Custos.Desktop\SnapshotDecisionDialog.cs;..\Custos.Desktop\DesktopStrings.cs;..\Custos.Desktop\DesktopStrings.g.cs" Link="Gui\Shared\%(Filename)%(Extension)" />
     <EmbeddedResource Include="..\Custos.Desktop\Resources\DesktopStrings.resx" Link="Gui\Shared\DesktopStrings.resx" LogicalName="Custos.Desktop.Resources.DesktopStrings.resources" />

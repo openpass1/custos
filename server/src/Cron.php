@@ -22,8 +22,12 @@ final class Cron
     /**
      * @return array{stats: array<string, mixed>, errors: list<string>}
      */
-    public function run(int $now): array
+    public function run(?int $now = null): array
     {
+        // A scheduled pass can spend minutes sending notifications or waiting for GitHub.
+        // Start each check's interval at that step. Tests can still pin the entire pass.
+        $fixedTime = $now;
+        $now ??= time();
         $stats = [];
         $errors = [];
         $steps = [
@@ -34,8 +38,8 @@ final class Cron
             'forecast' => fn() => $this->app->storage()->pass($now),
             'notify' => fn() => $this->app->notifier()->queueProblems($now),
             'send' => fn() => $this->app->notifier()->sendQueued($now),
-            'updates' => fn() => $this->app->updateWatch()->pass($now),
-            'releases' => fn() => $this->app->releases()->pass($now),
+            'updates' => fn() => $this->app->updateWatch()->pass($fixedTime ?? time()),
+            'releases' => fn() => $this->app->releases()->pass($fixedTime ?? time()),
             'cleanup' => fn() => $this->cleanup($now),
         ];
         foreach ($steps as $name => $step) {

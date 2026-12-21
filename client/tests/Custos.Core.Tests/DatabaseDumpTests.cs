@@ -559,6 +559,62 @@ public sealed class DatabaseDumpTests : IDisposable
         Assert.True(File.Exists(Path.Combine(dumps, "db", "README.txt")));
     }
 
+    [Theory]
+    [InlineData(RestoreExisting.Skip)]
+    [InlineData(RestoreExisting.OverwriteOlder)]
+    [InlineData(RestoreExisting.Overwrite)]
+    public void The_database_readme_respects_the_existing_file_policy(RestoreExisting existing)
+    {
+        var task = NewTask(ArchiveFormats.None);
+        task.Sources.Clear();
+        Assert.Equal(RunStatuses.Success, Run(task, Start).Status);
+        var sets = SetCatalog.Scan(_backup, task.Id, Access());
+        string dumps = _temp.Combine("Dumps");
+        DateTime stamp = ExistingFileTime(existing);
+        string guide = _temp.WriteFile("Dumps/db/README.txt", "operator notes", stamp);
+
+        var result = Restore(sets, Assert.Single(sets), target: null, dumpsFolder: dumps, existing: existing);
+
+        Assert.Equal(0, result.FilesFailed);
+        Assert.Equal(_mysql.Sql("shop"), Read(dumps, "db", "mysql", "shop.sql"));
+        if (existing == RestoreExisting.Overwrite)
+        {
+            Assert.Contains(@"< db\mysql\shop.sql", File.ReadAllText(guide), StringComparison.Ordinal);
+        }
+        else
+        {
+            Assert.Equal("operator notes", File.ReadAllText(guide));
+            Assert.Equal(stamp, File.GetLastWriteTimeUtc(guide));
+        }
+    }
+
+    [Theory]
+    [InlineData(ArchiveFormats.None, RestoreExisting.Skip)]
+    [InlineData(ArchiveFormats.Zip, RestoreExisting.OverwriteOlder)]
+    public void The_guide_only_recommends_importing_dumps_restored_from_this_set(string format, RestoreExisting existing)
+    {
+        var task = NewTask(format);
+        Assert.Equal(RunStatuses.Success, Run(task, Start).Status);
+        var sets = SetCatalog.Scan(_backup, task.Id, Access());
+        string target = _temp.Combine("Restored");
+        DateTime stamp = ExistingFileTime(existing);
+        // Even a valid end line cannot identify an existing dump as the selected copy.
+        string blog = _temp.WriteFile("Restored/db/mysql/blog.sql", _mysql.Sql("other blog"), stamp);
+        string users = _temp.WriteFile("Restored/db/mysql/_users.sql", _mysql.Sql("other accounts"), stamp);
+
+        var result = Restore(sets, Assert.Single(sets), target, dumpsFolder: null, existing: existing);
+
+        Assert.Equal(0, result.FilesFailed);
+        Assert.Equal(2, result.FilesSkipped);
+        Assert.Equal(_mysql.Sql("other blog"), File.ReadAllText(blog));
+        Assert.Equal(_mysql.Sql("other accounts"), File.ReadAllText(users));
+        Assert.Equal(_mysql.Sql("shop"), Read(target, "db", "mysql", "shop.sql"));
+        string guide = Read(target, "db", "README.txt");
+        Assert.Contains(@"< db\mysql\shop.sql", guide, StringComparison.Ordinal);
+        Assert.DoesNotContain(@"< db\mysql\blog.sql", guide, StringComparison.Ordinal);
+        Assert.DoesNotContain(@"< db\mysql\_users.sql", guide, StringComparison.Ordinal);
+    }
+
     [Fact]
     public void An_incomplete_dump_is_restored_under_a_name_that_says_so()
     {
@@ -579,6 +635,102 @@ public sealed class DatabaseDumpTests : IDisposable
         string readme = Read(target, "db", "README.txt");
         Assert.Contains(@"db\mysql\blog.incomplete.sql", readme, StringComparison.Ordinal);
         Assert.DoesNotContain(@"< db\mysql\blog", readme, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData(RestoreExisting.Skip)]
+    [InlineData(RestoreExisting.OverwriteOlder)]
+    [InlineData(RestoreExisting.Overwrite)]
+    public void Renaming_an_incomplete_dump_respects_the_existing_file_policy(RestoreExisting existing)
+    {
+        _platform.ArchivesOverride = new NameSortingArchives(_platform.Archives);
+        var task = NewTask(ArchiveFormats.Zip);
+        _mysql.Broken.Add("blog");
+        Assert.Equal(RunStatuses.Error, Run(task, Start).Status);
+        var sets = SetCatalog.Scan(_backup, task.Id, Access());
+        string target = _temp.Combine("Restored");
+        DateTime stamp = ExistingFileTime(existing);
+        string partial = _temp.WriteFile("Restored/db/mysql/blog.incomplete.sql", "previous partial dump", stamp);
+
+        var result = Restore(sets, Assert.Single(sets), target, dumpsFolder: null, existing: existing);
+
+        Assert.Equal(RunStatuses.Warning, result.Status);
+        Assert.False(File.Exists(Path.Combine(target, "db", "mysql", "blog.sql")));
+        Assert.Equal(_mysql.Sql("shop"), Read(target, "db", "mysql", "shop.sql"));
+        Assert.DoesNotContain(@"< db\mysql\blog", Read(target, "db", "README.txt"), StringComparison.Ordinal);
+        if (existing == RestoreExisting.Overwrite)
+        {
+            Assert.Contains(DumpCheck.IncompleteMarker, File.ReadAllText(partial), StringComparison.Ordinal);
+        }
+        else
+        {
+            Assert.Equal("previous partial dump", File.ReadAllText(partial));
+            Assert.Equal(stamp, File.GetLastWriteTimeUtc(partial));
+        }
+    }
+
+    [Fact]
+    public void Incomplete_dump_cannot_take_the_path_of_another_database()
+    {
+        _platform.ArchivesOverride = new NameSortingArchives(_platform.Archives);
+        _mysql.Databases.Add("blog.incomplete");
+        _mysql.Broken.Add("blog");
+        var task = NewTask(ArchiveFormats.Zip);
+        Assert.Equal(RunStatuses.Error, Run(task, Start).Status);
+        var sets = SetCatalog.Scan(_backup, task.Id, Access());
+        string target = _temp.Combine("Restored");
+        var result = Restore(sets, Assert.Single(sets), target, dumpsFolder: null);
+        Assert.Equal(RunStatuses.Warning, result.Status);
+        Assert.Equal(_mysql.Sql("blog.incomplete"), Read(target, "db", "mysql", "blog.incomplete.sql"));
+        Assert.Contains(DumpCheck.IncompleteMarker, Read(target, "db", "mysql", "blog.incomplete-2.sql"), StringComparison.Ordinal);
+        string guide = Read(target, "db", "README.txt");
+        Assert.Contains(@"< db\mysql\blog.incomplete.sql", guide, StringComparison.Ordinal);
+        Assert.DoesNotContain(@"< db\mysql\blog.incomplete-2.sql", guide, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void The_dump_folder_cannot_overwrite_an_original_file_restored_in_the_same_run()
+    {
+        var task = NewTask(ArchiveFormats.None);
+        string original = _temp.WriteFile("Data/db/mysql/blog.sql", "original document", Modified);
+        Assert.Equal(RunStatuses.Success, Run(task, Start).Status);
+        var sets = SetCatalog.Scan(_backup, task.Id, Access());
+        File.WriteAllText(original, "untouched");
+
+        Assert.Throws<InvalidDataException>(() => Restore(sets, Assert.Single(sets), target: null, dumpsFolder: _source,
+            existing: RestoreExisting.Overwrite));
+        Assert.Equal("untouched", File.ReadAllText(original));
+        Assert.False(File.Exists(Path.Combine(_source, "db", "mysql", "shop.sql")));
+    }
+
+    [Theory]
+    [InlineData("Data/a.txt")]
+    [InlineData("db/mysql/shop.sql")]
+    public void Invalid_or_duplicate_dump_locations_are_rejected_before_writing(string file)
+    {
+        var task = NewTask(ArchiveFormats.None);
+        Assert.Equal(RunStatuses.Success, Run(task, Start).Status);
+        var sets = SetCatalog.Scan(_backup, task.Id, Access());
+        var set = Assert.Single(sets);
+        set.Header.Databases.Single(database => database.Name == "blog").File = file;
+        string target = _temp.Combine("Restored");
+
+        Assert.Throws<InvalidDataException>(() => Restore(sets, set, target, dumpsFolder: null));
+        Assert.False(File.Exists(Path.Combine(target, "Data", "a.txt")));
+    }
+
+    [Fact]
+    public void Instructions_do_not_replace_a_restored_document_in_the_dump_folder()
+    {
+        var task = NewTask(ArchiveFormats.None);
+        string notes = _temp.WriteFile("Data/db/README.txt", "original notes", Modified);
+        Assert.Equal(RunStatuses.Success, Run(task, Start).Status);
+        var sets = SetCatalog.Scan(_backup, task.Id, Access());
+        File.Delete(notes);
+        var result = Restore(sets, Assert.Single(sets), target: null, dumpsFolder: _source);
+        Assert.Equal(RunStatuses.Warning, result.Status);
+        Assert.Equal("original notes", File.ReadAllText(notes));
+        Assert.Equal(_mysql.Sql("blog"), Read(_source, "db", "mysql", "blog.sql"));
     }
 
     [Fact]
@@ -747,9 +899,14 @@ public sealed class DatabaseDumpTests : IDisposable
         }, gate, cancellation ?? TestContext.Current.CancellationToken);
     }
 
-    private RestoreResult Restore(IReadOnlyList<StoredSet> sets, StoredSet set, string? target, string? dumpsFolder) =>
+    // Skip must preserve even an older file. Only explicit overwrite may replace a newer file.
+    private static DateTime ExistingFileTime(RestoreExisting existing) =>
+        Start.AddDays(existing == RestoreExisting.Skip ? -1 : 1).UtcDateTime;
+
+    private RestoreResult Restore(IReadOnlyList<StoredSet> sets, StoredSet set, string? target, string? dumpsFolder,
+        RestoreExisting existing = RestoreExisting.Overwrite) =>
         new RestoreEngine(_log).Run(
-            new RestoreRequest { Sets = sets, Set = set, TargetFolder = target, DumpsFolder = dumpsFolder, Existing = RestoreExisting.Overwrite, Access = Access() },
+            new RestoreRequest { Sets = sets, Set = set, TargetFolder = target, DumpsFolder = dumpsFolder, Existing = existing, Access = Access() },
             TestContext.Current.CancellationToken);
 
     private Dictionary<string, string> Unpack(StoredSet set)

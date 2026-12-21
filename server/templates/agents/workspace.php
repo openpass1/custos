@@ -261,7 +261,9 @@ $state = static function (array $row) use ($online): string {
                     <summary><?= e($task['name']) ?></summary>
                     <?= $start('run', ['task_id' => $task['id']]) ?><?= $submit('run') ?>
                     <?php if ($rights['helper']): ?><?= $start('review', ['task_id' => $task['id']]) ?><?= $submit('review') ?><?php endif ?>
-                    <p><a href="<?= e(url($machine . '/tasks/' . $task['id'])) ?>"><?= e(t('workspace.open_task')) ?></a></p>
+                    <?php $taskUrl = $machine . '/tasks/' . $task['id']; ?>
+                    <p><a href="<?= e(url($taskUrl)) ?>"><?= e(t('workspace.open_task')) ?></a>
+                        · <a href="<?= e(url($taskUrl)) ?>#restore-local"><?= e(t('restore.local_title')) ?></a></p>
                 </details>
             <?php endforeach ?>
         </section>

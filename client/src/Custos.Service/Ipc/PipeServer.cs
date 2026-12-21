@@ -393,7 +393,10 @@ internal sealed class PipeServer(ServiceInfo info, AgentService agent, AgentEven
         try
         {
             await agent.Ready.WaitAsync(connection.Closing).ConfigureAwait(false);
-            if ((AdminOnlyMethods.Contains(method) && !identity.IsAdmin) || (AdminMethods.Contains(method) && !identity.IsAdmin && !agent.AllUsersMayEdit))
+            bool forbidden = !identity.IsAdmin && (AdminOnlyMethods.Contains(method) || (AdminMethods.Contains(method) && !agent.AllUsersMayEdit));
+            bool protectedMethod = !forbidden && NeedsPassword(method);
+            string? passwordHash = protectedMethod || method == PipeProtocol.Methods.PasswordState ? agent.ProgramPasswordHash : null;
+            if (forbidden)
             {
                 ServiceLog.RequestForbidden(logger, identity.User, connection.Id, method);
                 string refusal = method is PipeProtocol.Methods.SevenZipCheck or PipeProtocol.Methods.SevenZipUpdate ? Messages.SevenZipNotAllowed
@@ -416,9 +419,17 @@ internal sealed class PipeServer(ServiceInfo info, AgentService agent, AgentEven
                     : Messages.NotAllowed;
                 response = PipeMessage.Failure(requestId, PipeProtocol.Errors.Forbidden, refusal);
             }
-            else if (NeedsPassword(method) && !connection.Password.IsOpen(agent.ProgramPasswordHash, DateTimeOffset.UtcNow))
+            else if (protectedMethod && !connection.Password.IsOpen(passwordHash, DateTimeOffset.UtcNow))
             {
                 response = PipeMessage.Failure(requestId, PipeProtocol.Errors.PasswordRequired, Messages.PasswordRequired);
+            }
+            else if (method == PipeProtocol.Methods.PasswordSet)
+            {
+                // Only the connection that set the password knows it. Another writer may already have replaced it.
+                var result = agent.SetProgramPassword(request.GetData(IpcJsonContext.Default.PasswordRequest).Password,
+                    identity.User, passwordHash, out var savedHash);
+                connection.Password.Open(savedHash, DateTimeOffset.UtcNow);
+                response = Ok(requestId, result);
             }
             else
             {
@@ -455,17 +466,17 @@ internal sealed class PipeServer(ServiceInfo info, AgentService agent, AgentEven
                     PipeProtocol.Methods.PasswordUnlock => await UnlockAsync(connection, identity, requestId, request).ConfigureAwait(false),
                     PipeProtocol.Methods.PasswordState => PipeMessage.Success(requestId, new PasswordStateResult
                     {
-                        Set = agent.ProgramPasswordHash is not null,
-                        Unlocked = agent.ProgramPasswordHash is { } hash && connection.Password.IsOpen(hash, DateTimeOffset.UtcNow),
+                        Set = passwordHash is not null,
+                        Unlocked = passwordHash is not null && connection.Password.IsOpen(passwordHash, DateTimeOffset.UtcNow),
                     }, IpcJsonContext.Default.PasswordStateResult),
                     PipeProtocol.Methods.PasswordLock => Ok(requestId, Lock(connection)),
                     _ => Dispatch(identity, requestId, request),
                 };
 
-                // The time counts from the last change, so an administrator at work is not asked again and again.
-                if (NeedsPassword(method) && response.Error is null)
+                // A slow operation can finish after a lock, expiry or password change on another connection.
+                if (protectedMethod && response.Error is null)
                 {
-                    connection.Password.Open(agent.ProgramPasswordHash, DateTimeOffset.UtcNow);
+                    connection.Password.Renew(passwordHash, DateTimeOffset.UtcNow);
                 }
             }
         }
@@ -553,8 +564,6 @@ internal sealed class PipeServer(ServiceInfo info, AgentService agent, AgentEven
                 Ok(id, agent.SaveSettings(request.GetData(json.SettingsSaveRequest).Settings, user, identity.IsAdmin)),
             PipeProtocol.Methods.ProgramChannelSet =>
                 Ok(id, agent.SetProgramChannel(request.GetData(json.ProgramChannelRequest).Channel, user)),
-            PipeProtocol.Methods.PasswordSet =>
-                Ok(id, agent.SetProgramPassword(request.GetData(json.PasswordRequest).Password, user)),
             PipeProtocol.Methods.RestoreList =>
                 PipeMessage.Success(id, agent.ListRestoreSets(request.GetData(json.RestoreListRequest)), json.RestoreListResult),
             PipeProtocol.Methods.RestoreStart =>
@@ -624,7 +633,8 @@ internal sealed class PipeServer(ServiceInfo info, AgentService agent, AgentEven
 
     private PipeMessage ServerConnect(long id, ServerConnectRequest request, string user) =>
         Ok(id, agent.ConnectServer(request.ServerUrl, request.Code, user, request.WorkspaceRoots, request.WorkspaceHelper,
-            request.WorkspaceDatabase, request.WorkspaceApplications, request.ApplicationRoots, request.WorkspaceCloud, request.WorkspaceSftpTasks));
+            request.WorkspaceDatabase, request.WorkspaceApplications, request.ApplicationRoots, request.WorkspaceCloud,
+            request.WorkspaceSftpTasks, request.ExpectedWorkspaceChangeStamp));
 
     private static PipeMessage Ok(long id, OkResult result) => PipeMessage.Success(id, result, IpcJsonContext.Default.OkResult);
 

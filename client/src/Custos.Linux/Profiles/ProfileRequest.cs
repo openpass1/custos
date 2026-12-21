@@ -1,6 +1,5 @@
 using System.Text.Json.Serialization;
 using Custos.Core.Model;
-using Custos.Linux.Analysis;
 
 namespace Custos.Linux.Profiles;
 
@@ -12,18 +11,24 @@ internal sealed record ProfileRequest(string Action, string? Id = null, int? Rev
 {
     internal const string Method = "linux.profile";
 
+    internal static bool ValidDigest(string? text) => text is { Length: 64 } && text.All(char.IsAsciiHexDigitUpper);
+
     internal bool IsValid() => Action switch
     {
         "list" => Id is null && Revision is null && Package is null && Trust is null && Accept is null,
         "show" => ApplicationPolicy.IsValidId(Id) && Revision is null or > 0
             && Package is null && Trust is null && Accept is null,
         "install" => Id is null && Revision is null && Package is { Length: > 0 and <= SignedProfile.MaxBytes }
-            && ApplicationRequest.ValidDigest(Trust) && (Accept is null || ApplicationRequest.ValidDigest(Accept)),
+            && ValidDigest(Trust) && (Accept is null || ValidDigest(Accept)),
         _ => false,
     };
 }
 
-internal sealed record ProfileEntry(string Id, string Name, int Revision, string Sha256, string Publisher);
+internal sealed record ProfileEntry(string Id, string Name, int Revision, string Sha256, string Publisher)
+{
+    internal static ProfileEntry Describe(SignedProfile signed) =>
+        new(signed.Profile.Id, signed.Profile.Name, signed.Profile.Revision, signed.Profile.Digest, signed.Publisher);
+}
 
 internal sealed record ProfileResponse(string State, ProfileEntry[]? Items = null, byte[]? Source = null,
     byte[]? Previous = null, string? Approval = null, string? Error = null);
@@ -32,5 +37,7 @@ internal sealed record ProfileResponse(string State, ProfileEntry[]? Items = nul
     DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull, AllowDuplicateProperties = false)]
 [JsonSerializable(typeof(ProfileRequest))]
 [JsonSerializable(typeof(ProfileResponse))]
+#if CUSTOS_LINUX
 [JsonSerializable(typeof(ProfileArchive))]
+#endif
 internal sealed partial class ProfileJson : JsonSerializerContext;

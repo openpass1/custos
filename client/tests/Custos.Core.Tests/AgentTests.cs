@@ -290,6 +290,73 @@ public sealed class ConfigStoreTests : IDisposable
         Assert.Equal(credential.Id, _store.GetTasks()[0].Sources[0].CredentialId);
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void A_settings_access_error_cannot_restore_an_older_permission_or_panel_url(bool changeAddressLast)
+    {
+        _store.SaveSettings(new AgentSettings { AllowRemoteEdit = true });
+        _store.SetServerUrl("https://old.example");
+        if (changeAddressLast)
+        {
+            _store.SaveSettings(new AgentSettings { AllowRemoteEdit = false });
+            _store.SetServerUrl("https://current.example");
+        }
+        else
+        {
+            _store.SetServerUrl("https://current.example");
+            _store.SaveSettings(new AgentSettings { AllowRemoteEdit = false });
+        }
+        string path = _temp.Combine("config", ConfigStore.SettingsFileName);
+        byte[] before = File.ReadAllBytes(path);
+        using (File.Open(path, FileMode.Open, FileAccess.Read, FileShare.None))
+        {
+            Assert.ThrowsAny<IOException>(() => _store.Load());
+        }
+        Assert.False(_store.GetSettings().AllowRemoteEdit);
+        Assert.Equal("https://current.example", _store.GetSettings().ServerUrl);
+        Assert.Equal(before, File.ReadAllBytes(path));
+        _store.Load();
+        Assert.False(_store.GetSettings().AllowRemoteEdit);
+        Assert.Equal("https://current.example", _store.GetSettings().ServerUrl);
+    }
+
+    [Fact]
+    public void Locked_accounts_do_not_fall_back_to_stale_passwords_or_allow_writes_until_a_good_reload()
+    {
+        var account = _store.SaveCredential(new Credential { User = "user" }, "old");
+        _store.SaveCredential(account, "new");
+        string path = _temp.Combine("config", ConfigStore.CredentialsFileName);
+        byte[] before = File.ReadAllBytes(path);
+        var next = new ConfigStore(_temp.Combine("config"), new ReversingProtector());
+        using (File.Open(path, FileMode.Open, FileAccess.Read, FileShare.None))
+        {
+            next.Load();
+        }
+        Assert.False(next.CredentialsAvailable);
+        Assert.Empty(next.GetCredentials());
+        Assert.Single(next.Problems);
+        Assert.Throws<ConfigException>(() => next.SaveCredential(new Credential { User = "other" }, null));
+        Assert.Equal(before, File.ReadAllBytes(path));
+        Assert.Empty(Directory.GetFiles(_temp.Combine("config"), ConfigStore.CredentialsFileName + ".damaged-*"));
+
+        next.Load();
+        Assert.True(next.CredentialsAvailable);
+        Assert.Equal("new", next.GetPassword(account.Id));
+        Assert.Empty(next.Problems);
+    }
+
+    [Fact]
+    public void Damaged_accounts_without_a_usable_backup_cannot_be_overwritten()
+    {
+        string path = _temp.Combine("config", ConfigStore.CredentialsFileName);
+        File.WriteAllText(path, "{broken");
+        _store.Load();
+        Assert.False(_store.CredentialsAvailable);
+        Assert.Throws<ConfigException>(() => _store.SaveCredential(new Credential { User = "other" }, "new"));
+        Assert.Equal("{broken", File.ReadAllText(path));
+    }
+
     [Fact]
     public void A_damaged_file_is_set_aside_and_its_backup_used()
     {

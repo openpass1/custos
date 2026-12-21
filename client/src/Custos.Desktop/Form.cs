@@ -363,7 +363,7 @@ internal sealed class NumberItem : FieldBase
 
     public decimal Min { get; }
 
-    public decimal Max { get; }
+    public decimal Max { get; private set; }
 
     public int Decimals { get; }
 
@@ -396,6 +396,13 @@ internal sealed class NumberItem : FieldBase
     {
         get => (int)Number;
         set => Number = value;
+    }
+
+    /// <summary>Show a larger value from an existing task without shortening it on save.</summary>
+    public void LoadStoredValue(int value)
+    {
+        Max = Math.Max(Max, value);
+        Value = value;
     }
 
     public bool IsValid => Parse(_text) is not null;

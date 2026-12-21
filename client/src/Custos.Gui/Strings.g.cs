@@ -611,13 +611,13 @@ static partial class Strings
     /// <summary>Exact: files deleted in the sources are deleted from the mirror too</summary>
     public static string MirrorExact => Get(nameof(MirrorExact));
 
-    /// <summary>Safe: replaced and deleted files are moved to the folder _custos_deleted and kept for</summary>
+    /// <summary>Safe. Keep replaced and deleted files for</summary>
     public static string MirrorSafe => Get(nameof(MirrorSafe));
 
-    /// <summary>days</summary>
+    /// <summary>days (0 keeps them indefinitely)</summary>
     public static string MirrorSafeDays => Get(nameof(MirrorSafeDays));
 
-    /// <summary>Only files CUSTOS put into the mirror are ever deleted; other files in that folder stay. If a folder of the...</summary>
+    /// <summary>In safe mode CUSTOS moves replaced and deleted files to _custos_deleted. CUSTOS only deletes files it copie...</summary>
     public static string MirrorNote => Get(nameof(MirrorNote));
 
     /// <summary>Forced full backup</summary>
@@ -956,19 +956,19 @@ static partial class Strings
     /// <summary>Filters</summary>
     public static string FiltersHeading => Get(nameof(FiltersHeading));
 
-    /// <summary>They apply to all sources of the task. Masks are separated by semicolons: * stands for any characters, ? fo...</summary>
+    /// <summary>Filters apply to all sources. Separate file masks with semicolons in single-line fields. In multiline field...</summary>
     public static string FiltersNote => Get(nameof(FiltersNote));
 
     /// <summary>Only files:</summary>
     public static string FilterInclude => Get(nameof(FilterInclude));
 
-    /// <summary>If set, only the files matching these masks are copied, for example *.docx; *.xlsx. Empty: all files.</summary>
+    /// <summary>Only files matching the masks are copied, for example *.docx or *.xlsx. Leave the field empty to include al...</summary>
     public static string FilterIncludeHelp => Get(nameof(FilterIncludeHelp));
 
     /// <summary>Skip files:</summary>
     public static string FilterExclude => Get(nameof(FilterExclude));
 
-    /// <summary>The files matching these masks are not copied, for example *.bak; Thumbs.db.</summary>
+    /// <summary>Files matching these masks are skipped, for example *.bak or Thumbs.db.</summary>
     public static string FilterExcludeHelp => Get(nameof(FilterExcludeHelp));
 
     /// <summary>Skip folders:</summary>
