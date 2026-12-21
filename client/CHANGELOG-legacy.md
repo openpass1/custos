@@ -15,6 +15,15 @@ How to write it:
 This edition is the program for Windows 10 and 11 built for old Windows; its changes usually repeat
 [CHANGELOG.md](CHANGELOG.md), less what this edition does not have.
 
+## 2.0.0
+
+### Improved
+- Apply the selected overwrite policy when recovering database dumps and instructions.
+
+### Fixed
+- Keep program password approvals local to the connection that supplied the password.
+- Prevent an incomplete SQL dump from replacing a usable file during recovery.
+
 ## 1.1.4
 
 ### Improved
