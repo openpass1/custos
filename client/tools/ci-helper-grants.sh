@@ -25,7 +25,7 @@ admin -e "CREATE TABLE shop.orders (id INT PRIMARY KEY, label VARCHAR(32)) ENGIN
     $create_app $grant_app"
 check_login
 app "INSERT INTO shop.orders VALUES (1, 'first')"
-check_grants
+check_grants shop
 printf '[client]\nprotocol=SOCKET\nsocket=%s\nuser=root\n' "$socket" > client.cnf
 printf 'db_engine = %s\ndb_defaults_file = %s/client.cnf\n' "$engine" "$lab" > /etc/custos/helper.conf
 "${clean[@]}" bash /bash-helper db-dump "$engine" shop > bash.sql
@@ -56,7 +56,7 @@ for phase in bash helper2; do
     check_login
     denied 'SELECT label FROM shop.orders' 'read before grant'
     admin -e "$grant_app"
-    check_grants
+    check_grants shop
     expect_result 'application read' $'1\t'"$expected" app "$rows"
     app "INSERT INTO shop.orders VALUES (2, 'restored')"
     denied 'DELETE FROM shop.orders WHERE 1=0' 'delete'

@@ -73,8 +73,9 @@ jobs:
           else
             packages=(mariadb-server-core mariadb-client-core mariadb-client)
           fi
-          mkdir "$RUNNER_TEMP/debs"
-          sudo apt-get "${sources[@]}" -o Dir::Cache::archives="$RUNNER_TEMP/debs" \
+          # The _apt user cannot traverse the runner's private temp directory.
+          sudo mkdir -m 0755 /var/cache/apt/custos-migration
+          sudo apt-get "${sources[@]}" -o Dir::Cache::archives=/var/cache/apt/custos-migration \
             install --no-install-recommends --reinstall --download-only -y "${packages[@]}"
       - name: Back up two dates over loopback SSH and restore on two fresh database servers
         working-directory: client
@@ -83,7 +84,7 @@ jobs:
           sudo env "PATH=$PATH" "DOTNET_ROOT=${DOTNET_ROOT:-}" "RUNNER_ENVIRONMENT=$RUNNER_ENVIRONMENT" \
             CUSTOS_HELPER_LAB="$RUNNER_TEMP/migration/custos-helper" CUSTOS_HELPER_BASH_LAB="$PWD/../helper/custos-helper" \
             CUSTOS_HELPER_SSH_MYSQL_LAB="$ENGINE" unshare --mount --propagation private --net --pid --fork \
-            --kill-child --mount-proc /bin/bash tools/ci-helper-migration.sh "$RUNNER_TEMP/debs"
+            --kill-child --mount-proc /bin/bash tools/ci-helper-migration.sh /var/cache/apt/custos-migration
 
   verify:
     if: github.event.pull_request.head.repo.full_name == github.repository

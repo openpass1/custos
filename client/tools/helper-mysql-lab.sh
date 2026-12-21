@@ -7,6 +7,9 @@ case "$engine" in
 esac
 
 fail() { echo "FAIL $engine: $*" >&2; exit 1; }
+# The native Ubuntu server may only create a PID file with the standard name.
+# Both labs have a private /run/mysqld, including when the runner already has MySQL.
+pid_file=/run/mysqld/mysqld.pid
 clean=(env -i PATH=/usr/sbin:/usr/bin:/sbin:/bin LC_ALL=C HOME=/dev/null MYSQL_TEST_LOGIN_FILE=/dev/null/custos)
 client=("$engine" --no-defaults --protocol=SOCKET --socket="$socket" --host=localhost --batch --skip-column-names --local-infile=0)
 admin() { "${clean[@]}" "${client[@]}" --user=root "$@"; }
@@ -22,7 +25,7 @@ expect_result() {
 
 start() {
     local data=/var/lib/mysql/$1 server version
-    [[ ! -e $data && ! -e $socket ]] || fail "expected a fresh instance"
+    [[ ! -e $data && ! -e $socket && ! -e $pid_file ]] || fail "expected a fresh instance"
     install -d -o mysql -g mysql -m 0700 "$data"
     if [[ $engine == mysql ]]; then
         server=(mysqld --no-defaults --datadir="$data" --mysqlx=OFF --secure-file-priv=NULL --skip-log-bin)
@@ -34,7 +37,7 @@ start() {
         server=(mariadbd --no-defaults --datadir="$data")
     fi
     runuser -u mysql -- "${server[@]}" --skip-networking --socket="$socket" \
-        --pid-file=/run/mysqld/lab.pid --character-set-server=utf8mb4 --innodb-buffer-pool-size=32M &
+        --pid-file="$pid_file" --character-set-server=utf8mb4 --innodb-buffer-pool-size=32M &
     server_pid=$!
     for _ in {1..160}; do
         if admin -e 'SELECT 1' >/dev/null 2>&1; then break; fi
@@ -64,7 +67,7 @@ denied() {
 }
 
 check_grants() {
-    local schema=${1:-shop} grantee="CONCAT(QUOTE('www-data'), '@', QUOTE('localhost'))"
+    local schema=$1 grantee="CONCAT(QUOTE('www-data'), '@', QUOTE('localhost'))"
     expect_result 'table grants' "$schema"$'\torders\tINSERT\tNO\n'"$schema"$'\torders\tSELECT\tNO' admin -e "
         SELECT TABLE_SCHEMA, TABLE_NAME, PRIVILEGE_TYPE, IS_GRANTABLE
         FROM information_schema.TABLE_PRIVILEGES WHERE GRANTEE=$grantee

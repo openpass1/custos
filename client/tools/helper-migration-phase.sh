@@ -23,10 +23,10 @@ case "$1" in
         expect_result 'source data directory' /var/lib/mysql/source/ admin -e 'SELECT @@datadir'
         admin -e 'SHUTDOWN'
         for _ in {1..150}; do
-            if [[ ! -e $socket && ! -e /run/mysqld/lab.pid ]]; then break; fi
+            if [[ ! -e $socket && ! -e $pid_file ]]; then break; fi
             sleep 0.2
         done
-        [[ ! -e $socket && ! -e /run/mysqld/lab.pid ]] || fail 'source did not stop'
+        [[ ! -e $socket && ! -e $pid_file ]] || fail 'source did not stop'
         # Hide the source files from the entire test process before opening either ZIP.
         mount -t tmpfs -o nodev,nosuid,noexec,size=1G,mode=0755 tmpfs /var/lib/mysql
         [[ ! -e /var/lib/mysql/source ]] || fail 'source still visible'
