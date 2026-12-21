@@ -800,21 +800,24 @@ public sealed partial class HelperSshLabTests
             // It has no valid password hash. No real login can match AllowUsers or the ephemeral keys.
             string sshd = File.ReadLines("/etc/passwd").Single(line => line.StartsWith("sshd:", StringComparison.Ordinal));
             var accounts = new List<string> { sshd, $"{_login}:x:0:0:lab:{_home}:/bin/sh" };
-            if (first.Policy.Scope?.Engine == DbEngines.PostgreSql)
+            if (first.Policy.Scope?.Engine is DbEngines.PostgreSql or DbEngines.MySql or DbEngines.MariaDb)
             {
-                // Peer authentication uses numeric identities. Keep the two unprivileged UIDs,
-                // omit all supplementary memberships and permit only the synthetic login over SSH.
-                var postgres = Assert.IsType<UnixAccount>(Native.Account("postgres"));
+                // Preserve the database socket owner's identity without any group memberships
+                // or login shell. Only the synthetic account can use SSH.
+                bool postgres = first.Policy.Scope.Engine == DbEngines.PostgreSql;
+                string name = postgres ? "postgres" : "mysql";
+                string home = postgres ? "/run/postgresql/home" : "/nonexistent";
+                var owner = Assert.IsType<UnixAccount>(Native.Account(name));
                 var daemon = Assert.IsType<UnixAccount>(Native.Account("sshd"));
-                Assert.True(postgres is { Uid: > 0, Gid: > 0 } && daemon is { Uid: > 0, Gid: > 0 });
-                Assert.NotEqual(postgres.Uid, daemon.Uid);
-                Assert.NotEqual(postgres.Gid, daemon.Gid);
+                Assert.True(owner is { Uid: > 0, Gid: > 0 } && daemon is { Uid: > 0, Gid: > 0 });
+                Assert.NotEqual(owner.Uid, daemon.Uid);
+                Assert.NotEqual(owner.Gid, daemon.Gid);
                 accounts.Add(FormattableString.Invariant(
-                    $"postgres:x:{postgres.Uid}:{postgres.Gid}:lab:/run/postgresql/home:/usr/sbin/nologin"));
+                    $"{name}:x:{owner.Uid}:{owner.Gid}:lab:{home}:/usr/sbin/nologin"));
                 File.WriteAllLines(Path.Combine(_home, "group"),
                 [
                     "root:x:0:", FormattableString.Invariant($"sshd:x:{daemon.Gid}:"),
-                    FormattableString.Invariant($"postgres:x:{postgres.Gid}:"),
+                    FormattableString.Invariant($"{name}:x:{owner.Gid}:"),
                 ]);
             }
             File.WriteAllLines(Path.Combine(_home, "passwd"), accounts);

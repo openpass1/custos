@@ -49,6 +49,10 @@ to a dedicated Linux user, `shoprestore`. Review the dump for privileges needed 
 This example requires both Linux users on the test server and the `unix_socket` plugin.
 Stop if `CREATE USER` fails. Leave pre-existing accounts unchanged.
 
+Check the database name before granting privileges on the whole database. In `GRANT`, `_` and `%` can act as wildcards even inside backticks.
+On the MySQL 8.0 and MariaDB 10.11 servers tested here, `app_stage` also matched `appXstage`.
+In these configurations the exact match required `app\_stage`. Verify that the importer cannot read a similarly named database.
+
 ```sql
 CREATE USER 'shoprestore'@'localhost' IDENTIFIED VIA unix_socket;
 GRANT CREATE, DROP, ALTER, INSERT, SELECT, LOCK TABLES ON shop.* TO 'shoprestore'@'localhost';
@@ -175,6 +179,15 @@ The script imports each dump into a separate, freshly initialized instance using
 After `GRANT`, the application must read the data specific to that backup (`SELECT`) and add a row (`INSERT`).
 Deleting rows and reading the private table must still fail with error `1142`.
 This test runs locally without SSH or filesystem snapshots.
+
+## Transferring two backups over OpenSSH
+
+A [separate test](../client/tests/Custos.Linux.Tests/HelperMysqlMigrationTests.cs) creates a ZIP with Bash,
+changes the files and rows, and creates a second ZIP with Helper 2 using an LVM snapshot. It checks that the first archive is unchanged.
+After shutting down the source, the test restores each date independently and checks three folders, exclusions and five of six databases.
+It checks the application account and its grant in the old `_users.sql`. The [lab](../client/tools/helper-migration-tables.sh)
+uses only predefined rules to create the account and grant access on each clean server.
+The filesystem snapshot and SQL dumps are taken separately. The lab makes no changes to the source data during each backup.
 
 Before switching jobs, repeat the exercise with an actual application backup on a test server.
 Check application startup, reads, writes and denied operations. Keep the Bash job available until the checks pass.
