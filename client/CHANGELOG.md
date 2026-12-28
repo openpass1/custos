@@ -16,6 +16,14 @@ How to write it:
 
 The edition for Windows 7 and 8.1 has its own file, [CHANGELOG-legacy.md](CHANGELOG-legacy.md).
 
+## 2.0.1
+
+### Added
+- Linux: Save a separate receipt for each application backup and verify the selected date before restoring files and SQL.
+
+### Fixed
+- Linux: Reconnecting, switching or resetting a Control Panel connection now stops if the binding changed during confirmation.
+
 ## 2.0.0
 
 ### Added

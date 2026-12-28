@@ -507,6 +507,7 @@ final class WorkspaceTest extends TestCase
                 $this->assertStringContainsString('sudo custos restore list --from /mnt/backup', $headless);
                 $this->assertStringContainsString('sudo custos restore start --from /mnt/backup --set RUN_ID --to /srv/restored', $headless);
                 $this->assertStringContainsString('sudo custos restore status', $headless);
+                $this->assertSame($id !== $helper, str_contains($headless, '--manifest-sha256 HEX'));
                 $this->assertStringContainsString("--task $id", $headless);
                 $this->assertStringContainsString('--destination', $headless);
                 $this->assertStringContainsString($role === 'owner' ? 'Backups in the folder' : 'Копии в папке', $headless);

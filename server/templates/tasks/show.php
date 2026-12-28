@@ -179,6 +179,9 @@ $command = function (string $action, string $class, string $iconName, ?string $c
                     <?php if (\Custos\Domain\Agents::isLinux($agent)): ?>
                         <details<?= $headless ? ' open' : '' ?>>
                             <summary><?= e(t('restore.cli_title')) ?></summary>
+                            <?php if ($application): ?>
+                                <p><?= e(t('restore.cli_receipt')) ?></p>
+                            <?php endif ?>
                             <ol>
                                 <li><?= e(t('restore.cli_list')) ?>
                                     <p><code>sudo custos restore list --from /mnt/backup</code></p></li>

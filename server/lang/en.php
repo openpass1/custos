@@ -813,6 +813,7 @@ return [
     'restore.local_title' => 'How to restore a backup locally',
     'restore.local_intro' => 'The Control Panel cannot start a restore for this task. You need administrator rights on the recovery machine.',
     'restore.cli_title' => 'In a Linux terminal',
+    'restore.cli_receipt' => 'On Linux 2.0.1 or later, append --manifest-sha256 HEX to the start command to verify before writing. Replace HEX with the receipt for this date saved separately using application receipt on the source machine. Prepare an empty directory owned by root with mode 0700.',
     'restore.cli_list' => 'On a machine with CUSTOS, replace /mnt/backup with the absolute path to the backup folder. Verify the origin and integrity of the selected set independently.',
     'restore.cli_start' => 'Replace RUN_ID with the ID from the first column for the date you want. Replace /srv/restored with a new empty folder outside the source and backup storage.',
     'restore.cli_status' => 'Wait for completion. Compare the restore job ID and check the result.',

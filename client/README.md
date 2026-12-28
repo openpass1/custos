@@ -643,6 +643,38 @@ sudo custos application check Shop
   or the message and attachment. File verification alone cannot establish application recovery.
   See the [synthetic restore lab](tools/ci-application-restore.sh) on a disposable host.
 
+**Recover one logical application backup on another Linux machine (2.0.1).** Pause writes for the
+whole backup and verification window. A verified set can still contain files and SQL from different
+moments. Check the application after recovery.
+
+On the source, record the task, destination ID, date and run ID. Use `application check` to confirm
+that the destination is `verified` and that `run_id` and `verified_run_id` match the new run.
+Replace the example IDs below. Export the receipt for each date and destination while the task,
+agent key and run history are still available. For backups made with 2.0.0 only the last verified
+receipt still held for that destination can be exported after upgrading.
+
+```sh
+sudo custos application check Shop --json
+sudo custos application receipt Shop --set RUN_ID --destination DEST_ID
+```
+
+Keep the 64 hex digits with the IDs in a trusted place separate from the backup. Transfer this
+record independently. Never take the expected digest from the disk you are checking. On the
+recovery machine, mount the backup read-only, create a new private directory outside it and use
+the recorded run ID and digest. No source task or installed profile is required.
+
+```sh
+sudo mkdir -m 0700 /srv/restored
+sudo custos restore start --from /mnt/backup --set RUN_ID --to /srv/restored --manifest-sha256 HEX
+```
+
+This mode checks the manifest, both SQL dumps and all listed files before writing to the empty
+directory. It accepts a single full local folder, excludes archives and physical snapshots, and
+never restores in place. Use `sudo custos restore status` and `sudo custos restore stop --job JOB_ID`.
+Cancellation or a failure during copying can leave partial results. Retry in a fresh directory.
+Check owners and permissions before starting the isolated service. Import only the application
+database and review required grants individually. Never replay the whole `_users.sql`.
+
 **Single-node Carbonio CE on Linux (experimental).** Run the CLI without the agent for inventory.
 The second command queries local services and checks the source layout even with no free VG space.
 Neither command creates a snapshot.
