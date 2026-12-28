@@ -584,7 +584,7 @@ internal sealed class PipeServer(ServiceInfo info, AgentService agent, AgentEven
             PipeProtocol.Methods.CloudAppsSave =>
                 Ok(id, agent.SaveCloudApps(request.GetData(json.CloudAppsSaveRequest), user)),
             PipeProtocol.Methods.ServerReset =>
-                Ok(id, agent.ResetServer(user)),
+                Ok(id, agent.ResetServer(user, request.GetData(json.ServerResetRequest).ExpectedBindingStamp)),
             _ => PipeMessage.Failure(id, PipeProtocol.Errors.UnknownMethod, $"Unknown method '{request.Method}'."),
         };
     }
@@ -634,7 +634,7 @@ internal sealed class PipeServer(ServiceInfo info, AgentService agent, AgentEven
     private PipeMessage ServerConnect(long id, ServerConnectRequest request, string user) =>
         Ok(id, agent.ConnectServer(request.ServerUrl, request.Code, user, request.WorkspaceRoots, request.WorkspaceHelper,
             request.WorkspaceDatabase, request.WorkspaceApplications, request.ApplicationRoots, request.WorkspaceCloud,
-            request.WorkspaceSftpTasks, request.ExpectedWorkspaceChangeStamp));
+            request.WorkspaceSftpTasks, request.ExpectedWorkspaceChangeStamp, request.ExpectedBindingStamp));
 
     private static PipeMessage Ok(long id, OkResult result) => PipeMessage.Success(id, result, IpcJsonContext.Default.OkResult);
 

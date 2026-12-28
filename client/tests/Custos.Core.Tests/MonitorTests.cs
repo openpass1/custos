@@ -950,6 +950,50 @@ public sealed class ServerLinkTests : IDisposable
         Assert.Equal(0, _database.CountReports());
     }
 
+    [Theory]
+    [InlineData(LinkStore.FileName, false)]
+    [InlineData(ConfigStore.SettingsFileName, false)]
+    [InlineData(ConfigStore.TasksFileName, true)]
+    public void An_interrupted_reset_keeps_reports_and_never_orphans_a_usable_registration(string blocked, bool addressWritten)
+    {
+        string directory = _temp.Combine("reset");
+        var protector = new XorProtector();
+        var config = new ConfigStore(directory, protector);
+        config.Load();
+        var store = new LinkStore(directory, protector);
+        Assert.True(store.Load());
+        using var link = new ServerLink(store, _database, _host, _client, _time);
+        link.Connect(config, FakeMonitorServer.Url, _server.Code);
+        store.Update(s => s.AgentId = "original");
+        link.Enqueue(RunReports.StartPath, "{}"u8.ToArray());
+        // LinkStore uses random temporary names. Block its final rename instead.
+        bool blockRename = blocked == LinkStore.FileName;
+        string temporary = Path.Combine(directory, blockRename ? blocked : blocked + ".tmp");
+        if (blockRename)
+        {
+            File.Move(temporary, temporary + ".saved");
+        }
+        Directory.CreateDirectory(temporary);
+        var error = Record.Exception(() => link.TryReset(config, null));
+        Assert.True(error is IOException or UnauthorizedAccessException, error?.ToString());
+        Directory.Delete(temporary);
+        if (blockRename)
+        {
+            File.Move(temporary + ".saved", temporary);
+        }
+
+        config.Load();
+        Assert.True(store.Load(expectBinding: !addressWritten));
+        Assert.Equal(addressWritten ? null : FakeMonitorServer.Url, config.GetSettings().ServerUrl);
+        Assert.Equal(addressWritten ? null : "original", store.Get().AgentId);
+        Assert.Equal(addressWritten ? null : _server.Code, store.GetCode());
+        Assert.Equal(1, _database.CountReports());
+        Assert.True(link.TryReset(config, null));
+        Assert.Null(config.GetSettings().ServerUrl);
+        Assert.Null(store.GetCode());
+        Assert.Equal(0, _database.CountReports());
+    }
+
     [Fact]
     public void An_unavailable_secret_store_cannot_discard_the_current_site_when_switching()
     {

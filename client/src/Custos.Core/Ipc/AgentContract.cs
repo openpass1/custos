@@ -121,6 +121,13 @@ public sealed class ServerLinkInfo
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? WorkspaceChangeStamp { get; set; }
 
+    /// <summary>Whether ordinary connect and reset can check this same stamp at commit time.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool ConditionalBindingSupported { get; set; }
+
+    [JsonIgnore]
+    public string? BindingStamp => ConditionalBindingSupported ? WorkspaceChangeStamp : null;
+
     /// <summary>Local grant only. Never includes roots, credentials, or remote operator identities.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? WorkspaceMode { get; set; }
@@ -1004,9 +1011,18 @@ public sealed class RestoreStatusResult
     public string? LogFile { get; set; }
 }
 
+/// <summary>Older clients send an empty object to reset the binding.</summary>
+public sealed class ServerResetRequest
+{
+    public string? ExpectedBindingStamp { get; set; }
+}
+
 /// <summary><see cref="PipeProtocol.Methods.ServerConnect"/>.</summary>
 public sealed class ServerConnectRequest
 {
+    /// <summary>The previously observed binding, including when switching to another panel.</summary>
+    public string? ExpectedBindingStamp { get; set; }
+
     /// <summary>A full replacement from the local editor must still refer to the reviewed binding and grant.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? ExpectedWorkspaceChangeStamp { get; set; }

@@ -258,28 +258,35 @@ public sealed class ServerLink : IDisposable
         TryConnect(config, url, code, workspace, null);
 
     /// <summary>For a reviewed change, recheck the local binding inside the same transaction that writes it.</summary>
-    public bool TryConnect(ConfigStore config, string url, string code, WorkspaceGrant? workspace, string? expectedWorkspaceChangeStamp)
+    public bool TryConnect(ConfigStore config, string url, string code, WorkspaceGrant? workspace, string? expectedWorkspaceChangeStamp,
+        string? expectedBindingStamp = null)
     {
         ArgumentNullException.ThrowIfNull(config);
         string? old = config.GetSettings().ServerUrl;
         bool newServer = !MonitorClient.HaveSameServerUrl(old, url);
-        if (expectedWorkspaceChangeStamp is not null && (workspace is null || newServer && (old is not null || workspace.Revoked)))
+        if (expectedWorkspaceChangeStamp is not null && (expectedBindingStamp is not null || workspace is null
+            || newServer && (old is not null || workspace.Revoked)))
         {
             return false;
         }
         // Check the secret store before discarding the previous binding or its outbox.
         string protectedCode = _store.ProtectCode(code);
+        string? expected = expectedWorkspaceChangeStamp ?? expectedBindingStamp;
         if (newServer && old is not null)
         {
-            Interlocked.Increment(ref _registrationEpoch);
-            _store.SwitchAddress(config, url);
+            // Check before detaching the previous panel. Its stamp is no longer valid after that write.
+            if (!_store.TrySwitchAddress(config, url, state => BeginBindingChange(state, config, expected)))
+            {
+                return false;
+            }
+            expected = null;
         }
         else if (!newServer && _store.Get() is { AgentId: null, RegistrationCodeDpapi: null })
         {
             // Resume an interrupted switch. Its queue may still belong to the previous site.
             newServer = true;
         }
-        if (!ConnectProtected(protectedCode, newServer, workspace, config, expectedWorkspaceChangeStamp))
+        if (!ConnectProtected(protectedCode, newServer, workspace, config, expected))
         {
             return false;
         }
@@ -295,26 +302,29 @@ public sealed class ServerLink : IDisposable
     internal void Connect(string code, bool newServer, WorkspaceGrant? workspace = null) =>
         ConnectProtected(_store.ProtectCode(code), newServer, workspace);
 
-    private bool ConnectProtected(string protectedCode, bool newServer, WorkspaceGrant? workspace,
-        ConfigStore? config = null, string? expected = null)
+    // Called with the link store locked. Registration may finish or a signed 404 may suspend
+    // access while protecting the code. A rejected request must not even invalidate a registration.
+    private bool BeginBindingChange(LinkState state, ConfigStore? config, string? expected)
     {
         if (expected is null)
         {
             Interlocked.Increment(ref _registrationEpoch);
+            return true;
         }
+        int epoch = Volatile.Read(ref _registrationEpoch);
+        var settings = config!.GetSettings();
+        return expected == WorkspaceStamp(state, settings.ServerUrl, config.ConfigRevision, settings.AllowRemoteEdit, epoch)
+            && Interlocked.CompareExchange(ref _registrationEpoch, unchecked(epoch + 1), epoch) == epoch;
+    }
+
+    private bool ConnectProtected(string protectedCode, bool newServer, WorkspaceGrant? workspace,
+        ConfigStore? config = null, string? expected = null)
+    {
         var saved = _store.TryUpdate(state =>
         {
-            if (expected is not null)
+            if (!BeginBindingChange(state, config, expected))
             {
-                // Registration can complete and a signed 404 can suspend access while the
-                // code is being protected. Neither must be overwritten by a stale form.
-                int epoch = Volatile.Read(ref _registrationEpoch);
-                var settings = config!.GetSettings();
-                if (expected != WorkspaceStamp(state, settings.ServerUrl, config.ConfigRevision, settings.AllowRemoteEdit, epoch)
-                    || Interlocked.CompareExchange(ref _registrationEpoch, unchecked(epoch + 1), epoch) != epoch)
-                {
-                    return false;
-                }
+                return false;
             }
             if (newServer)
             {
@@ -361,7 +371,19 @@ public sealed class ServerLink : IDisposable
         return true;
     }
 
-    /// <summary>«Reset the binding to the server» (A.3): forgets the server, its key, the code and the queued reports.</summary>
+    /// <summary>Forget the binding and queued reports only if the caller still sees the same panel.</summary>
+    public bool TryReset(ConfigStore config, string? expectedBindingStamp)
+    {
+        ArgumentNullException.ThrowIfNull(config);
+        if (!_store.TrySwitchAddress(config, null, state => BeginBindingChange(state, config, expectedBindingStamp)))
+        {
+            return false;
+        }
+        FinishReset();
+        return true;
+    }
+
+    /// <summary>Reset a standalone link whose caller manages the address separately.</summary>
     public void Reset()
     {
         Interlocked.Increment(ref _registrationEpoch);
@@ -373,6 +395,11 @@ public sealed class ServerLink : IDisposable
             state.DeletedTaskIds.Clear();
             state.Overwritten.Clear();
         });
+        FinishReset();
+    }
+
+    private void FinishReset()
+    {
         _database.ClearReports();
         lock (_lock)
         {
@@ -437,6 +464,7 @@ public sealed class ServerLink : IDisposable
                 AgentId = state.AgentId,
                 HasCode = state.RegistrationCodeDpapi is not null,
                 WorkspaceChangeStamp = stamp,
+                ConditionalBindingSupported = CustosEdition.IsLinux,
                 WorkspaceDatabaseSupported = CustosEdition.IsLinux,
                 WorkspaceApplicationSupported = CustosEdition.IsLinux,
                 WorkspaceApplicationGranted = state.Workspace is { Revoked: false, Roots.Count: > 0, Application: not null },

@@ -434,9 +434,14 @@ internal static partial class Commands
         }
         request.ServerUrl = url;
         request.Code = code;
+        if (request.ExpectedWorkspaceChangeStamp is null)
+        {
+            request.ExpectedBindingStamp = support.BindingStamp;
+        }
         await WithProgramPasswordAsync(session, () => session.RequestAsync(PipeProtocol.Methods.ServerConnect, request,
             IpcJsonContext.Default.ServerConnectRequest, IpcJsonContext.Default.OkResult),
-            beforeRetry: request.ExpectedWorkspaceChangeStamp is null ? () => RecheckPanelAsync(session, support) : null).ConfigureAwait(false);
+            beforeRetry: request.ExpectedWorkspaceChangeStamp is null && request.ExpectedBindingStamp is null
+                ? () => RecheckPanelAsync(session, support) : null).ConfigureAwait(false);
 
         // The registration goes on in the service: wait a little for its answer.
         var until = DateTime.UtcNow + TimeSpan.FromSeconds(30);
@@ -478,14 +483,15 @@ internal static partial class Commands
         }
 
         var before = (await session.SnapshotAsync().ConfigureAwait(false)).Server;
-        var result = await WithProgramPasswordAsync(session, () => session.RequestAsync(PipeProtocol.Methods.ServerReset, EmptyRequest.Instance,
-            IpcJsonContext.Default.EmptyRequest, IpcJsonContext.Default.OkResult),
-            beforeRetry: () => RecheckPanelAsync(session, before)).ConfigureAwait(false);
+        var request = new ServerResetRequest { ExpectedBindingStamp = before.BindingStamp };
+        var result = await WithProgramPasswordAsync(session, () => session.RequestAsync(PipeProtocol.Methods.ServerReset, request,
+            IpcJsonContext.Default.ServerResetRequest, IpcJsonContext.Default.OkResult),
+            beforeRetry: request.ExpectedBindingStamp is null ? () => RecheckPanelAsync(session, before) : null).ConfigureAwait(false);
         Console.WriteLine(result.Message ?? LinuxStrings.CliDisconnected);
         return 0;
     }
 
-    // Reset and plain reconnect have no conditional write in the protocol. Refuse a stale retry after user input.
+    // Older daemons cannot guard the write. Still refuse a stale retry after user input.
     private static async Task RecheckPanelAsync(Session session, ServerLinkInfo before)
     {
         var current = (await session.SnapshotAsync().ConfigureAwait(false)).Server;

@@ -99,10 +99,14 @@ public sealed class LinkStore
     }
 
     /// <summary>Change sites without ever exposing the old registration to the new address.</summary>
-    internal void SwitchAddress(ConfigStore config, string url)
+    internal bool TrySwitchAddress(ConfigStore config, string? url, Func<LinkState, bool> begin)
     {
         lock (_lock)
         {
+            if (!begin(_state))
+            {
+                return false;
+            }
             // Until the two files agree, leave no usable binding on disk. Readers of this
             // store wait for the outcome. Keep the old queue until the address is committed.
             var disconnected = new LinkState();
@@ -126,6 +130,7 @@ public sealed class LinkStore
                 throw;
             }
             _state = disconnected;
+            return true;
         }
     }
 

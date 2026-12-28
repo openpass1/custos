@@ -52,6 +52,7 @@ namespace Custos.Core.Ipc;
 [JsonSerializable(typeof(PasswordStateResult))]
 [JsonSerializable(typeof(OkResult))]
 [JsonSerializable(typeof(ServerConnectRequest))]
+[JsonSerializable(typeof(ServerResetRequest))]
 [JsonSerializable(typeof(SevenZipCheckResult))]
 [JsonSerializable(typeof(ProgramUpdateInfo))]
 [JsonSerializable(typeof(ProgramChannelRequest))]

@@ -126,7 +126,8 @@ internal sealed partial class AgentService : IMonitorHost
     /// <summary>«Connect» in the settings: the address of the server and the registration code (A.3).</summary>
     public OkResult ConnectServer(string url, string code, string user, List<string>? workspaceRoots = null, bool? workspaceHelper = null,
         bool? workspaceDatabase = null, List<string>? workspaceApplications = null, List<string>? applicationRoots = null,
-        bool? workspaceCloud = null, List<string>? workspaceSftpTasks = null, string? expectedWorkspaceChangeStamp = null)
+        bool? workspaceCloud = null, List<string>? workspaceSftpTasks = null, string? expectedWorkspaceChangeStamp = null,
+        string? expectedBindingStamp = null)
     {
         var link = _link ?? throw new AgentRequestException(PipeProtocol.Errors.Internal, _monitorProblem ?? "The service is starting.");
 
@@ -205,9 +206,10 @@ internal sealed partial class AgentService : IMonitorHost
             {
                 throw new AgentRequestException(PipeProtocol.Errors.Invalid, LinuxStrings.CliWorkspaceInvalid);
             }
-            if (!link.TryConnect(_config, normalized, code.Trim(), workspace, expectedWorkspaceChangeStamp))
+            if (!link.TryConnect(_config, normalized, code.Trim(), workspace, expectedWorkspaceChangeStamp, expectedBindingStamp))
             {
-                throw new AgentRequestException(PipeProtocol.Errors.Conflict, LinuxStrings.WorkspaceChanged);
+                throw new AgentRequestException(PipeProtocol.Errors.Conflict,
+                    expectedBindingStamp is null ? LinuxStrings.WorkspaceChanged : LinuxStrings.CliPanelChanged);
             }
 #else
             link.Connect(_config, normalized, code.Trim(), workspace);
@@ -219,13 +221,19 @@ internal sealed partial class AgentService : IMonitorHost
     }
 
     /// <summary>«Reset the binding to the server» (A.3): local, administrators only.</summary>
-    public OkResult ResetServer(string user)
+    public OkResult ResetServer(string user, string? expectedBindingStamp = null)
     {
         var link = _link ?? throw new AgentRequestException(PipeProtocol.Errors.Internal, _monitorProblem ?? "The service is starting.");
         lock (_bindingLock)
         {
-            _config.SetServerUrl(null);
-            link.Reset();
+            if (!link.TryReset(_config, expectedBindingStamp))
+            {
+#if CUSTOS_LINUX
+                throw new AgentRequestException(PipeProtocol.Errors.Conflict, LinuxStrings.CliPanelChanged);
+#else
+                throw new AgentRequestException(PipeProtocol.Errors.Conflict, Messages.MonitorNotAllowed);
+#endif
+            }
         }
         Log(LogLineLevels.Warning, Messages.Format(Messages.MonitorResetBy, user));
         PublishSnapshot();
