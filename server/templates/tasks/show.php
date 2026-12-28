@@ -169,16 +169,41 @@ $command = function (string $action, string $class, string $iconName, ?string $c
             <details id="restore-local" open>
                 <summary><?= e(t('restore.local_title')) ?></summary>
                 <p><?= e(t('restore.local_intro')) ?></p>
-                <ol>
-                    <li>
-                        <?php if (($agent['linux_client'] ?? null) !== 'cli'): ?>
-                            <?= e(t('restore.local_task', ['agent' => $agent['name'], 'task' => $task['name']])) ?>
-                        <?php endif ?>
-                        <?= e(t('restore.local_folder')) ?>
-                    </li>
-                    <li><?= e(t('restore.local_target')) ?></li>
-                </ol>
-                <p class="hint"><?= e(t($application ? 'restore.local_application' : 'restore.local_helper')) ?></p>
+                <?php if (($def['application']['kind'] ?? '') === 'carbonio' || ($def['application']['capture'] ?? '') === 'lvm'): ?>
+                    <ol>
+                        <li><?= e(t('restore.strict_check')) ?></li>
+                        <li><?= e(t('restore.strict_target')) ?></li>
+                    </ol>
+                <?php else: ?>
+                    <?php $headless = ($agent['linux_client'] ?? null) === 'cli'; ?>
+                    <?php if (\Custos\Domain\Agents::isLinux($agent)): ?>
+                        <details<?= $headless ? ' open' : '' ?>>
+                            <summary><?= e(t('restore.cli_title')) ?></summary>
+                            <ol>
+                                <li><?= e(t('restore.cli_list')) ?>
+                                    <p><code>sudo custos restore list --from /mnt/backup</code></p></li>
+                                <li><?= e(t('restore.cli_start')) ?>
+                                    <p><code>sudo custos restore start --from /mnt/backup --set RUN_ID --to /srv/restored</code></p></li>
+                                <li><?= e(t('restore.cli_status')) ?>
+                                    <p><code>sudo custos restore status</code></p></li>
+                            </ol>
+                            <p><?= e(t('restore.cli_task', ['id' => $task['id']])) ?></p>
+                        </details>
+                    <?php endif ?>
+                    <details<?= $headless ? '' : ' open' ?>>
+                        <summary><?= e(t('restore.desktop_title')) ?></summary>
+                        <ol>
+                            <li>
+                                <?php if (!$headless): ?>
+                                    <?= e(t('restore.local_task', ['agent' => $agent['name'], 'task' => $task['name']])) ?>
+                                <?php endif ?>
+                                <?= e(t('restore.local_folder')) ?>
+                            </li>
+                            <li><?= e(t('restore.local_target')) ?></li>
+                        </ol>
+                    </details>
+                    <p class="hint"><?= e(t($application ? 'restore.local_application' : 'restore.local_helper')) ?></p>
+                <?php endif ?>
             </details>
         <?php endif ?>
     </section>

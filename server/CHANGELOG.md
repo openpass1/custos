@@ -12,6 +12,11 @@ How to write it:
 
 `.github/release-notes.sh` prints the text of a release and checks these rules; CI runs it on every change.
 
+## 2.0.1
+
+### Improved
+- Linux tasks that require local recovery now show the commands or snapshot instructions for that backup.
+
 ## 2.0.0
 
 ### Added

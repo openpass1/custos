@@ -458,6 +458,7 @@ final class WorkspaceTest extends TestCase
         $helper = Crypto::uuid4();
         $files = Crypto::uuid4();
         $application = Crypto::uuid4();
+        $profile = Crypto::uuid4();
         $agent = $this->client->agentId;
         $base = "/agents/$agent/tasks";
         $caps = ['remote_restore' => true, 'application_version' => 1, 'application_checks' => []];
@@ -468,6 +469,9 @@ final class WorkspaceTest extends TestCase
             ['id' => $files, 'name' => 'Documents', 'backup_type' => 'full'] + $common,
             ['id' => $application, 'name' => 'Site', 'application' => [
                 'version' => 1, 'kind' => 'wordpress', 'plan_id' => str_repeat('D', 64),
+            ]] + $common,
+            ['id' => $profile, 'name' => 'Office', 'application' => [
+                'version' => 2, 'kind' => 'office', 'capture' => 'logical', 'plan_id' => str_repeat('A', 64),
             ]] + $common,
         ]);
         $page = $this->get("$base/$files")->body;
@@ -493,9 +497,65 @@ final class WorkspaceTest extends TestCase
         }
         $this->assertSame([], $this->heartbeat(['linux_client' => 'cli'] + $caps));
         $this->assertSame(303, $this->post('/profile', ['language' => 'en', 'theme' => 'auto'])->status);
-        $headless = $this->get("$base/$helper")->body;
-        $this->assertStringContainsString('Backups in the folder', $headless);
-        $this->assertStringNotContainsString('Backups of the task', $headless);
+        foreach (['owner' => 'In a Linux terminal', 'operator' => 'В терминале Linux'] as $role => $title) {
+            if ($role === 'operator') {
+                $this->login($role);
+            }
+            foreach ([$helper, $application, $profile] as $id) {
+                $headless = $this->get("$base/$id")->body;
+                $this->assertMatchesRegularExpression("~<details open>\\s*<summary>$title</summary>~", $headless);
+                $this->assertStringContainsString('sudo custos restore list --from /mnt/backup', $headless);
+                $this->assertStringContainsString('sudo custos restore start --from /mnt/backup --set RUN_ID --to /srv/restored', $headless);
+                $this->assertStringContainsString('sudo custos restore status', $headless);
+                $this->assertStringContainsString("--task $id", $headless);
+                $this->assertStringContainsString('--destination', $headless);
+                $this->assertStringContainsString($role === 'owner' ? 'Backups in the folder' : 'Копии в папке', $headless);
+                foreach (['Backups of the task', 'Копии задания', '/private/', '--original', '--password', '/backup-restore', 'strict.json'] as $hidden) {
+                    $this->assertStringNotContainsString($hidden, $headless);
+                }
+                $this->assertSame($role === 'owner' ? 404 : 403, $this->post("$base/$id/backup-restore/start")->status);
+            }
+        }
+        $this->assertSame([], $this->heartbeat(['edition' => 'legacy', 'workspace' => null]));
+        $this->config(3, [['id' => $files, 'name' => 'Legacy SSH', 'backup_type' => 'full', 'revision' => 2,
+            'sources' => [['kind' => 'ssh', 'host' => 'files.test']]] + $common]);
+        $legacy = $this->get("$base/$files")->body;
+        $this->assertStringContainsString('Legacy SSH', $legacy);
+        $this->assertStringNotContainsString('sudo custos restore', $legacy);
+        $this->assertStringNotContainsString('id="restore-local"', $legacy);
+    }
+
+    public function testPhysicalApplicationCopiesHaveTheirOwnLocalRecoverySteps(): void
+    {
+        $base = '/agents/' . $this->client->agentId . '/tasks';
+        $this->heartbeat(['linux_client' => 'cli', 'remote_restore' => true, 'application_version' => 1]);
+        $common = ['enabled' => true, 'revision' => 1, 'backup_type' => 'full'];
+        $carbonio = Crypto::uuid4();
+        $profile = Crypto::uuid4();
+        $this->config(2, [
+            ['id' => $carbonio, 'name' => 'Mail', 'application' => [
+                'version' => 1, 'kind' => 'carbonio', 'plan_id' => str_repeat('C', 64),
+            ]] + $common,
+            ['id' => $profile, 'name' => 'Storage', 'application' => [
+                'version' => 2, 'kind' => 'storage', 'capture' => 'lvm', 'plan_id' => str_repeat('B', 64),
+            ]] + $common,
+        ]);
+        foreach (['ru', 'en'] as $language) {
+            if ($language === 'en') {
+                $this->assertSame(303, $this->post('/profile', ['language' => 'en', 'theme' => 'auto'])->status);
+            }
+            foreach ([$carbonio, $profile] as $id) {
+                $page = $this->get("$base/$id")->body;
+                foreach (['id="restore-local"', 'strict.json', 'capture.tar.gz', 'archive_sha256'] as $expected) {
+                    $this->assertStringContainsString($expected, $page);
+                }
+                foreach (['sudo custos restore', 'Копии задания', 'Backups in the folder', '/backup-restore'] as $hidden) {
+                    $this->assertStringNotContainsString($hidden, $page);
+                }
+                $this->assertSame(404, $this->post("$base/$id/backup-restore/list")->status);
+            }
+        }
+        $this->assertSame([], $this->heartbeat());
     }
 
     public function testRunReportsLeadOnlyToCurrentLocalInstructionsForBothRoles(): void
