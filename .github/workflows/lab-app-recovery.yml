@@ -12,7 +12,7 @@ permissions:
 
 jobs:
   apps:
-    name: WordPress and Dovecot · recover on a clean server
+    name: WordPress and Dovecot · recover two dates on clean servers
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     env:
@@ -35,13 +35,14 @@ jobs:
           tar -xzf packages/custos-linux-x64.tar.gz -C agent
           cp client/tools/ci-application-restore.py probe/apps.py
           cp .github/scripts/lab-linux-upgrade.py probe/ipc.py
+          cp .github/scripts/lab-app-revisions.py probe/revisions.py
           cp .github/scripts/lab-app-recovery.py probe/recover.py
           curl --proto '=https' -fsSL --retry 3 -o wordpress.tar.gz \
             https://codeload.github.com/WordPress/WordPress/tar.gz/refs/tags/6.8.3
           echo '0fc5c8f7f95282f4df30b1688468f35332bd806a4791e2e34343b98baa492478  wordpress.tar.gz' | sha256sum --strict -c
           chmod -R a+rX agent probe wordpress.tar.gz
           docker build --target agent -t custos-app-recovery - < client/tools/ci-application-restore.Dockerfile
-      - name: Back up with the packaged service, restore into empty databases and verify HTTP and IMAP
+      - name: Take two backups, reject swapped receipts and verify each date over HTTP and IMAP
         run: |
           set -euo pipefail
           sets=$(docker volume create)
@@ -52,6 +53,8 @@ jobs:
           docker run "${options[@]}" -v "$PWD/wordpress.tar.gz:/wordpress.tar.gz:ro" \
             -v "$sets:/sets" -v "$receipts:/receipts" \
             custos-app-recovery python3 -IB /probe/recover.py backup "$VERSION"
-          # The clean target sees only the read-only sets and test receipts. Never upload either.
-          docker run "${options[@]}" -v "$sets:/sets:ro" -v "$receipts:/receipts:ro" \
-            custos-app-recovery python3 -IB /probe/recover.py restore "$VERSION"
+          # A new container and empty databases for each date. Never upload sets or receipts.
+          for date in 1 2; do
+            docker run "${options[@]}" -v "$sets:/sets:ro" -v "$receipts:/receipts:ro" \
+              custos-app-recovery python3 -IB /probe/recover.py restore "$VERSION" "$date"
+          done
