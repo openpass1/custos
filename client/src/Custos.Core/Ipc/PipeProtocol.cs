@@ -141,6 +141,12 @@ public static class PipeProtocol
         /// <summary>Administrators only, always. <see cref="RestoreStartRequest"/> → <see cref="RestoreStartResult"/>.</summary>
         public const string RestoreStart = "restore.start";
 
+        /// <summary>Linux administrators only. Scan local folders with a confined regular-file reader.</summary>
+        public const string RestoreApplicationList = "restore.application.list";
+
+        /// <summary>Linux administrators only. A separate method prevents older agents from ignoring the receipt.</summary>
+        public const string RestoreApplication = "restore.application";
+
         /// <summary>Administrators only, always. <see cref="EmptyRequest"/> → <see cref="RestoreStatusResult"/>.</summary>
         public const string RestoreStatus = "restore.status";
 

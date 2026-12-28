@@ -1554,6 +1554,12 @@
   <data name="RemoteTarWritten" xml:space="preserve">
     <value>Файлы сервера забраны: файлов {0}, папок и ссылок {1} ({2})</value>
   </data>
+  <data name="RestoreReceiptMismatch" xml:space="preserve">
+    <value>Не удалось проверить копию приложения по указанной контрольной сумме SHA-256 манифеста.</value>
+  </data>
+  <data name="RestoreReceiptTarget" xml:space="preserve">
+    <value>Укажите пустую папку агента с правами 0700 вне каталога копий, без символьных ссылок.</value>
+  </data>
   <data name="RestoreRemoteNeedsFolder" xml:space="preserve">
     <value>Копия Linux-сервера восстанавливается только в папку на этом компьютере: выберите папку.</value>
   </data>

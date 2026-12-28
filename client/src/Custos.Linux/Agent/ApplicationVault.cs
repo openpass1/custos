@@ -11,7 +11,7 @@ using Custos.Service.Platform;
 namespace Custos.Service.Agent;
 
 // Never serialize a password, an application config or a live scan. The template is narrowed to
-// one explicit database or a strict snapshot. Paths, accounts and verification receipts stay on the originating host.
+// one explicit database or a strict snapshot. Exporting a receipt reveals only the manifest digest.
 internal sealed record ApprovalInput(ApplicationRequest Request, string Fingerprint, string? AccountStamp,
     bool Enabled, ScheduleOptions Schedule, List<TaskDestination> Destinations)
 {
@@ -29,6 +29,42 @@ internal sealed record ApprovalInput(ApplicationRequest Request, string Fingerpr
 }
 
 internal sealed record ApplicationReceipt(Guid DestinationId, string SetName, string ManifestSha256);
+
+// Each encrypted history entry binds its digests to the two identifiers used for the SQLite lookup.
+// It contains no paths and can still be exported if the original storage is offline or was replaced.
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
+internal sealed record ApplicationRunReceipts(Guid TaskId, Guid RunId, Dictionary<Guid, string> Manifests)
+{
+    internal string Protect()
+    {
+        try
+        {
+            byte[] data = JsonSerializer.SerializeToUtf8Bytes(this, ApprovalJson.Default.ApplicationRunReceipts);
+            return Convert.ToBase64String(new KeyFileProtector().Protect(data));
+        }
+        catch (CryptographicException)
+        {
+            throw new ApplicationPlanException("storage");
+        }
+    }
+
+    internal static string? Read(string encoded, Guid taskId, Guid runId, Guid destinationId)
+    {
+        try
+        {
+            byte[] data = new KeyFileProtector().Unprotect(Convert.FromBase64String(encoded));
+            var receipts = JsonSerializer.Deserialize(data, ApprovalJson.Default.ApplicationRunReceipts);
+            return receipts is not null && receipts.TaskId == taskId && receipts.RunId == runId
+                && receipts.Manifests is { Count: > 0 and <= ApplicationChecks.MaxDestinations }
+                ? receipts.Manifests.GetValueOrDefault(destinationId) : null;
+        }
+        catch (Exception ex) when (ex is CryptographicException or JsonException or FormatException)
+        {
+            return null;
+        }
+    }
+}
+
 internal sealed record ApprovedApplication(ApprovalInput Input, TaskDefinition Template, ApplicationStatus Status,
     List<ApplicationReceipt> Receipts)
 {
@@ -70,6 +106,7 @@ internal sealed record ApprovedApplication(ApprovalInput Input, TaskDefinition T
     DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull)]
 [JsonSerializable(typeof(ApprovalInput))]
 [JsonSerializable(typeof(ApprovedApplication))]
+[JsonSerializable(typeof(ApplicationRunReceipts))]
 internal sealed partial class ApprovalJson : JsonSerializerContext;
 
 internal static class ApplicationVault

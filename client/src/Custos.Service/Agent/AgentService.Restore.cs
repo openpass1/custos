@@ -42,10 +42,10 @@ internal sealed partial class AgentService
 
     public RestoreListResult ListRestoreSets(RestoreListRequest request) => ListRestoreSets(request, null);
 
-    private RestoreListResult ListRestoreSets(RestoreListRequest request, Action<DestinationStore>? prepareStore)
+    private RestoreListResult ListRestoreSets(RestoreListRequest request, Action<DestinationStore>? prepareStore, bool applicationOnly = false)
     {
         var result = new RestoreListResult();
-        foreach (var place in Places(request, result.Problems, prepareStore: prepareStore))
+        foreach (var place in Places(request, result.Problems, prepareStore: prepareStore, applicationOnly: applicationOnly))
         {
             using (place)
             {
@@ -69,7 +69,43 @@ internal sealed partial class AgentService
         return result;
     }
 
-    public RestoreStartResult StartRestore(RestoreStartRequest request, string user) => StartRestore(request, user, null);
+    public RestoreStartResult StartRestore(RestoreStartRequest request, string user) =>
+        request.ManifestSha256 is null ? StartRestore(request, user, null)
+            : throw new AgentRequestException(PipeProtocol.Errors.Invalid, Messages.RestoreReceiptMismatch);
+
+#if CUSTOS_LINUX
+    public RestoreListResult ListApplicationSets(RestoreListRequest request) =>
+        ListRestoreSets(request, null, applicationOnly: true);
+
+    public RestoreStartResult StartApplicationRestore(RestoreStartRequest request, string user)
+    {
+        if (request.ManifestSha256 is not { Length: 64 } digest || !digest.All(Uri.IsHexDigit)
+            || request.DestinationId is not null || string.IsNullOrWhiteSpace(request.SetRunId)
+            || request.DumpsFolder is not null || request.Existing != RestoreExisting.Skip)
+        {
+            throw new AgentRequestException(PipeProtocol.Errors.Invalid, Messages.RestoreReceiptMismatch);
+        }
+
+        if (request.TargetFolder is not { } target || !Path.IsPathFullyQualified(target) || !PrivateRestoreTarget(target))
+        {
+            throw new AgentRequestException(PipeProtocol.Errors.Invalid, Messages.RestoreReceiptTarget);
+        }
+        return StartRestore(request, user, null);
+    }
+
+    private static bool PrivateRestoreTarget(string target)
+    {
+        try
+        {
+            using var directory = MonitorRestoreFiles.OpenDirectory(target, requireProtected: true);
+            return Native.Stat(directory) is { Mode: 0x41c0 } stat && stat.Uid == Native.geteuid();
+        }
+        catch (IOException)
+        {
+            return false;
+        }
+    }
+#endif
 
     private RestoreStartResult StartRestore(RestoreStartRequest request, string user, ManagedRestore? managed)
     {
@@ -98,12 +134,15 @@ internal sealed partial class AgentService
         Place? found = null;
         StoredSet? set = null;
         bool ambiguous = false;
-        foreach (var place in Places(request, problems, request.Where, request.DestinationId, managed?.PrepareStore))
+        bool applicationOnly = request.ManifestSha256 is not null;
+        foreach (var place in Places(request, problems, request.Where, request.DestinationId, managed?.PrepareStore, applicationOnly))
         {
-            var matches = place.Sets.Where(s => (managed is not null || string.Equals(s.Location, request.Location, PathNames.Comparison))
+            bool byRun = managed is not null || applicationOnly;
+            var matches = place.Sets.Where(s => (byRun || string.Equals(s.Location, request.Location, PathNames.Comparison))
                 && (request.SetRunId is null || string.Equals(s.Header.RunId, request.SetRunId, StringComparison.OrdinalIgnoreCase)));
-            var match = found is null || managed is not null ? matches.FirstOrDefault() : null;
-            ambiguous |= managed is not null && match is not null && (found is not null || matches.Skip(1).Any());
+            var match = found is null || byRun ? matches.FirstOrDefault() : null;
+            ambiguous |= byRun && match is not null && (found is not null || matches.Skip(1).Any()
+                || applicationOnly && !string.Equals(match.Location, request.Location, PathNames.Comparison));
             if (found is null && match is not null)
             {
                 found = place;
@@ -138,7 +177,7 @@ internal sealed partial class AgentService
             try
             {
                 managed?.Reserve();
-                file = RunLogFile.Create(managed?.LogDirectory ?? DataFolders.RunLogs, Messages.RestoreLogName, jobId, started);
+                file = RunLogFile.Create(managed?.LogDirectory ?? RunLogFolder(applicationOnly), Messages.RestoreLogName, jobId, started);
             }
             catch
             {
@@ -152,7 +191,7 @@ internal sealed partial class AgentService
         }
 
         IRunLog log = file;
-        if (managed is null)
+        if (managed is null && !applicationOnly)
         {
             ServiceLog.RestoreStarted(logger, set.Header.SetName, job.Target, user);
             log = new RunLog(this, file, set.Header.TaskId, _config.GetTaskName(set.Header.TaskId), runId);
@@ -162,6 +201,7 @@ internal sealed partial class AgentService
         {
             Sets = found.Sets,
             Set = set,
+            ManifestSha256 = request.ManifestSha256,
             TargetFolder = request.TargetFolder,
             DumpsFolder = request.DumpsFolder,
             Existing = request.Existing,
@@ -221,7 +261,7 @@ internal sealed partial class AgentService
         {
             result = new RestoreResult { Status = RunStatuses.Error, ErrorMessage = Messages.Format(Messages.InternalError, ex.Message) };
             log.Write(RunLogLevel.Error, result.ErrorMessage);
-            if (completed is null)
+            if (completed is null && request.ManifestSha256 is null)
             {
                 ServiceLog.RunCrashed(logger, ex, Messages.RestoreLogName);
             }
@@ -238,7 +278,7 @@ internal sealed partial class AgentService
             completed?.Invoke(job.Describe());
         }
 
-        if (completed is null)
+        if (completed is null && request.ManifestSha256 is null)
         {
             ServiceLog.RestoreFinished(logger, job.SetName, result.Status, result.FilesRestored, result.FilesFailed);
         }
@@ -251,10 +291,32 @@ internal sealed partial class AgentService
     /// <param name="only">The place a set was found in (<see cref="RestoreSetInfo.Where"/>): the others are not opened.</param>
     /// <param name="destinationId">The id of the task destination if one was selected.</param>
     /// <param name="prepareStore">Applies source restrictions before any backup sets are read.</param>
+    /// <param name="applicationOnly">Read only local application folders, including during the initial CLI scan.</param>
     private List<Place> Places(RestoreSource request, List<string> problems, string? only = null, string? destinationId = null,
-        Action<DestinationStore>? prepareStore = null)
+        Action<DestinationStore>? prepareStore = null, bool applicationOnly = false)
     {
         var places = new List<Place>();
+#if CUSTOS_LINUX
+        if (applicationOnly)
+        {
+            if (request.Folder is not { } root || !Path.IsPathFullyQualified(root) || BackupEngine.IsNetworkPath(root)
+                || request.TaskId is not null || request.Destination is not null || request.CredentialId is not null || request.Password is not null)
+            {
+                throw new AgentRequestException(PipeProtocol.Errors.Invalid, Messages.RestoreReceiptMismatch);
+            }
+            if (request is RestoreStartRequest { TargetFolder: { } target }
+                && SnapshotPlan.Inside(Path.GetFullPath(target), Path.TrimEndingDirectorySeparator(Path.GetFullPath(root))))
+            {
+                throw new AgentRequestException(PipeProtocol.Errors.Invalid, Messages.RestoreReceiptTarget);
+            }
+            if (OpenPlace(root, () => new LocalStore(root), null, null, problems, prepareStore: ConfineMonitorRestoreStore,
+                foldersOnly: true) is { } local)
+            {
+                places.Add(local);
+            }
+            return places;
+        }
+#endif
         if (request.TaskId is { } taskId)
         {
             var task = _config.GetTask(taskId) ?? throw NotFound();
@@ -343,7 +405,7 @@ internal sealed partial class AgentService
     }
 
     private Place? OpenPlace(string label, Func<DestinationStore> open, string? password, string? taskId, List<string> problems, string? destinationId = null,
-        Action<DestinationStore>? prepareStore = null)
+        Action<DestinationStore>? prepareStore = null, bool foldersOnly = false)
     {
         DestinationStore? store = null;
         try
@@ -356,8 +418,12 @@ internal sealed partial class AgentService
             }
 
             var access = new ArchiveAccess(Platform.Archives, password, store);
-            var sets = SetCatalog.Scan(store, store.Root, taskId, access,
+            var sets = SetCatalog.Scan(store, store.Root, taskId, foldersOnly ? null : access,
                 (path, reason) => problems.Add(Messages.Format(Messages.ArchiveSkipped, path, reason)), mirror: true);
+            if (foldersOnly)
+            {
+                sets.RemoveAll(set => !ApplicationPolicy.IsLogical(set.Header.Application));
+            }
             var place = new Place(label, store, access, sets, destinationId);
             store = null;
             return place;

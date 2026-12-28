@@ -175,7 +175,7 @@
 | P1 P2 | `application` | `linux.application linux.application-wizard linux.application-preset` | `workspace.application` | `appdiscover appplan appsave` |
 | P3 P4 | — | — | `application.analyze` | — |
 | P5 | `profile` | `linux.profile` | — | — |
-| R1 R2 R3 | `restore` | `restore.list restore.start restore.status` | `restore.list restore.start restore.status` | — |
+| R1 R2 R3 | `restore` | `restore.list restore.start restore.status restore.application.list restore.application` | `restore.list restore.start restore.status` | — |
 | R4 | — | `restore.stop` | `restore.stop` | — |
 | R5 R6 | — | — | `restore.export` | — |
 | O1 | `status version help` | `hello agent.snapshot` | — | — |

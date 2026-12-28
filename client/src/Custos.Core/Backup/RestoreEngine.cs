@@ -33,6 +33,9 @@ public sealed class RestoreRequest
     /// <summary>The set whose date to restore.</summary>
     public required StoredSet Set { get; init; }
 
+    /// <summary>Verify this local Linux application set and both SQL dumps before writing to an empty target.</summary>
+    public string? ManifestSha256 { get; init; }
+
     /// <summary>Where to put the files: null = where they came from; a folder = below it using the original relative names.</summary>
     public string? TargetFolder { get; init; }
 
@@ -134,6 +137,33 @@ public sealed partial class RestoreEngine(IRunLog log, Action<RestoreProgress>? 
             }
         }
 
+        List<ManifestFile>? verifiedFiles = null;
+        if (request.ManifestSha256 is { } digest)
+        {
+            if (request.Access.Store is not LocalStore || request.Access.Password is not null
+                || request.DumpsFolder is not null || request.Existing != RestoreExisting.Skip || request.TargetFolder is not { } target)
+            {
+                throw new InvalidDataException(Messages.RestoreReceiptTarget);
+            }
+
+            RequireEmptyTarget(target);
+            var verified = ApplicationSetCheck.ReadForRestore(request.Set, digest, cancellationToken);
+            cancellationToken.ThrowIfCancellationRequested();
+            RequireEmptyTarget(target);
+            var full = request.Set with { Header = verified.Header };
+            verifiedFiles = verified.Files;
+            request = new RestoreRequest
+            {
+                Set = full,
+                Sets = [full],
+                ManifestSha256 = digest,
+                TargetFolder = target,
+                ConfinedSource = true,
+                Access = request.Access,
+                WriteSession = request.WriteSession,
+            };
+        }
+
         var result = new RestoreResult();
         if (!ReferenceEquals(request.Access.Store, Destinations.LocalStore.Default))
         {
@@ -160,7 +190,7 @@ public sealed partial class RestoreEngine(IRunLog log, Action<RestoreProgress>? 
         bool mapped = header.IsMappedPaths;
         var destinations = mapped ? new RestorePaths(request.WriteSession, cancellationToken) : null;
         var directories = new List<(string Root, string Path)>();
-        var entries = ResolveFiles(request, chain, cancellationToken);
+        var entries = ResolveFiles(request, chain, verifiedFiles, cancellationToken);
         if (!header.InPlace && header.BackupType == Model.BackupTypes.Incremental && header.PreviousRunId is null
             && entries.Values.Any(item => item.Unconfirmed))
         {
@@ -291,17 +321,39 @@ public sealed partial class RestoreEngine(IRunLog log, Action<RestoreProgress>? 
             FinishDumps(request, dumps, result);
         }
 
+        if (request.ManifestSha256 is not null && result.FilesSkipped > 0)
+        {
+            Failed(result, Messages.RestoreReceiptTarget);
+        }
         result.Status = result.FilesFailed > 0 ? Model.RunStatuses.Error : result.Warnings > 0 ? Model.RunStatuses.Warning : Model.RunStatuses.Success;
         _log.Write(result.FilesFailed > 0 ? RunLogLevel.Error : RunLogLevel.Info, Messages.Format(Messages.RestoreFinished,
             result.FilesRestored, Sizes.Format(result.Bytes), result.FilesSkipped, result.FilesFailed));
         return result;
     }
 
+    private static void RequireEmptyTarget(string target)
+    {
+        try
+        {
+            ApplicationFiles.RequireDirectory(target);
+            if (!Directory.EnumerateFileSystemEntries(target).Any())
+            {
+                return;
+            }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            throw new InvalidDataException(Messages.RestoreReceiptTarget, ex);
+        }
+        throw new InvalidDataException(Messages.RestoreReceiptTarget);
+    }
+
     private readonly record struct RestoreEntry(string Path, ManifestFile File, StoredSet? Holder, bool Earlier = false, bool Mismatch = false, bool Unconfirmed = false);
 
     // Every incremental manifest lists the whole source. Keep just the selected date and one earlier manifest
     // at a time: an x86 client can otherwise exhaust its address space reading a long chain of small increments.
-    private static Dictionary<string, RestoreEntry> ResolveFiles(RestoreRequest request, List<StoredSet> chain, CancellationToken cancellationToken)
+    private static Dictionary<string, RestoreEntry> ResolveFiles(RestoreRequest request, List<StoredSet> chain,
+        List<ManifestFile>? verifiedFiles, CancellationToken cancellationToken)
     {
         var header = request.Set.Header;
         var comparer = header.HasUnixPaths ? StringComparer.Ordinal
@@ -311,7 +363,7 @@ public sealed partial class RestoreEngine(IRunLog log, Action<RestoreProgress>? 
         {
             cancellationToken.ThrowIfCancellationRequested();
             var set = chain[i];
-            var files = SetCatalog.ReadManifest(set, request.Access).Files;
+            var files = verifiedFiles ?? SetCatalog.ReadManifest(set, request.Access).Files;
             HashSet<string>? seen = null;
             if (i == chain.Count - 1)
             {
@@ -523,7 +575,7 @@ public sealed partial class RestoreEngine(IRunLog log, Action<RestoreProgress>? 
                 local.Session.Run(() => SetManifest.CheckLocalPath(set.Location, location));
             }
 
-            using var input = store.OpenRead(location);
+            using var input = request.ManifestSha256 is null ? store.OpenRead(location) : ApplicationFiles.Open(location);
             readingBackup = false;
             if (planned.CheckedRoot is { } root)
             {
@@ -801,7 +853,7 @@ public sealed partial class RestoreEngine(IRunLog log, Action<RestoreProgress>? 
             {
                 throw new InvalidDataException(Messages.Format(Messages.RestorePathConflict, destination));
             }
-            planned.Add(new Planned(file, destination) { Database = database });
+            planned.Add(new Planned(file, destination) { Database = database, CheckedRoot = request.ManifestSha256 is null ? null : folder });
         }
 
         return planned;
@@ -841,7 +893,7 @@ public sealed partial class RestoreEngine(IRunLog log, Action<RestoreProgress>? 
             bool written = request.WriteSession.Run(() =>
             {
                 Directory.CreateDirectory(Path.GetDirectoryName(readme)!);
-                if (SnapshotReplay.IsSnapshot(request.Set.Header.Remote))
+                if (request.ManifestSha256 is not null || SnapshotReplay.IsSnapshot(request.Set.Header.Remote))
                 {
                     SetManifest.CheckLocalPath(request.TargetFolder!, readme);
                 }

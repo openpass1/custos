@@ -1554,6 +1554,12 @@ Load a database into an empty one: tables already there get in the way.</value>
   <data name="RemoteTarWritten" xml:space="preserve">
     <value>Files of the server taken: {0} files and {1} folders and links ({2})</value>
   </data>
+  <data name="RestoreReceiptMismatch" xml:space="preserve">
+    <value>The application backup could not be verified against the supplied manifest SHA-256.</value>
+  </data>
+  <data name="RestoreReceiptTarget" xml:space="preserve">
+    <value>Choose an empty directory owned by the agent (0700) outside the backup folder, with no symbolic links.</value>
+  </data>
   <data name="RestoreRemoteNeedsFolder" xml:space="preserve">
     <value>A copy of a Linux server is restored only into a folder of this computer: choose one.</value>
   </data>

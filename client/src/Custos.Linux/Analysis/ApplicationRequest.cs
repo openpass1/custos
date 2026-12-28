@@ -20,6 +20,8 @@ internal sealed record ApplicationRequest(string Action, string TaskId, int Revi
     public int? ReplaceRevision { get; init; }
     public string? Accept { get; init; }
     public bool Remote { get; init; }
+    public string? SetRunId { get; init; }
+    public string? DestinationId { get; init; }
 
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public bool Preset { get; init; }
@@ -31,11 +33,12 @@ internal sealed record ApplicationRequest(string Action, string TaskId, int Revi
 
     internal bool ValidOptions() => Action switch
     {
-        "plan" => ValidProfile() && (!Preset || Destination is null && !ProfileCatalog.IsStrict(Kind))
+        "plan" => SetRunId is null && DestinationId is null && ValidProfile() && (!Preset || Destination is null && !ProfileCatalog.IsStrict(Kind))
             && Name is { Length: > 0 and <= 200 } && Name.Trim() == Name && !Name.Any(char.IsControl)
             && (Accept is null || ValidDigest(Accept)),
-        "check" => Kind is null && Root is null && Destination is null && Name is null && ReplaceId is null
-            && ReplaceRevision is null && Accept is null && !Remote && !Preset,
+        "check" or "receipt" => Kind is null && Root is null && Destination is null && Name is null && ReplaceId is null
+            && ReplaceRevision is null && Accept is null && !Remote && !Preset
+            && (Action == "check" ? SetRunId is null && DestinationId is null : ValidId(SetRunId) && ValidId(DestinationId)),
         _ => false,
     };
 
@@ -55,7 +58,7 @@ internal sealed record ApplicationRequest(string Action, string TaskId, int Revi
 }
 
 internal sealed record ApplicationResponse(string State, string? PlanId = null, TaskDefinition? Task = null,
-    string[]? Notices = null, ApplicationStatus? Status = null, ProfilePin? Profile = null);
+    string[]? Notices = null, ApplicationStatus? Status = null, ProfilePin? Profile = null, string? ManifestSha256 = null);
 
 [JsonSourceGenerationOptions(PropertyNamingPolicy = JsonKnownNamingPolicy.SnakeCaseLower,
     DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull)]

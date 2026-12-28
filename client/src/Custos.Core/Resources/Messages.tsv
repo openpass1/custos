@@ -522,6 +522,8 @@ RemoteTarWarning	Some files changed or disappeared while they were read.	Час�
 RemoteTarWritten	Files of the server taken: {0} files and {1} folders and links ({2})	Файлы сервера забраны: файлов {0}, папок и ссылок {1} ({2})
 
 # Restore of sets of Linux servers (CUSTOS-remote-pull.md 4.5)
+RestoreReceiptMismatch	The application backup could not be verified against the supplied manifest SHA-256.	Не удалось проверить копию приложения по указанной контрольной сумме SHA-256 манифеста.
+RestoreReceiptTarget	Choose an empty directory owned by the agent (0700) outside the backup folder, with no symbolic links.	Укажите пустую папку агента с правами 0700 вне каталога копий, без символьных ссылок.
 RestoreRemoteNeedsFolder	A copy of a Linux server is restored only into a folder of this computer: choose one.	Копия Linux-сервера восстанавливается только в папку на этом компьютере: выберите папку.
 RestoreRemoteTarProblem	files.tar of the set «{0}»: {1}	files.tar набора «{0}»: {1}
 RestoreRemoteMoreMissing	… and {0} more files that no set of the chain holds.	… и ещё файлов, которых нет ни в одном наборе цепочки: {0}.

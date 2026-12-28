@@ -1538,6 +1538,12 @@ static partial class Messages
     /// <summary>Files of the server taken: {0} files and {1} folders and links ({2})</summary>
     public static string RemoteTarWritten => Get(nameof(RemoteTarWritten));
 
+    /// <summary>The application backup could not be verified against the supplied manifest SHA-256.</summary>
+    public static string RestoreReceiptMismatch => Get(nameof(RestoreReceiptMismatch));
+
+    /// <summary>Choose an empty directory owned by the agent (0700) outside the backup folder, with no symbolic links.</summary>
+    public static string RestoreReceiptTarget => Get(nameof(RestoreReceiptTarget));
+
     /// <summary>A copy of a Linux server is restored only into a folder of this computer: choose one.</summary>
     public static string RestoreRemoteNeedsFolder => Get(nameof(RestoreRemoteNeedsFolder));
 

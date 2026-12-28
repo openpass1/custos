@@ -1325,16 +1325,7 @@ internal sealed partial class AgentService(ServiceInfo info, AgentEvents events,
         string runId = Guid.NewGuid().ToString();
         var startedAt = DateTimeOffset.UtcNow;
         bool privateLog = task.Application is not null || ConfigStore.IsSnapshotTask(task) || ConfigStore.IsWorkspaceDatabaseTask(task);
-        string logFolder = !privateLog ? DataFolders.RunLogs : Path.Combine(DataFolders.RunLogs, "applications");
-#if CUSTOS_LINUX
-        if (privateLog)
-        {
-            const UnixFileMode closed = UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute;
-            Directory.CreateDirectory(logFolder, closed);
-            File.SetUnixFileMode(logFolder, closed);
-        }
-#endif
-        using var file = RunLogFile.Create(logFolder, task.Name, runId, startedAt);
+        using var file = RunLogFile.Create(RunLogFolder(privateLog), task.Name, runId, startedAt);
         using var pause = new PauseGate();
         using var cancel = CancellationTokenSource.CreateLinkedTokenSource(_stopping);
         var active = new ActiveRun(runId, task, queued, startedAt, pause, cancel);
@@ -1372,6 +1363,7 @@ internal sealed partial class AgentService(ServiceInfo info, AgentEvents events,
         SetPriority(low);
 
         BackupResult result;
+        string? protectedApplicationReceipts = null;
         try
         {
             var engine = new BackupEngine(Platform, Database, log, progress => OnProgress(active, progress));
@@ -1416,7 +1408,7 @@ internal sealed partial class AgentService(ServiceInfo info, AgentEvents events,
 #if CUSTOS_LINUX
             if (approved is not null)
             {
-                FinishApplicationRun(task, result, runId);
+                protectedApplicationReceipts = FinishApplicationRun(task, result, runId);
             }
 #endif
         }
@@ -1491,11 +1483,23 @@ internal sealed partial class AgentService(ServiceInfo info, AgentEvents events,
         record.Databases = result.Databases;
         record.Remote = result.Remote;
         record.Verify = result.Verify.ToRecord();
-        TryDatabase(db =>
+        bool historySaved = TryDatabase(db =>
         {
-            db.SaveRun(record);
+            db.SaveRun(record, protectedApplicationReceipts);
             return true;
         });
+#if CUSTOS_LINUX
+        if (!historySaved && protectedApplicationReceipts is not null)
+        {
+            // The sets are still usable, but a later restore cannot rely on the history receipt.
+            log.Write(RunLogLevel.Warning, LinuxStrings.AppReceiptMissing);
+            record.Warnings = ++result.Warnings;
+            if (result.Status == RunStatuses.Success)
+            {
+                record.Status = result.Status = RunStatuses.Warning;
+            }
+        }
+#endif
 
         log.Write(result.Status switch
         {
@@ -1720,7 +1724,21 @@ internal sealed partial class AgentService(ServiceInfo info, AgentEvents events,
         };
     }
 
-    /// <summary>Where the engine's lines go: the run's file and the live log.</summary>
+    private static string RunLogFolder(bool privateLog)
+    {
+        if (!privateLog)
+        {
+            return DataFolders.RunLogs;
+        }
+        string folder = Path.Combine(DataFolders.RunLogs, "applications");
+#if CUSTOS_LINUX
+        const UnixFileMode closed = UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute;
+        Directory.CreateDirectory(folder, closed);
+        File.SetUnixFileMode(folder, closed);
+#endif
+        return folder;
+    }
+
     /// <summary>
     /// The log of a run: every line goes to its file; the window and the journal of the day get all but the details
     /// (per-file details and debug telemetry), so that one verbose run does not push the rest out.

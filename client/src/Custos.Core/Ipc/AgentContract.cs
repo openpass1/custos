@@ -950,6 +950,9 @@ public sealed class RestoreListResult
 /// <summary>Parameters of <see cref="PipeProtocol.Methods.RestoreStart"/>.</summary>
 public sealed class RestoreStartRequest : RestoreSource
 {
+    /// <summary>Independent SHA-256 from the source agent. Required by restore.application only.</summary>
+    public string? ManifestSha256 { get; set; }
+
     /// <summary><see cref="RestoreSetInfo.Location"/> of the set whose date to restore.</summary>
     public required string Location { get; set; }
 

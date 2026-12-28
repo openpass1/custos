@@ -349,7 +349,7 @@ Each explicit grant replaces the previous selection. The line must include HTTPS
 Disconnect this computer from the Control Panel. This command takes no arguments.</value>
   </data>
   <data name="CliPanelChanged" xml:space="preserve">
-    <value>The Control Panel connection or settings changed while you were entering the password. Check the connection with custos status and try again.</value>
+    <value>The Control Panel connection or settings changed. Check the current connection and permissions before trying again.</value>
   </data>
   <data name="CliDisconnected" xml:space="preserve">
     <value>Disconnected from the Control Panel.</value>
@@ -1107,6 +1107,16 @@ Use the saved preset with application plan --preset UUID or connect --workspace-
   </data>
   <data name="AppPresetEmpty" xml:space="preserve">
     <value>No saved application presets.</value>
+  </data>
+  <data name="AppReceiptHelp" xml:space="preserve">
+    <value>custos application receipt TASK --set RUN_ID --destination DEST_ID
+Save the manifest SHA-256 separately from the backup. Use it with restore start --manifest-sha256 on the recovery machine.</value>
+  </data>
+  <data name="AppReceiptMissing" xml:space="preserve">
+    <value>No local receipt is available for this application, run and destination.</value>
+  </data>
+  <data name="CliRestoreReceipt" xml:space="preserve">
+    <value>For a logical application backup, use --from FOLDER --set RUN_ID --to EMPTY_FOLDER --manifest-sha256 HEX. Use a private directory (root, 0700) and the digest saved separately on the source machine.</value>
   </data>
   <data name="AppTaskHelp" xml:space="preserve">
     <value>custos application plan --profile ID [--root PATH] --name NAME (--from TASK | --to PATH) [--replace APP_TASK] [--accept HEX] [--json]

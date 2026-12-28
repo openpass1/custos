@@ -18,7 +18,12 @@ internal static partial class Commands
     {
         if (args is ["-h" or "--help" or "help"] or ["plan" or "check" or "inspect", "-h" or "--help"])
         {
-            return Done(LinuxStrings.AppTaskHelp + Environment.NewLine + Environment.NewLine + LinuxStrings.AppPresetHelp);
+            return Done(string.Join(Environment.NewLine + Environment.NewLine,
+                LinuxStrings.AppTaskHelp, LinuxStrings.AppPresetHelp, LinuxStrings.AppReceiptHelp));
+        }
+        if (args is ["receipt", "-h" or "--help" or "help"])
+        {
+            return Done(LinuxStrings.AppReceiptHelp);
         }
         if (args is ["preset", .. var presetArgs])
         {
@@ -34,10 +39,15 @@ internal static partial class Commands
         }
         if (ParseApplication(args, out bool json) is not { } options)
         {
-            return Fail(LinuxStrings.AppTaskHelp);
+            return Fail(args is ["receipt", ..] ? LinuxStrings.AppReceiptHelp : LinuxStrings.AppTaskHelp);
         }
 
         await using var session = await Session.OpenAsync().ConfigureAwait(false);
+        bool receipt = options.Action == "receipt";
+        if (receipt && !session.Hello.IsAdmin)
+        {
+            return Fail(LinuxStrings.CliForbidden);
+        }
         var task = options.Preset ? new TaskDefinition { Id = options.TaskId, Revision = 1 }
             : options.Destination is null ? await session.FindTaskAsync(options.TaskId).ConfigureAwait(false)
             : new TaskDefinition { Id = "", Revision = 0 };
@@ -47,12 +57,16 @@ internal static partial class Commands
         {
             TaskId = task.Id, Revision = task.Revision, ReplaceId = replace?.Id, ReplaceRevision = replace?.Revision,
         };
-        if (!request.IsValid() || check != (task.Application is not null) || replace is { Application: null })
+        if (receipt && !ApplicationPolicy.IsLogical(task.Application))
+        {
+            return Fail(LinuxStrings.AppReceiptMissing);
+        }
+        if (!request.IsValid() || (check || receipt) != (task.Application is not null) || replace is { Application: null })
         {
             return Fail(LinuxStrings.AppTaskHelp);
         }
 
-        if (!json)
+        if (!json && !receipt)
         {
             Console.WriteLine((check, ProfileCatalog.IsStrict(request.Kind ?? task.Application?.Kind)) switch
             {
@@ -71,6 +85,10 @@ internal static partial class Commands
         {
             return Fail(LinuxStrings.AppPlanUnavailable);
         }
+        if (receipt)
+        {
+            return Done(response.ManifestSha256!);
+        }
         Console.WriteLine(json ? ApplicationOutput.Serialize(response)
             : DescribeApplication(request, task, response));
         return response.Status is { } status ? ApplicationExit(status) : 0;
@@ -84,6 +102,16 @@ internal static partial class Commands
         {
             json = args.Length == 3;
             return ValidArgument(args[1]) ? new("check", args[1], 0) : null;
+        }
+        if (args is ["receipt", _, "--set", _, "--destination", _]
+            or ["receipt", _, "--destination", _, "--set", _])
+        {
+            var receipt = new ApplicationRequest("receipt", args[1], 0)
+            {
+                SetRunId = args[2] == "--set" ? args[3] : args[5],
+                DestinationId = args[2] == "--set" ? args[5] : args[3],
+            };
+            return ValidArgument(args[1]) && receipt.ValidOptions() ? receipt : null;
         }
         if (args is not ["plan", ..])
         {
@@ -156,6 +184,10 @@ internal static partial class Commands
     internal static bool MatchesApplication(ApplicationRequest request, TaskDefinition task, ApplicationResponse response) =>
         (request.Action, request.Accept, response.State) switch
         {
+            ("receipt", null, "receipt") => ApplicationPolicy.IsLogical(task.Application)
+                && response is { Task: null, PlanId: null, Status: null, Profile: null, Notices: null }
+                && ApplicationRequest.ValidDigest(response.ManifestSha256),
+            _ when response.ManifestSha256 is not null => false,
             ("check", null, "checked") => response.Task is null && ApplicationChecks.Matches(task, response.Status),
             ("plan", null, "preview") => response.Status is null && ApplicationRequest.ValidDigest(response.PlanId)
                 && response.Task is { Application: null, Sources.Count: > 0, Destinations.Count: > 0 } preview && preview.Name == request.Name

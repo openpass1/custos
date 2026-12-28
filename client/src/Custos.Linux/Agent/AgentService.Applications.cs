@@ -41,9 +41,13 @@ internal sealed partial class AgentService
                 var task = request.Destination is { } path ? StrictApplicationPlanner.LocalTemplate(path)
                     : request.Preset ? ApplicationPresets.Resolve(_config, request.TaskId, out preset) ?? throw NotFound()
                     : _config.GetTask(request.TaskId) ?? throw NotFound();
-                if (task.Revision != request.Revision || (request.Action == "check") != (task.Application is not null))
+                if (task.Revision != request.Revision || (request.Action != "plan") != (task.Application is not null))
                 {
                     throw new ApplicationPlanException("plan_changed");
+                }
+                if (request.Action == "receipt")
+                {
+                    return ExportApplicationReceipt(task, Guid.Parse(request.SetRunId!), Guid.Parse(request.DestinationId!));
                 }
                 return request.Action == "check"
                     ? new ApplicationResponse("checked", Status: CheckApplication(task, remote: false, token))
@@ -457,7 +461,35 @@ internal sealed partial class AgentService
         }
     }
 
-    private void FinishApplicationRun(TaskDefinition task, BackupResult result, string runId)
+    private ApplicationResponse ExportApplicationReceipt(TaskDefinition task, Guid runId, Guid destinationId)
+    {
+        if (ApplicationPolicy.IsLogical(task.Application)
+            && TryDatabase(db => db.GetApplicationReceipts(task.Id, runId.ToString())) is { Found: true } row)
+        {
+            lock (_applicationLock)
+            {
+                RequireCurrent(task);
+                string? digest = null;
+                if (row.ProtectedReceipts is { } stored)
+                {
+                    digest = ApplicationRunReceipts.Read(stored, Guid.Parse(task.Id), runId, destinationId);
+                }
+                else if (ApplicationVault.Read(task) is { } plan
+                    && plan.Status.Destinations.Exists(d => d.DestinationId == destinationId && d.VerifiedRunId == runId))
+                {
+                    // Pre-upgrade history has no encrypted column. Only the exact last receipt may still exist.
+                    digest = plan.Receipts.Find(r => r.DestinationId == destinationId)?.ManifestSha256;
+                }
+                if (digest is { Length: 64 } && digest.All(char.IsAsciiHexDigit))
+                {
+                    return new("receipt", ManifestSha256: digest.ToUpperInvariant());
+                }
+            }
+        }
+        throw new AgentRequestException(PipeProtocol.Errors.NotFound, LinuxStrings.AppReceiptMissing);
+    }
+
+    private string? FinishApplicationRun(TaskDefinition task, BackupResult result, string runId)
     {
         lock (_applicationLock)
         {
@@ -466,6 +498,7 @@ internal sealed partial class AgentService
             var now = DateTimeOffset.UtcNow;
             var id = Guid.Parse(runId);
             var targets = plan.Status.Destinations;
+            var manifests = new Dictionary<Guid, string>();
             for (int i = 0; i < targets.Count; i++)
             {
                 var previous = targets[i];
@@ -488,8 +521,11 @@ internal sealed partial class AgentService
                 plan.Receipts.RemoveAll(r => r.DestinationId == previous.DestinationId);
                 plan.Receipts.Add(new(previous.DestinationId, name, digest));
                 targets[i] = targets[i] with { State = "verified", VerifiedAt = now, VerifiedRunId = id };
+                manifests.Add(previous.DestinationId, digest);
             }
             ApplicationVault.Write(task, plan);
+            return manifests.Count != 0 && ApplicationPolicy.IsLogical(task.Application)
+                ? new ApplicationRunReceipts(Guid.Parse(task.Id), id, manifests).Protect() : null;
         }
     }
 }

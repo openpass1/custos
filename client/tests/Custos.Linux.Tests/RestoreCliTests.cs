@@ -200,6 +200,13 @@ public sealed class RestoreCliTests(ServiceFixture service)
             new RestoreStartRequest { Folder = folder, Location = "any-set", TargetFolder = folder },
             IpcJsonContext.Default.RestoreStartRequest, IpcJsonContext.Default.RestoreStartResult));
         Assert.Equal(PipeProtocol.Errors.Forbidden, deniedStart.Code);
+        var deniedList = await Assert.ThrowsAsync<ServiceRequestException>(() => service.RequestAsync(PipeProtocol.Methods.RestoreApplicationList,
+            new RestoreListRequest { Folder = folder }, IpcJsonContext.Default.RestoreListRequest, IpcJsonContext.Default.RestoreListResult));
+        Assert.Equal(PipeProtocol.Errors.Forbidden, deniedList.Code);
+        var deniedApplication = await Assert.ThrowsAsync<ServiceRequestException>(() => service.RequestAsync(PipeProtocol.Methods.RestoreApplication,
+            new RestoreStartRequest { Folder = folder, Location = "any-set", TargetFolder = folder, ManifestSha256 = new string('0', 64) },
+            IpcJsonContext.Default.RestoreStartRequest, IpcJsonContext.Default.RestoreStartResult));
+        Assert.Equal(PipeProtocol.Errors.Forbidden, deniedApplication.Code);
         var deniedStop = await Assert.ThrowsAsync<ServiceRequestException>(() => service.RequestAsync(PipeProtocol.Methods.RestoreStop,
             EmptyRequest.Instance, IpcJsonContext.Default.EmptyRequest, IpcJsonContext.Default.OkResult));
         Assert.Equal(PipeProtocol.Errors.Forbidden, deniedStop.Code);

@@ -45,6 +45,8 @@ internal sealed class PipeServer(ServiceInfo info, AgentService agent, AgentEven
         ApplicationWizardRequest.Method,
         ApplicationPresetRequest.Method,
         ProfileRequest.Method,
+        PipeProtocol.Methods.RestoreApplication,
+        PipeProtocol.Methods.RestoreApplicationList,
 #endif
         PipeProtocol.Methods.HelperWorkspace,
         PipeProtocol.Methods.RestoreList,
@@ -568,6 +570,12 @@ internal sealed class PipeServer(ServiceInfo info, AgentService agent, AgentEven
                 PipeMessage.Success(id, agent.ListRestoreSets(request.GetData(json.RestoreListRequest)), json.RestoreListResult),
             PipeProtocol.Methods.RestoreStart =>
                 PipeMessage.Success(id, agent.StartRestore(request.GetData(json.RestoreStartRequest), user), json.RestoreStartResult),
+#if CUSTOS_LINUX
+            PipeProtocol.Methods.RestoreApplicationList =>
+                PipeMessage.Success(id, agent.ListApplicationSets(request.GetData(json.RestoreListRequest)), json.RestoreListResult),
+            PipeProtocol.Methods.RestoreApplication =>
+                PipeMessage.Success(id, agent.StartApplicationRestore(request.GetData(json.RestoreStartRequest), user), json.RestoreStartResult),
+#endif
             PipeProtocol.Methods.RestoreStatus =>
                 PipeMessage.Success(id, agent.GetRestoreStatus(), json.RestoreStatusResult),
             PipeProtocol.Methods.RestoreStop =>

@@ -16,7 +16,8 @@ namespace Custos.Core.Storage;
 public sealed class AgentDatabase : IFileStateStore
 {
     // v8 fixed the collation on macOS only. v9 adds the checked run id and the source mount baseline.
-    private const int SchemaVersion = 9;
+    // v10 keeps protected application receipts for the lifetime of the individual run.
+    private const int SchemaVersion = 10;
 
     /// <summary>Most reports kept for the monitoring server; the oldest go first (A.11).</summary>
     public const int MaxReports = 10_000;
@@ -214,16 +215,16 @@ public sealed class AgentDatabase : IFileStateStore
 
     // ---- History -----------------------------------------------------------------------------------------------
 
-    public void SaveRun(RunRecord run)
+    public void SaveRun(RunRecord run, string? protectedApplicationReceipts = null)
     {
         ArgumentNullException.ThrowIfNull(run);
         using var connection = Open();
         using var command = Command(connection, """
             INSERT OR REPLACE INTO runs (run_id, task_id, task_name, backup_type, trigger, scheduled_for, requested_by,
                 started_at, finished_at, status, source_files, source_bytes, files_processed, bytes_written, errors,
-                warnings, error_message, set_name, destinations, databases, remote, verify, source_volume_bytes)
+                warnings, error_message, set_name, destinations, databases, remote, verify, source_volume_bytes, application_receipts)
             VALUES ($run, $task, $name, $type, $trigger, $scheduled, $by, $started, $finished, $status, $sfiles, $sbytes,
-                $files, $bytes, $errors, $warnings, $message, $set, $destinations, $databases, $remote, $verify, $sourceVolume)
+                $files, $bytes, $errors, $warnings, $message, $set, $destinations, $databases, $remote, $verify, $sourceVolume, $receipts)
             """);
         var p = command.Parameters;
         p.AddWithValue("$run", run.RunId);
@@ -249,7 +250,25 @@ public sealed class AgentDatabase : IFileStateStore
         p.AddWithValue("$remote", run.Remote is null ? DBNull.Value : JsonSerializer.Serialize(run.Remote, StorageJsonContext.Default.RemoteResult));
         p.AddWithValue("$verify", run.Verify is null ? DBNull.Value : JsonSerializer.Serialize(run.Verify, StorageJsonContext.Default.RunVerify));
         p.AddWithValue("$sourceVolume", (object?)run.SourceVolumeBytes ?? DBNull.Value);
+        p.AddWithValue("$receipts", (object?)protectedApplicationReceipts ?? DBNull.Value);
         command.ExecuteNonQuery();
+    }
+
+    // Never include these bytes in RunRecord, the general history, or reports to the panel.
+    // A completed run from an older agent has a row but no receipt column value.
+    public (bool Found, string? ProtectedReceipts) GetApplicationReceipts(string taskId, string runId)
+    {
+        using var connection = Open();
+        using var command = Command(connection, """
+            SELECT application_receipts FROM runs
+            WHERE task_id = $task AND run_id = $run AND finished_at IS NOT NULL
+              AND (application_receipts IS NULL OR
+                   (typeof(application_receipts) = 'text' AND length(CAST(application_receipts AS BLOB)) <= 16384))
+            """);
+        command.Parameters.AddWithValue("$task", taskId);
+        command.Parameters.AddWithValue("$run", runId);
+        using var reader = command.ExecuteReader();
+        return reader.Read() ? (true, reader.IsDBNull(0) ? null : reader.GetString(0)) : default;
     }
 
     /// <summary>
@@ -649,9 +668,10 @@ public sealed class AgentDatabase : IFileStateStore
             create.ExecuteNonQuery();
         }
 
-        // Early databases may not yet have these tables. A preview database can already have either column.
+        // Early databases may not yet have these tables. A preview database can already have some columns.
         AddColumnIfMissing("set_checks", "run_id");
         AddColumnIfMissing("task_state", "source_mounts");
+        AddColumnIfMissing("runs", "application_receipts");
 
         void AddColumnIfMissing(string table, string column)
         {

@@ -11,16 +11,31 @@ public static class ApplicationSetCheck
 {
     /// <summary>Checks internal consistency only. A replacement of both data and manifest requires the trusted overload.</summary>
     public static string Check(string directory, string taskId, ApplicationReference expected, CancellationToken token) =>
-        CheckCore(directory, taskId, expected, null, token);
+        CheckCore(directory, taskId, expected, null, token, out _);
 
     /// <summary>Also binds the exact manifest to the digest from the agent's independent local record.</summary>
     public static string Check(string directory, string taskId, ApplicationReference expected, string manifestSha256, CancellationToken token) =>
-        CheckCore(directory, taskId, expected, manifestSha256 ?? string.Empty, token);
+        CheckCore(directory, taskId, expected, manifestSha256 ?? string.Empty, token, out _);
+
+    /// <summary>Return the checked header and file list together. A restore must never reopen a replaceable manifest.</summary>
+    internal static (SetManifestHeader Header, List<ManifestFile> Files) ReadForRestore(StoredSet set, string digest, CancellationToken token)
+    {
+        if (set.Storage != SetStorage.Folder || set.Header.Application is not { } application
+            || CheckCore(set.Location, set.Header.TaskId, application, digest, token, out var verified) != "verified"
+            || verified.Header.RunId != set.Header.RunId)
+        {
+            throw new InvalidDataException(Messages.RestoreReceiptMismatch);
+        }
+
+        return verified;
+    }
 
     internal static bool Supported(ApplicationReference? reference) => ApplicationPolicy.IsLogical(reference);
 
-    private static string CheckCore(string directory, string taskId, ApplicationReference expected, string? digest, CancellationToken token)
+    private static string CheckCore(string directory, string taskId, ApplicationReference expected, string? digest, CancellationToken token,
+        out (SetManifestHeader Header, List<ManifestFile> Files) verified)
     {
+        verified = default;
         token.ThrowIfCancellationRequested();
         if (CustosEdition.IsLegacy || !OperatingSystem.IsLinux() || !Supported(expected) || string.IsNullOrEmpty(taskId)
             || !Path.IsPathFullyQualified(directory) || digest is not null && (digest.Length != 64 || !digest.All(Uri.IsHexDigit)))
@@ -103,7 +118,13 @@ public static class ApplicationSetCheck
 #else
             using var document = JsonDocument.Parse(data, new JsonDocumentOptions { AllowDuplicateProperties = false });
 #endif
-            return Complete(root, header, SetManifest.ParseFiles(document.RootElement), null, token) ? "verified" : "incomplete";
+            var files = SetManifest.ParseFiles(document.RootElement);
+            if (!Complete(root, header, files, null, token))
+            {
+                return "incomplete";
+            }
+            verified = (header, files);
+            return "verified";
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or InvalidDataException
             or FormatException or InvalidOperationException or OverflowException or JsonException or KeyNotFoundException)
