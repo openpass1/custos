@@ -3,17 +3,32 @@
 set -euo pipefail
 export LC_ALL=C PATH=/usr/sbin:/usr/bin:/sbin:/bin
 [[ $EUID == 0 && $0 == /usr/local/libexec/custos-reboot-lab ]]
-[[ $(cat /proc/1/comm) == systemd && $(cat /sys/class/dmi/id/product_name) == CUSTOS-REBOOT-LAB ]]
+[[ $(cat /proc/1/comm) == systemd ]]
 grep -qw 'custos[.]rebootlab=1' /proc/cmdline
-trap 'printf "\nCUSTOS LAB FAILED GUARD %s\n" "$LINENO" >/dev/ttyS0' ERR
-printf '\nCUSTOS LAB BOOT\n' >/dev/ttyS0
+case $(uname -m) in
+    x86_64) arch=x64; console=/dev/ttyS0 ;;
+    aarch64) arch=arm64; console=/dev/ttyAMA0 ;;
+    *) exit 1 ;;
+esac
+[[ -c $console ]]
+mark() { printf '\nCUSTOS LAB %s\n' "$1" >"$console"; }
+trap 'mark "FAILED GUARD $LINENO"' ERR
+if [[ $arch == x64 ]]; then
+    [[ $(cat /sys/class/dmi/id/product_name) == CUSTOS-REBOOT-LAB ]]
+else
+    # Direct kernel boot on QEMU virt uses the device tree instead of SMBIOS.
+    [[ $(tr -d '\0' </sys/firmware/devicetree/base/compatible) == linux,dummy-virt ]]
+    marker=/sys/firmware/qemu_fw_cfg/by_name/opt/custos/reboot-lab/raw
+    if [[ ! -e $marker ]]; then modprobe qemu_fw_cfg; fi
+    [[ $(cat "$marker") == CUSTOS-REBOOT-LAB ]]
+fi
+mark BOOT
 udevadm settle --timeout=60
 [[ $(findmnt -rn -o MAJ:MIN /) == "$(cat /sys/class/block/vda/dev)" ]]
 [[ $(cat /sys/class/block/vda/serial) == CUSTOSROOT && $(cat /sys/class/block/vdb/serial) == CUSTOSDATA ]]
 [[ -b /dev/vdb && $(blockdev --getsize64 /dev/vdb) == 402653184 ]]
-[[ -d /var/lib/custos-lab && -c /dev/ttyS0 ]]
+[[ -d /var/lib/custos-lab ]]
 
-mark() { printf '\nCUSTOS LAB %s\n' "$1" >/dev/ttyS0; }
 stage=SETUP
 failed() {
     trap - ERR
@@ -76,7 +91,7 @@ if [[ ! -e $state/previous-boot ]]; then
             "$1" "$2" "$encoded" "$3" "$4" offline "$5" 300 <install.py
     }
     check_release() {
-        local archive=custos-helper-$1-linux-x64.tar
+        local archive=custos-helper-$1-linux-$arch.tar
         tar -xOf "$archive" custos-helper | cmp - "$helper"
         python3 -I -S - "$1" "$pin" "$archive" <<'PY'
 import hashlib, json, pathlib, sys

@@ -23,8 +23,20 @@ concurrency:
 
 jobs:
   recovery:
-    name: Ubuntu guest with two private file-backed disks
-    runs-on: ubuntu-24.04
+    name: ${{ matrix.name }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: x64
+            name: Ubuntu guest with two private file-backed disks
+            runner: ubuntu-24.04
+            qemu: qemu-system-x86
+          - arch: arm64
+            name: Ubuntu ARM64 guest with two private file-backed disks
+            runner: ubuntu-24.04-arm
+            qemu: qemu-system-arm
+    runs-on: ${{ matrix.runner }}
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@v6
@@ -43,14 +55,14 @@ jobs:
         run: |
           systemd-analyze verify ../helper/systemd/custos-helper-recover.{service,timer}
           for version in 2.0.0 2.0.1; do
-            dotnet publish src/Custos.Helper -r linux-x64 --self-contained -c Release -o "$RUNNER_TEMP/pilot/$version" \
+            dotnet publish src/Custos.Helper -r linux-${{ matrix.arch }} --self-contained -c Release -o "$RUNNER_TEMP/pilot/$version" \
               -p:Version="$version" -p:PublishSingleFile=true -p:EnableCompressionInSingleFile=true -p:DebugType=None
           done
 
       - name: Install QEMU from Ubuntu
         run: |
           sudo apt-get -o Dir::Etc::sourcelist=/etc/apt/sources.list.d/ubuntu.sources -o Dir::Etc::sourceparts=- update -qq
-          sudo apt-get install -y --no-install-recommends -qq qemu-system-x86 > /dev/null
+          sudo apt-get install -y --no-install-recommends -qq ${{ matrix.qemu }} > /dev/null
 
       - name: Install and upgrade the test-signed helper, check forced SSH and verify recovery after guest restart
         env:
