@@ -170,6 +170,11 @@ jobs:
           retention-days: 1
 
   # These checks use the distributed binaries on both sides, independent of the PR builds.
+  preview-desktop:
+    uses: ./.github/workflows/lab-desktop-upgrade.yml
+    with:
+      version: '2.0.0'
+
   preview-panel:
     name: Published 2.0.0 · Monitor 1.5.6 and Linux 1.7.4, rollback and recovery
     runs-on: ubuntu-24.04

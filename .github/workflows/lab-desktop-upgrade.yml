@@ -18,28 +18,32 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # Official release digests pinned from docs/download-catalog.json at abc7456.
+        # Pin both 1.7.4 and 2.0.0 independently of the files fetched by the job.
         include:
           - platform: Ubuntu DEB with systemd
             runner: ubuntu-24.04
             arch: x64
             package: custos-desktop_1.7.4_amd64.deb
             sha: 9d21a5ca9be8fb9783e2af9fc2d63d3246f477e42615352c28c47dc474da1027
+            preview_sha: d35412f34316abc6ccd4947c41d41b3b04552d660e86c67bb3dce9faf3c38d6f
           - platform: Ubuntu DEB with systemd
             runner: ubuntu-24.04-arm
             arch: arm64
             package: custos-desktop_1.7.4_arm64.deb
             sha: ee0e540c44b637652717ea76de12edf52e039d9fa4272115c828e1e4f66bb6ca
+            preview_sha: 0387d52df7e4bb6e6e1b4c925dc9d590199446c171f280293cd92835fc36a08f
           - platform: Fedora 45 RPM with manual agent start
             runner: ubuntu-24.04
             arch: x64
             package: custos-desktop-1.7.4-1.x86_64.rpm
             sha: 6aa842354c4c9dc974d9bff6c4a748edbaa48f85ceca08341bcd34e911578ebe
+            preview_sha: e79bd76774fa14177d565d47f6ae7f272e73f8741cb9046758ac3aba59c15ce5
           - platform: Fedora 45 RPM with manual agent start
             runner: ubuntu-24.04-arm
             arch: arm64
             package: custos-desktop-1.7.4-1.aarch64.rpm
             sha: e68cf66909ba8e18bba14cdc3ab24357a01bde2ea5cf8b1deafcc66e92090b77
+            preview_sha: 7489eeb737f2dcd796b0e5d10e88822541ad005fe4e75aacbaef86ea798dc883
     env:
       SOURCE_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
       VERSION: ${{ inputs.version }}
@@ -50,20 +54,30 @@ jobs:
           ref: ${{ env.SOURCE_SHA }}
           persist-credentials: false
       - uses: actions/download-artifact@v7
+        if: inputs.version != '2.0.0'
         with:
           name: lab-desktop-${{ matrix.arch }}
           path: packages
 
-      - name: Verify the lab build, published package and original Bash Helper
-        working-directory: packages
+      - name: Verify both packages and the original Bash Helper
         env:
           STABLE_SHA: ${{ matrix.sha }}
+          PREVIEW_SHA: ${{ matrix.preview_sha }}
         run: |
           set -euo pipefail
-          [[ "$VERSION" =~ ^1\.99\.[0-9]+$ ]]
-          sha256sum --strict -c SHA256SUMS.txt
-          test "$(cat COMMIT.txt)" = "$SOURCE_SHA"
-          grep -Fq "  ./${STABLE/1.7.4/$VERSION}" SHA256SUMS.txt
+          mkdir -p packages
+          cd packages
+          if [[ "$VERSION" == 2.0.0 ]]; then
+            preview="${STABLE/1.7.4/2.0.0}"
+            curl --proto '=https' --proto-redir '=https' -fsSL --retry 3 -o "$preview" \
+              "https://github.com/openpass1/custos/releases/download/client-v2.0.0/$preview"
+            echo "$PREVIEW_SHA  $preview" | sha256sum --strict -c
+          else
+            [[ "$VERSION" =~ ^1\.99\.[0-9]+$ ]]
+            sha256sum --strict -c SHA256SUMS.txt
+            test "$(cat COMMIT.txt)" = "$SOURCE_SHA"
+            grep -Fq "  ./${STABLE/1.7.4/$VERSION}" SHA256SUMS.txt
+          fi
           curl --proto '=https' -fsSL --retry 3 -o "$STABLE" \
             "https://github.com/openpass1/custos/releases/download/client-v1.7.4/$STABLE"
           echo "$STABLE_SHA  $STABLE" | sha256sum --strict -c
