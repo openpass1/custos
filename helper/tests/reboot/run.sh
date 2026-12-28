@@ -67,6 +67,10 @@ processor=max
 if [[ -c /dev/kvm && -r /dev/kvm && -w /dev/kvm ]]; then
     acceleration=kvm
     processor=host
+elif [[ $arch == arm64 ]]; then
+    # Ubuntu 24.04 QEMU 8.2 TCG with -cpu max can abort the ARM64 helper
+    # during policy preparation. Use a fixed ARMv8 model for emulation only.
+    processor=cortex-a72
 fi
 echo "CUSTOS LAB starting isolated QEMU ($acceleration)"
 python3 "$here/boots.py" "$qemu" \

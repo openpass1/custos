@@ -64,6 +64,7 @@ own_snapshots() {
 }
 
 if [[ ! -e $state/previous-boot ]]; then
+    systemd-notify --ready
     mark STARTED
     mkdir "$source_dir" "$control"
     modprobe dm_snapshot
@@ -85,10 +86,31 @@ if [[ ! -e $state/previous-boot ]]; then
     other=$(cut -d' ' -f2 other.pub)
     encoded=$(printf '%s' "$source_dir/site" | base64 -w0)
     install_block() {
+        local rc=0 reason
+        # Only a known failure counts as a refusal. Never log arbitrary guest stderr.
         # The guest's root shell supplies the trusted installer on stdin, like the generated block.
         # shellcheck disable=SC2024
         /usr/bin/sudo /usr/bin/env -i PATH="$PATH" LC_ALL=C /usr/bin/python3 -I -S - \
-            "$1" "$2" "$encoded" "$3" "$4" offline "$5" 300 <install.py
+            "$1" "$2" "$encoded" "$3" "$4" offline "$5" 300 <install.py 2>install.err || rc=$?
+        if (( $# == 5 && rc == 0 )); then return 0; fi
+        if (( $# == 6 && rc == 1 )) && grep -Fxq "CUSTOS: $6" install.err; then return 0; fi
+        case $(<install.err) in
+            *'(unshare, exit -4)') reason=SIGILL ;;
+            *'(unshare, exit -6)') reason=ABORT ;;
+            *'(unshare, exit -11)') reason=SEGV ;;
+            *'(unshare, exit 67)') reason=SOURCE ;;
+            *'(unshare, exit 68)') reason=SPACE ;;
+            *'(unshare, exit 75)') reason=DEADLINE ;;
+            *'(unshare, exit '*) reason=PREPARE ;;
+            *'(runuser, exit '*) reason=READBACK ;;
+            *'(systemctl, exit '*) reason=SYSTEMD ;;
+            *'(openssl, exit '*) reason=SIGNATURE ;;
+            *'(TimeoutExpired)') reason=TIMEOUT ;;
+            *'(FileNotFoundError)') reason=MISSING ;;
+            *) reason=UNEXPECTED ;;
+        esac
+        stage=${stage}_$reason
+        failed "${BASH_LINENO[0]}"
     }
     check_release() {
         local archive=custos-helper-$1-linux-$arch.tar
@@ -117,18 +139,27 @@ PY
     echo bash-fixture >/etc/custos/helper.conf
     old_uid=$(id -u custos)
     pin=$(cat test-pin)
-    if install_block "$grant" "$public" "$(printf '%064d' 0)" 2.0.0 64; then failed "$LINENO"; fi
-    if install_block "$grant" "$public" "$pin" 2.0.0 1024; then failed "$LINENO"; fi
+    stage=PIN
+    install_block "$grant" "$public" "$(printf '%064d' 0)" 2.0.0 64 'Untrusted Ed25519 signing key' >refused
+    [[ ! -s refused ]]
+    stage=RESERVE
+    install_block "$grant" "$public" "$pin" 2.0.0 1024 'Insufficient free LVM extents (unshare, exit 68)' >refused
+    [[ ! -s refused ]]
     [[ ! -e $helper && ! -e /etc/custos/helper.d/$grant.json ]]
     if id "$login"; then failed "$LINENO"; fi
+    mark REFUSED
+    stage=INSTALL
     install_block "$grant" "$public" "$pin" 2.0.0 64 >installed
     check_release 2.0.0
     systemctl is-enabled --quiet "$timer"
     systemctl is-active --quiet "$timer"
     [[ $(id -u custos) == "$old_uid" && $(cat /etc/custos/helper.conf) == bash-fixture ]]
     check_access "$grant" >first.sha256
+    mark GRANTED
+    stage=REPEAT
     install_block "$grant" "$public" "$pin" 2.0.0 64 >repeated
     cmp installed repeated
+    stage=SECOND
     install_block "$permission" "$other" "$pin" 2.0.0 64
     check_access "$permission" >second.sha256
     mark INSTALLED
@@ -137,8 +168,9 @@ PY
     grep -Fxq "CUSTOS Helper 2.0.1 $login OK" updated
     check_release 2.0.1
     sha256sum "$helper" /opt/custos-helper/release.json "/etc/custos/helper.d/$grant.binding" >upgrade.sha256
-    if install_block "$grant" "$public" "$pin" 2.0.0 64 2>refused; then failed "$LINENO"; fi
-    grep -Fxq 'CUSTOS: Older or replaced release' refused
+    stage=ROLLBACK
+    install_block "$grant" "$public" "$pin" 2.0.0 64 'Older or replaced release' >refused
+    [[ ! -s refused ]]
     sha256sum --check upgrade.sha256
     check_access "$grant" | cmp first.sha256 -
     check_access "$permission" | cmp second.sha256 -
@@ -215,8 +247,10 @@ PY
     userdel "$login"
     check_revoked
     # Replay the current release, otherwise the downgrade check would hide a failed revocation.
-    if install_block "$grant" "$public" "$pin" 2.0.1 64 2>refused; then failed "$LINENO"; fi
-    grep -Fxq 'CUSTOS: Grant conflict or previously revoked permission' refused
+    stage=REPLAY
+    install_block "$grant" "$public" "$pin" 2.0.1 64 'Grant conflict or previously revoked permission' >refused
+    [[ ! -s refused ]]
+    stage=REVOKE
     check_revoked
     [[ $(id -u custos) == "$old_uid" && $(cat /etc/custos/helper.conf) == bash-fixture ]]
     sha256sum --check upgrade.sha256
@@ -304,6 +338,7 @@ systemctl is-active --quiet "$timer"
 own=$(own_snapshots)
 [[ $own =~ ^custos-helper-snap-[0-9a-f]{32}$ && $(volume_id "$own") == "$(cat "$state/orphan-uuid")" ]]
 mark REBOOTED
+systemd-notify --ready
 stage=TIMER
 for ((i=0; i<100; i++)); do
     if [[ $(systemctl show "$timer" -p LastTriggerUSecMonotonic --value) =~ ^[1-9] \
