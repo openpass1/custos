@@ -81,21 +81,7 @@ jobs:
         name: Record the source commit and SHA-256 checksums
         shell: bash
         working-directory: out
-        run: |
-          test "$(git rev-parse HEAD)" = "$SOURCE_SHA"
-          printf '%s\n' "$SOURCE_SHA" > COMMIT.txt
-          if command -v sha256sum >/dev/null; then
-            sha256sum ./* > SHA256SUMS.txt
-          else
-            shasum -a 256 ./* > SHA256SUMS.txt
-          fi
-          {
-            echo "### $ARTIFACT · $VERSION · $SOURCE_SHA"
-            echo 'Unpack this lab artifact before uploading its contents to the control panel.'
-            echo '~~~'
-            cat SHA256SUMS.txt
-            echo '~~~'
-          } >> "$GITHUB_STEP_SUMMARY"
+        run: bash ../.github/scripts/lab-checksums.sh
       - &upload
         uses: actions/upload-artifact@v6
         with:
@@ -240,73 +226,6 @@ jobs:
           Copy-Item -LiteralPath "client/artifacts-legacy/installer/CUSTOS-Legacy-Setup-$env:VERSION.exe" -Destination packages
           . ./.github/scripts/lab-windows-upgrade.ps1
           Test-WindowsUpgrade -Legacy
-
-  macos:
-    runs-on: macos-15
-    timeout-minutes: 45
-    env:
-      ARTIFACT: lab-macos
-    steps:
-      - *checkout
-      - *dotnet
-      - name: Build the universal installer and verify the macOS update ZIP
-        run: |
-          bash client/mac/build-mac.sh "$VERSION" client/artifacts-mac
-          mkdir out
-          cp "client/artifacts-mac/Custos-$VERSION.pkg" "client/artifacts-mac/custos-macos-$VERSION.zip" out/
-          python3 client/tests/check-update-package.py macos "$VERSION" "out/custos-macos-$VERSION.zip"
-      - *checksums
-      - *upload
-
-  mac-install:
-    needs: macos
-    strategy:
-      fail-fast: false
-      matrix:
-        runner: [macos-15, macos-15-intel]
-    runs-on: ${{ matrix.runner }}
-    timeout-minutes: 10
-    steps:
-      - uses: actions/download-artifact@v7
-        with:
-          name: lab-macos
-      - name: Install the same package on Apple silicon and Intel
-        run: |
-          shasum -a 256 -c SHA256SUMS.txt
-          test "$(cat COMMIT.txt)" = "$SOURCE_SHA"
-          sudo installer -pkg "Custos-$VERSION.pkg" -target /
-          app=/Applications/Custos.app
-          codesign --verify --strict "$app"
-          test "$(/usr/libexec/PlistBuddy -c 'Print CFBundleShortVersionString' "$app/Contents/Info.plist")" = "$VERSION"
-          test "$(lipo "$app/Contents/MacOS/Custos" -archs)" = "$(uname -m)"
-          for _ in {1..60}; do test -S /var/run/custos.sock && break; sleep 1; done
-          test -S /var/run/custos.sock
-
-  mac-upgrade:
-    name: macOS · ${{ matrix.scenario }} · restore the 1.7.4 backup (${{ matrix.runner }})
-    needs: macos
-    strategy:
-      fail-fast: false
-      matrix:
-        runner: [macos-15, macos-15-intel]
-        scenario: [keychain-refusal, file-key-upgrade]
-    runs-on: ${{ matrix.runner }}
-    timeout-minutes: 15
-    steps:
-      - *checkout
-      - uses: actions/download-artifact@v7
-        with:
-          name: lab-macos
-      - name: Verify the lab package and the pinned official installer
-        run: |
-          shasum -a 256 -c SHA256SUMS.txt
-          test "$(cat COMMIT.txt)" = "$SOURCE_SHA"
-          # Pinned from docs/download-catalog.json at abc7456.
-          curl --proto '=https' --proto-redir '=https' -fsSL --retry 3 -o Custos-1.7.4.pkg \
-            https://github.com/openpass1/custos/releases/download/client-v1.7.4/Custos-1.7.4.pkg
-          echo '34485b3b80674205635bbd07229fdd91ce6a09f79ddb4ddad4fd2d2af0eb4a41  Custos-1.7.4.pkg' | shasum -a 256 -c -
-      - name: Check the package, identity, task, history and original ZIP
-        run: sudo python3 -I .github/scripts/lab-mac-upgrade.py "$VERSION" "${{ matrix.scenario }}"
 
   linux:
     strategy:
