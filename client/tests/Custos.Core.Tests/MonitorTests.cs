@@ -1684,6 +1684,224 @@ public sealed class ServerLinkTests : IDisposable
         Assert.Single(_server.To("agent/config"));
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task The_previous_contact_time_only_survives_a_reconnect_to_the_same_panel(bool reset)
+    {
+        await Approved();
+        var contact = _link.Describe().LastContact;
+        Assert.NotNull(contact);
+        _link.Connect(_server.Code, newServer: false);
+        Assert.Equal(contact, _link.Describe().LastContact);
+        if (reset)
+        {
+            _link.Reset();
+        }
+        else
+        {
+            _host.ServerUrl = "https://next.example.test";
+            _link.Connect(_server.Code, newServer: true);
+        }
+        Assert.Null(_link.Describe().LastContact);
+    }
+
+    [Fact]
+    public async Task A_log_and_its_result_only_go_to_the_panel_that_requested_them()
+    {
+        await Approved();
+        var old = new MonitorCommand
+        {
+            Id = Guid.NewGuid().ToString(), Kind = CommandKinds.LogFetch, ApplicationBinding = _link.ApplicationBinding,
+        };
+        var runId = Guid.NewGuid();
+        string path = $"agent/runs/{runId:D}/log";
+        byte[] body = """{"log_gz_b64":"AAAA"}"""u8.ToArray();
+        Assert.Equal(CommandStatuses.Done, (await _link.SendLogAsync(old, runId, body, Token)).Status);
+        Assert.True(Assert.Single(_server.To(path)).SignatureValid);
+        _host.ServerUrl = "https://next.example.test";
+        _link.Connect(_server.Code, newServer: true);
+        await _link.StepAsync(Token);
+        Assert.NotEqual(old.ApplicationBinding, _link.ApplicationBinding);
+        var result = await _link.SendLogAsync(old, runId, body, Token);
+        Assert.Equal(CommandStatuses.Rejected, result.Status);
+        Assert.Single(_server.To(path));
+        _link.Finish(old, result);
+        Assert.Empty(_database.GetReports(10));
+    }
+
+    [Fact]
+    public async Task A_changed_workspace_blocks_the_log_but_keeps_the_refusal_on_the_same_panel()
+    {
+        await Approved();
+        var command = new MonitorCommand
+        {
+            Id = Guid.NewGuid().ToString(), Kind = CommandKinds.LogFetch, ApplicationBinding = _link.ApplicationBinding,
+        };
+        _store.Update(s => s.Workspace = new WorkspaceGrant("changed", FakeMonitorServer.Url, "0123456789ABCDEF",
+            false, [new WorkspaceAnchor("/srv/backup", new string('b', 64))]));
+        var result = await _link.SendLogAsync(command, Guid.NewGuid(), "{}"u8.ToArray(), Token);
+        Assert.Equal(CommandStatuses.Rejected, result.Status);
+        Assert.Null(result.Message);
+        Assert.Empty(_server.Reports());
+        _link.Finish(command, result);
+        var reply = Assert.Single(_database.GetReports(10));
+        Assert.Equal($"agent/commands/{command.Id}/result", reply.Path);
+        Assert.Equal(CommandStatuses.Rejected, JsonNode.Parse(reply.Body)!["status"]!.GetValue<string>());
+    }
+
+    [Fact]
+    public async Task Reconnecting_while_preparing_a_snapshot_stops_delivery_even_at_the_same_url()
+    {
+        await Approved();
+        _link.ConfigChanged();
+        _time.Advance(TimeSpan.FromSeconds(11));
+        _host.Snapshot = _ =>
+        {
+            _link.Connect(_server.Code, newServer: false);
+            return "{}"u8.ToArray();
+        };
+        await _link.StepAsync(Token);
+        Assert.Equal(1, _host.Snapshots);
+        Assert.Empty(_server.To("agent/config"));
+        Assert.Equal(ServerLinkStates.Connecting, State);
+        _host.Snapshot = null;
+        await _link.StepAsync(Token);
+        Assert.Single(_server.To("agent/config"));
+    }
+
+    [Fact]
+    public async Task An_unsigned_progress_response_cannot_mark_the_next_panel_offline()
+    {
+        await Approved();
+        _host.CurrentProgress = new() { RunId = "r", Phase = "copy" };
+        _server.Reply = request =>
+        {
+            if (request.Path != "agent/runs/progress")
+            {
+                return null;
+            }
+            _host.ServerUrl = "https://next.example.test";
+            _link.Connect(_server.Code, newServer: true);
+            return new FakeMonitorServer.Answer(503, "unavailable", Signed: false);
+        };
+        await _link.StepAsync(Token);
+        Assert.Single(_server.To("agent/runs/progress"));
+        Assert.Equal(ServerLinkStates.Connecting, State);
+        Assert.Null(_store.Get().LastInventoryAt);
+        await _link.StepAsync(Token);
+        Assert.Equal(ServerLinkStates.Approved, State);
+    }
+
+    [Theory]
+    [InlineData(RunReports.StartPath, 404)]
+    [InlineData("agent/config", 404)]
+    [InlineData("agent/config", 403)]
+    [InlineData("agent/heartbeat", 404)]
+    public async Task A_late_signed_refusal_cannot_change_the_new_panels_grant_or_status(string path, int status)
+    {
+        _host.LinuxProfileLab = true;
+        await Approved();
+        string previous = _store.Get().AgentId!;
+        var grant = new WorkspaceGrant(Guid.NewGuid().ToString("N"), "https://next.example.test",
+            MonitorCrypto.NormalizeFingerprint(MonitorCrypto.Fingerprint(_server.ServerKey)), true,
+            [new WorkspaceAnchor("/srv/backup", new string('b', 64))]);
+        if (path == RunReports.StartPath)
+        {
+            _link.Enqueue(path, "{}"u8.ToArray());
+        }
+        else
+        {
+            _server.WantConfig = path == "agent/config";
+            _time.Advance(TimeSpan.FromSeconds(61));
+        }
+        _server.Reply = request =>
+        {
+            if (request.Path != path)
+            {
+                return null;
+            }
+            // The old panel received the request, but the administrator switched before its signed reply.
+            _host.ServerUrl = grant.Url;
+            _link.Connect(_server.Code, newServer: true, workspace: grant);
+            return FakeMonitorServer.Error(status, status == 404 ? "unknown_agent" : "disabled");
+        };
+
+        await _link.StepAsync(Token);
+        Assert.Equal(previous, Assert.Single(_server.To(path)).AgentId);
+        Assert.Equal(ServerLinkStates.Connecting, State);
+        var saved = _store.Get();
+        Assert.Null(saved.Status);
+        Assert.Equal(grant.Nonce, saved.Workspace!.Nonce);
+        Assert.Equal(grant.Roots, saved.Workspace.Roots);
+        Assert.True(saved.Workspace.Helper);
+
+        await _link.StepAsync(Token);
+        Assert.NotEqual(previous, _store.Get().AgentId);
+        Assert.Equal(_server.AgentId, _store.Get().AgentId);
+        Assert.Equal(ServerLinkStates.Approved, State);
+        Assert.Equal(grant.Roots, _store.Get().Workspace!.Roots);
+    }
+
+    [Theory]
+    [InlineData(413)]
+    [InlineData(429)]
+    [InlineData(200)]
+    public async Task Switching_during_a_report_ends_the_batch_without_retrying_or_delaying_the_next_panel(int status)
+    {
+        await Approved();
+        _link.Enqueue("agent/runs/finish", """{"run_id":"old","log_gz_b64":"AAAA"}"""u8.ToArray());
+        _link.Enqueue(RunReports.StartPath, "{}"u8.ToArray());
+        _server.Reply = request =>
+        {
+            if (request.Path != "agent/runs/finish")
+            {
+                return null;
+            }
+            _host.ServerUrl = "https://next.example.test";
+            _link.Connect(_server.Code, newServer: true);
+            _link.Enqueue(RunReports.StartPath, """{"run_id":"new"}"""u8.ToArray());
+            return status switch
+            {
+                413 => FakeMonitorServer.Error(413, "too_large"),
+                429 => FakeMonitorServer.Error(429, "rate_limited", retryAfter: 120),
+                _ => null,
+            };
+        };
+
+        await _link.StepAsync(Token);
+        Assert.Single(_server.Reports());
+        Assert.Equal("""{"run_id":"new"}""", Encoding.UTF8.GetString(Assert.Single(_database.GetReports(10)).Body));
+        Assert.Equal(ServerLinkStates.Connecting, State);
+        await _link.StepAsync(Token);
+        Assert.Equal(ServerLinkStates.Approved, State);
+    }
+
+    [Fact]
+    public async Task An_old_config_acknowledgement_cannot_consume_the_new_panels_notes_or_inventory()
+    {
+        await Approved();
+        _store.NoteChanged(new TaskChangeNote { TaskId = "t1", Revision = 1 });
+        _link.ConfigChanged();
+        _time.Advance(TimeSpan.FromSeconds(11));
+        _server.Reply = request =>
+        {
+            if (request.Path == "agent/config")
+            {
+                _host.ServerUrl = "https://next.example.test";
+                _link.Connect(_server.Code, newServer: true);
+                _store.NoteChanged(new TaskChangeNote { TaskId = "t1", Revision = 1 });
+            }
+            return null;
+        };
+
+        await _link.StepAsync(Token);
+        Assert.Single(_server.To("agent/config"));
+        Assert.Equal("t1", Assert.Single(_store.Get().Changed).TaskId);
+        Assert.Null(_store.Get().LastInventoryAt);
+        Assert.Equal(1, _host.InventoryRequests);
+    }
+
     [Fact]
     public async Task A_late_registration_cannot_attach_the_old_panel_to_a_new_local_grant()
     {

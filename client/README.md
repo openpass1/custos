@@ -1103,6 +1103,11 @@ contact. Once connected, the page shows the address and both key fingerprints. I
 choose **Change server…** to enter another address. Confirming the change discards reports queued for the old
 server. Cancelling keeps the connection and its queue.
 
+If another administrator switches panels during setup, run `custos status` on Linux and check the address and
+permissions before retrying. If the address changes while `custos connect` is waiting for the service, the command
+exits with an error. The service keeps the last confirmed connection. A late reply to a report or configuration
+snapshot from the previous panel cannot change the new panel's permissions.
+
 After connecting, the computer appears on the site under «Machines» as «awaiting approval». Until it is approved, the
 service sends only heartbeats; after approval it sends run reports, progress, a snapshot of its settings and the
 inventory of backups (every 6 hours). If the server cannot be reached, the reports wait in a queue (`custos.db`, up to

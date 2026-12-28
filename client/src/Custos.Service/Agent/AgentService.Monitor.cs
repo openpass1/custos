@@ -887,7 +887,7 @@ internal sealed partial class AgentService : IMonitorHost
     private async Task<CommandOutcome?> SendLogAsync(MonitorCommand command, CancellationToken cancellationToken)
     {
         string? runId = Text(command.Payload, "run_id");
-        if (runId is null || !Guid.TryParse(runId, out _))
+        if (runId is null || !Guid.TryParse(runId, out Guid id))
         {
             return CommandOutcome.Failed(Messages.Format(Messages.MonitorPayloadMissing, "run_id"));
         }
@@ -906,10 +906,7 @@ internal sealed partial class AgentService : IMonitorHost
         }
 
         var body = JsonSerializer.SerializeToUtf8Bytes(new RunLogBody { LogGzB64 = packed }, MonitorJsonContext.Default.RunLogBody);
-        var answer = await _link!.SendAsync($"agent/runs/{runId.ToLowerInvariant()}/log", body, cancellationToken).ConfigureAwait(false);
-        return answer.Ok ? CommandOutcome.Done()
-            : answer.Status == 413 ? CommandOutcome.Failed("too_large")
-            : CommandOutcome.Failed(answer.Describe());
+        return await _link!.SendLogAsync(command, id, body, cancellationToken).ConfigureAwait(false);
     }
 
     // ---- Inventory (A.8) ---------------------------------------------------------------------------------------

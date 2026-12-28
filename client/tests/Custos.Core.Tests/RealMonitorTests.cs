@@ -135,9 +135,10 @@ public sealed class RealMonitorTests : IDisposable
         var progress = new RunProgressBody { RunId = second.RunId, Phase = BackupPhases.Copy, Percent = 42.5, FilesDone = 4, FilesTotal = 10, BytesDone = 400, BytesTotal = 1000, SpeedBps = 100, EtaS = 6, CurrentFile = @"C:\Users\Public\Documents\a.txt" };
         var answer = await link.SendAsync("agent/runs/progress", JsonSerializer.SerializeToUtf8Bytes(progress, MonitorJsonContext.Default.RunProgressBody), Token);
         Assert.True(answer.Ok, answer.Describe());
-        answer = await link.SendAsync($"agent/runs/{record.RunId}/log",
+        var fetch = new MonitorCommand { Kind = CommandKinds.LogFetch, ApplicationBinding = link.ApplicationBinding };
+        var logAnswer = await link.SendLogAsync(fetch, Guid.Parse(record.RunId),
             JsonSerializer.SerializeToUtf8Bytes(new RunLogBody { LogGzB64 = RunReports.Pack(log)! }, MonitorJsonContext.Default.RunLogBody), Token);
-        Assert.True(answer.Ok, answer.Describe());
+        Assert.True(logAnswer.Status == CommandStatuses.Done, logAnswer.Message);
 
         // A command queued on the site comes with the next heartbeat; its result goes back (A.4).
         string commandId = Guid.NewGuid().ToString();

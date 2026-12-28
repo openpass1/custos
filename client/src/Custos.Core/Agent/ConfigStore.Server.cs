@@ -494,6 +494,10 @@ public sealed partial class ConfigStore
         }
     }
 
+    // Saving a managed task reads its grant while holding this lock. Binding writers must
+    // take the locks in the same order, and release both before publishing a snapshot.
+    internal Lock.Scope EnterBindingChange() => _lock.EnterScope();
+
     /// <summary>Sets the address of the monitoring server (a local setting, A.9); null = no server.</summary>
     public void SetServerUrl(string? url)
     {

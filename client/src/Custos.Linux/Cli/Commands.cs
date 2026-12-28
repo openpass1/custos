@@ -450,6 +450,10 @@ internal static partial class Commands
         {
             await Task.Delay(TimeSpan.FromSeconds(1)).ConfigureAwait(false);
             server = (await session.SnapshotAsync().ConfigureAwait(false)).Server;
+            if (!MonitorClient.HaveSameServerUrl(server.ServerUrl, url))
+            {
+                return Fail(LinuxStrings.CliPanelChanged);
+            }
         }
         while (server.State is ServerLinkStates.Connecting or ServerLinkStates.NoCode && DateTime.UtcNow < until);
 

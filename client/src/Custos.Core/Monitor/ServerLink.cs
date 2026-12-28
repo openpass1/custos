@@ -320,7 +320,7 @@ public sealed class ServerLink : IDisposable
     private bool ConnectProtected(string protectedCode, bool newServer, WorkspaceGrant? workspace,
         ConfigStore? config = null, string? expected = null)
     {
-        var saved = _store.TryUpdate(state =>
+        var saved = _store.TryUpdateBinding(config, state =>
         {
             if (!BeginBindingChange(state, config, expected))
             {
@@ -355,6 +355,10 @@ public sealed class ServerLink : IDisposable
         }
         lock (_lock)
         {
+            if (newServer)
+            {
+                _lastContact = null;
+            }
             _retryAt = DateTimeOffset.MinValue;
             _nextHeartbeat = DateTimeOffset.MinValue;
             _includeCarbonio = false;
@@ -386,9 +390,9 @@ public sealed class ServerLink : IDisposable
     /// <summary>Reset a standalone link whose caller manages the address separately.</summary>
     public void Reset()
     {
-        Interlocked.Increment(ref _registrationEpoch);
         _store.Update(state =>
         {
+            Interlocked.Increment(ref _registrationEpoch);
             Forget(state);
             state.RegistrationCodeDpapi = null;
             state.Changed.Clear();
@@ -403,6 +407,7 @@ public sealed class ServerLink : IDisposable
         _database.ClearReports();
         lock (_lock)
         {
+            _lastContact = null;
             _offlineSince = null;
             _lostReported = false;
             _lastReported = null;
@@ -486,13 +491,33 @@ public sealed class ServerLink : IDisposable
         }
     }
 
-    /// <summary>A signed request to the server for the host (the log of a run, A.7). Not for reports: those are queued.</summary>
+    /// <summary>A direct signed request. For a requested run log use <see cref="SendLogAsync"/>.</summary>
     public async Task<MonitorAnswer> SendAsync(string path, byte[] body, CancellationToken cancellationToken)
     {
         var (url, agentId) = Target();
         using var serverKey = MonitorCrypto.LoadPublicPem(_store.Get().ServerPublicKey);
         var answer = await _client.CallAsync(url, "POST", path, body, agentId, _store.AgentKey, serverKey, cancellationToken).ConfigureAwait(false);
         return answer;
+    }
+
+    /// <summary>After packing the log, send it only to the panel that requested it (A.7).</summary>
+    public async Task<CommandOutcome> SendLogAsync(MonitorCommand command, Guid runId, byte[] body, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(command);
+        int epoch = Volatile.Read(ref _registrationEpoch);
+        string? url = _host.ServerUrl;
+        var state = _store.Get();
+        if (url is null || state.AgentId is null || command.Kind != CommandKinds.LogFetch || !OrdinaryAuthorityCurrent(command))
+        {
+            // Report changed permissions to the same panel. Finish drops a detached panel's result.
+            return new CommandOutcome(CommandStatuses.Rejected, null);
+        }
+        var round = new Round(epoch, url, state.AgentId, state.ServerPublicKey);
+        var answer = await CallAsync(round, $"agent/runs/{runId:D}/log", body, cancellationToken, allowRedirects: false).ConfigureAwait(false);
+        return answer is null ? new CommandOutcome(CommandStatuses.Rejected, null)
+            : answer.Ok ? CommandOutcome.Done()
+            : answer.Status == 413 ? CommandOutcome.Failed("too_large")
+            : CommandOutcome.Failed(answer.Describe());
     }
 
     /// <summary>Downloads a package of the server into <paramref name="file"/> (A.10).</summary>
@@ -520,10 +545,11 @@ public sealed class ServerLink : IDisposable
     /// <summary>One round: registers, beats, sends what is due. Returns how long to wait before the next round.</summary>
     internal async Task<TimeSpan> StepAsync(CancellationToken cancellationToken)
     {
+        int epoch = Volatile.Read(ref _registrationEpoch);
         string? url = _host.ServerUrl;
         if (url is null)
         {
-            SetState(ServerLinkStates.Off, null);
+            SetState(ServerLinkStates.Off, null, epoch);
             return Timeout.InfiniteTimeSpan;
         }
 
@@ -540,34 +566,54 @@ public sealed class ServerLink : IDisposable
         }
 
         var state = _store.Get();
+        if (!Current(epoch))
+        {
+            return TimeSpan.Zero;
+        }
         if (state.AgentId is null)
         {
-            return await RegisterAsync(url, state, cancellationToken).ConfigureAwait(false);
+            return await RegisterAsync(epoch, url, state, cancellationToken).ConfigureAwait(false);
         }
 
+        // Every request, including a retry without the run log, belongs to this one binding.
+        var round = new Round(epoch, url, state.AgentId, state.ServerPublicKey);
         DateTimeOffset nextHeartbeat;
         lock (_lock)
         {
             nextHeartbeat = _nextHeartbeat;
         }
 
-        if (now >= nextHeartbeat && !await HeartbeatAsync(cancellationToken).ConfigureAwait(false))
+        if (now >= nextHeartbeat && !await HeartbeatAsync(round, cancellationToken).ConfigureAwait(false))
         {
-            return Wait();
+            return Current(epoch) ? Wait() : TimeSpan.Zero;
         }
 
-        if (Online)
+        if (Current(epoch) && Online
+            && await FlushAsync(round, cancellationToken).ConfigureAwait(false)
+            && await SendConfigAsync(round, cancellationToken).ConfigureAwait(false))
         {
-            if (await FlushAsync(cancellationToken).ConfigureAwait(false)
-                && await SendConfigAsync(cancellationToken).ConfigureAwait(false))
-            {
-                await SendProgressAsync(cancellationToken).ConfigureAwait(false);
-                CheckInventory();
-            }
+            await SendProgressAsync(round, cancellationToken).ConfigureAwait(false);
+            CheckInventory(epoch);
         }
 
-        return Wait();
+        return Current(epoch) ? Wait() : TimeSpan.Zero;
     }
+
+    private readonly record struct Round(int Epoch, string Url, string AgentId, string? ServerPublicKey);
+
+    private bool Current(int epoch) => epoch == Volatile.Read(ref _registrationEpoch);
+
+    // Local binding changes advance the epoch under this same store lock. A check only
+    // when an HTTP call returns leaves a window between reading and writing server.json.
+    private bool TryUpdate(int epoch, Action<LinkState> change) => _store.TryUpdate(state =>
+    {
+        if (!Current(epoch))
+        {
+            return false;
+        }
+        change(state);
+        return true;
+    }) is not null;
 
     private TimeSpan Wait()
     {
@@ -597,26 +643,25 @@ public sealed class ServerLink : IDisposable
         }
     }
 
-    private async Task<TimeSpan> RegisterAsync(string url, LinkState state, CancellationToken cancellationToken)
+    private async Task<TimeSpan> RegisterAsync(int epoch, string url, LinkState state, CancellationToken cancellationToken)
     {
-        int epoch = Volatile.Read(ref _registrationEpoch);
         string? text = _store.GetCode();
         if (text is null)
         {
-            SetState(ServerLinkStates.NoCode, state.RegistrationCodeDpapi is null ? null : Messages.MonitorCodeUnreadable);
+            SetState(ServerLinkStates.NoCode, state.RegistrationCodeDpapi is null ? null : Messages.MonitorCodeUnreadable, epoch);
             return Timeout.InfiniteTimeSpan;
         }
 
         var code = RegistrationCode.TryParse(text, out string? problem);
         if (code is null)
         {
-            SetState(ServerLinkStates.NoCode, problem);
+            SetState(ServerLinkStates.NoCode, problem, epoch);
             return Timeout.InfiniteTimeSpan;
         }
 
         if (_state is ServerLinkStates.Off or ServerLinkStates.NoCode)
         {
-            SetState(ServerLinkStates.Connecting, null);
+            SetState(ServerLinkStates.Connecting, null, epoch);
         }
 
         var body = _host.DescribeMachine(_store.AgentPublicPem);
@@ -624,44 +669,41 @@ public sealed class ServerLink : IDisposable
         {
             body.WorkspaceManaged = true;
         }
-        if (epoch != Volatile.Read(ref _registrationEpoch) || !MonitorClient.HaveSameServerUrl(url, _host.ServerUrl))
+        if (!Current(epoch) || !MonitorClient.HaveSameServerUrl(url, _host.ServerUrl))
         {
             return TimeSpan.Zero;
         }
         var outcome = await _client.RegisterAsync(url, code, body, _store.AgentKey, state.ServerPublicKey, cancellationToken).ConfigureAwait(false);
         // An administrator may have selected a different panel while registration was in flight.
         // Never install the old response's identity or key over that new local choice.
-        if (epoch != Volatile.Read(ref _registrationEpoch) || !MonitorClient.HaveSameServerUrl(url, _host.ServerUrl))
+        if (!Current(epoch) || !MonitorClient.HaveSameServerUrl(url, _host.ServerUrl))
         {
             return TimeSpan.Zero;
         }
         if (outcome.Accepted && outcome.Answer is { } answer)
         {
             int acceptedEpoch = unchecked(epoch + 1);
-            if (Interlocked.CompareExchange(ref _registrationEpoch, acceptedEpoch, epoch) != epoch)
-            {
-                return TimeSpan.Zero;
-            }
             var now = Now;
-            _store.Update(s =>
+            bool saved = TryUpdate(epoch, s =>
             {
-                if (acceptedEpoch != Volatile.Read(ref _registrationEpoch))
-                {
-                    return;
-                }
+                Interlocked.Increment(ref _registrationEpoch);
                 s.AgentId = answer.AgentId;
                 s.ServerPublicKey = answer.ServerPublicKey;
                 s.ServerName = answer.ServerName;
                 s.Status = answer.Status;
                 s.RegisteredAt = now;
             });
-            if (acceptedEpoch != Volatile.Read(ref _registrationEpoch))
+            if (!saved || !Current(acceptedEpoch))
             {
                 return TimeSpan.Zero;
             }
-            Contact(now);
+            Contact(now, acceptedEpoch);
             lock (_lock)
             {
+                if (!Current(acceptedEpoch))
+                {
+                    return TimeSpan.Zero;
+                }
                 _nextHeartbeat = DateTimeOffset.MinValue;
                 _includeCarbonio = false;
                 _includeProfiles = false;
@@ -669,35 +711,35 @@ public sealed class ServerLink : IDisposable
 
             _host.Report(LinkEvent.Info, Messages.Format(Messages.MonitorRegistered, Host(url), answer.AgentId,
                 MonitorCrypto.Fingerprint(answer.ServerPublicKey)));
-            SetState(answer.Status == ServerLinkStates.Approved ? ServerLinkStates.Approved : ServerLinkStates.Pending, null);
+            SetState(answer.Status == ServerLinkStates.Approved ? ServerLinkStates.Approved : ServerLinkStates.Pending, null, acceptedEpoch);
             return TimeSpan.Zero;
         }
 
         if (outcome.KeyRejected)
         {
-            Contact(Now);
-            RetryIn(RegistrationRetry);
-            SetState(ServerLinkStates.KeyRejected, outcome.Reason);
+            Contact(Now, epoch);
+            RetryIn(RegistrationRetry, epoch);
+            SetState(ServerLinkStates.KeyRejected, outcome.Reason, epoch);
             return RegistrationRetry;
         }
 
         if (outcome.Unreachable)
         {
-            Unreachable(outcome.Raw);
+            Unreachable(outcome.Raw, epoch);
             return Wait();
         }
 
         // A signed refusal, or an answer that failed the checks of A.3.
-        Contact(Now);
-        RetryIn(RegistrationRetry);
-        SetState(outcome.Raw.Status == 403 && outcome.Raw.Error == "forbidden" ? ServerLinkStates.Forbidden : ServerLinkStates.Refused, outcome.Reason);
+        Contact(Now, epoch);
+        RetryIn(RegistrationRetry, epoch);
+        SetState(outcome.Raw.Status == 403 && outcome.Raw.Error == "forbidden" ? ServerLinkStates.Forbidden : ServerLinkStates.Refused, outcome.Reason, epoch);
         return RegistrationRetry;
     }
 
     /// <summary>The heartbeat (A.4). False when the round should end here.</summary>
-    private async Task<bool> HeartbeatAsync(CancellationToken cancellationToken)
+    private async Task<bool> HeartbeatAsync(Round round, CancellationToken cancellationToken)
     {
-        int epoch = Volatile.Read(ref _registrationEpoch);
+        int epoch = round.Epoch;
         string? restoreBinding = RestoreBinding;
         var state = _host.DescribeState();
         bool approved = _store.Get().Status == ServerLinkStates.Approved;
@@ -719,33 +761,36 @@ public sealed class ServerLink : IDisposable
         }
         ProjectProfiles(state, applications && _includeProfiles);
         var body = JsonSerializer.SerializeToUtf8Bytes(state, MonitorJsonContext.Default.HeartbeatBody);
-        var answer = await CallAsync("agent/heartbeat", body, cancellationToken,
+        var answer = await CallAsync(round, "agent/heartbeat", body, cancellationToken,
             allowRedirects: state.Workspace is null && !state.WorkspaceRevoked && state.RestoreExport is null && state.TaskTests is null).ConfigureAwait(false);
-        if (epoch != Volatile.Read(ref _registrationEpoch))
+        if (answer is null)
         {
             return false;
         }
         if (!answer.Ok)
         {
             _includeProfiles = false;
-            Failed(answer);
+            Failed(answer, epoch);
             return false;
         }
 
         var beat = answer.Read(MonitorJsonContext.Default.HeartbeatAnswer);
         if (beat is null)
         {
-            Unreachable(answer);
+            Unreachable(answer, epoch);
             return false;
         }
 
         var now = Now;
-        Contact(now);
+        Contact(now, epoch);
         string status = beat.Status is ServerLinkStates.Approved or ServerLinkStates.Pending or ServerLinkStates.Disabled ? beat.Status : ServerLinkStates.Pending;
         var link = _store.Get();
         if (link.Status != status)
         {
-            _store.Update(s => s.Status = status);
+            if (!TryUpdate(epoch, s => s.Status = status))
+            {
+                return false;
+            }
             if (status == ServerLinkStates.Approved)
             {
                 _host.Report(LinkEvent.Info, Messages.MonitorApproved);
@@ -757,6 +802,10 @@ public sealed class ServerLink : IDisposable
         bool offerGrant = !approved && status == ServerLinkStates.Approved && link.Workspace is { Revoked: false };
         lock (_lock)
         {
+            if (!Current(epoch))
+            {
+                return false;
+            }
             // A disabled agent sends only heartbeats, as often as the server says: rarely, but so that enabling it on
             // the site takes effect within minutes (A.4).
             _interval = TimeSpan.FromSeconds(Math.Clamp(beat.HeartbeatIntervalS, 10, 3600));
@@ -771,12 +820,16 @@ public sealed class ServerLink : IDisposable
             }
         }
 
-        SetState(status, null);
+        SetState(status, null, epoch);
         if (status == ServerLinkStates.Approved)
         {
             int workspaceCount = 0;
             foreach (var command in beat.Commands)
             {
+                if (!Current(epoch))
+                {
+                    return false;
+                }
                 if (CommandKinds.IsWorkspace(command.Kind) && ++workspaceCount > 16)
                 {
                     continue;
@@ -840,7 +893,7 @@ public sealed class ServerLink : IDisposable
         binding is null ? null : binding + ":" + epoch.ToString(System.Globalization.CultureInfo.InvariantCulture);
 
     /// <summary>Sends the queued reports in order (A.5, A.11). False when the round should end here.</summary>
-    private async Task<bool> FlushAsync(CancellationToken cancellationToken)
+    private async Task<bool> FlushAsync(Round round, CancellationToken cancellationToken)
     {
         while (true)
         {
@@ -852,6 +905,10 @@ public sealed class ServerLink : IDisposable
 
             foreach (var report in reports)
             {
+                if (!Current(round.Epoch))
+                {
+                    return false;
+                }
                 if (report.Key?.StartsWith(ProfileReportPrefix, StringComparison.Ordinal) == true && !_includeProfiles)
                 {
                     // This Monitor cannot display these runs. Keep local history, and let ordinary reports through.
@@ -861,7 +918,11 @@ public sealed class ServerLink : IDisposable
                 byte[] body = report.Body;
                 while (true)
                 {
-                    var answer = await CallAsync(report.Path, body, cancellationToken).ConfigureAwait(false);
+                    var answer = await CallAsync(round, report.Path, body, cancellationToken).ConfigureAwait(false);
+                    if (answer is null)
+                    {
+                        return false;
+                    }
                     bool hasLog = HasLog(body);
                     if (answer.Status == 413 && (answer.Authentic || hasLog))
                     {
@@ -881,7 +942,7 @@ public sealed class ServerLink : IDisposable
                     if (answer.Ok)
                     {
                         _database.DeleteReport(report.Seq);
-                        Contact(Now);
+                        Contact(Now, round.Epoch);
                         break;
                     }
 
@@ -892,7 +953,7 @@ public sealed class ServerLink : IDisposable
                         break;
                     }
 
-                    Failed(answer);
+                    Failed(answer, round.Epoch);
                     Interlocked.Exchange(ref _waiting, -1);
                     return false;
                 }
@@ -904,11 +965,15 @@ public sealed class ServerLink : IDisposable
     }
 
     /// <summary>The configuration snapshot when due (A.6). False when the round should end here.</summary>
-    private async Task<bool> SendConfigAsync(CancellationToken cancellationToken)
+    private async Task<bool> SendConfigAsync(Round round, CancellationToken cancellationToken)
     {
         bool includeCarbonio, includeProfiles;
         lock (_lock)
         {
+            if (!Current(round.Epoch))
+            {
+                return false;
+            }
             if (_configDueAt is not { } due || Now < due)
             {
                 return true;
@@ -922,14 +987,21 @@ public sealed class ServerLink : IDisposable
         notes.IncludeCarbonio = includeCarbonio;
         notes.IncludeProfiles = includeProfiles;
         byte[] body = _host.BuildConfigSnapshot(notes);
-        var answer = await CallAsync("agent/config", body, cancellationToken).ConfigureAwait(false);
+        var answer = await CallAsync(round, "agent/config", body, cancellationToken).ConfigureAwait(false);
+        if (answer is null)
+        {
+            return false;
+        }
         if (answer.Ok)
         {
-            _store.SnapshotSent(notes);
+            if (!_store.TrySnapshotSent(notes, () => Current(round.Epoch)))
+            {
+                return false;
+            }
             lock (_lock)
             {
                 // A change made while the snapshot was on its way moved the time on: then another one goes.
-                if (_configDueAt is { } due && due <= Now)
+                if (Current(round.Epoch) && _configDueAt is { } due && due <= Now)
                 {
                     _configDueAt = null;
                 }
@@ -942,6 +1014,10 @@ public sealed class ServerLink : IDisposable
         {
             lock (_lock)
             {
+                if (!Current(round.Epoch))
+                {
+                    return false;
+                }
                 _configDueAt = null;
             }
 
@@ -949,15 +1025,15 @@ public sealed class ServerLink : IDisposable
             return true;
         }
 
-        Failed(answer);
+        Failed(answer, round.Epoch);
         return false;
     }
 
     /// <summary>Progress every 10 seconds while a run goes on; not queued (A.5).</summary>
-    private async Task SendProgressAsync(CancellationToken cancellationToken)
+    private async Task SendProgressAsync(Round round, CancellationToken cancellationToken)
     {
         var now = Now;
-        if (now < _nextProgress || _host.Progress() is not { } progress)
+        if (!Current(round.Epoch) || now < _nextProgress || _host.Progress() is not { } progress)
         {
             return;
         }
@@ -967,14 +1043,14 @@ public sealed class ServerLink : IDisposable
         {
             return;
         }
-        var answer = await CallAsync("agent/runs/progress", JsonSerializer.SerializeToUtf8Bytes(progress, MonitorJsonContext.Default.RunProgressBody), cancellationToken).ConfigureAwait(false);
-        if (answer.Status == 0 || !answer.Authentic)
+        var answer = await CallAsync(round, "agent/runs/progress", JsonSerializer.SerializeToUtf8Bytes(progress, MonitorJsonContext.Default.RunProgressBody), cancellationToken).ConfigureAwait(false);
+        if (answer is not null && (answer.Status == 0 || !answer.Authentic))
         {
-            Failed(answer);
+            Failed(answer, round.Epoch);
         }
     }
 
-    private void CheckInventory()
+    private void CheckInventory(int epoch)
     {
         var last = _store.Get().LastInventoryAt;
         var now = Now;
@@ -983,8 +1059,10 @@ public sealed class ServerLink : IDisposable
             return;
         }
 
-        _store.Update(s => s.LastInventoryAt = now);
-        _host.RequestInventory();
+        if (TryUpdate(epoch, s => s.LastInventoryAt = now))
+        {
+            _host.RequestInventory();
+        }
     }
 
     // ---- Commands ----------------------------------------------------------------------------------------------
@@ -1266,7 +1344,15 @@ public sealed class ServerLink : IDisposable
             }
         }
 
-        FinishById(command.Id, outcome);
+        // A long-running command can finish after a switch has already cleared the old outbox.
+        using (_store.EnterBindingRead())
+        {
+            if (command.ApplicationBinding is { } binding && binding != ApplicationBinding)
+            {
+                return;
+            }
+            FinishById(command.Id, outcome);
+        }
         if (outcome.Status != CommandStatuses.Done)
         {
             _host.Report(LinkEvent.Warning, Messages.Format(Messages.MonitorCommandNotDone, command.Kind, outcome.Status, outcome.Message));
@@ -1288,11 +1374,16 @@ public sealed class ServerLink : IDisposable
 
     // ---- Answers -----------------------------------------------------------------------------------------------
 
-    private async Task<MonitorAnswer> CallAsync(string path, byte[] body, CancellationToken cancellationToken, bool allowRedirects = true)
+    private async Task<MonitorAnswer?> CallAsync(Round round, string path, byte[] body, CancellationToken cancellationToken, bool allowRedirects = true)
     {
-        var (url, agentId) = Target();
-        using var serverKey = MonitorCrypto.LoadPublicPem(_store.Get().ServerPublicKey);
-        return await _client.CallAsync(url, "POST", path, body, agentId, _store.AgentKey, serverKey, cancellationToken, allowRedirects).ConfigureAwait(false);
+        using var serverKey = MonitorCrypto.LoadPublicPem(round.ServerPublicKey);
+        var agentKey = _store.AgentKey;
+        if (!Current(round.Epoch))
+        {
+            return null;
+        }
+        var answer = await _client.CallAsync(round.Url, "POST", path, body, round.AgentId, agentKey, serverKey, cancellationToken, allowRedirects).ConfigureAwait(false);
+        return Current(round.Epoch) ? answer : null;
     }
 
     private (string Url, string AgentId) Target()
@@ -1303,68 +1394,83 @@ public sealed class ServerLink : IDisposable
     }
 
     /// <summary>A request that did not get 200: what A.11 says to do.</summary>
-    private void Failed(MonitorAnswer answer)
+    private void Failed(MonitorAnswer answer, int epoch)
     {
         if (!answer.Authentic)
         {
-            Unreachable(answer);
+            Unreachable(answer, epoch);
             return;
         }
 
         var now = Now;
-        Contact(now);
+        Contact(now, epoch);
         switch (answer.Status, answer.Error)
         {
             case (404, _):
                 // Unknown here: register again with the stored code; the pinned key stays (A.3).
-                _store.Update(s =>
+                bool forgotten = TryUpdate(epoch, s =>
                 {
                     s.AgentId = null;
                     s.Status = null;
                     s.Workspace = s.Workspace?.Suspend();
                 });
+                if (!forgotten)
+                {
+                    return;
+                }
                 _host.Report(LinkEvent.Warning, Messages.MonitorUnknownAgent);
-                SetState(ServerLinkStates.Connecting, null);
+                SetState(ServerLinkStates.Connecting, null, epoch);
                 break;
             case (403, "pending" or "disabled"):
-                _store.Update(s => s.Status = answer.Error);
+                if (!TryUpdate(epoch, s => s.Status = answer.Error))
+                {
+                    return;
+                }
                 lock (_lock)
                 {
+                    if (!Current(epoch))
+                    {
+                        return;
+                    }
                     _nextHeartbeat = now;
                 }
 
-                SetState(answer.Error!, null);
+                SetState(answer.Error!, null, epoch);
                 break;
             case (403, _):
-                RetryIn(_interval);
-                SetState(ServerLinkStates.Forbidden, answer.ErrorBody?.Message);
+                RetryIn(_interval, epoch);
+                SetState(ServerLinkStates.Forbidden, answer.ErrorBody?.Message, epoch);
                 break;
             case (429, _):
                 var wait = TimeSpan.FromSeconds(Math.Clamp(answer.ErrorBody?.RetryAfterS ?? 60, 1, (int)MaxRateLimit.TotalSeconds));
-                RetryIn(wait);
+                RetryIn(wait, epoch);
                 _host.Report(LinkEvent.Warning, Messages.Format(Messages.MonitorRateLimited, (int)wait.TotalSeconds));
                 break;
             case (401, "clock_skew"):
-                NextBackoff();
-                SetState(ServerLinkStates.ClockSkew, Messages.Format(Messages.MonitorClockSkew, answer.ErrorBody?.ServerTime));
+                NextBackoff(epoch);
+                SetState(ServerLinkStates.ClockSkew, Messages.Format(Messages.MonitorClockSkew, answer.ErrorBody?.ServerTime), epoch);
                 break;
             default:
                 // 401 bad_signature, 5xx: the server is there but does not work with us now.
-                NextBackoff();
-                SetState(ServerLinkStates.Offline, answer.Describe());
+                NextBackoff(epoch);
+                SetState(ServerLinkStates.Offline, answer.Describe(), epoch);
                 break;
         }
     }
 
     /// <summary>No answer, or none with a valid signature: retry after 1, 2, 5, 10, 10… minutes (A.11).</summary>
-    private void Unreachable(MonitorAnswer answer)
+    private void Unreachable(MonitorAnswer answer, int epoch)
     {
-        _includeProfiles = false;
         var now = Now;
         bool lost = false;
         TimeSpan since;
         lock (_lock)
         {
+            if (!Current(epoch))
+            {
+                return;
+            }
+            _includeProfiles = false;
             _offlineSince ??= now;
             since = now - _offlineSince.Value;
             if (!_lostReported && since >= LostAfter)
@@ -1374,39 +1480,50 @@ public sealed class ServerLink : IDisposable
             }
         }
 
-        NextBackoff();
-        SetState(ServerLinkStates.Offline, answer.Describe());
+        NextBackoff(epoch);
+        SetState(ServerLinkStates.Offline, answer.Describe(), epoch);
         if (lost)
         {
             _host.Report(LinkEvent.ConnectionLost, Messages.Format(Messages.MonitorConnectionLost, Host(_host.ServerUrl), (int)since.TotalMinutes, answer.Describe()));
         }
     }
 
-    private void NextBackoff()
+    private void NextBackoff(int epoch)
     {
         lock (_lock)
         {
+            if (!Current(epoch))
+            {
+                return;
+            }
             var delay = Backoff[Math.Min(_failures, Backoff.Length - 1)];
             _failures++;
             _retryAt = Now + delay;
         }
     }
 
-    private void RetryIn(TimeSpan delay)
+    private void RetryIn(TimeSpan delay, int epoch)
     {
         lock (_lock)
         {
-            _retryAt = Now + delay;
+            if (Current(epoch))
+            {
+                _retryAt = Now + delay;
+            }
         }
     }
 
     /// <summary>The server answered with a valid signature.</summary>
-    private void Contact(DateTimeOffset now)
+    private void Contact(DateTimeOffset now, int epoch)
     {
         DateTimeOffset? since;
         bool restored;
         lock (_lock)
         {
+            if (!Current(epoch))
+            {
+                return;
+            }
             since = _offlineSince;
             restored = _lostReported;
             _lastContact = now;
@@ -1427,12 +1544,16 @@ public sealed class ServerLink : IDisposable
         _host.Report(LinkEvent.Error, Messages.Format(Messages.MonitorReportDropped, report.Path, answer.Describe()));
     }
 
-    private void SetState(string state, string? detail)
+    private void SetState(string state, string? detail, int? epoch = null)
     {
         bool changed;
         string? report = null;
         lock (_lock)
         {
+            if (epoch is { } expected && !Current(expected))
+            {
+                return;
+            }
             changed = _state != state || _detail != detail;
             _state = state;
             _detail = detail;
