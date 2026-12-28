@@ -185,6 +185,11 @@ internal sealed partial class AgentService
                     throw new ApplicationPlanException("plan_changed");
                 }
             }
+            if (request.ReplaceId is { } replacing && _config.GetTask(replacing) is { } prior
+                && ApplicationPolicy.IsLogical(prior.Application) && ApplicationVault.Read(prior) is { } previousPlan)
+            {
+                RetainPreviousReceipts(prior, previousPlan);
+            }
             ApplicationVault.Write(shell, plan);
             try
             {
@@ -377,6 +382,10 @@ internal sealed partial class AgentService
         PreparedApplication prepared;
         try
         {
+            if (ApplicationPolicy.IsLogical(task.Application))
+            {
+                RetainPreviousReceipts(task, plan);
+            }
             prepared = RebuildApplication(plan, token);
         }
         catch (ApplicationPlanException ex)
@@ -487,6 +496,43 @@ internal sealed partial class AgentService
             }
         }
         throw new AgentRequestException(PipeProtocol.Errors.NotFound, LinuxStrings.AppReceiptMissing);
+    }
+
+    // A 2.0.0 vault holds one receipt per destination. They can belong to different runs after
+    // a partial publication. Preserve only these exact receipts before replacing the vault.
+    private void RetainPreviousReceipts(TaskDefinition task, ApprovedApplication plan)
+    {
+        foreach (var group in plan.Status.Destinations.Where(d => d.VerifiedRunId.HasValue)
+            .GroupBy(d => d.VerifiedRunId!.Value))
+        {
+            string runId = group.Key.ToString();
+            if (!TryDatabase(db =>
+            {
+                if (db.GetApplicationReceipts(task.Id, runId) is not { Found: true, ProtectedReceipts: null })
+                {
+                    return true;
+                }
+                var digests = new Dictionary<Guid, string>();
+                foreach (var destination in group)
+                {
+                    var receipt = plan.Receipts.Find(r => r.DestinationId == destination.DestinationId);
+                    if (receipt?.ManifestSha256 is { Length: 64 } digest && digest.All(char.IsAsciiHexDigit))
+                    {
+                        digests.Add(destination.DestinationId, digest);
+                    }
+                }
+                if (digests.Count > 0)
+                {
+                    string protectedReceipts = new ApplicationRunReceipts(Guid.Parse(task.Id), group.Key, digests).Protect();
+                    db.ImportApplicationReceipts(task.Id, runId, protectedReceipts);
+                }
+                return true;
+            }))
+            {
+                // Do not replace the only remaining independent receipt if its history row cannot be updated.
+                throw new ApplicationPlanException("storage", LinuxStrings.AppReceiptImportFailed);
+            }
+        }
     }
 
     private string? FinishApplicationRun(TaskDefinition task, BackupResult result, string runId)

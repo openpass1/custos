@@ -1022,6 +1022,9 @@ static partial class LinuxStrings
     /// <summary>No local receipt is available for this application, run and destination.</summary>
     public static string AppReceiptMissing => Get(nameof(AppReceiptMissing));
 
+    /// <summary>Cannot preserve the previous receipt in local history. Check the agent database and retry.</summary>
+    public static string AppReceiptImportFailed => Get(nameof(AppReceiptImportFailed));
+
     /// <summary>For a logical application backup, use --from FOLDER --set RUN_ID --to EMPTY_FOLDER --manifest-sha256 HEX. U...</summary>
     public static string CliRestoreReceipt => Get(nameof(CliRestoreReceipt));
 

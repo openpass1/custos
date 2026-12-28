@@ -271,6 +271,20 @@ public sealed class AgentDatabase : IFileStateStore
         return reader.Read() ? (true, reader.IsDBNull(0) ? null : reader.GetString(0)) : default;
     }
 
+    /// <summary>Backfill a pre-upgrade history row without recreating expired runs or replacing existing receipts.</summary>
+    public void ImportApplicationReceipts(string taskId, string runId, string protectedReceipts)
+    {
+        using var connection = Open();
+        using var command = Command(connection, """
+            UPDATE runs SET application_receipts = $receipts
+            WHERE task_id = $task AND run_id = $run AND finished_at IS NOT NULL AND application_receipts IS NULL
+            """);
+        command.Parameters.AddWithValue("$task", taskId);
+        command.Parameters.AddWithValue("$run", runId);
+        command.Parameters.AddWithValue("$receipts", protectedReceipts);
+        command.ExecuteNonQuery();
+    }
+
     /// <summary>
     /// Runs of a task, newest first: those started before <paramref name="before"/> when it is given (the next page),
     /// and only those with warnings, errors or stopped when <paramref name="problemsOnly"/> is set.

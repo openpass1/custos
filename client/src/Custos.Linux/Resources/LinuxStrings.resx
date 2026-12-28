@@ -1115,6 +1115,9 @@ Save the manifest SHA-256 separately from the backup. Use it with restore start 
   <data name="AppReceiptMissing" xml:space="preserve">
     <value>No local receipt is available for this application, run and destination.</value>
   </data>
+  <data name="AppReceiptImportFailed" xml:space="preserve">
+    <value>Cannot preserve the previous receipt in local history. Check the agent database and retry.</value>
+  </data>
   <data name="CliRestoreReceipt" xml:space="preserve">
     <value>For a logical application backup, use --from FOLDER --set RUN_ID --to EMPTY_FOLDER --manifest-sha256 HEX. Use a private directory (root, 0700) and the digest saved separately on the source machine.</value>
   </data>

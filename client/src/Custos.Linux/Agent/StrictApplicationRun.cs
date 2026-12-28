@@ -108,9 +108,9 @@ internal static partial class StrictApplicationRun
                 Require(stage.Target.Path);
                 Phase(BackupPhases.Verify);
                 bool ok = StrictSet.Check(stage.Path, task.Id, app, digest, token) == "verified";
-                result.Verify.Checks.Add(new SetCheck(stage.Target.Id, set, ok, runId));
                 if (!ok)
                 {
+                    result.Verify.Checks.Add(new SetCheck(stage.Target.Id, set, Ok: false, runId));
                     throw new InvalidDataException("Staged archive verification failed.");
                 }
             }
@@ -128,6 +128,7 @@ internal static partial class StrictApplicationRun
                 stage.Publish(set);
                 Require(stage.Target.Path);
                 result.ApplicationManifests.Add(stage.Target.Id, digest);
+                result.Verify.Checks.Add(new SetCheck(stage.Target.Id, set, Ok: true, runId));
                 result.Destinations.Add(new DestinationResult
                 {
                     DestinationId = stage.Target.Id, Status = RunStatuses.Success, SetName = set, Bytes = bytes,

@@ -1115,6 +1115,9 @@ custos application preset remove UUID
   <data name="AppReceiptMissing" xml:space="preserve">
     <value>Для этого приложения, запуска и назначения нет локальной квитанции.</value>
   </data>
+  <data name="AppReceiptImportFailed" xml:space="preserve">
+    <value>Не удалось сохранить прежнюю квитанцию в истории. Проверьте локальную базу агента и повторите операцию.</value>
+  </data>
   <data name="CliRestoreReceipt" xml:space="preserve">
     <value>Для логической копии приложения укажите --from ПАПКА --set ID_ЗАПУСКА --to ПУСТАЯ_ПАПКА --manifest-sha256 HEX. Подготовьте закрытую папку (root, 0700) и контрольную сумму, сохранённую отдельно на исходной машине.</value>
   </data>

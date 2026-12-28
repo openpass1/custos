@@ -1729,9 +1729,9 @@ public sealed partial class BackupEngine
     private static void FinishResult(RunContext run)
     {
         var result = run.Result;
-        if (run.Request.Snapshot is not null && !run.SetsFinished)
+        if ((run.Request.Snapshot is not null || run.Task.Application is not null) && !run.SetsFinished)
         {
-            // Only a published snapshot can be recorded as verified in the agent database.
+            // Staging checks precede the final rename. Only published sets may be recorded as verified.
             // Keep failed checks, prior sets and any successfully committed destinations.
             result.Verify.Checks.RemoveAll(check => check.Ok && check.RunId == run.Request.RunId
                 && !run.Targets.Any(t => t.Completed && t.Destination.Id == check.DestinationId));

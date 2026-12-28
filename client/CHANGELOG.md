@@ -23,6 +23,7 @@ The edition for Windows 7 and 8.1 has its own file, [CHANGELOG-legacy.md](CHANGE
 
 ### Fixed
 - Linux: Reconnecting, switching or resetting a Control Panel connection now stops if the binding changed during confirmation.
+- Linux: If an application backup fails on one disk, only copies that reached their final location are marked as verified.
 
 ## 2.0.0
 

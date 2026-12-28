@@ -120,6 +120,40 @@ public sealed class ReceiptExportTests(ServiceFixture service)
         await Missing(previous);
         Assert.Equal(second[0].Digest, (await Send(latest)).ManifestSha256);
 
+        // A failed migration must leave the only old receipt accessible. This connection is
+        // strictly confined to the test agent and the failure applies only to the new column.
+        using (var connection = new SqliteConnection(new SqliteConnectionStringBuilder { DataSource = DataFolders.DatabaseFile }.ToString()))
+        {
+            connection.Open();
+            using var trigger = connection.CreateCommand();
+            trigger.CommandText = """
+                CREATE TRIGGER reject_receipt BEFORE UPDATE OF application_receipts ON runs
+                BEGIN SELECT RAISE(FAIL, 'test receipt storage failure'); END;
+                """;
+            trigger.ExecuteNonQuery();
+            try
+            {
+                var failed = await service.RunAsync(task.Id);
+                Assert.Equal(RunStatuses.Error, failed.Status);
+                Assert.Equal(LinuxStrings.AppReceiptImportFailed, failed.ErrorMessage);
+                Assert.Equal(second[0].Digest, (await Send(latest)).ManifestSha256);
+            }
+            finally
+            {
+                trigger.CommandText = "DROP TRIGGER reject_receipt";
+                trigger.ExecuteNonQuery();
+            }
+        }
+
+        // A scheduled backup can run immediately after upgrading, before an operator can export anything.
+        await Capture("after-upgrade");
+        await Missing(previous);
+        Assert.NotNull(db.GetApplicationReceipts(task.Id, latest.SetRunId!).ProtectedReceipts);
+        foreach (var (request, _, digest) in second)
+        {
+            Assert.Equal(digest, (await Send(request)).ManifestSha256);
+        }
+
         async Task<(ApplicationRequest Request, string File, string Digest)[]> Capture(string text)
         {
             File.WriteAllText(Path.Combine(lab.Media, "revision.txt"), text);
@@ -165,10 +199,14 @@ public sealed class ReceiptExportTests(ServiceFixture service)
         var row = upgraded.GetApplicationReceipts(run.TaskId, run.RunId);
         Assert.True(row.Found);
         Assert.Null(row.ProtectedReceipts);
-        upgraded.SaveRun(run, "protected");
+        upgraded.ImportApplicationReceipts(TaskDefinition.NewId(), run.RunId, "another task");
+        Assert.Null(upgraded.GetApplicationReceipts(run.TaskId, run.RunId).ProtectedReceipts);
+        upgraded.ImportApplicationReceipts(run.TaskId, run.RunId, "protected");
+        upgraded.ImportApplicationReceipts(run.TaskId, run.RunId, "duplicate");
         Assert.Equal("protected", upgraded.GetApplicationReceipts(run.TaskId, run.RunId).ProtectedReceipts);
         Assert.Equal(run.RunId, Assert.Single(upgraded.GetHistory(run.TaskId, 10)).RunId);
         Assert.Equal(1, upgraded.DeleteRunsBefore(run.StartedAt.AddDays(1)));
+        upgraded.ImportApplicationReceipts(run.TaskId, run.RunId, "expired");
         Assert.False(upgraded.GetApplicationReceipts(run.TaskId, run.RunId).Found);
     }
 
