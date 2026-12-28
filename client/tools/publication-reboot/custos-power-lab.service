@@ -1,0 +1,14 @@
+[Unit]
+Description=CUSTOS application publication power-loss lab
+ConditionKernelCommandLine=custos.powerlab=1
+After=local-fs.target systemd-udev-trigger.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/libexec/custos-power-lab
+TimeoutStartSec=16min
+StandardOutput=null
+StandardError=null
+
+[Install]
+WantedBy=multi-user.target

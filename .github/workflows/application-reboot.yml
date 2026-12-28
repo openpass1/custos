@@ -1,0 +1,61 @@
+name: Application recovery after VM interruption
+
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/application-reboot.yml'
+      - '.github/scripts/lab-linux-upgrade.py'
+      - 'client/tools/publication-reboot/**'
+      - 'client/src/Custos.Core/Backup/BackupEngine.cs'
+      - 'client/src/Custos.Core/Backup/*Application*.cs'
+      - 'client/src/Custos.Core/Destinations/LocalStore.cs'
+      - 'client/src/Custos.Core/Storage/AgentDatabase.cs'
+      - 'client/src/Custos.Service/Agent/AgentService.cs'
+      - 'client/src/Custos.Linux/Agent/AgentService.Applications.cs'
+      - 'client/src/Custos.Linux/Agent/ApplicationVault.cs'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  reboot:
+    name: Interrupt at ${{ matrix.point }} · ${{ matrix.history }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 55
+    strategy:
+      fail-fast: false
+      matrix:
+        point: [first, both, vault]
+        history: [prior, fresh]
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: '11.0.x'
+      - name: Install the VM runner and filesystem tools
+        run: |
+          sudo apt-get -o Dir::Etc::sourcelist=/etc/apt/sources.list.d/ubuntu.sources -o Dir::Etc::sourceparts=- update -qq
+          sudo apt-get install -y --no-install-recommends -qq qemu-system-x86 e2fsprogs > /dev/null
+      - name: Compile checkpoints only in the disposable copy
+        run: |
+          set -euo pipefail
+          mkdir "$RUNNER_TEMP/source"
+          git archive HEAD client helper | tar -xf - -C "$RUNNER_TEMP/source"
+          (
+            cd "$RUNNER_TEMP/source/client"
+            python3 -IB "$GITHUB_WORKSPACE/client/tools/publication-reboot/instrument.py"
+            dotnet publish src/Custos.Linux -r linux-x64 --self-contained -c Release -o "$RUNNER_TEMP/agent" \
+              -p:Version=1.99.0 -p:PublishSingleFile=true -p:DebugType=none
+          )
+          CUSTOS_NATIVE_HERE=1 bash client/linux/build-native-linux.sh "$RUNNER_TEMP/agent"
+          git diff --exit-code
+      - name: Stop the VM, boot the same disks and restore every confirmed set
+        env:
+          CUSTOS_POWER_LAB: '1'
+          POINT: ${{ matrix.point }}
+          HISTORY: ${{ matrix.history }}
+        run: bash client/tools/publication-reboot/run.sh "$RUNNER_TEMP/agent" "$POINT" "$HISTORY"
