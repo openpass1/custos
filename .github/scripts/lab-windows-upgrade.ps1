@@ -115,6 +115,7 @@ function Assert-BackupState($Connection, $Snapshot, $Expected) {
 
     $history = Invoke-CustosRequest $Connection history.get @{task_id=$Expected.TaskId}
     if ($history.runs.Count -ne $Expected.Points.Count -or $history.more -or $state.running -or $state.queued -or
+        @($history.runs | ForEach-Object started_at | Sort-Object -Unique).Count -ne $Expected.Points.Count -or
         $state.task_id -ne $Expected.TaskId -or $state.last_run.run_id -ne $Expected.Points[-1].RunId -or
         $state.last_run.status -ne 'success') {
         throw 'Unexpected task state or number of backups.'
@@ -170,6 +171,8 @@ function New-LabBackup($Connection, $Root) {
     $expected.DestinationId = $task.destinations[0].id
     Add-LabBackupPoint $Connection $expected
     [IO.File]::WriteAllText("$source/original.bin", 'second version')
+    # History orders runs by a timestamp with one-second resolution.
+    Start-Sleep -Milliseconds 1100
     Add-LabBackupPoint $Connection $expected
     [IO.File]::WriteAllText("$source/original.bin", 'changed after backup')
     Write-Host 'Created and verified two encrypted ZIPs with different source data.'
