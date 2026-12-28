@@ -651,7 +651,9 @@ On the source, record the task, destination ID, date and run ID. Use `applicatio
 that the destination is `verified` and that `run_id` and `verified_run_id` match the new run.
 Replace the example IDs below. Export the receipt for each date and destination while the task,
 agent key and run history are still available. For backups made with 2.0.0 only the last verified
-receipt still held for that destination can be exported after upgrading.
+receipt still held for that destination can be exported after upgrading. The agent saves it in
+history before the next backup or plan replacement. If one disk fails, the other may still have
+a verified copy. Check each destination and keep the previous good date until the retry succeeds.
 
 ```sh
 sudo custos application check Shop --json

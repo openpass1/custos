@@ -181,6 +181,8 @@ $command = function (string $action, string $class, string $iconName, ?string $c
                             <summary><?= e(t('restore.cli_title')) ?></summary>
                             <?php if ($application): ?>
                                 <p><?= e(t('restore.cli_receipt')) ?></p>
+                                <p><code>sudo custos restore start --from /mnt/backup --set RUN_ID --to /srv/restored --manifest-sha256 HEX</code></p>
+                                <p><strong><?= e(t('restore.cli_standard')) ?></strong></p>
                             <?php endif ?>
                             <ol>
                                 <li><?= e(t('restore.cli_list')) ?>
