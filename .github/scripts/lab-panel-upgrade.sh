@@ -3,9 +3,23 @@
 # The separate Debian container exposes Monitor on loopback only. No registration data leaves the job.
 set -euo pipefail
 [[ "${GITHUB_ACTIONS:-}" == true && "${RUNNER_ENVIRONMENT:-}" == github-hosted ]]
-[[ "$VERSION" =~ ^1\.99\.[0-9]+$ && "$LAB" == /var/tmp/custos-upgrade.* ]]
+[[ "$LAB" == /var/tmp/custos-upgrade.* ]]
 [[ "$(custos version)" == 1.7.4 ]]
-(cd panel && sha256sum --strict -c SHA256SUMS.txt && test "$(cat COMMIT.txt)" = "$SOURCE_SHA")
+if [[ "$VERSION" == 2.0.0 ]]; then
+    mkdir panel packages
+    releases=https://github.com/openpass1/custos/releases/download
+    curl --proto '=https' --proto-redir '=https' -fsSL --retry 3 \
+        "$releases/server-v2.0.0/custos-server-2.0.0.zip" -o panel/custos-server.zip
+    curl --proto '=https' --proto-redir '=https' -fsSL --retry 3 \
+        "$releases/client-v2.0.0/custos-linux-2.0.0.zip" -o packages/custos-linux-2.0.0.zip
+    sha256sum --strict -c <<'EOF'
+642c36b9c869a38140575c96e3cf39a07e316fbeca73b461e3136eec8e322375  panel/custos-server.zip
+0f47bfdf76c961221a61d2e537d668f7c78d9e1d373ba59169d13a8673a3bb76  packages/custos-linux-2.0.0.zip
+EOF
+else
+    [[ "$VERSION" =~ ^1\.99\.[0-9]+$ ]]
+    (cd panel && sha256sum --strict -c SHA256SUMS.txt && test "$(cat COMMIT.txt)" = "$SOURCE_SHA")
+fi
 zip="packages/custos-linux-$VERSION.zip"
 sha=$(sha256sum < "$zip")
 sha=${sha%% *}

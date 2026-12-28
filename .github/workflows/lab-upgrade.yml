@@ -117,12 +117,13 @@ jobs:
           test "$(cat COMMIT.txt)" = "$SOURCE_SHA"
           test -f "custos-linux-$VERSION.zip"
 
-      - name: Install the pinned official client
+      - &install-stable
+        name: Install the pinned official client
         run: |
           set -euo pipefail
           # Pinned from docs/download-catalog.json at abc7456.
           mkdir stable
-          curl --proto '=https' -fsSL --retry 3 -o stable/agent.tar.gz \
+          curl --proto '=https' --proto-redir '=https' -fsSL --retry 3 -o stable/agent.tar.gz \
             https://github.com/openpass1/custos/releases/download/client-v1.7.4/custos-linux-x64.tar.gz
           echo '03ac3194fe35197174647c942a5b94b6971cedea4c5da06f04806007ae139812  stable/agent.tar.gz' | sha256sum --strict -c
           tar -xzf stable/agent.tar.gz -C stable
@@ -143,7 +144,8 @@ jobs:
           sudo python3 -I .github/scripts/lab-linux-upgrade.py prepare 1.7.4 "$LAB"
           sudo bash client/linux/install.sh --archive "$PWD/packages/custos-linux-x64.tar.gz"
           sudo python3 -I .github/scripts/lab-linux-upgrade.py upgrade "$VERSION" "$LAB"
-      - name: Confirm the updated service is active and enabled
+      - &check-service
+        name: Confirm the updated service is active and enabled
         run: |
           set -euo pipefail
           systemctl is-enabled custos
@@ -166,6 +168,48 @@ jobs:
           if-no-files-found: error
           overwrite: true
           retention-days: 1
+
+  # These checks use the distributed binaries on both sides, independent of the PR builds.
+  preview-panel:
+    name: Published 2.0.0 · Monitor 1.5.6 and Linux 1.7.4, rollback and recovery
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      VERSION: '2.0.0'
+    steps:
+      - *checkout
+      - *install-stable
+      - name: Test the pinned Control Panel and Linux update ZIPs
+        run: bash .github/scripts/lab-panel-upgrade.sh
+      - *check-service
+
+  preview-windows:
+    name: Published 2.0.0 · Windows x64 1.7.5 and encrypted ZIP recovery
+    runs-on: windows-latest
+    timeout-minutes: 15
+    env:
+      STABLE: '1.7.5'
+      VERSION: '2.0.0'
+    steps:
+      - *checkout
+      - name: Verify the two published installers
+        shell: bash
+        run: |
+          mkdir packages
+          cd packages
+          for version in "$STABLE" "$VERSION"; do
+            curl --proto '=https' --proto-redir '=https' -fsSLO --retry 3 \
+              "https://github.com/openpass1/custos/releases/download/client-v$version/CUSTOS-Setup-$version.exe"
+          done
+          sha256sum --strict -c <<'EOF'
+          b3588cf8f317143a05ccb7baad555ee2c3e373b0fca4d645715069373b60a3b2  CUSTOS-Setup-1.7.5.exe
+          2a0a8ee92e949f2326fe6df7f46923637bfcc5fc9271d85dbf316efc1ec555b0  CUSTOS-Setup-2.0.0.exe
+          EOF
+      - name: Upgrade and restore the old backups with the saved password
+        shell: pwsh
+        run: |
+          . ./.github/scripts/lab-windows-upgrade.ps1
+          Test-WindowsUpgrade
 
   clean-restore:
     name: Linux ARM64 · recover the x64 copies on a clean host
