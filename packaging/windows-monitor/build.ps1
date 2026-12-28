@@ -36,8 +36,8 @@ try {
     Move-Item "$work/apache/Apache24" "$stage/apache"
     Get-ChildItem "$work/apache" -File | Copy-Item -Destination "$stage/apache" -Force
 
-    $phpFile = 'php-8.5.13-Win32-vs17-x64.zip'
-    $phpHash = '792FE1553895EE98F9BC3C9D50C539910F7D0066676A6523207CA91429D4D475'
+    $phpFile = 'php-8.5.14-Win32-vs17-x64.zip'
+    $phpHash = '4240F63B893EFE5C1096A943AD15F2086423E6A72337D8087D33255B8FCC00C3'
     try { $php = Download "https://downloads.php.net/~windows/releases/$phpFile" 'php.zip' $phpHash }
     catch { $php = Download "https://downloads.php.net/~windows/releases/archives/$phpFile" 'php.zip' $phpHash }
     Expand-Bundle $php "$stage/php"

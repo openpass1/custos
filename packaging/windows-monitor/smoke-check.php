@@ -93,7 +93,7 @@ try {
     }
 }
 if ($app->users()->verify('admin', getenv('SMOKE_ADMIN_PASSWORD')) === null ||
-    PHP_VERSION_ID < 80513 || !PHP_ZTS ||
+    PHP_VERSION_ID < 80514 || !PHP_ZTS ||
     !str_starts_with((string) $app->db()->value('SELECT VERSION()'), '11.8.10-MariaDB')) {
     exit(1);
 }

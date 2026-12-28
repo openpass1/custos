@@ -1,6 +1,6 @@
 # CUSTOS Monitor for Windows
 
-Download `CUSTOS-Monitor-Setup-<version>-x64.exe` from the current CUSTOS Monitor release listed in the [project README](../../README.md#choose-what-to-install) and run it as an administrator on Windows 10 or 11 (x64). Setup includes the Monitor website, Apache 2.4.72, PHP 8.5.13 Thread Safe, MariaDB 11.8.10 and the Visual C++ runtime. The target computer can be offline.
+Download `CUSTOS-Monitor-Setup-<version>-x64.exe` from the current CUSTOS Monitor release listed in the [project README](../../README.md#choose-what-to-install) and run it as an administrator on Windows 10 or 11 (x64). Setup includes the Monitor website, Apache 2.4.72, PHP 8.5.14 Thread Safe, MariaDB 11.8.10 and the Visual C++ runtime. The target computer can be offline.
 
 1. Choose a password for the first Monitor account, `admin`.
 2. Select local-network access if other computers will use Monitor. The default address for a local installation is http://127.0.0.1:8088. Network mode uses the computer name and creates a Windows Firewall rule for the local subnet on Private and Domain networks. The bundled database listens on loopback port 33317.
@@ -14,11 +14,11 @@ Run a newer Monitor installer to upgrade. Settings, agent registrations, keys, p
 
 For unattended first installation set the process environment variable `CUSTOS_ADMIN_PASSWORD` and run the installer with `/VERYSILENT /NORESTART`. Add `/TASKS=lan` for local-network access. Subsequent installs retain the existing password and network settings.
 
-Component licenses are included with their distributions. [MariaDB 11.8.10 source](https://archive.mariadb.org/mariadb-11.8.10/source/) · [PHP source](https://github.com/php/php-src/tree/php-8.5.13) · [Apache HTTP Server source](https://archive.apache.org/dist/httpd/).
+Component licenses are included with their distributions. [MariaDB 11.8.10 source](https://archive.mariadb.org/mariadb-11.8.10/source/) · [PHP source](https://github.com/php/php-src/tree/php-8.5.14) · [Apache HTTP Server source](https://archive.apache.org/dist/httpd/).
 
 ## Установка
 
-Скачайте `CUSTOS-Monitor-Setup-<версия>-x64.exe` из текущего выпуска Monitor в [таблице загрузок](../../README.ru.md#что-установить). Запустите его от имени администратора на Windows 10 или 11 (x64). В комплект входят Apache 2.4.72, PHP 8.5.13, MariaDB 11.8.10 и среда выполнения Visual C++. Установка работает без интернета.
+Скачайте `CUSTOS-Monitor-Setup-<версия>-x64.exe` из текущего выпуска Monitor в [таблице загрузок](../../README.ru.md#что-установить). Запустите его от имени администратора на Windows 10 или 11 (x64). В комплект входят Apache 2.4.72, PHP 8.5.14, MariaDB 11.8.10 и среда выполнения Visual C++. Установка работает без интернета.
 
 1. Задайте пароль пользователя `admin`.
 2. Если к Monitor будут подключаться другие компьютеры, выберите доступ из локальной сети. Для локальной установки откройте http://127.0.0.1:8088. В сетевом режиме установщик использует имя компьютера и разрешает доступ из локальной подсети в профилях брандмауэра «Частная сеть» и «Домен».

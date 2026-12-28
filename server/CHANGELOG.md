@@ -12,6 +12,13 @@ How to write it:
 
 `.github/release-notes.sh` prints the text of a release and checks these rules; CI runs it on every change.
 
+## 1.5.7
+
+### Improved
+- Email notifications use PHPMailer 7.5.0 with security fixes.
+- Task charts use Chart.js 4.6.4.
+- The Windows installer includes the PHP 8.5.14 security update.
+
 ## 1.5.6
 
 ### Added
