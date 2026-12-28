@@ -95,6 +95,73 @@ public sealed class AgentDatabaseTests : IDisposable
     }
 
     [Fact]
+    public void Application_history_binds_both_writes_to_the_plan_and_breaks_same_second_ties()
+    {
+        var task = new TaskDefinition { Revision = 2, Application = new("wordpress", new string('A', 64)) };
+        var other = new TaskDefinition { Revision = 2, Application = task.Application };
+        var first = Record(TaskDefinition.NewId(), task.Id, Start, RunStatuses.Success);
+        var next = Record(TaskDefinition.NewId(), task.Id, Start.AddMilliseconds(10), null);
+        _database.SaveRun(first, "protected", task);
+        _database.SaveRun(next, applicationTask: task);
+        _database.SaveRun(Record(TaskDefinition.NewId(), other.Id, Start, RunStatuses.Error), applicationTask: other);
+
+        var attempts = _database.GetLastApplicationAttempts([other, task]);
+        Assert.Equal(2, attempts.Count);
+        Assert.Equal(new ApplicationAttempt(Guid.Parse(next.RunId), Start, ApplicationAttempt.Running), attempts[task.Id]);
+        Assert.Equal(RunStatuses.Error, attempts[other.Id].Status);
+        Assert.Equal(next.RunId, _database.GetHistory(task.Id, 2)[0].RunId);
+        Assert.Equal(next.RunId, _database.GetLastRuns()[task.Id].RunId);
+        Assert.Equal(first.RunId, _database.GetLastSuccessfulRuns()[task.Id].RunId);
+
+        Assert.Equal(1, _database.CloseInterruptedRuns("interrupted"));
+        Assert.Equal(RunStatuses.Aborted, _database.GetLastApplicationAttempts([task])[task.Id].Status);
+        Assert.Equal("protected", _database.GetApplicationReceipts(task.Id, first.RunId).ProtectedReceipts);
+        var retry = Record(TaskDefinition.NewId(), task.Id, Start.AddSeconds(1), null);
+        _database.SaveRun(retry, applicationTask: task);
+        retry.Status = RunStatuses.Warning;
+        retry.FinishedAt = Start.AddMinutes(2);
+        _database.SaveRun(retry, "new receipt", task);
+        Assert.Equal(new ApplicationAttempt(Guid.Parse(retry.RunId), retry.StartedAt, RunStatuses.Warning),
+            _database.GetLastApplicationAttempts([task])[task.Id]);
+
+        var replacement = task.Clone();
+        replacement.Revision++;
+        Assert.Empty(_database.GetLastApplicationAttempts([replacement]));
+        replacement.Revision = task.Revision;
+        replacement.Application = new("wordpress", new string('B', 64));
+        Assert.Empty(_database.GetLastApplicationAttempts([replacement]));
+        _database.DeleteRunsBefore(Start.AddDays(1));
+        Assert.Empty(_database.GetLastApplicationAttempts([task]));
+    }
+
+    [Fact]
+    public void A_v10_history_preserves_receipts_without_guessing_an_attempt_or_using_an_older_result()
+    {
+        string path = _temp.Combine("db", "custos.db");
+        var task = new TaskDefinition { Revision = 1, Application = new("dovecot", new string('A', 64)) };
+        var previous = Record(TaskDefinition.NewId(), task.Id, Start, RunStatuses.Success);
+        _database.SaveRun(previous, "preview receipt");
+        using (var connection = new SqliteConnection($"Data Source={path};Pooling=False"))
+        {
+            connection.Open();
+            using var command = connection.CreateCommand();
+            command.CommandText = "ALTER TABLE runs DROP COLUMN application_binding; PRAGMA user_version=10;";
+            command.ExecuteNonQuery();
+        }
+        var upgraded = new AgentDatabase(path);
+        Assert.Equal("preview receipt", upgraded.GetApplicationReceipts(task.Id, previous.RunId).ProtectedReceipts);
+        Assert.Empty(upgraded.GetLastApplicationAttempts([task]));
+        var known = Record(TaskDefinition.NewId(), task.Id, Start.AddMinutes(1), RunStatuses.Success);
+        upgraded.SaveRun(known, applicationTask: task);
+        Assert.Equal(Guid.Parse(known.RunId), upgraded.GetLastApplicationAttempts([task])[task.Id].RunId);
+        // Corrupt new rows and rows written after a downgrade must not expose older results as current.
+        upgraded.SaveRun(Record(TaskDefinition.NewId(), task.Id, Start.AddMinutes(2), "/private/path"), applicationTask: task);
+        Assert.Empty(upgraded.GetLastApplicationAttempts([task]));
+        upgraded.SaveRun(Record(TaskDefinition.NewId(), task.Id, Start.AddMinutes(3), RunStatuses.Error));
+        Assert.Empty(upgraded.GetLastApplicationAttempts([task]));
+    }
+
+    [Fact]
     public void History_comes_a_page_at_a_time_and_can_show_only_problems()
     {
         _database.SaveRun(Record("run-1", "task", Start, RunStatuses.Success));

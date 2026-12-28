@@ -323,6 +323,16 @@ internal static partial class Commands
     {
         var output = new StringBuilder();
         bool strict = ProfileCatalog.IsStrict(task.Application?.Kind);
+        if (status.LastAttempt is { } attempt)
+        {
+            string result = Words.Status(attempt.Status == ApplicationAttempt.Running ? null : attempt.Status);
+            output.AppendLine(CultureInfo.InvariantCulture,
+                $"{LinuxStrings.AppTaskLastAttempt} · {Time(attempt.StartedAt)} · {result} · {attempt.RunId}");
+            if (attempt.Status == RunStatuses.Aborted)
+            {
+                output.AppendLine(LinuxStrings.AppTaskInterrupted);
+            }
+        }
         output.Append(Terminal(task.Name)).Append(" · ").Append(status.Readiness switch
         {
             "ready" => LinuxStrings.AppTaskReady,
@@ -365,6 +375,7 @@ internal static partial class Commands
                 "missing" => LinuxStrings.AppTaskMissing,
                 "incomplete" => LinuxStrings.AppTaskIncomplete,
                 "mismatch" => LinuxStrings.AppTaskMismatch,
+                _ when status.LastAttempt is not null && item.VerifiedRunId is null => LinuxStrings.AppTaskNoVerifiedSet,
                 _ => item.RunId is null ? LinuxStrings.AppTaskNoRun : LinuxStrings.AppTaskUnverified,
             });
             if (item.RunId is { } run)
@@ -373,13 +384,17 @@ internal static partial class Commands
             }
             if (item.CheckedAt is { } checkedAt)
             {
-                output.Append(" · ").Append(Time(checkedAt));
+                output.Append(" · ").Append(LinuxStrings.Format(LinuxStrings.AppTaskCheckTime, Time(checkedAt)));
             }
             output.AppendLine();
             if (item.VerifiedRunId is { } verified && item.VerifiedAt is { } verifiedAt
                 && (item.State != "verified" || verified != item.RunId))
             {
-                output.AppendLine(CultureInfo.InvariantCulture, $"  {LinuxStrings.AppTaskLastVerified} · {verified} · {Time(verifiedAt)}");
+                output.AppendLine(CultureInfo.InvariantCulture, $"  {LinuxStrings.AppTaskLastVerified} · {verified} · {LinuxStrings.Format(LinuxStrings.AppTaskCheckTime, Time(verifiedAt))}");
+            }
+            if (status.LastAttempt is { } latest && item.VerifiedRunId is { } known && known != latest.RunId)
+            {
+                output.AppendLine("  " + LinuxStrings.AppTaskDifferentRun);
             }
         }
         output.Append(LinuxStrings.AppTaskNoRestore);

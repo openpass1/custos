@@ -238,6 +238,35 @@ public sealed class ApplicationCliTests
     }
 
     [Fact]
+    public void Snapshot_checks_show_a_newer_attempt_without_changing_readiness_or_relabeling_a_verified_set()
+    {
+        var task = new TaskDefinition
+        {
+            Name = "Mail", Revision = 1, Application = new("carbonio", Digest), Destinations = [new() { Path = "/store" }],
+        };
+        var request = new ApplicationRequest("check", task.Id, task.Revision);
+        var previous = Guid.NewGuid();
+        var now = DateTimeOffset.UtcNow;
+        var destination = new ApplicationDestination(Guid.Parse(task.Destinations[0].Id), "verified", now, previous, now, previous);
+        var report = new ApplicationStatus(Guid.Parse(task.Id), 1, Digest, false, "ready", null, now, [destination]);
+        var legacy = new ApplicationResponse("checked", Status: report);
+        Assert.DoesNotContain("last_attempt", Commands.ApplicationOutput.Serialize(legacy), StringComparison.Ordinal);
+        Assert.DoesNotContain(LinuxStrings.AppTaskLastAttempt, Commands.DescribeApplication(request, task, legacy), StringComparison.Ordinal);
+        var attempt = new ApplicationAttempt(Guid.NewGuid(), now.AddMinutes(-5), RunStatuses.Aborted);
+        var current = legacy with { Status = report with { LastAttempt = attempt } };
+        Assert.True(Commands.MatchesApplication(request, task, current));
+        Assert.Equal(0, Commands.ApplicationExit(current.Status!));
+        string text = Commands.DescribeApplication(request, task, current);
+        Assert.Contains(LinuxStrings.AppTaskInterrupted, text, StringComparison.Ordinal);
+        Assert.Contains(LinuxStrings.AppTaskDifferentRun, text, StringComparison.Ordinal);
+        Assert.Contains(attempt.RunId.ToString(), text, StringComparison.Ordinal);
+        Assert.Contains(previous.ToString(), text, StringComparison.Ordinal);
+        Assert.Contains(LinuxStrings.AppStrictManual, text, StringComparison.Ordinal);
+        var invalid = current with { Status = report with { LastAttempt = attempt with { Status = "/private/path" } } };
+        Assert.False(Commands.MatchesApplication(request, task, invalid));
+    }
+
+    [Fact]
     public void Check_distinguishes_first_run_from_missing_sets_and_old_successes()
     {
         var task = new TaskDefinition

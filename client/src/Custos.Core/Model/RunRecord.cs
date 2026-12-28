@@ -2,6 +2,15 @@ using System.Text.Json.Serialization;
 
 namespace Custos.Core.Model;
 
+/// <summary>History for the current application plan. No paths, report details or receipt material.</summary>
+public sealed record ApplicationAttempt(Guid RunId, DateTimeOffset StartedAt, string Status)
+{
+    public const string Running = "running";
+
+    public bool IsValid() => RunId != Guid.Empty && StartedAt != default
+        && Status is Running or RunStatuses.Success or RunStatuses.Warning or RunStatuses.Error or RunStatuses.Aborted;
+}
+
 /// <summary>One run of a task, as kept in the local history (section 6.10) and reported to the server (A.5).</summary>
 public sealed class RunRecord
 {

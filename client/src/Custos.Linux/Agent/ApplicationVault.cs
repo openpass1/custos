@@ -81,7 +81,7 @@ internal sealed record ApprovedApplication(ApprovalInput Input, TaskDefinition T
 
     internal bool Matches(TaskDefinition task)
     {
-        if (!ApplicationChecks.Matches(task, Status) || Status.Remote != Input.Request.Remote
+        if (!ApplicationChecks.Matches(task, Status) || Status.LastAttempt is not null || Status.Remote != Input.Request.Remote
             || Status.Destinations.Count != task.Destinations.Count || !Input.Request.IsValid()
             || Input.Request.Preset != (Input.PresetDigest is not null)
             || ApplicationTargets.FromLocal(Input.Destinations) is not { } allowed

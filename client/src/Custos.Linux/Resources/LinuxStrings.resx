@@ -1136,7 +1136,7 @@ Nextcloud 32.0.5 · Use --profile nextcloud --root /path --from TASK. Enable mai
 
 WordPress and Dovecot · The agent uses the saved database connections, local destinations, schedule and enabled state. With remote editing enabled, --monitor allows the Control Panel to request a readiness check and separately start a ready task.
 
-Planning and checking may connect to databases. A local check reads backup sets and can take time. Exit code 2 means the task or a set needs attention. Before the first run, readiness alone is enough for exit code 0.</value>
+Planning and checking may connect to databases. A local check reads backup sets and can take time. Exit code 2 means the task or a set needs attention. Exit code 0 can mean readiness alone or a successful check of an older backup. Compare the last attempt ID with the verified run ID at each destination.</value>
   </data>
   <data name="AppTaskConnecting" xml:space="preserve">
     <value>The agent will only connect to databases specified in the saved task. The local report includes the selected database name and address.</value>
@@ -1189,6 +1189,21 @@ Full copies are plain files without encryption, snapshots or automatic pruning. 
   </data>
   <data name="AppTaskUnknown" xml:space="preserve">
     <value>Readiness unknown</value>
+  </data>
+  <data name="AppTaskLastAttempt" xml:space="preserve">
+    <value>Last backup attempt</value>
+  </data>
+  <data name="AppTaskCheckTime" xml:space="preserve">
+    <value>Checked at {0}</value>
+  </data>
+  <data name="AppTaskInterrupted" xml:space="preserve">
+    <value>The backup was interrupted. Check the verified run ID at each destination before restoring.</value>
+  </data>
+  <data name="AppTaskDifferentRun" xml:space="preserve">
+    <value>The last verified set belongs to a different run.</value>
+  </data>
+  <data name="AppTaskNoVerifiedSet" xml:space="preserve">
+    <value>No verified set recorded</value>
   </data>
   <data name="AppTaskNoRun" xml:space="preserve">
     <value>No recorded backup attempt</value>

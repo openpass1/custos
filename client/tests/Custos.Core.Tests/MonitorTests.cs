@@ -1560,6 +1560,11 @@ public sealed class ServerLinkTests : IDisposable
         Assert.False(ApplicationChecks.Matches(task, status with { Destinations = [first] }));
         Assert.False(ApplicationChecks.Matches(task, status with { Destinations = [first, second with { State = "/private/path" }] }));
         Assert.False(ApplicationChecks.Matches(task, status with { Destinations = [first, second with { DestinationId = Guid.NewGuid() }] }));
+        var attempt = new ApplicationAttempt(Guid.NewGuid(), _time.Now, RunStatuses.Aborted);
+        Assert.True(ApplicationChecks.Matches(task, status with { LastAttempt = attempt }));
+        Assert.False(ApplicationChecks.Matches(task, status with { LastAttempt = attempt with { RunId = Guid.Empty } }));
+        Assert.False(ApplicationChecks.Matches(task, status with { LastAttempt = attempt with { StartedAt = default } }));
+        Assert.False(ApplicationChecks.Matches(task, status with { LastAttempt = attempt with { Status = "/private/path" } }));
         Assert.False(ApplicationChecks.Allows(status with { Reason = "approval" }, CommandKinds.ApplicationAnalyze,
             status.TaskId, status.TaskRevision, status.PlanId));
     }
@@ -1586,7 +1591,11 @@ public sealed class ServerLinkTests : IDisposable
         var attempt = Guid.NewGuid();
         var verified = Guid.NewGuid();
         var destination = new ApplicationDestination(Guid.NewGuid(), "incomplete", _time.Now, attempt, _time.Now.AddDays(-1), verified);
-        _host.ApplicationChecks = [new(task, 7, new string('C', 64), true, "blocked", "database", _time.Now, [destination])];
+        var interrupted = Guid.NewGuid();
+        _host.ApplicationChecks = [new(task, 7, new string('C', 64), true, "blocked", "database", _time.Now, [destination])
+        {
+            LastAttempt = new(interrupted, _time.Now, RunStatuses.Aborted),
+        }];
         _link.Connect(_server.Code, newServer: true);
         await _link.StepAsync(Token);
         var registration = Assert.Single(_server.To("agent/register")).Json;
@@ -1608,6 +1617,11 @@ public sealed class ServerLinkTests : IDisposable
         Assert.Equal(7, report["task_revision"]!.GetValue<int>());
         Assert.Equal("blocked", report["readiness"]!.GetValue<string>());
         Assert.Equal("database", report["reason"]!.GetValue<string>());
+        var latest = report["last_attempt"]!.AsObject();
+        Assert.Equal(3, latest.Count);
+        Assert.Equal(interrupted.ToString(), latest["run_id"]!.GetValue<string>());
+        Assert.Equal("2026-11-12T09:00:00Z", latest["started_at"]!.GetValue<string>());
+        Assert.Equal("aborted", latest["status"]!.GetValue<string>());
         var item = Assert.Single(report["destinations"]!.AsArray())!;
         Assert.Equal("incomplete", item["state"]!.GetValue<string>());
         Assert.Equal(attempt.ToString(), item["run_id"]!.GetValue<string>());

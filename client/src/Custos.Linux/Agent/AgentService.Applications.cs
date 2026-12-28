@@ -220,6 +220,29 @@ internal sealed partial class AgentService
     private static ApplicationStatus MissingApproval(TaskDefinition task) => new(Guid.Parse(task.Id), task.Revision,
         task.Application!.PlanId, false, "blocked", "approval", null, EmptyDestinations(task));
 
+    // The local history is independent of the encrypted approval. In particular a crash
+    // may leave a closed, aborted row and either the old receipts or the new receipts.
+    private ApplicationStatus WithApplicationAttempt(ApplicationStatus status, ApplicationAttempt? attempt)
+    {
+        if (attempt?.Status == ApplicationAttempt.Running)
+        {
+            // A failed final history write can also leave a row open. Only advertise a live run.
+            lock (_lock)
+            {
+                if (_current is not { } current || !SameId(current.RunId, attempt.RunId.ToString())
+                    || !SameId(current.Task.Id, status.TaskId.ToString()) || current.Task.Revision != status.TaskRevision
+                    || current.Task.Application?.PlanId != status.PlanId)
+                {
+                    attempt = null;
+                }
+            }
+        }
+        return status with { LastAttempt = attempt };
+    }
+
+    private ApplicationStatus LocalApplicationStatus(TaskDefinition task, ApplicationStatus status) =>
+        WithApplicationAttempt(status, TryDatabase(db => db.GetLastApplicationAttempts([task]).GetValueOrDefault(task.Id)));
+
     private ApplicationStatus? ApplicationSummary(TaskDefinition task)
     {
         if (task.Application is null || !Guid.TryParseExact(task.Id, "D", out _)
@@ -403,7 +426,7 @@ internal sealed partial class AgentService
         var plan = ApplicationVault.Read(task);
         if (plan is null && !remote)
         {
-            return MissingApproval(task);
+            return LocalApplicationStatus(task, MissingApproval(task));
         }
         if (plan is null || remote && (!ApplicationPolicy.CanRemote(task.Application) || !plan.Status.Remote || !_config.GetSettings().AllowRemoteEdit))
         {
@@ -466,7 +489,7 @@ internal sealed partial class AgentService
                 status = status with { Destinations = checkedSets };
             }
             ApplicationVault.Write(task, plan with { Status = status });
-            return status;
+            return checkedSets is null ? status : LocalApplicationStatus(task, status);
         }
     }
 

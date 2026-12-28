@@ -637,7 +637,14 @@ sudo custos application check Shop
 - Local `application check` also rereads the last verified set at each destination using the manifest
   digest held by the agent. This can take time. A failed check preserves the last successful verification
   time. Both `application` commands support `--json`. Check exit code 2 needs attention, 1 indicates a request
-  error. Before the first backup, 0 indicates readiness only.
+  error. Before the first backup, 0 indicates readiness only. A successful check of an older backup
+  after an interruption can also return 0.
+- From 2.0.1 the CLI and Control Panel show the last attempt separately from the verified sets.
+  In JSON, compare the `run_id`, `started_at` and `status` in `status.last_attempt` with the expected run.
+  The object can be absent if history is unavailable, belongs to another plan or predates the upgrade.
+  If the attempt was `aborted`, check each destination ID and verified run ID. Receipts saved before
+  the interruption remain available. Otherwise the check can refer to an earlier backup. Keep that
+  backup until the retry succeeds.
 - Restore files and SQL to a separate directory, inspect paths and recreate links. Import the database
   into an isolated compatible environment. Review grants before applying them. Check the page and upload
   or the message and attachment. File verification alone cannot establish application recovery.

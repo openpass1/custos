@@ -1082,6 +1082,21 @@ static partial class LinuxStrings
     /// <summary>Readiness unknown</summary>
     public static string AppTaskUnknown => Get(nameof(AppTaskUnknown));
 
+    /// <summary>Last backup attempt</summary>
+    public static string AppTaskLastAttempt => Get(nameof(AppTaskLastAttempt));
+
+    /// <summary>Checked at {0}</summary>
+    public static string AppTaskCheckTime => Get(nameof(AppTaskCheckTime));
+
+    /// <summary>The backup was interrupted. Check the verified run ID at each destination before restoring.</summary>
+    public static string AppTaskInterrupted => Get(nameof(AppTaskInterrupted));
+
+    /// <summary>The last verified set belongs to a different run.</summary>
+    public static string AppTaskDifferentRun => Get(nameof(AppTaskDifferentRun));
+
+    /// <summary>No verified set recorded</summary>
+    public static string AppTaskNoVerifiedSet => Get(nameof(AppTaskNoVerifiedSet));
+
     /// <summary>No recorded backup attempt</summary>
     public static string AppTaskNoRun => Get(nameof(AppTaskNoRun));
 

@@ -1346,7 +1346,7 @@ internal sealed partial class AgentService(ServiceInfo info, AgentEvents events,
             : TryDatabase(db => db.GetHistory(task.Id, 10).FirstOrDefault(r => r.Databases.Count > 0)?.Databases.Sum(d => d.Bytes) ?? 0);
         TryDatabase(db =>
         {
-            db.SaveRun(record);
+            db.SaveRun(record, applicationTask: task);
             return true;
         });
         ReportRunStart(record, task.Revision, task.Application?.Version == 2);
@@ -1485,7 +1485,7 @@ internal sealed partial class AgentService(ServiceInfo info, AgentEvents events,
         record.Verify = result.Verify.ToRecord();
         bool historySaved = TryDatabase(db =>
         {
-            db.SaveRun(record, protectedApplicationReceipts);
+            db.SaveRun(record, protectedApplicationReceipts, task);
             return true;
         });
 #if CUSTOS_LINUX

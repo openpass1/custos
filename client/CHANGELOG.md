@@ -21,6 +21,9 @@ The edition for Windows 7 and 8.1 has its own file, [CHANGELOG-legacy.md](CHANGE
 ### Added
 - Linux: Save a separate receipt for each application backup and verify the selected date before restoring files and SQL.
 
+### Improved
+- Linux: Application checks now show interrupted attempts separately from the last verified backup at each destination.
+
 ### Fixed
 - Linux: Reconnecting, switching or resetting a Control Panel connection now stops if the binding changed during confirmation.
 - Linux: If an application backup fails on one disk, only copies that reached their final location are marked as verified.

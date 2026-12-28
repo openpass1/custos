@@ -93,6 +93,8 @@ public sealed class ApplicationPartialPublicationTests(ServiceFixture service)
         async Task CheckStatus(string latest, string verifiedSecond)
         {
             var status = (await Send(new("check", task.Id, task.Revision))).Status!;
+            Assert.Equal(Guid.Parse(latest), status.LastAttempt!.RunId);
+            Assert.Equal(latest == verifiedSecond ? RunStatuses.Success : RunStatuses.Error, status.LastAttempt.Status);
             var a = Assert.Single(status.Destinations, d => d.DestinationId == Guid.Parse(first.Id));
             var b = Assert.Single(status.Destinations, d => d.DestinationId == Guid.Parse(second.Id));
             Assert.Equal(Guid.Parse(latest), a.RunId);

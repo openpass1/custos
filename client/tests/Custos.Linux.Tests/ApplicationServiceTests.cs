@@ -89,6 +89,7 @@ public sealed partial class ApplicationServiceTests(ServiceFixture service)
         Assert.NotEqual(preview.PlanId, updated.Application!.PlanId);
         Assert.Null(ApplicationVault.Read(shell));
         Assert.True(ApplicationVault.Read(updated)!.Status.Remote);
+        Assert.Null((await Send(new("check", updated.Id, updated.Revision))).Status!.LastAttempt);
         await Assert.ThrowsAsync<ServiceRequestException>(() => Send(approved));
         await Assert.ThrowsAsync<ServiceRequestException>(() => Send(new("check", shell.Id, shell.Revision)));
 
@@ -117,6 +118,9 @@ public sealed partial class ApplicationServiceTests(ServiceFixture service)
         var run = await service.RunAsync(shell.Id);
         Assert.True(run.Status == RunStatuses.Success, run.ErrorMessage ?? string.Join("\n", await service.RunLogAsync(run.RunId)));
         var good = (await Send(check)).Status!;
+        Assert.Equal(Guid.Parse(run.RunId), good.LastAttempt!.RunId);
+        Assert.Equal(RunStatuses.Success, good.LastAttempt.Status);
+        Assert.Null(ApplicationVault.Read(shell)!.Status.LastAttempt);
         Assert.Equal("ready", good.Readiness);
         Assert.Equal(2, good.Destinations.Count);
         Assert.All(good.Destinations, d =>
@@ -136,6 +140,9 @@ public sealed partial class ApplicationServiceTests(ServiceFixture service)
         Assert.Equal(RunStatuses.Error, refused.Status);
         Assert.Equal("blocked", ApplicationVault.Read(shell)!.Status.Readiness);
         var blocked = (await Send(check)).Status!;
+        Assert.Equal(Guid.Parse(refused.RunId), blocked.LastAttempt!.RunId);
+        Assert.Equal(RunStatuses.Error, blocked.LastAttempt.Status);
+        Assert.All(blocked.Destinations, d => Assert.Equal(Guid.Parse(run.RunId), d.VerifiedRunId));
         Assert.Equal("blocked", blocked.Readiness);
         Assert.Equal("verified", blocked.Destinations[0].State);
         Assert.Equal("incomplete", blocked.Destinations[1].State);

@@ -17,7 +17,8 @@ public sealed class AgentDatabase : IFileStateStore
 {
     // v8 fixed the collation on macOS only. v9 adds the checked run id and the source mount baseline.
     // v10 keeps protected application receipts for the lifetime of the individual run.
-    private const int SchemaVersion = 10;
+    // v11 binds new application runs to the approving revision and plan, including unfinished runs.
+    private const int SchemaVersion = 11;
 
     /// <summary>Most reports kept for the monitoring server; the oldest go first (A.11).</summary>
     public const int MaxReports = 10_000;
@@ -215,16 +216,18 @@ public sealed class AgentDatabase : IFileStateStore
 
     // ---- History -----------------------------------------------------------------------------------------------
 
-    public void SaveRun(RunRecord run, string? protectedApplicationReceipts = null)
+    public void SaveRun(RunRecord run, string? protectedApplicationReceipts = null, TaskDefinition? applicationTask = null)
     {
         ArgumentNullException.ThrowIfNull(run);
         using var connection = Open();
         using var command = Command(connection, """
             INSERT OR REPLACE INTO runs (run_id, task_id, task_name, backup_type, trigger, scheduled_for, requested_by,
                 started_at, finished_at, status, source_files, source_bytes, files_processed, bytes_written, errors,
-                warnings, error_message, set_name, destinations, databases, remote, verify, source_volume_bytes, application_receipts)
+                warnings, error_message, set_name, destinations, databases, remote, verify, source_volume_bytes, application_receipts,
+                application_binding)
             VALUES ($run, $task, $name, $type, $trigger, $scheduled, $by, $started, $finished, $status, $sfiles, $sbytes,
-                $files, $bytes, $errors, $warnings, $message, $set, $destinations, $databases, $remote, $verify, $sourceVolume, $receipts)
+                $files, $bytes, $errors, $warnings, $message, $set, $destinations, $databases, $remote, $verify, $sourceVolume, $receipts,
+                $binding)
             """);
         var p = command.Parameters;
         p.AddWithValue("$run", run.RunId);
@@ -251,7 +254,54 @@ public sealed class AgentDatabase : IFileStateStore
         p.AddWithValue("$verify", run.Verify is null ? DBNull.Value : JsonSerializer.Serialize(run.Verify, StorageJsonContext.Default.RunVerify));
         p.AddWithValue("$sourceVolume", (object?)run.SourceVolumeBytes ?? DBNull.Value);
         p.AddWithValue("$receipts", (object?)protectedApplicationReceipts ?? DBNull.Value);
+        p.AddWithValue("$binding", applicationTask?.Id == run.TaskId && ApplicationBinding(applicationTask) is { } binding
+            ? binding : DBNull.Value);
         command.ExecuteNonQuery();
+    }
+
+    private static string? ApplicationBinding(TaskDefinition task) =>
+        task.Revision > 0 && task.Application is { } app && ApplicationPolicy.IsPlanId(app.PlanId)
+            ? string.Create(CultureInfo.InvariantCulture, $"{task.Revision}:{app.PlanId}") : null;
+
+    /// <summary>Read only the newest row for each requested task, using runs_by_task. A replacement plan
+    /// can keep the task ID. Do not attribute an older or unbound run to the current plan.</summary>
+    public Dictionary<string, ApplicationAttempt> GetLastApplicationAttempts(IReadOnlyList<TaskDefinition> tasks)
+    {
+        ArgumentNullException.ThrowIfNull(tasks);
+        var attempts = new Dictionary<string, ApplicationAttempt>(StringComparer.OrdinalIgnoreCase);
+        if (tasks.Count == 0)
+        {
+            return attempts;
+        }
+        using var connection = Open();
+        using var command = Command(connection, """
+            SELECT application_binding, run_id, started_at, status, finished_at IS NULL
+            FROM runs WHERE task_id = $task ORDER BY started_at DESC, rowid DESC LIMIT 1
+            """);
+        var parameter = command.Parameters.Add("$task", SqliteType.Text);
+        foreach (var task in tasks)
+        {
+            if (ApplicationBinding(task) is not { } binding)
+            {
+                continue;
+            }
+            parameter.Value = task.Id;
+            using var reader = command.ExecuteReader();
+            if (!reader.Read() || reader.IsDBNull(0) || reader.GetString(0) != binding
+                || reader.IsDBNull(1) || !Guid.TryParseExact(reader.GetString(1), "D", out var runId)
+                || !DateTimeOffset.TryParseExact(reader.GetString(2), UtcTimeConverter.Format, CultureInfo.InvariantCulture,
+                    DateTimeStyles.AssumeUniversal | DateTimeStyles.AdjustToUniversal, out var startedAt)
+                || reader.IsDBNull(3) != reader.GetBoolean(4))
+            {
+                continue;
+            }
+            var attempt = new ApplicationAttempt(runId, startedAt, reader.IsDBNull(3) ? ApplicationAttempt.Running : reader.GetString(3));
+            if (attempt.IsValid())
+            {
+                attempts[task.Id] = attempt;
+            }
+        }
+        return attempts;
     }
 
     // Never include these bytes in RunRecord, the general history, or reports to the panel.
@@ -295,7 +345,7 @@ public sealed class AgentDatabase : IFileStateStore
         string where = " WHERE task_id = $task"
             + (before is null ? string.Empty : " AND started_at < $before")
             + (problemsOnly ? " AND status IN ('warning', 'error', 'aborted')" : string.Empty);
-        using var command = Command(connection, RunColumns + where + " ORDER BY started_at DESC LIMIT $limit");
+        using var command = Command(connection, RunColumns + where + " ORDER BY started_at DESC, rowid DESC LIMIT $limit");
         command.Parameters.AddWithValue("$task", taskId);
         command.Parameters.AddWithValue("$limit", limit);
         if (before is { } time)
@@ -480,7 +530,7 @@ public sealed class AgentDatabase : IFileStateStore
         using var connection = Open();
         using var command = Command(connection, RunColumns + $"""
              WHERE rowid IN (
-                SELECT (SELECT r2.rowid FROM runs r2 WHERE r2.task_id = r1.task_id AND {condition} ORDER BY r2.started_at DESC LIMIT 1)
+                SELECT (SELECT r2.rowid FROM runs r2 WHERE r2.task_id = r1.task_id AND {condition} ORDER BY r2.started_at DESC, r2.rowid DESC LIMIT 1)
                 FROM (SELECT DISTINCT task_id FROM runs) r1)
             """);
         return ReadRuns(command).ToDictionary(r => r.TaskId, StringComparer.OrdinalIgnoreCase);
@@ -686,6 +736,7 @@ public sealed class AgentDatabase : IFileStateStore
         AddColumnIfMissing("set_checks", "run_id");
         AddColumnIfMissing("task_state", "source_mounts");
         AddColumnIfMissing("runs", "application_receipts");
+        AddColumnIfMissing("runs", "application_binding");
 
         void AddColumnIfMissing(string table, string column)
         {
