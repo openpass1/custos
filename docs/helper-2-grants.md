@@ -154,7 +154,10 @@ GRANT SELECT ON TABLE public.inventory TO custos_read;
 In a separate session as `custos_user`, check `SELECT current_user;` and the result of `SELECT label FROM public.inventory;`.
 Expect `UPDATE public.inventory SET label = 'denied' WHERE false;` to fail with a table access error (SQLSTATE `42501`).
 Compare privilege records before and after the migration. The [PostgreSQL SSH test](../client/tests/Custos.Linux.Tests/HelperSshLabTests.Migration.cs)
-uses two separate recovery clusters and switches the session to the application role with `SET SESSION AUTHORIZATION`.
+uses two separate recovery clusters. In each cluster the lab opens new `custos_user` sessions through
+a private local socket. Peer authentication maps the `postgres` OS account to the application role only for
+the five test databases. The lab checks the login identity, reads the expected restore point and verifies
+that updates fail. The application role must also be denied a connection to the `postgres` maintenance database.
 Verify the application's actual login method separately.
 
 ## Repeat the MariaDB test

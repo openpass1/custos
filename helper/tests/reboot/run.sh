@@ -2,7 +2,14 @@
 # The host starts two separate QEMU instances. The guest program is only used inside the image.
 set -euo pipefail
 [[ ${GITHUB_ACTIONS:-} == true && ${CUSTOS_HELPER_REBOOT_LAB:-} == 1 && $EUID != 0 && $(uname -m) == x86_64 ]]
-[[ $# == 1 && -f $1 && ! -L $1 ]]
+[[ $# == 2 && -f $1 && ! -L $1 && -f $2 && ! -L $2 ]]
+# Only status 1 confirms that the binaries differ. Changing package metadata alone is not an upgrade.
+comparison=0
+cmp -s -- "$1" "$2" || comparison=$?
+if [[ $comparison != 1 ]]; then
+    echo "CUSTOS LAB expected two distinct helper binaries" >&2
+    exit 1
+fi
 here=$(cd -- "$(dirname -- "$0")" && pwd)
 work=$(mktemp -d /tmp/custos-reboot.XXXXXXXXXX)
 trap 'rm -r -- "$work"' EXIT
@@ -17,6 +24,8 @@ diagnostics() {
 # The temporary signing key never enters the Docker context, guest or artifacts.
 openssl genpkey -algorithm Ed25519 -out "$work/test-signing.pem"
 python3 -I -S "$here"/../../v2/package.py "$1" "$work/test-signing.pem" 2.0.0 "$work/input" >"$work/input/test-pin"
+python3 -I -S "$here"/../../v2/package.py "$2" "$work/test-signing.pem" 2.0.1 "$work/input" >"$work/update-pin"
+cmp "$work/input/test-pin" "$work/update-pin"
 cp -- "$here"/{Dockerfile,guest.sh,custos-reboot-lab.service} "$here"/../../v2/install.py "$work/input/"
 echo "CUSTOS LAB building disposable Ubuntu guest"
 if ! DOCKER_BUILDKIT=1 docker build --output "type=local,dest=$work/boot" "$work/input" >"$work/build.log" 2>&1; then

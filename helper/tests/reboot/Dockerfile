@@ -15,7 +15,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     && ln -sf /dev/null /etc/systemd/system/ssh.socket \
     && truncate -s 0 /etc/machine-id
 
-COPY --chmod=0600 custos-helper-2.0.0-linux-x64.* test-pin install.py /var/lib/custos-lab/
+COPY --chmod=0600 custos-helper-2.0.0-linux-x64.* custos-helper-2.0.1-linux-x64.* test-pin install.py /var/lib/custos-lab/
 COPY --chmod=0755 guest.sh /usr/local/libexec/custos-reboot-lab
 COPY --chmod=0644 custos-reboot-lab.service /etc/systemd/system/
 RUN mkdir -p /etc/systemd/system/multi-user.target.wants \

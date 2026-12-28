@@ -293,7 +293,6 @@ public sealed partial class HelperSshLabTests
     // Only the synthetic application's roles, membership, owner and direct non-owner ACL.
     // These records are data, never SQL. No pg_authid, remote admin command or password is needed.
     private const string ReadRights = """
-        SET SESSION AUTHORIZATION custos_user;
         SELECT rolname, rolcanlogin, rolsuper, rolcreatedb, rolcreaterole, rolinherit, rolreplication, rolbypassrls
         FROM pg_roles WHERE rolname IN ('custos_owner','custos_read','custos_user') ORDER BY rolname;
         SELECT roleid::regrole, member::regrole, admin_option, inherit_option, set_option
@@ -327,7 +326,7 @@ public sealed partial class HelperSshLabTests
     {
         foreach (string name in Selected)
         {
-            string record = await SqlAsync(name, ReadRights, token, MigrationPort);
+            string record = await SqlAsync(name, "SET SESSION AUTHORIZATION custos_user; " + ReadRights, token, MigrationPort);
             Assert.Equal(Reviewed, record);
             await File.WriteAllTextAsync(Path.Combine(permissions, runId + "-" + name), record, token);
         }
@@ -337,7 +336,7 @@ public sealed partial class HelperSshLabTests
         CancellationToken token)
     {
         int port = old ? 55293 : 55294;
-        using var recovery = new MigrationCluster(port);
+        using var recovery = new MigrationCluster(port, applicationLogin: true);
         if (old)
         {
             // pg_dumpall also carries privileged roles. Inspect this synthetic output; never replay it.
@@ -353,6 +352,7 @@ public sealed partial class HelperSshLabTests
         }
         // Only the fixed DDL for exactly the reviewed application roles is permitted.
         await SqlAsync("postgres", Roles, token, port);
+        Assert.Empty(await SqlAsync("postgres", "", token, port, PostgresSession.LoginDenied));
         foreach (string name in Selected)
         {
             var row = Assert.Single(set.Header.Databases, db => db.Name == name);
@@ -362,6 +362,11 @@ public sealed partial class HelperSshLabTests
             Assert.DoesNotContain("before-unselected", sql, StringComparison.Ordinal);
             await SqlAsync("postgres", $"CREATE DATABASE \"{name}\";", token, port);
             await SqlAsync(name, sql, token, port);
+            // Verify the backend's original login as well as the method and OS identity used at authentication.
+            Assert.Equal("custos_user|custos_user|custos_user|peer:postgres", await SqlAsync(name, """
+                SELECT session_user, current_user, usename, system_user FROM pg_stat_activity WHERE pid = pg_backend_pid();
+                """, token, port, PostgresSession.Application));
+            const string read = "SELECT label FROM public.inventory;";
             if (!old)
             {
                 // Snapshot pg_dump uses --no-owner --no-acl. Demonstrate the missing access before repair.
@@ -369,38 +374,48 @@ public sealed partial class HelperSshLabTests
                     SELECT relowner::regrole, has_table_privilege('custos_user', oid, 'SELECT')
                     FROM pg_class WHERE oid = 'public.inventory'::regclass;
                     """, token, port));
+                Assert.Empty(await SqlAsync(name, read, token, port, PostgresSession.TableDenied));
                 await SqlAsync(name, TableRights, token, port);
             }
-            Assert.Equal(Reviewed, await SqlAsync(name, ReadRights, token, port));
-            const string login = "SET SESSION AUTHORIZATION custos_user; ";
-            await SqlAsync(name, login + "UPDATE public.inventory SET label = 'denied';", token, port, expectDenied: true);
+            Assert.Equal(Reviewed, await SqlAsync(name, ReadRights, token, port, PostgresSession.Application));
+            Assert.Empty(await SqlAsync(name, "UPDATE public.inventory SET label = 'denied' WHERE false;",
+                token, port, PostgresSession.TableDenied));
             Assert.Equal((old ? "before-" : "after-") + name,
-                await SqlAsync(name, login + "SELECT label FROM public.inventory;", token, port));
+                await SqlAsync(name, read, token, port, PostgresSession.Application));
         }
     }
 
     private sealed class MigrationCluster : IDisposable
     {
+        private const string Bin = "/usr/lib/postgresql/16/bin/";
         private readonly string _data;
 
-        public MigrationCluster(int port)
+        public MigrationCluster(int port, bool applicationLogin = false)
         {
             string number = port.ToString(CultureInfo.InvariantCulture);
             _data = "/run/postgresql/migration-" + number;
             Assert.False(Directory.Exists(_data));
-            AsPostgres("initdb", "-D", _data, "-E", "UTF8", "--locale=C", "--auth-local=peer", "--auth-host=reject", "--no-sync");
-            AsPostgres("pg_ctl", "-D", _data, "-l", _data + ".log", "-w", "-t", "30",
+            AsPostgres(Bin + "initdb", "-D", _data, "-E", "UTF8", "--locale=C", "--auth-local=peer", "--auth-host=reject", "--no-sync");
+            if (applicationLogin)
+            {
+                // Only the recovery fixtures allow the existing private socket's OS peer to log in
+                // as the application, and only for the fixed test databases. No password or TCP.
+                AsPostgres("/usr/bin/sed", "-i", "1i custos_lab postgres custos_user", _data + "/pg_ident.conf");
+                AsPostgres("/usr/bin/sed", "-i", $"1i local {string.Join(',', Selected)} custos_user peer map=custos_lab",
+                    _data + "/pg_hba.conf");
+            }
+            AsPostgres(Bin + "pg_ctl", "-D", _data, "-l", _data + ".log", "-w", "-t", "30",
                 "-o", "-c cluster_name=custos-migration -c listen_addresses='' -k /run/postgresql -p " + number
                     + " -c max_connections=12 -c shared_buffers=16MB", "start");
         }
 
         private static void AsPostgres(string program, params string[] arguments) =>
             Disks.Run("/usr/sbin/runuser", ["-u", "postgres", "--", "/usr/bin/env", "-i", "LC_ALL=C",
-                "PATH=/usr/bin:/bin", "HOME=/run/postgresql/home", "/usr/lib/postgresql/16/bin/" + program, .. arguments]);
+                "PATH=/usr/bin:/bin", "HOME=/run/postgresql/home", program, .. arguments]);
 
         public void Dispose()
         {
-            AsPostgres("pg_ctl", "-D", _data, "-m", "fast", "-w", "-t", "30", "stop");
+            AsPostgres(Bin + "pg_ctl", "-D", _data, "-m", "fast", "-w", "-t", "30", "stop");
             // Return the temporary data and WAL space before initialising the next cluster.
             Directory.Delete(_data, recursive: true);
         }
