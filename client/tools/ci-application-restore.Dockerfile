@@ -15,6 +15,23 @@ USER root
 RUN groupadd --system admin && usermod -a -G admin lab
 USER lab
 
+# Only the ARM64 recovery agent in the cross-architecture job uses QEMU.
+# Do not register host binfmt handlers or add the emulator to either native job.
+FROM debian:trixie-slim AS emulator
+RUN apt-get -o APT::Update::Error-Mode=any update \
+    && apt-get install -y --no-install-recommends qemu-user
+
+FROM agent AS arm64-on-x64
+USER root
+RUN test "$(dpkg --print-architecture)" = amd64 \
+    && dpkg --add-architecture arm64 \
+    && apt-get -o APT::Update::Error-Mode=any update \
+    && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+        libc6:arm64 libgcc-s1:arm64 libstdc++6:arm64 libicu72:arm64 libssl3:arm64 zlib1g:arm64 \
+    && rm -rf /var/lib/apt/lists/*
+COPY --from=emulator /usr/bin/qemu-aarch64 /usr/local/bin/qemu-aarch64
+USER lab
+
 # Separate database/agent server. The app container shares only loopback and its own /work volume.
 FROM agent AS profiles
 USER root

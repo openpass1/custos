@@ -23,24 +23,46 @@ CUSTOS = "/opt/custos/custos"
 APPS = (("wordpress", "shop", ["site"]), ("dovecot", "mail", ["config", "mail"]))
 
 
+def check_package(arch):
+    machine = {"x64": 62, "arm64": 183}[arch]
+    for name in ("custos", "7z.so", "libe_sqlite3.so"):
+        with Path(CUSTOS).with_name(name).open("rb") as binary:
+            header = binary.read(20)
+        if (len(header) != 20 or header[:6] != b"\x7fELF\x02\x01"
+                or int.from_bytes(header[18:20], "little") != machine):
+            raise RuntimeError(f"Expected Linux {arch} binary: {name}")
+
+
 @contextmanager
-def service(version):
+def service(version, phase):
+    source = os.environ.get("LAB_SOURCE", "x64")
+    target = os.environ.get("LAB_TARGET", "x64")
+    assert (source, target) in (("x64", "x64"), ("arm64", "arm64"), ("x64", "arm64"))
+    assert os.uname().machine == {"x64": "x86_64", "arm64": "aarch64"}[source]
+    arch = source if phase == "backup" else target
+    check_package(arch)
+    emulated = arch != source
+    prefix = ["/usr/local/bin/qemu-aarch64", "-cpu", "cortex-a72"] if emulated else []
+    command = [*prefix, CUSTOS]
     env = dict(os.environ, CUSTOS_DATA_DIR="/tmp/agent", CUSTOS_SOCKET="/tmp/agent.sock")
     path = env["CUSTOS_SOCKET"]
-    assert subprocess.check_output([CUSTOS, "version"], text=True).strip() == version
-    with subprocess.Popen([CUSTOS, "agent"], env=env, stdout=subprocess.DEVNULL) as process:
+    assert subprocess.check_output([*command, "version"], text=True, timeout=60).strip() == version
+    with subprocess.Popen([*command, "agent"], env=env, stdout=subprocess.DEVNULL) as process:
         try:
-            for _ in range(150):
+            for _ in range(1200 if emulated else 150):
                 if process.poll() is not None:
                     raise RuntimeError("The packaged agent exited during startup")
                 try:
-                    agent = Agent(path, version)
+                    # Allow a slower WordPress extraction in QEMU, keeping per-request IPC timeouts.
+                    agent = Agent(path, version, wait_timeout=300 if emulated else 90)
                     break
                 except (FileNotFoundError, ConnectionRefusedError):
                     time.sleep(.1)
             else:
                 raise TimeoutError("Agent IPC")
+            assert os.path.samefile(f"/proc/{process.pid}/exe", command[0])
             assert_empty(agent)
+            print("PASS", phase, "agent", arch, "under QEMU" if emulated else "native", "on", source, flush=True)
             yield agent
         finally:
             process.terminate()
@@ -298,7 +320,7 @@ def main(phase, version, date=None):
         GRANT SELECT ON mail.* TO 'mailbox'@'127.0.0.1';
         """)
         if phase == "backup":
-            with service(version) as agent:
+            with service(version, phase) as agent:
                 take_both_dates(agent)
         else:
             assert not files() and not Path("/wordpress.tar.gz").exists()
@@ -307,7 +329,7 @@ def main(phase, version, date=None):
             GRANT ALL ON shop.* TO 'loader'@'localhost';
             GRANT ALL ON mail.* TO 'loader'@'localhost';
             """)
-            with service(version) as agent:
+            with service(version, phase) as agent:
                 restore(agent, date)
 
 

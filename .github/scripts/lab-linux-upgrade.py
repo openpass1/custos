@@ -10,7 +10,8 @@ import time
 
 
 class Agent:
-    def __init__(self, path, version):
+    def __init__(self, path, version, *, wait_timeout=90):
+        self.wait_timeout = wait_timeout
         self.socket = socket.socket(socket.AF_UNIX)
         self.socket.settimeout(30)
         self.socket.connect(path)
@@ -36,7 +37,7 @@ class Agent:
         raise TimeoutError(method)
 
     def wait(self, method, done):
-        deadline = time.monotonic() + 90
+        deadline = time.monotonic() + self.wait_timeout
         while time.monotonic() < deadline:
             result = self.call(method)
             if done(result):
