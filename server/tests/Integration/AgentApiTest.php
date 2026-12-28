@@ -274,6 +274,77 @@ final class AgentApiTest extends TestCase
         $this->assertNull($agents->find($agentId)['application_checks']);
     }
 
+    public function testApplicationAttemptIsScopedAndDoesNotChangeMonitoringOrPermissions(): void
+    {
+        $client = $this->approved(1);
+        $agentId = $client->agentId;
+        $taskId = Crypto::uuid4();
+        $plan = str_repeat('D7', 32);
+        $task = ['application' => ['kind' => 'wordpress', 'version' => 1, 'plan_id' => $plan],
+            'schedule' => ['type' => 'manual']] + $this->task($taskId, 1);
+        $this->assertOk($client->call('POST', 'agent/config', $this->snapshot(1, [$task])));
+        $report = ['task_id' => $taskId, 'task_revision' => 1, 'plan_id' => $plan, 'remote' => false, 'readiness' => 'ready',
+            'destinations' => [['destination_id' => Crypto::uuid4(), 'state' => 'unknown']]];
+        $beat = fn(array $change = [], array $fields = []) => $client->call('POST', 'agent/heartbeat', $this->heartbeat(
+            $fields + ['edition' => 'linux', 'application_version' => 1, 'application_checks' => [$change + $report]]));
+        $current = fn(?int $now = null) => $this->app->board($agentId, $now)->task($agentId, $taskId);
+        $attempt = ['run_id' => Crypto::uuid4(), 'started_at' => '2026-10-12T08:03:04.1234567+03:00', 'status' => 'aborted'];
+        $normalized = ['started_at' => '2026-10-12 05:03:04'] + $attempt;
+        $running = ['last_attempt' => ['status' => 'running'] + $attempt];
+        $live = ['state' => 'running', 'running' => ['task_id' => $taskId, 'run_id' => $attempt['run_id']]];
+        $this->assertOk($beat($running, $live));
+        $this->assertSame('running', $current()['application_check']['last_attempt']['status']);
+        $expired = $current(time() + $this->app->monitor()->freshSeconds() + 1);
+        $this->assertArrayNotHasKey('last_attempt', $expired['application_check']);
+        $this->assertOk($beat($running));
+        $this->assertArrayNotHasKey('last_attempt', $current()['application_check']);
+        foreach (['success', 'warning', 'error', 'aborted'] as $status) {
+            $this->assertOk($beat(['last_attempt' => ['status' => $status, 'path' => 'PRIVATE_MARKER', 'remote' => true] + $attempt]));
+            $this->assertEquals(['status' => $status] + $normalized, $current()['application_check']['last_attempt']);
+            $this->assertSame(match ($status) {
+                'success' => 'never', 'aborted' => 'warning', default => $status,
+            }, $current()['status']);
+        }
+        $agent = $this->app->agents()->find($agentId);
+        $this->assertStringNotContainsString('PRIVATE_MARKER', $agent['application_checks']);
+        $this->assertNull(ApplicationTasks::payload($agent, $current(), 'task.run'));
+        $this->assertSame('warning', $current()['status']);
+        $this->assertSame('never', $this->app->board(forPanel: false)->task($agentId, $taskId)['status']);
+        $this->assertNull($current()['last_run_id']);
+        $this->assertNull($current()['last_success_at']);
+        foreach (['oops', [], ['run_id' => 'bad'] + $attempt, ['run_id' => '00000000-0000-0000-0000-000000000000'] + $attempt,
+                  ['started_at' => '2026-02-31T12:00:00Z'] + $attempt, ['status' => 'verified'] + $attempt,
+                  ['status' => null] + $attempt] as $bad) {
+            $this->assertSame(400, $beat(['last_attempt' => $bad])->status);
+            $this->assertSame($agent['application_checks'], $this->app->agents()->find($agentId)['application_checks']);
+        }
+        foreach ([['task_revision' => 2], ['plan_id' => str_repeat('F', 64)]] as $change) {
+            $this->assertOk($beat($change + ['last_attempt' => $attempt]));
+            $this->assertNull($current()['application_check']);
+            $this->assertSame('never', $current()['status']);
+        }
+        foreach ([[], ['last_attempt' => null]] as $legacy) {
+            $this->assertOk($beat(['last_attempt' => $attempt]));
+            $this->assertOk($beat($legacy));
+            $this->assertArrayNotHasKey('last_attempt', $current()['application_check']);
+            $this->assertSame('never', $current()['status']);
+        }
+
+        // The retry can first appear in the live heartbeat, a start report or a finish report.
+        $retry = ['trigger' => 'manual', 'scheduled_for' => null] + $this->runStart(Crypto::uuid4(), $taskId);
+        $this->assertOk($beat(['last_attempt' => $attempt], ['state' => 'running', 'running' => $retry]));
+        $this->assertSame('running', $current()['status']);
+        $this->assertArrayNotHasKey('last_attempt', $current()['application_check']);
+        $this->assertOk($beat(['last_attempt' => $attempt]));
+        $this->assertOk($client->call('POST', 'agent/runs/start', $retry));
+        $this->assertArrayNotHasKey('last_attempt', $current()['application_check']);
+        $this->assertOk($client->call('POST', 'agent/runs/finish', $retry + ['finished_at' => '2026-10-12T21:00:03Z', 'status' => 'error']));
+        $this->assertArrayNotHasKey('last_attempt', $current()['application_check']);
+        $this->assertOk($beat(['last_attempt' => ['started_at' => '2026-10-13T08:00:00Z'] + $attempt]));
+        $this->assertSame('aborted', $current()['application_check']['last_attempt']['status']);
+        $this->assertSame('error', $current()['status']);
+    }
+
     public function testCarbonioIsManualAndLocalEvenWhenTheAgentIncorrectlyAllowsRemoteCommands(): void
     {
         $this->checkLocalProfile(['kind' => 'carbonio', 'version' => 1], true);

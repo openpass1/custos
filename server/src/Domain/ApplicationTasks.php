@@ -190,6 +190,19 @@ final class ApplicationTasks
                 'checked_at' => $item->time('checked_at', true),
                 'destinations' => array_values($destinations),
             ];
+            // Older agents only report checks. A local recheck can postdate a newer, interrupted run.
+            $attempt = $item->object('last_attempt', true);
+            if ($attempt !== null) {
+                $runId = $attempt->uuid('run_id');
+                if ($runId === self::EMPTY_ID) {
+                    throw new InvalidInput('invalid application attempt run_id');
+                }
+                $checks[$taskId]['last_attempt'] = [
+                    'run_id' => $runId,
+                    'started_at' => $attempt->time('started_at'),
+                    'status' => $attempt->enum('status', ['running', ...Reports::FINAL_STATUSES]),
+                ];
+            }
         }
         return $checks;
     }

@@ -318,8 +318,12 @@ final class App
         ];
     }
 
-    public function board(?string $agentId = null, ?int $now = null): Board
+    public function board(?string $agentId = null, ?int $now = null, bool $forPanel = true): Board
     {
-        return Board::load($this->db(), $this->settings(), $this->monitor(), $now ?? time(), $agentId);
+        $board = Board::load($this->db(), $this->settings(), $this->monitor(), $now ?? time(), $agentId);
+        if ($forPanel) {
+            $board->showApplicationChecks($this->db(), $agentId);
+        }
+        return $board;
     }
 }

@@ -48,6 +48,24 @@ function application_fields(?array $check): string
         . '<input type="hidden" name="plan_id" value="' . e($check['plan_id']) . '">';
 }
 
+/** A known attempt can precede the first finish report. Leave the monitoring category unchanged. */
+function task_status_label(array $task): string
+{
+    return t($task['status'] === 'never' && isset($task['application_check']['last_attempt'])
+        ? 'application.no_report' : 'status.' . $task['status']);
+}
+
+/** A heartbeat alone can identify the last attempt. Link to its details even if no run report was received. */
+function application_attempt_link(array $task, array $attempt): string
+{
+    $status = $attempt['status'];
+    $url = $task['last_run_id'] === $attempt['run_id'] && $task['last_run_status'] === $status
+        ? url('/runs/' . $task['last_run_id'])
+        : url('/agents/' . $task['agent_id'] . '/tasks/' . $task['id']) . '#application';
+    return '<a href="' . e($url) . '">' . e(fmt_time($attempt['started_at'])) . '</a> '
+        . badge($status === 'aborted' ? 'warning' : $status, t('status.' . $status));
+}
+
 /** A UTC time from the database shown in the site time zone. */
 function fmt_time(?string $utc, bool $seconds = false): string
 {

@@ -40,7 +40,7 @@ $command = function (string $action, string $class, string $iconName, ?string $c
             <div class="dropdown-menu">
                 <?php foreach ($others as $sibling): ?>
                     <a class="menu-item" href="<?= e(url('/agents/' . $agent['id'] . '/tasks/' . $sibling['id'])) ?>">
-                        <?= e($sibling['name']) ?><?= badge($sibling['status']) ?>
+                        <?= e($sibling['name']) ?><?= badge($sibling['status'], task_status_label($sibling)) ?>
                     </a>
                 <?php endforeach ?>
             </div>
@@ -48,7 +48,7 @@ $command = function (string $action, string $class, string $iconName, ?string $c
     <?php endif ?>
 </div>
 <div class="page-head">
-    <h1><?= e($task['name']) ?> <?= badge($task['status']) ?>
+    <h1><?= e($task['name']) ?> <?= badge($task['status'], task_status_label($task)) ?>
         <?php foreach (array_diff($task['flags'], [$task['status'], 'ok', 'never', 'disabled']) as $flag): ?><?= badge($flag) ?><?php endforeach ?>
         <?php if (!empty($task['deleted'])): ?><?= badge('deleted', t('tasks.deleted')) ?><?php endif ?>
     </h1>
@@ -154,7 +154,9 @@ $command = function (string $action, string $class, string $iconName, ?string $c
                 </dd>
             <?php endif ?>
             <dt><?= e(t('tasks.col.last_run')) ?></dt>
-            <dd><?php if ($task['last_run_id'] !== null): ?>
+            <dd><?php if (isset($check['last_attempt'])): ?>
+                    <?= application_attempt_link($task, $check['last_attempt']) ?>
+                <?php elseif ($task['last_run_id'] !== null): ?>
                     <a href="<?= e(url('/runs/' . $task['last_run_id'])) ?>"><?= badge($task['last_run_status']) ?></a> <?= e(fmt_time($task['last_run_at'])) ?>
                 <?php else: ?><?= e(t('tasks.never')) ?><?php endif ?></dd>
             <dt><?= e(t('tasks.col.last_success')) ?></dt><dd><?= e(fmt_time($task['last_success_at'])) ?></dd>

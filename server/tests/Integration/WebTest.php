@@ -2168,6 +2168,107 @@ final class WebTest extends TestCase
     }
 
     #[Depends('testLogin')]
+    public function testInterruptedApplicationShowsAttemptAndVerifiedCopiesEvenWithoutAFinishReport(): void
+    {
+        $client = new AgentClient(self::$base, TestEnv::agentKey(34));
+        $info = ['edition' => 'linux', 'application_version' => 1, 'agent_version' => '2.0.1', 'time_zone' => 'UTC'];
+        $this->assertTrue($client->register(explode('#', $this->connectionString(), 2)[1],
+            $info + ['hostname' => 'APP-RECOVERY', 'machine_guid' => Crypto::uuid4(), 'os' => 'Linux'])['ok']);
+        $agent = $client->agentId;
+        $this->assertSame(303, $this->post("/agents/$agent/approve", [])[0]);
+        $task = Crypto::uuid4();
+        $url = "/agents/$agent/tasks/$task";
+        $plan = str_repeat('D4', 32);
+        $destinations = [Crypto::uuid4(), Crypto::uuid4()];
+        $config = $client->call('POST', 'agent/config', ['config_revision' => 1, 'settings' => ['allow_remote_edit' => true],
+            'tasks' => [['id' => $task, 'name' => 'Website', 'enabled' => true, 'revision' => 1, 'backup_type' => 'full',
+                'schedule' => ['type' => 'manual'], 'destinations' => array_map(fn($id) => ['id' => $id], $destinations),
+                'application' => ['version' => 1, 'kind' => 'wordpress', 'plan_id' => $plan]]]]);
+        $this->assertSame(200, $config->status, $config->body);
+        $beat = fn(array $attempt, array $sets) => $client->call('POST', 'agent/heartbeat', $info + [
+            'config_revision' => 1, 'state' => 'idle', 'application_checks' => [[
+                'task_id' => $task, 'task_revision' => 1, 'plan_id' => $plan, 'remote' => false, 'readiness' => 'ready',
+                'last_attempt' => $attempt, 'destinations' => $sets]]]);
+        $run = Crypto::uuid4();
+        $attempt = ['run_id' => $run, 'started_at' => '2026-10-12T10:30:00Z', 'status' => 'aborted', 'message' => 'PRIVATE_MARKER'];
+        $unknown = array_map(fn($id) => ['destination_id' => $id, 'state' => 'unknown'], $destinations);
+        $read = function (string $path) use ($url, $agent, $task): string {
+            [$status, $page] = $this->http('GET', $path);
+            $this->assertSame(200, $status);
+            if ($path === $url) {
+                return $page;
+            }
+            $key = $path === '/tasks' ? "$agent/$task" : $task;
+            $this->assertSame(1, preg_match('~<tr [^>]*data-key="t' . $key . '".*?</tr>~s', $page, $matches));
+            return $matches[0];
+        };
+        $paths = [$url, "/agents/$agent", '/tasks'];
+        $this->assertSame(200, $beat($attempt, $unknown)->status);
+        foreach ($paths as $path) {
+            $page = $read($path);
+            foreach (["$url#application", '12.10.2026 10:30', 'прервано', 'с предупреждениями'] as $field) {
+                $this->assertStringContainsString($field, $page);
+            }
+            foreach (['ещё не выполнялось', 'в норме', "/runs/$run", "$url/run", "$url/analyze", 'PRIVATE_MARKER'] as $field) {
+                $this->assertStringNotContainsString($field, $page);
+            }
+        }
+        [, $page] = $this->http('GET', $url);
+        $this->assertStringContainsString("ID запуска <code>$run</code>", $page);
+        $this->assertStringContainsString('Копирование прервано', $page);
+        $this->assertSame(2, substr_count($page, 'Нет данных о проверенной копии'));
+
+        // A recheck of an older backup after the interruption must still be attributed to the old run.
+        $previous = Crypto::uuid4();
+        $verified = fn(string $id, string $which) => ['destination_id' => $id, 'state' => 'verified',
+            'run_id' => $which, 'verified_run_id' => $which, 'checked_at' => '2026-10-13T04:05:00Z', 'verified_at' => '2026-10-13T04:05:00Z'];
+        $start = ['task_id' => $task, 'task_revision' => 1, 'backup_type' => 'full', 'trigger' => 'manual'];
+        $old = $start + ['run_id' => $previous, 'started_at' => '2026-10-11T09:00:00Z'];
+        // A successful heartbeat can arrive before the first finish report.
+        $this->assertSame(200, $beat(['run_id' => $previous, 'started_at' => $old['started_at'], 'status' => 'success'],
+            [$verified($destinations[0], $previous), $verified($destinations[1], $previous)])->status);
+        foreach ($paths as $path) {
+            $page = $read($path);
+            $this->assertStringContainsString('Нет итогового отчёта', $page);
+            $this->assertStringNotContainsString('ещё не выполнялось', $page);
+            $this->assertStringNotContainsString('в норме', $page);
+        }
+        $this->assertSame(200, $client->call('POST', 'agent/runs/start', $old)->status);
+        $this->assertSame(200, $client->call('POST', 'agent/runs/finish', $old + ['finished_at' => '2026-10-11T09:05:00Z', 'status' => 'success'])->status);
+        $this->assertSame(200, $client->call('POST', 'agent/runs/start', $start + $attempt)->status);
+        $reportLink = "href=\"/runs/$run\">Отчёт о запуске 12.10.2026 10:30";
+        $this->assertSame(200, $beat(['status' => 'error'] + $attempt, $unknown)->status);
+        [, $page] = $this->http('GET', $url);
+        $this->assertStringNotContainsString($reportLink, $page);
+        $this->assertStringNotContainsString('в норме', $page);
+        $this->assertStringNotContainsString('Копирование прервано', $page);
+        foreach ([[$previous, $previous], [$run, $previous], [$run, $run]] as $i => [$first, $second]) {
+            $this->assertSame(200, $beat($attempt, [$verified($destinations[0], $first), $verified($destinations[1], $second)])->status);
+            [, $page] = $this->http('GET', $url);
+            $this->assertStringContainsString('Копирование прервано', $page);
+            $this->assertStringNotContainsString($reportLink, $page);
+            $this->assertStringContainsString('13.10.2026 04:05', $page);
+            $this->assertSame($i, substr_count($page, 'Копия этой попытки'));
+            $this->assertSame(2 - $i, substr_count($page, 'Копия другого запуска'));
+            $this->assertSame(2 * (2 - $i), substr_count($page, "<code>$previous</code>"));
+            $this->assertStringNotContainsString('в норме', $page);
+        }
+        $this->assertSame(200, $client->call('POST', 'agent/runs/finish', $start + $attempt + ['finished_at' => '2026-10-12T10:31:00Z'])->status);
+        $this->assertStringContainsString($reportLink, $this->http('GET', $url)[1]);
+        foreach (["/agents/$agent", '/tasks'] as $path) {
+            $page = $read($path);
+            $this->assertStringContainsString("href=\"/runs/$run\">12.10.2026 10:30", $page);
+            $this->assertStringContainsString('последний успех 11.10.2026 09:00', $page);
+        }
+        $retry = Crypto::uuid4();
+        $this->assertSame(200, $beat(['run_id' => $retry, 'started_at' => '2026-10-13T04:00:00Z', 'status' => 'success'],
+            [$verified($destinations[0], $retry), $verified($destinations[1], $retry)])->status);
+        [, $page] = $this->http('GET', $url);
+        $this->assertStringNotContainsString('Копирование прервано', $page);
+        $this->assertStringContainsString("ID запуска <code>$retry</code>", $page);
+    }
+
+    #[Depends('testLogin')]
     public function testCarbonioExplainsTheLimitsOfVerificationAndHasNoControlsEvenWhileRunning(): void
     {
         $client = new AgentClient(self::$base, TestEnv::agentKey(31));

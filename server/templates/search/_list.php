@@ -48,7 +48,7 @@ $n = 0;
             <span class="lead lead-info"><?= icon('task') ?></span>
             <span class="sr-text"><span class="sr-title"><?= $mark($task['name']) ?></span>
                 <span class="sr-sub"><?= $mark($task['agent']['name']) ?> · <?= e(schedule_label($task['schedule'])) ?></span></span>
-            <?= badge($task['status']) ?>
+            <?= badge($task['status'], task_status_label($task)) ?>
         </a>
     <?php endforeach ?>
 <?php endif ?>

@@ -110,7 +110,7 @@ final class TasksController extends Controller
         $chart = $this->app->analytics()->taskChart($agentId, $taskId, time());
         $workspace = new Workspace($db);
         $application = isset($task['def']['application'], $agent['workspace']);
-        $check = ApplicationTasks::check($agent, $task);
+        $check = $task['application_check'] ?? null;
         $sftp = in_array('sftp', array_column((array) ($task['def']['destinations'] ?? []), 'kind'), true);
         $access = Workspace::protectedTask($task) || $application || $sftp ? $workspace->access($agent, (int) $this->user()['id']) : null;
         return $this->render('tasks/show', [
@@ -119,7 +119,7 @@ final class TasksController extends Controller
             'task' => $task,
             'chart' => $chart,
             'check' => $check,
-            'copyRuns' => $this->copyRuns($task, $check['destinations'] ?? []),
+            'copyRuns' => $this->copyRuns($task, $check),
             'workspace' => $access,
             'databasePlan' => Workspace::databaseTask($task)
                 ? $workspace->databasePlan($agentId, $taskId, (int) $this->user()['id'], $access) : null,
@@ -152,16 +152,21 @@ final class TasksController extends Controller
     }
 
     /** The last verified copy can predate the 20 visible runs. Only link reports for this exact task. */
-    private function copyRuns(array $task, array $destinations): array
+    private function copyRuns(array $task, ?array $check): array
     {
-        $ids = array_unique(array_filter([...array_column($destinations, 'run_id'), ...array_column($destinations, 'verified_run_id')]));
+        $destinations = $check['destinations'] ?? [];
+        $ids = array_unique(array_filter([$check['last_attempt']['run_id'] ?? null,
+            ...array_column($destinations, 'run_id'), ...array_column($destinations, 'verified_run_id')]));
         if ($ids === []) {
             return [];
         }
+        // A crash can leave only a start record. Its report would still say "running" for a completed attempt.
+        $finished = isset($check['last_attempt']) && $check['last_attempt']['status'] !== 'running' ? $check['last_attempt']['run_id'] : '';
         $marks = implode(',', array_fill(0, count($ids), '?'));
         $rows = $this->app->db()->all(
-            "SELECT id, started_at FROM runs WHERE agent_id = ? AND task_id = ? AND task_revision = ? AND id IN ($marks)",
-            [$task['agent_id'], $task['id'], $task['revision'], ...$ids]
+            "SELECT id, started_at FROM runs WHERE agent_id = ? AND task_id = ? AND task_revision = ?
+                AND (id <> ? OR finished_at IS NOT NULL) AND id IN ($marks)",
+            [$task['agent_id'], $task['id'], $task['revision'], $finished, ...$ids]
         );
         return array_column($rows, 'started_at', 'id');
     }

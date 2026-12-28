@@ -66,7 +66,7 @@ final class IntegrationApi
         if (!$integrations->tokenMatches('zabbix_token', $token)) {
             return Response::json(401, ['error' => 'token']);
         }
-        $board = $this->app->board();
+        $board = $this->app->board(forPanel: false);
         return match ($path) {
             '/api/zabbix/discovery/agents' => Response::json(200, Integrations::discoverAgents($board)),
             '/api/zabbix/discovery/tasks' => Response::json(200, Integrations::discoverTasks($board)),

@@ -100,6 +100,61 @@ final class Board
         return $board;
     }
 
+    /** A crash can leave no finish report. Show the agent's last attempt without changing run history or monitoring. */
+    public function showApplicationChecks(Db $db, ?string $agentId): void
+    {
+        $attempts = [];
+        foreach ($this->tasks as $key => $task) {
+            if (!isset($task['def']['application'])) {
+                continue;
+            }
+            $agent = $this->agents[$task['agent_id']];
+            $check = ApplicationTasks::check($agent, $task);
+            $attempt = $check['last_attempt'] ?? null;
+            unset($check['last_attempt']);
+            $this->tasks[$key]['application_check'] = $check;
+            if ($attempt === null) {
+                continue;
+            }
+            // Only a fresh heartbeat for this task and run can establish that a backup is still running.
+            $live = $agent['running_task'] === $task['id'];
+            if (($live && $agent['running_run'] !== $attempt['run_id']) || (!$live && $attempt['status'] === 'running')) {
+                continue;
+            }
+            // A finish can arrive ahead of the next heartbeat, including for the run still marked as running.
+            $sameRun = $task['last_run_id'] === $attempt['run_id'];
+            if (($sameRun && $attempt['status'] === 'running') || (!$sameRun && $task['last_run_at'] > $attempt['started_at'])) {
+                continue;
+            }
+            $attempts[$key] = $attempt;
+        }
+        if ($attempts === []) {
+            return;
+        }
+        // A more recent runs/start can also precede its heartbeat. Check all candidates in one indexed lookup.
+        $where = $agentId === null ? '' : ' AND agent_id = ?';
+        $params = [min(array_column($attempts, 'started_at')), ...($agentId === null ? [] : [$agentId])];
+        foreach ($db->all("SELECT agent_id, task_id, task_revision, started_at FROM runs WHERE status = 'running' AND started_at > ?$where", $params) as $run) {
+            $key = $run['agent_id'] . '/' . $run['task_id'];
+            if (isset($attempts[$key]) && (int) $run['task_revision'] === (int) $this->tasks[$key]['revision']
+                && $run['started_at'] > $attempts[$key]['started_at']) {
+                unset($attempts[$key]);
+            }
+        }
+        foreach ($attempts as $key => $attempt) {
+            $this->tasks[$key]['application_check']['last_attempt'] = $attempt;
+            $flag = match ($attempt['status']) {
+                'aborted', 'warning' => 'warning',
+                'error' => 'error',
+                default => null,
+            };
+            if ($flag !== null && !in_array($flag, $this->tasks[$key]['flags'], true)) {
+                $this->tasks[$key]['flags'][] = $flag;
+                $this->tasks[$key]['status'] = self::pick($this->tasks[$key]['flags']);
+            }
+        }
+    }
+
     /** Status, active flags and the next expected start of one task. */
     private function evaluate(array $task, array $agent, int $staleBefore): array
     {

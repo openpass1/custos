@@ -16,6 +16,7 @@ How to write it:
 
 ### Improved
 - Linux tasks that require local recovery now show the commands or snapshot instructions for that backup.
+- See interrupted application backups and compare the latest attempt with the last verified copy at each destination.
 
 ## 2.0.0
 
