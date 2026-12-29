@@ -20,7 +20,7 @@ internal static partial class Program
             Header = new()
             {
                 TaskName = "Accounting", SetName = "Accounting-18", RunId = "local-18", StartedAt = DemoData.Now, BackupType = BackupTypes.Full,
-                Databases = [new() { Engine = DbEngines.Sqlite, Name = "office", File = "db/sqlite/office.sqlite" }],
+                Databases = [new() { Engine = DbEngines.Sqlite, Name = "office", File = "db/sqlite/office.sqlite", Ok = true, Bytes = 4096, Sha256 = new string('a', 64) }],
             },
         };
         restore.ShowSets(new() { Sets = [local] });
@@ -111,11 +111,28 @@ internal static partial class Program
         {
             Failures.Add("restore: the dumps folder must be chosen anew after a selection change");
         }
+        restore.ShowSets(new()
+        {
+            Sets = [new() { Location = "partial", Header = new() { SetName = "Partial", Status = RunStatuses.Error } }],
+        });
+        sets.SelectedIndex = 0;
+        Pump();
+        if (!sets.GetVisualDescendants().OfType<TextBlock>().Any(row => row.Text?.StartsWith(Core.Messages.RestoreSetIncompleteLabel, StringComparison.Ordinal) == true))
+        {
+            Failures.Add("restore: missing label for a failed backup without any database entries");
+        }
+        CheckQuestion(Core.Messages.RestoreSetIncomplete, incomplete: true);
+        restore.ShowStatus(new() { Result = new() { Status = RunStatuses.Warning, SourceIncomplete = true, FilesRestored = 1, Warnings = 1 } });
+        if (!restore.GetVisualDescendants().OfType<TextBlock>().Any(block => block.Text?.Contains(Core.Messages.RestoreSetIncomplete, StringComparison.Ordinal) == true))
+        {
+            Failures.Add("restore: show the incomplete backup warning alongside the final counts");
+        }
+
         restore.ShowSets(new());
         folder.IsChecked = true;
         target.Text = string.Empty;
 
-        void CheckQuestion(string expected)
+        void CheckQuestion(string expected, bool incomplete = false)
         {
             start.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             Pump();
@@ -123,6 +140,11 @@ internal static partial class Program
             if (!question.GetVisualDescendants().OfType<TextBlock>().Any(t => t.Text?.Contains(expected, StringComparison.Ordinal) == true))
             {
                 Failures.Add("restore: missing dump destination or warning in the confirmation");
+            }
+            var defaultButton = question.GetVisualDescendants().OfType<Button>().Single(button => button.IsDefault);
+            if (!Equals(defaultButton.Content, incomplete ? Strings.ButtonCancel : Strings.RestoreStart))
+            {
+                Failures.Add("restore: default to cancelling only for incomplete sets");
             }
             question.Close(false);
             Pump();

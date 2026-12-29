@@ -233,7 +233,7 @@ internal sealed class RestoreWindow : Window
 
         _toOriginal.IsEnabled = !remote;
         _remoteNote.IsVisible = remote;
-        _dumpsNote.IsVisible = !remote && set is { Header.Databases.Count: > 0 };
+        _dumpsNote.IsVisible = !remote && set is { HasDumpFiles: true };
         _dumpsRow.IsVisible = _dumpsNote.IsVisible && _toFolder.IsChecked != true;
         // Keep the existing-file policy in view when the database controls appear.
         _sets.Height = _dumpsNote.IsVisible ? 112 : 200;
@@ -246,7 +246,8 @@ internal sealed class RestoreWindow : Window
         string storage = set.Storage == "folder" ? string.Empty
             : set.Parts > 1 ? Strings.Format(Strings.RestoreArchiveVolumes, set.Storage == ArchiveFormats.Zip ? "ZIP" : "7z", set.Parts)
             : Strings.Format(Strings.RestoreArchive, set.Storage == ArchiveFormats.Zip ? "ZIP" : "7z");
-        return $"{Mac.Gui.Describe.Time(set.Header.StartedAt)} · {Words.BackupType(set.Header.BackupType)} · {set.Header.TaskName}{storage} — {set.Where}";
+        string title = $"{Mac.Gui.Describe.Time(set.Header.StartedAt)} · {Words.BackupType(set.Header.BackupType)} · {set.Header.TaskName}{storage} — {set.Where}";
+        return Strings.RestoreChoice(set, title);
     }
 
     internal RestoreStartRequest? BuildStartRequest()
@@ -265,7 +266,7 @@ internal sealed class RestoreWindow : Window
         }
 
         // A separate destination applies only to original-place restores. Otherwise the service uses target/db.
-        string? dumps = target is null && set.Header.Databases.Count > 0 && ReadFolder(_dumps) is { Length: > 0 } path ? path : null;
+        string? dumps = target is null && set.HasDumpFiles && ReadFolder(_dumps) is { Length: > 0 } path ? path : null;
         if ((target ?? dumps) is { } folder && (!Path.IsPathFullyQualified(folder) || folder.Contains('\0', StringComparison.Ordinal)))
         {
             Ui.Show(_targetError, Strings.RestoreChooseTarget);
@@ -286,17 +287,15 @@ internal sealed class RestoreWindow : Window
             return;
         }
 
-        string question = request.TargetFolder is null
-            ? Strings.Format(request.Existing == RestoreExisting.Skip ? Strings.RestoreConfirmOriginal : Strings.RestoreConfirmOriginalOverwrite, set.Header.SetName)
-            : Strings.Format(Strings.RestoreConfirmFolder, set.Header.SetName, request.TargetFolder);
-        if (set.Header.Databases.Count > 0 && !RestoreEngine.IsRemote(set.Header))
+        string question = Strings.RestoreQuestion(set, request.TargetFolder, request.Existing);
+        if (set.HasDumpFiles && !RestoreEngine.IsRemote(set.Header))
         {
             question += "\n\n" + ((request.DumpsFolder ?? request.TargetFolder) is { } folder
                 ? Strings.RestoreDumpsFolder + " " + Path.Combine(folder, DbTools.SetFolder)
                 : MacStrings.RestoreSkipDumps);
         }
 
-        if (!await Dialogs.Ask(this, question, Strings.RestoreStart) || _sets.SelectedItem != set
+        if (!await Dialogs.Ask(this, question, Strings.RestoreStart, defaultNo: set.IsIncomplete) || _sets.SelectedItem != set
             || BuildStartRequest() is not { } current || current.TargetFolder != request.TargetFolder
             || current.DumpsFolder != request.DumpsFolder || current.Existing != request.Existing)
         {
@@ -414,7 +413,7 @@ internal sealed class RestoreWindow : Window
         else if (status.Result is { } result)
         {
             _bar.Value = 100;
-            _state.Text = Strings.Format(Strings.RestoreResultText, Words.Status(result.Status), result.FilesRestored, result.FilesSkipped, result.FilesFailed)
+            _state.Text = Strings.RestoreSummary(result)
                 + (result.ErrorMessage is { } error ? "\n" + error : string.Empty)
                 + (status.LogFile is { } log ? "\n" + Strings.Format(Strings.RestoreLogFile, log) : string.Empty);
         }

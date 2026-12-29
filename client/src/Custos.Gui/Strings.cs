@@ -1,5 +1,8 @@
 using System.Globalization;
 using System.Resources;
+using Custos.Core.Backup;
+using Custos.Core.Ipc;
+using Custos.Core.Text;
 
 namespace Custos.Gui;
 
@@ -19,6 +22,31 @@ internal static partial class Strings
         string.Format(CultureInfo.CurrentCulture, format, args);
 
     public static string ReleaseVersion(string version, bool prerelease) => prerelease ? Format(UpdateVersionPreview, version) : version;
+
+    // Put the warning before potentially long paths and names in all three restore windows.
+    public static string RestoreChoice(RestoreSetInfo set, string title) =>
+        set.IsIncomplete ? Core.Messages.RestoreSetIncompleteLabel + " · " + title : title;
+
+    public static string RestoreQuestion(RestoreSetInfo set, string? target, RestoreExisting existing)
+    {
+        string question = target is null
+            ? Format(existing == Core.Backup.RestoreExisting.Skip ? RestoreConfirmOriginal : RestoreConfirmOriginalOverwrite, set.Header.SetName)
+            : Format(RestoreConfirmFolder, set.Header.SetName, target);
+        return set.IsIncomplete ? Core.Messages.RestoreSetIncomplete + Environment.NewLine + Environment.NewLine + question : question;
+    }
+
+    public static string RestoreSummary(RestoreResult result)
+    {
+        static string Number(long count) => count.ToString("N0", CultureInfo.CurrentCulture);
+        string line = Format(RestoreResultText, Words.Status(result.Status), Number(result.FilesRestored),
+            Number(result.FilesSkipped), Number(result.FilesFailed));
+        if (result.Warnings > 0)
+        {
+            line += " " + Format(HistoryWarnings, Number(result.Warnings));
+        }
+
+        return result.SourceIncomplete ? line + Environment.NewLine + Core.Messages.RestoreSetIncomplete : line;
+    }
 
     private static string Get(string name) => Resources.GetString(name, UiCulture) ?? name;
 }

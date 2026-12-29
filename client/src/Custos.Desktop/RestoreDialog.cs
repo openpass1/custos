@@ -164,7 +164,7 @@ internal sealed class RestoreDialog : FormDialog
         }
 
         string? dumps = null;
-        if (target is null && set.Header.Databases.Count > 0 && _dumps.Value.Length > 0)
+        if (target is null && set.HasDumpFiles && _dumps.Value.Length > 0)
         {
             dumps = _dumps.Value;
             if (!ValidFolder(dumps))
@@ -180,10 +180,9 @@ internal sealed class RestoreDialog : FormDialog
             2 => RestoreExisting.OverwriteOlder,
             _ => RestoreExisting.Skip,
         };
-        string question = target is null
-            ? Strings.Format(existing == RestoreExisting.Skip ? Strings.RestoreConfirmOriginal : Strings.RestoreConfirmOriginalOverwrite, set.Header.SetName)
-            : Strings.Format(Strings.RestoreConfirmFolder, set.Header.SetName, target);
-        if (!await Dialogs.Ask(this, question, Strings.RestoreStart, Strings.ButtonCancel) || Chosen() != set || _running || _searching)
+        string question = Strings.RestoreQuestion(set, target, existing);
+        if (!await Dialogs.Ask(this, question, Strings.RestoreStart, defaultNo: set.IsIncomplete)
+            || Chosen() != set || _running || _searching)
         {
             return false;
         }
@@ -225,8 +224,8 @@ internal sealed class RestoreDialog : FormDialog
         {
             var header = set.Header;
             string size = set.Storage == "folder" ? Sizes.Format(header.SetBytes) : Sizes.Format(set.Bytes);
-            var item = new RadioItem(choices,
-                Describe.Time(header.StartedAt) + " · " + Words.BackupType(header.BackupType) + " · " + header.SetName + StorageSuffix(set),
+            string title = Describe.Time(header.StartedAt) + " · " + Words.BackupType(header.BackupType) + " · " + header.SetName + StorageSuffix(set);
+            var item = new RadioItem(choices, Strings.RestoreChoice(set, title),
                 Strings.Format(DesktopStrings.RestoreSetHint, Describe.Number(header.SetFileCount), size, set.Where),
                 on: _setItems.Count == 0)
             {
@@ -320,7 +319,7 @@ internal sealed class RestoreDialog : FormDialog
         _existing.IsEnabled = idle;
 
         // Dumps go into «db» of the other folder; to the original places they need a folder of their own.
-        bool dumps = set is { Header.Databases.Count: > 0 };
+        bool dumps = set is { HasDumpFiles: true };
         _dumpsNote.Text = remote ? Strings.RestoreRemoteNote : DesktopStrings.RestoreDumpsNote;
         _dumpsNote.IsVisible = dumps || remote;
         _dumps.IsVisible = dumps && _toOriginal.On;
@@ -496,11 +495,14 @@ internal sealed class RestoreDialog : FormDialog
         UpdateControls();
         if (status.Result is { } result)
         {
-            string line = Strings.Format(Strings.RestoreResultText, Words.Status(result.Status), Describe.Number(result.FilesRestored),
-                Describe.Number(result.FilesSkipped), Describe.Number(result.FilesFailed));
-            string text = line + (result.ErrorMessage is { } error ? Environment.NewLine + Environment.NewLine + error : string.Empty)
+            string text = Strings.RestoreSummary(result) + (result.ErrorMessage is { } error ? Environment.NewLine + Environment.NewLine + error : string.Empty)
                 + (status.LogFile is { } log ? Environment.NewLine + Environment.NewLine + Strings.Format(Strings.RestoreLogFile, log) : string.Empty);
-            _result.Show(text, result.Status == RunStatuses.Success ? Tone.Plain : Tone.Error);
+            _result.Show(text, result.Status switch
+            {
+                RunStatuses.Success => Tone.Plain,
+                RunStatuses.Warning => Tone.Caution,
+                _ => Tone.Error,
+            });
             if (wasRunning)
             {
                 await Dialogs.Show(this, text);
