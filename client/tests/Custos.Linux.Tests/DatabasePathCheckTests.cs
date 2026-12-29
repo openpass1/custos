@@ -44,7 +44,7 @@ public sealed class DatabasePathCheckTests
 
             async Task<PathCheckInfo> Check()
             {
-                agent.QueueTaskTest(saved.Id);
+                agent.QueueTaskTest(saved.Id, includePreview: false);
                 var snapshot = await ServiceFixture.WaitAsync(() => Task.FromResult(agent.GetSnapshot()),
                     state => state.States.Single(s => s.TaskId == saved.Id).SourceVolume?.PathCheck is not null);
                 var state = snapshot.States.Single(s => s.TaskId == saved.Id);
@@ -52,6 +52,7 @@ public sealed class DatabasePathCheckTests
                 Assert.Empty(Directory.GetFileSystemEntries(destination));
                 var check = Assert.IsType<PathCheckInfo>(state.SourceVolume?.PathCheck);
                 Assert.True(check.Incomplete);
+                Assert.Null(check.Preview);
                 Assert.DoesNotContain(check.Destinations, line => line.Contains(privateName, StringComparison.Ordinal));
                 Assert.DoesNotContain(privateName, await File.ReadAllTextAsync(check.ReportPath!, token), StringComparison.Ordinal);
                 Assert.DoesNotContain(agent.GetRecentLog(), line => line.Text.Contains(privateName, StringComparison.Ordinal));

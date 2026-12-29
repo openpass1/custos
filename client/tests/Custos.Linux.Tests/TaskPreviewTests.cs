@@ -114,6 +114,34 @@ public sealed class TaskPreviewTests(ServiceFixture service)
     }
 
     [Fact]
+    public async Task Database_preview_matches_the_actual_dump_and_does_not_export_during_a_test()
+    {
+        string path = Path.Combine(TestPlace.NewFolder("scope-database"), "Customer orders.DB");
+        using (var database = new SqliteConnection(new SqliteConnectionStringBuilder { DataSource = path, Pooling = false }.ToString()))
+        {
+            database.Open();
+            using var command = database.CreateCommand();
+            command.CommandText = "CREATE TABLE orders(id INTEGER)";
+            command.ExecuteNonQuery();
+        }
+        string target = TestPlace.NewFolder("scope-export");
+        var task = ServiceTests.NewTask("Scope database", Array.Empty<string>(), target);
+        task.DbServers = [new TaskDatabaseServer { Engine = DbEngines.Sqlite, DatabasePath = path }];
+        task = await service.SaveAsync(task);
+        string text = await CliProcess.RunAsync(2, ["test", "--preview", task.Id]);
+        var check = (await service.SnapshotAsync()).States.Single(s => s.TaskId == task.Id).SourceVolume!.PathCheck!;
+        Assert.False(check.CheckFailed);
+        Assert.True(check.Incomplete);
+        Assert.Equal(1, check.Preview!.SelectedDatabases);
+        Assert.Equal(0, check.Preview.MissingDatabases);
+        Assert.Empty(Directory.GetFileSystemEntries(target));
+        Assert.Contains("db/sqlite/Customer_orders.sqlite", text, StringComparison.Ordinal);
+        var run = await service.RunAsync(task.Id);
+        Assert.Equal(RunStatuses.Success, run.Status);
+        Assert.Single(Directory.GetFiles(target, "Customer_orders.sqlite", SearchOption.AllDirectories));
+    }
+
+    [Fact]
     public async Task Only_a_local_administrator_can_read_a_selection()
     {
         Assert.SkipWhen(service.Hello.IsAdmin, "Run this case as a non-administrator.");

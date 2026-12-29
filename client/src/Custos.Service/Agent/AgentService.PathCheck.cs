@@ -19,6 +19,13 @@ internal sealed partial class AgentService
         var task = work.Task.Clone();
         if (work.IncludePreview)
         {
+            if (TryDatabase(db => db.GetBackupState(task.Id)) is { } history)
+            {
+                foreach (string line in BackupForecast.Describe(task, history, new DateTimeOffset(now), TimeZoneInfo.Local))
+                {
+                    check.PreviewLine(line);
+                }
+            }
             check.PreviewFilters(task.Filters);
         }
         try
@@ -90,7 +97,7 @@ internal sealed partial class AgentService
                 continue;
             }
 
-            bool preview = work.PanelCommand is null;
+            bool preview = work.IncludePreview;
             if (preview)
             {
                 check.PreviewLine(label);
@@ -163,7 +170,6 @@ internal sealed partial class AgentService
                 {
                     check.PreviewLine(Messages.DbPreviewStream);
                 }
-                check.PreviewLine(Messages.DbPreviewLimits);
             }
 
             bool failed = plan.Missing.Count != 0 || unsupported || plan.Selected.Count == 0;

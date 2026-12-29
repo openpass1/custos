@@ -85,11 +85,11 @@ public sealed class FileFilter
     }
 
     private static Pattern[] Compile(IEnumerable<string> patterns) =>
-        [.. patterns.Select(p => p.Trim().Replace('/', '\\')).Where(p => p.Length > 0).Select(p => new Pattern(p))];
+        [.. patterns.Select(p => p.Trim()).Where(p => p.Length > 0).Select(p => new Pattern(p, p.Replace('/', '\\')))];
 
-    private sealed class Pattern(string text)
+    private sealed class Pattern(string mask, string text)
     {
-        public string Mask { get; } = text;
+        public string Mask { get; } = mask;
         // In a "simple expression" a backslash escapes the next character, so a literal one is written twice.
         private readonly string _text = text.TrimEnd('\\').Replace(@"\", @"\\", StringComparison.Ordinal);
         private readonly bool _isPath = text.Contains('\\', StringComparison.Ordinal);
