@@ -67,6 +67,7 @@ def verify_recovery(session, restored):
     assert original == lab['identity'](snapshot), 'Task or history changed'
     runs = agent.call('history.get', task_id=task['id'])['runs']
     assert len(runs) == 2 and {r['run_id'] for r in runs if r['status'] == 'success'} == expected.keys()
+    assert len({r['started_at'] for r in runs}) == 2
     copies = agent.call('restore.list', task_id=task['id'])
     assert not copies['problems']
     assert len(copies['sets']) == 2 and {c['header']['run_id'] for c in copies['sets']} == expected.keys()
@@ -216,6 +217,8 @@ with tempfile.TemporaryDirectory(dir='/private/var/tmp') as directory:
         'vss': {'enabled': False},
     })['task']
     first = lab['identity'](agent.backup(task['id']))
+    # 1.7.4 orders the latest run solely by started_at, stored to the second.
+    time.sleep(1.1)
     (src / 'original.bin').write_bytes(sample * 2)
     original = lab['identity'](agent.backup(task['id'], first['run']))
     expected = {first['run']: sample, original['run']: sample * 2}
