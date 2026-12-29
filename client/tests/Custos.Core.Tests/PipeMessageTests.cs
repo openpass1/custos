@@ -1,5 +1,6 @@
 using System.Text;
 using System.Text.Json;
+using Custos.Core.Backup;
 using Custos.Core.Ipc;
 
 namespace Custos.Core.Tests;
@@ -37,6 +38,30 @@ public sealed class PipeMessageTests
         Assert.Null(received.Id);
         Assert.Equal(PipeProtocol.Events.ServiceState, received.Event);
         Assert.Equal(PipeProtocol.ServiceStates.Stopping, received.GetData(IpcJsonContext.Default.ServiceStateEvent).State);
+    }
+
+    [Fact]
+    public void Incomplete_source_signals_survive_restore_list_and_status_on_the_pipe()
+    {
+        var item = new RestoreSetInfo
+        {
+            Location = "point",
+            Header = new SetManifestHeader { Databases = [new ManifestDatabase { Ok = false, Name = "shop" }] },
+        };
+        var json = IpcJsonContext.Default;
+        var list = new RestoreListResult { Sets = [item] };
+        string payload = JsonSerializer.Serialize(list, json.RestoreListResult);
+        Assert.Contains("\"is_incomplete\":true", payload, StringComparison.Ordinal);
+        var set = Assert.Single(JsonSerializer.Deserialize(payload, json.RestoreListResult)!.Sets);
+        Assert.True(set.IsIncomplete);
+        Assert.False(set.HasDumpFiles);
+        set.Header.Databases.Add(new ManifestDatabase { File = "db/sqlite/index.sqlite" });
+        Assert.True(set.HasDumpFiles);
+
+        var status = new RestoreStatusResult { Result = new RestoreResult { SourceIncomplete = true, Status = Model.RunStatuses.Warning, Warnings = 1 } };
+        string result = JsonSerializer.Serialize(status, json.RestoreStatusResult);
+        Assert.Contains("\"source_incomplete\":true", result, StringComparison.Ordinal);
+        Assert.True(JsonSerializer.Deserialize(result, json.RestoreStatusResult)!.Result!.SourceIncomplete);
     }
 
     [Fact]

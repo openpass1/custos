@@ -532,7 +532,9 @@ public static partial class SetCatalog
         if (!Same(expected.TaskId, actual.TaskId) || !Same(expected.RunId, actual.RunId)
             || !Same(expected.ParentFullRunId, actual.ParentFullRunId) || !Same(expected.PreviousRunId, actual.PreviousRunId)
             || expected.BackupType != actual.BackupType || expected.SourceKind != actual.SourceKind
-            || expected.InPlace != actual.InPlace || expected.FormatVersion != actual.FormatVersion)
+            || expected.InPlace != actual.InPlace || expected.FormatVersion != actual.FormatVersion
+            // An old or cached listing must not let a newly declared omission pass unnoticed.
+            || (!IsIncomplete(expected) && IsIncomplete(actual)))
         {
             throw new InvalidDataException(Messages.Format(Messages.ManifestChanged, set.Location));
         }

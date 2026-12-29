@@ -182,7 +182,7 @@ internal static partial class Commands
                 return Fail(LinuxStrings.Format(LinuxStrings.CliRestoreStartUnknown, ex.Message));
             }
 
-            Console.WriteLine(LinuxStrings.Format(LinuxStrings.CliRestoreStarted, Terminal(chosen.Header.SetName), Terminal(target ?? Messages.RestoreToOriginal)));
+            Console.WriteLine(LinuxStrings.Format(LinuxStrings.CliRestoreStarted, RestoreSetName(chosen), Terminal(target ?? Messages.RestoreToOriginal)));
             ShowRestoreJobId(started.JobId);
             return await FollowRestoreAsync(session, started, interrupt.Token).ConfigureAwait(false);
         }
@@ -242,6 +242,12 @@ internal static partial class Commands
 
     private static string RestoreSelection(RestoreSetInfo set) => string.IsNullOrEmpty(set.Header.RunId) ? set.Location : set.Header.RunId;
 
+    private static string RestoreSetName(RestoreSetInfo set)
+    {
+        string name = Terminal(set.Header.SetName);
+        return set.IsIncomplete ? $"[{Messages.RestoreSetIncompleteLabel}] {name}" : name;
+    }
+
     private static int ShowRestoreSets(RestoreListResult list)
     {
         foreach (string problem in list.Problems)
@@ -259,7 +265,7 @@ internal static partial class Commands
         {
             string destination = set.DestinationId is null ? set.Where : $"{set.DestinationId}  {set.Where}";
             Console.WriteLine(LinuxStrings.Format(LinuxStrings.CliRestoreListLine,
-                Terminal(RestoreSelection(set)), Time(set.Header.StartedAt), Terminal(set.Header.SetName), Terminal(set.Storage), Terminal(destination)));
+                Terminal(RestoreSelection(set)), Time(set.Header.StartedAt), RestoreSetName(set), Terminal(set.Storage), Terminal(destination)));
         }
 
         return 0;
@@ -336,6 +342,10 @@ internal static partial class Commands
 
         Console.WriteLine(LinuxStrings.Format(LinuxStrings.CliRestoreResult, Words.Status(result.Status),
             result.FilesRestored, result.FilesSkipped, result.FilesFailed, result.Warnings));
+        if (result.SourceIncomplete)
+        {
+            Console.Error.WriteLine(Messages.RestoreSetIncomplete);
+        }
         if (result.ErrorMessage is { } error)
         {
             Console.Error.WriteLine(error);

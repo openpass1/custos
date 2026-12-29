@@ -186,14 +186,11 @@ public sealed partial class RestoreEngine
         Report(force: true);
         if (state.WriteError is null && (snapshot is null || result.FilesFailed == 0))
         {
-            var lines = snapshot is null && dumps.Count > 0 ? CheckDumps(request, dumps, result) : state.PublishedDumps;
+            var lines = snapshot is null && dumps.Count > 0 ? PublishedDumps(dumps) : state.PublishedDumps;
             WriteRemoteReadme(request, folder, state, lines);
         }
 
-        result.Status = result.FilesFailed > 0 ? RunStatuses.Error : result.Warnings > 0 ? RunStatuses.Warning : RunStatuses.Success;
-        _log.Write(result.FilesFailed > 0 ? RunLogLevel.Error : RunLogLevel.Info, Messages.Format(Messages.RestoreFinished,
-            result.FilesRestored, Sizes.Format(result.Bytes), result.FilesSkipped, result.FilesFailed));
-        return result;
+        return FinishRestore(header, result);
     }
 
     // Keep every output under a temporary name until both the complete tar and all approved

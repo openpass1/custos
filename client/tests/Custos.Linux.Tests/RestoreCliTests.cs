@@ -1,4 +1,5 @@
 using Custos.Core;
+using Custos.Core.Backup;
 using Custos.Core.Ipc;
 using Custos.Core.Model;
 using Custos.Linux.Cli;
@@ -54,6 +55,42 @@ public sealed class RestoreCliTests(ServiceFixture service)
             string found = Assert.Single(Directory.GetFiles(target, Path.GetFileName(name), SearchOption.AllDirectories));
             Assert.Equal(ServiceTests.Content(name), File.ReadAllText(found));
         }
+    }
+
+    [Fact]
+    public async Task An_incomplete_set_remains_selectable_and_the_cli_reports_partial_recovery()
+    {
+        var (source, destination) = ServiceTests.Folders("cli-incomplete");
+        var task = await service.SaveAsync(ServiceTests.NewTask("CLI partial restore", source, destination));
+        var run = await service.RunAsync(task.Id);
+        Assert.Equal(RunStatuses.Success, run.Status);
+
+        // Model the manifest produced when the database server was unreachable.
+        var set = Assert.Single(SetCatalog.Scan(destination, task.Id));
+        var (header, files) = SetCatalog.ReadManifest(set, null);
+        header.Status = RunStatuses.Error;
+        header.Databases.Add(new ManifestDatabase { Engine = DbEngines.MySql, Name = "shop", Ok = false, Error = "private diagnostic" });
+        using (var stream = File.Create(Path.Combine(set.Location, SetManifest.FileName)))
+        {
+            SetManifest.Write(stream, header, files);
+        }
+
+        var token = TestContext.Current.CancellationToken;
+        string listing = await CliProcess.RunAsync(0, ["restore", "list", "--from", destination], cancellationToken: token);
+        Assert.Contains(run.RunId, listing, StringComparison.Ordinal);
+        Assert.Contains(Messages.RestoreSetIncompleteLabel, listing, StringComparison.Ordinal);
+        string target = TestPlace.NewFolder("cli-partial-result");
+        string started = await CliProcess.RunAsync(1, ["restore", "start", "--from", destination, "--set", run.RunId, "--to", target], cancellationToken: token);
+        Assert.Contains(Messages.RestoreSetIncomplete, started, StringComparison.Ordinal);
+        string status = await CliProcess.RunAsync(1, ["restore", "status"], cancellationToken: token);
+        Assert.Contains(Messages.RestoreSetIncomplete, status, StringComparison.Ordinal);
+        Assert.DoesNotContain("private diagnostic", listing + started + status, StringComparison.Ordinal);
+        var completed = await service.RequestAsync(PipeProtocol.Methods.RestoreStatus, EmptyRequest.Instance,
+            IpcJsonContext.Default.EmptyRequest, IpcJsonContext.Default.RestoreStatusResult);
+        Assert.True(completed.Result is { Status: RunStatuses.Warning, SourceIncomplete: true, Warnings: 1, FilesFailed: 0 });
+        string found = Assert.Single(Directory.GetFiles(target, "a.txt", SearchOption.AllDirectories));
+        Assert.Equal(ServiceTests.Content("a.txt"), File.ReadAllText(found));
+        Assert.False(Directory.Exists(Path.Combine(target, "db")));
     }
 
     [Fact]

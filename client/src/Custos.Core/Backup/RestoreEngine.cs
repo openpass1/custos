@@ -328,7 +328,18 @@ public sealed partial class RestoreEngine(IRunLog log, Action<RestoreProgress>? 
         {
             Failed(result, Messages.RestoreReceiptTarget);
         }
-        result.Status = result.FilesFailed > 0 ? Model.RunStatuses.Error : result.Warnings > 0 ? Model.RunStatuses.Warning : Model.RunStatuses.Success;
+        return FinishRestore(header, result);
+    }
+
+    private RestoreResult FinishRestore(SetManifestHeader header, RestoreResult result)
+    {
+        // If a server could not even list its databases, an error header can be the only evidence
+        // of a failed export. Keep the recovered files and avoid counting a reported dump twice.
+        if (!result.SourceIncomplete && SetCatalog.IsIncomplete(header))
+        {
+            IncompleteSource(result, Messages.RestoreSetIncomplete);
+        }
+        result.Status = result.FilesFailed > 0 ? RunStatuses.Error : result.Warnings > 0 ? RunStatuses.Warning : RunStatuses.Success;
         _log.Write(result.FilesFailed > 0 ? RunLogLevel.Error : RunLogLevel.Info, Messages.Format(Messages.RestoreFinished,
             result.FilesRestored, Sizes.Format(result.Bytes), result.FilesSkipped, result.FilesFailed));
         return result;
@@ -639,16 +650,7 @@ public sealed partial class RestoreEngine(IRunLog log, Action<RestoreProgress>? 
             {
                 // A 7z archive lists its dumps before packing them: one that failed at its start is not there.
                 _progress.FilesDone++;
-                string missing = Messages.Format(Messages.RestoreDumpMissing, DumpName(database), Messages.VerifyFileMissing);
-                if (DbEngines.IsBinary(database.Engine))
-                {
-                    Failed(result, missing);
-                }
-                else
-                {
-                    result.Warnings++;
-                    _log.Write(RunLogLevel.Warning, missing);
-                }
+                MissingDump(result, database, Messages.VerifyFileMissing);
             }
             else
             {
@@ -758,8 +760,7 @@ public sealed partial class RestoreEngine(IRunLog log, Action<RestoreProgress>? 
             _log.Write(RunLogLevel.Info, Messages.Format(Messages.RestoreSkipped, destination));
             if (!complete)
             {
-                result.Warnings++;
-                _log.Write(RunLogLevel.Warning, Messages.Format(Messages.RestoreDumpMissing, DumpName(planned.Database!),
+                IncompleteSource(result, Messages.Format(Messages.RestoreDumpMissing, DumpName(planned.Database!),
                     planned.Database!.Error ?? Messages.DumpNoEndLine));
             }
             return false;
@@ -770,13 +771,33 @@ public sealed partial class RestoreEngine(IRunLog log, Action<RestoreProgress>? 
         }
         if (!complete)
         {
-            result.Warnings++;
-            _log.Write(RunLogLevel.Warning, Messages.Format(Messages.RestoreDumpIncomplete, destination));
+            IncompleteSource(result, Messages.Format(Messages.RestoreDumpIncomplete, destination));
         }
         result.FilesRestored++;
         result.Bytes += output.Length;
         _log.Write(RunLogLevel.Detail, Messages.Format(Messages.RestoreFileDone, destination, Sizes.Format(output.Length)));
         return true;
+    }
+
+    private void IncompleteSource(RestoreResult result, string message)
+    {
+        result.SourceIncomplete = true;
+        result.Warnings++;
+        _log.Write(RunLogLevel.Warning, message);
+    }
+
+    private void MissingDump(RestoreResult result, ManifestDatabase database, string reason)
+    {
+        string message = Messages.Format(Messages.RestoreDumpMissing, DumpName(database), reason);
+        if (DbEngines.IsBinary(database.Engine))
+        {
+            result.SourceIncomplete = true;
+            Failed(result, message);
+        }
+        else
+        {
+            IncompleteSource(result, message);
+        }
     }
 
     private void Failed(RestoreResult result, string message)
@@ -825,28 +846,30 @@ public sealed partial class RestoreEngine(IRunLog log, Action<RestoreProgress>? 
         }
 
         string? folder = request.DumpsFolder ?? request.TargetFolder;
-        if (folder is null)
+        if (folder is null && databases.Exists(d => !string.IsNullOrEmpty(d.File)))
         {
             _log.Write(RunLogLevel.Warning, Messages.RestoreDumpsNoFolder);
             result.Warnings++;
-            return [];
         }
 
         var planned = new List<Planned>();
         foreach (var database in databases)
         {
-            bool binary = DbEngines.IsBinary(database.Engine);
-            if (database.File is not null && (!SafeSourcePath(database.File)
+            if (folder is not null && database.File is not null && (!SafeSourcePath(database.File)
                 || !ArchivePaths.ToZip(database.File).StartsWith(DbTools.SetFolder + "/", StringComparison.Ordinal)))
             {
                 throw new InvalidDataException(Messages.Format(Messages.RestoreDumpMissing, DumpName(database), Messages.DbOutputInvalid));
             }
+
+            // Report missing dumps even when there will be no dump files (and no README).
+            bool binary = DbEngines.IsBinary(database.Engine);
             if (database.File is null || (binary && !database.HasBinaryContent))
             {
-                if (binary)
-                {
-                    Failed(result, Messages.Format(Messages.RestoreDumpMissing, DumpName(database), database.Error ?? Messages.DbOutputInvalid));
-                }
+                MissingDump(result, database, database.Error ?? (binary ? Messages.DbOutputInvalid : Messages.DumpNotTaken));
+                continue;
+            }
+            if (folder is null)
+            {
                 continue;
             }
 
@@ -877,7 +900,7 @@ public sealed partial class RestoreEngine(IRunLog log, Action<RestoreProgress>? 
     /// <summary>Write db\README.txt for dumps published by this restore only.</summary>
     private void FinishDumps(RestoreRequest request, List<Planned> dumps, RestoreResult result)
     {
-        var lines = CheckDumps(request, dumps, result);
+        var lines = PublishedDumps(dumps);
         string folder = request.DumpsFolder ?? request.TargetFolder!;
         string readme = Path.Combine(folder, DbTools.SetFolder, "README.txt");
         if (_reservedDumps.Contains(Path.GetFullPath(readme)))
@@ -931,7 +954,7 @@ public sealed partial class RestoreEngine(IRunLog log, Action<RestoreProgress>? 
     }
 
     /// <summary>Never put skipped or failed files in the recovery commands for this set.</summary>
-    private List<(ManifestDatabase Database, string Path, bool Complete)> CheckDumps(RestoreRequest request, List<Planned> dumps, RestoreResult result)
+    private List<(ManifestDatabase Database, string Path, bool Complete)> PublishedDumps(List<Planned> dumps)
     {
         var lines = new List<(ManifestDatabase Database, string Path, bool Complete)>();
         foreach (var planned in dumps)
@@ -940,12 +963,6 @@ public sealed partial class RestoreEngine(IRunLog log, Action<RestoreProgress>? 
             {
                 lines.Add((planned.Database!, output.Path, output.Complete));
             }
-        }
-
-        foreach (var database in request.Set.Header.Databases.Where(d => d.Ok == false && d.File is null && !DbEngines.IsBinary(d.Engine)))
-        {
-            result.Warnings++;
-            _log.Write(RunLogLevel.Warning, Messages.Format(Messages.RestoreDumpMissing, DumpName(database), database.Error ?? "?"));
         }
 
         return lines;

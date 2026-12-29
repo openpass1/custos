@@ -21,6 +21,10 @@ public static class DumpReadme
         var text = new StringBuilder();
         text.AppendLine(Messages.Format(Messages.ReadmeTitle, header.SetName,
             header.StartedAt.ToLocalTime().ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture), header.Computer));
+        if (SetCatalog.IsIncomplete(header))
+        {
+            text.AppendLine(Messages.RestoreSetIncomplete);
+        }
         text.AppendLine();
         if (dumps.Any(d => DbEngines.IsBinary(d.Database.Engine)))
         {

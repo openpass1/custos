@@ -272,6 +272,8 @@ internal sealed partial class AgentService
             file.Dispose();
         }
 
+        // Preserve the selected set's warning even if restore stopped before the engine returned a result.
+        result.SourceIncomplete |= SetCatalog.IsIncomplete(request.Set.Header);
         lock (_restoreLock)
         {
             job.Finish(result);

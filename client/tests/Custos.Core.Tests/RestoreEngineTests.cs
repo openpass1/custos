@@ -185,6 +185,26 @@ public sealed class RestoreEngineTests : IDisposable
     }
 
     [Fact]
+    public void A_file_only_manifest_without_a_status_still_restores_as_before()
+    {
+        var task = NewTask(ArchiveFormats.None);
+        Assert.Equal(RunStatuses.Success, Run(task, Start).Status);
+        string path = Path.Combine(Assert.Single(Scan(task)).Location, SetManifest.FileName);
+        var old = System.Text.Json.Nodes.JsonNode.Parse(File.ReadAllText(path))!.AsObject();
+        Assert.True(old.Remove("status"));
+        File.WriteAllText(path, old.ToJsonString());
+
+        var sets = Scan(task);
+        var set = Assert.Single(sets);
+        Assert.False(SetCatalog.IsIncomplete(set.Header));
+        string target = _temp.Combine("Legacy");
+        var restored = Restore(sets, set, target);
+        Assert.False(restored.SourceIncomplete);
+        Assert.Equal(RunStatuses.Success, restored.Status);
+        Assert.Equal("alpha", Read(target, "Data", "a.txt"));
+    }
+
+    [Fact]
     public void An_old_manifest_cannot_substitute_an_earlier_version_even_if_the_size_matches()
     {
         var task = NewTask(ArchiveFormats.None);
