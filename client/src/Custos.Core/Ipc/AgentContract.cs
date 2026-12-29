@@ -295,6 +295,10 @@ public sealed class QueuedRun
 
     public DateTimeOffset QueuedAt { get; set; }
 
+    /// <summary>A queued request cannot authorize another task imported under the same id.</summary>
+    [JsonIgnore]
+    public long ImportStamp { get; init; }
+
     /// <summary>Local delivery context for revalidation when this entry reaches the front of the queue.</summary>
     [JsonIgnore]
     public ApplicationCommandReference? ApplicationCommand { get; init; }
@@ -537,6 +541,9 @@ public sealed class CredentialInput
 /// <summary>Parameters of <see cref="PipeProtocol.Methods.TasksImport"/>: new tasks and the accounts they use.</summary>
 public sealed class TasksImportRequest
 {
+    /// <summary>Configuration shown for review. Absent for older clients and Cobian imports.</summary>
+    public long? ExpectedConfigRevision { get; set; }
+
     public List<TaskDefinition> Tasks { get; set; } = [];
 
     public List<CredentialInput> Credentials { get; set; } = [];
@@ -574,6 +581,9 @@ public sealed class TasksEnableResult
 /// <summary>Parameters of <see cref="PipeProtocol.Methods.TasksExport"/>.</summary>
 public sealed class TasksExportRequest
 {
+    /// <summary>Configuration shown for review. Absent for older clients.</summary>
+    public long? ExpectedConfigRevision { get; set; }
+
     /// <summary>The tasks to export; empty = all of them.</summary>
     public List<string> TaskIds { get; set; } = [];
 

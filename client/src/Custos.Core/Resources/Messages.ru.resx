@@ -2149,6 +2149,15 @@
   <data name="CloudAppsSaved" xml:space="preserve">
     <value>Приложения CUSTOS у облачных дисков изменил {0}.</value>
   </data>
+  <data name="TransferChanged" xml:space="preserve">
+    <value>Задания или учётные записи изменились во время проверки. Откройте файл заново или повторите экспорт.</value>
+  </data>
+  <data name="TransferRunExpired" xml:space="preserve">
+    <value>Запуск из очереди отменён, поскольку задание заменено при импорте. Проверьте новое задание перед запуском.</value>
+  </data>
+  <data name="TransferInvalid" xml:space="preserve">
+    <value>неверные данные заданий или учётных записей либо повторяющиеся идентификаторы</value>
+  </data>
   <data name="ExportNotAFile" xml:space="preserve">
     <value>Это не файл заданий CUSTOS. Выберите файл, сохранённый командой «Экспорт заданий в файл…».</value>
   </data>

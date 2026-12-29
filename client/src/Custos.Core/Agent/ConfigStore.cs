@@ -186,11 +186,13 @@ public sealed partial class ConfigStore
 
     /// <summary>Validate the selection and collect account metadata under the same lock. An empty
     /// selection means all tasks. A machine-local task may have appeared while the export dialog was open.</summary>
-    public (List<TaskDefinition> Tasks, List<Credential> Credentials) GetExportSelection(IReadOnlyCollection<string> taskIds, bool allAccounts)
+    public (List<TaskDefinition> Tasks, List<Credential> Credentials) GetExportSelection(IReadOnlyCollection<string> taskIds, bool allAccounts,
+        long? expectedConfigRevision = null)
     {
         ArgumentNullException.ThrowIfNull(taskIds);
         lock (_lock)
         {
+            CheckTransferRevision(expectedConfigRevision);
             var ids = new HashSet<string>(taskIds, StringComparer.OrdinalIgnoreCase);
             var tasks = _tasks.Tasks.Where(t => ids.Count == 0 || ids.Contains(t.Id)).ToList();
             if (tasks.Count == 0)
@@ -211,6 +213,14 @@ public sealed partial class ConfigStore
                 throw new ConfigException(Messages.ExportLocalTasks);
             }
             return ([.. tasks.Select(t => t.Clone())], GetCredentials());
+        }
+    }
+
+    private void CheckTransferRevision(long? expected)
+    {
+        if (expected is not null && _tasks.ConfigRevision != expected)
+        {
+            throw new ConfigException(Messages.TransferChanged) { IsConflict = true };
         }
     }
 
@@ -334,6 +344,7 @@ public sealed partial class ConfigStore
         lock (_lock)
         {
             var (copy, existing) = PrepareTask(task, baseRevision, authority);
+            copy.ImportStamp = existing?.ImportStamp ?? 0;
             copy.Revision = (existing?.Revision ?? 0) + 1;
             copy.UpdatedAt = Truncate(now);
             copy.UpdatedBy = updatedBy;
@@ -391,13 +402,15 @@ public sealed partial class ConfigStore
     /// an account with an id already here stays as it is and only takes a secret it does not have.
     /// </param>
     /// <param name="cloudApps">Optional cloud drive applications from the same export, applied only after validation.</param>
+    /// <param name="expectedConfigRevision">The review must still match the tasks and accounts on this computer.</param>
     public List<TaskChange> Import(IReadOnlyList<TaskDefinition> tasks, IReadOnlyList<(Credential Credential, string? Password)> credentials,
-        string updatedBy, DateTimeOffset now, bool keepIds = false, Cloud.CloudAppsFile? cloudApps = null)
+        string updatedBy, DateTimeOffset now, bool keepIds = false, Cloud.CloudAppsFile? cloudApps = null, long? expectedConfigRevision = null)
     {
         ArgumentNullException.ThrowIfNull(tasks);
         ArgumentNullException.ThrowIfNull(credentials);
         lock (_lock)
         {
+            CheckTransferRevision(expectedConfigRevision);
             var stored = new List<StoredCredential>(_credentials.Credentials);
             foreach (var (credential, password) in credentials)
             {
@@ -451,6 +464,7 @@ public sealed partial class ConfigStore
                 }
 
                 imported.Add(copy.Id);
+                copy.ImportStamp = _tasks.ConfigRevision + 1;
                 copy.Revision = (previous?.Revision ?? 0) + 1;
                 copy.UpdatedAt = Truncate(now);
                 copy.UpdatedBy = updatedBy;

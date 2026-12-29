@@ -2129,6 +2129,15 @@ static partial class Messages
     /// <summary>The applications of CUSTOS at the cloud drives were changed by {0}.</summary>
     public static string CloudAppsSaved => Get(nameof(CloudAppsSaved));
 
+    /// <summary>The tasks or accounts changed during review. Reopen the file or start the export again.</summary>
+    public static string TransferChanged => Get(nameof(TransferChanged));
+
+    /// <summary>Skipped a queued run because the task was replaced during import. Review the new task before starting it.</summary>
+    public static string TransferRunExpired => Get(nameof(TransferRunExpired));
+
+    /// <summary>invalid task or account data, or duplicate IDs</summary>
+    public static string TransferInvalid => Get(nameof(TransferInvalid));
+
     /// <summary>This is not a file of CUSTOS tasks. Choose a file saved with «Export tasks to a file…».</summary>
     public static string ExportNotAFile => Get(nameof(ExportNotAFile));
 

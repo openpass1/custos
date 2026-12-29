@@ -1,5 +1,4 @@
 using System.Globalization;
-using System.Text;
 using Avalonia.Controls;
 using Custos.Core;
 using Custos.Core.Agent;
@@ -122,7 +121,7 @@ internal static class SnapshotWorkspace
         // An empty list means all tasks at execution time, including those added while the dialog was open.
         if (portable.Count == snapshot.Tasks.Count)
         {
-            return new TasksExportRequest { TaskIds = portable, AllAccounts = true };
+            return new TasksExportRequest { TaskIds = portable, ExpectedConfigRevision = snapshot.ConfigRevision };
         }
 
         var lines = new List<string> { DesktopStrings.SnapshotExportNote };
@@ -148,27 +147,10 @@ internal static class SnapshotWorkspace
 
         lines.Add(Strings.Format(DesktopStrings.SnapshotExportConfirm, portable.Count));
         return await confirm(string.Join(Environment.NewLine, lines))
-            ? new TasksExportRequest { TaskIds = portable, AllAccounts = false } : null;
+            ? new TasksExportRequest { TaskIds = portable, ExpectedConfigRevision = snapshot.ConfigRevision } : null;
     }
 
-    // Display filenames literally, including any direction or newline control characters.
-    internal static string Literal(string value)
-    {
-        var text = new StringBuilder(value.Length);
-        foreach (char c in value)
-        {
-            if (char.GetUnicodeCategory(c) is UnicodeCategory.Control or UnicodeCategory.Format
-                or UnicodeCategory.LineSeparator or UnicodeCategory.ParagraphSeparator)
-            {
-                text.Append(CultureInfo.InvariantCulture, $"\\u{(int)c:X4}");
-            }
-            else
-            {
-                text.Append(c);
-            }
-        }
-        return text.ToString();
-    }
+    internal static string Literal(string value) => TransferReview.Literal(value);
 
     internal static string Selection(string root, SnapshotScope? scope) =>
         scope is null ? Literal(root) : SnapshotScopeForm.Summary(scope);

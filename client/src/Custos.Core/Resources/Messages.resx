@@ -2149,6 +2149,15 @@ is missing on the new server gets the number of the old one. To see what a tar h
   <data name="CloudAppsSaved" xml:space="preserve">
     <value>The applications of CUSTOS at the cloud drives were changed by {0}.</value>
   </data>
+  <data name="TransferChanged" xml:space="preserve">
+    <value>The tasks or accounts changed during review. Reopen the file or start the export again.</value>
+  </data>
+  <data name="TransferRunExpired" xml:space="preserve">
+    <value>Skipped a queued run because the task was replaced during import. Review the new task before starting it.</value>
+  </data>
+  <data name="TransferInvalid" xml:space="preserve">
+    <value>invalid task or account data, or duplicate IDs</value>
+  </data>
   <data name="ExportNotAFile" xml:space="preserve">
     <value>This is not a file of CUSTOS tasks. Choose a file saved with «Export tasks to a file…».</value>
   </data>

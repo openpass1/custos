@@ -2704,6 +2704,45 @@ for f in /etc/ssh/ssh_host_*_key.pub; do ssh-keygen -lf "$f"; done
   <data name="ToolExportFile" xml:space="preserve">
     <value>Экспорт заданий в файл…</value>
   </data>
+  <data name="TransferWarning" xml:space="preserve">
+    <value>Только для доверенного переноса. Даже с паролем любой, у кого есть файл, может прочитать и изменить имена компьютеров и учётных записей, пути, адреса, комментарии, внешние команды и аргументы. В них могут быть секреты. При запуске задание может выполнить эти команды. Повторный импорт с тем же ID заменит локальные правки.</value>
+  </data>
+  <data name="TransferSettings" xml:space="preserve">
+    <value>Показать пути, команды и аргументы</value>
+  </data>
+  <data name="TransferExtra" xml:space="preserve">
+    <value>Добавить неиспользуемые учётные записи ({0})</value>
+  </data>
+  <data name="TransferReplace" xml:space="preserve">
+    <value>Заменит на этом компьютере «{0}» (ревизия {1}).</value>
+  </data>
+  <data name="TransferState" xml:space="preserve">
+    <value>Включено в файле: {0}</value>
+  </data>
+  <data name="TransferOmitted" xml:space="preserve">
+    <value>Пропущено заданий, требующих местной настройки: {0}.</value>
+  </data>
+  <data name="ImportEnabled" xml:space="preserve">
+    <value>Сохранить включённые задания активными</value>
+  </data>
+  <data name="ImportDisabled" xml:space="preserve">
+    <value>По умолчанию задания добавляются отключёнными. Если оставить их включёнными, запуск по расписанию возможен сразу.</value>
+  </data>
+  <data name="ImportDoneDisabled" xml:space="preserve">
+    <value>Задания отключены. Проверьте их перед включением или ручным запуском.</value>
+  </data>
+  <data name="ImportTrust" xml:space="preserve">
+    <value>Я доверяю источнику этого файла</value>
+  </data>
+  <data name="ImportReplace" xml:space="preserve">
+    <value>Заменить местные задания с потерей правок ({0})</value>
+  </data>
+  <data name="ImportOpenSecrets" xml:space="preserve">
+    <value>Использовать сохранённые секреты из файла</value>
+  </data>
+  <data name="ExportProtect" xml:space="preserve">
+    <value>Добавить и зашифровать сохранённые секреты</value>
+  </data>
   <data name="ExportTitle" xml:space="preserve">
     <value>Экспорт заданий</value>
   </data>
@@ -2735,10 +2774,10 @@ for f in /etc/ssh/ssh_host_*_key.pub; do ssh-keygen -lf "$f"; done
     <value>Учётные записи в файле: с паролем — {0}, SSH-ключей — {1}, облачных аккаунтов — {2}.</value>
   </data>
   <data name="ExportNoSecretsNote" xml:space="preserve">
-    <value>Без этой отметки паролей в файле нет, его можно хранить где угодно. При импорте пароли учётных записей и пароль архивов придётся ввести заново, SSH-ключи создать заново, облачные аккаунты подключить заново. Запишите пароль архивов: без него уже сделанные копии не открыть.</value>
+    <value>Сохранённые секреты в файл не попадут. Запишите пароль архивов отдельно, чтобы открыть старые копии.</value>
   </data>
   <data name="ExportSecretsNote" xml:space="preserve">
-    <value>Пароли учётных записей, пароли архивов, SSH-ключи и токены облачных аккаунтов попадут в файл в зашифрованном виде (AES-256). Без пароля экспорта их не прочитает никто, в том числе CUSTOS: запомните или запишите его. Храните файл не на этом компьютере, например на флешке или в сетевой папке.</value>
+    <value>Пароль экспорта защищает только сохранённые пароли, закрытые ключи, облачные токены и секреты их приложений. Храните пароль отдельно.</value>
   </data>
   <data name="ExportSave" xml:space="preserve">
     <value>Сохранить…</value>
@@ -2750,7 +2789,7 @@ for f in /etc/ssh/ssh_host_*_key.pub; do ssh-keygen -lf "$f"; done
     <value>Отметьте хотя бы одно задание.</value>
   </data>
   <data name="ExportDone" xml:space="preserve">
-    <value>Сохранено заданий без паролей: {0}.
+    <value>Сохранено заданий без сохранённых секретов: {0}.
 
 Файл: {1}</value>
   </data>
@@ -2774,13 +2813,13 @@ for f in /etc/ssh/ssh_host_*_key.pub; do ssh-keygen -lf "$f"; done
     <value>Файл:</value>
   </data>
   <data name="ImportFileNote" xml:space="preserve">
-    <value>Файл, сохранённый командой «Экспорт заданий в файл…» на этом или другом компьютере. Задания сохраняют свои идентификаторы: «Восстановить» найдёт копии, которые они сделали раньше, а хранение продолжит удалять старые по своим правилам.</value>
+    <value>Импортируйте только из доверенного источника. До включения проверьте пути, учётные записи и команды. По правилам хранения могут удаляться старые копии.</value>
   </data>
   <data name="ImportFileFrom" xml:space="preserve">
     <value>Выгружен с компьютера {0} {1}, CUSTOS {2}.</value>
   </data>
   <data name="ImportFileNoSecrets" xml:space="preserve">
-    <value>Паролей и ключей в файле нет.</value>
+    <value>В файле нет зашифрованного раздела сохранённых секретов.</value>
   </data>
   <data name="ImportFileHasSecrets" xml:space="preserve">
     <value>В файле есть пароли и ключи, зашифрованные паролем экспорта. Они ещё не открыты.</value>
@@ -2798,7 +2837,7 @@ for f in /etc/ssh/ssh_host_*_key.pub; do ssh-keygen -lf "$f"; done
     <value>Пароль экспорта</value>
   </data>
   <data name="ExportPasswordAsk" xml:space="preserve">
-    <value>В файле зашифрованы пароли и ключи заданий. Введите пароль, который задали при экспорте:</value>
+    <value>Зашифрованы только сохранённые секреты. Пароль экспорта не подтверждает подлинность настроек задания. Введите пароль экспорта:</value>
   </data>
   <data name="ExportPasswordEmpty" xml:space="preserve">
     <value>Введите пароль экспорта.</value>

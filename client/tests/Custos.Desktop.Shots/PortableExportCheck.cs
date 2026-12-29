@@ -1,3 +1,5 @@
+using Avalonia.Controls;
+using Avalonia.VisualTree;
 using Custos.Core;
 using Custos.Core.Agent;
 using Custos.Core.Ipc;
@@ -10,7 +12,7 @@ namespace Custos.Desktop.Shots;
 /// <summary>Exercise the Desktop selection before the file picker, then import into a fresh configuration.</summary>
 internal static class PortableExportCheck
 {
-    internal static bool Run()
+    internal static bool Run(Action<Window, string> capture)
     {
         var db = new Credential { Kind = CredentialKinds.Db, User = "reader", HasSecret = true };
         var key = new Credential { Kind = CredentialKinds.SshKey, User = "helper", HasSecret = true };
@@ -36,7 +38,7 @@ internal static class PortableExportCheck
         {
             Name = "Application", Application = new ApplicationReference("wordpress", TaskDefinition.NewId()) { CredentialId = app.Id },
         };
-        var snapshot = new AgentSnapshot { Credentials = [db, key, app, new Credential { User = "unused", HasSecret = true }] };
+        var snapshot = new AgentSnapshot { ConfigRevision = 42, Credentials = [db, key, app, new Credential { User = "unused", HasSecret = true }] };
         var prompts = new List<string>();
         var notices = new List<string>();
         TasksExportRequest? Select(bool agree)
@@ -59,20 +61,73 @@ internal static class PortableExportCheck
             && notice.Contains(DesktopStrings.SnapshotExportNone, StringComparison.Ordinal);
         snapshot.Tasks = [files, database];
         var full = Select(false);
+        bool reviewed = Review(snapshot, full!, capture);
         // An empty ID list means every task at execution time, including those added after selection.
         snapshot.Tasks.Add(new TaskDefinition { Name = "Added later" });
-        bool all = full is { AllAccounts: true } && full.TaskIds.SequenceEqual([files.Id, database.Id])
+        bool all = full is { AllAccounts: false, ExpectedConfigRevision: 42 } && full.TaskIds.SequenceEqual([files.Id, database.Id])
             && prompts.Count == 0 && notices.Count == 0;
         snapshot.Tasks = [helper, files, panel, database, application];
         bool declined = Select(false) is null && prompts is [var prompt] && IncludesProtected(prompt)
             && prompt.Contains(Strings.Format(DesktopStrings.SnapshotExportConfirm, 2), StringComparison.Ordinal) && notices.Count == 0;
         var request = Select(true);
-        bool mixed = request is { AllAccounts: false, Password: null } && request.TaskIds.SequenceEqual([files.Id, database.Id])
+        bool mixed = request is { AllAccounts: false, Password: null, ExpectedConfigRevision: 42 } && request.TaskIds.SequenceEqual([files.Id, database.Id])
             && prompts is [var question] && IncludesProtected(question) && notices.Count == 0;
+        var restricted = new TaskTransferDialog(snapshot, request!);
+        mixed &= restricted.Extra is null;
+        restricted.Close();
         bool plain = mixed && RoundTrip(snapshot, request!, db, null);
         bool encrypted = mixed && RoundTrip(snapshot, request!, db, "test export password");
-        Console.WriteLine($"Portable export: empty={empty}, protected={blocked}, all={all}, declined={declined}, mixed={mixed}, plain={plain}, encrypted={encrypted}.");
-        return empty && blocked && all && declined && mixed && plain && encrypted;
+        Console.WriteLine($"Portable export: empty={empty}, protected={blocked}, all={all}, declined={declined}, mixed={mixed}, review={reviewed}, plain={plain}, encrypted={encrypted}.");
+        return empty && blocked && all && declined && mixed && reviewed && plain && encrypted;
+    }
+
+    private static bool Review(AgentSnapshot snapshot, TasksExportRequest request, Action<Window, string> capture)
+    {
+        var export = new TaskTransferDialog(snapshot, request);
+        export.Show();
+        Program.Pump();
+        capture(export, "migration-export");
+        bool valid = export.Extra is { On: false } && export.Secrets is { On: false }
+            && export.Items.OfType<NoteItem>().Any(item => item.Text == Strings.TransferWarning);
+        export.Extra!.On = true;
+        export.Secrets!.On = true;
+        valid &= export.Items.OfType<NoteItem>().Any(item => item.Text == Strings.ExportSecretsNote);
+        export.Close();
+
+        var file = TaskExport.Create(snapshot.Tasks, snapshot.Credentials, null, null, null, "test", DemoData.Now, allAccounts: true);
+        file.Tasks[0].Name = "Imported\nname";
+        file.Tasks[0].Events.Pre = [new TaskEvent { Command = "test-program", Args = "private-argument\u202E" }];
+        file.Tasks[0].Events.Post = [new TaskEvent { Command = "after-program" }];
+        var here = snapshot.Tasks[0].Clone();
+        here.Revision = 8;
+        var plan = new TaskImport(file, null, [here], [], snapshot.ConfigRevision);
+        var review = new TaskTransferDialog(snapshot, plan, allowAccounts: true);
+        review.Show();
+        Program.Pump();
+        capture(review, "migration-import");
+        var confirm = review.GetVisualDescendants().OfType<Button>().Single(b => Equals(b.Content, Strings.ImportButton));
+        string Preview() => string.Join("\n", review.Items.OfType<NoteItem>().Where(i => i.IsVisible).Select(i => i.Text));
+        valid &= !confirm.IsDefault && !confirm.IsEnabled && review.KeepEnabled is { On: false } && review.Extra is { On: false }
+            && Preview().Contains(Strings.Format(Strings.TransferReplace, here.Name, here.Revision), StringComparison.Ordinal)
+            && Preview().Contains(@"Imported\u000Aname", StringComparison.Ordinal) && !Preview().Contains("private-argument", StringComparison.Ordinal);
+        review.Details.On = true;
+        Program.Pump();
+        capture(review, "migration-review");
+        valid &= Preview().Contains("test-program", StringComparison.Ordinal) && Preview().Contains("after-program", StringComparison.Ordinal)
+            && Preview().Contains(@"private-argument\u202E", StringComparison.Ordinal) && Preview().Contains("/srv/files", StringComparison.Ordinal)
+            && Preview().Contains("/usr/bin", StringComparison.Ordinal) && Preview().Contains("/backup/sql", StringComparison.Ordinal);
+        review.Details.On = false;
+        review.Trust!.On = true;
+        valid &= !confirm.IsEnabled && !Preview().Contains("private-argument", StringComparison.Ordinal);
+        review.Replace!.On = true;
+        valid &= confirm.IsEnabled && !review.KeepEnabled!.On;
+        review.Trust.On = false;
+        valid &= !confirm.IsEnabled;
+        review.Close();
+        var restricted = new TaskTransferDialog(snapshot, plan, allowAccounts: false);
+        valid &= restricted.Extra is null && restricted.Secrets is null;
+        restricted.Close();
+        return valid;
     }
 
     private static bool RoundTrip(AgentSnapshot snapshot, TasksExportRequest request, Credential db, string? password)
@@ -102,7 +157,11 @@ internal static class PortableExportCheck
         {
             typed.Add(db.Id, secret);
         }
-        var import = plan.Build(plan.Items, typed, new Dictionary<string, string>()).Request;
+        if (plan.Build(plan.Items, typed, new Dictionary<string, string>()).Request.Tasks.Any(t => t.Enabled))
+        {
+            return false;
+        }
+        var import = plan.Build(plan.Items, typed, new Dictionary<string, string>(), keepEnabled: true).Request;
         var directory = Directory.CreateTempSubdirectory("custos-transfer-");
         try
         {

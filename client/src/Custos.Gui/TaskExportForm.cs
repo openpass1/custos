@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Text;
 using Custos.Core;
+using Custos.Core.Agent;
 using Custos.Core.Ipc;
 using Custos.Core.Model;
 using Custos.Core.Text;
@@ -29,7 +30,7 @@ internal sealed class TaskExportForm : Form
     private readonly Button _checkAll = new() { Text = Strings.ExportCheckAll, AutoSize = true };
     private readonly Button _checkNone = new() { Text = Strings.ExportCheckNone, AutoSize = true };
     private readonly Label _chosen = new() { AutoSize = true, Anchor = AnchorStyles.Left, ForeColor = SystemColors.GrayText, Margin = new Padding(12, 6, 0, 6) };
-    private readonly CheckBox _allAccounts = new() { AutoSize = true, Dock = DockStyle.Bottom, Checked = true, Padding = new Padding(0, 6, 0, 0), Visible = false };
+    private readonly CheckBox _allAccounts = new() { AutoSize = true, Dock = DockStyle.Bottom, Padding = new Padding(0, 6, 0, 0), Visible = false };
     private readonly CheckBox _include = new() { Text = Strings.ExportIncludeSecrets, AutoSize = true, Margin = new Padding(0, 2, 0, 6) };
     private readonly TextBox _password = new() { UseSystemPasswordChar = true, Width = 220 };
     private readonly TextBox _repeat = new() { UseSystemPasswordChar = true, Width = 220 };
@@ -39,6 +40,10 @@ internal sealed class TaskExportForm : Form
     private readonly Label _note = new() { AutoSize = true, ForeColor = SystemColors.GrayText, Margin = new Padding(0, 2, 0, 4) };
     private readonly Button _save = new() { Text = Strings.ExportSave, AutoSize = true, MinimumSize = new Size(110, 0) };
     private readonly Button _cancel = new() { Text = Strings.ButtonCancel, AutoSize = true, MinimumSize = new Size(88, 0), DialogResult = DialogResult.Cancel };
+    private readonly CheckBox _details = new() { Text = Strings.TransferSettings, AutoSize = true, Dock = DockStyle.Bottom };
+    private readonly TextBox _preview = new() { ReadOnly = true, Multiline = true, ScrollBars = ScrollBars.Vertical, Height = 84, Dock = DockStyle.Bottom, Visible = false };
+    private AgentSnapshot? _snapshot;
+    private int _omitted;
     private bool _filling;
 
     public TaskExportForm(ServiceMonitor monitor)
@@ -49,8 +54,8 @@ internal sealed class TaskExportForm : Form
         AutoScaleMode = AutoScaleMode.Dpi;
         Text = Strings.ExportTitle;
         Icon = AppIcons.App();
-        Size = new Size(820, 640);
-        MinimumSize = new Size(620, 520);
+        Size = new Size(880, 720);
+        MinimumSize = new Size(660, 620);
         StartPosition = FormStartPosition.CenterParent;
         ShowInTaskbar = false;
         MinimizeBox = false;
@@ -65,6 +70,8 @@ internal sealed class TaskExportForm : Form
         _tasks.Columns.Add(Strings.ColumnEnabled, 90);
         var middle = new Panel { Dock = DockStyle.Fill, Padding = new Padding(12, 12, 12, 4) };
         middle.Controls.Add(_tasks);
+        middle.Controls.Add(_preview);
+        middle.Controls.Add(_details);
         middle.Controls.Add(listButtons);
         middle.Controls.Add(_allAccounts);
         middle.Controls.Add(heading);
@@ -109,6 +116,8 @@ internal sealed class TaskExportForm : Form
             FillTasks();
             UpdateState();
         };
+        _details.CheckedChanged += (_, _) => Preview();
+        _tasks.SelectedIndexChanged += (_, _) => Preview();
         _checkAll.Click += (_, _) => CheckAll(true);
         _checkNone.Click += (_, _) => CheckAll(false);
         _tasks.ItemChecked += (_, _) =>
@@ -203,8 +212,14 @@ internal sealed class TaskExportForm : Form
     {
         _filling = true;
         _tasks.BeginUpdate();
-        foreach (var task in _monitor.Snapshot?.Tasks ?? [])
+        _snapshot = _monitor.Snapshot;
+        foreach (var task in _snapshot?.Tasks ?? [])
         {
+            if (task.Application is not null || ConfigStore.IsSnapshotTask(task) || ConfigStore.IsWorkspaceDatabaseTask(task))
+            {
+                _omitted++;
+                continue;
+            }
             _tasks.Items.Add(new ListViewItem(
             [
                 task.Name,
@@ -219,7 +234,18 @@ internal sealed class TaskExportForm : Form
         }
 
         _tasks.EndUpdate();
+        if (_tasks.Items.Count > 0)
+        {
+            _tasks.Items[0].Selected = true;
+        }
         _filling = false;
+    }
+
+    private void Preview()
+    {
+        _preview.Visible = _details.Checked;
+        _preview.Text = _details.Checked && _tasks.SelectedItems.Count > 0 && _tasks.SelectedItems[0].Tag is TaskDefinition task
+            ? TransferReview.Settings(task, _snapshot?.Credentials ?? []) : string.Empty;
     }
 
     private void CheckAll(bool value)
@@ -246,8 +272,8 @@ internal sealed class TaskExportForm : Form
 
         // Accounts of the settings that the chosen tasks do not use: moving a whole computer takes them too.
         var used = TaskExport.UsedCredentialIds(chosen);
-        var credentials = _monitor.Snapshot?.Credentials ?? [];
-        var spare = credentials.Where(c => TaskExport.IsListed(c.Kind) && !used.Contains(c.Id)).ToList();
+        var credentials = _snapshot?.Credentials ?? [];
+        var spare = credentials.Where(c => _omitted == 0 && TaskExport.IsListed(c.Kind) && !used.Contains(c.Id)).ToList();
         _allAccounts.Visible = spare.Count > 0;
         _allAccounts.Text = Strings.Format(Strings.ExportAllAccounts, spare.Count,
             string.Join(", ", spare.Take(5).Select(c => c.DisplayName)) + (spare.Count > 5 ? ", …" : string.Empty));
@@ -257,7 +283,8 @@ internal sealed class TaskExportForm : Form
         int keys = accounts.Count(c => c.Kind == CredentialKinds.SshKey);
         int clouds = accounts.Count(c => CredentialKinds.IsCloud(c.Kind));
         _counts.Text = Strings.Format(Strings.ExportSecretsCount, accounts.Count - keys - clouds, keys, clouds);
-        _note.Text = _include.Checked ? Strings.ExportSecretsNote : Strings.ExportNoSecretsNote;
+        _note.Text = (_omitted > 0 ? Strings.Format(Strings.TransferOmitted, _omitted) + Environment.NewLine : string.Empty)
+            + Strings.TransferWarning + Environment.NewLine + (_include.Checked ? Strings.ExportSecretsNote : Strings.ExportNoSecretsNote);
         WrapNote();
         _save.Enabled = chosen.Count > 0;
     }
@@ -277,7 +304,12 @@ internal sealed class TaskExportForm : Form
             return;
         }
 
-        string computer = _monitor.Snapshot?.ComputerName ?? Environment.MachineName;
+        if (_snapshot is null)
+        {
+            return;
+        }
+
+        string computer = _snapshot.ComputerName;
         using var dialog = new SaveFileDialog
         {
             Filter = Strings.ExportFilter,
@@ -297,7 +329,8 @@ internal sealed class TaskExportForm : Form
         {
             TaskIds = [.. Chosen().Select(t => t.Id)],
             Password = _include.Checked ? _password.Text : null,
-            AllAccounts = _allAccounts.Checked,
+            AllAccounts = _allAccounts.Visible && _allAccounts.Checked,
+            ExpectedConfigRevision = _snapshot.ConfigRevision,
         };
         _save.Enabled = false;
         _cancel.Enabled = false;

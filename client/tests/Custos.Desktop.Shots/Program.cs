@@ -64,7 +64,7 @@ internal static class Program
         string? only = Environment.GetEnvironmentVariable("CUSTOS_SHOTS_ONLY");
         if (only == "export")
         {
-            return PortableExportCheck.Run() ? 0 : 1;
+            return PortableExportCheck.Run(CaptureHelper) ? 0 : 1;
         }
 
         if (only == "storage")
@@ -165,7 +165,7 @@ internal static class Program
             return 1;
         }
 
-        if (!PortableExportCheck.Run() || !ApplicationWizardCheck.Run(CaptureHelper) || !StorageCheck.Run(CaptureHelper)
+        if (!PortableExportCheck.Run(CaptureHelper) || !ApplicationWizardCheck.Run(CaptureHelper) || !StorageCheck.Run(CaptureHelper)
             || OperatingSystem.IsLinux() && (!WorkspaceAccessCheck.Run(CaptureHelper) || !ProfileCheck.Run(CaptureHelper)
                 || !LinuxPickerPreservesPaths()))
         {

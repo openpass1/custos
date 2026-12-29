@@ -57,7 +57,10 @@ public sealed class ImportAccount
 }
 
 /// <summary>The request to send, and the tasks it switches off because something they need is still missing.</summary>
-public sealed record ImportBuild(TasksImportRequest Request, List<string> SwitchedOff);
+public sealed record ImportBuild(TasksImportRequest Request, List<string> SwitchedOff)
+{
+    public int SpareCount { get; init; }
+}
 
 /// <summary>
 /// Plans the import of a file of exported tasks onto this computer (section 9a): what each task needs, which passwords
@@ -69,16 +72,20 @@ public sealed class TaskImport
     private readonly Dictionary<string, Credential> _fileAccounts = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, Credential> _here = new(StringComparer.OrdinalIgnoreCase);
     private readonly IReadOnlyList<Credential> _credentialsHere;
+    private readonly long? _configRevision;
 
     /// <param name="secrets">The opened secrets of the file; null when it has none or they were not opened.</param>
     /// <param name="tasksHere">The tasks on this computer.</param>
     /// <param name="credentialsHere">The accounts on this computer (without secrets).</param>
-    public TaskImport(ExportFile file, ExportSecrets? secrets, IReadOnlyList<TaskDefinition> tasksHere, IReadOnlyList<Credential> credentialsHere)
+    /// <param name="configRevision">The same snapshot as tasksHere and credentialsHere.</param>
+    public TaskImport(ExportFile file, ExportSecrets? secrets, IReadOnlyList<TaskDefinition> tasksHere,
+        IReadOnlyList<Credential> credentialsHere, long? configRevision = null)
     {
         ArgumentNullException.ThrowIfNull(file);
         ArgumentNullException.ThrowIfNull(tasksHere);
         File = file;
         Secrets = secrets;
+        _configRevision = configRevision;
         _credentialsHere = credentialsHere ?? throw new ArgumentNullException(nameof(credentialsHere));
         foreach (var credential in file.Credentials)
         {
@@ -169,8 +176,9 @@ public sealed class TaskImport
     /// <param name="typed">Account id → the password typed for it (empty = none).</param>
     /// <param name="useStored">Account id of the file → id of a similar account here whose password is used instead.</param>
     /// <param name="spare">Also <see cref="SpareAccounts"/>, with their secrets from the file when it is opened.</param>
+    /// <param name="keepEnabled">Only explicit consent may retain an active schedule from the file.</param>
     public ImportBuild Build(IEnumerable<ImportItem> chosen, IReadOnlyDictionary<string, string> typed, IReadOnlyDictionary<string, string> useStored,
-        bool spare = false)
+        bool spare = false, bool keepEnabled = false)
     {
         ArgumentNullException.ThrowIfNull(chosen);
         ArgumentNullException.ThrowIfNull(typed);
@@ -181,7 +189,7 @@ public sealed class TaskImport
             Remap(task, useStored);
         }
 
-        var request = new TasksImportRequest { KeepIds = true, CloudApps = Secrets?.CloudApps, Tasks = tasks };
+        var request = new TasksImportRequest { KeepIds = true, ExpectedConfigRevision = _configRevision, Tasks = tasks };
         var lacking = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (string id in TaskExport.UsedCredentialIds(tasks))
         {
@@ -221,6 +229,9 @@ public sealed class TaskImport
             }
         }
 
+        // Do not install an application secret for an unselected account or one whose local token wins.
+        request.CloudApps = TaskExport.AppsFor(request.Credentials.Where(c => c.Password is { Length: > 0 }).Select(c => c.Credential),
+            Secrets?.CloudApps);
         var switchedOff = new List<string>();
         foreach (var task in tasks.Where(t => TaskExport.UsedCredentialIds([t]).Overlaps(lacking)))
         {
@@ -231,7 +242,15 @@ public sealed class TaskImport
             }
         }
 
-        return new ImportBuild(request, switchedOff);
+        if (!keepEnabled)
+        {
+            foreach (var task in tasks)
+            {
+                task.Enabled = false;
+            }
+        }
+
+        return new ImportBuild(request, switchedOff) { SpareCount = spare ? SpareAccounts.Count : 0 };
     }
 
     /// <summary>The account had a secret where it was exported, and here there is none: not stored with one, not in the

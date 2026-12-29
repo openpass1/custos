@@ -2636,6 +2636,45 @@ static partial class Strings
     /// <summary>Export tasks to a file…</summary>
     public static string ToolExportFile => Get(nameof(ToolExportFile));
 
+    /// <summary>For trusted migration only. Even with a password, anyone with the file can read or change computer and acco...</summary>
+    public static string TransferWarning => Get(nameof(TransferWarning));
+
+    /// <summary>Show paths, commands and arguments</summary>
+    public static string TransferSettings => Get(nameof(TransferSettings));
+
+    /// <summary>Include unused accounts ({0})</summary>
+    public static string TransferExtra => Get(nameof(TransferExtra));
+
+    /// <summary>Replaces “{0}” on this computer (revision {1}).</summary>
+    public static string TransferReplace => Get(nameof(TransferReplace));
+
+    /// <summary>Enabled in file: {0}</summary>
+    public static string TransferState => Get(nameof(TransferState));
+
+    /// <summary>Tasks requiring local setup left out: {0}.</summary>
+    public static string TransferOmitted => Get(nameof(TransferOmitted));
+
+    /// <summary>Keep tasks enabled as in the file</summary>
+    public static string ImportEnabled => Get(nameof(ImportEnabled));
+
+    /// <summary>By default, tasks are imported disabled. If you keep them enabled, scheduled runs may start immediately.</summary>
+    public static string ImportDisabled => Get(nameof(ImportDisabled));
+
+    /// <summary>Tasks imported disabled. Check them before enabling or starting them manually.</summary>
+    public static string ImportDoneDisabled => Get(nameof(ImportDoneDisabled));
+
+    /// <summary>I trust the source of this file</summary>
+    public static string ImportTrust => Get(nameof(ImportTrust));
+
+    /// <summary>Replace local tasks and discard edits ({0})</summary>
+    public static string ImportReplace => Get(nameof(ImportReplace));
+
+    /// <summary>Use stored secrets from the file</summary>
+    public static string ImportOpenSecrets => Get(nameof(ImportOpenSecrets));
+
+    /// <summary>Include and encrypt stored secrets</summary>
+    public static string ExportProtect => Get(nameof(ExportProtect));
+
     /// <summary>Export tasks</summary>
     public static string ExportTitle => Get(nameof(ExportTitle));
 
@@ -2666,10 +2705,10 @@ static partial class Strings
     /// <summary>Accounts in the file: with a password {0}, SSH keys {1}, cloud accounts {2}.</summary>
     public static string ExportSecretsCount => Get(nameof(ExportSecretsCount));
 
-    /// <summary>Without this box the file holds no passwords and can be kept anywhere. On import the passwords of accounts ...</summary>
+    /// <summary>Stored secrets will be left out. Save your archive password separately to open existing backups.</summary>
     public static string ExportNoSecretsNote => Get(nameof(ExportNoSecretsNote));
 
-    /// <summary>Passwords of accounts, archive passwords, SSH keys and tokens of cloud accounts go into the file encrypted ...</summary>
+    /// <summary>The export password protects only stored passwords, private keys, cloud tokens and their app credentials. K...</summary>
     public static string ExportSecretsNote => Get(nameof(ExportSecretsNote));
 
     /// <summary>Save…</summary>
@@ -2681,7 +2720,7 @@ static partial class Strings
     /// <summary>Tick at least one task.</summary>
     public static string ExportNothingChosen => Get(nameof(ExportNothingChosen));
 
-    /// <summary>Tasks saved without passwords: {0}.</summary>
+    /// <summary>Tasks saved without stored secrets: {0}.</summary>
     public static string ExportDone => Get(nameof(ExportDone));
 
     /// <summary>Tasks saved with passwords and keys: {0}.</summary>
@@ -2699,13 +2738,13 @@ static partial class Strings
     /// <summary>File:</summary>
     public static string ImportFileLabel => Get(nameof(ImportFileLabel));
 
-    /// <summary>A file saved with «Export tasks to a file…» on this or another computer. The tasks keep their ids: «Restore...</summary>
+    /// <summary>Import only from a trusted source. Check paths, accounts and commands before enabling tasks. Retention can ...</summary>
     public static string ImportFileNote => Get(nameof(ImportFileNote));
 
     /// <summary>Exported from {0} on {1}, CUSTOS {2}.</summary>
     public static string ImportFileFrom => Get(nameof(ImportFileFrom));
 
-    /// <summary>There are no passwords or keys in the file.</summary>
+    /// <summary>The file has no encrypted section for stored secrets.</summary>
     public static string ImportFileNoSecrets => Get(nameof(ImportFileNoSecrets));
 
     /// <summary>The file has passwords and keys, encrypted with the export password. They are not open yet.</summary>
@@ -2723,7 +2762,7 @@ static partial class Strings
     /// <summary>Export password</summary>
     public static string ExportPasswordTitle => Get(nameof(ExportPasswordTitle));
 
-    /// <summary>The file has the passwords and keys of its tasks, encrypted. Enter the password that was set when the tasks...</summary>
+    /// <summary>Only the stored secrets are encrypted. The export password does not verify the task settings. Enter the exp...</summary>
     public static string ExportPasswordAsk => Get(nameof(ExportPasswordAsk));
 
     /// <summary>Enter the export password.</summary>

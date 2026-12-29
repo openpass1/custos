@@ -326,6 +326,7 @@ public sealed partial class ConfigStore
 
             Validate(task, AccountKinds(stored));
             bool conflict = existing is not null && existing.Revision != baseRevision;
+            task.ImportStamp = existing?.ImportStamp ?? 0;
             task.Revision = Math.Max(existing?.Revision ?? 0, baseRevision) + 1;
             task.UpdatedAt = Truncate(now);
             task.UpdatedBy = ServerAuthor(task.UpdatedBy);
