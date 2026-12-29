@@ -63,6 +63,7 @@ internal sealed class PathCheckView : TableLayoutPanel
         var model = new CardModel
         {
             PathCheck = check,
+            Preview = TaskPreviewCard.Create(task, check, isAdmin),
             IsMirror = task.BackupType == BackupTypes.Mirror,
             UsesArchive = task.BackupType != BackupTypes.Mirror && task.Archive.Format is ArchiveFormats.Zip or ArchiveFormats.SevenZip,
             ShortensPaths = task.Layout.ShortenIncompatiblePaths && task.BackupType != BackupTypes.Mirror && task.Archive.Format == ArchiveFormats.None,
@@ -70,9 +71,9 @@ internal sealed class PathCheckView : TableLayoutPanel
                 && task.Archive.Format == ArchiveFormats.None && task.Sources.Count > 0 && !task.Sources.Any(s => s.Kind == SourceKinds.Ssh)
                 && task.Destinations.Any(d => DestinationKinds.IsFileSystem(d.Kind)),
         };
-        Preview = TaskPreviewCard.Create(task, check, isAdmin);
-        Visible = model.HasPathCheck || Preview is not null;
-        _openPreview.Visible = _counts.Visible = Preview is not null;
+        Preview = model.Preview;
+        Visible = model.HasPathCheck || model.HasPreview;
+        _openPreview.Visible = _counts.Visible = model.HasPreview;
         _counts.Text = Preview?.Summary;
         _warnings.Visible = Preview?.HasWarning == true;
         _warnings.Text = Preview?.Warning;
