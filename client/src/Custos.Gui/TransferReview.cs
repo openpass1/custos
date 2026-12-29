@@ -10,7 +10,7 @@ namespace Custos.Gui;
 /// <summary>Local review of settings in a migration file. Never receives the decrypted section.</summary>
 internal static class TransferReview
 {
-    internal static string Summary(TaskDefinition task, TaskDefinition? here = null)
+    internal static string Summary(TaskDefinition task, ImportItem? importing = null)
     {
         var lines = new List<string>
         {
@@ -27,9 +27,13 @@ internal static class TransferReview
         {
             lines.Add(Messages.Format(Messages.DescAfter, Literal(Words.PowerAction(task.Events.After))));
         }
-        if (here is not null)
+        if (importing?.Here is { } here)
         {
             lines.Add(Strings.Format(Strings.TransferReplace, Literal(here.Name), here.Revision));
+        }
+        foreach (var (incoming, local) in importing?.LocalAccounts ?? [])
+        {
+            lines.Add(Strings.Format(Strings.TransferLocalAccount, Literal(incoming.DisplayName), Literal(local.DisplayName)));
         }
         return string.Join(Environment.NewLine, lines);
     }
@@ -75,12 +79,12 @@ internal static class TransferReview
                 Add(heading, item.Kind);
                 if (item.Command is not null || !string.IsNullOrEmpty(item.Args))
                 {
-                    Add(Strings.EventProgram, item.Command);
-                    Add(Strings.EventArguments, item.Args);
+                    lines.Add(Strings.EventProgram + " " + Literal(item.Command));
+                    lines.Add(Strings.EventArguments + " " + Literal(item.Args));
                 }
                 if (item.Service is not null)
                 {
-                    Add(Strings.EventService, item.Service);
+                    lines.Add(Strings.EventService + " " + Literal(item.Service));
                 }
             }
         }

@@ -2648,6 +2648,9 @@ static partial class Strings
     /// <summary>Replaces “{0}” on this computer (revision {1}).</summary>
     public static string TransferReplace => Get(nameof(TransferReplace));
 
+    /// <summary>The ID of “{0}” in the file belongs to “{1}” here. The local account will be used and can receive a missing...</summary>
+    public static string TransferLocalAccount => Get(nameof(TransferLocalAccount));
+
     /// <summary>Enabled in file: {0}</summary>
     public static string TransferState => Get(nameof(TransferState));
 

@@ -100,7 +100,8 @@ internal static class PortableExportCheck
         file.Tasks[0].Events.Post = [new TaskEvent { Command = "after-program" }];
         var here = snapshot.Tasks[0].Clone();
         here.Revision = 8;
-        var plan = new TaskImport(file, null, [here], [], snapshot.ConfigRevision);
+        var local = new Credential { Id = file.Credentials[0].Id, Kind = file.Credentials[0].Kind, User = "local-reader" };
+        var plan = new TaskImport(file, null, [here], [local], snapshot.ConfigRevision);
         var review = new TaskTransferDialog(snapshot, plan, allowAccounts: true);
         review.Show();
         Program.Pump();
@@ -109,6 +110,7 @@ internal static class PortableExportCheck
         string Preview() => string.Join("\n", review.Items.OfType<NoteItem>().Where(i => i.IsVisible).Select(i => i.Text));
         valid &= !confirm.IsDefault && !confirm.IsEnabled && review.KeepEnabled is { On: false } && review.Extra is { On: false }
             && Preview().Contains(Strings.Format(Strings.TransferReplace, here.Name, here.Revision), StringComparison.Ordinal)
+            && Preview().Contains(Strings.Format(Strings.TransferLocalAccount, file.Credentials[0].DisplayName, local.DisplayName), StringComparison.Ordinal)
             && Preview().Contains(@"Imported\u000Aname", StringComparison.Ordinal) && !Preview().Contains("private-argument", StringComparison.Ordinal);
         review.Details.On = true;
         Program.Pump();

@@ -912,9 +912,10 @@ TransferWarning	For trusted migration only. Even with a password, anyone with th
 TransferSettings	Show paths, commands and arguments	Показать пути, команды и аргументы
 TransferExtra	Include unused accounts ({0})	Добавить неиспользуемые учётные записи ({0})
 TransferReplace	Replaces “{0}” on this computer (revision {1}).	Заменит на этом компьютере «{0}» (ревизия {1}).
+TransferLocalAccount	The ID of “{0}” in the file belongs to “{1}” here. The local account will be used and can receive a missing password.	ID записи «{0}» из файла принадлежит местной записи «{1}». Задание будет использовать местную запись. Если у неё нет пароля, он может быть добавлен при импорте.
 TransferState	Enabled in file: {0}	Включено в файле: {0}
 TransferOmitted	Tasks requiring local setup left out: {0}.	Пропущено заданий, требующих местной настройки: {0}.
-ImportEnabled	Keep tasks enabled as in the file	Сохранить включённые задания активными
+ImportEnabled	Keep tasks enabled as in the file	Оставить задания включёнными, как в файле
 ImportDisabled	By default, tasks are imported disabled. If you keep them enabled, scheduled runs may start immediately.	По умолчанию задания добавляются отключёнными. Если оставить их включёнными, запуск по расписанию возможен сразу.
 ImportDoneDisabled	Tasks imported disabled. Check them before enabling or starting them manually.	Задания отключены. Проверьте их перед включением или ручным запуском.
 ImportTrust	I trust the source of this file	Я доверяю источнику этого файла
@@ -936,7 +937,7 @@ ExportSecretsNote	The export password protects only stored passwords, private ke
 ExportSave	Save…	Сохранить…
 ExportFilter	CUSTOS tasks (*.json)|*.json|All files|*.*	Задания CUSTOS (*.json)|*.json|Все файлы|*.*
 ExportNothingChosen	Tick at least one task.	Отметьте хотя бы одно задание.
-ExportDone	Tasks saved without stored secrets: {0}.\n\nFile: {1}	Сохранено заданий без сохранённых секретов: {0}.\n\nФайл: {1}
+ExportDone	Tasks saved without stored secrets: {0}.\n\nFile: {1}	В файл без раздела секретов записано заданий: {0}.\n\nФайл: {1}
 ExportDoneSecrets	Tasks saved with passwords and keys: {0}.\n\nFile: {1}\n\nKeep the export password: without it the passwords in the file cannot be read.	Сохранено заданий вместе с паролями и ключами: {0}.\n\nФайл: {1}\n\nСохраните пароль экспорта: без него пароли из файла не прочитать.
 ExportUnreadable	These passwords could not be read on this computer and are not in the file: {0}	Эти пароли не удалось прочитать на этом компьютере, в файл они не попали: {0}
 ExportCannotWrite	Cannot write the file: {0}	Не удалось записать файл: {0}

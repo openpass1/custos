@@ -322,6 +322,24 @@ public sealed class TaskExportTests : IDisposable
     }
 
     [Fact]
+    public void The_review_and_password_prompt_show_the_actual_local_login_when_the_id_matches()
+    {
+        var local = new Credential { Id = _share.Id, User = "local-user", Domain = "LOCAL" };
+        _new.Import([], [(local, null)], "local:b", Now, keepIds: true);
+        var plan = new TaskImport(Export(null, _docs), null, _new.GetTasks(), _new.GetCredentials());
+        var item = Assert.Single(plan.Items);
+        var collision = Assert.Single(item.LocalAccounts);
+        Assert.Equal(_share.DisplayName, collision.Incoming.DisplayName);
+        Assert.Equal(local.DisplayName, collision.Local.DisplayName);
+        var prompt = plan.AccountsToAsk(plan.Items).Single(c => c.Credential.Id == _share.Id);
+        Assert.Equal(local.DisplayName, prompt.Credential.DisplayName);
+        Assert.Contains(item.Remarks, remark => remark.Argument == local.DisplayName);
+        Import(_new, plan.Build(plan.Items, new Dictionary<string, string> { [local.Id] = SharePassword }, Empty));
+        Assert.Equal(local.DisplayName, _new.GetCredential(local.Id)?.DisplayName);
+        Assert.Equal(SharePassword, _new.GetPassword(local.Id));
+    }
+
+    [Fact]
     public void A_similar_account_here_can_be_used_instead_of_typing_a_password()
     {
         var here = _new.SaveCredential(new Credential { User = "BACKUP-USER", Domain = "example" }, "stored-pw");

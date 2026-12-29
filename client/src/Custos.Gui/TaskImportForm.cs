@@ -366,13 +366,13 @@ internal sealed class TaskImportForm : Form
                 TaskDescriber.ScheduleWithCatchUp(task.Schedule),
                 task.Enabled ? Strings.Yes : Strings.No,
                 item.Here is null ? "—" : Strings.ImportHereReplaced,
-                item.Remarks.Count == 0 ? "—" : Ui.Number(item.Remarks.Count),
+                item.Remarks.Count + item.LocalAccounts.Count == 0 ? "—" : Ui.Number(item.Remarks.Count + item.LocalAccounts.Count),
             ])
             {
                 Tag = item,
 
-                // A task that is here already is replaced only when the person ticks it.
-                Checked = previous.TryGetValue(task.Id, out bool ticked) ? ticked : item.Here is null,
+                // A task or account id collision needs an explicit choice.
+                Checked = previous.TryGetValue(task.Id, out bool ticked) ? ticked : item.Here is null && item.LocalAccounts.Count == 0,
             });
         }
 
@@ -402,13 +402,13 @@ internal sealed class TaskImportForm : Form
             return;
         }
 
-        var lines = new List<string> { TransferReview.Summary(item.Task, item.Here) };
+        var lines = new List<string> { TransferReview.Summary(item.Task, item) };
         if (_details.Checked && _snapshot is not null && _exported is not null)
         {
             lines.Add(TransferReview.Settings(item.Task, _snapshot.Credentials.Concat(_exported.Credentials)));
         }
         lines.Add(string.Empty);
-        lines.AddRange(item.Remarks.Count == 0
+        lines.AddRange(item.Remarks.Count == 0 && item.LocalAccounts.Count == 0
             ? [Strings.ImportNoRemarks]
             : item.Remarks.Select(r => "• " + Describe(r)));
         _remarks.Text = string.Join(Environment.NewLine, lines);
@@ -548,10 +548,11 @@ internal sealed class TaskImportForm : Form
         public AccountRow(ImportAccount account)
         {
             Account = account;
-            _name = new Label { Text = account.Credential.DisplayName, AutoSize = true, Anchor = AnchorStyles.Left, Margin = new Padding(0, 6, 12, 6) };
+            _name = new Label { Text = TransferReview.Literal(account.Credential.DisplayName), UseMnemonic = false, AutoSize = true, Anchor = AnchorStyles.Left, Margin = new Padding(0, 6, 12, 6) };
             _tasks = new Label
             {
-                Text = Strings.Format(Strings.ImportAccountTasks, string.Join(", ", account.TaskNames)),
+                Text = Strings.Format(Strings.ImportAccountTasks, string.Join(", ", account.TaskNames.Select(TransferReview.Literal))),
+                UseMnemonic = false,
                 AutoSize = true,
                 Anchor = AnchorStyles.Left,
                 ForeColor = SystemColors.GrayText,

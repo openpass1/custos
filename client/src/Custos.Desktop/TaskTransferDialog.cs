@@ -28,7 +28,7 @@ internal sealed class TaskTransferDialog : FormDialog
         Items.Add(new NoteItem(Strings.TransferWarning, Tone.Warning));
         var selected = snapshot.Tasks.Where(t => selection.TaskIds.Contains(t.Id)).ToList();
         Items.Add(new LabelItem(Strings.Format(Strings.ExportChosen, selected.Count, snapshot.Tasks.Count), strong: true));
-        ShowTasks(selected.Select(t => (t, (TaskDefinition?)null)), snapshot.Credentials);
+        ShowTasks(selected.Select(t => (t, (ImportItem?)null)), snapshot.Credentials);
         // Only a fully portable list can offer a whole-machine migration.
         if (selected.Count == snapshot.Tasks.Count)
         {
@@ -49,7 +49,7 @@ internal sealed class TaskTransferDialog : FormDialog
         Items.Add(new NoteItem(Strings.TransferWarning, Tone.Warning));
         Items.Add(new NoteItem(Strings.ImportFileNote));
         Items.Add(new LabelItem(Strings.Format(Strings.ImportFileFound, plan.Items.Count), strong: true));
-        ShowTasks(plan.Items.Select(i => (i.Task, i.Here)), snapshot.Credentials.Concat(plan.File.Credentials));
+        ShowTasks(plan.Items.Select(i => (i.Task, i)), snapshot.Credentials.Concat(plan.File.Credentials));
         if (allowAccounts)
         {
             Extra = OfferExtra(plan.SpareAccounts);
@@ -72,17 +72,18 @@ internal sealed class TaskTransferDialog : FormDialog
         Items.Add(Trust);
         CheckConsent();
 
-        void CheckConsent() => AllowOk = Trust.On && Replace?.On != false;
+        void CheckConsent() => AllowOk = Trust?.On == true && Replace?.On != false;
     }
 
     protected override Task<bool> OkAsync() => Task.FromResult(AllowOk);
 
-    private void ShowTasks(IEnumerable<(TaskDefinition Task, TaskDefinition? Here)> tasks, IEnumerable<Credential> accounts)
+    private void ShowTasks(IEnumerable<(TaskDefinition Task, ImportItem? Import)> tasks, IEnumerable<Credential> accounts)
     {
         Items.Add(Details);
-        foreach (var (task, here) in tasks)
+        foreach (var (task, importing) in tasks)
         {
-            Items.Add(new NoteItem(TransferReview.Summary(task, here), here is null ? Tone.Plain : Tone.Caution));
+            bool caution = importing?.Here is not null || importing?.LocalAccounts.Count > 0;
+            Items.Add(new NoteItem(TransferReview.Summary(task, importing), caution ? Tone.Caution : Tone.Plain));
             var settings = new NoteItem(string.Empty) { IsVisible = false };
             Items.Add(settings);
             Details.OnChange += () => settings.Show(Details.On ? TransferReview.Settings(task, accounts) : null);

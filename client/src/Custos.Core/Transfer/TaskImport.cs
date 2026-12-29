@@ -42,6 +42,9 @@ public sealed class ImportItem
     public TaskDefinition? Here { get; init; }
 
     public required List<ImportRemark> Remarks { get; init; }
+
+    /// <summary>On an id match the account on this computer wins, even when its login differs.</summary>
+    public List<(Credential Incoming, Credential Local)> LocalAccounts { get; init; } = [];
 }
 
 /// <summary>An account whose password the person is asked for: it is neither on this computer nor in the file.</summary>
@@ -114,7 +117,18 @@ public sealed class TaskImport
                 remarks.Add(new ImportRemark(ImportRemarkCodes.Replaces, here.Name));
             }
 
-            var lacking = TaskExport.UsedCredentialIds([task]).Where(Lacks).ToList();
+            var usedAccounts = TaskExport.UsedCredentialIds([task]);
+            var localAccounts = new List<(Credential Incoming, Credential Local)>();
+            foreach (string id in usedAccounts)
+            {
+                if (_fileAccounts.TryGetValue(id, out var incoming) && _here.TryGetValue(id, out var local)
+                    && (incoming.Kind != local.Kind || incoming.User != local.User || incoming.Domain != local.Domain))
+                {
+                    localAccounts.Add((incoming, local));
+                }
+            }
+
+            var lacking = usedAccounts.Where(Lacks).ToList();
             if (SecretsLocked && lacking.Count > 0)
             {
                 // Not "not in the file": it most likely is, the file is just not opened.
@@ -122,10 +136,10 @@ public sealed class TaskImport
             }
             else
             {
-                remarks.AddRange(lacking.Select(id => Missing(_fileAccounts[id])));
+                remarks.AddRange(lacking.Select(id => Missing(_here.GetValueOrDefault(id) ?? _fileAccounts[id])));
             }
 
-            return new ImportItem { Task = task, Here = here, Remarks = remarks };
+            return new ImportItem { Task = task, Here = here, Remarks = remarks, LocalAccounts = localAccounts };
         })];
     }
 
@@ -152,8 +166,10 @@ public sealed class TaskImport
         ArgumentNullException.ThrowIfNull(chosen);
         var tasks = chosen.Select(i => i.Task).ToList();
         var result = new List<ImportAccount>();
-        foreach (var account in File.Credentials.Where(c => Lacks(c.Id) && !CredentialKinds.IsMadeHere(c.Kind)))
+        foreach (var incoming in File.Credentials.Where(c => Lacks(c.Id) && !CredentialKinds.IsMadeHere(c.Kind)))
         {
+            // Show the actual recipient of a typed password. The service keeps the local login by id.
+            var account = _here.GetValueOrDefault(incoming.Id) ?? incoming;
             var users = tasks.Where(t => TaskExport.UsedCredentialIds([t]).Contains(account.Id)).Select(t => t.Name).ToList();
             if (users.Count == 0)
             {

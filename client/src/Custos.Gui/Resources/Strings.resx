@@ -2716,6 +2716,9 @@ Save the destination as it is all the same?</value>
   <data name="TransferReplace" xml:space="preserve">
     <value>Replaces “{0}” on this computer (revision {1}).</value>
   </data>
+  <data name="TransferLocalAccount" xml:space="preserve">
+    <value>The ID of “{0}” in the file belongs to “{1}” here. The local account will be used and can receive a missing password.</value>
+  </data>
   <data name="TransferState" xml:space="preserve">
     <value>Enabled in file: {0}</value>
   </data>

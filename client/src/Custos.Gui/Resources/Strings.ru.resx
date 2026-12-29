@@ -2716,6 +2716,9 @@ for f in /etc/ssh/ssh_host_*_key.pub; do ssh-keygen -lf "$f"; done
   <data name="TransferReplace" xml:space="preserve">
     <value>Заменит на этом компьютере «{0}» (ревизия {1}).</value>
   </data>
+  <data name="TransferLocalAccount" xml:space="preserve">
+    <value>ID записи «{0}» из файла принадлежит местной записи «{1}». Задание будет использовать местную запись. Если у неё нет пароля, он может быть добавлен при импорте.</value>
+  </data>
   <data name="TransferState" xml:space="preserve">
     <value>Включено в файле: {0}</value>
   </data>
@@ -2723,7 +2726,7 @@ for f in /etc/ssh/ssh_host_*_key.pub; do ssh-keygen -lf "$f"; done
     <value>Пропущено заданий, требующих местной настройки: {0}.</value>
   </data>
   <data name="ImportEnabled" xml:space="preserve">
-    <value>Сохранить включённые задания активными</value>
+    <value>Оставить задания включёнными, как в файле</value>
   </data>
   <data name="ImportDisabled" xml:space="preserve">
     <value>По умолчанию задания добавляются отключёнными. Если оставить их включёнными, запуск по расписанию возможен сразу.</value>
@@ -2789,7 +2792,7 @@ for f in /etc/ssh/ssh_host_*_key.pub; do ssh-keygen -lf "$f"; done
     <value>Отметьте хотя бы одно задание.</value>
   </data>
   <data name="ExportDone" xml:space="preserve">
-    <value>Сохранено заданий без сохранённых секретов: {0}.
+    <value>В файл без раздела секретов записано заданий: {0}.
 
 Файл: {1}</value>
   </data>
