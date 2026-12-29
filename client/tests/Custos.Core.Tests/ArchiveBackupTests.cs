@@ -142,13 +142,15 @@ public sealed class ArchiveBackupTests : IDisposable
     }
 
     [Theory]
+    [InlineData(ArchiveFormats.None, "duplicate")]
+    [InlineData(ArchiveFormats.None, "folder")]
     [InlineData(ArchiveFormats.Zip, "duplicate")]
     [InlineData(ArchiveFormats.SevenZip, "duplicate")]
     [InlineData(ArchiveFormats.Zip, "folder")]
     [InlineData(ArchiveFormats.SevenZip, "folder")]
     [InlineData(ArchiveFormats.Zip, "manifest")]
     [InlineData(ArchiveFormats.SevenZip, "manifest")]
-    public void Flattened_archive_members_cannot_hide_a_file_or_the_manifest(string format, string conflict)
+    public void Flattened_sources_cannot_hide_a_file_or_the_archive_manifest(string format, string conflict)
     {
         SevenZipCheck.SkipUnlessAvailable(format);
         string destination = _temp.Combine("Backup");
@@ -170,7 +172,7 @@ public sealed class ArchiveBackupTests : IDisposable
         Assert.Equal(Messages.Format(Messages.CopyPathCollision, conflict == "manifest" ? path : "a.txt"), result.ErrorMessage);
         Assert.Equal("good", _store.GetBackupState(task.Id).LastRunId);
         Assert.Equal("good", Assert.Single(SetCatalog.Scan(destination, task.Id, Access())).Header.RunId);
-        Assert.Single(Directory.GetFiles(destination));
+        Assert.Single(Directory.GetFileSystemEntries(destination));
     }
 
     [Theory]
@@ -347,6 +349,134 @@ public sealed class ArchiveBackupTests : IDisposable
         Assert.Equal(RunStatuses.Success, restored.Status);
         Assert.Equal("report", File.ReadAllText(Path.Combine(target, "zdata", "report.txt")));
         Assert.Equal("two", File.ReadAllText(Path.Combine(target, "zdata", "second.txt")));
+    }
+
+    [Fact]
+    public void An_older_SevenZip_version_can_be_rescued_but_cannot_overwrite_a_live_file()
+    {
+        SevenZipCheck.SkipUnlessAvailable(ArchiveFormats.SevenZip);
+        string destination = _temp.Combine("Backup");
+        var task = NewTask(ArchiveFormats.SevenZip, BackupTypes.Incremental, destination);
+        task.Sources = [new TaskSource { Path = _temp.Combine("zdata") }];
+        _temp.WriteFile("zdata/report.txt", "first", Modified);
+        Assert.Equal(RunStatuses.Success, Run(task, Start, "full").Status);
+        _temp.WriteFile("zdata/report.txt", "second", Modified.AddHours(1));
+        Assert.Equal(RunStatuses.Success, Run(task, Start.AddDays(1), "increment").Status);
+        var increment = SetCatalog.Scan(destination, task.Id, Access()).Single(s => s.Header.RunId == "increment");
+        var payloads = Unpack(increment, Access());
+        Assert.True(payloads.Remove(@"zdata\report.txt"));
+        SevenZipCheck.RewriteTextArchive(_platform.Archives, increment.Location, payloads);
+        var sets = SetCatalog.Scan(destination, task.Id, Access());
+        var selected = sets.Single(s => s.Header.RunId == "increment");
+        Assert.True(SetCatalog.IsIncomplete(selected.Header));
+        string target = _temp.Combine("Recovered");
+        var request = new RestoreRequest
+        {
+            Sets = sets, Set = selected, TargetFolder = target, Access = Access(), Existing = RestoreExisting.Overwrite,
+        };
+        var rescued = new RestoreEngine(_log).Run(request, TestContext.Current.CancellationToken);
+        Assert.Equal(RunStatuses.Warning, rescued.Status);
+        Assert.True(rescued.SourceIncomplete);
+        string local = Path.Combine(target, "zdata", "report.txt");
+        Assert.Equal("first", File.ReadAllText(local));
+        File.WriteAllText(local, "local");
+        var repeated = new RestoreEngine(_log).Run(request, TestContext.Current.CancellationToken);
+        Assert.Equal(RunStatuses.Warning, repeated.Status);
+        Assert.Equal(1, repeated.FilesSkipped);
+        Assert.Equal("local", File.ReadAllText(local));
+    }
+
+    [Theory]
+    [InlineData(ArchiveFormats.Zip, false)]
+    [InlineData(ArchiveFormats.SevenZip, false)]
+    [InlineData(ArchiveFormats.Zip, true)]
+    [InlineData(ArchiveFormats.SevenZip, true)]
+    public void Two_reads_of_the_same_source_cannot_publish_conflicting_archive_entries(string format, bool missing)
+    {
+        SevenZipCheck.SkipUnlessAvailable(format);
+        string destination = _temp.Combine("Backup");
+        string source = _temp.WriteFile("apple/report.txt", "first", Modified);
+        var task = NewTask(format, BackupTypes.Full, destination);
+        task.Sources = [new TaskSource { Path = _temp.Combine("apple") }, new TaskSource { Kind = SourceKinds.File, Path = source }];
+        Assert.Equal(RunStatuses.Success, Run(task, Start, "good").Status);
+        int reads = 0;
+        _platform.ArchivesOverride = new NameSortingArchives(_platform.Archives)
+        {
+            BeforeOpen = item =>
+            {
+                if (item.Path.EndsWith("report.txt", StringComparison.Ordinal) && ++reads == 2)
+                {
+                    if (missing)
+                    {
+                        File.Delete(source);
+                    }
+                    else
+                    {
+                        _temp.WriteFile("apple/report.txt", "other", Modified);
+                    }
+                }
+            },
+        };
+        var failed = Run(task, Start.AddDays(1), "changed");
+        Assert.Equal(2, reads);
+        Assert.Equal(RunStatuses.Error, failed.Status);
+        Assert.Equal("good", Assert.Single(SetCatalog.Scan(destination, task.Id, Access())).Header.RunId);
+        Assert.Single(Directory.GetFiles(destination));
+    }
+
+    [Theory]
+    [InlineData(ArchiveFormats.Zip, true)]
+    [InlineData(ArchiveFormats.Zip, false)]
+    [InlineData(ArchiveFormats.SevenZip, true)]
+    [InlineData(ArchiveFormats.SevenZip, false)]
+    public void A_legacy_archive_with_duplicate_entries_fails_stored_verification(string format, bool duplicatePayload)
+    {
+        SevenZipCheck.SkipUnlessAvailable(format);
+        string destination = _temp.Combine("Backup");
+        var task = NewTask(format, BackupTypes.Full, destination);
+        _temp.WriteFile("zdata/report.txt", "first", Modified);
+        task.Sources = [new TaskSource { Path = _temp.Combine("zdata") }];
+        Assert.Equal(RunStatuses.Success, Run(task, Start, "old").Status);
+        var original = Assert.Single(SetCatalog.Scan(destination, task.Id, Access()));
+        var (header, listing) = SetCatalog.ReadManifest(original, Access());
+        var file = Assert.Single(listing);
+        if (!duplicatePayload)
+        {
+            listing.Add(file);
+        }
+        using var manifest = new MemoryStream();
+        SetManifest.Write(manifest, header, listing);
+        var payload = new ArchiveItem { Path = file.Path, Size = 5, Open = () => new MemoryStream("first"u8.ToArray()) };
+        var items = new List<ArchiveItem>
+        {
+            new() { Path = SetManifest.FileName, Size = manifest.Length, Separate = true, Open = () => new MemoryStream(manifest.ToArray()) },
+            payload,
+        };
+        if (duplicatePayload)
+        {
+            items.Add(payload);
+        }
+        using (var stream = File.Create(original.Location))
+        {
+            _platform.Archives.CreateWriter(format).Write(items, stream, new ArchiveWriteOptions { Level = 0 }, TestContext.Current.CancellationToken);
+        }
+        if (duplicatePayload)
+        {
+            var sets = SetCatalog.Scan(destination, task.Id, Access());
+            var set = Assert.Single(sets);
+            Assert.True(SetCatalog.IsIncomplete(set.Header));
+            string local = _temp.WriteFile("Recovered/zdata/report.txt", "keep", Modified);
+            var result = new RestoreEngine(_log).Run(new RestoreRequest
+            {
+                Sets = sets, Set = set, TargetFolder = _temp.Combine("Recovered"), Access = Access(), Existing = RestoreExisting.Overwrite,
+            }, TestContext.Current.CancellationToken);
+            Assert.Equal(RunStatuses.Error, result.Status);
+            Assert.Equal("keep", File.ReadAllText(local));
+        }
+        task.Verify.StoredEveryDays = 1;
+        var next = Run(task, Start.AddDays(1), "new");
+        Assert.Equal(RunStatuses.Error, next.Status);
+        Assert.Contains(next.Verify.Checks, item => item.RunId == "old" && !item.Ok);
     }
 
     [Theory]

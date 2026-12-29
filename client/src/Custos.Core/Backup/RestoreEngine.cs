@@ -247,7 +247,7 @@ public sealed partial class RestoreEngine(IRunLog log, Action<RestoreProgress>? 
                 work[holder] = list = [];
             }
 
-            list.Add(new Planned(file, destination) { CheckedRoot = mapped ? root : null });
+            list.Add(new Planned(file, destination) { CheckedRoot = mapped ? root : null, Earlier = earlier });
         }
 
         var dumps = PlanDumps(request, result);
@@ -542,7 +542,7 @@ public sealed partial class RestoreEngine(IRunLog log, Action<RestoreProgress>? 
         try
         {
             skip = request.WriteSession.Run(() => File.Exists(planned.Destination)
-                && KeepExisting(request.Existing, planned.Destination, planned.File.ModifiedUtc));
+                && KeepExisting(planned.Earlier ? RestoreExisting.Skip : request.Existing, planned.Destination, planned.File.ModifiedUtc));
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
@@ -638,12 +638,19 @@ public sealed partial class RestoreEngine(IRunLog log, Action<RestoreProgress>? 
         using var reader = request.Access.Open(set);
         var byPath = reader.Entries.Where(e => !e.IsFolder)
             .GroupBy(e => Key(e.Path), PathNames.Comparer)
-            .ToDictionary(g => g.Key, g => g.Last(), PathNames.Comparer);
+            .ToDictionary(g => g.Key, g => g.Count() == 1 ? g.First() : null, PathNames.Comparer);
         var wanted = new Dictionary<int, Planned>();
         foreach (var planned in todo)
         {
             if (byPath.TryGetValue(Key(planned.File.Path), out var entry))
             {
+                if (entry is null)
+                {
+                    _progress.FilesDone++;
+                    result.SourceIncomplete = true;
+                    Failed(result, Messages.Format(Messages.CopyPathCollision, planned.File.Path));
+                    continue;
+                }
                 wanted[entry.Index] = planned;
             }
             else if (planned.Database is { } database)
@@ -756,7 +763,7 @@ public sealed partial class RestoreEngine(IRunLog log, Action<RestoreProgress>? 
             {
                 throw new IOException(Messages.SnapshotSqliteSidecar);
             }
-            return PublishTemporary(request.Existing, output.Temp, destination, planned.File.ModifiedUtc);
+            return PublishTemporary(planned.Earlier ? RestoreExisting.Skip : request.Existing, output.Temp, destination, planned.File.ModifiedUtc);
         });
         if (!published)
         {
@@ -993,6 +1000,9 @@ public sealed partial class RestoreEngine(IRunLog log, Action<RestoreProgress>? 
 
     private sealed record Planned(ManifestFile File, string Destination)
     {
+        /// <summary>An older fallback is useful in an empty location, but was not the selected version.</summary>
+        public bool Earlier { get; init; }
+
         /// <summary>Set for the dump of a database.</summary>
         public ManifestDatabase? Database { get; init; }
 

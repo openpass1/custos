@@ -272,7 +272,7 @@ public sealed class FilePathMap
             : !checkDisk || _exists?.Invoke(physical) != true;
     }
 
-    private static bool Reserved(string relative)
+    internal static bool Reserved(string relative)
     {
         int slash = relative.IndexOfAny([Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar]);
         string first = slash == -1 ? relative : relative[..slash];

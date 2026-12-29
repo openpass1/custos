@@ -201,6 +201,17 @@ public sealed partial class BackupEngine
             }
             databases = manifest.Header.Databases;
             files = manifest.Files;
+            if (set.Storage == SetStorage.Archive)
+            {
+                // A legacy manifest can claim a path twice even if the directory contains
+                // only one physical member. Verification must report an error for that set.
+                var names = new HashSet<string>(PathNames.Comparer);
+                if (databases.Any(d => d.File is not null && !names.Add(ArchivePaths.ToWindows(d.File)))
+                    || !RestoreEngine.IsRemote(set.Header) && files.Any(f => !names.Add(ArchivePaths.ToWindows(f.Path))))
+                {
+                    return Messages.CopyIncomplete;
+                }
+            }
             snapshot = SnapshotReplay.ForStored(set.Header, manifest.Header, files);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException or ArchiveException)
@@ -476,7 +487,7 @@ public sealed partial class BackupEngine
                 problem = Messages.Format(Messages.VerifyFileProblem, missing, Messages.VerifyFileMissing);
             }
 
-            if (problem is null && (inTar is { Count: > 0 } || snapshot is not null) && !tarSeen)
+            if (problem is null && (inTar is not null || snapshot is not null) && !tarSeen)
             {
                 problem = Messages.Format(Messages.VerifyFileProblem, RemoteTarName, Messages.VerifyFileMissing);
             }

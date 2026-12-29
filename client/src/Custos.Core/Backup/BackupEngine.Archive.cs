@@ -191,6 +191,15 @@ public sealed partial class BackupEngine
         // A lost snapshot invalidates this run before the first volume becomes visible.
         CheckSnapshots(run);
         CheckWorkspaceDumps(run);
+        if (run.ChangedArchiveSource is { } changed)
+        {
+            throw new BackupException(Messages.Format(Messages.VerifyFileProblem, changed, Messages.VerifyContentDiffers));
+        }
+        // A failed alias must not borrow the recorded success of another path.
+        if (run.Failed.Overlaps(run.Copied.Keys) || run.Vanished.Overlaps(run.Copied.Keys))
+        {
+            throw new BackupException(Messages.CopyIncomplete);
+        }
         if (sevenZip)
         {
             CheckSevenZipInputs(run, run.Header);
@@ -661,13 +670,15 @@ public sealed partial class BackupEngine
 
     private void SourceDone(RunContext run, ScannedFile file, string hash, long bytes)
     {
-        if (run.Task.Archive.Format == ArchiveFormats.SevenZip && bytes != file.Size)
-        {
-            SourceFailed(run, file, Messages.VerifyContentDiffers);
-            return;
-        }
         lock (_sync)
         {
+            // Both names of an overlapping input share one digest. If their reads differ,
+            // no such digest can verify both. Stop outside the native writer callback.
+            if (run.Task.Archive.Format == ArchiveFormats.SevenZip && bytes != file.Size
+                || run.Copied.TryGetValue(file.OriginalPath, out var previous) && previous != hash)
+            {
+                run.ChangedArchiveSource ??= file.OriginalPath;
+            }
             RememberCopied(run, file, hash);
             run.ArchivedFiles++;
             run.Result.FilesProcessed++;

@@ -371,17 +371,23 @@ public static partial class SetCatalog
     // payload, and a remote server stores a whole tree inside a single tar.
     private static void NoteMissingArchiveData(string? format, SetManifestHeader header, IArchiveReader reader)
     {
-        if (format != ArchiveFormats.SevenZip)
-        {
-            return;
-        }
         var dumps = header.Databases.Where(d => !string.IsNullOrEmpty(d.File))
             .Select(d => ArchivePaths.ToWindows(d.File!)).ToHashSet(PathNames.Comparer);
+        var members = new HashSet<string>(PathNames.Comparer);
         long files = header.SetFileCount;
         long bytes = header.SetBytes;
         foreach (var entry in reader.Entries)
         {
-            if (entry.IsFolder || IsManifest(entry.Path))
+            if (entry.IsFolder)
+            {
+                continue;
+            }
+            if (!members.Add(entry.Path))
+            {
+                header.HasMissingSourceData = true;
+                return;
+            }
+            if (IsManifest(entry.Path))
             {
                 continue;
             }
@@ -395,7 +401,10 @@ public static partial class SetCatalog
                 bytes -= entry.Size;
             }
         }
-        if (dumps.Count != 0 || !RestoreEngine.IsRemote(header) && (files > 0 || bytes > 0))
+        bool missing = RestoreEngine.IsRemote(header)
+            ? !members.Contains(BackupEngine.RemoteTarName)
+            : format == ArchiveFormats.SevenZip && (files > 0 || bytes > 0);
+        if (dumps.Count != 0 || missing)
         {
             header.HasMissingSourceData = true;
         }

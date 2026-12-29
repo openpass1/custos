@@ -2203,6 +2203,9 @@ public sealed partial class BackupEngine
         /// <summary>Completed local archive entries, counting each stored path even for overlapping sources.</summary>
         public int ArchivedFiles { get; set; }
 
+        /// <summary>A size or digest changed while the archive writer was reading the source.</summary>
+        public string? ChangedArchiveSource { get; set; }
+
         /// <summary>Size of the archive (all volumes).</summary>
         public long ArchiveBytes { get; set; }
 

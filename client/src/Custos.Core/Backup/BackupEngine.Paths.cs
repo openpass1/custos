@@ -221,7 +221,7 @@ public sealed partial class BackupEngine
     private static void ValidateStoredPaths(RunContext run)
     {
         bool archive = IsArchive(run.Task);
-        if (!archive && !(HasDatabases(run.Task) && SeparateSets(run.Task)))
+        if (!archive && (!SeparateSets(run.Task) || run.Sources.Count < 2 && !HasDatabases(run.Task)))
         {
             return;
         }
@@ -300,8 +300,22 @@ public sealed partial class BackupEngine
 
     private void PlanOutputPaths(RunContext run, Target target)
     {
-        if (run.BackupType == BackupTypes.Mirror || target.PathLimits is not { } limits)
+        if (run.BackupType == BackupTypes.Mirror)
         {
+            return;
+        }
+        if (target.PathLimits is not { } limits)
+        {
+            // Unmapped stores publish the manifest and the interrupted-write marker by
+            // their literal names. Do not let either replace a user's file on that target.
+            foreach (var (relative, _) in LogicalEntries(run))
+            {
+                run.Cancellation.ThrowIfCancellationRequested();
+                if (FilePathMap.Reserved(relative))
+                {
+                    throw new IOException(Messages.Format(Messages.CopyPathCollision, relative));
+                }
+            }
             return;
         }
         var task = run.Task;

@@ -112,6 +112,32 @@ public sealed class RemoteBackupTests : IDisposable
     }
 
     [Fact]
+    public void An_old_SevenZip_without_its_required_tar_is_incomplete_even_without_file_digests()
+    {
+        SevenZipCheck.SkipUnlessAvailable(ArchiveFormats.SevenZip);
+        _server.Databases.Clear();
+        var task = Task(ArchiveFormats.SevenZip);
+        Assert.Equal(RunStatuses.Success, Run(task, Start).Status);
+        var original = Assert.Single(Sets(task));
+        string text;
+        using (var reader = new ArchiveAccess(_platform.Archives, null).Open(original))
+        using (var manifest = SetCatalog.ExtractManifest(reader))
+        {
+            Assert.NotNull(manifest);
+            text = Encoding.UTF8.GetString(manifest.ToArray());
+        }
+        SevenZipCheck.RewriteTextArchive(_platform.Archives, original.Location,
+            new Dictionary<string, string> { [SetManifest.FileName] = text });
+        Assert.True(SetCatalog.IsIncomplete(Assert.Single(Sets(task)).Header));
+        _server.Now += 3600;
+        _server.AddFile("/var/www/site/index.php", "v2");
+        task.Verify.StoredEveryDays = 1;
+        var next = Run(task, Start.AddDays(1));
+        Assert.Equal(BackupTypes.Full, next.BackupType);
+        Assert.Contains(next.Verify.Checks, item => item.RunId == original.Header.RunId && !item.Ok);
+    }
+
+    [Fact]
     public void A_differential_copy_takes_what_changed_since_the_full_one()
     {
         var task = Task(ArchiveFormats.Zip);

@@ -665,6 +665,26 @@ public sealed class DatabaseDumpTests : IDisposable
     }
 
     [Fact]
+    public void An_unmapped_store_cannot_replace_user_data_with_internal_set_files()
+    {
+        // A store without local path mapping, like a server or object store.
+        _platform.WrapStore = store => new GuardedStore(store);
+        var task = NewTask(ArchiveFormats.None);
+        task.Layout.KeepTopDir = false;
+        Assert.Equal(RunStatuses.Success, Run(task, Start).Status);
+        string? previous = _store.GetBackupState(task.Id).LastRunId;
+        foreach (string name in new[] { SetManifest.FileName, UnfinishedMarker.FileName })
+        {
+            var path = _temp.WriteFile("Data/" + name, "user file", Modified);
+            var failed = Run(task, Start.AddDays(1));
+            Assert.Equal(RunStatuses.Error, failed.Status);
+            Assert.Equal(previous, Assert.Single(SetCatalog.Scan(_backup, task.Id, Access())).Header.RunId);
+            Assert.Equal("user file", File.ReadAllText(path));
+            File.Delete(path);
+        }
+    }
+
+    [Fact]
     public void A_source_folder_named_db_moves_aside()
     {
         _temp.WriteFile("Other/db/x.txt", "x", Modified);
