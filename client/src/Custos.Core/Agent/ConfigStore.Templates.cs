@@ -1,3 +1,4 @@
+using System.Security.Cryptography;
 using System.Text.Json;
 using Custos.Core.Backup;
 using Custos.Core.Json;
@@ -79,9 +80,11 @@ public sealed partial class ConfigStore
             copy.UpdatedBy = updatedBy;
             var link = new TemplateTaskLink(template.Definition.Id, template.Publisher, template.Digest,
                 template.Definition.Revision, copy.Id, copy.Revision);
+            var history = new TemplateHistoryEntry(TemplateHistoryFormat, link, link.Revision, copy.Revision,
+                template.CopyPackage(), InitialSlotIds(template.Definition, copy), null, null, null);
 
             // Write both lists through the same file replacement. A failed write must not reserve the ID.
-            WriteTasks([.. _tasks.Tasks, copy], [.. _tasks.TemplateLinks ?? [], link]);
+            WriteTasks([.. _tasks.Tasks, copy], [.. _tasks.TemplateLinks ?? [], link], WithTemplateHistory(history));
             return new TaskChange(copy.Clone(), null);
         }
     }
@@ -98,11 +101,12 @@ public sealed partial class ConfigStore
             {
                 throw new TemplateException("publisher_changed");
             }
-            // An update needs a separate review of the installed revision and any subsequent local edits.
+            // Updates have a separate review of the installed revision and any subsequent local edits.
             throw new ConfigException(Messages.Format(Messages.ConfigTaskExists, Find(installed.TaskId)?.Name ?? "?")) { IsConflict = true };
         }
 
-        if (!Guid.TryParseExact(task.Id, "D", out var id) || id == Guid.Empty || id == definition.Id
+        if (_tasks.TemplateHistory?.ContainsKey(definition.Id.ToString()) == true
+            || !Guid.TryParseExact(task.Id, "D", out var id) || id == Guid.Empty || id == definition.Id
             || task is not { Enabled: false, Revision: 0, ImportStamp: 0, UpdatedAt: null, UpdatedBy: null, ProfileSid: null, ExtensionData: null }
             || IsProtected(task) || task.BackupType != BackupTypes.Full || task.Archive is not { Encrypt: false, PasswordCredentialId: null }
             || task.Retention is not { Mode: RetentionModes.None } || task.Verify is not { EveryRuns: 1 }
@@ -119,11 +123,16 @@ public sealed partial class ConfigStore
             throw new ConfigException(Messages.Format(Messages.ConfigTaskExists, existing.Name)) { IsConflict = true };
         }
 
+        return ValidateTemplateTask(task, null);
+    }
+
+    private TaskDefinition ValidateTemplateTask(TaskDefinition task, int? baseRevision)
+    {
         // Disabled drafts normally skip schedule and provider compatibility checks. Validate a detached
         // copy as enabled, then reject legacy repairs that would change the reviewed plan.
         var candidate = task.Clone();
         candidate.Enabled = true;
-        var copy = PrepareTask(candidate, null, TaskAuthority.Ordinary).Copy;
+        var copy = PrepareTask(candidate, baseRevision, TaskAuthority.Ordinary).Copy;
         copy.Enabled = false;
         var type = ConfigJsonContext.Default.TaskDefinition;
         if (JsonSerializer.Serialize(copy, type) != JsonSerializer.Serialize(task, type))
@@ -146,7 +155,41 @@ public sealed partial class ConfigStore
         {
             throw new ConfigException(Messages.TransferAccountKind) { IsConflict = true };
         }
+        CheckTemplateArchive(copy.Archive);
         return copy;
+    }
+
+    // A user may have enabled local encryption since installation. Keep that setting and confirm
+    // that the account is usable without copying the password into a review, string or history entry.
+    private void CheckTemplateArchive(ArchiveOptions archive)
+    {
+        if (archive.PasswordCredentialId is { } id && (ProtectedCredential(id)
+            || FindCredential(id)?.Credential.Kind != CredentialKinds.ArchivePassword))
+        {
+            throw new ConfigException(Messages.ArchivePasswordNotSet);
+        }
+        if (!archive.Encrypt)
+        {
+            return;
+        }
+        if (archive.Format == ArchiveFormats.None || archive.PasswordCredentialId is not { } password
+            || FindCredential(password)?.SecretDpapi is not { } secret)
+        {
+            throw new ConfigException(Messages.ArchivePasswordNotSet);
+        }
+        try
+        {
+            byte[] plain = _protector.Unprotect(Convert.FromBase64String(secret));
+            CryptographicOperations.ZeroMemory(plain);
+            if (plain.Length == 0)
+            {
+                throw new ConfigException(Messages.ArchivePasswordNotSet);
+            }
+        }
+        catch (Exception ex) when (ex is CryptographicException or FormatException or IOException or UnauthorizedAccessException)
+        {
+            throw new ConfigException(Messages.ArchivePasswordNotSet, ex);
+        }
     }
 
     private static bool MatchesTemplate(TaskDefinition task, TemplateDefinition definition)

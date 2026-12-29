@@ -75,6 +75,7 @@ internal sealed class PipeServer(ServiceInfo info, AgentService agent, AgentEven
         PipeProtocol.Methods.TasksExport,
         PipeProtocol.Methods.TaskPreview,
 #if !CUSTOS_MAC && !CUSTOS_LEGACY
+        PipeProtocol.Methods.TemplateStatus,
         PipeProtocol.Methods.TemplatePreview,
         PipeProtocol.Methods.TemplateApply,
 #endif
@@ -422,7 +423,8 @@ internal sealed class PipeServer(ServiceInfo info, AgentService agent, AgentEven
                         or ProfileRequest.Method or AgentService.ServiceSettingsMethod ? Messages.NotAllowed
 #endif
                     : method is PipeProtocol.Methods.HelperWorkspace or PipeProtocol.Methods.TaskPreview
-                        or PipeProtocol.Methods.TemplatePreview or PipeProtocol.Methods.TemplateApply ? Messages.NotAllowed
+                        or PipeProtocol.Methods.TemplateStatus or PipeProtocol.Methods.TemplatePreview or PipeProtocol.Methods.TemplateApply
+                        ? Messages.NotAllowed
                     : AdminOnlyMethods.Contains(method) ? Messages.RestoreNotAllowed
                     : Messages.NotAllowed;
                 response = PipeMessage.Failure(requestId, PipeProtocol.Errors.Forbidden, refusal);
@@ -447,7 +449,7 @@ internal sealed class PipeServer(ServiceInfo info, AgentService agent, AgentEven
                 response = method switch
                 {
 #if !CUSTOS_MAC && !CUSTOS_LEGACY
-                    PipeProtocol.Methods.TemplatePreview or PipeProtocol.Methods.TemplateApply =>
+                    PipeProtocol.Methods.TemplateStatus or PipeProtocol.Methods.TemplatePreview or PipeProtocol.Methods.TemplateApply =>
                         connection.Templates.Handle(agent, info.Version, identity.User, requestId, request,
                             () => agent.ProgramPasswordHash == passwordHash && connection.Password.IsOpen(passwordHash, DateTimeOffset.UtcNow),
                             connection.Closing),

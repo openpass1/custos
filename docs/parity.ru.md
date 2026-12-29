@@ -164,7 +164,7 @@
 | F4 | `test` | `tasks.test` | `task.test` | — |
 | F10 | — | `tasks.preview` | — | — |
 | F11 | — | — | — | — |
-| F12 | — | `templates.preview templates.apply` | — | — |
+| F12 | — | `templates.status templates.preview templates.apply` | — | — |
 | F5 | `paths` | — | — | — |
 | F6 | `run stop` | `tasks.run tasks.run_all runs.stop runs.stop_all` | `task.run task.stop` | — |
 | F7 | `pause resume` | `runs.pause runs.resume` | `task.pause task.resume` | — |

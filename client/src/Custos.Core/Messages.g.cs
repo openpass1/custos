@@ -2692,4 +2692,13 @@ static partial class Messages
 
     /// <summary>The check could not finish. Verify access to the selected resources and try again.</summary>
     public static string TemplateCheckUnavailable => Get(nameof(TemplateCheckUnavailable));
+
+    /// <summary>This revision has different contents. Ask the publisher for a newer revision.</summary>
+    public static string TemplateRevisionConflict => Get(nameof(TemplateRevisionConflict));
+
+    /// <summary>This revision is older than or equal to the highest accepted revision. Ask the publisher for a newer one.</summary>
+    public static string TemplateRevisionDowngrade => Get(nameof(TemplateRevisionDowngrade));
+
+    /// <summary>The task is running, being checked or queued. Wait for it to finish and review the plan again.</summary>
+    public static string TemplateChangeBusy => Get(nameof(TemplateChangeBusy));
 }

@@ -2713,4 +2713,13 @@ is missing on the new server gets the number of the old one. To see what a tar h
   <data name="TemplateCheckUnavailable" xml:space="preserve">
     <value>The check could not finish. Verify access to the selected resources and try again.</value>
   </data>
+  <data name="TemplateRevisionConflict" xml:space="preserve">
+    <value>This revision has different contents. Ask the publisher for a newer revision.</value>
+  </data>
+  <data name="TemplateRevisionDowngrade" xml:space="preserve">
+    <value>This revision is older than or equal to the highest accepted revision. Ask the publisher for a newer one.</value>
+  </data>
+  <data name="TemplateChangeBusy" xml:space="preserve">
+    <value>The task is running, being checked or queued. Wait for it to finish and review the plan again.</value>
+  </data>
 </root>

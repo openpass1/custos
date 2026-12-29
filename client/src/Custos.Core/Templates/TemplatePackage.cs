@@ -7,12 +7,18 @@ namespace Custos.Core.Templates;
 /// <summary>Verified content. The signer still needs independent confirmation by the recipient.</summary>
 public sealed class TemplateInspection
 {
-    internal TemplateInspection(TemplateDefinition definition, string publisher, string digest)
+    private readonly byte[] _package;
+
+    internal TemplateInspection(TemplateDefinition definition, string publisher, string digest, byte[] snapshot)
     {
         Definition = definition;
         Publisher = publisher;
         Digest = digest;
+        _package = snapshot;
     }
+
+    // Keep the exact, already verified envelope. Re-encoding the definition may change the signed bytes.
+    internal byte[] CopyPackage() => [.. _package];
 
     public TemplateDefinition Definition { get; }
     public string Publisher { get; }
@@ -32,16 +38,15 @@ public sealed class TemplateInspection
 /// <summary>The same immutable description that was inspected, with its publisher confirmed.</summary>
 public sealed class TrustedTemplate
 {
-    internal TrustedTemplate(TemplateInspection inspection)
-    {
-        Definition = inspection.Definition;
-        Publisher = inspection.Publisher;
-        Digest = inspection.Digest;
-    }
+    private readonly TemplateInspection _inspection;
 
-    public TemplateDefinition Definition { get; }
-    public string Publisher { get; }
-    public string Digest { get; }
+    internal TrustedTemplate(TemplateInspection inspection) => _inspection = inspection;
+
+    public TemplateDefinition Definition => _inspection.Definition;
+    public string Publisher => _inspection.Publisher;
+    public string Digest => _inspection.Digest;
+
+    internal byte[] CopyPackage() => _inspection.CopyPackage();
 }
 
 /// <summary>Signs and verifies the exact UTF-8 bytes of a portable template without accessing local resources.</summary>
@@ -123,7 +128,7 @@ public static class TemplatePackage
             {
                 throw new TemplateException("incompatible_client");
             }
-            return new TemplateInspection(definition, Digest(key), Digest(source));
+            return new TemplateInspection(definition, Digest(key), Digest(source), snapshot);
         }
         catch (Exception ex) when (ex is JsonException or InvalidOperationException or ArgumentException or FormatException)
         {

@@ -139,6 +139,18 @@ public sealed partial class ConfigStore
             Directory.CreateDirectory(_directory);
             _problems.Clear();
             _tasks = Read(TasksFileName, ConfigJsonContext.Default.TasksFile) ?? new TasksFile();
+            if (_problems.Count > 0 && _tasks.TemplateHistory is { } restored)
+            {
+                // Only tasks.json has been read so far. Persist the warning on the next configuration
+                // write so an ordinary edit cannot turn a recovered baseline back into a trusted one.
+                foreach (string key in restored.Keys.ToArray())
+                {
+                    if (restored[key] is { } entry)
+                    {
+                        restored[key] = entry with { FromBackup = true };
+                    }
+                }
+            }
             // The previous settings can have a different panel address, password or remote permissions.
             // Do not mistake a sharing violation or denied access for a damaged JSON file.
             _settings = Read(SettingsFileName, ConfigJsonContext.Default.AgentSettings) ?? new AgentSettings();
@@ -391,7 +403,8 @@ public sealed partial class ConfigStore
                 throw ProtectedTaskError(existing);
             }
             WriteTasks([.. _tasks.Tasks.Where(t => !ReferenceEquals(t, existing))],
-                _tasks.TemplateLinks?.Where(link => link is not null && !string.Equals(link.TaskId, existing.Id, StringComparison.OrdinalIgnoreCase)).ToList());
+                _tasks.TemplateLinks?.Where(link => link is not null && !string.Equals(link.TaskId, existing.Id, StringComparison.OrdinalIgnoreCase)).ToList(),
+                WithoutTemplateHistory(existing.Id));
             return existing.Clone();
         }
     }
@@ -1244,13 +1257,15 @@ public sealed partial class ConfigStore
         return new StoredCredential { Credential = credential, SecretDpapi = secret };
     }
 
-    private void WriteTasks(List<TaskDefinition> tasks, List<TemplateTaskLink>? templateLinks = null)
+    private void WriteTasks(List<TaskDefinition> tasks, List<TemplateTaskLink>? templateLinks = null,
+        Dictionary<string, ProtectedTemplateHistory>? templateHistory = null)
     {
         var file = new TasksFile
         {
             ConfigRevision = _tasks.ConfigRevision + 1,
             Tasks = tasks,
             TemplateLinks = templateLinks ?? _tasks.TemplateLinks,
+            TemplateHistory = templateHistory ?? _tasks.TemplateHistory,
             CobianMasksRepaired = _tasks.CobianMasksRepaired,
             ExtensionData = _tasks.ExtensionData,
         };
@@ -1305,7 +1320,8 @@ public sealed partial class ConfigStore
         string path = Path.Combine(_directory, name);
         string backup = path + ".bak";
         bool credentials = name == CredentialsFileName;
-        bool requireAccess = credentials || name == SettingsFileName;
+        // A temporary read error must not revive an older enabled task or discard its template history.
+        bool requireAccess = credentials || name == SettingsFileName || name == TasksFileName;
         bool Exists(string file) => requireAccess ? ExistsOrThrow(file) : File.Exists(file);
         if (!Exists(path))
         {

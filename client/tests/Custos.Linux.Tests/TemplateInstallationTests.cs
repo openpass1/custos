@@ -10,14 +10,14 @@ using Microsoft.Data.Sqlite;
 namespace Custos.Linux.Tests;
 
 /// <summary>One isolated Linux process per peer identity. Only the test service advertises 2.0.0.</summary>
-public sealed class TemplateInstallationTests
+public sealed partial class TemplateInstallationTests
 {
     [Fact]
     public Task Only_the_reviewing_administrator_can_install_the_unchanged_selection_once() =>
         WorkspaceAccessIpcTests.WithAgentAsync(Environment.GetEnvironmentVariable("CUSTOS_TEMPLATE_INSTALL_LAB"),
             (client, _, admin, token) => new Session(client, token).ExerciseAsync(admin), serviceVersion: "2.0.0");
 
-    private sealed class Session(ServiceClient client, CancellationToken token)
+    private sealed partial class Session(ServiceClient client, CancellationToken token)
     {
         private static readonly IpcJsonContext Json = IpcJsonContext.Default;
 
@@ -85,7 +85,8 @@ public sealed class TemplateInstallationTests
             var request = Signed(definition, signer, bindings, before.ConfigRevision);
             if (!admin)
             {
-                // Both calls must be denied even where regular task edits are allowed.
+                // All template calls must be denied even where regular task edits are allowed.
+                await Refused(() => Status(request), PipeProtocol.Errors.Forbidden);
                 await Refused(() => Preview(request), PipeProtocol.Errors.Forbidden);
                 await Refused(() => Apply(Guid.NewGuid().ToString("N")), PipeProtocol.Errors.Forbidden);
                 await Unchanged(before, tasks, target);
@@ -93,7 +94,10 @@ public sealed class TemplateInstallationTests
             }
 
             using var stranger = ECDsa.Create(ECCurve.NamedCurves.nistP256);
-            await Refused(() => Preview(request with { ExpectedPublisher = TemplatePackage.Publisher(stranger) }), PipeProtocol.Errors.Invalid);
+            Assert.Equal("new", (await Status(request)).State);
+            var untrusted = request with { ExpectedPublisher = TemplatePackage.Publisher(stranger) };
+            await Refused(() => Status(untrusted), PipeProtocol.Errors.Invalid);
+            await Refused(() => Preview(untrusted), PipeProtocol.Errors.Invalid);
             var future = Signed(definition with { MinimumClient = "2.0.1" }, signer, bindings, before.ConfigRevision);
             await Refused(() => Preview(future), PipeProtocol.Errors.Invalid);
 
@@ -127,10 +131,12 @@ public sealed class TemplateInstallationTests
             Assert.Empty(protectedState.Tasks);
             tasks = TasksOnDisk();
             await Refused(() => Apply(review), PipeProtocol.Errors.Conflict);
+            await Refused(() => Status(request), PipeProtocol.Errors.Conflict);
             await Refused(() => Preview(request), PipeProtocol.Errors.Conflict);
             request = request with { ConfigRevision = protectedState.ConfigRevision };
             review = await Review(request, "other.txt");
             await client.RequestAsync(PipeProtocol.Methods.PasswordLock, EmptyRequest.Instance, Json.EmptyRequest, Json.OkResult, token);
+            await Refused(() => Status(request), PipeProtocol.Errors.PasswordRequired);
             await Refused(() => Apply(review), PipeProtocol.Errors.PasswordRequired);
             await Refused(() => Preview(request), PipeProtocol.Errors.PasswordRequired);
             await client.RequestAsync(PipeProtocol.Methods.PasswordUnlock, password, Json.PasswordRequest, Json.OkResult, token);
@@ -156,9 +162,12 @@ public sealed class TemplateInstallationTests
             await Refused(() => Preview(request with { ConfigRevision = installed.ConfigRevision }), PipeProtocol.Errors.Conflict);
             var next = definition with { Revision = 2 };
             await Refused(() => Preview(Signed(next, signer, bindings, installed.ConfigRevision)), PipeProtocol.Errors.Conflict);
-            await Refused(() => Preview(Signed(next, stranger, bindings, installed.ConfigRevision)), PipeProtocol.Errors.Invalid);
+            var otherPublisher = Signed(next, stranger, bindings, installed.ConfigRevision);
+            await Refused(() => Status(otherPublisher), PipeProtocol.Errors.Invalid);
+            await Refused(() => Preview(otherPublisher), PipeProtocol.Errors.Invalid);
             await Unchanged(installed, tasks, target);
-            await InstallMixed(signer, installed);
+            await CheckUpdates(definition, signer, request, installed);
+            await InstallMixed(signer, await Snapshot());
         }
 
         private async Task InstallMixed(ECDsa signer, AgentSnapshot before)
@@ -210,6 +219,7 @@ public sealed class TemplateInstallationTests
             Assert.Empty(after.Queue);
             Assert.Null(after.Current);
             Assert.Empty(Directory.GetFileSystemEntries(target));
+            await CheckMixedUpdate(template, signer, mixed, after);
         }
     }
 }

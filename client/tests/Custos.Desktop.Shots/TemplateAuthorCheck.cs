@@ -4,6 +4,7 @@ using System.Text;
 using Avalonia.Controls;
 using Avalonia.Interactivity;
 using Avalonia.VisualTree;
+using Custos.Core;
 using Custos.Core.Model;
 using Custos.Core.Templates;
 using Custos.Gui;
@@ -21,8 +22,9 @@ internal static class TemplateAuthorCheck
         bool access = !offline.CanAuthorTemplate && !demo.CanAuthorTemplate;
         bool selection = FromTask();
         bool draft = FromScratch(capture);
-        Console.WriteLine($"Template author: access={access}, selected rules only={selection}, draft, consent, revocation and publication={draft}.");
-        return access && selection && draft;
+        bool revision = NewRevision();
+        Console.WriteLine($"Template author: access={access}, selected rules only={selection}, draft, consent, revocation and publication={draft}, revision={revision}.");
+        return access && selection && draft && revision;
     }
 
     private static bool FromTask()
@@ -202,7 +204,7 @@ internal static class TemplateAuthorCheck
             {
                 return false;
             }
-            var saved = TemplatePackage.Inspect(File.ReadAllBytes(packagePath), new Version(2, 0, 0));
+            var saved = Inspect(File.ReadAllBytes(packagePath));
             return blank && validation && rules && consent && denied && saved.Publisher == publisher
                 && saved.Digest == Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(revised)))
                 && saved.Definition is { Title: "Reports", Sources: [{ Slot: "reports" }], Databases: [{ Slot: "metrics" }], Filters.Include: ["*.pdf"] };
@@ -215,6 +217,253 @@ internal static class TemplateAuthorCheck
         {
             window?.Close();
             folder.Delete(recursive: true);
+        }
+    }
+
+    // Development assemblies may still carry a pre-2.0 version.
+    private static TemplateInspection Inspect(byte[] package) =>
+        Version.TryParse(CustosInfo.Version, out var installed) && installed >= new Version(2, 0, 0)
+            ? TemplateReader.Inspect(package) : TemplateReader.Inspect(package, "2.0.0");
+
+    private static bool NewRevision()
+    {
+        var folder = Directory.CreateTempSubdirectory("custos-revision-");
+        TemplateAuthorDialog? window = null;
+        try
+        {
+            string originalPath = Path.Combine(folder.FullName, "original" + TemplateFiles.PackageExtension);
+            string nextPath = Path.Combine(folder.FullName, "next" + TemplateFiles.PackageExtension);
+            string key = Path.Combine(folder.FullName, "author" + TemplateFiles.KeyExtension);
+            string foreign = Path.Combine(folder.FullName, "other" + TemplateFiles.KeyExtension);
+            string password = Guid.NewGuid().ToString("N");
+            // Both keys open with the same password. Only the original publisher can revise this template.
+            File.WriteAllBytes(key, TemplateSigningKey.Create(password));
+            File.WriteAllBytes(foreign, TemplateSigningKey.Create(password));
+            var original = TemplateAuthor.Create("Office reports",
+                [new TemplateSource("reports", SourceKinds.Folder, true), new TemplateSource("notes", SourceKinds.Folder, false)],
+                [new TemplateDatabase("ledger", DbEngines.MySql)], new TemplateFilters(["*.csv"], [], [])) with { Revision = 7 };
+            // Start from an already published revision, not just revision one.
+            byte[] previous;
+            using (var signer = TemplateSigningKey.Open(File.ReadAllBytes(key), password))
+            {
+                previous = TemplatePackage.Sign(TemplateDocument.WriteForReview(original), signer);
+            }
+            File.WriteAllBytes(originalPath, previous);
+            var prior = Inspect(previous);
+            string publisher = prior.Publisher;
+            string? source = null;
+            string selectedKey = foreign;
+            string? output = null;
+            int opened = 0, keys = 0, saves = 0;
+            Task<string?> Pick(bool signingKey, bool create)
+            {
+                if (signingKey)
+                {
+                    keys++;
+                    return Task.FromResult<string?>(create ? null : selectedKey);
+                }
+                if (create)
+                {
+                    saves++;
+                    return Task.FromResult<string?>(output);
+                }
+                opened++;
+                return Task.FromResult<string?>(source);
+            }
+
+            var dialog = new TemplateAuthorDialog([], null, () => true, Pick, inspect: Inspect);
+            window = dialog;
+            dialog.Show();
+            Program.Pump();
+            Title().Text = "Unfinished draft";
+            OpenRevision();
+            bool cancelled = opened == 1 && Title().Text == "Unfinished draft" && keys == 0 && saves == 0;
+            source = originalPath;
+            OpenRevision();
+            bool loaded = opened == 2 && Title().Text == original.Title
+                && dialog.Items.OfType<InfoItem>().Any(item => item.Title == DesktopStrings.TemplatePublisher && item.Detail == publisher)
+                && dialog.Items.OfType<InfoItem>().Any(item => item.Title == DesktopStrings.TemplateDigest && item.Detail == prior.Digest);
+            Title().Text = "Quarterly reports";
+            Click(dialog.Next);
+            var masks = dialog.Items.OfType<TextItem>().Single(item => item.Label == Strings.FilterInclude.TrimEnd(':'));
+            loaded &= masks.Text == "*.csv";
+            masks.Text = "*.pdf";
+            // Reverse the order of the two named folders and change recursion on both. Both bindings still fit.
+            var files = dialog.Items.OfType<RowItem>().SelectMany(row => row.Items).OfType<TextItem>()
+                .Where(field => field.Label == DesktopStrings.TemplateFileSlot).ToList();
+            (files[0].Text, files[1].Text) = (files[1].Text, files[0].Text);
+            Click(dialog.Next);
+            string reviewed = Preview(dialog);
+            Click(dialog.Back);
+            Click(dialog.Next);
+            var draft = TemplateDocument.Read(Encoding.UTF8.GetBytes(reviewed));
+            bool stable = Preview(dialog) == reviewed && draft.Id == original.Id && draft.Revision == original.Revision + 1
+                && draft.MinimumClient == original.MinimumClient && draft is { Title: "Quarterly reports", Filters.Include: ["*.pdf"] }
+                && draft.Sources is [{ Slot: "notes", Recursive: true }, { Slot: "reports", Recursive: false }]
+                && !dialog.Items.OfType<SegmentsItem>().Any(item => item.IsVisible)
+                && dialog.Items.OfType<InfoItem>().Any(item => item.Title == original.Title)
+                && dialog.Items.OfType<InfoItem>().Any(item => item.Title == draft.Title);
+
+            OpenKey();
+            bool rejected = keys == 1 && Error(dialog, DesktopStrings.TemplateWrongPublisher) && Password().Text.Length == 0
+                && saves == 0 && !File.Exists(nextPath);
+            selectedKey = key;
+            OpenKey();
+            bool confirmed = keys == 2 && Preview(dialog) == reviewed && !dialog.Next.IsEnabled
+                && dialog.Items.OfType<InfoItem>().Any(item => item.Title == DesktopStrings.ProfilesPublisher && item.Detail == publisher);
+            Save();
+            cancelled &= saves == 1 && !dialog.Next.IsEnabled && !File.Exists(nextPath);
+            output = originalPath;
+            Save();
+            bool protectedFile = saves == 2 && Error(dialog, DesktopStrings.TemplateExists) && !dialog.Next.IsEnabled
+                && File.ReadAllBytes(originalPath).SequenceEqual(previous);
+            output = nextPath;
+            Save();
+            if (dialog.Next.IsVisible || !File.Exists(nextPath))
+            {
+                return false;
+            }
+            var saved = Inspect(File.ReadAllBytes(nextPath));
+            bool published = saves == 3 && saved.Publisher == publisher && saved.Digest != prior.Digest
+                && saved.Definition.Id == original.Id
+                && saved.Definition.Revision == original.Revision + 1 && saved.Definition.MinimumClient == original.MinimumClient
+                && saved.Digest == Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(reviewed)))
+                && File.ReadAllBytes(originalPath).SequenceEqual(previous);
+            Console.WriteLine($"Template revision: cancelled={cancelled}, loaded={loaded}, stable={stable}, other key rejected={rejected}, confirmed={confirmed}, previous protected={protectedFile}, published={published}.");
+            dialog.Close();
+            window = null;
+            bool separate = StructuralChanges(originalPath, prior, foreign, password);
+            return cancelled && loaded && stable && rejected && confirmed && protectedFile && published && separate;
+
+            TextItem Title() => dialog.Items.OfType<TextItem>().Single(item => item.Label == DesktopStrings.TemplateTitle);
+            TextItem Password() => dialog.Items.OfType<TextItem>().Single(item => item.Secret && item.IsVisible);
+            void OpenRevision()
+            {
+                var open = dialog.Items.OfType<ButtonItem>().Single(item => item.Text == DesktopStrings.TemplateNewRevision);
+                open.Press();
+                WaitForWork(dialog, open);
+                Program.Pump();
+            }
+            void OpenKey()
+            {
+                Password().Text = password;
+                Click(dialog.Next);
+                WaitForWork(dialog);
+            }
+            void Save()
+            {
+                var consent = dialog.Items.OfType<CheckItem>().Single(item => item.Title == DesktopStrings.TemplateConsent);
+                confirmed &= !consent.On && !dialog.Next.IsEnabled && Preview(dialog) == reviewed;
+                consent.On = true;
+                Click(dialog.Next);
+                WaitForWork(dialog);
+            }
+        }
+        finally
+        {
+            window?.Close();
+            folder.Delete(recursive: true);
+        }
+    }
+
+    private static bool StructuralChanges(string source, TemplateInspection prior, string otherKey, string password)
+    {
+        string output = Path.Combine(Path.GetDirectoryName(source)!, "independent" + TemplateFiles.PackageExtension);
+        byte[] previous = File.ReadAllBytes(source);
+        int keys = 0, saves = 0;
+        Task<string?> Pick(bool key, bool create)
+        {
+            if (key)
+            {
+                keys++;
+                return Task.FromResult<string?>(create ? null : otherKey);
+            }
+            if (create)
+            {
+                saves++;
+            }
+            return Task.FromResult<string?>(create ? output : source);
+        }
+
+        var dialog = new TemplateAuthorDialog([], null, () => true, Pick, inspect: Inspect);
+        try
+        {
+            dialog.Show();
+            Program.Pump();
+            var open = dialog.Items.OfType<ButtonItem>().Single(item => item.Text == DesktopStrings.TemplateNewRevision);
+            open.Press();
+            WaitForWork(dialog, open);
+            dialog.Items.OfType<TextItem>().Single(item => item.Label == DesktopStrings.TemplateTitle).Text = "Independent reports";
+            Click(dialog.Next);
+            var masks = dialog.Items.OfType<TextItem>().Single(item => item.Label == Strings.FilterInclude.TrimEnd(':'));
+            masks.Text = "*.txt";
+            var kind = Row("reports").Items.OfType<ChoiceItem>().Single();
+            kind.Selected = 1;
+            bool blocked = Decline();
+            kind.Selected = 0;
+            var engine = Row("ledger").Items.OfType<ChoiceItem>().Single();
+            engine.Selected = 1;
+            blocked &= Decline();
+            engine.Selected = 0;
+            var add = dialog.Items.OfType<RowItem>().SelectMany(row => row.Items).OfType<ButtonItem>()
+                .Single(item => item.Text == DesktopStrings.TemplateAddSource);
+            add.Press();
+            blocked &= Decline();
+            Row("files-1").Items.OfType<ButtonItem>().Single().Press();
+            Row("notes").Items.OfType<ButtonItem>().Single().Press();
+            blocked &= Decline();
+            add.Press();
+            Row("files-1").Items.OfType<TextItem>().Single().Text = "notes";
+            Row("reports").Items.OfType<TextItem>().Single().Text = "finance";
+            Click(dialog.Next);
+            blocked &= RequiresConsent();
+            Consent().On = true;
+            Click(dialog.Next);
+            string reviewed = Preview(dialog);
+            var draft = TemplateDocument.Read(Encoding.UTF8.GetBytes(reviewed));
+            bool distinct = draft.Id != prior.Definition.Id && draft.Revision == 1
+                && draft is { Title: "Independent reports", Filters.Include: ["*.txt"], Sources: [{ Slot: "finance" }, { Slot: "notes" }] }
+                && dialog.Items.OfType<InfoItem>().Any(item => item.Title == draft.Title
+                    && item.Detail?.Contains(draft.Id.ToString(), StringComparison.OrdinalIgnoreCase) == true);
+            Click(dialog.Back);
+            blocked &= RequiresConsent();
+            Consent().On = true;
+            Click(dialog.Next);
+            if (!ConfirmKey(dialog, password, create: false) || Preview(dialog) != reviewed)
+            {
+                return false;
+            }
+            dialog.Items.OfType<CheckItem>().Single().On = true;
+            Click(dialog.Next);
+            WaitForWork(dialog);
+            if (!File.Exists(output))
+            {
+                return false;
+            }
+            var saved = Inspect(File.ReadAllBytes(output));
+            bool published = keys == 1 && saves == 1 && saved.Publisher != prior.Publisher
+                && saved.Definition.Id == draft.Id && saved.Definition.Revision == 1
+                && saved.Digest == Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(reviewed)))
+                && File.ReadAllBytes(source).SequenceEqual(previous);
+            Console.WriteLine($"Separate template: structural changes gated={blocked}, new ID shown={distinct}, different key and original preserved={published}.");
+            return blocked && distinct && published;
+
+            RowItem Row(string slot) => dialog.Items.OfType<RowItem>().Single(row => row.Items.OfType<TextItem>().Any(t => t.Text == slot));
+            CheckItem Consent() => dialog.Items.OfType<CheckItem>().Single(item => item.Title == DesktopStrings.TemplateRevisionFork);
+            bool RequiresConsent() => keys == 0 && saves == 0 && !dialog.Next.IsEnabled && !Consent().On
+                && dialog.Items.OfType<NoteItem>().Any(item => item.IsVisible && item.Text == DesktopStrings.TemplateRevisionStructure)
+                && !dialog.Items.OfType<TextItem>().Any(item => item.Secret);
+            bool Decline()
+            {
+                Click(dialog.Next);
+                bool refused = RequiresConsent();
+                Click(dialog.Back);
+                return refused && dialog.Items.Contains(masks) && masks.Text == "*.txt";
+            }
+        }
+        finally
+        {
+            dialog.Close();
         }
     }
 
@@ -237,10 +486,10 @@ internal static class TemplateAuthorCheck
     }
 
     // Key handling runs on a worker. Let its continuation return to the headless UI.
-    private static void WaitForWork(TemplateAuthorDialog dialog)
+    private static void WaitForWork(TemplateAuthorDialog dialog, ButtonItem? opening = null)
     {
         var clock = Stopwatch.StartNew();
-        while (!dialog.Back.IsEnabled && clock.Elapsed < TimeSpan.FromSeconds(60))
+        while ((!dialog.Back.IsEnabled || opening?.IsBusy == true) && clock.Elapsed < TimeSpan.FromSeconds(60))
         {
             Thread.Sleep(20);
             Program.Pump();

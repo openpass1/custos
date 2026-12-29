@@ -152,7 +152,10 @@ internal sealed class MainActions(MainWindow window, MainViewModel vm)
                 TimeSpan.FromMinutes(6), retryAfterUnlock: false),
             request => Monitor.RequestAsync(PipeProtocol.Methods.TemplateApply, request,
                 IpcJsonContext.Default.TemplateApplyRequest, IpcJsonContext.Default.TaskSaveResult,
-                TimeSpan.FromMinutes(6), retryAfterUnlock: false));
+                TimeSpan.FromMinutes(6), retryAfterUnlock: false),
+            status: request => Monitor.RequestAsync(PipeProtocol.Methods.TemplateStatus, request,
+                IpcJsonContext.Default.TemplateStatusRequest, IpcJsonContext.Default.TemplateStatusResult,
+                TimeSpan.FromSeconds(30), retryAfterUnlock: false));
         void CheckSession(object? sender, EventArgs e)
         {
             if (hello is not null && !Admin())
@@ -167,7 +170,7 @@ internal sealed class MainActions(MainWindow window, MainViewModel vm)
             if (await wizard.ShowAsync(window, Monitor) && wizard.SavedId is { } id)
             {
                 vm.SelectWhenShown(id);
-                vm.Snack(DesktopStrings.TemplateCreated);
+                vm.Snack(wizard.ChangedTask ? DesktopStrings.TemplateChangeSaved : DesktopStrings.TemplateCreated);
             }
         }
         finally

@@ -33,8 +33,24 @@ public static class TemplateFiles
             return TemplatePackage.Publisher(signer);
         }, token);
 
+    /// <summary>Publish the first revision under the key confirmed in the author dialog.</summary>
     public static Task<string> PublishAsync(string path, byte[] reviewedPayload, string keyPath, string password,
-        string expectedFingerprint, CancellationToken token = default)
+        string expectedFingerprint, CancellationToken token = default) =>
+        SignAndSaveAsync(path, reviewedPayload, keyPath, password, expectedFingerprint, null, token);
+
+    /// <summary>Publish a separate file using only the publisher of the inspected original.</summary>
+    public static Task<string> PublishRevisionAsync(string path, byte[] reviewedPayload, string keyPath, string password,
+        TemplateInspection original, CancellationToken token = default)
+    {
+        if (original is null)
+        {
+            throw new TemplateException("invalid_revision");
+        }
+        return SignAndSaveAsync(path, reviewedPayload, keyPath, password, original.Publisher, original.Definition, token);
+    }
+
+    private static Task<string> SignAndSaveAsync(string path, byte[] reviewedPayload, string keyPath, string password,
+        string expectedFingerprint, TemplateDefinition? original, CancellationToken token)
     {
         token.ThrowIfCancellationRequested();
         if (reviewedPayload is not { Length: > 0 and <= TemplateDocument.MaxBytes })
@@ -45,7 +61,13 @@ public static class TemplateFiles
         byte[] reviewed = [.. reviewedPayload];
         return Task.Run(() =>
         {
-            _ = TemplateDocument.Read(reviewed);
+            var definition = TemplateDocument.Read(reviewed);
+            int revision = original is null ? 1 : TemplateAuthor.NextRevision(original);
+            if (definition.Revision != revision || original is not null
+                && (definition.Id != original.Id || definition.MinimumClient != original.MinimumClient))
+            {
+                throw new TemplateException("invalid_revision");
+            }
             using var signer = OpenKey(keyPath, password);
             string publisher = TemplatePackage.Publisher(signer);
             if (!string.Equals(publisher, expectedFingerprint, StringComparison.OrdinalIgnoreCase))

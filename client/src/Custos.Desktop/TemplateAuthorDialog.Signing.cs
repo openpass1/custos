@@ -13,39 +13,56 @@ internal sealed partial class TemplateAuthorDialog
         ReadOnly = true, Multiline = true, Mono = true, Lines = 10,
     };
 
-    private void ShowReview(byte[] payload, TextItem text)
+    private void ShowReview(byte[] payload, TextItem text, TemplateInspection? original)
     {
+        if (original is not null)
+        {
+            Items.Add(new HeadingItem(DesktopStrings.TemplateRevisionOld));
+            TemplateSummary.AddTo(Items, original.Definition);
+            Items.Add(new HeadingItem(DesktopStrings.TemplateRevisionNew));
+        }
         TemplateSummary.AddTo(Items, TemplateDocument.Read(payload));
         Items.Add(new InfoItem("lock", DesktopStrings.TemplateLocal, DesktopStrings.TemplatePrivate));
         Items.Add(new NoteItem(DesktopStrings.TemplatePublic, Tone.Caution));
         Items.Add(text);
     }
 
-    private void ChooseKey(byte[] payload, Action back, bool existing = false)
+    private void ChooseKey(byte[] payload, Action back, TemplateInspection? original, bool existing = false)
     {
         ForgetPassword();
-        var choice = new SegmentsItem(DesktopStrings.TemplateKey,
-            [DesktopStrings.TemplateNew, DesktopStrings.TemplateExisting], existing ? 1 : 0);
+        SegmentsItem? choice = null;
         var preview = Json(payload);
         Page(DesktopStrings.TemplateReview, DesktopStrings.TemplateCreateKey, OpenAsync, back);
-        ShowReview(payload, preview);
+        ShowReview(payload, preview, original);
         Items.Add(new HeadingItem(DesktopStrings.TemplateKeyHeading));
         Items.Add(new NoteItem(DesktopStrings.TemplateProtect, Tone.Warning));
-        Items.Add(choice);
+        if (original is null)
+        {
+            choice = new SegmentsItem(DesktopStrings.TemplateKey,
+                [DesktopStrings.TemplateNew, DesktopStrings.TemplateExisting], existing ? 1 : 0);
+            Items.Add(choice);
+            choice.OnChange = Refresh;
+        }
+        else
+        {
+            Items.Add(new InfoItem("key", DesktopStrings.TemplateRevisionKey, original.Publisher));
+        }
         Items.Add(_password);
-        Items.Add(_repeat);
+        if (choice is not null)
+        {
+            Items.Add(_repeat);
+        }
         Items.Add(new NoteItem(Strings.Format(DesktopStrings.TemplatePasswordHint, TemplateSigningKey.MinimumPasswordLength)));
-        choice.OnChange = Refresh;
         Refresh();
         void Refresh()
         {
             ForgetPassword();
-            _repeat.IsVisible = choice.Selected == 0;
-            Next.Content = choice.Selected == 0 ? DesktopStrings.TemplateCreateKey : DesktopStrings.TemplateOpenKey;
+            _repeat.IsVisible = choice?.Selected == 0;
+            Next.Content = choice?.Selected == 0 ? DesktopStrings.TemplateCreateKey : DesktopStrings.TemplateOpenKey;
         }
         async Task OpenAsync()
         {
-            bool create = choice.Selected == 0;
+            bool create = choice?.Selected == 0;
             if (string.IsNullOrWhiteSpace(_password.Text) || _password.Text.Length < TemplateSigningKey.MinimumPasswordLength)
             {
                 throw new TemplateException("invalid_password");
@@ -70,11 +87,16 @@ internal sealed partial class TemplateAuthorDialog
             _repeat.Text = string.Empty;
             _password.Reveal = false;
             RequireAdmin();
-            Confirm(payload, path, fingerprint, create, () => ChooseKey(payload, back, existing: true));
+            if (original is not null && !string.Equals(original.Publisher, fingerprint, StringComparison.OrdinalIgnoreCase))
+            {
+                ForgetPassword();
+                throw new TemplateException("wrong_publisher");
+            }
+            Confirm(payload, path, fingerprint, create, original, () => ChooseKey(payload, back, original, existing: true));
         }
     }
 
-    private void Confirm(byte[] payload, string keyPath, string fingerprint, bool created, Action back)
+    private void Confirm(byte[] payload, string keyPath, string fingerprint, bool created, TemplateInspection? original, Action back)
     {
         var consent = new CheckItem(DesktopStrings.TemplateConsent);
         var preview = Json(payload);
@@ -82,7 +104,7 @@ internal sealed partial class TemplateAuthorDialog
         Items.Add(new InfoItem("key", created ? DesktopStrings.TemplateKeyCreated : DesktopStrings.TemplateKeyOpened,
             TransferReview.Literal(keyPath)));
         ShowFingerprint(fingerprint);
-        ShowReview(payload, preview);
+        ShowReview(payload, preview, original);
         Items.Add(consent);
         AllowOk = false;
         consent.OnChange = () => AllowOk = consent.On;
@@ -104,7 +126,9 @@ internal sealed partial class TemplateAuthorDialog
                 {
                     throw new TemplateException("invalid_template");
                 }
-                string publisher = await TemplateFiles.PublishAsync(path, payload, keyPath, _password.Text, fingerprint, _accessToken);
+                string publisher = original is null
+                    ? await TemplateFiles.PublishAsync(path, payload, keyPath, _password.Text, fingerprint, _accessToken)
+                    : await TemplateFiles.PublishRevisionAsync(path, payload, keyPath, _password.Text, original, _accessToken);
                 ForgetPassword();
                 RequireAdmin();
                 Page(DesktopStrings.TemplateDone, Strings.ButtonClose, () => Task.CompletedTask, null,
@@ -178,7 +202,7 @@ internal sealed partial class TemplateAuthorDialog
         {
             return path;
         }
-        return create ? path + extension : throw new TemplateException("invalid_signing_key");
+        return create ? path + extension : throw new TemplateException(key ? "invalid_signing_key" : "invalid_package");
     }
 
     private async Task<string?> PickLocalFileAsync(bool key, bool create)
@@ -204,7 +228,8 @@ internal sealed partial class TemplateAuthorDialog
         {
             var files = await StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions
             {
-                Title = DesktopStrings.TemplateOpenKey, AllowMultiple = false, FileTypeFilter = [type],
+                Title = key ? DesktopStrings.TemplateOpenKey : DesktopStrings.TemplateNewRevision,
+                AllowMultiple = false, FileTypeFilter = [type],
             });
             selected = files.Count > 0 ? files[0] : null;
         }

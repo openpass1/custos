@@ -6,7 +6,7 @@ namespace Custos.Desktop;
 
 internal sealed partial class TemplateAuthorDialog
 {
-    // Both entry points use the same editor. Local paths, host names and task IDs have no fields here.
+    // All entry points use the same editor. Local paths, host names and task IDs have no fields here.
     private sealed class Input
     {
         private readonly ChoiceItem _kind;
@@ -42,7 +42,7 @@ internal sealed partial class TemplateAuthorDialog
         public TemplateDatabase Server() => new(Slot.Text.Trim(), DbEngines.LocalEngines[_kind.Selected]);
     }
 
-    private Action Editor(TemplateDefinition initial, Action back)
+    private Action Editor(TemplateDefinition initial, TextItem title, Action back, TemplateInspection? original = null)
     {
         var inputs = new List<Input>();
         var mixed = new NoteItem(DesktopStrings.TemplateQuiesce, Tone.Warning);
@@ -98,7 +98,9 @@ internal sealed partial class TemplateAuthorDialog
         void Edit()
         {
             Page(DesktopStrings.TemplateEdit, DesktopStrings.TemplatePreview, Review, back, [
-                new LabelItem(_title.Text.Trim(), strong: true), new NoteItem(Strings.Format(DesktopStrings.TemplateSlots, TemplateDocument.MaxInputs)),
+                new LabelItem(title.Text.Trim(), strong: true),
+                new NoteItem(DesktopStrings.TemplateRevisionSlots) { IsVisible = original is not null },
+                new NoteItem(Strings.Format(DesktopStrings.TemplateSlots, TemplateDocument.MaxInputs)),
                 .. inputs.Select(i => i.Row), add, mixed, .. filters]);
             Refresh();
         }
@@ -123,10 +125,21 @@ internal sealed partial class TemplateAuthorDialog
             }
             var rules = include.IsVisible
                 ? new TemplateFilters(Lines(include), Lines(exclude), Lines(folders), hidden.On, system.On, temp.On)
-                : new TemplateFilters([], [], []);
-            var definition = TemplateAuthor.Create(_title.Text.Trim(), [.. inputs.Where(i => !i.Database).Select(i => i.Source())],
-                [.. inputs.Where(i => i.Database).Select(i => i.Server())], rules);
-            ChooseKey(TemplateDocument.WriteForReview(definition), Edit);
+                : original?.Definition.Sources.Count == 0 ? initial.Filters : new TemplateFilters([], [], []);
+            var sources = inputs.Where(i => !i.Database).Select(i => i.Source()).ToList();
+            var databases = inputs.Where(i => i.Database).Select(i => i.Server()).ToList();
+            if (original is not null && !SameInputs(original.Definition, sources, databases))
+            {
+                var separate = TemplateAuthor.Create(title.Text.Trim(), sources, databases, rules)
+                    with { MinimumClient = original.Definition.MinimumClient };
+                OfferSeparateTemplate(original.Definition, separate, Edit);
+                return Task.CompletedTask;
+            }
+            // Always start at the verified revision. Going back and editing must not increment it again.
+            var definition = original is null
+                ? TemplateAuthor.Create(title.Text.Trim(), sources, databases, rules)
+                : TemplateAuthor.Revise(original, title.Text.Trim(), sources, databases, rules);
+            ChooseKey(TemplateDocument.WriteForReview(definition), Edit, original);
             return Task.CompletedTask;
         }
 
@@ -139,6 +152,41 @@ internal sealed partial class TemplateAuthorDialog
             inputs.Add(new Input(db.Slot, db.Engine, false, Remove));
         }
         return Edit;
+    }
+
+    // The recipient binds a named slot to one kind of local resource. Recursion, filters and display order may change.
+    private static bool SameInputs(TemplateDefinition previous, List<TemplateSource> sources, List<TemplateDatabase> databases) =>
+        previous.Sources.Select(s => (s.Slot, s.Kind)).ToHashSet().SetEquals(sources.Select(s => (s.Slot, s.Kind)))
+        && previous.Databases.Select(d => (d.Slot, d.Engine)).ToHashSet().SetEquals(databases.Select(d => (d.Slot, d.Engine)));
+
+    private void OfferSeparateTemplate(TemplateDefinition previous, TemplateDefinition separate, Action edit)
+    {
+        byte[] payload = TemplateDocument.WriteForReview(separate);
+        ShowChoice();
+
+        void ShowChoice()
+        {
+            var consent = new CheckItem(DesktopStrings.TemplateRevisionFork);
+            Page(DesktopStrings.TemplatePreview, DesktopStrings.TemplateNext, Continue, edit,
+                new NoteItem(DesktopStrings.TemplateRevisionStructure, Tone.Warning),
+                new HeadingItem(DesktopStrings.TemplateRevisionOld));
+            TemplateSummary.AddTo(Items, previous);
+            Items.Add(new HeadingItem(DesktopStrings.TemplateAuthor));
+            TemplateSummary.AddTo(Items, separate);
+            Items.Add(consent);
+            AllowOk = false;
+            consent.OnChange = () => AllowOk = consent.On;
+
+            Task Continue()
+            {
+                if (consent.On)
+                {
+                    // This is revision one of a different template. Show the same new ID through final signing.
+                    ChooseKey(payload, ShowChoice, original: null, existing: true);
+                }
+                return Task.CompletedTask;
+            }
+        }
     }
 
     private static TextItem Masks(string label, IReadOnlyList<string> masks) =>

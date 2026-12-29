@@ -60,6 +60,90 @@ public sealed class TemplateFilesTests
     }
 
     [Fact]
+    public async Task A_revision_keeps_the_original_file_and_signs_the_exact_reviewed_bytes_with_the_same_key()
+    {
+        var token = TestContext.Current.CancellationToken;
+        using var temp = new TempFolder();
+        string key = temp.Combine("author.custos-key");
+        string path = temp.Combine("first.custos-template");
+        string next = temp.Combine("next.custos-template");
+        var version = new Version(2, 0, 0);
+        string publisher = await TemplateFiles.CreateKeyAsync(key, Password, token);
+        await TemplateFiles.PublishAsync(path, TemplateDocument.WriteForReview(Orders()), key, Password, publisher, token);
+        byte[] first = await File.ReadAllBytesAsync(path, token);
+        var original = TemplatePackage.Inspect(first, version);
+        var draft = TemplateAuthor.Revise(original, "Orders", [], original.Definition.Databases, new([], [], []));
+        byte[] reviewed = TemplateDocument.WriteForReview(draft);
+
+        var conflict = await Assert.ThrowsAsync<TemplateException>(() =>
+            TemplateFiles.PublishRevisionAsync(path, reviewed, key, Password, original, token));
+        Assert.Equal("file_exists", conflict.Code);
+        byte[] input = [.. reviewed];
+        var save = TemplateFiles.PublishRevisionAsync(next, input, key, Password, original, token);
+        Array.Clear(input);
+        Assert.Equal(publisher, await save);
+        var published = TemplatePackage.Inspect(await File.ReadAllBytesAsync(next, token), version).Trust(publisher);
+        Assert.Equal(original.Definition.Id, published.Definition.Id);
+        Assert.Equal(2, published.Definition.Revision);
+        Assert.Equal(Convert.ToHexString(SHA256.HashData(reviewed)), published.Digest);
+        Assert.Equal(first, await File.ReadAllBytesAsync(path, token));
+        Assert.Equal(3, Directory.GetFiles(temp.Path).Length);
+    }
+
+    [Fact]
+    public async Task Another_key_cannot_publish_a_revision_even_through_the_first_publication_method()
+    {
+        var token = TestContext.Current.CancellationToken;
+        using var temp = new TempFolder();
+        using var signer = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+        byte[] package = TemplatePackage.Sign(TemplateDocument.Write(Orders()), signer);
+        var original = TemplatePackage.Inspect(package, new Version(2, 0));
+        var previous = original.Definition;
+        var draft = TemplateAuthor.Revise(original, previous.Title, previous.Sources, previous.Databases, previous.Filters);
+        byte[] reviewed = TemplateDocument.WriteForReview(draft);
+        string key = temp.Combine("other.custos-key");
+        string path = temp.Combine("revision.custos-template");
+        string other = await TemplateFiles.CreateKeyAsync(key, Password, token);
+        var changed = await Assert.ThrowsAsync<TemplateException>(() =>
+            TemplateFiles.PublishRevisionAsync(path, reviewed, key, Password, original, token));
+        Assert.Equal("signing_key_changed", changed.Code);
+        var bypass = await Assert.ThrowsAsync<TemplateException>(() =>
+            TemplateFiles.PublishAsync(path, reviewed, key, Password, other, token));
+        Assert.Equal("invalid_revision", bypass.Code);
+        Assert.Equal(key, Assert.Single(Directory.GetFiles(temp.Path)));
+    }
+
+    [Fact]
+    public async Task A_substituted_id_client_or_revision_is_rejected_before_opening_a_key()
+    {
+        var token = TestContext.Current.CancellationToken;
+        using var temp = new TempFolder();
+        using var signer = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+        string key = temp.Combine("absent.custos-key");
+        string path = temp.Combine("revision.custos-template");
+        TemplateInspection Inspect(TemplateDefinition rules) =>
+            TemplatePackage.Inspect(TemplatePackage.Sign(TemplateDocument.Write(rules), signer), new Version(2, 1));
+        var original = Inspect(Orders() with { Revision = 7, MinimumClient = "2.1.0" });
+        var next = original.Definition with { Revision = 8 };
+        TemplateDefinition[] invalid =
+        [
+            next with { Id = Guid.NewGuid() }, next with { MinimumClient = "2.0.0" },
+            next with { Revision = 6 }, original.Definition, next with { Revision = 9 },
+        ];
+        foreach (var draft in invalid)
+        {
+            var rejected = await Assert.ThrowsAsync<TemplateException>(() =>
+                TemplateFiles.PublishRevisionAsync(path, TemplateDocument.WriteForReview(draft), key, Password, original, token));
+            Assert.Equal("invalid_revision", rejected.Code);
+        }
+        var last = Inspect(next with { Revision = int.MaxValue });
+        var overflow = await Assert.ThrowsAsync<TemplateException>(() =>
+            TemplateFiles.PublishRevisionAsync(path, TemplateDocument.WriteForReview(next), key, Password, last, token));
+        Assert.Equal("revision_overflow", overflow.Code);
+        Assert.Empty(Directory.GetFiles(temp.Path));
+    }
+
+    [Fact]
     public async Task Replacing_the_key_after_review_or_entering_the_wrong_password_publishes_nothing()
     {
         var token = TestContext.Current.CancellationToken;

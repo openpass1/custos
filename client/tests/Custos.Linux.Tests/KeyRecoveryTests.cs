@@ -1,9 +1,11 @@
 using System.Security.Cryptography;
+using System.Text;
 using Custos.Core.Agent;
 using Custos.Core.Ipc;
 using Custos.Core.Model;
 using Custos.Core.Monitor;
 using Custos.Core.Storage;
+using Custos.Core.Templates;
 using Custos.Core.Tests;
 using Custos.Service;
 using Custos.Service.Agent;
@@ -14,6 +16,103 @@ namespace Custos.Linux.Tests;
 
 public sealed class KeyRecoveryTests
 {
+    [Fact]
+    public void Template_history_alone_prevents_replacing_the_key_before_the_first_read()
+    {
+        string directory = TestPlace.NewFolder("template-history");
+        string tasks = Path.Combine(directory, ConfigStore.TasksFileName);
+        string key = Path.Combine(directory, "credentials.key");
+        using var signer = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+        TrustedTemplate Install(ConfigStore store, string name)
+        {
+            var definition = TemplateAuthor.Create(name, [new("docs", SourceKinds.Folder, true)], [],
+                new TemplateFilters(["*.txt"], [], []));
+            var package = TemplatePackage.Sign(TemplateDocument.Write(definition), signer);
+            var trusted = TemplateReader.Inspect(package, "2.0.0").Trust(TemplatePackage.Publisher(signer));
+            var task = TemplateRecipient.Bind(trusted, new TemplateBindings
+            {
+                Name = name, Sources = [new("docs", TestPlace.NewFolder("docs"))],
+                Destinations = [new() { Path = TestPlace.NewFolder("backup") }],
+            });
+            store.SaveTemplateTask(trusted, task, store.ConfigRevision, "local", DateTimeOffset.UtcNow);
+            return trusted;
+        }
+
+        var first = new ConfigStore(directory, new KeyFileProtector(directory));
+        first.Load();
+        var installed = Install(first, "Documents");
+        byte[] before = File.ReadAllBytes(tasks);
+        string saved = Path.Combine(TestPlace.NewFolder("original"), "credentials.key");
+        File.Move(key, saved);
+        Assert.Equal(tasks, Assert.Single(Directory.GetFiles(directory)));
+
+        var restarted = new ConfigStore(directory, new KeyFileProtector(directory));
+        restarted.Load();
+        var account = new Credential { Kind = CredentialKinds.ArchivePassword, User = "lab" };
+        var error = Assert.Throws<ConfigException>(() => restarted.SaveCredential(account, "new"));
+        Assert.IsType<CryptographicException>(error.InnerException);
+        error = Assert.Throws<ConfigException>(() => Install(restarted, "Reports"));
+        Assert.IsType<CryptographicException>(error.InnerException);
+        Assert.Equal(tasks, Assert.Single(Directory.GetFiles(directory)));
+        Assert.Equal(before, File.ReadAllBytes(tasks));
+
+        // A foreign key of the right size is no substitute. Only the original can open the history.
+        File.WriteAllBytes(key, RandomNumberGenerator.GetBytes(32));
+        File.SetUnixFileMode(key, UnixFileMode.UserRead);
+        Assert.Equal("incompatible", restarted.GetTemplateStatus(installed, "2.0.0", restarted.ConfigRevision).State);
+        Assert.Throws<ConfigException>(() => restarted.SaveCredential(account, "new"));
+        File.Move(saved, key, overwrite: true);
+        Assert.Equal("installed", restarted.GetTemplateStatus(installed, "2.0.0", restarted.ConfigRevision).State);
+        Assert.Equal(before, File.ReadAllBytes(tasks));
+    }
+
+    [Theory]
+    [InlineData("tasks.json.bak", """{"template_history":{"old":{"data":"protected"}}}""")]
+    [InlineData("tasks.json.damaged", """{"template_history":{"old":null}}""")]
+    [InlineData("tasks.json.damaged-20261229-123456", """{"template_history":{"old":{"from_backup":true}}}""")]
+    [InlineData("tasks.json.bak", """{"template_history":{"old":null},"template_history":{}}""")]
+    [InlineData("tasks.json.damaged-1", """{"template_history":""")]
+    public void Backup_or_damaged_tasks_can_be_the_only_evidence_of_a_lost_key(string name, string content)
+    {
+        string directory = TestPlace.NewFolder("history-backup");
+        File.WriteAllText(Path.Combine(directory, ConfigStore.TasksFileName), """{"tasks":[],"template_history":{}}""");
+        string path = Path.Combine(directory, name);
+        File.WriteAllText(path, content, Encoding.UTF8);
+        byte[] before = File.ReadAllBytes(path);
+        Assert.Throws<CryptographicException>(() => new KeyFileProtector(directory).Protect([1]));
+        Assert.False(File.Exists(Path.Combine(directory, "credentials.key")));
+        Assert.Equal(before, File.ReadAllBytes(path));
+    }
+
+    [Fact]
+    public void Ordinary_tasks_and_empty_history_allow_the_first_key()
+    {
+        string directory = TestPlace.NewFolder("ordinary-tasks");
+        string path = Path.Combine(directory, ConfigStore.TasksFileName);
+        File.WriteAllText(path, """{"tasks":[{"name":"template_history","extra":{"template_history":{"other":1}}}]}""", Encoding.UTF8);
+        File.WriteAllText(path + ".bak", """{"tasks":[],"template_history":{}}""");
+        File.WriteAllText(path + ".damaged-1", """{"template_history":null}""");
+        File.WriteAllText(path + ".tmp", "");
+        byte[] secret = new KeyFileProtector(directory).Protect([1]);
+        Assert.Equal(new byte[] { 1 }, new KeyFileProtector(directory).Unprotect(secret));
+    }
+
+    [Fact]
+    public async Task A_task_store_link_or_fifo_cannot_authorize_a_new_key()
+    {
+        string directory = TestPlace.NewFolder("unsafe-tasks");
+        string path = Path.Combine(directory, ConfigStore.TasksFileName);
+        File.WriteAllText(path + ".other", "{}");
+        File.CreateSymbolicLink(path, path + ".other");
+        Assert.Throws<CryptographicException>(() => new KeyFileProtector(directory).Protect([1]));
+        File.Delete(path);
+        Assert.Equal(0, Tool.Run("mkfifo", [path]).ExitCode);
+        var token = TestContext.Current.CancellationToken;
+        await Task.Run(() => Assert.Throws<CryptographicException>(() => new KeyFileProtector(directory).Protect([1])), token)
+            .WaitAsync(TimeSpan.FromSeconds(10), token);
+        Assert.False(File.Exists(Path.Combine(directory, "credentials.key")));
+    }
+
     [Fact]
     public void A_read_never_initialises_a_missing_key_and_recovery_does_not_need_a_password_reset()
     {

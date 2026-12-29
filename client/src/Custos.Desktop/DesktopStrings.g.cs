@@ -1867,4 +1867,133 @@ static partial class DesktopStrings
 
     /// <summary>For a certificate the system does not trust, enter the SHA-256 fingerprint from a trusted source. Use 64 he...</summary>
     public static string TemplateTlsKey => Get(nameof(TemplateTlsKey));
+
+    /// <summary>New revision from a file…</summary>
+    public static string TemplateNewRevision => Get(nameof(TemplateNewRevision));
+
+    /// <summary>1 of 4 · Check the original template</summary>
+    public static string TemplateRevisionSource => Get(nameof(TemplateRevisionSource));
+
+    /// <summary>Start with your latest signed file. If the inputs stay compatible, the ID stays the same and the revision n...</summary>
+    public static string TemplateRevisionHelp => Get(nameof(TemplateRevisionHelp));
+
+    /// <summary>Keep the same input names, types and database engines to update installed tasks. A different set of inputs ...</summary>
+    public static string TemplateRevisionSlots => Get(nameof(TemplateRevisionSlots));
+
+    /// <summary>Previously signed rules</summary>
+    public static string TemplateRevisionOld => Get(nameof(TemplateRevisionOld));
+
+    /// <summary>New rules to sign</summary>
+    public static string TemplateRevisionNew => Get(nameof(TemplateRevisionNew));
+
+    /// <summary>Open the original signing key with this fingerprint</summary>
+    public static string TemplateRevisionKey => Get(nameof(TemplateRevisionKey));
+
+    /// <summary>This key does not match the template publisher. Open the key that signed the original file.</summary>
+    public static string TemplateWrongPublisher => Get(nameof(TemplateWrongPublisher));
+
+    /// <summary>This template has reached its last possible revision. Create a new template with a different ID.</summary>
+    public static string TemplateRevisionLimit => Get(nameof(TemplateRevisionLimit));
+
+    /// <summary>The template ID, revision or minimum client version changed unexpectedly. Reopen the original file and revi...</summary>
+    public static string TemplateRevisionError => Get(nameof(TemplateRevisionError));
+
+    /// <summary>This revision is already installed</summary>
+    public static string TemplateInstalled => Get(nameof(TemplateInstalled));
+
+    /// <summary>No verified installation history</summary>
+    public static string TemplateLegacy => Get(nameof(TemplateLegacy));
+
+    /// <summary>The inputs or local settings are incompatible</summary>
+    public static string TemplateIncompatible => Get(nameof(TemplateIncompatible));
+
+    /// <summary>The existing task was left unchanged. Check the original template and the task’s input types. A new task ne...</summary>
+    public static string TemplateChangeStopped => Get(nameof(TemplateChangeStopped));
+
+    /// <summary>Review a new revision</summary>
+    public static string TemplateUpdate => Get(nameof(TemplateUpdate));
+
+    /// <summary>This revision is installed. Review a rollback</summary>
+    public static string TemplateRollback => Get(nameof(TemplateRollback));
+
+    /// <summary>Revision {0} → {1} · Highest accepted revision {2}</summary>
+    public static string TemplateChangeRevisions => Get(nameof(TemplateChangeRevisions));
+
+    /// <summary>Only the previous saved rules can be restored. This affects future backups. Existing copies stay intact. Af...</summary>
+    public static string TemplateRollbackHelp => Get(nameof(TemplateRollbackHelp));
+
+    /// <summary>The task keeps its local name, paths, accounts, destinations and schedule. Review any change in scope befor...</summary>
+    public static string TemplateUpdateHelp => Get(nameof(TemplateUpdateHelp));
+
+    /// <summary>The task was edited here after installation. Review the current bindings and the fields below.</summary>
+    public static string TemplateEdited => Get(nameof(TemplateEdited));
+
+    /// <summary>Previous rules</summary>
+    public static string TemplateChangeOriginal => Get(nameof(TemplateChangeOriginal));
+
+    /// <summary>Current local rules</summary>
+    public static string TemplateChangeCurrent => Get(nameof(TemplateChangeCurrent));
+
+    /// <summary>Proposed rules</summary>
+    public static string TemplateChangeProposed => Get(nameof(TemplateChangeProposed));
+
+    /// <summary>Selection rules have not changed.</summary>
+    public static string TemplateChangeUnchanged => Get(nameof(TemplateChangeUnchanged));
+
+    /// <summary>The proposed change leaves this field alone. Your local value will be preserved.</summary>
+    public static string TemplateChangeKeep => Get(nameof(TemplateChangeKeep));
+
+    /// <summary>Include subfolders for {0}</summary>
+    public static string TemplateChangeRecursive => Get(nameof(TemplateChangeRecursive));
+
+    /// <summary>Both the local and proposed values changed. Choose which to keep.</summary>
+    public static string TemplateChangeConflict => Get(nameof(TemplateChangeConflict));
+
+    /// <summary>For all conflicting fields</summary>
+    public static string TemplateConflict => Get(nameof(TemplateConflict));
+
+    /// <summary>Choose how to resolve conflicts</summary>
+    public static string TemplateConflictDecide => Get(nameof(TemplateConflictDecide));
+
+    /// <summary>Keep local values</summary>
+    public static string TemplateConflictLocal => Get(nameof(TemplateConflictLocal));
+
+    /// <summary>Use proposed values</summary>
+    public static string TemplateConflictIncoming => Get(nameof(TemplateConflictIncoming));
+
+    /// <summary>I reviewed the rule changes and approve the resulting scope, including any additional files</summary>
+    public static string TemplateChangeConsent => Get(nameof(TemplateChangeConsent));
+
+    /// <summary>Review the plan for reverting the rules</summary>
+    public static string TemplateRollbackPlan => Get(nameof(TemplateRollbackPlan));
+
+    /// <summary>Review the update plan</summary>
+    public static string TemplateUpdatePlan => Get(nameof(TemplateUpdatePlan));
+
+    /// <summary>I approve another check and changes to this task. It will be disabled until I enable it.</summary>
+    public static string TemplateSaveChangeConsent => Get(nameof(TemplateSaveChangeConsent));
+
+    /// <summary>Rules saved. The task is disabled. Check it before enabling it.</summary>
+    public static string TemplateChangeSaved => Get(nameof(TemplateChangeSaved));
+
+    /// <summary>Resulting selection rules</summary>
+    public static string TemplateChangeResult => Get(nameof(TemplateChangeResult));
+
+    /// <summary>The inputs changed. Existing tasks cannot accept this revision. Restore the original input names, types and...</summary>
+    public static string TemplateRevisionStructure => Get(nameof(TemplateRevisionStructure));
+
+    /// <summary>Create a separate template with a new ID from these rules</summary>
+    public static string TemplateRevisionFork => Get(nameof(TemplateRevisionFork));
+
+    /// <summary>This task is enabled now. Saving the reviewed plan will disable it.</summary>
+    public static string TemplateChangeDisables => Get(nameof(TemplateChangeDisables));
+
+    /// <summary>I approve another check and a return to the rules of revision {0}, with the local choices shown here. The t...</summary>
+    public static string TemplateRollbackConsent => Get(nameof(TemplateRollbackConsent));
+
+    /// <summary>Revert rules and disable task</summary>
+    public static string TemplateRollbackApply => Get(nameof(TemplateRollbackApply));
+
+    /// <summary>This plan is valid for 10 minutes. The service will check the selection again before saving. Existing backu...</summary>
+    public static string TemplateChangeDeadline => Get(nameof(TemplateChangeDeadline));
 }

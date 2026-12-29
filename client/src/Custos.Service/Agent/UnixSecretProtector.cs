@@ -1,6 +1,9 @@
 #if CUSTOS_MAC || CUSTOS_LINUX
 using System.Runtime.InteropServices;
 using System.Security.Cryptography;
+#if CUSTOS_LINUX
+using System.Text.Json;
+#endif
 using Custos.Core.Agent;
 using Custos.Core.Monitor;
 
@@ -231,6 +234,14 @@ internal sealed class KeyStore(string directory, IKeychain? keychain = null)
     private static bool HasProtectedState(string path)
     {
         string name = Path.GetFileName(path);
+#if CUSTOS_LINUX
+        if (name.Equals(ConfigStore.TasksFileName, StringComparison.OrdinalIgnoreCase)
+            || name.Equals(ConfigStore.TasksFileName + ".bak", StringComparison.OrdinalIgnoreCase)
+            || name.StartsWith(ConfigStore.TasksFileName + ".damaged", StringComparison.OrdinalIgnoreCase))
+        {
+            return HasTemplateHistory(path);
+        }
+#endif
         if (name.Equals("helper-v2", StringComparison.OrdinalIgnoreCase)
             || name.Equals("workspace-databases", StringComparison.OrdinalIgnoreCase)
             || name.Equals("application-presets", StringComparison.OrdinalIgnoreCase)
@@ -246,6 +257,29 @@ internal sealed class KeyStore(string directory, IKeychain? keychain = null)
             || name.StartsWith(ConfigStore.CredentialsFileName, StringComparison.OrdinalIgnoreCase)
             || name.StartsWith("application-profiles.bin", StringComparison.OrdinalIgnoreCase);
     }
+
+#if CUSTOS_LINUX
+    // Ordinary tasks can predate the first key. A single template history entry,
+    // even in a backup, can be the only remaining record protected by the lost key.
+    private static bool HasTemplateHistory(string path)
+    {
+        // Pin a regular file before reading. Never follow a link or open a FIFO.
+        using var stream = Native.OpenProfile(path);
+        try
+        {
+            using var json = JsonDocument.Parse(stream, new JsonDocumentOptions { AllowDuplicateProperties = false });
+            var root = json.RootElement;
+            return root.ValueKind != JsonValueKind.Object
+                || root.TryGetProperty("template_history", out var history) && history.ValueKind != JsonValueKind.Null
+                && (history.ValueKind != JsonValueKind.Object || history.GetPropertyCount() != 0);
+        }
+        catch (JsonException)
+        {
+            // A damaged or ambiguous file cannot establish that the store is empty.
+            return true;
+        }
+    }
+#endif
 
     private static void WriteNewFile(string path, byte[] key)
     {

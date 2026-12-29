@@ -15,6 +15,7 @@ internal sealed partial class TemplateRecipientDialog : FormDialog
     private readonly Func<Task<bool>> _unlock;
     private readonly Func<TemplatePreviewRequest, Task<TemplatePreviewResult>> _preview;
     private readonly Func<TemplateApplyRequest, Task<TaskSaveResult>> _apply;
+    private readonly Func<TemplateStatusRequest, Task<TemplateStatusResult>>? _status;
     private readonly Func<Task<string?>> _pickFile;
     private readonly Func<byte[], TemplateInspection> _inspect;
     private readonly Func<string, bool, string?, Task<string?>>? _pickBinding;
@@ -29,7 +30,8 @@ internal sealed partial class TemplateRecipientDialog : FormDialog
         Func<TemplatePreviewRequest, Task<TemplatePreviewResult>> preview, Func<TemplateApplyRequest, Task<TaskSaveResult>> apply,
         Func<Task<string?>>? pickFile = null, Func<byte[], TemplateInspection>? inspect = null,
         Func<string, bool, string?, Task<string?>>? pickBinding = null,
-        Func<TaskDestination, bool, Task<TaskDestination?>>? editDestination = null)
+        Func<TaskDestination, bool, Task<TaskDestination?>>? editDestination = null,
+        Func<TemplateStatusRequest, Task<TemplateStatusResult>>? status = null)
         : base(DesktopStrings.TemplateOpen, 840, sizable: true)
     {
         _monitor = monitor;
@@ -37,6 +39,7 @@ internal sealed partial class TemplateRecipientDialog : FormDialog
         _unlock = unlock;
         _preview = preview;
         _apply = apply;
+        _status = status;
         _pickFile = pickFile ?? PickPackageAsync;
         _inspect = inspect ?? TemplateReader.Inspect;
         _pickBinding = pickBinding;
@@ -57,6 +60,7 @@ internal sealed partial class TemplateRecipientDialog : FormDialog
     internal Button Back { get; }
     internal bool Working => Busy;
     internal string? SavedId { get; private set; }
+    internal bool ChangedTask { get; private set; }
 
     private bool HasAccess => !_revoked && _isAdmin();
 
@@ -228,18 +232,38 @@ internal sealed partial class TemplateRecipientDialog : FormDialog
             var trusted = inspection.Trust(fingerprint);
             if (await UnlockAsync())
             {
-                Bind(package, trusted, fingerprint, () => Review(package, inspection));
+                void BackToReview() => Review(package, inspection);
+                if (_status is not null && _monitor.Snapshot is { } snapshot)
+                {
+                    long revision = snapshot.ConfigRevision;
+                    var state = await _status(new TemplateStatusRequest(package, fingerprint, revision));
+                    if (!StillCurrent(revision, BackToReview))
+                    {
+                        return;
+                    }
+                    if (state.State != "new")
+                    {
+                        ChangePage(package, trusted, state, revision, BackToReview);
+                        return;
+                    }
+                }
+                Bind(package, trusted, fingerprint, BackToReview);
             }
         }
     }
 
-    private void ShowPlan(TemplatePreviewResult result, TaskDefinition draft, TemplateDefinition rules, Func<bool> current, Action back)
+    private void ShowPlan(TemplatePreviewResult result, TaskDefinition draft, TemplateDefinition rules, Func<bool> current,
+        Action back, TemplateChangeChoice? change = null, Action? showRules = null)
     {
-        var consent = new CheckItem(DesktopStrings.TemplateApplyConsent);
+        var consent = new CheckItem(change is null ? DesktopStrings.TemplateApplyConsent
+            : change.Rollback ? Strings.Format(DesktopStrings.TemplateRollbackConsent, rules.Revision)
+            : DesktopStrings.TemplateSaveChangeConsent);
         string? confirmation = result.Confirmation;
         bool complete = !string.IsNullOrWhiteSpace(result.Text) && confirmation is { Length: 64 }
             && confirmation.All(char.IsAsciiHexDigit);
-        Page(DesktopStrings.TemplateReviewPlan, DesktopStrings.TemplateApply, complete ? ApplyAsync : null, back);
+        Page(change is null ? DesktopStrings.TemplateReviewPlan : change.Rollback ? DesktopStrings.TemplateRollbackPlan
+            : DesktopStrings.TemplateUpdatePlan, change?.Rollback == true ? DesktopStrings.TemplateRollbackApply
+            : DesktopStrings.TemplateApply, complete ? ApplyAsync : null, back);
         Items.Add(new TextItem(DesktopStrings.TemplatePlan, result.Text ?? string.Empty)
         {
             ReadOnly = true, Multiline = true, Lines = 13,
@@ -250,8 +274,9 @@ internal sealed partial class TemplateRecipientDialog : FormDialog
             return;
         }
 
-        TemplateSummary.AddLocalChoices(Items, draft, rules, _context);
-        Items.Add(new NoteItem(DesktopStrings.TemplateDisabled));
+        showRules?.Invoke();
+        TemplateSummary.AddLocalChoices(Items, draft, rules, _context, installed: change is not null);
+        Items.Add(new NoteItem(change is null ? DesktopStrings.TemplateDisabled : DesktopStrings.TemplateChangeDeadline));
         Items.Add(consent);
         AllowOk = false;
         consent.OnChange = () => AllowOk = consent.On;
@@ -274,9 +299,11 @@ internal sealed partial class TemplateRecipientDialog : FormDialog
                     RevokeAccess();
                     return;
                 }
-                if (response.Task is { Enabled: false } saved && Guid.TryParseExact(saved.Id, "D", out var id) && id != Guid.Empty)
+                if (response.Task is { Enabled: false } saved && Guid.TryParseExact(saved.Id, "D", out var id) && id != Guid.Empty
+                    && (change is null || saved.Id == change.TaskId && saved.Revision == change.TaskRevision + 1))
                 {
                     SavedId = saved.Id;
+                    ChangedTask = change is not null;
                     return;
                 }
                 Problem(DesktopStrings.TemplateUnknownSave);
