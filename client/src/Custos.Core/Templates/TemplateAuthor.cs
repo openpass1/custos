@@ -6,6 +6,17 @@ namespace Custos.Core.Templates;
 /// <summary>Create portable rules from scratch or from an explicit selection in the author's task.</summary>
 public static class TemplateAuthor
 {
+    /// <summary>Protected tasks need new local approval and cannot be reduced to ordinary sources.</summary>
+    public static bool SupportsTask(TaskDefinition task)
+    {
+        ArgumentNullException.ThrowIfNull(task);
+        return task.Application is null && task.Sources is not null && task.DbServers is not null
+            && (task.Sources.Count > 0 || task.DbServers.Count > 0)
+            && !ConfigStore.IsSnapshotTask(task) && !ConfigStore.IsWorkspaceDatabaseTask(task)
+            && task.Sources.All(source => source is not null && source.Kind != SourceKinds.Ssh)
+            && task.DbServers.All(db => db is not null);
+    }
+
     /// <summary>Indices are zero-based. Only selected slots and explicitly requested masks are exported.</summary>
     public static TemplateDefinition FromTask(TaskDefinition task, string title, IReadOnlyList<int> sources,
         IReadOnlyList<int> databases, bool includeFilters)
@@ -15,8 +26,7 @@ public static class TemplateAuthor
         {
             throw new TemplateException("invalid_selection");
         }
-        if (task.Application is not null || ConfigStore.IsSnapshotTask(task) || ConfigStore.IsWorkspaceDatabaseTask(task)
-            || task.Sources.Any(source => source?.Kind == SourceKinds.Ssh))
+        if (!SupportsTask(task))
         {
             throw new TemplateException("unsupported_task");
         }

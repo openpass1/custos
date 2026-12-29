@@ -508,3 +508,71 @@ ApplicationLocal	This profile requires local administrator approval. Check its r
 ApplicationLimit	Too many results. Narrow the search to the installation folder.	Слишком много результатов. Ограничьте поиск папкой установки.
 ApplicationUnknownSave	No reply after saving. Check the task list before trying again.	Служба не ответила при сохранении. Проверьте список заданий перед повторной попыткой.
 ApplicationFailed	The service could not verify the plan. Check the profile and template, then try again.	Служба не смогла подтвердить план. Проверьте профиль и шаблон и повторите попытку.
+
+# Portable backup templates
+TemplateAuthor	Create a backup template	Создать шаблон копирования
+TemplateChoose	1 of 4 · Choose what to share	1 из 4 · Что передать
+TemplateIntro	Create a signed set of backup rules. The recipient chooses their own files, databases and destinations. Your task stays unchanged.	Создайте подписанный набор правил копирования. Получатель сам выберет файлы, базы данных и назначения. Исходное задание останется без изменений.
+TemplateTitle	Public title	Название для получателя
+TemplateTitleHint	Use up to 96 letters, digits, spaces or these symbols - _ . , ( ) +. Leave out personal and machine names.	До 96 знаков. Подойдут буквы, цифры, пробелы и знаки - _ . , ( ) +. Не указывайте личные данные и имена компьютеров.
+TemplateBasis	Start with	Основа
+TemplateBlank	Start from scratch	С нуля
+TemplateSelectionHint	Select the parts to reuse. Local paths and servers below help you identify them. Changing the selection resets the next step.	Отметьте нужные части задания. Пути и адреса ниже помогут их узнать. Если изменить выбор, на следующем шаге придётся настроить правила заново.
+TemplateCopyFilters	Use the task’s file masks and exclusions	Взять маски и исключения из задания
+TemplateLocal	What stays on this computer	Что остаётся на этом компьютере
+TemplatePrivate	CUSTOS leaves out task names and IDs, paths, server addresses, accounts, passwords, scripts and commands. The recipient sets up database selection and exclusions, volume snapshots, destinations and schedules. You keep the private key.	CUSTOS не переносит имена и идентификаторы заданий, пути, адреса серверов, учётные записи, пароли, скрипты и команды. Получатель заново задаёт имена баз и исключения для них, параметры снимков томов, назначения и расписания. Закрытый ключ остаётся у вас.
+TemplateNext	Continue	Далее
+TemplateEdit	2 of 4 · Inputs and filters	2 из 4 · Входы и фильтры
+TemplateSlots	Name up to {0} inputs so the recipient can match each one. Start each unique name with a lowercase Latin letter. Use a–z, digits, - and _ only, up to 32 characters.	Задайте имена входам, чтобы получатель мог выбрать источник для каждого. Всего до {0} входов. Имена от 1 до 32 знаков, без повторов. Первый знак — строчная латинская буква. Допустимы a–z, цифры, дефис и подчёркивание.
+TemplateFileSlot	File input	Источник файлов
+TemplateDbSlot	Database input	База данных
+TemplateSubfolders	Subfolders	Подпапки
+TemplateAddSource	Add folder or file	Добавить папку или файл
+TemplateAddDatabase	Add database	Добавить базу данных
+TemplateQuiesce	For a consistent copy, manually pause writes to files and databases for the entire backup. CUSTOS cannot do this automatically.	Для согласованной копии вручную приостановите запись в файлы и базы данных на всё время копирования. CUSTOS не приостановит запись автоматически.
+TemplateDirect	Masks and attribute filters apply to folder contents. A file selected directly is copied regardless of these filters.	Маски и фильтры по атрибутам действуют на содержимое папок. Отдельно выбранный файл копируется независимо от этих фильтров.
+TemplateMasks	Enter one mask per line. Use * or ? and / for relative paths such as cache/old. Leave “Only files” empty to allow all file names.	По одной маске на строку. Используйте * и ?, в относительных путях ставьте /, например cache/old. Чтобы разрешить любые имена файлов, оставьте поле «Только файлы» пустым.
+TemplatePreview	Review template	Проверить шаблон
+TemplateReview	3 of 4 · Review the description and choose your key	3 из 4 · Проверьте описание и выберите ключ
+TemplateIdentity	Template {0} · Revision {1} · CUSTOS {2} or later	Шаблон {0} · Редакция {1} · CUSTOS от {2}
+TemplateTree	Folder with subfolders	Папка с подпапками
+TemplateFlat	Folder without subfolders	Папка без подпапок
+TemplateRestore	Restore order	Порядок восстановления
+TemplateFiles	Files	Файлы
+TemplateVerify	Verify restored data	Проверка восстановленных данных
+TemplatePublic	Anyone with the package can read the description, including the title, input names and masks. Check for sensitive information. The package also contains your public key and signature.	Описание, включая название, имена входов и маски, видно каждому, у кого есть файл. Проверьте, нет ли личных данных. В пакет также входят открытый ключ и подпись.
+TemplateJson	Exact JSON to sign (UTF-8)	Точный JSON для подписи (UTF-8)
+TemplateKeyHeading	Author’s signing key	Ключ подписи автора
+TemplateProtect	Keep your .custos-key in a private local folder, separate from the template and outside shared or synced folders. Never send anyone the key or its password. Open only your own key.	Храните .custos-key в своей закрытой локальной папке, отдельно от шаблона, вне общих папок и папок синхронизации. Никому не передавайте файл ключа и пароль. Открывайте только свой ключ.
+TemplateKey	Signing key	Ключ подписи
+TemplateNew	Create a new key	Создать ключ
+TemplateExisting	Use an existing key	Открыть свой ключ
+TemplatePassword	Key password	Пароль ключа
+TemplatePasswordHint	Use at least {0} characters, including a non-space character. The password stays in this window. CUSTOS cannot recover it.	Нужно не менее {0} знаков, хотя бы один из них — не пробел. Пароль остаётся в этом окне. CUSTOS не сможет его восстановить.
+TemplateCreateKey	Save new key…	Сохранить новый ключ…
+TemplateOpenKey	Open my key…	Открыть свой ключ…
+TemplateConfirm	4 of 4 · Confirm the key and description	4 из 4 · Сверьте ключ и описание
+TemplateKeyCreated	New private key saved	Новый закрытый ключ сохранён
+TemplateKeyOpened	Signing key opened	Ключ подписи открыт
+TemplateCopy	Copy fingerprint	Скопировать отпечаток
+TemplateCopied	Fingerprint copied	Отпечаток скопирован
+TemplateCopyFailed	Select the fingerprint above and copy it manually.	Выделите отпечаток выше и скопируйте вручную.
+TemplateIndependent	Share the full fingerprint through a separate trusted channel so the recipient can verify your key.	Передайте весь отпечаток по другому доверенному каналу, чтобы получатель мог сверить ваш ключ.
+TemplateConsent	I reviewed this description and agree to sign it with this key	Я проверил описание и подтверждаю подпись этим ключом
+TemplateSign	Sign and save…	Подписать и сохранить…
+TemplatePackage	Signed CUSTOS template	Подписанный шаблон CUSTOS
+TemplateDone	Template ready to share	Шаблон готов к передаче
+TemplateSaved	Signed template saved	Подписанный шаблон сохранён
+TemplateSend	Share only the .custos-template file. Keep the .custos-key file and password private.	Передайте только файл .custos-template. Файл .custos-key и пароль оставьте у себя.
+TemplateAccess	Reconnect as a local administrator and reopen the wizard. If the connection dropped while saving, check whether the file was created.	Подключитесь как локальный администратор и откройте мастер заново. Если связь прервалась во время записи, проверьте, сохранился ли файл.
+TemplateUnsupported	This task has no portable inputs or needs separate authorization. Choose “Start from scratch” or a task with local files, network folders or supported databases.	В этом задании нет переносимых источников или требуется отдельное разрешение. Выберите «С нуля» или задание с локальными файлами, сетевыми папками или поддерживаемыми базами.
+TemplateSelection	Select at least one folder, file or database.	Выберите хотя бы одну папку, файл или базу данных.
+TemplateUnique	Give each input a different name.	У каждого входа должно быть своё имя.
+TemplateInvalidMasks	Use up to {0} relative masks, at most 256 characters each. Check for duplicates and local paths. For a task with incompatible filters, turn off filter copying and enter the rules manually.	Укажите до {0} относительных масок длиной до 256 знаков каждая. Проверьте повторы и локальные пути. Если фильтры задания не подходят, отключите их перенос и введите правила вручную.
+TemplateInvalid	Check the public title and input names. Remove machine identifiers and IP addresses. A template can have at most {0} inputs.	Проверьте название и имена входов. Уберите локальные идентификаторы и IP-адреса. В шаблоне допускается до {0} входов.
+TemplateLarge	The description exceeds 64 KiB. Shorten the filters.	Описание больше 64 КиБ. Сократите фильтры.
+TemplateInvalidKey	Check the key password and select your own local .custos-key file.	Проверьте пароль и выберите свой локальный файл .custos-key.
+TemplateKeyChanged	The key changed before signing. Open your key again and verify the fingerprint.	Перед подписанием ключ изменился. Откройте свой ключ заново и проверьте отпечаток.
+TemplateExists	This name is taken. Choose a new name. Existing files are never replaced.	Это имя занято. Выберите другое. Существующие файлы сохранятся без изменений.
+TemplateWriteFailed	Choose a new file in a local folder where you can write.	Выберите новый файл в доступной для записи локальной папке.
+TemplateFailed	Could not complete this step. Check the details and local files.	Не удалось завершить шаг. Проверьте введённые данные и локальные файлы.

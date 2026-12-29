@@ -52,6 +52,7 @@ public static class TemplateFiles
             {
                 throw new TemplateException("signing_key_changed");
             }
+            token.ThrowIfCancellationRequested();
             byte[] package = TemplatePackage.Sign(reviewed, signer);
             SaveNew(path, PackageExtension, package, "package_write_failed", token);
             return publisher;

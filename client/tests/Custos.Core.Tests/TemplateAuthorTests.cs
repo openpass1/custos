@@ -149,7 +149,13 @@ public sealed class TemplateAuthorTests
     public void Protected_references_cannot_be_downgraded_to_ordinary_slots()
     {
         var task = new TaskDefinition { Sources = [new()], DbServers = [new()] };
-        void Reject() => Assert.Throws<TemplateException>(() => TemplateAuthor.FromTask(task, "Plan", [0], [0], false));
+        Assert.False(TemplateAuthor.SupportsTask(new TaskDefinition()));
+        Assert.True(TemplateAuthor.SupportsTask(task));
+        void Reject()
+        {
+            Assert.False(TemplateAuthor.SupportsTask(task));
+            Assert.Throws<TemplateException>(() => TemplateAuthor.FromTask(task, "Plan", [0], [0], false));
+        }
         task.Application = new ApplicationReference("wordpress", "PRIVATE");
         Reject();
         task.Application = null;

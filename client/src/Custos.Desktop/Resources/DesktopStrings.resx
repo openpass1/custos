@@ -1503,4 +1503,202 @@ Off: the contents of /srv/data go straight into &lt;backup&gt;/…</value>
   <data name="ApplicationFailed" xml:space="preserve">
     <value>The service could not verify the plan. Check the profile and template, then try again.</value>
   </data>
+  <data name="TemplateAuthor" xml:space="preserve">
+    <value>Create a backup template</value>
+  </data>
+  <data name="TemplateChoose" xml:space="preserve">
+    <value>1 of 4 · Choose what to share</value>
+  </data>
+  <data name="TemplateIntro" xml:space="preserve">
+    <value>Create a signed set of backup rules. The recipient chooses their own files, databases and destinations. Your task stays unchanged.</value>
+  </data>
+  <data name="TemplateTitle" xml:space="preserve">
+    <value>Public title</value>
+  </data>
+  <data name="TemplateTitleHint" xml:space="preserve">
+    <value>Use up to 96 letters, digits, spaces or these symbols - _ . , ( ) +. Leave out personal and machine names.</value>
+  </data>
+  <data name="TemplateBasis" xml:space="preserve">
+    <value>Start with</value>
+  </data>
+  <data name="TemplateBlank" xml:space="preserve">
+    <value>Start from scratch</value>
+  </data>
+  <data name="TemplateSelectionHint" xml:space="preserve">
+    <value>Select the parts to reuse. Local paths and servers below help you identify them. Changing the selection resets the next step.</value>
+  </data>
+  <data name="TemplateCopyFilters" xml:space="preserve">
+    <value>Use the task’s file masks and exclusions</value>
+  </data>
+  <data name="TemplateLocal" xml:space="preserve">
+    <value>What stays on this computer</value>
+  </data>
+  <data name="TemplatePrivate" xml:space="preserve">
+    <value>CUSTOS leaves out task names and IDs, paths, server addresses, accounts, passwords, scripts and commands. The recipient sets up database selection and exclusions, volume snapshots, destinations and schedules. You keep the private key.</value>
+  </data>
+  <data name="TemplateNext" xml:space="preserve">
+    <value>Continue</value>
+  </data>
+  <data name="TemplateEdit" xml:space="preserve">
+    <value>2 of 4 · Inputs and filters</value>
+  </data>
+  <data name="TemplateSlots" xml:space="preserve">
+    <value>Name up to {0} inputs so the recipient can match each one. Start each unique name with a lowercase Latin letter. Use a–z, digits, - and _ only, up to 32 characters.</value>
+  </data>
+  <data name="TemplateFileSlot" xml:space="preserve">
+    <value>File input</value>
+  </data>
+  <data name="TemplateDbSlot" xml:space="preserve">
+    <value>Database input</value>
+  </data>
+  <data name="TemplateSubfolders" xml:space="preserve">
+    <value>Subfolders</value>
+  </data>
+  <data name="TemplateAddSource" xml:space="preserve">
+    <value>Add folder or file</value>
+  </data>
+  <data name="TemplateAddDatabase" xml:space="preserve">
+    <value>Add database</value>
+  </data>
+  <data name="TemplateQuiesce" xml:space="preserve">
+    <value>For a consistent copy, manually pause writes to files and databases for the entire backup. CUSTOS cannot do this automatically.</value>
+  </data>
+  <data name="TemplateDirect" xml:space="preserve">
+    <value>Masks and attribute filters apply to folder contents. A file selected directly is copied regardless of these filters.</value>
+  </data>
+  <data name="TemplateMasks" xml:space="preserve">
+    <value>Enter one mask per line. Use * or ? and / for relative paths such as cache/old. Leave “Only files” empty to allow all file names.</value>
+  </data>
+  <data name="TemplatePreview" xml:space="preserve">
+    <value>Review template</value>
+  </data>
+  <data name="TemplateReview" xml:space="preserve">
+    <value>3 of 4 · Review the description and choose your key</value>
+  </data>
+  <data name="TemplateIdentity" xml:space="preserve">
+    <value>Template {0} · Revision {1} · CUSTOS {2} or later</value>
+  </data>
+  <data name="TemplateTree" xml:space="preserve">
+    <value>Folder with subfolders</value>
+  </data>
+  <data name="TemplateFlat" xml:space="preserve">
+    <value>Folder without subfolders</value>
+  </data>
+  <data name="TemplateRestore" xml:space="preserve">
+    <value>Restore order</value>
+  </data>
+  <data name="TemplateFiles" xml:space="preserve">
+    <value>Files</value>
+  </data>
+  <data name="TemplateVerify" xml:space="preserve">
+    <value>Verify restored data</value>
+  </data>
+  <data name="TemplatePublic" xml:space="preserve">
+    <value>Anyone with the package can read the description, including the title, input names and masks. Check for sensitive information. The package also contains your public key and signature.</value>
+  </data>
+  <data name="TemplateJson" xml:space="preserve">
+    <value>Exact JSON to sign (UTF-8)</value>
+  </data>
+  <data name="TemplateKeyHeading" xml:space="preserve">
+    <value>Author’s signing key</value>
+  </data>
+  <data name="TemplateProtect" xml:space="preserve">
+    <value>Keep your .custos-key in a private local folder, separate from the template and outside shared or synced folders. Never send anyone the key or its password. Open only your own key.</value>
+  </data>
+  <data name="TemplateKey" xml:space="preserve">
+    <value>Signing key</value>
+  </data>
+  <data name="TemplateNew" xml:space="preserve">
+    <value>Create a new key</value>
+  </data>
+  <data name="TemplateExisting" xml:space="preserve">
+    <value>Use an existing key</value>
+  </data>
+  <data name="TemplatePassword" xml:space="preserve">
+    <value>Key password</value>
+  </data>
+  <data name="TemplatePasswordHint" xml:space="preserve">
+    <value>Use at least {0} characters, including a non-space character. The password stays in this window. CUSTOS cannot recover it.</value>
+  </data>
+  <data name="TemplateCreateKey" xml:space="preserve">
+    <value>Save new key…</value>
+  </data>
+  <data name="TemplateOpenKey" xml:space="preserve">
+    <value>Open my key…</value>
+  </data>
+  <data name="TemplateConfirm" xml:space="preserve">
+    <value>4 of 4 · Confirm the key and description</value>
+  </data>
+  <data name="TemplateKeyCreated" xml:space="preserve">
+    <value>New private key saved</value>
+  </data>
+  <data name="TemplateKeyOpened" xml:space="preserve">
+    <value>Signing key opened</value>
+  </data>
+  <data name="TemplateCopy" xml:space="preserve">
+    <value>Copy fingerprint</value>
+  </data>
+  <data name="TemplateCopied" xml:space="preserve">
+    <value>Fingerprint copied</value>
+  </data>
+  <data name="TemplateCopyFailed" xml:space="preserve">
+    <value>Select the fingerprint above and copy it manually.</value>
+  </data>
+  <data name="TemplateIndependent" xml:space="preserve">
+    <value>Share the full fingerprint through a separate trusted channel so the recipient can verify your key.</value>
+  </data>
+  <data name="TemplateConsent" xml:space="preserve">
+    <value>I reviewed this description and agree to sign it with this key</value>
+  </data>
+  <data name="TemplateSign" xml:space="preserve">
+    <value>Sign and save…</value>
+  </data>
+  <data name="TemplatePackage" xml:space="preserve">
+    <value>Signed CUSTOS template</value>
+  </data>
+  <data name="TemplateDone" xml:space="preserve">
+    <value>Template ready to share</value>
+  </data>
+  <data name="TemplateSaved" xml:space="preserve">
+    <value>Signed template saved</value>
+  </data>
+  <data name="TemplateSend" xml:space="preserve">
+    <value>Share only the .custos-template file. Keep the .custos-key file and password private.</value>
+  </data>
+  <data name="TemplateAccess" xml:space="preserve">
+    <value>Reconnect as a local administrator and reopen the wizard. If the connection dropped while saving, check whether the file was created.</value>
+  </data>
+  <data name="TemplateUnsupported" xml:space="preserve">
+    <value>This task has no portable inputs or needs separate authorization. Choose “Start from scratch” or a task with local files, network folders or supported databases.</value>
+  </data>
+  <data name="TemplateSelection" xml:space="preserve">
+    <value>Select at least one folder, file or database.</value>
+  </data>
+  <data name="TemplateUnique" xml:space="preserve">
+    <value>Give each input a different name.</value>
+  </data>
+  <data name="TemplateInvalidMasks" xml:space="preserve">
+    <value>Use up to {0} relative masks, at most 256 characters each. Check for duplicates and local paths. For a task with incompatible filters, turn off filter copying and enter the rules manually.</value>
+  </data>
+  <data name="TemplateInvalid" xml:space="preserve">
+    <value>Check the public title and input names. Remove machine identifiers and IP addresses. A template can have at most {0} inputs.</value>
+  </data>
+  <data name="TemplateLarge" xml:space="preserve">
+    <value>The description exceeds 64 KiB. Shorten the filters.</value>
+  </data>
+  <data name="TemplateInvalidKey" xml:space="preserve">
+    <value>Check the key password and select your own local .custos-key file.</value>
+  </data>
+  <data name="TemplateKeyChanged" xml:space="preserve">
+    <value>The key changed before signing. Open your key again and verify the fingerprint.</value>
+  </data>
+  <data name="TemplateExists" xml:space="preserve">
+    <value>This name is taken. Choose a new name. Existing files are never replaced.</value>
+  </data>
+  <data name="TemplateWriteFailed" xml:space="preserve">
+    <value>Choose a new file in a local folder where you can write.</value>
+  </data>
+  <data name="TemplateFailed" xml:space="preserve">
+    <value>Could not complete this step. Check the details and local files.</value>
+  </data>
 </root>
