@@ -1009,6 +1009,16 @@ SourceVolumeUnavailable	Size is unavailable	Объём пока недоступ
 ToolTestTask	Test	Тест
 TestTask	Test task	Протестировать задание
 TaskTestQueued	Task test queued. Results will appear in the journal.	Проверка задания в очереди. Результаты появятся в журнале.
+TaskPreviewOpen	Backup contents	Состав копии
+TaskPreviewTitle	Backup contents · {0}	Состав копии · {0}
+TaskPreviewTime	Tested {0}	Дата проверки — {0}
+TaskPreviewFiles	Files selected — {0}\nFiles and folders skipped — {1}	Выбрано файлов — {0}\nПропущено файлов и папок — {1}
+TaskPreviewDatabases	Databases selected — {0}	Выбрано баз данных — {0}
+TaskPreviewMissing	Databases missing — {0}	Не найдено баз данных — {0}
+TaskPreviewShared	Several destinations share one volume.	Несколько назначений используют один том.
+TaskPreviewFailed	The test encountered an error. Some results may be missing.	При проверке произошла ошибка. Результаты могут быть неполными.
+TaskPreviewIncomplete	Some checks could not be completed.	Часть проверок выполнить не удалось.
+TaskPreviewUnavailable	Cannot open these test results. Check administrator access and test the saved task again.	Не удалось открыть результаты проверки. Проверьте права администратора и повторите тест сохранённого задания.
 ShortenPaths	Shorten incompatible names and paths in the copy	Сокращать несовместимые имена и пути в копии
 ShortenPathsHelp	For disks and network folders. CUSTOS keeps the original names for restore.	Для дисков и сетевых папок. CUSTOS сохраняет исходные имена для восстановления.
 PathCheckTitle	Destination path check	Проверка путей назначения

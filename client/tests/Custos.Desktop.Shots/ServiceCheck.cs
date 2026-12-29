@@ -111,6 +111,17 @@ internal static class ServiceCheck
                 && check.CheckedAt > previousCheck && vm.Monitor.Snapshot?.Current is null
                 && vm.Monitor.Snapshot?.States.First(s => s.TaskId == saved.Id).LastRun is null));
 
+            vm.ShowCard = true;
+            Step("the saved test offers the selected file on the administrator's card", WaitFor(() =>
+                vm.Card is { HasPreview: true, PathCheck.Preview.SelectedFiles: 1 }
+                && window.FindControl<Button>("TaskPreviewButton")!.IsEffectivelyVisible));
+            Press(window, "TaskPreviewButton");
+            Step("the local preview displays the service's sample file", WaitFor(() =>
+                window.OwnedWindows.OfType<TaskPreviewDialog>().Any(dialog => dialog.GetLogicalDescendants().OfType<SelectableTextBlock>()
+                    .Any(text => text.Text?.Contains("note.txt", StringComparison.Ordinal) == true))));
+            window.OwnedWindows.OfType<TaskPreviewDialog>().FirstOrDefault()?.Close();
+            Pump();
+
             // «Клонировать»: a copy, switched off, selected.
             Press(window, "CloneButton");
             string cloneName = Strings.Format(Strings.CloneName, saved.Name);

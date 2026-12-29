@@ -568,6 +568,8 @@ internal sealed partial class MainWindow : Window
 
     private void OnPathSettings(object? sender, RoutedEventArgs e) => Safe.Run(_actions.ConfigurePathsAsync, ShowProblem);
 
+    private void OnTaskPreview(object? sender, RoutedEventArgs e) => Safe.Run(() => TaskPreviewDialog.ShowAsync(this, _vm), ShowProblem);
+
     private void OnPathJournal(object? sender, RoutedEventArgs e) => _vm.ShowSelectedJournal();
 
     private void OnPathReport(object? sender, RoutedEventArgs e) => Safe.Run(async () =>

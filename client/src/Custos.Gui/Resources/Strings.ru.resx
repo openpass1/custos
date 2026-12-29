@@ -3000,6 +3000,37 @@ for f in /etc/ssh/ssh_host_*_key.pub; do ssh-keygen -lf "$f"; done
   <data name="TaskTestQueued" xml:space="preserve">
     <value>Проверка задания в очереди. Результаты появятся в журнале.</value>
   </data>
+  <data name="TaskPreviewOpen" xml:space="preserve">
+    <value>Состав копии</value>
+  </data>
+  <data name="TaskPreviewTitle" xml:space="preserve">
+    <value>Состав копии · {0}</value>
+  </data>
+  <data name="TaskPreviewTime" xml:space="preserve">
+    <value>Дата проверки — {0}</value>
+  </data>
+  <data name="TaskPreviewFiles" xml:space="preserve">
+    <value>Выбрано файлов — {0}
+Пропущено файлов и папок — {1}</value>
+  </data>
+  <data name="TaskPreviewDatabases" xml:space="preserve">
+    <value>Выбрано баз данных — {0}</value>
+  </data>
+  <data name="TaskPreviewMissing" xml:space="preserve">
+    <value>Не найдено баз данных — {0}</value>
+  </data>
+  <data name="TaskPreviewShared" xml:space="preserve">
+    <value>Несколько назначений используют один том.</value>
+  </data>
+  <data name="TaskPreviewFailed" xml:space="preserve">
+    <value>При проверке произошла ошибка. Результаты могут быть неполными.</value>
+  </data>
+  <data name="TaskPreviewIncomplete" xml:space="preserve">
+    <value>Часть проверок выполнить не удалось.</value>
+  </data>
+  <data name="TaskPreviewUnavailable" xml:space="preserve">
+    <value>Не удалось открыть результаты проверки. Проверьте права администратора и повторите тест сохранённого задания.</value>
+  </data>
   <data name="ShortenPaths" xml:space="preserve">
     <value>Сокращать несовместимые имена и пути в копии</value>
   </data>

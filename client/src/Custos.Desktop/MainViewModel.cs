@@ -451,9 +451,9 @@ internal sealed class MainViewModel : Observable, IDisposable
         {
             SelectedTask = rows[0];
         }
-        else if (wasSingle != (rows.Count == 1) && SelectedDefinition?.Sources is [{ Kind: SourceKinds.Ssh }])
+        else if (wasSingle != (rows.Count == 1))
         {
-            // Ctrl+selection can keep the same lead row, but migration and retry act on one task only.
+            // Ctrl+selection can keep the same lead row, but card actions act on one task only.
             ShowCardOf();
         }
 
@@ -859,6 +859,7 @@ internal sealed class MainViewModel : Observable, IDisposable
             CanReviewSnapshot = helperAdmin && task.Sources[0].SnapshotGrantId is not null && state?.LastRun?.Status == RunStatuses.Error,
             CanReviewApplication = task.Application is not null && CanEditOne,
             PathCheck = ShowsTaskTest ? state?.SourceVolume?.PathCheck : null,
+            Preview = TaskPreviewCard.Create(task, state?.SourceVolume?.PathCheck, CanTest && _monitor.Status.Hello?.IsAdmin == true),
             IsMirror = task.BackupType == BackupTypes.Mirror,
             UsesArchive = task.BackupType != BackupTypes.Mirror && task.Archive.Format is ArchiveFormats.Zip or ArchiveFormats.SevenZip,
             ShortensPaths = task.Layout.ShortenIncompatiblePaths && task.BackupType != BackupTypes.Mirror && task.Archive.Format == ArchiveFormats.None,

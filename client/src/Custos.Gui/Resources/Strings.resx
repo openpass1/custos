@@ -3000,6 +3000,37 @@ Update now? The service downloads the 32-bit installer from the official 7-Zip p
   <data name="TaskTestQueued" xml:space="preserve">
     <value>Task test queued. Results will appear in the journal.</value>
   </data>
+  <data name="TaskPreviewOpen" xml:space="preserve">
+    <value>Backup contents</value>
+  </data>
+  <data name="TaskPreviewTitle" xml:space="preserve">
+    <value>Backup contents · {0}</value>
+  </data>
+  <data name="TaskPreviewTime" xml:space="preserve">
+    <value>Tested {0}</value>
+  </data>
+  <data name="TaskPreviewFiles" xml:space="preserve">
+    <value>Files selected — {0}
+Files and folders skipped — {1}</value>
+  </data>
+  <data name="TaskPreviewDatabases" xml:space="preserve">
+    <value>Databases selected — {0}</value>
+  </data>
+  <data name="TaskPreviewMissing" xml:space="preserve">
+    <value>Databases missing — {0}</value>
+  </data>
+  <data name="TaskPreviewShared" xml:space="preserve">
+    <value>Several destinations share one volume.</value>
+  </data>
+  <data name="TaskPreviewFailed" xml:space="preserve">
+    <value>The test encountered an error. Some results may be missing.</value>
+  </data>
+  <data name="TaskPreviewIncomplete" xml:space="preserve">
+    <value>Some checks could not be completed.</value>
+  </data>
+  <data name="TaskPreviewUnavailable" xml:space="preserve">
+    <value>Cannot open these test results. Check administrator access and test the saved task again.</value>
+  </data>
   <data name="ShortenPaths" xml:space="preserve">
     <value>Shorten incompatible names and paths in the copy</value>
   </data>

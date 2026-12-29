@@ -2924,6 +2924,36 @@ static partial class Strings
     /// <summary>Task test queued. Results will appear in the journal.</summary>
     public static string TaskTestQueued => Get(nameof(TaskTestQueued));
 
+    /// <summary>Backup contents</summary>
+    public static string TaskPreviewOpen => Get(nameof(TaskPreviewOpen));
+
+    /// <summary>Backup contents · {0}</summary>
+    public static string TaskPreviewTitle => Get(nameof(TaskPreviewTitle));
+
+    /// <summary>Tested {0}</summary>
+    public static string TaskPreviewTime => Get(nameof(TaskPreviewTime));
+
+    /// <summary>Files selected — {0}</summary>
+    public static string TaskPreviewFiles => Get(nameof(TaskPreviewFiles));
+
+    /// <summary>Databases selected — {0}</summary>
+    public static string TaskPreviewDatabases => Get(nameof(TaskPreviewDatabases));
+
+    /// <summary>Databases missing — {0}</summary>
+    public static string TaskPreviewMissing => Get(nameof(TaskPreviewMissing));
+
+    /// <summary>Several destinations share one volume.</summary>
+    public static string TaskPreviewShared => Get(nameof(TaskPreviewShared));
+
+    /// <summary>The test encountered an error. Some results may be missing.</summary>
+    public static string TaskPreviewFailed => Get(nameof(TaskPreviewFailed));
+
+    /// <summary>Some checks could not be completed.</summary>
+    public static string TaskPreviewIncomplete => Get(nameof(TaskPreviewIncomplete));
+
+    /// <summary>Cannot open these test results. Check administrator access and test the saved task again.</summary>
+    public static string TaskPreviewUnavailable => Get(nameof(TaskPreviewUnavailable));
+
     /// <summary>Shorten incompatible names and paths in the copy</summary>
     public static string ShortenPaths => Get(nameof(ShortenPaths));
 
