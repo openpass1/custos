@@ -222,8 +222,10 @@ public sealed partial class BackupEngine
     {
         bool archive = IsArchive(run.Task);
         bool mirror = run.BackupType == BackupTypes.Mirror;
+        bool remote = run.ActiveTargets.Any(t => t.Store is RemoteStore);
+        bool ftp = remote && run.ActiveTargets.Any(t => t.Store.Kind is DestinationKinds.Ftp or DestinationKinds.Ftps);
         bool checkNames = archive || run.Sources.Count > 1 || (SeparateSets(run.Task) && HasDatabases(run.Task));
-        if (!mirror && !checkNames)
+        if (!mirror && !remote && !checkNames)
         {
             return;
         }
@@ -232,20 +234,9 @@ public sealed partial class BackupEngine
         foreach (var (member, folder) in LogicalEntries(run))
         {
             run.Cancellation.ThrowIfCancellationRequested();
-            if (mirror && FilePathMap.IsReservedMirrorPath(member))
+            if (FilePathMap.StorageNameProblem(member, archive, mirror, remote, ftp) is { } problem)
             {
-                throw new BackupException(Messages.Format(Messages.CopyPathCollision, member));
-            }
-            if (archive)
-            {
-                if (FilePathMap.IsUnix && !FilePathMap.PortableMember(member))
-                {
-                    throw new BackupException(Messages.Format(Messages.CopyPathArchiveCannotRepresent, member));
-                }
-                if (FilePathMap.IsReservedArchivePath(member))
-                {
-                    throw new BackupException(Messages.Format(Messages.CopyPathCollision, member));
-                }
+                throw new BackupException(problem);
             }
             if (entries is not null)
             {

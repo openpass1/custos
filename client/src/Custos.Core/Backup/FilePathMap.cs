@@ -11,7 +11,7 @@ public sealed class FilePathMap
     public static bool IsUnix => CustosEdition.IsLinux || CustosEdition.IsMac;
 
     /// <summary>SetCatalog looks up the archive manifest without regard to case on every platform.</summary>
-    public static bool IsReservedArchivePath(string member)
+    private static bool IsReservedArchivePath(string member)
     {
         ArgumentNullException.ThrowIfNull(member);
         return member.StartsWith(SetManifest.FileName, StringComparison.OrdinalIgnoreCase)
@@ -19,12 +19,35 @@ public sealed class FilePathMap
     }
 
     /// <summary>A mirror has no path mapping to move the user's data out of its own working paths.</summary>
-    public static bool IsReservedMirrorPath(string relative)
+    private static bool IsReservedMirrorPath(string relative)
     {
         ArgumentNullException.ThrowIfNull(relative);
         return Reserved(relative) || relative.EndsWith(BackupEngine.TempSuffix, StringComparison.OrdinalIgnoreCase)
             || (relative.StartsWith(BackupEngine.MirrorBinName, StringComparison.OrdinalIgnoreCase)
                 && (relative.Length == BackupEngine.MirrorBinName.Length || relative[BackupEngine.MirrorBinName.Length] == Path.DirectorySeparatorChar));
+    }
+
+    /// <summary>Check a logical name before any store can reinterpret it or replace it with a service file.</summary>
+    public static string? StorageNameProblem(string member, bool archive, bool mirror, bool remote, bool ftp)
+    {
+        ArgumentNullException.ThrowIfNull(member);
+        if (archive)
+        {
+            if (IsUnix && !PortableMember(member))
+            {
+                return Messages.Format(Messages.CopyPathArchiveCannotRepresent, member);
+            }
+            return IsReservedArchivePath(member) ? Messages.Format(Messages.CopyPathCollision, member) : null;
+        }
+
+        // RemoteStore treats both separators as path syntax. A backslash is data on POSIX.
+        if (remote && ((Path.DirectorySeparatorChar == '/' && member.Contains('\\', StringComparison.Ordinal))
+            || (ftp && (member.Contains('\r', StringComparison.Ordinal) || member.Contains('\n', StringComparison.Ordinal)))))
+        {
+            return Messages.Format(Messages.CopyPathCannotRepresent, member);
+        }
+        return (mirror && IsReservedMirrorPath(member)) || (remote && Reserved(member))
+            ? Messages.Format(Messages.CopyPathCollision, member) : null;
     }
 
     /// <summary>Archive members are interpreted using both POSIX and Windows separators by ZIP/7z and restore.</summary>

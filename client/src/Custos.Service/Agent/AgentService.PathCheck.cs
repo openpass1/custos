@@ -261,7 +261,9 @@ internal sealed partial class AgentService
         private const int JournalExamples = 12;
         private readonly TaskDefinition _task;
         private readonly List<TargetCheck> _targets = [];
-        private readonly TargetCheck? _archive;
+        private readonly TargetCheck? _logicalNames;
+        private readonly bool _remoteStore;
+        private readonly bool _ftp;
         private readonly List<(string Level, string Text)> _examples = [];
         private readonly PathCheckInfo _result = new();
         private readonly string _finalPath;
@@ -275,9 +277,11 @@ internal sealed partial class AgentService
             _task = task;
             // All destinations receive the same members. Index the logical names just once, including
             // when only a remote store (without a local path profile) was selected.
-            if (task.Archive.Format != ArchiveFormats.None && task.Sources.Count > 1)
+            _remoteStore = task.Destinations.Any(d => !DestinationKinds.IsFileSystem(d.Kind));
+            _ftp = task.Destinations.Any(d => d.Kind is DestinationKinds.Ftp or DestinationKinds.Ftps);
+            if (task.Sources.Count > 1)
             {
-                _archive = new TargetCheck(task.Name, string.Empty, new FilePathLimits())
+                _logicalNames = new TargetCheck(task.Name, string.Empty, new FilePathLimits())
                 {
                     Names = new PathCollisionIndex(PathNames.Comparer, mergeEquivalentDirectories: true),
                 };
@@ -391,19 +395,11 @@ internal sealed partial class AgentService
 
         public void Check(string original, string logical, bool directory)
         {
-            bool mirrorConflict = _task.BackupType == BackupTypes.Mirror && FilePathMap.IsReservedMirrorPath(logical);
-            if (_task.Archive.Format != ArchiveFormats.None || mirrorConflict)
+            bool archive = _task.Archive.Format != ArchiveFormats.None;
+            string? problem = FilePathMap.StorageNameProblem(logical, archive, _task.BackupType == BackupTypes.Mirror, _remoteStore, _ftp);
+            if (archive || _targets.Count == 0 || problem is not null)
             {
-                string? problem = null;
-                if (!mirrorConflict && FilePathMap.IsUnix && !FilePathMap.PortableMember(logical))
-                {
-                    problem = Messages.Format(Messages.CopyPathArchiveCannotRepresent, logical);
-                }
-                else if (mirrorConflict || FilePathMap.IsReservedArchivePath(logical))
-                {
-                    problem = Messages.Format(Messages.CopyPathCollision, logical);
-                }
-                else if (_archive is not null && CheckSpelling(_archive, logical, original, directory) is { } clash)
+                if (problem is null && _logicalNames is not null && CheckSpelling(_logicalNames, logical, original, directory) is { } clash)
                 {
                     problem = Messages.Format(Messages.PathCheckClash, clash.Existing.Original);
                 }
@@ -435,7 +431,7 @@ internal sealed partial class AgentService
                 if (collision is { } clash)
                 {
                     bool canDistinguish = _task.BackupType != BackupTypes.Mirror
-                        && !string.Equals(clash.Existing.Logical, clash.Requested, StringComparison.Ordinal);
+                        && !PathNames.Comparer.Equals(clash.Existing.Logical, clash.Requested);
                     Issue(target, original, Messages.Format(Messages.PathCheckClash, clash.Existing.Original), null, canDistinguish);
                     continue;
                 }
@@ -527,6 +523,7 @@ internal sealed partial class AgentService
             }
 
             bool canAdapt = _task.Layout.ShortenIncompatiblePaths && (proposed is not null || distinguishNames);
+            PreviewLine(ReportLine(line));
             Detail(line, canAdapt ? LogLineLevels.Info : LogLineLevels.Warning);
         }
 
@@ -660,7 +657,7 @@ internal sealed partial class AgentService
 
         public void Dispose()
         {
-            _archive?.Names?.Dispose();
+            _logicalNames?.Names?.Dispose();
             foreach (var target in _targets)
             {
                 target.Names?.Dispose();

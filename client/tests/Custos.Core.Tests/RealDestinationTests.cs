@@ -33,6 +33,27 @@ public sealed class RealDestinationTests : IDisposable
         File.SetLastWriteTimeUtc(_temp.Combine("Data", "big.bin"), Modified);
     }
 
+    [Theory]
+    [InlineData(@"\custos-set.json")]
+    [InlineData(@"sub\b.txt")]
+    public void A_unix_filename_must_not_be_reinterpreted_as_a_path_on_a_remote_store(string name)
+    {
+        if (OperatingSystem.IsWindows())
+        {
+            return;
+        }
+        File.WriteAllText(Path.Combine(_source, name), "different contents");
+        var destination = TestDestinations.Create(TestDestinations.GDrive, _platform, _temp);
+        var task = NewTask(BackupTypes.Full, destination);
+        task.Layout.KeepTopDir = false;
+
+        var result = Run(task, Start);
+
+        Assert.Equal(RunStatuses.Error, result.Status);
+        Assert.Contains(Messages.Format(Messages.CopyPathCannotRepresent, name), result.ErrorMessage, StringComparison.Ordinal);
+        Assert.Null(_state.GetBackupState(task.Id).LastRunId);
+    }
+
     public static TheoryData<string, string> KindsAndFormats
     {
         get

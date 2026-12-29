@@ -186,9 +186,10 @@ public sealed class TaskPreviewTests(ServiceFixture service)
     }
 
     [Theory]
+    [InlineData(ArchiveFormats.None)]
     [InlineData(ArchiveFormats.Zip)]
     [InlineData(ArchiveFormats.SevenZip)]
-    public async Task A_preview_rejects_two_flattened_files_with_the_same_archive_name(string format)
+    public async Task A_preview_rejects_two_flattened_files_with_the_same_stored_name(string format)
     {
         string first = TestPlace.NewFolder("scope-first");
         string second = TestPlace.NewFolder("scope-second");
