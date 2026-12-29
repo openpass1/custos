@@ -6,7 +6,7 @@ namespace Custos.Core.Backup;
 
 /// <summary>
 /// Mirror (section 6.1): the destination folder is kept the same as the sources. A file is copied when the mirror
-/// lacks it or holds another version (size, or time more than 2 seconds apart, as FAT keeps it). Files deleted in the
+/// lacks it or holds another version (size, time more than 2 seconds apart as on FAT, or different contents). Files deleted in the
 /// sources are deleted from the mirror; a safe mirror moves them, and the versions it replaces, to
 /// <c>_custos_deleted\yyyy-MM-dd HH-mm\</c> and keeps them for <see cref="RetentionOptions.SafeMirrorDays"/> days.
 /// </summary>
@@ -33,6 +33,38 @@ public sealed partial class BackupEngine
 
     private static bool SameFile(MirrorEntry held, long size, DateTime modifiedUtc) =>
         held.Size == size && (held.ModifiedUtc - modifiedUtc).Duration() <= TimeTolerance;
+
+    // Reuse a digest only for the matching destination and committed run. This avoids downloading the
+    // entire mirror on every pass. A pre-existing file, e.g. from Cobian, has no such proof.
+    private bool MatchesHeld(RunContext run, Target target, string stored, ScannedFile file, string sha256, byte[] buffer)
+    {
+        string physical = target.Physical(stored);
+        if (target.Store.KeepsTimes && !run.State.SharedWritePending && !target.SharedNeedsFull
+            && target.SharedManifest is { } last && last.RunId == run.State.LastRunId
+            && run.LastState.TryGetValue(file.OriginalPath, out var stamp) && stamp.Sha256 is not null
+            && target.Previous.TryGetValue(stored, out var previous) && previous.Sha256 == stamp.Sha256
+            && (previous.PhysicalPath ?? stored) == physical && SameFile(target.Existing[physical], previous.Size, previous.ModifiedUtc))
+        {
+            return previous.Sha256 == sha256;
+        }
+
+        try
+        {
+            string path = target.CombineNative(target.Root, physical);
+            if (target.Store is LocalStore local && !local.Session.Run(() =>
+                (File.GetAttributes(path) & FileAttributes.ReparsePoint) == 0 && _platform.IsRegularSourceFile(path)))
+            {
+                return false;
+            }
+            using var input = target.Store.OpenRead(path);
+            return CompareDigest(run, input, buffer) == sha256;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            // An unreadable destination cannot be assumed identical. Let the usual replacement policy decide.
+            return false;
+        }
+    }
 
     /// <summary>A mirror inside a source (or a source inside the mirror) would copy into itself.</summary>
     /// <exception cref="BackupException">They overlap.</exception>
@@ -460,7 +492,8 @@ public sealed partial class BackupEngine
                 }
                 else if (target.Existing.TryGetValue(stored, out var held))
                 {
-                    files.Add(new ManifestFile(stored, held.Size, held.ModifiedUtc, true, CarriedHash(target, stored, held)));
+                    string? retained = target.Needed.Contains(stored) ? CarriedHash(target, stored, held) : file.ComparedSha256;
+                    files.Add(new ManifestFile(stored, held.Size, held.ModifiedUtc, true, retained));
                 }
                 else
                 {

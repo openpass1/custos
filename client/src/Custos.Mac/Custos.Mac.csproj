@@ -46,6 +46,7 @@
   <!-- The interface: the texts and the connection to the service of Custos.exe. -->
   <ItemGroup>
     <Compile Include="..\Custos.Gui\Strings.cs" Link="Gui\Shared\Strings.cs" />
+    <Compile Include="..\Custos.Gui\TransferReview.cs" Link="Gui\Shared\TransferReview.cs" />
     <Compile Include="..\Custos.Gui\Strings.g.cs" Link="Gui\Shared\Strings.g.cs" />
     <Compile Include="..\Custos.Gui\FilterText.cs" Link="Gui\Shared\FilterText.cs" />
     <Compile Include="..\Custos.Gui\ServiceMonitor.cs" Link="Gui\Shared\ServiceMonitor.cs" />
@@ -64,7 +65,7 @@
   <ItemGroup>
     <Compile Include="..\Custos.Desktop\DbDialogs.cs" Link="Gui\Shared\DbDialogs.cs" />
     <Compile Include="..\Custos.Desktop\SnapshotScopeForm.cs" Link="Gui\Shared\SnapshotScopeForm.cs" />
-    <Compile Include="..\Custos.Desktop\Form.cs;..\Custos.Desktop\FormDialog.cs;..\Custos.Desktop\SnapshotSourceDialog.cs;..\Custos.Desktop\SnapshotDecisionDialog.cs;..\Custos.Desktop\DesktopStrings.cs;..\Custos.Desktop\DesktopStrings.g.cs" Link="Gui\Shared\%(Filename)%(Extension)" />
+    <Compile Include="..\Custos.Desktop\Form.cs;..\Custos.Desktop\FormDialog.cs;..\Custos.Desktop\SnapshotSourceDialog.cs;..\Custos.Desktop\TaskTransferDialog.cs;..\Custos.Desktop\SnapshotDecisionDialog.cs;..\Custos.Desktop\DesktopStrings.cs;..\Custos.Desktop\DesktopStrings.g.cs" Link="Gui\Shared\%(Filename)%(Extension)" />
     <EmbeddedResource Include="..\Custos.Desktop\Resources\DesktopStrings.resx" Link="Gui\Shared\DesktopStrings.resx" LogicalName="Custos.Desktop.Resources.DesktopStrings.resources" />
     <EmbeddedResource Include="..\Custos.Desktop\Resources\DesktopStrings.ru.resx" Link="Gui\Shared\DesktopStrings.ru.resx" LogicalName="Custos.Desktop.Resources.DesktopStrings.ru.resources" WithCulture="true" Culture="ru" />
   </ItemGroup>

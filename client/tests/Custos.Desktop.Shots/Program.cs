@@ -64,7 +64,7 @@ internal static class Program
         string? only = Environment.GetEnvironmentVariable("CUSTOS_SHOTS_ONLY");
         if (only == "export")
         {
-            return PortableExportCheck.Run() ? 0 : 1;
+            return PortableExportCheck.Run(CaptureHelper) ? 0 : 1;
         }
 
         if (only == "storage")
@@ -95,6 +95,12 @@ internal static class Program
         if (only == "application")
         {
             return ApplicationWizardCheck.Run(CaptureHelper) ? 0 : 1;
+        }
+
+        if (only == "restore")
+        {
+            WindowShot(folder, "22-vosstanovlenie-tyomnoe", "dark", vm => Restore(vm), height: 1000);
+            return 0;
         }
 
         Shot(folder, "1-glavnoe-okno-svetloe", "light", "Photos", Tab.Log, card: true);
@@ -159,7 +165,7 @@ internal static class Program
             return 1;
         }
 
-        if (!PortableExportCheck.Run() || !ApplicationWizardCheck.Run(CaptureHelper) || !StorageCheck.Run(CaptureHelper)
+        if (!PortableExportCheck.Run(CaptureHelper) || !ApplicationWizardCheck.Run(CaptureHelper) || !StorageCheck.Run(CaptureHelper)
             || OperatingSystem.IsLinux() && (!WorkspaceAccessCheck.Run(CaptureHelper) || !ProfileCheck.Run(CaptureHelper)
                 || !LinuxPickerPreservesPaths()))
         {
@@ -699,6 +705,7 @@ internal static class Program
         {
             CheckRestoreStop(restore);
             CheckRestoreTarget(restore);
+            CheckIncompleteRestore(restore);
         }
 
         dialog.Close();
@@ -760,6 +767,54 @@ internal static class Program
         if (dialog.SetItems.Count != 0 || start.IsEnabled || RemoteNote())
         {
             throw new InvalidOperationException("Changing the password must invalidate restore selection.");
+        }
+    }
+
+    private static void CheckIncompleteRestore(RestoreDialog dialog)
+    {
+        dialog.ShowSets(new()
+        {
+            Sets =
+            [
+                new() { Location = "partial", Header = new() { SetName = "Partial", Databases = [new() { Name = "shop", Ok = false }] } },
+                new() { Location = "older", Header = new() { SetName = "Older" } },
+            ],
+        });
+        dialog.Items.OfType<RadioItem>().Single(item => item.Title == Strings.RestoreToOriginal).On = true;
+        Pump();
+        if (!dialog.SetItems[0].Title.StartsWith(Core.Messages.RestoreSetIncompleteLabel, StringComparison.Ordinal)
+            || dialog.SetItems[1].Title.Contains(Core.Messages.RestoreSetIncompleteLabel, StringComparison.Ordinal)
+            || dialog.Items.OfType<NoteItem>().Any(item => item.IsVisible && item.Text == Strings.RestoreDumpsNote))
+        {
+            throw new InvalidOperationException("Only the incomplete set should be marked. A failed dump without a file cannot be offered.");
+        }
+
+        var start = dialog.GetVisualDescendants().OfType<Button>().Single(button => button.IsDefault);
+        start.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Pump();
+        var question = dialog.OwnedWindows.Single();
+        var cancel = question.GetVisualDescendants().OfType<Button>().Single(button => button.IsDefault);
+        if (!Equals(cancel.Content, Strings.ButtonCancel)
+            || !question.GetVisualDescendants().OfType<TextBlock>().Any(label =>
+                label.Text?.Contains(Core.Messages.RestoreSetIncomplete, StringComparison.Ordinal) == true
+                && label.Text.Contains("Partial", StringComparison.Ordinal)))
+        {
+            throw new InvalidOperationException("Restoring a known incomplete set must warn and default to cancelling.");
+        }
+
+        cancel.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Pump();
+        if (dialog.OwnedWindows.Count != 0 || !start.IsEnabled || dialog.StopRequest is not null)
+        {
+            throw new InvalidOperationException("Cancelling recovery must leave the original choice editable.");
+        }
+
+        dialog.SetItems[1].On = true;
+        dialog.ShowStatusAsync(new() { Result = new() { Status = RunStatuses.Warning, SourceIncomplete = true, FilesRestored = 1, Warnings = 1 } }).GetAwaiter().GetResult();
+        if (!dialog.Items.OfType<NoteItem>().Any(item => item.IsVisible && item.IsCaution
+            && item.Text.Contains(Core.Messages.RestoreSetIncomplete, StringComparison.Ordinal)))
+        {
+            throw new InvalidOperationException("The final warning must come from the restored set, even after a selection change.");
         }
     }
 

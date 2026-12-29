@@ -156,6 +156,8 @@ internal sealed partial class AgentService(ServiceInfo info, AgentEvents events,
         // The number is taken before the state is read: a snapshot that read older data always has a lower
         // number than the one published after the change, and the interface keeps the highest.
         long version = Interlocked.Increment(ref _version);
+        // A change during this read can invalidate a review, never make an older task look current.
+        long revision = _config.ConfigRevision;
         var tasks = _config.GetTasks();
         var lastRuns = TryDatabase(db => db.GetLastRuns()) ?? [];
         var lastSuccess = TryDatabase(db => db.GetLastSuccessfulRuns()) ?? [];
@@ -180,7 +182,6 @@ internal sealed partial class AgentService(ServiceInfo info, AgentEvents events,
         settings.ProgramPasswordHash = null;
         // Unknown keys may belong to a newer service. Never publish them to every local session.
         settings.ExtensionData = null;
-        long revision = _config.ConfigRevision;
         var snapshot = new AgentSnapshot
         {
             ProgramPasswordSet = passwordSet,
@@ -561,7 +562,7 @@ internal sealed partial class AgentService(ServiceInfo info, AgentEvents events,
         try
         {
             changes = _config.Import(request.Tasks, [.. request.Credentials.Select(c => (c.Credential, c.Password))], "local:" + user, DateTimeOffset.UtcNow,
-                keepIds: request.KeepIds, cloudApps: request.CloudApps);
+                keepIds: request.KeepIds, cloudApps: request.CloudApps, expectedConfigRevision: request.ExpectedConfigRevision);
         }
         catch (ConfigException ex)
         {
@@ -577,6 +578,11 @@ internal sealed partial class AgentService(ServiceInfo info, AgentEvents events,
         var now = DateTimeOffset.UtcNow;
         foreach (var change in changes)
         {
+            if (_queue.Remove(change.Saved.Id, beforeImport: change.Saved.ImportStamp))
+            {
+                Log(LogLineLevels.Warning, Messages.TransferRunExpired, change.Saved.Id);
+            }
+
             if (change.ScheduleReset)
             {
                 SetLastSlot(change.Saved.Id, now);
@@ -601,7 +607,7 @@ internal sealed partial class AgentService(ServiceInfo info, AgentEvents events,
         List<Credential> credentials;
         try
         {
-            (tasks, credentials) = _config.GetExportSelection(request.TaskIds, request.AllAccounts);
+            (tasks, credentials) = _config.GetExportSelection(request.TaskIds, request.AllAccounts, request.ExpectedConfigRevision);
         }
         catch (ConfigException ex)
         {
@@ -632,6 +638,12 @@ internal sealed partial class AgentService(ServiceInfo info, AgentEvents events,
         catch (Core.Transfer.ExportException ex)
         {
             throw new AgentRequestException(PipeProtocol.Errors.Invalid, ex.Message);
+        }
+
+        // The individual passwords were read after selecting the accounts. Discard a mixed revision.
+        if (request.ExpectedConfigRevision is { } reviewed && reviewed != _config.ConfigRevision)
+        {
+            throw Refused(new ConfigException(Messages.TransferChanged) { IsConflict = true });
         }
 
         Log(LogLineLevels.Info, Messages.Format(request.Password is null ? Messages.TasksExportedBy : Messages.TasksExportedWithSecretsBy, tasks.Count, user));
@@ -1184,6 +1196,7 @@ internal sealed partial class AgentService(ServiceInfo info, AgentEvents events,
             ScheduledFor = scheduledFor,
             RequestedBy = requestedBy,
             QueuedAt = DateTimeOffset.UtcNow,
+            ImportStamp = task.ImportStamp,
             ApplicationCommand = applicationCommand,
             HelperPermission = HelperStamp(task),
             DatabasePermission = task.WorkspaceDatabaseId is { } permit ? (task.Revision, permit) : null,
@@ -1285,6 +1298,13 @@ internal sealed partial class AgentService(ServiceInfo info, AgentEvents events,
         var task = _config.GetTask(queued.TaskId);
         if (task is null)
         {
+            return;
+        }
+
+        if (queued.ImportStamp != task.ImportStamp)
+        {
+            Log(LogLineLevels.Warning, Messages.TransferRunExpired, task.Id);
+            PublishSnapshot();
             return;
         }
 

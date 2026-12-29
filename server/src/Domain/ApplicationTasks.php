@@ -241,6 +241,30 @@ final class ApplicationTasks
         return $check;
     }
 
+    /** A historical receipt alone does not establish that the currently inspected set is verified. */
+    public static function copyState(array $destination): string
+    {
+        if ($destination['state'] === 'verified' && (!isset($destination['verified_at'], $destination['verified_run_id'])
+            || ($destination['run_id'] ?? null) !== $destination['verified_run_id'])) {
+            return 'unknown';
+        }
+        return $destination['state'];
+    }
+
+    /** Count explicit negative observations. Zero requires positive evidence for every known destination. */
+    public static function copyIssues(?array $check, array $task): ?int
+    {
+        $destinations = $check['destinations'] ?? [];
+        $states = array_count_values(array_map(self::copyState(...), $destinations));
+        $issues = count($destinations) - ($states['verified'] ?? 0) - ($states['unknown'] ?? 0);
+        if ($issues > 0) {
+            return $issues;
+        }
+        $expected = array_column($task['def']['destinations'] ?? [], 'id');
+        return $destinations !== [] && !isset($states['unknown'])
+            && !array_diff($expected, array_column($destinations, 'destination_id')) ? 0 : null;
+    }
+
     public static function canAnalyze(array $agent, ?array $check): bool
     {
         return (int) ($agent['allow_remote_edit'] ?? 0) === 1 && ($check['remote'] ?? false) === true

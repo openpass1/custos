@@ -25,6 +25,12 @@
   <data name="RunAborted" xml:space="preserve">
     <value>Задание прервано.</value>
   </data>
+  <data name="MixedCaptureScope" xml:space="preserve">
+    <value>Файлы и базы проверяются отдельно. Для согласованной копии приостановите запись в приложение. После восстановления сверьте записи с вложениями.</value>
+  </data>
+  <data name="MixedSourceChanged" xml:space="preserve">
+    <value>Во время копирования базы и файлов изменился источник. Новый набор не опубликован. Приостановите запись в приложение и повторите копирование.</value>
+  </data>
   <data name="NothingChanged" xml:space="preserve">
     <value>С прошлой копии файлы не менялись, новый набор не создан.</value>
   </data>
@@ -913,6 +919,12 @@
   </data>
   <data name="RestoreFullMissing" xml:space="preserve">
     <value>В назначении нет полной копии «{0}», на которой построен этот набор.</value>
+  </data>
+  <data name="RestoreSetIncompleteLabel" xml:space="preserve">
+    <value>Неполная копия</value>
+  </data>
+  <data name="RestoreSetIncomplete" xml:space="preserve">
+    <value>Копия неполная. Часть файлов или баз данных может отсутствовать.</value>
   </data>
   <data name="RestoreStarted" xml:space="preserve">
     <value>Восстановление «{0}» в {1}. Используются наборы: {2}.</value>
@@ -2136,6 +2148,15 @@
   </data>
   <data name="CloudAppsSaved" xml:space="preserve">
     <value>Приложения CUSTOS у облачных дисков изменил {0}.</value>
+  </data>
+  <data name="TransferChanged" xml:space="preserve">
+    <value>Задания или учётные записи изменились во время проверки. Откройте файл заново или повторите экспорт.</value>
+  </data>
+  <data name="TransferRunExpired" xml:space="preserve">
+    <value>Запуск из очереди отменён, поскольку задание заменено при импорте. Проверьте новое задание перед запуском.</value>
+  </data>
+  <data name="TransferInvalid" xml:space="preserve">
+    <value>неверные данные заданий или учётных записей либо повторяющиеся идентификаторы</value>
   </data>
   <data name="ExportNotAFile" xml:space="preserve">
     <value>Это не файл заданий CUSTOS. Выберите файл, сохранённый командой «Экспорт заданий в файл…».</value>

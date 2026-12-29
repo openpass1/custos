@@ -264,7 +264,7 @@ internal sealed class RestoreForm : Form
         _existing.Enabled = idle;
 
         // Dumps go into «db» of the other folder; to the original places they need a folder of their own.
-        bool dumps = set is { Header.Databases.Count: > 0 };
+        bool dumps = set is { HasDumpFiles: true };
         _dumpsNote.Text = remote ? Strings.RestoreRemoteNote : Strings.RestoreDumpsNote;
         _dumpsNote.Visible = dumps || remote;
         _dumpsLabel.Visible = _dumps.Visible = _browseDumps.Visible = dumps && _toOriginal.Checked;
@@ -380,7 +380,7 @@ internal sealed class RestoreForm : Form
             [
                 Ui.Time(header.StartedAt),
                 Words.BackupType(header.BackupType),
-                header.SetName + StorageSuffix(set),
+                Strings.RestoreChoice(set, header.SetName + StorageSuffix(set)),
                 Ui.Number(header.SetFileCount),
                 size,
                 set.Where,
@@ -432,7 +432,7 @@ internal sealed class RestoreForm : Form
         }
 
         string? dumps = null;
-        if (target is null && set.Header.Databases.Count > 0 && _dumps.Text.Trim().Length > 0)
+        if (target is null && set.HasDumpFiles && _dumps.Text.Trim().Length > 0)
         {
             dumps = _dumps.Text.Trim();
             if (!Path.IsPathFullyQualified(dumps))
@@ -448,10 +448,10 @@ internal sealed class RestoreForm : Form
             2 => RestoreExisting.OverwriteOlder,
             _ => RestoreExisting.Skip,
         };
-        string question = target is null
-            ? Strings.Format(existing == RestoreExisting.Skip ? Strings.RestoreConfirmOriginal : Strings.RestoreConfirmOriginalOverwrite, set.Header.SetName)
-            : Strings.Format(Strings.RestoreConfirmFolder, set.Header.SetName, target);
-        if (!Ui.Confirm(this, question))
+        bool expectedIncomplete = set.IsIncomplete;
+        string question = Strings.RestoreQuestion(set, target, dumps, existing);
+        if (!Ui.Confirm(this, question) || _sets.SelectedItems.Count != 1
+            || _sets.SelectedItems[0].Tag != set || set.IsIncomplete != expectedIncomplete)
         {
             return;
         }
@@ -467,6 +467,7 @@ internal sealed class RestoreForm : Form
             Location = set.Location,
             Where = set.Where,
             SetRunId = set.Header.RunId,
+            ExpectedIncomplete = expectedIncomplete,
             DestinationId = set.DestinationId,
             TargetFolder = target,
             DumpsFolder = dumps,
@@ -588,19 +589,21 @@ internal sealed class RestoreForm : Form
             {
                 _status.Text = Core.Messages.RestoreNotRunning;
             }
-            else if (wasRunning && status.Result is { } result)
+            else if (status.Result is { } result)
             {
-                _status.Text = Strings.Format(Strings.RestoreResultText, Words.Status(result.Status), Ui.Number(result.FilesRestored),
-                    Ui.Number(result.FilesSkipped), Ui.Number(result.FilesFailed));
-                string text = _status.Text + (result.ErrorMessage is { } error ? Environment.NewLine + Environment.NewLine + error : string.Empty)
-                    + (status.LogFile is { } log ? Environment.NewLine + Environment.NewLine + Strings.Format(Strings.RestoreLogFile, log) : string.Empty);
-                if (result.Status == RunStatuses.Success)
+                _status.Text = Strings.RestoreSummary(result);
+                if (wasRunning)
                 {
-                    Ui.ShowInfo(this, text);
-                }
-                else
-                {
-                    Ui.ShowWarning(this, text);
+                    string text = _status.Text + (result.ErrorMessage is { } error ? Environment.NewLine + Environment.NewLine + error : string.Empty)
+                        + (status.LogFile is { } log ? Environment.NewLine + Environment.NewLine + Strings.Format(Strings.RestoreLogFile, log) : string.Empty);
+                    if (result.Status == RunStatuses.Success)
+                    {
+                        Ui.ShowInfo(this, text);
+                    }
+                    else
+                    {
+                        Ui.ShowWarning(this, text);
+                    }
                 }
             }
         }

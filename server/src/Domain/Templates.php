@@ -17,6 +17,7 @@ use Custos\Infra\Time;
 final class Templates
 {
     private const JSON_FLAGS = JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES;
+    public const STALE = 'templates.error.stale';
 
     public function __construct(private readonly Db $db, private readonly TaskEdits $edits)
     {
@@ -35,9 +36,11 @@ final class Templates
     public function find(int $id): ?array
     {
         $row = $this->db->one('SELECT * FROM templates WHERE id = ?', [$id]);
-        if ($row === null) {
-            return null;
-        }
+        return $row === null ? null : self::decode($row);
+    }
+
+    private static function decode(array $row): array
+    {
         $row['task'] = TaskEdits::decode($row['data']);
         $row['credential_list'] = self::credentialMap((string) $row['credentials']);
         return $row;
@@ -56,16 +59,25 @@ final class Templates
         return $result;
     }
 
+    /** A template cannot distribute machine-bound tasks or the private key for an SSH source. */
+    public static function sourceError(array $task): ?string
+    {
+        if (isset($task['application']) || Workspace::protectedDefinition($task)) {
+            return 'application.local';
+        }
+        return in_array('ssh', array_column((array) ($task['sources'] ?? []), 'kind'), true) ? 'templates.error.ssh' : null;
+    }
+
     /**
-     * Creates ($id = null) or updates a template. Only the accounts the task refers to are kept.
+     * Creates ($id = null) or updates the revision the editor opened. Only referenced accounts are kept.
      *
      * @param array<string, array> $credentials template accounts by id
      * @return int the template id
      */
-    public function save(?int $id, array $task, array $credentials, string $login): int
+    public function save(?int $id, array $task, array $credentials, string $login, ?int $expectedRevision = null): int
     {
-        if ((isset($task['application']) || Workspace::protectedDefinition($task))) {
-            throw new \InvalidArgumentException('application.local');
+        if (($error = self::sourceError($task)) !== null) {
+            throw new \InvalidArgumentException($error);
         }
         $refs = TaskForm::credentialRefs($task);
         $kept = [];
@@ -91,16 +103,20 @@ final class Templates
             );
             return $this->db->lastInsertId();
         }
-        $this->db->exec(
-            'UPDATE templates SET name = ?, data = ?, credentials = ?, revision = revision + 1, updated_at = ?, updated_by = ? WHERE id = ?',
-            [$name, $data, json_encode($kept, self::JSON_FLAGS), $now, $login, $id]
+        $changed = $this->db->exec(
+            'UPDATE templates SET name = ?, data = ?, credentials = ?, revision = revision + 1, updated_at = ?, updated_by = ?
+             WHERE id = ? AND revision = ?',
+            [$name, $data, json_encode($kept, self::JSON_FLAGS), $now, $login, $id, $expectedRevision]
         );
+        if ($changed !== 1) {
+            throw new \InvalidArgumentException(self::STALE);
+        }
         return $id;
     }
 
-    public function delete(int $id): void
+    public function delete(int $id, int $expectedRevision): bool
     {
-        $this->db->exec('DELETE FROM templates WHERE id = ?', [$id]);
+        return $this->db->exec('DELETE FROM templates WHERE id = ? AND revision = ?', [$id, $expectedRevision]) === 1;
     }
 
     /**
@@ -110,6 +126,9 @@ final class Templates
      */
     public function fromTask(array $agent, array $task): array
     {
+        if (($error = self::sourceError($task)) !== null) {
+            throw new \InvalidArgumentException($error);
+        }
         $copy = TaskForm::copy($task);
         $machine = TaskEdits::credentials($agent);
         $map = [];
@@ -138,13 +157,13 @@ final class Templates
     public function links(int $templateId): array
     {
         return $this->db->all(
-            'SELECT l.*, a.hostname, a.display_name, a.status AS agent_status, t.name AS task_name, t.deleted AS task_deleted,
+            "SELECT l.*, a.hostname, a.display_name, a.status AS agent_status, t.name AS task_name, t.deleted AS task_deleted,
                     c.status AS command_status, c.result_message
              FROM template_links l
              JOIN agents a ON a.id = l.agent_id
              LEFT JOIN tasks t ON t.agent_id = l.agent_id AND t.id = l.task_id
-             LEFT JOIN commands c ON c.id = l.command_id
-             WHERE l.template_id = ? ORDER BY COALESCE(a.display_name, a.hostname)',
+             LEFT JOIN commands c ON c.id = l.command_id AND c.agent_id = l.agent_id AND c.task_id = l.task_id AND c.kind = 'task.upsert'
+             WHERE l.template_id = ? ORDER BY COALESCE(a.display_name, a.hostname)",
             [$templateId]
         );
     }
@@ -159,7 +178,7 @@ final class Templates
         );
     }
 
-    /** The id an item of the template gets on a machine. */
+    /** Use the agent id at the first application, which survives re-registration as template_links.id_namespace. */
     public static function machineId(array $template, string $agentId, string $id): string
     {
         return Crypto::uuidFrom("custos-template\n{$template['uuid']}\n$agentId\n" . strtolower($id));
@@ -170,8 +189,8 @@ final class Templates
     {
         $map = fn(string $id) => self::machineId($template, $agentId, $id);
         $task = $template['task'];
-        if ((isset($task['application']) || Workspace::protectedDefinition($task))) {
-            throw new \InvalidArgumentException('application.local');
+        if (($error = self::sourceError($task)) !== null) {
+            throw new \InvalidArgumentException($error);
         }
         $task['id'] = $map((string) $template['uuid']);
         $task['name'] = $template['name'];
@@ -196,6 +215,29 @@ final class Templates
      */
     public function apply(array $template, array $agents, array $passwords, array $user): array
     {
+        return $this->db->transaction(function () use ($template, $agents, $passwords, $user) {
+            $row = $this->db->one('SELECT * FROM templates WHERE id = ? FOR UPDATE', [$template['id']]);
+            if ($row === null || (int) $row['revision'] !== (int) $template['revision']) {
+                throw new \InvalidArgumentException(self::STALE);
+            }
+            if ($agents === []) {
+                return [];
+            }
+            // Lock in a consistent order, before reading any task or credential. ConfigSnapshots and
+            // Agents::replace take the same agent lock. Command and link must commit together.
+            $selected = array_column($agents, null, 'id');
+            $placeholders = implode(',', array_fill(0, count($selected), '?'));
+            $current = $this->db->all("SELECT * FROM agents WHERE id IN ($placeholders) ORDER BY id FOR UPDATE", array_keys($selected));
+            $locked = array_column($current, null, 'id');
+            foreach ($selected as $id => $agent) {
+                $selected[$id] = $locked[$id] ?? array_replace($agent, ['status' => 'missing']);
+            }
+            return $this->applyLocked(self::decode($row), $selected, $passwords, $user);
+        });
+    }
+
+    private function applyLocked(array $template, array $agents, array $passwords, array $user): array
+    {
         // SQL Server and MongoDB may have no account. Once one is specified it needs a password,
         // just like Oracle and Firebird. A shared account must satisfy every engine that uses it.
         $requiresPassword = [];
@@ -214,6 +256,8 @@ final class Templates
                 $error = ['key' => 'workspace.denied', 'params' => []];
             } elseif (TaskEdits::remoteEditOff($agent)) {
                 $error = ['key' => 'templates.apply.remote_edit_off', 'params' => []];
+            } elseif (($reason = self::sourceError($template['task'])) !== null) {
+                $error = ['key' => $reason, 'params' => []];
             } elseif (($reason = TaskForm::editError($template['task'], $agent['edition'] ?? '')) !== null) {
                 $error = ['key' => $reason, 'params' => []];
             } elseif (($edition = Agents::withoutCloud($agent)) !== null && TaskForm::cloudKinds($template['task']) !== []) {
@@ -222,22 +266,25 @@ final class Templates
                 && !TaskForm::supportsPathShortening($agent)) {
                 $error = ['key' => 'templates.apply.path_shortening_unsupported', 'params' => []];
             } else {
-                $task = self::machineTask($template, $agent['id']);
+                $link = $this->db->one('SELECT * FROM template_links WHERE template_id = ? AND agent_id = ? FOR UPDATE',
+                    [$template['id'], $agent['id']]);
+                $namespace = $link['id_namespace'] ?? $agent['id'];
+                $task = self::machineTask($template, $namespace);
                 $existing = TaskEdits::credentials($agent);
-                $target = $this->db->one('SELECT data FROM tasks WHERE agent_id = ? AND id = ?', [$agent['id'], $task['id']]);
-                $error = ApplicationTasks::protectedTask($target) ? ['key' => 'application.local', 'params' => []]
-                    : $this->cloudAccounts($agent, $task, $existing);
+                $reason = $this->targetError($agent, $link, $task);
+                $error = $reason !== null ? ['key' => $reason, 'params' => []] : $this->cloudAccounts($agent, $task, $existing);
                 $secrets = [];
                 foreach ($error === null ? TaskForm::credentialRefs($template['task']) : [] as $ref) {
                     $c = $template['credential_list'][$ref] ?? null;
-                    if (isset($requiresPassword[$ref]) && ($c['kind'] ?? '') !== 'db') {
+                    if ($c === null || (isset($requiresPassword[$ref]) && $c['kind'] !== 'db')) {
                         $error = ['key' => 'task_form.error.credential_missing', 'params' => ['id' => $ref]];
                         break;
                     }
-                    if ($c === null) {
-                        continue;
+                    $machineId = self::machineId($template, $namespace, $ref);
+                    if (isset($existing[$machineId]) && ($link === null || !self::sameAccount($existing[$machineId], $c))) {
+                        $error = ['key' => 'templates.apply.account_conflict', 'params' => ['account' => self::accountName($c)]];
+                        break;
                     }
-                    $machineId = self::machineId($template, $agent['id'], $ref);
                     $password = (string) ($passwords[$ref] ?? '');
                     $allowEmpty = $c['kind'] === 'db' && !isset($requiresPassword[$ref]);
                     if ($password !== '' || ($allowEmpty && !isset($existing[$machineId]))) {
@@ -248,19 +295,89 @@ final class Templates
                     }
                 }
                 if ($error === null) {
-                    $command = $this->edits->upsert($agent, $task, $this->edits->baseRevision($agent, $task['id']), $secrets, $user);
-                    $values = [$task['id'], $template['revision'], $command, Time::now(), $user['login']];
+                    $base = $this->edits->baseRevision($agent, $task['id']);
+                    $command = $this->edits->upsert($agent, $task, $base, $secrets, $user, requireBaseRevision: true);
+                    $values = [$template['revision'], $base, $command, Time::now(), $user['login']];
                     $this->db->exec(
-                        'INSERT INTO template_links (template_id, agent_id, task_id, template_revision, command_id, applied_at, applied_by)
-                         VALUES (?, ?, ?, ?, ?, ?, ?)
-                         ON DUPLICATE KEY UPDATE task_id = ?, template_revision = ?, command_id = ?, applied_at = ?, applied_by = ?',
-                        [$template['id'], $agent['id'], ...$values, ...$values]
+                        'INSERT INTO template_links (template_id, agent_id, task_id, id_namespace, template_revision, base_revision,
+                                                     command_id, applied_at, applied_by)
+                         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                         ON DUPLICATE KEY UPDATE template_revision = ?, base_revision = ?, command_id = ?, applied_at = ?, applied_by = ?,
+                                                 command_done = NULL',
+                        [$template['id'], $agent['id'], $task['id'], $namespace, ...$values, ...$values]
                     );
                 }
             }
             $results[] = ['agent' => $agent, 'command' => $command, 'error' => $error];
         }
         return $results;
+    }
+
+    public static function sameAccount(array $existing, array $expected): bool
+    {
+        // The local domain may come back as "." even when the editor sent null.
+        $domain = fn(array $c) => ($c['domain'] ?? '.') === '.' ? '' : (string) $c['domain'];
+        return ($existing['kind'] ?? null) === $expected['kind'] && ($existing['user'] ?? '') === $expected['user']
+            && $domain($existing) === $domain($expected);
+    }
+
+    /** A template must never take over a different task or silently supersede a manual edit. */
+    private function targetError(array $agent, ?array $link, array $task): ?string
+    {
+        $taskId = $task['id'];
+        if ($link !== null && ($link['task_id'] !== $taskId || $link['id_namespace'] === null)) {
+            // The original registration may already have been replaced before migration 027.
+            return 'templates.apply.link_conflict';
+        }
+        if ($link !== null && $agent['config_revision'] === null) {
+            return 'templates.apply.await_snapshot';
+        }
+        $target = $this->db->one('SELECT * FROM tasks WHERE agent_id = ? AND id = ? FOR UPDATE', [$agent['id'], $taskId]);
+        if (ApplicationTasks::protectedTask($target)) {
+            return 'application.local';
+        }
+        if ($target !== null && ($link === null || $target['deleted'] || !str_starts_with((string) $target['updated_by'], 'server:'))) {
+            return 'templates.apply.task_conflict';
+        }
+        $previous = $link === null ? null : $this->db->one(
+            'SELECT agent_id, task_id, kind, status, payload FROM commands WHERE id = ? FOR UPDATE', [$link['command_id']]
+        );
+        if ($previous !== null && ($previous['agent_id'] !== $agent['id'] || $previous['task_id'] !== $taskId || $previous['kind'] !== 'task.upsert')) {
+            return 'templates.apply.link_conflict';
+        }
+        // Only a queued command of this link may be superseded. Agents::replace cancels it
+        // when the registration key changes. Once delivered, wait for the outcome and snapshot.
+        // A done edit with no newer snapshot is still pending (A.4), even if two edits
+        // were created in the same second and their order cannot be inferred from timestamps.
+        $replaceable = ($previous['status'] ?? null) === 'queued' ? $link['command_id'] : null;
+        if ($this->db->value(
+            "SELECT id FROM commands WHERE agent_id = ? AND task_id = ? AND id <> ?
+             AND kind IN ('task.upsert', 'task.delete', 'task.enable', 'task.disable', 'task.schedule')
+             AND ((status IN ('queued', 'delivered') AND expires_at > ?)
+                  OR (kind = 'task.upsert' AND status = 'done' AND JSON_EXTRACT(payload, '$.base_revision') >= ?))
+             LIMIT 1 FOR UPDATE",
+            [$agent['id'], $taskId, $replaceable ?? '', Time::now(), (int) ($target['revision'] ?? 0)]
+        ) !== null) {
+            return 'templates.apply.task_conflict';
+        }
+        // A.4 applies base + 1. Keep the base on the link even after command history expires.
+        // Older links have it in the command, if retained.
+        $base = $link['base_revision'] ?? json_decode($previous['payload'] ?? '{}', true)['base_revision'] ?? null;
+        if ($link !== null && ($base === null || ($previous === null && $link['command_done'] === null))) {
+            // No evidence of the outcome after history cleanup. Only an unchanged definition is safe.
+            $stored = TaskEdits::decode($target['data'] ?? '{}');
+            unset($stored['revision'], $stored['updated_at'], $stored['updated_by']);
+            if ($stored !== $task) {
+                return 'templates.apply.link_conflict';
+            }
+        } elseif ($base !== null) {
+            $done = $previous !== null ? $previous['status'] === 'done' : (bool) $link['command_done'];
+            $expected = (int) $base + (int) $done;
+            if ((int) ($target['revision'] ?? 0) !== $expected) {
+                return 'templates.apply.task_conflict';
+            }
+        }
+        return null;
     }
 
     /**

@@ -7,13 +7,14 @@
  * log requested from the agent show up without reloading.
  */
 use Custos\Domain\Agents;
+$failedDump = (bool) array_filter($dumps, static fn(array $d) => ($d['ok'] ?? null) === false || ($d['error'] ?? '') !== '');
 ?>
 <p class="crumbs">
     <a href="<?= e(url('/agents/' . $run['agent_id'])) ?>"><?= e(Agents::name($run)) ?></a> ·
     <a href="<?= e(url('/agents/' . $run['agent_id'] . '/tasks/' . $run['task_id'])) ?>"><?= e($run['task_name'] ?? t('runs.unknown_task')) ?></a>
 </p>
 <div data-part="run">
-<h1><?= e(t('run.title', ['time' => fmt_time($run['started_at'])])) ?> <?= badge($run['status']) ?>
+<h1><?= e(t('run.title', ['time' => fmt_time($run['started_at'])])) ?> <?= badge($run['display_status'] ?? $run['status']) ?>
     <?php if ($run['anomaly'] !== null): ?><?= badge('anomaly') ?><?php endif ?></h1>
 
 <?php if ($run['anomaly'] !== null): ?>
@@ -54,7 +55,11 @@ use Custos\Domain\Agents;
                 <?php if (!is_array($verify) || empty($verify['performed'])): ?>
                     <?= e(t('run.verify.none')) ?>
                 <?php else: ?>
-                    <?= badge(!empty($verify['ok']) ? 'success' : 'error', t(!empty($verify['ok']) ? 'run.verify.ok' : 'run.verify.failed')) ?>
+                    <?php if (!empty($verify['ok']) && ($run['status'] !== 'success' || $failedDump)): ?>
+                        <?= badge('warning', t('run.verify.partial')) ?>
+                    <?php else: ?>
+                        <?= badge(!empty($verify['ok']) ? 'success' : 'error', t(!empty($verify['ok']) ? 'run.verify.ok' : 'run.verify.failed')) ?>
+                    <?php endif ?>
                     <?= e(t('run.verify.scope.' . ($verify['scope'] ?? 'new'))) ?>, <?= e(t('run.verify.sets', ['n' => (int) ($verify['sets_checked'] ?? 0)])) ?>
                     <?php foreach ((array) ($verify['failed_sets'] ?? []) as $set): ?>
                         <div class="bad-text"><?= e(t('run.verify.failed_set', ['name' => is_scalar($set) ? $set : json_encode($set)])) ?></div>
@@ -82,7 +87,9 @@ use Custos\Domain\Agents;
                 <?php foreach ($destinations as $d): ?>
                     <tr>
                         <td class="mono"><?= e($databaseRun ? ($d['set_name'] ?? '—') : ($destinationInfo[$d['destination_id']] ?? $d['destination_id'])) ?></td>
-                        <td><?= badge($d['status']) ?></td>
+                        <td><?php if ($d['status'] === null): ?><?= badge('unknown', t('run.no_destination')) ?>
+                            <?php elseif ($failedDump && $d['status'] === 'success'): ?><?= badge('warning', t('run.dump_failed')) ?>
+                            <?php else: ?><?= badge($d['status']) ?><?php endif ?></td>
                         <?php if (!$databaseRun): ?><td><?= e($d['set_name'] ?? '—') ?></td><?php endif ?>
                         <td class="num"><?= e(fmt_bytes($d['bytes'])) ?></td>
                         <td><?= e($d['error'] ?? '') ?></td>
@@ -105,11 +112,11 @@ use Custos\Domain\Agents;
                 </tr></thead>
                 <tbody>
                 <?php foreach ($dumps as $d): ?>
-                    <?php $engine = (string) ($d['engine'] ?? ''); $ok = ($d['ok'] ?? null) !== false && ($d['error'] ?? null) === null; ?>
+                    <?php $engine = (string) ($d['engine'] ?? ''); $ok = ($d['ok'] ?? null) !== false && ($d['error'] ?? '') === ''; ?>
                     <tr<?= $ok ? '' : ' class="bad-row"' ?>>
                         <td class="mono"><?= e((string) ($d['name'] ?? '')) ?></td>
                         <td><?= e(db_engine_label($engine)) ?></td>
-                        <td><?= badge($ok ? 'success' : 'error') ?></td>
+                        <td><?= $ok && !isset($d['ok']) ? badge('unknown', t('application.state.unknown')) : badge($ok ? 'success' : 'error') ?></td>
                         <td class="num"><?= e(fmt_bytes(isset($d['bytes']) && is_int($d['bytes']) ? $d['bytes'] : null)) ?></td>
                         <td><?= e((string) ($d['error'] ?? '')) ?></td>
                     </tr>

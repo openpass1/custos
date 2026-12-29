@@ -28,9 +28,14 @@ public sealed class PendingRuns
         ArgumentNullException.ThrowIfNull(run);
         lock (_lock)
         {
-            if (_entries.Any(e => SameTask(e.TaskId, run.TaskId)))
+            if (_entries.Find(e => SameTask(e.TaskId, run.TaskId)) is { } existing)
             {
-                return false;
+                // A fresh run may arrive before import has cancelled a request for the previous task.
+                if (existing.ImportStamp >= run.ImportStamp)
+                {
+                    return false;
+                }
+                _entries.Remove(existing);
             }
 
             _entries.Add(run);
@@ -65,11 +70,11 @@ public sealed class PendingRuns
         }
     }
 
-    public bool Remove(string taskId)
+    public bool Remove(string taskId, long? beforeImport = null)
     {
         lock (_lock)
         {
-            return _entries.RemoveAll(e => SameTask(e.TaskId, taskId)) > 0;
+            return _entries.RemoveAll(e => SameTask(e.TaskId, taskId) && (beforeImport is null || e.ImportStamp < beforeImport)) > 0;
         }
     }
 

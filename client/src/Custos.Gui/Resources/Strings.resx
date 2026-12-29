@@ -2023,7 +2023,10 @@ Update now? The service downloads the 64-bit installer from the official 7-Zip p
     <value>Database dumps to:</value>
   </data>
   <data name="RestoreDumpsNote" xml:space="preserve">
-    <value>The set has database dumps. They are restored as .sql files into the folder «db» with README.txt on how to load them; CUSTOS does not load them into a server. Without a folder they are not restored.</value>
+    <value>Select a folder to restore database files under db with README.txt. Import the files using the database tools. Without a folder, CUSTOS skips the databases.</value>
+  </data>
+  <data name="RestoreSkipDumps" xml:space="preserve">
+    <value>No folder was selected for database dumps. CUSTOS will skip the databases.</value>
   </data>
   <data name="CardDatabases" xml:space="preserve">
     <value>Databases</value>
@@ -2704,6 +2707,48 @@ Save the destination as it is all the same?</value>
   <data name="ToolExportFile" xml:space="preserve">
     <value>Export tasks to a file…</value>
   </data>
+  <data name="TransferWarning" xml:space="preserve">
+    <value>For trusted migration only. Even with a password, anyone with the file can read or change computer and account names, paths, hosts, comments, external commands and arguments. These may contain secrets. Running a task can execute these commands. Importing the same ID again overwrites local edits.</value>
+  </data>
+  <data name="TransferSettings" xml:space="preserve">
+    <value>Show paths, commands and arguments</value>
+  </data>
+  <data name="TransferExtra" xml:space="preserve">
+    <value>Include unused accounts ({0})</value>
+  </data>
+  <data name="TransferReplace" xml:space="preserve">
+    <value>Replaces “{0}” on this computer (revision {1}).</value>
+  </data>
+  <data name="TransferLocalAccount" xml:space="preserve">
+    <value>The ID of “{0}” in the file belongs to “{1}” here. The local account will be used and can receive a missing password.</value>
+  </data>
+  <data name="TransferState" xml:space="preserve">
+    <value>Enabled in file: {0}</value>
+  </data>
+  <data name="TransferOmitted" xml:space="preserve">
+    <value>Tasks requiring local setup left out: {0}.</value>
+  </data>
+  <data name="ImportEnabled" xml:space="preserve">
+    <value>Keep tasks enabled as in the file</value>
+  </data>
+  <data name="ImportDisabled" xml:space="preserve">
+    <value>By default, tasks are imported disabled. If you keep them enabled, scheduled runs may start immediately.</value>
+  </data>
+  <data name="ImportDoneDisabled" xml:space="preserve">
+    <value>Tasks imported disabled. Check them before enabling or starting them manually.</value>
+  </data>
+  <data name="ImportTrust" xml:space="preserve">
+    <value>I trust the source of this file</value>
+  </data>
+  <data name="ImportReplace" xml:space="preserve">
+    <value>Replace local tasks and discard edits ({0})</value>
+  </data>
+  <data name="ImportOpenSecrets" xml:space="preserve">
+    <value>Use stored secrets from the file</value>
+  </data>
+  <data name="ExportProtect" xml:space="preserve">
+    <value>Include and encrypt stored secrets</value>
+  </data>
   <data name="ExportTitle" xml:space="preserve">
     <value>Export tasks</value>
   </data>
@@ -2735,10 +2780,10 @@ Save the destination as it is all the same?</value>
     <value>Accounts in the file: with a password {0}, SSH keys {1}, cloud accounts {2}.</value>
   </data>
   <data name="ExportNoSecretsNote" xml:space="preserve">
-    <value>Without this box the file holds no passwords and can be kept anywhere. On import the passwords of accounts and the archive password are typed again, SSH keys are made again and cloud accounts connected again. Write the archive password down: without it the backups made before cannot be opened.</value>
+    <value>Stored secrets will be left out. Save your archive password separately to open existing backups.</value>
   </data>
   <data name="ExportSecretsNote" xml:space="preserve">
-    <value>Passwords of accounts, archive passwords, SSH keys and tokens of cloud accounts go into the file encrypted (AES-256). Without the export password nobody can read them, CUSTOS included: remember it or write it down. Keep the file away from this computer, for example on a USB stick or a network share.</value>
+    <value>The export password protects only stored passwords, private keys, cloud tokens and their app credentials. Keep this password separately.</value>
   </data>
   <data name="ExportSave" xml:space="preserve">
     <value>Save…</value>
@@ -2750,7 +2795,7 @@ Save the destination as it is all the same?</value>
     <value>Tick at least one task.</value>
   </data>
   <data name="ExportDone" xml:space="preserve">
-    <value>Tasks saved without passwords: {0}.
+    <value>Tasks saved without stored secrets: {0}.
 
 File: {1}</value>
   </data>
@@ -2774,13 +2819,13 @@ Keep the export password: without it the passwords in the file cannot be read.</
     <value>File:</value>
   </data>
   <data name="ImportFileNote" xml:space="preserve">
-    <value>A file saved with «Export tasks to a file…» on this or another computer. The tasks keep their ids: «Restore» finds the backups they made before, and retention goes on deleting old ones by its rules.</value>
+    <value>Import only from a trusted source. Check paths, accounts and commands before enabling tasks. Retention can delete old backups.</value>
   </data>
   <data name="ImportFileFrom" xml:space="preserve">
     <value>Exported from {0} on {1}, CUSTOS {2}.</value>
   </data>
   <data name="ImportFileNoSecrets" xml:space="preserve">
-    <value>There are no passwords or keys in the file.</value>
+    <value>The file has no encrypted section for stored secrets.</value>
   </data>
   <data name="ImportFileHasSecrets" xml:space="preserve">
     <value>The file has passwords and keys, encrypted with the export password. They are not open yet.</value>
@@ -2798,7 +2843,7 @@ Keep the export password: without it the passwords in the file cannot be read.</
     <value>Export password</value>
   </data>
   <data name="ExportPasswordAsk" xml:space="preserve">
-    <value>The file has the passwords and keys of its tasks, encrypted. Enter the password that was set when the tasks were exported:</value>
+    <value>Only the stored secrets are encrypted. The export password does not verify the task settings. Enter the export password:</value>
   </data>
   <data name="ExportPasswordEmpty" xml:space="preserve">
     <value>Enter the export password.</value>

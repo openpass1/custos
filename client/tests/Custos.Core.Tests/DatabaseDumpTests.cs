@@ -421,6 +421,159 @@ public sealed class DatabaseDumpTests : IDisposable
         Assert.Empty(_mysql.Dumped);
     }
 
+    [Theory]
+    [InlineData(ArchiveFormats.None, true)]
+    [InlineData(ArchiveFormats.Zip, true)]
+    [InlineData(ArchiveFormats.SevenZip, true)]
+    [InlineData(ArchiveFormats.None, false)]
+    [InlineData(ArchiveFormats.Zip, false)]
+    [InlineData(ArchiveFormats.SevenZip, false)]
+    public void A_verified_file_from_an_unreachable_server_run_is_recoverable_with_a_warning(string format, bool all)
+    {
+        SevenZipCheck.SkipUnlessAvailable(format);
+        var task = NewTask(format);
+        task.Verify.EveryRuns = 1;
+        task.DbServers[0].AllDatabases = all;
+        task.DbServers[0].Include = all ? [] : ["shop"];
+        _mysql.Unavailable = new DbException("test server offline");
+
+        var run = Run(task, Start);
+        Assert.Equal(RunStatuses.Error, run.Status);
+        Assert.Equal(RunStatuses.Error, Assert.Single(run.Destinations).Status);
+        Assert.True(run.Verify.ToRecord()?.Ok); // The available bytes match.
+        Assert.Equal(VerifyScopes.New, run.Verify.Scope);
+        Directory.Move(_source, _temp.Combine("Offline"));
+        var sets = SetCatalog.Scan(_backup, taskId: null, Access());
+        var set = Assert.Single(sets);
+        Assert.True(SetCatalog.IsIncomplete(set.Header));
+        Assert.Equal(RunStatuses.Error, set.Header.Status);
+        if (all)
+        {
+            Assert.Empty(set.Header.Databases);
+        }
+        else
+        {
+            var missing = Assert.Single(set.Header.Databases);
+            Assert.Equal("shop", missing.Name);
+            Assert.False(missing.Ok);
+            Assert.Null(missing.File);
+        }
+
+        string target = _temp.Combine("Recovered");
+        var restored = Restore(sets, set, target, dumpsFolder: null);
+        Assert.Equal(RunStatuses.Warning, restored.Status);
+        Assert.True(restored.SourceIncomplete);
+        Assert.Equal(1, restored.Warnings);
+        Assert.Equal(1, restored.FilesRestored);
+        Assert.Equal(0, restored.FilesFailed);
+        Assert.Equal("alpha", Read(target, "Data", "a.txt"));
+        Assert.False(Directory.Exists(Path.Combine(target, "db")));
+        string warning = all ? Messages.RestoreSetIncomplete : Messages.Format(Messages.RestoreDumpMissing, "shop", "test server offline");
+        Assert.Contains(_log.Lines, line => line.Level == RunLogLevel.Warning && line.Message == warning);
+    }
+
+#if !CUSTOS_LEGACY
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void A_working_sqlite_dump_beside_an_unreachable_server_is_restored_with_one_warning(bool all)
+    {
+        var task = NewTask(ArchiveFormats.None);
+        task.DbServers[0].AllDatabases = all;
+        task.DbServers[0].Include = all ? [] : ["shop"];
+        _mysql.Unavailable = new DbException("test server offline");
+        var local = new LocalBackupPlatform();
+        _platform.DbClients = (server, account) => server.Engine == DbEngines.MySql ? _mysql : local.CreateDbClient(server, account);
+        string source = _temp.Combine("index.db");
+        using (var db = OpenSqlite(source))
+        using (var command = db.CreateCommand())
+        {
+            command.CommandText = "CREATE TABLE files(name TEXT, content TEXT); INSERT INTO files VALUES('a.txt', 'alpha');";
+            command.ExecuteNonQuery();
+        }
+        task.DbServers.Add(new TaskDatabaseServer { Engine = DbEngines.Sqlite, DatabasePath = source });
+        Assert.Equal(RunStatuses.Error, Run(task, Start).Status);
+        Directory.Move(_source, _temp.Combine("Offline"));
+        File.Move(source, _temp.Combine("Offline", "index.db"));
+
+        var sets = SetCatalog.Scan(_backup, taskId: null, Access());
+        var set = Assert.Single(sets);
+        Assert.True(SetCatalog.IsIncomplete(set.Header));
+        string target = _temp.Combine("Recovered");
+        var result = Restore(sets, set, target, dumpsFolder: null);
+        Assert.True(result.SourceIncomplete);
+        Assert.Equal(RunStatuses.Warning, result.Status);
+        Assert.Equal(1, result.Warnings);
+        Assert.Equal(2, result.FilesRestored);
+        Assert.False(Directory.Exists(Path.Combine(target, "db", "mysql")));
+        using var copy = OpenSqlite(Path.Combine(target, "db", "sqlite", "index.sqlite"));
+        using var read = copy.CreateCommand();
+        read.CommandText = "SELECT content FROM files WHERE name='a.txt'";
+        Assert.Equal("alpha", Read(target, "Data", "a.txt"));
+        Assert.Equal("alpha", read.ExecuteScalar());
+        string guide = Read(target, "db", "README.txt");
+        Assert.Contains(Messages.RestoreSetIncomplete, guide, StringComparison.Ordinal);
+        Assert.DoesNotContain("shop.sql", guide, StringComparison.OrdinalIgnoreCase);
+        if (!all)
+        {
+            Assert.Contains(Messages.Format(Messages.ReadmeMissing, "MySQL", "shop", "test server offline"), guide, StringComparison.Ordinal);
+        }
+    }
+#endif
+
+    [Theory]
+    [InlineData(ArchiveFormats.None)]
+    [InlineData(ArchiveFormats.Zip)]
+    [InlineData(ArchiveFormats.SevenZip)]
+    public void A_healthy_set_stays_complete_even_when_the_manifest_precedes_the_dumps(string format)
+    {
+        SevenZipCheck.SkipUnlessAvailable(format);
+        var task = NewTask(format);
+        Assert.Equal(RunStatuses.Success, Run(task, Start).Status);
+        var sets = SetCatalog.Scan(_backup, taskId: null, Access());
+        var set = Assert.Single(sets);
+        Assert.False(SetCatalog.IsIncomplete(set.Header));
+        string target = _temp.Combine("Recovered");
+        var result = Restore(sets, set, target, dumpsFolder: null);
+        Assert.Equal(RunStatuses.Success, result.Status);
+        Assert.False(result.SourceIncomplete);
+        Assert.Equal(0, result.Warnings);
+        Assert.Equal(_mysql.Sql("shop"), Read(target, "db", "mysql", "shop.sql"));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void A_database_error_with_no_final_outcome_never_yields_an_importable_dump(bool emptyPath)
+    {
+        var task = NewTask(ArchiveFormats.None);
+        Assert.Equal(RunStatuses.Success, Run(task, Start).Status);
+        var original = Assert.Single(SetCatalog.Scan(_backup, task.Id));
+        var (header, files) = SetCatalog.ReadManifest(original, null);
+        var dump = header.Databases.Single(d => d.Name == "shop");
+        dump.Ok = null;
+        dump.Error = "test failure";
+        if (emptyPath)
+        {
+            dump.File = string.Empty;
+        }
+        using (var stream = File.Create(Path.Combine(original.Location, SetManifest.FileName)))
+        {
+            SetManifest.Write(stream, header, files);
+        }
+        var sets = SetCatalog.Scan(_backup, taskId: null, Access());
+        var set = Assert.Single(sets);
+        Assert.True(SetCatalog.IsIncomplete(set.Header));
+        string target = _temp.Combine("Recovered");
+        var result = Restore(sets, set, target, dumpsFolder: null);
+        Assert.Equal(RunStatuses.Warning, result.Status);
+        Assert.True(result.SourceIncomplete);
+        Assert.Equal(1, result.Warnings);
+        Assert.Equal("alpha", Read(target, "Data", "a.txt"));
+        Assert.False(File.Exists(Path.Combine(target, "db", "mysql", "shop.sql")));
+        Assert.Equal(!emptyPath, File.Exists(Path.Combine(target, "db", "mysql", "shop.incomplete.sql")));
+    }
+
     [Fact]
     public void A_task_with_only_databases_needs_no_sources()
     {
@@ -629,10 +782,12 @@ public sealed class DatabaseDumpTests : IDisposable
         var result = Restore(sets, sets[0], target, dumpsFolder: null);
 
         Assert.Equal(RunStatuses.Warning, result.Status);
+        Assert.True(result.SourceIncomplete);
         Assert.False(File.Exists(Path.Combine(target, "db", "mysql", "blog.sql")));
         Assert.Contains(DumpCheck.IncompleteMarker, Read(target, "db", "mysql", "blog.incomplete.sql"), StringComparison.Ordinal);
         Assert.Equal(_mysql.Sql("shop"), Read(target, "db", "mysql", "shop.sql"));
         string readme = Read(target, "db", "README.txt");
+        Assert.Contains(Messages.RestoreSetIncomplete, readme, StringComparison.Ordinal);
         Assert.Contains(@"db\mysql\blog.incomplete.sql", readme, StringComparison.Ordinal);
         Assert.DoesNotContain(@"< db\mysql\blog", readme, StringComparison.Ordinal);
     }

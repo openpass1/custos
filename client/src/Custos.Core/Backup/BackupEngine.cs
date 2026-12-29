@@ -17,7 +17,8 @@ namespace Custos.Core.Backup;
 /// retention (sections 6.1–6.8 and 7 of the client spec).
 /// </summary>
 /// <remarks>
-/// Every file is read once and written to all destinations at the same time; a destination that fails is dropped,
+/// Each copy streams to all destinations at the same time. Detecting changes in apparently unchanged files
+/// and checking staged mixed backups can require extra source reads. A destination that fails is dropped,
 /// the others go on. A copy is never left looking finished when it is not: files are written under a temporary name
 /// and renamed when complete, a set folder or archive carries ".partial" until it is complete (in S3, where nothing
 /// can be renamed, a set is complete when its manifest, written last, is there). The database and the destinations
@@ -174,6 +175,10 @@ public sealed partial class BackupEngine
         {
             if (HasDatabases(task))
             {
+                if (task.Sources.Count != 0)
+                {
+                    _log.Write(RunLogLevel.Info, Messages.MixedCaptureScope);
+                }
                 PlanDatabases(run);
                 CheckWorkspaceDumps(run, planning: true);
             }
@@ -223,6 +228,7 @@ public sealed partial class BackupEngine
             return;
         }
 
+        PrepareMixedSources(run);
         Phase(BackupPhases.Copy);
         run.VerifyNew = run.Request.Snapshot is not null || run.Request.WorkspaceDatabaseGuard is not null
             || task.Application is not null || VerifyDue(run);
@@ -233,6 +239,11 @@ public sealed partial class BackupEngine
         }
         else
         {
+            if (!SeparateSets(task) && run.ToCopy.Count > 0 && run.State.LastRunId is not null)
+            {
+                // A crash between an in-place replacement and the manifest would leave a plausible but stale hash.
+                _store.MarkSharedWrite(task.Id);
+            }
             OpenSets(run);
             WriteDumps(run);
             CheckWorkspaceDumps(run);
@@ -559,6 +570,12 @@ public sealed partial class BackupEngine
                     reason = Messages.Format(Messages.FullBecauseParentMissing, run.State.FullSetName ?? run.State.FullRunId, target.Label);
                     break;
                 }
+                if (!SeparateSets(task) && !IsArchive(task) && parent is not null
+                    && (run.State.SharedWritePending || parent.TaskId != task.Id || parent.RunId != run.State.LastRunId))
+                {
+                    reason = Messages.Format(Messages.FullBecauseChain, target.Label);
+                    break;
+                }
                 if (run.BackupType == BackupTypes.Incremental && (SeparateSets(task) || IsArchive(task))
                     && !SetCatalog.CanExtend(target.Sets, run.State))
                 {
@@ -679,6 +696,13 @@ public sealed partial class BackupEngine
     /// before anything is kept: the next run reads the files again.</summary>
     private void CheckSnapshots(RunContext run)
     {
+        if (run.MixedSourceHashes is not null)
+        {
+            // A re-scan can take as long as a copy. Do not start it on a replacement volume
+            // and keep the last mount and snapshot checks after all source reads.
+            CheckSourceMounts(run);
+            CheckMixedSources(run);
+        }
         CheckSourceMounts(run);
         if (run.Snapshots.Verify() is { } broken)
         {
@@ -687,12 +711,68 @@ public sealed partial class BackupEngine
         }
     }
 
+    private HashSet<string> ExcludedDestinations(RunContext run) =>
+        CustosEdition.IsLinux ? run.Targets.Where(target => target.Root.Length != 0 && target.Store is LocalStore)
+            .SelectMany(target => new[] { NormalizeLocalPath(target.Root), CanonicalLocalPath(target.Root) }).ToHashSet(PathNames.Comparer) : [];
+
+    private SourceScan ScanSource(RunContext run, SourceContext context, int i, FileFilter filter, HashSet<string> excluded, bool checking)
+    {
+        var source = context.Source;
+        string readRoot = context.ReadRoot;
+        string? liveRoot = excluded.Count != 0 ? CanonicalLocalPath(context.Session.LocalPath(source.Path)) : null;
+        bool application = run.Task.Application is not null;
+        if (application)
+        {
+            SetManifest.CheckLocalPath("/", readRoot);
+        }
+        return context.Session.Run(() => SourceScanner.Scan(source, i, readRoot, filter,
+            (path, reason) =>
+            {
+                if (checking)
+                {
+                    throw new BackupException(Messages.MixedSourceChanged);
+                }
+                run.Result.Warnings++;
+                run.UnreadableFolders++;
+                _log.Write(RunLogLevel.Warning, Messages.Format(Messages.SourceEntryUnreadable, path, reason));
+            },
+            run.Cancellation,
+            _platform.SkipFolder,
+            (path, reason) =>
+            {
+                string message = Messages.Format(Messages.FolderSkippedMount, path, reason);
+                if (application)
+                {
+                    throw new BackupException(message);
+                }
+                if (!checking)
+                {
+                    _log.Write(RunLogLevel.Info, message);
+                }
+            },
+            _platform.IsRegularSourceFile,
+            (path, original) =>
+            {
+                if (liveRoot is null || !excluded.Contains(Path.Combine(liveRoot, Path.GetRelativePath(readRoot, path))))
+                {
+                    return false;
+                }
+
+                if (!checking)
+                {
+                    run.Result.Warnings++;
+                    _log.Write(RunLogLevel.Warning, Messages.Format(Messages.NestedDestinationSkipped, original));
+                }
+                return true;
+            },
+            application ? (path, link) => CheckOmittedEntry(run, path, link) : null));
+    }
+
     private void ScanSources(RunContext run)
     {
         Phase(BackupPhases.Scan);
         var filter = new FileFilter(run.Task.Filters);
-        var excluded = CustosEdition.IsLinux ? run.Targets.Where(target => target.Root.Length != 0 && target.Store is LocalStore)
-            .SelectMany(target => new[] { NormalizeLocalPath(target.Root), CanonicalLocalPath(target.Root) }).ToHashSet(PathNames.Comparer) : [];
+        var excluded = ExcludedDestinations(run);
         var usedTargets = new HashSet<string>(!IsArchive(run.Task) && FilePathMap.IsUnix ? PathNames.Comparer : StringComparer.OrdinalIgnoreCase);
         if (HasDatabases(run.Task))
         {
@@ -711,43 +791,7 @@ public sealed partial class BackupEngine
                 context.Session = Session(IsNetworkPath(source.Path) ? source.CredentialId : null);
                 string readRoot = context.Session.LocalPath(run.Snapshots.Map(source.Path));
                 context.ReadRoot = readRoot;
-                string? liveRoot = excluded.Count != 0 ? CanonicalLocalPath(context.Session.LocalPath(source.Path)) : null;
-                bool application = run.Task.Application is not null;
-                if (application)
-                {
-                    SetManifest.CheckLocalPath("/", readRoot);
-                }
-                context.Scan = context.Session.Run(() => SourceScanner.Scan(source, i, readRoot, filter,
-                    (path, reason) =>
-                    {
-                        run.Result.Warnings++;
-                        run.UnreadableFolders++;
-                        _log.Write(RunLogLevel.Warning, Messages.Format(Messages.SourceEntryUnreadable, path, reason));
-                    },
-                    run.Cancellation,
-                    _platform.SkipFolder,
-                    (path, reason) =>
-                    {
-                        string message = Messages.Format(Messages.FolderSkippedMount, path, reason);
-                        if (application)
-                        {
-                            throw new BackupException(message);
-                        }
-                        _log.Write(RunLogLevel.Info, message);
-                    },
-                    _platform.IsRegularSourceFile,
-                    (path, original) =>
-                    {
-                        if (liveRoot is null || !excluded.Contains(Path.Combine(liveRoot, Path.GetRelativePath(readRoot, path))))
-                        {
-                            return false;
-                        }
-
-                        run.Result.Warnings++;
-                        _log.Write(RunLogLevel.Warning, Messages.Format(Messages.NestedDestinationSkipped, original));
-                        return true;
-                    },
-                    application ? (path, link) => CheckOmittedEntry(run, path, link) : null));
+                context.Scan = ScanSource(run, context, i, filter, excluded, checking: false);
             }
             catch (Exception ex) when (ex is BackupException or IOException or UnauthorizedAccessException or ArgumentException)
             {
@@ -807,28 +851,51 @@ public sealed partial class BackupEngine
         };
 
         var targets = run.ActiveTargets;
+        byte[]? buffer = null;
         foreach (var context in run.Sources.Where(s => s.Scan is { Found: true }))
         {
             foreach (var file in context.Scan!.Files)
             {
+                run.Cancellation.ThrowIfCancellationRequested();
                 bool copy;
                 if (run.BackupType == BackupTypes.Mirror)
                 {
-                    // Each destination gets what it lacks or holds in another version; the file is read once for all.
+                    // Hash the source at most once for all candidate destinations.
                     copy = false;
                     string stored = StoredPath(context, file);
+                    bool compared = false;
                     foreach (var target in targets)
                     {
-                        if (!target.Existing.TryGetValue(stored, out var held) || !SameFile(held, file.Size, file.LastWriteUtc))
+                        if (target.Existing.TryGetValue(stored, out var held) && SameFile(held, file.Size, file.LastWriteUtc))
                         {
-                            target.Needed.Add(stored);
-                            copy = true;
+                            buffer ??= new byte[BufferSize];
+                            if (!compared)
+                            {
+                                file.ComparedSha256 = SourceDigest(run, context, file, buffer);
+                                compared = true;
+                            }
+                            if (file.ComparedSha256 is { } sha && MatchesHeld(run, target, stored, file, sha, buffer))
+                            {
+                                continue;
+                            }
                         }
+                        target.Needed.Add(stored);
+                        copy = true;
                     }
                 }
                 else
                 {
-                    copy = reference is null || !reference.TryGetValue(file.OriginalPath, out var known) || known != file.Stamp;
+                    // A preserved timestamp is common after a sync, an extract or a bulk import. Never inherit
+                    // bytes on metadata alone. A pre-v12 entry is copied until the reference has a digest.
+                    copy = true;
+                    if (reference is not null && reference.TryGetValue(file.OriginalPath, out var known)
+                        && known.Size == file.Size && known.ModifiedTicks == file.LastWriteUtc.Ticks && known.Sha256 is not null
+                        && SourceDigest(run, context, file, buffer ??= new byte[BufferSize]) == known.Sha256)
+                    {
+                        // Keep just one hash string per unchanged file between selection and commit.
+                        file.ComparedSha256 = known.Sha256;
+                        copy = false;
+                    }
                 }
 
                 if (copy)
@@ -839,10 +906,47 @@ public sealed partial class BackupEngine
             }
         }
 
+        _progress.CurrentFile = null;
         _progress.FilesTotal = run.ToCopy.Count + DumpsToTake(run).Count();
         _progress.BytesTotal = run.BytesToCopy + (DumpsToTake(run).Any() ? Math.Max(0, run.Request.DumpBytesHint) : 0);
         _log.Write(RunLogLevel.Info, Messages.Format(Messages.CopyPlanned, run.ToCopy.Count, Sizes.Format(run.BytesToCopy)));
         Report(force: true);
+    }
+
+    // If the comparison cannot read the file, select it. The normal copy path handles read retries, warnings,
+    // vanishing files and retaining the last successful stamp, just as for files that changed size.
+    private string? SourceDigest(RunContext run, SourceContext context, ScannedFile file, byte[] buffer)
+    {
+        _progress.CurrentFile = file.OriginalPath;
+        run.Pause.WaitWhilePaused(run.Cancellation);
+        run.Cancellation.ThrowIfCancellationRequested();
+        try
+        {
+            using var input = OpenSourceFile(context, file, 1);
+            return CompareDigest(run, input, buffer);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            _log.Write(RunLogLevel.Detail, Messages.Format(Messages.FileRetry, file.OriginalPath, ex.Message));
+            return null;
+        }
+    }
+
+    private string CompareDigest(RunContext run, Stream input, byte[] buffer)
+    {
+        using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+        while (true)
+        {
+            Report(force: false);
+            run.Pause.WaitWhilePaused(run.Cancellation);
+            run.Cancellation.ThrowIfCancellationRequested();
+            int read = input.Read(buffer, 0, buffer.Length);
+            if (read == 0)
+            {
+                return SetManifest.ToHex(hash.GetHashAndReset());
+            }
+            hash.AppendData(buffer, 0, read);
+        }
     }
 
     // A deletion or a return to the exact full version changes the recovery point even if no bytes need copying.
@@ -971,8 +1075,8 @@ public sealed partial class BackupEngine
 
     /// <summary>
     /// What a shared folder holds before a full copy into it, for example the files Cobian left there (section 6.4):
-    /// a file with the size and time of its source is not written again, the copy only reads its source for the
-    /// SHA-256. Replacing a file takes more rights than adding one, and some storage does not allow it at all.
+    /// a file with the size, time and SHA-256 of its source is not written again. Replacing a file takes more
+    /// rights than adding one, and some storage does not allow it at all.
     /// </summary>
     /// <remarks>Only the folders the sources go to are read, not the whole destination, which may hold much else.
     /// If they cannot be read, every file is simply written.</remarks>
@@ -999,6 +1103,24 @@ public sealed partial class BackupEngine
             target.Existing.Clear();
             _log.Write(RunLogLevel.Detail, Messages.Format(Messages.FolderUnreadable, target.Root, ex.Message));
         }
+
+        if (!run.State.SharedWritePending && target.Existing.Count != 0 && target.Previous.Count == 0 && target.SharedManifest is { } last
+            && last.TaskId == run.Task.Id && last.RunId == run.State.LastRunId && !target.SharedNeedsFull)
+        {
+            try
+            {
+                using var manifest = store.OpenRead(store.Combine(target.Root, SetManifest.FileName));
+                foreach (var entry in SetManifest.ReadFiles(manifest).Where(f => f.Sha256 is not null))
+                {
+                    target.Previous[entry.Path] = entry;
+                }
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException)
+            {
+                // Without a usable manifest, compare files directly before deciding to keep them.
+                target.Previous.Clear();
+            }
+        }
     }
 
     private void CopyFiles(RunContext run)
@@ -1017,7 +1139,7 @@ public sealed partial class BackupEngine
             Report(force: false);
             if (CopyFile(run, context, file, StoredPath(context, file), buffer, out bool written) is { } hash)
             {
-                run.Copied[file.OriginalPath] = hash;
+                RememberCopied(run, file, hash);
                 run.StoredBytes += file.Size;
                 if (written)
                 {
@@ -1059,10 +1181,27 @@ public sealed partial class BackupEngine
             {
                 using var input = run.Task.Application is null
                     ? OpenSourceFile(context, file, 1) : Lowered(ApplicationFiles.Open(file.ReadPath));
-                var held = OpenOutputs(run, targetPath, file, outputs);
+                string? compared = null;
+                if (run.BackupType == BackupTypes.Full && !SeparateSets(run.Task) && run.ActiveTargets.Any(t =>
+                    t.Existing.TryGetValue(t.Physical(targetPath), out var existing) && SameFile(existing, file.Size, file.LastWriteUtc)))
+                {
+                    // A shared folder can already hold this file, including before the first CUSTOS run.
+                    compared = CompareDigest(run, input, buffer);
+                }
+                var held = OpenOutputs(run, targetPath, file, outputs, compared, buffer);
                 if (outputs.Count == 0 && held.Count == 0)
                 {
                     return null;
+                }
+                if (compared is not null)
+                {
+                    if (outputs.Count == 0)
+                    {
+                        _progress.BytesDone += file.Size;
+                        RecordHeld(held, file.Size);
+                        return compared;
+                    }
+                    input.Position = 0;
                 }
 
                 using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
@@ -1088,6 +1227,14 @@ public sealed partial class BackupEngine
                     Report(force: false);
                 }
 
+                string copied = SetManifest.ToHex(hash.GetHashAndReset());
+                if (held.Count != 0 && copied != compared ||
+                    run.BackupType == BackupTypes.Mirror && file.ComparedSha256 is { } expected && copied != expected
+                        && run.ActiveTargets.Any(t => !t.Needed.Contains(targetPath)))
+                {
+                    // Never record a digest for bytes different from those we retained on another destination.
+                    throw new BackupException(Messages.CopyIncomplete);
+                }
                 byte[]? security = KeepsSecurity(run) && outputs.Count > 0 ? context.Session.Run(() => _platform.ReadSecurity(file.ReadPath, folder: false)) : null;
                 CompleteOutputs(run, outputs, file, targetPath, security);
                 if (outputs.Count == 0 && held.Count == 0)
@@ -1095,14 +1242,9 @@ public sealed partial class BackupEngine
                     return null;
                 }
 
-                foreach (var target in held)
-                {
-                    target.HeldFiles++;
-                    target.HeldBytes += file.Size;
-                }
-
+                RecordHeld(held, file.Size);
                 written = outputs.Count > 0;
-                return SetManifest.ToHex(hash.GetHashAndReset());
+                return copied;
             }
             catch (Exception ex) when (ex is FileNotFoundException or DirectoryNotFoundException && outputs.Count == 0)
             {
@@ -1140,12 +1282,21 @@ public sealed partial class BackupEngine
         }
     }
 
+    private static void RecordHeld(List<Target> held, long size)
+    {
+        foreach (var target in held)
+        {
+            target.HeldFiles++;
+            target.HeldBytes += size;
+        }
+    }
+
     private void ReportVanishedSource(ScannedFile file) =>
         _log.Write(CustosEdition.IsLinux ? RunLogLevel.Info : RunLogLevel.Detail, Messages.Format(Messages.FileVanished, file.OriginalPath));
 
     /// <returns>The destinations that hold this version of the file already (a full copy into a shared folder): they
     /// are not written.</returns>
-    private List<Target> OpenOutputs(RunContext run, string targetPath, ScannedFile file, List<Output> outputs)
+    private List<Target> OpenOutputs(RunContext run, string targetPath, ScannedFile file, List<Output> outputs, string? compared, byte[] buffer)
     {
         var held = new List<Target>();
         foreach (var target in run.ActiveTargets)
@@ -1158,7 +1309,8 @@ public sealed partial class BackupEngine
                     continue;
                 }
             }
-            else if (target.Existing.TryGetValue(target.Physical(targetPath), out var there) && SameFile(there, file.Size, file.LastWriteUtc))
+            else if (compared is not null && target.Existing.TryGetValue(target.Physical(targetPath), out var there)
+                && SameFile(there, file.Size, file.LastWriteUtc) && MatchesHeld(run, target, targetPath, file, compared, buffer))
             {
                 held.Add(target);
                 continue;
@@ -1425,6 +1577,8 @@ public sealed partial class BackupEngine
     private SetManifestHeader FolderHeader(RunContext run, Target target, List<ManifestFile>? files, DateTimeOffset finished, string status)
     {
         var header = BuildHeader(run, target.SetName, finished, status);
+        // A refusal applies only to the destination that retained the old file.
+        header.HasMissingSourceData |= target.Refused.Count > 0;
         if (target.MappedFormat)
         {
             header.FormatVersion = run.Task.Application is null
@@ -1455,6 +1609,7 @@ public sealed partial class BackupEngine
         StartedAt = run.Request.StartedAt,
         FinishedAt = finished,
         Status = status,
+        HasMissingSourceData = run.UnreadableFolders > 0 || run.FailedFiles > 0,
         Sources = run.Remote is { } remote
             ? [new ManifestSource { Id = remote.Source.Id, Path = RemoteLabel(remote.Source), Target = RemoteTarName }]
             : [.. run.Sources.Where(s => s.Scan is { Found: true }).Select(s => new ManifestSource { Id = s.Source.Id, Path = s.Source.Path, Target = s.Target })],
@@ -1492,6 +1647,11 @@ public sealed partial class BackupEngine
 
                 string stored = StoredPath(context, file);
                 bool inSet = run.Copied.TryGetValue(file.OriginalPath, out string? hash) || pending?.Contains(file.OriginalPath) == true;
+                if (!inSet)
+                {
+                    // Bind an inherited payload to this scan, including when a legacy chain has no previous run ID.
+                    hash = file.ComparedSha256;
+                }
                 if (!inSet && target is { MappedFormat: true } && !SeparateSets(run.Task)
                     && run.BackupType != BackupTypes.Full && target.Previous.TryGetValue(stored, out var previous)
                     && previous.InSet && previous.Size == file.Size && previous.ModifiedUtc == file.LastWriteUtc
@@ -1549,15 +1709,20 @@ public sealed partial class BackupEngine
                     continue;
                 }
 
-                if (!selected.Contains(file.OriginalPath) || (run.Copied.ContainsKey(file.OriginalPath) && !run.Refused.Contains(file.OriginalPath)))
+                if (!selected.Contains(file.OriginalPath))
                 {
                     files.Add(new(file.OriginalPath, file.Stamp));
+                }
+                else if (run.Copied.TryGetValue(file.OriginalPath, out string? hash) && !run.Refused.Contains(file.OriginalPath))
+                {
+                    // Only the bytes that made it into the set define the next comparison.
+                    files.Add(new(file.OriginalPath, file.Stamp with { Sha256 = hash }));
                 }
                 else if (run.LastState.TryGetValue(file.OriginalPath, out var previous))
                 {
                     // Not copied this time (or not to every destination): keep what the last copy had, so the next
                     // run tries again.
-                    files.Add(new(file.OriginalPath, previous));
+                    files.Add(new(file.OriginalPath, previous with { Sha256 = null }));
                 }
             }
         }
@@ -1975,6 +2140,11 @@ public sealed partial class BackupEngine
 
         /// <summary>Copied files: original path → SHA-256.</summary>
         public Dictionary<string, string> Copied { get; } = new(PathNames.Comparer);
+
+        // For staged mixed backups only. Never persisted as proof of application consistency.
+        public Dictionary<string, string>? MixedSourceHashes { get; set; }
+
+        public bool MixedSourceChanged { get; set; }
 
         public int FailedFiles { get; set; }
 

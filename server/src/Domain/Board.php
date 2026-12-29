@@ -27,7 +27,7 @@ final class Board
     {
     }
 
-    public static function load(Db $db, Settings $settings, Monitor $monitor, int $now, ?string $agentId = null): self
+    public static function load(Db $db, Settings $settings, Monitor $monitor, int $now, ?string $agentId = null, bool $forPanel = true): self
     {
         $board = new self($now);
         $offlineAfter = $settings->int('offline_after_min');
@@ -97,11 +97,13 @@ final class Board
         foreach ($board->tasks as $key => $task) {
             $board->tasks[$key] = $board->evaluate($task, $board->agents[$task['agent_id']], $staleBefore);
         }
+        $board->applyAttempts($db, $agentId, $forPanel, $fresh);
+        $board->applyInventory($db, $agentId);
         return $board;
     }
 
-    /** A crash can leave no finish report. Show the agent's last attempt without changing run history or monitoring. */
-    public function showApplicationChecks(Db $db, ?string $agentId): void
+    /** A.4 contributes to the same status on every surface. Only the Panel needs the detailed receipts. */
+    private function applyAttempts(Db $db, ?string $agentId, bool $forPanel, int $fresh): void
     {
         $attempts = [];
         foreach ($this->tasks as $key => $task) {
@@ -112,7 +114,14 @@ final class Board
             $check = ApplicationTasks::check($agent, $task);
             $attempt = $check['last_attempt'] ?? null;
             unset($check['last_attempt']);
-            $this->tasks[$key]['application_check'] = $check;
+            if ($forPanel) {
+                $this->tasks[$key]['application_check'] = $check;
+            }
+            $issues = ApplicationTasks::copyIssues($check, $task);
+            $this->tasks[$key]['copy_issues'] = $issues;
+            if ($issues > 0) {
+                $this->flag($key, 'warning');
+            }
             if ($attempt === null) {
                 continue;
             }
@@ -128,30 +137,81 @@ final class Board
             }
             $attempts[$key] = $attempt;
         }
-        if ($attempts === []) {
-            return;
-        }
-        // A more recent runs/start can also precede its heartbeat. Check all candidates in one indexed lookup.
-        $where = $agentId === null ? '' : ' AND agent_id = ?';
-        $params = [min(array_column($attempts, 'started_at')), ...($agentId === null ? [] : [$agentId])];
-        foreach ($db->all("SELECT agent_id, task_id, task_revision, started_at FROM runs WHERE status = 'running' AND started_at > ?$where", $params) as $run) {
+        // A.5 can arrive before A.4. One lookup covers both ordinary and application tasks. Never infer an
+        // abort from silence, and allow time for the first heartbeat before raising a warning.
+        $where = $agentId === null ? '' : ' AND r.agent_id = ?';
+        $seen = [];
+        foreach ($db->all("SELECT r.id, r.agent_id, r.task_id, r.started_at, r.received_at
+            FROM runs r JOIN tasks t ON t.agent_id = r.agent_id AND t.id = r.task_id AND t.revision = r.task_revision
+            WHERE r.status = 'running' AND t.deleted = 0 AND (t.last_run_at IS NULL OR r.started_at > t.last_run_at)$where
+            ORDER BY r.started_at DESC, r.received_at DESC, r.id DESC", $agentId === null ? [] : [$agentId]) as $run) {
             $key = $run['agent_id'] . '/' . $run['task_id'];
-            if (isset($attempts[$key]) && (int) $run['task_revision'] === (int) $this->tasks[$key]['revision']
-                && $run['started_at'] > $attempts[$key]['started_at']) {
-                unset($attempts[$key]);
+            if (!isset($this->tasks[$key]) || isset($seen[$key]) || $this->agents[$run['agent_id']]['running_task'] === $run['task_id']) {
+                continue;
+            }
+            $seen[$key] = true;
+            if (isset($attempts[$key]) && ($attempts[$key]['run_id'] === $run['id']
+                || $attempts[$key]['started_at'] >= $run['started_at'])) {
+                continue;
+            }
+            unset($attempts[$key]);
+            $this->tasks[$key]['last_attempt_status'] = 'no_finish';
+            $this->tasks[$key]['last_attempt_reported'] = false;
+            if ($forPanel) {
+                $this->tasks[$key]['unreported'] = ['id' => $run['id'], 'started_at' => $run['started_at']];
+            }
+            if (Time::unix($run['received_at']) < $this->now - $fresh) {
+                $this->flag($key, 'warning');
             }
         }
         foreach ($attempts as $key => $attempt) {
-            $this->tasks[$key]['application_check']['last_attempt'] = $attempt;
+            if ($forPanel) {
+                $this->tasks[$key]['application_check']['last_attempt'] = $attempt;
+            }
+            $this->tasks[$key]['last_attempt_status'] = $attempt['status'];
+            $this->tasks[$key]['last_attempt_reported'] = $this->tasks[$key]['last_run_id'] === $attempt['run_id'];
             $flag = match ($attempt['status']) {
                 'aborted', 'warning' => 'warning',
                 'error' => 'error',
                 default => null,
             };
-            if ($flag !== null && !in_array($flag, $this->tasks[$key]['flags'], true)) {
-                $this->tasks[$key]['flags'][] = $flag;
-                $this->tasks[$key]['status'] = self::pick($this->tasks[$key]['flags']);
+            if ($flag !== null) {
+                $this->flag($key, $flag);
             }
+        }
+    }
+
+    /** Older incomplete sets remain in the inventory. Only the newest observation per current location affects the board. */
+    private function applyInventory(Db $db, ?string $agentId): void
+    {
+        $where = $agentId === null ? '' : ' AND s.agent_id = ?';
+        $rows = $db->all("SELECT DISTINCT s.agent_id, s.task_id, s.destination_id, s.location_key
+            FROM storage_sets s WHERE s.incomplete = 1 AND s.location_key IS NOT NULL$where
+            AND NOT EXISTS (SELECT 1 FROM storage_sets newer
+                WHERE newer.agent_id = s.agent_id AND newer.task_id = s.task_id AND newer.destination_id = s.destination_id
+                    AND newer.location_key = s.location_key AND newer.set_time > s.set_time)", $agentId === null ? [] : [$agentId]);
+        foreach ($rows as $row) {
+            $key = $row['agent_id'] . '/' . $row['task_id'];
+            $task = $this->tasks[$key] ?? null;
+            if ($task === null || isset($task['def']['application'])) {
+                continue;
+            }
+            foreach ($task['def']['destinations'] ?? [] as $destination) {
+                if (is_array($destination) && strtolower((string) ($destination['id'] ?? '')) === $row['destination_id']
+                    && StorageLocation::inventoryKey($destination) === $row['location_key']) {
+                    $this->tasks[$key]['copy_issues'] = ($task['copy_issues'] ?? 0) + 1;
+                    $this->flag($key, 'warning');
+                    break;
+                }
+            }
+        }
+    }
+
+    private function flag(string $key, string $flag): void
+    {
+        if (!in_array($flag, $this->tasks[$key]['flags'], true)) {
+            $this->tasks[$key]['flags'][] = $flag;
+            $this->tasks[$key]['status'] = self::pick($this->tasks[$key]['flags']);
         }
     }
 
@@ -173,7 +233,7 @@ final class Board
         if (isset($task['problems']['missed'])) {
             $flags[] = 'missed';
         }
-        if ($task['last_result'] === 'warning') {
+        if ($task['last_result'] === 'warning' || $task['last_run_status'] === 'aborted') {
             $flags[] = 'warning';
         }
         if ($task['anomaly']) {
@@ -189,6 +249,9 @@ final class Board
         $flags[] = $task['last_result'] === null ? 'never' : 'ok';
 
         $task['flags'] = $flags;
+        $live = $agent['running_task'] === $task['id'] && $agent['running_run'] !== $task['last_run_id'];
+        $task['last_attempt_status'] = $live ? 'running' : $task['last_run_status'];
+        $task['last_attempt_reported'] = !$live && $task['last_run_id'] !== null;
         $task['status'] = self::pick($flags);
         $task['watched'] = $watched;
         $task['queued'] = in_array($task['id'], $agent['queue_ids'], true);

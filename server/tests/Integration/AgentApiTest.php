@@ -309,7 +309,11 @@ final class AgentApiTest extends TestCase
         $this->assertStringNotContainsString('PRIVATE_MARKER', $agent['application_checks']);
         $this->assertNull(ApplicationTasks::payload($agent, $current(), 'task.run'));
         $this->assertSame('warning', $current()['status']);
-        $this->assertSame('never', $this->app->board(forPanel: false)->task($agentId, $taskId)['status']);
+        $summary = $this->app->board(forPanel: false)->task($agentId, $taskId);
+        $this->assertSame('warning', $summary['status']);
+        $this->assertSame('aborted', $summary['last_attempt_status']);
+        $this->assertFalse($summary['last_attempt_reported']);
+        $this->assertArrayNotHasKey('application_check', $summary);
         $this->assertNull($current()['last_run_id']);
         $this->assertNull($current()['last_success_at']);
         foreach (['oops', [], ['run_id' => 'bad'] + $attempt, ['run_id' => '00000000-0000-0000-0000-000000000000'] + $attempt,

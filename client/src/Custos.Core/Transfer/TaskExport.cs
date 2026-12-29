@@ -140,9 +140,20 @@ public static class TaskExport
 
         file.Tasks ??= [];
         file.Credentials ??= [];
-        if (file.Tasks.Any(t => t is null) || file.Credentials.Any(c => c is null || string.IsNullOrWhiteSpace(c.Id)))
+        // The review reads these settings before the service can validate a task. Reject malformed
+        // collections and ambiguous ids instead of previewing a different selection from the import.
+        if (file.Tasks.Any(t => t is null || string.IsNullOrWhiteSpace(t.Id) || t.Name is null
+            || t.Sources is null || t.Sources.Any(s => s?.Path is null)
+            || t.Destinations is null || t.Destinations.Any(d => d?.Path is null)
+            || t.DbServers is null || t.DbServers.Any(d => d?.BinDir is null) || t.Archive is null || t.Layout is null || t.Retention?.Gfs is null
+            || t.Events?.Pre is null || t.Events.Pre.Any(e => e is null) || t.Events.Post is null || t.Events.Post.Any(e => e is null)
+            || t.Schedule?.Times is null || t.Schedule.Times.Any(t => t is null)
+            || t.Schedule.DaysOfWeek is null || t.Schedule.DaysOfMonth is null)
+            || file.Credentials.Any(c => c is null || string.IsNullOrWhiteSpace(c.Id))
+            || file.Tasks.Select(t => t.Id).Distinct(StringComparer.OrdinalIgnoreCase).Count() != file.Tasks.Count
+            || file.Credentials.Select(c => c.Id).Distinct(StringComparer.OrdinalIgnoreCase).Count() != file.Credentials.Count)
         {
-            throw new ExportException(Messages.Format(Messages.ExportDamaged, "null"));
+            throw new ExportException(Messages.Format(Messages.ExportDamaged, Messages.TransferInvalid));
         }
 
         RefuseWorkspaceDatabases(file.Tasks);
@@ -239,7 +250,7 @@ public static class TaskExport
     }
 
     /// <summary>The own applications that issued the tokens of these cloud accounts; null when none is needed.</summary>
-    private static CloudAppsFile? AppsFor(IEnumerable<Credential> accounts, CloudAppsFile? own)
+    internal static CloudAppsFile? AppsFor(IEnumerable<Credential> accounts, CloudAppsFile? own)
     {
         if (own is null)
         {

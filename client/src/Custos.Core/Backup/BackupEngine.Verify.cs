@@ -192,8 +192,7 @@ public sealed partial class BackupEngine
         try
         {
             var manifest = SetCatalog.ReadManifest(set, access, target.Store);
-            if (manifest.Header.Status == RunStatuses.Error || manifest.Header.Databases.Any(d =>
-                d.Ok == false || DbEngines.IsBinary(d.Engine) && !d.HasBinaryContent))
+            if (SetCatalog.IsIncomplete(manifest.Header))
             {
                 return Messages.CopyIncomplete;
             }

@@ -25,6 +25,12 @@
   <data name="RunAborted" xml:space="preserve">
     <value>The run was stopped.</value>
   </data>
+  <data name="MixedCaptureScope" xml:space="preserve">
+    <value>File and database checks do not prove a common point in time. Pause application writes for a consistent backup and verify restored records against their attachments.</value>
+  </data>
+  <data name="MixedSourceChanged" xml:space="preserve">
+    <value>Files changed during the database and file backup. No new set was published. Pause writes to the application and retry.</value>
+  </data>
   <data name="NothingChanged" xml:space="preserve">
     <value>No file has changed since the last backup, so no new set was made.</value>
   </data>
@@ -913,6 +919,12 @@
   </data>
   <data name="RestoreFullMissing" xml:space="preserve">
     <value>The full copy «{0}» this set builds on is not in the destination.</value>
+  </data>
+  <data name="RestoreSetIncompleteLabel" xml:space="preserve">
+    <value>Incomplete backup</value>
+  </data>
+  <data name="RestoreSetIncomplete" xml:space="preserve">
+    <value>This backup is incomplete. Some files or databases may be missing.</value>
   </data>
   <data name="RestoreStarted" xml:space="preserve">
     <value>Restoring «{0}» to {1}. Sets used: {2}.</value>
@@ -2136,6 +2148,15 @@ is missing on the new server gets the number of the old one. To see what a tar h
   </data>
   <data name="CloudAppsSaved" xml:space="preserve">
     <value>The applications of CUSTOS at the cloud drives were changed by {0}.</value>
+  </data>
+  <data name="TransferChanged" xml:space="preserve">
+    <value>The tasks or accounts changed during review. Reopen the file or start the export again.</value>
+  </data>
+  <data name="TransferRunExpired" xml:space="preserve">
+    <value>Skipped a queued run because the task was replaced during import. Review the new task before starting it.</value>
+  </data>
+  <data name="TransferInvalid" xml:space="preserve">
+    <value>invalid task or account data, or duplicate IDs</value>
   </data>
   <data name="ExportNotAFile" xml:space="preserve">
     <value>This is not a file of CUSTOS tasks. Choose a file saved with «Export tasks to a file…».</value>

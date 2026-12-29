@@ -7,8 +7,10 @@ namespace Custos.Linux.Tests;
 [Collection(ServiceGroup.Name)]
 public sealed class ApplicationConsistencyTests(ServiceFixture service)
 {
-    [Fact]
-    public async Task WordPress_logical_capture_needs_an_independent_attachment_check_and_a_quiet_retry()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task WordPress_rejects_replaced_or_new_attachments_before_publication_then_accepts_a_quiet_retry(bool addFile)
     {
         var lab = new ApplicationLab();
         var request = await ApplicationServiceTests.CreateTemplate(service, lab);
@@ -20,27 +22,21 @@ public sealed class ApplicationConsistencyTests(ServiceFixture service)
         File.WriteAllText(row, "v1");
         Directory.CreateSymbolicLink(Path.Combine(bin, "uploads"), lab.Media);
 
+        File.WriteAllText(Path.Combine(bin, "change"), addFile ? "add" : "replace");
         InstallExporter(bin);
 
         var task = (await Send(request with { Accept = (await Send(request)).PlanId })).Task!;
         var live = await service.RunAsync(task.Id);
         Assert.Equal("v2", File.ReadAllText(row));
-        Assert.Equal("v2", File.ReadAllText(attachment));
-        if (live.Status == RunStatuses.Success)
-        {
-            // A future coordinated capture could return either consistent revision.
-            // Detect the mixed pair separately from checking the integrity of the stored bytes.
-            var pair = await ReadPair(live.RunId, "Concurrent write");
-            Assert.Contains(pair, new[] { (Sql("v1"), "v1"), (Sql("v1"), "v2"), (Sql("v2"), "v2") });
-        }
-        else
-        {
-            // Refusing a changing source before publication is also safe.
-            Assert.Equal(RunStatuses.Error, live.Status);
-            Assert.Empty(ApplicationVault.Read(task)!.Receipts);
-            Assert.All(task.Destinations, d => Assert.Empty(Directory.GetDirectories(d.Path)));
-        }
+        Assert.Equal("v2", File.ReadAllText(addFile ? Path.Combine(lab.Media, "new.txt") : attachment));
+        Assert.Equal(RunStatuses.Error, live.Status);
+        Assert.Empty(ApplicationVault.Read(task)!.Receipts);
+        Assert.All(task.Destinations, d => Assert.Empty(Directory.GetDirectories(d.Path)));
 
+        if (addFile)
+        {
+            File.WriteAllText(attachment, "v2");
+        }
         var quiet = await service.RunAsync(task.Id);
         Assert.True(quiet.Status == RunStatuses.Success, quiet.ErrorMessage);
         Assert.Equal((Sql("v2"), "v2"), await ReadPair(quiet.RunId, "Quiet retry"));
@@ -61,6 +57,10 @@ public sealed class ApplicationConsistencyTests(ServiceFixture service)
                 Assert.Equal(status.RunId, status.VerifiedRunId);
                 Assert.Equal("verified", status.State);
                 string set = Path.Combine(destination.Path, Assert.Single(receipts, r => r.DestinationId == id).SetName);
+                if (addFile)
+                {
+                    Assert.Equal("v2", File.ReadAllText(Assert.Single(Directory.GetFiles(set, "new.txt", SearchOption.AllDirectories))));
+                }
                 string file = Assert.Single(Directory.GetFiles(set, "attachment.txt", SearchOption.AllDirectories));
                 return (File.ReadLines(Path.Combine(set, "db", "mariadb", "shop.sql")).First(), File.ReadAllText(file));
             });
@@ -86,7 +86,13 @@ public sealed class ApplicationConsistencyTests(ServiceFixture service)
                         revision=$(cat revision)
                         printf "SELECT '%s' AS attachment_revision;\n" "$revision"
                         if [ "$revision" = v1 ]; then
-                            printf v2 > uploads/attachment.txt
+                            if [ "$(cat change)" = add ]; then
+                                printf v2 > uploads/new.txt
+                            else
+                                touch -r uploads/attachment.txt original-time
+                                printf v2 > uploads/attachment.txt
+                                touch -r original-time uploads/attachment.txt
+                            fi
                             printf v2 > revision
                         fi ;;
                     --system=users) printf 'SELECT 1;\n' ;;

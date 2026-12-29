@@ -24,11 +24,14 @@ public sealed class ScannedFile
 
     public required FileAttributes Attributes { get; init; }
 
-    public FileStamp Stamp => new(Size, LastWriteUtc.Ticks);
+    // Only populated for files that are candidates for reuse. The actual copy may read newer bytes.
+    internal string? ComparedSha256 { get; set; }
+
+    public FileStamp Stamp => new(Size, LastWriteUtc.Ticks, ComparedSha256);
 }
 
-/// <summary>Size and modification time: what tells whether a file changed (section 7).</summary>
-public readonly record struct FileStamp(long Size, long ModifiedTicks);
+/// <summary>Change tracking for a committed file. Older databases have no digest and cannot prove equality.</summary>
+public readonly record struct FileStamp(long Size, long ModifiedTicks, string? Sha256 = null);
 
 /// <summary>What one source contained.</summary>
 public sealed class SourceScan
@@ -101,7 +104,7 @@ public static class SourceScanner
         ArgumentNullException.ThrowIfNull(addBytes);
         return Walk(source, readRoot, filter, (info, relative, original) =>
         {
-            addBytes(info.Length);
+            addBytes(FileContentInfo(info).Length);
             onFile?.Invoke(relative, original);
         }, onFolder, onProblem,
             skipFolder, null, isRegularFile, excludeFolder, null, cancellationToken).Found;
@@ -351,17 +354,28 @@ public static class SourceScanner
         return candidate;
     }
 
-    private static ScannedFile Describe(int index, string relative, string original, FileInfo info) => new()
+    // On Unix FileInfo describes the link itself, but an ordinary file read follows it.
+    // Keep the approved path and name. Directory links and disallowed application links
+    // are filtered by Walk before this point.
+    private static FileInfo FileContentInfo(FileInfo info) =>
+        !OperatingSystem.IsWindows() && (info.Attributes & FileAttributes.ReparsePoint) != 0
+            && info.ResolveLinkTarget(returnFinalTarget: true) is FileInfo target ? target : info;
+
+    private static ScannedFile Describe(int index, string relative, string original, FileInfo info)
     {
-        SourceIndex = index,
-        RelativePath = relative,
-        OriginalPath = original,
-        ReadPath = info.FullName,
-        Size = info.Length,
-        LastWriteUtc = info.LastWriteTimeUtc,
-        CreationUtc = info.CreationTimeUtc,
-        Attributes = info.Attributes,
-    };
+        var content = FileContentInfo(info);
+        return new ScannedFile
+        {
+            SourceIndex = index,
+            RelativePath = relative,
+            OriginalPath = original,
+            ReadPath = info.FullName,
+            Size = content.Length,
+            LastWriteUtc = content.LastWriteTimeUtc,
+            CreationUtc = content.CreationTimeUtc,
+            Attributes = info.Attributes,
+        };
+    }
 
     // A junction or symbolic link. Other reparse points (deduplicated or cloud files) are ordinary folders here.
     private static bool IsLink(FileSystemInfo entry, FileAttributes attributes)

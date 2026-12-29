@@ -378,6 +378,64 @@ public sealed class OutboxTests : IDisposable
     }
 }
 
+public sealed class InventorySetTests
+{
+    [Fact]
+    public void Inventory_distinguishes_omissions_from_verified_bytes_and_unknown_dump_results()
+    {
+        var checkedAt = DateTimeOffset.UtcNow;
+        var dump = new ManifestDatabase { Engine = DbEngines.MySql, File = "db/PRIVATE.sql", Ok = false };
+        var header = new SetManifestHeader
+        {
+            SetName = "copy", Status = RunStatuses.Success, BackupType = BackupTypes.Full,
+            StartedAt = checkedAt.AddMinutes(-1), Databases = [dump],
+        };
+        var set = new StoredSet("PRIVATE", header) { Storage = SetStorage.Archive, Bytes = 123 };
+        var failed = InventorySet.FromSet(set, checkedAt, true);
+        dump.Ok = null;
+        var provisional = InventorySet.FromSet(set, checkedAt, true);
+        dump.Error = "PRIVATE";
+        Assert.True(InventorySet.FromSet(set, null, null).Incomplete);
+        dump.Error = null;
+        dump.Ok = true;
+        var complete = InventorySet.FromSet(set, checkedAt, true);
+        dump.File = null;
+        Assert.True(InventorySet.FromSet(set, checkedAt, true).Incomplete);
+
+        var inventory = new InventoryBody
+        {
+            Destinations = [new InventoryDestination
+            {
+                TaskId = "task", DestinationId = "dest", Kind = DestinationKinds.Local, Sets = [failed, provisional, complete],
+            }],
+        };
+        string json = JsonSerializer.Serialize(inventory, MonitorJsonContext.Default.InventoryBody);
+        Assert.DoesNotContain("PRIVATE", json, StringComparison.Ordinal);
+        var sets = JsonNode.Parse(json)!["destinations"]![0]!["sets"]!.AsArray();
+        Assert.True(sets[0]!["incomplete"]!.GetValue<bool>());
+        Assert.True(sets[0]!["verify_ok"]!.GetValue<bool>());
+        Assert.False(sets[1]!.AsObject().ContainsKey("incomplete"));
+        Assert.False(sets[2]!["incomplete"]!.GetValue<bool>());
+        Assert.Equal(123, sets[2]!["bytes"]!.GetValue<long>());
+    }
+
+    [Theory]
+    [InlineData(RunStatuses.Error, true, true)]
+    [InlineData(RunStatuses.Aborted, null, true)]
+    [InlineData(RunStatuses.Success, true, false)]
+    [InlineData(RunStatuses.Success, null, null)]
+    [InlineData(RunStatuses.Success, false, null)]
+    [InlineData(RunStatuses.Warning, true, null)]
+    [InlineData("", true, null)]
+    public void Only_a_verified_successful_set_confirms_completeness(string status, bool? verified, bool? expected)
+    {
+        var set = new StoredSet("dir", new SetManifestHeader { Status = status });
+        var result = InventorySet.FromSet(set, verified.HasValue ? DateTimeOffset.UtcNow : null, verified);
+        Assert.Equal(verified, result.VerifyOk);
+        Assert.Equal(expected, result.Incomplete);
+    }
+}
+
 public sealed class RunReportsTests : IDisposable
 {
     private static readonly DateTimeOffset Start = new(2026, 11, 12, 9, 0, 0, TimeSpan.Zero);
@@ -590,6 +648,36 @@ public sealed class ServerConfigTests : IDisposable
         Assert.Equal("v2", saved.Name);
         Assert.Equal(3, saved.Revision);
         Assert.Equal("server:site", saved.UpdatedBy);
+    }
+
+    [Fact]
+    public void Template_delivery_checks_the_local_revision_before_saving_accounts_or_recreating_a_deleted_task()
+    {
+        var json = TaskJson("Vault", "server:alice");
+        var credential = new ServerCredential(CredentialId, CredentialKinds.Windows, "backup", "OFFICE", "initial");
+        Assert.True(Assert.Throws<ConfigException>(() =>
+            _store.UpsertFromServer(json, 1, [credential], Now, requireBaseRevision: true)).IsConflict);
+        Assert.Empty(_store.GetTasks());
+        _store.UpsertFromServer(json, 0, [credential], Now, requireBaseRevision: true);
+        var local = _store.GetTask(TaskId)!;
+        local.Comment = "keep this edit";
+        _store.SaveTask(local, 1, "local:admin", Now);
+        var replacement = new ServerCredential(CredentialId, CredentialKinds.Windows, "backup", "OFFICE", "next");
+        foreach (int stale in new[] { 0, 1, 3 })
+        {
+            Assert.True(Assert.Throws<ConfigException>(() =>
+                _store.UpsertFromServer(json, stale, [replacement], Now, requireBaseRevision: true)).IsConflict);
+            Assert.Equal("initial", _store.GetPassword(CredentialId));
+            Assert.Equal("keep this edit", _store.GetTask(TaskId)!.Comment);
+        }
+        var other = new ServerCredential(CredentialId, CredentialKinds.Windows, "other", "OFFICE", "conflict");
+        Assert.True(Assert.Throws<ConfigException>(() =>
+            _store.UpsertFromServer(json, 2, [other], Now, requireBaseRevision: true)).IsConflict);
+        Assert.Equal("initial", _store.GetPassword(CredentialId));
+        var result = _store.UpsertFromServer(json, 2, [replacement], Now, requireBaseRevision: true);
+        Assert.Equal(3, result.Saved.Revision);
+        Assert.Null(result.Overwritten);
+        Assert.Equal("next", _store.GetPassword(CredentialId));
     }
 
     [Fact]

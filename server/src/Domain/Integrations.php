@@ -129,7 +129,7 @@ final class Integrations
         }
         $last = [];
         foreach ($this->db->all(
-            'SELECT r.agent_id, r.task_id, r.status, r.bytes_written FROM runs r JOIN tasks t ON t.last_result_run_id = r.id'
+            'SELECT r.agent_id, r.task_id, r.status, r.bytes_written FROM runs r JOIN tasks t ON t.last_run_id = r.id'
         ) as $run) {
             $last[$run['agent_id'] . '/' . $run['task_id']] = $run;
         }
@@ -145,6 +145,11 @@ final class Integrations
                 'last_success_age_s' => $task['last_success_at'] === null ? -1 : max(0, $now - Time::unix($task['last_success_at'])),
                 'last_run_status' => (string) ($last[$key]['status'] ?? ''),
                 'last_bytes_written' => (int) ($last[$key]['bytes_written'] ?? 0),
+                'last_attempt_status' => (string) $task['last_attempt_status'],
+                'last_attempt_reported' => (int) $task['last_attempt_reported'],
+                'copy_issues' => $task['copy_issues'] ?? null,
+                'stale' => (int) in_array('stale', $task['flags'], true),
+                'missed' => (int) in_array('missed', $task['flags'], true),
                 'anomaly' => in_array('anomaly', $task['flags'], true) ? 1 : 0,
                 // Days until the storage fills up while the site warns about it (an open "space" problem), else -1.
                 'space_days' => isset($task['problems']['space']) ? (int) $task['problems']['space']['days_left'] : -1,

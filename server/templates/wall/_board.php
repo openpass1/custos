@@ -6,13 +6,13 @@ $taskName = static fn(?string $name): string => trim($name ?? '') === '' ? t('ru
 $healthState = match (true) {
     $machineCount === 0 => 'empty',
     $incidentCount > 0 => 'bad',
-    $online === 0, $cronLate => 'warn',
+    $online === 0, $cronLate, array_sum($soft) > 0 => 'warn',
     default => 'ok',
 };
 $health = match ($healthState) {
     'empty' => t('wall.no_machines'),
     'bad' => t('wall.incident_count', ['n' => $incidentCount]),
-    'warn' => t($online === 0 ? 'wall.all_offline' : 'wall.checks_late'),
+    'warn' => t($online === 0 ? 'wall.all_offline' : ($cronLate ? 'wall.checks_late' : 'wall.review')),
     default => t('wall.all_good'),
 };
 ?>

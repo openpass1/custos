@@ -742,7 +742,17 @@ internal sealed partial class AgentService : IMonitorHost
             return CommandOutcome.Failed(Messages.Format(Messages.MonitorPayloadMissing, "task"));
         }
 
-        int baseRevision = payload.TryGetProperty("base_revision", out var revision) && revision.TryGetInt32(out int value) ? value : 0;
+        if (payload.TryGetProperty("require_base_revision", out var check) && check.ValueKind is not (JsonValueKind.True or JsonValueKind.False))
+        {
+            return CommandOutcome.Rejected(Messages.Format(Messages.MonitorPayloadMissing, "require_base_revision"));
+        }
+        bool strict = check.ValueKind == JsonValueKind.True;
+        int baseRevision = 0;
+        if ((!payload.TryGetProperty("base_revision", out var revision) || revision.ValueKind != JsonValueKind.Number
+                || !revision.TryGetInt32(out baseRevision) || baseRevision < 0 || baseRevision == int.MaxValue) && strict)
+        {
+            return CommandOutcome.Rejected(Messages.Format(Messages.MonitorPayloadMissing, "base_revision"));
+        }
         var credentials = new List<ServerCredential>();
         if (payload.TryGetProperty("secrets", out var secrets) && secrets.ValueKind == JsonValueKind.Object)
         {
@@ -767,7 +777,11 @@ internal sealed partial class AgentService : IMonitorHost
         ServerTaskChange change;
         try
         {
-            change = _config.UpsertFromServer(taskJson, baseRevision, credentials, DateTimeOffset.UtcNow);
+            change = _config.UpsertFromServer(taskJson, baseRevision, credentials, DateTimeOffset.UtcNow, strict);
+        }
+        catch (ConfigException ex) when (strict && ex.IsConflict)
+        {
+            return CommandOutcome.Rejected("task_revision_conflict");
         }
         catch (ConfigException ex)
         {
@@ -1031,15 +1045,8 @@ internal sealed partial class AgentService : IMonitorHost
                             bool missing = broken.ContainsKey(set);
                             bool found = checks.TryGetValue((destination.Id.ToUpperInvariant(), set.Header.SetName), out var check)
                                 && string.Equals(check.RunId, set.Header.RunId, StringComparison.OrdinalIgnoreCase);
-                            return new InventorySet
-                            {
-                                Name = set.Header.SetName,
-                                Type = set.Header.BackupType,
-                                Time = set.Header.StartedAt,
-                                Bytes = set.Storage == SetStorage.Archive ? set.Bytes : set.Header.SetBytes,
-                                VerifiedAt = missing ? inspectedAt : found ? check.CheckedAt : null,
-                                VerifyOk = missing ? false : found ? check.Ok : null,
-                            };
+                            return InventorySet.FromSet(set, missing ? inspectedAt : found ? check.CheckedAt : null,
+                                missing ? false : found ? check.Ok : null);
                         }),
                     ],
                 });

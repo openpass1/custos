@@ -52,6 +52,12 @@ internal static partial class Program
 
         Console.WriteLine($"Icons: {IconData.CheckAll()} parse.");
 
+        if (Environment.GetEnvironmentVariable("CUSTOS_SHOTS_ONLY") == "restore")
+        {
+            Step("restore", Restore);
+            return Finish(ui);
+        }
+
         Step("Helper 2.0", () =>
         {
             using var monitor = new ServiceMonitor();
@@ -80,7 +86,11 @@ internal static partial class Program
         Step("settings menu", SettingsMenu);
         Step("compact toolbar and empty selection", CompactToolbar);
         Step("interface language", InterfaceLanguage);
+        return Finish(ui);
+    }
 
+    private static int Finish(DirectoryInfo ui)
+    {
         if (IconData.Missing.Count > 0)
         {
             Failures.Add("icons missing from IconData.g.cs (add them to tools/make-symbols.py): " + string.Join(", ", IconData.Missing));

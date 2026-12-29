@@ -38,10 +38,14 @@ internal sealed class TaskImportForm : Form
     private readonly Panel _accountsPanel = new() { Dock = DockStyle.Bottom, Height = 140, AutoScroll = true, Visible = false };
     private readonly Label _accountsHeading = new() { Text = Strings.ImportFileAccounts, AutoSize = true, Margin = new Padding(0, 6, 0, 4) };
     private readonly Label _summary = new() { AutoSize = true, Anchor = AnchorStyles.Left, ForeColor = SystemColors.GrayText };
-    private readonly CheckBox _spare = new() { AutoSize = true, Checked = true, Visible = false, Margin = new Padding(0, 0, 0, 6) };
+    private readonly CheckBox _details = new() { Text = Strings.TransferSettings, AutoSize = true, Dock = DockStyle.Bottom };
+    private readonly CheckBox _keepEnabled = new() { Text = Strings.ImportEnabled, AutoSize = true };
+    private readonly CheckBox _trust = new() { Text = Strings.ImportTrust, AutoSize = true };
+    private readonly CheckBox _spare = new() { AutoSize = true, Visible = false, Margin = new Padding(0, 0, 0, 6) };
     private readonly Button _import = new() { Text = Strings.ImportButton, AutoSize = true, MinimumSize = new Size(110, 0), Enabled = false };
     private readonly Button _cancel = new() { Text = Strings.ButtonCancel, AutoSize = true, MinimumSize = new Size(88, 0), DialogResult = DialogResult.Cancel };
     private readonly Dictionary<string, AccountRow> _accountRows = new(StringComparer.OrdinalIgnoreCase);
+    private AgentSnapshot? _snapshot;
     private ExportFile? _exported;
     private ExportSecrets? _secrets;
     private TaskImport? _plan;
@@ -58,8 +62,8 @@ internal sealed class TaskImportForm : Form
         AutoScaleMode = AutoScaleMode.Dpi;
         Text = Strings.ImportFileTitle;
         Icon = AppIcons.App();
-        Size = new Size(940, 700);
-        MinimumSize = new Size(700, 520);
+        Size = new Size(960, 760);
+        MinimumSize = new Size(740, 670);
         StartPosition = FormStartPosition.CenterParent;
         ShowInTaskbar = false;
         MinimizeBox = false;
@@ -74,7 +78,11 @@ internal sealed class TaskImportForm : Form
         top.Controls.Add(_file);
         top.Controls.Add(_browse);
         top.Controls.Add(_read);
-        var note = new Label { Text = Strings.ImportFileNote, AutoSize = true, Dock = DockStyle.Fill, ForeColor = SystemColors.GrayText, Margin = new Padding(0, 4, 0, 6) };
+        var note = new Label
+        {
+            Text = Strings.TransferWarning + Environment.NewLine + Strings.ImportFileNote,
+            AutoSize = true, Dock = DockStyle.Fill, Margin = new Padding(0, 4, 0, 6),
+        };
         top.Controls.Add(note);
         top.SetColumnSpan(note, 4);
         top.Controls.Add(_from);
@@ -93,6 +101,7 @@ internal sealed class TaskImportForm : Form
         split.Panel1.Controls.Add(_tasks);
         var remarksBox = new GroupBox { Text = Strings.ImportRemarks, Dock = DockStyle.Fill, Padding = new Padding(8, 4, 8, 8) };
         remarksBox.Controls.Add(_remarks);
+        remarksBox.Controls.Add(_details);
         split.Panel2.Controls.Add(remarksBox);
         var middle = new Panel { Dock = DockStyle.Fill, Padding = new Padding(12, 4, 12, 4) };
         middle.Controls.Add(split);
@@ -109,9 +118,16 @@ internal sealed class TaskImportForm : Form
         bottom.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
         bottom.Controls.Add(_spare, 0, 0);
         bottom.SetColumnSpan(_spare, 3);
-        bottom.Controls.Add(_summary, 0, 1);
-        bottom.Controls.Add(_import, 1, 1);
-        bottom.Controls.Add(_cancel, 2, 1);
+        var noteEnabled = new Label { Text = Strings.ImportDisabled, AutoSize = true, Dock = DockStyle.Fill };
+        bottom.Controls.Add(noteEnabled, 0, 1);
+        bottom.SetColumnSpan(noteEnabled, 3);
+        var consent = new FlowLayoutPanel { AutoSize = true, Dock = DockStyle.Fill, Margin = new Padding(0) };
+        consent.Controls.AddRange([_keepEnabled, _trust]);
+        bottom.Controls.Add(consent, 0, 2);
+        bottom.SetColumnSpan(consent, 3);
+        bottom.Controls.Add(_summary, 0, 3);
+        bottom.Controls.Add(_import, 1, 3);
+        bottom.Controls.Add(_cancel, 2, 3);
 
         // Docking goes from the last control added to the first.
         Controls.Add(middle);
@@ -120,6 +136,9 @@ internal sealed class TaskImportForm : Form
         Controls.Add(bottom);
         ResumeLayout(performLayout: true);
 
+        _file.TextChanged += (_, _) => ResetReview();
+        _details.CheckedChanged += (_, _) => ShowRemarks();
+        _trust.CheckedChanged += (_, _) => UpdateAccounts();
         _browse.Click += (_, _) => Browse();
         _read.Click += (_, _) => ReadAndAsk();
         _enterPassword.Click += (_, _) => AskExportPassword();
@@ -151,6 +170,11 @@ internal sealed class TaskImportForm : Form
     /// <summary>«Also the accounts of the file that no task uses» (window tests).</summary>
     internal CheckBox SpareAccounts => _spare;
 
+    internal CheckBox KeepEnabled => _keepEnabled;
+    internal CheckBox Trust => _trust;
+    internal CheckBox Details => _details;
+    internal bool CanImport => _import.Enabled;
+
     /// <summary>The remarks of the selected task (window tests).</summary>
     internal string RemarksText => _remarks.Text;
 
@@ -176,7 +200,7 @@ internal sealed class TaskImportForm : Form
     /// <summary>A remark in words.</summary>
     internal static string Describe(ImportRemark remark)
     {
-        string argument = remark.Argument ?? string.Empty;
+        string argument = TransferReview.Literal(remark.Argument);
         return remark.Code switch
         {
             ImportRemarkCodes.Replaces => Strings.Format(Strings.RemarkReplaces, argument),
@@ -223,12 +247,25 @@ internal sealed class TaskImportForm : Form
         AskExportPassword();
     }
 
-    private void ReadFile()
+    private void ResetReview()
     {
+        // A new file cannot inherit a previous file's replacement, trust or activation decisions.
+        _plan = null;
         _exported = null;
         _secrets = null;
         _declined = false;
-        _spare.Checked = true;
+        _trust.Checked = _keepEnabled.Checked = _details.Checked = _spare.Checked = false;
+        _tasks.Items.Clear();
+        _remarks.Clear();
+        _summary.Text = _from.Text = string.Empty;
+        _spare.Visible = _secretsRow.Visible = false;
+        UpdateAccounts();
+    }
+
+    private void ReadFile()
+    {
+        ResetReview();
+        _snapshot = _monitor.Snapshot;
         try
         {
             _exported = TaskExport.Read(File.ReadAllBytes(_file.Text.Trim().Trim('"')));
@@ -245,7 +282,7 @@ internal sealed class TaskImportForm : Form
         _secretsRow.Visible = _exported?.Secrets is not null;
         ShowSecretsState();
         _from.Text = _exported is null ? string.Empty
-            : Strings.Format(Strings.ImportFileFrom, _exported.Computer ?? "?", Ui.Time(_exported.ExportedAt), _exported.ProgramVersion ?? "?")
+            : Strings.Format(Strings.ImportFileFrom, TransferReview.Literal(_exported.Computer ?? "?"), Ui.Time(_exported.ExportedAt), TransferReview.Literal(_exported.ProgramVersion ?? "?"))
                 + (_exported.Secrets is null ? " " + Strings.ImportFileNoSecrets : string.Empty);
 
         // A new file has its own accounts: the rows of the old one go.
@@ -313,8 +350,8 @@ internal sealed class TaskImportForm : Form
             previous[((ImportItem)shown.Tag!).Task.Id] = shown.Checked;
         }
 
-        var snapshot = _monitor.Snapshot;
-        _plan = _exported is null ? null : new TaskImport(_exported, _secrets, snapshot?.Tasks ?? [], snapshot?.Credentials ?? []);
+        _plan = _exported is null || _snapshot is null ? null
+            : new TaskImport(_exported, _secrets, _snapshot.Tasks, _snapshot.Credentials, _snapshot.ConfigRevision);
         string? selected = _tasks.SelectedItems.Count > 0 ? ((ImportItem)_tasks.SelectedItems[0].Tag!).Task.Id : null;
         _filling = true;
         _tasks.BeginUpdate();
@@ -324,18 +361,18 @@ internal sealed class TaskImportForm : Form
             var task = item.Task;
             _tasks.Items.Add(new ListViewItem(
             [
-                task.Name,
-                Words.BackupType(task.BackupType),
+                TransferReview.Literal(task.Name),
+                TransferReview.Literal(Words.BackupType(task.BackupType)),
                 TaskDescriber.ScheduleWithCatchUp(task.Schedule),
                 task.Enabled ? Strings.Yes : Strings.No,
                 item.Here is null ? "—" : Strings.ImportHereReplaced,
-                item.Remarks.Count == 0 ? "—" : Ui.Number(item.Remarks.Count),
+                item.Remarks.Count + item.LocalAccounts.Count == 0 ? "—" : Ui.Number(item.Remarks.Count + item.LocalAccounts.Count),
             ])
             {
                 Tag = item,
 
-                // A task that is here already is replaced only when the person ticks it.
-                Checked = previous.TryGetValue(task.Id, out bool ticked) ? ticked : item.Here is null,
+                // A task or account id collision needs an explicit choice.
+                Checked = previous.TryGetValue(task.Id, out bool ticked) ? ticked : item.Here is null && item.LocalAccounts.Count == 0,
             });
         }
 
@@ -352,7 +389,7 @@ internal sealed class TaskImportForm : Form
         var spare = _plan?.SpareAccounts ?? [];
         _spare.Visible = spare.Count > 0;
         _spare.Text = Strings.Format(Strings.ImportFileSpare, spare.Count,
-            string.Join(", ", spare.Take(5).Select(c => c.DisplayName)) + (spare.Count > 5 ? ", …" : string.Empty));
+            string.Join(", ", spare.Take(5).Select(c => TransferReview.Literal(c.DisplayName))) + (spare.Count > 5 ? ", …" : string.Empty));
         ShowRemarks();
         UpdateAccounts();
     }
@@ -365,8 +402,13 @@ internal sealed class TaskImportForm : Form
             return;
         }
 
-        var lines = new List<string> { TaskDescriber.Describe(item.Task), string.Empty };
-        lines.AddRange(item.Remarks.Count == 0
+        var lines = new List<string> { TransferReview.Summary(item.Task, item) };
+        if (_details.Checked && _snapshot is not null && _exported is not null)
+        {
+            lines.Add(TransferReview.Settings(item.Task, _snapshot.Credentials.Concat(_exported.Credentials)));
+        }
+        lines.Add(string.Empty);
+        lines.AddRange(item.Remarks.Count == 0 && item.LocalAccounts.Count == 0
             ? [Strings.ImportNoRemarks]
             : item.Remarks.Select(r => "• " + Describe(r)));
         _remarks.Text = string.Join(Environment.NewLine, lines);
@@ -417,7 +459,7 @@ internal sealed class TaskImportForm : Form
 
         _accounts.ResumeLayout(performLayout: true);
         _accountsPanel.Visible = needed.Count > 0;
-        _import.Enabled = chosen.Count > 0 || SpareChosen;
+        _import.Enabled = _trust.Checked && (chosen.Count > 0 || SpareChosen);
     }
 
     private void ClearAccountRows()
@@ -438,7 +480,7 @@ internal sealed class TaskImportForm : Form
     private void Import()
     {
         var chosen = Chosen();
-        if (_plan is null || (chosen.Count == 0 && !SpareChosen))
+        if (!_trust.Checked || _plan is null || (chosen.Count == 0 && !SpareChosen))
         {
             return;
         }
@@ -464,8 +506,7 @@ internal sealed class TaskImportForm : Form
             }
         }
 
-        var build = _plan.Build(chosen, typed, useStored, SpareChosen);
-        int spareCount = SpareChosen ? _plan.SpareAccounts.Count : 0;
+        var build = _plan.Build(chosen, typed, useStored, SpareChosen, keepEnabled: _keepEnabled.Checked);
         _import.Enabled = false;
         _cancel.Enabled = false;
         UseWaitCursor = true;
@@ -475,18 +516,7 @@ internal sealed class TaskImportForm : Form
             {
                 await _monitor.RequestAsync(PipeProtocol.Methods.TasksImport, build.Request,
                     IpcJsonContext.Default.TasksImportRequest, IpcJsonContext.Default.OkResult);
-                string text = Strings.Format(Strings.ImportFileDone, build.Request.Tasks.Count);
-                if (spareCount > 0)
-                {
-                    text += Environment.NewLine + Strings.Format(Strings.ImportFileSpareDone, spareCount);
-                }
-
-                if (build.SwitchedOff.Count > 0)
-                {
-                    text += Environment.NewLine + Environment.NewLine + Strings.Format(Strings.ImportFileSwitchedOff, string.Join(", ", build.SwitchedOff));
-                }
-
-                Ui.ShowInfo(this, text);
+                Ui.ShowInfo(this, TransferReview.Completed(build));
                 DialogResult = DialogResult.OK;
             }
             finally
@@ -498,7 +528,7 @@ internal sealed class TaskImportForm : Form
 
                 if (!IsDisposed)
                 {
-                    _import.Enabled = true;
+                    UpdateAccounts();
                     _cancel.Enabled = true;
                     UseWaitCursor = false;
                 }
@@ -518,10 +548,11 @@ internal sealed class TaskImportForm : Form
         public AccountRow(ImportAccount account)
         {
             Account = account;
-            _name = new Label { Text = account.Credential.DisplayName, AutoSize = true, Anchor = AnchorStyles.Left, Margin = new Padding(0, 6, 12, 6) };
+            _name = new Label { Text = TransferReview.Literal(account.Credential.DisplayName), UseMnemonic = false, AutoSize = true, Anchor = AnchorStyles.Left, Margin = new Padding(0, 6, 12, 6) };
             _tasks = new Label
             {
-                Text = Strings.Format(Strings.ImportAccountTasks, string.Join(", ", account.TaskNames)),
+                Text = Strings.Format(Strings.ImportAccountTasks, string.Join(", ", account.TaskNames.Select(TransferReview.Literal))),
+                UseMnemonic = false,
                 AutoSize = true,
                 Anchor = AnchorStyles.Left,
                 ForeColor = SystemColors.GrayText,

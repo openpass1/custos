@@ -299,7 +299,19 @@ public sealed class RemoteBackupTests : IDisposable
         var broken = Run(task, Start.AddDays(1));
         Assert.Equal(RunStatuses.Error, broken.Status);
         Assert.Contains(broken.Databases, d => d.Name == "site_db" && !d.Ok);
-        Assert.Equal(2, Sets(task).Count);
+        var sets = Sets(task);
+        Assert.Equal(2, sets.Count);
+        string target = _temp.Combine("Partial");
+        var restored = new RestoreEngine(_log).Run(new RestoreRequest
+        {
+            Sets = sets, Set = sets.Single(s => s.Header.SetName == broken.SetName),
+            TargetFolder = target, Access = new ArchiveAccess(_platform.Archives, null),
+        }, TestContext.Current.CancellationToken);
+        Assert.True(restored.SourceIncomplete);
+        Assert.Equal(RunStatuses.Warning, restored.Status);
+        string guide = File.ReadAllText(Path.Combine(target, "README.txt"));
+        Assert.Contains(Messages.RestoreSetIncomplete, guide, StringComparison.Ordinal);
+        Assert.DoesNotContain("mariadb site_db < db/mariadb/site_db.sql", guide, StringComparison.Ordinal);
 
         _server.BrokenDumps.Clear();
         _server.Now += 3600;

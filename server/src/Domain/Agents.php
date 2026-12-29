@@ -280,6 +280,13 @@ final class Agents
             $this->cancelSensitiveCommands($oldId);
             Workspace::invalidate($this->db, $oldId);
             $this->db->exec('DELETE FROM workspace_access WHERE agent_id = ?', [$oldId]);
+            // A template edit was checked against the old registration and its secrets use the old key.
+            // The link also identifies commands queued before require_base_revision was introduced.
+            $this->db->exec("UPDATE commands c LEFT JOIN template_links l
+                    ON l.agent_id = c.agent_id AND l.task_id = c.task_id AND l.command_id = c.id
+                SET c.status = 'cancelled', c.result_at = ?, c.payload = JSON_REMOVE(c.payload, '$.secrets')
+                WHERE c.agent_id = ? AND c.kind = 'task.upsert' AND c.status IN ('queued', 'delivered')
+                    AND (l.command_id IS NOT NULL OR JSON_EXTRACT(c.payload, '$.require_base_revision') = TRUE)", [Time::now(), $oldId]);
             // Restore and guarded schedule commands belong to the previous registration, even though task history moves across.
             $this->db->exec("UPDATE commands SET status = 'cancelled', result_at = ?
                 WHERE agent_id = ? AND (kind LIKE 'restore.%' OR kind IN ('task.schedule','task.test')) AND status IN ('queued', 'delivered')", [Time::now(), $oldId]);

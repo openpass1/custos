@@ -686,7 +686,8 @@ DbFindNote	Running servers come first, with the address they listen on. Pick one
 DbRunning	running	работает
 DbNotRunning	not running	не запущен
 RestoreDumpsFolder	Database dumps to:	Дампы баз в папку:
-RestoreDumpsNote	The set has database dumps. They are restored as .sql files into the folder «db» with README.txt on how to load them; CUSTOS does not load them into a server. Without a folder they are not restored.	В наборе есть дампы баз данных. Они восстанавливаются файлами .sql в папку «db» вместе с README.txt о том, как загрузить их в сервер; сам CUSTOS в сервер их не загружает. Без папки дампы не восстанавливаются.
+RestoreDumpsNote	Select a folder to restore database files under db with README.txt. Import the files using the database tools. Without a folder, CUSTOS skips the databases.	Выберите папку для восстановления файлов баз данных. CUSTOS поместит их в подпапку db вместе с инструкцией README.txt. Для импорта используйте средства СУБД. Без папки CUSTOS пропустит базы.
+RestoreSkipDumps	No folder was selected for database dumps. CUSTOS will skip the databases.	Папка для дампов не указана. CUSTOS пропустит базы данных.
 CardDatabases	Databases	Базы данных
 RestoreRemoteNote	A copy of a Linux server is restored into a folder only: a tar for each folder of the server and the database dumps, with README.txt on how to put them back on a server.	Копия Linux-сервера восстанавливается только в папку: по tar на каждую папку сервера и дампы баз вместе с README.txt о том, как вернуть их на сервер.
 DatabasesRemoteNote	The task takes a Linux server: its databases are set in the window of the server on the page «Sources».	Задание забирает Linux-сервер: его базы настраиваются в окне сервера на странице «Источники».
@@ -908,6 +909,20 @@ RestoreStoreNone	not chosen	не указано
 # ---- Export and import of tasks (section 9a)
 ToolImportFile	Import tasks from a file…	Импорт заданий из файла…
 ToolExportFile	Export tasks to a file…	Экспорт заданий в файл…
+TransferWarning	For trusted migration only. Even with a password, anyone with the file can read or change computer and account names, paths, hosts, comments, external commands and arguments. These may contain secrets. Running a task can execute these commands. Importing the same ID again overwrites local edits.	Только для доверенного переноса. Даже с паролем любой, у кого есть файл, может прочитать и изменить имена компьютеров и учётных записей, пути, адреса, комментарии, внешние команды и аргументы. В них могут быть секреты. При запуске задание может выполнить эти команды. Повторный импорт с тем же ID заменит локальные правки.
+TransferSettings	Show paths, commands and arguments	Показать пути, команды и аргументы
+TransferExtra	Include unused accounts ({0})	Добавить неиспользуемые учётные записи ({0})
+TransferReplace	Replaces “{0}” on this computer (revision {1}).	Заменит на этом компьютере «{0}» (ревизия {1}).
+TransferLocalAccount	The ID of “{0}” in the file belongs to “{1}” here. The local account will be used and can receive a missing password.	ID записи «{0}» из файла принадлежит местной записи «{1}». Задание будет использовать местную запись. Если у неё нет пароля, он может быть добавлен при импорте.
+TransferState	Enabled in file: {0}	Включено в файле: {0}
+TransferOmitted	Tasks requiring local setup left out: {0}.	Пропущено заданий, требующих местной настройки: {0}.
+ImportEnabled	Keep tasks enabled as in the file	Оставить задания включёнными, как в файле
+ImportDisabled	By default, tasks are imported disabled. If you keep them enabled, scheduled runs may start immediately.	По умолчанию задания добавляются отключёнными. Если оставить их включёнными, запуск по расписанию возможен сразу.
+ImportDoneDisabled	Tasks imported disabled. Check them before enabling or starting them manually.	Задания отключены. Проверьте их перед включением или ручным запуском.
+ImportTrust	I trust the source of this file	Я доверяю источнику этого файла
+ImportReplace	Replace local tasks and discard edits ({0})	Заменить местные задания с потерей правок ({0})
+ImportOpenSecrets	Use stored secrets from the file	Использовать сохранённые секреты из файла
+ExportProtect	Include and encrypt stored secrets	Добавить и зашифровать сохранённые секреты
 ExportTitle	Export tasks	Экспорт заданий
 ExportTasksHeading	Tasks to put into the file:	Какие задания выгрузить в файл:
 ExportAllAccounts	Also the accounts of the settings that the chosen tasks do not use ({0}): {1}	Также учётные записи из настроек, которые не нужны выбранным заданиям ({0}): {1}
@@ -918,26 +933,26 @@ ExportSecretsGroup	Passwords and keys	Пароли и ключи
 ExportIncludeSecrets	Put passwords and keys into the file, encrypted with an export password	Включить в файл пароли и ключи, зашифровав их паролем экспорта
 ExportPassword	Export password:	Пароль экспорта:
 ExportSecretsCount	Accounts in the file: with a password {0}, SSH keys {1}, cloud accounts {2}.	Учётные записи в файле: с паролем — {0}, SSH-ключей — {1}, облачных аккаунтов — {2}.
-ExportNoSecretsNote	Without this box the file holds no passwords and can be kept anywhere. On import the passwords of accounts and the archive password are typed again, SSH keys are made again and cloud accounts connected again. Write the archive password down: without it the backups made before cannot be opened.	Без этой отметки паролей в файле нет, его можно хранить где угодно. При импорте пароли учётных записей и пароль архивов придётся ввести заново, SSH-ключи создать заново, облачные аккаунты подключить заново. Запишите пароль архивов: без него уже сделанные копии не открыть.
-ExportSecretsNote	Passwords of accounts, archive passwords, SSH keys and tokens of cloud accounts go into the file encrypted (AES-256). Without the export password nobody can read them, CUSTOS included: remember it or write it down. Keep the file away from this computer, for example on a USB stick or a network share.	Пароли учётных записей, пароли архивов, SSH-ключи и токены облачных аккаунтов попадут в файл в зашифрованном виде (AES-256). Без пароля экспорта их не прочитает никто, в том числе CUSTOS: запомните или запишите его. Храните файл не на этом компьютере, например на флешке или в сетевой папке.
+ExportNoSecretsNote	Stored secrets will be left out. Save your archive password separately to open existing backups.	Сохранённые секреты в файл не попадут. Запишите пароль архивов отдельно, чтобы открыть старые копии.
+ExportSecretsNote	The export password protects only stored passwords, private keys, cloud tokens and their app credentials. Keep this password separately.	Пароль экспорта защищает только сохранённые пароли, закрытые ключи, облачные токены и секреты их приложений. Храните пароль отдельно.
 ExportSave	Save…	Сохранить…
 ExportFilter	CUSTOS tasks (*.json)|*.json|All files|*.*	Задания CUSTOS (*.json)|*.json|Все файлы|*.*
 ExportNothingChosen	Tick at least one task.	Отметьте хотя бы одно задание.
-ExportDone	Tasks saved without passwords: {0}.\n\nFile: {1}	Сохранено заданий без паролей: {0}.\n\nФайл: {1}
+ExportDone	Tasks saved without stored secrets: {0}.\n\nFile: {1}	В файл без раздела секретов записано заданий: {0}.\n\nФайл: {1}
 ExportDoneSecrets	Tasks saved with passwords and keys: {0}.\n\nFile: {1}\n\nKeep the export password: without it the passwords in the file cannot be read.	Сохранено заданий вместе с паролями и ключами: {0}.\n\nФайл: {1}\n\nСохраните пароль экспорта: без него пароли из файла не прочитать.
 ExportUnreadable	These passwords could not be read on this computer and are not in the file: {0}	Эти пароли не удалось прочитать на этом компьютере, в файл они не попали: {0}
 ExportCannotWrite	Cannot write the file: {0}	Не удалось записать файл: {0}
 ImportFileTitle	Import tasks from a file	Импорт заданий из файла
 ImportFileLabel	File:	Файл:
-ImportFileNote	A file saved with «Export tasks to a file…» on this or another computer. The tasks keep their ids: «Restore» finds the backups they made before, and retention goes on deleting old ones by its rules.	Файл, сохранённый командой «Экспорт заданий в файл…» на этом или другом компьютере. Задания сохраняют свои идентификаторы: «Восстановить» найдёт копии, которые они сделали раньше, а хранение продолжит удалять старые по своим правилам.
+ImportFileNote	Import only from a trusted source. Check paths, accounts and commands before enabling tasks. Retention can delete old backups.	Импортируйте только из доверенного источника. До включения проверьте пути, учётные записи и команды. По правилам хранения могут удаляться старые копии.
 ImportFileFrom	Exported from {0} on {1}, CUSTOS {2}.	Выгружен с компьютера {0} {1}, CUSTOS {2}.
-ImportFileNoSecrets	There are no passwords or keys in the file.	Паролей и ключей в файле нет.
+ImportFileNoSecrets	The file has no encrypted section for stored secrets.	В файле нет зашифрованного раздела сохранённых секретов.
 ImportFileHasSecrets	The file has passwords and keys, encrypted with the export password. They are not open yet.	В файле есть пароли и ключи, зашифрованные паролем экспорта. Они ещё не открыты.
 ImportFileEnterPassword	Enter the export password…	Ввести пароль экспорта…
 ImportFileOpen	Open	Открыть
 ImportFileOpened	Passwords and keys of the file are open.	Пароли и ключи из файла открыты.
 ExportPasswordTitle	Export password	Пароль экспорта
-ExportPasswordAsk	The file has the passwords and keys of its tasks, encrypted. Enter the password that was set when the tasks were exported:	В файле зашифрованы пароли и ключи заданий. Введите пароль, который задали при экспорте:
+ExportPasswordAsk	Only the stored secrets are encrypted. The export password does not verify the task settings. Enter the export password:	Зашифрованы только сохранённые секреты. Пароль экспорта не подтверждает подлинность настроек задания. Введите пароль экспорта:
 ExportPasswordEmpty	Enter the export password.	Введите пароль экспорта.
 ExportPasswordSkip	Without passwords from the file	Без паролей из файла
 ExportPasswordSkipNote	Do not remember it? Choose «Without passwords from the file»: the passwords of accounts and archives can then be typed in the import window, and tasks with SSH keys or cloud accounts come switched off.	Не помните пароль? Нажмите «Без паролей из файла»: тогда пароли учётных записей и архивов можно будет ввести в окне импорта, а задания с SSH-ключами и облачными аккаунтами придут отключёнными.

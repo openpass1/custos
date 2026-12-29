@@ -17,6 +17,12 @@ static partial class Messages
     /// <summary>The run was stopped.</summary>
     public static string RunAborted => Get(nameof(RunAborted));
 
+    /// <summary>File and database checks do not prove a common point in time. Pause application writes for a consistent bac...</summary>
+    public static string MixedCaptureScope => Get(nameof(MixedCaptureScope));
+
+    /// <summary>Files changed during the database and file backup. No new set was published. Pause writes to the applicatio...</summary>
+    public static string MixedSourceChanged => Get(nameof(MixedSourceChanged));
+
     /// <summary>No file has changed since the last backup, so no new set was made.</summary>
     public static string NothingChanged => Get(nameof(NothingChanged));
 
@@ -901,6 +907,12 @@ static partial class Messages
 
     /// <summary>The full copy «{0}» this set builds on is not in the destination.</summary>
     public static string RestoreFullMissing => Get(nameof(RestoreFullMissing));
+
+    /// <summary>Incomplete backup</summary>
+    public static string RestoreSetIncompleteLabel => Get(nameof(RestoreSetIncompleteLabel));
+
+    /// <summary>This backup is incomplete. Some files or databases may be missing.</summary>
+    public static string RestoreSetIncomplete => Get(nameof(RestoreSetIncomplete));
 
     /// <summary>Restoring «{0}» to {1}. Sets used: {2}.</summary>
     public static string RestoreStarted => Get(nameof(RestoreStarted));
@@ -2116,6 +2128,15 @@ static partial class Messages
 
     /// <summary>The applications of CUSTOS at the cloud drives were changed by {0}.</summary>
     public static string CloudAppsSaved => Get(nameof(CloudAppsSaved));
+
+    /// <summary>The tasks or accounts changed during review. Reopen the file or start the export again.</summary>
+    public static string TransferChanged => Get(nameof(TransferChanged));
+
+    /// <summary>Skipped a queued run because the task was replaced during import. Review the new task before starting it.</summary>
+    public static string TransferRunExpired => Get(nameof(TransferRunExpired));
+
+    /// <summary>invalid task or account data, or duplicate IDs</summary>
+    public static string TransferInvalid => Get(nameof(TransferInvalid));
 
     /// <summary>This is not a file of CUSTOS tasks. Choose a file saved with «Export tasks to a file…».</summary>
     public static string ExportNotAFile => Get(nameof(ExportNotAFile));

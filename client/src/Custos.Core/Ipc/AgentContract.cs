@@ -295,6 +295,10 @@ public sealed class QueuedRun
 
     public DateTimeOffset QueuedAt { get; set; }
 
+    /// <summary>A queued request cannot authorize another task imported under the same id.</summary>
+    [JsonIgnore]
+    public long ImportStamp { get; init; }
+
     /// <summary>Local delivery context for revalidation when this entry reaches the front of the queue.</summary>
     [JsonIgnore]
     public ApplicationCommandReference? ApplicationCommand { get; init; }
@@ -537,6 +541,9 @@ public sealed class CredentialInput
 /// <summary>Parameters of <see cref="PipeProtocol.Methods.TasksImport"/>: new tasks and the accounts they use.</summary>
 public sealed class TasksImportRequest
 {
+    /// <summary>Configuration shown for review. Absent for older clients and Cobian imports.</summary>
+    public long? ExpectedConfigRevision { get; set; }
+
     public List<TaskDefinition> Tasks { get; set; } = [];
 
     public List<CredentialInput> Credentials { get; set; } = [];
@@ -574,6 +581,9 @@ public sealed class TasksEnableResult
 /// <summary>Parameters of <see cref="PipeProtocol.Methods.TasksExport"/>.</summary>
 public sealed class TasksExportRequest
 {
+    /// <summary>Configuration shown for review. Absent for older clients.</summary>
+    public long? ExpectedConfigRevision { get; set; }
+
     /// <summary>The tasks to export; empty = all of them.</summary>
     public List<string> TaskIds { get; set; } = [];
 
@@ -928,6 +938,13 @@ public sealed class RestoreSetInfo
 
     public required SetManifestHeader Header { get; set; }
 
+    /// <summary>The selected set already reports missing data. Derive this even for an older service.</summary>
+    public bool IsIncomplete => SetCatalog.IsIncomplete(Header);
+
+    /// <summary>Failed database requests with no file need no output folder.</summary>
+    [JsonIgnore]
+    public bool HasDumpFiles => Header.Databases.Any(d => !string.IsNullOrEmpty(d.File));
+
     /// <summary><c>folder</c>, <c>zip</c> or <c>7z</c>.</summary>
     public string Storage { get; set; } = "folder";
 
@@ -958,6 +975,9 @@ public sealed class RestoreStartRequest : RestoreSource
 
     /// <summary>If given, the set at <see cref="Location"/> must still have this run id.</summary>
     public string? SetRunId { get; set; }
+
+    /// <summary>The completeness flag shown when this set was selected. Older clients omit it.</summary>
+    public bool? ExpectedIncomplete { get; set; }
 
     /// <summary><see cref="RestoreSetInfo.Where"/> of that set: the destination it lies in. Tells apart sets of the
     /// same name on two servers and saves connecting to the others; null looks in every destination.</summary>

@@ -13,10 +13,12 @@ use Custos\Domain\TaskEdits;
 use Custos\Domain\TaskForm;
 use Custos\Domain\Templates;
 use Custos\Domain\UpdateWatch;
+use Custos\Http\Request;
 use Custos\Tests\TestEnv;
 use Custos\Tests\Unit\TaskFormTest;
 use Custos\Tools\AgentClient;
 use Custos\Tools\FakeAgent;
+use PHPUnit\Framework\Attributes\RunInSeparateProcess;
 use PHPUnit\Framework\TestCase;
 
 /**
@@ -59,6 +61,7 @@ final class ManagementTest extends TestCase
         $form = TaskForm::parse($task, $post, TaskEdits::credentials($agent));
         $this->assertSame([], $form->errors);
         $first = $edits->save($agent, $form, $base, self::USER);
+        $this->assertArrayNotHasKey('require_base_revision', json_decode($this->command($first)['payload'], true));
 
         $post['name'] = 'Renamed twice';
         unset($post['replace_secret']);
@@ -173,7 +176,7 @@ final class ManagementTest extends TestCase
         $this->assertTrue(TaskEdits::credentials($agent)[$machineCredential]['has_secret'], 'the agent made the account');
 
         $made['task']['comment'] = 'Second revision';
-        $templates->save($id, $made['task'], $made['credentials'], 'admin');
+        $templates->save($id, $made['task'], $made['credentials'], 'admin', (int) $template['revision']);
         $this->assertSame(1, (int) $templates->all()[0]['outdated'], 'the machine has an older revision of the template');
         $template = $templates->find($id);
         $result = $templates->apply($template, [$agent], [], self::USER);
@@ -196,10 +199,217 @@ final class ManagementTest extends TestCase
         $this->assertNull($result[0]['command']);
     }
 
+    #[RunInSeparateProcess]
+    public function testStaleTemplateCannotOverwriteApplyOrDeleteANewerRevision(): void
+    {
+        $agent = $this->approvedAgent();
+        $templates = $this->app->templates();
+        [$original] = $this->taskWithAccount($agent);
+        ['task' => $task, 'credentials' => $accounts] = $templates->fromTask($agent, $original);
+        $id = $templates->save(null, $task, $accounts, 'admin');
+        $reviewed = $templates->find($id);
+        $path = '/templates/' . $id;
+        $get = fn($url) => $this->app->handle(new Request('GET', $url, https: true))->content();
+        $post = fn($url, $data) => $this->app->handle(new Request('POST', $url, https: true, post: $data + ['_csrf' => $_SESSION['csrf']]));
+        $login = function ($login) use ($get, $post) {
+            $password = 'test-panel-password';
+            $this->app->users()->create($login, $password);
+            $get('/login');
+            $this->assertSame(303, $post('/login', compact('login', 'password'))->status);
+        };
+        $login('admin');
+        $this->assertSame(2, substr_count($get($path), 'name="template_revision" value="1"'));
+        $this->assertStringContainsString('name="template_revision" value="1"', $get("$path/edit"));
+        $session = session_id();
+        session_write_close();
+        session_id('');
+        $_SESSION = [];
+        $login('operator');
+        $form = TaskFormTest::formFor($task);
+        $changed = ['name' => 'Changed by another operator', 'template_revision' => '1'] + $form;
+        $this->assertSame(303, $post("$path/edit", $changed)->status);
+        $this->assertSame('operator', $templates->find($id)['updated_by']);
+        session_write_close();
+        session_id($session);
+        $_SESSION = [];
+        $this->assertStringContainsString('name="template_revision" value="2"', $get($path));
+        $apply = ['agent_ids' => [$agent['id']], 'passwords' => [array_key_first($accounts) => 'share-password']];
+        foreach (['edit' => $form, 'apply' => $apply, 'delete' => []] as $action => $data) {
+            $this->assertSame(409, $post("$path/$action", $data + ['template_revision' => '1'])->status);
+            $this->assertSame(409, $post("$path/$action", $data)->status);
+        }
+        // A concurrent edit between the controller's checks and the write must also be caught.
+        foreach ([
+            fn() => $templates->apply($reviewed, [$agent], [], self::USER),
+            fn() => $templates->save($id, $task, $accounts, 'admin', 1),
+            fn() => $templates->save($id, $task, $accounts, 'admin'),
+        ] as $write) {
+            try {
+                $write();
+                $this->fail('an old or missing template revision was accepted');
+            } catch (\InvalidArgumentException $e) {
+                $this->assertSame(Templates::STALE, $e->getMessage());
+            }
+        }
+        $this->assertFalse($templates->delete($id, 1));
+        $this->assertSame(2, (int) $templates->find($id)['revision']);
+        $this->assertSame($changed['name'], $templates->find($id)['name']);
+        $this->assertSame([], $templates->links($id));
+        $this->assertSame(0, (int) $this->app->db()->value("SELECT COUNT(*) FROM commands WHERE kind = 'task.upsert'"));
+        $this->assertSame(303, $post("$path/apply", $apply + ['template_revision' => '2'])->status);
+        $this->assertSame('admin', $templates->links($id)[0]['applied_by']);
+        session_destroy();
+    }
+
+    public function testTemplateKeepsIdsAndAccountAcrossAgentReplacement(): void
+    {
+        $agent = $this->approvedAgent();
+        [$task] = $this->taskWithAccount($agent);
+        $templates = $this->app->templates();
+        $made = $templates->fromTask($agent, $task);
+        $made['task']['name'] = 'Shared after replacement';
+        $ref = array_key_first($made['credentials']);
+        $id = $templates->save(null, $made['task'], $made['credentials'], 'admin');
+        $template = $templates->find($id);
+        $first = $templates->apply($template, [$agent], [$ref => 'share-password'], self::USER)[0];
+        $this->assertNull($first['error']);
+        $expected = json_decode($this->command($first['command'])['payload'], true)['task'];
+        $this->agentPass();
+
+        // A new key and registration for the same machine, preserving the local tasks and accounts.
+        $old = json_decode(file_get_contents($this->stateFile), true);
+        $this->stateFile = TestEnv::dir() . '/replacement-' . uniqid() . '.json';
+        $this->agent();
+        $fresh = json_decode(file_get_contents($this->stateFile), true);
+        foreach (['machine_guid', 'config_revision', 'tasks', 'credentials', 'settings'] as $field) {
+            $fresh[$field] = $old[$field];
+        }
+        file_put_contents($this->stateFile, json_encode($fresh));
+        $this->agentPass();
+        $newId = $this->agent()->agentId();
+        $this->assertNotSame($agent['id'], $newId);
+        $this->assertSame($agent['id'], $this->app->agents()->replace($newId));
+        $newAgent = $this->app->agents()->find($newId);
+        $this->assertSame('templates.apply.await_snapshot', $templates->apply($template, [$newAgent], [], self::USER)[0]['error']['key']);
+        $this->agentPass();
+
+        $made['task']['comment'] = 'Updated after replacement';
+        $templates->save($id, $made['task'], $made['credentials'], 'operator', 1);
+        $template = $templates->find($id);
+        $second = $templates->apply($template, [$newAgent], [], self::USER)[0];
+        $this->assertNull($second['error']);
+        $payload = json_decode($this->command($second['command'])['payload'], true);
+        $this->assertSame([], $payload['secrets']);
+        $this->assertSame(1, $payload['base_revision']);
+        foreach (['id', 'sources', 'destinations'] as $field) {
+            $this->assertSame($expected[$field], $payload['task'][$field]);
+        }
+        $this->assertSame(TaskForm::credentialRefs($expected), TaskForm::credentialRefs($payload['task']));
+        $this->agentPass();
+        $this->assertSame('done', $this->command($second['command'])['status']);
+        $this->assertSame($agent['id'], $templates->links($id)[0]['id_namespace']);
+        $this->assertSame($expected['id'], $templates->links($id)[0]['task_id']);
+        $tasks = array_values(array_filter($this->tasks($newAgent), fn($t) => $t['name'] === $made['task']['name']));
+        $this->assertCount(1, $tasks);
+        $this->assertSame('Updated after replacement', $tasks[0]['comment']);
+
+        // Model a link already moved before migration 027. Guessing by name would duplicate the task.
+        $this->app->db()->exec('UPDATE template_links SET id_namespace = agent_id WHERE template_id = ?', [$id]);
+        $refused = $templates->apply($template, [$newAgent], [$ref => 'new-password'], self::USER)[0];
+        $this->assertSame('templates.apply.link_conflict', $refused['error']['key']);
+        $this->assertNull($refused['command']);
+        $this->assertSame($second['command'], $templates->links($id)[0]['command_id']);
+    }
+
+    public function testTemplateRetryRequiresTheSameRevisionBeforeChangingAnyAccount(): void
+    {
+        $agent = $this->approvedAgent();
+        [$task] = $this->taskWithAccount($agent);
+        $templates = $this->app->templates();
+        $made = $templates->fromTask($agent, $task);
+        $ref = array_key_first($made['credentials']);
+        $id = $templates->save(null, $made['task'], $made['credentials'], 'admin');
+        $template = $templates->find($id);
+        $apply = fn() => $templates->apply($template, [$agent], [$ref => 'share-password'], self::USER)[0]['command'];
+        $first = $apply();
+        $retry = $apply();
+        $this->assertSame('cancelled', $this->command($first)['status']);
+        $payload = json_decode($this->command($retry)['payload'], true);
+        $this->assertTrue($payload['require_base_revision']);
+        $this->assertSame(0, $payload['base_revision']);
+        $this->assertNotEmpty($payload['secrets']);
+
+        // Simulate a change between heartbeat and execution: same reported config revision,
+        // but the local task now exists. Neither the task nor credentials must be overwritten.
+        $state = json_decode(file_get_contents($this->stateFile), true);
+        $state['tasks'][] = array_replace($payload['task'], ['name' => 'Local change', 'revision' => 1, 'updated_by' => 'local:user']);
+        file_put_contents($this->stateFile, json_encode($state));
+        $this->agentPass();
+        $this->assertSame('rejected', $this->command($retry)['status']);
+        $after = json_decode(file_get_contents($this->stateFile), true);
+        $this->assertSame($state['credentials'], $after['credentials']);
+        $this->assertSame($state['tasks'], $after['tasks']);
+    }
+
+    public function testTemplateRefusesAccountAndTaskConflicts(): void
+    {
+        $agent = $this->approvedAgent();
+        [$task] = $this->taskWithAccount($agent);
+        $templates = $this->app->templates();
+        $made = $templates->fromTask($agent, $task);
+        $ref = array_key_first($made['credentials']);
+        $id = $templates->save(null, $made['task'], $made['credentials'], 'admin');
+        $template = $templates->find($id);
+        $apply = fn() => $templates->apply($template, [$agent], [$ref => 'share-password'], self::USER)[0];
+        $first = $apply();
+        $this->agentPass();
+        $db = $this->app->db();
+        $taskId = $templates->links($id)[0]['task_id'];
+        $stored = $this->app->agents()->find($agent['id']);
+        $credentials = TaskEdits::credentials($stored);
+        $credentials[Templates::machineId($template, $agent['id'], $ref)]['user'] = 'local-user';
+        $db->exec('UPDATE agents SET credentials = ? WHERE id = ?', [json_encode(array_values($credentials)), $agent['id']]);
+        $this->assertSame('templates.apply.account_conflict', $apply()['error']['key']);
+        $db->exec('UPDATE agents SET credentials = ? WHERE id = ?', [$stored['credentials'], $agent['id']]);
+        $foreign = $this->app->commands()->queue($agent['id'], 'task.disable', ['task_id' => $taskId], self::USER);
+        $this->assertSame('templates.apply.task_conflict', $apply()['error']['key']);
+        $db->exec('UPDATE template_links SET command_id = ? WHERE template_id = ?', [$foreign, $id]);
+        $this->assertNull($templates->links($id)[0]['command_status']);
+        $this->assertSame('templates.apply.link_conflict', $apply()['error']['key']);
+        $db->exec('UPDATE template_links SET command_id = ? WHERE template_id = ?', [$first['command'], $id]);
+        $this->app->commands()->cancel($agent['id'], $foreign);
+        $edit = TaskEdits::decode($this->app->tasks()->find($agent['id'], $taskId)['data']);
+        $edit['comment'] = 'Manual edit awaiting a snapshot';
+        $manual = $this->app->taskEdits()->upsert($agent, $edit, 1, [], self::USER);
+        $this->app->commands()->deliver($agent['id'], configRevision: (int) $stored['config_revision']);
+        $this->assertSame('delivered', $this->command($manual)['status']);
+        $this->assertSame('templates.apply.task_conflict', $apply()['error']['key']);
+        $db->exec("UPDATE commands SET status = 'done' WHERE id = ?", [$manual]);
+        $this->assertSame('templates.apply.task_conflict', $apply()['error']['key']);
+        $db->exec('DELETE FROM commands WHERE id = ?', [$manual]);
+        $this->assertSame(1, (int) $templates->links($id)[0]['command_done']);
+        $db->exec('DELETE FROM commands WHERE id = ?', [$first['command']]);
+        $db->exec('UPDATE tasks SET revision = revision + 1 WHERE agent_id = ? AND id = ?', [$agent['id'], $taskId]);
+        $this->assertSame('templates.apply.task_conflict', $apply()['error']['key'], 'a manual edit survives command retention');
+        $db->exec('UPDATE template_links SET command_done = 0 WHERE template_id = ?', [$id]);
+        $db->exec('UPDATE tasks SET revision = revision - 1 WHERE agent_id = ? AND id = ?', [$agent['id'], $taskId]);
+        $this->assertSame('templates.apply.task_conflict', $apply()['error']['key'], 'a rejected command does not prove a task was created');
+        $db->exec('UPDATE template_links SET base_revision = NULL, command_done = NULL WHERE template_id = ?', [$id]);
+        $db->exec('UPDATE tasks SET data = ? WHERE agent_id = ? AND id = ?', [json_encode($edit), $agent['id'], $taskId]);
+        $this->assertSame('templates.apply.link_conflict', $apply()['error']['key'], 'an ambiguous legacy link cannot overwrite a manual edit');
+        $db->exec("UPDATE tasks SET updated_by = 'local:user' WHERE agent_id = ? AND id = ?", [$agent['id'], $taskId]);
+        $this->assertSame('templates.apply.task_conflict', $apply()['error']['key']);
+        $this->assertSame($first['command'], $templates->links($id)[0]['command_id']);
+        $this->assertSame(0, (int) $db->value("SELECT COUNT(*) FROM commands WHERE kind = 'task.upsert'"));
+    }
+
     public function testDatabaseTemplateKeepsProviderSettingsAndSecretsAndSkipsLegacy(): void
     {
         $agent = $this->approvedAgent();
-        $legacy = array_replace($agent, ['edition' => 'legacy', 'os' => 'Windows 11']);
+        $regular = $this->stateFile;
+        $this->stateFile = TestEnv::dir() . '/legacy-' . uniqid() . '.json';
+        $legacy = $this->approvedAgent(['legacy' => true]);
+        $this->stateFile = $regular;
         $task = TaskForm::defaults();
         $task['name'] = 'Database sources';
         $account = 'aaaaaaaa-1111-4111-8111-111111111111';
@@ -234,9 +444,11 @@ final class ManagementTest extends TestCase
         $this->assertNotEmpty($data['secrets'][$oracle['credential_id']]['secret_enc']);
 
         // A replacement running Legacy must not receive an edit queued while the machine used the standard client.
-        $this->assertSame([], $this->app->commands()->deliver($agent['id'], edition: 'legacy'));
-        $this->assertSame([$sent['command']], array_column($this->app->commands()->deliver($agent['id']), 'id'));
-        $agent['credentials'] = json_encode([['id' => $oracle['credential_id'], 'kind' => 'db', 'user' => 'backup', 'has_secret' => true]]);
+        $revision = (int) $agent['config_revision'];
+        $this->assertSame([], $this->app->commands()->deliver($agent['id'], edition: 'legacy', configRevision: $revision));
+        $this->agentPass();
+        $this->assertSame('done', $this->command($sent['command'])['status']);
+        $this->assertSame('backup', TaskEdits::credentials($this->app->agents()->find($agent['id']))[$oracle['credential_id']]['user']);
         $reused = $templates->apply($template, [$agent], [], self::USER)[0];
         $this->assertNull($reused['error']);
         $this->assertSame([], json_decode($this->command($reused['command'])['payload'], true)['secrets']);
@@ -246,7 +458,7 @@ final class ManagementTest extends TestCase
 
     public function testOriginalDatabaseTemplateStillWorksOnLegacyWithAnEmptyPassword(): void
     {
-        $legacy = array_replace($this->approvedAgent(), ['edition' => 'legacy']);
+        $legacy = $this->approvedAgent(['legacy' => true]);
         $account = 'aaaaaaaa-1111-4111-8111-111111111111';
         $task = TaskForm::defaults();
         $task['name'] = 'Legacy database';
@@ -258,7 +470,7 @@ final class ManagementTest extends TestCase
         $template = $templates->find($templates->save(null, $task, [$account => ['kind' => 'db', 'user' => 'backup']], 'admin'));
         $applied = $templates->apply($template, [$legacy], [], self::USER)[0];
         $this->assertNull($applied['error']);
-        $delivered = $this->app->commands()->deliver($legacy['id'], edition: 'legacy');
+        $delivered = $this->app->commands()->deliver($legacy['id'], edition: 'legacy', configRevision: (int) $legacy['config_revision']);
         $this->assertSame([$applied['command']], array_column($delivered, 'id'));
         $this->assertSame('mysql', $delivered[0]['payload']->task->db_servers[0]->engine);
     }
@@ -273,13 +485,12 @@ final class ManagementTest extends TestCase
         $task['layout']['shorten_incompatible_paths'] = true;
         $templates = $this->app->templates();
         $template = $templates->find($templates->save(null, $task, [], 'admin'));
-        $agent['agent_version'] = '1.7.1';
-        $agent['task_path_checks'] = null;
+        $this->app->db()->exec("UPDATE agents SET agent_version = '1.7.1', task_path_checks = NULL WHERE id = ?", [$agent['id']]);
         $refused = $templates->apply($template, [$agent], [], self::USER)[0];
         $this->assertSame('templates.apply.path_shortening_unsupported', $refused['error']['key']);
         $this->assertNull($refused['command']);
 
-        $agent['agent_version'] = '1.7.2';
+        $this->app->db()->exec("UPDATE agents SET agent_version = '1.7.2' WHERE id = ?", [$agent['id']]);
         $applied = $templates->apply($template, [$agent], [], self::USER)[0];
         $this->assertNull($applied['error']);
         $payload = json_decode($this->command($applied['command'])['payload'], true);
@@ -400,7 +611,8 @@ final class ManagementTest extends TestCase
             "SELECT status FROM commands WHERE kind = 'update.install' AND payload LIKE '%\"1.0.3\"%'"));
 
         // A template with a cloud drive is not applied to this machine (the task editor refuses it too: TaskFormTest).
-        $template = ['id' => 0, 'revision' => 1, 'credential_list' => [], 'task' => ['destinations' => [['kind' => 'gdrive', 'path' => 'office']]]];
+        $task = ['name' => 'Cloud', 'destinations' => [['kind' => 'gdrive', 'path' => 'office']]];
+        $template = $this->app->templates()->find($this->app->templates()->save(null, $task, [], 'admin'));
         $result = $this->app->templates()->apply($template, [$agent], [], self::USER);
         $this->assertSame('templates.apply.cloud_legacy', $result[0]['error']['key'] ?? null);
     }

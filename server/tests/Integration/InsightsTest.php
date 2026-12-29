@@ -122,6 +122,130 @@ final class InsightsTest extends TestCase
         $this->assertSame([], (array) $this->json('/api/zabbix/status', $token)['tasks']);
     }
 
+    public function testMonthlyAgeDoesNotCreateAMissedSlotAndAbortedRunKeepsLastSuccess(): void
+    {
+        $now = Time::unix('2026-12-28 15:00:00');
+        $key = $this->agentId . '/' . $this->taskId;
+        $definition = $this->app->board()->tasks[$key]['def'];
+        $definition['schedule'] = ['type' => 'monthly', 'days_of_month' => [-1], 'times' => ['02:00']];
+        $this->db()->exec('UPDATE tasks SET data = ?', [json_encode($definition)]);
+        $this->app->monitor()->watchFrom($this->agentId, $this->taskId, Time::unix('2026-11-30 00:00:00'));
+        $last = Time::unix('2026-11-30 02:00:00');
+        $this->finishedRun('success', $last);
+        $this->app->monitor()->pass($now);
+        $board = $this->app->board(now: $now);
+        $task = $board->tasks[$key];
+        $this->assertSame('stale', $task['status']);
+        $this->assertSame(Time::unix('2026-12-31 02:00:00'), $task['next_at']);
+        $this->assertSame([], $board->problems);
+        $this->assertSame(['ok'], $this->db()->column('SELECT result FROM expected_slots'));
+        $row = ((array) $this->app->integrations()->status($board)['tasks'])[$key];
+        $this->assertSame([1, 0, $now - $last], [$row['stale'], $row['missed'], $row['last_success_age_s']]);
+
+        $this->finishedRun('success', $now - 86400, written: 456);
+        $this->finishedRun('aborted', $now - 900, written: 13);
+        $board = $this->app->board(now: $now);
+        $this->assertSame('warning', $board->tasks[$key]['status']);
+        $this->assertSame([], $board->problems);
+        $row = ((array) $this->app->integrations()->status($board)['tasks'])[$key];
+        $this->assertSame(['aborted', 13, 86400, 2], [$row['last_run_status'], $row['last_bytes_written'], $row['last_success_age_s'], $row['status_code']]);
+        $this->assertSame('aborted', $row['last_attempt_status']);
+        $this->assertSame(1, $row['last_attempt_reported']);
+        $this->assertNull($row['copy_issues']);
+        $this->finishedRun('success', $now - 300);
+        $this->assertSame('ok', $this->app->board(now: $now)->tasks[$key]['status']);
+        $day = $this->app->analytics()->heatmap($now, 'UTC')['total']['2026-12-28'];
+        $this->assertEquals(['success' => 1, 'aborted' => 1], $day['counts']);
+
+        $id = Crypto::uuid4();
+        $start = ['run_id' => $id, 'task_id' => $this->taskId, 'task_revision' => 1, 'backup_type' => 'full',
+            'trigger' => 'manual', 'started_at' => gmdate('c', $now - 240)];
+        $this->assertTrue($this->client->call('POST', 'agent/runs/start', $start)->ok());
+        $this->db()->exec('UPDATE runs SET received_at = ? WHERE id = ?', [Time::db($now - 240), $id]);
+        $this->db()->exec('UPDATE agents SET last_heartbeat_at = ?, running = ? WHERE id = ?',
+            [Time::db($now), json_encode($start), $this->agentId]);
+        $this->assertSame('running', $this->app->board(now: $now)->tasks[$key]['status']);
+        $later = $now + $this->app->monitor()->freshSeconds() + 1;
+        $silent = $this->app->board(now: $later, forPanel: false);
+        $row = ((array) $this->app->integrations()->status($silent)['tasks'])[$key];
+        $this->assertSame(['warning', 'no_finish', 0, 'success'], [
+            $row['status'], $row['last_attempt_status'], $row['last_attempt_reported'], $row['last_run_status'],
+        ]);
+        $this->assertSame([], $silent->problems);
+        $this->assertSame(Time::db($now - 300), $silent->tasks[$key]['last_success_at']);
+    }
+
+    public function testMissingApplicationCopiesAndInterruptedAttemptsReachWallAndZabbixWithoutPrivateDetails(): void
+    {
+        $now = time();
+        $this->app->settings()->set('cron_last_run', Time::db($now));
+        $key = $this->agentId . '/' . $this->taskId;
+        $plan = str_repeat('D7', 32);
+        $destinations = [Crypto::uuid4(), Crypto::uuid4()];
+        $definition = ['application' => ['kind' => 'wordpress', 'version' => 1, 'plan_id' => $plan],
+            'destinations' => array_map(fn($id) => ['id' => $id], $destinations), 'schedule' => ['type' => 'manual']];
+        $this->db()->exec('UPDATE tasks SET data = ?', [json_encode($definition)]);
+        $previous = $this->finishedRun('success', $now - 86400);
+        $attempt = ['run_id' => $previous, 'started_at' => gmdate('c', $now - 86400), 'status' => 'success'];
+        $beat = function (array $states, ?array $last, int $revision = 1) use ($plan, $destinations, $previous, $now): void {
+            $sets = [];
+            foreach ($states as $i => $state) {
+                $sets[] = ['destination_id' => $destinations[$i], 'state' => $state, 'checked_at' => gmdate('c', $now),
+                    'run_id' => $previous, 'verified_run_id' => $previous, 'verified_at' => gmdate('c', $now - 86000)];
+            }
+            $response = $this->client->call('POST', 'agent/heartbeat', [
+                'edition' => 'linux', 'agent_version' => '2.0.1', 'application_version' => 1, 'config_revision' => 1,
+                'state' => 'idle', 'time_zone' => 'UTC', 'application_checks' => [[
+                    'task_id' => $this->taskId, 'task_revision' => $revision, 'plan_id' => $plan, 'remote' => false,
+                    'readiness' => 'ready', 'destinations' => $sets, 'last_attempt' => $last,
+                ]],
+            ]);
+            $this->assertTrue($response->ok(), $response->describe());
+        };
+        $wall = fn() => $this->json('/wall/live', ['token' => $this->app->settings()->get('wall_token')])['parts']['board'];
+        $zabbix = fn() => $this->json('/api/zabbix/status', ['token' => $this->app->settings()->get('zabbix_token')])['tasks'][$key];
+        foreach ([['missing', 'missing'], ['mismatch', 'incomplete']] as $states) {
+            $beat($states, $attempt);
+            $board = $this->app->board();
+            $this->assertSame(1, $board->summary()['warning']);
+            $this->assertSame(0, $board->summary()['ok']);
+            $this->assertSame([], $board->problems);
+            $this->assertSame(['warning'], (new DashboardFleet($board))->machines[$this->agentId]['marks'][$this->taskId]);
+            $row = $zabbix();
+            $this->assertSame(['warning', 2, 2, 'success'], [$row['status'], $row['status_code'], $row['copy_issues'], $row['last_run_status']]);
+            $html = $wall();
+            $this->assertStringContainsString('data-wall-soft="copies"', $html);
+            $this->assertStringContainsString('class="wall-health" data-state="warn"', $html);
+            $this->assertStringContainsString('data-wall-machine="' . $this->agentId . '" data-state="warning"', $html);
+            foreach ([$previous, $plan, ...$destinations] as $private) {
+                $this->assertStringNotContainsString($private, $html . json_encode($row));
+            }
+        }
+        $beat(['missing'], $attempt, 2);
+        $this->assertSame('ok', $zabbix()['status'], 'A.4 for a different revision cannot affect the current task');
+        $beat(['verified'], null);
+        $this->assertNull($zabbix()['copy_issues'], 'legacy partial coverage is unknown');
+        $beat(['unknown', 'verified'], null);
+        $this->assertNull($zabbix()['copy_issues']);
+
+        $id = Crypto::uuid4();
+        $aborted = ['run_id' => $id, 'started_at' => gmdate('c', $now - 120), 'status' => 'aborted'];
+        $this->assertTrue($this->client->call('POST', 'agent/runs/start', $aborted + [
+            'task_id' => $this->taskId, 'task_revision' => 1, 'backup_type' => 'full', 'trigger' => 'manual',
+        ])->ok());
+        $beat(['verified', 'verified'], $aborted);
+        $row = $zabbix();
+        $this->assertSame(['warning', 'aborted', 0, 'success', 0], [
+            $row['status'], $row['last_attempt_status'], $row['last_attempt_reported'], $row['last_run_status'], $row['copy_issues'],
+        ]);
+        $this->assertStringContainsString('data-wall-soft="aborted"', $wall());
+        $this->assertSame('running', $this->db()->value('SELECT status FROM runs WHERE id = ?', [$id]));
+        $day = gmdate('Y-m-d', $now - 120);
+        $this->assertSame(1, $this->app->analytics()->heatmap($now, 'UTC')['total'][$day]['counts']['no_finish']);
+        $this->finishedRun('success', $now - 60);
+        $this->assertSame('ok', $zabbix()['status'], 'a newer final report supersedes the older interruption');
+    }
+
     public function testHealthChecksCron(): void
     {
         $response = $this->get('/api/health');
@@ -265,7 +389,7 @@ final class InsightsTest extends TestCase
         $this->assertSame('warning', $cells[$yesterday]['worst']);
         $this->assertSame(['success' => 1, 'warning' => 1], $cells[$yesterday]['counts']);
         $this->assertSame('missed_offline', $cells[$twoDaysAgo]['worst']);
-        $this->assertSame(['success' => 1, 'missed_offline' => 1], $cells[$twoDaysAgo]['counts'], 'aborted runs do not count');
+        $this->assertSame(['success' => 1, 'aborted' => 1, 'missed_offline' => 1], $cells[$twoDaysAgo]['counts']);
         $this->assertNull($cells[gmdate('Y-m-d', $now - 3 * 86400)]['worst']);
         $this->assertSame('error', $map['total'][$today]['worst']);
 

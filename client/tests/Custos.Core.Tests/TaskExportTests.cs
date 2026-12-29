@@ -1,7 +1,9 @@
 using System.Text;
+using System.Text.Json;
 using System.Text.Json.Nodes;
 using Custos.Core.Agent;
 using Custos.Core.Cloud;
+using Custos.Core.Ipc;
 using Custos.Core.Model;
 using Custos.Core.Transfer;
 
@@ -138,6 +140,13 @@ public sealed class TaskExportTests : IDisposable
     [InlineData("not json at all")]
     [InlineData("{11//\nName=Documents\n//11}")]
     [InlineData("""{"format":"custos-tasks","version":2,"tasks":[]}""")]
+    [InlineData("""{"format":"custos-tasks","version":1,"tasks":[{"events":{"pre":[null]}}]}""")]
+    [InlineData("""{"format":"custos-tasks","version":1,"tasks":[{"sources":null}]}""")]
+    [InlineData("""{"format":"custos-tasks","version":1,"tasks":[{"sources":[{"path":null}]}]}""")]
+    [InlineData("""{"format":"custos-tasks","version":1,"tasks":[{"destinations":[{"path":null}]}]}""")]
+    [InlineData("""{"format":"custos-tasks","version":1,"tasks":[{"db_servers":[{"bin_dir":null}]}]}""")]
+    [InlineData("""{"format":"custos-tasks","version":1,"tasks":[{"id":"a"},{"id":"A"}]}""")]
+    [InlineData("""{"format":"custos-tasks","version":1,"credentials":[{"id":"a"},{"id":"A"}]}""")]
     public void Other_files_are_refused(string text) =>
         Assert.Throws<ExportException>(() => TaskExport.Read(Encoding.UTF8.GetBytes(text)));
 
@@ -164,7 +173,7 @@ public sealed class TaskExportTests : IDisposable
         Assert.All(plan.Items, i => Assert.Empty(i.Remarks));
         Assert.Empty(plan.AccountsToAsk(plan.Items));
 
-        var build = plan.Build(plan.Items, Empty, Empty);
+        var build = plan.Build(plan.Items, Empty, Empty, keepEnabled: true);
         Assert.Empty(build.SwitchedOff);
         Assert.True(build.Request.KeepIds);
         Assert.Equal("own-app", build.Request.CloudApps?.Gdrive?.ClientId);
@@ -202,7 +211,7 @@ public sealed class TaskExportTests : IDisposable
         Assert.Equal(["Docs"], asked.Single(a => a.Credential.Id == _share.Id).TaskNames);
 
         var typed = new Dictionary<string, string> { [_share.Id] = SharePassword, [_archive.Id] = string.Empty };
-        var build = plan.Build(plan.Items, typed, Empty);
+        var build = plan.Build(plan.Items, typed, Empty, keepEnabled: true);
         Assert.Equal(["Docs", "Site"], build.SwitchedOff);
         Import(_new, build);
 
@@ -268,7 +277,8 @@ public sealed class TaskExportTests : IDisposable
         var file = TaskExport.Read(TaskExport.Serialize(Export(password: null, _docs)));
         var plan = new TaskImport(file, null, [], []);
 
-        var build = plan.Build(plan.Items, new Dictionary<string, string> { [_share.Id] = SharePassword, [_archive.Id] = ArchivePassword }, Empty);
+        var build = plan.Build(plan.Items, new Dictionary<string, string> { [_share.Id] = SharePassword, [_archive.Id] = ArchivePassword }, Empty,
+            keepEnabled: true);
 
         Assert.Empty(build.SwitchedOff);
         Assert.True(Assert.Single(build.Request.Tasks).Enabled);
@@ -312,6 +322,24 @@ public sealed class TaskExportTests : IDisposable
     }
 
     [Fact]
+    public void The_review_and_password_prompt_show_the_actual_local_login_when_the_id_matches()
+    {
+        var local = new Credential { Id = _share.Id, User = "local-user", Domain = "LOCAL" };
+        _new.Import([], [(local, null)], "local:b", Now, keepIds: true);
+        var plan = new TaskImport(Export(null, _docs), null, _new.GetTasks(), _new.GetCredentials());
+        var item = Assert.Single(plan.Items);
+        var collision = Assert.Single(item.LocalAccounts);
+        Assert.Equal(_share.DisplayName, collision.Incoming.DisplayName);
+        Assert.Equal(local.DisplayName, collision.Local.DisplayName);
+        var prompt = plan.AccountsToAsk(plan.Items).Single(c => c.Credential.Id == _share.Id);
+        Assert.Equal(local.DisplayName, prompt.Credential.DisplayName);
+        Assert.Contains(item.Remarks, remark => remark.Argument == local.DisplayName);
+        Import(_new, plan.Build(plan.Items, new Dictionary<string, string> { [local.Id] = SharePassword }, Empty));
+        Assert.Equal(local.DisplayName, _new.GetCredential(local.Id)?.DisplayName);
+        Assert.Equal(SharePassword, _new.GetPassword(local.Id));
+    }
+
+    [Fact]
     public void A_similar_account_here_can_be_used_instead_of_typing_a_password()
     {
         var here = _new.SaveCredential(new Credential { User = "BACKUP-USER", Domain = "example" }, "stored-pw");
@@ -322,7 +350,8 @@ public sealed class TaskExportTests : IDisposable
         Assert.Equal(here.Id, share.Similar?.Id);
         Assert.Null(plan.AccountsToAsk(plan.Items).Single(a => a.Credential.Id == _archive.Id).Similar);
 
-        var build = plan.Build(plan.Items, new Dictionary<string, string> { [_archive.Id] = ArchivePassword }, new Dictionary<string, string> { [_share.Id] = here.Id });
+        var build = plan.Build(plan.Items, new Dictionary<string, string> { [_archive.Id] = ArchivePassword },
+            new Dictionary<string, string> { [_share.Id] = here.Id }, keepEnabled: true);
         Import(_new, build);
 
         Assert.Equal(here.Id, _new.GetTasks().Single().Destinations[0].CredentialId);
@@ -340,6 +369,99 @@ public sealed class TaskExportTests : IDisposable
         Assert.Throws<ConfigException>(() => _old.Import([], [(_share, "x")], "local:a", Now));
     }
 
+    [Fact]
+    public void The_password_protects_secrets_but_the_task_can_be_read_and_edited_before_import()
+    {
+        _docs.Comment = "private-note";
+        _docs.Events.Pre.Add(new TaskEvent { Command = "program-name", Args = "private-argument" });
+        var file = Export(ExportPassword, _docs);
+        string json = Encoding.UTF8.GetString(TaskExport.Serialize(file));
+        foreach (string marker in new[] { _docs.Comment, "program-name", "private-argument", _share.User, "OLD-PC" })
+        {
+            Assert.Contains(marker, json, StringComparison.Ordinal);
+        }
+        Assert.DoesNotContain(SharePassword, json, StringComparison.Ordinal);
+
+        var changed = TaskExport.Read(Encoding.UTF8.GetBytes(json.Replace("program-name", "edited-command", StringComparison.Ordinal)));
+        var secrets = TaskExport.Open(changed, ExportPassword);
+        var plan = new TaskImport(changed, secrets, [], []);
+        var build = plan.Build(plan.Items, Empty, Empty);
+        var task = Assert.Single(build.Request.Tasks);
+        Assert.False(task.Enabled);
+        Assert.Equal("edited-command", Assert.Single(task.Events.Pre).Command);
+        Assert.True(changed.Tasks[0].Enabled);
+        Assert.True(Assert.Single(plan.Build(plan.Items, Empty, Empty, keepEnabled: true).Request.Tasks).Enabled);
+        changed.Tasks[0].Enabled = false;
+        Assert.False(Assert.Single(plan.Build(plan.Items, Empty, Empty, keepEnabled: true).Request.Tasks).Enabled);
+    }
+
+    [Fact]
+    public void A_cloud_app_is_only_moved_with_its_selected_account()
+    {
+        var file = TaskExport.Create([_docs], _old.GetCredentials(), _old.GetPassword, _old.GetCloudApps(),
+            ExportPassword, "OLD-PC", Now, allAccounts: true);
+        var plan = new TaskImport(file, TaskExport.Open(file, ExportPassword), [], []);
+        var ordinary = plan.Build(plan.Items, Empty, Empty).Request;
+        Assert.Null(ordinary.CloudApps);
+        Assert.DoesNotContain(ordinary.Credentials, c => c.Credential.Id == _drive.Id);
+        var whole = plan.Build(plan.Items, Empty, Empty, spare: true).Request;
+        Assert.Equal("own-secret", whole.CloudApps?.Gdrive?.ClientSecret);
+        Assert.Contains(whole.Credentials, c => c.Credential.Id == _drive.Id && c.Password == DriveToken);
+    }
+
+    [Fact]
+    public void A_stale_review_cannot_overwrite_a_local_edit_or_export_other_accounts()
+    {
+        long revision = _old.ConfigRevision;
+        var plan = new TaskImport(Export(null), null, _old.GetTasks(), _old.GetCredentials(), revision);
+        var build = plan.Build(plan.Items, Empty, Empty);
+        Assert.Equal(revision, build.Request.ExpectedConfigRevision);
+        _docs.Comment = "local edit";
+        _old.SaveTask(_docs, _docs.Revision, "local:a", Now);
+        Assert.True(Assert.Throws<ConfigException>(() => Import(_old, build)).IsConflict);
+        Assert.True(Assert.Throws<ConfigException>(() => _old.GetExportSelection([_docs.Id], true, revision)).IsConflict);
+        Assert.Equal(_docs.Comment, _old.GetTask(_docs.Id)?.Comment);
+        Assert.Single(_old.GetExportSelection([_docs.Id], false, _old.ConfigRevision).Tasks);
+    }
+
+    [Fact]
+    public void The_queue_stamp_changes_only_on_import_and_stays_out_of_the_file_and_pipe()
+    {
+        var plan = new TaskImport(Export(null), null, _old.GetTasks(), _old.GetCredentials(), _old.ConfigRevision);
+        var queued = new QueuedRun { TaskId = _docs.Id, Trigger = RunTriggers.Manual, ImportStamp = _docs.ImportStamp };
+        Import(_old, plan.Build(plan.Items, Empty, Empty));
+        var replaced = _old.GetTask(_docs.Id)!;
+        Assert.False(replaced.Enabled);
+        Assert.NotEqual(queued.ImportStamp, replaced.ImportStamp);
+        var queue = new PendingRuns();
+        Assert.True(queue.TryEnqueue(queued));
+        Assert.True(queue.Remove(replaced.Id, beforeImport: replaced.ImportStamp));
+        Assert.True(queue.TryEnqueue(queued));
+        var fresh = new QueuedRun { TaskId = replaced.Id, Trigger = RunTriggers.Manual, ImportStamp = replaced.ImportStamp };
+        Assert.True(queue.TryEnqueue(fresh));
+        Assert.False(queue.Remove(replaced.Id, beforeImport: replaced.ImportStamp));
+        Assert.False(queue.TryEnqueue(queued));
+        Assert.Same(fresh, queue.TryDequeue(_ => 0));
+        Assert.Equal(0, queue.Count);
+        Assert.Equal(replaced.ImportStamp, _old.GetTasks()[0].ImportStamp);
+        var edited = _old.SaveTask(replaced, replaced.Revision, "local:a", Now).Saved;
+        Assert.Equal(replaced.ImportStamp, edited.ImportStamp);
+        Assert.DoesNotContain("import_stamp", Encoding.UTF8.GetString(TaskExport.Serialize(Export(null))), StringComparison.Ordinal);
+        var wire = JsonSerializer.Serialize(new AgentSnapshot { Tasks = [edited], Queue = [queued] }, IpcJsonContext.Default.AgentSnapshot);
+        Assert.DoesNotContain("import_stamp", wire, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Revision_is_optional_on_the_pipe()
+    {
+        var ipc = IpcJsonContext.Default;
+        Assert.Null(JsonSerializer.Deserialize("{}", ipc.TasksImportRequest)!.ExpectedConfigRevision);
+        Assert.Null(JsonSerializer.Deserialize("{}", ipc.TasksExportRequest)!.ExpectedConfigRevision);
+        Assert.DoesNotContain("expected_config_revision", JsonSerializer.Serialize(new TasksImportRequest(), ipc.TasksImportRequest), StringComparison.Ordinal);
+        var request = new TasksExportRequest { ExpectedConfigRevision = 0 };
+        Assert.Equal(0L, JsonSerializer.Deserialize(JsonSerializer.Serialize(request, ipc.TasksExportRequest), ipc.TasksExportRequest)!.ExpectedConfigRevision);
+    }
+
     private static readonly Dictionary<string, string> Empty = [];
 
     private ExportFile Export(string? password, params TaskDefinition[] tasks) => TaskExport.Create(
@@ -352,7 +474,8 @@ public sealed class TaskExportTests : IDisposable
         Now);
 
     private static List<TaskChange> Import(ConfigStore store, ImportBuild build) =>
-        store.Import(build.Request.Tasks, [.. build.Request.Credentials.Select(c => (c.Credential, c.Password))], "local:b", Now, keepIds: build.Request.KeepIds);
+        store.Import(build.Request.Tasks, [.. build.Request.Credentials.Select(c => (c.Credential, c.Password))], "local:b", Now,
+            keepIds: build.Request.KeepIds, expectedConfigRevision: build.Request.ExpectedConfigRevision);
 
     private sealed class ReversingProtector : ISecretProtector
     {

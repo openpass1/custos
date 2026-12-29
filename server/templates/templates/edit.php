@@ -11,6 +11,7 @@
 
 <form method="post" action="<?= e(url($action)) ?>" class="editor-form" autocomplete="off">
     <?= csrf_field() ?>
+    <?php if (!$isNew): ?><input type="hidden" name="template_revision" value="<?= (int) $tpl['revision'] ?>"><?php endif ?>
     <?php if ($base !== null): ?><input type="hidden" name="_base" value="<?= e($base) ?>"><?php endif ?>
     <?php if ($credentialsField !== null): ?><input type="hidden" name="_credentials" value="<?= e($credentialsField) ?>"><?php endif ?>
     <?php $templateMode = true; $readOnly = false; include __DIR__ . '/../tasks/_form.php'; ?>

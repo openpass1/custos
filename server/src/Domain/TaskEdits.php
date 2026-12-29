@@ -102,7 +102,7 @@ final class TaskEdits
      *
      * @param array{id: int, login: string} $user
      */
-    public function upsert(array $agent, array $task, int $baseRevision, array $secrets, array $user): string
+    public function upsert(array $agent, array $task, int $baseRevision, array $secrets, array $user, bool $requireBaseRevision = false): string
     {
         if (($error = TaskForm::editError($task, $agent['edition'] ?? '')) !== null) {
             throw new \DomainException($error);
@@ -123,6 +123,7 @@ final class TaskEdits
         return $this->commands->queue($agent['id'], 'task.upsert', [
             'task' => self::object($task),
             'base_revision' => $baseRevision,
+            ...($requireBaseRevision ? ['require_base_revision' => true] : []),
             'secrets' => $encrypted,
         ], $user);
     }

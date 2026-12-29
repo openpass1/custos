@@ -1686,8 +1686,12 @@ final class WebTest extends TestCase
 
         $set = ['set_run_id' => $run, 'destination_id' => $destination, 'name' => 'Backup <fixture>',
             'started_at' => '2026-11-21T08:00:00Z', 'backup_type' => 'full', 'storage' => 'zip', 'parts' => 1, 'bytes' => 4096];
-        $result($list, ['sets' => [$set, ['destination_id' => $otherDestination] + $set], 'partial' => false, 'truncated' => false]);
+        $result($list, ['sets' => [['incomplete' => true] + $set, ['destination_id' => $otherDestination] + $set],
+            'partial' => false, 'truncated' => false]);
         [, $page] = $this->http('GET', $url);
+        $this->assertStringContainsString('В списке есть неполные копии', $page);
+        $this->assertStringContainsString('value="' . "$run:$destination" . '">' . 'Неполная копия', $page);
+        $this->assertStringNotContainsString('value="' . "$run:$otherDestination" . '">' . 'Неполная копия', $page);
         $this->assertStringContainsString('Backup &lt;fixture&gt;', $page);
         $this->assertStringNotContainsString('/private/', $page);
         $this->post("$url/start", ['list_id' => $list['id'], 'set' => "$run:" . Crypto::uuid4()]);
@@ -1733,8 +1737,9 @@ final class WebTest extends TestCase
         $result($nextStart, ['job' => $nextJob]);
         $this->post("$url/status", ['job_id' => $nextStart['id']]);
         $nextStatus = $heartbeat()->data()['commands'][0];
-        $result($nextStatus, ['job' => ['state' => 'success', 'files_restored' => 3, 'files_skipped' => 0, 'files_failed' => 0, 'warnings' => 0] + $nextJob]);
+        $result($nextStatus, ['job' => ['state' => 'warning', 'incomplete' => true, 'files_restored' => 3, 'files_skipped' => 0, 'files_failed' => 0, 'warnings' => 1] + $nextJob]);
         [, $completed] = $this->http('GET', $url);
+        $this->assertStringContainsString('Исходная копия неполная', $completed);
         $this->assertStringContainsString('restores/' . $nextJob['job_id'], $completed);
         $this->assertStringNotContainsString('restores/' . $job['job_id'], $completed);
         $this->assertStringContainsString('Восстановлено 3', $completed);
@@ -2236,6 +2241,9 @@ final class WebTest extends TestCase
         $this->assertSame(200, $client->call('POST', 'agent/runs/start', $old)->status);
         $this->assertSame(200, $client->call('POST', 'agent/runs/finish', $old + ['finished_at' => '2026-10-11T09:05:00Z', 'status' => 'success'])->status);
         $this->assertSame(200, $client->call('POST', 'agent/runs/start', $start + $attempt)->status);
+        $this->assertStringContainsString('Нет итогового отчёта', $this->http('GET', "/runs/$run")[1]);
+        $this->assertStringContainsString("/runs/$run", $this->http('GET', "/runs?agent=$agent&status=no_finish")[1]);
+        $this->assertStringNotContainsString("/runs/$run", $this->http('GET', "/runs?agent=$agent&status=running")[1]);
         $reportLink = "href=\"/runs/$run\">Отчёт о запуске 12.10.2026 10:30";
         $this->assertSame(200, $beat(['status' => 'error'] + $attempt, $unknown)->status);
         [, $page] = $this->http('GET', $url);
@@ -2265,6 +2273,13 @@ final class WebTest extends TestCase
             [$verified($destinations[0], $retry), $verified($destinations[1], $retry)])->status);
         [, $page] = $this->http('GET', $url);
         $this->assertStringNotContainsString('Копирование прервано', $page);
+        $this->assertStringContainsString("ID запуска <code>$retry</code>", $page);
+        $missing = array_map(fn($id) => ['state' => 'missing'] + $verified($id, $retry), $destinations);
+        $this->assertSame(200, $beat(['run_id' => $retry, 'started_at' => '2026-10-13T04:00:00Z', 'status' => 'success'], $missing)->status);
+        [, $page] = $this->http('GET', $url);
+        $this->assertSame(2, substr_count($page, 'Подтверждена ранее'));
+        $this->assertStringNotContainsString('Копия этой попытки', $page);
+        $this->assertStringContainsString('повторно проверьте наборы', $page);
         $this->assertStringContainsString("ID запуска <code>$retry</code>", $page);
     }
 

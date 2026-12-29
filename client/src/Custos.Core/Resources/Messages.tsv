@@ -4,6 +4,8 @@ KeepAwakeReason	CUSTOS: backup task «{0}» is running	CUSTOS: выполняе�
 RunStarted	Task «{0}» started: {1} backup, {2}.	Задание «{0}» начато: {1} копия, {2}.
 RunFinished	Task «{0}» finished: {1}. Files copied: {2}, {3}, in {4}.	Задание «{0}» завершено: {1}. Скопировано файлов: {2}, {3}, за {4}.
 RunAborted	The run was stopped.	Задание прервано.
+MixedCaptureScope	File and database checks do not prove a common point in time. Pause application writes for a consistent backup and verify restored records against their attachments.	Файлы и базы проверяются отдельно. Для согласованной копии приостановите запись в приложение. После восстановления сверьте записи с вложениями.
+MixedSourceChanged	Files changed during the database and file backup. No new set was published. Pause writes to the application and retry.	Во время копирования базы и файлов изменился источник. Новый набор не опубликован. Приостановите запись в приложение и повторите копирование.
 NothingChanged	No file has changed since the last backup, so no new set was made.	С прошлой копии файлы не менялись, новый набор не создан.
 MirrorNeedsPlainFiles	A mirror keeps plain files: switch compression off for this task.	Зеркало хранит обычные файлы: выключите сжатие для этого задания.
 MirrorOverlapsSource	{0}: the mirror folder and the source {1} lie inside each other.	{0}: папка зеркала и источник {1} вложены друг в друга.
@@ -305,6 +307,8 @@ StoredVerifyDone	Stored copies verified: {0} sets, damaged: {1}.	Хранящи�
 
 # Restore (section 6.11)
 RestoreFullMissing	The full copy «{0}» this set builds on is not in the destination.	В назначении нет полной копии «{0}», на которой построен этот набор.
+RestoreSetIncompleteLabel	Incomplete backup	Неполная копия
+RestoreSetIncomplete	This backup is incomplete. Some files or databases may be missing.	Копия неполная. Часть файлов или баз данных может отсутствовать.
 RestoreStarted	Restoring «{0}» to {1}. Sets used: {2}.	Восстановление «{0}» в {1}. Используются наборы: {2}.
 RestoreToOriginal	the original places	исходные места
 RestoreNotInChain	{0} is in no set of the chain and was not restored.	{0} нет ни в одном наборе цепочки, файл не восстановлен.
@@ -721,6 +725,9 @@ CloudBadRedirect	The address the sign-in returns to must be on this computer (ht
 CloudConnected	The account {0} of {1} was connected by {2}.	Аккаунт {0} ({1}) подключил {2}.
 CloudAppsSaved	The applications of CUSTOS at the cloud drives were changed by {0}.	Приложения CUSTOS у облачных дисков изменил {0}.
 # Export and import of tasks (section 9a)
+TransferChanged	The tasks or accounts changed during review. Reopen the file or start the export again.	Задания или учётные записи изменились во время проверки. Откройте файл заново или повторите экспорт.
+TransferRunExpired	Skipped a queued run because the task was replaced during import. Review the new task before starting it.	Запуск из очереди отменён, поскольку задание заменено при импорте. Проверьте новое задание перед запуском.
+TransferInvalid	invalid task or account data, or duplicate IDs	неверные данные заданий или учётных записей либо повторяющиеся идентификаторы
 ExportNotAFile	This is not a file of CUSTOS tasks. Choose a file saved with «Export tasks to a file…».	Это не файл заданий CUSTOS. Выберите файл, сохранённый командой «Экспорт заданий в файл…».
 ExportNewerVersion	The file was made by a newer CUSTOS (format {0}). Update CUSTOS on this computer first.	Файл сделан более новой версией CUSTOS (формат {0}). Сначала обновите CUSTOS на этом компьютере.
 ExportDamaged	The file is damaged: {0}	Файл повреждён: {0}

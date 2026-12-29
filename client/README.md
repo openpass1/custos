@@ -919,6 +919,22 @@ share the same server configuration. Check other tasks using it before reinstall
 - If the server sends data faster than the archive can compress it (more than 256 MB waiting in memory), the run stops:
   set a speed limit in the server window or lower the compression level.
 
+## How CUSTOS detects changes
+
+A file on disk or on a network share can change without changing its size or timestamp. When
+selecting files for an incremental or differential backup, CUSTOS reads matching files and compares
+their SHA-256 digests with the saved values. All destinations share this comparison. Changed files
+are read again for copying. Allow time for these reads even when few files change. Older index
+entries without a digest require another copy after an upgrade. Separate differential sets can
+include those files until the next full backup. SSH tasks using Bash have their own selection rules.
+
+With files and databases in separate sets or archives, CUSTOS reads the files again and checks the
+source tree before publication. For 7z, the archiver controls the read order, so the agent makes an extra
+pass after packing. If it detects a concurrent change, pause application writes and retry.
+A consistent application backup requires a common recovery point for files and databases.
+If a backup is marked incomplete, recover any available files and check which database exports and
+documents are present.
+
 ## Backups on servers: SFTP, FTP, WebDAV, S3
 
 A task's destination can be a server: «SFTP server», «FTP server», «FTP server with TLS (FTPS)», «WebDAV» (Nextcloud
@@ -937,9 +953,9 @@ works on a server: archives and backups without compression, mirror, retention, 
 - **7z** is written only where the program can go back to the start of the file: a folder, a network folder, a USB
   disk, SFTP. For FTP, WebDAV and S3 choose ZIP or a backup without compression.
 - **Speed limit** is set on the destination in KB/s (network folders and servers); 0 means no limit.
-- **A mirror on a server** compares files by size and by the time from its own list of the last run: most servers do
-  not keep a file's time as it was sent. A file that someone replaced on the server itself with another one of the same
-  size goes unnoticed by the mirror.
+- **Mirrors and shared folders.** CUSTOS can reuse the saved destination digest when timestamps and
+  recorded history are reliable. Otherwise it may need to read the destination over the network.
+  Enable storage verification to detect external replacements that preserve size and timestamp.
 - NTFS permissions and modification times are not kept on servers; on restore the time is taken from the set's list.
 
 ### S3: rights of the key and protection from deletion (Object Lock)
@@ -1174,59 +1190,47 @@ before installing. Everything the program sends over the network is listed in th
 
 ## Moving tasks: export and import
 
-Needed when you reinstall Windows or move the tasks to another computer. Administrators do it.
+Use `custos-tasks-<computer>-<date>.json` to migrate tasks after a reinstall or to another trusted computer.
+Export requires administrator rights. **Do not publish this file as a template.** Even with an export password,
+anyone with the file can read or edit tasks. The computer name, users and domains, public SSH keys, paths, server
+addresses, comments, extra fields, commands and arguments remain in plain text and may contain secrets.
+The export password does not authenticate these settings. Protect the file in storage and in transit.
 
-**Export.** Main window → the arrow next to «Create» → «Export tasks to a file…».
-On Windows x64, Linux Desktop and macOS, tasks created for Helper 2, the Control Panel database wizard
-and application backups need local setup on the new machine. If any are present, CUSTOS shows how many
-will be skipped and asks before exporting ordinary tasks, including regular database tasks, with only
-the accounts they use. If no tasks can be transferred, CUSTOS creates no file.
+**Export** from the main window via «Create ▾» → «Export tasks to a file…».
 
-**In the Legacy task selection window**, tick the tasks (all are ticked by
-default) and press «Save…». The file `custos-tasks-<computer>-<date>.json` is plain JSON; it can be read and edited
-in Notepad.
+- On Windows x64, Linux Desktop and macOS you can transfer ordinary tasks, including regular database backups.
+  Helper 2, Control Panel database wizard and application tasks require local setup on the new machine.
+  If both types are present, check the number of skipped tasks and confirm export of the rest.
+  In Legacy you can untick individual tasks. If none are portable, CUSTOS creates no file.
+- By default only accounts used by the selected tasks go into the file. To migrate the entire computer,
+  explicitly include unused accounts from Settings. This option is unavailable if any tasks require local setup.
+- The stored secrets section is omitted by default. To include it, set an export password of at least 8 characters.
+  Only this section is encrypted (PBKDF2-SHA256, 600,000 iterations, AES-256-GCM). It can contain account and archive
+  passwords, private SSH keys, cloud drive tokens and the app secrets for those tokens. Keep the export password
+  separately. Save your archive password too, as you need it to open existing backups.
 
-The accounts the tasks need go into the file with them. «Also the accounts of the settings that the chosen tasks do
-not use» (on by default) adds the other accounts of the settings too: for example, a network folder or an SFTP server
-that no task uses yet. With «Show password» the field for repeating the password is hidden: a visible password need
-not be typed twice.
+**Import** via «Create ▾» → «Import tasks from a file…». Only choose files from trusted sources.
+Before confirming, check schedules, retention and actions before and after the backup. Select «Show paths, commands
+and arguments» to review addresses, accounts, database utilities and external commands. In Legacy select the task
+row first. These details may contain confidential text.
 
-- **Without passwords** (the default). The file has the tasks and the names of the accounts, but no passwords, SSH
-  keys or cloud drive tokens. Such a file can be kept anywhere.
-- **With passwords.** The box «Put passwords and keys into the file, encrypted with an export password» and an export
-  password (at least 8 characters). The file then gets the passwords of network folders, servers (FTP, SFTP, WebDAV,
-  S3) and databases, the archive password, the SSH keys of Linux servers, the cloud drive tokens and the own cloud
-  applications that issued those tokens. All of it is encrypted with the export password (PBKDF2-SHA256, 600,000
-  iterations, AES-256-GCM). Without the export password nobody can get them out, CUSTOS included. Keep such a file off
-  this computer: on a USB stick or in a network folder.
-- Write down the archive password separately in any case: without it the backups already made cannot be opened.
-
-**Import.** On the new computer install CUSTOS → «Create ▾» → «Import tasks from a file…» → «Browse…». If the file has
-passwords, the window asks for the export password at once: enter the one set at export and press «Open». If you do
-not remember it, press «Without passwords from the file»: then the passwords of the accounts and archives can be
-entered at the bottom of the import window.
-
-- Tasks keep their identifiers. So «Restore» sees at once the backups they made before the reinstall, and retention
-  goes on deleting old ones by its rules. The first run after the import makes a full backup: the database of files
-  stayed on the old system.
-- A task that is already on the computer (the same identifier) is not ticked by default. If you tick it, the task from
-  the file replaces it.
-- An account that is already on the computer stays as it is.
-- Accounts of the file that no task uses are offered with a separate box at the bottom («Also the accounts of the file
-  that no task uses»). If the computer already has the same one (the same kind and user), there will not be a second.
-- Passwords that the file lacks (or when the file is not opened) are asked at the bottom of the window, each once.
-  These are the passwords of accounts and archives, not the export password. If the computer already has the same
-  account (the same user), you can leave «use the stored password».
-- A task arrives **switched off** when it lacks something: a password was left empty, or the file has no SSH key or
-  cloud drive token. What to do is written in «What to check» of the task:
-  - cloud drive: Settings → the list of accounts → «Connect again…»;
-  - Linux server: «Edit» → «Sources» → the server → «Create new key», then add the new key line on the server (the
-    install block in the same window);
-  - then switch the task on in the editor.
-- Variables such as `%USERPROFILE%` in paths are taken from the profile of the one who created the task. If that
-  profile is not on the computer (after a reinstall, local Windows accounts are new), the profile of the one who
-  imports is used.
-- If the computer is connected to the panel, imported tasks go to the site as an ordinary local edit.
+- Tasks keep their IDs. If an ID matches, importing replaces the local task **including all local edits**.
+  Compare its name and revision. Windows x64, Linux Desktop and macOS ask for separate consent to replace all
+  matches. In Legacy tick each task to replace. If the task list changes during review, the updated service
+  rejects the request. Start again. A queued run for the previous task will not start the imported task.
+- Tasks are **disabled by default** on import. Review them before enabling or starting them manually. If you choose
+  to keep them enabled, scheduled runs may start immediately and execute commands with service privileges.
+  Backups with the same ID remain available for restore and are subject to retention rules.
+- To migrate stored secrets, enter the export password. To skip them, clear «Use stored secrets from the file»
+  or select «Without passwords from the file» in Legacy. You can enter account and archive passwords separately.
+  Tasks missing a required password, private SSH key or token stay disabled even if you opted into active schedules.
+  Reconnect cloud drives in Settings or create a new SSH key in the editor and install it on the server.
+- If an account ID matches, the local account is used. If the names differ, compare them in the import window.
+  The local account keeps its password. A missing password can be filled from the file or entered manually.
+  Accounts unused by any task in the file require a separate opt-in.
+- On Windows, variables such as `%USERPROFILE%` use the task creator's profile when available, otherwise the
+  importing user's profile. On Linux, correct unsupported paths before enabling tasks.
+  If the computer is connected to the Control Panel, imported tasks are sent to it as ordinary local edits.
 
 ## Moving from Cobian Backup
 
