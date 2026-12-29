@@ -141,6 +141,59 @@ public sealed class ArchiveBackupTests : IDisposable
     }
 
     [Theory]
+    [InlineData(ArchiveFormats.Zip, "duplicate")]
+    [InlineData(ArchiveFormats.SevenZip, "duplicate")]
+    [InlineData(ArchiveFormats.Zip, "folder")]
+    [InlineData(ArchiveFormats.SevenZip, "folder")]
+    [InlineData(ArchiveFormats.Zip, "manifest")]
+    [InlineData(ArchiveFormats.SevenZip, "manifest")]
+    public void Flattened_archive_members_cannot_hide_a_file_or_the_manifest(string format, string conflict)
+    {
+        SevenZipCheck.SkipUnlessAvailable(format);
+        string destination = _temp.Combine("Backup");
+        var task = NewTask(format, BackupTypes.Full, destination);
+        task.Layout.KeepTopDir = false;
+        task.Layout.DeleteEmptyDirs = true;
+        Assert.Equal(RunStatuses.Success, Run(task, Start, "good").Status);
+        string path = conflict switch
+        {
+            "folder" => "a.txt/child.txt",
+            "manifest" => SetManifest.FileName.ToUpperInvariant(),
+            _ => "a.txt",
+        };
+        _temp.WriteFile("Other/" + path, "other file", Modified);
+        task.Sources.Add(new TaskSource { Path = _temp.Combine("Other") });
+
+        var result = Run(task, Start.AddDays(1), "conflict");
+        Assert.Equal(RunStatuses.Error, result.Status);
+        Assert.Equal(Messages.Format(Messages.CopyPathCollision, conflict == "manifest" ? path : "a.txt"), result.ErrorMessage);
+        Assert.Equal("good", _store.GetBackupState(task.Id).LastRunId);
+        Assert.Equal("good", Assert.Single(SetCatalog.Scan(destination, task.Id, Access())).Header.RunId);
+        Assert.Single(Directory.GetFiles(destination));
+    }
+
+    [Theory]
+    [InlineData(ArchiveFormats.Zip)]
+    [InlineData(ArchiveFormats.SevenZip)]
+    public void Archive_validation_uses_the_unique_names_assigned_to_explicit_files(string format)
+    {
+        SevenZipCheck.SkipUnlessAvailable(format);
+        string destination = _temp.Combine("Backup");
+        var task = NewTask(format, BackupTypes.Full, destination);
+        task.Layout.KeepTopDir = false;
+        task.Sources =
+        [
+            new TaskSource { Kind = SourceKinds.File, Path = _temp.Combine("Data", "a.txt") },
+            new TaskSource { Kind = SourceKinds.File, Path = _temp.WriteFile("Other/A.txt", "other", Modified) },
+        ];
+        Assert.Equal(RunStatuses.Success, Run(task, Start).Status);
+        var set = Assert.Single(SetCatalog.Scan(destination, task.Id, Access()));
+        var entries = Unpack(set, Access());
+        Assert.Equal("alpha", entries["a.txt"]);
+        Assert.Equal("other", entries["A (2).txt"]);
+    }
+
+    [Theory]
     [InlineData(ArchiveFormats.Zip)]
     [InlineData(ArchiveFormats.SevenZip)]
     public void An_incremental_archive_holds_only_changes_and_finds_its_full_archive(string format)

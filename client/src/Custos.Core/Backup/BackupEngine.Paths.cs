@@ -216,27 +216,43 @@ public sealed partial class BackupEngine
         }
     }
 
+    // Validate the final logical names, including inherited files, after the scanner has
+    // disambiguated explicit sources. A flattened folder can collide with another input.
+    private static void ValidateStoredPaths(RunContext run)
+    {
+        bool archive = IsArchive(run.Task);
+        if (!archive && !(HasDatabases(run.Task) && SeparateSets(run.Task)))
+        {
+            return;
+        }
+
+        var entries = new Dictionary<string, bool>(PathNames.Comparer);
+        string manifestRoot = SetManifest.FileName + Path.DirectorySeparatorChar;
+        foreach (var (member, folder) in LogicalEntries(run))
+        {
+            run.Cancellation.ThrowIfCancellationRequested();
+            if (archive)
+            {
+                if (FilePathMap.IsUnix && !FilePathMap.PortableMember(member))
+                {
+                    throw new BackupException(Messages.Format(Messages.CopyPathArchiveCannotRepresent, member));
+                }
+                // SetCatalog finds the manifest without regard to case on every platform.
+                if (member.Equals(SetManifest.FileName, StringComparison.OrdinalIgnoreCase)
+                    || member.StartsWith(manifestRoot, StringComparison.OrdinalIgnoreCase))
+                {
+                    throw new BackupException(Messages.Format(Messages.CopyPathCollision, member));
+                }
+            }
+            FilePathMap.RegisterEntry(entries, member, folder);
+        }
+    }
+
     /// <summary>Ordinary native sets remain readable by older clients. Names that v1 could interpret as the
     /// same path need an explicitly POSIX manifest, also when the physical spelling can be kept exactly.</summary>
     private void SelectUnixPathFormat(RunContext run)
     {
-        if (!FilePathMap.IsUnix)
-        {
-            return;
-        }
-        if (IsArchive(run.Task))
-        {
-            foreach (var (member, _) in LogicalEntries(run))
-            {
-                run.Cancellation.ThrowIfCancellationRequested();
-                if (!FilePathMap.PortableMember(member))
-                {
-                    throw new BackupException(Messages.Format(Messages.CopyPathArchiveCannotRepresent, member));
-                }
-            }
-            return;
-        }
-        if (!run.ActiveTargets.Any(t => t.Store is LocalStore))
+        if (!FilePathMap.IsUnix || IsArchive(run.Task) || !run.ActiveTargets.Any(t => t.Store is LocalStore))
         {
             return;
         }

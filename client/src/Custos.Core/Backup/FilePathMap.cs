@@ -83,23 +83,7 @@ public sealed class FilePathMap
             {
                 throw new IOException(Messages.Format(Messages.CopyPathCannotRepresent, path));
             }
-            string? parent = Path.GetDirectoryName(path);
-            while (!string.IsNullOrEmpty(parent))
-            {
-                if (!_entries.TryAdd(parent, true))
-                {
-                    if (!_entries[parent])
-                    {
-                        throw new IOException(Messages.Format(Messages.CopyPathCollision, parent));
-                    }
-                    break;
-                }
-                parent = Path.GetDirectoryName(parent);
-            }
-            if (!_entries.TryAdd(path, folder) && !(folder && _entries[path]))
-            {
-                throw new IOException(Messages.Format(Messages.CopyPathCollision, path));
-            }
+            RegisterEntry(_entries, path, folder);
         }
 
         _reservedSpellings.UnionWith(_entries.Keys);
@@ -177,6 +161,29 @@ public sealed class FilePathMap
         _mapped[logical] = flat;
         _owners[flat] = logical;
         return flat;
+    }
+
+    // A folder may be shared by two inputs. A file must have exactly one owner and
+    // cannot also be a parent, including when empty directories are omitted.
+    internal static void RegisterEntry(Dictionary<string, bool> entries, string path, bool folder)
+    {
+        string? parent = Path.GetDirectoryName(path);
+        while (!string.IsNullOrEmpty(parent))
+        {
+            if (!entries.TryAdd(parent, true))
+            {
+                if (!entries[parent])
+                {
+                    throw new IOException(Messages.Format(Messages.CopyPathCollision, parent));
+                }
+                break;
+            }
+            parent = Path.GetDirectoryName(parent);
+        }
+        if (!entries.TryAdd(path, folder) && !(folder && entries[path]))
+        {
+            throw new IOException(Messages.Format(Messages.CopyPathCollision, path));
+        }
     }
 
     private string Assign(string logical, bool folder)

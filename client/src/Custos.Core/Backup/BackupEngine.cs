@@ -194,6 +194,7 @@ public sealed partial class BackupEngine
             }
 
             SelectUnixPathFormat(run);
+            ValidateStoredPaths(run);
             SelectFiles(run);
             CheckMirrorPaths(run);
             if (task.Application is not null)
