@@ -101,8 +101,9 @@ internal static class PortableExportCheck
         var here = snapshot.Tasks[0].Clone();
         here.Revision = 8;
         var local = new Credential { Id = file.Credentials[0].Id, Kind = file.Credentials[0].Kind, User = "local-reader" };
-        var plan = new TaskImport(file, null, [here], [local], snapshot.ConfigRevision);
-        var review = new TaskTransferDialog(snapshot, plan, allowAccounts: true);
+        var receiver = new AgentSnapshot { Tasks = [here], Credentials = [local], ConfigRevision = 17 };
+        var plan = new TaskImport(file, null, receiver.Tasks, receiver.Credentials, receiver.ConfigRevision);
+        var review = new TaskTransferDialog(receiver, plan, allowAccounts: true);
         review.Show();
         Program.Pump();
         capture(review, "migration-import");
@@ -117,7 +118,8 @@ internal static class PortableExportCheck
         capture(review, "migration-review");
         valid &= Preview().Contains("test-program", StringComparison.Ordinal) && Preview().Contains("after-program", StringComparison.Ordinal)
             && Preview().Contains(@"private-argument\u202E", StringComparison.Ordinal) && Preview().Contains("/srv/files", StringComparison.Ordinal)
-            && Preview().Contains("/usr/bin", StringComparison.Ordinal) && Preview().Contains("/backup/sql", StringComparison.Ordinal);
+            && Preview().Contains("/usr/bin", StringComparison.Ordinal) && Preview().Contains("/backup/sql", StringComparison.Ordinal)
+            && Preview().Contains(Strings.ColumnAccount + " · " + local.Kind + " · " + local.DisplayName, StringComparison.Ordinal);
         review.Details.On = false;
         review.Trust!.On = true;
         valid &= !confirm.IsEnabled && !Preview().Contains("private-argument", StringComparison.Ordinal);
@@ -126,7 +128,7 @@ internal static class PortableExportCheck
         review.Trust.On = false;
         valid &= !confirm.IsEnabled;
         review.Close();
-        var restricted = new TaskTransferDialog(snapshot, plan, allowAccounts: false);
+        var restricted = new TaskTransferDialog(receiver, plan, allowAccounts: false);
         valid &= restricted.Extra is null && restricted.Secrets is null;
         restricted.Close();
         return valid;
