@@ -312,6 +312,7 @@ public sealed class RestoreEngineTests : IDisposable
 
         Assert.Equal(RunStatuses.Warning, result.Status);
         Assert.Equal(1, result.Warnings);
+        Assert.True(result.SourceIncomplete);
         Assert.Equal("alpha", Read(target, "Data", "a.txt"));
         Assert.Equal("beta", Read(target, "Data", "sub", "b.txt"));
     }

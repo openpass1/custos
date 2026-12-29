@@ -544,11 +544,9 @@ public sealed partial class BackupEngine
                     reason = Messages.Format(Messages.FullBecauseChain, target.Label);
                     break;
                 }
-                if (run.BackupType == BackupTypes.Incremental && (SeparateSets(task) || IsArchive(task))
-                    && !SetCatalog.CanExtend(target.Sets, run.State))
+                if ((SeparateSets(task) || IsArchive(task)) && !SetCatalog.CanExtend(target.Sets, run.State, run.BackupType))
                 {
-                    // This includes switching from a differential, moving to a destination that missed a run,
-                    // and upgrading a chain whose intermediate sets cannot be proven from its headers.
+                    // This includes a missed run, an unproven predecessor or a known incomplete base.
                     reason = Messages.Format(Messages.FullBecauseChain, target.Label);
                     break;
                 }
@@ -1602,7 +1600,7 @@ public sealed partial class BackupEngine
         return header;
     }
 
-    private SetManifestHeader BuildHeader(RunContext run, string setName, DateTimeOffset finished, string status, int pendingFiles = 0, long pendingBytes = 0) => new()
+    private SetManifestHeader BuildHeader(RunContext run, string setName, DateTimeOffset finished, string status) => new()
     {
         SetName = setName,
         TaskId = run.Task.Id,
@@ -1626,8 +1624,8 @@ public sealed partial class BackupEngine
         Remote = run.Remote?.Info is null ? null : ManifestRemoteOf(run),
         Databases = ManifestDatabases(run),
         FileCount = run.Result.SourceFiles,
-        SetFileCount = run.Copied.Count + pendingFiles,
-        SetBytes = run.StoredBytes + pendingBytes,
+        SetFileCount = run.Copied.Count,
+        SetBytes = run.StoredBytes,
     };
 
     /// <summary>The status a set is written with: an error when a dump failed (the set is kept all the same).</summary>
@@ -2201,6 +2199,9 @@ public sealed partial class BackupEngine
 
         /// <summary>The manifest packed into the archive; set when the writer gets to it.</summary>
         public SetManifestHeader? Header { get; set; }
+
+        /// <summary>Completed local archive entries, counting each stored path even for overlapping sources.</summary>
+        public int ArchivedFiles { get; set; }
 
         /// <summary>Size of the archive (all volumes).</summary>
         public long ArchiveBytes { get; set; }

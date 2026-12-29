@@ -226,14 +226,14 @@ public sealed partial class RestoreEngine(IRunLog log, Action<RestoreProgress>? 
 
             if (holder is null)
             {
+                result.SourceIncomplete |= earlier;
                 Failed(result, Messages.Format(mismatch ? Messages.RestoreWrongVersion : Messages.RestoreNotInChain, path));
                 continue;
             }
 
             if (earlier)
             {
-                result.Warnings++;
-                _log.Write(RunLogLevel.Warning, Messages.Format(Messages.RestoreEarlierVersion, path));
+                IncompleteSource(result, Messages.Format(Messages.RestoreEarlierVersion, path));
             }
 
             if (file.IsDirectory)
@@ -728,8 +728,13 @@ public sealed partial class RestoreEngine(IRunLog log, Action<RestoreProgress>? 
     {
         using var done = output;
         string hash = output.Finish();
-        if (planned.File.Sha256 is { } expected && !string.Equals(hash, expected, StringComparison.OrdinalIgnoreCase))
+        // An early 7z manifest has no digest for this item. A valid archive CRC only proves
+        // the bytes that made it into the archive. Check their length before replacing anything.
+        bool wrongSize = request.Set.Storage == SetStorage.Archive && planned.Database is null
+            && planned.File.Sha256 is null && output.Length != planned.File.Size;
+        if (wrongSize || planned.File.Sha256 is { } expected && !string.Equals(hash, expected, StringComparison.OrdinalIgnoreCase))
         {
+            result.SourceIncomplete |= wrongSize;
             output.Abandon(request.WriteSession);
             Failed(result, Messages.Format(Messages.RestoreFileFailed, planned.Destination, Messages.VerifyContentDiffers));
             return;

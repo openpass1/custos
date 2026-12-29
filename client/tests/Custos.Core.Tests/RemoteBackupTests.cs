@@ -86,19 +86,27 @@ public sealed class RemoteBackupTests : IDisposable
         Assert.False(full.ContainsKey("var/www/site/new.txt"));
     }
 
-    [Fact]
-    public void A_7z_archive_lists_the_files_before_the_tar_and_restore_still_takes_them_from_the_tar()
+    [Theory]
+    [InlineData(ArchiveFormats.Zip)]
+    [InlineData(ArchiveFormats.SevenZip)]
+    public void An_early_manifest_lists_the_files_before_the_tar_and_restore_still_takes_them_from_the_tar(string format)
     {
-        // ZIP that packs by name as 7-Zip does: custos-set.json comes before db/ and files.tar.
-        _platform.ArchivesOverride = new NameSortingArchives(_platform.Archives);
-        var task = Task(ArchiveFormats.Zip);
+        SevenZipCheck.SkipUnlessAvailable(format);
+        if (format == ArchiveFormats.Zip)
+        {
+            // Exercise the same ordering on hosts without a native 7-Zip library.
+            _platform.ArchivesOverride = new NameSortingArchives(_platform.Archives);
+        }
+        var task = Task(format);
         Assert.Equal(RunStatuses.Success, Run(task, Start).Status);
         _server.Now += 3600;
         _server.AddFile("/var/www/site/index.php", "v2");
         var second = Run(task, Start.AddDays(1));
         Assert.True(second.Status == RunStatuses.Success, Log());
 
-        var www = ReadTar(Path.Combine(Restore(Sets(task), second.SetName!), "var-www.tar"));
+        var sets = Sets(task);
+        Assert.All(sets, set => Assert.False(SetCatalog.IsIncomplete(set.Header)));
+        var www = ReadTar(Path.Combine(Restore(sets, second.SetName!), "var-www.tar"));
         Assert.Equal("v2", www["var/www/site/index.php"]);
         Assert.Equal("old", www["var/www/old.txt"]);
     }

@@ -385,11 +385,15 @@ public sealed partial class BackupEngine
                     ? databases.ToDictionary(d => ArchivePaths.ToWindows(d.File!), d => d.Bytes, PathNames.Comparer)
                     : run.Dumps.ToDictionary(d => ArchivePaths.ToWindows(d.File!), d => (long?)d.Bytes, PathNames.Comparer);
             }
-            var required = new HashSet<string>(pending.Keys, PathNames.Comparer);
+            // A text dump has an unknown length, but an unhashed early source entry still
+            // promises the size captured during the scan. Verify it even if other files grew.
+            var required = pending.Keys.ToDictionary(key => key, _ => (long?)null, PathNames.Comparer);
             if (files is not null)
             {
-                required.UnionWith(files.Where(f => f.InSet && !f.IsDirectory && f.Sha256 is null)
-                    .Select(f => ArchivePaths.ToWindows(f.Path)));
+                foreach (var file in files.Where(f => f.InSet && !f.IsDirectory && f.Sha256 is null))
+                {
+                    required[ArchivePaths.ToWindows(file.Path)] = file.Size;
+                }
             }
             var sinks = new Dictionary<int, Stream>();
             var seen = new HashSet<string>(PathNames.Comparer);
@@ -432,7 +436,10 @@ public sealed partial class BackupEngine
                                 {
                                     problem ??= Messages.Format(Messages.VerifyFileProblem, entry.Path, Messages.DumpNoEndLine);
                                 }
-                                required.Remove(entry.Path);
+                                if (required.Remove(entry.Path, out var length) && length is not null && length != content.Length)
+                                {
+                                    problem ??= Messages.Format(Messages.VerifyFileProblem, entry.Path, Messages.VerifyContentDiffers);
+                                }
                             }
                         }
 
@@ -464,7 +471,7 @@ public sealed partial class BackupEngine
                 }
             }
 
-            if (problem is null && (required.FirstOrDefault() ?? expected.Keys.FirstOrDefault(k => !seen.Contains(k))) is { } missing)
+            if (problem is null && (required.Keys.FirstOrDefault() ?? expected.Keys.FirstOrDefault(k => !seen.Contains(k))) is { } missing)
             {
                 problem = Messages.Format(Messages.VerifyFileProblem, missing, Messages.VerifyFileMissing);
             }

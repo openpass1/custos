@@ -122,6 +122,7 @@ public sealed class ArchiveBackupTests : IDisposable
         Assert.Equal(RunStatuses.Success, Run(task, Start).Status);
 
         var set = Assert.Single(SetCatalog.Scan(destination, task.Id, Access(Password)));
+        Assert.False(SetCatalog.IsIncomplete(set.Header));
         Assert.Equal("alpha", Unpack(set, Access(Password))[@"Data\a.txt"]);
         Assert.Empty(SetCatalog.Scan(destination, task.Id, Access("wrong password")));
         var error = Assert.ThrowsAny<Exception>(() => Unpack(set, Access("wrong password")));
@@ -194,6 +195,181 @@ public sealed class ArchiveBackupTests : IDisposable
     }
 
     [Theory]
+    [InlineData("gone")]
+    [InlineData("denied")]
+    [InlineData("short")]
+    [InlineData("long")]
+    public void SevenZip_rejects_a_file_lost_after_the_manifest_and_keeps_each_previous_copy(string fault)
+    {
+        SevenZipCheck.SkipUnlessAvailable(ArchiveFormats.SevenZip);
+        // A lowercase z sorts after custos-set.json on both case-sensitive and case-insensitive systems.
+        string source = _temp.WriteFile("zdata/report.txt", "first", Modified);
+        _temp.WriteFile("zdata/empty.txt", string.Empty, Modified);
+        var task = NewTask(ArchiveFormats.SevenZip, BackupTypes.Full, _temp.Combine("One"), _temp.Combine("Two"));
+        task.Sources = [new TaskSource { Path = _temp.Combine("zdata") }];
+        task.Retention.KeepFull = 1;
+        task.Archive.Level = 0;
+        Assert.Equal(RunStatuses.Success, Run(task, Start, "good").Status);
+        File.WriteAllText(source, "second");
+        bool manifestOpened = false;
+        bool changed = false;
+        _platform.ArchivesOverride = new NameSortingArchives(_platform.Archives)
+        {
+            BeforeOpen = item =>
+            {
+                if (item.Path == SetManifest.FileName)
+                {
+                    manifestOpened = true;
+                }
+                if (manifestOpened && ArchivePaths.ToZip(item.Path) == "zdata/report.txt")
+                {
+                    changed = true;
+                    switch (fault)
+                    {
+                        case "gone": File.Delete(source); break;
+                        case "denied": File.Delete(source); Directory.CreateDirectory(source); break;
+                        case "short": File.WriteAllText(source, "s"); break;
+                        case "long": File.WriteAllText(source, "second and more"); break;
+                    }
+                }
+            },
+        };
+
+        var failed = Run(task, Start.AddDays(1), "failed");
+        Assert.True(changed);
+        Assert.Equal(RunStatuses.Error, failed.Status);
+        Assert.All(failed.Destinations, d => Assert.Equal(RunStatuses.Error, d.Status));
+        Assert.Equal("good", _store.GetBackupState(task.Id).LastRunId);
+        foreach (var destination in task.Destinations)
+        {
+            var sets = SetCatalog.Scan(destination.Path, task.Id, Access());
+            var set = Assert.Single(sets);
+            Assert.Equal("good", set.Header.RunId);
+            Assert.Equal(set.Location, Assert.Single(Directory.GetFiles(destination.Path)));
+            string target = _temp.Combine("Restore", destination.Id);
+            var result = new RestoreEngine(_log).Run(new RestoreRequest
+            {
+                Sets = sets, Set = set, TargetFolder = target, Access = Access(),
+            }, TestContext.Current.CancellationToken);
+            Assert.Equal(RunStatuses.Success, result.Status);
+            Assert.Equal("first", File.ReadAllText(Path.Combine(target, "zdata", "report.txt")));
+            Assert.Equal(string.Empty, File.ReadAllText(Path.Combine(target, "zdata", "empty.txt")));
+        }
+    }
+
+    [Theory]
+    [InlineData("gone")]
+    [InlineData("short")]
+    [InlineData("short-with-extra")]
+    public void An_old_SevenZip_missing_promised_bytes_cannot_replace_the_users_file(string fault)
+    {
+        SevenZipCheck.SkipUnlessAvailable(ArchiveFormats.SevenZip);
+        string destination = _temp.Combine("Backup");
+        _temp.WriteFile("zdata/report.txt", "complete", Modified);
+        _temp.WriteFile("zdata/other.txt", "intact", Modified);
+        var task = NewTask(ArchiveFormats.SevenZip, BackupTypes.Full, destination);
+        task.Sources = [new TaskSource { Path = _temp.Combine("zdata") }];
+        Assert.Equal(RunStatuses.Success, Run(task, Start).Status);
+        var original = Assert.Single(SetCatalog.Scan(destination, task.Id, Access()));
+        var files = Unpack(original, Access());
+        const string report = @"zdata\report.txt";
+        if (fault == "gone")
+        {
+            Assert.True(files.Remove(report));
+        }
+        else
+        {
+            files[report] = "cut";
+            if (fault == "short-with-extra")
+            {
+                // Directory totals alone cannot prove completeness. Extraction and stored
+                // verification must still compare the size of each unhashed source file.
+                files["extra.txt"] = "12345";
+            }
+        }
+        SevenZipCheck.RewriteTextArchive(_platform.Archives, original.Location, files);
+
+        var sets = SetCatalog.Scan(destination, task.Id, Access());
+        var set = Assert.Single(sets);
+        Assert.Equal(fault != "short-with-extra", SetCatalog.IsIncomplete(set.Header));
+        string local = _temp.WriteFile("Recovered/zdata/report.txt", "local", Modified);
+        var result = new RestoreEngine(_log).Run(new RestoreRequest
+        {
+            Sets = sets, Set = set, TargetFolder = _temp.Combine("Recovered"), Access = Access(), Existing = RestoreExisting.Overwrite,
+        }, TestContext.Current.CancellationToken);
+        Assert.Equal(RunStatuses.Error, result.Status);
+        Assert.True(result.SourceIncomplete);
+        Assert.Equal(1, result.FilesFailed);
+        Assert.Equal("local", File.ReadAllText(local));
+        Assert.Equal("intact", File.ReadAllText(_temp.Combine("Recovered", "zdata", "other.txt")));
+
+        task.Verify.StoredEveryDays = 1;
+        var check = Run(task, Start.AddDays(1));
+        Assert.Equal(RunStatuses.Error, check.Status);
+        Assert.Contains(check.Verify.Checks, item => item.RunId == set.Header.RunId && !item.Ok);
+    }
+
+    [Theory]
+    [InlineData(BackupTypes.Incremental, true, BackupTypes.Full)]
+    [InlineData(BackupTypes.Incremental, false, BackupTypes.Full)]
+    [InlineData(BackupTypes.Differential, true, BackupTypes.Full)]
+    [InlineData(BackupTypes.Differential, false, BackupTypes.Differential)]
+    public void A_known_gap_in_the_required_SevenZip_chain_forces_a_new_full(string nextType, bool breakFull, string expected)
+    {
+        SevenZipCheck.SkipUnlessAvailable(ArchiveFormats.SevenZip);
+        string destination = _temp.Combine("Backup");
+        var task = NewTask(ArchiveFormats.SevenZip, BackupTypes.Incremental, destination);
+        task.Archive.Level = 0;
+        task.Sources = [new TaskSource { Path = _temp.Combine("zdata") }];
+        _temp.WriteFile("zdata/report.txt", "report", Modified);
+        Assert.Equal(RunStatuses.Success, Run(task, Start, "base").Status);
+        _temp.WriteFile("zdata/second.txt", "two", Modified);
+        Assert.Equal(BackupTypes.Incremental, Run(task, Start.AddDays(1), "middle").BackupType);
+        _temp.WriteFile("zdata/third.txt", "three", Modified);
+        Assert.Equal(BackupTypes.Incremental, Run(task, Start.AddDays(2), "last").BackupType);
+
+        var damaged = SetCatalog.Scan(destination, task.Id, Access()).Single(s => s.Header.RunId == (breakFull ? "base" : "middle"));
+        var files = Unpack(damaged, Access());
+        Assert.True(files.Remove(breakFull ? @"zdata\report.txt" : @"zdata\second.txt"));
+        SevenZipCheck.RewriteTextArchive(_platform.Archives, damaged.Location, files);
+        task.BackupType = nextType;
+        _temp.WriteFile("zdata/today.txt", "today", Modified);
+        var next = Run(task, Start.AddDays(3), "new");
+        Assert.Equal(RunStatuses.Success, next.Status);
+        Assert.Equal(expected, next.BackupType);
+
+        var sets = SetCatalog.Scan(destination, task.Id, Access());
+        string target = _temp.Combine("Recovered");
+        var restored = new RestoreEngine(_log).Run(new RestoreRequest
+        {
+            Sets = sets, Set = sets.Single(s => s.Header.RunId == "new"), TargetFolder = target, Access = Access(),
+        }, TestContext.Current.CancellationToken);
+        Assert.Equal(RunStatuses.Success, restored.Status);
+        Assert.Equal("report", File.ReadAllText(Path.Combine(target, "zdata", "report.txt")));
+        Assert.Equal("two", File.ReadAllText(Path.Combine(target, "zdata", "second.txt")));
+    }
+
+    [Theory]
+    [InlineData(ArchiveFormats.Zip)]
+    [InlineData(ArchiveFormats.SevenZip)]
+    public void Archive_counts_both_paths_when_a_file_is_also_selected_separately(string format)
+    {
+        SevenZipCheck.SkipUnlessAvailable(format);
+        string destination = _temp.Combine("Backup");
+        string source = _temp.WriteFile("apple/report.txt", "first", Modified);
+        var task = NewTask(format, BackupTypes.Full, destination);
+        task.Sources = [new TaskSource { Path = _temp.Combine("apple") }, new TaskSource { Kind = SourceKinds.File, Path = source }];
+        Assert.Equal(RunStatuses.Success, Run(task, Start).Status);
+        var set = Assert.Single(SetCatalog.Scan(destination, task.Id, Access()));
+        Assert.False(SetCatalog.IsIncomplete(set.Header));
+        Assert.Equal(2, set.Header.SetFileCount);
+        Assert.Equal(10, set.Header.SetBytes);
+        var files = Unpack(set, Access());
+        Assert.Equal("first", files[@"apple\report.txt"]);
+        Assert.Equal("first", files["report.txt"]);
+    }
+
+    [Theory]
     [InlineData(ArchiveFormats.Zip)]
     [InlineData(ArchiveFormats.SevenZip)]
     public void An_incremental_archive_holds_only_changes_and_finds_its_full_archive(string format)
@@ -212,6 +388,7 @@ public sealed class ArchiveBackupTests : IDisposable
         Assert.Equal(11, second.SourceBytes);
         var sets = SetCatalog.Scan(destination, task.Id, Access());
         Assert.Equal(2, sets.Count);
+        Assert.All(sets, set => Assert.False(SetCatalog.IsIncomplete(set.Header)));
         Assert.Equal("run-1", sets[1].Header.ParentFullRunId);
         var contents = Unpack(sets[1], Access());
         Assert.Equal("alpha 2", contents[@"Data\a.txt"]);

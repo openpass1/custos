@@ -182,6 +182,24 @@ internal sealed class TestPlatform : LocalBackupPlatform, IUnixDestinationMounts
 /// sources elsewhere (CUSTOS_7Z_DLL, set by the macOS CI or by hand).</summary>
 internal static class SevenZipCheck
 {
+    // Repack a small text-only fixture, keeping its original early manifest. Older agents could
+    // publish a 7z whose CRCs are valid even though the items promised by that manifest are not.
+    public static void RewriteTextArchive(IArchiveProvider provider, string path, IReadOnlyDictionary<string, string> files)
+    {
+        var items = files.Select(pair =>
+        {
+            byte[] data = System.Text.Encoding.UTF8.GetBytes(pair.Value);
+            return new ArchiveItem
+            {
+                Path = pair.Key, Size = data.Length, Separate = pair.Key == SetManifest.FileName,
+                Open = () => new MemoryStream(data),
+            };
+        }).ToList();
+        using var output = File.Create(path);
+        provider.CreateWriter(ArchiveFormats.SevenZip).Write(items, output, new ArchiveWriteOptions { Level = 0 },
+            TestContext.Current.CancellationToken);
+    }
+
     /// <summary>Skips a 7z test where 7z cannot work; with CUSTOS_REQUIRE_7Z=1 (the Windows and macOS CI) it fails
     /// instead, so that a lost library cannot quietly turn every 7z test off.</summary>
     public static void SkipUnlessAvailable(string format)
