@@ -41,7 +41,9 @@ internal sealed class GuardedStore : DestinationStore
 
     public override bool HasFolders => _inner.HasFolders;
 
-    public override bool KeepsTimes => _inner.KeepsTimes;
+    public bool ReportsTimes { get; init; } = true;
+
+    public override bool KeepsTimes => ReportsTimes && _inner.KeepsTimes;
 
     public override bool KeepsSecurity => _inner.KeepsSecurity;
 
@@ -88,12 +90,23 @@ internal sealed class GuardedStore : DestinationStore
 
     public override void MoveFolder(string source, string target) => _inner.MoveFolder(source, target);
 
-    public override Stream OpenRead(string path) => _inner.OpenRead(path);
+    public Action<string>? Reading { get; init; }
+
+    public override Stream OpenRead(string path)
+    {
+        Reading?.Invoke(path);
+        return _inner.OpenRead(path);
+    }
 
     public override long GetFileSize(string path) => _inner.GetFileSize(path);
 
-    public override StoreWriter BeginWrite(string path, string tempSuffix, StoreWriteMode mode = StoreWriteMode.Blocks) =>
-        _inner.BeginWrite(path, tempSuffix, mode);
+    public Action<string>? Writing { get; init; }
+
+    public override StoreWriter BeginWrite(string path, string tempSuffix, StoreWriteMode mode = StoreWriteMode.Blocks)
+    {
+        Writing?.Invoke(path);
+        return _inner.BeginWrite(path, tempSuffix, mode);
+    }
 
     public override void DeleteFile(string path)
     {

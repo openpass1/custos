@@ -93,11 +93,11 @@ public sealed class MirrorTests : IDisposable
 
         var result = Run(task, Start);
 
-        // Within the 2 seconds FAT allows: the same version.
+        // Within the 2 seconds FAT allows and confirmed by comparing both files.
         Assert.Equal(1, result.FilesProcessed);
         var a = ReadManifest().Files.Single(f => f.Path.EndsWith("a.txt", StringComparison.Ordinal));
         Assert.True(a.InSet);
-        Assert.Null(a.Sha256);
+        Assert.Equal(SetManifest.ToHex(System.Security.Cryptography.SHA256.HashData("alpha"u8)), a.Sha256);
     }
 
     [Fact]

@@ -18,7 +18,8 @@ public sealed class AgentDatabase : IFileStateStore
     // v8 fixed the collation on macOS only. v9 adds the checked run id and the source mount baseline.
     // v10 keeps protected application receipts for the lifetime of the individual run.
     // v11 binds new application runs to the approving revision and plan, including unfinished runs.
-    private const int SchemaVersion = 11;
+    // v12 compares file contents even when the size and last-write time stayed the same.
+    private const int SchemaVersion = 12;
 
     /// <summary>Most reports kept for the monitoring server; the oldest go first (A.11).</summary>
     public const int MaxReports = 10_000;
@@ -49,7 +50,8 @@ public sealed class AgentDatabase : IFileStateStore
         using var command = Command(connection, """
             SELECT full_run_id, full_set_name, full_at, runs_since_full, runs_since_verify, stored_checked_at,
                    compression_ratio, last_run_id, source_mounts,
-                   EXISTS (SELECT 1 FROM file_state WHERE task_id = $task AND base = 0 AND path >= $first AND path < $after)
+                   EXISTS (SELECT 1 FROM file_state WHERE task_id = $task AND base = 0 AND path >= $first AND path < $after),
+                   shared_write
             FROM task_state WHERE task_id = $task
             """);
         command.Parameters.AddWithValue("$first", TaskBackupState.SnapshotNamespace);
@@ -73,20 +75,30 @@ public sealed class AgentDatabase : IFileStateStore
             reader.IsDBNull(8) ? null : reader.GetString(8))
         {
             HasSnapshotHistory = reader.GetBoolean(9),
+            SharedWritePending = !reader.IsDBNull(10),
         };
+    }
+
+    public void MarkSharedWrite(string taskId)
+    {
+        // One durable flag per task, regardless of the number of files. The last successful run stays intact.
+        using var connection = Open();
+        using var command = Command(connection, "UPDATE task_state SET shared_write = last_run_id WHERE task_id = $task");
+        command.Parameters.AddWithValue("$task", taskId);
+        command.ExecuteNonQuery();
     }
 
     public Dictionary<string, FileStamp> LoadFileState(string taskId, bool baseFull)
     {
         var files = new Dictionary<string, FileStamp>(PathNames.Comparer);
         using var connection = Open();
-        using var command = Command(connection, "SELECT path, size, mtime FROM file_state WHERE task_id = $task AND base = $base");
+        using var command = Command(connection, "SELECT path, size, mtime, sha256 FROM file_state WHERE task_id = $task AND base = $base");
         command.Parameters.AddWithValue("$task", taskId);
         command.Parameters.AddWithValue("$base", baseFull ? 1 : 0);
         using var reader = command.ExecuteReader();
         while (reader.Read())
         {
-            files[reader.GetString(0)] = new FileStamp(reader.GetInt64(1), reader.GetInt64(2));
+            files[reader.GetString(0)] = new FileStamp(reader.GetInt64(1), reader.GetInt64(2), reader.IsDBNull(3) ? null : reader.GetString(3));
         }
 
         return files;
@@ -108,13 +120,17 @@ public sealed class AgentDatabase : IFileStateStore
             delete.ExecuteNonQuery();
         }
 
-        using (var insert = Command(connection, "INSERT OR REPLACE INTO file_state (task_id, base, path, size, mtime) VALUES ($task, $base, $path, $size, $mtime)", transaction))
+        using (var insert = Command(connection, """
+            INSERT OR REPLACE INTO file_state (task_id, base, path, size, mtime, sha256)
+            VALUES ($task, $base, $path, $size, $mtime, $sha256)
+            """, transaction))
         {
             var task = insert.Parameters.AddWithValue("$task", taskId);
             var baseFlag = insert.Parameters.Add("$base", SqliteType.Integer);
             var path = insert.Parameters.Add("$path", SqliteType.Text);
             var size = insert.Parameters.Add("$size", SqliteType.Integer);
             var mtime = insert.Parameters.Add("$mtime", SqliteType.Integer);
+            var sha256 = insert.Parameters.Add("$sha256", SqliteType.Text);
             insert.Prepare();
             foreach (int flag in full ? [0, 1] : new[] { 0 })
             {
@@ -124,6 +140,7 @@ public sealed class AgentDatabase : IFileStateStore
                     path.Value = file.Key;
                     size.Value = file.Value.Size;
                     mtime.Value = file.Value.ModifiedTicks;
+                    sha256.Value = (object?)file.Value.Sha256 ?? DBNull.Value;
                     insert.ExecuteNonQuery();
                 }
             }
@@ -154,7 +171,7 @@ public sealed class AgentDatabase : IFileStateStore
             state.ExecuteNonQuery();
         }
 
-        using (var mounts = Command(connection, "UPDATE task_state SET source_mounts = $mounts WHERE task_id = $task", transaction))
+        using (var mounts = Command(connection, "UPDATE task_state SET source_mounts = $mounts, shared_write = NULL WHERE task_id = $task", transaction))
         {
             mounts.Parameters.AddWithValue("$task", taskId);
             mounts.Parameters.AddWithValue("$mounts", (object?)run.SourceMounts ?? DBNull.Value);
@@ -737,6 +754,8 @@ public sealed class AgentDatabase : IFileStateStore
         AddColumnIfMissing("task_state", "source_mounts");
         AddColumnIfMissing("runs", "application_receipts");
         AddColumnIfMissing("runs", "application_binding");
+        AddColumnIfMissing("file_state", "sha256");
+        AddColumnIfMissing("task_state", "shared_write");
 
         void AddColumnIfMissing(string table, string column)
         {

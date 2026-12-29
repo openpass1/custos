@@ -24,11 +24,14 @@ public sealed class ScannedFile
 
     public required FileAttributes Attributes { get; init; }
 
-    public FileStamp Stamp => new(Size, LastWriteUtc.Ticks);
+    // Only populated for files that are candidates for reuse. The actual copy may read newer bytes.
+    internal string? ComparedSha256 { get; set; }
+
+    public FileStamp Stamp => new(Size, LastWriteUtc.Ticks, ComparedSha256);
 }
 
-/// <summary>Size and modification time: what tells whether a file changed (section 7).</summary>
-public readonly record struct FileStamp(long Size, long ModifiedTicks);
+/// <summary>Change tracking for a committed file. Older databases have no digest and cannot prove equality.</summary>
+public readonly record struct FileStamp(long Size, long ModifiedTicks, string? Sha256 = null);
 
 /// <summary>What one source contained.</summary>
 public sealed class SourceScan

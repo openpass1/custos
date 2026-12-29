@@ -219,7 +219,8 @@ public sealed class RestoreEngineTests : IDisposable
             var (header, files) = SetCatalog.ReadManifest(set, null);
             header.PreviousRunId = null;
             using var output = File.Create(Path.Combine(set.Location, SetManifest.FileName));
-            SetManifest.Write(output, header, files);
+            // Legacy sets had neither a previous run ID nor hashes for inherited files.
+            SetManifest.Write(output, header, files.Select(f => f.InSet ? f : f with { Sha256 = null }));
         }
         sets = Scan(task);
         string healthy = _temp.Combine("Legacy");
