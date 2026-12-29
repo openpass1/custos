@@ -772,10 +772,21 @@ document.addEventListener('change', (event) => {
         const before = snapshot(part);
         const receipt = part.querySelector('.catalog-result:not(:empty)');
         const scroll = part.querySelector('.heatmap')?.parentElement.scrollLeft;
+        const focus = part.id === 'fleet-list' && part.contains(document.activeElement) ? document.activeElement : null;
         part.innerHTML = html;
         if (receipt) part.querySelector('.catalog-result')?.replaceWith(receipt);
         if (scroll) {
             part.querySelector('.heatmap')?.parentElement.scrollTo(scroll, 0);
+        }
+        if (focus) {
+            // Wait for custos:parts to restore the filter and expanded rows before returning keyboard focus.
+            queueMicrotask(() => {
+                const attr = ['data-filter', 'aria-controls', 'href'].find(name => focus.hasAttribute(name));
+                if (!attr || document.activeElement !== document.body) return;
+                const replacement = [...part.querySelectorAll('[' + attr + ']')]
+                    .find(el => el.getAttribute(attr) === focus.getAttribute(attr) && el.getClientRects().length);
+                replacement?.focus({ preventScroll: true });
+            });
         }
         last.set(part, html);
         folds(part).forEach((el, i) => {
@@ -1759,7 +1770,46 @@ document.addEventListener('DOMContentLoaded', () => {
         return;
     }
     const expanded = new Set();
-    const history = fleet.querySelector('[data-fleet-history]');
+    const period = fleet.querySelector('[data-fleet-history]');
+    const list = document.getElementById('fleet-list');
+    const choices = [...period.querySelectorAll('input[type="radio"]')];
+    const storageKey = 'custos:heatmap:' + period.dataset.fleetHistory;
+    let mode = 'auto';
+    try {
+        const saved = localStorage.getItem(storageKey);
+        if (choices.some(input => input.value === saved)) mode = saved;
+    } catch { /* The controls still work in this tab without browser storage. */ }
+
+    // Measure the space left after the navigation rail and panel padding, not the physical screen.
+    const showDays = () => {
+        const width = list.clientWidth;
+        const automatic = width >= 1200 ? 30 : width >= 620 ? 14 : 7;
+        fleet.dataset.days = mode === 'auto' ? automatic : mode;
+        const wrap = list.querySelector('.table-wrap');
+        if (wrap) wrap.scrollLeft = wrap.scrollWidth;
+    };
+    for (const input of choices) {
+        input.checked = input.value === mode;
+        input.addEventListener('change', () => {
+            mode = input.value;
+            showDays();
+            try {
+                if (mode === 'auto') localStorage.removeItem(storageKey);
+                else localStorage.setItem(storageKey, mode);
+            } catch { /* Keep the in-memory selection. */ }
+        });
+    }
+    if (typeof ResizeObserver !== 'undefined') {
+        let width = list.clientWidth;
+        new ResizeObserver(() => {
+            // A live update or an expanded machine can change height alone. Keep the scroll position.
+            if (width === list.clientWidth) return;
+            width = list.clientWidth;
+            showDays();
+        }).observe(list);
+    } else {
+        window.addEventListener('resize', showDays);
+    }
     const setOpen = (button, open) => {
         button.setAttribute('aria-expanded', String(open));
         document.getElementById(button.getAttribute('aria-controls')).hidden = !open;
@@ -1770,13 +1820,6 @@ document.addEventListener('DOMContentLoaded', () => {
             const id = button.getAttribute('aria-controls');
             expanded.has(id) ? expanded.delete(id) : expanded.add(id);
             setOpen(button, expanded.has(id));
-        } else if (history.contains(event.target)) {
-            const full = fleet.classList.toggle('fleet-full');
-            history.setAttribute('aria-pressed', String(full));
-            const wrap = fleet.querySelector('.table-wrap');
-            if (wrap) {
-                wrap.scrollLeft = wrap.scrollWidth;
-            }
         }
     });
     // Keep reasons readable without JavaScript and in an older tab polling during an upgrade.
@@ -1784,7 +1827,9 @@ document.addEventListener('DOMContentLoaded', () => {
         const chips = fleet.querySelector('[data-fleet-revision]');
         if (!chips || !chips.hidden) return;
         chips.hidden = false;
-        history.hidden = !fleet.querySelector('.heatmap');
+        const wasHidden = period.hidden;
+        period.hidden = !list.querySelector('.heatmap');
+        if (wasHidden && !period.hidden) showDays();
         for (const button of fleet.querySelectorAll('.fleet-toggle')) {
             button.hidden = false;
             setOpen(button, expanded.has(button.getAttribute('aria-controls')));
@@ -1889,7 +1934,9 @@ document.addEventListener('DOMContentLoaded', () => {
                 empty.hidden = shown > 0;
             }
             if (table) {
+                const revealHistory = table.hidden && shown > 0 && table.classList.contains('heatmap');
                 table.hidden = shown === 0;
+                if (revealHistory) table.parentElement.scrollLeft = table.parentElement.scrollWidth;
             }
         };
         tools.addEventListener('click', (event) => {

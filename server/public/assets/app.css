@@ -1332,23 +1332,53 @@ ul.notices li.unread .note { color: var(--md-primary); }
 ul.notices li.unread .note::before { content: ""; display: inline-block; width: 8px; height: 8px; margin-right: 6px; border-radius: 4px; background: var(--md-primary); vertical-align: 1px; }
 .panel > form.inline { margin-top: 12px; }
 
-/* The compact history opens on the newest days. Full history retains the links for all 30 days. */
+/* Keep the 30 server-rendered days available without scripting. The last column follows today's date. */
 .fleet .fleet-head { display: flex; gap: 10px; align-items: center; justify-content: space-between; flex-wrap: wrap; margin-bottom: 12px; }
 .fleet .fleet-head h2 { margin: 0; }
+.fleet-period { display: flex; align-items: center; gap: 12px; color: var(--md-on-surface-variant); font-size: 14px; font-weight: 500; }
+.fleet-period [role="radiogroup"] {
+    display: flex; padding: 3px; border: 1px solid var(--md-outline-variant); border-radius: 24px;
+}
+.fleet-period label { position: relative; cursor: pointer; }
+.fleet-period input[type="radio"] { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; }
+.fleet-period label span {
+    display: grid; place-items: center; min-width: 46px; min-height: 34px; padding-inline: 12px;
+    border-radius: 20px; font-variant-numeric: tabular-nums;
+}
+.fleet-period label:hover span { background: var(--md-surface-container-high); }
+.fleet-period input:checked + span { background: var(--md-secondary-container); color: var(--md-on-secondary-container); }
+.fleet-period input:focus-visible + span { outline: 2px solid var(--md-primary); outline-offset: 1px; }
+@media (forced-colors: active) {
+    .fleet-period input:checked + span { text-decoration: underline; }
+}
 .fleet .chips { margin-bottom: 12px; }
-.fleet .table-wrap { overscroll-behavior-inline: contain; }
+.fleet .table-wrap {
+    --name-width: clamp(154px, 15vw, 240px);
+    --last-width: 146px;
+    container-type: inline-size;
+    overscroll-behavior-inline: contain;
+    scroll-padding-inline-start: var(--name-width);
+}
 .fleet .empty { margin: 18px 0 0; }
 .fleet .empty:not([hidden]) ~ .heat-legend { display: none; }
-.fleet:not(.fleet-full) .heat-day:nth-last-child(n+16),
-.fleet:not(.fleet-full) tr > td:not([colspan]):nth-last-child(n+16) { display: none; }
-.fleet-full table.heatmap { min-width: 1080px; --days: 30; }
-table.heatmap { width: 100%; table-layout: fixed; border-collapse: separate; border-spacing: 0; --days: 14; }
+.fleet[data-days="7"] tr > :is(.heat-day, td:not([colspan])):nth-last-child(n+9),
+.fleet[data-days="14"] tr > :is(.heat-day, td:not([colspan])):nth-last-child(n+16) { display: none; }
+.fleet[data-days="7"] table.heatmap { --days: 7; }
+.fleet[data-days="14"] table.heatmap { --days: 14; }
+table.heatmap {
+    --days: 30;
+    width: 100%; min-width: calc(var(--name-width) + var(--last-width) + var(--days) * var(--day-width, 27px));
+    table-layout: fixed; border-collapse: separate; border-spacing: 0;
+}
 /* The expanded reason spans all columns. Keep the hidden days from sharing the remaining width. */
 table.heatmap .heat-day { width: calc(100% / var(--days)); }
 table.heatmap th, table.heatmap td { padding: 5px 3px; border: 0; vertical-align: middle; font-size: 13px; text-align: center; }
 table.heatmap thead th { color: var(--md-on-surface-variant); font-size: 12px; font-weight: 500; line-height: 18px; }
-table.heatmap tr > th:first-child { width: clamp(154px, 15vw, 240px); text-align: left; padding: 6px 10px; font-weight: 400; }
-table.heatmap .fleet-last { width: 146px; text-align: right; color: var(--md-on-surface-variant); }
+table.heatmap tr > th:first-child {
+    position: sticky; left: 0; z-index: 2; background: var(--item-bg);
+    width: var(--name-width); text-align: left; padding: 6px 10px; font-weight: 400; white-space: normal;
+}
+table.heatmap .fleet-last { width: var(--last-width); text-align: right; color: var(--md-on-surface-variant); }
 table.heatmap .fleet-name { display: block; width: fit-content; max-width: 100%; font-weight: 500; font-size: 14px; color: var(--md-on-surface);
     overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 table.heatmap .note { color: var(--md-on-surface-variant); }
@@ -1359,43 +1389,49 @@ table.heatmap tbody[data-group]:is(:hover, :focus-within) .fleet-name { color: v
 table.heatmap th.weekend { color: var(--md-primary); }
 table.heatmap th.heat-day:nth-last-child(2) { border-radius: 8px; background: var(--md-secondary-container); color: var(--md-on-secondary-container); }
 table.heatmap .heat-total th { font-weight: 500; padding-block: 14px; }
-.fleet-full table.heatmap tr > th:first-child { position: sticky; left: 0; background: var(--item-bg); z-index: 2; }
-.fleet-full table.heatmap tbody[data-group]:is(:hover,:focus-within) th { background: color-mix(in srgb, var(--md-primary) 10%, var(--item-bg)); }
+table.heatmap tbody[data-group]:is(:hover,:focus-within) th { background: color-mix(in srgb, var(--md-primary) 10%, var(--item-bg)); }
 .fleet-narrow { display: none; }
-button.link.fleet-toggle { display: flex; gap: 3px; align-items: center; text-align: left; font-size: 12px; line-height: 16px; color: var(--md-warn); }
+button.link.fleet-toggle { display: flex; gap: 3px; align-items: center; max-width: 100%; white-space: normal; text-align: left; font-size: 12px; line-height: 16px; color: var(--md-warn); }
+.fleet :is(.fleet-toggle, .fleet-name):focus-visible { outline: 2px solid var(--md-primary); outline-offset: 0; border-radius: 3px; }
 [data-flags~="attention"] button.link.fleet-toggle { color: var(--md-error); }
 button.fleet-toggle .icon { width: 16px; height: 16px; transition: transform .2s var(--ease); }
 button.fleet-toggle[aria-expanded=true] .icon { transform: rotate(180deg); }
-.fleet-reasons { padding: 6px 12px; text-align: left; border-radius: 14px; background: var(--md-surface-container-low); overflow-wrap: anywhere; }
+.fleet-reasons { position: sticky; left: 0; max-width: calc(100cqw - 6px); padding: 6px 12px; text-align: left; border-radius: 14px; background: var(--md-surface-container-low); overflow-wrap: anywhere; }
 .fleet-reasons > div { padding: 8px 0; }
 .fleet-reasons > div + div { border-top: 1px solid var(--md-outline-variant); }
 .fleet-reasons .badge { margin-inline: 5px; }
 .heat { display: inline-block; height: 18px; border-radius: 4px; background: var(--heat-none); vertical-align: middle; transition: transform .15s var(--ease); }
 table.heatmap .heat { display: grid; place-items: center; width: 100%; height: 22px; font-size: 14px; font-weight: 500; line-height: 1; }
 a.heat:is(:hover, :focus-visible) { position: relative; z-index: 1; transform: scale(1.12); outline: 2px solid var(--md-on-surface); outline-offset: 1px; text-decoration: none; }
-.heat-success { background: color-mix(in srgb, var(--heat-success) 63%, var(--item-bg)); }
+.heat-none { background: transparent; box-shadow: inset 0 0 0 1px var(--md-outline-variant); }
+.heat-success { background: color-mix(in srgb, var(--heat-success) 24%, var(--item-bg)); color: var(--md-ok); }
+.heat-success::before { content: ""; border: 3px solid currentColor; border-radius: 50%; }
 .heat-warning { background: var(--md-warn-container); color: var(--md-on-warn-container); }
-.heat-missed_offline { background: var(--heat-missed_offline); }
-.heat-missed { background: var(--heat-missed); }
+.heat-missed_offline {
+    background: repeating-linear-gradient(-45deg, var(--heat-missed_offline) 0 2px, var(--heat-none) 2px 6px);
+}
+.heat-missed { background: color-mix(in srgb, var(--heat-missed) 25%, var(--item-bg)); color: var(--md-warn); }
+.heat-missed::before { content: ""; width: 9px; border-top: 2px solid currentColor; }
 .heat-error { background: var(--md-error); color: var(--md-on-error); }
 .heat-error::before { content: "×"; }
 .heat-warning::before { content: "!"; }
+@media (forced-colors: active) {
+    .heat-missed_offline::before { content: "/"; }
+    .heat-none { outline: 1px dotted GrayText; outline-offset: -1px; }
+}
 .heat-legend { margin-top: 12px; color: var(--md-on-surface-variant); font-size: 12px; }
 .heat-legend > span { display: inline-flex; align-items: center; gap: 6px; }
 .heat-legend .heat { display: grid; place-items: center; width: 14px; height: 14px; border-radius: 4px; font-weight: 500; line-height: 1; }
 @media (max-width: 980px) {
+    .fleet .table-wrap { --name-width: 162px; --last-width: 0px; }
     table.heatmap .fleet-last { display: none; }
-    table.heatmap .fleet-narrow { display: block; font-size: 11px; }
-    table.heatmap tr > th:first-child { width: 162px; }
+    table.heatmap .fleet-narrow { display: block; font-size: 11px; line-height: 15px; }
 }
 @media (max-width: 720px) {
-    table.heatmap { --days: 6; }
-    .fleet:not(.fleet-full) .heat-day:nth-last-child(n+8),
-    .fleet:not(.fleet-full) tr > td:not([colspan]):nth-last-child(n+8) { display: none; }
     table.heatmap th, table.heatmap td { padding-inline: 2px; }
     table.heatmap .heat { height: 30px; }
-    .fleet-full table.heatmap { min-width: 1240px; }
-    .fleet-full .fleet-reasons { position: sticky; left: 0; width: calc(100vw - 72px); }
+    .fleet-period { gap: 8px; }
+    .fleet-period label span { min-width: 42px; min-height: 38px; padding-inline: 9px; }
     .fleet .chips { gap: 6px; }
     .fleet .fleet-head { gap: 6px; }
     .fleet button.chip { min-height: 36px; font-size: 12px; padding-inline: 9px; }
@@ -1406,10 +1442,11 @@ a.heat:is(:hover, :focus-visible) { position: relative; z-index: 1; transform: s
     .bar-item .nav-label { font-size: 11px; letter-spacing: 0; }
 }
 @media (max-width: 480px) {
-    table.heatmap { --days: 5; }
-    table.heatmap tr > th:first-child { width: 124px; padding-inline: 2px; }
-    .fleet:not(.fleet-full) .heat-day:nth-last-child(n+7),
-    .fleet:not(.fleet-full) tr > td:not([colspan]):nth-last-child(n+7) { display: none; }
+    .fleet .table-wrap { --name-width: 124px; }
+    table.heatmap tr > th:first-child { padding-inline: 2px; }
+}
+@media (max-width: 380px) {
+    .fleet[data-days="7"] .table-wrap { --name-width: 105px; --day-width: 21px; }
 }
 
 

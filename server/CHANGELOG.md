@@ -23,6 +23,7 @@ How to write it:
 - Email notifications use PHPMailer 7.5.2 with security fixes.
 - Task charts use Chart.js 4.6.4.
 - The Windows installer includes the PHP 8.5.14 security update.
+- Set machine history to 7, 14 or 30 days per account and browser, or let it fit the available space automatically.
 
 ## 2.0.0
 

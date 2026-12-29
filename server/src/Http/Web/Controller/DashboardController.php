@@ -29,8 +29,11 @@ final class DashboardController extends Controller
             [$from] = StoragePlanningController::window($this->app);
             $conflict['date'] = ($local->format('H:i') < $from ? $local->modify('-1 day') : $local)->format('Y-m-d');
         }
+        $user = $this->user();
         return $this->render('dashboard/index', [
             'section' => 'dashboard',
+            // localStorage already separates origins. Also separate mounts and accounts across sign-ins.
+            'historyScope' => substr(hash('sha256', $this->request->basePath . "\0" . $user['id'] . "\0" . $user['created_at']), 0, 24),
             'parts' => $this->parts(),
             'refresh' => self::REFRESH_S,
             'storageConflict' => $conflict,
