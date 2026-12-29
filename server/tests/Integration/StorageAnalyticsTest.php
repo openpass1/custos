@@ -304,7 +304,9 @@ final class StorageAnalyticsTest extends TestCase
         $this->assertSame(1, (int) $storage()[$local['id']]['last_dump_failed']);
         $this->db->exec('UPDATE runs SET db_dumps=? WHERE id=?', [json_encode([['error' => 'database unreachable']]), $run]);
         $this->assertSame([1, 1], array_column($coverage(), 'failed_writes'));
-        $this->db->exec('UPDATE runs SET db_dumps=? WHERE id=?', [json_encode([['error' => null, 'ok' => true]]), $run]);
+        $this->db->exec('UPDATE runs SET db_dumps=? WHERE id=?', [
+            json_encode([['error' => null, 'ok' => true], ['error' => '', 'ok' => true]]), $run,
+        ]);
         $this->assertSame([0, 1], array_column($coverage(), 'failed_writes'));
 
         // An older client can omit the NAS result. Its previous set is still visible, with no inferred new outcome.

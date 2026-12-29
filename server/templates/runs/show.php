@@ -7,7 +7,7 @@
  * log requested from the agent show up without reloading.
  */
 use Custos\Domain\Agents;
-$failedDump = (bool) array_filter($dumps, static fn(array $d) => ($d['ok'] ?? null) === false || isset($d['error']));
+$failedDump = (bool) array_filter($dumps, static fn(array $d) => ($d['ok'] ?? null) === false || ($d['error'] ?? '') !== '');
 ?>
 <p class="crumbs">
     <a href="<?= e(url('/agents/' . $run['agent_id'])) ?>"><?= e(Agents::name($run)) ?></a> ·
@@ -112,7 +112,7 @@ $failedDump = (bool) array_filter($dumps, static fn(array $d) => ($d['ok'] ?? nu
                 </tr></thead>
                 <tbody>
                 <?php foreach ($dumps as $d): ?>
-                    <?php $engine = (string) ($d['engine'] ?? ''); $ok = ($d['ok'] ?? null) !== false && ($d['error'] ?? null) === null; ?>
+                    <?php $engine = (string) ($d['engine'] ?? ''); $ok = ($d['ok'] ?? null) !== false && ($d['error'] ?? '') === ''; ?>
                     <tr<?= $ok ? '' : ' class="bad-row"' ?>>
                         <td class="mono"><?= e((string) ($d['name'] ?? '')) ?></td>
                         <td><?= e(db_engine_label($engine)) ?></td>

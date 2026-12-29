@@ -17,10 +17,16 @@ final class Reports
     public const PHASES = ['pre_events', 'vss', 'scan', 'copy', 'verify', 'retention', 'post_events'];
     public const FINAL_STATUSES = ['success', 'warning', 'error', 'aborted'];
     public const MAX_LOG_TAIL = 1024 * 1024;
-    /** Existing A.5 rows can have an error message without the optional ok flag. The runs table is aliased as r. */
+    /**
+     * Existing A.5 rows can have an error without the optional ok flag. Match SetCatalog: null and "" mean
+     * no error. Use JSON_TABLE for ordinality only, avoiding scalar JSON null conversion before MySQL 8.0.21.
+     */
     public const DUMP_FAILED_SQL = <<<'SQL'
-        (r.db_dumps IS NOT NULL AND (JSON_CONTAINS(r.db_dumps, '{"ok":false}')
-            OR JSON_SEARCH(r.db_dumps, 'one', '%', NULL, '$[*].error') IS NOT NULL))
+        (r.db_dumps IS NOT NULL AND (JSON_CONTAINS(r.db_dumps, '{"ok":false}') OR EXISTS (
+            SELECT 1 FROM JSON_TABLE(COALESCE(r.db_dumps, '[]'), '$[*]' COLUMNS (idx FOR ORDINALITY)) dmp
+            WHERE JSON_TYPE(JSON_EXTRACT(r.db_dumps, CONCAT('$[', dmp.idx - 1, '].error'))) = 'STRING'
+                AND OCTET_LENGTH(JSON_UNQUOTE(JSON_EXTRACT(r.db_dumps, CONCAT('$[', dmp.idx - 1, '].error')))) > 0
+        )))
         SQL;
 
     public function __construct(private readonly Db $db, private readonly Tasks $tasks, private readonly Monitor $monitor)
