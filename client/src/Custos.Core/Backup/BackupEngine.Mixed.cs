@@ -95,12 +95,18 @@ public sealed partial class BackupEngine
                 throw new BackupException(Messages.MixedSourceChanged);
             }
 
-            // An incremental file inherited from an earlier set has no copy pass.
-            // Compare it to the digest captured during selection, before the dump.
+            // Inherited files have no copy pass. Also re-read selected files for 7z:
+            // the SDK may request a file before it has consumed the database stream.
+            // A replacement in between is invisible to a final metadata-only walk.
             foreach (var file in scan.Files)
             {
-                if (file.ComparedSha256 is { } known && !before.ContainsKey(file.OriginalPath)
-                    && MixedSourceDigest(run, context, file, buffer ??= new byte[BufferSize]) != known)
+                bool selected = before.TryGetValue(file.OriginalPath, out var expected);
+                if (selected && run.Task.Archive.Format != Model.ArchiveFormats.SevenZip)
+                {
+                    continue;
+                }
+                expected ??= file.ComparedSha256;
+                if (expected is not null && MixedSourceDigest(run, context, file, buffer ??= new byte[BufferSize]) != expected)
                 {
                     throw new BackupException(Messages.MixedSourceChanged);
                 }
