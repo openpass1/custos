@@ -81,7 +81,7 @@ internal static partial class Commands
                 var volume = snapshot.States.FirstOrDefault(s => s.TaskId == task.Id)?.SourceVolume;
                 if (volume is { Queued: false, Checking: false, PathCheck: { } check })
                 {
-                    int result = ShowPathCheck(task, check);
+                    TaskPreviewResult? details = null;
                     if (preview)
                     {
                         if (check.Preview is not { } summary)
@@ -89,8 +89,12 @@ internal static partial class Commands
                             return Fail(Messages.SelectionExpired);
                         }
                         var request = new TaskPreviewRequest(task.Id, task.Revision, summary.Id);
-                        var details = await WithProgramPasswordAsync(session, () => session.RequestAsync(PipeProtocol.Methods.TaskPreview, request,
+                        details = await WithProgramPasswordAsync(session, () => session.RequestAsync(PipeProtocol.Methods.TaskPreview, request,
                             IpcJsonContext.Default.TaskPreviewRequest, IpcJsonContext.Default.TaskPreviewResult, cancellationToken: interrupt.Token)).ConfigureAwait(false);
+                    }
+                    int result = ShowPathCheck(task, check);
+                    if (details is not null)
+                    {
                         Console.WriteLine(details.Text);
                     }
                     return result;

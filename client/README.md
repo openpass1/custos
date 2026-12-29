@@ -722,6 +722,7 @@ Exit code 1 indicates a request error.
 databases the service can enumerate and the destinations being tested. Run `sudo custos test --status --preview 'Documents'`
 to read the previous result. Details require local administrator rights and the program password if set. The service keeps
 examples in memory until a new check, a task change or a restart. The terminal output can contain private names and paths.
+The shared path diagnostics can still include the names of inaccessible files.
 
 Selecting a file directly includes it even when a folder filter would exclude it. A skipped directory counts once.
 The preview includes unchanged files. The actual set depends on the snapshot, history and storage at run time.
