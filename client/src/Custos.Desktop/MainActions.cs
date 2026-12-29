@@ -680,12 +680,49 @@ internal sealed class MainActions(MainWindow window, MainViewModel vm)
     /// <summary>«Восстановить»: administrators only, with the program password when one is set (section 6.11).</summary>
     public async Task RestoreAsync()
     {
-        if (!vm.CanRestore || (!vm.IsDemo && !await Monitor.EnsureUnlockedAsync()))
+        var hello = Monitor.Status.Hello;
+        bool Admin() => !vm.IsDemo && vm.CanRestore && hello is { IsAdmin: true }
+            && ReferenceEquals(hello, Monitor.Status.Hello);
+        if (!vm.CanRestore || (!vm.IsDemo && (!await Monitor.EnsureUnlockedAsync() || !Admin())))
         {
             return;
         }
 
-        await new RestoreDialog(Monitor, vm.SelectedTask?.TaskId).ShowAsync(window, Monitor);
+        if (vm.IsDemo || CustosEdition.IsLegacy || CustosEdition.IsMac)
+        {
+            await new RestoreDialog(Monitor, vm.SelectedTask?.TaskId).ShowAsync(window, Monitor);
+            return;
+        }
+
+        var recovery = new RecoveryActions(Admin, Monitor.EnsureUnlockedAsync,
+            request => Monitor.RequestAsync(PipeProtocol.Methods.RecoveryExport, request,
+                IpcJsonContext.Default.RecoveryExportRequest, IpcJsonContext.Default.RecoveryExportResult,
+                TimeSpan.FromMinutes(5), retryAfterUnlock: false),
+            request => Monitor.RequestAsync(PipeProtocol.Methods.RecoveryPreview, request,
+                IpcJsonContext.Default.RecoveryRequest, IpcJsonContext.Default.RecoveryPreviewResult,
+                TimeSpan.FromMinutes(5), retryAfterUnlock: false),
+            request => Monitor.RequestAsync(PipeProtocol.Methods.RecoveryStart, request,
+                IpcJsonContext.Default.RecoveryRequest, IpcJsonContext.Default.RestoreStartResult,
+                TimeSpan.FromMinutes(10), retryAfterUnlock: false));
+        var dialog = new RestoreDialog(Monitor, vm.SelectedTask?.TaskId, recovery);
+        void CheckSession(object? sender, EventArgs e)
+        {
+            if (!Admin())
+            {
+                dialog.RevokeAccess();
+            }
+        }
+        Monitor.StatusChanged += CheckSession;
+        Monitor.SnapshotChanged += CheckSession;
+        try
+        {
+            await dialog.ShowAsync(window, Monitor);
+        }
+        finally
+        {
+            Monitor.StatusChanged -= CheckSession;
+            Monitor.SnapshotChanged -= CheckSession;
+        }
     }
 
     /// <summary>«Обновить»: the service downloads the version from GitHub, checks it and installs it.</summary>

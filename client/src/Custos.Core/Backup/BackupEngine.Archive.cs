@@ -277,6 +277,7 @@ public sealed partial class BackupEngine
                 }
 
                 target.Completed = true;
+                target.RecoverySha256 = run.ArchiveRecoverySha256;
                 target.Files = run.ArchivedFiles + run.Dumps.Count(d => d.InSet) + (int)(run.Remote?.StoredFiles ?? 0);
                 target.Bytes = run.ArchiveBytes;
                 target.NewSet = new StoredSet(target.Parts[0], run.Header!)
@@ -555,9 +556,12 @@ public sealed partial class BackupEngine
             }
             run.Header = BuildHeader(run, run.SetName!, DateTimeOffset.UtcNow, SetStatus(run));
             run.Header.SetFileCount = listedFiles;
-            run.Header.SetBytes = listedBytes + run.Dumps.Where(d => d.Ok == true).Sum(d => d.Bytes);
+            // A binary dump already staged for 7z is in the manifest with its size and digest.
+            // Record has not counted it yet. DumpDone will compare the bytes before publication.
+            run.Header.FileCount += run.Dumps.Count(d => d.Ok is null && d.Sha256 is not null);
+            run.Header.SetBytes = listedBytes + run.Header.Databases.Where(d => d.Ok == true).Sum(d => d.Bytes ?? 0);
             var stream = new MemoryStream();
-            SetManifest.Write(stream, run.Header, ManifestFiles(run, pending));
+            run.ArchiveRecoverySha256 = WriteRecoveryManifest(run, stream, run.Header, ManifestFiles(run, pending));
             stream.Position = 0;
             return stream;
         }

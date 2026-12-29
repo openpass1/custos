@@ -2722,4 +2722,142 @@
   <data name="TemplateChangeBusy" xml:space="preserve">
     <value>Задание выполняется, проверяется или стоит в очереди. Дождитесь завершения и повторите просмотр.</value>
   </data>
+  <data name="RecoveryTarget" xml:space="preserve">
+    <value>Для восстановления по квитанции укажите существующую пустую локальную папку без ссылок и запретите замену файлов. В Linux нужна отдельная папка с владельцем root и правами 0700. Защитите все родительские каталоги от записи посторонними пользователями.</value>
+  </data>
+  <data name="RecoveryOriginalNetwork" xml:space="preserve">
+    <value>Для исходных сетевых путей автоматическая проверка недоступна. Выберите отдельную локальную папку восстановления.</value>
+  </data>
+  <data name="RecoveryUnverified" xml:space="preserve">
+    <value>Нельзя подтвердить полноту копии и соответствие квитанции.</value>
+  </data>
+  <data name="RecoveryReceiptMissing" xml:space="preserve">
+    <value>Для этой копии нет полной цепочки сохранённых квитанций. Выберите другую точку или выполните обычное восстановление после проверки источника.</value>
+  </data>
+  <data name="RecoveryPreviewBusy" xml:space="preserve">
+    <value>Проверка состава недоступна. Дождитесь окончания восстановления и повторите попытку.</value>
+  </data>
+  <data name="RecoveryGuideTitle" xml:space="preserve">
+    <value>План восстановления CUSTOS</value>
+  </data>
+  <data name="RecoveryGuidePreview" xml:space="preserve">
+    <value>При подготовке плана файлы не записывались. В тексте есть местные пути и имена баз данных. Храните его в закрытом месте.</value>
+  </data>
+  <data name="RecoveryGuidePoint" xml:space="preserve">
+    <value>Задание {0} · набор {1} · начало копирования {2} · {3}</value>
+  </data>
+  <data name="RecoveryGuideVerified" xml:space="preserve">
+    <value>Манифесты цепочки совпадают с квитанцией. Используйте только квитанцию, которую доверенный администратор сохранил отдельно от копии. Содержимое файлов и дампов CUSTOS проверит при восстановлении по квитанции.</value>
+  </data>
+  <data name="RecoveryGuideUnchecked" xml:space="preserve">
+    <value>Манифесты не сверялись с отдельной квитанцией. Проверьте источник перед восстановлением. Этот план не подтверждает целостность копии.</value>
+  </data>
+  <data name="RecoveryGuideCounts" xml:space="preserve">
+    <value>Выбрано обычных файлов {0} · будет пропущено файлов {1} · конфликтов {2}</value>
+  </data>
+  <data name="RecoveryGuideConflict" xml:space="preserve">
+    <value>Часть данных восстановить нельзя. Устраните конфликты и получите новый план перед продолжением.</value>
+  </data>
+  <data name="RecoveryGuideSkipWarning" xml:space="preserve">
+    <value>На месте пропущенных файлов останутся прежние данные. Считайте их непроверенными, даже если имена файлов совпадают.</value>
+  </data>
+  <data name="RecoveryGuideChain" xml:space="preserve">
+    <value>Цепочка наборов в порядке восстановления ({0})</value>
+  </data>
+  <data name="RecoveryGuideFolder" xml:space="preserve">
+    <value>Папка</value>
+  </data>
+  <data name="RecoveryGuideSources" xml:space="preserve">
+    <value>Исходные пути -&gt; пути внутри набора ({0})</value>
+  </data>
+  <data name="RecoveryGuideRoot" xml:space="preserve">
+    <value>корень набора</value>
+  </data>
+  <data name="RecoveryGuideTarget" xml:space="preserve">
+    <value>Куда вернуть файлы — {0}</value>
+  </data>
+  <data name="RecoveryGuideSkip" xml:space="preserve">
+    <value>Оставить существующие файлы.</value>
+  </data>
+  <data name="RecoveryGuideReplace" xml:space="preserve">
+    <value>Заменить существующие файлы. Внимательно проверьте папку назначения.</value>
+  </data>
+  <data name="RecoveryGuideOlder" xml:space="preserve">
+    <value>Заменить только файлы, которые старше своих копий.</value>
+  </data>
+  <data name="RecoveryGuideExamples" xml:space="preserve">
+    <value>Примеры файлов · набор и путь в наборе -&gt; место восстановления</value>
+  </data>
+  <data name="RecoveryGuideCopy" xml:space="preserve">
+    <value>Восстановить</value>
+  </data>
+  <data name="RecoveryGuideOmit" xml:space="preserve">
+    <value>Пропустить</value>
+  </data>
+  <data name="RecoveryGuideUnavailable" xml:space="preserve">
+    <value>Недоступно</value>
+  </data>
+  <data name="RecoveryGuideOmitted" xml:space="preserve">
+    <value>Не показано записей — {0}.</value>
+  </data>
+  <data name="RecoveryGuideShortened" xml:space="preserve">
+    <value>[сокращено]</value>
+  </data>
+  <data name="RecoveryGuidePrivate" xml:space="preserve">
+    <value>[адрес или данные доступа скрыты]</value>
+  </data>
+  <data name="RecoveryGuideDumps" xml:space="preserve">
+    <value>Выгрузки баз данных ({0}) · пропущено {1} · недоступно {2} · путь в наборе -&gt; место восстановления</value>
+  </data>
+  <data name="RecoveryGuideIncompleteDumps" xml:space="preserve">
+    <value>Неполных выгрузок для разбора ошибок — {0}. Не импортируйте их.</value>
+  </data>
+  <data name="RecoveryGuidePendingDumps" xml:space="preserve">
+    <value>Выгрузок без отметки о завершении — {0}. Проверить их полноту можно только при восстановлении. До успешной проверки не импортируйте их.</value>
+  </data>
+  <data name="RecoveryGuideIncompleteDump" xml:space="preserve">
+    <value>Неполная выгрузка · не импортировать</value>
+  </data>
+  <data name="RecoveryGuidePendingDump" xml:space="preserve">
+    <value>Завершение выгрузки не подтверждено</value>
+  </data>
+  <data name="RecoveryGuideDumpFolder" xml:space="preserve">
+    <value>После восстановления ищите дампы в подпапке db внутри {0}. Используйте только файлы, которые удалось восстановить без ошибок.</value>
+  </data>
+  <data name="RecoveryGuideNoDumpFolder" xml:space="preserve">
+    <value>Не выбрана папка для выгрузок баз данных. Дампы не будут восстановлены.</value>
+  </data>
+  <data name="RecoveryGuideRoles" xml:space="preserve">
+    <value>Пользователи, роли и права</value>
+  </data>
+  <data name="RecoveryGuideFileCheck" xml:space="preserve">
+    <value>Проверка восстановленных файлов</value>
+  </data>
+  <data name="RecoveryGuideFileSteps" xml:space="preserve">
+    <value>Выберите пустую локальную папку отдельно от рабочих данных. До конца восстановления доступ к ней должен быть только у доверенных лиц. Проверьте свободное место и права доступа. После восстановления сверьте журнал, количество файлов, ошибки и пропуски. Сравните известные контрольные суммы и откройте несколько документов только для чтения. Не запускайте восстановленные программы и сценарии.</value>
+  </data>
+  <data name="RecoveryGuideRetry" xml:space="preserve">
+    <value>При ошибках или неожиданных пропусках сохраните исходную копию без изменений и повторите восстановление в новой пустой папке. Не используйте неполный результат в работе.</value>
+  </data>
+  <data name="RecoveryGuideImport" xml:space="preserve">
+    <value>Ручное восстановление баз данных на изолированном стенде</value>
+  </data>
+  <data name="RecoveryGuideIsolation" xml:space="preserve">
+    <value>Подготовьте отдельный тестовый экземпляр с совместимыми утилитами без доступа к рабочим системам. Перед импортом проверьте сценарии и имена целевых баз. Копия может содержать исполняемый код.</value>
+  </data>
+  <data name="RecoveryGuideRoleWarning" xml:space="preserve">
+    <value>Выгрузка ролей может содержать хеши паролей и расширенные права. Сначала проверьте права. Создайте только нужные роли и сохраните доступ администратора стенда.</value>
+  </data>
+  <data name="RecoveryGuidePostgres" xml:space="preserve">
+    <value>PostgreSQL · Подготовьте нужных владельцев и роли. Создайте пустую базу через createdb и загрузите SQL-файл через psql с включённым ON_ERROR_STOP.</value>
+  </data>
+  <data name="RecoveryGuideMysql" xml:space="preserve">
+    <value>MySQL / MariaDB · Проверьте, какую базу выбирает SQL-сценарий. Создайте пустую базу, сверьте кодировку и загрузите файл через mysql или mariadb.</value>
+  </data>
+  <data name="RecoveryGuideUnknownDb" xml:space="preserve">
+    <value>Неизвестный формат базы. До работы с файлом определите СУБД и подходящие утилиты восстановления.</value>
+  </data>
+  <data name="RecoveryGuideValidate" xml:space="preserve">
+    <value>Изучите журнал импорта и выполните проверку целостности средствами СУБД. Сверьте схемы, количество строк, последние записи и права доступа. Проверьте приложение на восстановленных данных в режиме чтения. До переключения убедитесь, что файлы и базы согласованы.</value>
+  </data>
 </root>

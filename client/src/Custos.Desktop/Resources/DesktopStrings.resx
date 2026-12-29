@@ -2007,4 +2007,70 @@ Off: the contents of /srv/data go straight into &lt;backup&gt;/…</value>
   <data name="TemplateChangeDeadline" xml:space="preserve">
     <value>This plan is valid for 10 minutes. The service will check the selection again before saving. Existing backups will stay intact.</value>
   </data>
+  <data name="RecoveryReceipt" xml:space="preserve">
+    <value>CUSTOS recovery receipt</value>
+  </data>
+  <data name="RecoveryHelp" xml:space="preserve">
+    <value>Use a receipt from a trusted administrator. Save it on a separate device before you need to restore. A receipt kept with the backup can be replaced along with it.</value>
+  </data>
+  <data name="RecoveryExport" xml:space="preserve">
+    <value>Export receipt for this restore point…</value>
+  </data>
+  <data name="RecoveryExported" xml:space="preserve">
+    <value>Receipt saved. Keep it separate from the backup and protect it from changes.</value>
+  </data>
+  <data name="RecoveryOpen" xml:space="preserve">
+    <value>Open a trusted receipt…</value>
+  </data>
+  <data name="RecoveryLoaded" xml:space="preserve">
+    <value>Receipt for {0} · sets in chain {1} · last manifest SHA-256 {2}</value>
+  </data>
+  <data name="RecoveryReopen" xml:space="preserve">
+    <value>Select the restore point and open its receipt again. Protected restore stays locked until you review the instructions.</value>
+  </data>
+  <data name="RecoveryRemove" xml:space="preserve">
+    <value>Remove receipt and return to ordinary restore</value>
+  </data>
+  <data name="RecoveryPlan" xml:space="preserve">
+    <value>Recovery instructions</value>
+  </data>
+  <data name="RecoveryPreview" xml:space="preserve">
+    <value>Preview instructions without writing files</value>
+  </data>
+  <data name="RecoveryLimits" xml:space="preserve">
+    <value>Choose an existing empty local folder without links. On Linux it must be owned by root with mode 0700 and all parent directories protected from writes by other users. CUSTOS checks file contents during restore. A failure may leave partial results. Review the log before using the files.</value>
+  </data>
+  <data name="RecoverySave" xml:space="preserve">
+    <value>Save instructions as text…</value>
+  </data>
+  <data name="RecoverySaved" xml:space="preserve">
+    <value>Instructions saved. Keep local paths and database names private.</value>
+  </data>
+  <data name="RecoveryKeepEmpty" xml:space="preserve">
+    <value>Save the file elsewhere to keep the restore folder empty.</value>
+  </data>
+  <data name="RecoveryConsent" xml:space="preserve">
+    <value>I trust the source of this separate receipt and have reviewed the instructions and warnings.</value>
+  </data>
+  <data name="RecoveryStart" xml:space="preserve">
+    <value>Restore with receipt</value>
+  </data>
+  <data name="RecoveryAccess" xml:space="preserve">
+    <value>Reconnect as a local administrator and reopen Restore. If you already requested a restore, check its status before trying again.</value>
+  </data>
+  <data name="RecoveryFileError" xml:space="preserve">
+    <value>Choose a new local file in an accessible folder without links. Use .custos-receipt for receipts and .txt for instructions. Existing files are kept.</value>
+  </data>
+  <data name="RecoveryInvalidPlan" xml:space="preserve">
+    <value>The service returned invalid or oversized instructions. Do not start recovery. Request a new preview.</value>
+  </data>
+  <data name="RecoveryTooLarge" xml:space="preserve">
+    <value>The selection and receipt exceed the service request size limit. Check the paths and the receipt.</value>
+  </data>
+  <data name="RecoveryFailed" xml:space="preserve">
+    <value>The operation failed. Check the restore point and local file permissions.</value>
+  </data>
+  <data name="RecoveryUnknownStart" xml:space="preserve">
+    <value>The service did not confirm the start. Check the restore status and destination folder before retrying.</value>
+  </data>
 </root>

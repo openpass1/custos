@@ -100,6 +100,10 @@ public sealed class BackupResult
     /// <summary>SHA-256 of the original application manifest for each successfully verified and published destination.</summary>
     public Dictionary<string, string> ApplicationManifests { get; } = new(StringComparer.Ordinal);
 
+    /// <summary>Local evidence of the original manifests of individually published ordinary sets.</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public List<RecoveryReceipt> RecoveryReceipts { get; } = [];
+
     /// <summary>The dumped databases (section 6.2, A.5).</summary>
     public List<DatabaseResult> Databases { get; } = [];
 

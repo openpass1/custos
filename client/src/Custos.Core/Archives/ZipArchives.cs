@@ -146,6 +146,7 @@ public sealed class ZipReader : IArchiveReader
                 {
                     Index = i,
                     Path = ArchivePaths.ToWindows(entry.Name).TrimEnd('\\'),
+                    HadLeadingSeparator = entry.Name.Length != 0 && entry.Name[0] is '/' or '\\',
                     IsFolder = entry.IsDirectory,
                     Size = entry.Size,
                     ModifiedUtc = ModifiedUtc(entry),

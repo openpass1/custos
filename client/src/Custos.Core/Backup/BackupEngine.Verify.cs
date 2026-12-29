@@ -509,13 +509,16 @@ public sealed partial class BackupEngine
     };
 }
 
-/// <summary>A stream that only computes the SHA-256 of what is written into it.</summary>
+/// <summary>A stream that computes the SHA-256 of what is written into it.</summary>
 public sealed class HashingStream : Stream
 {
     private readonly IncrementalHash _hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
     private long _length;
 
     internal DumpTail? Tail { get; init; }
+
+    /// <summary>Optional output, owned and committed by the caller.</summary>
+    internal Stream? ForwardTo { get; init; }
     private byte[]? _sqliteHeader;
     internal long? SqliteLength { get; init; }
     internal bool SqliteValid => SqliteLength is null || SqliteLength == _length
@@ -551,11 +554,10 @@ public sealed class HashingStream : Stream
         }
         _hash.AppendData(buffer);
         _length += buffer.Length;
+        ForwardTo?.Write(buffer);
     }
 
-    public override void Flush()
-    {
-    }
+    public override void Flush() => ForwardTo?.Flush();
 
     public override int Read(byte[] buffer, int offset, int count) => throw new NotSupportedException();
 

@@ -2007,4 +2007,70 @@
   <data name="TemplateChangeDeadline" xml:space="preserve">
     <value>План действует 10 минут. Перед сохранением служба ещё раз проверит состав. Существующие резервные копии останутся без изменений.</value>
   </data>
+  <data name="RecoveryReceipt" xml:space="preserve">
+    <value>Квитанция восстановления CUSTOS</value>
+  </data>
+  <data name="RecoveryHelp" xml:space="preserve">
+    <value>Используйте квитанцию от доверенного администратора. Заранее сохраните её на отдельном носителе. Квитанцию рядом с копией можно подменить вместе с ней.</value>
+  </data>
+  <data name="RecoveryExport" xml:space="preserve">
+    <value>Сохранить квитанцию выбранной точки…</value>
+  </data>
+  <data name="RecoveryExported" xml:space="preserve">
+    <value>Квитанция сохранена. Храните её отдельно от копии и защитите от изменений.</value>
+  </data>
+  <data name="RecoveryOpen" xml:space="preserve">
+    <value>Открыть доверенную квитанцию…</value>
+  </data>
+  <data name="RecoveryLoaded" xml:space="preserve">
+    <value>Квитанция для {0} · наборов в цепочке {1} · SHA-256 последнего манифеста {2}</value>
+  </data>
+  <data name="RecoveryReopen" xml:space="preserve">
+    <value>Выберите точку и заново откройте её квитанцию. Восстановление по квитанции станет доступно после просмотра инструкции.</value>
+  </data>
+  <data name="RecoveryRemove" xml:space="preserve">
+    <value>Отключить квитанцию и вернуться к обычному восстановлению</value>
+  </data>
+  <data name="RecoveryPlan" xml:space="preserve">
+    <value>Инструкция по восстановлению</value>
+  </data>
+  <data name="RecoveryPreview" xml:space="preserve">
+    <value>Показать инструкцию без записи файлов</value>
+  </data>
+  <data name="RecoveryLimits" xml:space="preserve">
+    <value>Нужна существующая пустая локальная папка без ссылок. В Linux владельцем должен быть root, права 0700, а все родительские каталоги должны быть защищены от записи посторонними. CUSTOS проверит содержимое файлов при восстановлении. При сбое часть файлов может остаться в папке. Перед использованием результата проверьте журнал.</value>
+  </data>
+  <data name="RecoverySave" xml:space="preserve">
+    <value>Сохранить инструкцию в текстовый файл…</value>
+  </data>
+  <data name="RecoverySaved" xml:space="preserve">
+    <value>Инструкция сохранена. Ограничьте доступ к ней, так как в ней могут быть пути и имена баз данных.</value>
+  </data>
+  <data name="RecoveryKeepEmpty" xml:space="preserve">
+    <value>Сохраните файл в другом месте, чтобы папка восстановления оставалась пустой.</value>
+  </data>
+  <data name="RecoveryConsent" xml:space="preserve">
+    <value>Я доверяю источнику отдельно сохранённой квитанции и ознакомился с инструкцией и предупреждениями.</value>
+  </data>
+  <data name="RecoveryStart" xml:space="preserve">
+    <value>Восстановить по квитанции</value>
+  </data>
+  <data name="RecoveryAccess" xml:space="preserve">
+    <value>Подключитесь как локальный администратор и снова откройте восстановление. Если запрос уже был отправлен, проверьте состояние восстановления перед повтором.</value>
+  </data>
+  <data name="RecoveryFileError" xml:space="preserve">
+    <value>Укажите новое имя файла в доступной локальной папке без ссылок. Для квитанций используйте .custos-receipt, для инструкций .txt. Существующие файлы сохранятся без изменений.</value>
+  </data>
+  <data name="RecoveryInvalidPlan" xml:space="preserve">
+    <value>Служба вернула некорректную или слишком большую инструкцию. Прежде чем запускать восстановление, запросите инструкцию заново.</value>
+  </data>
+  <data name="RecoveryTooLarge" xml:space="preserve">
+    <value>Параметры и квитанция превышают допустимый размер запроса к службе. Проверьте пути и квитанцию.</value>
+  </data>
+  <data name="RecoveryFailed" xml:space="preserve">
+    <value>Не удалось выполнить операцию. Проверьте точку восстановления и права на локальные файлы.</value>
+  </data>
+  <data name="RecoveryUnknownStart" xml:space="preserve">
+    <value>Служба не подтвердила запуск. Проверьте состояние восстановления и целевую папку перед повтором.</value>
+  </data>
 </root>

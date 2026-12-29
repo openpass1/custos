@@ -682,3 +682,27 @@ TemplateChangeDisables	This task is enabled now. Saving the reviewed plan will d
 TemplateRollbackConsent	I approve another check and a return to the rules of revision {0}, with the local choices shown here. The task will be disabled.	Разрешаю повторную проверку и возврат к правилам редакции {0} с показанными местными настройками. Задание будет выключено.
 TemplateRollbackApply	Revert rules and disable task	Вернуть правила и выключить задание
 TemplateChangeDeadline	This plan is valid for 10 minutes. The service will check the selection again before saving. Existing backups will stay intact.	План действует 10 минут. Перед сохранением служба ещё раз проверит состав. Существующие резервные копии останутся без изменений.
+
+# Recovery receipts and instructions
+RecoveryReceipt	CUSTOS recovery receipt	Квитанция восстановления CUSTOS
+RecoveryHelp	Use a receipt from a trusted administrator. Save it on a separate device before you need to restore. A receipt kept with the backup can be replaced along with it.	Используйте квитанцию от доверенного администратора. Заранее сохраните её на отдельном носителе. Квитанцию рядом с копией можно подменить вместе с ней.
+RecoveryExport	Export receipt for this restore point…	Сохранить квитанцию выбранной точки…
+RecoveryExported	Receipt saved. Keep it separate from the backup and protect it from changes.	Квитанция сохранена. Храните её отдельно от копии и защитите от изменений.
+RecoveryOpen	Open a trusted receipt…	Открыть доверенную квитанцию…
+RecoveryLoaded	Receipt for {0} · sets in chain {1} · last manifest SHA-256 {2}	Квитанция для {0} · наборов в цепочке {1} · SHA-256 последнего манифеста {2}
+RecoveryReopen	Select the restore point and open its receipt again. Protected restore stays locked until you review the instructions.	Выберите точку и заново откройте её квитанцию. Восстановление по квитанции станет доступно после просмотра инструкции.
+RecoveryRemove	Remove receipt and return to ordinary restore	Отключить квитанцию и вернуться к обычному восстановлению
+RecoveryPlan	Recovery instructions	Инструкция по восстановлению
+RecoveryPreview	Preview instructions without writing files	Показать инструкцию без записи файлов
+RecoveryLimits	Choose an existing empty local folder without links. On Linux it must be owned by root with mode 0700 and all parent directories protected from writes by other users. CUSTOS checks file contents during restore. A failure may leave partial results. Review the log before using the files.	Нужна существующая пустая локальная папка без ссылок. В Linux владельцем должен быть root, права 0700, а все родительские каталоги должны быть защищены от записи посторонними. CUSTOS проверит содержимое файлов при восстановлении. При сбое часть файлов может остаться в папке. Перед использованием результата проверьте журнал.
+RecoverySave	Save instructions as text…	Сохранить инструкцию в текстовый файл…
+RecoverySaved	Instructions saved. Keep local paths and database names private.	Инструкция сохранена. Ограничьте доступ к ней, так как в ней могут быть пути и имена баз данных.
+RecoveryKeepEmpty	Save the file elsewhere to keep the restore folder empty.	Сохраните файл в другом месте, чтобы папка восстановления оставалась пустой.
+RecoveryConsent	I trust the source of this separate receipt and have reviewed the instructions and warnings.	Я доверяю источнику отдельно сохранённой квитанции и ознакомился с инструкцией и предупреждениями.
+RecoveryStart	Restore with receipt	Восстановить по квитанции
+RecoveryAccess	Reconnect as a local administrator and reopen Restore. If you already requested a restore, check its status before trying again.	Подключитесь как локальный администратор и снова откройте восстановление. Если запрос уже был отправлен, проверьте состояние восстановления перед повтором.
+RecoveryFileError	Choose a new local file in an accessible folder without links. Use .custos-receipt for receipts and .txt for instructions. Existing files are kept.	Укажите новое имя файла в доступной локальной папке без ссылок. Для квитанций используйте .custos-receipt, для инструкций .txt. Существующие файлы сохранятся без изменений.
+RecoveryInvalidPlan	The service returned invalid or oversized instructions. Do not start recovery. Request a new preview.	Служба вернула некорректную или слишком большую инструкцию. Прежде чем запускать восстановление, запросите инструкцию заново.
+RecoveryTooLarge	The selection and receipt exceed the service request size limit. Check the paths and the receipt.	Параметры и квитанция превышают допустимый размер запроса к службе. Проверьте пути и квитанцию.
+RecoveryFailed	The operation failed. Check the restore point and local file permissions.	Не удалось выполнить операцию. Проверьте точку восстановления и права на локальные файлы.
+RecoveryUnknownStart	The service did not confirm the start. Check the restore status and destination folder before retrying.	Служба не подтвердила запуск. Проверьте состояние восстановления и целевую папку перед повтором.

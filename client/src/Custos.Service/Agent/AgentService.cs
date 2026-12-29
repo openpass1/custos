@@ -1555,21 +1555,26 @@ internal sealed partial class AgentService(ServiceInfo info, AgentEvents events,
         record.Verify = result.Verify.ToRecord();
         bool historySaved = TryDatabase(db =>
         {
-            db.SaveRun(record, protectedApplicationReceipts, task);
+            db.SaveRun(record, protectedApplicationReceipts, task, result.RecoveryReceipts);
             return true;
         });
-#if CUSTOS_LINUX
-        if (!historySaved && protectedApplicationReceipts is not null)
+        if (!historySaved && (protectedApplicationReceipts is not null || result.RecoveryReceipts.Count != 0))
         {
             // The sets are still usable, but a later restore cannot rely on the history receipt.
-            log.Write(RunLogLevel.Warning, LinuxStrings.AppReceiptMissing);
+            string warning = Messages.RecoveryReceiptMissing;
+#if CUSTOS_LINUX
+            if (protectedApplicationReceipts is not null)
+            {
+                warning = LinuxStrings.AppReceiptMissing;
+            }
+#endif
+            log.Write(RunLogLevel.Warning, warning);
             record.Warnings = ++result.Warnings;
             if (result.Status == RunStatuses.Success)
             {
                 record.Status = result.Status = RunStatuses.Warning;
             }
         }
-#endif
 
         log.Write(result.Status switch
         {
