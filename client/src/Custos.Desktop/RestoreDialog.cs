@@ -180,9 +180,10 @@ internal sealed class RestoreDialog : FormDialog
             2 => RestoreExisting.OverwriteOlder,
             _ => RestoreExisting.Skip,
         };
+        bool expectedIncomplete = set.IsIncomplete;
         string question = Strings.RestoreQuestion(set, target, existing);
-        if (!await Dialogs.Ask(this, question, Strings.RestoreStart, defaultNo: set.IsIncomplete)
-            || Chosen() != set || _running || _searching)
+        if (!await Dialogs.Ask(this, question, Strings.RestoreStart, defaultNo: expectedIncomplete)
+            || Chosen() != set || set.IsIncomplete != expectedIncomplete || _running || _searching)
         {
             return false;
         }
@@ -197,6 +198,7 @@ internal sealed class RestoreDialog : FormDialog
             Password = source.Password,
             Location = set.Location,
             SetRunId = set.Header.RunId,
+            ExpectedIncomplete = expectedIncomplete,
             Where = set.Where,
             DestinationId = set.DestinationId,
             TargetFolder = target,

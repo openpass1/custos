@@ -276,6 +276,7 @@ internal sealed class RestoreWindow : Window
         return Source(new RestoreStartRequest
         {
             Location = set.Location, Where = set.Where, SetRunId = set.Header.RunId, DestinationId = set.DestinationId,
+            ExpectedIncomplete = set.IsIncomplete,
             TargetFolder = target, DumpsFolder = dumps, Existing = Enum.Parse<RestoreExisting>(Ui.Read(_existing)),
         });
     }
@@ -295,8 +296,8 @@ internal sealed class RestoreWindow : Window
                 : MacStrings.RestoreSkipDumps);
         }
 
-        if (!await Dialogs.Ask(this, question, Strings.RestoreStart, defaultNo: set.IsIncomplete) || _sets.SelectedItem != set
-            || BuildStartRequest() is not { } current || current.TargetFolder != request.TargetFolder
+        if (!await Dialogs.Ask(this, question, Strings.RestoreStart, defaultNo: request.ExpectedIncomplete == true) || _sets.SelectedItem != set
+            || BuildStartRequest() is not { } current || current.ExpectedIncomplete != request.ExpectedIncomplete || current.TargetFolder != request.TargetFolder
             || current.DumpsFolder != request.DumpsFolder || current.Existing != request.Existing)
         {
             return;

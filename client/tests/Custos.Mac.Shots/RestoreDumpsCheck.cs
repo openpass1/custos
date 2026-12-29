@@ -36,7 +36,7 @@ internal static partial class Program
         original.IsChecked = true;
         Pump();
         if (!dumps.IsEffectivelyVisible || !dumps.IsEffectivelyEnabled || !note.IsEffectivelyVisible
-            || restore.BuildStartRequest() is not { TargetFolder: null, DumpsFolder: null })
+            || restore.BuildStartRequest() is not { TargetFolder: null, DumpsFolder: null, ExpectedIncomplete: false })
         {
             Failures.Add("restore: SQLite needs an optional separate dump folder in original-place mode");
         }
@@ -117,9 +117,10 @@ internal static partial class Program
         });
         sets.SelectedIndex = 0;
         Pump();
-        if (!sets.GetVisualDescendants().OfType<TextBlock>().Any(row => row.Text?.StartsWith(Core.Messages.RestoreSetIncompleteLabel, StringComparison.Ordinal) == true))
+        if (restore.BuildStartRequest() is not { ExpectedIncomplete: true }
+            || !sets.GetVisualDescendants().OfType<TextBlock>().Any(row => row.Text?.StartsWith(Core.Messages.RestoreSetIncompleteLabel, StringComparison.Ordinal) == true))
         {
-            Failures.Add("restore: missing label for a failed backup without any database entries");
+            Failures.Add("restore: the label and the start request must identify the failed backup even without database entries");
         }
         CheckQuestion(Core.Messages.RestoreSetIncomplete, incomplete: true);
         restore.ShowStatus(new() { Result = new() { Status = RunStatuses.Warning, SourceIncomplete = true, FilesRestored = 1, Warnings = 1 } });
