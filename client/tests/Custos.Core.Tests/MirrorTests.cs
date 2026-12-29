@@ -335,6 +335,19 @@ public sealed class MirrorTests : IDisposable
     }
 
     [Fact]
+    public void A_new_mirror_below_a_link_cannot_write_into_its_source()
+    {
+        Assert.SkipWhen(OperatingSystem.IsWindows(), "Creating a directory symlink needs special privileges on Windows.");
+        string alias = _temp.Combine("alias");
+        Directory.CreateSymbolicLink(alias, _source);
+        var task = NewTask(MirrorModes.Safe, Path.Combine(alias, "new", "nested"));
+
+        Assert.Equal(RunStatuses.Error, Run(task, Start).Status);
+        Assert.False(Directory.Exists(_temp.Combine("Data", "new")));
+        Assert.Equal("alpha", File.ReadAllText(_temp.Combine("Data", "a.txt")));
+    }
+
+    [Fact]
     public void Retention_never_touches_a_mirror_and_the_mirror_can_be_restored()
     {
         var task = NewTask(MirrorModes.Exact, _mirror);

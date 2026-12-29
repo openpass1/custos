@@ -71,11 +71,11 @@ public sealed partial class BackupEngine
     private static void CheckMirrorRoot(IBackupPlatform platform, TaskDefinition task, string root)
     {
         string mirror = NormalizeLocalPath(root);
-        string? resolved = IsNetworkPath(root) ? null : ResolveMirrorRoot(platform, mirror);
+        string? resolved = IsNetworkPath(root) ? null : ResolveMirrorPath(platform, mirror);
         foreach (var source in task.Sources.Where(s => Path.IsPathFullyQualified(s.Path)))
         {
             if (Overlap(mirror, NormalizeLocalPath(source.Path))
-                || (resolved is not null && !IsNetworkPath(source.Path) && Overlap(resolved, CanonicalLocalPath(platform, source.Path))))
+                || (resolved is not null && !IsNetworkPath(source.Path) && Overlap(resolved, ResolveMirrorPath(platform, source.Path))))
             {
                 throw new BackupException(Messages.Format(Messages.MirrorOverlapsSource, root, source.Path));
             }
@@ -84,16 +84,37 @@ public sealed partial class BackupEngine
         static bool Overlap(string left, string right) => IsSameOrBelow(left, right) || IsSameOrBelow(right, left);
     }
 
-    // On Linux realpath needs an existing path. A new mirror may be below a symlink into the source.
-    private static string ResolveMirrorRoot(IBackupPlatform platform, string mirror)
+    // A new mirror may be below a symlink into the source. Resolve the existing part of either path
+    // before comparing them. UNC access belongs to the credentialed session and is compared lexically.
+    private static string ResolveMirrorPath(IBackupPlatform platform, string path)
     {
-        string parent = mirror;
-        while (CustosEdition.IsLinux && !Directory.Exists(parent) && Path.GetDirectoryName(parent) is { Length: > 0 } next)
+        path = CanonicalLocalPath(platform, path);
+        if (OperatingSystem.IsWindows())
+        {
+            string root = Path.GetPathRoot(path)!;
+            string current = root;
+            foreach (string part in path[root.Length..].Split(Path.DirectorySeparatorChar, StringSplitOptions.RemoveEmptyEntries))
+            {
+                current = Path.Combine(current, part);
+                if (!IsNetworkPath(current) && (Directory.Exists(current) || File.Exists(current))
+                    && (File.GetAttributes(current) & FileAttributes.ReparsePoint) != 0)
+                {
+                    FileSystemInfo? target = Directory.Exists(current)
+                        ? Directory.ResolveLinkTarget(current, returnFinalTarget: true)
+                        : File.ResolveLinkTarget(current, returnFinalTarget: true);
+                    current = target?.FullName ?? current;
+                }
+            }
+            return NormalizeLocalPath(current);
+        }
+
+        string parent = path;
+        while (!Directory.Exists(parent) && !File.Exists(parent) && Path.GetDirectoryName(parent) is { Length: > 0 } next)
         {
             parent = next;
         }
-        string resolved = CanonicalLocalPath(platform, parent);
-        return parent == mirror ? resolved : NormalizeLocalPath(Path.Combine(resolved, Path.GetRelativePath(parent, mirror)));
+        string resolved = UnixFileVolume.RealPath(parent);
+        return parent == path ? resolved : NormalizeLocalPath(Path.Combine(resolved, Path.GetRelativePath(parent, path)));
     }
 
     private static bool IsSameOrBelow(string path, string folder) =>
