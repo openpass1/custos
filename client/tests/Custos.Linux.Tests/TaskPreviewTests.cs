@@ -153,11 +153,37 @@ public sealed class TaskPreviewTests(ServiceFixture service)
         Assert.Equal(41L, query.ExecuteScalar());
     }
 
-    [Fact]
-    public async Task The_agent_rejects_an_overlapping_mirror_before_creating_a_probe_folder()
+    [Theory]
+    [InlineData(ArchiveFormats.Zip)]
+    [InlineData(ArchiveFormats.SevenZip)]
+    public async Task A_preview_rejects_two_flattened_files_with_the_same_archive_name(string format)
+    {
+        string first = TestPlace.NewFolder("scope-first");
+        string second = TestPlace.NewFolder("scope-second");
+        string destination = TestPlace.NewFolder("scope-archive");
+        File.WriteAllText(Path.Combine(first, "report.txt"), "January");
+        File.WriteAllText(Path.Combine(second, "report.txt"), "February");
+        var task = ServiceTests.NewTask("Overlapping archive", [first, second], destination);
+        task.Archive.Format = format;
+        task.Layout.KeepTopDir = false;
+        task = await service.SaveAsync(task);
+
+        Assert.Equal(2, await Commands.RunAsync(["test", "--preview", task.Id]));
+        var check = (await service.SnapshotAsync()).States.Single(s => s.TaskId == task.Id).SourceVolume!.PathCheck!;
+        Assert.True(check.UnresolvedIssues > 0);
+        Assert.Contains(Messages.Format(Messages.PathCheckClash, Path.Combine(first, "report.txt")),
+            (await ReadAsync(task, check.Preview!)).Text, StringComparison.Ordinal);
+        Assert.Empty(Directory.GetFileSystemEntries(destination));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task The_agent_rejects_an_overlapping_mirror_before_creating_a_probe_folder(bool throughLink)
     {
         string source = TestPlace.NewFolder("scope-mirror");
-        string nested = Path.Combine(source, "unsafe");
+        string root = throughLink ? Directory.CreateSymbolicLink(Path.Combine(TestPlace.NewFolder("scope-link"), "alias"), source).FullName : source;
+        string nested = Path.Combine(root, "unsafe");
         var task = ServiceTests.NewTask("Overlapping mirror", source, nested);
         task.BackupType = BackupTypes.Mirror;
         task.MirrorMode = MirrorModes.Safe;

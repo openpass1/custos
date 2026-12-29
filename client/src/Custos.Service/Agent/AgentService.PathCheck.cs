@@ -261,6 +261,7 @@ internal sealed partial class AgentService
         private const int JournalExamples = 12;
         private readonly TaskDefinition _task;
         private readonly List<TargetCheck> _targets = [];
+        private readonly TargetCheck? _archive;
         private readonly List<(string Level, string Text)> _examples = [];
         private readonly PathCheckInfo _result = new();
         private readonly string _finalPath;
@@ -272,6 +273,15 @@ internal sealed partial class AgentService
         public TaskPathCheck(TaskDefinition task, bool includePreview)
         {
             _task = task;
+            // All destinations receive the same members. Index the logical names just once, including
+            // when only a remote store (without a local path profile) was selected.
+            if (task.Archive.Format != ArchiveFormats.None && task.Sources.Count > 1)
+            {
+                _archive = new TargetCheck(task.Name, string.Empty, new FilePathLimits())
+                {
+                    Names = new PathCollisionIndex(PathNames.Comparer),
+                };
+            }
             _selection = includePreview ? new StringBuilder() : null;
             // Do not use any caller-supplied path segments. Retain at most the latest complete report per task.
             _finalPath = ReportFile(task.Id);
@@ -380,10 +390,22 @@ internal sealed partial class AgentService
 
         public void Check(string original, string logical, bool directory)
         {
-            if (FilePathMap.IsUnix && _task.Archive.Format != ArchiveFormats.None)
+            if (_task.Archive.Format != ArchiveFormats.None)
             {
-                // Archive members use the portable ZIP/7z format regardless of the destination filesystem.
-                if (!FilePathMap.PortableMember(logical))
+                string? problem = null;
+                if (FilePathMap.IsUnix && !FilePathMap.PortableMember(logical))
+                {
+                    problem = Messages.Format(Messages.CopyPathArchiveCannotRepresent, logical);
+                }
+                else if (FilePathMap.IsReservedArchivePath(logical))
+                {
+                    problem = Messages.Format(Messages.CopyPathCollision, logical);
+                }
+                else if (_archive is not null && CheckSpelling(_archive, logical, original, directory) is { } clash)
+                {
+                    problem = Messages.Format(Messages.PathCheckClash, clash.Existing.Original);
+                }
+                if (problem is not null)
                 {
                     ++_result.Issues;
                     ++_result.UnresolvedIssues;
@@ -392,7 +414,9 @@ internal sealed partial class AgentService
                         ++target.Issues;
                     }
 
-                    Detail($"{original} · {Messages.Format(Messages.CopyPathArchiveCannotRepresent, logical)}");
+                    string line = ReportLine($"{original} · {problem}");
+                    PreviewLine(line);
+                    Detail(line);
                 }
 
                 return;
@@ -634,6 +658,7 @@ internal sealed partial class AgentService
 
         public void Dispose()
         {
+            _archive?.Names?.Dispose();
             foreach (var target in _targets)
             {
                 target.Names?.Dispose();

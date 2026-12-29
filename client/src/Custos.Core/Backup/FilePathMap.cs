@@ -10,6 +10,14 @@ public sealed class FilePathMap
 {
     public static bool IsUnix => CustosEdition.IsLinux || CustosEdition.IsMac;
 
+    /// <summary>SetCatalog looks up the archive manifest without regard to case on every platform.</summary>
+    public static bool IsReservedArchivePath(string member)
+    {
+        ArgumentNullException.ThrowIfNull(member);
+        return member.StartsWith(SetManifest.FileName, StringComparison.OrdinalIgnoreCase)
+            && (member.Length == SetManifest.FileName.Length || member[SetManifest.FileName.Length] == Path.DirectorySeparatorChar);
+    }
+
     /// <summary>Archive members are interpreted using both POSIX and Windows separators by ZIP/7z and restore.</summary>
     public static bool PortableMember(string relativePath)
     {

@@ -227,7 +227,6 @@ public sealed partial class BackupEngine
         }
 
         var entries = new Dictionary<string, bool>(PathNames.Comparer);
-        string manifestRoot = SetManifest.FileName + Path.DirectorySeparatorChar;
         foreach (var (member, folder) in LogicalEntries(run))
         {
             run.Cancellation.ThrowIfCancellationRequested();
@@ -237,9 +236,7 @@ public sealed partial class BackupEngine
                 {
                     throw new BackupException(Messages.Format(Messages.CopyPathArchiveCannotRepresent, member));
                 }
-                // SetCatalog finds the manifest without regard to case on every platform.
-                if (member.Equals(SetManifest.FileName, StringComparison.OrdinalIgnoreCase)
-                    || member.StartsWith(manifestRoot, StringComparison.OrdinalIgnoreCase))
+                if (FilePathMap.IsReservedArchivePath(member))
                 {
                     throw new BackupException(Messages.Format(Messages.CopyPathCollision, member));
                 }
