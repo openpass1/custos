@@ -208,15 +208,20 @@ public sealed class MixedCaptureTests
     }
 
     [Theory]
-    [InlineData(ArchiveFormats.None)]
-    [InlineData(ArchiveFormats.Zip)]
-    [InlineData(ArchiveFormats.SevenZip)]
-    public void File_only_overlaps_cannot_mix_inheritance_and_copy(string format)
+    [InlineData(ArchiveFormats.None, false)]
+    [InlineData(ArchiveFormats.None, true)]
+    [InlineData(ArchiveFormats.Zip, false)]
+    [InlineData(ArchiveFormats.SevenZip, false)]
+    public void File_only_overlaps_cannot_mix_inheritance_and_copy(string format, bool trailingSeparators)
     {
         SevenZipCheck.SkipUnlessAvailable(format);
         using var lab = new OverlapLab(format);
         lab.Task.DbServers.Clear();
         lab.Task.Sources.Add(lab.Standalone);
+        if (trailingSeparators)
+        {
+            lab.Task.Sources[0].Path += new string(Path.DirectorySeparatorChar, 3);
+        }
         var (first, firstId) = lab.Run(0);
         Assert.Equal(RunStatuses.Success, first.Status);
         lab.Platform.OnSecondOpen = () => lab.WriteFile("bravo");

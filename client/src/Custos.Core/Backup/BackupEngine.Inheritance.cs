@@ -20,7 +20,9 @@ public sealed partial class BackupEngine
 
         var sources = run.Sources.Where(s => s.Scan is { Found: true }).ToList();
         var mappings = sources.Select(s => (s.Source.Path, s.Target)).ToHashSet();
-        var roots = sources.Select(s => Path.TrimEndingDirectorySeparator(s.Source.Path)).ToHashSet(PathNames.Comparer);
+        // The scanner strips all trailing separators. Normalize before walking parent
+        // directories so that, for example, Docs/// also covers Docs/record.txt.
+        var roots = sources.Select(s => NormalizeLocalPath(s.Source.Path)).ToHashSet(PathNames.Comparer);
         overlap = roots.Count != sources.Count || roots.Any(HasAncestor);
         string? parentId = run.BackupType == BackupTypes.Incremental ? run.State.LastRunId : run.State.FullRunId;
         HashSet<string>? refresh = null;
