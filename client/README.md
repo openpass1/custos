@@ -919,6 +919,22 @@ share the same server configuration. Check other tasks using it before reinstall
 - If the server sends data faster than the archive can compress it (more than 256 MB waiting in memory), the run stops:
   set a speed limit in the server window or lower the compression level.
 
+## How CUSTOS detects changes
+
+A file on disk or on a network share can change without changing its size or timestamp. When
+selecting files for an incremental or differential backup, CUSTOS reads matching files and compares
+their SHA-256 digests with the saved values. All destinations share this comparison. Changed files
+are read again for copying. Allow time for these reads even when few files change. Older index
+entries without a digest require another copy after an upgrade. Separate differential sets can
+include those files until the next full backup. SSH tasks using Bash have their own selection rules.
+
+With files and databases in separate sets or archives, CUSTOS reads the files again and checks the
+source tree before publication. For 7z, the archiver controls the read order, so the agent makes an extra
+pass after packing. If it detects a concurrent change, pause application writes and retry.
+A consistent application backup requires a common recovery point for files and databases.
+If a backup is marked incomplete, recover any available files and check which database exports and
+documents are present.
+
 ## Backups on servers: SFTP, FTP, WebDAV, S3
 
 A task's destination can be a server: «SFTP server», «FTP server», «FTP server with TLS (FTPS)», «WebDAV» (Nextcloud
@@ -937,9 +953,9 @@ works on a server: archives and backups without compression, mirror, retention, 
 - **7z** is written only where the program can go back to the start of the file: a folder, a network folder, a USB
   disk, SFTP. For FTP, WebDAV and S3 choose ZIP or a backup without compression.
 - **Speed limit** is set on the destination in KB/s (network folders and servers); 0 means no limit.
-- **A mirror on a server** compares files by size and by the time from its own list of the last run: most servers do
-  not keep a file's time as it was sent. A file that someone replaced on the server itself with another one of the same
-  size goes unnoticed by the mirror.
+- **Mirrors and shared folders.** CUSTOS can reuse the saved destination digest when timestamps and
+  recorded history are reliable. Otherwise it may need to read the destination over the network.
+  Enable storage verification to detect external replacements that preserve size and timestamp.
 - NTFS permissions and modification times are not kept on servers; on restore the time is taken from the set's list.
 
 ### S3: rights of the key and protection from deletion (Object Lock)
