@@ -279,7 +279,18 @@ public sealed class PathCheckInfo
     public bool CheckFailed { get; set; }
     public List<string> Destinations { get; set; } = [];
     public string? ReportPath { get; set; }
+
+    /// <summary>Only counts and the identifier of a completed local test. No sample file names.</summary>
+    public TaskPreviewSummary? Preview { get; set; }
 }
+
+public sealed record TaskPreviewSummary(string Id, long SelectedFiles, long ExcludedEntries, int SelectedDatabases,
+    int MissingDatabases, bool SharedVolume);
+
+public sealed record TaskPreviewRequest(string TaskId, int Revision, string PreviewId);
+
+/// <summary>Local administrator only. Contains escaped examples, never forwarded to Monitor or the journal.</summary>
+public sealed record TaskPreviewResult(string Text);
 
 /// <summary>A run waiting in the queue.</summary>
 public sealed class QueuedRun

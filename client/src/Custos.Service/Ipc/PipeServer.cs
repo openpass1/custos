@@ -73,6 +73,7 @@ internal sealed class PipeServer(ServiceInfo info, AgentService agent, AgentEven
 
         // The passwords stored here leave the service only this way, encrypted with a password of the person's choice.
         PipeProtocol.Methods.TasksExport,
+        PipeProtocol.Methods.TaskPreview,
 
         // A new version of the program runs as SYSTEM.
         PipeProtocol.Methods.ProgramCheck,
@@ -416,7 +417,7 @@ internal sealed class PipeServer(ServiceInfo info, AgentService agent, AgentEven
                     : method is AnalysisRequest.Method or ApplicationRequest.Method or ApplicationWizardRequest.Method or ApplicationPresetRequest.Method
                         or ProfileRequest.Method or AgentService.ServiceSettingsMethod ? Messages.NotAllowed
 #endif
-                    : method == PipeProtocol.Methods.HelperWorkspace ? Messages.NotAllowed
+                    : method is PipeProtocol.Methods.HelperWorkspace or PipeProtocol.Methods.TaskPreview ? Messages.NotAllowed
                     : AdminOnlyMethods.Contains(method) ? Messages.RestoreNotAllowed
                     : Messages.NotAllowed;
                 response = PipeMessage.Failure(requestId, PipeProtocol.Errors.Forbidden, refusal);
@@ -521,6 +522,8 @@ internal sealed class PipeServer(ServiceInfo info, AgentService agent, AgentEven
                 PipeMessage.Success(id, agent.ReadRunLog(request.GetData(json.RunLogRequest), identity.IsAdmin), json.RunLogResult),
             PipeProtocol.Methods.TaskTest =>
                 Ok(id, agent.QueueTaskTest(request.GetData(json.TaskRequest).TaskId)),
+            PipeProtocol.Methods.TaskPreview =>
+                PipeMessage.Success(id, agent.ReadTaskPreview(request.GetData(json.TaskPreviewRequest)), json.TaskPreviewResult),
             PipeProtocol.Methods.TaskRun =>
                 Ok(id, agent.RunTask(request.GetData(json.TaskRequest), user, identity.IsAdmin)),
             PipeProtocol.Methods.RunAll =>
