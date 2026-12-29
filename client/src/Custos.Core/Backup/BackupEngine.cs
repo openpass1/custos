@@ -17,7 +17,7 @@ namespace Custos.Core.Backup;
 /// retention (sections 6.1–6.8 and 7 of the client spec).
 /// </summary>
 /// <remarks>
-/// Every file is read once and written to all destinations at the same time; a destination that fails is dropped,
+/// A single copy pass feeds all destinations. A destination that fails is dropped,
 /// the others go on. A copy is never left looking finished when it is not: files are written under a temporary name
 /// and renamed when complete, a set folder or archive carries ".partial" until it is complete (in S3, where nothing
 /// can be renamed, a set is complete when its manifest, written last, is there). The database and the destinations
@@ -174,6 +174,10 @@ public sealed partial class BackupEngine
         {
             if (HasDatabases(task))
             {
+                if (task.Sources.Count != 0)
+                {
+                    _log.Write(RunLogLevel.Info, Messages.MixedCaptureScope);
+                }
                 PlanDatabases(run);
                 CheckWorkspaceDumps(run, planning: true);
             }
@@ -223,6 +227,7 @@ public sealed partial class BackupEngine
             return;
         }
 
+        PrepareMixedSources(run);
         Phase(BackupPhases.Copy);
         run.VerifyNew = run.Request.Snapshot is not null || run.Request.WorkspaceDatabaseGuard is not null
             || task.Application is not null || VerifyDue(run);
@@ -685,14 +690,71 @@ public sealed partial class BackupEngine
             run.Result.VssFailed = true;
             throw new BackupException(broken);
         }
+        CheckMixedSources(run);
+    }
+
+    private HashSet<string> ExcludedDestinations(RunContext run) =>
+        CustosEdition.IsLinux ? run.Targets.Where(target => target.Root.Length != 0 && target.Store is LocalStore)
+            .SelectMany(target => new[] { NormalizeLocalPath(target.Root), CanonicalLocalPath(target.Root) }).ToHashSet(PathNames.Comparer) : [];
+
+    private SourceScan ScanSource(RunContext run, SourceContext context, int i, FileFilter filter, HashSet<string> excluded, bool checking)
+    {
+        var source = context.Source;
+        string readRoot = context.ReadRoot;
+        string? liveRoot = excluded.Count != 0 ? CanonicalLocalPath(context.Session.LocalPath(source.Path)) : null;
+        bool application = run.Task.Application is not null;
+        if (application)
+        {
+            SetManifest.CheckLocalPath("/", readRoot);
+        }
+        return context.Session.Run(() => SourceScanner.Scan(source, i, readRoot, filter,
+            (path, reason) =>
+            {
+                if (checking)
+                {
+                    throw new BackupException(Messages.MixedSourceChanged);
+                }
+                run.Result.Warnings++;
+                run.UnreadableFolders++;
+                _log.Write(RunLogLevel.Warning, Messages.Format(Messages.SourceEntryUnreadable, path, reason));
+            },
+            run.Cancellation,
+            _platform.SkipFolder,
+            (path, reason) =>
+            {
+                string message = Messages.Format(Messages.FolderSkippedMount, path, reason);
+                if (application)
+                {
+                    throw new BackupException(message);
+                }
+                if (!checking)
+                {
+                    _log.Write(RunLogLevel.Info, message);
+                }
+            },
+            _platform.IsRegularSourceFile,
+            (path, original) =>
+            {
+                if (liveRoot is null || !excluded.Contains(Path.Combine(liveRoot, Path.GetRelativePath(readRoot, path))))
+                {
+                    return false;
+                }
+
+                if (!checking)
+                {
+                    run.Result.Warnings++;
+                    _log.Write(RunLogLevel.Warning, Messages.Format(Messages.NestedDestinationSkipped, original));
+                }
+                return true;
+            },
+            application ? (path, link) => CheckOmittedEntry(run, path, link) : null));
     }
 
     private void ScanSources(RunContext run)
     {
         Phase(BackupPhases.Scan);
         var filter = new FileFilter(run.Task.Filters);
-        var excluded = CustosEdition.IsLinux ? run.Targets.Where(target => target.Root.Length != 0 && target.Store is LocalStore)
-            .SelectMany(target => new[] { NormalizeLocalPath(target.Root), CanonicalLocalPath(target.Root) }).ToHashSet(PathNames.Comparer) : [];
+        var excluded = ExcludedDestinations(run);
         var usedTargets = new HashSet<string>(!IsArchive(run.Task) && FilePathMap.IsUnix ? PathNames.Comparer : StringComparer.OrdinalIgnoreCase);
         if (HasDatabases(run.Task))
         {
@@ -711,43 +773,7 @@ public sealed partial class BackupEngine
                 context.Session = Session(IsNetworkPath(source.Path) ? source.CredentialId : null);
                 string readRoot = context.Session.LocalPath(run.Snapshots.Map(source.Path));
                 context.ReadRoot = readRoot;
-                string? liveRoot = excluded.Count != 0 ? CanonicalLocalPath(context.Session.LocalPath(source.Path)) : null;
-                bool application = run.Task.Application is not null;
-                if (application)
-                {
-                    SetManifest.CheckLocalPath("/", readRoot);
-                }
-                context.Scan = context.Session.Run(() => SourceScanner.Scan(source, i, readRoot, filter,
-                    (path, reason) =>
-                    {
-                        run.Result.Warnings++;
-                        run.UnreadableFolders++;
-                        _log.Write(RunLogLevel.Warning, Messages.Format(Messages.SourceEntryUnreadable, path, reason));
-                    },
-                    run.Cancellation,
-                    _platform.SkipFolder,
-                    (path, reason) =>
-                    {
-                        string message = Messages.Format(Messages.FolderSkippedMount, path, reason);
-                        if (application)
-                        {
-                            throw new BackupException(message);
-                        }
-                        _log.Write(RunLogLevel.Info, message);
-                    },
-                    _platform.IsRegularSourceFile,
-                    (path, original) =>
-                    {
-                        if (liveRoot is null || !excluded.Contains(Path.Combine(liveRoot, Path.GetRelativePath(readRoot, path))))
-                        {
-                            return false;
-                        }
-
-                        run.Result.Warnings++;
-                        _log.Write(RunLogLevel.Warning, Messages.Format(Messages.NestedDestinationSkipped, original));
-                        return true;
-                    },
-                    application ? (path, link) => CheckOmittedEntry(run, path, link) : null));
+                context.Scan = ScanSource(run, context, i, filter, excluded, checking: false);
             }
             catch (Exception ex) when (ex is BackupException or IOException or UnauthorizedAccessException or ArgumentException)
             {
@@ -1975,6 +2001,9 @@ public sealed partial class BackupEngine
 
         /// <summary>Copied files: original path → SHA-256.</summary>
         public Dictionary<string, string> Copied { get; } = new(PathNames.Comparer);
+
+        // For staged mixed backups only. Never persisted as proof of application consistency.
+        public Dictionary<string, string>? MixedSourceHashes { get; set; }
 
         public int FailedFiles { get; set; }
 

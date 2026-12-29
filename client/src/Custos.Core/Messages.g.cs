@@ -17,6 +17,12 @@ static partial class Messages
     /// <summary>The run was stopped.</summary>
     public static string RunAborted => Get(nameof(RunAborted));
 
+    /// <summary>File and database checks do not prove a common point in time. Pause application writes for a consistent bac...</summary>
+    public static string MixedCaptureScope => Get(nameof(MixedCaptureScope));
+
+    /// <summary>Files changed during the database and file backup. No new set was published. Pause writes to the applicatio...</summary>
+    public static string MixedSourceChanged => Get(nameof(MixedSourceChanged));
+
     /// <summary>No file has changed since the last backup, so no new set was made.</summary>
     public static string NothingChanged => Get(nameof(NothingChanged));
 

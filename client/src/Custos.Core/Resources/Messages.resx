@@ -25,6 +25,12 @@
   <data name="RunAborted" xml:space="preserve">
     <value>The run was stopped.</value>
   </data>
+  <data name="MixedCaptureScope" xml:space="preserve">
+    <value>File and database checks do not prove a common point in time. Pause application writes for a consistent backup and verify restored records against their attachments.</value>
+  </data>
+  <data name="MixedSourceChanged" xml:space="preserve">
+    <value>Files changed during the database and file backup. No new set was published. Pause writes to the application and retry.</value>
+  </data>
   <data name="NothingChanged" xml:space="preserve">
     <value>No file has changed since the last backup, so no new set was made.</value>
   </data>

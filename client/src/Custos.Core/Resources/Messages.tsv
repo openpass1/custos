@@ -4,6 +4,8 @@ KeepAwakeReason	CUSTOS: backup task «{0}» is running	CUSTOS: выполняе�
 RunStarted	Task «{0}» started: {1} backup, {2}.	Задание «{0}» начато: {1} копия, {2}.
 RunFinished	Task «{0}» finished: {1}. Files copied: {2}, {3}, in {4}.	Задание «{0}» завершено: {1}. Скопировано файлов: {2}, {3}, за {4}.
 RunAborted	The run was stopped.	Задание прервано.
+MixedCaptureScope	File and database checks do not prove a common point in time. Pause application writes for a consistent backup and verify restored records against their attachments.	Файлы и базы проверяются отдельно. Для согласованной копии приостановите запись в приложение. После восстановления сверьте записи с вложениями.
+MixedSourceChanged	Files changed during the database and file backup. No new set was published. Pause writes to the application and retry.	Во время копирования базы и файлов изменился источник. Новый набор не опубликован. Приостановите запись в приложение и повторите копирование.
 NothingChanged	No file has changed since the last backup, so no new set was made.	С прошлой копии файлы не менялись, новый набор не создан.
 MirrorNeedsPlainFiles	A mirror keeps plain files: switch compression off for this task.	Зеркало хранит обычные файлы: выключите сжатие для этого задания.
 MirrorOverlapsSource	{0}: the mirror folder and the source {1} lie inside each other.	{0}: папка зеркала и источник {1} вложены друг в друга.

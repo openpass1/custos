@@ -25,6 +25,12 @@
   <data name="RunAborted" xml:space="preserve">
     <value>Задание прервано.</value>
   </data>
+  <data name="MixedCaptureScope" xml:space="preserve">
+    <value>Файлы и базы проверяются отдельно. Для согласованной копии приостановите запись в приложение. После восстановления сверьте записи с вложениями.</value>
+  </data>
+  <data name="MixedSourceChanged" xml:space="preserve">
+    <value>Во время копирования базы и файлов изменился источник. Новый набор не опубликован. Приостановите запись в приложение и повторите копирование.</value>
+  </data>
   <data name="NothingChanged" xml:space="preserve">
     <value>С прошлой копии файлы не менялись, новый набор не создан.</value>
   </data>
