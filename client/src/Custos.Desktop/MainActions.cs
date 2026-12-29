@@ -105,6 +105,38 @@ internal sealed class MainActions(MainWindow window, MainViewModel vm)
         }
     }
 
+    public async Task AuthorTemplateAsync()
+    {
+        var hello = Monitor.Status.Hello;
+        bool Admin() => vm.CanAuthorTemplate && ReferenceEquals(hello, Monitor.Status.Hello);
+        if (Admin() && await Monitor.EnsureUnlockedAsync() && Admin() && Monitor.Snapshot is { } snapshot)
+        {
+            // Only the program unlock uses the service. Signing and key management stay in this process.
+            using var access = new CancellationTokenSource();
+            var wizard = new TemplateAuthorDialog(snapshot.Tasks, vm.SelectedDefinition?.Id, Admin,
+                unlock: Monitor.EnsureUnlockedAsync, accessToken: access.Token);
+            void CheckSession(object? sender, EventArgs e)
+            {
+                if (!access.IsCancellationRequested && !Admin())
+                {
+                    access.Cancel();
+                    wizard.RevokeAccess();
+                }
+            }
+            Monitor.StatusChanged += CheckSession;
+            Monitor.SnapshotChanged += CheckSession;
+            try
+            {
+                await wizard.ShowAsync(window, Monitor);
+            }
+            finally
+            {
+                Monitor.StatusChanged -= CheckSession;
+                Monitor.SnapshotChanged -= CheckSession;
+            }
+        }
+    }
+
     public async Task CreateApplicationAsync()
     {
         if (vm.CanPlanApplication && await Monitor.EnsureUnlockedAsync())

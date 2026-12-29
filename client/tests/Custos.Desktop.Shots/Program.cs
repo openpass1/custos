@@ -67,6 +67,11 @@ internal static class Program
             return PortableExportCheck.Run(CaptureHelper) ? 0 : 1;
         }
 
+        if (only == "template")
+        {
+            return TemplateAuthorCheck.Run(CaptureHelper) ? 0 : 1;
+        }
+
         if (only == "storage")
         {
             return StorageCheck.Run(CaptureHelper) ? 0 : 1;
@@ -170,7 +175,8 @@ internal static class Program
             return 1;
         }
 
-        if (!PortableExportCheck.Run(CaptureHelper) || !ApplicationWizardCheck.Run(CaptureHelper) || !StorageCheck.Run(CaptureHelper)
+        if (!PortableExportCheck.Run(CaptureHelper) || !TemplateAuthorCheck.Run(CaptureHelper)
+            || !ApplicationWizardCheck.Run(CaptureHelper) || !StorageCheck.Run(CaptureHelper)
             || OperatingSystem.IsLinux() && (!WorkspaceAccessCheck.Run(CaptureHelper) || !ProfileCheck.Run(CaptureHelper)
                 || !LinuxPickerPreservesPaths()))
         {

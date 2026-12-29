@@ -38,6 +38,9 @@
                       <Button Theme="{StaticResource MenuItemButton}" Click="OnApplication" IsVisible="{Binding CanPlanApplication}">
                         <StackPanel Orientation="Horizontal" Spacing="12"><p:Icon Kind="search" /><TextBlock Text="{x:Static p:DesktopStrings.ApplicationCreate}" VerticalAlignment="Center" /></StackPanel>
                       </Button>
+                      <Button Theme="{StaticResource MenuItemButton}" Click="OnAuthorTemplate" IsVisible="{Binding CanAuthorTemplate}">
+                        <StackPanel Orientation="Horizontal" Spacing="12"><p:Icon Kind="description" /><TextBlock Text="{x:Static p:DesktopStrings.TemplateAuthor}" VerticalAlignment="Center" /></StackPanel>
+                      </Button>
                       <Button Theme="{StaticResource MenuItemButton}" Click="OnImport" IsEnabled="{Binding CanImportTasks}">
                         <StackPanel Orientation="Horizontal" Spacing="12"><p:Icon Kind="upload_file" /><TextBlock Text="{x:Static g:Strings.ToolImportFile}" VerticalAlignment="Center" /></StackPanel>
                       </Button>

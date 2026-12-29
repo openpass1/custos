@@ -1216,6 +1216,17 @@ goes to the Windows event log (4000 / 4001), as with an update from the site.
 The request carries only the name of the program, nothing about the computer or its tasks; the installer says so
 before installing. Everything the program sends over the network is listed in the [privacy policy](../PRIVACY.md).
 
+## Create a portable backup template
+
+In the 2.0 development build for standard Windows x64 and Linux Desktop, open **Create ▾** as an administrator.
+Create a template from scratch or select parts of a task. Review the slot names, filters and full description.
+The signature protects integrity. Anyone with the file can read its contents. For databases with attachments,
+arrange a pause in writes with the application owner.
+
+Share the `.custos-template` file and send the full publisher fingerprint separately over a trusted channel.
+Keep your `.custos-key` and password private. The recipient wizard is under development. Task import below
+uses a separate file format.
+
 ## Moving tasks: export and import
 
 Use `custos-tasks-<computer>-<date>.json` to migrate tasks after a reinstall or to another trusted computer.
