@@ -340,6 +340,8 @@ public sealed record MonitorRestoreExport(string JobId, long Bytes, string Sha25
 
 public sealed record MonitorRestoreJob(string JobId, string State)
 {
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool Incomplete { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public int? ExportTaskRevision { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
@@ -576,7 +578,7 @@ public sealed class InventorySet
         ArgumentNullException.ThrowIfNull(set);
         var header = set.Header;
         bool? incomplete = null;
-        if (Backup.SetCatalog.IsIncomplete(header) || header.Databases.Any(d => d.Error is not null))
+        if (Backup.SetCatalog.IsIncomplete(header))
         {
             incomplete = true;
         }

@@ -252,6 +252,7 @@ internal sealed partial class AgentService
             : result?.Status is RunStatuses.Success or RunStatuses.Warning or RunStatuses.Error or RunStatuses.Aborted ? result.Status : "interrupted";
         return new MonitorRestoreJob(jobId, state)
         {
+            Incomplete = result?.SourceIncomplete == true,
             FilesDone = progress?.FilesDone,
             FilesTotal = progress?.FilesTotal,
             BytesDone = progress is null ? null : Math.Max(0, progress.BytesDone),
