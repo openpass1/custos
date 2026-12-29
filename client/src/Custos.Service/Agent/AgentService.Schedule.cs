@@ -170,7 +170,12 @@ internal sealed partial class AgentService
         }
     }
 
+#if CUSTOS_LEGACY
+    // The Legacy edition has no helper or workspace permissions to query on the service.
+    private static bool CanStartScheduled(TaskDefinition task, QueuedRun queued)
+#else
     private bool CanStartScheduled(TaskDefinition task, QueuedRun queued)
+#endif
     {
         if (queued.PendingSlot is not { } pending)
         {
