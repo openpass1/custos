@@ -279,7 +279,7 @@ internal sealed partial class AgentService
             {
                 _archive = new TargetCheck(task.Name, string.Empty, new FilePathLimits())
                 {
-                    Names = new PathCollisionIndex(PathNames.Comparer),
+                    Names = new PathCollisionIndex(PathNames.Comparer, mergeEquivalentDirectories: true),
                 };
             }
             _selection = includePreview ? new StringBuilder() : null;

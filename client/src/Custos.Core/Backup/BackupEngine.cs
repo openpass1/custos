@@ -1635,7 +1635,7 @@ public sealed partial class BackupEngine
         run.DbErrors > 0 ? RunStatuses.Error : run.Result.Warnings > 0 ? RunStatuses.Warning : RunStatuses.Success;
 
     /// <summary>A path of a source that would land in the «db» folder of the set, which belongs to the dumps.</summary>
-    private static bool IsInDbFolder(string relativePath) =>
+    public static bool IsInDbFolder(string relativePath) =>
         string.Equals(relativePath, Databases.DbTools.SetFolder, StringComparison.OrdinalIgnoreCase)
         || relativePath.StartsWith(Databases.DbTools.SetFolder + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase)
         || relativePath.StartsWith(Databases.DbTools.SetFolder + "/", StringComparison.OrdinalIgnoreCase);

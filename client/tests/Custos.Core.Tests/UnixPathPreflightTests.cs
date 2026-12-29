@@ -7,6 +7,18 @@ namespace Custos.Core.Tests;
 public sealed class UnixPathPreflightTests
 {
     [Fact]
+    public void An_archive_can_merge_equivalent_directory_names_but_must_never_merge_file_names()
+    {
+        using var index = new PathCollisionIndex(StringComparer.OrdinalIgnoreCase, mergeEquivalentDirectories: true);
+        Assert.Null(index.Check("Docs", "first/Docs", true));
+        Assert.Null(index.Check("DOCS", "second/DOCS", true));
+        Assert.NotNull(index.Check("docs", "third/docs", false));
+        Assert.Null(index.Check("Docs/a", "first/Docs/a", false));
+        Assert.Null(index.Check("DOCS/b", "second/DOCS/b", false));
+        Assert.NotNull(index.Check("DOCS/A", "second/DOCS/A", false));
+    }
+
+    [Fact]
     public void Spelling_collisions_are_found_after_the_index_spills_and_distinct_homonyms_are_not_lost()
     {
         using var index = new PathCollisionIndex(StringComparer.OrdinalIgnoreCase);

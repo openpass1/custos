@@ -154,6 +154,38 @@ public sealed class TaskPreviewTests(ServiceFixture service)
     }
 
     [Theory]
+    [InlineData(ArchiveFormats.None, false)]
+    [InlineData(ArchiveFormats.Zip, true)]
+    [InlineData(ArchiveFormats.SevenZip, true)]
+    public async Task A_flattened_database_job_cannot_store_source_files_in_the_dump_directory(string format, bool deleteEmptyDirs)
+    {
+        string source = TestPlace.NewFolder("scope-mixed");
+        string path = Path.Combine(TestPlace.NewFolder("scope-db"), "catalog.sqlite");
+        using (var database = new SqliteConnection(new SqliteConnectionStringBuilder { DataSource = path, Pooling = false }.ToString()))
+        {
+            database.Open();
+            using var command = database.CreateCommand();
+            command.CommandText = "CREATE TABLE products(id INTEGER)";
+            command.ExecuteNonQuery();
+        }
+        Directory.CreateDirectory(Path.Combine(source, "DB"));
+        File.WriteAllText(Path.Combine(source, "DB", "private.txt"), "not a dump");
+        string destination = TestPlace.NewFolder("scope-mixed-out");
+        var task = ServiceTests.NewTask("Mixed input", source, destination);
+        task.DbServers = [new TaskDatabaseServer { Engine = DbEngines.Sqlite, DatabasePath = path }];
+        task.Archive.Format = format;
+        task.Layout.KeepTopDir = false;
+        task.Layout.DeleteEmptyDirs = deleteEmptyDirs;
+        task = await service.SaveAsync(task);
+        Assert.Equal(2, await Commands.RunAsync(["test", "--preview", task.Id]));
+        var check = (await service.SnapshotAsync()).States.Single(s => s.TaskId == task.Id).SourceVolume!.PathCheck!;
+        Assert.True(check.CheckFailed);
+        Assert.Contains(Messages.Format(Messages.DbFolderTaken, source),
+            (await ReadAsync(task, check.Preview!)).Text, StringComparison.Ordinal);
+        Assert.Empty(Directory.GetFileSystemEntries(destination));
+    }
+
+    [Theory]
     [InlineData(ArchiveFormats.Zip)]
     [InlineData(ArchiveFormats.SevenZip)]
     public async Task A_preview_rejects_two_flattened_files_with_the_same_archive_name(string format)

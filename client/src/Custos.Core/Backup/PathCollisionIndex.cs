@@ -4,7 +4,7 @@ namespace Custos.Core.Backup;
 
 /// <summary>Records the first spelling in a destination's namespace during a streaming preflight.
 /// A large scan spills to a private, temporary SQLite database which disappears when the handle closes.</summary>
-public sealed class PathCollisionIndex(IEqualityComparer<string> names) : IDisposable
+public sealed class PathCollisionIndex(IEqualityComparer<string> names, bool mergeEquivalentDirectories = false) : IDisposable
 {
     private const int MemoryNames = 16384;
     private readonly Dictionary<string, Entry> _first = new(names);
@@ -42,7 +42,10 @@ public sealed class PathCollisionIndex(IEqualityComparer<string> names) : IDispo
             }
         }
 
-        return directory && previous.Directory && string.Equals(logical, previous.Logical, StringComparison.Ordinal) ? null : previous;
+        // An archive uses the engine's logical directory identity. A disk may need a distinct
+        // physical spelling to preserve the names of two directories on a case-sensitive source.
+        return directory && previous.Directory
+            && (mergeEquivalentDirectories || string.Equals(logical, previous.Logical, StringComparison.Ordinal)) ? null : previous;
     }
 
     private Entry? Lookup(string logical)

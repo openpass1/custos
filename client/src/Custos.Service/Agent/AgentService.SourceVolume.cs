@@ -413,17 +413,35 @@ internal sealed partial class AgentService
                         check.Check(path, prefix, directory: true);
                     }
 
+                    // The engine reserves db/ in a flattened tree even when empty folders are removed.
+                    bool checkDatabaseRoot = prefix.Length == 0 && task.DbServers.Count != 0;
+                    void CheckDatabaseName(string relative)
+                    {
+                        if (checkDatabaseRoot && BackupEngine.IsInDbFolder(relative))
+                        {
+                            checkDatabaseRoot = false;
+                            SourceProblem(path, Messages.Format(Messages.DbFolderTaken, path));
+                        }
+                    }
+
                     var expanded = new TaskSource { Path = path, Recursive = source.Recursive };
                     return SourceScanner.Measure(expanded, readRoot, filter, AddFile, SourceProblem,
                         cancellationToken, Platform.SkipFolder, Platform.IsRegularSourceFile,
                         (read, _) => canonical is not null && excluded.Contains(Path.Combine(canonical, Path.GetRelativePath(readRoot, read))),
                         (relative, original) =>
                         {
+                            CheckDatabaseName(relative);
                             check.Check(original, isFile ? prefix : Path.Combine(prefix, relative), false);
                             check.PreviewSelected(original, isFile);
                         },
-                        task.Layout.DeleteEmptyDirs ? null :
-                            relative => check.Check(Path.Combine(path, relative), Path.Combine(prefix, relative), true),
+                        task.Layout.DeleteEmptyDirs && !checkDatabaseRoot ? null : relative =>
+                        {
+                            CheckDatabaseName(relative);
+                            if (!task.Layout.DeleteEmptyDirs)
+                            {
+                                check.Check(Path.Combine(path, relative), Path.Combine(prefix, relative), true);
+                            }
+                        },
                         work.IncludePreview ? check.PreviewExcluded : null);
                 });
 
