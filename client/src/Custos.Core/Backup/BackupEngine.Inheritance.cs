@@ -12,8 +12,7 @@ public sealed partial class BackupEngine
     private HashSet<string>? InputsToRefresh(RunContext run, out bool overlap)
     {
         overlap = false;
-        if (run.BackupType is not (BackupTypes.Incremental or BackupTypes.Differential)
-            || run.Sources.Count == 0 || !SeparateSets(run.Task) && !IsArchive(run.Task))
+        if (run.BackupType is not (BackupTypes.Incremental or BackupTypes.Differential) || run.Sources.Count == 0)
         {
             return null;
         }
@@ -24,38 +23,48 @@ public sealed partial class BackupEngine
         // directories so that, for example, Docs/// also covers Docs/record.txt.
         var roots = sources.Select(s => NormalizeLocalPath(s.Source.Path)).ToHashSet(PathNames.Comparer);
         overlap = roots.Count != sources.Count || roots.Any(HasAncestor);
+        bool shared = !SeparateSets(run.Task) && !IsArchive(run.Task);
         string? parentId = run.BackupType == BackupTypes.Incremental ? run.State.LastRunId : run.State.FullRunId;
         HashSet<string>? refresh = null;
         foreach (var target in run.ActiveTargets)
         {
             run.Cancellation.ThrowIfCancellationRequested();
-            var parent = target.Sets.Find(s => string.Equals(s.Header.RunId, parentId, StringComparison.OrdinalIgnoreCase));
+            var parent = shared
+                ? target.SharedManifest is { } header ? new StoredSet(target.Root, header) : null
+                : target.Sets.Find(s => string.Equals(s.Header.RunId, parentId, StringComparison.OrdinalIgnoreCase));
             var names = parent?.Header.Sources.Select(s => (s.Path, s.Target)).ToHashSet();
             // The state index cannot tell that one of two names has been removed. Compare
             // against the latest recovery point even when inheriting from the original full.
-            var last = run.BackupType == BackupTypes.Incremental ? parent
+            var last = shared || run.BackupType == BackupTypes.Incremental ? parent
                 : target.Sets.Find(s => string.Equals(s.Header.RunId, run.State.LastRunId, StringComparison.OrdinalIgnoreCase));
             if (last is not null)
             {
                 run.StoredNamesChanged |= last.Header.FileCount != run.Result.SourceFiles ||
                     !mappings.SetEquals(last.Header.Sources.Select(s => (s.Path, s.Target)));
             }
-            if (!overlap && names is not null && names.SetEquals(mappings))
-            {
-                continue;
-            }
-
             try
             {
                 if (parent is null || names is null)
                 {
                     throw new InvalidDataException(Messages.CopyIncomplete);
                 }
-                var previous = RestoreEngine.InheritableNames(new RestoreRequest
+                // A previous layout change can be hidden behind several increments
+                // that inherited the same missing name. Inspect only cached headers
+                // on a stable, non-overlapping chain.
+                var chain = shared ? null : SetCatalog.RestoreChain(target.Sets, parent);
+                if (!overlap && names.SetEquals(mappings) && (chain is null ||
+                    chain.All(s => mappings.SetEquals(s.Header.Sources.Select(m => (m.Path, m.Target))))))
                 {
-                    Set = parent, Sets = target.Sets,
-                    Access = run.Access?.WithStore(target.Store) ?? new ArchiveAccess(_platform.Archives, null, target.Store),
-                }, run.Cancellation);
+                    continue;
+                }
+
+                // An in-place manifest lists the current names even when the previous
+                // run did not rewrite their bytes. It has no separate chain of owners.
+                var previous = chain is null
+                    ? SetCatalog.ReadManifest(parent, null, target.Store).Files.Where(f => !f.IsDirectory)
+                        .Select(f => f.Path).ToHashSet(StringComparer.Ordinal)
+                    : RestoreEngine.InheritableNames(chain, run.Access?.WithStore(target.Store)
+                        ?? new ArchiveAccess(_platform.Archives, null, target.Store), run.Cancellation);
                 foreach (var source in sources)
                 {
                     bool mapped = names.Contains((source.Source.Path, source.Target));
@@ -96,7 +105,8 @@ public sealed partial class BackupEngine
     // miss that change: increments already compare against the most recent manifest.
     private static bool FilteredNamesChanged(RunContext run)
     {
-        if (run.BackupType != BackupTypes.Differential || run.State.LastRunId == run.State.FullRunId
+        if (run.BackupType != BackupTypes.Differential || !SeparateSets(run.Task) && !IsArchive(run.Task)
+            || run.State.LastRunId == run.State.FullRunId
             || run.StoredNamesChanged || run.ToCopy.Count != 0 || HasDatabases(run.Task))
         {
             return false;

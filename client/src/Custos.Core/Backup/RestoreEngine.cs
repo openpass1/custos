@@ -366,9 +366,9 @@ public sealed partial class RestoreEngine(IRunLog log, Action<RestoreProgress>? 
 
     // Older writers could list an inherited alias without a corresponding payload in
     // the chain. Resolve it by the same rules as restore, excluding older fallbacks.
-    internal static HashSet<string> InheritableNames(RestoreRequest request, CancellationToken cancellationToken)
+    internal static HashSet<string> InheritableNames(List<StoredSet> chain, ArchiveAccess access, CancellationToken cancellationToken)
     {
-        var chain = SetCatalog.RestoreChain(request.Sets, request.Set);
+        var request = new RestoreRequest { Set = chain[^1], Sets = chain, Access = access };
         var entries = ResolveFiles(request, chain, null, cancellationToken);
         return entries.Values.Where(e => !e.File.IsDirectory && e.Holder is not null && !e.Earlier)
             .Select(e => e.Path).ToHashSet(StringComparer.Ordinal);
