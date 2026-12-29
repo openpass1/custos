@@ -19,7 +19,8 @@ public sealed partial class BackupEngine
         task.Verify.EveryRuns > 0 && state.RunsSinceVerify + 1 >= task.Verify.EveryRuns;
 
     // An hour of slack: a daily run at the same time must not miss its turn by a few seconds.
-    internal static TimeSpan StoredCheckInterval(int days) => TimeSpan.FromDays(days) - TimeSpan.FromHours(1);
+    internal static TimeSpan StoredCheckInterval(int days) =>
+        days > TimeSpan.MaxValue.TotalDays ? TimeSpan.MaxValue : TimeSpan.FromDays(days) - TimeSpan.FromHours(1);
 
     /// <summary>Reads back every file of this run in a plain set and compares it with what was copied.</summary>
     /// <exception cref="BackupException">A file differs or cannot be read.</exception>

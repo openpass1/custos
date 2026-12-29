@@ -29,7 +29,7 @@ public sealed class TaskPreviewTests(ServiceFixture service)
         definition.Sources.Add(new TaskSource { Kind = SourceKinds.File, Path = direct });
         definition.Filters.ExcludeDirs.Add("cache");
         var task = await service.SaveAsync(definition);
-        string cli = await CliProcess.RunAsync(0, ["test", "--preview", task.Id]);
+        string cli = await CliProcess.RunAsync(0, ["test", "--preview", task.Id], cancellationToken: TestContext.Current.CancellationToken);
         var snapshot = await service.SnapshotAsync();
         var state = snapshot.States.Single(s => s.TaskId == task.Id);
         var check = Assert.IsType<PathCheckInfo>(state.SourceVolume?.PathCheck);
@@ -47,7 +47,7 @@ public sealed class TaskPreviewTests(ServiceFixture service)
         Assert.Contains(Messages.SelectionRestore, cli, StringComparison.Ordinal);
         Assert.Contains(Messages.ForecastAlwaysFull, cli, StringComparison.Ordinal);
 
-        string status = await CliProcess.RunAsync(0, ["test", "--status", "--preview", task.Id]);
+        string status = await CliProcess.RunAsync(0, ["test", "--status", "--preview", task.Id], cancellationToken: TestContext.Current.CancellationToken);
         Assert.Contains((await ReadAsync(task, summary)).Text, status, StringComparison.Ordinal);
         var run = await service.RunAsync(task.Id);
         Assert.Equal(RunStatuses.Success, run.Status);
@@ -129,7 +129,7 @@ public sealed class TaskPreviewTests(ServiceFixture service)
         var task = ServiceTests.NewTask("Scope database", Array.Empty<string>(), target);
         task.DbServers = [new TaskDatabaseServer { Engine = DbEngines.Sqlite, DatabasePath = path }];
         task = await service.SaveAsync(task);
-        string text = await CliProcess.RunAsync(2, ["test", "--preview", task.Id]);
+        string text = await CliProcess.RunAsync(2, ["test", "--preview", task.Id], cancellationToken: TestContext.Current.CancellationToken);
         var check = (await service.SnapshotAsync()).States.Single(s => s.TaskId == task.Id).SourceVolume!.PathCheck!;
         Assert.False(check.CheckFailed);
         Assert.True(check.Incomplete);
@@ -191,7 +191,7 @@ public sealed class TaskPreviewTests(ServiceFixture service)
             IpcJsonContext.Default.PasswordRequest, IpcJsonContext.Default.OkResult);
         try
         {
-            string status = await CliProcess.RunAsync(1, ["test", "--status", "--preview", task.Id]);
+            string status = await CliProcess.RunAsync(1, ["test", "--status", "--preview", task.Id], cancellationToken: TestContext.Current.CancellationToken);
             Assert.DoesNotContain("not-in-output.log", status, StringComparison.Ordinal);
         }
         finally

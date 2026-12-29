@@ -14,6 +14,10 @@ public sealed class BackupForecastTests : IDisposable
 
     public void Dispose() => Messages.Culture = _previous;
 
+    [Fact]
+    public void An_extreme_verification_interval_cannot_overflow_during_a_run() =>
+        Assert.Equal(TimeSpan.MaxValue, BackupEngine.StoredCheckInterval(int.MaxValue));
+
     [Theory]
     [InlineData("ru-RU", "инкрементальная", "полная")]
     [InlineData("en-US", "incremental", "full")]

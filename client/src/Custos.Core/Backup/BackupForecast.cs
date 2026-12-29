@@ -94,7 +94,7 @@ public static class BackupForecast
         }
 
         // An imported interval can be too large to represent as a calendar date.
-        if (days > TimeSpan.MaxValue.TotalDays || BackupEngine.StoredCheckInterval(days) > DateTimeOffset.MaxValue - last)
+        if (BackupEngine.StoredCheckInterval(days) > DateTimeOffset.MaxValue - last)
         {
             return Messages.ForecastStoredOutOfRange;
         }
