@@ -3,9 +3,10 @@ using Custos.Core.Model;
 
 namespace Custos.Core.Templates;
 
-/// <summary>Build a portable description from explicitly selected, zero-based indices in the author's task.</summary>
+/// <summary>Create portable rules from scratch or from an explicit selection in the author's task.</summary>
 public static class TemplateAuthor
 {
+    /// <summary>Indices are zero-based. Only selected slots and explicitly requested masks are exported.</summary>
     public static TemplateDefinition FromTask(TaskDefinition task, string title, IReadOnlyList<int> sources,
         IReadOnlyList<int> databases, bool includeFilters)
     {
@@ -51,11 +52,22 @@ public static class TemplateAuthor
                 selected.SkipHidden, selected.SkipSystem, selected.SkipTemp);
         }
 
-        string consistency = servers.Count == 0 ? "files" : files.Count == 0 ? "database" : "quiesce";
-        string[] steps = servers.Count == 0 ? ["files", "verify"] : files.Count == 0
+        return Create(title, files, servers, filters);
+    }
+
+    /// <summary>Give a new draft its own ID and derive the instructions from the chosen inputs.</summary>
+    public static TemplateDefinition Create(string title, IReadOnlyList<TemplateSource> sources,
+        IReadOnlyList<TemplateDatabase> databases, TemplateFilters filters)
+    {
+        if (sources is null || databases is null || sources.Count == 0 && databases.Count == 0)
+        {
+            throw new TemplateException("invalid_selection");
+        }
+        string consistency = databases.Count == 0 ? "files" : sources.Count == 0 ? "database" : "quiesce";
+        string[] steps = databases.Count == 0 ? ["files", "verify"] : sources.Count == 0
             ? ["database", "verify"] : ["files", "database", "verify"];
-        var definition = new TemplateDefinition(Guid.NewGuid(), 1, title, "2.0.0", files, servers, filters, consistency, steps);
-        return TemplateDocument.Read(TemplateDocument.Write(definition));
+        var definition = new TemplateDefinition(Guid.NewGuid(), 1, title, "2.0.0", sources, databases, filters, consistency, steps);
+        return TemplateDocument.Read(TemplateDocument.WriteForReview(definition));
     }
 
     private static IEnumerable<T> Selected<T>(List<T> items, IReadOnlyList<int> indices) where T : class

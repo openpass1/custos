@@ -1,6 +1,8 @@
 using System.Collections.Immutable;
 using System.Text;
+using System.Text.Encodings.Web;
 using System.Text.Json;
+using System.Text.Unicode;
 using Custos.Core.Model;
 
 namespace Custos.Core.Templates;
@@ -9,17 +11,28 @@ namespace Custos.Core.Templates;
 public static class TemplateDocument
 {
     public const int MaxBytes = 64 * 1024;
-    private const int MaxInputs = 32;
-    private const int MaxMasks = 128;
+    public const int MaxInputs = 32;
+    public const int MaxMasks = 128;
     private const string Kind = "custos.backup-template";
+    private static readonly JsonWriterOptions ReviewOptions = new()
+    {
+        Indented = true,
+        Encoder = JavaScriptEncoder.Create(UnicodeRanges.All),
+    };
 
-    /// <summary>Exact UTF-8 bytes for the author to review before signing.</summary>
-    public static byte[] Write(TemplateDefinition definition)
+    /// <summary>Readable UTF-8 for the author. Pass these exact bytes to the signer after confirmation.</summary>
+    public static byte[] WriteForReview(TemplateDefinition definition) => Encode(definition, ReviewOptions);
+
+    /// <summary>Compact UTF-8, subject to the same validation rules.</summary>
+    public static byte[] Write(TemplateDefinition definition) =>
+        Encode(definition, new JsonWriterOptions { Encoder = ReviewOptions.Encoder });
+
+    private static byte[] Encode(TemplateDefinition definition, JsonWriterOptions options)
     {
         ArgumentNullException.ThrowIfNull(definition);
         Validate(definition);
         using var buffer = new MemoryStream();
-        using (var writer = new Utf8JsonWriter(buffer))
+        using (var writer = new Utf8JsonWriter(buffer, options))
         {
             writer.WriteStartObject();
             writer.WriteString("kind", Kind);
