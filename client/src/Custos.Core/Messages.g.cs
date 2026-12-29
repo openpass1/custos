@@ -1163,6 +1163,36 @@ static partial class Messages
     /// <summary>The database «{0}» is not on {1}.</summary>
     public static string DbNotFound => Get(nameof(DbNotFound));
 
+    /// <summary>Could not read the database list. Check the source, client tools and service account permissions.</summary>
+    public static string DbPreviewUnavailable => Get(nameof(DbPreviewUnavailable));
+
+    /// <summary>Database or schema «{0}» → {1}</summary>
+    public static string DbPreviewFile => Get(nameof(DbPreviewFile));
+
+    /// <summary>Users and permissions → {0}</summary>
+    public static string DbPreviewUsers => Get(nameof(DbPreviewUsers));
+
+    /// <summary>Excluded by the task · «{0}»</summary>
+    public static string DbPreviewExcluded => Get(nameof(DbPreviewExcluded));
+
+    /// <summary>Requested database or schema «{0}» is missing, hidden or unavailable for export.</summary>
+    public static string DbPreviewMissing => Get(nameof(DbPreviewMissing));
+
+    /// <summary>Check the database selection and access rights. Some or all databases are unavailable for export.</summary>
+    public static string DbPreviewIncomplete => Get(nameof(DbPreviewIncomplete));
+
+    /// <summary>SQL dumps stream into the backup set without a separate temporary dump file.</summary>
+    public static string DbPreviewStream => Get(nameof(DbPreviewStream));
+
+    /// <summary>Temporary folder · {0}. Allow space for one uncompressed export at a time.</summary>
+    public static string DbPreviewStage => Get(nameof(DbPreviewStage));
+
+    /// <summary>Temporary folder · {0}. For 7z, allow space for all binary exports at once before compression.</summary>
+    public static string DbPreviewStageAll => Get(nameof(DbPreviewStageAll));
+
+    /// <summary>Only visible databases and schemas are listed. Export permissions and dump sizes are checked during backup.</summary>
+    public static string DbPreviewLimits => Get(nameof(DbPreviewLimits));
+
     /// <summary>Dump taken: {0} ({1})</summary>
     public static string DumpWritten => Get(nameof(DumpWritten));
 

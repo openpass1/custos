@@ -54,12 +54,7 @@ public sealed partial class BackupEngine
         foreach (var server in run.Task.DbServers)
         {
             run.Cancellation.ThrowIfCancellationRequested();
-            string folder = server.Engine;
-            for (int i = 2; !folders.Add(folder); i++)
-            {
-                // Two servers of one engine (for example MySQL 5.7 and 8.0 of OSPanel) get folders of their own.
-                folder = server.Engine + "-" + i.ToString(CultureInfo.InvariantCulture);
-            }
+            string folder = DbDumpPlan.ReserveFolder(server.Engine, folders);
 
             string where = DbServerLabel(server);
             try
@@ -72,27 +67,28 @@ public sealed partial class BackupEngine
                 var account = server.CredentialId is { } id ? _platform.GetDbAccount(id) : null;
                 var client = _platform.CreateDbClient(server, account);
                 var info = client.Inspect(run.Cancellation);
-                var names = SelectDatabases(run, server, info, where);
-                if (names.Count == 0 && DbEngines.IsBinary(server.Engine) && (server.AllDatabases || server.Include.Count == 0))
+                var plan = new DbDumpPlan(run.Task, server, info, folder);
+                foreach (string name in plan.Missing)
+                {
+                    string message = Messages.Format(Messages.DbNotFound, name, where);
+                    DbFailed(run, message);
+                    run.Dumps.Add(new PlannedDump(server, null, info.Version, name, null, where) { Ok = false, Error = message });
+                }
+                if (plan.Selected.Count == 0 && DbEngines.IsBinary(server.Engine) && (server.AllDatabases || server.Include.Count == 0))
                 {
                     throw new DbException(Messages.DbNoVisible);
                 }
-                var used = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { DbTools.UsersFileStem };
-                foreach (string name in names)
+                foreach (var (name, path) in plan.Selected)
                 {
-                    string stem = server.Engine == DbEngines.Sqlite && Path.GetExtension(name).ToLowerInvariant() is ".db" or ".sqlite" or ".sqlite3"
-                        ? Path.GetFileNameWithoutExtension(name) : name;
-                    string path = $"{DbTools.SetFolder}/{folder}/{DbTools.FileName(stem, used)}{DbTools.Extension(server.Engine)}";
                     run.Dumps.Add(new PlannedDump(server, client, info.Version, name, path, where));
                 }
 
-                // A workspace grant covers only the named databases, never global roles or password hashes.
-                if (DbEngines.IsSqlDump(server.Engine) && server.WorkspaceInstanceId is null && run.Task.WorkspaceDatabaseId is null)
+                if (plan.UsersFile is { } users)
                 {
-                    run.Dumps.Add(new PlannedDump(server, client, info.Version, null, $"{DbTools.SetFolder}/{folder}/{DbTools.UsersFileStem}.sql", where));
+                    run.Dumps.Add(new PlannedDump(server, client, info.Version, null, users, where));
                 }
-                _log.Write(RunLogLevel.Info, Messages.Format(Messages.DbServerReady, where, info.Version, names.Count,
-                    names.Count == 0 ? Messages.DbNoDatabases : string.Join(", ", names)));
+                _log.Write(RunLogLevel.Info, Messages.Format(Messages.DbServerReady, where, info.Version, plan.Selected.Count,
+                    plan.Selected.Count == 0 ? Messages.DbNoDatabases : string.Join(", ", plan.Selected.Select(d => d.Name))));
                 if (info.DataDir is { } dataDir && run.Task.Sources.Any(s => IsInside(dataDir, s.Path) || IsInside(s.Path, dataDir)))
                 {
                     _log.Write(RunLogLevel.Info, Messages.Format(Messages.DbDataDirInSources, dataDir));
@@ -118,35 +114,6 @@ public sealed partial class BackupEngine
                 }
             }
         }
-    }
-
-    /// <summary>The databases to dump: all but the system ones and the exceptions, or only the listed ones.</summary>
-    private List<string> SelectDatabases(RunContext run, TaskDatabaseServer server, DbServerInfo info, string where)
-    {
-        var comparer = DbTools.NameComparer(server.Engine, info.CaseSensitiveNames);
-        var system = DbTools.SystemDatabases(server.Engine);
-        var present = info.Databases.ToHashSet(comparer);
-        if (server.AllDatabases)
-        {
-            var excluded = server.Exclude.ToHashSet(comparer);
-            return [.. info.Databases.Where(n => !system.Contains(n, comparer) && !excluded.Contains(n)).Distinct(comparer)];
-        }
-
-        var chosen = new List<string>();
-        foreach (string name in server.Include.Distinct(comparer))
-        {
-            if (present.Contains(name) && !(DbEngines.IsBinary(server.Engine) && system.Contains(name, comparer)))
-            {
-                chosen.Add(info.Databases.First(n => comparer.Equals(n, name)));
-                continue;
-            }
-
-            string message = Messages.Format(Messages.DbNotFound, name, where);
-            DbFailed(run, message);
-            run.Dumps.Add(new PlannedDump(server, null, info.Version, name, null, where) { Ok = false, Error = message });
-        }
-
-        return chosen;
     }
 
     /// <summary>The dumps still to take (not failed while planning).</summary>

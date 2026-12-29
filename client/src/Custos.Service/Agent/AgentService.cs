@@ -771,8 +771,13 @@ internal sealed partial class AgentService(ServiceInfo info, AgentEvents events,
     public DbFindResult FindDatabases() => DbFinder.Find(_stopping);
 
     /// <summary>Connects to a database server as the task would and lists its databases ("Test connection").</summary>
-    public DbTestResult TestDatabase(DbTestRequest request, string? sid, CancellationToken cancellationToken = default)
+    public DbTestResult TestDatabase(DbTestRequest request, string? sid, CancellationToken cancellationToken = default) =>
+        TestDatabase(request, sid, cancellationToken, out _);
+
+    // Keep the unfiltered inventory and the server's case rules local to the service.
+    private DbTestResult TestDatabase(DbTestRequest request, string? sid, CancellationToken cancellationToken, out DbServerInfo? inventory)
     {
+        inventory = null;
         ArgumentNullException.ThrowIfNull(request);
         var server = request.Server;
         string? profile = request.ProfileSid ?? sid;
@@ -816,6 +821,7 @@ internal sealed partial class AgentService(ServiceInfo info, AgentEvents events,
             (client as ProcessDbClient)?.CheckTools();
             using var timeout = CancellationTokenSource.CreateLinkedTokenSource(_stopping, cancellationToken);
             var info = client.Inspect(timeout.Token);
+            inventory = info;
             var system = DbTools.SystemDatabases(server.Engine);
             var comparer = DbTools.NameComparer(server.Engine, info.CaseSensitiveNames);
             return new DbTestResult

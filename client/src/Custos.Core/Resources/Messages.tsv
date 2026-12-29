@@ -394,6 +394,16 @@ DbNoDatabases	none	нет
 DbDataDirInSources	The data folder of the server {0} is among the sources. Its files copied while the server runs are of little use: the dumps are the copy of the databases.	Папка данных сервера {0} входит в источники. Её файлы, скопированные при работающем сервере, мало пригодны: копией баз служат дампы.
 DbServerUnavailable	{0}: no dumps taken: {1}	{0}: дампы не сняты: {1}
 DbNotFound	The database «{0}» is not on {1}.	Базы «{0}» нет на сервере {1}.
+DbPreviewUnavailable	Could not read the database list. Check the source, client tools and service account permissions.	Не удалось получить список баз. Проверьте источник, клиентские утилиты и права учётной записи службы.
+DbPreviewFile	Database or schema «{0}» → {1}	База или схема «{0}» → {1}
+DbPreviewUsers	Users and permissions → {0}	Пользователи и права → {0}
+DbPreviewExcluded	Excluded by the task · «{0}»	Исключено в задании · «{0}»
+DbPreviewMissing	Requested database or schema «{0}» is missing, hidden or unavailable for export.	Запрошенная база или схема «{0}» отсутствует, скрыта или недоступна для выгрузки.
+DbPreviewIncomplete	Check the database selection and access rights. Some or all databases are unavailable for export.	Проверьте выбор баз и права доступа. Часть баз или все базы недоступны для выгрузки.
+DbPreviewStream	SQL dumps stream into the backup set without a separate temporary dump file.	SQL-дампы поступают прямо в набор копии без отдельного временного файла дампа.
+DbPreviewStage	Temporary folder · {0}. Allow space for one uncompressed export at a time.	Временная папка · {0}. Учитывайте место для одной несжатой выгрузки за раз.
+DbPreviewStageAll	Temporary folder · {0}. For 7z, allow space for all binary exports at once before compression.	Временная папка · {0}. Для 7z нужно место сразу для всех двоичных выгрузок до сжатия.
+DbPreviewLimits	Only visible databases and schemas are listed. Export permissions and dump sizes are checked during backup.	В списке только видимые базы и схемы. Права на выгрузку и размеры дампов проверяются при копировании.
 DumpWritten	Dump taken: {0} ({1})	Снят дамп: {0} ({1})
 DumpFailed	Dump failed: {0}: {1}	Дамп не удался: {0}: {1}
 DumpNotTaken	the dump was not taken	дамп не снят

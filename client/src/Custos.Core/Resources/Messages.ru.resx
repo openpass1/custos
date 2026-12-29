@@ -1175,6 +1175,36 @@
   <data name="DbNotFound" xml:space="preserve">
     <value>Базы «{0}» нет на сервере {1}.</value>
   </data>
+  <data name="DbPreviewUnavailable" xml:space="preserve">
+    <value>Не удалось получить список баз. Проверьте источник, клиентские утилиты и права учётной записи службы.</value>
+  </data>
+  <data name="DbPreviewFile" xml:space="preserve">
+    <value>База или схема «{0}» → {1}</value>
+  </data>
+  <data name="DbPreviewUsers" xml:space="preserve">
+    <value>Пользователи и права → {0}</value>
+  </data>
+  <data name="DbPreviewExcluded" xml:space="preserve">
+    <value>Исключено в задании · «{0}»</value>
+  </data>
+  <data name="DbPreviewMissing" xml:space="preserve">
+    <value>Запрошенная база или схема «{0}» отсутствует, скрыта или недоступна для выгрузки.</value>
+  </data>
+  <data name="DbPreviewIncomplete" xml:space="preserve">
+    <value>Проверьте выбор баз и права доступа. Часть баз или все базы недоступны для выгрузки.</value>
+  </data>
+  <data name="DbPreviewStream" xml:space="preserve">
+    <value>SQL-дампы поступают прямо в набор копии без отдельного временного файла дампа.</value>
+  </data>
+  <data name="DbPreviewStage" xml:space="preserve">
+    <value>Временная папка · {0}. Учитывайте место для одной несжатой выгрузки за раз.</value>
+  </data>
+  <data name="DbPreviewStageAll" xml:space="preserve">
+    <value>Временная папка · {0}. Для 7z нужно место сразу для всех двоичных выгрузок до сжатия.</value>
+  </data>
+  <data name="DbPreviewLimits" xml:space="preserve">
+    <value>В списке только видимые базы и схемы. Права на выгрузку и размеры дампов проверяются при копировании.</value>
+  </data>
   <data name="DumpWritten" xml:space="preserve">
     <value>Снят дамп: {0} ({1})</value>
   </data>

@@ -3,6 +3,7 @@ using System.Security.Cryptography;
 using System.Text;
 using Custos.Core;
 using Custos.Core.Backup;
+using Custos.Core.Databases;
 using Custos.Core.Destinations;
 using Custos.Core.Ipc;
 using Custos.Core.Model;
@@ -76,22 +77,97 @@ internal sealed partial class AgentService
             }
         }
 
+        var dbFolders = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (var server in task.DbServers)
         {
             token.ThrowIfCancellationRequested();
-            string label = $"{server.Engine} · {DbEngines.Address(server)}";
-            if (work.Manual)
+            string folder = DbDumpPlan.ReserveFolder(server.Engine, dbFolders);
+            // An address can include a database path. Only the local preview may contain names.
+            string label = $"{DbEngines.Title(server.Engine)} · {DbTools.SetFolder}/{folder}";
+            if (!work.Manual)
             {
-                var db = TestDatabase(new DbTestRequest { Server = server, TaskName = task.Name, ProfileSid = task.ProfileSid }, task.ProfileSid, token);
-                if (!db.Ok)
-                {
-                    check.Unavailable(label, db.Error ?? Messages.PathCheckUnsupported);
-                    continue;
-                }
+                check.Unavailable(label, Messages.PathCheckDatabase, failed: false);
+                continue;
             }
 
-            // The final dump paths and sizes are known only after the actual run.
-            check.Unavailable(label, Messages.PathCheckDatabase, failed: false);
+            bool preview = work.PanelCommand is null;
+            if (preview)
+            {
+                check.PreviewLine(label);
+            }
+            DbServerInfo? inventory;
+            try
+            {
+                var request = new DbTestRequest { Server = server, TaskName = task.Name, ProfileSid = task.ProfileSid };
+                if (!TestDatabase(request, task.ProfileSid, token, out inventory).Ok)
+                {
+                    inventory = null;
+                }
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException or System.ComponentModel.Win32Exception)
+            {
+                inventory = null;
+            }
+            if (inventory is null)
+            {
+                // Raw connection errors and tool diagnostics can contain credentials and database names.
+                if (preview)
+                {
+                    check.PreviewLine(Messages.DbPreviewUnavailable);
+                }
+                check.Unavailable(label, Messages.DbPreviewUnavailable);
+                continue;
+            }
+
+            var plan = new DbDumpPlan(task, server, inventory, folder);
+            bool unsupported = DbEngines.IsSqlDump(server.Engine) && plan.Selected.Any(d => d.Name.StartsWith('-'));
+            if (preview)
+            {
+                check.PreviewDatabases(plan.Selected.Count, plan.Missing.Count);
+                if (server.AllDatabases)
+                {
+                    foreach (string name in server.Exclude)
+                    {
+                        token.ThrowIfCancellationRequested();
+                        check.PreviewLine(Messages.Format(Messages.DbPreviewExcluded, name));
+                    }
+                }
+                foreach (string name in plan.Missing)
+                {
+                    token.ThrowIfCancellationRequested();
+                    check.PreviewLine(Messages.Format(Messages.DbPreviewMissing, name));
+                }
+                foreach (var (name, file) in plan.Selected)
+                {
+                    token.ThrowIfCancellationRequested();
+                    check.PreviewLine(unsupported && name.StartsWith('-')
+                        ? Messages.Format(Messages.DbNameUnsupported, name)
+                        : Messages.Format(Messages.DbPreviewFile, name, file));
+                }
+                if (plan.UsersFile is { } users)
+                {
+                    check.PreviewLine(Messages.Format(Messages.DbPreviewUsers, users));
+                }
+                if (plan.Selected.Count == 0)
+                {
+                    check.PreviewLine(Messages.DbNoVisible);
+                }
+                else if (DbEngines.IsBinary(server.Engine))
+                {
+                    string stage = server.Engine is DbEngines.SqlServer or DbEngines.Oracle
+                        ? server.BackupDirectory! : Path.GetTempPath();
+                    check.PreviewLine(Messages.Format(task.Archive.Format == ArchiveFormats.SevenZip
+                        ? Messages.DbPreviewStageAll : Messages.DbPreviewStage, stage));
+                }
+                else
+                {
+                    check.PreviewLine(Messages.DbPreviewStream);
+                }
+                check.PreviewLine(Messages.DbPreviewLimits);
+            }
+
+            bool failed = plan.Missing.Count != 0 || unsupported || plan.Selected.Count == 0;
+            check.Unavailable(label, failed ? Messages.DbPreviewIncomplete : Messages.DbPreviewLimits, failed);
         }
     }
 

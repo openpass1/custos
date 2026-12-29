@@ -1175,6 +1175,36 @@
   <data name="DbNotFound" xml:space="preserve">
     <value>The database «{0}» is not on {1}.</value>
   </data>
+  <data name="DbPreviewUnavailable" xml:space="preserve">
+    <value>Could not read the database list. Check the source, client tools and service account permissions.</value>
+  </data>
+  <data name="DbPreviewFile" xml:space="preserve">
+    <value>Database or schema «{0}» → {1}</value>
+  </data>
+  <data name="DbPreviewUsers" xml:space="preserve">
+    <value>Users and permissions → {0}</value>
+  </data>
+  <data name="DbPreviewExcluded" xml:space="preserve">
+    <value>Excluded by the task · «{0}»</value>
+  </data>
+  <data name="DbPreviewMissing" xml:space="preserve">
+    <value>Requested database or schema «{0}» is missing, hidden or unavailable for export.</value>
+  </data>
+  <data name="DbPreviewIncomplete" xml:space="preserve">
+    <value>Check the database selection and access rights. Some or all databases are unavailable for export.</value>
+  </data>
+  <data name="DbPreviewStream" xml:space="preserve">
+    <value>SQL dumps stream into the backup set without a separate temporary dump file.</value>
+  </data>
+  <data name="DbPreviewStage" xml:space="preserve">
+    <value>Temporary folder · {0}. Allow space for one uncompressed export at a time.</value>
+  </data>
+  <data name="DbPreviewStageAll" xml:space="preserve">
+    <value>Temporary folder · {0}. For 7z, allow space for all binary exports at once before compression.</value>
+  </data>
+  <data name="DbPreviewLimits" xml:space="preserve">
+    <value>Only visible databases and schemas are listed. Export permissions and dump sizes are checked during backup.</value>
+  </data>
   <data name="DumpWritten" xml:space="preserve">
     <value>Dump taken: {0} ({1})</value>
   </data>
