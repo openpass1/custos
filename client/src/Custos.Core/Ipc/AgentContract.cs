@@ -310,6 +310,10 @@ public sealed class QueuedRun
     [JsonIgnore]
     public long ImportStamp { get; init; }
 
+    /// <summary>Local record used to cancel or atomically start this exact queued slot.</summary>
+    [JsonIgnore]
+    public Storage.ScheduledRun? PendingSlot { get; init; }
+
     /// <summary>Local delivery context for revalidation when this entry reaches the front of the queue.</summary>
     [JsonIgnore]
     public ApplicationCommandReference? ApplicationCommand { get; init; }

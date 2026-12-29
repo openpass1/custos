@@ -332,9 +332,14 @@ internal sealed partial class AgentService(ServiceInfo info, AgentEvents events,
     public OkResult Stop(string? taskId, string user)
     {
         ActiveRun? current;
-        lock (_lock)
+        bool removed;
+        lock (_queueGate)
         {
-            current = _current;
+            lock (_lock)
+            {
+                current = _current;
+            }
+            removed = taskId is not null && (current is null || !SameId(taskId, current.Task.Id)) && RemoveQueued(taskId);
         }
 
         if (current is not null && (taskId is null || SameId(taskId, current.Task.Id)))
@@ -346,7 +351,7 @@ internal sealed partial class AgentService(ServiceInfo info, AgentEvents events,
             return OkResult.Instance;
         }
 
-        if (taskId is not null && _queue.Remove(taskId))
+        if (taskId is not null && removed)
         {
             Log(LogLineLevels.Info, Messages.Format(Messages.RemovedFromQueue, _config.GetTask(taskId)?.Name ?? taskId, user), taskId);
             PublishSnapshot();
@@ -362,13 +367,29 @@ internal sealed partial class AgentService(ServiceInfo info, AgentEvents events,
     /// </summary>
     public OkResult StopAll(string user)
     {
-        var removed = _queue.Clear();
+        List<QueuedRun> removed;
+        bool stopped;
+        try
+        {
+            lock (_queueGate)
+            {
+                if (_queue.Snapshot(_ => null).Any(q => q.PendingSlot is not null))
+                {
+                    Database.CancelAllScheduledRuns();
+                }
+                removed = _queue.Clear();
+            }
+        }
+        finally
+        {
+            // A storage failure must not prevent cancellation of the run in progress.
+            stopped = Stop(null, user).Ok;
+        }
         foreach (var run in removed)
         {
             Log(LogLineLevels.Info, Messages.Format(Messages.RemovedFromQueue, _config.GetTask(run.TaskId)?.Name ?? run.TaskId, user), run.TaskId);
         }
 
-        bool stopped = Stop(null, user).Ok;
         if (removed.Count > 0 && !stopped)
         {
             PublishSnapshot();
@@ -490,25 +511,28 @@ internal sealed partial class AgentService(ServiceInfo info, AgentEvents events,
 
     public OkResult DeleteTask(string taskId, string user, bool allowApplication = false, bool allowWorkspaceDatabase = false)
     {
-        lock (_lock)
-        {
-            if (_current is not null && SameId(_current.Task.Id, taskId))
-            {
-                throw new AgentRequestException(PipeProtocol.Errors.Conflict, Messages.DeleteWhileRunning);
-            }
-        }
-
         TaskDefinition removed;
-        try
+        lock (_queueGate)
         {
-            removed = _config.DeleteTask(taskId, allowApplication, allowWorkspaceDatabase: allowWorkspaceDatabase)
-                ?? throw NotFound();
+            lock (_lock)
+            {
+                if (_current is not null && SameId(_current.Task.Id, taskId))
+                {
+                    throw new AgentRequestException(PipeProtocol.Errors.Conflict, Messages.DeleteWhileRunning);
+                }
+            }
+
+            try
+            {
+                removed = _config.DeleteTask(taskId, allowApplication, allowWorkspaceDatabase: allowWorkspaceDatabase)
+                    ?? throw NotFound();
+            }
+            catch (ConfigException ex)
+            {
+                throw Refused(ex);
+            }
+            RemoveQueued(taskId, invalidated: true);
         }
-        catch (ConfigException ex)
-        {
-            throw Refused(ex);
-        }
-        _queue.Remove(taskId);
 #if CUSTOS_LINUX
         if (removed.Application is not null)
         {
@@ -578,7 +602,7 @@ internal sealed partial class AgentService(ServiceInfo info, AgentEvents events,
         var now = DateTimeOffset.UtcNow;
         foreach (var change in changes)
         {
-            if (_queue.Remove(change.Saved.Id, beforeImport: change.Saved.ImportStamp))
+            if (RemoveQueued(change.Saved.Id, beforeImport: change.Saved.ImportStamp, invalidated: true))
             {
                 Log(LogLineLevels.Warning, Messages.TransferRunExpired, change.Saved.Id);
             }
@@ -1003,6 +1027,7 @@ internal sealed partial class AgentService(ServiceInfo info, AgentEvents events,
             Log(LogLineLevels.Error, problem);
         }
 
+        RecoverScheduledRuns(now);
         StartMonitor(_stopping);
         _ready.TrySetResult();
     }
@@ -1142,25 +1167,36 @@ internal sealed partial class AgentService(ServiceInfo info, AgentEvents events,
             if (check.Slot is { } due)
             {
                 string at = due.ToLocalTime().ToString("g", Messages.FormatCulture);
-                switch (check.Decision)
+                bool accepted = false;
+                try
                 {
-                    case SlotDecision.Run:
-                        Enqueue(task, RunTriggers.Schedule, due, null);
-                        break;
-                    case SlotDecision.CatchUp:
-                        if (Enqueue(task, RunTriggers.CatchUp, due, null) is null)
+                    if (check.Decision == SlotDecision.Missed)
+                    {
+                        Log(LogLineLevels.Warning, Messages.Format(task.Schedule.CatchUp ? Messages.MissedTooOld : Messages.MissedNoCatchUp, task.Name, at), task.Id);
+                    }
+                    else
+                    {
+                        string trigger = check.Decision == SlotDecision.CatchUp ? RunTriggers.CatchUp : RunTriggers.Schedule;
+                        accepted = Enqueue(task, trigger, due, null) is null;
+                        if (accepted && check.Decision == SlotDecision.CatchUp)
                         {
                             Log(LogLineLevels.Info, Messages.Format(Messages.CatchUpRun, task.Name, at), task.Id);
                             ServiceLog.CatchUpRun(logger, task.Name, at);
                         }
-
-                        break;
-                    case SlotDecision.Missed:
-                        Log(LogLineLevels.Warning, Messages.Format(task.Schedule.CatchUp ? Messages.MissedTooOld : Messages.MissedNoCatchUp, task.Name, at), task.Id);
-                        break;
+                    }
+                }
+                catch (Microsoft.Data.Sqlite.SqliteException ex)
+                {
+                    // Retry this slot next time without consuming it or starving the rest of the schedule.
+                    ServiceLog.DatabaseFailed(logger, ex);
+                    continue;
                 }
 
-                SetLastSlot(task.Id, due);
+                // An accepted slot was saved in the same transaction as the queue entry.
+                if (!accepted)
+                {
+                    SkipSlot(task, due);
+                }
                 last = due;
             }
 
@@ -1176,7 +1212,7 @@ internal sealed partial class AgentService(ServiceInfo info, AgentEvents events,
     /// <returns>Null if queued, otherwise why not, in words.</returns>
     private string? Enqueue(TaskDefinition task, string trigger, DateTimeOffset? scheduledFor, string? requestedBy, bool quiet = false,
         ApplicationCommandReference? applicationCommand = null, bool individualAdmin = false, string? helperOperator = null,
-        bool databaseCommand = false)
+        bool databaseCommand = false, ScheduledRun? recovered = null)
     {
         bool database = ConfigStore.IsWorkspaceDatabaseTask(task);
         if (database && (!CustosEdition.IsLinux || task.WorkspaceDatabaseId is null
@@ -1191,19 +1227,15 @@ internal sealed partial class AgentService(ServiceInfo info, AgentEvents events,
             return LinuxStrings.AppStrictDenied;
         }
 #endif
-        bool busy;
-        lock (_lock)
-        {
-            busy = _current is not null && SameId(_current.Task.Id, task.Id);
-        }
-
+        var queuedAt = recovered?.QueuedAt ?? DateTimeOffset.UtcNow;
         var entry = new QueuedRun
         {
             TaskId = task.Id,
             Trigger = trigger,
             ScheduledFor = scheduledFor,
             RequestedBy = requestedBy,
-            QueuedAt = DateTimeOffset.UtcNow,
+            QueuedAt = queuedAt,
+            PendingSlot = recovered ?? (scheduledFor is { } slot ? ScheduledRun.For(task, trigger, slot, queuedAt) : null),
             ImportStamp = task.ImportStamp,
             ApplicationCommand = applicationCommand,
             HelperPermission = HelperStamp(task),
@@ -1213,7 +1245,7 @@ internal sealed partial class AgentService(ServiceInfo info, AgentEvents events,
             StrictApproval = task.Application is { } app && ApplicationPolicy.RequiresManualApproval(app) ? (task.Revision, app.PlanId) : null,
 #endif
         };
-        if (busy || !_queue.TryEnqueue(entry))
+        if (!AddQueued(entry, recovered is not null))
         {
             string message = trigger == RunTriggers.Manual
                 ? Messages.Format(Messages.AlreadyQueued, task.Name)
@@ -1228,7 +1260,10 @@ internal sealed partial class AgentService(ServiceInfo info, AgentEvents events,
 
         Log(LogLineLevels.Info, Messages.Format(Messages.Queued, task.Name, Words.Trigger(trigger, scheduledFor, requestedBy)), task.Id);
         _queueSignal.Release();
-        PublishSnapshot();
+        if (recovered is null)
+        {
+            PublishSnapshot();
+        }
         return null;
     }
 
@@ -1250,11 +1285,19 @@ internal sealed partial class AgentService(ServiceInfo info, AgentEvents events,
                 break;
             }
 
+            var deferred = new HashSet<QueuedRun>();
             while (!_stopping.IsCancellationRequested)
             {
                 var priorities = Priorities(_config.GetTasks());
-                if (_queue.TryDequeue(id => priorities.TryGetValue(id, out int p) ? p : null) is not { } next)
+                if (_queue.Snapshot(id => priorities.TryGetValue(id, out int p) ? p : null)
+                    .FirstOrDefault(entry => !deferred.Contains(entry)) is not { } next)
                 {
+                    if (deferred.Count > 0)
+                    {
+                        _stopping.WaitHandle.WaitOne(TimeSpan.FromSeconds(5));
+                        deferred.Clear();
+                        continue;
+                    }
                     break;
                 }
 
@@ -1290,6 +1333,11 @@ internal sealed partial class AgentService(ServiceInfo info, AgentEvents events,
 
                     WakeSourceVolumes();
                     PublishSnapshot();
+                    if (_queue.Find(next.TaskId) == next)
+                    {
+                        // Failed before the durable hand-off. Let unrelated requests proceed.
+                        deferred.Add(next);
+                    }
                 }
                 finally
                 {
@@ -1303,30 +1351,32 @@ internal sealed partial class AgentService(ServiceInfo info, AgentEvents events,
 
     private void Execute(QueuedRun queued)
     {
+        if (_queue.Find(queued.TaskId) != queued || _stopping.IsCancellationRequested)
+        {
+            return;
+        }
         var task = _config.GetTask(queued.TaskId);
         if (task is null)
         {
+            RefuseQueued(queued, Messages.ConfigTaskGone);
             return;
         }
 
         if (queued.ImportStamp != task.ImportStamp)
         {
-            Log(LogLineLevels.Warning, Messages.TransferRunExpired, task.Id);
-            PublishSnapshot();
+            RefuseQueued(queued, Messages.TransferRunExpired);
             return;
         }
 
         if (queued.DatabasePermission != (task.WorkspaceDatabaseId is { } permit ? (task.Revision, permit) : ((int, string)?)null))
         {
-            Log(LogLineLevels.Warning, Messages.WorkspaceDbPermission, task.Id);
-            PublishSnapshot();
+            RefuseQueued(queued, Messages.WorkspaceDbPermission);
             return;
         }
 
-        if (HelperStamp(task) != queued.HelperPermission)
+        if (HelperStamp(task) != queued.HelperPermission || !CanStartScheduled(task, queued))
         {
-            Log(LogLineLevels.Warning, Messages.HelperPlanExpired, task.Id);
-            PublishSnapshot();
+            RefuseQueued(queued, Messages.HelperPlanExpired);
             return;
         }
 
@@ -1334,16 +1384,14 @@ internal sealed partial class AgentService(ServiceInfo info, AgentEvents events,
         // Never start a different approval, even when an ID was reused while queued.
         if (!Custos.Linux.Analysis.StrictApplicationPlanner.CanStart(task, queued))
         {
-            Log(LogLineLevels.Warning, Messages.NotAllowed, task.Id);
-            PublishSnapshot();
+            RefuseQueued(queued, Messages.NotAllowed);
             return;
         }
         // An ordinary entry cannot become a remote application run (or vice versa) while waiting.
         if (queued.Trigger == RunTriggers.Remote && (task.Application is not null || queued.ApplicationCommand is not null)
             && !CanStartRemoteApplication(task, queued))
         {
-            Log(LogLineLevels.Warning, Messages.NotAllowed, task.Id);
-            PublishSnapshot();
+            RefuseQueued(queued, Messages.NotAllowed);
             return;
         }
 #endif
@@ -1353,7 +1401,6 @@ internal sealed partial class AgentService(ServiceInfo info, AgentEvents events,
         string runId = Guid.NewGuid().ToString();
         var startedAt = DateTimeOffset.UtcNow;
         bool privateLog = task.Application is not null || ConfigStore.IsSnapshotTask(task) || ConfigStore.IsWorkspaceDatabaseTask(task);
-        using var file = RunLogFile.Create(RunLogFolder(privateLog), task.Name, runId, startedAt);
         using var pause = new PauseGate();
         using var cancel = CancellationTokenSource.CreateLinkedTokenSource(_stopping);
         var active = new ActiveRun(runId, task, queued, startedAt, pause, cancel);
@@ -1372,17 +1419,12 @@ internal sealed partial class AgentService(ServiceInfo info, AgentEvents events,
         // The dumps of the last run tell how many bytes the dumps will add now: their size is unknown until taken.
         long dumpBytesHint = task.DbServers.Count == 0 ? 0
             : TryDatabase(db => db.GetHistory(task.Id, 10).FirstOrDefault(r => r.Databases.Count > 0)?.Databases.Sum(d => d.Bytes) ?? 0);
-        TryDatabase(db =>
+        if (!BeginQueued(queued, task, record, active))
         {
-            db.SaveRun(record, applicationTask: task);
-            return true;
-        });
-        ReportRunStart(record, task.Revision, task.Application?.Version == 2);
-        lock (_lock)
-        {
-            _current = active;
-            _sourceVolumeCancel?.Cancel();
+            return;
         }
+        using var file = RunLogFile.Create(RunLogFolder(privateLog), task.Name, runId, startedAt);
+        ReportRunStart(record, task.Revision, task.Application?.Version == 2);
 
         PublishSnapshot();
         ServiceLog.TaskStarted(logger, task.Name, queued.Trigger, file.Path);
@@ -1662,16 +1704,19 @@ internal sealed partial class AgentService(ServiceInfo info, AgentEvents events,
 
     private void SetLastSlot(string taskId, DateTimeOffset slot)
     {
-        lock (_lock)
+        lock (_queueGate)
         {
-            _lastSlots[taskId] = slot;
-        }
+            lock (_lock)
+            {
+                _lastSlots[taskId] = slot;
+            }
 
-        TryDatabase(db =>
-        {
-            db.SetLastSlot(taskId, slot);
-            return true;
-        });
+            TryDatabase(db =>
+            {
+                db.SetLastSlot(taskId, slot);
+                return true;
+            });
+        }
     }
 
     /// <summary>Runs a database call; a failure is logged and gives null, so a broken database does not stop the backups.</summary>

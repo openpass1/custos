@@ -13,13 +13,14 @@ namespace Custos.Core.Storage;
 /// waiting for the monitoring server (A.5) and when each stored set was last verified (A.8).
 /// Every call opens its own connection, so the database may be used from several threads.
 /// </summary>
-public sealed class AgentDatabase : IFileStateStore
+public sealed partial class AgentDatabase : IFileStateStore
 {
     // v8 fixed the collation on macOS only. v9 adds the checked run id and the source mount baseline.
     // v10 keeps protected application receipts for the lifetime of the individual run.
     // v11 binds new application runs to the approving revision and plan, including unfinished runs.
     // v12 compares file contents even when the size and last-write time stayed the same.
-    private const int SchemaVersion = 12;
+    // v13 records accepted schedule slots until cancellation or a durable run start.
+    private const int SchemaVersion = 13;
 
     /// <summary>Most reports kept for the monitoring server; the oldest go first (A.11).</summary>
     public const int MaxReports = 10_000;
@@ -186,7 +187,8 @@ public sealed class AgentDatabase : IFileStateStore
     {
         using var connection = Open();
         using var transaction = connection.BeginTransaction();
-        foreach (string sql in new[] { "DELETE FROM file_state WHERE task_id = $task", "DELETE FROM task_state WHERE task_id = $task", "DELETE FROM set_checks WHERE task_id = $task" })
+        foreach (string sql in new[] { "DELETE FROM file_state WHERE task_id = $task", "DELETE FROM task_state WHERE task_id = $task",
+            "DELETE FROM set_checks WHERE task_id = $task", "DELETE FROM scheduled_runs WHERE task_id = $task" })
         {
             using var command = Command(connection, sql, transaction);
             command.Parameters.AddWithValue("$task", taskId);
@@ -237,6 +239,12 @@ public sealed class AgentDatabase : IFileStateStore
     {
         ArgumentNullException.ThrowIfNull(run);
         using var connection = Open();
+        SaveRun(connection, null, run, protectedApplicationReceipts, applicationTask);
+    }
+
+    private static void SaveRun(SqliteConnection connection, SqliteTransaction? transaction, RunRecord run,
+        string? protectedApplicationReceipts, TaskDefinition? applicationTask)
+    {
         using var command = Command(connection, """
             INSERT OR REPLACE INTO runs (run_id, task_id, task_name, backup_type, trigger, scheduled_for, requested_by,
                 started_at, finished_at, status, source_files, source_bytes, files_processed, bytes_written, errors,
@@ -245,7 +253,7 @@ public sealed class AgentDatabase : IFileStateStore
             VALUES ($run, $task, $name, $type, $trigger, $scheduled, $by, $started, $finished, $status, $sfiles, $sbytes,
                 $files, $bytes, $errors, $warnings, $message, $set, $destinations, $databases, $remote, $verify, $sourceVolume, $receipts,
                 $binding)
-            """);
+            """, transaction);
         var p = command.Parameters;
         p.AddWithValue("$run", run.RunId);
         p.AddWithValue("$task", run.TaskId);
@@ -697,6 +705,15 @@ public sealed class AgentDatabase : IFileStateStore
                 stored_checked_at TEXT,
                 compression_ratio REAL,
                 last_run_id TEXT
+            );
+
+            CREATE TABLE IF NOT EXISTS scheduled_runs (
+                seq INTEGER PRIMARY KEY,
+                task_id TEXT NOT NULL UNIQUE COLLATE NOCASE,
+                trigger TEXT NOT NULL CHECK (trigger IN ('schedule', 'catch_up')),
+                scheduled_for TEXT NOT NULL,
+                queued_ticks INTEGER NOT NULL,
+                task_binding TEXT NOT NULL
             );
 
             CREATE TABLE IF NOT EXISTS runs (
