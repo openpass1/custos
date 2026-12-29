@@ -364,6 +364,16 @@ public sealed partial class RestoreEngine(IRunLog log, Action<RestoreProgress>? 
 
     private readonly record struct RestoreEntry(string Path, ManifestFile File, StoredSet? Holder, bool Earlier = false, bool Mismatch = false, bool Unconfirmed = false);
 
+    // Older writers could list an inherited alias without a corresponding payload in
+    // the chain. Resolve it by the same rules as restore, excluding older fallbacks.
+    internal static HashSet<string> InheritableNames(RestoreRequest request, CancellationToken cancellationToken)
+    {
+        var chain = SetCatalog.RestoreChain(request.Sets, request.Set);
+        var entries = ResolveFiles(request, chain, null, cancellationToken);
+        return entries.Values.Where(e => !e.File.IsDirectory && e.Holder is not null && !e.Earlier)
+            .Select(e => e.Path).ToHashSet(StringComparer.Ordinal);
+    }
+
     // Every incremental manifest lists the whole source. Keep just the selected date and one earlier manifest
     // at a time: an x86 client can otherwise exhaust its address space reading a long chain of small increments.
     private static Dictionary<string, RestoreEntry> ResolveFiles(RestoreRequest request, List<StoredSet> chain,

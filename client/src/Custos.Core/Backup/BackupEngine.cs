@@ -847,6 +847,8 @@ public sealed partial class BackupEngine
 
     private void SelectFiles(RunContext run)
     {
+        var refresh = InputsToRefresh(run, out bool overlap);
+        Dictionary<string, bool>? choices = overlap ? new(PathNames.Comparer) : null;
         run.LastState = _store.LoadFileState(run.Task.Id, baseFull: false);
         var reference = run.BackupType switch
         {
@@ -895,7 +897,8 @@ public sealed partial class BackupEngine
                     // A preserved timestamp is common after a sync, an extract or a bulk import. Never inherit
                     // bytes on metadata alone. A pre-v12 entry is copied until the reference has a digest.
                     copy = true;
-                    if (reference is not null && reference.TryGetValue(file.OriginalPath, out var known)
+                    if (reference is not null && refresh?.Contains(file.OriginalPath) != true
+                        && reference.TryGetValue(file.OriginalPath, out var known)
                         && known.Size == file.Size && known.ModifiedTicks == file.LastWriteUtc.Ticks && known.Sha256 is not null
                         && SourceDigest(run, context, file, buffer ??= new byte[BufferSize]) == known.Sha256)
                     {
@@ -905,6 +908,13 @@ public sealed partial class BackupEngine
                     }
                 }
 
+                // The manifest and the change index share one decision per original path.
+                // A replacement between comparisons must not turn an inherited name into
+                // a claim to have written two copies when only one was actually selected.
+                if (choices is not null && !choices.TryAdd(file.OriginalPath, copy) && choices[file.OriginalPath] != copy)
+                {
+                    throw new BackupException(HasDatabases(run.Task) ? Messages.MixedSourceChanged : Messages.CopyIncomplete);
+                }
                 if (copy)
                 {
                     run.ToCopy.Add((context, file));
@@ -913,6 +923,10 @@ public sealed partial class BackupEngine
             }
         }
 
+        if (overlap && FilteredNamesChanged(run))
+        {
+            run.StoredNamesChanged = true;
+        }
         _progress.CurrentFile = null;
         _progress.FilesTotal = run.ToCopy.Count + DumpsToTake(run).Count();
         _progress.BytesTotal = run.BytesToCopy + (DumpsToTake(run).Any() ? Math.Max(0, run.Request.DumpBytesHint) : 0);
@@ -959,7 +973,7 @@ public sealed partial class BackupEngine
     // A deletion or a return to the exact full version changes the recovery point even if no bytes need copying.
     private static bool SourceTreeChanged(RunContext run) =>
         run.Remote is null && run.SourceErrors == 0 && run.UnreadableFolders == 0 &&
-        (run.LastState.Count > run.Result.SourceFiles || run.BackupType == BackupTypes.Differential &&
+        (run.StoredNamesChanged || run.LastState.Count > run.Result.SourceFiles || run.BackupType == BackupTypes.Differential &&
             run.Sources.Any(s => s.Scan is { Found: true } scan && scan.Files.Any(file =>
                 !run.LastState.TryGetValue(file.OriginalPath, out var previous) || previous != file.Stamp)));
 
@@ -1146,7 +1160,13 @@ public sealed partial class BackupEngine
             Report(force: false);
             if (CopyFile(run, context, file, StoredPath(context, file), buffer, out bool written) is { } hash)
             {
+                if (SeparateSets(run.Task) && run.MixedSourceHashes is null
+                    && run.Copied.TryGetValue(file.OriginalPath, out var previous) && previous != hash)
+                {
+                    throw new BackupException(Messages.CopyIncomplete);
+                }
                 RememberCopied(run, file, hash);
+                run.FolderFilesCopied++;
                 run.StoredBytes += file.Size;
                 if (written)
                 {
@@ -1165,6 +1185,11 @@ public sealed partial class BackupEngine
             _progress.FilesDone++;
         }
 
+        if (SeparateSets(run.Task) && run.MixedSourceHashes is null
+            && (run.Failed.Overlaps(run.Copied.Keys) || run.Vanished.Overlaps(run.Copied.Keys)))
+        {
+            throw new BackupException(Messages.CopyIncomplete);
+        }
         _progress.CurrentFile = null;
         Report(force: true);
         foreach (var target in run.ActiveTargets.Where(t => t.HeldFiles > 0))
@@ -1278,6 +1303,7 @@ public sealed partial class BackupEngine
                 _progress.BytesDone = progressAtStart;
                 run.Result.Warnings++;
                 run.FailedFiles++;
+                run.Failed.Add(file.OriginalPath);
                 _log.Write(RunLogLevel.Warning, Messages.Format(Messages.FileFailed, file.OriginalPath, ex.Message));
                 return null;
             }
@@ -1596,6 +1622,11 @@ public sealed partial class BackupEngine
         {
             header.SetFileCount = files.Count(f => f.InSet && !f.IsDirectory && f.Posix?.Type is null or "f");
             header.SetBytes = files.Where(f => f.InSet).Sum(f => f.Size);
+        }
+        else if (SeparateSets(run.Task) && run.Remote is null)
+        {
+            // Copied only counts distinct original paths, not their names inside the set.
+            header.SetFileCount = run.FolderFilesCopied;
         }
         return header;
     }
@@ -2141,6 +2172,10 @@ public sealed partial class BackupEngine
 
         public Dictionary<string, FileStamp> LastState { get; set; } = new(PathNames.Comparer);
 
+        public bool StoredNamesChanged { get; set; }
+
+        public int FolderFilesCopied { get; set; }
+
         public List<(SourceContext Context, ScannedFile File)> ToCopy { get; } = [];
 
         public long BytesToCopy { get; set; }
@@ -2176,7 +2211,7 @@ public sealed partial class BackupEngine
         /// <summary>Files deleted between the scan and the copy.</summary>
         public HashSet<string> Vanished { get; } = new(PathNames.Comparer);
 
-        /// <summary>Files that could not be read (archives only; the copy counts them in <see cref="FailedFiles"/>).</summary>
+        /// <summary>Original names that could not be read on at least one attempt after retries.</summary>
         public HashSet<string> Failed { get; } = new(PathNames.Comparer);
 
         /// <summary>Files a destination would not let replace (original paths): the next run copies them again.</summary>

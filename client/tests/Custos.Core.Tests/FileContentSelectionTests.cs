@@ -70,6 +70,81 @@ public sealed class FileContentSelectionTests : IDisposable
     }
 
     [Theory]
+    [InlineData(BackupTypes.Incremental, ArchiveFormats.None)]
+    [InlineData(BackupTypes.Differential, ArchiveFormats.None)]
+    [InlineData(BackupTypes.Incremental, ArchiveFormats.Zip)]
+    [InlineData(BackupTypes.Differential, ArchiveFormats.SevenZip)]
+    public void Removing_the_top_folder_must_also_store_unchanged_files_at_their_new_paths(string type, string format)
+    {
+        SevenZipCheck.SkipUnlessAvailable(format);
+        var task = NewTask(type);
+        task.Archive.Format = format;
+        _temp.WriteFile("Data/same.txt", "same", Start.UtcDateTime);
+        var first = Run(task, 0);
+        Assert.Equal(RunStatuses.Success, first.Status);
+
+        task.Layout.KeepTopDir = false;
+        _temp.WriteFile("Data/a.txt", "bravo", Start.UtcDateTime);
+        var second = Run(task, 1);
+        Assert.Equal(RunStatuses.Success, second.Status);
+        Assert.Equal(type, second.BackupType);
+
+        Directory.Move(_temp.Combine("Data"), _temp.Combine("Offline"));
+        var access = new ArchiveAccess(_platform.Archives, null);
+        foreach (var destination in task.Destinations)
+        {
+            var sets = SetCatalog.Scan(destination.Path, task.Id, access);
+            Assert.Equal(2, sets.Count);
+            foreach (var (run, content) in new[] { (first, "alpha"), (second, "bravo") })
+            {
+                var set = Assert.Single(sets, s => s.Header.SetName == run.SetName);
+                string target = _temp.Combine("Recovered", destination.Id, content);
+                var restored = new RestoreEngine(_log).Run(
+                    new RestoreRequest { Sets = sets, Set = set, TargetFolder = target, Access = access },
+                    TestContext.Current.CancellationToken);
+                Assert.Equal(RunStatuses.Success, restored.Status);
+                string folder = run == first ? Path.Combine(target, "Data") : target;
+                Assert.Equal(content, File.ReadAllText(Path.Combine(folder, "a.txt")));
+                Assert.Equal("same", File.ReadAllText(Path.Combine(folder, "same.txt")));
+            }
+        }
+    }
+
+    [Theory]
+    [InlineData(BackupTypes.Incremental)]
+    [InlineData(BackupTypes.Differential)]
+    public void Reverting_a_layout_creates_a_restore_point_even_when_no_bytes_changed(string type)
+    {
+        var task = NewTask(type);
+        Assert.Equal(RunStatuses.Success, Run(task, 0).Status);
+        task.Layout.KeepTopDir = false;
+        var flattened = Run(task, 1);
+        Assert.Equal(1, flattened.FilesProcessed);
+        task.Layout.KeepTopDir = true;
+        var reverted = Run(task, 2);
+        Assert.False(reverted.NothingToDo);
+        Assert.Equal(type, reverted.BackupType);
+        Assert.Equal(type == BackupTypes.Differential ? 0 : 1, reverted.FilesProcessed);
+        Assert.True(Run(task, 3).NothingToDo);
+
+        Directory.Move(_temp.Combine("Data"), _temp.Combine("Offline"));
+        var access = new ArchiveAccess(_platform.Archives, null);
+        foreach (var destination in task.Destinations)
+        {
+            var sets = SetCatalog.Scan(destination.Path, task.Id, access);
+            Assert.Equal(3, sets.Count);
+            var set = Assert.Single(sets, s => s.Header.SetName == reverted.SetName);
+            string target = _temp.Combine("Recovered", destination.Id);
+            var restored = new RestoreEngine(_log).Run(
+                new RestoreRequest { Sets = sets, Set = set, TargetFolder = target, Access = access },
+                TestContext.Current.CancellationToken);
+            Assert.Equal(RunStatuses.Success, restored.Status);
+            Assert.Equal("alpha", File.ReadAllText(Path.Combine(target, "Data", "a.txt")));
+            Assert.False(File.Exists(Path.Combine(target, "a.txt")));
+        }
+    }
+
+    [Theory]
     [InlineData(BackupTypes.Incremental)]
     [InlineData(BackupTypes.Differential)]
     public void Migrating_v11_keeps_the_chain_and_copies_files_until_the_reference_has_a_digest(string type)
