@@ -10,6 +10,7 @@ internal sealed partial class TemplateAuthorDialog : FormDialog
 {
     private readonly Func<bool> _isAdmin;
     private readonly Func<bool, bool, Task<string?>> _pickFile;
+    private readonly Func<byte[], TemplateInspection> _inspect;
     private readonly Func<Task<bool>>? _unlock;
     private readonly CancellationToken _accessToken;
     private readonly NoteItem _issue = new(string.Empty, Tone.Error);
@@ -20,11 +21,13 @@ internal sealed partial class TemplateAuthorDialog : FormDialog
     private Func<Task> _advance = null!;
 
     internal TemplateAuthorDialog(IReadOnlyList<TaskDefinition> tasks, string? selectedTaskId, Func<bool> isAdmin,
-        Func<bool, bool, Task<string?>>? pickFile = null, Func<Task<bool>>? unlock = null, CancellationToken accessToken = default)
+        Func<bool, bool, Task<string?>>? pickFile = null, Func<Task<bool>>? unlock = null,
+        Func<byte[], TemplateInspection>? inspect = null, CancellationToken accessToken = default)
         : base(DesktopStrings.TemplateAuthor, 840, sizable: true)
     {
         _isAdmin = isAdmin;
         _pickFile = pickFile ?? PickLocalFileAsync;
+        _inspect = inspect ?? TemplateReader.Inspect;
         _unlock = unlock;
         _accessToken = accessToken;
         Back = AddButton(DesktopStrings.ApplicationBack, () =>
@@ -98,12 +101,18 @@ internal sealed partial class TemplateAuthorDialog : FormDialog
 
     protected override async Task<bool> OkAsync()
     {
+        await RunStepAsync(_advance);
+        return false;
+    }
+
+    private async Task RunStepAsync(Func<Task> action)
+    {
         _issue.Show(null);
         Scroll.IsEnabled = Back.IsEnabled = false;
         try
         {
             RequireAdmin();
-            await _advance();
+            await action();
         }
         catch (Exception ex) when (ex is not OutOfMemoryException && _accessToken.IsCancellationRequested)
         {
@@ -115,7 +124,13 @@ internal sealed partial class TemplateAuthorDialog : FormDialog
             {
                 "access" => DesktopStrings.TemplateAccess,
                 "unlock" => Strings.PasswordNotTyped,
-                "unsupported_task" or "unsupported_source" or "unsupported_capability" => DesktopStrings.TemplateUnsupported,
+                "incompatible_client" => DesktopStrings.TemplateUnsupportedVersion,
+                "invalid_package" or "invalid_signature" or "unsupported_schema" => DesktopStrings.TemplateBadPackage,
+                "revision_overflow" => DesktopStrings.TemplateRevisionLimit,
+                "invalid_revision" => DesktopStrings.TemplateRevisionError,
+                "wrong_publisher" => DesktopStrings.TemplateWrongPublisher,
+                "unsupported_task" or "unsupported_source" => DesktopStrings.TemplateUnsupported,
+                "unsupported_capability" => DesktopStrings.TemplateCapability,
                 "invalid_selection" => DesktopStrings.TemplateSelection,
                 "invalid_mask" => Strings.Format(DesktopStrings.TemplateInvalidMasks, TemplateDocument.MaxMasks),
                 "invalid_template" => Strings.Format(DesktopStrings.TemplateInvalid, TemplateDocument.MaxInputs),
@@ -137,7 +152,6 @@ internal sealed partial class TemplateAuthorDialog : FormDialog
         {
             Scroll.IsEnabled = Back.IsEnabled = true;
         }
-        return false;
     }
 
     private void Choose(IReadOnlyList<TaskDefinition> tasks, string? selectedTaskId)
@@ -196,7 +210,9 @@ internal sealed partial class TemplateAuthorDialog : FormDialog
         void Start()
         {
             Page(DesktopStrings.TemplateChoose, DesktopStrings.TemplateNext, Continue, null,
-                new NoteItem(DesktopStrings.TemplateIntro), _title, new NoteItem(DesktopStrings.TemplateTitleHint), choices,
+                new NoteItem(DesktopStrings.TemplateIntro),
+                new ButtonItem("file_open", DesktopStrings.TemplateNewRevision, () => OpenRevisionAsync(Start), ButtonLook.Outlined),
+                _title, new NoteItem(DesktopStrings.TemplateTitleHint), choices,
                 unsupported, hint, filesLabel, sources, dbLabel, databases, filters,
                 new InfoItem("lock", DesktopStrings.TemplateLocal, DesktopStrings.TemplatePrivate));
             AllowOk = !unsupported.IsVisible;
@@ -215,7 +231,7 @@ internal sealed partial class TemplateAuthorDialog : FormDialog
                 var initial = choices.Selected == 0
                     ? TemplateAuthor.Create(title, [new TemplateSource("files-1", SourceKinds.Folder, true)], [], new TemplateFilters([], [], []))
                     : TemplateAuthor.FromTask(tasks[choices.Selected - 1], title, Selected(sources), Selected(databases), filters.On);
-                resume = Editor(initial, Start);
+                resume = Editor(initial, _title, Start);
             }
             resume();
             return Task.CompletedTask;
@@ -227,6 +243,77 @@ internal sealed partial class TemplateAuthorDialog : FormDialog
         filters.OnChange = Changed;
         Reload();
         Start();
+    }
+
+    private async Task OpenRevisionAsync(Action back)
+    {
+        if (Busy)
+        {
+            return;
+        }
+        Busy = true;
+        try
+        {
+            await RunStepAsync(async () =>
+            {
+                if (await PathAsync(key: false, create: false) is not { } path)
+                {
+                    return;
+                }
+                byte[] package = await TemplateReader.ReadAsync(path, _accessToken);
+                RequireAdmin();
+                TemplateInspection original;
+                try
+                {
+                    original = _inspect(package);
+                }
+                catch (TemplateException ex) when (ex.Code is "invalid_template" or "invalid_mask")
+                {
+                    Problem(DesktopStrings.TemplateBadPackage);
+                    return;
+                }
+                if (original.Definition.Revision == int.MaxValue)
+                {
+                    throw new TemplateException("revision_overflow");
+                }
+                ReviewOriginal(original, back);
+            });
+        }
+        finally
+        {
+            Busy = false;
+        }
+    }
+
+    private void ReviewOriginal(TemplateInspection original, Action back)
+    {
+        // Keep the new-template draft separate. Revisiting either page cannot change the other draft's identity.
+        var title = new TextItem(DesktopStrings.TemplateTitle, original.Definition.Title) { MaxLength = 96 };
+        Action? resume = null;
+        ShowOriginal();
+
+        void ShowOriginal()
+        {
+            Page(DesktopStrings.TemplateRevisionSource, DesktopStrings.TemplateNext, Continue, back,
+                new NoteItem(DesktopStrings.TemplateRevisionHelp));
+            TemplateSummary.AddTo(Items, original.Definition);
+            Items.Add(new InfoItem("key", DesktopStrings.TemplatePublisher, original.Publisher));
+            Items.Add(new InfoItem("description", DesktopStrings.TemplateDigest, original.Digest));
+            Items.Add(title);
+            Items.Add(new NoteItem(DesktopStrings.TemplateTitleHint));
+        }
+
+        Task Continue()
+        {
+            if (string.IsNullOrWhiteSpace(title.Text))
+            {
+                title.Error = Strings.ErrorNameRequired;
+                return Task.CompletedTask;
+            }
+            resume ??= Editor(original.Definition, title, ShowOriginal, original);
+            resume();
+            return Task.CompletedTask;
+        }
     }
 
     private static int[] Selected(CheckListItem list) =>

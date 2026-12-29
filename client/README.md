@@ -1229,7 +1229,11 @@ Keep your `.custos-key` and password private.
 Recipients can review a template offline from **Create ▾**. After verifying the publisher, a local administrator
 chooses paths, databases, accounts and destinations. The service may create a folder and a temporary file
 to test access. Confirmation saves a disabled task. Configure encryption and retention before enabling it.
-Test a restore from each destination after the first backup. Task import below uses a separate file format.
+Test a restore from each destination after the first backup.
+
+Use the original key to sign the next revision. Recipients can open the new file to compare rules and keep
+their local paths and accounts. Open the currently installed file for a one-step rollback of the rules.
+Both operations disable the task. Existing backups stay intact. Task import below uses a separate file format.
 
 ## Moving tasks: export and import
 

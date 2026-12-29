@@ -67,7 +67,22 @@ public static class TemplateAuthor
 
     /// <summary>Give a new draft its own ID and derive the instructions from the chosen inputs.</summary>
     public static TemplateDefinition Create(string title, IReadOnlyList<TemplateSource> sources,
+        IReadOnlyList<TemplateDatabase> databases, TemplateFilters filters) =>
+        Draft(Guid.NewGuid(), 1, "2.0.0", title, sources, databases, filters);
+
+    /// <summary>Derive the next draft from the inspected package. Editing the draft again keeps the same revision.</summary>
+    public static TemplateDefinition Revise(TemplateInspection original, string title, IReadOnlyList<TemplateSource> sources,
         IReadOnlyList<TemplateDatabase> databases, TemplateFilters filters)
+    {
+        var previous = original?.Definition ?? throw new TemplateException("invalid_revision");
+        return Draft(previous.Id, NextRevision(previous), previous.MinimumClient, title, sources, databases, filters);
+    }
+
+    internal static int NextRevision(TemplateDefinition previous) =>
+        previous.Revision == int.MaxValue ? throw new TemplateException("revision_overflow") : previous.Revision + 1;
+
+    private static TemplateDefinition Draft(Guid id, int revision, string minimumClient, string title,
+        IReadOnlyList<TemplateSource> sources, IReadOnlyList<TemplateDatabase> databases, TemplateFilters filters)
     {
         if (sources is null || databases is null || sources.Count == 0 && databases.Count == 0)
         {
@@ -76,7 +91,7 @@ public static class TemplateAuthor
         string consistency = databases.Count == 0 ? "files" : sources.Count == 0 ? "database" : "quiesce";
         string[] steps = databases.Count == 0 ? ["files", "verify"] : sources.Count == 0
             ? ["database", "verify"] : ["files", "database", "verify"];
-        var definition = new TemplateDefinition(Guid.NewGuid(), 1, title, "2.0.0", sources, databases, filters, consistency, steps);
+        var definition = new TemplateDefinition(id, revision, title, minimumClient, sources, databases, filters, consistency, steps);
         return TemplateDocument.Read(TemplateDocument.WriteForReview(definition));
     }
 

@@ -19,9 +19,9 @@ internal static class TemplateSummary
                     : source.Recursive ? DesktopStrings.TemplateTree : DesktopStrings.TemplateFlat)}"))));
             var rules = template.Filters;
             items.Add(new InfoItem("description", Strings.FiltersHeading, string.Join(Environment.NewLine,
-                $"{Strings.FilterInclude} {List(rules.Include)}",
-                $"{Strings.FilterExclude} {List(rules.Exclude)}",
-                $"{Strings.FilterExcludeDirs} {List(rules.ExcludeDirs)}",
+                $"{Strings.FilterInclude} {MaskList(rules.Include)}",
+                $"{Strings.FilterExclude} {MaskList(rules.Exclude)}",
+                $"{Strings.FilterExcludeDirs} {MaskList(rules.ExcludeDirs)}",
                 $"{Strings.SkipHidden} — {Flag(rules.SkipHidden)}",
                 $"{Strings.SkipSystem} — {Flag(rules.SkipSystem)}",
                 $"{Strings.SkipTemp} — {Flag(rules.SkipTemp)}")));
@@ -48,15 +48,28 @@ internal static class TemplateSummary
             }))));
 
         static string Flag(bool value) => value ? Strings.Yes : Strings.No;
-        static string List(IReadOnlyList<string> masks) => masks.Count > 0 ? string.Join(", ", masks) : "—";
     }
 
+    // Keep an empty list distinct from a single mask containing a dash or a comma.
+    internal static string MaskList(IReadOnlyList<string> masks) =>
+        "[" + string.Join(", ", masks.Select(mask =>
+            "\"" + TransferReview.Literal(mask.Replace("\\", "\\\\", StringComparison.Ordinal)
+                .Replace("\"", "\\\"", StringComparison.Ordinal)) + "\"")) + "]";
+
     // Show which local resources correspond to each signed input even when the report only lists totals.
-    internal static void AddLocalChoices(ICollection<FormItem> items, TaskDefinition task, TemplateDefinition rules, EditorContext context)
+    internal static void AddLocalChoices(ICollection<FormItem> items, TaskDefinition task, TemplateDefinition rules,
+        EditorContext context, bool installed = false)
     {
         items.Add(new InfoItem("description", TransferReview.Literal(task.Name),
             Words.BackupType(task.BackupType) + " · " + Describe.Archive(task) + " · " + TaskDescriber.ScheduleWithCatchUp(task.Schedule)));
-        items.Add(new NoteItem(DesktopStrings.TemplateDefaults, Tone.Caution));
+        if (!installed)
+        {
+            items.Add(new NoteItem(DesktopStrings.TemplateDefaults, Tone.Caution));
+        }
+        else if (task.Enabled)
+        {
+            items.Add(new NoteItem(DesktopStrings.TemplateChangeDisables, Tone.Warning));
+        }
         foreach (var (slot, source) in rules.Sources.Zip(task.Sources))
         {
             items.Add(new InfoItem("folder", slot.Slot, WithAccount(source.Path, source.CredentialId)));

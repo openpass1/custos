@@ -18,6 +18,8 @@ namespace Custos.Core.Ipc;
 [JsonSerializable(typeof(TaskRequest))]
 [JsonSerializable(typeof(TaskPreviewRequest))]
 [JsonSerializable(typeof(TaskPreviewResult))]
+[JsonSerializable(typeof(TemplateStatusRequest))]
+[JsonSerializable(typeof(TemplateStatusResult))]
 [JsonSerializable(typeof(TemplatePreviewRequest))]
 [JsonSerializable(typeof(TemplatePreviewResult))]
 [JsonSerializable(typeof(TemplateApplyRequest))]

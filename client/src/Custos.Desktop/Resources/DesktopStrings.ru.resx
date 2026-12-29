@@ -1878,4 +1878,133 @@
   <data name="TemplateTlsKey" xml:space="preserve">
     <value>Для сертификата, которому система не доверяет, введите отпечаток SHA-256 из доверенного источника. Нужны 64 шестнадцатеричные цифры, допустимы разделители в виде двоеточий. В остальных случаях оставьте поле пустым.</value>
   </data>
+  <data name="TemplateNewRevision" xml:space="preserve">
+    <value>Новая редакция из файла…</value>
+  </data>
+  <data name="TemplateRevisionSource" xml:space="preserve">
+    <value>1 из 4 · Проверьте исходный шаблон</value>
+  </data>
+  <data name="TemplateRevisionHelp" xml:space="preserve">
+    <value>Откройте последнюю подписанную редакцию. При совместимых входах идентификатор сохранится, номер редакции увеличится на один. Сохраните результат в новый файл. Если ключ подписи утерян, вернитесь назад и создайте новый шаблон с другим идентификатором.</value>
+  </data>
+  <data name="TemplateRevisionSlots" xml:space="preserve">
+    <value>Для обновления установленных заданий сохраните имена и типы входов и движки БД. Для другого набора входов потребуется отдельный шаблон.</value>
+  </data>
+  <data name="TemplateRevisionOld" xml:space="preserve">
+    <value>Правила прежней редакции</value>
+  </data>
+  <data name="TemplateRevisionNew" xml:space="preserve">
+    <value>Новая редакция для подписи</value>
+  </data>
+  <data name="TemplateRevisionKey" xml:space="preserve">
+    <value>Откройте прежний ключ подписи с этим отпечатком</value>
+  </data>
+  <data name="TemplateWrongPublisher" xml:space="preserve">
+    <value>Отпечаток ключа не совпадает с отпечатком издателя шаблона. Выберите ключ, которым подписан исходный файл.</value>
+  </data>
+  <data name="TemplateRevisionLimit" xml:space="preserve">
+    <value>Достигнут предел номера редакции. Создайте новый шаблон с другим идентификатором.</value>
+  </data>
+  <data name="TemplateRevisionError" xml:space="preserve">
+    <value>Идентификатор шаблона, номер редакции или минимальная версия клиента изменились. Откройте исходный файл заново и проверьте новые правила.</value>
+  </data>
+  <data name="TemplateInstalled" xml:space="preserve">
+    <value>Эта редакция уже установлена</value>
+  </data>
+  <data name="TemplateLegacy" xml:space="preserve">
+    <value>Нет проверенной истории установки</value>
+  </data>
+  <data name="TemplateIncompatible" xml:space="preserve">
+    <value>Входы или местные настройки несовместимы</value>
+  </data>
+  <data name="TemplateChangeStopped" xml:space="preserve">
+    <value>Задание осталось без изменений. Проверьте исходный шаблон и типы входов задания. Для нового задания понадобятся отдельный идентификатор шаблона и свои назначения.</value>
+  </data>
+  <data name="TemplateUpdate" xml:space="preserve">
+    <value>Проверьте новую редакцию</value>
+  </data>
+  <data name="TemplateRollback" xml:space="preserve">
+    <value>Эта редакция установлена. Проверьте возврат к предыдущей</value>
+  </data>
+  <data name="TemplateChangeRevisions" xml:space="preserve">
+    <value>Редакция {0} → {1} · Наибольшая принятая редакция {2}</value>
+  </data>
+  <data name="TemplateRollbackHelp" xml:space="preserve">
+    <value>Вернуть можно только предыдущие сохранённые правила. Изменятся будущие запуски. Существующие копии останутся на месте. После возврата для следующего обновления понадобится редакция выше {0}.</value>
+  </data>
+  <data name="TemplateUpdateHelp" xml:space="preserve">
+    <value>Задание сохранит местное имя, пути, учётные записи, назначения и расписание. Перед проверкой доступа выясните, какие файлы дополнительно попадут в копию и какие перестанут копироваться.</value>
+  </data>
+  <data name="TemplateEdited" xml:space="preserve">
+    <value>После установки задание изменяли на этом компьютере. Сверьте текущие привязки и поля ниже.</value>
+  </data>
+  <data name="TemplateChangeOriginal" xml:space="preserve">
+    <value>Исходные правила</value>
+  </data>
+  <data name="TemplateChangeCurrent" xml:space="preserve">
+    <value>Сейчас в задании</value>
+  </data>
+  <data name="TemplateChangeProposed" xml:space="preserve">
+    <value>Предлагаемые правила</value>
+  </data>
+  <data name="TemplateChangeUnchanged" xml:space="preserve">
+    <value>Правила отбора остались прежними.</value>
+  </data>
+  <data name="TemplateChangeKeep" xml:space="preserve">
+    <value>Это поле не меняется. Сохранится местное значение.</value>
+  </data>
+  <data name="TemplateChangeRecursive" xml:space="preserve">
+    <value>Включать подпапки для {0}</value>
+  </data>
+  <data name="TemplateChangeConflict" xml:space="preserve">
+    <value>Местное и предлагаемое значения менялись отдельно. Выберите, какое сохранить.</value>
+  </data>
+  <data name="TemplateConflict" xml:space="preserve">
+    <value>Для всех спорных полей</value>
+  </data>
+  <data name="TemplateConflictDecide" xml:space="preserve">
+    <value>Выберите решение</value>
+  </data>
+  <data name="TemplateConflictLocal" xml:space="preserve">
+    <value>Оставить местные значения</value>
+  </data>
+  <data name="TemplateConflictIncoming" xml:space="preserve">
+    <value>Применить предложенные значения</value>
+  </data>
+  <data name="TemplateChangeConsent" xml:space="preserve">
+    <value>Я проверил изменения правил и разрешаю новый состав копии, включая дополнительные файлы</value>
+  </data>
+  <data name="TemplateRollbackPlan" xml:space="preserve">
+    <value>Проверьте план возврата прежних правил</value>
+  </data>
+  <data name="TemplateUpdatePlan" xml:space="preserve">
+    <value>Проверьте план обновления</value>
+  </data>
+  <data name="TemplateSaveChangeConsent" xml:space="preserve">
+    <value>Разрешаю повторную проверку и изменение этого задания. После сохранения оно будет выключено.</value>
+  </data>
+  <data name="TemplateChangeSaved" xml:space="preserve">
+    <value>Правила сохранены. Задание выключено. Проверьте его перед включением.</value>
+  </data>
+  <data name="TemplateChangeResult" xml:space="preserve">
+    <value>Итоговые правила отбора</value>
+  </data>
+  <data name="TemplateRevisionStructure" xml:space="preserve">
+    <value>Состав входов изменился. Установленные задания не смогут принять эту редакцию. Верните прежние имена и типы входов и движки БД либо сохраните правила с новым идентификатором.</value>
+  </data>
+  <data name="TemplateRevisionFork" xml:space="preserve">
+    <value>Создать из этих правил отдельный шаблон с новым идентификатором</value>
+  </data>
+  <data name="TemplateChangeDisables" xml:space="preserve">
+    <value>Сейчас задание включено. После сохранения проверенного плана оно будет выключено.</value>
+  </data>
+  <data name="TemplateRollbackConsent" xml:space="preserve">
+    <value>Разрешаю повторную проверку и возврат к правилам редакции {0} с показанными местными настройками. Задание будет выключено.</value>
+  </data>
+  <data name="TemplateRollbackApply" xml:space="preserve">
+    <value>Вернуть правила и выключить задание</value>
+  </data>
+  <data name="TemplateChangeDeadline" xml:space="preserve">
+    <value>План действует 10 минут. Перед сохранением служба ещё раз проверит состав. Существующие резервные копии останутся без изменений.</value>
+  </data>
 </root>

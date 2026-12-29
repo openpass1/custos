@@ -921,3 +921,6 @@ TemplateBindingsInvalid	Check the local files, databases, destinations and sched
 TemplateChanged	The review has expired or the selection has changed. Check the template and local choices again.	Срок подтверждения истёк или состав копии изменился. Проверьте шаблон и местные настройки заново.
 TemplateAnotherPublisher	A different publisher has already used this template ID here. The existing task was left unchanged.	Шаблон с этим идентификатором уже установлен от другого издателя. Существующее задание осталось без изменений.
 TemplateCheckUnavailable	The check could not finish. Verify access to the selected resources and try again.	Не удалось завершить проверку. Проверьте доступ к выбранным ресурсам и попробуйте ещё раз.
+TemplateRevisionConflict	This revision has different contents. Ask the publisher for a newer revision.	Содержимое этой редакции отличается от ранее принятого. Запросите у издателя новую редакцию.
+TemplateRevisionDowngrade	This revision is older than or equal to the highest accepted revision. Ask the publisher for a newer one.	Номер редакции не превышает наибольший принятый номер. Запросите у издателя более новую редакцию.
+TemplateChangeBusy	The task is running, being checked or queued. Wait for it to finish and review the plan again.	Задание выполняется, проверяется или стоит в очереди. Дождитесь завершения и повторите просмотр.

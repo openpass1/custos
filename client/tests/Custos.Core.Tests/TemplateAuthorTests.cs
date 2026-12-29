@@ -1,4 +1,6 @@
+using System.Security.Cryptography;
 using System.Text;
+using System.Text.Json;
 using Custos.Core.Model;
 using Custos.Core.Templates;
 
@@ -6,6 +8,61 @@ namespace Custos.Core.Tests;
 
 public sealed class TemplateAuthorTests
 {
+    private static TemplateInspection Inspect(int revision)
+    {
+        var source = TemplateAuthor.Create("Documents", [new("docs", "folder", true)], [], new([], [], []))
+            with { Revision = revision, MinimumClient = "2.4.0" };
+        using var signer = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+        var package = TemplatePackage.Sign(TemplateDocument.WriteForReview(source), signer);
+        return TemplatePackage.Inspect(package, new Version(2, 4, 0));
+    }
+
+    [Fact]
+    public void Revising_the_same_original_recomputes_requirements_without_advancing_twice()
+    {
+        var original = Inspect(41);
+        byte[] before = TemplateDocument.Write(original.Definition);
+        List<string> masks = ["invoices/*.pdf"];
+        var mixed = TemplateAuthor.Revise(original, "Orders", original.Definition.Sources,
+            [new("orders", "sqlite")], new(masks, [], []));
+        masks.Clear();
+        Assert.Equal(original.Definition.Id, mixed.Id);
+        Assert.Equal(42, mixed.Revision);
+        Assert.Equal("2.4.0", mixed.MinimumClient);
+        Assert.Equal("Orders", mixed.Title);
+        Assert.Equal("quiesce", mixed.Consistency);
+        Assert.Equal(["files", "database", "verify"], mixed.RestoreSteps);
+        Assert.Equal("invoices/*.pdf", Assert.Single(mixed.Filters.Include));
+        using var json = JsonDocument.Parse(TemplateDocument.WriteForReview(mixed));
+        Assert.Equal(["db.sqlite", "files", "manual-quiesce", "masks"],
+            json.RootElement.GetProperty("requires").EnumerateArray().Select(value => value.GetString()));
+
+        var database = TemplateAuthor.Revise(original, "Orders", [], mixed.Databases, new([], [], []));
+        Assert.Equal(mixed.Id, database.Id);
+        Assert.Equal(42, database.Revision);
+        Assert.Equal("database", database.Consistency);
+        Assert.Equal(["database", "verify"], database.RestoreSteps);
+        using var changed = JsonDocument.Parse(TemplateDocument.WriteForReview(database));
+        Assert.Equal("db.sqlite", Assert.Single(changed.RootElement.GetProperty("requires").EnumerateArray()).GetString());
+        Assert.Equal(before, TemplateDocument.Write(original.Definition));
+    }
+
+    [Fact]
+    public void Revised_rules_are_validated_and_the_revision_cannot_wrap()
+    {
+        var original = Inspect(int.MaxValue - 1);
+        var rules = original.Definition;
+        var error = Assert.Throws<TemplateException>(() =>
+            TemplateAuthor.Revise(original, rules.Title, rules.Sources, [], new(["../private/*"], [], [])));
+        Assert.Equal("invalid_mask", error.Code);
+        var last = TemplateAuthor.Revise(original, rules.Title, rules.Sources, [], rules.Filters);
+        Assert.Equal(int.MaxValue, last.Revision);
+        var final = Inspect(int.MaxValue);
+        var overflow = Assert.Throws<TemplateException>(() =>
+            TemplateAuthor.Revise(final, rules.Title, rules.Sources, [], rules.Filters));
+        Assert.Equal("revision_overflow", overflow.Code);
+    }
+
     [Fact]
     public void Mixed_template_publishes_only_selected_slots_and_an_independent_title()
     {

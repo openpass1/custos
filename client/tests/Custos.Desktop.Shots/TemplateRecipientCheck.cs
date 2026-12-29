@@ -13,7 +13,7 @@ using Custos.Gui;
 namespace Custos.Desktop.Shots;
 
 /// <summary>Read real signed packages locally. Simulate all service calls and local resource choices.</summary>
-internal static class TemplateRecipientCheck
+internal static partial class TemplateRecipientCheck
 {
     private enum Access { Offline, User, Admin }
 
@@ -45,8 +45,9 @@ internal static class TemplateRecipientCheck
             bool revoked = ReadOnly(path, inspected, Access.Admin);
             bool sftp = SftpDestination();
             bool applied = BindAndApply(path, inspected, package);
+            bool changes = CheckChanges(folder.FullName, signer, capture);
             Console.WriteLine($"Template recipient: signature={signature}, offline={offline}, ordinary user={ordinary}, trust and revocation={revoked}, SFTP={sftp}, plan and save={applied}.");
-            return signature && offline && ordinary && revoked && sftp && applied;
+            return signature && offline && ordinary && revoked && sftp && applied && changes;
         }
         finally
         {
@@ -92,7 +93,7 @@ internal static class TemplateRecipientCheck
         }
         var dialog = new TemplateRecipientDialog(monitor, IsAdmin, Unexpected<bool>, _ => Unexpected<TemplatePreviewResult>(),
             _ => Unexpected<TaskSaveResult>(), () => Task.FromResult<string?>(path), Inspect,
-            (_, _, _) => Unexpected<string?>(), (_, _) => Unexpected<TaskDestination?>());
+            (_, _, _) => Unexpected<string?>(), (_, _) => Unexpected<TaskDestination?>(), status: _ => Unexpected<TemplateStatusResult>());
         try
         {
             Open(dialog);
@@ -182,6 +183,7 @@ internal static class TemplateRecipientCheck
         string staleToken = new('A', 64);
         string token = new('B', 64);
         TaskDefinition? reviewed = null;
+        var statuses = new List<TemplateStatusRequest>();
         var previews = new List<TemplatePreviewRequest>();
         var applied = new List<TemplateApplyRequest>();
         var bindings = new List<bool>();
@@ -214,6 +216,11 @@ internal static class TemplateRecipientCheck
             {
                 destinations++;
                 return Task.FromResult<TaskDestination?>(new TaskDestination { Kind = DestinationKinds.Local, Path = destination });
+            },
+            status: request =>
+            {
+                statuses.Add(request);
+                return Task.FromResult(new TemplateStatusResult("new"));
             });
         try
         {
@@ -222,7 +229,9 @@ internal static class TemplateRecipientCheck
             File.WriteAllBytes(path, ChangedSignature(package));
             Field(dialog, DesktopStrings.TemplateExpectedPublisher).Text = inspected.Publisher;
             Click(dialog, dialog.Next);
-            bool empty = bindings.Count == 0 && destinations == 0;
+            bool empty = bindings.Count == 0 && destinations == 0 && statuses is [var status]
+                && status.ConfigRevision == Revision && status.ExpectedPublisher == inspected.Publisher
+                && status.Package.SequenceEqual(package);
             bool explicitPaths = true;
             bool choices = true;
             BindInputs();
@@ -243,7 +252,7 @@ internal static class TemplateRecipientCheck
             Click(dialog, dialog.Back);
             choices &= AcceptChecks();
             Click(dialog, dialog.Next);
-            bool bound = previews.Count == 2 && previews.All(request => request.Package.SequenceEqual(package)
+            bool bound = previews.Count == 2 && previews.All(request => request.Change is null && request.Package.SequenceEqual(package)
                 && request.ExpectedPublisher == inspected.Publisher && request.ConfigRevision == Revision + 1
                 && request.Bindings is
                 {
@@ -276,7 +285,7 @@ internal static class TemplateRecipientCheck
             confirm.On = true;
             Click(dialog, dialog.Next);
             bool saved = applied is [var approval] && approval == new TemplateApplyRequest(token)
-                && reviewed is { Enabled: false, Filters.Include: ["*.csv"] } && dialog.SavedId == reviewed.Id;
+                && reviewed is { Enabled: false, Filters.Include: ["*.csv"] } && dialog.SavedId == reviewed.Id && !dialog.ChangedTask;
             Console.WriteLine($"Template bindings: blank={empty}, local paths={explicitPaths}, consents={choices}, incomplete={blocked}, bindings={bound}, revision={guarded}, saved={saved}.");
             return empty && explicitPaths && choices && blocked && bound && guarded && saved;
 

@@ -1878,4 +1878,133 @@ Off: the contents of /srv/data go straight into &lt;backup&gt;/…</value>
   <data name="TemplateTlsKey" xml:space="preserve">
     <value>For a certificate the system does not trust, enter the SHA-256 fingerprint from a trusted source. Use 64 hexadecimal digits, optionally separated by colons. Otherwise leave this blank.</value>
   </data>
+  <data name="TemplateNewRevision" xml:space="preserve">
+    <value>New revision from a file…</value>
+  </data>
+  <data name="TemplateRevisionSource" xml:space="preserve">
+    <value>1 of 4 · Check the original template</value>
+  </data>
+  <data name="TemplateRevisionHelp" xml:space="preserve">
+    <value>Start with your latest signed file. If the inputs stay compatible, the ID stays the same and the revision number increases by one. Save the result to a new file. If you have lost the signing key, go back and create a new template with a different ID.</value>
+  </data>
+  <data name="TemplateRevisionSlots" xml:space="preserve">
+    <value>Keep the same input names, types and database engines to update installed tasks. A different set of inputs needs a separate template.</value>
+  </data>
+  <data name="TemplateRevisionOld" xml:space="preserve">
+    <value>Previously signed rules</value>
+  </data>
+  <data name="TemplateRevisionNew" xml:space="preserve">
+    <value>New rules to sign</value>
+  </data>
+  <data name="TemplateRevisionKey" xml:space="preserve">
+    <value>Open the original signing key with this fingerprint</value>
+  </data>
+  <data name="TemplateWrongPublisher" xml:space="preserve">
+    <value>This key does not match the template publisher. Open the key that signed the original file.</value>
+  </data>
+  <data name="TemplateRevisionLimit" xml:space="preserve">
+    <value>This template has reached its last possible revision. Create a new template with a different ID.</value>
+  </data>
+  <data name="TemplateRevisionError" xml:space="preserve">
+    <value>The template ID, revision or minimum client version changed unexpectedly. Reopen the original file and review the new rules.</value>
+  </data>
+  <data name="TemplateInstalled" xml:space="preserve">
+    <value>This revision is already installed</value>
+  </data>
+  <data name="TemplateLegacy" xml:space="preserve">
+    <value>No verified installation history</value>
+  </data>
+  <data name="TemplateIncompatible" xml:space="preserve">
+    <value>The inputs or local settings are incompatible</value>
+  </data>
+  <data name="TemplateChangeStopped" xml:space="preserve">
+    <value>The existing task was left unchanged. Check the original template and the task’s input types. A new task needs its own template ID and storage locations.</value>
+  </data>
+  <data name="TemplateUpdate" xml:space="preserve">
+    <value>Review a new revision</value>
+  </data>
+  <data name="TemplateRollback" xml:space="preserve">
+    <value>This revision is installed. Review a rollback</value>
+  </data>
+  <data name="TemplateChangeRevisions" xml:space="preserve">
+    <value>Revision {0} → {1} · Highest accepted revision {2}</value>
+  </data>
+  <data name="TemplateRollbackHelp" xml:space="preserve">
+    <value>Only the previous saved rules can be restored. This affects future backups. Existing copies stay intact. After rollback you will need a revision newer than {0} for the next update.</value>
+  </data>
+  <data name="TemplateUpdateHelp" xml:space="preserve">
+    <value>The task keeps its local name, paths, accounts, destinations and schedule. Review any change in scope before allowing the service to test access.</value>
+  </data>
+  <data name="TemplateEdited" xml:space="preserve">
+    <value>The task was edited here after installation. Review the current bindings and the fields below.</value>
+  </data>
+  <data name="TemplateChangeOriginal" xml:space="preserve">
+    <value>Previous rules</value>
+  </data>
+  <data name="TemplateChangeCurrent" xml:space="preserve">
+    <value>Current local rules</value>
+  </data>
+  <data name="TemplateChangeProposed" xml:space="preserve">
+    <value>Proposed rules</value>
+  </data>
+  <data name="TemplateChangeUnchanged" xml:space="preserve">
+    <value>Selection rules have not changed.</value>
+  </data>
+  <data name="TemplateChangeKeep" xml:space="preserve">
+    <value>The proposed change leaves this field alone. Your local value will be preserved.</value>
+  </data>
+  <data name="TemplateChangeRecursive" xml:space="preserve">
+    <value>Include subfolders for {0}</value>
+  </data>
+  <data name="TemplateChangeConflict" xml:space="preserve">
+    <value>Both the local and proposed values changed. Choose which to keep.</value>
+  </data>
+  <data name="TemplateConflict" xml:space="preserve">
+    <value>For all conflicting fields</value>
+  </data>
+  <data name="TemplateConflictDecide" xml:space="preserve">
+    <value>Choose how to resolve conflicts</value>
+  </data>
+  <data name="TemplateConflictLocal" xml:space="preserve">
+    <value>Keep local values</value>
+  </data>
+  <data name="TemplateConflictIncoming" xml:space="preserve">
+    <value>Use proposed values</value>
+  </data>
+  <data name="TemplateChangeConsent" xml:space="preserve">
+    <value>I reviewed the rule changes and approve the resulting scope, including any additional files</value>
+  </data>
+  <data name="TemplateRollbackPlan" xml:space="preserve">
+    <value>Review the plan for reverting the rules</value>
+  </data>
+  <data name="TemplateUpdatePlan" xml:space="preserve">
+    <value>Review the update plan</value>
+  </data>
+  <data name="TemplateSaveChangeConsent" xml:space="preserve">
+    <value>I approve another check and changes to this task. It will be disabled until I enable it.</value>
+  </data>
+  <data name="TemplateChangeSaved" xml:space="preserve">
+    <value>Rules saved. The task is disabled. Check it before enabling it.</value>
+  </data>
+  <data name="TemplateChangeResult" xml:space="preserve">
+    <value>Resulting selection rules</value>
+  </data>
+  <data name="TemplateRevisionStructure" xml:space="preserve">
+    <value>The inputs changed. Existing tasks cannot accept this revision. Restore the original input names, types and database engines or save these rules with a new template ID.</value>
+  </data>
+  <data name="TemplateRevisionFork" xml:space="preserve">
+    <value>Create a separate template with a new ID from these rules</value>
+  </data>
+  <data name="TemplateChangeDisables" xml:space="preserve">
+    <value>This task is enabled now. Saving the reviewed plan will disable it.</value>
+  </data>
+  <data name="TemplateRollbackConsent" xml:space="preserve">
+    <value>I approve another check and a return to the rules of revision {0}, with the local choices shown here. The task will be disabled.</value>
+  </data>
+  <data name="TemplateRollbackApply" xml:space="preserve">
+    <value>Revert rules and disable task</value>
+  </data>
+  <data name="TemplateChangeDeadline" xml:space="preserve">
+    <value>This plan is valid for 10 minutes. The service will check the selection again before saving. Existing backups will stay intact.</value>
+  </data>
 </root>

@@ -637,3 +637,48 @@ TemplateDefaults	CUSTOS checks each full backup. Encryption, automatic deletion,
 TemplatePlainConnection	This connection has no transport encryption. Others on the network may see data or login details. Use SFTP, FTPS or HTTPS if available.	Передача идёт без шифрования. Другие участники сети могут увидеть данные или реквизиты доступа. По возможности используйте SFTP, FTPS или HTTPS.
 TemplateSftpKey	Enter the SFTP host key fingerprint from a trusted source. Use the OpenSSH format with SHA256: followed by 43 characters.	Введите отпечаток ключа SFTP-сервера из доверенного источника. Подойдёт формат OpenSSH с префиксом SHA256: и 43 знаками после него.
 TemplateTlsKey	For a certificate the system does not trust, enter the SHA-256 fingerprint from a trusted source. Use 64 hexadecimal digits, optionally separated by colons. Otherwise leave this blank.	Для сертификата, которому система не доверяет, введите отпечаток SHA-256 из доверенного источника. Нужны 64 шестнадцатеричные цифры, допустимы разделители в виде двоеточий. В остальных случаях оставьте поле пустым.
+
+# Updating the author's signed template
+TemplateNewRevision	New revision from a file…	Новая редакция из файла…
+TemplateRevisionSource	1 of 4 · Check the original template	1 из 4 · Проверьте исходный шаблон
+TemplateRevisionHelp	Start with your latest signed file. If the inputs stay compatible, the ID stays the same and the revision number increases by one. Save the result to a new file. If you have lost the signing key, go back and create a new template with a different ID.	Откройте последнюю подписанную редакцию. При совместимых входах идентификатор сохранится, номер редакции увеличится на один. Сохраните результат в новый файл. Если ключ подписи утерян, вернитесь назад и создайте новый шаблон с другим идентификатором.
+TemplateRevisionSlots	Keep the same input names, types and database engines to update installed tasks. A different set of inputs needs a separate template.	Для обновления установленных заданий сохраните имена и типы входов и движки БД. Для другого набора входов потребуется отдельный шаблон.
+TemplateRevisionOld	Previously signed rules	Правила прежней редакции
+TemplateRevisionNew	New rules to sign	Новая редакция для подписи
+TemplateRevisionKey	Open the original signing key with this fingerprint	Откройте прежний ключ подписи с этим отпечатком
+TemplateWrongPublisher	This key does not match the template publisher. Open the key that signed the original file.	Отпечаток ключа не совпадает с отпечатком издателя шаблона. Выберите ключ, которым подписан исходный файл.
+TemplateRevisionLimit	This template has reached its last possible revision. Create a new template with a different ID.	Достигнут предел номера редакции. Создайте новый шаблон с другим идентификатором.
+TemplateRevisionError	The template ID, revision or minimum client version changed unexpectedly. Reopen the original file and review the new rules.	Идентификатор шаблона, номер редакции или минимальная версия клиента изменились. Откройте исходный файл заново и проверьте новые правила.
+TemplateInstalled	This revision is already installed	Эта редакция уже установлена
+TemplateLegacy	No verified installation history	Нет проверенной истории установки
+TemplateIncompatible	The inputs or local settings are incompatible	Входы или местные настройки несовместимы
+TemplateChangeStopped	The existing task was left unchanged. Check the original template and the task’s input types. A new task needs its own template ID and storage locations.	Задание осталось без изменений. Проверьте исходный шаблон и типы входов задания. Для нового задания понадобятся отдельный идентификатор шаблона и свои назначения.
+TemplateUpdate	Review a new revision	Проверьте новую редакцию
+TemplateRollback	This revision is installed. Review a rollback	Эта редакция установлена. Проверьте возврат к предыдущей
+TemplateChangeRevisions	Revision {0} → {1} · Highest accepted revision {2}	Редакция {0} → {1} · Наибольшая принятая редакция {2}
+TemplateRollbackHelp	Only the previous saved rules can be restored. This affects future backups. Existing copies stay intact. After rollback you will need a revision newer than {0} for the next update.	Вернуть можно только предыдущие сохранённые правила. Изменятся будущие запуски. Существующие копии останутся на месте. После возврата для следующего обновления понадобится редакция выше {0}.
+TemplateUpdateHelp	The task keeps its local name, paths, accounts, destinations and schedule. Review any change in scope before allowing the service to test access.	Задание сохранит местное имя, пути, учётные записи, назначения и расписание. Перед проверкой доступа выясните, какие файлы дополнительно попадут в копию и какие перестанут копироваться.
+TemplateEdited	The task was edited here after installation. Review the current bindings and the fields below.	После установки задание изменяли на этом компьютере. Сверьте текущие привязки и поля ниже.
+TemplateChangeOriginal	Previous rules	Исходные правила
+TemplateChangeCurrent	Current local rules	Сейчас в задании
+TemplateChangeProposed	Proposed rules	Предлагаемые правила
+TemplateChangeUnchanged	Selection rules have not changed.	Правила отбора остались прежними.
+TemplateChangeKeep	The proposed change leaves this field alone. Your local value will be preserved.	Это поле не меняется. Сохранится местное значение.
+TemplateChangeRecursive	Include subfolders for {0}	Включать подпапки для {0}
+TemplateChangeConflict	Both the local and proposed values changed. Choose which to keep.	Местное и предлагаемое значения менялись отдельно. Выберите, какое сохранить.
+TemplateConflict	For all conflicting fields	Для всех спорных полей
+TemplateConflictDecide	Choose how to resolve conflicts	Выберите решение
+TemplateConflictLocal	Keep local values	Оставить местные значения
+TemplateConflictIncoming	Use proposed values	Применить предложенные значения
+TemplateChangeConsent	I reviewed the rule changes and approve the resulting scope, including any additional files	Я проверил изменения правил и разрешаю новый состав копии, включая дополнительные файлы
+TemplateRollbackPlan	Review the plan for reverting the rules	Проверьте план возврата прежних правил
+TemplateUpdatePlan	Review the update plan	Проверьте план обновления
+TemplateSaveChangeConsent	I approve another check and changes to this task. It will be disabled until I enable it.	Разрешаю повторную проверку и изменение этого задания. После сохранения оно будет выключено.
+TemplateChangeSaved	Rules saved. The task is disabled. Check it before enabling it.	Правила сохранены. Задание выключено. Проверьте его перед включением.
+TemplateChangeResult	Resulting selection rules	Итоговые правила отбора
+TemplateRevisionStructure	The inputs changed. Existing tasks cannot accept this revision. Restore the original input names, types and database engines or save these rules with a new template ID.	Состав входов изменился. Установленные задания не смогут принять эту редакцию. Верните прежние имена и типы входов и движки БД либо сохраните правила с новым идентификатором.
+TemplateRevisionFork	Create a separate template with a new ID from these rules	Создать из этих правил отдельный шаблон с новым идентификатором
+TemplateChangeDisables	This task is enabled now. Saving the reviewed plan will disable it.	Сейчас задание включено. После сохранения проверенного плана оно будет выключено.
+TemplateRollbackConsent	I approve another check and a return to the rules of revision {0}, with the local choices shown here. The task will be disabled.	Разрешаю повторную проверку и возврат к правилам редакции {0} с показанными местными настройками. Задание будет выключено.
+TemplateRollbackApply	Revert rules and disable task	Вернуть правила и выключить задание
+TemplateChangeDeadline	This plan is valid for 10 minutes. The service will check the selection again before saving. Existing backups will stay intact.	План действует 10 минут. Перед сохранением служба ещё раз проверит состав. Существующие резервные копии останутся без изменений.

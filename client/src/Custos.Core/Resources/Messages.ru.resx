@@ -2713,4 +2713,13 @@
   <data name="TemplateCheckUnavailable" xml:space="preserve">
     <value>Не удалось завершить проверку. Проверьте доступ к выбранным ресурсам и попробуйте ещё раз.</value>
   </data>
+  <data name="TemplateRevisionConflict" xml:space="preserve">
+    <value>Содержимое этой редакции отличается от ранее принятого. Запросите у издателя новую редакцию.</value>
+  </data>
+  <data name="TemplateRevisionDowngrade" xml:space="preserve">
+    <value>Номер редакции не превышает наибольший принятый номер. Запросите у издателя более новую редакцию.</value>
+  </data>
+  <data name="TemplateChangeBusy" xml:space="preserve">
+    <value>Задание выполняется, проверяется или стоит в очереди. Дождитесь завершения и повторите просмотр.</value>
+  </data>
 </root>

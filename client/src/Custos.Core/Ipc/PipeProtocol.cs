@@ -59,10 +59,13 @@ public static class PipeProtocol
         /// <summary>Administrators. Read the bounded, in-memory selection of a local task test.</summary>
         public const string TaskPreview = "tasks.preview";
 
+        /// <summary>Administrators. Compare a verified template with its installation without probing storage.</summary>
+        public const string TemplateStatus = "templates.status";
+
         /// <summary>Administrators. Check a portable template with this computer's own bindings.</summary>
         public const string TemplatePreview = "templates.preview";
 
-        /// <summary>Administrators. Save the exact reviewed plan as a new disabled task.</summary>
+        /// <summary>Administrators. Commit the reviewed installation, update or rollback with the task disabled.</summary>
         public const string TemplateApply = "templates.apply";
 
         /// <summary>Queue every enabled task: <see cref="EmptyRequest"/> → <see cref="OkResult"/>.</summary>
