@@ -67,6 +67,7 @@ internal sealed partial class AgentService
             {
                 throw new AgentRequestException(PipeProtocol.Errors.Invalid, Messages.HelperCheckConnection);
             }
+            includePreview = includePreview && command is null && task.Application is null;
             if (_sourceVolumes.TryGetValue(taskId, out var previous) && previous.Task.Revision == task.Revision && previous.Manual &&
                 (previous.Info.Queued || previous.Info.Checking))
             {
@@ -74,13 +75,17 @@ internal sealed partial class AgentService
                 {
                     throw new AgentRequestException(PipeProtocol.Errors.Conflict, Messages.NotAllowed);
                 }
+                if (includePreview && !previous.IncludePreview)
+                {
+                    throw new AgentRequestException(PipeProtocol.Errors.Conflict, Messages.SelectionBusy);
+                }
                 return new OkResult { Ok = true };
             }
 
             _sourceVolumes[taskId] = new SourceVolumeWork(task, new SourceVolumeInfo(previous?.Info.Bytes, Queued: true), manual: true)
             {
                 PanelCommand = command,
-                IncludePreview = includePreview && command is null && task.Application is null,
+                IncludePreview = includePreview,
             };
             if (_sourceVolumeCurrent is { } current && SameId(current.Task.Id, taskId))
             {

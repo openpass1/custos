@@ -2311,6 +2311,12 @@
   <data name="SevenZipEncodingMemory" xml:space="preserve">
     <value>7-Zip не хватило памяти во время сжатия (0x8007000E). Освободите память или уменьшите словарь либо число потоков и запустите задание снова.</value>
   </data>
+  <data name="SelectionBusy" xml:space="preserve">
+    <value>Уже идёт проверка без предпросмотра. Дождитесь её завершения и проверьте задание ещё раз.</value>
+  </data>
+  <data name="SelectionDate" xml:space="preserve">
+    <value>Проверено {0}. После запуска копирования, изменения файлов или хранилищ повторите проверку.</value>
+  </data>
   <data name="SelectionExpired" xml:space="preserve">
     <value>Предпросмотр уже недоступен. Повторите проверку сохранённого задания от имени местного администратора.</value>
   </data>
@@ -2627,7 +2633,7 @@
     <value>Не удалось проверить всю копию. Сверьте результаты по базам и назначениям, затем журнал агента.</value>
   </data>
   <data name="ForecastType" xml:space="preserve">
-    <value>Если запустить сейчас, ожидается {0} копия.</value>
+    <value>По состоянию на момент проверки ожидается {0} копия.</value>
   </data>
   <data name="ForecastMirror" xml:space="preserve">
     <value>Задание обновляет зеркало без создания цепочки копий.</value>

@@ -23,7 +23,7 @@ public sealed partial class BackupEngine
     private static bool HasDatabases(TaskDefinition task) => task.DbServers.Count > 0;
 
     // A mirror or an in-place task must never replace a live database with its own backup.
-    private void CheckLocalDatabasePaths(TaskDefinition task, string root)
+    private static void CheckLocalDatabasePaths(IBackupPlatform platform, TaskDefinition task, string root, bool preview)
     {
         foreach (var server in task.DbServers)
         {
@@ -38,11 +38,11 @@ public sealed partial class BackupEngine
                 continue;
             }
 
-            string folder = CanonicalLocalPath(root);
-            string database = CanonicalLocalPath(path);
+            string folder = CanonicalLocalPath(platform, root);
+            string database = CanonicalLocalPath(platform, path);
             if (IsSameOrBelow(database, folder))
             {
-                throw new BackupException(Messages.Format(Messages.DestinationContainsSource, root, path));
+                throw new BackupException(Messages.Format(Messages.DestinationContainsSource, root, preview ? DbEngines.Title(server.Engine) : path));
             }
         }
     }

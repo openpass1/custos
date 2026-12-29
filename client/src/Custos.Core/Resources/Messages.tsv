@@ -783,6 +783,8 @@ ConfigSevenZipDictionary	Choose Auto or a power-of-two dictionary from 4 KiB to 
 SevenZipPreflightMemory	There is too little available memory to start 7z compression at level {0}. Free up memory, then run the task again.	Для сжатия 7z на уровне {0} сейчас недостаточно памяти. Освободите память и запустите задание снова.
 SevenZipPreflightMemoryManual	There is too little available memory to start 7z compression at level {0} with these settings. Free up memory, or use Auto for the dictionary and threads, then run the task again.	Для сжатия 7z на уровне {0} с этими настройками сейчас недостаточно памяти. Освободите память или выберите «Авто» для словаря и потоков, затем запустите задание снова.
 SevenZipEncodingMemory	7-Zip ran out of memory during compression (0x8007000E). Free up memory or select a smaller dictionary or fewer threads, then run the task again.	7-Zip не хватило памяти во время сжатия (0x8007000E). Освободите память или уменьшите словарь либо число потоков и запустите задание снова.
+SelectionBusy	Another test is in progress without a preview. Wait for it to finish and test the task again.	Уже идёт проверка без предпросмотра. Дождитесь её завершения и проверьте задание ещё раз.
+SelectionDate	Checked at {0}. Test again after a backup or a change to the files or storage.	Проверено {0}. После запуска копирования, изменения файлов или хранилищ повторите проверку.
 SelectionExpired	This preview is no longer available. Test the saved task again as a local administrator.	Предпросмотр уже недоступен. Повторите проверку сохранённого задания от имени местного администратора.
 SelectionScope	The service checked the live source metadata. A skipped directory counts once. The actual run can read a different snapshot, reuse files or encounter read errors.	Служба проверила метаданные текущих источников. Пропущенная папка учтена один раз. При запуске возможны другой снимок, повторное использование файлов и ошибки чтения.
 SelectionTotals	Selected files · {0} ({1})   Skipped entries · {2}   Databases selected · {3}   Missing · {4}	Выбрано файлов · {0} ({1})   Пропущено объектов · {2}   Выбрано баз · {3}   Не найдено баз · {4}
@@ -892,7 +894,7 @@ WorkspaceDbStorage	Could not confirm the storage folder or volume. Check the mou
 WorkspaceDbFailed	Could not verify the entire backup. Check the database and destination results, then the agent log.	Не удалось проверить всю копию. Сверьте результаты по базам и назначениям, затем журнал агента.
 
 # Local task preview based on committed backup history.
-ForecastType	Expected backup type for a run now — {0}.	Если запустить сейчас, ожидается {0} копия.
+ForecastType	Expected backup type at the time of this check — {0}.	По состоянию на момент проверки ожидается {0} копия.
 ForecastMirror	This task updates a mirror without creating a chain of backups.	Задание обновляет зеркало без создания цепочки копий.
 ForecastAlwaysFull	This task creates a full backup on every run.	При каждом запуске задание создаёт полную копию.
 ForecastUnsupported	The backup type is unknown. A forecast is unavailable.	Тип копии неизвестен. Прогноз недоступен.

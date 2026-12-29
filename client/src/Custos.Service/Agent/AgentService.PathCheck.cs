@@ -38,6 +38,18 @@ internal sealed partial class AgentService
             return;
         }
 
+        // The backup expands the same sources before opening stores. Refuse an ambiguous write
+        // probe even if an unavailable variable prevents this comparison for only one source.
+        foreach (var source in task.Sources)
+        {
+            source.Path = variables.Expand(source.Path, out string? problem);
+            if (problem is not null)
+            {
+                check.Unavailable(task.Name, problem);
+                return;
+            }
+        }
+
         string setName = SetNaming.Expand(task.Layout.NameTemplate, task.Name, now, Platform.ComputerName, task.BackupType);
         foreach (var destination in task.Destinations)
         {
@@ -52,7 +64,7 @@ internal sealed partial class AgentService
                     continue;
                 }
 
-                var inspected = InspectDestination(destination, work, token);
+                var inspected = InspectDestination(task, destination, work, token);
                 if (work.IncludePreview)
                 {
                     check.PreviewDestination(inspected?.Root ?? DestinationStores.Label(destination), inspected?.Profile.VolumeIdentity);
@@ -106,7 +118,7 @@ internal sealed partial class AgentService
             try
             {
                 var request = new DbTestRequest { Server = server, TaskName = task.Name, ProfileSid = task.ProfileSid };
-                if (!TestDatabase(request, task.ProfileSid, token, out inventory).Ok)
+                if (!TestDatabase(request, variables, token, out inventory).Ok)
                 {
                     inventory = null;
                 }
@@ -172,7 +184,7 @@ internal sealed partial class AgentService
                 }
             }
 
-            bool failed = plan.Missing.Count != 0 || unsupported || plan.Selected.Count == 0;
+            bool failed = plan.Missing.Count != 0 || unsupported || plan.Selected.Count == 0 && DbEngines.IsBinary(server.Engine);
             check.Unavailable(label, failed ? Messages.DbPreviewIncomplete : Messages.DbPreviewLimits, failed);
         }
     }
@@ -184,7 +196,7 @@ internal sealed partial class AgentService
     private static readonly SemaphoreSlim PathProbeSlots = new(2);
     private static readonly TimeSpan DestinationTimeout = TimeSpan.FromSeconds(30);
 
-    private InspectedDestination? InspectDestination(TaskDestination destination, SourceVolumeWork work, CancellationToken token)
+    private InspectedDestination? InspectDestination(TaskDefinition task, TaskDestination destination, SourceVolumeWork work, CancellationToken token)
     {
         if (!work.Manual && !DestinationKinds.IsFileSystem(destination.Kind))
         {
@@ -201,6 +213,7 @@ internal sealed partial class AgentService
         {
             using var store = Platform.OpenStore(destination);
             store.Cancellation = cancel.Token;
+            BackupEngine.CheckDestinationRoot(Platform, task, destination, store, preview: true);
             store.CheckReady();
             if (store is not LocalStore local)
             {
@@ -519,7 +532,9 @@ internal sealed partial class AgentService
         // POSIX filenames may contain newlines or terminal control characters. Keep one item per report line.
         private static string ReportLine(string text)
         {
-            if (!text.Any(char.IsControl))
+            static bool NeedsEscape(char value) => char.GetUnicodeCategory(value) is UnicodeCategory.Control
+                or UnicodeCategory.Format or UnicodeCategory.LineSeparator or UnicodeCategory.ParagraphSeparator;
+            if (!text.Any(NeedsEscape))
             {
                 return text;
             }
@@ -527,7 +542,7 @@ internal sealed partial class AgentService
             var result = new StringBuilder(text.Length);
             foreach (char character in text)
             {
-                if (char.IsControl(character))
+                if (NeedsEscape(character))
                 {
                     result.Append("\\u").Append(((int)character).ToString("X4", CultureInfo.InvariantCulture));
                 }

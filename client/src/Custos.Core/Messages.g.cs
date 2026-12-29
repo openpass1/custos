@@ -2291,6 +2291,12 @@ static partial class Messages
     /// <summary>7-Zip ran out of memory during compression (0x8007000E). Free up memory or select a smaller dictionary or f...</summary>
     public static string SevenZipEncodingMemory => Get(nameof(SevenZipEncodingMemory));
 
+    /// <summary>Another test is in progress without a preview. Wait for it to finish and test the task again.</summary>
+    public static string SelectionBusy => Get(nameof(SelectionBusy));
+
+    /// <summary>Checked at {0}. Test again after a backup or a change to the files or storage.</summary>
+    public static string SelectionDate => Get(nameof(SelectionDate));
+
     /// <summary>This preview is no longer available. Test the saved task again as a local administrator.</summary>
     public static string SelectionExpired => Get(nameof(SelectionExpired));
 
@@ -2606,7 +2612,7 @@ static partial class Messages
     /// <summary>Could not verify the entire backup. Check the database and destination results, then the agent log.</summary>
     public static string WorkspaceDbFailed => Get(nameof(WorkspaceDbFailed));
 
-    /// <summary>Expected backup type for a run now — {0}.</summary>
+    /// <summary>Expected backup type at the time of this check — {0}.</summary>
     public static string ForecastType => Get(nameof(ForecastType));
 
     /// <summary>This task updates a mirror without creating a chain of backups.</summary>

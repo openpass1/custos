@@ -2311,6 +2311,12 @@ is missing on the new server gets the number of the old one. To see what a tar h
   <data name="SevenZipEncodingMemory" xml:space="preserve">
     <value>7-Zip ran out of memory during compression (0x8007000E). Free up memory or select a smaller dictionary or fewer threads, then run the task again.</value>
   </data>
+  <data name="SelectionBusy" xml:space="preserve">
+    <value>Another test is in progress without a preview. Wait for it to finish and test the task again.</value>
+  </data>
+  <data name="SelectionDate" xml:space="preserve">
+    <value>Checked at {0}. Test again after a backup or a change to the files or storage.</value>
+  </data>
   <data name="SelectionExpired" xml:space="preserve">
     <value>This preview is no longer available. Test the saved task again as a local administrator.</value>
   </data>
@@ -2627,7 +2633,7 @@ is missing on the new server gets the number of the old one. To see what a tar h
     <value>Could not verify the entire backup. Check the database and destination results, then the agent log.</value>
   </data>
   <data name="ForecastType" xml:space="preserve">
-    <value>Expected backup type for a run now — {0}.</value>
+    <value>Expected backup type at the time of this check — {0}.</value>
   </data>
   <data name="ForecastMirror" xml:space="preserve">
     <value>This task updates a mirror without creating a chain of backups.</value>

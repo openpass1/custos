@@ -1,6 +1,5 @@
 using System.Text;
 using Custos.Core;
-using Custos.Core.Backup;
 using Custos.Core.Ipc;
 using Custos.Core.Model;
 using Custos.Core.Text;
@@ -134,10 +133,13 @@ internal sealed partial class AgentService
             _result.Preview = new TaskPreviewSummary(Guid.NewGuid().ToString("N"), _selectedFiles,
                 _excludedEntries, _selectedDatabases, _missingDatabases, _sharedVolume);
             var text = new StringBuilder();
+            text.AppendLine(Messages.Format(Messages.SelectionDate, _result.CheckedAt.ToString("g", Messages.FormatCulture)));
             text.AppendLine(Messages.SelectionScope);
             text.AppendLine(Messages.Format(Messages.SelectionTotals, _selectedFiles,
                 bytes is { } size ? Sizes.Format(size) : "—", _excludedEntries, _selectedDatabases, _missingDatabases));
-            if (_result.Incomplete || _result.Issues > 0)
+            bool handlesPaths = _task.BackupType != BackupTypes.Mirror
+                && (_task.Archive.Format != ArchiveFormats.None || _task.Layout.ShortenIncompatiblePaths);
+            if (_result.CheckFailed || _result.Incomplete || _result.UnresolvedIssues > 0 || !handlesPaths && _result.Issues > 0)
             {
                 text.AppendLine(Messages.SelectionPartial);
             }

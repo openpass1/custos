@@ -771,18 +771,20 @@ internal sealed partial class AgentService(ServiceInfo info, AgentEvents events,
     public DbFindResult FindDatabases() => DbFinder.Find(_stopping);
 
     /// <summary>Connects to a database server as the task would and lists its databases ("Test connection").</summary>
-    public DbTestResult TestDatabase(DbTestRequest request, string? sid, CancellationToken cancellationToken = default) =>
-        TestDatabase(request, sid, cancellationToken, out _);
-
-    // Keep the unfiltered inventory and the server's case rules local to the service.
-    private DbTestResult TestDatabase(DbTestRequest request, string? sid, CancellationToken cancellationToken, out DbServerInfo? inventory)
+    public DbTestResult TestDatabase(DbTestRequest request, string? sid, CancellationToken cancellationToken = default)
     {
-        inventory = null;
         ArgumentNullException.ThrowIfNull(request);
-        var server = request.Server;
         string? profile = request.ProfileSid ?? sid;
         var variables = new PathVariables(Platform.Variables(profile), profile is not null, request.TaskName ?? string.Empty,
             Platform.ComputerName, BackupTypes.Full, DateTime.Now);
+        return TestDatabase(request, variables, cancellationToken, out _);
+    }
+
+    // Keep the unfiltered inventory and the server's case rules local to the service.
+    private DbTestResult TestDatabase(DbTestRequest request, PathVariables variables, CancellationToken cancellationToken, out DbServerInfo? inventory)
+    {
+        inventory = null;
+        var server = request.Server;
         server.BinDir = variables.Expand(server.BinDir ?? string.Empty, out string? problem);
         if (problem is not null)
         {

@@ -69,7 +69,7 @@ internal static partial class Commands
                 snapshot = await session.SnapshotAsync(interrupt.Token).ConfigureAwait(false);
             }
 
-            Console.WriteLine(LinuxStrings.Format(LinuxStrings.CliTestTask, task.Name));
+            Console.WriteLine(LinuxStrings.Format(LinuxStrings.CliTestTask, Terminal(task.Name)));
             string? lastMessage = null;
             while (true)
             {
@@ -157,7 +157,7 @@ internal static partial class Commands
 
         foreach (string destination in check.Destinations)
         {
-            Console.WriteLine("  " + destination);
+            Console.WriteLine("  " + Terminal(destination));
         }
 
         if (check.ReportPath is { Length: > 0 } path)

@@ -45,6 +45,7 @@ public sealed class TaskPreviewTests(ServiceFixture service)
         Assert.Contains("canary.log", cli, StringComparison.Ordinal);
         Assert.DoesNotContain("hidden.txt", cli, StringComparison.Ordinal);
         Assert.Contains(Messages.SelectionRestore, cli, StringComparison.Ordinal);
+        Assert.Contains(Messages.ForecastAlwaysFull, cli, StringComparison.Ordinal);
 
         string status = await CliProcess.RunAsync(0, ["test", "--status", "--preview", task.Id]);
         Assert.Contains((await ReadAsync(task, summary)).Text, status, StringComparison.Ordinal);
@@ -63,7 +64,7 @@ public sealed class TaskPreviewTests(ServiceFixture service)
     public async Task The_scan_is_bounded_escapes_control_characters_and_expires_on_retest_or_save()
     {
         var (source, destination) = ServiceTests.Folders("scope-limit");
-        string lineBreak = "line\nbreak.log";
+        string lineBreak = "line\nbreak\u2028\u2029\u202e.log";
         File.WriteAllText(Path.Combine(source, lineBreak), "ignore");
         for (int i = 0; i < 80; i++)
         {
@@ -82,7 +83,7 @@ public sealed class TaskPreviewTests(ServiceFixture service)
         var text = (await ReadAsync(task, first)).Text;
         Assert.Contains(Messages.SelectionSamples, text, StringComparison.Ordinal);
         Assert.DoesNotContain(lineBreak, text, StringComparison.Ordinal);
-        Assert.Contains(@"line\u000Abreak.log", text, StringComparison.Ordinal);
+        Assert.Contains(@"line\u000Abreak\u2028\u2029\u202E.log", text, StringComparison.Ordinal);
         var next = await Check();
         Assert.NotEqual(first.Id, next.Id);
         var stale = await Assert.ThrowsAsync<ServiceRequestException>(() => ReadAsync(task, first));
@@ -121,7 +122,7 @@ public sealed class TaskPreviewTests(ServiceFixture service)
         {
             database.Open();
             using var command = database.CreateCommand();
-            command.CommandText = "CREATE TABLE orders(id INTEGER)";
+            command.CommandText = "CREATE TABLE orders(id INTEGER); INSERT INTO orders VALUES (41);";
             command.ExecuteNonQuery();
         }
         string target = TestPlace.NewFolder("scope-export");
@@ -139,6 +140,34 @@ public sealed class TaskPreviewTests(ServiceFixture service)
         var run = await service.RunAsync(task.Id);
         Assert.Equal(RunStatuses.Success, run.Status);
         Assert.Single(Directory.GetFiles(target, "Customer_orders.sqlite", SearchOption.AllDirectories));
+        string returned = TestPlace.NewFolder("scope-db-returned");
+        Assert.Equal(0, await Commands.RunAsync(["restore", "start", "--from", target, "--set", run.RunId, "--to", returned]));
+        string copy = Assert.Single(Directory.GetFiles(returned, "Customer_orders.sqlite", SearchOption.AllDirectories));
+        using var restored = new SqliteConnection(new SqliteConnectionStringBuilder
+        {
+            DataSource = copy, Pooling = false, Mode = SqliteOpenMode.ReadOnly,
+        }.ToString());
+        restored.Open();
+        using var query = restored.CreateCommand();
+        query.CommandText = "SELECT id FROM orders";
+        Assert.Equal(41L, query.ExecuteScalar());
+    }
+
+    [Fact]
+    public async Task The_agent_rejects_an_overlapping_mirror_before_creating_a_probe_folder()
+    {
+        string source = TestPlace.NewFolder("scope-mirror");
+        string nested = Path.Combine(source, "unsafe");
+        var task = ServiceTests.NewTask("Overlapping mirror", source, nested);
+        task.BackupType = BackupTypes.Mirror;
+        task.MirrorMode = MirrorModes.Safe;
+        task = await service.SaveAsync(task);
+        Assert.Equal(2, await Commands.RunAsync(["test", "--preview", task.Id]));
+        var check = (await service.SnapshotAsync()).States.Single(s => s.TaskId == task.Id).SourceVolume!.PathCheck!;
+        Assert.True(check.CheckFailed);
+        Assert.Contains(Messages.Format(Messages.MirrorOverlapsSource, nested, source),
+            (await ReadAsync(task, check.Preview!)).Text, StringComparison.Ordinal);
+        Assert.False(Directory.Exists(nested));
     }
 
     [Fact]

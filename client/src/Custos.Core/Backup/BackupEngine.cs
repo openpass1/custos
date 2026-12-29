@@ -445,18 +445,7 @@ public sealed partial class BackupEngine
                     SetManifest.CheckLocalPath("/", target.Root);
                 }
                 target.SecurityFailed = !store.KeepsSecurity;
-                if (store is LocalStore && !IsNetworkPath(target.Root))
-                {
-                    CheckLocalDatabasePaths(run.Task, target.Root);
-                }
-                if (run.Task.BackupType == BackupTypes.Mirror && DestinationKinds.IsFileSystem(destination.Kind))
-                {
-                    CheckMirrorRoot(run.Task, target.Root);
-                }
-                else if (CustosEdition.IsLinux && store is LocalStore && !IsRemote(run.Task))
-                {
-                    CheckLinuxDestinationRoot(run.Task, target.Root);
-                }
+                CheckDestinationRoot(_platform, run.Task, destination, store);
 
                 if (FilePathMap.IsUnix && store is LocalStore)
                 {
@@ -820,21 +809,42 @@ public sealed partial class BackupEngine
         }
     }
 
-    private void CheckLinuxDestinationRoot(TaskDefinition task, string root)
+    /// <summary>Validate the resolved root before creating a folder or running any write probe.</summary>
+    public static void CheckDestinationRoot(IBackupPlatform platform, TaskDefinition task, TaskDestination destination,
+        DestinationStore store, bool preview = false)
     {
-        string destination = CanonicalLocalPath(root);
-        foreach (var source in task.Sources.Where(source => !IsNetworkPath(source.Path) && Path.IsPathFullyQualified(source.Path)))
+        ArgumentNullException.ThrowIfNull(platform);
+        ArgumentNullException.ThrowIfNull(task);
+        ArgumentNullException.ThrowIfNull(destination);
+        ArgumentNullException.ThrowIfNull(store);
+        string root = store.Root;
+        if (store is LocalStore && !IsNetworkPath(root))
         {
-            if (IsSameOrBelow(CanonicalLocalPath(source.Path), destination))
+            CheckLocalDatabasePaths(platform, task, root, preview);
+        }
+        if (task.BackupType == BackupTypes.Mirror && DestinationKinds.IsFileSystem(destination.Kind))
+        {
+            CheckMirrorRoot(task, root);
+        }
+        else if (CustosEdition.IsLinux && store is LocalStore && !IsRemote(task))
+        {
+            string folder = CanonicalLocalPath(platform, root);
+            foreach (var source in task.Sources.Where(source => !IsNetworkPath(source.Path) && Path.IsPathFullyQualified(source.Path)))
             {
-                throw new BackupException(Messages.Format(Messages.DestinationContainsSource, root, source.Path));
+                if (IsSameOrBelow(CanonicalLocalPath(platform, source.Path), folder))
+                {
+                    throw new BackupException(Messages.Format(Messages.DestinationContainsSource, root, source.Path));
+                }
             }
         }
     }
 
     private static string NormalizeLocalPath(string path) => Path.TrimEndingDirectorySeparator(Path.GetFullPath(path));
 
-    private string CanonicalLocalPath(string path) => NormalizeLocalPath(_platform.CanonicalLocalPath(NormalizeLocalPath(path)));
+    private string CanonicalLocalPath(string path) => CanonicalLocalPath(_platform, path);
+
+    private static string CanonicalLocalPath(IBackupPlatform platform, string path) =>
+        NormalizeLocalPath(platform.CanonicalLocalPath(NormalizeLocalPath(path)));
 
     private void SelectFiles(RunContext run)
     {
