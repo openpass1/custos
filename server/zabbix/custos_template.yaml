@@ -326,7 +326,7 @@ zabbix_export:
                   expression: 'last(/CUSTOS by HTTP/custos.task.code[{#TASK_KEY}])=4'
                   name: 'CUSTOS: {#AGENT} / {#TASK}: no recent successful copy'
                   priority: WARNING
-                  description: 'The latest successful copy is older than stale_days on the site (7 days by default).'
+                  description: 'Copy age exceeds the site limit. The default policy also waits for a due calendar slot and its grace period.'
             - uuid: fabbeabdbecf462eb5f70d7141816959
               name: '{#AGENT} / {#TASK}: status'
               type: DEPENDENT

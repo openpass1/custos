@@ -17,6 +17,10 @@ $failedDump = (bool) array_filter($dumps, static fn(array $d) => ($d['ok'] ?? nu
 <h1><?= e(t('run.title', ['time' => fmt_time($run['started_at'])])) ?> <?= badge($run['display_status'] ?? $run['status']) ?>
     <?php if ($run['anomaly'] !== null): ?><?= badge('anomaly') ?><?php endif ?></h1>
 
+<?php if (!empty($run['interrupted'])): ?>
+    <div class="alert alert-warn"><?= e(t('runs.day.interrupted')) ?></div>
+<?php endif ?>
+
 <?php if ($run['anomaly'] !== null): ?>
     <div class="alert alert-warn"><?= e(t('run.anomaly', ['what' => anomaly_text($run['anomaly'])])) ?></div>
 <?php endif ?>

@@ -44,13 +44,17 @@ foreach ($running as $item) {
                     ?>
                     <tr data-key="t<?= e($task['id']) ?>" data-sig="<?= e(implode('|', [$task['status'], implode(',', $task['flags']), (string) $task['last_run_id'], $task['queued'] ? 'q' : '', $edits[$task['id']]['status'] ?? ''])) ?>">
                         <td><a href="<?= e(url('/agents/' . $agent['id'] . '/tasks/' . $task['id'])) ?>"><strong><?= e($task['name']) ?></strong></a>
-                            <div class="note task-desc" title="<?= e($summary) ?>"><?= e(task_route($task['def'], $check)) ?></div></td>
+                            <div class="note task-desc" title="<?= e($summary) ?>"><?= e(task_route($task['def'], $check)) ?></div>
+                            <small><a href="#copies-<?= e($task['id']) ?>"><?= e(t('machine.copies')) ?></a></small></td>
                         <td>
                             <?= badge($task['status'], task_status_label($task)) ?>
                             <?php foreach (array_diff($task['flags'], [$task['status'], 'ok', 'never', 'disabled']) as $flag): ?>
                                 <?= badge($flag) ?>
                             <?php endforeach ?>
                             <?php if ($task['queued']): ?><span class="note"><?= e(t('tasks.queued')) ?></span><?php endif ?>
+                            <?php if (!empty($task['age_limit_exceeded']) && $task['last_success_at'] !== null && !empty($task['waiting_for_slot']) && $task['status'] === 'ok'): ?>
+                                <div class="note"><?= e(t('schedule.on_time')) ?></div>
+                            <?php endif ?>
                             <?php if (isset($edits[$task['id']])): ?><div class="note"><?= e(t('tasks.edit_pending')) ?> <?= badge($edits[$task['id']]['status']) ?></div><?php endif ?>
                         </td>
                         <td data-label="<?= e(t('tasks.col.schedule')) ?>"><?= e(schedule_label($task['schedule'])) ?></td>

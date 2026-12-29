@@ -28,7 +28,13 @@ final class WorkspaceController extends Controller
             return $this->deny($id);
         }
         if (!Session::secureCookie($this->request, $this->app->config->url())) {
-            return Response::text($this->t('workspace.https'), 403);
+            // Only a user who passed the machine-specific access check may see the return link.
+            $response = $this->render('agents/workspace-https', [
+                'section' => 'agents',
+                'machineId' => $agent['id'],
+            ], $this->t('workspace.title'), 403);
+            $response->headers['Cache-Control'] = 'no-store';
+            return $response;
         }
         if ($this->query('helper') === 'prepare') {
             return $access['rights']['helper'] ? $this->prepare($agent, $access) : $this->deny($id);

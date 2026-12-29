@@ -161,6 +161,9 @@ $remoteOff = TaskEdits::remoteEditOff($agent);
         <p><?= e(t('restore.export_requirements')) ?></p>
     <?php else: ?>
         <p class="alert alert-warn"><?= e(t('restore.export_warning')) ?></p>
+        <p><?= e(t('restore.check_group')) ?></p>
+        <pre><code>getent group custos-restore
+getent passwd | awk -F: -v gid="$(getent group custos-restore | cut -d: -f3)" 'gid != "" &amp;&amp; $4 == gid { print $1 }'</code></pre>
         <form method="post" class="stack" action="<?= e(url($restoreUrl . '/export')) ?>" data-confirm="<?= e(t('restore.export_confirm')) ?>">
             <?= csrf_field() ?>
             <input type="hidden" name="job_id" value="<?= e($job['job_id']) ?>">

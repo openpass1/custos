@@ -69,6 +69,25 @@ async function check(browser, reducedMotion) {
     await page.reload();
     await waitForDays(30);
     assert.ok(await period(30).isChecked());
+    assert.equal(await details.getAttribute('aria-expanded'), 'true');
+    const heat = page.locator('.heatmap tbody[data-group]:visible a.heat:visible').first();
+    await heat.focus();
+    await page.locator('.fleet-preview').waitFor();
+    await heat.press('Escape');
+    assert.ok(await page.locator('.fleet-preview').isHidden());
+
+    // Distinct problem days are supplied by the server, here one old and one recent day.
+    await page.locator('.heatmap tbody[data-group]').first().evaluate(body => {
+        body.dataset.failures = '1' + '0'.repeat(28) + '1';
+    });
+    const repeated = page.locator('[data-fleet-repeated]');
+    await repeated.press('Enter');
+    assert.equal(await repeated.getAttribute('aria-pressed'), 'true');
+    assert.ok(await details.isVisible());
+    await period(7).check();
+    assert.ok(await details.isHidden());
+    await repeated.press('Enter');
+    assert.ok(await details.isVisible());
     await period(14).check();
     await page.setViewportSize({ width: 1920, height: 1080 });
     await waitForDays(14);

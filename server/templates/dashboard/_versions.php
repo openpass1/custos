@@ -8,8 +8,9 @@ use Custos\Domain\Packages;
 $old = fn(?string $have, ?string $want) => $want !== null && (string) $have !== '' && version_compare((string) $have, $want, '<');
 ?>
 <?php if ($versions !== []): ?>
-<section class="panel">
-    <h2 class="with-link"><?= e(t('dashboard.versions')) ?> <a class="h2-link" href="<?= e(url('/updates')) ?>"><?= e(t('nav.updates')) ?></a></h2>
+<details class="panel" id="dashboard-versions">
+    <summary><?= e(t('dashboard.versions')) ?></summary>
+    <a class="h2-link" href="<?= e(url('/updates')) ?>"><?= e(t('nav.updates')) ?></a>
     <table class="compact">
         <tbody>
         <?php foreach ($versions as $v): ?>
@@ -34,5 +35,5 @@ $old = fn(?string $have, ?string $want) => $want !== null && (string) $have !== 
         <?php endforeach ?>
         </tbody>
     </table>
-</section>
+</details>
 <?php endif ?>

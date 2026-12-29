@@ -2,7 +2,8 @@
 /** @var array<string, string> $parts @var int $refresh @var string $historyScope */
 ?>
 <h1><?= e(t('dashboard.title')) ?></h1>
-<div data-live="<?= e(url('/dashboard/live')) ?>" data-live-every="<?= (int) $refresh ?>">
+<div class="dashboard" data-live="<?= e(url('/dashboard/live')) ?>" data-live-every="<?= (int) $refresh ?>">
+    <div data-part="running"><?= $parts['running'] ?></div>
     <div data-part="summary"><?= $parts['summary'] ?></div>
     <?php if ($storageConflict !== null): ?>
         <section class="panel"><a href="<?= e(url('/analytics', ['group' => $storageConflict['group'], 'date' => $storageConflict['date']])) ?>">
@@ -27,9 +28,10 @@
             </div>
         </div>
         <div id="fleet-list" data-part="attention"><?= $parts['attention'] ?></div>
+        <div class="fleet-preview" aria-hidden="true" hidden></div>
     </section>
     <div class="dashboard-grid">
-        <?php foreach (['running', 'notices', 'versions'] as $name): ?>
+        <?php foreach (['notices', 'versions'] as $name): ?>
             <div data-part="<?= $name ?>"><?= $parts[$name] ?></div>
         <?php endforeach ?>
     </div>

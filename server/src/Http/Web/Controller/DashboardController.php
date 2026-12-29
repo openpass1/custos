@@ -86,6 +86,7 @@ final class DashboardController extends Controller
             'unread' => $unread ?? $app->notices()->unreadCount(),
         ];
         $fleet = new DashboardFleet($board);
+        $vars['issues'] = $fleet->urgent();
         $zone = $app->config->timezone();
         // Keep the 30-day scan off the normal poll path. Backfilled history and retention changes
         // get a fresh scan within five minutes even if the latest run of each task stays the same.
@@ -102,6 +103,7 @@ final class DashboardController extends Controller
                 $vars['fleet'] = $fleet;
                 $vars['revision'] = $revision;
                 $vars['heatmap'] = $app->analytics()->heatmap($now, $zone);
+                $vars['groupTotals'] = $fleet->totals($vars['heatmap']);
             }
             $parts[$name] = $this->view->partial('dashboard/_' . $name, $vars);
         }

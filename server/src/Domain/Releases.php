@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Custos\Domain;
 
 use Custos\App;
+use Custos\Infra\Time;
 
 /**
  * Releases of CUSTOS on GitHub (section 8). The checker reads the list of releases of the repository and
@@ -123,6 +124,36 @@ final class Releases
         return $this->settings->get('releases_check') !== '0';
     }
 
+    public function lastSuccessfulCheck(): string
+    {
+        $channel = $this->channel();
+        return $this->settings->get("releases_{$channel}_success_at") ?: $this->legacySuccess($channel);
+    }
+
+    /** Before successful checks were tracked, only the latest attempt and its error were stored. */
+    private function legacySuccess(string $channel): string
+    {
+        if ($this->settings->get('releases_check_error') !== ''
+            || ($channel === self::PREVIEW && $this->settings->get('releases_channels_checked') === '')) {
+            return '';
+        }
+        return $this->settings->get('releases_checked_at');
+    }
+
+    private function recordCheck(int $now, string $error): void
+    {
+        // One complete lookup covers both channels. Preserve a known legacy success on the first failure after upgrade.
+        foreach ([self::STABLE, self::PREVIEW] as $channel) {
+            $key = "releases_{$channel}_success_at";
+            if ($error === '') {
+                $this->settings->set($key, Time::db($now));
+            } elseif ($this->settings->get($key) === '' && ($previous = $this->legacySuccess($channel)) !== '') {
+                $this->settings->set($key, $previous);
+            }
+        }
+        GitHubCheck::Custos->record($this->settings, $now, $error);
+    }
+
     /** Reads the releases on GitHub and remembers the newest of each part. False when the list could not be read. */
     public function check(int $now): bool
     {
@@ -131,7 +162,7 @@ final class Releases
         [$status, $body] = $response;
         $releases = json_decode($body, true);
         if ($status !== 200 || !is_array($releases) || !str_starts_with(ltrim($body), '[')) {
-            GitHubCheck::Custos->record($this->settings, $now, GitHubCheck::error($response));
+            $this->recordCheck($now, GitHubCheck::error($response));
             return false;
         }
         $verified = [];
@@ -147,8 +178,8 @@ final class Releases
             $this->remember('release_' . $part, self::pick($releases, $part), $tags, true, $incomplete);
             $this->remember('release_' . $part . '_preview', self::pick($preview, $part, true), $tags, false, $incomplete);
         }
+        $this->recordCheck($now, $siteError);
         $this->settings->set('releases_channels_checked', '1');
-        GitHubCheck::Custos->record($this->settings, $now, $siteError);
         return true;
     }
 

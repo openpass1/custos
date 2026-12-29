@@ -840,6 +840,13 @@ final class WebTest extends TestCase
         [, $updates] = $this->http('GET', '/updates');
         $this->assertStringContainsString('Обновить панель до 9.9.0', $updates);
         $this->assertStringContainsString('https://github.example/releases/server-v9.9.0', $updates);
+        $this->assertSame(1, preg_match('~<details[^>]*id="components"[^>]*>(.*?)</details>~s', $updates, $components));
+        $banner = file_get_contents(dirname(__DIR__, 2) . '/public/assets/vendor/chart.umd.min.js', false, null, 0, 256);
+        $this->assertSame(1, preg_match('/Chart\.js v([0-9.]+)/', $banner, $chart));
+        foreach ([PHP_VERSION, \PHPMailer\PHPMailer\PHPMailer::VERSION, 'Chart.js', $chart[1],
+            'Последняя успешная проверка', 'Стабильный', '9.9.0'] as $label) {
+            $this->assertStringContainsString($label, $components[1]);
+        }
         $this->assertStringNotContainsString('9.10.0', $updates, 'pre-releases are skipped');
         $this->assertStringContainsString('action="/updates/releases/client"', $updates);
         $this->assertStringContainsString('action="/updates/releases/linux"', $updates, 'the first Linux agent needs a package too');
@@ -934,6 +941,7 @@ final class WebTest extends TestCase
             $this->assertStringContainsString('GitHub временно не может обработать запрос.', $failed);
             $this->assertStringContainsString('Следующая автоматическая проверка не раньше', $failed);
             $this->assertStringContainsString('Обновить панель до 9.9.0', $failed);
+            $this->assertStringContainsString('Сведения о выпуске могут устареть', $failed);
             $settings = new Settings($this->db());
             $settings->set('releases_check_error', 'Could not resolve host: api.github.com');
             $settings->set('releases_check', '0');
@@ -1020,6 +1028,7 @@ final class WebTest extends TestCase
             $settings->set('release_server', json_encode($release, JSON_THROW_ON_ERROR));
             [$status, $page] = $this->http('GET', '/updates');
             $this->assertSame(200, $status);
+            $this->assertStringContainsString('Установщик Windows перезапустит службы панели.', $page);
             $document = new \DOMDocument();
             @$document->loadHTML('<?xml encoding="UTF-8">' . $page);
             $links = (new \DOMXPath($document))->query('//a[@class="button-link primary" and normalize-space(.)="Скачать установщик 9.9.0"]');
@@ -2033,6 +2042,17 @@ final class WebTest extends TestCase
         [, $page] = $this->http('GET', $form);
         $this->assertStringContainsString('option value="overview_fleet" selected', $page);
         $this->assertStringContainsString('name="wall_interval_seconds" value="300"', $page);
+        $this->assertSame(422, $this->post($action, $overview + ['wall_shared' => 'bad'])[0]);
+        $this->assertSame(303, $this->post($action, $overview + ['wall_shared' => '1'])[0]);
+        $this->assertSame(303, $this->post($action, $overview)[0], 'an older form must preserve privacy');
+        [, $page] = $this->http('GET', $form);
+        $this->assertMatchesRegularExpression('/name="wall_shared"[^>]*>.*?value="1" selected/s', $page);
+        $this->assertSame(303, $this->post($action, $overview + ['wall_shared' => '0'])[0]);
+        $this->assertSame(422, $this->post('/settings', ['stale_policy' => 'invalid'])[0]);
+        foreach (['age', 'schedule'] as $policy) {
+            $this->assertSame(303, $this->post('/settings', ['stale_policy' => $policy])[0]);
+            $this->assertStringContainsString('value="' . $policy . '" selected', $this->http('GET', '/settings')[1]);
+        }
     }
 
     #[Depends('testLogin')]
