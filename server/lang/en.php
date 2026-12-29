@@ -2652,7 +2652,7 @@ return [
     'wall.page' => 'Page {current} of {total}',
     'wall.tasks' => 'Enabled tasks: {n}',
     'wall.last_seen' => 'Last contact: {ago}',
-    'wall.last_success' => 'Last successful backup: {ago}',
+    'wall.last_success' => 'Last success: {ago}',
     'wall.no_success' => 'No successful backup reported',
     'wall.mark.offline' => 'Machines with offline misses: {n}',
     'wall.mark.stale' => 'Tasks without a recent copy: {n}',
