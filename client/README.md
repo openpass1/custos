@@ -48,7 +48,24 @@ from its own scan, including for a server read over SSH. The total excludes data
 file selection even for incremental or differential tasks. On Linux, both the standalone service and the service
 installed with the Desktop package provide this estimate.
 
+### Queued backups after a service restart
+
+If a monthly backup falls due while another task is running, the service saves the pending run in its
+local database. At restart it checks the saved task revision, permissions and age of the pending run.
+With catch-up enabled a run can be up to seven days late. With catch-up disabled the grace period is
+five minutes. The service keeps one pending scheduled run per task. Check the journal for reasons a run
+was skipped.
+
+To clear a pending request, stop its task or choose to stop all tasks. Restarting the service preserves
+the schedule queue. Reissue manual and remote requests after a restart. For a backup that already
+started, check its history. An upgrade cannot recover requests lost by an earlier release.
+
 ### Testing file names and paths
+
+If two files would share a single ZIP or 7z member name, keep the top folder of each source or adjust
+the selection. Tasks that include both files and databases reserve the top-level `db` directory for dumps.
+Use a separate mirror directory outside the sources. Check that different network aliases do not point
+to the same location.
 
 On Windows, macOS and Linux Desktop, select a task and choose **Test** in the toolbar. The task card shows the result
 for each destination. Choose **Show in journal** for details. On a headless Linux machine, run `sudo custos test 'Documents'`.
@@ -718,6 +735,17 @@ Use `custos test --status 'Documents'` to read the current state or the last res
 can handle the checked paths, 2 means conflicts or incomplete checks need attention, and 3 means no result is ready.
 Exit code 1 indicates a request error.
 
+**Preview the selection.** Run `sudo custos test --preview 'Documents'` to include examples of selected and skipped files,
+databases the service can enumerate and the destinations being tested. Run `sudo custos test --status --preview 'Documents'`
+to read the previous result. Details require local administrator rights and the program password if set. The service keeps
+examples in memory until a new check, a task change or a restart. The terminal output can contain private names and paths.
+The shared path diagnostics can still include the names of inaccessible files.
+
+Selecting a file directly includes it even when a folder filter would exclude it. A skipped directory counts once.
+The preview includes unchanged files. The actual set depends on the snapshot, history and storage at run time.
+The absence of a shared-volume warning does not prove that the drives are independent. Verify the first backup by
+restoring the selected date into an empty folder and opening a restored file.
+
 **Configure path shortening.** Use the task name or ID to read or change the saved setting.
 
 ```sh
@@ -1225,8 +1253,11 @@ row first. These details may contain confidential text.
   or select «Without passwords from the file» in Legacy. You can enter account and archive passwords separately.
   Tasks missing a required password, private SSH key or token stay disabled even if you opted into active schedules.
   Reconnect cloud drives in Settings or create a new SSH key in the editor and install it on the server.
-- If an account ID matches, the local account is used. If the names differ, compare them in the import window.
-  The local account keeps its password. A missing password can be filled from the file or entered manually.
+- If an account ID matches, the local account keeps its password. The file can fill a missing secret only when the
+  account type, login, domain and any SSH key or cloud application binding match. If the account types differ, Desktop
+  blocks the entire file. In Legacy, you can untick the conflicting task and import the rest. If the types match but
+  the login details differ, compare both accounts and confirm use of the local account separately. In Legacy, tick
+  the affected task manually. If a password is needed, enter the local account's password or keep the task disabled.
   Accounts unused by any task in the file require a separate opt-in.
 - On Windows, variables such as `%USERPROFILE%` use the task creator's profile when available, otherwise the
   importing user's profile. On Linux, correct unsupported paths before enabling tasks.

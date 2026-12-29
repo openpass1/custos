@@ -99,7 +99,7 @@ public static class SourceScanner
         Action<string, string> onProblem, CancellationToken cancellationToken,
         Func<string, string?>? skipFolder = null, Func<string, bool>? isRegularFile = null,
         Func<string, string, bool>? excludeFolder = null, Action<string, string>? onFile = null,
-        Action<string>? onFolder = null)
+        Action<string>? onFolder = null, Action<string, string>? onExcluded = null)
     {
         ArgumentNullException.ThrowIfNull(addBytes);
         return Walk(source, readRoot, filter, (info, relative, original) =>
@@ -107,13 +107,14 @@ public static class SourceScanner
             addBytes(FileContentInfo(info).Length);
             onFile?.Invoke(relative, original);
         }, onFolder, onProblem,
-            skipFolder, null, isRegularFile, excludeFolder, null, cancellationToken).Found;
+            skipFolder, null, isRegularFile, excludeFolder, null, cancellationToken, onExcluded).Found;
     }
 
     private static (bool Found, bool IsFile, int Unreadable) Walk(TaskSource source, string readRoot, FileFilter filter,
         Action<FileInfo, string, string> addFile, Action<string>? addFolder, Action<string, string> onProblem,
         Func<string, string?>? skipFolder, Action<string, string>? onSkipped,
-        Func<string, bool>? isRegularFile, Func<string, string, bool>? excludeFolder, Action<string, bool>? onOmitted, CancellationToken cancellationToken)
+        Func<string, bool>? isRegularFile, Func<string, string, bool>? excludeFolder, Action<string, bool>? onOmitted, CancellationToken cancellationToken,
+        Action<string, string>? onExcluded = null)
     {
         ArgumentNullException.ThrowIfNull(source);
         ArgumentNullException.ThrowIfNull(readRoot);
@@ -169,6 +170,7 @@ public static class SourceScanner
                             : filter.IncludesFile(entry.Name, relative, original, 0);
                         if (!potentiallyIncluded)
                         {
+                            onExcluded?.Invoke(original, Messages.SelectionFiltered);
                             continue;
                         }
 
@@ -212,19 +214,23 @@ public static class SourceScanner
 
                 if ((attributes & FileAttributes.Directory) != 0)
                 {
-                    if (!source.Recursive || !filter.IncludesFolder(entry.Name, relative, original, attributes) || IsLink(entry, attributes))
+                    var reason = source.Recursive ? filter.FolderExclusion(entry.Name, relative, original, attributes) : null;
+                    if (!source.Recursive || reason is not null || IsLink(entry, attributes))
                     {
+                        onExcluded?.Invoke(original, !source.Recursive ? Messages.SelectionNonRecursive : reason?.Reason ?? Messages.SelectionDirectoryLink);
                         onOmitted?.Invoke(original, false);
                         continue;
                     }
 
                     if (excludeFolder?.Invoke(entry.FullName, original) == true)
                     {
+                        onExcluded?.Invoke(original, Messages.SelectionDestination);
                         continue;
                     }
 
                     if (skipFolder?.Invoke(entry.FullName) is { } skipped)
                     {
+                        onExcluded?.Invoke(original, skipped);
                         onSkipped?.Invoke(original, skipped);
                         continue;
                     }
@@ -232,7 +238,7 @@ public static class SourceScanner
                     addFolder?.Invoke(relative);
                     pending.Push((entry.FullName, relative));
                 }
-                else if (filter.IncludesFile(entry.Name, relative, original, attributes))
+                else if (filter.FileExclusion(entry.Name, relative, original, attributes) is not { } exclusion)
                 {
                     try
                     {
@@ -242,6 +248,7 @@ public static class SourceScanner
                         }
                         else
                         {
+                            onExcluded?.Invoke(original, Messages.SourceNotRegular);
                             onOmitted?.Invoke(original, false);
                         }
                     }
@@ -252,6 +259,7 @@ public static class SourceScanner
                 }
                 else
                 {
+                    onExcluded?.Invoke(original, exclusion.Reason);
                     onOmitted?.Invoke(original, false);
                 }
             }

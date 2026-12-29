@@ -30,6 +30,8 @@ internal sealed partial class AgentService
         public TaskDefinition Task { get; } = task;
         public bool Manual { get; } = manual;
         public MonitorCommand? PanelCommand { get; init; }
+        public bool IncludePreview { get; init; }
+        public TaskPreviewResult? Preview { get; set; }
         public bool Cancelled { get; set; }
         public long SelectedFiles { get; set; }
         public long? SelectedBytes { get; set; }
@@ -40,9 +42,9 @@ internal sealed partial class AgentService
     private static bool CanMeasureSourceVolume(TaskDefinition task) =>
         task.Sources.Count > 0 && task.Sources.All(s => s.Kind is SourceKinds.Folder or SourceKinds.File or SourceKinds.Unc);
 
-    public OkResult QueueTaskTest(string taskId) => QueueTaskTest(taskId, null, null);
+    public OkResult QueueTaskTest(string taskId, bool includePreview) => QueueTaskTest(taskId, null, null, includePreview);
 
-    private OkResult QueueTaskTest(string taskId, int? revision, MonitorCommand? command)
+    private OkResult QueueTaskTest(string taskId, int? revision, MonitorCommand? command, bool includePreview = false)
     {
         if (!SourceVolumesEnabled)
         {
@@ -65,6 +67,7 @@ internal sealed partial class AgentService
             {
                 throw new AgentRequestException(PipeProtocol.Errors.Invalid, Messages.HelperCheckConnection);
             }
+            includePreview = includePreview && command is null && task.Application is null;
             if (_sourceVolumes.TryGetValue(taskId, out var previous) && previous.Task.Revision == task.Revision && previous.Manual &&
                 (previous.Info.Queued || previous.Info.Checking))
             {
@@ -72,12 +75,17 @@ internal sealed partial class AgentService
                 {
                     throw new AgentRequestException(PipeProtocol.Errors.Conflict, Messages.NotAllowed);
                 }
+                if (includePreview && !previous.IncludePreview)
+                {
+                    throw new AgentRequestException(PipeProtocol.Errors.Conflict, Messages.SelectionBusy);
+                }
                 return new OkResult { Ok = true };
             }
 
             _sourceVolumes[taskId] = new SourceVolumeWork(task, new SourceVolumeInfo(previous?.Info.Bytes, Queued: true), manual: true)
             {
                 PanelCommand = command,
+                IncludePreview = includePreview,
             };
             if (_sourceVolumeCurrent is { } current && SameId(current.Task.Id, taskId))
             {
@@ -275,7 +283,7 @@ internal sealed partial class AgentService
                         work.SelectedFiles = 0;
                         _link.TaskTestChanged();
                     }
-                    using var check = new TaskPathCheck(work.Task);
+                    using var check = new TaskPathCheck(work.Task, work.IncludePreview);
                     long? total = null;
                     try
                     {
@@ -322,6 +330,7 @@ internal sealed partial class AgentService
                                 work.Info = cancel.IsCancellationRequested
                                     ? new SourceVolumeInfo(null, Queued: true)
                                     : new SourceVolumeInfo(total) { PathCheck = check.Finish((level, line) => Log(level, line, work.Task.Id), work.Manual) };
+                                work.Preview = work.Info.PathCheck is null ? null : check.CompletePreview(total);
                             }
                         }
                     }
@@ -365,6 +374,10 @@ internal sealed partial class AgentService
         {
             cancellationToken.ThrowIfCancellationRequested();
             string path = variables.Expand(source.Path, out string? problem);
+            if (work.IncludePreview)
+            {
+                check.PreviewLine(Messages.Format(Messages.SelectionSource, path));
+            }
             if (source.Kind is not (SourceKinds.File or SourceKinds.Folder or SourceKinds.Unc))
             {
                 check.Unavailable(source.Host ?? path, Messages.PathCheckRemoteFiles, failed: false);
@@ -400,13 +413,36 @@ internal sealed partial class AgentService
                         check.Check(path, prefix, directory: true);
                     }
 
+                    // The engine reserves db/ in a flattened tree even when empty folders are removed.
+                    bool checkDatabaseRoot = prefix.Length == 0 && task.DbServers.Count != 0;
+                    void CheckDatabaseName(string relative)
+                    {
+                        if (checkDatabaseRoot && BackupEngine.IsInDbFolder(relative))
+                        {
+                            checkDatabaseRoot = false;
+                            SourceProblem(path, Messages.Format(Messages.DbFolderTaken, path));
+                        }
+                    }
+
                     var expanded = new TaskSource { Path = path, Recursive = source.Recursive };
                     return SourceScanner.Measure(expanded, readRoot, filter, AddFile, SourceProblem,
                         cancellationToken, Platform.SkipFolder, Platform.IsRegularSourceFile,
                         (read, _) => canonical is not null && excluded.Contains(Path.Combine(canonical, Path.GetRelativePath(readRoot, read))),
-                        (relative, original) => check.Check(original, isFile ? prefix : Path.Combine(prefix, relative), false),
-                        task.Layout.DeleteEmptyDirs ? null :
-                            relative => check.Check(Path.Combine(path, relative), Path.Combine(prefix, relative), true));
+                        (relative, original) =>
+                        {
+                            CheckDatabaseName(relative);
+                            check.Check(original, isFile ? prefix : Path.Combine(prefix, relative), false);
+                            check.PreviewSelected(original, isFile);
+                        },
+                        task.Layout.DeleteEmptyDirs && !checkDatabaseRoot ? null : relative =>
+                        {
+                            CheckDatabaseName(relative);
+                            if (!task.Layout.DeleteEmptyDirs)
+                            {
+                                check.Check(Path.Combine(path, relative), Path.Combine(prefix, relative), true);
+                            }
+                        },
+                        work.IncludePreview ? check.PreviewExcluded : null);
                 });
 
                 if (!found)

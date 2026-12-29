@@ -1175,6 +1175,36 @@
   <data name="DbNotFound" xml:space="preserve">
     <value>Базы «{0}» нет на сервере {1}.</value>
   </data>
+  <data name="DbPreviewUnavailable" xml:space="preserve">
+    <value>Не удалось получить список баз. Проверьте источник, клиентские утилиты и права учётной записи службы.</value>
+  </data>
+  <data name="DbPreviewFile" xml:space="preserve">
+    <value>База или схема «{0}» → {1}</value>
+  </data>
+  <data name="DbPreviewUsers" xml:space="preserve">
+    <value>Пользователи и права → {0}</value>
+  </data>
+  <data name="DbPreviewExcluded" xml:space="preserve">
+    <value>Исключено в задании · «{0}»</value>
+  </data>
+  <data name="DbPreviewMissing" xml:space="preserve">
+    <value>Запрошенная база или схема «{0}» отсутствует, скрыта или недоступна для выгрузки.</value>
+  </data>
+  <data name="DbPreviewIncomplete" xml:space="preserve">
+    <value>Проверьте выбор баз и права доступа. Часть баз или все базы недоступны для выгрузки.</value>
+  </data>
+  <data name="DbPreviewStream" xml:space="preserve">
+    <value>SQL-дампы поступают прямо в набор копии без отдельного временного файла дампа.</value>
+  </data>
+  <data name="DbPreviewStage" xml:space="preserve">
+    <value>Временная папка · {0}. Учитывайте место для одной несжатой выгрузки за раз.</value>
+  </data>
+  <data name="DbPreviewStageAll" xml:space="preserve">
+    <value>Временная папка · {0}. Для 7z нужно место сразу для всех двоичных выгрузок до сжатия.</value>
+  </data>
+  <data name="DbPreviewLimits" xml:space="preserve">
+    <value>В списке только видимые базы и схемы. Права на выгрузку и размеры дампов проверяются при копировании.</value>
+  </data>
   <data name="DumpWritten" xml:space="preserve">
     <value>Снят дамп: {0} ({1})</value>
   </data>
@@ -1903,6 +1933,15 @@
   <data name="MonitorUpdateInstalling" xml:space="preserve">
     <value>Установка обновления с {0} до {1}: служба остановится на минуту и запустится снова.</value>
   </data>
+  <data name="MacUpdateKeyUnavailable" xml:space="preserve">
+    <value>CUSTOS не может подтвердить доступ к прежнему ключу после обновления. Другая сборка с временной подписью может потерять доступ к системной связке ключей. Сохраните текущую версию, ключи и настройки.</value>
+  </data>
+  <data name="MacInstallerRejected" xml:space="preserve">
+    <value>Установщик macOS не подтвердил обновление. Проверьте /var/log/install.log.</value>
+  </data>
+  <data name="MacInstallerNoStop" xml:space="preserve">
+    <value>Установщик macOS не остановил службу за 10 минут. Проверьте /var/log/install.log.</value>
+  </data>
   <data name="MonitorUpdateNoStop" xml:space="preserve">
     <value>Custos.Updater не остановил службу за 10 минут</value>
   </data>
@@ -2149,6 +2188,12 @@
   <data name="CloudAppsSaved" xml:space="preserve">
     <value>Приложения CUSTOS у облачных дисков изменил {0}.</value>
   </data>
+  <data name="TransferAccountKind" xml:space="preserve">
+    <value>Идентификатор на этом компьютере принадлежит учётной записи другого типа. Исправьте привязку учётной записи перед импортом задания.</value>
+  </data>
+  <data name="TransferAccountConflict" xml:space="preserve">
+    <value>Этому ID на компьютере соответствует другой логин или ключ доступа. Импорт отменён. Откройте файл в обновлённом клиенте и проверьте местную учётную запись.</value>
+  </data>
   <data name="TransferChanged" xml:space="preserve">
     <value>Задания или учётные записи изменились во время проверки. Откройте файл заново или повторите экспорт.</value>
   </data>
@@ -2280,6 +2325,81 @@
   </data>
   <data name="SevenZipEncodingMemory" xml:space="preserve">
     <value>7-Zip не хватило памяти во время сжатия (0x8007000E). Освободите память или уменьшите словарь либо число потоков и запустите задание снова.</value>
+  </data>
+  <data name="SelectionBusy" xml:space="preserve">
+    <value>Уже идёт проверка без предпросмотра. Дождитесь её завершения и проверьте задание ещё раз.</value>
+  </data>
+  <data name="SelectionDate" xml:space="preserve">
+    <value>Проверено {0}. После запуска копирования, изменения файлов или хранилищ повторите проверку.</value>
+  </data>
+  <data name="SelectionExpired" xml:space="preserve">
+    <value>Предпросмотр уже недоступен. Повторите проверку сохранённого задания от имени местного администратора.</value>
+  </data>
+  <data name="SelectionScope" xml:space="preserve">
+    <value>Служба проверила метаданные текущих источников. Пропущенная папка учтена один раз. При запуске возможны другой снимок, повторное использование файлов и ошибки чтения.</value>
+  </data>
+  <data name="SelectionTotals" xml:space="preserve">
+    <value>Выбрано файлов · {0} ({1})   Пропущено объектов · {2}   Выбрано баз · {3}   Не найдено баз · {4}</value>
+  </data>
+  <data name="SelectionPartial" xml:space="preserve">
+    <value>Есть непроверенные условия или проблемы с путями. Перед запуском изучите отчёт проверки задания.</value>
+  </data>
+  <data name="SelectionSamples" xml:space="preserve">
+    <value>Показаны только примеры. Итоги учитывают все объекты, которые удалось перечислить службе.</value>
+  </data>
+  <data name="SelectionRestore" xml:space="preserve">
+    <value>После первой копии откройте «Восстановление», выберите её дату и новую пустую папку. Откройте возвращённый файл. Выгрузку БД проверьте на отдельном экземпляре.</value>
+  </data>
+  <data name="SelectionSource" xml:space="preserve">
+    <value>Источник · {0}</value>
+  </data>
+  <data name="SelectionTarget" xml:space="preserve">
+    <value>Назначение · {0}</value>
+  </data>
+  <data name="SelectionVolumeWarning" xml:space="preserve">
+    <value>Несколько назначений находятся на одном томе. Для защиты от отказа диска нужна копия на другом носителе.</value>
+  </data>
+  <data name="SelectionSameVolume" xml:space="preserve">
+    <value>Один том · {0} и {1}</value>
+  </data>
+  <data name="SelectionInclude" xml:space="preserve">
+    <value>Включить файлы · {0}</value>
+  </data>
+  <data name="SelectionExclude" xml:space="preserve">
+    <value>Исключить файлы · {0}</value>
+  </data>
+  <data name="SelectionExcludeDir" xml:space="preserve">
+    <value>Исключить папки · {0}</value>
+  </data>
+  <data name="SelectionSelected" xml:space="preserve">
+    <value>Включён · {0}</value>
+  </data>
+  <data name="SelectionDirect" xml:space="preserve">
+    <value>Включён напрямую · {0} · На отдельно выбранный файл фильтры папок не действуют.</value>
+  </data>
+  <data name="SelectionExcluded" xml:space="preserve">
+    <value>Пропущен · {0} · {1}</value>
+  </data>
+  <data name="SelectionMask" xml:space="preserve">
+    <value>Подходит под маску исключения {0}</value>
+  </data>
+  <data name="SelectionAttribute" xml:space="preserve">
+    <value>Исключённые атрибуты · {0}</value>
+  </data>
+  <data name="SelectionNoMatch" xml:space="preserve">
+    <value>Не подходит ни под одну маску включения</value>
+  </data>
+  <data name="SelectionDirectoryLink" xml:space="preserve">
+    <value>Ссылка на папку</value>
+  </data>
+  <data name="SelectionDestination" xml:space="preserve">
+    <value>Назначение копии внутри источника</value>
+  </data>
+  <data name="SelectionFiltered" xml:space="preserve">
+    <value>Исключён по правилам отбора</value>
+  </data>
+  <data name="SelectionNonRecursive" xml:space="preserve">
+    <value>Вложенные папки отключены</value>
   </data>
   <data name="PathCheckUnsupported" xml:space="preserve">
     <value>Это издание не поддерживает проверку путей задания.</value>
@@ -2526,5 +2646,56 @@
   </data>
   <data name="WorkspaceDbFailed" xml:space="preserve">
     <value>Не удалось проверить всю копию. Сверьте результаты по базам и назначениям, затем журнал агента.</value>
+  </data>
+  <data name="ForecastType" xml:space="preserve">
+    <value>По состоянию на момент проверки ожидается {0} копия.</value>
+  </data>
+  <data name="ForecastMirror" xml:space="preserve">
+    <value>Задание обновляет зеркало без создания цепочки копий.</value>
+  </data>
+  <data name="ForecastAlwaysFull" xml:space="preserve">
+    <value>При каждом запуске задание создаёт полную копию.</value>
+  </data>
+  <data name="ForecastUnsupported" xml:space="preserve">
+    <value>Тип копии неизвестен. Прогноз недоступен.</value>
+  </data>
+  <data name="ForecastHistory" xml:space="preserve">
+    <value>Последняя полная копия от {0}. С тех пор добавлено копий — {1}.</value>
+  </data>
+  <data name="ForecastNoPredecessor" xml:space="preserve">
+    <value>Предыдущая запись не подтверждена. Полная копия начнёт новую цепочку.</value>
+  </data>
+  <data name="ForecastIncremental" xml:space="preserve">
+    <value>Для восстановления нужны полная копия и все последующие инкрементальные копии этой цепочки.</value>
+  </data>
+  <data name="ForecastDifferential" xml:space="preserve">
+    <value>Для восстановления нужны полная копия и выбранная дифференциальная копия.</value>
+  </data>
+  <data name="ForecastCheckChain" xml:space="preserve">
+    <value>При запуске может понадобиться полная копия, если хотя бы в одном назначении наборы отсутствуют или несовместимы.</value>
+  </data>
+  <data name="ForecastFullRules" xml:space="preserve">
+    <value>Правила создания полной копии — {0}.</value>
+  </data>
+  <data name="ForecastVerifyNext" xml:space="preserve">
+    <value>Служба проверит следующую новую копию.</value>
+  </data>
+  <data name="ForecastVerifyNumber" xml:space="preserve">
+    <value>Проверка запланирована на {0}-ю новую копию, считая с ближайшей.</value>
+  </data>
+  <data name="ForecastVerifyOff" xml:space="preserve">
+    <value>Автоматическая проверка новых копий выключена.</value>
+  </data>
+  <data name="ForecastStoredNext" xml:space="preserve">
+    <value>Хранящиеся копии будут проверены при ближайшем успешном запуске.</value>
+  </data>
+  <data name="ForecastStoredFrom" xml:space="preserve">
+    <value>Хранящиеся копии будут проверены при первом успешном запуске начиная с {0}.</value>
+  </data>
+  <data name="ForecastStoredOff" xml:space="preserve">
+    <value>Плановая проверка хранящихся копий выключена.</value>
+  </data>
+  <data name="ForecastStoredOutOfRange" xml:space="preserve">
+    <value>Интервал проверки хранящихся копий выходит за пределы календаря.</value>
   </data>
 </root>

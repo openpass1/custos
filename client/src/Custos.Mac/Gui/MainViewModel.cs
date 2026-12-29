@@ -634,6 +634,7 @@ internal sealed class MainViewModel : Observable, IDisposable
             CanMigrateSnapshot = helperAdmin && task.Sources[0].SnapshotGrantId is null,
             CanReviewSnapshot = helperAdmin && task.Sources[0].SnapshotGrantId is not null && state?.LastRun?.Status == RunStatuses.Error,
             PathCheck = state?.SourceVolume?.PathCheck,
+            Preview = TaskPreviewCard.Create(task, state?.SourceVolume?.PathCheck, CanTest && _monitor.Status.Hello?.IsAdmin == true),
             IsMirror = task.BackupType == BackupTypes.Mirror,
             UsesArchive = task.BackupType != BackupTypes.Mirror && task.Archive.Format is ArchiveFormats.Zip or ArchiveFormats.SevenZip,
             ShortensPaths = task.Layout.ShortenIncompatiblePaths && task.BackupType != BackupTypes.Mirror && task.Archive.Format == ArchiveFormats.None,

@@ -318,6 +318,52 @@ public sealed class MirrorTests : IDisposable
         Assert.False(Directory.Exists(_temp.Combine("Data", "Mirror")));
     }
 
+    [Theory]
+    [InlineData(MirrorModes.Exact)]
+    [InlineData(MirrorModes.Safe)]
+    public void A_mirror_cannot_authorize_deletion_or_overwrite_of_its_own_source_file(string mode)
+    {
+        var task = NewTask(mode, _source);
+        task.Sources = [new TaskSource { Kind = SourceKinds.File, Path = _temp.Combine("Data", "a.txt") }];
+
+        var result = Run(task, Start);
+
+        Assert.Equal(RunStatuses.Error, result.Status);
+        Assert.Equal("alpha", File.ReadAllText(_temp.Combine("Data", "a.txt")));
+        Assert.Equal("beta", File.ReadAllText(_temp.Combine("Data", "sub", "b.txt")));
+        Assert.False(File.Exists(Path.Combine(_source, SetManifest.FileName)));
+    }
+
+    [Fact]
+    public void A_flattened_mirror_cannot_replace_the_users_file_with_its_own_manifest()
+    {
+        var task = NewTask(MirrorModes.Exact, _mirror);
+        task.Layout.KeepTopDir = false;
+        string original = _temp.WriteFile("Data/" + SetManifest.FileName, "user contents", Modified);
+        string held = _temp.WriteFile("Mirror/saved.txt", "older", Modified);
+
+        var result = Run(task, Start);
+
+        Assert.Equal(RunStatuses.Error, result.Status);
+        Assert.Equal("user contents", File.ReadAllText(original));
+        Assert.Equal("older", File.ReadAllText(held));
+        Assert.False(File.Exists(Path.Combine(_mirror, SetManifest.FileName)));
+        Assert.False(File.Exists(Path.Combine(_mirror, "a.txt")));
+    }
+
+    [Fact]
+    public void A_new_mirror_below_a_link_cannot_write_into_its_source()
+    {
+        Assert.SkipWhen(OperatingSystem.IsWindows(), "Creating a directory symlink needs special privileges on Windows.");
+        string alias = _temp.Combine("alias");
+        Directory.CreateSymbolicLink(alias, _source);
+        var task = NewTask(MirrorModes.Safe, Path.Combine(alias, "new", "nested"));
+
+        Assert.Equal(RunStatuses.Error, Run(task, Start).Status);
+        Assert.False(Directory.Exists(_temp.Combine("Data", "new")));
+        Assert.Equal("alpha", File.ReadAllText(_temp.Combine("Data", "a.txt")));
+    }
+
     [Fact]
     public void Retention_never_touches_a_mirror_and_the_mirror_can_be_restored()
     {

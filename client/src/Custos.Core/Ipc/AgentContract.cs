@@ -279,7 +279,18 @@ public sealed class PathCheckInfo
     public bool CheckFailed { get; set; }
     public List<string> Destinations { get; set; } = [];
     public string? ReportPath { get; set; }
+
+    /// <summary>Only counts and the identifier of a completed local test. No sample file names.</summary>
+    public TaskPreviewSummary? Preview { get; set; }
 }
+
+public sealed record TaskPreviewSummary(string Id, long SelectedFiles, long ExcludedEntries, int SelectedDatabases,
+    int MissingDatabases, bool SharedVolume);
+
+public sealed record TaskPreviewRequest(string TaskId, int Revision, string PreviewId);
+
+/// <summary>Local administrator only. Contains escaped examples, never forwarded to Monitor or the journal.</summary>
+public sealed record TaskPreviewResult(string Text);
 
 /// <summary>A run waiting in the queue.</summary>
 public sealed class QueuedRun
@@ -298,6 +309,10 @@ public sealed class QueuedRun
     /// <summary>A queued request cannot authorize another task imported under the same id.</summary>
     [JsonIgnore]
     public long ImportStamp { get; init; }
+
+    /// <summary>Local record used to cancel or atomically start this exact queued slot.</summary>
+    [JsonIgnore]
+    public Storage.ScheduledRun? PendingSlot { get; init; }
 
     /// <summary>Local delivery context for revalidation when this entry reaches the front of the queue.</summary>
     [JsonIgnore]

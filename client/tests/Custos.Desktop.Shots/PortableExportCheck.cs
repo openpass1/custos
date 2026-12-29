@@ -94,7 +94,9 @@ internal static class PortableExportCheck
         valid &= export.Items.OfType<NoteItem>().Any(item => item.Text == Strings.ExportSecretsNote);
         export.Close();
 
-        var file = TaskExport.Create(snapshot.Tasks, snapshot.Credentials, null, null, null, "test", DemoData.Now, allAccounts: true);
+        const string password = "test export password";
+        var file = TaskExport.Create(snapshot.Tasks, snapshot.Credentials, _ => "test-file-secret", null, password,
+            "test", DemoData.Now, allAccounts: true);
         file.Tasks[0].Name = "Imported\nname";
         file.Tasks[0].Events.Pre = [new TaskEvent { Command = "test-program", Args = "private-argument\u202E" }];
         file.Tasks[0].Events.Post = [new TaskEvent { Command = "after-program" }];
@@ -124,13 +126,31 @@ internal static class PortableExportCheck
         review.Trust!.On = true;
         valid &= !confirm.IsEnabled && !Preview().Contains("private-argument", StringComparison.Ordinal);
         review.Replace!.On = true;
+        valid &= !confirm.IsEnabled && review.BindAccounts is { On: false } && review.Secrets is { On: true };
+        review.BindAccounts!.On = true;
         valid &= confirm.IsEnabled && !review.KeepEnabled!.On;
+        review.BindAccounts.On = false;
+        valid &= !confirm.IsEnabled;
+        review.BindAccounts.On = true;
         review.Trust.On = false;
         valid &= !confirm.IsEnabled;
         review.Close();
+        var opened = new TaskImport(file, TaskExport.Open(file, password), receiver.Tasks, receiver.Credentials, receiver.ConfigRevision);
+        valid &= opened.AccountsToAsk(opened.Items) is [var prompt] && prompt.Credential.DisplayName == local.DisplayName;
         var restricted = new TaskTransferDialog(receiver, plan, allowAccounts: false);
         valid &= restricted.Extra is null && restricted.Secrets is null;
         restricted.Close();
+
+        local.Kind = CredentialKinds.Ftp;
+        var incompatible = new TaskImport(file, null, receiver.Tasks, receiver.Credentials, receiver.ConfigRevision);
+        var blocked = new TaskTransferDialog(receiver, incompatible, allowAccounts: true);
+        blocked.Show();
+        Program.Pump();
+        blocked.Trust!.On = true;
+        blocked.Replace!.On = true;
+        valid &= blocked.BindAccounts is null && blocked.Items.OfType<NoteItem>().Any(item => item.Text.Contains(Messages.TransferAccountKind, StringComparison.Ordinal))
+            && !blocked.GetVisualDescendants().OfType<Button>().Single(b => Equals(b.Content, Strings.ImportButton)).IsEnabled;
+        blocked.Close();
         return valid;
     }
 

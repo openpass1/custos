@@ -7,6 +7,31 @@ namespace Custos.Core.Tests;
 public sealed class UnixPathPreflightTests
 {
     [Fact]
+    public void Remote_paths_cannot_change_a_unix_component_into_a_directory_or_a_reserved_name()
+    {
+        Assert.NotNull(FilePathMap.StorageNameProblem("name\nline", archive: false, mirror: false, remote: true, ftp: true));
+        Assert.Null(FilePathMap.StorageNameProblem("docs/report.txt", archive: false, mirror: true, remote: true, ftp: true));
+        Assert.NotNull(FilePathMap.StorageNameProblem("custos-set.json", archive: false, mirror: true, remote: false, ftp: false));
+        if (!OperatingSystem.IsWindows())
+        {
+            Assert.NotNull(FilePathMap.StorageNameProblem(@"\custos-set.json", archive: false, mirror: true, remote: true, ftp: false));
+            Assert.Null(FilePathMap.StorageNameProblem(@"sub\report", archive: false, mirror: false, remote: false, ftp: false));
+        }
+    }
+
+    [Fact]
+    public void An_archive_can_merge_equivalent_directory_names_but_must_never_merge_file_names()
+    {
+        using var index = new PathCollisionIndex(StringComparer.OrdinalIgnoreCase, mergeEquivalentDirectories: true);
+        Assert.Null(index.Check("Docs", "first/Docs", true));
+        Assert.Null(index.Check("DOCS", "second/DOCS", true));
+        Assert.NotNull(index.Check("docs", "third/docs", false));
+        Assert.Null(index.Check("Docs/a", "first/Docs/a", false));
+        Assert.Null(index.Check("DOCS/b", "second/DOCS/b", false));
+        Assert.NotNull(index.Check("DOCS/A", "second/DOCS/A", false));
+    }
+
+    [Fact]
     public void Spelling_collisions_are_found_after_the_index_spills_and_distinct_homonyms_are_not_lost()
     {
         using var index = new PathCollisionIndex(StringComparer.OrdinalIgnoreCase);

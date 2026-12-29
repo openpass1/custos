@@ -104,14 +104,15 @@ jobs:
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 10
     steps:
+      - *checkout
       - uses: actions/download-artifact@v7
         with:
           name: lab-macos
-      - name: Install the same package on Apple silicon and Intel
+      - name: Install, check Keychain refusal and repair with the identical package
         run: |
           shasum -a 256 -c SHA256SUMS.txt
           test "$(cat COMMIT.txt)" = "$SOURCE_SHA"
-          sudo installer -pkg "Custos-$VERSION.pkg" -target /
+          sudo python3 -I .github/scripts/lab-mac-upgrade.py "$VERSION" keychain-repair
           app=/Applications/Custos.app
           codesign --verify --strict "$app"
           test "$(/usr/libexec/PlistBuddy -c 'Print CFBundleShortVersionString' "$app/Contents/Info.plist")" = "$VERSION"
@@ -142,7 +143,7 @@ jobs:
           curl --proto '=https' --proto-redir '=https' -fsSL --retry 3 -o Custos-1.7.4.pkg \
             https://github.com/openpass1/custos/releases/download/client-v1.7.4/Custos-1.7.4.pkg
           echo '34485b3b80674205635bbd07229fdd91ce6a09f79ddb4ddad4fd2d2af0eb4a41  Custos-1.7.4.pkg' | shasum -a 256 -c -
-      - name: Check the package, identity, task, history and original ZIP
+      - name: Check refusal or upgrade and rollback, identity, history and original encrypted ZIP
         run: sudo python3 -I .github/scripts/lab-mac-upgrade.py "$VERSION" "${{ matrix.scenario }}"
 
   desktop:

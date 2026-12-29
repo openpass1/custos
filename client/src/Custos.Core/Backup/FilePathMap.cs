@@ -10,6 +10,46 @@ public sealed class FilePathMap
 {
     public static bool IsUnix => CustosEdition.IsLinux || CustosEdition.IsMac;
 
+    /// <summary>SetCatalog looks up the archive manifest without regard to case on every platform.</summary>
+    private static bool IsReservedArchivePath(string member)
+    {
+        ArgumentNullException.ThrowIfNull(member);
+        return member.StartsWith(SetManifest.FileName, StringComparison.OrdinalIgnoreCase)
+            && (member.Length == SetManifest.FileName.Length || member[SetManifest.FileName.Length] == Path.DirectorySeparatorChar);
+    }
+
+    /// <summary>A mirror has no path mapping to move the user's data out of its own working paths.</summary>
+    private static bool IsReservedMirrorPath(string relative)
+    {
+        ArgumentNullException.ThrowIfNull(relative);
+        return Reserved(relative) || relative.EndsWith(BackupEngine.TempSuffix, StringComparison.OrdinalIgnoreCase)
+            || (relative.StartsWith(BackupEngine.MirrorBinName, StringComparison.OrdinalIgnoreCase)
+                && (relative.Length == BackupEngine.MirrorBinName.Length || relative[BackupEngine.MirrorBinName.Length] == Path.DirectorySeparatorChar));
+    }
+
+    /// <summary>Check a logical name before any store can reinterpret it or replace it with a service file.</summary>
+    public static string? StorageNameProblem(string member, bool archive, bool mirror, bool remote, bool ftp)
+    {
+        ArgumentNullException.ThrowIfNull(member);
+        if (archive)
+        {
+            if (IsUnix && !PortableMember(member))
+            {
+                return Messages.Format(Messages.CopyPathArchiveCannotRepresent, member);
+            }
+            return IsReservedArchivePath(member) ? Messages.Format(Messages.CopyPathCollision, member) : null;
+        }
+
+        // RemoteStore treats both separators as path syntax. A backslash is data on POSIX.
+        if (remote && ((Path.DirectorySeparatorChar == '/' && member.Contains('\\', StringComparison.Ordinal))
+            || (ftp && (member.Contains('\r', StringComparison.Ordinal) || member.Contains('\n', StringComparison.Ordinal)))))
+        {
+            return Messages.Format(Messages.CopyPathCannotRepresent, member);
+        }
+        return (mirror && IsReservedMirrorPath(member)) || (remote && Reserved(member))
+            ? Messages.Format(Messages.CopyPathCollision, member) : null;
+    }
+
     /// <summary>Archive members are interpreted using both POSIX and Windows separators by ZIP/7z and restore.</summary>
     public static bool PortableMember(string relativePath)
     {
@@ -83,23 +123,7 @@ public sealed class FilePathMap
             {
                 throw new IOException(Messages.Format(Messages.CopyPathCannotRepresent, path));
             }
-            string? parent = Path.GetDirectoryName(path);
-            while (!string.IsNullOrEmpty(parent))
-            {
-                if (!_entries.TryAdd(parent, true))
-                {
-                    if (!_entries[parent])
-                    {
-                        throw new IOException(Messages.Format(Messages.CopyPathCollision, parent));
-                    }
-                    break;
-                }
-                parent = Path.GetDirectoryName(parent);
-            }
-            if (!_entries.TryAdd(path, folder) && !(folder && _entries[path]))
-            {
-                throw new IOException(Messages.Format(Messages.CopyPathCollision, path));
-            }
+            RegisterEntry(_entries, path, folder);
         }
 
         _reservedSpellings.UnionWith(_entries.Keys);
@@ -177,6 +201,29 @@ public sealed class FilePathMap
         _mapped[logical] = flat;
         _owners[flat] = logical;
         return flat;
+    }
+
+    // A folder may be shared by two inputs. A file must have exactly one owner and
+    // cannot also be a parent, including when empty directories are omitted.
+    internal static void RegisterEntry(Dictionary<string, bool> entries, string path, bool folder)
+    {
+        string? parent = Path.GetDirectoryName(path);
+        while (!string.IsNullOrEmpty(parent))
+        {
+            if (!entries.TryAdd(parent, true))
+            {
+                if (!entries[parent])
+                {
+                    throw new IOException(Messages.Format(Messages.CopyPathCollision, parent));
+                }
+                break;
+            }
+            parent = Path.GetDirectoryName(parent);
+        }
+        if (!entries.TryAdd(path, folder) && !(folder && entries[path]))
+        {
+            throw new IOException(Messages.Format(Messages.CopyPathCollision, path));
+        }
     }
 
     private string Assign(string logical, bool folder)
@@ -257,7 +304,7 @@ public sealed class FilePathMap
             : !checkDisk || _exists?.Invoke(physical) != true;
     }
 
-    private static bool Reserved(string relative)
+    internal static bool Reserved(string relative)
     {
         int slash = relative.IndexOfAny([Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar]);
         string first = slash == -1 ? relative : relative[..slash];

@@ -16,6 +16,8 @@ namespace Custos.Core.Ipc;
 [JsonSerializable(typeof(LogLine))]
 [JsonSerializable(typeof(EmptyRequest))]
 [JsonSerializable(typeof(TaskRequest))]
+[JsonSerializable(typeof(TaskPreviewRequest))]
+[JsonSerializable(typeof(TaskPreviewResult))]
 [JsonSerializable(typeof(HistoryRequest))]
 [JsonSerializable(typeof(HistoryResult))]
 [JsonSerializable(typeof(LogResult))]

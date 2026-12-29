@@ -191,7 +191,42 @@ public sealed partial class BackupEngine
         // A lost snapshot invalidates this run before the first volume becomes visible.
         CheckSnapshots(run);
         CheckWorkspaceDumps(run);
+        if (run.ChangedArchiveSource is { } changed)
+        {
+            throw new BackupException(Messages.Format(Messages.VerifyFileProblem, changed, Messages.VerifyContentDiffers));
+        }
+        // A failed alias must not borrow the recorded success of another path.
+        if (run.Failed.Overlaps(run.Copied.Keys) || run.Vanished.Overlaps(run.Copied.Keys))
+        {
+            throw new BackupException(Messages.CopyIncomplete);
+        }
+        if (sevenZip)
+        {
+            CheckSevenZipInputs(run, run.Header);
+        }
         FinishArchives(run);
+    }
+
+    // 7-Zip treats a null input as a skipped item and can return a perfectly valid archive.
+    // Before publishing any volume, reconcile the promises already sealed in the manifest
+    // with the callbacks that completed. This is required even if read-back verification is off.
+    private static void CheckSevenZipInputs(RunContext run, SetManifestHeader header)
+    {
+        run.Cancellation.ThrowIfCancellationRequested();
+        if (run.Remote is null && run.ArchivedFiles != header.SetFileCount)
+        {
+            throw new BackupException(Messages.CopyIncomplete);
+        }
+
+        // ManifestDatabases takes a snapshot of run.Dumps in order. A failure recorded at
+        // planning time can be recovered around, but cannot excuse a second, unreported one.
+        for (int i = 0; i < header.Databases.Count; i++)
+        {
+            if (header.Databases[i] is { File: not null, Ok: not false } && run.Dumps[i] is not { Ok: true, InSet: true })
+            {
+                throw new BackupException(Messages.CopyIncomplete);
+            }
+        }
     }
 
     private SevenZipPlan PlanSevenZip(ArchiveOptions options)
@@ -242,7 +277,7 @@ public sealed partial class BackupEngine
                 }
 
                 target.Completed = true;
-                target.Files = run.Copied.Count + run.Dumps.Count(d => d.InSet) + (int)(run.Remote?.StoredFiles ?? 0);
+                target.Files = run.ArchivedFiles + run.Dumps.Count(d => d.InSet) + (int)(run.Remote?.StoredFiles ?? 0);
                 target.Bytes = run.ArchiveBytes;
                 target.NewSet = new StoredSet(target.Parts[0], run.Header!)
                 {
@@ -459,7 +494,9 @@ public sealed partial class BackupEngine
             items.Add(new ArchiveItem
             {
                 Path = StoredPath(context, file),
-                Size = file.Size,
+                // Force the SDK to request even a zero-length stream so that a file that
+                // vanished or grew after scanning cannot silently become an empty entry.
+                Size = file.Size == 0 && run.Task.Archive.Format == ArchiveFormats.SevenZip ? null : file.Size,
                 ModifiedUtc = file.LastWriteUtc,
                 CreatedUtc = file.CreationUtc,
                 Attributes = file.Attributes & ZipWriter.KeptAttributes,
@@ -480,24 +517,12 @@ public sealed partial class BackupEngine
     /// <summary>
     /// The manifest, made when the writer gets to it. In ZIP every file has been read by then. In 7z the files whose
     /// path sorts after «custos-set.json» are still to come: the manifest lists them as in the set without a SHA-256
-    /// (the CRC of 7z guards them), one that turns out to be unreadable stays out of the archive (restore takes it
-    /// from an older set), and one that breaks off in the middle stops the archive (see <see cref="SourceReader"/>).
+    /// (the CRC of 7z guards them). A later omission must stop publication, see <see cref="CheckSevenZipInputs"/>.
     /// </summary>
     private MemoryStream ManifestStream(RunContext run)
     {
         lock (_sync)
         {
-            var pending = new HashSet<string>(PathNames.Comparer);
-            long pendingBytes = 0;
-            foreach (var (_, file) in run.ToCopy)
-            {
-                if (!run.Copied.ContainsKey(file.OriginalPath) && !run.Failed.Contains(file.OriginalPath) && !run.Vanished.Contains(file.OriginalPath))
-                {
-                    pending.Add(file.OriginalPath);
-                    pendingBytes += file.Size;
-                }
-            }
-
             if (run.Remote is not null)
             {
                 var files = RemoteManifestFiles(run, out int setFiles, out long setBytes);
@@ -510,7 +535,27 @@ public sealed partial class BackupEngine
                 return remoteStream;
             }
 
-            run.Header = BuildHeader(run, run.SetName!, DateTimeOffset.UtcNow, SetStatus(run), pending.Count, pendingBytes);
+            // Copied is keyed by original filename for change tracking. A folder and one of
+            // its files can both be selected, so count the actual archive paths separately.
+            var pending = new HashSet<string>(PathNames.Comparer);
+            long listedFiles = 0;
+            long listedBytes = 0;
+            foreach (var (_, file) in run.ToCopy)
+            {
+                if (run.Failed.Contains(file.OriginalPath) || run.Vanished.Contains(file.OriginalPath))
+                {
+                    continue;
+                }
+                listedFiles++;
+                listedBytes += file.Size;
+                if (!run.Copied.ContainsKey(file.OriginalPath))
+                {
+                    pending.Add(file.OriginalPath);
+                }
+            }
+            run.Header = BuildHeader(run, run.SetName!, DateTimeOffset.UtcNow, SetStatus(run));
+            run.Header.SetFileCount = listedFiles;
+            run.Header.SetBytes = listedBytes + run.Dumps.Where(d => d.Ok == true).Sum(d => d.Bytes);
             var stream = new MemoryStream();
             SetManifest.Write(stream, run.Header, ManifestFiles(run, pending));
             stream.Position = 0;
@@ -627,7 +672,15 @@ public sealed partial class BackupEngine
     {
         lock (_sync)
         {
+            // Both names of an overlapping input share one digest. If their reads differ,
+            // no such digest can verify both. Stop outside the native writer callback.
+            if (run.Task.Archive.Format == ArchiveFormats.SevenZip && bytes != file.Size
+                || run.Copied.TryGetValue(file.OriginalPath, out var previous) && previous != hash)
+            {
+                run.ChangedArchiveSource ??= file.OriginalPath;
+            }
             RememberCopied(run, file, hash);
+            run.ArchivedFiles++;
             run.Result.FilesProcessed++;
             run.StoredBytes += bytes;
             _progress.FilesDone++;

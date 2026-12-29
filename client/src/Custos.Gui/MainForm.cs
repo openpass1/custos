@@ -165,6 +165,7 @@ internal sealed class MainForm : Form
             }
         };
         _cardView.PathCheck.JournalRequested += (_, _) => ShowSelectedJournal();
+        _cardView.PathCheck.PreviewRequested += (_, _) => ShowTaskPreview();
         _cardView.PathCheck.EditorPageRequested += page => EditTask(page);
         _history.MoreRequested += (_, _) => LoadMoreHistory();
         _history.OpenLogRequested += (_, e) => OpenRunLog(e.Run);
@@ -693,7 +694,9 @@ internal sealed class MainForm : Form
         var task = SelectedTask();
         if (!_inner.Panel2Collapsed)
         {
-            _cardView.ShowTask(task, snapshot, _monitor.Progress, _monitor.CanEdit && _tasks.SelectedTaskIds.Count == 1);
+            bool single = _tasks.SelectedTaskIds.Count == 1;
+            _cardView.ShowTask(task, snapshot, _monitor.Progress, _monitor.CanEdit && single,
+                _monitor.IsConnected && _monitor.Status.Hello?.IsAdmin == true && single);
         }
 
         LoadHistory();
@@ -874,6 +877,21 @@ internal sealed class MainForm : Form
         _journal.Search = string.Empty;
         _tabs.SelectedTab = (TabPage?)_journal.Parent;
     }
+
+    private void ShowTaskPreview() => Ui.Run(this, async () =>
+    {
+        if (_cardView.PathCheck.Preview is not { } card)
+        {
+            return;
+        }
+        var text = await card.ReadAsync(_monitor, () => !IsDisposed && Visible && _cardView.PathCheck.Visible
+            ? _cardView.PathCheck.Preview?.Request : null);
+        if (text is not null)
+        {
+            using var dialog = new TaskPreviewForm(card.Title, text);
+            dialog.ShowDialog(this);
+        }
+    });
 
     private void TestTask() => Ui.Run(this, async () =>
     {

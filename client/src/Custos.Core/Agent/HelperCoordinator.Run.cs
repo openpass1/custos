@@ -161,6 +161,9 @@ public sealed partial class HelperCoordinator
         }
     }
 
+    /// <summary>Check the live permit before recording a scheduled start. Run checks again before opening any store.</summary>
+    public bool CanStart(TaskDefinition task, QueuedRun entry) => Authorize(task, entry) is not null;
+
     internal SnapshotGrant? Authorize(TaskDefinition task, QueuedRun entry)
     {
         try

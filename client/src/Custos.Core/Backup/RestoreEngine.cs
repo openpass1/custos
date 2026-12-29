@@ -226,14 +226,14 @@ public sealed partial class RestoreEngine(IRunLog log, Action<RestoreProgress>? 
 
             if (holder is null)
             {
+                result.SourceIncomplete |= earlier;
                 Failed(result, Messages.Format(mismatch ? Messages.RestoreWrongVersion : Messages.RestoreNotInChain, path));
                 continue;
             }
 
             if (earlier)
             {
-                result.Warnings++;
-                _log.Write(RunLogLevel.Warning, Messages.Format(Messages.RestoreEarlierVersion, path));
+                IncompleteSource(result, Messages.Format(Messages.RestoreEarlierVersion, path));
             }
 
             if (file.IsDirectory)
@@ -247,7 +247,7 @@ public sealed partial class RestoreEngine(IRunLog log, Action<RestoreProgress>? 
                 work[holder] = list = [];
             }
 
-            list.Add(new Planned(file, destination) { CheckedRoot = mapped ? root : null });
+            list.Add(new Planned(file, destination) { CheckedRoot = mapped ? root : null, Earlier = earlier });
         }
 
         var dumps = PlanDumps(request, result);
@@ -363,6 +363,16 @@ public sealed partial class RestoreEngine(IRunLog log, Action<RestoreProgress>? 
     }
 
     private readonly record struct RestoreEntry(string Path, ManifestFile File, StoredSet? Holder, bool Earlier = false, bool Mismatch = false, bool Unconfirmed = false);
+
+    // Older writers could list an inherited alias without a corresponding payload in
+    // the chain. Resolve it by the same rules as restore, excluding older fallbacks.
+    internal static HashSet<string> InheritableNames(List<StoredSet> chain, ArchiveAccess access, CancellationToken cancellationToken)
+    {
+        var request = new RestoreRequest { Set = chain[^1], Sets = chain, Access = access };
+        var entries = ResolveFiles(request, chain, null, cancellationToken);
+        return entries.Values.Where(e => !e.File.IsDirectory && e.Holder is not null && !e.Earlier)
+            .Select(e => e.Path).ToHashSet(StringComparer.Ordinal);
+    }
 
     // Every incremental manifest lists the whole source. Keep just the selected date and one earlier manifest
     // at a time: an x86 client can otherwise exhaust its address space reading a long chain of small increments.
@@ -542,7 +552,7 @@ public sealed partial class RestoreEngine(IRunLog log, Action<RestoreProgress>? 
         try
         {
             skip = request.WriteSession.Run(() => File.Exists(planned.Destination)
-                && KeepExisting(request.Existing, planned.Destination, planned.File.ModifiedUtc));
+                && KeepExisting(planned.Earlier ? RestoreExisting.Skip : request.Existing, planned.Destination, planned.File.ModifiedUtc));
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
@@ -638,12 +648,19 @@ public sealed partial class RestoreEngine(IRunLog log, Action<RestoreProgress>? 
         using var reader = request.Access.Open(set);
         var byPath = reader.Entries.Where(e => !e.IsFolder)
             .GroupBy(e => Key(e.Path), PathNames.Comparer)
-            .ToDictionary(g => g.Key, g => g.Last(), PathNames.Comparer);
+            .ToDictionary(g => g.Key, g => g.Count() == 1 ? g.First() : null, PathNames.Comparer);
         var wanted = new Dictionary<int, Planned>();
         foreach (var planned in todo)
         {
             if (byPath.TryGetValue(Key(planned.File.Path), out var entry))
             {
+                if (entry is null)
+                {
+                    _progress.FilesDone++;
+                    result.SourceIncomplete = true;
+                    Failed(result, Messages.Format(Messages.CopyPathCollision, planned.File.Path));
+                    continue;
+                }
                 wanted[entry.Index] = planned;
             }
             else if (planned.Database is { } database)
@@ -728,8 +745,13 @@ public sealed partial class RestoreEngine(IRunLog log, Action<RestoreProgress>? 
     {
         using var done = output;
         string hash = output.Finish();
-        if (planned.File.Sha256 is { } expected && !string.Equals(hash, expected, StringComparison.OrdinalIgnoreCase))
+        // An early 7z manifest has no digest for this item. A valid archive CRC only proves
+        // the bytes that made it into the archive. Check their length before replacing anything.
+        bool wrongSize = request.Set.Storage == SetStorage.Archive && planned.Database is null
+            && planned.File.Sha256 is null && output.Length != planned.File.Size;
+        if (wrongSize || planned.File.Sha256 is { } expected && !string.Equals(hash, expected, StringComparison.OrdinalIgnoreCase))
         {
+            result.SourceIncomplete |= wrongSize;
             output.Abandon(request.WriteSession);
             Failed(result, Messages.Format(Messages.RestoreFileFailed, planned.Destination, Messages.VerifyContentDiffers));
             return;
@@ -751,7 +773,7 @@ public sealed partial class RestoreEngine(IRunLog log, Action<RestoreProgress>? 
             {
                 throw new IOException(Messages.SnapshotSqliteSidecar);
             }
-            return PublishTemporary(request.Existing, output.Temp, destination, planned.File.ModifiedUtc);
+            return PublishTemporary(planned.Earlier ? RestoreExisting.Skip : request.Existing, output.Temp, destination, planned.File.ModifiedUtc);
         });
         if (!published)
         {
@@ -988,6 +1010,9 @@ public sealed partial class RestoreEngine(IRunLog log, Action<RestoreProgress>? 
 
     private sealed record Planned(ManifestFile File, string Destination)
     {
+        /// <summary>An older fallback is useful in an empty location, but was not the selected version.</summary>
+        public bool Earlier { get; init; }
+
         /// <summary>Set for the dump of a database.</summary>
         public ManifestDatabase? Database { get; init; }
 

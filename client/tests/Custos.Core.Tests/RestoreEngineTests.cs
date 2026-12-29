@@ -312,8 +312,14 @@ public sealed class RestoreEngineTests : IDisposable
 
         Assert.Equal(RunStatuses.Warning, result.Status);
         Assert.Equal(1, result.Warnings);
+        Assert.True(result.SourceIncomplete);
         Assert.Equal("alpha", Read(target, "Data", "a.txt"));
         Assert.Equal("beta", Read(target, "Data", "sub", "b.txt"));
+        string local = _temp.WriteFile("Protected/Data/a.txt", "keep", Modified.AddDays(-1));
+        var protectedResult = Restore(sets, sets[1], _temp.Combine("Protected"), RestoreExisting.Overwrite);
+        Assert.True(protectedResult.SourceIncomplete);
+        Assert.Equal(1, protectedResult.FilesSkipped);
+        Assert.Equal("keep", File.ReadAllText(local));
     }
 
     [Theory]

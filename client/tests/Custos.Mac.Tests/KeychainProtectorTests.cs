@@ -12,6 +12,63 @@ public sealed class KeychainProtectorTests
     private string KeyFile => Path.Combine(_directory, "credentials.key");
 
     [Fact]
+    public void The_update_probe_does_not_read_export_or_fall_back_from_a_keychain_item()
+    {
+        var chain = new TestKeychain { Item = OldKey };
+        var store = new KeyStore(_directory, chain);
+        Assert.False(store.HasCurrentFileKey());
+        Assert.Equal(0, chain.Lookups);
+        Assert.Equal(OldKey, store.GetForWrite());
+        chain.Denied = true;
+        Assert.False(store.HasCurrentFileKey());
+        Assert.Empty(Directory.GetFileSystemEntries(_directory));
+
+        // Even a manually staged copy of the test key cannot switch a running backend.
+        File.SetUnixFileMode(_directory, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+        File.WriteAllBytes(KeyFile, OldKey);
+        File.SetUnixFileMode(KeyFile, UnixFileMode.UserRead);
+        Assert.False(store.HasCurrentFileKey());
+        Assert.Equal(1, chain.Lookups);
+        Assert.Equal(0, chain.Adds);
+    }
+
+    [Fact]
+    public void Updates_require_the_actual_private_file_still_used_by_the_running_service()
+    {
+        const UnixFileMode closed = UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute;
+        File.SetUnixFileMode(_directory, closed);
+        File.WriteAllBytes(KeyFile, OldKey);
+        File.SetUnixFileMode(KeyFile, UnixFileMode.UserRead | UnixFileMode.UserWrite);
+        var chain = new TestKeychain { Denied = true };
+        var store = new KeyStore(_directory, chain);
+        Assert.False(store.HasCurrentFileKey()); // Not loaded yet.
+        Assert.Equal(OldKey, store.GetForWrite());
+        Assert.True(store.HasCurrentFileKey());
+        File.WriteAllBytes(KeyFile, new byte[32]);
+        Assert.False(store.HasCurrentFileKey());
+        File.WriteAllBytes(KeyFile, [1]);
+        Assert.False(store.HasCurrentFileKey());
+        File.WriteAllBytes(KeyFile, OldKey);
+        File.SetUnixFileMode(KeyFile, UnixFileMode.UserRead | UnixFileMode.GroupRead);
+        Assert.False(store.HasCurrentFileKey());
+        File.SetUnixFileMode(KeyFile, UnixFileMode.UserRead);
+        Assert.True(store.HasCurrentFileKey());
+        File.SetUnixFileMode(_directory, closed | UnixFileMode.OtherWrite);
+        Assert.False(store.HasCurrentFileKey());
+        File.SetUnixFileMode(_directory, closed);
+        File.Move(KeyFile, KeyFile + ".old");
+        Assert.False(store.HasCurrentFileKey());
+        File.CreateSymbolicLink(KeyFile, KeyFile + ".old");
+        Assert.False(store.HasCurrentFileKey());
+        File.Delete(KeyFile);
+        File.Move(KeyFile + ".old", KeyFile);
+        Assert.True(store.HasCurrentFileKey());
+        Assert.Equal(OldKey, store.GetForWrite());
+        Assert.Equal(0, chain.Lookups);
+        Assert.Equal(0, chain.Adds);
+    }
+
+    [Fact]
     public void Keychain_denial_then_retry_preserves_the_agent_identity_and_saved_archive_password()
     {
         var chain = new TestKeychain();

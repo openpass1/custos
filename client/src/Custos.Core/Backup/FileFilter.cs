@@ -41,38 +41,55 @@ public sealed class FileFilter
     /// <param name="name">File name.</param>
     /// <param name="relativePath">Path below the source folder, with backslashes.</param>
     /// <param name="fullPath">Original full path.</param>
-    public bool IncludesFile(string name, string relativePath, string fullPath, FileAttributes attributes)
+    public bool IncludesFile(string name, string relativePath, string fullPath, FileAttributes attributes) =>
+        FileExclusion(name, relativePath, fullPath, attributes) is null;
+
+    // Keep diagnostics on the same decision path as the real scan. Only a preview formats the reason.
+    internal readonly record struct Exclusion(FileAttributes Attributes = 0, string? Mask = null)
+    {
+        public string Reason => Attributes != 0 ? Messages.Format(Messages.SelectionAttribute, Attributes)
+            : Mask is not null ? Messages.Format(Messages.SelectionMask, Mask) : Messages.SelectionNoMatch;
+    }
+
+    internal Exclusion? FileExclusion(string name, string relativePath, string fullPath, FileAttributes attributes)
     {
         if ((attributes & _skippedAttributes) != 0)
         {
-            return false;
+            return new Exclusion(attributes & _skippedAttributes);
         }
 
         if (_include.Length > 0 && !_include.Any(p => p.Matches(name, relativePath, fullPath)))
         {
-            return false;
+            return new Exclusion();
         }
 
-        return !_exclude.Any(p => p.Matches(name, relativePath, fullPath));
+        return _exclude.FirstOrDefault(p => p.Matches(name, relativePath, fullPath)) is { } pattern
+            ? new Exclusion(Mask: pattern.Mask) : null;
     }
 
     /// <summary>Whether to go into a folder below the source folder.</summary>
-    public bool IncludesFolder(string name, string relativePath, string fullPath, FileAttributes attributes)
+    public bool IncludesFolder(string name, string relativePath, string fullPath, FileAttributes attributes) =>
+        FolderExclusion(name, relativePath, fullPath, attributes) is null;
+
+    internal Exclusion? FolderExclusion(string name, string relativePath, string fullPath, FileAttributes attributes)
     {
         // Temporary is a file attribute; on folders only hidden and system count.
-        if ((attributes & _skippedAttributes & (FileAttributes.Hidden | FileAttributes.System)) != 0)
+        var skipped = attributes & _skippedAttributes & (FileAttributes.Hidden | FileAttributes.System);
+        if (skipped != 0)
         {
-            return false;
+            return new Exclusion(skipped);
         }
 
-        return !_excludeDirs.Any(p => p.Matches(name, relativePath, fullPath));
+        return _excludeDirs.FirstOrDefault(p => p.Matches(name, relativePath, fullPath)) is { } pattern
+            ? new Exclusion(Mask: pattern.Mask) : null;
     }
 
     private static Pattern[] Compile(IEnumerable<string> patterns) =>
-        [.. patterns.Select(p => p.Trim().Replace('/', '\\')).Where(p => p.Length > 0).Select(p => new Pattern(p))];
+        [.. patterns.Select(p => p.Trim()).Where(p => p.Length > 0).Select(p => new Pattern(p, p.Replace('/', '\\')))];
 
-    private sealed class Pattern(string text)
+    private sealed class Pattern(string mask, string text)
     {
+        public string Mask { get; } = mask;
         // In a "simple expression" a backslash escapes the next character, so a literal one is written twice.
         private readonly string _text = text.TrimEnd('\\').Replace(@"\", @"\\", StringComparison.Ordinal);
         private readonly bool _isPath = text.Contains('\\', StringComparison.Ordinal);

@@ -82,6 +82,11 @@ internal static class Program
             return ProfileCheck.Run(CaptureHelper) ? 0 : 1;
         }
 
+        if (only == "preview")
+        {
+            return TaskPreviewCheck.Run(CaptureHelper) ? 0 : 1;
+        }
+
         if (only == "newtask")
         {
             return NewTaskWorks() ? 0 : 1;
@@ -159,7 +164,7 @@ internal static class Program
         File.Delete(cobian);
         if (!MenuWorks() | !EditorWorks() | !NewTaskWorks() | !SelectionWorks() | !ToolbarWorks(folder)
             | !OfflineAppearanceWorks() | !UpdateChannelWorks() | !JournalTimestampsIncludeDate()
-            | !MonitorIndicatorWorks() | !PathCheckCardWorks() | !IdleAfterActivity() | !ApplicationSelectionWorks(folder)
+            | !MonitorIndicatorWorks() | !PathCheckCardWorks() | !TaskPreviewCheck.Run(CaptureHelper) | !IdleAfterActivity() | !ApplicationSelectionWorks(folder)
             | !BackupControlsWork() | !SchedulingWorks() | !ConnectionFormCheck.Run(CaptureHelper) | !cobianWorks)
         {
             return 1;

@@ -913,7 +913,10 @@ TransferWarning	For trusted migration only. Even with a password, anyone with th
 TransferSettings	Show paths, commands and arguments	Показать пути, команды и аргументы
 TransferExtra	Include unused accounts ({0})	Добавить неиспользуемые учётные записи ({0})
 TransferReplace	Replaces “{0}” on this computer (revision {1}).	Заменит на этом компьютере «{0}» (ревизия {1}).
-TransferLocalAccount	The ID of “{0}” in the file belongs to “{1}” here. The local account will be used and can receive a missing password.	ID записи «{0}» из файла принадлежит местной записи «{1}». Задание будет использовать местную запись. Если у неё нет пароля, он может быть добавлен при импорте.
+TransferKeyConflict	The SSH public key for “{0}” differs. The private key from the file will not be used.	Для «{0}» различаются открытые ключи SSH. Закрытый ключ из файла не применяется.
+TransferAppConflict	The cloud application for “{0}” differs. The token from the file will not be used.	Для «{0}» различаются облачные приложения. Токен из файла не применяется.
+TransferBindAccounts	Use the local accounts shown above	Использовать указанные местные учётные записи
+TransferLocalAccount	The ID of “{0}” in the file belongs to “{1}” here. The login or access settings differ. The local account will be used. Its secret cannot be taken from this file.	ID записи «{0}» из файла принадлежит местной записи «{1}». Логин или параметры доступа отличаются. Задание будет использовать местную запись. Секрет из файла для неё не применяется.
 TransferState	Enabled in file: {0}	Включено в файле: {0}
 TransferOmitted	Tasks requiring local setup left out: {0}.	Пропущено заданий, требующих местной настройки: {0}.
 ImportEnabled	Keep tasks enabled as in the file	Оставить задания включёнными, как в файле
@@ -963,12 +966,12 @@ ColumnEnabled	On	Включено
 ColumnHere	On this computer	На компьютере
 ImportHereReplaced	yes, replaced	есть, будет заменено
 RemarkReplaces	This computer has this task already («{0}»): the one from the file replaces it. Untick the task to keep the one here.	Это задание уже есть на компьютере («{0}»): задание из файла заменит его. Снимите отметку, чтобы оставить своё.
-RemarkPasswordMissing	The password of {0} is not in the file: enter it below. Left empty, the task comes switched off.	Пароля учётной записи {0} в файле нет: введите его ниже. Если оставить поле пустым, задание придёт отключённым.
-RemarkArchivePasswordMissing	The archive password is not in the file: enter it below. Without it the archives made before cannot be opened. Left empty, the task comes switched off.	Пароля архивов в файле нет: введите его ниже. Без него уже сделанные архивы не открыть. Если оставить поле пустым, задание придёт отключённым.
-RemarkSshKeyMissing	The SSH key {0} is not in the file: the task comes switched off. Make a new key («Edit» → «Sources» → the Linux server → «Create new key»), add its line on the server and switch the task on.	SSH-ключа {0} в файле нет: задание придёт отключённым. Создайте новый ключ («Изменить» → «Источники» → Linux-сервер → «Создать новый ключ»), добавьте его строку на сервер и включите задание.
+RemarkPasswordMissing	A password for {0} is needed. Enter it below or the task will remain disabled.	Нужен пароль учётной записи {0}. Введите его ниже или задание останется отключённым.
+RemarkArchivePasswordMissing	Enter the archive password below. You need it to open previous archives. If you leave it empty, the task remains disabled.	Введите пароль архивов ниже. Без него уже созданные архивы не открыть. Если оставить поле пустым, задание останется отключённым.
+RemarkSshKeyMissing	The SSH key {0} is unavailable. The task will remain disabled. Make a new key («Edit» → «Sources» → the Linux server → «Create new key»), add its line on the server and switch the task on.	SSH-ключ {0} недоступен. Задание останется отключённым. Создайте новый ключ («Изменить» → «Источники» → Linux-сервер → «Создать новый ключ»), добавьте его строку на сервер и включите задание.
 RemarkCloudMissing	The account {0} is not connected on this computer: the task comes switched off. Connect it again (Settings → the list of accounts → «Connect again…») and switch the task on.	Аккаунт {0} на этом компьютере не подключён: задание придёт отключённым. Подключите его заново (Настройки → список учётных записей → «Подключить заново…») и включите задание.
 RemarkSecretsLocked	The passwords and keys of this task are in the file, encrypted with the export password. Open them with «Enter the export password…» at the top. Without them, type the passwords below; a task with an SSH key or a cloud account then comes switched off.	Пароли и ключи этого задания есть в файле, зашифрованные паролем экспорта. Откройте их кнопкой «Ввести пароль экспорта…» вверху. Без них пароли можно ввести ниже, а задание с SSH-ключом или облачным аккаунтом придёт отключённым.
-ImportFileAccounts	Passwords that are not in the file. Enter each once; a task whose password stays empty comes switched off:	Пароли, которых нет в файле. Введите каждый один раз; задание, у которого пароль останется пустым, придёт отключённым:
+ImportFileAccounts	Enter the password for each account shown. Leave it empty to keep the corresponding tasks disabled.	Введите пароль каждой указанной учётной записи. Если оставить поле пустым, связанные задания останутся отключёнными.
 ImportFileAccountsLocked	The passwords of the file are not open, so type here the passwords of accounts and archives (not the export password). A task whose password stays empty comes switched off:	Пароли файла не открыты, поэтому введите здесь пароли учётных записей и архивов (не пароль экспорта). Задание, у которого пароль останется пустым, придёт отключённым:
 ImportFileDone	Tasks imported: {0}.	Импортировано заданий: {0}.
 ImportFileSpareDone	Accounts without tasks added: {0}. Settings → the list of accounts.	Добавлено учётных записей без заданий: {0}. Они в Настройках, в списке учётных записей.
@@ -1009,6 +1012,16 @@ SourceVolumeUnavailable	Size is unavailable	Объём пока недоступ
 ToolTestTask	Test	Тест
 TestTask	Test task	Протестировать задание
 TaskTestQueued	Task test queued. Results will appear in the journal.	Проверка задания в очереди. Результаты появятся в журнале.
+TaskPreviewOpen	Backup contents	Состав копии
+TaskPreviewTitle	Backup contents · {0}	Состав копии · {0}
+TaskPreviewTime	Tested {0}	Дата проверки — {0}
+TaskPreviewFiles	Files selected — {0}\nFiles and folders skipped — {1}	Выбрано файлов — {0}\nПропущено файлов и папок — {1}
+TaskPreviewDatabases	Databases selected — {0}	Выбрано баз данных — {0}
+TaskPreviewMissing	Databases missing — {0}	Не найдено баз данных — {0}
+TaskPreviewShared	Several destinations share one volume.	Несколько назначений используют один том.
+TaskPreviewFailed	The test encountered an error. Some results may be missing.	При проверке произошла ошибка. Результаты могут быть неполными.
+TaskPreviewIncomplete	Some checks could not be completed.	Часть проверок выполнить не удалось.
+TaskPreviewUnavailable	Cannot open these test results. Check administrator access and test the saved task again.	Не удалось открыть результаты проверки. Проверьте права администратора и повторите тест сохранённого задания.
 ShortenPaths	Shorten incompatible names and paths in the copy	Сокращать несовместимые имена и пути в копии
 ShortenPathsHelp	For disks and network folders. CUSTOS keeps the original names for restore.	Для дисков и сетевых папок. CUSTOS сохраняет исходные имена для восстановления.
 PathCheckTitle	Destination path check	Проверка путей назначения

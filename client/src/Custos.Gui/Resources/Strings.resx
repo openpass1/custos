@@ -2719,8 +2719,17 @@ Save the destination as it is all the same?</value>
   <data name="TransferReplace" xml:space="preserve">
     <value>Replaces “{0}” on this computer (revision {1}).</value>
   </data>
+  <data name="TransferKeyConflict" xml:space="preserve">
+    <value>The SSH public key for “{0}” differs. The private key from the file will not be used.</value>
+  </data>
+  <data name="TransferAppConflict" xml:space="preserve">
+    <value>The cloud application for “{0}” differs. The token from the file will not be used.</value>
+  </data>
+  <data name="TransferBindAccounts" xml:space="preserve">
+    <value>Use the local accounts shown above</value>
+  </data>
   <data name="TransferLocalAccount" xml:space="preserve">
-    <value>The ID of “{0}” in the file belongs to “{1}” here. The local account will be used and can receive a missing password.</value>
+    <value>The ID of “{0}” in the file belongs to “{1}” here. The login or access settings differ. The local account will be used. Its secret cannot be taken from this file.</value>
   </data>
   <data name="TransferState" xml:space="preserve">
     <value>Enabled in file: {0}</value>
@@ -2876,13 +2885,13 @@ Keep the export password: without it the passwords in the file cannot be read.</
     <value>This computer has this task already («{0}»): the one from the file replaces it. Untick the task to keep the one here.</value>
   </data>
   <data name="RemarkPasswordMissing" xml:space="preserve">
-    <value>The password of {0} is not in the file: enter it below. Left empty, the task comes switched off.</value>
+    <value>A password for {0} is needed. Enter it below or the task will remain disabled.</value>
   </data>
   <data name="RemarkArchivePasswordMissing" xml:space="preserve">
-    <value>The archive password is not in the file: enter it below. Without it the archives made before cannot be opened. Left empty, the task comes switched off.</value>
+    <value>Enter the archive password below. You need it to open previous archives. If you leave it empty, the task remains disabled.</value>
   </data>
   <data name="RemarkSshKeyMissing" xml:space="preserve">
-    <value>The SSH key {0} is not in the file: the task comes switched off. Make a new key («Edit» → «Sources» → the Linux server → «Create new key»), add its line on the server and switch the task on.</value>
+    <value>The SSH key {0} is unavailable. The task will remain disabled. Make a new key («Edit» → «Sources» → the Linux server → «Create new key»), add its line on the server and switch the task on.</value>
   </data>
   <data name="RemarkCloudMissing" xml:space="preserve">
     <value>The account {0} is not connected on this computer: the task comes switched off. Connect it again (Settings → the list of accounts → «Connect again…») and switch the task on.</value>
@@ -2891,7 +2900,7 @@ Keep the export password: without it the passwords in the file cannot be read.</
     <value>The passwords and keys of this task are in the file, encrypted with the export password. Open them with «Enter the export password…» at the top. Without them, type the passwords below; a task with an SSH key or a cloud account then comes switched off.</value>
   </data>
   <data name="ImportFileAccounts" xml:space="preserve">
-    <value>Passwords that are not in the file. Enter each once; a task whose password stays empty comes switched off:</value>
+    <value>Enter the password for each account shown. Leave it empty to keep the corresponding tasks disabled.</value>
   </data>
   <data name="ImportFileAccountsLocked" xml:space="preserve">
     <value>The passwords of the file are not open, so type here the passwords of accounts and archives (not the export password). A task whose password stays empty comes switched off:</value>
@@ -2999,6 +3008,37 @@ Update now? The service downloads the 32-bit installer from the official 7-Zip p
   </data>
   <data name="TaskTestQueued" xml:space="preserve">
     <value>Task test queued. Results will appear in the journal.</value>
+  </data>
+  <data name="TaskPreviewOpen" xml:space="preserve">
+    <value>Backup contents</value>
+  </data>
+  <data name="TaskPreviewTitle" xml:space="preserve">
+    <value>Backup contents · {0}</value>
+  </data>
+  <data name="TaskPreviewTime" xml:space="preserve">
+    <value>Tested {0}</value>
+  </data>
+  <data name="TaskPreviewFiles" xml:space="preserve">
+    <value>Files selected — {0}
+Files and folders skipped — {1}</value>
+  </data>
+  <data name="TaskPreviewDatabases" xml:space="preserve">
+    <value>Databases selected — {0}</value>
+  </data>
+  <data name="TaskPreviewMissing" xml:space="preserve">
+    <value>Databases missing — {0}</value>
+  </data>
+  <data name="TaskPreviewShared" xml:space="preserve">
+    <value>Several destinations share one volume.</value>
+  </data>
+  <data name="TaskPreviewFailed" xml:space="preserve">
+    <value>The test encountered an error. Some results may be missing.</value>
+  </data>
+  <data name="TaskPreviewIncomplete" xml:space="preserve">
+    <value>Some checks could not be completed.</value>
+  </data>
+  <data name="TaskPreviewUnavailable" xml:space="preserve">
+    <value>Cannot open these test results. Check administrator access and test the saved task again.</value>
   </data>
   <data name="ShortenPaths" xml:space="preserve">
     <value>Shorten incompatible names and paths in the copy</value>

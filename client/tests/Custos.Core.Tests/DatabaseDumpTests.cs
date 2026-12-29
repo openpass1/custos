@@ -368,6 +368,7 @@ public sealed class DatabaseDumpTests : IDisposable
     [InlineData(ArchiveFormats.Zip, false)]
     [InlineData(ArchiveFormats.Zip, true)]
     [InlineData(ArchiveFormats.SevenZip, false)]
+    [InlineData(ArchiveFormats.SevenZip, true)]
     public void Stored_verification_does_not_pass_a_set_with_a_failed_dump(string format, bool missing)
     {
         SevenZipCheck.SkipUnlessAvailable(format);
@@ -376,15 +377,36 @@ public sealed class DatabaseDumpTests : IDisposable
             _platform.ArchivesOverride = new NameSortingArchives(_platform.Archives);
         }
         var task = NewTask(format);
-        if (missing)
+        if (format != ArchiveFormats.SevenZip)
         {
-            _mysql.Refused.Add("blog");
-        }
-        else
-        {
-            _mysql.Broken.Add("blog");
+            (missing ? _mysql.Refused : _mysql.Broken).Add("blog");
         }
         var broken = Run(task, Start);
+        if (format == ArchiveFormats.SevenZip)
+        {
+            // New agents refuse to publish this archive. Old sets still need safe extraction and verification.
+            var original = Assert.Single(SetCatalog.Scan(_backup, task.Id, Access()));
+            var files = Unpack(original);
+            const string blog = @"db\mysql\blog.sql";
+            if (missing)
+            {
+                Assert.True(files.Remove(blog));
+            }
+            else
+            {
+                files[blog] = _mysql.Sql("blog", complete: false) + DumpCheck.IncompleteMarker;
+            }
+            SevenZipCheck.RewriteTextArchive(_platform.Archives, original.Location, files);
+            var sets = SetCatalog.Scan(_backup, task.Id, Access());
+            var legacy = Assert.Single(sets);
+            Assert.Equal(missing, SetCatalog.IsIncomplete(legacy.Header));
+            string target = _temp.Combine("Recovered");
+            var restored = Restore(sets, legacy, target, dumpsFolder: null);
+            Assert.Equal(RunStatuses.Warning, restored.Status);
+            Assert.True(restored.SourceIncomplete);
+            Assert.False(File.Exists(Path.Combine(target, "db", "mysql", "blog.sql")));
+            Assert.Equal(_mysql.Sql("shop"), Read(target, "db", "mysql", "shop.sql"));
+        }
         _mysql.Broken.Clear();
         _mysql.Refused.Clear();
         task.Verify.StoredEveryDays = 1;
@@ -403,6 +425,39 @@ public sealed class DatabaseDumpTests : IDisposable
         Assert.Equal(Messages.DumpNoEndLine, check);
         Assert.Null(DumpCheck.Problem(DbEngines.MySql, Encoding.UTF8.GetBytes(fake.Sql("shop")), new DbDumpExit(0, string.Empty)));
         Assert.NotNull(DumpCheck.Problem(DbEngines.MySql, Encoding.UTF8.GetBytes(fake.Sql("shop")), new DbDumpExit(1, "oops")));
+    }
+
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public void SevenZip_rejects_a_failed_export_after_the_manifest_and_preserves_the_previous_point(bool refused, bool alreadyIncomplete)
+    {
+        SevenZipCheck.SkipUnlessAvailable(ArchiveFormats.SevenZip);
+        var task = NewTask(ArchiveFormats.SevenZip);
+        task.Retention.KeepFull = 1;
+        task.Archive.Level = 0;
+        Assert.Equal(RunStatuses.Success, Run(task, Start).Status);
+        string? previous = _store.GetBackupState(task.Id).LastRunId;
+        if (alreadyIncomplete)
+        {
+            // A separate omission already recorded by the early manifest cannot excuse a late one.
+            task.DbServers[0].AllDatabases = false;
+            task.DbServers[0].Include = ["gone", "blog", "shop"];
+        }
+        (refused ? _mysql.Refused : _mysql.Broken).Add("blog");
+        var failed = Run(task, Start.AddDays(1));
+        Assert.Equal(RunStatuses.Error, failed.Status);
+        Assert.False(failed.Databases.Single(d => d.Name == "blog").Ok);
+        Assert.Equal(RunStatuses.Error, Assert.Single(failed.Destinations).Status);
+        Assert.Equal(previous, _store.GetBackupState(task.Id).LastRunId);
+        var sets = SetCatalog.Scan(_backup, task.Id, Access());
+        var set = Assert.Single(sets);
+        Assert.Equal(previous, set.Header.RunId);
+        Assert.Equal(set.Location, Assert.Single(Directory.GetFiles(_backup)));
+        string target = _temp.Combine("Recovered");
+        Assert.Equal(RunStatuses.Success, Restore(sets, set, target, dumpsFolder: null).Status);
+        Assert.Equal(_mysql.Sql("blog"), Read(target, "db", "mysql", "blog.sql"));
     }
 
     [Fact]
@@ -607,6 +662,26 @@ public sealed class DatabaseDumpTests : IDisposable
         Assert.True(File.Exists(Path.Combine(set, "db", "postgresql", "postgres.sql")));
         Assert.True(File.Exists(Path.Combine(set, "db", "postgresql", "_users.sql")));
         Assert.Contains(ReadHeader(set).Databases, d => d.Server == "127.127.126.5:3307");
+    }
+
+    [Fact]
+    public void An_unmapped_store_cannot_replace_user_data_with_internal_set_files()
+    {
+        // A store without local path mapping, like a server or object store.
+        _platform.WrapStore = store => new GuardedStore(store);
+        var task = NewTask(ArchiveFormats.None);
+        task.Layout.KeepTopDir = false;
+        Assert.Equal(RunStatuses.Success, Run(task, Start).Status);
+        string? previous = _store.GetBackupState(task.Id).LastRunId;
+        foreach (string name in new[] { SetManifest.FileName, UnfinishedMarker.FileName })
+        {
+            var path = _temp.WriteFile("Data/" + name, "user file", Modified);
+            var failed = Run(task, Start.AddDays(1));
+            Assert.Equal(RunStatuses.Error, failed.Status);
+            Assert.Equal(previous, Assert.Single(SetCatalog.Scan(_backup, task.Id, Access())).Header.RunId);
+            Assert.Equal("user file", File.ReadAllText(path));
+            File.Delete(path);
+        }
     }
 
     [Fact]

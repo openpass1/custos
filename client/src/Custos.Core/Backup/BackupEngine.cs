@@ -194,6 +194,7 @@ public sealed partial class BackupEngine
             }
 
             SelectUnixPathFormat(run);
+            ValidateStoredPaths(run);
             SelectFiles(run);
             CheckMirrorPaths(run);
             if (task.Application is not null)
@@ -231,7 +232,7 @@ public sealed partial class BackupEngine
         PrepareMixedSources(run);
         Phase(BackupPhases.Copy);
         run.VerifyNew = run.Request.Snapshot is not null || run.Request.WorkspaceDatabaseGuard is not null
-            || task.Application is not null || VerifyDue(run);
+            || task.Application is not null || VerifyDue(task, run.State);
         _diagnostics?.Write($"Copy: format={task.Archive.Format}, verify_new={run.VerifyNew}, snapshot_requested={task.Vss.Enabled}");
         if (IsArchive(task))
         {
@@ -445,18 +446,7 @@ public sealed partial class BackupEngine
                     SetManifest.CheckLocalPath("/", target.Root);
                 }
                 target.SecurityFailed = !store.KeepsSecurity;
-                if (store is LocalStore && !IsNetworkPath(target.Root))
-                {
-                    CheckLocalDatabasePaths(run.Task, target.Root);
-                }
-                if (run.Task.BackupType == BackupTypes.Mirror && DestinationKinds.IsFileSystem(destination.Kind))
-                {
-                    CheckMirrorRoot(run.Task, target.Root);
-                }
-                else if (CustosEdition.IsLinux && store is LocalStore && !IsRemote(run.Task))
-                {
-                    CheckLinuxDestinationRoot(run.Task, target.Root);
-                }
+                CheckDestinationRoot(_platform, run.Task, destination, store);
 
                 if (FilePathMap.IsUnix && store is LocalStore)
                 {
@@ -526,30 +516,8 @@ public sealed partial class BackupEngine
             return;
         }
 
-        var local = TimeZoneInfo.ConvertTime(run.Request.StartedAt, run.Request.TimeZone).DateTime;
-        bool fullToday = run.State.FullAt is { } fullAt && TimeZoneInfo.ConvertTime(fullAt, run.Request.TimeZone).Date == local.Date;
-        string? reason = null;
-        if (run.State.FullRunId is null)
-        {
-            reason = Messages.FullBecauseFirst;
-        }
-        else if (task.ForceFull.EveryRuns > 0 && run.State.RunsSinceFull + 1 >= task.ForceFull.EveryRuns)
-        {
-            reason = Messages.Format(Messages.FullBecauseEveryRuns, task.ForceFull.EveryRuns);
-        }
-        else if (task.ForceFull.Weekday is { } weekday && Scheduling.ScheduleCalculator.IsoWeekday(local) == weekday && !fullToday)
-        {
-            reason = Messages.FullBecauseWeekday;
-        }
-        else if (task.ForceFull.MonthDay is { } monthDay && !fullToday && Scheduling.ScheduleCalculator.IsMonthDay(monthDay, local))
-        {
-            reason = Messages.FullBecauseMonthDay;
-        }
-        else if (GfsWantsFull(run, local))
-        {
-            reason = Messages.FullBecauseGfsWeek;
-        }
-        else
+        string? reason = FullReasonFromHistory(task, run.State, run.Request.StartedAt, run.Request.TimeZone);
+        if (reason is null)
         {
             foreach (var target in run.ActiveTargets)
             {
@@ -576,11 +544,9 @@ public sealed partial class BackupEngine
                     reason = Messages.Format(Messages.FullBecauseChain, target.Label);
                     break;
                 }
-                if (run.BackupType == BackupTypes.Incremental && (SeparateSets(task) || IsArchive(task))
-                    && !SetCatalog.CanExtend(target.Sets, run.State))
+                if ((SeparateSets(task) || IsArchive(task)) && !SetCatalog.CanExtend(target.Sets, run.State, run.BackupType))
                 {
-                    // This includes switching from a differential, moving to a destination that missed a run,
-                    // and upgrading a chain whose intermediate sets cannot be proven from its headers.
+                    // This includes a missed run, an unproven predecessor or a known incomplete base.
                     reason = Messages.Format(Messages.FullBecauseChain, target.Label);
                     break;
                 }
@@ -599,17 +565,37 @@ public sealed partial class BackupEngine
         }
     }
 
-    /// <summary>
-    /// Grandfather-father-son keeps only full sets for weeks and months (section 6.6), so in this mode the first run of
-    /// every week (ISO, local time) is full: the last full backup was made in an earlier week.
-    /// </summary>
-    private static bool GfsWantsFull(RunContext run, DateTime local)
+    internal static bool KeepsSeparateSets(TaskDefinition task) => SeparateSets(task) || IsArchive(task);
+
+    /// <summary>Rules for incremental and differential tasks that can be evaluated before opening any destination.</summary>
+    internal static string? FullReasonFromHistory(TaskDefinition task, TaskBackupState state, DateTimeOffset now, TimeZoneInfo zone)
     {
-        var task = run.Task;
-        return task.Retention.Mode == RetentionModes.Gfs
-            && (SeparateSets(task) || IsArchive(task))
-            && run.State.FullAt is { } fullAt
-            && SetCatalog.IsoWeek(TimeZoneInfo.ConvertTime(fullAt, run.Request.TimeZone).DateTime) != SetCatalog.IsoWeek(local);
+        if (state.FullRunId is null)
+        {
+            return Messages.FullBecauseFirst;
+        }
+        if (task.ForceFull.EveryRuns > 0 && state.RunsSinceFull + 1 >= task.ForceFull.EveryRuns)
+        {
+            return Messages.Format(Messages.FullBecauseEveryRuns, task.ForceFull.EveryRuns);
+        }
+
+        var local = TimeZoneInfo.ConvertTime(now, zone).DateTime;
+        DateTime? full = state.FullAt is { } fullAt ? TimeZoneInfo.ConvertTime(fullAt, zone).DateTime : null;
+        if (full?.Date != local.Date)
+        {
+            if (task.ForceFull.Weekday is { } weekday && Scheduling.ScheduleCalculator.IsoWeekday(local) == weekday)
+            {
+                return Messages.FullBecauseWeekday;
+            }
+            if (task.ForceFull.MonthDay is { } monthDay && Scheduling.ScheduleCalculator.IsMonthDay(monthDay, local))
+            {
+                return Messages.FullBecauseMonthDay;
+            }
+        }
+        // GFS keeps full sets for weeks and months, so the first backup of each local ISO week is full.
+        return task.Retention.Mode == RetentionModes.Gfs && KeepsSeparateSets(task)
+            && full is { } previous && SetCatalog.IsoWeek(previous) != SetCatalog.IsoWeek(local)
+            ? Messages.FullBecauseGfsWeek : null;
     }
 
     private void CreateSnapshots(RunContext run)
@@ -822,24 +808,47 @@ public sealed partial class BackupEngine
         }
     }
 
-    private void CheckLinuxDestinationRoot(TaskDefinition task, string root)
+    /// <summary>Validate the resolved root before creating a folder or running any write probe.</summary>
+    public static void CheckDestinationRoot(IBackupPlatform platform, TaskDefinition task, TaskDestination destination,
+        DestinationStore store, bool preview = false)
     {
-        string destination = CanonicalLocalPath(root);
-        foreach (var source in task.Sources.Where(source => !IsNetworkPath(source.Path) && Path.IsPathFullyQualified(source.Path)))
+        ArgumentNullException.ThrowIfNull(platform);
+        ArgumentNullException.ThrowIfNull(task);
+        ArgumentNullException.ThrowIfNull(destination);
+        ArgumentNullException.ThrowIfNull(store);
+        string root = store.Root;
+        if (store is LocalStore && !IsNetworkPath(root))
         {
-            if (IsSameOrBelow(CanonicalLocalPath(source.Path), destination))
+            CheckLocalDatabasePaths(platform, task, root, preview);
+        }
+        if (task.BackupType == BackupTypes.Mirror && DestinationKinds.IsFileSystem(destination.Kind))
+        {
+            CheckMirrorRoot(platform, task, root);
+        }
+        else if (CustosEdition.IsLinux && store is LocalStore && !IsRemote(task))
+        {
+            string folder = CanonicalLocalPath(platform, root);
+            foreach (var source in task.Sources.Where(source => !IsNetworkPath(source.Path) && Path.IsPathFullyQualified(source.Path)))
             {
-                throw new BackupException(Messages.Format(Messages.DestinationContainsSource, root, source.Path));
+                if (IsSameOrBelow(CanonicalLocalPath(platform, source.Path), folder))
+                {
+                    throw new BackupException(Messages.Format(Messages.DestinationContainsSource, root, source.Path));
+                }
             }
         }
     }
 
     private static string NormalizeLocalPath(string path) => Path.TrimEndingDirectorySeparator(Path.GetFullPath(path));
 
-    private string CanonicalLocalPath(string path) => NormalizeLocalPath(_platform.CanonicalLocalPath(NormalizeLocalPath(path)));
+    private string CanonicalLocalPath(string path) => CanonicalLocalPath(_platform, path);
+
+    private static string CanonicalLocalPath(IBackupPlatform platform, string path) =>
+        NormalizeLocalPath(platform.CanonicalLocalPath(NormalizeLocalPath(path)));
 
     private void SelectFiles(RunContext run)
     {
+        var refresh = InputsToRefresh(run, out bool overlap);
+        Dictionary<string, bool>? choices = overlap ? new(PathNames.Comparer) : null;
         run.LastState = _store.LoadFileState(run.Task.Id, baseFull: false);
         var reference = run.BackupType switch
         {
@@ -888,7 +897,8 @@ public sealed partial class BackupEngine
                     // A preserved timestamp is common after a sync, an extract or a bulk import. Never inherit
                     // bytes on metadata alone. A pre-v12 entry is copied until the reference has a digest.
                     copy = true;
-                    if (reference is not null && reference.TryGetValue(file.OriginalPath, out var known)
+                    if (reference is not null && refresh?.Contains(file.OriginalPath) != true
+                        && reference.TryGetValue(file.OriginalPath, out var known)
                         && known.Size == file.Size && known.ModifiedTicks == file.LastWriteUtc.Ticks && known.Sha256 is not null
                         && SourceDigest(run, context, file, buffer ??= new byte[BufferSize]) == known.Sha256)
                     {
@@ -898,6 +908,13 @@ public sealed partial class BackupEngine
                     }
                 }
 
+                // The manifest and the change index share one decision per original path.
+                // A replacement between comparisons must not turn an inherited name into
+                // a claim to have written two copies when only one was actually selected.
+                if (choices is not null && !choices.TryAdd(file.OriginalPath, copy) && choices[file.OriginalPath] != copy)
+                {
+                    throw new BackupException(HasDatabases(run.Task) ? Messages.MixedSourceChanged : Messages.CopyIncomplete);
+                }
                 if (copy)
                 {
                     run.ToCopy.Add((context, file));
@@ -906,6 +923,10 @@ public sealed partial class BackupEngine
             }
         }
 
+        if (overlap && FilteredNamesChanged(run))
+        {
+            run.StoredNamesChanged = true;
+        }
         _progress.CurrentFile = null;
         _progress.FilesTotal = run.ToCopy.Count + DumpsToTake(run).Count();
         _progress.BytesTotal = run.BytesToCopy + (DumpsToTake(run).Any() ? Math.Max(0, run.Request.DumpBytesHint) : 0);
@@ -952,7 +973,7 @@ public sealed partial class BackupEngine
     // A deletion or a return to the exact full version changes the recovery point even if no bytes need copying.
     private static bool SourceTreeChanged(RunContext run) =>
         run.Remote is null && run.SourceErrors == 0 && run.UnreadableFolders == 0 &&
-        (run.LastState.Count > run.Result.SourceFiles || run.BackupType == BackupTypes.Differential &&
+        (run.StoredNamesChanged || run.LastState.Count > run.Result.SourceFiles || run.BackupType == BackupTypes.Differential &&
             run.Sources.Any(s => s.Scan is { Found: true } scan && scan.Files.Any(file =>
                 !run.LastState.TryGetValue(file.OriginalPath, out var previous) || previous != file.Stamp)));
 
@@ -1139,7 +1160,13 @@ public sealed partial class BackupEngine
             Report(force: false);
             if (CopyFile(run, context, file, StoredPath(context, file), buffer, out bool written) is { } hash)
             {
+                if (SeparateSets(run.Task) && run.MixedSourceHashes is null
+                    && run.Copied.TryGetValue(file.OriginalPath, out var previous) && previous != hash)
+                {
+                    throw new BackupException(Messages.CopyIncomplete);
+                }
                 RememberCopied(run, file, hash);
+                run.FolderFilesCopied++;
                 run.StoredBytes += file.Size;
                 if (written)
                 {
@@ -1158,6 +1185,11 @@ public sealed partial class BackupEngine
             _progress.FilesDone++;
         }
 
+        if (SeparateSets(run.Task) && run.MixedSourceHashes is null
+            && (run.Failed.Overlaps(run.Copied.Keys) || run.Vanished.Overlaps(run.Copied.Keys)))
+        {
+            throw new BackupException(Messages.CopyIncomplete);
+        }
         _progress.CurrentFile = null;
         Report(force: true);
         foreach (var target in run.ActiveTargets.Where(t => t.HeldFiles > 0))
@@ -1271,6 +1303,7 @@ public sealed partial class BackupEngine
                 _progress.BytesDone = progressAtStart;
                 run.Result.Warnings++;
                 run.FailedFiles++;
+                run.Failed.Add(file.OriginalPath);
                 _log.Write(RunLogLevel.Warning, Messages.Format(Messages.FileFailed, file.OriginalPath, ex.Message));
                 return null;
             }
@@ -1590,10 +1623,15 @@ public sealed partial class BackupEngine
             header.SetFileCount = files.Count(f => f.InSet && !f.IsDirectory && f.Posix?.Type is null or "f");
             header.SetBytes = files.Where(f => f.InSet).Sum(f => f.Size);
         }
+        else if (SeparateSets(run.Task) && run.Remote is null)
+        {
+            // Copied only counts distinct original paths, not their names inside the set.
+            header.SetFileCount = run.FolderFilesCopied;
+        }
         return header;
     }
 
-    private SetManifestHeader BuildHeader(RunContext run, string setName, DateTimeOffset finished, string status, int pendingFiles = 0, long pendingBytes = 0) => new()
+    private SetManifestHeader BuildHeader(RunContext run, string setName, DateTimeOffset finished, string status) => new()
     {
         SetName = setName,
         TaskId = run.Task.Id,
@@ -1617,8 +1655,8 @@ public sealed partial class BackupEngine
         Remote = run.Remote?.Info is null ? null : ManifestRemoteOf(run),
         Databases = ManifestDatabases(run),
         FileCount = run.Result.SourceFiles,
-        SetFileCount = run.Copied.Count + pendingFiles,
-        SetBytes = run.StoredBytes + pendingBytes,
+        SetFileCount = run.Copied.Count,
+        SetBytes = run.StoredBytes,
     };
 
     /// <summary>The status a set is written with: an error when a dump failed (the set is kept all the same).</summary>
@@ -1626,7 +1664,7 @@ public sealed partial class BackupEngine
         run.DbErrors > 0 ? RunStatuses.Error : run.Result.Warnings > 0 ? RunStatuses.Warning : RunStatuses.Success;
 
     /// <summary>A path of a source that would land in the «db» folder of the set, which belongs to the dumps.</summary>
-    private static bool IsInDbFolder(string relativePath) =>
+    public static bool IsInDbFolder(string relativePath) =>
         string.Equals(relativePath, Databases.DbTools.SetFolder, StringComparison.OrdinalIgnoreCase)
         || relativePath.StartsWith(Databases.DbTools.SetFolder + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase)
         || relativePath.StartsWith(Databases.DbTools.SetFolder + "/", StringComparison.OrdinalIgnoreCase);
@@ -2134,6 +2172,10 @@ public sealed partial class BackupEngine
 
         public Dictionary<string, FileStamp> LastState { get; set; } = new(PathNames.Comparer);
 
+        public bool StoredNamesChanged { get; set; }
+
+        public int FolderFilesCopied { get; set; }
+
         public List<(SourceContext Context, ScannedFile File)> ToCopy { get; } = [];
 
         public long BytesToCopy { get; set; }
@@ -2169,7 +2211,7 @@ public sealed partial class BackupEngine
         /// <summary>Files deleted between the scan and the copy.</summary>
         public HashSet<string> Vanished { get; } = new(PathNames.Comparer);
 
-        /// <summary>Files that could not be read (archives only; the copy counts them in <see cref="FailedFiles"/>).</summary>
+        /// <summary>Original names that could not be read on at least one attempt after retries.</summary>
         public HashSet<string> Failed { get; } = new(PathNames.Comparer);
 
         /// <summary>Files a destination would not let replace (original paths): the next run copies them again.</summary>
@@ -2192,6 +2234,12 @@ public sealed partial class BackupEngine
 
         /// <summary>The manifest packed into the archive; set when the writer gets to it.</summary>
         public SetManifestHeader? Header { get; set; }
+
+        /// <summary>Completed local archive entries, counting each stored path even for overlapping sources.</summary>
+        public int ArchivedFiles { get; set; }
+
+        /// <summary>A size or digest changed while the archive writer was reading the source.</summary>
+        public string? ChangedArchiveSource { get; set; }
 
         /// <summary>Size of the archive (all volumes).</summary>
         public long ArchiveBytes { get; set; }

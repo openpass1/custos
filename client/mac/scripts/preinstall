@@ -44,10 +44,16 @@ for directory in "${config%/*}" "$config"; do
   if [ ! -L "$directory" ] && [ ! -e "$directory" ]; then
     continue
   fi
-  if [ -L "$directory" ] || [ ! -d "$directory" ] || [ ! -r "$directory" ] || [ ! -x "$directory" ]; then
-    echo "CUSTOS: cannot inspect the existing configuration safely. Keeping the installed agent and its keys." >&2
-    exit 1
+  metadata=
+  if [ ! -L "$directory" ] && [ -d "$directory" ] && [ -r "$directory" ] && [ -x "$directory" ]; then
+    metadata=$(/usr/bin/stat -f '%u:%Lp' "$directory" 2>/dev/null) || metadata=
   fi
+  # Never trust a credentials.key that another account can replace before bootout.
+  case "$metadata" in
+    0:[57][0145][0145]) ;;
+    *) echo "CUSTOS: cannot inspect the existing configuration safely. Keeping the installed agent and its keys." >&2
+       exit 1 ;;
+  esac
 done
 
 key="$config/credentials.key"
@@ -62,6 +68,18 @@ if [ -e "$key" ] || [ -L "$key" ]; then
        exit 1 ;;
   esac
 elif has_protected_state; then
+  # Check the bundle from the outside in. A link to an identical executable
+  # elsewhere does not identify the installed program.
+  for path in "${program%/*/*/*}" "${program%/*/*}" "${program%/*}" "$program"; do
+    if [ -L "$path" ]; then
+      echo "CUSTOS: cannot verify the installed program through a symbolic link. Keeping the installed agent and its keys." >&2
+      exit 1
+    fi
+  done
+  if [ ! -f "$program" ]; then
+    echo "CUSTOS: cannot verify the installed program for the existing System keychain. Keeping the installed agent and its keys." >&2
+    exit 1
+  fi
   installed=$(/usr/bin/shasum -a 256 "$program" 2>/dev/null | /usr/bin/cut -d' ' -f1)
   if [ "$installed" != '__CUSTOS_SHA256__' ]; then
     echo "CUSTOS: unable to guarantee access to the existing System keychain with a different ad-hoc build. Keeping the installed agent and its keys." >&2
@@ -70,8 +88,22 @@ elif has_protected_state; then
 fi
 
 label=org.custos.agent
+daemon="/Library/LaunchDaemons/$label.plist"
 if /bin/launchctl print "system/$label" > /dev/null 2>&1; then
-  /bin/launchctl bootout "system/$label" 2> /dev/null || /bin/launchctl bootout system "/Library/LaunchDaemons/$label.plist" 2> /dev/null
+  if ! /bin/launchctl bootout "system/$label" 2> /dev/null && ! /bin/launchctl bootout system "$daemon" 2> /dev/null; then
+    echo "CUSTOS: cannot stop the installed agent safely. Refusing to replace it." >&2
+    exit 1
+  fi
+else
+  status=$?
+  # A first installation has no plist. An administrator may have already stopped
+  # the installed agent (launchctl 113, service not found in a reachable domain).
+  if [ -e "$daemon" ] || [ -L "$daemon" ]; then
+    if [ "$status" -ne 113 ] || ! /bin/launchctl print system > /dev/null 2>&1; then
+      echo "CUSTOS: cannot verify whether the installed agent is running. Refusing to replace it." >&2
+      exit 1
+    fi
+  fi
 fi
 
 # The programs of the users: everything run from Custos.app that is not the service (root).

@@ -83,7 +83,10 @@ public sealed partial class BackupEngine
         {
             return;
         }
-        if (run.MixedSourceChanged || run.Vanished.Count != 0 || before.Keys.Any(path => !run.Copied.ContainsKey(path)))
+        // A successful read of one name cannot compensate for a failed read of the same
+        // source through a different entry. Copied is indexed by the original path.
+        if (run.MixedSourceChanged || run.Vanished.Count != 0 || run.FailedFiles != 0 ||
+            before.Keys.Any(path => !run.Copied.ContainsKey(path)))
         {
             throw new BackupException(Messages.MixedSourceChanged);
         }

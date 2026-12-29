@@ -439,6 +439,11 @@ public sealed partial class ConfigStore
 
                 if (existing.SecretDpapi is null && !string.IsNullOrEmpty(password))
                 {
+                    // Older clients may send a file password for an unrelated login with the same id.
+                    if (!Transfer.TaskImport.SameRecipient(copy, existing.Credential))
+                    {
+                        throw new ConfigException(Messages.TransferAccountConflict) { IsConflict = true };
+                    }
                     stored[index] = Protect(CopyCredential(existing.Credential), password);
                 }
             }
@@ -456,6 +461,15 @@ public sealed partial class ConfigStore
                 var copy = task.Clone();
                 Normalize(copy);
                 Validate(copy, known);
+                // Old clients omit credentials that already have a secret. Check their type even when
+                // no CredentialInput was sent, so importing an SFTP destination cannot reuse an FTP login.
+                if (keepIds && (copy.Destinations.Any(d => d.CredentialId is { } id
+                        && DestinationKinds.CredentialKind(d.Kind) is { } kind && known[id] != kind)
+                    || copy.Sources.Any(s => s.Kind == SourceKinds.Unc && s.CredentialId is { } id && known[id] != CredentialKinds.Windows)
+                    || copy.DbServers.Any(d => d.CredentialId is { } id && known[id] != CredentialKinds.Db)))
+                {
+                    throw new ConfigException(Messages.TransferAccountKind) { IsConflict = true };
+                }
                 int index = list.FindIndex(t => string.Equals(t.Id, copy.Id, StringComparison.OrdinalIgnoreCase));
                 var previous = keepIds && index >= 0 && !imported.Contains(copy.Id) ? list[index] : null;
                 if (previous is null && index >= 0)

@@ -92,7 +92,13 @@ public sealed class MemoryFileStateStore : IFileStateStore
         ArgumentNullException.ThrowIfNull(run);
         lock (_lock)
         {
-            var copy = new Dictionary<string, FileStamp>(files, PathNames.Comparer);
+            // Overlapping sources can emit several entries for one original path. Match
+            // AgentDatabase's INSERT OR REPLACE semantics for the tracking index.
+            var copy = new Dictionary<string, FileStamp>(files.Count, PathNames.Comparer);
+            foreach (var file in files)
+            {
+                copy[file.Key] = file.Value;
+            }
             _files[(taskId, false)] = copy;
             var state = _states.TryGetValue(taskId, out var current) ? current : TaskBackupState.Empty;
             state = state with

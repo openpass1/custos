@@ -288,6 +288,7 @@ public static partial class SetCatalog
         using var reader = (ReferenceEquals(archives.Store, store) ? archives : archives.WithStore(store)).Open(set);
         using var manifest = ExtractManifest(reader) ?? throw new InvalidDataException(Messages.Format(Messages.ManifestMissing, set.Location));
         var parsed = SetManifest.ReadHeader(manifest);
+        NoteMissingArchiveData(set.Format, parsed, reader);
         CheckIdentity(set, parsed);
         if (parsed.IsMappedPaths)
         {
@@ -341,6 +342,10 @@ public static partial class SetCatalog
             using var reader = archives.Open(found.Format, found.Parts);
             using var manifest = ExtractManifest(reader);
             header = manifest is null ? null : SetManifest.ReadHeader(manifest);
+            if (header is not null)
+            {
+                NoteMissingArchiveData(found.Format, header, reader);
+            }
         }
         catch (Exception ex) when (ex is ArchiveException or IOException or UnauthorizedAccessException or InvalidDataException)
         {
@@ -359,6 +364,50 @@ public static partial class SetCatalog
         }
 
         return header;
+    }
+
+    // Older 7z writers could skip an item after writing the manifest. Look only for proven
+    // omissions in the directory already in memory. An incremental set has just its own
+    // payload, and a remote server stores a whole tree inside a single tar.
+    private static void NoteMissingArchiveData(string? format, SetManifestHeader header, IArchiveReader reader)
+    {
+        var dumps = header.Databases.Where(d => !string.IsNullOrEmpty(d.File))
+            .Select(d => ArchivePaths.ToWindows(d.File!)).ToHashSet(PathNames.Comparer);
+        var members = new HashSet<string>(PathNames.Comparer);
+        long files = header.SetFileCount;
+        long bytes = header.SetBytes;
+        foreach (var entry in reader.Entries)
+        {
+            if (entry.IsFolder)
+            {
+                continue;
+            }
+            if (!members.Add(entry.Path))
+            {
+                header.HasMissingSourceData = true;
+                return;
+            }
+            if (IsManifest(entry.Path))
+            {
+                continue;
+            }
+            if (!dumps.Remove(entry.Path))
+            {
+                files--;
+            }
+            // A dump written after the manifest can increase the actual byte count.
+            if (bytes > 0 && entry.Size > 0)
+            {
+                bytes -= entry.Size;
+            }
+        }
+        bool missing = RestoreEngine.IsRemote(header)
+            ? !members.Contains(BackupEngine.RemoteTarName)
+            : format == ArchiveFormats.SevenZip && (files > 0 || bytes > 0);
+        if (dumps.Count != 0 || missing)
+        {
+            header.HasMissingSourceData = true;
+        }
     }
 
     /// <summary>
@@ -604,16 +653,30 @@ public static partial class SetCatalog
         ? Messages.Format(Messages.RestoreFullMissing, header.ParentFullSetName ?? header.ParentFullRunId)
         : Messages.Format(Messages.RestoreChainBroken, header.SetName, header.PreviousRunId);
 
-    internal static bool CanExtend(IReadOnlyList<StoredSet> sets, TaskBackupState state)
+    internal static bool CanExtend(IReadOnlyList<StoredSet> sets, TaskBackupState state, string nextType = BackupTypes.Incremental)
     {
-        if (state.LastRunId is null || IndexRuns(sets).GetValueOrDefault(state.LastRunId) is not { } last)
+        // A differential needs only its full. For an incremental inspect every actual
+        // predecessor, including older archives discovered to be incomplete after a rescan.
+        var index = IndexRuns(sets);
+        string? id = nextType == BackupTypes.Differential ? state.FullRunId : state.LastRunId;
+        if (id is null || index.GetValueOrDefault(id) is not { } current)
         {
             return false;
         }
-        return last.Header.BackupType == BackupTypes.Full
-            ? Same(last.Header.RunId, state.FullRunId) && !last.Header.InPlace
-            : last.Header.BackupType == BackupTypes.Incremental && last.Header.PreviousRunId is not null &&
-                Same(last.Header.ParentFullRunId, state.FullRunId) && !ChainProblems(sets).ContainsKey(last);
+        var visited = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        while (current.Header.BackupType == BackupTypes.Incremental)
+        {
+            var header = current.Header;
+            if (nextType != BackupTypes.Incremental || header.InPlace || IsIncomplete(header) || header.PreviousRunId is null
+                || !Same(header.ParentFullRunId, state.FullRunId) || !visited.Add(header.RunId)
+                || Predecessor(index, header) is not { } previous)
+            {
+                return false;
+            }
+            current = previous;
+        }
+        return current.Header.BackupType == BackupTypes.Full && Same(current.Header.RunId, state.FullRunId)
+            && !current.Header.InPlace && !IsIncomplete(current.Header);
     }
 
     /// <summary>Resolves the exact path to the selected point. Only older incrementals use date order.</summary>

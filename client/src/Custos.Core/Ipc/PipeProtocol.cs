@@ -56,6 +56,9 @@ public static class PipeProtocol
         /// <summary>Queue a test of the saved task using its filters and destinations.</summary>
         public const string TaskTest = "tasks.test";
 
+        /// <summary>Administrators. Read the bounded, in-memory selection of a local task test.</summary>
+        public const string TaskPreview = "tasks.preview";
+
         /// <summary>Queue every enabled task: <see cref="EmptyRequest"/> → <see cref="OkResult"/>.</summary>
         public const string RunAll = "tasks.run_all";
 

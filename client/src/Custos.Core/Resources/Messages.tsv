@@ -394,6 +394,16 @@ DbNoDatabases	none	нет
 DbDataDirInSources	The data folder of the server {0} is among the sources. Its files copied while the server runs are of little use: the dumps are the copy of the databases.	Папка данных сервера {0} входит в источники. Её файлы, скопированные при работающем сервере, мало пригодны: копией баз служат дампы.
 DbServerUnavailable	{0}: no dumps taken: {1}	{0}: дампы не сняты: {1}
 DbNotFound	The database «{0}» is not on {1}.	Базы «{0}» нет на сервере {1}.
+DbPreviewUnavailable	Could not read the database list. Check the source, client tools and service account permissions.	Не удалось получить список баз. Проверьте источник, клиентские утилиты и права учётной записи службы.
+DbPreviewFile	Database or schema «{0}» → {1}	База или схема «{0}» → {1}
+DbPreviewUsers	Users and permissions → {0}	Пользователи и права → {0}
+DbPreviewExcluded	Excluded by the task · «{0}»	Исключено в задании · «{0}»
+DbPreviewMissing	Requested database or schema «{0}» is missing, hidden or unavailable for export.	Запрошенная база или схема «{0}» отсутствует, скрыта или недоступна для выгрузки.
+DbPreviewIncomplete	Check the database selection and access rights. Some or all databases are unavailable for export.	Проверьте выбор баз и права доступа. Часть баз или все базы недоступны для выгрузки.
+DbPreviewStream	SQL dumps stream into the backup set without a separate temporary dump file.	SQL-дампы поступают прямо в набор копии без отдельного временного файла дампа.
+DbPreviewStage	Temporary folder · {0}. Allow space for one uncompressed export at a time.	Временная папка · {0}. Учитывайте место для одной несжатой выгрузки за раз.
+DbPreviewStageAll	Temporary folder · {0}. For 7z, allow space for all binary exports at once before compression.	Временная папка · {0}. Для 7z нужно место сразу для всех двоичных выгрузок до сжатия.
+DbPreviewLimits	Only visible databases and schemas are listed. Export permissions and dump sizes are checked during backup.	В списке только видимые базы и схемы. Права на выгрузку и размеры дампов проверяются при копировании.
 DumpWritten	Dump taken: {0} ({1})	Снят дамп: {0} ({1})
 DumpFailed	Dump failed: {0}: {1}	Дамп не удался: {0}: {1}
 DumpNotTaken	the dump was not taken	дамп не снят
@@ -641,6 +651,9 @@ MonitorUpdateDownloading	Downloading the update to CUSTOS {0} from the Control P
 MonitorUpdateWaiting	The update to {0} is checked; it is installed when the task in progress ends.	Обновление до {0} проверено; оно установится, когда закончится текущее задание.
 MonitorUpdateRestoreRunning	a restore is running; the update can be sent again when it is over	идёт восстановление; обновление можно отправить ещё раз, когда оно закончится
 MonitorUpdateInstalling	Installing the update from {0} to {1}: the service stops for a minute and starts again.	Установка обновления с {0} до {1}: служба остановится на минуту и запустится снова.
+MacUpdateKeyUnavailable	CUSTOS cannot confirm access to the existing key after an update. A different ad-hoc build may lose access to the System keychain. Keep the current version, keys and settings.	CUSTOS не может подтвердить доступ к прежнему ключу после обновления. Другая сборка с временной подписью может потерять доступ к системной связке ключей. Сохраните текущую версию, ключи и настройки.
+MacInstallerRejected	The macOS installer did not confirm the update. Check /var/log/install.log.	Установщик macOS не подтвердил обновление. Проверьте /var/log/install.log.
+MacInstallerNoStop	The macOS installer did not stop the service in 10 minutes. Check /var/log/install.log.	Установщик macOS не остановил службу за 10 минут. Проверьте /var/log/install.log.
 MonitorUpdateNoStop	Custos.Updater did not stop the service in 10 minutes	Custos.Updater не остановил службу за 10 минут
 MonitorUpdateNoResult	Custos.Updater did not report what it did (see C:\ProgramData\CUSTOS\logs\updater.log)	Custos.Updater не сообщил результат (см. C:\ProgramData\CUSTOS\logs\updater.log)
 MonitorUpdateDone	CUSTOS updated from {0} to {1}.	CUSTOS обновлён с {0} до {1}.
@@ -725,6 +738,8 @@ CloudBadRedirect	The address the sign-in returns to must be on this computer (ht
 CloudConnected	The account {0} of {1} was connected by {2}.	Аккаунт {0} ({1}) подключил {2}.
 CloudAppsSaved	The applications of CUSTOS at the cloud drives were changed by {0}.	Приложения CUSTOS у облачных дисков изменил {0}.
 # Export and import of tasks (section 9a)
+TransferAccountKind	An account ID belongs to an incompatible account type on this computer. Correct the account binding before importing this task.	Идентификатор на этом компьютере принадлежит учётной записи другого типа. Исправьте привязку учётной записи перед импортом задания.
+TransferAccountConflict	The account ID belongs to a different login or access key on this computer. Nothing was imported. Reopen the file with the updated client and check the local account.	Этому ID на компьютере соответствует другой логин или ключ доступа. Импорт отменён. Откройте файл в обновлённом клиенте и проверьте местную учётную запись.
 TransferChanged	The tasks or accounts changed during review. Reopen the file or start the export again.	Задания или учётные записи изменились во время проверки. Откройте файл заново или повторите экспорт.
 TransferRunExpired	Skipped a queued run because the task was replaced during import. Review the new task before starting it.	Запуск из очереди отменён, поскольку задание заменено при импорте. Проверьте новое задание перед запуском.
 TransferInvalid	invalid task or account data, or duplicate IDs	неверные данные заданий или учётных записей либо повторяющиеся идентификаторы
@@ -773,6 +788,31 @@ ConfigSevenZipDictionary	Choose Auto or a power-of-two dictionary from 4 KiB to 
 SevenZipPreflightMemory	There is too little available memory to start 7z compression at level {0}. Free up memory, then run the task again.	Для сжатия 7z на уровне {0} сейчас недостаточно памяти. Освободите память и запустите задание снова.
 SevenZipPreflightMemoryManual	There is too little available memory to start 7z compression at level {0} with these settings. Free up memory, or use Auto for the dictionary and threads, then run the task again.	Для сжатия 7z на уровне {0} с этими настройками сейчас недостаточно памяти. Освободите память или выберите «Авто» для словаря и потоков, затем запустите задание снова.
 SevenZipEncodingMemory	7-Zip ran out of memory during compression (0x8007000E). Free up memory or select a smaller dictionary or fewer threads, then run the task again.	7-Zip не хватило памяти во время сжатия (0x8007000E). Освободите память или уменьшите словарь либо число потоков и запустите задание снова.
+SelectionBusy	Another test is in progress without a preview. Wait for it to finish and test the task again.	Уже идёт проверка без предпросмотра. Дождитесь её завершения и проверьте задание ещё раз.
+SelectionDate	Checked at {0}. Test again after a backup or a change to the files or storage.	Проверено {0}. После запуска копирования, изменения файлов или хранилищ повторите проверку.
+SelectionExpired	This preview is no longer available. Test the saved task again as a local administrator.	Предпросмотр уже недоступен. Повторите проверку сохранённого задания от имени местного администратора.
+SelectionScope	The service checked the live source metadata. A skipped directory counts once. The actual run can read a different snapshot, reuse files or encounter read errors.	Служба проверила метаданные текущих источников. Пропущенная папка учтена один раз. При запуске возможны другой снимок, повторное использование файлов и ошибки чтения.
+SelectionTotals	Selected files · {0} ({1})   Skipped entries · {2}   Databases selected · {3}   Missing · {4}	Выбрано файлов · {0} ({1})   Пропущено объектов · {2}   Выбрано баз · {3}   Не найдено баз · {4}
+SelectionPartial	Some checks are incomplete or paths need attention. See the task test report before starting.	Есть непроверенные условия или проблемы с путями. Перед запуском изучите отчёт проверки задания.
+SelectionSamples	Only examples are shown. The totals cover all entries the service could enumerate.	Показаны только примеры. Итоги учитывают все объекты, которые удалось перечислить службе.
+SelectionRestore	After the first backup, select its date in Restore and choose a new empty folder. Open a file from the copy. For a database, test the export on a separate instance.	После первой копии откройте «Восстановление», выберите её дату и новую пустую папку. Откройте возвращённый файл. Выгрузку БД проверьте на отдельном экземпляре.
+SelectionSource	Source · {0}	Источник · {0}
+SelectionTarget	Destination · {0}	Назначение · {0}
+SelectionVolumeWarning	Multiple destinations are on the same volume. For protection against drive failure, use an independent storage device.	Несколько назначений находятся на одном томе. Для защиты от отказа диска нужна копия на другом носителе.
+SelectionSameVolume	Same volume · {0} and {1}	Один том · {0} и {1}
+SelectionInclude	Include files · {0}	Включить файлы · {0}
+SelectionExclude	Exclude files · {0}	Исключить файлы · {0}
+SelectionExcludeDir	Exclude folders · {0}	Исключить папки · {0}
+SelectionSelected	Included · {0}	Включён · {0}
+SelectionDirect	Included directly · {0} · A single-file source bypasses folder filters.	Включён напрямую · {0} · На отдельно выбранный файл фильтры папок не действуют.
+SelectionExcluded	Skipped · {0} · {1}	Пропущен · {0} · {1}
+SelectionMask	Matches exclusion mask {0}	Подходит под маску исключения {0}
+SelectionAttribute	Skipped attributes · {0}	Исключённые атрибуты · {0}
+SelectionNoMatch	No include mask matched	Не подходит ни под одну маску включения
+SelectionDirectoryLink	Link to a directory	Ссылка на папку
+SelectionDestination	Backup destination inside a source	Назначение копии внутри источника
+SelectionFiltered	Excluded by the selection rules	Исключён по правилам отбора
+SelectionNonRecursive	Subfolders are disabled	Вложенные папки отключены
 PathCheckUnsupported	This edition does not support task path testing.	Это издание не поддерживает проверку путей задания.
 PathCheckRemoteFiles	Individual names in the remote archive are not tested as destination paths.	Имена внутри удалённого архива не проверяются как пути назначения.
 PathCheckOtherStore	Name and path limits were not tested for this destination type.	Для этого типа назначения проверка длины имён и путей не выполнялась.
@@ -857,3 +897,22 @@ WorkspaceDbPermission	The approved database plan or the machine permission is no
 WorkspaceDbSource	Could not confirm the selected databases. Check the instance, its local access and the export tools.	Не удалось подтвердить выбранные базы. Проверьте экземпляр, локальный доступ и программы выгрузки.
 WorkspaceDbStorage	Could not confirm the storage folder or volume. Check the mount and the allowed destinations.	Не удалось подтвердить папку или том. Проверьте подключение диска и разрешённые назначения.
 WorkspaceDbFailed	Could not verify the entire backup. Check the database and destination results, then the agent log.	Не удалось проверить всю копию. Сверьте результаты по базам и назначениям, затем журнал агента.
+
+# Local task preview based on committed backup history.
+ForecastType	Expected backup type at the time of this check — {0}.	По состоянию на момент проверки ожидается {0} копия.
+ForecastMirror	This task updates a mirror without creating a chain of backups.	Задание обновляет зеркало без создания цепочки копий.
+ForecastAlwaysFull	This task creates a full backup on every run.	При каждом запуске задание создаёт полную копию.
+ForecastUnsupported	The backup type is unknown. A forecast is unavailable.	Тип копии неизвестен. Прогноз недоступен.
+ForecastHistory	Last full backup at {0}. Successful backups since then — {1}.	Последняя полная копия от {0}. С тех пор добавлено копий — {1}.
+ForecastNoPredecessor	The last write is unconfirmed. A full backup will start a new chain.	Предыдущая запись не подтверждена. Полная копия начнёт новую цепочку.
+ForecastIncremental	Restoring requires the full backup and each subsequent incremental backup in this chain.	Для восстановления нужны полная копия и все последующие инкрементальные копии этой цепочки.
+ForecastDifferential	Restoring requires the full backup and the selected differential backup.	Для восстановления нужны полная копия и выбранная дифференциальная копия.
+ForecastCheckChain	At run time, missing or incompatible sets in any destination can require a full backup.	При запуске может понадобиться полная копия, если хотя бы в одном назначении наборы отсутствуют или несовместимы.
+ForecastFullRules	Full backup schedule — {0}.	Правила создания полной копии — {0}.
+ForecastVerifyNext	The service will verify the next new backup.	Служба проверит следующую новую копию.
+ForecastVerifyNumber	Verification is due on backup number {0}, counting the next new backup as number one.	Проверка запланирована на {0}-ю новую копию, считая с ближайшей.
+ForecastVerifyOff	Automatic verification of new backups is off.	Автоматическая проверка новых копий выключена.
+ForecastStoredNext	Stored backups are due for verification on the next successful run.	Хранящиеся копии будут проверены при ближайшем успешном запуске.
+ForecastStoredFrom	Stored backups are due for verification on the first successful run starting on or after {0}.	Хранящиеся копии будут проверены при первом успешном запуске начиная с {0}.
+ForecastStoredOff	Scheduled verification of stored backups is off.	Плановая проверка хранящихся копий выключена.
+ForecastStoredOutOfRange	The verification interval for stored backups exceeds the calendar range.	Интервал проверки хранящихся копий выходит за пределы календаря.
