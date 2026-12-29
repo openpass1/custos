@@ -11,7 +11,7 @@ public sealed class RecoveryEngineTests : IDisposable
 {
     private const string Sql = "-- test\n-- Dump completed on 2026-12-29\n";
     private static readonly DateTimeOffset Start = new(2026, 12, 29, 8, 0, 0, TimeSpan.Zero);
-    private readonly TempFolder _temp = new();
+    private readonly TempFolder _temp = new(physicalRoot: true);
     private readonly TestLog _log = new();
     private readonly TestPlatform _platform = new();
     private readonly List<StoredSet> _sets = [];

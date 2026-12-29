@@ -95,7 +95,7 @@ public sealed class RecoveryFileTests
     [Fact]
     public void Local_opening_returns_canonical_bytes_and_rejects_wrong_files_and_links()
     {
-        using var temp = new TempFolder();
+        using var temp = new TempFolder(physicalRoot: true);
         string folder = temp.Combine("folder");
         Directory.CreateDirectory(folder);
         string name = "saved" + RecoveryFile.Extension;
@@ -110,7 +110,7 @@ public sealed class RecoveryFileTests
         Reject(() => RecoveryFile.ReadLocal(@"\\host\share\saved.custos-receipt"));
         File.WriteAllBytes(path + ".txt", canonical);
         Reject(() => RecoveryFile.ReadLocal(path + ".txt"));
-        if (OperatingSystem.IsLinux())
+        if (OperatingSystem.IsLinux() || OperatingSystem.IsMacOS())
         {
             string alias = temp.Combine(name);
             File.CreateSymbolicLink(alias, path);
