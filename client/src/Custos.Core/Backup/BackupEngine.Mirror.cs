@@ -68,17 +68,32 @@ public sealed partial class BackupEngine
 
     /// <summary>A mirror inside a source (or a source inside the mirror) would copy into itself.</summary>
     /// <exception cref="BackupException">They overlap.</exception>
-    private static void CheckMirrorRoot(TaskDefinition task, string root)
+    private static void CheckMirrorRoot(IBackupPlatform platform, TaskDefinition task, string root)
     {
-        string mirror = Path.TrimEndingDirectorySeparator(Path.GetFullPath(root));
-        foreach (var source in task.Sources.Where(s => s.Kind != SourceKinds.File && Path.IsPathFullyQualified(s.Path)))
+        string mirror = NormalizeLocalPath(root);
+        string? resolved = IsNetworkPath(root) ? null : ResolveMirrorRoot(platform, mirror);
+        foreach (var source in task.Sources.Where(s => Path.IsPathFullyQualified(s.Path)))
         {
-            string folder = Path.TrimEndingDirectorySeparator(Path.GetFullPath(source.Path));
-            if (IsSameOrBelow(mirror, folder) || IsSameOrBelow(folder, mirror))
+            if (Overlap(mirror, NormalizeLocalPath(source.Path))
+                || (resolved is not null && !IsNetworkPath(source.Path) && Overlap(resolved, CanonicalLocalPath(platform, source.Path))))
             {
                 throw new BackupException(Messages.Format(Messages.MirrorOverlapsSource, root, source.Path));
             }
         }
+
+        static bool Overlap(string left, string right) => IsSameOrBelow(left, right) || IsSameOrBelow(right, left);
+    }
+
+    // On Linux realpath needs an existing path. A new mirror may be below a symlink into the source.
+    private static string ResolveMirrorRoot(IBackupPlatform platform, string mirror)
+    {
+        string parent = mirror;
+        while (CustosEdition.IsLinux && !Directory.Exists(parent) && Path.GetDirectoryName(parent) is { Length: > 0 } next)
+        {
+            parent = next;
+        }
+        string resolved = CanonicalLocalPath(platform, parent);
+        return parent == mirror ? resolved : NormalizeLocalPath(Path.Combine(resolved, Path.GetRelativePath(parent, mirror)));
     }
 
     private static bool IsSameOrBelow(string path, string folder) =>

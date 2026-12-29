@@ -824,7 +824,7 @@ public sealed partial class BackupEngine
         }
         if (task.BackupType == BackupTypes.Mirror && DestinationKinds.IsFileSystem(destination.Kind))
         {
-            CheckMirrorRoot(task, root);
+            CheckMirrorRoot(platform, task, root);
         }
         else if (CustosEdition.IsLinux && store is LocalStore && !IsRemote(task))
         {

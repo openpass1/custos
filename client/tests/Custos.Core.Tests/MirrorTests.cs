@@ -318,6 +318,22 @@ public sealed class MirrorTests : IDisposable
         Assert.False(Directory.Exists(_temp.Combine("Data", "Mirror")));
     }
 
+    [Theory]
+    [InlineData(MirrorModes.Exact)]
+    [InlineData(MirrorModes.Safe)]
+    public void A_mirror_cannot_authorize_deletion_or_overwrite_of_its_own_source_file(string mode)
+    {
+        var task = NewTask(mode, _source);
+        task.Sources = [new TaskSource { Kind = SourceKinds.File, Path = _temp.Combine("Data", "a.txt") }];
+
+        var result = Run(task, Start);
+
+        Assert.Equal(RunStatuses.Error, result.Status);
+        Assert.Equal("alpha", File.ReadAllText(_temp.Combine("Data", "a.txt")));
+        Assert.Equal("beta", File.ReadAllText(_temp.Combine("Data", "sub", "b.txt")));
+        Assert.False(File.Exists(Path.Combine(_source, SetManifest.FileName)));
+    }
+
     [Fact]
     public void Retention_never_touches_a_mirror_and_the_mirror_can_be_restored()
     {
