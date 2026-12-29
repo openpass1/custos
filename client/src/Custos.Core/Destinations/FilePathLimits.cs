@@ -100,6 +100,10 @@ public sealed record FilePathLimits(int? MaxComponentUtf16 = null, int? MaxCompo
 /// <summary>Result of a metadata query and any permitted, successful write tests.</summary>
 public sealed record DestinationPathProfile(FilePathLimits Limits, string[] Details, bool WriteTested, bool HasUnconfirmedLimits)
 {
+    /// <summary>For comparing destinations within one preflight only. Never include a mount identifier in a report.</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public string? VolumeIdentity { get; init; }
+
     public bool NameProbeInterrupted { get; init; }
 
     /// <summary>A diagnostic object remained after testing. Confirmed name bounds are still usable.</summary>

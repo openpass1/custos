@@ -718,6 +718,16 @@ Use `custos test --status 'Documents'` to read the current state or the last res
 can handle the checked paths, 2 means conflicts or incomplete checks need attention, and 3 means no result is ready.
 Exit code 1 indicates a request error.
 
+**Preview the selection.** Run `sudo custos test --preview 'Documents'` to include examples of selected and skipped files,
+databases the service can enumerate and the destinations being tested. Run `sudo custos test --status --preview 'Documents'`
+to read the previous result. Details require local administrator rights and the program password if set. The service keeps
+examples in memory until a new check, a task change or a restart. The terminal output can contain private names and paths.
+
+Selecting a file directly includes it even when a folder filter would exclude it. A skipped directory counts once.
+The preview includes unchanged files. The actual set depends on the snapshot, history and storage at run time.
+The absence of a shared-volume warning does not prove that the drives are independent. Verify the first backup by
+restoring the selected date into an empty folder and opening a restored file.
+
 **Configure path shortening.** Use the task name or ID to read or change the saved setting.
 
 ```sh

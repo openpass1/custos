@@ -1,0 +1,146 @@
+using System.Text.Json;
+using Custos.Core;
+using Custos.Core.Ipc;
+using Custos.Core.Model;
+using Custos.Linux.Cli;
+using Microsoft.Data.Sqlite;
+
+namespace Custos.Linux.Tests;
+
+[Collection(ServiceGroup.Name)]
+public sealed class TaskPreviewTests(ServiceFixture service)
+{
+    private Task<TaskPreviewResult> ReadAsync(TaskDefinition task, TaskPreviewSummary summary) =>
+        service.RequestAsync(PipeProtocol.Methods.TaskPreview, new TaskPreviewRequest(task.Id, task.Revision, summary.Id),
+            IpcJsonContext.Default.TaskPreviewRequest, IpcJsonContext.Default.TaskPreviewResult);
+
+    [Fact]
+    public async Task Selection_matches_the_restored_files_and_keeps_examples_private()
+    {
+        string source = TestPlace.NewFolder("scope-src");
+        string target = TestPlace.NewFolder("scope-dst");
+        string direct = Path.Combine(TestPlace.NewFolder("single"), "private.log");
+        File.WriteAllText(direct, "explicit");
+        File.WriteAllText(Path.Combine(source, "keep.txt"), "ok");
+        File.WriteAllText(Path.Combine(source, "canary.log"), "skip");
+        var nested = Directory.CreateDirectory(Path.Combine(source, "cache"));
+        File.WriteAllText(Path.Combine(nested.FullName, "hidden.txt"), "skip");
+        var definition = ServiceTests.NewTask("Scope", source, target);
+        definition.Sources.Add(new TaskSource { Kind = SourceKinds.File, Path = direct });
+        definition.Filters.ExcludeDirs.Add("cache");
+        var task = await service.SaveAsync(definition);
+        string cli = await CliProcess.RunAsync(0, ["test", "--preview", task.Id]);
+        var snapshot = await service.SnapshotAsync();
+        var state = snapshot.States.Single(s => s.TaskId == task.Id);
+        var check = Assert.IsType<PathCheckInfo>(state.SourceVolume?.PathCheck);
+        var summary = Assert.IsType<TaskPreviewSummary>(check.Preview);
+        Assert.Equal(2, summary.SelectedFiles);
+        Assert.Equal(2, summary.ExcludedEntries);
+        Assert.Null(state.LastRun);
+        Assert.Empty(Directory.GetFileSystemEntries(target));
+        Assert.DoesNotContain("canary.log", JsonSerializer.Serialize(snapshot, IpcJsonContext.Default.AgentSnapshot), StringComparison.Ordinal);
+        Assert.DoesNotContain("canary.log", File.ReadAllText(check.ReportPath!), StringComparison.Ordinal);
+        Assert.Contains(Messages.Format(Messages.SelectionDirect, direct), cli, StringComparison.Ordinal);
+        Assert.Contains(Messages.Format(Messages.SelectionMask, "*.log"), cli, StringComparison.Ordinal);
+        Assert.Contains("canary.log", cli, StringComparison.Ordinal);
+        Assert.DoesNotContain("hidden.txt", cli, StringComparison.Ordinal);
+        Assert.Contains(Messages.SelectionRestore, cli, StringComparison.Ordinal);
+
+        string status = await CliProcess.RunAsync(0, ["test", "--status", "--preview", task.Id]);
+        Assert.Contains((await ReadAsync(task, summary)).Text, status, StringComparison.Ordinal);
+        var run = await service.RunAsync(task.Id);
+        Assert.Equal(RunStatuses.Success, run.Status);
+        Assert.Equal(summary.SelectedFiles, run.FilesProcessed);
+        string returned = TestPlace.NewFolder("scope-recovered");
+        Assert.Equal(0, await Commands.RunAsync(["restore", "start", "--from", target, "--set", run.RunId, "--to", returned]));
+        string[] names = Directory.GetFiles(returned, "*", SearchOption.AllDirectories);
+        Assert.Equal("explicit", File.ReadAllText(Assert.Single(names, f => Path.GetFileName(f) == "private.log")));
+        Assert.Equal("ok", File.ReadAllText(Assert.Single(names, f => Path.GetFileName(f) == "keep.txt")));
+        Assert.DoesNotContain(names, f => Path.GetFileName(f) is "canary.log" or "hidden.txt");
+    }
+
+    [Fact]
+    public async Task The_scan_is_bounded_escapes_control_characters_and_expires_on_retest_or_save()
+    {
+        var (source, destination) = ServiceTests.Folders("scope-limit");
+        string lineBreak = "line\nbreak.log";
+        File.WriteAllText(Path.Combine(source, lineBreak), "ignore");
+        for (int i = 0; i < 80; i++)
+        {
+            File.WriteAllText(Path.Combine(source, $"ok-{i}.txt"), "include");
+        }
+
+        var task = await service.SaveAsync(ServiceTests.NewTask("Preview expiry", source, destination));
+        async Task<TaskPreviewSummary> Check()
+        {
+            Assert.Equal(0, await Commands.RunAsync(["test", task.Id]));
+            return Assert.IsType<TaskPreviewSummary>((await service.SnapshotAsync()).States.Single(s => s.TaskId == task.Id).SourceVolume?.PathCheck?.Preview);
+        }
+
+        var first = await Check();
+        Assert.Equal(80 + ServiceTests.Files.Length, first.SelectedFiles);
+        var text = (await ReadAsync(task, first)).Text;
+        Assert.Contains(Messages.SelectionSamples, text, StringComparison.Ordinal);
+        Assert.DoesNotContain(lineBreak, text, StringComparison.Ordinal);
+        Assert.Contains(@"line\u000Abreak.log", text, StringComparison.Ordinal);
+        var next = await Check();
+        Assert.NotEqual(first.Id, next.Id);
+        var stale = await Assert.ThrowsAsync<ServiceRequestException>(() => ReadAsync(task, first));
+        Assert.Equal(PipeProtocol.Errors.Conflict, stale.Code);
+        task.Comment = "another revision";
+        await service.SaveAsync(task, task.Revision);
+        var changed = await Assert.ThrowsAsync<ServiceRequestException>(() => ReadAsync(task, next));
+        Assert.Equal(PipeProtocol.Errors.Conflict, changed.Code);
+    }
+
+    [Fact]
+    public async Task Two_folders_on_one_volume_are_not_independent_and_a_missing_source_is_reported()
+    {
+        var (source, destination) = ServiceTests.Folders("scope-targets");
+        var task = ServiceTests.NewTask("Shared volume", source, destination);
+        task.Destinations.Add(new TaskDestination { Path = TestPlace.NewFolder("scope-second") });
+        string missing = Path.Combine(TestPlace.NewFolder("scope-missing"), "required");
+        task.Sources.Add(new TaskSource { Kind = SourceKinds.Folder, Path = missing });
+        task = await service.SaveAsync(task);
+        Assert.Equal(2, await Commands.RunAsync(["test", "--preview", task.Id]));
+        var check = (await service.SnapshotAsync()).States.Single(s => s.TaskId == task.Id).SourceVolume!.PathCheck!;
+        Assert.True(check.CheckFailed);
+        var summary = Assert.IsType<TaskPreviewSummary>(check.Preview);
+        Assert.True(summary.SharedVolume);
+        var text = (await ReadAsync(task, summary)).Text;
+        Assert.Contains(Messages.SelectionVolumeWarning, text, StringComparison.Ordinal);
+        Assert.Contains(missing, text, StringComparison.Ordinal);
+        Assert.Contains(Messages.SelectionPartial, text, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task Only_a_local_administrator_can_read_a_selection()
+    {
+        Assert.SkipWhen(service.Hello.IsAdmin, "Run this case as a non-administrator.");
+        var error = await Assert.ThrowsAsync<ServiceRequestException>(() => service.RequestAsync(PipeProtocol.Methods.TaskPreview,
+            new TaskPreviewRequest(Guid.NewGuid().ToString(), 1, "unknown"), IpcJsonContext.Default.TaskPreviewRequest, IpcJsonContext.Default.TaskPreviewResult));
+        Assert.Equal(PipeProtocol.Errors.Forbidden, error.Code);
+    }
+
+    [Fact]
+    public async Task A_new_connection_cannot_obtain_file_names_without_the_program_password()
+    {
+        Assert.SkipWhen(TestPlace.Installed, "Only the isolated service may change its program password.");
+        var (source, destination) = ServiceTests.Folders("scope-secret");
+        File.WriteAllText(Path.Combine(source, "not-in-output.log"), "skipped");
+        var task = await service.SaveAsync(ServiceTests.NewTask("Local preview", source, destination));
+        Assert.Equal(0, await Commands.RunAsync(["test", task.Id]));
+        await service.RequestAsync(PipeProtocol.Methods.PasswordSet, new PasswordRequest { Password = Guid.NewGuid().ToString("N") },
+            IpcJsonContext.Default.PasswordRequest, IpcJsonContext.Default.OkResult);
+        try
+        {
+            string status = await CliProcess.RunAsync(1, ["test", "--status", "--preview", task.Id]);
+            Assert.DoesNotContain("not-in-output.log", status, StringComparison.Ordinal);
+        }
+        finally
+        {
+            await service.RequestAsync(PipeProtocol.Methods.PasswordSet, new PasswordRequest(),
+                IpcJsonContext.Default.PasswordRequest, IpcJsonContext.Default.OkResult);
+        }
+    }
+}

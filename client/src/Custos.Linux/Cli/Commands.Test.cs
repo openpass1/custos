@@ -17,7 +17,12 @@ internal static partial class Commands
         }
 
         bool statusOnly = args is ["--status", ..];
-        string name = string.Join(' ', statusOnly ? args[1..] : args).Trim();
+        if (statusOnly)
+        {
+            args = args[1..];
+        }
+        bool preview = args is ["--preview", ..];
+        string name = string.Join(' ', preview ? args[1..] : args).Trim();
         if (name.Length == 0)
         {
             return Fail(LinuxStrings.CliTestHelp);
@@ -33,6 +38,10 @@ internal static partial class Commands
         }
 
         await using var session = await Session.OpenAsync(statusOnly ? null : OnEvent).ConfigureAwait(false);
+        if (preview && !session.Hello.IsAdmin)
+        {
+            return Fail(LinuxStrings.CliForbidden);
+        }
         var snapshot = await session.SnapshotAsync().ConfigureAwait(false);
         var task = FindTask(snapshot, name);
 
@@ -72,7 +81,19 @@ internal static partial class Commands
                 var volume = snapshot.States.FirstOrDefault(s => s.TaskId == task.Id)?.SourceVolume;
                 if (volume is { Queued: false, Checking: false, PathCheck: { } check })
                 {
-                    return ShowPathCheck(task, check);
+                    int result = ShowPathCheck(task, check);
+                    if (preview)
+                    {
+                        if (check.Preview is not { } summary)
+                        {
+                            return Fail(Messages.SelectionExpired);
+                        }
+                        var request = new TaskPreviewRequest(task.Id, task.Revision, summary.Id);
+                        var details = await WithProgramPasswordAsync(session, () => session.RequestAsync(PipeProtocol.Methods.TaskPreview, request,
+                            IpcJsonContext.Default.TaskPreviewRequest, IpcJsonContext.Default.TaskPreviewResult, cancellationToken: interrupt.Token)).ConfigureAwait(false);
+                        Console.WriteLine(details.Text);
+                    }
+                    return result;
                 }
 
                 string message = volume switch

@@ -136,7 +136,7 @@ public sealed partial class LocalStore
                 {
                     details.Add(Messages.PathProbeUnknown);
                 }
-                return new(declared, [.. details], false, true);
+                return new(declared, [.. details], false, true) { VolumeIdentity = identity };
             }
             if (!probe)
             {
@@ -144,7 +144,7 @@ public sealed partial class LocalStore
                 {
                     details.Add(Messages.PathProbeUnknown);
                 }
-                return new(declared, [.. details], false, network || measureNames);
+                return new(declared, [.. details], false, network || measureNames) { VolumeIdentity = identity };
             }
 
             Directory.CreateDirectory(root);
@@ -157,6 +157,7 @@ public sealed partial class LocalStore
             {
                 profile = FilePathProbe.MeasureComparison(root, profile, cancellationToken);
             }
+            profile = profile with { VolumeIdentity = identity };
             if (cacheable)
             {
                 if (PathProfiles.Count >= 512)

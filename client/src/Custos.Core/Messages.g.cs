@@ -2261,6 +2261,75 @@ static partial class Messages
     /// <summary>7-Zip ran out of memory during compression (0x8007000E). Free up memory or select a smaller dictionary or f...</summary>
     public static string SevenZipEncodingMemory => Get(nameof(SevenZipEncodingMemory));
 
+    /// <summary>This preview is no longer available. Test the saved task again as a local administrator.</summary>
+    public static string SelectionExpired => Get(nameof(SelectionExpired));
+
+    /// <summary>The service checked the live source metadata. A skipped directory counts once. The actual run can read a di...</summary>
+    public static string SelectionScope => Get(nameof(SelectionScope));
+
+    /// <summary>Selected files · {0} ({1})   Skipped entries · {2}   Databases selected · {3}   Missing · {4}</summary>
+    public static string SelectionTotals => Get(nameof(SelectionTotals));
+
+    /// <summary>Some checks are incomplete or paths need attention. See the task test report before starting.</summary>
+    public static string SelectionPartial => Get(nameof(SelectionPartial));
+
+    /// <summary>Only examples are shown. The totals cover all entries the service could enumerate.</summary>
+    public static string SelectionSamples => Get(nameof(SelectionSamples));
+
+    /// <summary>After the first backup, select its date in Restore and choose a new empty folder. Open a file from the copy...</summary>
+    public static string SelectionRestore => Get(nameof(SelectionRestore));
+
+    /// <summary>Source · {0}</summary>
+    public static string SelectionSource => Get(nameof(SelectionSource));
+
+    /// <summary>Destination · {0}</summary>
+    public static string SelectionTarget => Get(nameof(SelectionTarget));
+
+    /// <summary>Multiple destinations are on the same volume. For protection against drive failure, use an independent stor...</summary>
+    public static string SelectionVolumeWarning => Get(nameof(SelectionVolumeWarning));
+
+    /// <summary>Same volume · {0} and {1}</summary>
+    public static string SelectionSameVolume => Get(nameof(SelectionSameVolume));
+
+    /// <summary>Include files · {0}</summary>
+    public static string SelectionInclude => Get(nameof(SelectionInclude));
+
+    /// <summary>Exclude files · {0}</summary>
+    public static string SelectionExclude => Get(nameof(SelectionExclude));
+
+    /// <summary>Exclude folders · {0}</summary>
+    public static string SelectionExcludeDir => Get(nameof(SelectionExcludeDir));
+
+    /// <summary>Included · {0}</summary>
+    public static string SelectionSelected => Get(nameof(SelectionSelected));
+
+    /// <summary>Included directly · {0} · A single-file source bypasses folder filters.</summary>
+    public static string SelectionDirect => Get(nameof(SelectionDirect));
+
+    /// <summary>Skipped · {0} · {1}</summary>
+    public static string SelectionExcluded => Get(nameof(SelectionExcluded));
+
+    /// <summary>Matches exclusion mask {0}</summary>
+    public static string SelectionMask => Get(nameof(SelectionMask));
+
+    /// <summary>Skipped attributes · {0}</summary>
+    public static string SelectionAttribute => Get(nameof(SelectionAttribute));
+
+    /// <summary>No include mask matched</summary>
+    public static string SelectionNoMatch => Get(nameof(SelectionNoMatch));
+
+    /// <summary>Link to a directory</summary>
+    public static string SelectionDirectoryLink => Get(nameof(SelectionDirectoryLink));
+
+    /// <summary>Backup destination inside a source</summary>
+    public static string SelectionDestination => Get(nameof(SelectionDestination));
+
+    /// <summary>Excluded by the selection rules</summary>
+    public static string SelectionFiltered => Get(nameof(SelectionFiltered));
+
+    /// <summary>Subfolders are disabled</summary>
+    public static string SelectionNonRecursive => Get(nameof(SelectionNonRecursive));
+
     /// <summary>This edition does not support task path testing.</summary>
     public static string PathCheckUnsupported => Get(nameof(PathCheckUnsupported));
 

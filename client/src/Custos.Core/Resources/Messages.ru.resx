@@ -2281,6 +2281,75 @@
   <data name="SevenZipEncodingMemory" xml:space="preserve">
     <value>7-Zip не хватило памяти во время сжатия (0x8007000E). Освободите память или уменьшите словарь либо число потоков и запустите задание снова.</value>
   </data>
+  <data name="SelectionExpired" xml:space="preserve">
+    <value>Предпросмотр уже недоступен. Повторите проверку сохранённого задания от имени местного администратора.</value>
+  </data>
+  <data name="SelectionScope" xml:space="preserve">
+    <value>Служба проверила метаданные текущих источников. Пропущенная папка учтена один раз. При запуске возможны другой снимок, повторное использование файлов и ошибки чтения.</value>
+  </data>
+  <data name="SelectionTotals" xml:space="preserve">
+    <value>Выбрано файлов · {0} ({1})   Пропущено объектов · {2}   Выбрано баз · {3}   Не найдено баз · {4}</value>
+  </data>
+  <data name="SelectionPartial" xml:space="preserve">
+    <value>Есть непроверенные условия или проблемы с путями. Перед запуском изучите отчёт проверки задания.</value>
+  </data>
+  <data name="SelectionSamples" xml:space="preserve">
+    <value>Показаны только примеры. Итоги учитывают все объекты, которые удалось перечислить службе.</value>
+  </data>
+  <data name="SelectionRestore" xml:space="preserve">
+    <value>После первой копии откройте «Восстановление», выберите её дату и новую пустую папку. Откройте возвращённый файл. Выгрузку БД проверьте на отдельном экземпляре.</value>
+  </data>
+  <data name="SelectionSource" xml:space="preserve">
+    <value>Источник · {0}</value>
+  </data>
+  <data name="SelectionTarget" xml:space="preserve">
+    <value>Назначение · {0}</value>
+  </data>
+  <data name="SelectionVolumeWarning" xml:space="preserve">
+    <value>Несколько назначений находятся на одном томе. Для защиты от отказа диска нужна копия на другом носителе.</value>
+  </data>
+  <data name="SelectionSameVolume" xml:space="preserve">
+    <value>Один том · {0} и {1}</value>
+  </data>
+  <data name="SelectionInclude" xml:space="preserve">
+    <value>Включить файлы · {0}</value>
+  </data>
+  <data name="SelectionExclude" xml:space="preserve">
+    <value>Исключить файлы · {0}</value>
+  </data>
+  <data name="SelectionExcludeDir" xml:space="preserve">
+    <value>Исключить папки · {0}</value>
+  </data>
+  <data name="SelectionSelected" xml:space="preserve">
+    <value>Включён · {0}</value>
+  </data>
+  <data name="SelectionDirect" xml:space="preserve">
+    <value>Включён напрямую · {0} · На отдельно выбранный файл фильтры папок не действуют.</value>
+  </data>
+  <data name="SelectionExcluded" xml:space="preserve">
+    <value>Пропущен · {0} · {1}</value>
+  </data>
+  <data name="SelectionMask" xml:space="preserve">
+    <value>Подходит под маску исключения {0}</value>
+  </data>
+  <data name="SelectionAttribute" xml:space="preserve">
+    <value>Исключённые атрибуты · {0}</value>
+  </data>
+  <data name="SelectionNoMatch" xml:space="preserve">
+    <value>Не подходит ни под одну маску включения</value>
+  </data>
+  <data name="SelectionDirectoryLink" xml:space="preserve">
+    <value>Ссылка на папку</value>
+  </data>
+  <data name="SelectionDestination" xml:space="preserve">
+    <value>Назначение копии внутри источника</value>
+  </data>
+  <data name="SelectionFiltered" xml:space="preserve">
+    <value>Исключён по правилам отбора</value>
+  </data>
+  <data name="SelectionNonRecursive" xml:space="preserve">
+    <value>Вложенные папки отключены</value>
+  </data>
   <data name="PathCheckUnsupported" xml:space="preserve">
     <value>Это издание не поддерживает проверку путей задания.</value>
   </data>

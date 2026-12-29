@@ -30,6 +30,8 @@ internal sealed partial class AgentService
         public TaskDefinition Task { get; } = task;
         public bool Manual { get; } = manual;
         public MonitorCommand? PanelCommand { get; init; }
+        public bool IncludePreview { get; init; }
+        public TaskPreviewResult? Preview { get; set; }
         public bool Cancelled { get; set; }
         public long SelectedFiles { get; set; }
         public long? SelectedBytes { get; set; }
@@ -40,9 +42,9 @@ internal sealed partial class AgentService
     private static bool CanMeasureSourceVolume(TaskDefinition task) =>
         task.Sources.Count > 0 && task.Sources.All(s => s.Kind is SourceKinds.Folder or SourceKinds.File or SourceKinds.Unc);
 
-    public OkResult QueueTaskTest(string taskId) => QueueTaskTest(taskId, null, null);
+    public OkResult QueueTaskTest(string taskId, bool includePreview) => QueueTaskTest(taskId, null, null, includePreview);
 
-    private OkResult QueueTaskTest(string taskId, int? revision, MonitorCommand? command)
+    private OkResult QueueTaskTest(string taskId, int? revision, MonitorCommand? command, bool includePreview = false)
     {
         if (!SourceVolumesEnabled)
         {
@@ -78,6 +80,7 @@ internal sealed partial class AgentService
             _sourceVolumes[taskId] = new SourceVolumeWork(task, new SourceVolumeInfo(previous?.Info.Bytes, Queued: true), manual: true)
             {
                 PanelCommand = command,
+                IncludePreview = includePreview && command is null && task.Application is null,
             };
             if (_sourceVolumeCurrent is { } current && SameId(current.Task.Id, taskId))
             {
@@ -275,7 +278,7 @@ internal sealed partial class AgentService
                         work.SelectedFiles = 0;
                         _link.TaskTestChanged();
                     }
-                    using var check = new TaskPathCheck(work.Task);
+                    using var check = new TaskPathCheck(work.Task, work.IncludePreview);
                     long? total = null;
                     try
                     {
@@ -322,6 +325,7 @@ internal sealed partial class AgentService
                                 work.Info = cancel.IsCancellationRequested
                                     ? new SourceVolumeInfo(null, Queued: true)
                                     : new SourceVolumeInfo(total) { PathCheck = check.Finish((level, line) => Log(level, line, work.Task.Id), work.Manual) };
+                                work.Preview = work.Info.PathCheck is null ? null : check.CompletePreview(total);
                             }
                         }
                     }
@@ -365,6 +369,10 @@ internal sealed partial class AgentService
         {
             cancellationToken.ThrowIfCancellationRequested();
             string path = variables.Expand(source.Path, out string? problem);
+            if (work.IncludePreview)
+            {
+                check.PreviewLine(Messages.Format(Messages.SelectionSource, path));
+            }
             if (source.Kind is not (SourceKinds.File or SourceKinds.Folder or SourceKinds.Unc))
             {
                 check.Unavailable(source.Host ?? path, Messages.PathCheckRemoteFiles, failed: false);
@@ -404,9 +412,14 @@ internal sealed partial class AgentService
                     return SourceScanner.Measure(expanded, readRoot, filter, AddFile, SourceProblem,
                         cancellationToken, Platform.SkipFolder, Platform.IsRegularSourceFile,
                         (read, _) => canonical is not null && excluded.Contains(Path.Combine(canonical, Path.GetRelativePath(readRoot, read))),
-                        (relative, original) => check.Check(original, isFile ? prefix : Path.Combine(prefix, relative), false),
+                        (relative, original) =>
+                        {
+                            check.Check(original, isFile ? prefix : Path.Combine(prefix, relative), false);
+                            check.PreviewSelected(original, isFile);
+                        },
                         task.Layout.DeleteEmptyDirs ? null :
-                            relative => check.Check(Path.Combine(path, relative), Path.Combine(prefix, relative), true));
+                            relative => check.Check(Path.Combine(path, relative), Path.Combine(prefix, relative), true),
+                        work.IncludePreview ? check.PreviewExcluded : null);
                 });
 
                 if (!found)

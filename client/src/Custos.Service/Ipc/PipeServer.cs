@@ -521,7 +521,7 @@ internal sealed class PipeServer(ServiceInfo info, AgentService agent, AgentEven
             PipeProtocol.Methods.RunLog =>
                 PipeMessage.Success(id, agent.ReadRunLog(request.GetData(json.RunLogRequest), identity.IsAdmin), json.RunLogResult),
             PipeProtocol.Methods.TaskTest =>
-                Ok(id, agent.QueueTaskTest(request.GetData(json.TaskRequest).TaskId)),
+                Ok(id, agent.QueueTaskTest(request.GetData(json.TaskRequest).TaskId, identity.IsAdmin)),
             PipeProtocol.Methods.TaskPreview =>
                 PipeMessage.Success(id, agent.ReadTaskPreview(request.GetData(json.TaskPreviewRequest)), json.TaskPreviewResult),
             PipeProtocol.Methods.TaskRun =>

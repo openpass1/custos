@@ -773,6 +773,29 @@ ConfigSevenZipDictionary	Choose Auto or a power-of-two dictionary from 4 KiB to 
 SevenZipPreflightMemory	There is too little available memory to start 7z compression at level {0}. Free up memory, then run the task again.	Для сжатия 7z на уровне {0} сейчас недостаточно памяти. Освободите память и запустите задание снова.
 SevenZipPreflightMemoryManual	There is too little available memory to start 7z compression at level {0} with these settings. Free up memory, or use Auto for the dictionary and threads, then run the task again.	Для сжатия 7z на уровне {0} с этими настройками сейчас недостаточно памяти. Освободите память или выберите «Авто» для словаря и потоков, затем запустите задание снова.
 SevenZipEncodingMemory	7-Zip ran out of memory during compression (0x8007000E). Free up memory or select a smaller dictionary or fewer threads, then run the task again.	7-Zip не хватило памяти во время сжатия (0x8007000E). Освободите память или уменьшите словарь либо число потоков и запустите задание снова.
+SelectionExpired	This preview is no longer available. Test the saved task again as a local administrator.	Предпросмотр уже недоступен. Повторите проверку сохранённого задания от имени местного администратора.
+SelectionScope	The service checked the live source metadata. A skipped directory counts once. The actual run can read a different snapshot, reuse files or encounter read errors.	Служба проверила метаданные текущих источников. Пропущенная папка учтена один раз. При запуске возможны другой снимок, повторное использование файлов и ошибки чтения.
+SelectionTotals	Selected files · {0} ({1})   Skipped entries · {2}   Databases selected · {3}   Missing · {4}	Выбрано файлов · {0} ({1})   Пропущено объектов · {2}   Выбрано баз · {3}   Не найдено баз · {4}
+SelectionPartial	Some checks are incomplete or paths need attention. See the task test report before starting.	Есть непроверенные условия или проблемы с путями. Перед запуском изучите отчёт проверки задания.
+SelectionSamples	Only examples are shown. The totals cover all entries the service could enumerate.	Показаны только примеры. Итоги учитывают все объекты, которые удалось перечислить службе.
+SelectionRestore	After the first backup, select its date in Restore and choose a new empty folder. Open a file from the copy. For a database, test the export on a separate instance.	После первой копии откройте «Восстановление», выберите её дату и новую пустую папку. Откройте возвращённый файл. Выгрузку БД проверьте на отдельном экземпляре.
+SelectionSource	Source · {0}	Источник · {0}
+SelectionTarget	Destination · {0}	Назначение · {0}
+SelectionVolumeWarning	Multiple destinations are on the same volume. For protection against drive failure, use an independent storage device.	Несколько назначений находятся на одном томе. Для защиты от отказа диска нужна копия на другом носителе.
+SelectionSameVolume	Same volume · {0} and {1}	Один том · {0} и {1}
+SelectionInclude	Include files · {0}	Включить файлы · {0}
+SelectionExclude	Exclude files · {0}	Исключить файлы · {0}
+SelectionExcludeDir	Exclude folders · {0}	Исключить папки · {0}
+SelectionSelected	Included · {0}	Включён · {0}
+SelectionDirect	Included directly · {0} · A single-file source bypasses folder filters.	Включён напрямую · {0} · На отдельно выбранный файл фильтры папок не действуют.
+SelectionExcluded	Skipped · {0} · {1}	Пропущен · {0} · {1}
+SelectionMask	Matches exclusion mask {0}	Подходит под маску исключения {0}
+SelectionAttribute	Skipped attributes · {0}	Исключённые атрибуты · {0}
+SelectionNoMatch	No include mask matched	Не подходит ни под одну маску включения
+SelectionDirectoryLink	Link to a directory	Ссылка на папку
+SelectionDestination	Backup destination inside a source	Назначение копии внутри источника
+SelectionFiltered	Excluded by the selection rules	Исключён по правилам отбора
+SelectionNonRecursive	Subfolders are disabled	Вложенные папки отключены
 PathCheckUnsupported	This edition does not support task path testing.	Это издание не поддерживает проверку путей задания.
 PathCheckRemoteFiles	Individual names in the remote archive are not tested as destination paths.	Имена внутри удалённого архива не проверяются как пути назначения.
 PathCheckOtherStore	Name and path limits were not tested for this destination type.	Для этого типа назначения проверка длины имён и путей не выполнялась.

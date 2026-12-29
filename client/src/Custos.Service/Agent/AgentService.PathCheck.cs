@@ -16,6 +16,10 @@ internal sealed partial class AgentService
     private void PreparePathCheck(SourceVolumeWork work, TaskPathCheck check, PathVariables variables, DateTime now, CancellationToken token)
     {
         var task = work.Task.Clone();
+        if (work.IncludePreview)
+        {
+            check.PreviewFilters(task.Filters);
+        }
         try
         {
             BackupEngine.CheckSupported(task);
@@ -41,6 +45,10 @@ internal sealed partial class AgentService
                 }
 
                 var inspected = InspectDestination(destination, work, token);
+                if (work.IncludePreview)
+                {
+                    check.PreviewDestination(inspected?.Root ?? DestinationStores.Label(destination), inspected?.Profile.VolumeIdentity);
+                }
                 if (inspected is null)
                 {
                     check.Unavailable(label, Messages.PathCheckOtherStore, failed: false);
@@ -153,7 +161,7 @@ internal sealed partial class AgentService
     }
 
     /// <summary>One metadata walk feeds all targets. Only the first details are held in memory or sent in live events.</summary>
-    private sealed class TaskPathCheck : IDisposable
+    private sealed partial class TaskPathCheck : IDisposable
     {
         private const int JournalExamples = 12;
         private readonly TaskDefinition _task;
@@ -166,9 +174,10 @@ internal sealed partial class AgentService
         private bool _missingReport;
         private bool _ownsTemporary;
 
-        public TaskPathCheck(TaskDefinition task)
+        public TaskPathCheck(TaskDefinition task, bool includePreview)
         {
             _task = task;
+            _selection = includePreview ? new StringBuilder() : null;
             // Do not use any caller-supplied path segments. Retain at most the latest complete report per task.
             _finalPath = ReportFile(task.Id);
             _temporaryPath = _finalPath + ".tmp";
@@ -405,6 +414,7 @@ internal sealed partial class AgentService
             _result.Incomplete = true;
             _result.CheckFailed |= failed;
             string line = ReportLine($"{label} · {reason}");
+            PreviewLine(line);
             if (_result.Destinations.Count < JournalExamples)
             {
                 _result.Destinations.Add(line);

@@ -180,7 +180,9 @@ The full task editor is in the CUSTOS Control Panel. Service log: /var/log/custo
     <value>custos test &lt;task name or id&gt;
   Check a saved task and wait for its path report. Ctrl+C stops waiting.
 custos test --status &lt;task name or id&gt;
-  Show the current check or its last result. Exit codes: 0 passed, 1 request failed, 2 needs attention, 3 pending or no result.</value>
+  Show the current check or its last result. Exit codes: 0 passed, 1 request failed, 2 needs attention, 3 pending or no result.
+custos test [--status] --preview &lt;task name or id&gt;
+  Local administrators can inspect examples, exclusions, databases and storage. Use --status to read the last test without another scan.</value>
   </data>
   <data name="CliSettingsHelp" xml:space="preserve">
     <value>custos settings [--language auto|ru|en] [--log-level summary|files] [--priority low|normal]

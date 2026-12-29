@@ -2281,6 +2281,75 @@ is missing on the new server gets the number of the old one. To see what a tar h
   <data name="SevenZipEncodingMemory" xml:space="preserve">
     <value>7-Zip ran out of memory during compression (0x8007000E). Free up memory or select a smaller dictionary or fewer threads, then run the task again.</value>
   </data>
+  <data name="SelectionExpired" xml:space="preserve">
+    <value>This preview is no longer available. Test the saved task again as a local administrator.</value>
+  </data>
+  <data name="SelectionScope" xml:space="preserve">
+    <value>The service checked the live source metadata. A skipped directory counts once. The actual run can read a different snapshot, reuse files or encounter read errors.</value>
+  </data>
+  <data name="SelectionTotals" xml:space="preserve">
+    <value>Selected files · {0} ({1})   Skipped entries · {2}   Databases selected · {3}   Missing · {4}</value>
+  </data>
+  <data name="SelectionPartial" xml:space="preserve">
+    <value>Some checks are incomplete or paths need attention. See the task test report before starting.</value>
+  </data>
+  <data name="SelectionSamples" xml:space="preserve">
+    <value>Only examples are shown. The totals cover all entries the service could enumerate.</value>
+  </data>
+  <data name="SelectionRestore" xml:space="preserve">
+    <value>After the first backup, select its date in Restore and choose a new empty folder. Open a file from the copy. For a database, test the export on a separate instance.</value>
+  </data>
+  <data name="SelectionSource" xml:space="preserve">
+    <value>Source · {0}</value>
+  </data>
+  <data name="SelectionTarget" xml:space="preserve">
+    <value>Destination · {0}</value>
+  </data>
+  <data name="SelectionVolumeWarning" xml:space="preserve">
+    <value>Multiple destinations are on the same volume. For protection against drive failure, use an independent storage device.</value>
+  </data>
+  <data name="SelectionSameVolume" xml:space="preserve">
+    <value>Same volume · {0} and {1}</value>
+  </data>
+  <data name="SelectionInclude" xml:space="preserve">
+    <value>Include files · {0}</value>
+  </data>
+  <data name="SelectionExclude" xml:space="preserve">
+    <value>Exclude files · {0}</value>
+  </data>
+  <data name="SelectionExcludeDir" xml:space="preserve">
+    <value>Exclude folders · {0}</value>
+  </data>
+  <data name="SelectionSelected" xml:space="preserve">
+    <value>Included · {0}</value>
+  </data>
+  <data name="SelectionDirect" xml:space="preserve">
+    <value>Included directly · {0} · A single-file source bypasses folder filters.</value>
+  </data>
+  <data name="SelectionExcluded" xml:space="preserve">
+    <value>Skipped · {0} · {1}</value>
+  </data>
+  <data name="SelectionMask" xml:space="preserve">
+    <value>Matches exclusion mask {0}</value>
+  </data>
+  <data name="SelectionAttribute" xml:space="preserve">
+    <value>Skipped attributes · {0}</value>
+  </data>
+  <data name="SelectionNoMatch" xml:space="preserve">
+    <value>No include mask matched</value>
+  </data>
+  <data name="SelectionDirectoryLink" xml:space="preserve">
+    <value>Link to a directory</value>
+  </data>
+  <data name="SelectionDestination" xml:space="preserve">
+    <value>Backup destination inside a source</value>
+  </data>
+  <data name="SelectionFiltered" xml:space="preserve">
+    <value>Excluded by the selection rules</value>
+  </data>
+  <data name="SelectionNonRecursive" xml:space="preserve">
+    <value>Subfolders are disabled</value>
+  </data>
   <data name="PathCheckUnsupported" xml:space="preserve">
     <value>This edition does not support task path testing.</value>
   </data>
