@@ -541,6 +541,39 @@ public sealed class DatabaseDumpTests : IDisposable
         Assert.Equal(_mysql.Sql("shop"), Read(target, "db", "mysql", "shop.sql"));
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void A_database_error_with_no_final_outcome_never_yields_an_importable_dump(bool emptyPath)
+    {
+        var task = NewTask(ArchiveFormats.None);
+        Assert.Equal(RunStatuses.Success, Run(task, Start).Status);
+        var original = Assert.Single(SetCatalog.Scan(_backup, task.Id));
+        var (header, files) = SetCatalog.ReadManifest(original, null);
+        var dump = header.Databases.Single(d => d.Name == "shop");
+        dump.Ok = null;
+        dump.Error = "test failure";
+        if (emptyPath)
+        {
+            dump.File = string.Empty;
+        }
+        using (var stream = File.Create(Path.Combine(original.Location, SetManifest.FileName)))
+        {
+            SetManifest.Write(stream, header, files);
+        }
+        var sets = SetCatalog.Scan(_backup, taskId: null, Access());
+        var set = Assert.Single(sets);
+        Assert.True(SetCatalog.IsIncomplete(set.Header));
+        string target = _temp.Combine("Recovered");
+        var result = Restore(sets, set, target, dumpsFolder: null);
+        Assert.Equal(RunStatuses.Warning, result.Status);
+        Assert.True(result.SourceIncomplete);
+        Assert.Equal(1, result.Warnings);
+        Assert.Equal("alpha", Read(target, "Data", "a.txt"));
+        Assert.False(File.Exists(Path.Combine(target, "db", "mysql", "shop.sql")));
+        Assert.Equal(!emptyPath, File.Exists(Path.Combine(target, "db", "mysql", "shop.incomplete.sql")));
+    }
+
     [Fact]
     public void A_task_with_only_databases_needs_no_sources()
     {
@@ -754,6 +787,7 @@ public sealed class DatabaseDumpTests : IDisposable
         Assert.Contains(DumpCheck.IncompleteMarker, Read(target, "db", "mysql", "blog.incomplete.sql"), StringComparison.Ordinal);
         Assert.Equal(_mysql.Sql("shop"), Read(target, "db", "mysql", "shop.sql"));
         string readme = Read(target, "db", "README.txt");
+        Assert.Contains(Messages.RestoreSetIncomplete, readme, StringComparison.Ordinal);
         Assert.Contains(@"db\mysql\blog.incomplete.sql", readme, StringComparison.Ordinal);
         Assert.DoesNotContain(@"< db\mysql\blog", readme, StringComparison.Ordinal);
     }

@@ -101,8 +101,9 @@ public static partial class SetCatalog
     public static bool IsIncomplete(SetManifestHeader header)
     {
         ArgumentNullException.ThrowIfNull(header);
-        return header.Status is RunStatuses.Error or RunStatuses.Aborted || header.Databases.Any(d =>
-            d.Ok == false || string.IsNullOrEmpty(d.File) || (DbEngines.IsBinary(d.Engine) && !d.HasBinaryContent));
+        return header.HasMissingSourceData || header.Status is RunStatuses.Error or RunStatuses.Aborted
+            || header.Databases.Any(d => d.Ok == false || !string.IsNullOrEmpty(d.Error) || string.IsNullOrEmpty(d.File)
+                || (DbEngines.IsBinary(d.Engine) && !d.HasBinaryContent));
     }
 
     private const int HeaderCacheLimit = 20_000;

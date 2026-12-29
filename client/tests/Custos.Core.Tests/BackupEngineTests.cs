@@ -586,7 +586,8 @@ public sealed class BackupEngineTests : IDisposable
         Assert.Equal("beta", File.ReadAllText(Path.Combine(destination, "Data", "sub", "b.txt")));
         Assert.Empty(Directory.GetFiles(destination, "*" + BackupEngine.TempSuffix, SearchOption.AllDirectories));
         Assert.Contains(_log.Lines, l => l.Level == RunLogLevel.Warning && l.Message.Contains("a.txt", StringComparison.Ordinal));
-        var (_, files) = ReadManifest(destination);
+        var (partial, files) = ReadManifest(destination);
+        Assert.True(partial.HasMissingSourceData);
         var a = files.Single(f => f.Path.EndsWith("a.txt", StringComparison.Ordinal));
         Assert.False(a.InSet);
         Assert.Null(a.Sha256);
@@ -598,6 +599,46 @@ public sealed class BackupEngineTests : IDisposable
         Assert.Equal(BackupTypes.Incremental, second.BackupType);
         Assert.Equal(1, second.FilesProcessed);
         Assert.Equal("alpha", File.ReadAllText(kept));
+    }
+
+    private sealed class DeniedSource : LocalBackupPlatform
+    {
+        public override bool IsRegularSourceFile(string path) =>
+            Path.GetFileName(path) == "b.txt" ? throw new UnauthorizedAccessException("test denial") : true;
+    }
+
+    [Theory]
+    [InlineData(ArchiveFormats.None)]
+    [InlineData(ArchiveFormats.Zip)]
+    [InlineData(ArchiveFormats.SevenZip)]
+    public void An_unreadable_source_entry_marks_the_set_even_when_the_remaining_files_verify(string format)
+    {
+        SevenZipCheck.SkipUnlessAvailable(format);
+        string destination = _temp.Combine("Backup");
+        var task = NewTask(BackupTypes.Full, destination);
+        task.Archive.Format = format;
+        task.Verify.EveryRuns = 1;
+        var platform = new DeniedSource();
+        var engine = new BackupEngine(platform, _store, _log);
+        using var gate = new PauseGate();
+        var run = engine.Run(Request(task, Start, "partial"), gate, TestContext.Current.CancellationToken);
+        Assert.Equal(RunStatuses.Warning, run.Status);
+        Assert.True(run.Verify.ToRecord()?.Ok);
+
+        var access = new ArchiveAccess(platform.Archives, null);
+        var sets = SetCatalog.Scan(destination, taskId: null, access);
+        var set = Assert.Single(sets);
+        Assert.True(set.Header.HasMissingSourceData);
+        Assert.True(SetCatalog.IsIncomplete(set.Header));
+        string target = _temp.Combine("Recovered");
+        var result = new RestoreEngine(_log).Run(new RestoreRequest
+        {
+            Sets = sets, Set = set, TargetFolder = target, Access = access,
+        }, TestContext.Current.CancellationToken);
+        Assert.True(result.SourceIncomplete);
+        Assert.Equal(RunStatuses.Warning, result.Status);
+        Assert.Equal("alpha", File.ReadAllText(Path.Combine(target, "Data", "a.txt")));
+        Assert.False(File.Exists(Path.Combine(target, "Data", "sub", "b.txt")));
     }
 
     [Fact]
@@ -613,6 +654,7 @@ public sealed class BackupEngineTests : IDisposable
         var result = Run(task, Start);
 
         string set = Path.Combine(destination, result.SetName!, "Data");
+        Assert.False(SetCatalog.IsIncomplete(Assert.Single(SetCatalog.Scan(destination, task.Id)).Header));
         Assert.False(Directory.Exists(Path.Combine(set, "logs")));
         Assert.False(File.Exists(Path.Combine(set, "report.docx")));
         Assert.True(File.Exists(Path.Combine(set, "a.txt")));

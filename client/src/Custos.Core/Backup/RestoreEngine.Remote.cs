@@ -187,7 +187,7 @@ public sealed partial class RestoreEngine
         if (state.WriteError is null && (snapshot is null || result.FilesFailed == 0))
         {
             var lines = snapshot is null && dumps.Count > 0 ? PublishedDumps(dumps) : state.PublishedDumps;
-            WriteRemoteReadme(request, folder, state, lines);
+            WriteRemoteReadme(request, folder, state, lines, result.SourceIncomplete);
         }
 
         return FinishRestore(header, result);
@@ -603,7 +603,8 @@ public sealed partial class RestoreEngine
         }
     }
 
-    private void WriteRemoteReadme(RestoreRequest request, string folder, RemoteRestore state, IReadOnlyList<(ManifestDatabase Database, string Path, bool Complete)> dumps)
+    private void WriteRemoteReadme(RestoreRequest request, string folder, RemoteRestore state,
+        IReadOnlyList<(ManifestDatabase Database, string Path, bool Complete)> dumps, bool sourceIncomplete)
     {
         string readme = Path.Combine(folder, "README.txt");
         var tars = state.Outputs.Where(o => o.Written && !state.Partial).Select(o => (o.Root, Path.GetFileName(o.Path))).ToList();
@@ -612,7 +613,7 @@ public sealed partial class RestoreEngine
         {
             text = Messages.RestorePartialTar + "\n\n" + text;
         }
-        WriteInstructions(request, readme, text, bom: false, preserve: state.Partial);
+        WriteInstructions(request, readme, text, sourceIncomplete, bom: false, preserve: state.Partial);
     }
 
     /// <summary>What a restore of a Linux server still looks for, and where it goes.</summary>

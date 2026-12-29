@@ -1571,6 +1571,8 @@ public sealed partial class BackupEngine
     private SetManifestHeader FolderHeader(RunContext run, Target target, List<ManifestFile>? files, DateTimeOffset finished, string status)
     {
         var header = BuildHeader(run, target.SetName, finished, status);
+        // A refusal applies only to the destination that retained the old file.
+        header.HasMissingSourceData |= target.Refused.Count > 0;
         if (target.MappedFormat)
         {
             header.FormatVersion = run.Task.Application is null
@@ -1601,6 +1603,7 @@ public sealed partial class BackupEngine
         StartedAt = run.Request.StartedAt,
         FinishedAt = finished,
         Status = status,
+        HasMissingSourceData = run.UnreadableFolders > 0 || run.FailedFiles > 0,
         Sources = run.Remote is { } remote
             ? [new ManifestSource { Id = remote.Source.Id, Path = RemoteLabel(remote.Source), Target = RemoteTarName }]
             : [.. run.Sources.Where(s => s.Scan is { Found: true }).Select(s => new ManifestSource { Id = s.Source.Id, Path = s.Source.Path, Target = s.Target })],

@@ -737,8 +737,8 @@ public sealed partial class RestoreEngine(IRunLog log, Action<RestoreProgress>? 
 
         // Check the temporary file, before any old .sql is replaced. A truncated
         // dump must never appear under a normal name, even if its warning name exists.
-        bool complete = planned.Database is not { } database || database.Ok != false && (DbEngines.IsBinary(database.Engine)
-            || request.WriteSession.Run(() => DumpCheck.HasEndLine(database.Engine, ReadTail(output.Temp))));
+        bool complete = planned.Database is not { } database || database.Ok != false && string.IsNullOrEmpty(database.Error)
+            && (DbEngines.IsBinary(database.Engine) || request.WriteSession.Run(() => DumpCheck.HasEndLine(database.Engine, ReadTail(output.Temp))));
         PublishRestoredFile(request, planned, output, result, complete);
     }
 
@@ -855,7 +855,7 @@ public sealed partial class RestoreEngine(IRunLog log, Action<RestoreProgress>? 
         var planned = new List<Planned>();
         foreach (var database in databases)
         {
-            if (folder is not null && database.File is not null && (!SafeSourcePath(database.File)
+            if (folder is not null && !string.IsNullOrEmpty(database.File) && (!SafeSourcePath(database.File)
                 || !ArchivePaths.ToZip(database.File).StartsWith(DbTools.SetFolder + "/", StringComparison.Ordinal)))
             {
                 throw new InvalidDataException(Messages.Format(Messages.RestoreDumpMissing, DumpName(database), Messages.DbOutputInvalid));
@@ -863,7 +863,7 @@ public sealed partial class RestoreEngine(IRunLog log, Action<RestoreProgress>? 
 
             // Report missing dumps even when there will be no dump files (and no README).
             bool binary = DbEngines.IsBinary(database.Engine);
-            if (database.File is null || (binary && !database.HasBinaryContent))
+            if (string.IsNullOrEmpty(database.File) || (binary && !database.HasBinaryContent))
             {
                 MissingDump(result, database, database.Error ?? (binary ? Messages.DbOutputInvalid : Messages.DumpNotTaken));
                 continue;
@@ -909,11 +909,17 @@ public sealed partial class RestoreEngine(IRunLog log, Action<RestoreProgress>? 
             _log.Write(RunLogLevel.Warning, Messages.Format(Messages.RestoreSkipped, readme));
             return;
         }
-        WriteInstructions(request, readme, DumpReadme.Build(request.Set.Header, folder, lines), bom: true);
+        WriteInstructions(request, readme, DumpReadme.Build(request.Set.Header, folder, lines), result.SourceIncomplete, bom: true);
     }
 
-    private void WriteInstructions(RestoreRequest request, string readme, string text, bool bom, bool preserve = false)
+    private void WriteInstructions(RestoreRequest request, string readme, string text, bool sourceIncomplete, bool bom, bool preserve = false)
     {
+        // The guide may be handed to another person without the restore log. Include failures
+        // discovered only while extracting an archive as well as those known at listing time.
+        if (sourceIncomplete || SetCatalog.IsIncomplete(request.Set.Header))
+        {
+            text = Messages.RestoreSetIncomplete + (IsRemote(request.Set.Header) ? "\n\n" : Environment.NewLine + Environment.NewLine) + text;
+        }
         try
         {
             bool written = request.WriteSession.Run(() =>
