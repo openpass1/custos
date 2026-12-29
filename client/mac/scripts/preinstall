@@ -18,13 +18,50 @@ fi
 # service, including when the installer was launched by the old agent's own updater.
 config="/Library/Application Support/CUSTOS/config"
 program="/Applications/Custos.app/Contents/MacOS/Custos"
-key="$config/credentials.key"
-if [ -e "$key" ] || [ -L "$key" ]; then
-  if [ ! -f "$key" ] || [ -L "$key" ] || [ "$(/usr/bin/stat -f '%u:%Lp:%z' "$key" 2>/dev/null)" != '0:600:32' ]; then
-    echo "CUSTOS: unexpected credentials file or permissions. Keeping the installed agent and its keys." >&2
+
+# Match KeyStore.HasProtectedState, including records set aside by an older agent.
+# A fresh installation can already have server-setup.json and empty stores. Never
+# follow a link to inspect one of the stores or read any credential contents.
+has_protected_state() {
+  for entry in "$config"/*; do
+    name=$(printf '%s' "${entry##*/}" | LC_ALL=C /usr/bin/tr 'A-Z' 'a-z') || return 0
+    case "$name" in
+      agent.key*|server.json*|credentials.json*|application-profiles.bin*)
+        return 0 ;;
+      helper-v2|workspace-databases|application-presets|applications)
+        if [ -L "$entry" ] || [ ! -d "$entry" ]; then
+          return 0
+        fi
+        records=$(/usr/bin/find "$entry" -mindepth 1 -maxdepth 1 \
+          \( -name '*.bin' -o -name '*.connection' -o -name '*.permission' \) -print) || return 0
+        [ -z "$records" ] || return 0 ;;
+    esac
+  done
+  return 1
+}
+
+for directory in "${config%/*}" "$config"; do
+  if [ ! -L "$directory" ] && [ ! -e "$directory" ]; then
+    continue
+  fi
+  if [ -L "$directory" ] || [ ! -d "$directory" ] || [ ! -r "$directory" ] || [ ! -x "$directory" ]; then
+    echo "CUSTOS: cannot inspect the existing configuration safely. Keeping the installed agent and its keys." >&2
     exit 1
   fi
-elif [ -f "$config/agent.key" ] || [ -f "$config/credentials.json" ] || [ -f "$config/server.json" ]; then
+done
+
+key="$config/credentials.key"
+if [ -e "$key" ] || [ -L "$key" ]; then
+  metadata=
+  if [ ! -L "$key" ] && [ -f "$key" ]; then
+    metadata=$(/usr/bin/stat -f '%u:%Lp:%z' "$key" 2>/dev/null) || metadata=
+  fi
+  case "$metadata" in
+    0:400:32|0:600:32) ;;
+    *) echo "CUSTOS: unexpected credentials file or permissions. Keeping the installed agent and its keys." >&2
+       exit 1 ;;
+  esac
+elif has_protected_state; then
   installed=$(/usr/bin/shasum -a 256 "$program" 2>/dev/null | /usr/bin/cut -d' ' -f1)
   if [ "$installed" != '__CUSTOS_SHA256__' ]; then
     echo "CUSTOS: unable to guarantee access to the existing System keychain with a different ad-hoc build. Keeping the installed agent and its keys." >&2

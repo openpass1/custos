@@ -44,9 +44,75 @@ def install(version):
     return connect(version)
 
 
+def check_preinstall_guard():
+    # Exercise the preflight alone with disposable paths and the Mac's real stat/find.
+    # The full package, including launchd handling, is checked below.
+    script = (Path(__file__).resolve().parents[2] / 'client/mac/scripts/preinstall').read_text()
+    guard = script[script.index('has_protected_state() {'):script.index('\nlabel=org.custos.agent')]
+    assert 'launchctl' not in guard and '__CUSTOS_SHA256__' in guard
+    with tempfile.TemporaryDirectory(dir='/private/var/tmp') as directory:
+        root = Path(directory)
+        config, program = root / 'Application Support/CUSTOS/config', root / 'program'
+        program.write_bytes(b'old')
+        target = hashlib.sha256(b'new').hexdigest()
+        command = 'config="$1"\nprogram="$2"\n' + guard.replace('__CUSTOS_SHA256__', target)
+
+        def check(reason=None):
+            probe = subprocess.run(['/bin/sh', '-c', command, 'preinstall', config, program],
+                                   capture_output=True, text=True)
+            assert probe.returncode == (1 if reason else 0), (reason, probe.stderr)
+            assert not reason or reason in probe.stderr, probe.stderr
+
+        check()
+        config.mkdir(parents=True)
+        (config / 'server-setup.json').write_text('{}')
+        check()
+        for marker in ('agent.key.damaged-1', 'credentials.json.bak', 'SERVER.JSON.old',
+                       'application-profiles.bin.bak', 'helper-v2/host.connection',
+                       'workspace-databases/task.permission', 'application-presets/preset.bin',
+                       'applications/plan.bin'):
+            entry = config / marker
+            entry.parent.mkdir(exist_ok=True)
+            entry.touch()
+            check('existing System keychain')
+            entry.unlink()
+        check()  # Empty stores are harmless.
+        (config / 'helper-v2').rmdir()
+        (config / 'helper-v2').symlink_to(root / 'missing')
+        check('existing System keychain')
+        (config / 'helper-v2').unlink()
+        (config / 'agent.key').touch()
+        program.write_bytes(b'new')
+        check()  # Identical repair.
+        program.write_bytes(b'old')
+        candidate = config / 'credentials.key'
+        candidate.symlink_to(root / 'missing')
+        check('unexpected credentials file')
+        candidate.unlink()
+        candidate.write_bytes(os.urandom(32))
+        for mode in (0o400, 0o600):
+            candidate.chmod(mode)
+            check()
+        candidate.rename(root / 'linked-key')
+        candidate.symlink_to(root / 'linked-key')
+        check('unexpected credentials file')
+        candidate.unlink()
+        (root / 'linked-key').rename(candidate)
+        candidate.chmod(0o644)
+        check('unexpected credentials file')
+        candidate.chmod(0o600)
+        candidate.write_bytes(b'short')
+        check('unexpected credentials file')
+        config.rename(root / 'linked-config')
+        config.symlink_to(root / 'linked-config')
+        check('cannot inspect the existing configuration')
+
+
 assert sys.platform == "darwin" and os.geteuid() == 0
 assert not key.parent.exists() and not app.exists()
 assert scenario in ("file-key-upgrade", "keychain-refusal")
+if scenario == "keychain-refusal":
+    check_preinstall_guard()
 if scenario == "file-key-upgrade":
     # Model the supported fallback on a separate blank runner, before the first installation.
     # No System keychain item is ever read, exported or converted for this case.
