@@ -931,6 +931,10 @@ public sealed class RestoreSetInfo
     /// <summary>The selected set already reports missing data. Derive this even for an older service.</summary>
     public bool IsIncomplete => SetCatalog.IsIncomplete(Header);
 
+    /// <summary>Failed database requests with no file need no output folder.</summary>
+    [JsonIgnore]
+    public bool HasDumpFiles => Header.Databases.Any(d => !string.IsNullOrEmpty(d.File));
+
     /// <summary><c>folder</c>, <c>zip</c> or <c>7z</c>.</summary>
     public string Storage { get; set; } = "folder";
 
