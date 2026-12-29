@@ -335,6 +335,23 @@ public sealed class MirrorTests : IDisposable
     }
 
     [Fact]
+    public void A_flattened_mirror_cannot_replace_the_users_file_with_its_own_manifest()
+    {
+        var task = NewTask(MirrorModes.Exact, _mirror);
+        task.Layout.KeepTopDir = false;
+        string original = _temp.WriteFile("Data/" + SetManifest.FileName, "user contents", Modified);
+        string held = _temp.WriteFile("Mirror/saved.txt", "older", Modified);
+
+        var result = Run(task, Start);
+
+        Assert.Equal(RunStatuses.Error, result.Status);
+        Assert.Equal("user contents", File.ReadAllText(original));
+        Assert.Equal("older", File.ReadAllText(held));
+        Assert.False(File.Exists(Path.Combine(_mirror, SetManifest.FileName)));
+        Assert.False(File.Exists(Path.Combine(_mirror, "a.txt")));
+    }
+
+    [Fact]
     public void A_new_mirror_below_a_link_cannot_write_into_its_source()
     {
         Assert.SkipWhen(OperatingSystem.IsWindows(), "Creating a directory symlink needs special privileges on Windows.");

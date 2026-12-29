@@ -363,9 +363,10 @@ internal sealed partial class AgentService
                 target.Root = Path.Combine(store.Root, selected);
             }
 
-            if (FilePathMap.IsUnix && ((_task.Sources.Count > 1 && !_task.Layout.KeepTopDir) || profile.Limits.CaseSensitive != true || profile.Limits.NormalizationSensitive != true))
+            if ((_task.Sources.Count > 1 && !_task.Layout.KeepTopDir)
+                || (FilePathMap.IsUnix && (profile.Limits.CaseSensitive != true || profile.Limits.NormalizationSensitive != true)))
             {
-                target.Names = new PathCollisionIndex(FilePathMap.DestinationNames(profile.Limits));
+                target.Names = new PathCollisionIndex(FilePathMap.DestinationNames(profile.Limits), mergeEquivalentDirectories: !FilePathMap.IsUnix);
             }
 
             CheckServiceName(target, SetManifest.FileName);
@@ -390,14 +391,15 @@ internal sealed partial class AgentService
 
         public void Check(string original, string logical, bool directory)
         {
-            if (_task.Archive.Format != ArchiveFormats.None)
+            bool mirrorConflict = _task.BackupType == BackupTypes.Mirror && FilePathMap.IsReservedMirrorPath(logical);
+            if (_task.Archive.Format != ArchiveFormats.None || mirrorConflict)
             {
                 string? problem = null;
-                if (FilePathMap.IsUnix && !FilePathMap.PortableMember(logical))
+                if (!mirrorConflict && FilePathMap.IsUnix && !FilePathMap.PortableMember(logical))
                 {
                     problem = Messages.Format(Messages.CopyPathArchiveCannotRepresent, logical);
                 }
-                else if (FilePathMap.IsReservedArchivePath(logical))
+                else if (mirrorConflict || FilePathMap.IsReservedArchivePath(logical))
                 {
                     problem = Messages.Format(Messages.CopyPathCollision, logical);
                 }

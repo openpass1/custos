@@ -221,15 +221,21 @@ public sealed partial class BackupEngine
     private static void ValidateStoredPaths(RunContext run)
     {
         bool archive = IsArchive(run.Task);
-        if (!archive && (!SeparateSets(run.Task) || run.Sources.Count < 2 && !HasDatabases(run.Task)))
+        bool mirror = run.BackupType == BackupTypes.Mirror;
+        bool checkNames = archive || run.Sources.Count > 1 || (SeparateSets(run.Task) && HasDatabases(run.Task));
+        if (!mirror && !checkNames)
         {
             return;
         }
 
-        var entries = new Dictionary<string, bool>(PathNames.Comparer);
+        var entries = checkNames ? new Dictionary<string, bool>(PathNames.Comparer) : null;
         foreach (var (member, folder) in LogicalEntries(run))
         {
             run.Cancellation.ThrowIfCancellationRequested();
+            if (mirror && FilePathMap.IsReservedMirrorPath(member))
+            {
+                throw new BackupException(Messages.Format(Messages.CopyPathCollision, member));
+            }
             if (archive)
             {
                 if (FilePathMap.IsUnix && !FilePathMap.PortableMember(member))
@@ -241,7 +247,10 @@ public sealed partial class BackupEngine
                     throw new BackupException(Messages.Format(Messages.CopyPathCollision, member));
                 }
             }
-            FilePathMap.RegisterEntry(entries, member, folder);
+            if (entries is not null)
+            {
+                FilePathMap.RegisterEntry(entries, member, folder);
+            }
         }
     }
 

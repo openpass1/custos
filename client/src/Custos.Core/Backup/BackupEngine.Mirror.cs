@@ -280,11 +280,6 @@ public sealed partial class BackupEngine
                 }
             }
 
-            string top = path.Split(Path.DirectorySeparatorChar, 2)[0];
-            if (top.Equals(MirrorBinName, StringComparison.OrdinalIgnoreCase) || path.EndsWith(TempSuffix, StringComparison.OrdinalIgnoreCase))
-            {
-                throw new IOException(Messages.Format(Messages.CopyPathCollision, path));
-            }
             if (FilePathMap.Problem(limits, target.Root, path, folder: true) is { } reason)
             {
                 throw new IOException(Messages.Format(Messages.CopyPathProblem, path, reason));

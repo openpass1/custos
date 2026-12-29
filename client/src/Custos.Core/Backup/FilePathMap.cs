@@ -18,6 +18,15 @@ public sealed class FilePathMap
             && (member.Length == SetManifest.FileName.Length || member[SetManifest.FileName.Length] == Path.DirectorySeparatorChar);
     }
 
+    /// <summary>A mirror has no path mapping to move the user's data out of its own working paths.</summary>
+    public static bool IsReservedMirrorPath(string relative)
+    {
+        ArgumentNullException.ThrowIfNull(relative);
+        return Reserved(relative) || relative.EndsWith(BackupEngine.TempSuffix, StringComparison.OrdinalIgnoreCase)
+            || (relative.StartsWith(BackupEngine.MirrorBinName, StringComparison.OrdinalIgnoreCase)
+                && (relative.Length == BackupEngine.MirrorBinName.Length || relative[BackupEngine.MirrorBinName.Length] == Path.DirectorySeparatorChar));
+    }
+
     /// <summary>Archive members are interpreted using both POSIX and Windows separators by ZIP/7z and restore.</summary>
     public static bool PortableMember(string relativePath)
     {
