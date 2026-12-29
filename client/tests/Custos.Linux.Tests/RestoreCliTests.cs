@@ -65,6 +65,11 @@ public sealed class RestoreCliTests(ServiceFixture service)
         var run = await service.RunAsync(task.Id);
         Assert.Equal(RunStatuses.Success, run.Status);
 
+        var initial = await service.RequestAsync(PipeProtocol.Methods.RestoreList, new RestoreListRequest { Folder = destination },
+            IpcJsonContext.Default.RestoreListRequest, IpcJsonContext.Default.RestoreListResult);
+        var selected = Assert.Single(initial.Sets);
+        Assert.False(selected.IsIncomplete);
+
         // Model the manifest produced when the database server was unreachable.
         var set = Assert.Single(SetCatalog.Scan(destination, task.Id));
         var (header, files) = SetCatalog.ReadManifest(set, null);
@@ -75,12 +80,23 @@ public sealed class RestoreCliTests(ServiceFixture service)
             SetManifest.Write(stream, header, files);
         }
 
+        string target = TestPlace.NewFolder("cli-partial-result");
+        var changed = await Assert.ThrowsAsync<ServiceRequestException>(() => service.RequestAsync(PipeProtocol.Methods.RestoreStart,
+            new RestoreStartRequest
+            {
+                Folder = destination, Location = selected.Location, SetRunId = selected.Header.RunId,
+                ExpectedIncomplete = selected.IsIncomplete, TargetFolder = target,
+            }, IpcJsonContext.Default.RestoreStartRequest, IpcJsonContext.Default.RestoreStartResult));
+        Assert.Equal(PipeProtocol.Errors.Conflict, changed.Code);
+        Assert.Empty(Directory.GetFileSystemEntries(target));
+
         var token = TestContext.Current.CancellationToken;
         string listing = await CliProcess.RunAsync(0, ["restore", "list", "--from", destination], cancellationToken: token);
         Assert.Contains(run.RunId, listing, StringComparison.Ordinal);
         Assert.Contains(Messages.RestoreSetIncompleteLabel, listing, StringComparison.Ordinal);
-        string target = TestPlace.NewFolder("cli-partial-result");
-        string started = await CliProcess.RunAsync(1, ["restore", "start", "--from", destination, "--set", run.RunId, "--to", target], cancellationToken: token);
+        string started = await CliProcess.RunAsync(1, ["restore", "start", "--from", destination, "--set", run.RunId, "--to", target],
+            cancellationToken: token);
+        Assert.Contains(Messages.RestoreSetIncompleteLabel, started, StringComparison.Ordinal);
         Assert.Contains(Messages.RestoreSetIncomplete, started, StringComparison.Ordinal);
         string status = await CliProcess.RunAsync(1, ["restore", "status"], cancellationToken: token);
         Assert.Contains(Messages.RestoreSetIncomplete, status, StringComparison.Ordinal);

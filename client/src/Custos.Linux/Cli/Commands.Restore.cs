@@ -130,6 +130,11 @@ internal static partial class Commands
                 return Fail(Messages.RestoreRemoteNeedsFolder);
             }
 
+            if (chosen.IsIncomplete)
+            {
+                Console.Error.WriteLine(Messages.RestoreSetIncompleteLabel);
+            }
+
             var request = new RestoreStartRequest
             {
                 TaskId = source.TaskId,
@@ -137,6 +142,7 @@ internal static partial class Commands
                 CredentialId = source.CredentialId,
                 Password = source.Password,
                 SetRunId = string.IsNullOrEmpty(chosen.Header.RunId) ? null : chosen.Header.RunId,
+                ExpectedIncomplete = chosen.IsIncomplete,
                 ManifestSha256 = options.GetValueOrDefault("--manifest-sha256"),
                 Location = chosen.Location,
                 Where = chosen.Where,
@@ -182,7 +188,7 @@ internal static partial class Commands
                 return Fail(LinuxStrings.Format(LinuxStrings.CliRestoreStartUnknown, ex.Message));
             }
 
-            Console.WriteLine(LinuxStrings.Format(LinuxStrings.CliRestoreStarted, RestoreSetName(chosen), Terminal(target ?? Messages.RestoreToOriginal)));
+            Console.WriteLine(LinuxStrings.Format(LinuxStrings.CliRestoreStarted, Terminal(chosen.Header.SetName), Terminal(target ?? Messages.RestoreToOriginal)));
             ShowRestoreJobId(started.JobId);
             return await FollowRestoreAsync(session, started, interrupt.Token).ConfigureAwait(false);
         }

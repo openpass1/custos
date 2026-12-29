@@ -161,6 +161,13 @@ internal sealed partial class AgentService
                 ?? Messages.Format(Messages.RestoreSetGone, request.SetRunId ?? request.Location));
         }
 
+        // The same run at the same path can have a different manifest by the time the user confirms.
+        if (request.ExpectedIncomplete is { } expected && expected != SetCatalog.IsIncomplete(set.Header))
+        {
+            found.Dispose();
+            throw new AgentRequestException(PipeProtocol.Errors.Conflict, Messages.Format(Messages.ManifestChanged, set.Location));
+        }
+
         var started = DateTimeOffset.UtcNow;
         string jobId = managed?.JobId ?? Guid.NewGuid().ToString("N");
         string runId = "restore-" + jobId;
