@@ -310,6 +310,15 @@ public sealed partial class ConfigStore
                     throw new ConfigException(Messages.CloudAccountOnlyConnected);
                 }
 
+                if (requireBaseRevision && index >= 0)
+                {
+                    var current = stored[index].Credential;
+                    if (current.Kind != credential.Kind || current.User != credential.User ||
+                        (current.Domain ?? string.Empty) != (credential.Domain ?? string.Empty))
+                    {
+                        throw new ConfigException("task_revision_conflict") { IsConflict = true };
+                    }
+                }
                 var protectedCredential = Protect(credential, input.Secret);
                 if (index >= 0)
                 {

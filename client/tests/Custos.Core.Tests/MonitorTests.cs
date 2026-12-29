@@ -670,6 +670,10 @@ public sealed class ServerConfigTests : IDisposable
             Assert.Equal("initial", _store.GetPassword(CredentialId));
             Assert.Equal("keep this edit", _store.GetTask(TaskId)!.Comment);
         }
+        var other = new ServerCredential(CredentialId, CredentialKinds.Windows, "other", "OFFICE", "conflict");
+        Assert.True(Assert.Throws<ConfigException>(() =>
+            _store.UpsertFromServer(json, 2, [other], Now, requireBaseRevision: true)).IsConflict);
+        Assert.Equal("initial", _store.GetPassword(CredentialId));
         var result = _store.UpsertFromServer(json, 2, [replacement], Now, requireBaseRevision: true);
         Assert.Equal(3, result.Saved.Revision);
         Assert.Null(result.Overwritten);
