@@ -48,7 +48,24 @@ from its own scan, including for a server read over SSH. The total excludes data
 file selection even for incremental or differential tasks. On Linux, both the standalone service and the service
 installed with the Desktop package provide this estimate.
 
+### Queued backups after a service restart
+
+If a monthly backup falls due while another task is running, the service saves the pending run in its
+local database. At restart it checks the saved task revision, permissions and age of the pending run.
+With catch-up enabled a run can be up to seven days late. With catch-up disabled the grace period is
+five minutes. The service keeps one pending scheduled run per task. Check the journal for reasons a run
+was skipped.
+
+To clear a pending request, stop its task or choose to stop all tasks. Restarting the service preserves
+the schedule queue. Reissue manual and remote requests after a restart. For a backup that already
+started, check its history. An upgrade cannot recover requests lost by an earlier release.
+
 ### Testing file names and paths
+
+If two files would share a single ZIP or 7z member name, keep the top folder of each source or adjust
+the selection. Tasks that include both files and databases reserve the top-level `db` directory for dumps.
+Use a separate mirror directory outside the sources. Check that different network aliases do not point
+to the same location.
 
 On Windows, macOS and Linux Desktop, select a task and choose **Test** in the toolbar. The task card shows the result
 for each destination. Choose **Show in journal** for details. On a headless Linux machine, run `sudo custos test 'Documents'`.
