@@ -127,7 +127,11 @@ internal sealed partial class AgentService
                 continue;
             }
             available.Add(new MonitorRestoreSet(run.ToString("D"), destination.ToString("D"), name, set.Header.StartedAt,
-                set.Header.BackupType, set.Storage, set.Parts, Math.Max(0, set.Bytes)) { DestinationNumber = number });
+                set.Header.BackupType, set.Storage, set.Parts, Math.Max(0, set.Bytes))
+            {
+                DestinationNumber = number,
+                Incomplete = set.IsIncomplete,
+            });
         }
 
         var groups = available.GroupBy(set => (set.SetRunId, set.DestinationId)).ToList();
