@@ -966,6 +966,9 @@ public sealed class RestoreStartRequest : RestoreSource
     /// <summary>If given, the set at <see cref="Location"/> must still have this run id.</summary>
     public string? SetRunId { get; set; }
 
+    /// <summary>The completeness flag shown when this set was selected. Older clients omit it.</summary>
+    public bool? ExpectedIncomplete { get; set; }
+
     /// <summary><see cref="RestoreSetInfo.Where"/> of that set: the destination it lies in. Tells apart sets of the
     /// same name on two servers and saves connecting to the others; null looks in every destination.</summary>
     public string? Where { get; set; }
