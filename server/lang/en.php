@@ -2274,6 +2274,9 @@ return [
     'forecast.unknown' => 'no forecast yet',
 
     'heatmap.title' => 'Results for {days} days',
+    'heatmap.days' => 'Days',
+    'heatmap.auto' => 'Auto',
+    'heatmap.auto_hint' => 'Auto — choose the number of days that fit the table',
     'heatmap.empty' => 'No approved machines yet.',
     'heatmap.all' => 'All machines',
     'heatmap.success' => 'success',

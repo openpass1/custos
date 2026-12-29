@@ -2275,6 +2275,9 @@ return [
     'forecast.unknown' => 'прогноза пока нет',
 
     'heatmap.title' => 'Результаты за {days} дней',
+    'heatmap.days' => 'Дней',
+    'heatmap.auto' => 'Авто',
+    'heatmap.auto_hint' => 'Авто — выбирать число дней по ширине таблицы',
     'heatmap.empty' => 'Подтверждённых машин пока нет.',
     'heatmap.all' => 'Все машины',
     'heatmap.success' => 'успешно',

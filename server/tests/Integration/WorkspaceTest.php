@@ -127,6 +127,22 @@ final class WorkspaceTest extends TestCase
         $this->assertSame(303, $res->status, $res->body);
     }
 
+    public function testDashboardPeriodIsScopedToTheInstallationAndAccountAcrossSignIns(): void
+    {
+        $scope = function (string $mount): string {
+            $response = $this->app->handle(new Request('GET', $mount . '/', basePath: $mount, https: true));
+            $this->assertSame(200, $response->status);
+            $this->assertSame(1, preg_match('/data-fleet-history="([a-f0-9]{24})"/', $response->body, $matches));
+            return $matches[1];
+        };
+        $owner = $scope('');
+        $this->assertNotSame($owner, $scope('/other'));
+        $this->login('operator');
+        $this->assertNotSame($owner, $scope(''));
+        $this->login('owner');
+        $this->assertSame($owner, $scope(''));
+    }
+
     public function testCloudSignInUsesOnlyAgentKeyAndConsumesTheParent(): void
     {
         $base = $this->base;
