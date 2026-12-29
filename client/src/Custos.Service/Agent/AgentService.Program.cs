@@ -240,6 +240,13 @@ internal sealed partial class AgentService
             return ProgramRefused(Messages.MonitorUpdateConsole);
         }
 
+#if CUSTOS_MAC
+        if (!CanUpdateMac())
+        {
+            return ProgramRefused(Messages.MacUpdateKeyUnavailable);
+        }
+#endif
+
         string channel = ProgramChannel;
         ProgramRelease? release;
         try

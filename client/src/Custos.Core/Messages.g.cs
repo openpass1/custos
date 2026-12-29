@@ -1913,6 +1913,15 @@ static partial class Messages
     /// <summary>Installing the update from {0} to {1}: the service stops for a minute and starts again.</summary>
     public static string MonitorUpdateInstalling => Get(nameof(MonitorUpdateInstalling));
 
+    /// <summary>CUSTOS cannot confirm access to the existing key after an update. A different ad-hoc build may lose access ...</summary>
+    public static string MacUpdateKeyUnavailable => Get(nameof(MacUpdateKeyUnavailable));
+
+    /// <summary>The macOS installer did not confirm the update. Check /var/log/install.log.</summary>
+    public static string MacInstallerRejected => Get(nameof(MacInstallerRejected));
+
+    /// <summary>The macOS installer did not stop the service in 10 minutes. Check /var/log/install.log.</summary>
+    public static string MacInstallerNoStop => Get(nameof(MacInstallerNoStop));
+
     /// <summary>Custos.Updater did not stop the service in 10 minutes</summary>
     public static string MonitorUpdateNoStop => Get(nameof(MonitorUpdateNoStop));
 

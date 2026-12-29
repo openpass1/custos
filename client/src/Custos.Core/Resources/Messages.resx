@@ -1933,6 +1933,15 @@ is missing on the new server gets the number of the old one. To see what a tar h
   <data name="MonitorUpdateInstalling" xml:space="preserve">
     <value>Installing the update from {0} to {1}: the service stops for a minute and starts again.</value>
   </data>
+  <data name="MacUpdateKeyUnavailable" xml:space="preserve">
+    <value>CUSTOS cannot confirm access to the existing key after an update. A different ad-hoc build may lose access to the System keychain. Keep the current version, keys and settings.</value>
+  </data>
+  <data name="MacInstallerRejected" xml:space="preserve">
+    <value>The macOS installer did not confirm the update. Check /var/log/install.log.</value>
+  </data>
+  <data name="MacInstallerNoStop" xml:space="preserve">
+    <value>The macOS installer did not stop the service in 10 minutes. Check /var/log/install.log.</value>
+  </data>
   <data name="MonitorUpdateNoStop" xml:space="preserve">
     <value>Custos.Updater did not stop the service in 10 minutes</value>
   </data>

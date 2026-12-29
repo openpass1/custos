@@ -56,6 +56,58 @@ internal sealed class KeyStore(string directory, IKeychain? keychain = null)
     private readonly Lock _lock = new();
     private byte[]? _key;
     private bool _awaitingRead;
+    private bool _fileBacked;
+
+    // An ad-hoc macOS replacement cannot assume access to a System keychain item. Only
+    // accept a file the running service actually used and could still reopen on restart.
+    // This probe must never initialize a store, change the cached key or query Keychain.
+    internal bool HasCurrentFileKey()
+    {
+        lock (_lock)
+        {
+            if (!_fileBacked || _key is null || _awaitingRead)
+            {
+                return false;
+            }
+
+            var uid = Native.geteuid();
+            if (Path.GetDirectoryName(directory) is not { } parent
+                || Native.Stat(parent) is not { } data || data.Uid != uid || (data.Mode & 0xf012) != 0x4000
+                || Native.Stat(directory) is not { Mode: 0x41c0 } config || config.Uid != uid) // directory, 0700
+            {
+                return false; // No symlinks or directories writable by other users.
+            }
+
+            string path = Path.Combine(directory, "credentials.key");
+            if (Native.Stat(path) is not { } stat || !PrivateKeyFile(stat))
+            {
+                return false;
+            }
+
+            Span<byte> candidate = stackalloc byte[KeySize];
+            try
+            {
+                using var file = File.OpenRead(path);
+                if (file.Length != KeySize)
+                {
+                    return false;
+                }
+                file.ReadExactly(candidate);
+                return CryptographicOperations.FixedTimeEquals(candidate, _key);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                return false;
+            }
+            finally
+            {
+                CryptographicOperations.ZeroMemory(candidate);
+            }
+        }
+    }
+
+    private static bool PrivateKeyFile((uint Uid, uint Gid, uint Mode) stat) =>
+        stat.Mode is 0x8100 or 0x8180 && stat.Uid == Native.geteuid(); // regular file, 0400 or 0600
 
     internal byte[] Read(Func<byte[], byte[]> decrypt)
     {
@@ -111,11 +163,12 @@ internal sealed class KeyStore(string directory, IKeychain? keychain = null)
 
     private byte[] LoadCore(bool create)
     {
+        _fileBacked = false;
         string path = Path.Combine(directory, "credentials.key");
         // File.Exists also returns false for access errors. Only ENOENT permits trying the System keychain.
         if (Native.Stat(path) is { } stat)
         {
-            if (stat.Mode is not (0x8100 or 0x8180) || stat.Uid != Native.geteuid()) // regular file, 0400 or 0600
+            if (!PrivateKeyFile(stat))
             {
                 throw new CryptographicException("Unexpected credentials.key file or permissions.");
             }
@@ -128,6 +181,7 @@ internal sealed class KeyStore(string directory, IKeychain? keychain = null)
 
             byte[] stored = new byte[KeySize];
             file.ReadExactly(stored);
+            _fileBacked = true;
             return stored;
         }
         if (Marshal.GetLastPInvokeError() != 2)
@@ -161,6 +215,7 @@ internal sealed class KeyStore(string directory, IKeychain? keychain = null)
             else
             {
                 WriteNewFile(path, key);
+                _fileBacked = true;
             }
 
             return key;

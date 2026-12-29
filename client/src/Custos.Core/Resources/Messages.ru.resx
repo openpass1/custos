@@ -1933,6 +1933,15 @@
   <data name="MonitorUpdateInstalling" xml:space="preserve">
     <value>Установка обновления с {0} до {1}: служба остановится на минуту и запустится снова.</value>
   </data>
+  <data name="MacUpdateKeyUnavailable" xml:space="preserve">
+    <value>CUSTOS не может подтвердить доступ к прежнему ключу после обновления. Другая сборка с временной подписью может потерять доступ к системной связке ключей. Сохраните текущую версию, ключи и настройки.</value>
+  </data>
+  <data name="MacInstallerRejected" xml:space="preserve">
+    <value>Установщик macOS не подтвердил обновление. Проверьте /var/log/install.log.</value>
+  </data>
+  <data name="MacInstallerNoStop" xml:space="preserve">
+    <value>Установщик macOS не остановил службу за 10 минут. Проверьте /var/log/install.log.</value>
+  </data>
   <data name="MonitorUpdateNoStop" xml:space="preserve">
     <value>Custos.Updater не остановил службу за 10 минут</value>
   </data>

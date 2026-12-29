@@ -651,6 +651,9 @@ MonitorUpdateDownloading	Downloading the update to CUSTOS {0} from the Control P
 MonitorUpdateWaiting	The update to {0} is checked; it is installed when the task in progress ends.	Обновление до {0} проверено; оно установится, когда закончится текущее задание.
 MonitorUpdateRestoreRunning	a restore is running; the update can be sent again when it is over	идёт восстановление; обновление можно отправить ещё раз, когда оно закончится
 MonitorUpdateInstalling	Installing the update from {0} to {1}: the service stops for a minute and starts again.	Установка обновления с {0} до {1}: служба остановится на минуту и запустится снова.
+MacUpdateKeyUnavailable	CUSTOS cannot confirm access to the existing key after an update. A different ad-hoc build may lose access to the System keychain. Keep the current version, keys and settings.	CUSTOS не может подтвердить доступ к прежнему ключу после обновления. Другая сборка с временной подписью может потерять доступ к системной связке ключей. Сохраните текущую версию, ключи и настройки.
+MacInstallerRejected	The macOS installer did not confirm the update. Check /var/log/install.log.	Установщик macOS не подтвердил обновление. Проверьте /var/log/install.log.
+MacInstallerNoStop	The macOS installer did not stop the service in 10 minutes. Check /var/log/install.log.	Установщик macOS не остановил службу за 10 минут. Проверьте /var/log/install.log.
 MonitorUpdateNoStop	Custos.Updater did not stop the service in 10 minutes	Custos.Updater не остановил службу за 10 минут
 MonitorUpdateNoResult	Custos.Updater did not report what it did (see C:\ProgramData\CUSTOS\logs\updater.log)	Custos.Updater не сообщил результат (см. C:\ProgramData\CUSTOS\logs\updater.log)
 MonitorUpdateDone	CUSTOS updated from {0} to {1}.	CUSTOS обновлён с {0} до {1}.
