@@ -902,6 +902,12 @@ static partial class Messages
     /// <summary>The full copy «{0}» this set builds on is not in the destination.</summary>
     public static string RestoreFullMissing => Get(nameof(RestoreFullMissing));
 
+    /// <summary>Incomplete backup</summary>
+    public static string RestoreSetIncompleteLabel => Get(nameof(RestoreSetIncompleteLabel));
+
+    /// <summary>This backup is incomplete. Some files or databases may be missing.</summary>
+    public static string RestoreSetIncomplete => Get(nameof(RestoreSetIncomplete));
+
     /// <summary>Restoring «{0}» to {1}. Sets used: {2}.</summary>
     public static string RestoreStarted => Get(nameof(RestoreStarted));
 

@@ -96,6 +96,15 @@ public static partial class SetCatalog
     /// <summary>Suffix of a set folder or an archive file that is still being written.</summary>
     public const string PartialSuffix = ".partial";
 
+    /// <summary>Known omissions in the selected set. A clear flag does not verify its data or its chain.
+    /// Older headers may lack a status. An early 7z manifest can name a text dump before its outcome is known.</summary>
+    public static bool IsIncomplete(SetManifestHeader header)
+    {
+        ArgumentNullException.ThrowIfNull(header);
+        return header.Status is RunStatuses.Error or RunStatuses.Aborted || header.Databases.Any(d =>
+            d.Ok == false || string.IsNullOrEmpty(d.File) || (DbEngines.IsBinary(d.Engine) && !d.HasBinaryContent));
+    }
+
     private const int HeaderCacheLimit = 20_000;
 
     // Headers of archives read before, by path, size, time and password: reading them again means opening (and for

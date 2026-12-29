@@ -914,6 +914,12 @@
   <data name="RestoreFullMissing" xml:space="preserve">
     <value>В назначении нет полной копии «{0}», на которой построен этот набор.</value>
   </data>
+  <data name="RestoreSetIncompleteLabel" xml:space="preserve">
+    <value>Неполная копия</value>
+  </data>
+  <data name="RestoreSetIncomplete" xml:space="preserve">
+    <value>Копия неполная. Часть файлов или баз данных может отсутствовать.</value>
+  </data>
   <data name="RestoreStarted" xml:space="preserve">
     <value>Восстановление «{0}» в {1}. Используются наборы: {2}.</value>
   </data>

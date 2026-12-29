@@ -914,6 +914,12 @@
   <data name="RestoreFullMissing" xml:space="preserve">
     <value>The full copy «{0}» this set builds on is not in the destination.</value>
   </data>
+  <data name="RestoreSetIncompleteLabel" xml:space="preserve">
+    <value>Incomplete backup</value>
+  </data>
+  <data name="RestoreSetIncomplete" xml:space="preserve">
+    <value>This backup is incomplete. Some files or databases may be missing.</value>
+  </data>
   <data name="RestoreStarted" xml:space="preserve">
     <value>Restoring «{0}» to {1}. Sets used: {2}.</value>
   </data>

@@ -305,6 +305,8 @@ StoredVerifyDone	Stored copies verified: {0} sets, damaged: {1}.	Хранящи�
 
 # Restore (section 6.11)
 RestoreFullMissing	The full copy «{0}» this set builds on is not in the destination.	В назначении нет полной копии «{0}», на которой построен этот набор.
+RestoreSetIncompleteLabel	Incomplete backup	Неполная копия
+RestoreSetIncomplete	This backup is incomplete. Some files or databases may be missing.	Копия неполная. Часть файлов или баз данных может отсутствовать.
 RestoreStarted	Restoring «{0}» to {1}. Sets used: {2}.	Восстановление «{0}» в {1}. Используются наборы: {2}.
 RestoreToOriginal	the original places	исходные места
 RestoreNotInChain	{0} is in no set of the chain and was not restored.	{0} нет ни в одном наборе цепочки, файл не восстановлен.

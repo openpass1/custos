@@ -68,7 +68,10 @@ public sealed class RestoreResult
 
     public long FilesFailed { get; set; }
 
-    /// <summary>Database dumps restored incomplete or missing from the set.</summary>
+    /// <summary>The source set reports missing data or a dump was found incomplete during recovery.</summary>
+    public bool SourceIncomplete { get; set; }
+
+    /// <summary>Problems encountered during restore, including missing or incomplete source data.</summary>
     public long Warnings { get; set; }
 
     public long Bytes { get; set; }

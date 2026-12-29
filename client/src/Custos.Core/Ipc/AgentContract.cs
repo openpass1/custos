@@ -928,6 +928,9 @@ public sealed class RestoreSetInfo
 
     public required SetManifestHeader Header { get; set; }
 
+    /// <summary>The selected set already reports missing data. Derive this even for an older service.</summary>
+    public bool IsIncomplete => SetCatalog.IsIncomplete(Header);
+
     /// <summary><c>folder</c>, <c>zip</c> or <c>7z</c>.</summary>
     public string Storage { get; set; } = "folder";
 
