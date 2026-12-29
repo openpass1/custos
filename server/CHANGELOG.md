@@ -17,6 +17,9 @@ How to write it:
 ### Improved
 - Linux tasks that require local recovery now show the commands or snapshot instructions for that backup.
 - See interrupted application backups and compare the latest attempt with the last verified copy at each destination.
+- Email notifications use PHPMailer 7.5.2 with security fixes.
+- Task charts use Chart.js 4.6.4.
+- The Windows installer includes the PHP 8.5.14 security update.
 
 ## 2.0.0
 
