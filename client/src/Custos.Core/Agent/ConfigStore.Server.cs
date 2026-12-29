@@ -238,10 +238,11 @@ public sealed partial class ConfigStore
 
     /// <summary>
     /// <c>task.upsert</c> (A.4): creates or replaces a task with the accounts that came with it. The last edit wins: a
-    /// task changed here meanwhile is replaced all the same, and its version is returned as overwritten.
+    /// task changed here meanwhile is returned as overwritten. Template deployments require an exact revision instead.
     /// </summary>
     /// <exception cref="ConfigException">The task or an account is not valid.</exception>
-    public ServerTaskChange UpsertFromServer(JsonElement taskJson, int baseRevision, IReadOnlyList<ServerCredential> credentials, DateTimeOffset now)
+    public ServerTaskChange UpsertFromServer(JsonElement taskJson, int baseRevision, IReadOnlyList<ServerCredential> credentials,
+        DateTimeOffset now, bool requireBaseRevision = false)
     {
         ArgumentNullException.ThrowIfNull(credentials);
         TaskDefinition task;
@@ -265,6 +266,12 @@ public sealed partial class ConfigStore
         {
             Normalize(task);
             var existing = Find(task.Id);
+            // The heartbeat used to deliver a template can race a local save. Check the same task
+            // under the writer lock, before storing credentials or changing the configuration.
+            if (requireBaseRevision && (existing is null ? baseRevision != 0 : baseRevision <= 0 || existing.Revision != baseRevision))
+            {
+                throw new ConfigException("task_revision_conflict") { IsConflict = true };
+            }
             if (_tasks.Tasks.Any(t => t.Application?.CredentialId is { } credentialId && UsesCredential(task, credentialId))
                 || !KeepsSnapshotAccounts(task, existing))
             {
