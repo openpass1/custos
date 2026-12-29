@@ -2203,6 +2203,18 @@ final class WebTest extends TestCase
             return $matches[0];
         };
         $paths = [$url, "/agents/$agent", '/tasks'];
+        // A 2.0.0 agent may report a check without an attempt or a complete verified copy.
+        $legacy = ['task_id' => $task, 'task_revision' => 1, 'plan_id' => $plan, 'remote' => false, 'readiness' => 'ready',
+            'destinations' => [['destination_id' => $destinations[0], 'state' => 'incomplete', 'checked_at' => '2026-10-10T08:30:00Z'],
+                $unknown[1]]];
+        $this->assertSame(200, $client->call('POST', 'agent/heartbeat', ['agent_version' => '2.0.0'] + $info + [
+            'config_revision' => 1, 'state' => 'idle', 'application_checks' => [$legacy]])->status);
+        $page = $read($url);
+        $this->assertStringContainsString('10.10.2026 08:30', $page);
+        foreach (['Последняя попытка копирования', 'Копирование прервано', 'Копия этой попытки', 'Копия другого запуска'] as $label) {
+            $this->assertStringNotContainsString($label, $page);
+        }
+
         $this->assertSame(200, $beat($attempt, $unknown)->status);
         foreach ($paths as $path) {
             $page = $read($path);
@@ -2242,6 +2254,36 @@ final class WebTest extends TestCase
         $this->assertStringNotContainsString($reportLink, $page);
         $this->assertStringNotContainsString('в норме', $page);
         $this->assertStringNotContainsString('Копирование прервано', $page);
+        // Neither the ID nor the timestamp alone establishes which copy was verified.
+        $partial = array_map(fn($id) => $verified($id, $run), $destinations);
+        unset($partial[0]['verified_at'], $partial[1]['verified_run_id']);
+        $this->assertSame(200, $beat($attempt, $partial)->status);
+        $page = $read($url);
+        $this->assertSame(2, substr_count($page, 'Нет данных о проверенной копии'));
+        $this->assertStringNotContainsString('Копия этой попытки', $page);
+        $this->assertStringNotContainsString('Копия другого запуска', $page);
+
+        // Each destination has its own older verified copy. Only the first has a report on this server.
+        $copies = [
+            ['destination_id' => $destinations[0], 'state' => 'incomplete', 'run_id' => $run, 'checked_at' => '2026-10-12T10:31:00Z',
+                'verified_run_id' => $previous, 'verified_at' => '2026-10-11T09:05:00Z'],
+            ['destination_id' => $destinations[1], 'state' => 'incomplete', 'run_id' => $run, 'checked_at' => '2026-10-12T10:32:00Z',
+                'verified_run_id' => Crypto::uuid4(), 'verified_at' => '2026-10-10T08:14:00Z'],
+        ];
+        $this->assertSame(200, $beat($attempt, $copies)->status);
+        $this->checkInterruptedCopies($url, $run, $copies);
+        // Both accounts are site administrators. The second is not the workspace owner and has no delegated access.
+        $credentials = ['login' => 'copy-reader', 'password' => self::PASSWORD];
+        $this->assertSame(303, $this->post('/users', $credentials)[0]);
+        $jar = self::$cookies;
+        self::$cookies = TestEnv::dir() . '/cookies-copy-reader.txt';
+        try {
+            $this->assertSame(303, $this->post('/login', $credentials)[0]);
+            $this->checkInterruptedCopies($url, $run, $copies);
+        } finally {
+            self::$cookies = $jar;
+        }
+
         foreach ([[$previous, $previous], [$run, $previous], [$run, $run]] as $i => [$first, $second]) {
             $this->assertSame(200, $beat($attempt, [$verified($destinations[0], $first), $verified($destinations[1], $second)])->status);
             [, $page] = $this->http('GET', $url);
@@ -2266,6 +2308,33 @@ final class WebTest extends TestCase
         [, $page] = $this->http('GET', $url);
         $this->assertStringNotContainsString('Копирование прервано', $page);
         $this->assertStringContainsString("ID запуска <code>$retry</code>", $page);
+    }
+
+    private function checkInterruptedCopies(string $url, string $run, array $copies): void
+    {
+        [$status, $page] = $this->http('GET', $url);
+        $this->assertSame(200, $status);
+        foreach (["$url/run", "$url/analyze", 'PRIVATE_MARKER'] as $field) {
+            $this->assertStringNotContainsString($field, $page);
+        }
+        $document = new \DOMDocument();
+        @$document->loadHTML('<?xml encoding="UTF-8">' . $page);
+        $xpath = new \DOMXPath($document);
+        $section = '//*[@id="application"]';
+        $this->assertStringContainsString('прервано 12.10.2026 10:30', $xpath->evaluate("normalize-space($section)"));
+        $this->assertSame($run, $xpath->evaluate("string($section/div/code)"));
+        $this->assertSame(0, $xpath->query("$section//a[@href='/runs/$run']")->length);
+        foreach ($copies as $i => $copy) {
+            $row = "$section//tbody/tr[td[1]//code='{$copy['destination_id']}']";
+            $this->assertSame(1, $xpath->query($row)->length);
+            $this->assertSame($run, $xpath->evaluate("string($row/td[2]//code)"));
+            $this->assertStringContainsString(gmdate('d.m.Y H:i', strtotime($copy['checked_at'])), $xpath->evaluate("normalize-space($row/td[2])"));
+            $verified = "$row/td[3]";
+            $this->assertSame('Копия другого запуска', $xpath->evaluate("normalize-space($verified//strong)"));
+            $this->assertSame($copy['verified_run_id'], $xpath->evaluate("string($verified//code)"));
+            $this->assertStringContainsString(gmdate('d.m.Y H:i', strtotime($copy['verified_at'])), $xpath->evaluate("normalize-space($verified)"));
+            $this->assertSame($i === 0 ? "/runs/{$copy['verified_run_id']}" : '', $xpath->evaluate("string($verified//a/@href)"));
+        }
     }
 
     #[Depends('testLogin')]
