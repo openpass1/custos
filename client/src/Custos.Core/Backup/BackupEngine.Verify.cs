@@ -15,8 +15,11 @@ namespace Custos.Core.Backup;
 /// </summary>
 public sealed partial class BackupEngine
 {
-    private static bool VerifyDue(RunContext run) =>
-        run.Task.Verify.EveryRuns > 0 && run.State.RunsSinceVerify + 1 >= run.Task.Verify.EveryRuns;
+    internal static bool VerifyDue(TaskDefinition task, TaskBackupState state) =>
+        task.Verify.EveryRuns > 0 && state.RunsSinceVerify + 1 >= task.Verify.EveryRuns;
+
+    // An hour of slack: a daily run at the same time must not miss its turn by a few seconds.
+    internal static TimeSpan StoredCheckInterval(int days) => TimeSpan.FromDays(days) - TimeSpan.FromHours(1);
 
     /// <summary>Reads back every file of this run in a plain set and compares it with what was copied.</summary>
     /// <exception cref="BackupException">A file differs or cannot be read.</exception>
@@ -125,8 +128,7 @@ public sealed partial class BackupEngine
         }
 
         var now = run.Request.StartedAt;
-        // An hour of slack: a daily run at the same time must not miss its turn by a few seconds.
-        if (run.State.StoredCheckedAt is { } last && now - last < TimeSpan.FromDays(days) - TimeSpan.FromHours(1))
+        if (run.State.StoredCheckedAt is { } last && now - last < StoredCheckInterval(days))
         {
             return;
         }

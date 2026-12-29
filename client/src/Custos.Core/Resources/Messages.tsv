@@ -880,3 +880,22 @@ WorkspaceDbPermission	The approved database plan or the machine permission is no
 WorkspaceDbSource	Could not confirm the selected databases. Check the instance, its local access and the export tools.	Не удалось подтвердить выбранные базы. Проверьте экземпляр, локальный доступ и программы выгрузки.
 WorkspaceDbStorage	Could not confirm the storage folder or volume. Check the mount and the allowed destinations.	Не удалось подтвердить папку или том. Проверьте подключение диска и разрешённые назначения.
 WorkspaceDbFailed	Could not verify the entire backup. Check the database and destination results, then the agent log.	Не удалось проверить всю копию. Сверьте результаты по базам и назначениям, затем журнал агента.
+
+# Local task preview based on committed backup history.
+ForecastType	Expected backup type for a run now — {0}.	Если запустить сейчас, ожидается {0} копия.
+ForecastMirror	This task updates a mirror without creating a chain of backups.	Задание обновляет зеркало без создания цепочки копий.
+ForecastAlwaysFull	This task creates a full backup on every run.	При каждом запуске задание создаёт полную копию.
+ForecastUnsupported	The backup type is unknown. A forecast is unavailable.	Тип копии неизвестен. Прогноз недоступен.
+ForecastHistory	Last full backup at {0}. Successful backups since then — {1}.	Последняя полная копия от {0}. С тех пор добавлено копий — {1}.
+ForecastNoPredecessor	The last write is unconfirmed. A full backup will start a new chain.	Предыдущая запись не подтверждена. Полная копия начнёт новую цепочку.
+ForecastIncremental	Restoring requires the full backup and each subsequent incremental backup in this chain.	Для восстановления нужны полная копия и все последующие инкрементальные копии этой цепочки.
+ForecastDifferential	Restoring requires the full backup and the selected differential backup.	Для восстановления нужны полная копия и выбранная дифференциальная копия.
+ForecastCheckChain	At run time, missing or incompatible sets in any destination can require a full backup.	При запуске может понадобиться полная копия, если хотя бы в одном назначении наборы отсутствуют или несовместимы.
+ForecastFullRules	Full backup schedule — {0}.	Правила создания полной копии — {0}.
+ForecastVerifyNext	The service will verify the next new backup.	Служба проверит следующую новую копию.
+ForecastVerifyNumber	Verification is due on backup number {0}, counting the next new backup as number one.	Проверка запланирована на {0}-ю новую копию, считая с ближайшей.
+ForecastVerifyOff	Automatic verification of new backups is off.	Автоматическая проверка новых копий выключена.
+ForecastStoredNext	Stored backups are due for verification on the next successful run.	Хранящиеся копии будут проверены при ближайшем успешном запуске.
+ForecastStoredFrom	Stored backups are due for verification on the first successful run starting on or after {0}.	Хранящиеся копии будут проверены при первом успешном запуске начиная с {0}.
+ForecastStoredOff	Scheduled verification of stored backups is off.	Плановая проверка хранящихся копий выключена.
+ForecastStoredOutOfRange	The verification interval for stored backups exceeds the calendar range.	Интервал проверки хранящихся копий выходит за пределы календаря.

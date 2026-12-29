@@ -2575,4 +2575,55 @@ static partial class Messages
 
     /// <summary>Could not verify the entire backup. Check the database and destination results, then the agent log.</summary>
     public static string WorkspaceDbFailed => Get(nameof(WorkspaceDbFailed));
+
+    /// <summary>Expected backup type for a run now — {0}.</summary>
+    public static string ForecastType => Get(nameof(ForecastType));
+
+    /// <summary>This task updates a mirror without creating a chain of backups.</summary>
+    public static string ForecastMirror => Get(nameof(ForecastMirror));
+
+    /// <summary>This task creates a full backup on every run.</summary>
+    public static string ForecastAlwaysFull => Get(nameof(ForecastAlwaysFull));
+
+    /// <summary>The backup type is unknown. A forecast is unavailable.</summary>
+    public static string ForecastUnsupported => Get(nameof(ForecastUnsupported));
+
+    /// <summary>Last full backup at {0}. Successful backups since then — {1}.</summary>
+    public static string ForecastHistory => Get(nameof(ForecastHistory));
+
+    /// <summary>The last write is unconfirmed. A full backup will start a new chain.</summary>
+    public static string ForecastNoPredecessor => Get(nameof(ForecastNoPredecessor));
+
+    /// <summary>Restoring requires the full backup and each subsequent incremental backup in this chain.</summary>
+    public static string ForecastIncremental => Get(nameof(ForecastIncremental));
+
+    /// <summary>Restoring requires the full backup and the selected differential backup.</summary>
+    public static string ForecastDifferential => Get(nameof(ForecastDifferential));
+
+    /// <summary>At run time, missing or incompatible sets in any destination can require a full backup.</summary>
+    public static string ForecastCheckChain => Get(nameof(ForecastCheckChain));
+
+    /// <summary>Full backup schedule — {0}.</summary>
+    public static string ForecastFullRules => Get(nameof(ForecastFullRules));
+
+    /// <summary>The service will verify the next new backup.</summary>
+    public static string ForecastVerifyNext => Get(nameof(ForecastVerifyNext));
+
+    /// <summary>Verification is due on backup number {0}, counting the next new backup as number one.</summary>
+    public static string ForecastVerifyNumber => Get(nameof(ForecastVerifyNumber));
+
+    /// <summary>Automatic verification of new backups is off.</summary>
+    public static string ForecastVerifyOff => Get(nameof(ForecastVerifyOff));
+
+    /// <summary>Stored backups are due for verification on the next successful run.</summary>
+    public static string ForecastStoredNext => Get(nameof(ForecastStoredNext));
+
+    /// <summary>Stored backups are due for verification on the first successful run starting on or after {0}.</summary>
+    public static string ForecastStoredFrom => Get(nameof(ForecastStoredFrom));
+
+    /// <summary>Scheduled verification of stored backups is off.</summary>
+    public static string ForecastStoredOff => Get(nameof(ForecastStoredOff));
+
+    /// <summary>The verification interval for stored backups exceeds the calendar range.</summary>
+    public static string ForecastStoredOutOfRange => Get(nameof(ForecastStoredOutOfRange));
 }

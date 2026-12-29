@@ -231,7 +231,7 @@ public sealed partial class BackupEngine
         PrepareMixedSources(run);
         Phase(BackupPhases.Copy);
         run.VerifyNew = run.Request.Snapshot is not null || run.Request.WorkspaceDatabaseGuard is not null
-            || task.Application is not null || VerifyDue(run);
+            || task.Application is not null || VerifyDue(task, run.State);
         _diagnostics?.Write($"Copy: format={task.Archive.Format}, verify_new={run.VerifyNew}, snapshot_requested={task.Vss.Enabled}");
         if (IsArchive(task))
         {
@@ -526,30 +526,8 @@ public sealed partial class BackupEngine
             return;
         }
 
-        var local = TimeZoneInfo.ConvertTime(run.Request.StartedAt, run.Request.TimeZone).DateTime;
-        bool fullToday = run.State.FullAt is { } fullAt && TimeZoneInfo.ConvertTime(fullAt, run.Request.TimeZone).Date == local.Date;
-        string? reason = null;
-        if (run.State.FullRunId is null)
-        {
-            reason = Messages.FullBecauseFirst;
-        }
-        else if (task.ForceFull.EveryRuns > 0 && run.State.RunsSinceFull + 1 >= task.ForceFull.EveryRuns)
-        {
-            reason = Messages.Format(Messages.FullBecauseEveryRuns, task.ForceFull.EveryRuns);
-        }
-        else if (task.ForceFull.Weekday is { } weekday && Scheduling.ScheduleCalculator.IsoWeekday(local) == weekday && !fullToday)
-        {
-            reason = Messages.FullBecauseWeekday;
-        }
-        else if (task.ForceFull.MonthDay is { } monthDay && !fullToday && Scheduling.ScheduleCalculator.IsMonthDay(monthDay, local))
-        {
-            reason = Messages.FullBecauseMonthDay;
-        }
-        else if (GfsWantsFull(run, local))
-        {
-            reason = Messages.FullBecauseGfsWeek;
-        }
-        else
+        string? reason = FullReasonFromHistory(task, run.State, run.Request.StartedAt, run.Request.TimeZone);
+        if (reason is null)
         {
             foreach (var target in run.ActiveTargets)
             {
@@ -599,17 +577,37 @@ public sealed partial class BackupEngine
         }
     }
 
-    /// <summary>
-    /// Grandfather-father-son keeps only full sets for weeks and months (section 6.6), so in this mode the first run of
-    /// every week (ISO, local time) is full: the last full backup was made in an earlier week.
-    /// </summary>
-    private static bool GfsWantsFull(RunContext run, DateTime local)
+    internal static bool KeepsSeparateSets(TaskDefinition task) => SeparateSets(task) || IsArchive(task);
+
+    /// <summary>Rules for incremental and differential tasks that can be evaluated before opening any destination.</summary>
+    internal static string? FullReasonFromHistory(TaskDefinition task, TaskBackupState state, DateTimeOffset now, TimeZoneInfo zone)
     {
-        var task = run.Task;
-        return task.Retention.Mode == RetentionModes.Gfs
-            && (SeparateSets(task) || IsArchive(task))
-            && run.State.FullAt is { } fullAt
-            && SetCatalog.IsoWeek(TimeZoneInfo.ConvertTime(fullAt, run.Request.TimeZone).DateTime) != SetCatalog.IsoWeek(local);
+        if (state.FullRunId is null)
+        {
+            return Messages.FullBecauseFirst;
+        }
+        if (task.ForceFull.EveryRuns > 0 && state.RunsSinceFull + 1 >= task.ForceFull.EveryRuns)
+        {
+            return Messages.Format(Messages.FullBecauseEveryRuns, task.ForceFull.EveryRuns);
+        }
+
+        var local = TimeZoneInfo.ConvertTime(now, zone).DateTime;
+        DateTime? full = state.FullAt is { } fullAt ? TimeZoneInfo.ConvertTime(fullAt, zone).DateTime : null;
+        if (full?.Date != local.Date)
+        {
+            if (task.ForceFull.Weekday is { } weekday && Scheduling.ScheduleCalculator.IsoWeekday(local) == weekday)
+            {
+                return Messages.FullBecauseWeekday;
+            }
+            if (task.ForceFull.MonthDay is { } monthDay && Scheduling.ScheduleCalculator.IsMonthDay(monthDay, local))
+            {
+                return Messages.FullBecauseMonthDay;
+            }
+        }
+        // GFS keeps full sets for weeks and months, so the first backup of each local ISO week is full.
+        return task.Retention.Mode == RetentionModes.Gfs && KeepsSeparateSets(task)
+            && full is { } previous && SetCatalog.IsoWeek(previous) != SetCatalog.IsoWeek(local)
+            ? Messages.FullBecauseGfsWeek : null;
     }
 
     private void CreateSnapshots(RunContext run)

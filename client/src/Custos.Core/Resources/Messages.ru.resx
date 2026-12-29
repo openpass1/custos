@@ -2596,4 +2596,55 @@
   <data name="WorkspaceDbFailed" xml:space="preserve">
     <value>Не удалось проверить всю копию. Сверьте результаты по базам и назначениям, затем журнал агента.</value>
   </data>
+  <data name="ForecastType" xml:space="preserve">
+    <value>Если запустить сейчас, ожидается {0} копия.</value>
+  </data>
+  <data name="ForecastMirror" xml:space="preserve">
+    <value>Задание обновляет зеркало без создания цепочки копий.</value>
+  </data>
+  <data name="ForecastAlwaysFull" xml:space="preserve">
+    <value>При каждом запуске задание создаёт полную копию.</value>
+  </data>
+  <data name="ForecastUnsupported" xml:space="preserve">
+    <value>Тип копии неизвестен. Прогноз недоступен.</value>
+  </data>
+  <data name="ForecastHistory" xml:space="preserve">
+    <value>Последняя полная копия от {0}. С тех пор добавлено копий — {1}.</value>
+  </data>
+  <data name="ForecastNoPredecessor" xml:space="preserve">
+    <value>Предыдущая запись не подтверждена. Полная копия начнёт новую цепочку.</value>
+  </data>
+  <data name="ForecastIncremental" xml:space="preserve">
+    <value>Для восстановления нужны полная копия и все последующие инкрементальные копии этой цепочки.</value>
+  </data>
+  <data name="ForecastDifferential" xml:space="preserve">
+    <value>Для восстановления нужны полная копия и выбранная дифференциальная копия.</value>
+  </data>
+  <data name="ForecastCheckChain" xml:space="preserve">
+    <value>При запуске может понадобиться полная копия, если хотя бы в одном назначении наборы отсутствуют или несовместимы.</value>
+  </data>
+  <data name="ForecastFullRules" xml:space="preserve">
+    <value>Правила создания полной копии — {0}.</value>
+  </data>
+  <data name="ForecastVerifyNext" xml:space="preserve">
+    <value>Служба проверит следующую новую копию.</value>
+  </data>
+  <data name="ForecastVerifyNumber" xml:space="preserve">
+    <value>Проверка запланирована на {0}-ю новую копию, считая с ближайшей.</value>
+  </data>
+  <data name="ForecastVerifyOff" xml:space="preserve">
+    <value>Автоматическая проверка новых копий выключена.</value>
+  </data>
+  <data name="ForecastStoredNext" xml:space="preserve">
+    <value>Хранящиеся копии будут проверены при ближайшем успешном запуске.</value>
+  </data>
+  <data name="ForecastStoredFrom" xml:space="preserve">
+    <value>Хранящиеся копии будут проверены при первом успешном запуске начиная с {0}.</value>
+  </data>
+  <data name="ForecastStoredOff" xml:space="preserve">
+    <value>Плановая проверка хранящихся копий выключена.</value>
+  </data>
+  <data name="ForecastStoredOutOfRange" xml:space="preserve">
+    <value>Интервал проверки хранящихся копий выходит за пределы календаря.</value>
+  </data>
 </root>

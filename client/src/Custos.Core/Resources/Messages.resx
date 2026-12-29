@@ -2596,4 +2596,55 @@ is missing on the new server gets the number of the old one. To see what a tar h
   <data name="WorkspaceDbFailed" xml:space="preserve">
     <value>Could not verify the entire backup. Check the database and destination results, then the agent log.</value>
   </data>
+  <data name="ForecastType" xml:space="preserve">
+    <value>Expected backup type for a run now — {0}.</value>
+  </data>
+  <data name="ForecastMirror" xml:space="preserve">
+    <value>This task updates a mirror without creating a chain of backups.</value>
+  </data>
+  <data name="ForecastAlwaysFull" xml:space="preserve">
+    <value>This task creates a full backup on every run.</value>
+  </data>
+  <data name="ForecastUnsupported" xml:space="preserve">
+    <value>The backup type is unknown. A forecast is unavailable.</value>
+  </data>
+  <data name="ForecastHistory" xml:space="preserve">
+    <value>Last full backup at {0}. Successful backups since then — {1}.</value>
+  </data>
+  <data name="ForecastNoPredecessor" xml:space="preserve">
+    <value>The last write is unconfirmed. A full backup will start a new chain.</value>
+  </data>
+  <data name="ForecastIncremental" xml:space="preserve">
+    <value>Restoring requires the full backup and each subsequent incremental backup in this chain.</value>
+  </data>
+  <data name="ForecastDifferential" xml:space="preserve">
+    <value>Restoring requires the full backup and the selected differential backup.</value>
+  </data>
+  <data name="ForecastCheckChain" xml:space="preserve">
+    <value>At run time, missing or incompatible sets in any destination can require a full backup.</value>
+  </data>
+  <data name="ForecastFullRules" xml:space="preserve">
+    <value>Full backup schedule — {0}.</value>
+  </data>
+  <data name="ForecastVerifyNext" xml:space="preserve">
+    <value>The service will verify the next new backup.</value>
+  </data>
+  <data name="ForecastVerifyNumber" xml:space="preserve">
+    <value>Verification is due on backup number {0}, counting the next new backup as number one.</value>
+  </data>
+  <data name="ForecastVerifyOff" xml:space="preserve">
+    <value>Automatic verification of new backups is off.</value>
+  </data>
+  <data name="ForecastStoredNext" xml:space="preserve">
+    <value>Stored backups are due for verification on the next successful run.</value>
+  </data>
+  <data name="ForecastStoredFrom" xml:space="preserve">
+    <value>Stored backups are due for verification on the first successful run starting on or after {0}.</value>
+  </data>
+  <data name="ForecastStoredOff" xml:space="preserve">
+    <value>Scheduled verification of stored backups is off.</value>
+  </data>
+  <data name="ForecastStoredOutOfRange" xml:space="preserve">
+    <value>The verification interval for stored backups exceeds the calendar range.</value>
+  </data>
 </root>
