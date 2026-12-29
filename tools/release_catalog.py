@@ -9,6 +9,7 @@ import re
 import sys
 import tempfile
 from collections import defaultdict
+from datetime import datetime
 from functools import lru_cache
 from pathlib import Path
 from urllib.error import HTTPError
@@ -22,7 +23,7 @@ RELEASES_API = "https://api.github.com/repos/openpass1/custos/releases"
 ROOT = Path(__file__).resolve().parents[1]
 CATALOG = ROOT / "docs/download-catalog.json"
 READMES = {"en": ROOT / "README.md", "ru": ROOT / "README.ru.md"}
-RELEASE_TAG = re.compile(r"(client-legacy|client|server)-v(\d+\.\d+\.\d+)\Z")
+RELEASE_TAG = re.compile(r"(client-legacy|client|server)-v(\d+\.\d+\.\d+)\Z", re.ASCII)
 
 
 def labels(en, ru=None):
@@ -85,7 +86,20 @@ def get(url):
         return response.read()
 
 
-def stable_releases(known_tags=()):
+def refresh_tag(releases, tag):
+    try:
+        release = json.loads(get(f"{RELEASES_API}/tags/{tag}"))
+    except HTTPError as error:
+        if error.code != 404:
+            raise
+        releases.pop(tag, None)
+        return
+    if not isinstance(release, dict) or release.get('tag_name') != tag:
+        raise ValueError(f"GitHub did not return the release for {tag}")
+    releases[tag] = release
+
+
+def release_streams(known_tags=()):
     releases = {}
     page = 1
     while True:
@@ -100,27 +114,41 @@ def stable_releases(known_tags=()):
 
     # The release list can lag behind publication or withdrawal. Recheck the
     # published event's tag and the tags visitors already see before selecting.
-    for tag in sorted(set(known_tags)):
-        if not RELEASE_TAG.fullmatch(tag):
-            continue
-        try:
-            release = json.loads(get(f"{RELEASES_API}/tags/{tag}"))
-        except HTTPError as error:
-            if error.code != 404:
-                raise
-            releases.pop(tag, None)
-            continue
-        if not isinstance(release, dict) or release.get('tag_name') != tag:
-            raise ValueError(f"GitHub did not return the release for {tag}")
-        releases[tag] = release
+    checked = {tag for tag in known_tags if RELEASE_TAG.fullmatch(tag)}
+    for tag in sorted(checked):
+        refresh_tag(releases, tag)
 
+    # A withdrawn tag disappears from the saved catalog before the list necessarily
+    # catches up. Confirm every selected preview, including one first seen on this run.
+    # Reclassify after a lookup: a promoted tag now belongs to the stable channel.
+    while True:
+        streams = classify(releases)
+        stable, previews = streams['client'], streams['client-preview']
+        if not previews or not stable or previews[0][0] <= stable[0][0]:
+            return streams, None
+        candidate = previews[0]
+        tag = candidate[2]['tag_name']
+        if tag in checked:
+            return streams, candidate
+        refresh_tag(releases, tag)
+        checked.add(tag)
+
+
+def classify(releases):
     streams = defaultdict(list)
     for tag, release in releases.items():
         match = RELEASE_TAG.fullmatch(tag)
-        if match and not release['draft'] and not release['prerelease']:
-            stream, version = match.groups()
-            assets = {asset['name']: asset for asset in release['assets'] if asset['state'] == 'uploaded'}
-            streams[stream].append((tuple(map(int, version.split('.'))), version, release, assets))
+        if not match or release.get('draft') is not False:
+            continue
+        stream, version = match.groups()
+        if release.get('prerelease') is True:
+            if stream != 'client' or not version.startswith('2.') or not release.get('published_at'):
+                continue
+            stream = 'client-preview'
+        elif release.get('prerelease') is not False:
+            continue
+        assets = {asset['name']: asset for asset in release['assets'] if asset['state'] == 'uploaded'}
+        streams[stream].append((tuple(map(int, version.split('.'))), version, release, assets))
     for releases in streams.values():
         releases.sort(key=lambda item: item[0], reverse=True)
     return streams
@@ -141,7 +169,7 @@ def checksum_manifest(url, digest):
     return hashes
 
 
-def resolve(releases, file_spec):
+def resolve(releases, file_spec, *, preview=False):
     file_id, label, pattern = file_spec
     for version_key, version, release, assets in releases:
         name = pattern.format(v=version)
@@ -149,10 +177,22 @@ def resolve(releases, file_spec):
             continue
         asset = assets[name]
         sums = assets.get('SHA256SUMS.txt')
+        if preview and (not sums or type(asset.get('size')) is not int or asset['size'] <= 0):
+            return None
         if not sums:
             raise ValueError(f"Missing SHA256SUMS.txt for {release['tag_name']}")
         sums_url = sums['browser_download_url']
+        if preview:
+            # Several packages have unversioned names. Bind both the installer and the
+            # checksum document to this tag before requesting the document.
+            tag = release['tag_name']
+            base = f'{REPO}/releases/download/{tag}/'
+            if (sums_url != base + 'SHA256SUMS.txt' or asset['browser_download_url'] != base + name
+                    or release['html_url'] != f'{REPO}/releases/tag/{tag}'):
+                raise ValueError(f"Unexpected preview links for {tag}")
         sha256 = checksum_manifest(sums_url, sums.get('digest')).get(name)
+        if preview and not sha256:
+            return None
         if not sha256 or (asset.get('digest') and asset['digest'] != 'sha256:' + sha256):
             raise ValueError(f"Missing or inconsistent checksum for {name} in {release['tag_name']}")
         details = {
@@ -164,18 +204,24 @@ def resolve(releases, file_spec):
             'checksumsUrl': sums_url, 'publishedAt': release['published_at'],
         }
         return version_key, metadata, details
+    if preview:
+        return None
     raise ValueError(f"No stable release contains {pattern}")
 
 
-def make_catalog(known_tags=()):
-    streams = stable_releases(known_tags)
+def catalog_groups(streams, *, preview=False):
     groups = {key: {'id': key, 'label': label, 'variants': []} for key, label in GROUPS.items()}
     for group, variant, stream, label, guide_paths, file_specs in VARIANTS:
+        if preview and stream != 'client':
+            continue
         # If just one architecture has a newer release, preserve each file's own
         # version and checksum link by displaying separate versioned rows.
         rows = {}
         for file_spec in file_specs:
-            version_key, metadata, details = resolve(streams[stream], file_spec)
+            resolved = resolve(streams[stream], file_spec, preview=preview)
+            if resolved is None:
+                continue
+            version_key, metadata, details = resolved
             if version_key not in rows:
                 # The product name changes in 2.0. Keep the actual 1.x labels, permanent IDs and filenames.
                 title = label
@@ -194,11 +240,34 @@ def make_catalog(known_tags=()):
             if index:
                 row['id'] = f"{variant}-{row['version']}"
             groups[group]['variants'].append(row)
-    return {'schemaVersion': 1, 'releasesUrl': REPO + '/releases', 'groups': list(groups.values())}
+    return [group for group in groups.values() if group['variants']]
+
+
+def make_catalog(known_tags=()):
+    # A release can be edited in place, even when the API supplies no manifest digest.
+    checksum_manifest.cache_clear()
+    streams, candidate = release_streams(known_tags)
+    catalog = {'schemaVersion': 1, 'releasesUrl': REPO + '/releases', 'groups': catalog_groups(streams)}
+    if candidate is None:
+        return catalog
+
+    # Unlike the stable catalog, a preview describes one published client build.
+    # Never backfill missing files from an older tag or resurrect one after promotion.
+    release = candidate[2]
+    published = release['published_at']
+    if not isinstance(published, str) or not published.endswith('Z') or 'T' not in published:
+        raise ValueError(f"Invalid publication time for {release['tag_name']}")
+    datetime.fromisoformat(published[:-1] + '+00:00')
+    groups = catalog_groups({'client': [candidate]}, preview=True)
+    if groups:
+        catalog['preview'] = {'tag': release['tag_name'], 'draft': False, 'prerelease': True, 'groups': groups}
+    return catalog
 
 
 def known_release_tags(catalog, event_file=None):
     tags = {row['tag'] for group in catalog['groups'] for row in group['variants']}
+    if preview := catalog.get('preview'):
+        tags.add(preview['tag'])
     if event_file is not None:
         release = json.loads(event_file.read_text(encoding='utf-8')).get('release')
         if release is not None:
