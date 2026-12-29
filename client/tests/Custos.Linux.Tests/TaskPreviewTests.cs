@@ -186,14 +186,17 @@ public sealed class TaskPreviewTests(ServiceFixture service)
     }
 
     [Theory]
-    [InlineData(ArchiveFormats.None)]
-    [InlineData(ArchiveFormats.Zip)]
-    [InlineData(ArchiveFormats.SevenZip)]
-    public async Task A_preview_rejects_two_flattened_files_with_the_same_stored_name(string format)
+    [InlineData(ArchiveFormats.None, false)]
+    [InlineData(ArchiveFormats.None, true)]
+    [InlineData(ArchiveFormats.Zip, false)]
+    [InlineData(ArchiveFormats.SevenZip, false)]
+    public async Task A_preview_rejects_two_flattened_files_with_the_same_stored_name(string format, bool noVolumeProfile)
     {
-        string first = TestPlace.NewFolder("scope-first");
-        string second = TestPlace.NewFolder("scope-second");
         string destination = TestPlace.NewFolder("scope-archive");
+        // A destination containing a source is rejected before a volume profile can be added.
+        // Conflicting source names must still be detected even when no destination was inspected.
+        string first = noVolumeProfile ? Directory.CreateDirectory(Path.Combine(destination, "first")).FullName : TestPlace.NewFolder("scope-first");
+        string second = TestPlace.NewFolder("scope-second");
         File.WriteAllText(Path.Combine(first, "report.txt"), "January");
         File.WriteAllText(Path.Combine(second, "report.txt"), "February");
         var task = ServiceTests.NewTask("Overlapping archive", [first, second], destination);
@@ -206,7 +209,16 @@ public sealed class TaskPreviewTests(ServiceFixture service)
         Assert.True(check.UnresolvedIssues > 0);
         Assert.Contains(Messages.Format(Messages.PathCheckClash, Path.Combine(first, "report.txt")),
             (await ReadAsync(task, check.Preview!)).Text, StringComparison.Ordinal);
-        Assert.Empty(Directory.GetFileSystemEntries(destination));
+        if (noVolumeProfile)
+        {
+            Assert.True(check.CheckFailed);
+            Assert.Equal(first, Assert.Single(Directory.GetFileSystemEntries(destination)));
+            Assert.Equal("January", File.ReadAllText(Path.Combine(first, "report.txt")));
+        }
+        else
+        {
+            Assert.Empty(Directory.GetFileSystemEntries(destination));
+        }
     }
 
     [Theory]
