@@ -34,7 +34,8 @@ internal sealed partial class CardModel
 
     private long PathIssues => (HandlesSourcePaths ? PathCheck?.UnresolvedIssues : PathCheck?.Issues) ?? 0;
 
-    private bool CheckIncomplete => PathCheck is { } check && (check.CheckFailed || (!HandlesSourcePaths && check.Incomplete));
+    // A partial local preview refers the administrator to the report even when paths are handled.
+    private bool CheckIncomplete => PathCheck is { } check && (check.CheckFailed || (check.Incomplete && (HasPreview || !HandlesSourcePaths)));
 
     public bool HasPathCheck => PathCheck is not null && (!HandlesSourcePaths || NeedsAttention);
 

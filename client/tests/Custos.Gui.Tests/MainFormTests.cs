@@ -286,6 +286,7 @@ public sealed class MainFormTests
         view.ShowResult(task, check, canEdit: true);
         Assert.False(view.Visible);
         task.Revision = 3;
+        check.Incomplete = false;
         check.Preview = new TaskPreviewSummary("test-id", 4, 2, 0, 0, SharedVolume: true);
         view.ShowResult(task, check, canEdit: true, isAdmin: false);
         Assert.False(view.Visible);
@@ -295,6 +296,9 @@ public sealed class MainFormTests
         Assert.True(Sta.ShowsPart(view, Strings.TaskPreviewShared));
         Assert.False(Sta.Shows(view, Strings.PathCheckJournal));
         Assert.Equal(new TaskPreviewRequest(task.Id, 3, "test-id"), view.Preview?.Request);
+        check.Incomplete = true;
+        view.ShowResult(task, check, canEdit: true, isAdmin: true);
+        Assert.True(Sta.Shows(view, Strings.PathCheckReport));
         using var details = new TaskPreviewForm(task.Name, "one\ntwo");
         var text = Assert.Single(Sta.Find<TextBox>(details));
         Assert.True(text.ReadOnly);

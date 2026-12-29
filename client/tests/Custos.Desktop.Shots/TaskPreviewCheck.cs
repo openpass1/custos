@@ -27,9 +27,13 @@ internal static class TaskPreviewCheck
             && preview.Summary.Contains(Strings.Format(Strings.TaskPreviewDatabases, "3"), StringComparison.Ordinal);
         check.Preview = check.Preview with { SharedVolume = true, MissingDatabases = 2 };
         check.Incomplete = true;
-        string warnings = Card(true).Preview!.Warning;
+        check.ReportPath = "path-check.txt";
+        var archive = Card(true);
+        string warnings = archive.Preview!.Warning;
+        bool report = archive is { HasPathCheck: true, NeedsAttention: true, HasPathReport: true };
         check.CheckFailed = true;
-        bool warning = warnings.Contains(Strings.TaskPreviewShared, StringComparison.Ordinal)
+        bool warning = report
+            && warnings.Contains(Strings.TaskPreviewShared, StringComparison.Ordinal)
             && warnings.Contains(Strings.Format(Strings.TaskPreviewMissing, "2"), StringComparison.Ordinal)
             && warnings.Contains(Strings.TaskPreviewIncomplete, StringComparison.Ordinal)
             && Card(false).Preview!.Warning.Contains(Strings.TaskPreviewFailed, StringComparison.Ordinal);
