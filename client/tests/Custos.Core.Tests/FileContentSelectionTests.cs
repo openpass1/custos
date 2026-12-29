@@ -75,7 +75,8 @@ public sealed class FileContentSelectionTests : IDisposable
     public void Migrating_v11_keeps_the_chain_and_copies_files_until_the_reference_has_a_digest(string type)
     {
         var task = NewTask(type);
-        Assert.Equal(RunStatuses.Success, Run(task, 0).Status);
+        var first = Run(task, 0);
+        Assert.Equal(RunStatuses.Success, first.Status);
         string? full = new AgentDatabase(Database).GetBackupState(task.Id).FullRunId;
         SqliteConnection.ClearAllPools();
         Sql(Database, "ALTER TABLE file_state DROP COLUMN sha256; ALTER TABLE task_state DROP COLUMN shared_write; PRAGMA user_version=11;");
@@ -89,6 +90,24 @@ public sealed class FileContentSelectionTests : IDisposable
         Assert.Equal(1, second.FilesProcessed);
         Assert.Equal(full, migrated.GetBackupState(task.Id).FullRunId);
         Assert.Equal(SetManifest.ToHex(SHA256.HashData("bravo"u8)), migrated.LoadFileState(task.Id, baseFull: false)[path].Sha256);
+        // Only the index was downgraded. Recover from the media with no access to the source file.
+        File.Move(path, _temp.Combine("offline.txt"));
+        foreach (string name in new[] { "Backup", "Backup2" })
+        {
+            var sets = SetCatalog.Scan(_temp.Combine(name), task.Id);
+            Assert.Equal(2, sets.Count);
+            foreach (var (run, content) in new[] { (first, "alpha"), (second, "bravo") })
+            {
+                var set = Assert.Single(sets, s => s.Header.SetName == run.SetName);
+                string destination = _temp.Combine("Recovered", name, content);
+                var restored = new RestoreEngine(_log).Run(
+                    new RestoreRequest { Sets = sets, Set = set, TargetFolder = destination },
+                    TestContext.Current.CancellationToken);
+                Assert.Equal(RunStatuses.Success, restored.Status);
+                Assert.Equal(content, File.ReadAllText(Path.Combine(destination, "Data", "a.txt")));
+            }
+        }
+        File.Move(_temp.Combine("offline.txt"), path);
         if (type == BackupTypes.Differential)
         {
             // The original full copy does not identify its file contents.
@@ -197,6 +216,46 @@ public sealed class FileContentSelectionTests : IDisposable
         var repaired = Run(task, 2);
         Assert.Equal(RunStatuses.Success, repaired.Status);
         Assert.Equal(1, repaired.FilesProcessed);
+        Assert.Equal("alpha", File.ReadAllText(_temp.Combine("Backup", "Data", "a.txt")));
+        Assert.Equal("alpha", File.ReadAllText(_temp.Combine("Backup2", "Data", "a.txt")));
+        Assert.Equal(0, Run(task, 3).FilesProcessed);
+    }
+
+    [Theory]
+    [InlineData(BackupTypes.Full)]
+    [InlineData(BackupTypes.Incremental)]
+    [InlineData(BackupTypes.Differential)]
+    [InlineData(BackupTypes.Mirror)]
+    public void One_completed_destination_does_not_commit_a_shared_write_on_behalf_of_the_other(string type)
+    {
+        var task = NewTask(type);
+        task.Layout.SeparateFolders = false;
+        Assert.Equal(RunStatuses.Success, Run(task, 0).Status);
+        string? committed = new AgentDatabase(Database).GetBackupState(task.Id).LastRunId;
+        _temp.WriteFile("Data/a.txt", "bravo", Start.UtcDateTime);
+        _platform.WrapStore = store => new GuardedStore(store)
+        {
+            Writing = path =>
+            {
+                if (Path.GetFileName(path) == SetManifest.FileName && store.Root == _temp.Combine("Backup2"))
+                {
+                    throw new IOException("Second manifest interrupted.");
+                }
+            },
+        };
+        var failed = Run(task, 1);
+        Assert.Equal(RunStatuses.Error, failed.Status);
+        Assert.Equal(RunStatuses.Success, failed.Destinations[0].Status);
+        Assert.Equal(RunStatuses.Error, failed.Destinations[1].Status);
+        var interrupted = new AgentDatabase(Database).GetBackupState(task.Id);
+        Assert.Equal(committed, interrupted.LastRunId);
+        Assert.True(interrupted.SharedWritePending);
+
+        _platform.WrapStore = null;
+        _temp.WriteFile("Data/a.txt", "alpha", Start.UtcDateTime);
+        var repaired = Run(task, 2);
+        Assert.Equal(RunStatuses.Success, repaired.Status);
+        Assert.False(new AgentDatabase(Database).GetBackupState(task.Id).SharedWritePending);
         Assert.Equal("alpha", File.ReadAllText(_temp.Combine("Backup", "Data", "a.txt")));
         Assert.Equal("alpha", File.ReadAllText(_temp.Combine("Backup2", "Data", "a.txt")));
         Assert.Equal(0, Run(task, 3).FilesProcessed);
