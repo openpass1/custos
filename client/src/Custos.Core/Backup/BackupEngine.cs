@@ -696,13 +696,19 @@ public sealed partial class BackupEngine
     /// before anything is kept: the next run reads the files again.</summary>
     private void CheckSnapshots(RunContext run)
     {
+        if (run.MixedSourceHashes is not null)
+        {
+            // A re-scan can take as long as a copy. Do not start it on a replacement volume
+            // and keep the last mount and snapshot checks after all source reads.
+            CheckSourceMounts(run);
+            CheckMixedSources(run);
+        }
         CheckSourceMounts(run);
         if (run.Snapshots.Verify() is { } broken)
         {
             run.Result.VssFailed = true;
             throw new BackupException(broken);
         }
-        CheckMixedSources(run);
     }
 
     private HashSet<string> ExcludedDestinations(RunContext run) =>
@@ -1133,7 +1139,7 @@ public sealed partial class BackupEngine
             Report(force: false);
             if (CopyFile(run, context, file, StoredPath(context, file), buffer, out bool written) is { } hash)
             {
-                run.Copied[file.OriginalPath] = hash;
+                RememberCopied(run, file, hash);
                 run.StoredBytes += file.Size;
                 if (written)
                 {
@@ -2137,6 +2143,8 @@ public sealed partial class BackupEngine
 
         // For staged mixed backups only. Never persisted as proof of application consistency.
         public Dictionary<string, string>? MixedSourceHashes { get; set; }
+
+        public bool MixedSourceChanged { get; set; }
 
         public int FailedFiles { get; set; }
 

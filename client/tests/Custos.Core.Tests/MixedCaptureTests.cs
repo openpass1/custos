@@ -25,6 +25,10 @@ public sealed class MixedCaptureTests
         var start = new DateTimeOffset(2026, 11, 1, 10, 0, 0, TimeSpan.Zero);
         string database = temp.Combine("index.db");
         temp.WriteFile("Data/a.txt", "alpha", start.UtcDateTime);
+        if (!OperatingSystem.IsWindows() && add)
+        {
+            File.CreateSymbolicLink(temp.Combine("Data/linked.txt"), "a.txt");
+        }
         Sql(database, "CREATE TABLE files(content TEXT); INSERT INTO files VALUES('alpha');");
         var task = new TaskDefinition
         {
@@ -67,6 +71,10 @@ public sealed class MixedCaptureTests
                 }, TestContext.Current.CancellationToken);
                 Assert.Equal(RunStatuses.Success, result.Status);
                 Assert.Equal(content, File.ReadAllText(Path.Combine(restored, "Data", "a.txt")));
+                if (!OperatingSystem.IsWindows() && add)
+                {
+                    Assert.Equal(content, File.ReadAllText(Path.Combine(restored, "Data", "linked.txt")));
+                }
                 Assert.Equal(content, Sql(Path.Combine(restored, "db", "sqlite", "index.sqlite"), "SELECT content FROM files"));
             }
         }
@@ -82,6 +90,39 @@ public sealed class MixedCaptureTests
             }, pause, TestContext.Current.CancellationToken);
             return (result, id);
         }
+    }
+
+    [Fact]
+    public void A_source_remounted_during_the_final_tree_check_cannot_publish_a_mixed_set()
+    {
+        using var temp = new TempFolder();
+        string database = temp.Combine("index.db");
+        Sql(database, "CREATE TABLE files(content TEXT);");
+        var now = DateTimeOffset.UtcNow;
+        temp.WriteFile("Data/a.txt", "alpha", now.UtcDateTime);
+        var task = new TaskDefinition
+        {
+            Name = "Docs", BackupType = BackupTypes.Full,
+            Sources = [new TaskSource { Path = temp.Combine("Data") }],
+            DbServers = [new TaskDatabaseServer { Engine = DbEngines.Sqlite, DatabasePath = database }],
+            Destinations = [new TaskDestination { Path = temp.Combine("One") }],
+            Vss = new VssOptions { Enabled = false },
+        };
+        bool dumped = false;
+        int readsAfterDump = 0;
+        var platform = new TestPlatform
+        {
+            SourceVolumes = path => [new SourceMount(path, "data", dumped && ++readsAfterDump > 1 ? "new" : "old")],
+        };
+        var writer = new AfterDump(() => dumped = true);
+        using var pause = new PauseGate();
+        var result = new BackupEngine(platform, new MemoryFileStateStore(), writer).Run(new BackupRequest
+        {
+            Task = task, Trigger = RunTriggers.Manual, StartedAt = now, TimeZone = TimeZoneInfo.Utc, RunId = TaskDefinition.NewId(),
+        }, pause, TestContext.Current.CancellationToken);
+        Assert.True(dumped);
+        Assert.Equal(RunStatuses.Error, result.Status);
+        Assert.Empty(SetCatalog.Scan(task.Destinations[0].Path, task.Id, new ArchiveAccess(platform.Archives, null)));
     }
 
     private static object? Sql(string path, string sql)

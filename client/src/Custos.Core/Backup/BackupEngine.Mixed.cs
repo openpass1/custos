@@ -19,7 +19,11 @@ public sealed partial class BackupEngine
         foreach (var (context, file) in run.ToCopy)
         {
             run.Cancellation.ThrowIfCancellationRequested();
-            before[file.OriginalPath] = MixedSourceDigest(run, context, file, buffer);
+            string digest = MixedSourceDigest(run, context, file, buffer);
+            if (!before.TryAdd(file.OriginalPath, digest) && before[file.OriginalPath] != digest)
+            {
+                throw new BackupException(Messages.MixedSourceChanged);
+            }
         }
         _progress.CurrentFile = null;
         run.MixedSourceHashes = before;
@@ -62,14 +66,24 @@ public sealed partial class BackupEngine
         }
     }
 
+    private static void RememberCopied(RunContext run, ScannedFile file, string hash)
+    {
+        // Overlapping sources can copy the same path more than once. Keep any mismatch
+        // until publication rather than throwing across a native archive callback.
+        if (run.MixedSourceHashes is { } before && before.TryGetValue(file.OriginalPath, out var expected) && expected != hash)
+        {
+            run.MixedSourceChanged = true;
+        }
+        run.Copied[file.OriginalPath] = hash;
+    }
+
     private void CheckMixedSources(RunContext run)
     {
         if (run.MixedSourceHashes is not { } before)
         {
             return;
         }
-        if (run.Vanished.Count != 0 || before.Any(pair =>
-                !run.Copied.TryGetValue(pair.Key, out string? hash) || hash != pair.Value))
+        if (run.MixedSourceChanged || run.Vanished.Count != 0 || before.Keys.Any(path => !run.Copied.ContainsKey(path)))
         {
             throw new BackupException(Messages.MixedSourceChanged);
         }

@@ -627,7 +627,7 @@ public sealed partial class BackupEngine
     {
         lock (_sync)
         {
-            run.Copied[file.OriginalPath] = hash;
+            RememberCopied(run, file, hash);
             run.Result.FilesProcessed++;
             run.StoredBytes += bytes;
             _progress.FilesDone++;
